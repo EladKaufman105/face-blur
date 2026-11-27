@@ -383,23 +383,17 @@ class EditModel(
     fun rerun(found: List<TreeMap<Int, Box>>, mode: RerunMode, after: RerunMerge.Detection? = null): RerunMerge.Result {
         val there = tracks.map { t ->
             // (A blur turned off has no shown boxes: its frames are what its path covers.)
-            val shown = if (t.off) TreeMap<Int, Box>().also { m -> for (i in max(0, t.start)..min(frameCount - 1, t.end)) rawBox(t, i)?.let { m[i] = it } } else shownBoxes(t)
+            val shown = if (t.off) TreeMap<Int, Box>().also { m -> for (i in max(0, t.start)..min(frameCount - 1, t.end)) rawBox(t, i)?.let { m[i] = Box(it.cx, it.cy, it.w * t.scale, it.h * t.scale) } } else shownBoxes(t)
             RerunMerge.Existing(t.id, RerunMerge.isEdited(t), shown, t.off)
         }
         val plan = RerunMerge.plan(there, found, mode)
-        if (plan.add.isEmpty() && plan.removeIds.isEmpty() && plan.extend.isEmpty()) return RerunMerge.Result(0, 0, 0)
+        if (plan.add.isEmpty() && plan.removeIds.isEmpty()) return RerunMerge.Result(0, 0)
         snapshot()
         tracks.removeAll { it.id in plan.removeIds }
-        for ((id, extra) in plan.extend) {
-            val t = track(id) ?: continue
-            t.path.putAll(extra)
-            t.start = min(t.start, extra.firstKey())
-            t.end = max(t.end, extra.lastKey())
-        }
         plan.add.forEachIndexed { i, p -> tracks += EditTrack(nextId++, false, TreeMap(p), p.firstKey(), p.lastKey(), off = i in plan.addOff) }
         if (after != null) detection = after
         changed()
-        return RerunMerge.Result(plan.add.size, plan.removeIds.size, plan.extend.size)
+        return RerunMerge.Result(plan.add.size, plan.removeIds.size)
     }
 
     /** How many undo steps there are (a message with "Undo" stays only while this is what it was). */

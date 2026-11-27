@@ -7,8 +7,9 @@
 //  - Replace: the blurs the detector made and the user never touched are taken out and the new run's
 //    come in. Manual blurs, and automatic ones the user changed or turned off, stay (the new run's
 //    face that is mostly one of those is not added twice).
-import type { Analysis, Track } from './types'
-import { sameFace } from './sensitivity.ts'
+import type { Analysis, Det, Track } from './types'
+import { SAME_FACE_IOU, sameFace } from './sensitivity.ts'
+import { iou } from './fusion.ts'
 
 export type RerunMode = 'add' | 'replace'
 
@@ -20,65 +21,55 @@ export const isEdited = (t: Track, off: ReadonlySet<number>): boolean => !!t.man
 
 export type Merged = {
   tracks: Track[]
-  /** Blurs turned off (kept ones only). */
+  /** Blurs turned off (kept ones, and new ones that come in off). */
   off: Set<number>
   /** The new run's blurs that came in, under their new ids. */
   added: Track[]
   /** The old blurs that went out (Replace). */
   removed: Track[]
-  /** Unedited blurs that were given the frames of the same face the new run found beyond theirs (the new versions; same ids). */
-  extended: Track[]
   /** A new blur's id -> the id it had in the new run (to find its picture). */
   from: Map<number, number>
 }
 
 const lastOf = (t: Track) => t.first + t.boxes.length / 4 - 1
 
-/** [t] with the frames of [f] outside its own frames added (before and after; both are contiguous and share frames). */
-function extendWith(t: Track, f: Track): Track | null {
-  const first = Math.min(t.first, f.first), last = Math.max(lastOf(t), lastOf(f))
-  if (first === t.first && last === lastOf(t)) return null
-  const boxes = new Float32Array((last - first + 1) * 4)
-  for (let i = first; i <= last; i++) {
-    const inT = i >= t.first && i <= lastOf(t)
-    const src = inT ? t : f
-    const k = i - src.first
-    boxes.set(src.boxes.subarray(k * 4, k * 4 + 4), (i - first) * 4)
-  }
-  return { ...t, first, boxes }
+/** The box [t] shows on frame [i] (its size as the user set it), or null outside its frames. */
+function shownBox(t: Track, i: number): Det | null {
+  const k = i - t.first
+  if (k < 0 || k * 4 >= t.boxes.length) return null
+  const sc = t.scale ?? 1
+  return { cx: t.boxes[k * 4], cy: t.boxes[k * 4 + 1], w: t.boxes[k * 4 + 2] * sc, h: t.boxes[k * 4 + 3] * sc, score: 0, verify: 0 }
+}
+
+/** Whether the matching blur nearest in time to frames [a]..[b] is turned off (a tie with one that is on counts as on). */
+function nearestIsOff(same: Track[], off: ReadonlySet<number>, a: number, b: number): boolean {
+  const gap = (m: Track) => (lastOf(m) < a ? a - lastOf(m) : m.first > b ? m.first - b : 0)
+  const best = Math.min(...same.map(gap))
+  return same.filter((m) => gap(m) === best).every((m) => off.has(m.id))
 }
 
 /**
- * The blurs after a re-run. In Add every blur there is untouched except that an unedited one whose face the new run found longer
- * (the same face on more frames) gets those frames too, so no frame the new run found is left unblurred; an edited blur is never touched: the found frames no matching blur covers come in as a new blur (off, when a matching one is). In Replace the automatic blurs nobody edited go. New blurs get ids above every old id,
+ * The blurs after a re-run. No blur there is ever changed (Replace only takes out the automatic ones nobody edited). A found face that
+ * is no blur's comes in whole. A found face that is a blur's (same face) comes in only for the frames no matching blur has a box on the
+ * face (IoU over SAME_FACE_IOU with the box it really shows there: a blur that drifted off covers nothing there), as new automatic
+ * blurs, one per run of frames; a run is turned off only if the nearest matching blur in time is. New blurs get ids above every old id,
  * so an undo that brings back an old one never clashes.
  */
 export function mergeRerun(existing: Track[], off: ReadonlySet<number>, found: Track[], mode: RerunMode): Merged {
   const keep = mode === 'add' ? existing : existing.filter((t) => isEdited(t, off))
   const removed = existing.filter((t) => !keep.includes(t))
   let id = existing.reduce((m, t) => Math.max(m, t.id), -1) + 1
-  const work = keep.slice()
   const added: Track[] = []
   const from = new Map<number, number>()
-  const grown = new Set<number>()
   const newOff = new Set<number>()
   for (const f of found) {
-    const same = work.filter((k) => sameFace(k, f))
+    const same = keep.filter((k) => sameFace(k, f))
     if (same.length === 0) {
       const tr = { ...f, id: id++ }
       added.push(tr)
       from.set(tr.id, f.id)
       continue
     }
-    if (!same.some((k) => isEdited(k, off))) {
-      const i = work.indexOf(same[0])
-      const g = extendWith(same[0], f)
-      if (g) { work[i] = g; grown.add(g.id) }
-      continue
-    }
-    // An edited blur is the user's and stays as it is. The found frames no matching blur covers come in as new automatic blur(s),
-    // one per run of frames; turned off when a matching blur is (the user's choice is respected).
-    const offToo = same.some((k) => off.has(k.id))
     let run: number[] = []
     const flush = () => {
       if (!run.length) return
@@ -86,20 +77,22 @@ export function mergeRerun(existing: Track[], off: ReadonlySet<number>, found: T
       const tr: Track = { ...f, id: id++, first, boxes: f.boxes.slice((first - f.first) * 4, (first - f.first + n) * 4), best: Math.min(first + n - 1, Math.max(first, f.best)) }
       added.push(tr)
       from.set(tr.id, f.id)
-      if (offToo) newOff.add(tr.id)
+      if (nearestIsOff(same, off, first, first + n - 1)) newOff.add(tr.id)
       run = []
     }
     for (let i = f.first; i <= lastOf(f); i++) {
-      if (same.some((k) => i >= k.first && i <= lastOf(k))) flush()
+      const fb = shownBox(f, i)!
+      const fbRaw = { ...fb, w: f.boxes[(i - f.first) * 4 + 2], h: f.boxes[(i - f.first) * 4 + 3] }
+      if (same.some((k) => { const b = shownBox(k, i); return !!b && iou(b, fbRaw) > SAME_FACE_IOU })) flush()
       else run.push(i)
     }
     flush()
   }
   const gone = new Set(removed.map((t) => t.id))
   return {
-    tracks: [...work, ...added],
+    tracks: [...keep, ...added],
     off: new Set([...[...off].filter((x) => !gone.has(x)), ...newOff]),
-    added, removed, extended: work.filter((t) => grown.has(t.id)), from,
+    added, removed, from,
   }
 }
 

@@ -832,7 +832,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const put = (s: Snap) => {
     histCount.current++
     // (The detection's flags come back with the blurs: undoing a re-run is the project as it was, notices included.)
-    setAn(s.an)
+    setAn(s.an.times.length === 0 ? { ...s.an, times: anRef.current.times, fps: anRef.current.fps } : s.an)
     setOff(s.off)
     setSfx(s.sfx)
     setCues(s.cues)
@@ -925,7 +925,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     const flags = mergeFlags(old, fresh, mode)
     const nextAn: Analysis = same ? { ...old, ...flags } : { ...fresh, ...flags }
     const info = t('זמן עיבוד: %s', duration(res.ms / 1000)) + ' · ' + t('הזיהוי רץ על %s', res.backend === 'webgpu' ? t('המעבד הגרפי') : t('המעבד'))
-    if (m.added.length === 0 && m.removed.length === 0 && m.extended.length === 0) {
+    if (m.added.length === 0 && m.removed.length === 0) {
       // Nothing changes in the blurs (no undo step); the flags still follow, so a weaker run never hides a notice.
       if (!same) setTracks(cur)
       setAn(nextAn)
@@ -944,7 +944,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     setDetectInfo(info)
     const n = m.added.length
     const text = mode === 'add'
-      ? (n === 0 ? t('הטשטושים הוארכו: %d', m.extended.length) : n === 1 ? t('נמצאו פנים נוספים: אחד') : t('נמצאו %d פנים נוספים', n))
+      ? (n === 1 ? t('נמצאו פנים נוספים: אחד') : t('נמצאו %d פנים נוספים', n))
       : (n === 0 ? t('הוחלף: לא נמצאו פנים') : n === 1 ? t('הוחלף: פנים אחד') : t('הוחלף: %d פנים', n))
     setRerunToast({ text, token: histCount.current })
   }

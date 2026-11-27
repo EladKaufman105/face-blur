@@ -52,15 +52,14 @@ const off = new Set([4])
 // Add: every old track as it was (the same objects), new faces appended, a face that is one there not added.
 let a = R.mergeRerun(existing, off, found, 'add')
 if (a.removed.length) fail('add removed')
-// (found 0 is track 0's face on one more frame: track 0 is unedited, so it gets that frame; the others are the same objects.)
-existing.forEach((e, i) => { if (e.id !== 0 && a.tracks[i] !== e) fail('add changed track ' + e.id) })
-if (a.extended.length !== 1 || a.extended[0].id !== 0 || a.tracks[0].boxes.length !== 51 * 4 || a.tracks[0].first !== 0) fail('add extended track 0: ' + a.extended.length)
-if (a.added.length !== 2) fail('add added ' + a.added.length)
-if (a.tracks.length !== existing.length + 2) fail('add count')
+// (found 0 is track 0's face on one more frame: that frame comes in as a new blur; no old blur is changed.)
+existing.forEach((e, i) => { if (a.tracks[i] !== e) fail('add changed track ' + e.id) })
+if (a.added.length !== 3) fail('add added ' + a.added.length)
+if (a.tracks.length !== existing.length + 3) fail('add count')
 if (new Set(a.tracks.map((t) => t.id)).size !== a.tracks.length) fail('add ids clash')
 if (a.added.some((t) => existing.some((e) => e.id === t.id))) fail('add reused an id')
 if (a.off.size !== 1 || !a.off.has(4)) fail('add off')
-if (a.from.get(a.added[0].id) !== 1 || a.from.get(a.added[1].id) !== 3) fail('add origin: ' + [...a.from])
+if (a.from.get(a.added[0].id) !== 0 || a.from.get(a.added[1].id) !== 1 || a.from.get(a.added[2].id) !== 3) fail('add origin: ' + [...a.from])
 // Replace: the automatic ones nobody touched go (0), manual / edited / scaled / turned-off ones stay; a face that is one kept is not added.
 let r = R.mergeRerun(existing, off, found, 'replace')
 if (r.removed.map((t) => t.id).join() !== '0') fail('replace removed ' + r.removed.map((t) => t.id))
@@ -98,12 +97,12 @@ for (let i = 0; i < 400; i++) {
 {
   const e = [track(0, 0, 11, 0.3, 0.3)], f = [track(0, 0, 291, 0.3, 0.3)]
   const r = R.mergeRerun(e, new Set(), f, 'add')
-  if (r.tracks.length !== 1 || r.added.length || r.tracks[0].boxes.length !== 291 * 4 || r.tracks[0].first !== 0 || r.tracks[0].id !== 0) fail('a longer found face is not given to the blur')
+  if (r.tracks.length !== 2 || r.tracks[0] !== e[0] || r.added.length !== 1 || r.added[0].first !== 11 || r.added[0].boxes.length !== 280 * 4) fail('a longer found face: the rest comes in as a new blur')
   const covered = (tracks) => { const c = new Set(); for (const t of tracks) for (let i = t.first; i < t.first + t.boxes.length / 4; i++) c.add(i); return c }
   // Example 1: an edited blur on 0-10; the face found on 0-290: the blur as it is, the rest a new blur.
   const e2 = [track(0, 0, 11, 0.3, 0.3, { edited: true })]
   const r2 = R.mergeRerun(e2, new Set(), f, 'add')
-  if (r2.tracks[0] !== e2[0] || r2.extended.length || r2.added.length !== 1 || r2.added[0].first !== 11 || r2.added[0].boxes.length !== 280 * 4 || r2.added[0].manual || r2.off.size) fail('an edited blur: ' + r2.added.length)
+  if (r2.tracks[0] !== e2[0] || r2.added.length !== 1 || r2.added[0].first !== 11 || r2.added[0].boxes.length !== 280 * 4 || r2.added[0].manual || r2.off.size) fail('an edited blur: ' + r2.added.length)
   if (covered(r2.tracks).size !== 291) fail('frames of the found face unblurred')
   // Example 2: a blur on 0-60 split at 30 (two edited blurs); the face found on 0-109.
   const e3 = [track(0, 0, 30, 0.3, 0.3, { edited: true }), track(1, 30, 31, 0.3, 0.3, { edited: true })]
@@ -116,6 +115,31 @@ for (let i = 0; i < 400; i++) {
   const e5 = [track(0, 0, 11, 0.3, 0.3)]
   const r5 = R.mergeRerun(e5, new Set([0]), f, 'add')
   if (r5.added.length !== 1 || !r5.off.has(0) || !r5.off.has(r5.added[0].id) || r5.tracks.length !== 2) fail('off blur')
+  // A blur that drifted off the face covers nothing where it drifted: fewer than half the frames, more than half, in the middle.
+  const drift = (from, to) => { const t = track(0, 0, 100, 0.3, 0.3); for (let k = from; k <= to; k++) t.boxes.set([0.8, 0.8, 0.1, 0.12], k * 4); return t }
+  for (const [from, to] of [[70, 99], [30, 99], [30, 60]]) {
+    const rd = R.mergeRerun([drift(from, to)], new Set(), [track(0, 0, 100, 0.3, 0.3)], 'add')
+    const onFace = new Set()
+    for (const t of rd.tracks) for (let i = t.first; i < t.first + t.boxes.length / 4; i++) if (Math.abs(t.boxes[(i - t.first) * 4] - 0.3) < 0.05) onFace.add(i)
+    if (onFace.size !== 100) fail('drift ' + from + '-' + to + ': ' + onFace.size)
+  }
+  // The new blur is off only when the nearest matching blur is: a blur split in 0-30 (off) and 31-60 (on), the face found on 0-109.
+  {
+    const e = [track(0, 0, 31, 0.3, 0.3, { edited: true }), track(1, 31, 30, 0.3, 0.3, { edited: true })]
+    const rr = R.mergeRerun(e, new Set([0]), [track(0, 0, 110, 0.3, 0.3)], 'add')
+    if (rr.added.length !== 1 || rr.added[0].first !== 61 || rr.off.has(rr.added[0].id) || !rr.off.has(0)) fail('nearest blur decides off: ' + JSON.stringify([...rr.off]))
+  }
+  // Random: for every found frame, a blur that is on has a box on the face there, or the nearest matching blur is off (here: no blur is off).
+  for (let i = 0; i < 300; i++) {
+    const a0 = Math.floor(rnd() * 40), n0 = 3 + Math.floor(rnd() * 60), d0 = Math.floor(rnd() * n0)
+    const ex = drift(0, -1); ex.first = a0; ex.boxes = new Float32Array(n0 * 4); for (let k = 0; k < n0; k++) ex.boxes.set(k >= d0 && k < d0 + Math.floor(rnd() * 40) ? [0.8, 0.8, 0.1, 0.12] : [0.3, 0.3, 0.1, 0.12], k * 4)
+    if (rnd() < 0.5) ex.edited = true
+    const fd = track(0, Math.floor(rnd() * 30), 5 + Math.floor(rnd() * 80), 0.3, 0.3)
+    const rr = R.mergeRerun([ex], new Set(), [fd], 'add')
+    const on = new Set()
+    for (const t of rr.tracks) for (let k = t.first; k < t.first + t.boxes.length / 4; k++) if (Math.abs(t.boxes[(k - t.first) * 4] - 0.3) < 0.05) on.add(k)
+    for (let k = fd.first; k < fd.first + fd.boxes.length / 4; k++) if (!on.has(k)) fail('a found frame has no blur on the face ' + i)
+  }
   // Random: Add never leaves a found frame unblurred, unless a matching blur is off.
   for (let i = 0; i < 300; i++) {
     const a0 = Math.floor(rnd() * 40), f0 = Math.floor(rnd() * 30)
@@ -127,7 +151,7 @@ for (let i = 0; i < 400; i++) {
   }
   // before and after
   const r3 = R.mergeRerun([track(0, 10, 11, 0.3, 0.3)], new Set(), [track(0, 0, 40, 0.3, 0.3)], 'add')
-  if (r3.tracks[0].first !== 0 || r3.tracks[0].boxes.length !== 40 * 4) fail('before and after')
+  if (r3.tracks.length !== 3 || covered(r3.tracks).size !== 40) fail('before and after')
 }
 
 // ---- the flags

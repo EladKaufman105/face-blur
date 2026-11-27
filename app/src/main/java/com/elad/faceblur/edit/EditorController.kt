@@ -1225,7 +1225,7 @@ class EditorController(
                     applyDetection(after)
                     sync()
                     if (before == 0 && model.tracks.isNotEmpty()) playerEpoch++
-                    if (r.added == 0 && r.removed == 0 && r.extended == 0) {
+                    if (r.added == 0 && r.removed == 0) {
                         notice = t("לא נמצאו פנים נוספים")
                     } else {
                         rerunToast = RerunToast(rerunText(merge, r), model.version)
@@ -1253,7 +1253,6 @@ class EditorController(
     }
 
     private fun rerunText(merge: RerunMode, r: RerunMerge.Result): String = when {
-        merge == RerunMode.ADD && r.added == 0 -> t("הטשטושים הוארכו: %d").format(r.extended)
         merge == RerunMode.ADD -> if (r.added == 1) t("נמצאו פנים נוספים: אחד") else t("נמצאו %d פנים נוספים").format(r.added)
         r.added == 0 -> t("הוחלף: לא נמצאו פנים")
         r.added == 1 -> t("הוחלף: פנים אחד")

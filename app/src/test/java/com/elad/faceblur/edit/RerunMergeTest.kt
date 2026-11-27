@@ -91,7 +91,7 @@ class RerunMergeTest {
         val depth = m.undoDepth
         val v = m.version
         val none = m.rerun(listOf(path(0, 49, 0.2f, 0.3f)), RerunMode.ADD)
-        assertEquals(0, none.added + none.removed + none.extended)
+        assertEquals(0, none.added + none.removed)
         assertEquals(depth, m.undoDepth)
         assertEquals(v, m.version)
     }
@@ -153,85 +153,117 @@ class RerunMergeTest {
     }
 
     @Test
-    fun aFoundFaceLongerThanAnUneditedBlurGivesItTheMissingFrames() {
-        // The blur is on frames 0-10, the new run found the same face on 0-109: Add must not leave 11 of 110 frames blurred.
+    fun aFoundFaceLongerThanAnUneditedBlurComesInAsANewBlurForTheMissingFramesAndNothingIsMoved() {
         val m = model(path(0, 10, 0.3f, 0.3f))
         val id = m.tracks[0].id
         val depth = m.undoDepth
         val r = m.rerun(listOf(path(0, 109, 0.3f, 0.3f)), RerunMode.ADD)
-        assertEquals(0, r.added)
-        assertEquals(1, r.extended)
-        assertEquals(1, m.tracks.size)
-        assertEquals(0, m.track(id)!!.start)
-        assertEquals(109, m.track(id)!!.end)
-        assertEquals(110, m.renderTracks()[0].size)
+        assertEquals(1, r.added)
+        assertEquals(2, m.tracks.size)
+        assertEquals(10, m.track(id)!!.end)
+        assertEquals(11, m.tracks[1].start)
+        assertEquals(109, m.tracks[1].end)
+        assertEquals((0..109).toSet(), frames(m))
         assertEquals(depth + 1, m.undoDepth)
         assertTrue(m.undo())
-        assertEquals(10, m.track(id)!!.end)
-        assertEquals(11, m.renderTracks()[0].size)
+        assertEquals(1, m.tracks.size)
+    }
+
+    private fun driftPath(first: Int, last: Int, driftFrom: Int, driftTo: Int) = TreeMap<Int, Box>().apply {
+        for (f in first..last) put(f, if (f in driftFrom..driftTo) Box(0.8f, 0.8f, 0.1f, 0.12f) else Box(0.3f, 0.3f, 0.1f, 0.12f))
+    }
+
+    private fun drifted(from: Int, to: Int): EditModel {
+        val m = model(driftPath(0, 99, from, to))
+        m.rerun(listOf(path(0, 99, 0.3f, 0.3f)), RerunMode.ADD)
+        return m
+    }
+
+    /** Frames of the found face (0-99 at 0.3, 0.3) that a blur really has on the face. */
+    private fun onFace(m: EditModel): Set<Int> = m.tracks.flatMap { t -> m.shownBoxes(t).filter { (_, b) -> kotlin.math.abs(b.cx - 0.3f) < 0.05f }.keys }.toSet()
+
+    @Test
+    fun aBlurThatDriftedOffTheFaceDoesNotCoverTheFramesItDriftedOn() {
+        // Fewer than half the frames, more than half, and in the middle.
+        for ((from, to) in listOf(70 to 99, 30 to 99, 30 to 60)) {
+            val m = drifted(from, to)
+            assertEquals("$from-$to", (0..99).toSet(), onFace(m))
+        }
+    }
+
+    @Test
+    fun theNewBlurIsOffOnlyWhenTheNearestMatchingBlurIs() {
+        // A blur split in 0-30 (off) and 31-60 (on); the face found on 0-109: frames 61-109 are next to the one that is on.
+        val m = model(path(0, 60, 0.3f, 0.3f))
+        val first = m.tracks[0].id
+        val second = m.split(first, 31)!!
+        m.toggleOff(first)
+        m.rerun(listOf(path(0, 109, 0.3f, 0.3f)), RerunMode.ADD)
+        assertEquals(3, m.tracks.size)
+        assertTrue(m.track(first)!!.off)
+        assertFalse(m.track(second)!!.off)
+        assertEquals(61, m.tracks[2].start)
+        assertFalse(m.tracks[2].off)
     }
 
     private fun frames(m: EditModel): Set<Int> = m.renderTracks().flatMap { it.keys }.toSet()
 
     @Test
     fun anEditedBlurIsNeverTouchedAndTheFoundFramesItMissesComeInAsANewBlur() {
-        // Example 1: a blur on 0-10, nudged on one frame; the face is found on 0-109.
+        // A blur on 0-10, nudged on one frame; the face is found on 0-109.
         val m = model(path(0, 10, 0.3f, 0.3f))
         val id = m.tracks[0].id
         m.beginGesture(); m.moveBy(id, 5, 0.001f, 0f)
         val r = m.rerun(listOf(path(0, 109, 0.3f, 0.3f)), RerunMode.ADD)
         assertEquals(1, r.added)
         assertEquals(10, m.track(id)!!.end)
-        assertEquals(0, m.track(id)!!.start)
-        assertEquals(2, m.tracks.size)
         assertEquals(11, m.tracks[1].start)
-        assertEquals(109, m.tracks[1].end)
         assertFalse(m.tracks[1].manual)
         assertEquals((0..109).toSet(), frames(m))
-        // Example 2: a blur on 0-60, split at 30; the face is found on 0-109.
+        // A blur on 0-60 split at 30; the face is found on 0-109.
         val m2 = model(path(0, 60, 0.3f, 0.3f))
-        val a = m2.tracks[0].id
-        m2.split(a, 30)
-        assertEquals(2, m2.tracks.size)
+        m2.split(m2.tracks[0].id, 30)
         m2.rerun(listOf(path(0, 109, 0.3f, 0.3f)), RerunMode.ADD)
         assertEquals(3, m2.tracks.size)
         assertEquals((0..109).toSet(), frames(m2))
         assertEquals(29, m2.tracks[0].end)
+        // In the middle of an edited blur: both ends.
+        val m3 = model(path(40, 60, 0.3f, 0.3f))
+        m3.setScale(m3.tracks[0].id, 1.2f)
+        m3.rerun(listOf(path(0, 109, 0.3f, 0.3f)), RerunMode.ADD)
+        assertEquals(3, m3.tracks.size)
+        assertEquals((0..109).toSet(), frames(m3))
     }
 
     @Test
-    fun aFoundFaceInTheMiddleOfAnEditedBlurAddsBothEnds() {
-        val m = model(path(40, 60, 0.3f, 0.3f))
-        m.setScale(m.tracks[0].id, 1.2f)
-        m.rerun(listOf(path(0, 109, 0.3f, 0.3f)), RerunMode.ADD)
-        assertEquals(3, m.tracks.size)
-        assertEquals((0..109).toSet(), frames(m))
-    }
-
-    @Test
-    fun theNewBlurIsTurnedOffWhenTheMatchingBlurIs() {
+    fun theNewBlurIsTurnedOffWhenTheOnlyMatchingBlurIs() {
         val m = model(path(0, 10, 0.3f, 0.3f))
         val id = m.tracks[0].id
         m.toggleOff(id)
         m.rerun(listOf(path(0, 109, 0.3f, 0.3f)), RerunMode.ADD)
         assertEquals(2, m.tracks.size)
-        assertTrue(m.track(id)!!.off)
         assertTrue(m.tracks[1].off)
         assertEquals(11, m.tracks[1].start)
         assertTrue(m.renderTracks().isEmpty())
     }
 
     @Test
-    fun addNeverBlursFewerFramesThanTheFoundFacesCoverUnlessABlurIsOff() {
+    fun addLeavesNoFoundFrameWithoutABlurOnTheFaceUnlessTheNearestMatchingBlurIsOff() {
         val r = Random(11)
-        repeat(300) {
+        repeat(400) {
             val a = r.nextInt(0, 40)
-            val m = model(path(a, a + r.nextInt(3, 40), 0.3f, 0.3f))
+            val last = a + r.nextInt(3, 60)
+            val d0 = r.nextInt(a, last + 1)
+            val m = model(driftPath(a, last, d0, d0 + r.nextInt(0, 40)))
+            val off = r.nextInt(4) == 0
             when (r.nextInt(3)) { 0 -> m.setScale(m.tracks[0].id, 1.3f); 1 -> m.split(m.tracks[0].id, m.tracks[0].start + 1); else -> {} }
+            if (off) m.toggleOff(m.tracks[0].id)
             val f = r.nextInt(0, 30)
             val found = path(f, f + r.nextInt(5, 80), 0.3f, 0.3f)
             m.rerun(listOf(found), RerunMode.ADD)
-            assertTrue("$a $f", frames(m).containsAll(found.keys))
+            val face = Box(0.3f, 0.3f, 0.1f, 0.12f)
+            val on = m.tracks.filter { !it.off }.flatMap { t -> m.shownBoxes(t).filter { (_, b) -> com.elad.faceblur.analysis.Geometry.iou(b, face) > 0.3f }.keys }.toSet()
+            if (!off) assertTrue("$a $last $d0 $f", found.keys.all { it in on })
         }
     }
 

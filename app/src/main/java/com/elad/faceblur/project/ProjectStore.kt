@@ -443,7 +443,7 @@ object ProjectStore {
         o.writeInt(trs.size)
         for (c in trs) { o.writeInt(c.id); o.str(c.trm!!) }
         // Automatic blurs the user changed (by id): a re-run of detection never takes these away. Trailing data, after everything
-        // version 5 has: an older app stops reading before it and ignores it; a file without it reads as no blur edited.
+        // version 5 has: an older app stops reading before it and ignores it (and loses the list if it saves the project again); a file without it reads as no blur edited.
         val edited = e.tracks.filter { it.edited }
         o.writeInt(edited.size)
         for (t in edited) o.writeInt(t.id)
