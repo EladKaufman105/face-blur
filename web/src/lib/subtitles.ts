@@ -2,7 +2,7 @@ import type { CutMap } from './cutmap'
 import { WORD_JOIN_GAP_MS, WORD_LONG_MS_PER_LETTER, WORD_NEED_MS_PER_LETTER, WORD_SHORT_FLOOR_MS, WORD_SHORT_MS_PER_LETTER } from '../gen/bleep.ts'
 // Subtitles: words from speech recognition -> cues, how they look, drawing them, and SRT.
 
-export interface Word { start: number; end: number; text: string; /** What the recognizer gave when [start]/[end] were mended (see [repairWordTimes]). */ rs?: number; re?: number }
+export interface Word { start: number; end: number; text: string; /** What the recognizer gave when [start]/[end] were mended (see [repairWordTimes]). */ rs?: number; re?: number; /** The time a collapsed word gets from the word after it alone (no backward share): a bleep covers it too. */ fs?: number; fe?: number }
 export interface Cue {
   id: number
   start: number
@@ -181,8 +181,11 @@ function srtTime(t: number) {
 /** Whether most of [a, b) is cut (as the app's cutCovers). */
 const covers = (cuts: CutMap, a: number, b: number) => b > a && (b - a - cuts.kept(a, b)) * 2 >= b - a
 
-/** A spoken word's stretch (a word without a length gets the app's 80 ms). */
-export const wordSpan = (w: Word): [number, number] => [w.start, Math.max(w.end, w.start + 0.08)]
+/** A spoken word's stretch as the recognizer gave it, for cutting (a word without a length gets the app's 80 ms): a mended time could cut part of the word before. */
+export const wordSpan = (w: Word): [number, number] => [w.rs ?? w.start, Math.max(w.re ?? w.end, (w.rs ?? w.start) + 0.08)]
+
+/** A spoken word's mended stretch (what the subtitles show and the masking goes by): see [repairWordTimes]. */
+export const mendedSpan = (w: Word): [number, number] => [w.start, Math.max(w.end, w.start + 0.08)]
 
 /**
  * [cues] (raw: the spoken text and its words, not what shows) with the words cut out of the video taken out, as the app's exportCues:
@@ -267,7 +270,8 @@ function goneTokens(c: Cue, toks: string[], words: Word[], cuts: CutMap): { gone
     // The recognized words inside the cue's time (by binary search: words are in time order).
     of = []
     for (let k = firstStartingAt(words, c.start - 30); k < words.length && words[k].start < c.end; k++) {
-      const mid = (words[k].start + words[k].end) / 2
+      const [ra, rb] = wordSpan(words[k])
+      const mid = (ra + rb) / 2
       if (mid >= c.start && mid < c.end && !isNoise(words[k].text)) of.push(k)
     }
   }
@@ -520,7 +524,7 @@ export function withCovered(words: Word[], bleeped: Set<number>): Set<number> {
   const out = new Set(bleeped)
   w.forEach((x, k) => {
     if (out.has(k)) return
-    const [a, b] = wordSpan(x)
+    const [a, b] = mendedSpan(x)
     let c = 0
     for (const r of rs) c += Math.max(0, Math.min(b, r.end) - Math.max(a, r.start))
     if (c * 2 >= b - a) out.add(k)
@@ -678,7 +682,7 @@ export function splitCueAtTime(cue: Cue, time: number, words: Word[], bleeped?: 
 const letterCount = (text: string) => Math.max(1, Array.from(text).filter((c) => /[\p{L}\p{Nd}]/u.test(c)).length)
 
 /** One pass over start/end times in ms (see [repairWordTimes]); returns whether anything changed. */
-function repairPass(s: number[], e: number[], l: number[]): boolean {
+function repairPass(s: number[], e: number[], l: number[], back: boolean): boolean {
   const n = s.length
   const short = (i: number) => e[i] - s[i] < Math.max(WORD_SHORT_FLOOR_MS, WORD_SHORT_MS_PER_LETTER * l[i])
   let changed = false
@@ -687,7 +691,7 @@ function repairPass(s: number[], e: number[], l: number[]): boolean {
     let j = i
     while (j + 1 < n && short(j + 1)) j++
     // The word before is long for its letters and ends where these start (or after): it took their time, so they share it backward too.
-    const p = i > 0 && e[i - 1] - s[i - 1] > WORD_LONG_MS_PER_LETTER * l[i - 1] && s[i] - e[i - 1] <= WORD_JOIN_GAP_MS ? i - 1 : i
+    const p = back && i > 0 && e[i - 1] - s[i - 1] > WORD_LONG_MS_PER_LETTER * l[i - 1] && s[i] - e[i - 1] <= WORD_JOIN_GAP_MS ? i - 1 : i
     const a = s[p]
     let b = e[i], lt = 0
     for (let m = p; m <= j; m++) { b = Math.max(b, e[m]); lt += l[m] }
@@ -721,15 +725,26 @@ function repairPass(s: number[], e: number[], l: number[]): boolean {
  * Limit: a word that is short but not under the threshold (30 ms a letter) is not touched, so a bleep over it has only the pad
  * (BLEEP_PAD_S) to make up for times that are a little off.
  */
-export function repairWordTimes(words: Word[]): Word[] {
-  const s = words.map((w) => Math.round(w.start * 1000)), e = words.map((w) => Math.round(w.end * 1000)), l = words.map((w) => letterCount(w.text))
-  const s0 = s.slice(), e0 = e.slice()
-  for (let pass = 0; pass < 32 && repairPass(s, e, l); pass++);
-  return words.map((w, m) => (s[m] === s0[m] && e[m] === e0[m] ? w : { ...w, start: s[m] / 1000, end: e[m] / 1000, rs: w.rs ?? w.start, re: w.re ?? w.end }))
+export function repairWordTimes(words: Word[], back = true): Word[] {
+  const l = words.map((w) => letterCount(w.text))
+  const run = (allowBack: boolean) => {
+    const s = words.map((w) => Math.round(w.start * 1000)), e = words.map((w) => Math.round(w.end * 1000))
+    for (let pass = 0; pass < 32 && repairPass(s, e, l, allowBack); pass++);
+    return { s, e }
+  }
+  const m = run(back), f = back ? run(false) : m
+  return words.map((w, i) => {
+    const s0 = Math.round(w.start * 1000), e0 = Math.round(w.end * 1000)
+    if (m.s[i] === s0 && m.e[i] === e0 && f.s[i] === s0 && f.e[i] === e0) return w
+    return { ...w, start: m.s[i] / 1000, end: m.e[i] / 1000, rs: w.rs ?? w.start, re: w.re ?? w.end, fs: Math.min(w.fs ?? f.s[i] / 1000, f.s[i] / 1000), fe: Math.max(w.fe ?? f.e[i] / 1000, f.e[i] / 1000) }
+  })
 }
 
-/** A word's stretch for a bleep: its (mended) time and the time the recognizer gave it, whichever reaches further each way: when in doubt the bleep covers more. */
-export const bleepSpan = (w: Word): { start: number; end: number } => ({ start: Math.min(w.start, w.rs ?? w.start), end: Math.max(w.end, w.re ?? w.end, w.start + 0.08) })
+/** A word's stretch for a bleep: its (mended) time, the time the recognizer gave it and the time it gets from the word after it alone, whichever reaches further each way: when in doubt the bleep covers more. */
+export const bleepSpan = (w: Word): { start: number; end: number } => {
+  const start = Math.min(w.start, w.rs ?? w.start, w.fs ?? w.start)
+  return { start, end: Math.max(w.end, w.re ?? w.end, w.fe ?? w.end, start + 0.08) }
+}
 
 /** The time stretches of the bleeped words (collapsed word times mended first, see [repairWordTimes]; see [bleepSpan]). */
 export function bleepRanges(words: Word[], bleeped: Set<number>) {

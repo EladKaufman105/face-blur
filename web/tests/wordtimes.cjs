@@ -19,6 +19,15 @@ const ms = (ws) => ws.map((w) => [w.text.trim(), Math.round(w.start * 1000), Mat
 for (const c of vec.cases) {
   const got = ms(S.repairWordTimes(W(c.in)))
   if (JSON.stringify(got) !== JSON.stringify(c.out)) fail(c.why + ': ' + JSON.stringify(got) + ' want ' + JSON.stringify(c.out))
+  const fwd = ms(S.repairWordTimes(W(c.in), false))
+  if (JSON.stringify(fwd) !== JSON.stringify(c.fwd)) fail(c.why + ' (forward only): ' + JSON.stringify(fwd) + ' want ' + JSON.stringify(c.fwd))
+  // the bleep span of every word holds the recognizer's time, the mended time and the forward-only time
+  const out = S.repairWordTimes(W(c.in))
+  out.forEach((w, i) => {
+    const sp = S.bleepSpan(w), r = W(c.in)[i], f = c.fwd[i]
+    const ok = (a, b) => sp.start <= a / 1000 + 1e-9 && sp.end >= b / 1000 - 1e-9
+    if (!ok(c.out[i][1], c.out[i][2]) || !ok(f[1], f[2]) || !(sp.start <= r.start + 1e-9 && sp.end >= r.end - 1e-9)) fail(c.why + ': the bleep span of word ' + i + ' is short: ' + JSON.stringify(sp))
+  })
 }
 // words that are fine are the very objects; nothing changes twice
 const fine = W([['שלום', 1000, 1500], ['לכולם', 1600, 2500]])
@@ -60,10 +69,13 @@ if (!same(b.start - C.BLEEP_PAD_S - 0.02, b.start - C.BLEEP_PAD_S - 0.012)) fail
   for (let it = 0; it < 30000; it++) {
     const n = 1 + Math.floor(rnd() * 7); let t = Math.floor(rnd() * 1000); const ws = []
     for (let i = 0; i < n; i++) { const len = rnd() < 0.4 ? Math.floor(rnd() * 3) * 20 : Math.floor(rnd() * 600); ws.push({ text: ' ' + texts[Math.floor(rnd() * texts.length)], start: t / 1000, end: (t + len) / 1000 }); t += len + (rnd() < 0.5 ? 0 : Math.floor(rnd() * 400)) }
-    const r1 = S.repairWordTimes(ws), r2 = S.repairWordTimes(r1)
+    const r1 = S.repairWordTimes(ws), r2 = S.repairWordTimes(r1), fwdOf = S.repairWordTimes(ws, false)
+    const sp0 = S.bleepSpan
     if (r1.length !== n || key(r1) !== key(r2)) fail('not stable: ' + key(ws) + ' -> ' + key(r1) + ' -> ' + key(r2))
     r1.forEach((w, i) => {
       if (w.end < w.start) fail('negative length ' + key(ws))
+      const f = fwdOf[i]
+      if (sp0(w).start > f.start + 1e-9 || sp0(w).end < f.end - 1e-9) fail('the bleep span misses the forward-only split ' + key(ws) + ' word ' + i)
       const sp = S.bleepSpan(w), ow = ws[i]
       if (sp.start > ow.start + 1e-9 || sp.end < ow.end - 1e-9 || sp.start > w.start + 1e-9 || sp.end < w.end - 1e-9) fail('span does not hold the times ' + key(ws))
     })
@@ -75,6 +87,12 @@ if (!same(b.start - C.BLEEP_PAD_S - 0.02, b.start - C.BLEEP_PAD_S - 0.012)) fail
   const raw = W([['שלום', 7000, 8580], ['הגדולים', 8580, 8580], ['לוחצים', 8580, 9050]])
   const [b] = S.bleepRanges(raw, new Set([1]))
   if (!(b.start < 7.7 && b.end >= 8.58)) fail('the bleep does not reach back: ' + JSON.stringify(b))
+}
+// the probe: a long word, then a collapsed one (its real audio 7.97-8.58): the bleep keeps the forward share, not only the backward one
+{
+  const raw = W([['לשם?', 6880, 7980], ['הגדוילים', 7980, 7980], ['לוחצים.', 7980, 8980]])
+  const [b] = S.bleepRanges(raw, new Set([1]))
+  if (!(b.start <= 7.18 + 1e-9 && b.end >= 8.55)) fail('the bleep of the probe: ' + JSON.stringify(b))
 }
 // masking follows what is heard as a beep, as the app does: a bleep over the second word also covers the first (its recognized time
 // was the second's), so the first is masked too; a bleep over the first alone masks only it

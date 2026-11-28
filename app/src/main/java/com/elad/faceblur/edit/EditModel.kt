@@ -43,7 +43,15 @@ class EditTrack(
  * When a word is said (media time, ms). [rawStartMs]/[rawEndMs]: what the recognizer gave when the times were mended (see
  * [com.elad.faceblur.subs.WordTimes]); a bleep covers both ([Subtitles.bleepSpanMs]).
  */
-class TimedWord(val startMs: Long, val endMs: Long, val rawStartMs: Long = startMs, val rawEndMs: Long = endMs)
+class TimedWord(
+    val startMs: Long,
+    val endMs: Long,
+    val rawStartMs: Long = startMs,
+    val rawEndMs: Long = endMs,
+    /** The time a collapsed word gets from the word after it alone (no backward share): a bleep covers it too. */
+    val fwdStartMs: Long = startMs,
+    val fwdEndMs: Long = endMs,
+)
 
 /** A new subtitle sentence from speech recognition. */
 class NewCue(val startMs: Long, val endMs: Long, val he: String, val en: String, val src: String, val words: List<TimedWord>?)
@@ -549,25 +557,24 @@ class EditModel(
             }
             bleeps[s] = e
         } else {
-            // The words that stay bleeped (before the cut: those whose own time is mostly bleeped now).
+            // The other words that are bleeped now (their own time is mostly under a bleep).
             val keep = cues.flatMap { cc -> Subtitles.words(cc.srcText).indices.map { k -> cc to k } }
                 .filter { (cc, k) -> !(cc === c && k == i) && Subtitles.wordSpanMs(cc, k).let { (x, y) -> bleepCovers(x, y) } }
                 .map { (cc, k) -> Subtitles.bleepSpanMs(cc, k) }
-            // Cut this word's own (mended) time out of every stretch, not the more a bleep covers of it (that may be a neighbour's)...
-            val hit = bleeps.entries.filter { (x, y) -> x < wb && y > wa }.map { it.key to it.value }
+            // Take all this word's bleep out of every stretch, then give every other bleeped word back all of its own: a word is never
+            // un-bleeped by another's toggle. A word that is bleeped only because a neighbour's bleep covers it stays so (and the tap
+            // does not change it).
+            val hit = bleeps.entries.filter { (x, y) -> x < b && y > a }.map { it.key to it.value }
             for ((x, y) in hit) {
                 bleeps.remove(x)
-                if (x < wa) bleeps[x] = wa
-                if (y > wb) bleeps[wb] = y
+                if (x < a) bleeps[x] = a
+                if (y > b) bleeps[b] = y
             }
-            // ...and give every other bleeped word back what it needs, except this word's own time.
-            for ((x, y) in keep) {
-                if (x < wa) addBleepPiece(x, min(y, wa))
-                if (y > wb) addBleepPiece(max(x, wb), y)
-            }
+            for ((x, y) in keep) addBleepPiece(x, y)
         }
         changed()
-        return on
+        // What it is now: a word whose neighbour's bleep covers it is still bleeped after its own tap.
+        return bleepCovers(wa, wb)
     }
 
     /** Adds the stretch [a, b) to the bleeps, joined with those it overlaps or touches. */
@@ -725,7 +732,7 @@ class EditModel(
         val n = Subtitles.words(c.srcText).size
         val out = HashSet<Int>()
         for (i in 0 until n) {
-            val (a, b) = Subtitles.wordSpanMs(c, i)
+            val (a, b) = Subtitles.rawSpanMs(c, i)
             if (cutCovers(a, b)) out += i
         }
         return out
@@ -734,7 +741,7 @@ class EditModel(
     /** Cuts spoken word [i] of subtitle [id] out of the video, or puts it back. Returns whether it's cut now. */
     fun toggleCutWord(id: Int, i: Int): Boolean {
         val c = cue(id) ?: return false
-        val (a, b) = Subtitles.wordSpanMs(c, i)
+        val (a, b) = Subtitles.rawSpanMs(c, i)
         if (b <= a) return false
         snapshot()
         val on = !cutCovers(a, b)
@@ -747,8 +754,8 @@ class EditModel(
     fun toggleCutCue(id: Int): Boolean {
         val c = cue(id) ?: return false
         val n = Subtitles.words(c.srcText).size
-        val a = if (n > 0) Subtitles.wordSpanMs(c, 0).first else c.startMs
-        val b = if (n > 0) max(Subtitles.wordSpanMs(c, n - 1).second, a + 1) else c.endMs
+        val a = if (n > 0) Subtitles.rawSpanMs(c, 0).first else c.startMs
+        val b = if (n > 0) max(Subtitles.rawSpanMs(c, n - 1).second, a + 1) else c.endMs
         snapshot()
         val on = !cutCovers(a, b)
         if (on) addCut(a, b, CUT_JOIN_MS) else uncut(a, b)

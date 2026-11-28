@@ -156,7 +156,18 @@ object Subtitles {
     }
 
     /** [bleepSpanMs] of a word. */
-    fun bleepSpanMsOf(w: TimedWord): Pair<Long, Long> = min(w.startMs, w.rawStartMs) to max(max(w.endMs, w.rawEndMs), w.startMs + 80)
+    fun bleepSpanMsOf(w: TimedWord): Pair<Long, Long> {
+        val s = min(w.startMs, min(w.rawStartMs, w.fwdStartMs))
+        return s to max(max(w.endMs, w.rawEndMs), max(w.fwdEndMs, s + 80))
+    }
+
+    /** The stretch of spoken word [i] as the recognizer gave it, for cutting: a mended time could cut part of the word before. */
+    fun rawSpanMs(c: Cue, i: Int): Pair<Long, Long> {
+        val src = words(c.srcText)
+        if (i !in src.indices) return 0L to 0L
+        c.words?.takeIf { it.size == src.size }?.let { val w = it[i]; return w.rawStartMs to max(w.rawEndMs, w.rawStartMs + 80) }
+        return wordSpanMs(c, i)
+    }
 
     /** [s] with the words at [hide] masked (punctuation around them kept). */
     fun mask(s: String, hide: Set<Int>): String {

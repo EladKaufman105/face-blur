@@ -125,12 +125,14 @@ object SubtitleEngine {
         val first = raw.sortedBy { it.first }
         val mended = WordTimes.repair(first)
         // As sentences() orders them: by the mended start (the sort is stable).
+        val forward = WordTimes.repair(first, false)
         val order = mended.indices.sortedBy { mended[it].first }
         val given = order.map { first[it] }
+        val fwd = order.map { forward[it] }
         var k = 0
         // Each sentence's words keep the recognizer's times beside the mended ones (a bleep covers both).
         val lines = sentences(mended).map { s0 ->
-            val s = Sentence(s0.startMs, s0.endMs, s0.text, s0.words.map { w -> given[k++].let { g -> TimedWord(w.startMs, w.endMs, g.first, g.second) } })
+            val s = Sentence(s0.startMs, s0.endMs, s0.text, s0.words.map { w -> given[k].let { g -> TimedWord(w.startMs, w.endMs, g.first, g.second, min(w.startMs, fwd[k].first), max(w.endMs, fwd[k].second)) }.also { k++ } })
             // People switch languages mid-video (the Hebrew model writes English speech in
             // English), so each sentence keeps its own language.
             val t = s.text

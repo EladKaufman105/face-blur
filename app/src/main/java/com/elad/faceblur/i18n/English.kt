@@ -330,6 +330,7 @@ internal val English: Map<String, String> = mapOf(
     // Voice
     "קול" to "Voice",
     "המילה תצפצף בייצוא. אפשר לשמוע בנגן." to "The word will be bleeped in the export. Play to hear it.",
+    "המילה מצופצפת כי הצפצוף של מילה סמוכה מכסה אותה." to "The word is bleeped because a neighbouring word's bleep covers it.",
     "צפצוף מילים" to "Bleep words",
     "הקש על מילה כדי לצפצף אותה בסאונד, ושוב כדי להחזיר." to "Tap a word to bleep it out of the sound, again to bring it back.",
     "אין טקסט" to "No text",

@@ -444,9 +444,9 @@ object ProjectStore {
         for (c in trs) { o.writeInt(c.id); o.str(c.trm!!) }
         // The recognizer's times of words that were mended, per subtitle. This is the file's trailer: a future EDITS_VERSION 6 must put
         // its fields after it (readEdits reads it last, and stops quietly where a file ends before it).
-        val mended = e.cues.filter { c -> c.words?.any { it.rawStartMs != it.startMs || it.rawEndMs != it.endMs } == true }
+        val mended = e.cues.filter { c -> c.words?.any { it.rawStartMs != it.startMs || it.rawEndMs != it.endMs || it.fwdStartMs != it.startMs || it.fwdEndMs != it.endMs } == true }
         o.writeInt(mended.size)
-        for (c in mended) { o.writeInt(c.id); o.writeInt(c.words!!.size); for (t in c.words!!) { o.writeLong(t.rawStartMs); o.writeLong(t.rawEndMs) } }
+        for (c in mended) { o.writeInt(c.id); o.writeInt(c.words!!.size); for (t in c.words!!) { o.writeLong(t.rawStartMs); o.writeLong(t.rawEndMs); o.writeLong(t.fwdStartMs); o.writeLong(t.fwdEndMs) } }
     }
 
     fun readEdits(f: File): EditState = input(f).use { i ->
@@ -489,9 +489,9 @@ object ProjectStore {
             val byId = cues.associateBy { it.id }
             repeat(i.readInt()) {
                 val c = byId[i.readInt()]
-                val raw = List(i.readInt()) { i.readLong() to i.readLong() }
+                val raw = List(i.readInt()) { longArrayOf(i.readLong(), i.readLong(), i.readLong(), i.readLong()) }
                 val w = c?.words
-                if (c != null && w != null && w.size == raw.size) c.words = w.mapIndexed { k, t -> TimedWord(t.startMs, t.endMs, raw[k].first, raw[k].second) }
+                if (c != null && w != null && w.size == raw.size) c.words = w.mapIndexed { k, t -> TimedWord(t.startMs, t.endMs, raw[k][0], raw[k][1], raw[k][2], raw[k][3]) }
             }
         }
         EditState(tracks, cues, bleeps, nextId, nextCueId, sfx, removed)

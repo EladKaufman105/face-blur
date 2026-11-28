@@ -28,7 +28,7 @@ object WordTimes {
     private fun letters(text: String) = max(1, text.codePoints().filter { Character.isLetterOrDigit(it) }.count().toInt())
 
     /** One pass over [s]/[e] (ms); whether anything changed. */
-    private fun pass(s: LongArray, e: LongArray, l: IntArray): Boolean {
+    private fun pass(s: LongArray, e: LongArray, l: IntArray, back: Boolean): Boolean {
         val n = s.size
         fun short(i: Int) = e[i] - s[i] < max(BleepConst.WORD_SHORT_FLOOR_MS, BleepConst.WORD_SHORT_MS_PER_LETTER * l[i])
         var changed = false
@@ -38,7 +38,7 @@ object WordTimes {
             var j = i
             while (j + 1 < n && short(j + 1)) j++
             // The word before is long for its letters and ends where these start (or after): it took their time, so they share it backward too.
-            val p = if (i > 0 && e[i - 1] - s[i - 1] > BleepConst.WORD_LONG_MS_PER_LETTER * l[i - 1] && s[i] - e[i - 1] <= BleepConst.WORD_JOIN_GAP_MS) i - 1 else i
+            val p = if (back && i > 0 && e[i - 1] - s[i - 1] > BleepConst.WORD_LONG_MS_PER_LETTER * l[i - 1] && s[i] - e[i - 1] <= BleepConst.WORD_JOIN_GAP_MS) i - 1 else i
             val a = s[p]
             var b = e[i]
             var lt = 0L
@@ -63,13 +63,16 @@ object WordTimes {
         return changed
     }
 
-    /** [words]: (start ms, end ms, text), in time order. */
-    fun repair(words: List<Triple<Long, Long, String>>): List<Triple<Long, Long, String>> {
+    /**
+     * [words]: (start ms, end ms, text), in time order. [back]: a long word before collapsed ones shares time with them (off: only the
+     * word after does, the split a bleep must cover too, see [repairSaved]).
+     */
+    fun repair(words: List<Triple<Long, Long, String>>, back: Boolean = true): List<Triple<Long, Long, String>> {
         val s = LongArray(words.size) { words[it].first }
         val e = LongArray(words.size) { words[it].second }
         val l = IntArray(words.size) { letters(words[it].third) }
         var passes = 0
-        while (passes++ < 32 && pass(s, e, l)) { /* until nothing changes */ }
+        while (passes++ < 32 && pass(s, e, l, back)) { /* until nothing changes */ }
         return words.mapIndexed { m, w -> if (s[m] == w.first && e[m] == w.second) w else Triple(s[m], e[m], w.third) }
     }
 
@@ -90,15 +93,20 @@ object WordTimes {
             if (w.size == src.size) w.forEachIndexed { i, t -> slots += Slot(c, i, t, src[i]) }
         }
         slots.sortBy { it.word.startMs }
-        val fixed = repair(slots.map { Triple(it.word.startMs, it.word.endMs, it.text) })
+        val input = slots.map { Triple(it.word.startMs, it.word.endMs, it.text) }
+        val fixed = repair(input)
+        val fwd = repair(input, false)
         val grown = ArrayList<LongArray>()
         val newWords = HashMap<Cue, Array<TimedWord?>>()
         slots.forEachIndexed { k, sl ->
             val (s, e) = fixed[k].first to fixed[k].second
             val old = sl.word
-            if (s == old.startMs && e == old.endMs) return@forEachIndexed
+            if (s == old.startMs && e == old.endMs && fwd[k].first == s && fwd[k].second == e) return@forEachIndexed
             val oldSpan = Subtitles.bleepSpanMsOf(old) // as the old app's bleep covered it (its time and, if kept, the raw one)
-            val tw = TimedWord(s, e, min(old.rawStartMs, old.startMs), max(old.rawEndMs, old.endMs))
+            val tw = TimedWord(
+                s, e, min(old.rawStartMs, old.startMs), max(old.rawEndMs, old.endMs),
+                min(old.fwdStartMs, fwd[k].first), max(old.fwdEndMs, fwd[k].second),
+            )
             newWords.getOrPut(sl.cue) { arrayOfNulls(sl.cue.words!!.size) }[sl.at] = tw
             if (Subtitles.bleepCovers(map, oldSpan.first, oldSpan.second)) Subtitles.bleepSpanMsOf(tw).let { grown += longArrayOf(it.first, it.second) }
         }

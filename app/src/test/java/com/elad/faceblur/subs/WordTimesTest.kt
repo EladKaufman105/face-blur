@@ -1,6 +1,8 @@
 package com.elad.faceblur.subs
 
 import com.elad.faceblur.audio.VoiceDsp
+import com.elad.faceblur.edit.Subtitles
+import com.elad.faceblur.edit.TimedWord
 import com.elad.faceblur.audio.VoiceFx
 import com.elad.faceblur.gen.BleepConst
 import org.json.JSONArray
@@ -37,6 +39,8 @@ class WordTimesTest {
             val want = words(c.getJSONArray("out"))
             check(got == want) { "${c.getString("why")}: $got, want $want" }
             check(WordTimes.repair(got) == got) { "${c.getString("why")}: not stable" }
+            val wantFwd = words(c.getJSONArray("fwd"))
+            check(WordTimes.repair(words(c.getJSONArray("in")), false) == wantFwd) { "${c.getString("why")} (forward only): want $wantFwd" }
         }
     }
 
@@ -175,14 +179,31 @@ class UnbleepNeighbourTest {
     }
 
     @Test
-    fun unbleepingTheFirstWordLeavesTheSecondBleeped() {
+    fun aWordCoveredByANeighboursBleepStaysBleepedWhenTappedOff() {
         val m = loaded()
-        val w = m.cues[0].words!!
         check(m.toggleBleep(1, 0))
         check(m.toggleBleep(1, 1))
-        check(!m.toggleBleep(1, 0))
-        check(m.bleepedWords(m.cues[0]) == setOf(1)) { "${m.bleepedWords(m.cues[0])} ${m.bleeps}" }
-        check(m.bleeps.firstKey() >= w[0].endMs - 1 && m.bleeps.lastEntry().value >= 8980L) { "${m.bleeps}" }
+        // Its own tap changes nothing: the second word's bleep covers its recognized time, which was the first's too.
+        check(m.toggleBleep(1, 0)) { "still bleeped" }
+        check(m.bleepedWords(m.cues[0]) == setOf(0, 1)) { "${m.bleepedWords(m.cues[0])} ${m.bleeps}" }
+        check(m.bleeps.firstKey() == 7980L && m.bleeps.lastEntry().value >= 8980L) { "${m.bleeps}" }
+        // The second word comes off, and the first keeps all of its own bleep.
+        check(!m.toggleBleep(1, 1))
+        check(m.bleepedWords(m.cues[0]) == setOf(0)) { "${m.bleepedWords(m.cues[0])} ${m.bleeps}" }
+    }
+
+    @Test
+    fun theProbeKeepsTheForwardShareOfACollapsedWord() {
+        // A long word, a collapsed one (its audio is 7.97-8.58 s) and a long one: shared backward, the bleep still covers the forward share.
+        val c = com.elad.faceblur.edit.Cue(1, 6880, 8980, "לשם? הגדוילים לוחצים.", "", src = "he", words = listOf(
+            com.elad.faceblur.edit.TimedWord(6880, 7980), com.elad.faceblur.edit.TimedWord(7980, 7980), com.elad.faceblur.edit.TimedWord(7980, 8980)))
+        val m = model()
+        m.restore(com.elad.faceblur.edit.EditState(emptyList(), listOf(c), emptyList(), 1, 2, emptyList(), emptyList()))
+        check(m.toggleBleep(1, 1))
+        check(m.bleeps.firstKey() <= 7180L && m.bleeps.lastEntry().value >= 8550L) { "${m.bleeps}" }
+        // Cuts go by the recognizer's times, not the mended ones.
+        val (ra, rb) = Subtitles.rawSpanMs(m.cues[0], 0)
+        check(ra == 6880L && rb == 7980L) { "$ra-$rb" }
     }
 }
 
@@ -205,6 +226,13 @@ class WordTimesFuzzTest {
             val r1 = WordTimes.repair(ws)
             check(r1.size == n && WordTimes.repair(r1) == r1) { "not stable: $ws -> $r1" }
             check(r1.all { it.second >= it.first }) { "negative length: $ws" }
+            // the bleep span of every word (its time, the recognizer's, the forward-only split) holds all three
+            val f = WordTimes.repair(ws, false)
+            r1.indices.forEach { i ->
+                val tw = TimedWord(r1[i].first, r1[i].second, ws[i].first, ws[i].second, f[i].first, f[i].second)
+                val (a, b) = Subtitles.bleepSpanMsOf(tw)
+                check(a <= f[i].first && b >= f[i].second && a <= ws[i].first && b >= ws[i].second && a <= r1[i].first && b >= r1[i].second) { "the bleep span misses a split: $ws word $i" }
+            }
         }
     }
 }

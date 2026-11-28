@@ -8,7 +8,7 @@ import { fontFamily, SUB_COLORS, SUB_FONTS } from '../lib/substyle'
 import { FontAxes } from './FontAxes'
 import { AddIcon, CloseIcon, CutIcon, DeleteIcon, MergeIcon, PlayIcon } from './icons'
 import { deleteSound, listSounds, saveSound } from '../lib/projects'
-import { LANGUAGES, cueWi, isNoise, maskCue, maskWarning, mergeCues, newCueId, orphansOf, parseSrt, bleepSpan, repairWordTimes, unownedIn, splitCue, toSrt, trVisible, wordsToCues, type Cue, type SubShow, type SubStyle, type Word } from '../lib/subtitles'
+import { LANGUAGES, cueWi, isNoise, maskCue, maskWarning, mergeCues, newCueId, orphansOf, parseSrt, bleepSpan, repairWordTimes, withCovered, unownedIn, splitCue, toSrt, trVisible, wordsToCues, type Cue, type SubShow, type SubStyle, type Word } from '../lib/subtitles'
 import { SubStyleCard } from './SubStyleCard'
 import { canTranslate, guessLang, LANG_NAMES, translateAll } from '../lib/translate'
 import { MAX_SPEAKERS } from '../lib/speakers'
@@ -751,6 +751,7 @@ export function SubtitlesTab({ srtCues, onLost, onAttention, onBusy, hidden, par
             {sorted.map((c) => {
               const isOpen = openId === c.id
               const maskOn = style.maskBleeped !== false
+              const covered = withCovered(words, bleeped)
               const warn = maskOn && maskWarning(c, words, bleeped, orphans)
               const trHidden = maskOn && !!c.tr && !trVisible(c, maskCue(c, words, bleeped, orphans))
               return (
@@ -763,7 +764,7 @@ export function SubtitlesTab({ srtCues, onLost, onAttention, onBusy, hidden, par
                   {bleeping && words.length > 0 ? (
                     <div class="word-chips" dir="auto">
                       {cueWi(c).map((k) => (words[k] ? (
-                        <button class={'word' + (bleeped.has(k) ? ' on' : '')} onClick={() => {
+                        <button class={'word' + (bleeped.has(k) || covered.has(k) ? ' on' : '')} title={!bleeped.has(k) && covered.has(k) ? t('המילה מצופצפת כי הצפצוף של מילה סמוכה מכסה אותה.') : undefined} onClick={() => {
                           const n = new Set(bleeped)
                           if (n.has(k)) n.delete(k)
                           else n.add(k)
