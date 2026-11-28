@@ -108,9 +108,10 @@ class TemplateSelfieTest {
         assertEquals(DetectMode.EXTENDED, DetectMode.of(true, true, true))
         // Every frame, and never fewer.
         for (fps in listOf(5f, 24f, 29.97f, 30f, 60f, 120f)) assertEquals(1 to 1, DetectTuning.cadence(DetectMode.SELFIE, fps))
-        // The other modes' pacing is as it was.
+        // The other modes' pacing.
         assertEquals(1 to 1, DetectTuning.cadence(DetectMode.EXTENDED, 30f))
         assertEquals(2 to 3, DetectTuning.cadence(DetectMode.NORMAL, 30f))
-        assertEquals(6 to 6, DetectTuning.cadence(DetectMode.FAST, 30f))
+        // Fast is the hybrid now: its YuNet stream 15 a second (DetectModesTest has the rest).
+        assertEquals(2 to 2, DetectTuning.cadence(DetectMode.FAST, 30f))
     }
 }
