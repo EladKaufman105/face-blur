@@ -40,10 +40,12 @@ export function Exporting({ job, onBack, onNew, onEdit }: { job: ExportJob; onBa
     setStats(null)
     setHdr(false)
     // HDR in the source (read from its colours, no frames): the picture is made in standard colours, and the done screen says so.
-    const probe = new Worker(new URL('../workers/follow.worker.ts', import.meta.url), { type: 'module' })
-    probe.onmessage = (e: MessageEvent<FollowMessage>) => { if (e.data.type === 'hdr') setHdr(e.data.hdr); probe.terminate() }
-    probe.onerror = () => probe.terminate()
-    if (job.options?.format !== 'mp3') probe.postMessage({ type: 'hdr', file: job.file } satisfies FollowRequest)
+    const probe = job.options?.format === 'mp3' ? null : new Worker(new URL('../workers/follow.worker.ts', import.meta.url), { type: 'module' })
+    if (probe) {
+      probe.onmessage = (e: MessageEvent<FollowMessage>) => { if (e.data.type === 'hdr') setHdr(e.data.hdr); probe.terminate() }
+      probe.onerror = () => probe.terminate()
+      probe.postMessage({ type: 'hdr', file: job.file } satisfies FollowRequest)
+    }
     worker.onmessage = (e: MessageEvent<ExportMessage>) => {
       const m = e.data
       if (m.type === 'progress') setProgress(m.progress)
@@ -67,7 +69,7 @@ export function Exporting({ job, onBack, onNew, onEdit }: { job: ExportJob; onBa
       if (cancelled) return
       worker.postMessage(req, transfer)
     })().catch((e) => setError({ message: friendlyExport('failed', String(e?.message ?? e)), details: technical('export request', e) }))
-    return () => { cancelled = true; worker.terminate(); probe.terminate() }
+    return () => { cancelled = true; worker.terminate(); probe?.terminate() }
   }, [job])
 
   const opts = job.options ?? DEFAULT_EXPORT

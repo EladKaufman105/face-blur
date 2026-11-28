@@ -53,7 +53,7 @@ self.onmessage = async (e: MessageEvent<FollowRequest>) => {
 /** Whether the video's colours are HDR (PQ or HLG, BT.2020), from the track's colour space. */
 async function isHdr(file: File) {
   const video = await new Input({ source: new BlobSource(file), formats: ALL_FORMATS }).getPrimaryVideoTrack()
-  return !!video && isHdrColor(await video.getColorSpace().catch(() => null), await video.hasHighDynamicRange().catch(() => false))
+  return !!video && isHdrColor(await video.getColorSpace().catch(() => null))
 }
 
 /** Every frame's time, from the packets (no decoding): for a video whose faces weren't searched. */
@@ -73,7 +73,7 @@ async function times(file: File) {
   const stats = await video.computePacketStats(240).catch(() => null)
   const duration = ts.length ? ts[ts.length - 1] - ts[0] + 1 / fps : 0
   // HDR from the track's colour space (the export draws it in standard colours: the sheet and the done screen say so).
-  const hdr = isHdrColor(await video.getColorSpace().catch(() => null), await video.hasHighDynamicRange().catch(() => false))
+  const hdr = isHdrColor(await video.getColorSpace().catch(() => null))
   post({ type: 'times', times: out, fps, codec: video.codec ?? '', bitrate: stats?.averageBitrate ?? 0, duration, hdr }, [out.buffer])
 }
 

@@ -4,6 +4,7 @@ import { addEnglish } from '../i18n'
 
 addEnglish({
   'לא ניתן לשמור בדפדפן (אין מקום פנוי?). השינוי יישמר עד שהדף ייסגר.': "Couldn't save in the browser (no room left?). The change lasts until the page closes.",
+  'זיהוי האנשים נכשל, אז הרקע לא הוחלף': 'Finding the people failed, so the background wasn’t replaced',
   // Templates
   'תבנית': 'Template',
   'תבניות': 'Templates',

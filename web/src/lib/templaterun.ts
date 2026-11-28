@@ -328,8 +328,8 @@ export async function processVideo(file: File, s: TemplateSettings, report: (pha
   }
   const steadied = picture && s.stabilize > 0 ? steady(picture.motion, picture.cuts, analysis.height / analysis.width, analysis.fps, s.stabilize) : null
   if (picture && s.stabilize > 0 && !steadied) notes.push(t('הייצוב לא הופעל'))
-  // Never saved without the people background, as the app (MissingMasksException): it would leave it out without a word.
-  if (people && !picture?.masks) throw new StepError(t('הרקע של האנשים עדיין לא מוכן, ולכן הסרטון לא נשמר. זהה את האנשים או כבה את הרקע ונסה שוב.'), 'no-masks')
+  // (A people background without masks is not exported: batch.ts refuses it after saving the project, as the app's BatchRunner.)
+  if (people && !picture?.masks) notes.push(t('זיהוי האנשים נכשל, אז הרקע לא הוחלף'))
 
   // A frame of another shape follows the faces.
   const [cw, ch] = cropFraction(analysis.width, analysis.height, ASPECT_RATIO[s.aspect])
