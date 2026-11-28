@@ -119,7 +119,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var strength by mutableStateOf(0.6f)
     var padding by mutableStateOf(1.6f)
     var sensitive by mutableStateOf(false)
-    /** Fast detection (5 a second); off whenever [sensitive] is on (see [detectMode]). */
+    /** Fast detection (the hybrid: YuNet at full size + the fused pass); off whenever [sensitive] is on (see [detectMode]). */
     var fast by mutableStateOf(false)
     /** Selfie detection (BlazeFace on every frame); off whenever [sensitive] or [fast] is on (see [detectMode]). */
     var selfie by mutableStateOf(false)

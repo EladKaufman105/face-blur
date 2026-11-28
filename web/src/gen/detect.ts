@@ -37,8 +37,12 @@ export const SENSITIVITY_STEPS = 20
 export const RATE = 15
 /** The fewest a slow device goes down to. */
 export const MIN_RATE = 8
-/** Fast detection's rate: also its floor. */
+/** Fast detection's old rate (the fused pass alone): what the fused pass goes back to if Fast's YuNet stream fails. */
 export const FAST_RATE = 5
+/** Fast detection's YuNet stream: detections per second at the frame's full size (or every frame of a slower video). */
+export const HYBRID_YUNET_RATE = 15
+/** Fast detection's fused pass (RetinaFace + YuNet) beside the YuNet stream. */
+export const HYBRID_FUSED_RATE = 2.5
 
 // RetinaFace + YuNet fusion: DetectTuning.fuse, lib/fusion.ts fuse.
 /** A YuNet face overlapping a RetinaFace one more than this (IoU) is the same face. */
@@ -57,6 +61,8 @@ export const FUSE_NMS = 0.4
 export const RF_THRESHOLD = 0.35
 /** YuNet's score threshold. */
 export const YUNET_THRESHOLD = 0.4
+/** Fast detection's YuNet stream's score threshold (lower than YUNET_THRESHOLD: a missed face is worse than a stray box). */
+export const HYBRID_YUNET_THRESHOLD = 0.3
 /** YuNet's own NMS IoU. */
 export const YUNET_NMS = 0.3
 /** A face this sure counts as strong evidence by itself: no crop re-check, no "check the faces" flag. */

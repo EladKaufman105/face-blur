@@ -27,6 +27,9 @@ class FaceDetector(retinaPath: String, private val yunetPath: String, gpu: GpuFa
     // YuNet at the lower pool threshold, for a sensitivity above 0 (made only then).
     private var yunetPool: FaceDetectorYN? = null
     private var yunetPoolSize = Size(0.0, 0.0)
+    // Fast detection's YuNet stream: YuNet at the frame's full size, from its own lower threshold (made only then).
+    private var yunetStream: FaceDetectorYN? = null
+    private var yunetStreamSize = Size(0.0, 0.0)
     private val faces = Mat()
     private val row = FloatArray(15)
     private val crop = Mat()
@@ -42,6 +45,9 @@ class FaceDetector(retinaPath: String, private val yunetPath: String, gpu: GpuFa
     var lastGpuCallUs = 0L
         private set
     var lastYunetUs = 0L
+        private set
+    /** The last [detectStream] call's time, in microseconds. */
+    var lastStreamUs = 0L
         private set
     var lastCropUs = 0L
         private set
@@ -126,8 +132,22 @@ class FaceDetector(retinaPath: String, private val yunetPath: String, gpu: GpuFa
         return kept
     }
 
-    private fun runYunet(bgr: Mat, fw: Int, fh: Int, pool: Boolean = false): List<Det> {
-        val s = minOf(1f, YUNET_SIDE.toFloat() / max(fw, fh))
+    /**
+     * Fast detection's YuNet stream: YuNet at [bgr]'s own size (no scaling: a face the frame has at 20 px is
+     * 20 px to the model), from [DetectTuning.HYBRID_YUNET_THRESHOLD], as the tracker's detections
+     * ([DetectTuning.streamDets]: scores on its scale, no crop re-check). The net's input size is the
+     * frame's (OpenCV pads it to a multiple of 32 itself, as it does for any size); it is made again only
+     * when the size changes. A failure throws: the analysis fails rather than going on without the stream.
+     */
+    fun detectStream(bgr: Mat): List<Det> {
+        val t0 = System.nanoTime()
+        val out = DetectTuning.streamDets(runYunet(bgr, bgr.cols(), bgr.rows(), stream = true))
+        lastStreamUs = (System.nanoTime() - t0) / 1000
+        return out
+    }
+
+    private fun runYunet(bgr: Mat, fw: Int, fh: Int, pool: Boolean = false, stream: Boolean = false): List<Det> {
+        val s = if (stream) 1f else minOf(1f, YUNET_SIDE.toFloat() / max(fw, fh))
         val w = max(16, (fw * s).toInt())
         val h = max(16, (fh * s).toInt())
         val input = if (s < 1f) {
@@ -135,7 +155,13 @@ class FaceDetector(retinaPath: String, private val yunetPath: String, gpu: GpuFa
             yunetInput
         } else bgr
         val size = Size(w.toDouble(), h.toDouble())
-        val net = if (pool) {
+        val net = if (stream) {
+            // topK above the model's anchors (33,600 at 1280 x 1280, the most a frame has here): nothing is cut before the NMS.
+            yunetStream?.takeIf { yunetStreamSize == size } ?: FaceDetectorYN.create(yunetPath, "", size, DetectTuning.HYBRID_YUNET_THRESHOLD, DetectConst.YUNET_NMS, STREAM_TOP_K).also {
+                yunetStream = it
+                yunetStreamSize = size
+            }
+        } else if (pool) {
             // topK above the model's anchors (8,400 at 640 x 640): nothing is cut before the NMS (see [yunetDefault]).
             yunetPool?.takeIf { yunetPoolSize == size } ?: FaceDetectorYN.create(yunetPath, "", size, DetectTuning.POOL_YUNET, DetectConst.YUNET_NMS, POOL_TOP_K).also {
                 yunetPool = it
@@ -204,6 +230,7 @@ class FaceDetector(retinaPath: String, private val yunetPath: String, gpu: GpuFa
         yunetInput.release()
         yunet = null
         yunetPool = null
+        yunetStream = null
     }
 
     companion object {
@@ -216,5 +243,7 @@ class FaceDetector(retinaPath: String, private val yunetPath: String, gpu: GpuFa
         private const val YUNET_SIDE = DetectConst.YUNET_SIDE
         private const val YUNET_THRESHOLD = DetectConst.YUNET_THRESHOLD
         private const val POOL_TOP_K = 20000
+        /** Over the anchors of a 1280 x 1280 frame (160 x 160 + 80 x 80 + 40 x 40 = 33,600): the stream's NMS sees every candidate. */
+        private const val STREAM_TOP_K = 40000
     }
 }
