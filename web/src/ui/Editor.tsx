@@ -939,6 +939,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       // Nothing changes in the blurs (no undo step); the flags still follow, so a weaker run never hides a notice.
       if (!same) setTracks(cur)
       setAn(nextAn)
+      // The raised flags go into every undo and redo step too (as on Android, which keeps them): no undo brings back weaker ones.
+      if (mode === 'add') for (const st of [...past.current, ...future.current]) st.an = { ...st.an, ...mergeFlags(st.an, fresh, 'add') }
       setDetectInfo(info)
       setNotice(t('לא נמצאו פנים נוספים'))
       return

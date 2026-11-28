@@ -70,21 +70,25 @@ export function mergeRerun(existing: Track[], off: ReadonlySet<number>, found: T
       from.set(tr.id, f.id)
       continue
     }
-    let run: number[] = []
+    let run: number[] = [], runOff = false
     const flush = () => {
       if (!run.length) return
       const first = run[0], n = run.length
       const tr: Track = { ...f, id: id++, first, boxes: f.boxes.slice((first - f.first) * 4, (first - f.first + n) * 4), best: Math.min(first + n - 1, Math.max(first, f.best)) }
       added.push(tr)
       from.set(tr.id, f.id)
-      if (nearestIsOff(same, off, first, first + n - 1)) newOff.add(tr.id)
+      if (runOff) newOff.add(tr.id)
       run = []
     }
     for (let i = f.first; i <= lastOf(f); i++) {
       const fb = shownBox(f, i)!
       const fbRaw = { ...fb, w: f.boxes[(i - f.first) * 4 + 2], h: f.boxes[(i - f.first) * 4 + 3] }
-      if (same.some((k) => { const b = shownBox(k, i); return !!b && iou(b, fbRaw) > SAME_FACE_IOU })) flush()
-      else run.push(i)
+      const onFace = (k: Track) => { const b = shownBox(k, i); return !!b && iou(b, fbRaw) > SAME_FACE_IOU }
+      const offHere = nearestIsOff(same, off, i, i)
+      if (same.some((k) => !off.has(k.id) && onFace(k)) || (offHere && same.some(onFace))) { flush(); continue }
+      if (run.length && (offHere !== runOff || i !== run[run.length - 1] + 1)) flush()
+      runOff = offHere
+      run.push(i)
     }
     flush()
   }

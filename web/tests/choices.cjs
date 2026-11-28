@@ -10,6 +10,8 @@ const script = `
 const C = await import('./src/lib/choicestore.ts')
 const G = await import('./src/gen/choices.ts')
 const R = await import('./src/lib/rerun.ts')
+const S = await import('./src/lib/sensitivity.ts')
+const FU = await import('./src/lib/fusion.ts')
 const fail = (m) => { console.log(JSON.stringify({ fail: m })); process.exit(0) }
 
 // ---- the registry
@@ -148,6 +150,48 @@ for (let i = 0; i < 400; i++) {
     const rr = R.mergeRerun([ex], new Set(), [fd], 'add')
     const c = covered(rr.tracks)
     for (let k = fd.first; k < fd.first + fd.boxes.length / 4; k++) if (!c.has(k)) fail('a found frame is unblurred ' + i)
+  }
+  // Per frame: an OFF blur's box does not cover an ON blur's drifted frames, and on/off follows the nearest blur frame by frame.
+  const FACE = [0.5, 0.5, 0.2, 0.2], FAR = [0.1, 0.1, 0.05, 0.05]
+  const tb = (id, a, b, fn, extra = {}) => {
+    const n = b - a + 1, boxes = new Float32Array(n * 4)
+    for (let k = 0; k < n; k++) boxes.set(fn(a + k), k * 4)
+    return { id, first: a, boxes, best: a, ...extra }
+  }
+  const runsOf = (r) => r.added.map((t) => [t.first, t.first + t.boxes.length / 4 - 1, r.off.has(t.id)]).sort((x, y) => x[0] - y[0])
+  {
+    const m = tb(1, 0, 19, (i) => (i < 12 ? FACE : FAR)), k = tb(2, 12, 19, () => FACE, { edited: true })
+    const r = R.mergeRerun([m, k], new Set([2]), [tb(0, 0, 19, () => FACE)], 'add')
+    if (JSON.stringify(runsOf(r)) !== '[[12,19,false]]') fail('case 1: ' + JSON.stringify(runsOf(r)))
+    const k2 = tb(1, 0, 3, (i) => (i < 2 ? FACE : FAR), { edited: true }), m2 = tb(2, 100, 150, () => FACE)
+    const r2 = R.mergeRerun([k2, m2], new Set([1]), [tb(0, 0, 150, () => FACE)], 'add')
+    if (JSON.stringify(runsOf(r2)) !== '[[2,51,true],[52,99,false]]') fail('case 2: ' + JSON.stringify(runsOf(r2)))
+  }
+  // Random: several matching blurs, mixed on and off, with drift; every found frame is covered by an ON blur's box on the face, or the
+  // nearest matching blur is OFF and an OFF blur covers it.
+  for (let i = 0; i < 600; i++) {
+    const ex = [], offs = new Set()
+    const cnt = 2 + Math.floor(rnd() * 3)
+    for (let j = 0; j < cnt; j++) {
+      const a = Math.floor(rnd() * 120), b = a + 2 + Math.floor(rnd() * 48), d0 = a + Math.floor(rnd() * (b - a + 3)), d1 = d0 + Math.floor(rnd() * 30)
+      ex.push(tb(j, a, b, (k) => (k >= d0 && k <= d1 ? FAR : FACE), rnd() < 0.5 ? { edited: true } : {}))
+      if (rnd() < 0.33) offs.add(j)
+    }
+    const fa = Math.floor(rnd() * 100), fd = tb(0, fa, fa + 5 + Math.floor(rnd() * 115), () => FACE)
+    const matching = ex.filter((t) => S.sameFace(t, fd))
+    if (!matching.length) continue
+    const r = R.mergeRerun(ex, offs, [fd], 'add')
+    const lastOf = (t) => t.first + t.boxes.length / 4 - 1
+    const over = (t, k) => { if (k < t.first || k > lastOf(t)) return false; const q = (k - t.first) * 4; return FU.iou({ cx: t.boxes[q], cy: t.boxes[q + 1], w: t.boxes[q + 2], h: t.boxes[q + 3] }, { cx: FACE[0], cy: FACE[1], w: FACE[2], h: FACE[3] }) > S.SAME_FACE_IOU }
+    for (let k = fd.first; k <= lastOf(fd); k++) {
+      const gap = (t) => (lastOf(t) < k ? k - lastOf(t) : t.first > k ? t.first - k : 0)
+      const best = Math.min(...matching.map(gap))
+      const nearestOff = matching.filter((t) => gap(t) === best).every((t) => offs.has(t.id))
+      const isOff = (t) => r.off.has(t.id)
+      const ok = r.tracks.some((t) => !isOff(t) && (matching.includes(t) || r.added.includes(t)) && over(t, k)) ||
+        (nearestOff && r.tracks.some((t) => isOff(t) && (matching.includes(t) || r.added.includes(t)) && over(t, k)))
+      if (!ok) fail('mixed blurs: found frame ' + k + ' uncovered, round ' + i)
+    }
   }
   // before and after
   const r3 = R.mergeRerun([track(0, 10, 11, 0.3, 0.3)], new Set(), [track(0, 0, 40, 0.3, 0.3)], 'add')

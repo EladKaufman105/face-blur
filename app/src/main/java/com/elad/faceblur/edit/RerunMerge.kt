@@ -70,17 +70,22 @@ object RerunMerge {
             // (IoU over SAME_FACE_IOU: the box it really shows, a blur that drifted off the face covers nothing there); every other
             // frame comes in as a new automatic blur (one per run of frames), turned off only if the nearest matching blur in time is.
             var run: TreeMap<Int, Box>? = null
+            var runOff = false
             var prev = Int.MIN_VALUE
             fun close() {
                 val r = run ?: return
-                if (nearestIsOff(same, r.firstKey(), r.lastKey())) addOff += add.size
+                if (runOff) addOff += add.size
                 add += r
                 run = null
             }
             for ((k, b) in f) {
-                if (same.any { m -> m.shown[k]?.let { Geometry.iou(it, b) > DetectTuning.SAME_FACE_IOU } == true }) { close(); continue }
-                if (run != null && k != prev + 1) close()
+                fun onFace(m: Existing) = m.shown[k]?.let { Geometry.iou(it, b) > DetectTuning.SAME_FACE_IOU } == true
+                val offHere = nearestIsOff(same, k, k)
+                // Covered: an ON matching blur is on the face here, or the nearest one is OFF and any matching blur is.
+                if (same.any { !it.off && onFace(it) } || (offHere && same.any { onFace(it) })) { close(); continue }
+                if (run != null && (offHere != runOff || k != prev + 1)) close()
                 if (run == null) run = TreeMap()
+                runOff = offHere
                 run!![k] = b
                 prev = k
             }

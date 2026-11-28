@@ -267,6 +267,59 @@ class RerunMergeTest {
         }
     }
 
+    private val faceBox = Box(0.5f, 0.5f, 0.2f, 0.2f)
+    private val farBox = Box(0.1f, 0.1f, 0.05f, 0.05f)
+    private fun boxes(a: Int, b: Int, box: (Int) -> Box) = TreeMap<Int, Box>().apply { for (f in a..b) put(f, box(f)) }
+    private fun runs(p: RerunMerge.Plan) = p.add.mapIndexed { i, r -> Triple(r.firstKey(), r.lastKey(), i in p.addOff) }
+
+    @Test
+    fun anOnBlurThatDriftedOffTheFaceIsNotCoveredByAnOffBlursBox() {
+        // ON blur 0-19 on the face until 11, drifted 12-19; an OFF blur 12-19 is on the face. Found 0-19: 12-19 come in ON.
+        val m = RerunMerge.Existing(1, false, boxes(0, 19) { if (it < 12) faceBox else farBox }, false)
+        val k = RerunMerge.Existing(2, true, boxes(12, 19) { faceBox }, true)
+        val p = RerunMerge.plan(listOf(m, k), listOf(boxes(0, 19) { faceBox }), RerunMode.ADD)
+        assertEquals(listOf(Triple(12, 19, false)), runs(p))
+    }
+
+    @Test
+    fun theOnOffStateIsDecidedPerFrameByTheNearestMatchingBlur() {
+        // OFF blur 0-3 (drifted 2-3), ON blur 100-150; found 0-150: the frames nearer the ON blur come in ON.
+        val k = RerunMerge.Existing(1, true, boxes(0, 3) { if (it < 2) faceBox else farBox }, true)
+        val m = RerunMerge.Existing(2, false, boxes(100, 150) { faceBox }, false)
+        val p = RerunMerge.plan(listOf(k, m), listOf(boxes(0, 150) { faceBox }), RerunMode.ADD)
+        assertEquals(listOf(Triple(2, 51, true), Triple(52, 99, false)), runs(p))
+    }
+
+    @Test
+    fun addCoversEveryFoundFrameWithSeveralMixedDriftingBlurs() {
+        val r = Random(5)
+        repeat(600) { round ->
+            val ex = List(r.nextInt(2, 5)) { i ->
+                val a = r.nextInt(0, 120)
+                val b = a + r.nextInt(2, 50)
+                val d0 = r.nextInt(a, b + 3)
+                val d1 = d0 + r.nextInt(0, 30)
+                RerunMerge.Existing(i, r.nextBoolean(), boxes(a, b) { if (it in d0..d1) farBox else faceBox }, r.nextInt(3) == 0)
+            }
+            val fa = r.nextInt(0, 100)
+            val found = boxes(fa, fa + r.nextInt(5, 120)) { faceBox }
+            val same = ex.filter { com.elad.faceblur.analysis.DetectTuning.sameFace(it.shown, found) }
+            if (same.isEmpty()) return@repeat
+            val p = RerunMerge.plan(ex, listOf(found), RerunMode.ADD)
+            fun over(m: RerunMerge.Existing, k: Int) = m.shown[k]?.let { com.elad.faceblur.analysis.Geometry.iou(it, faceBox) > com.elad.faceblur.analysis.DetectTuning.SAME_FACE_IOU } == true
+            for (k in found.keys) {
+                fun gap(m: RerunMerge.Existing) = if (m.shown.lastKey() < k) k - m.shown.lastKey() else if (m.shown.firstKey() > k) m.shown.firstKey() - k else 0
+                val best = same.minOf { gap(it) }
+                val nearestOff = same.filter { gap(it) == best }.all { it.off }
+                val inAddedOn = p.add.withIndex().any { (i, a) -> k in a && i !in p.addOff }
+                val inAddedOff = p.add.withIndex().any { (i, a) -> k in a && i in p.addOff }
+                val ok = same.any { !it.off && over(it, k) } || inAddedOn ||
+                    (nearestOff && (same.any { it.off && over(it, k) } || inAddedOff))
+                assertTrue("round $round frame $k", ok)
+            }
+        }
+    }
+
     @Test
     fun aBlurMovedByHandAndFollowedAgainStaysEditedSoReplaceKeepsIt() {
         val m = model(path(0, 49, 0.2f, 0.3f), path(0, 49, 0.6f, 0.6f))
