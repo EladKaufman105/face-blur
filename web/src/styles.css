@@ -1202,3 +1202,8 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 /* the keyboard: the sheet is full, the groups and the transport are gone, the timeline is mini, the video keeps its 72 */
 .editor.tsheet.ts-kb .ts-groups, .editor.tsheet.ts-kb .transport { display: none; }
 .editor.tsheet.ts-kb > .side > .panel { visibility: visible; }
+/* The detection notice's pill does not fit a 72 px video: with the keyboard up it is one small mark (its text stays for screen readers; the full pill is back when the keyboard goes). */
+.editor.tsheet.ts-kb .detect-pills { top: 3px !important; left: 3px !important; right: auto !important; display: block !important; }
+.editor.tsheet.ts-kb .detect-pills > div { font-size: 0 !important; line-height: 1 !important; padding: 2px 6px !important; border-radius: 9px !important; width: fit-content; }
+.editor.tsheet.ts-kb .detect-pills > div::before { content: "\26A0"; font-size: 11px; }
+.editor.tsheet.ts-kb .detect-pills > div:nth-child(n+2) { display: none !important; }

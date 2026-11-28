@@ -108,7 +108,7 @@ export function nearest(l: SheetLayout, h: number): SheetSnap {
 export const densityOf = (s: SheetSnap): Density => (s === 'peek' ? 'full' : s === 'half' ? 'compact' : 'mini')
 
 /** For the screenshots only (`?sheet=1&demo=1`): a video with no detected faces gets these blurs, placed over the synthetic clip's cartoon faces, so the timeline and the Privacy tab have something to show. */
-const DEMO = (() => { try { return ON && new URLSearchParams(location.search).get('demo') === '1' } catch { return false } })()
+const DEMO = (() => { try { return new URLSearchParams(location.search).get('demo') === '1' } catch { return false } })()
 export const sheetDemo = () => DEMO
 
 export function demoTracks(times: Float64Array): Track[] {

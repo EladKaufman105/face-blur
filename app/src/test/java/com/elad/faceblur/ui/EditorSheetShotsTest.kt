@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -85,7 +87,7 @@ class EditorSheetShotsTest {
 
     @After fun reset() { I18n.lang = Lang.HE }
 
-    private class Shot(val hebrew: Boolean, val state: SheetState, val group: ToolGroup, val keyboard: Boolean, val alert: Boolean, val heightDp: Int)
+    private class Shot(val hebrew: Boolean, val state: SheetState, val group: ToolGroup, val keyboard: Boolean, val alert: Boolean, val heightDp: Int, val old: Boolean = false)
 
     // The content is set once per test (the rule allows it only once); each shot changes what it shows.
     private var shot by mutableStateOf(Shot(true, SheetState(SheetSnap.PEEK), ToolGroup.PRIVACY, false, false, 800))
@@ -118,6 +120,25 @@ class EditorSheetShotsTest {
         assertTrue("$tag: the timeline reaches the sheet", tlBottom <= sheetTop + 0.5f)
         if (snap != SheetSnap.PEEK || keyboard) assertTrue("$tag: the video is $video dp", video >= (if (keyboard) 72f else vmin) - 1f)
     }
+
+    /** Today's phone layout (a mock built from the same pieces: video above, transport, a thin scrubber, the panel up to 372 dp in the timeline's place, the group bar at the foot). */
+    private fun shootOld(name: String, hebrew: Boolean, group: ToolGroup?, keyboard: Boolean = false, alert: Boolean = false, heightDp: Int = 800) {
+        show(Shot(hebrew, SheetState(SheetSnap.PEEK), group ?: ToolGroup.PRIVACY, keyboard, alert, heightDp, old = true).also { oldGroupOpen = group != null })
+        val tag = "before-$name-${if (hebrew) "he" else "en"}-360x$heightDp"
+        rule.onRoot().captureRoboImage(File(out, "$tag.png").path)
+        fun h(t: String) = rule.onNodeWithTag(t).getBoundsInRoot().let { it.bottom.value - it.top.value }
+        val csv = File(out, "heights-before.csv")
+        if (!csv.exists()) csv.writeText("state,lang,height_dp,video,timeline_or_scrubber,panel,timeline_visible\n")
+        csv.appendText("$name,${if (hebrew) "he" else "en"},$heightDp,${h("old.video")},${h("old.tl")},${if (group != null) h("old.panel") else 0f},${group == null}\n")
+    }
+    private var oldGroupOpen by mutableStateOf(false)
+
+    @Test fun beforePeekNoPanel() { for (he in listOf(true, false)) shootOld("1-peek", he, null) }
+    @Test fun beforePrivacy() { for (he in listOf(true, false)) shootOld("2-half-privacy", he, ToolGroup.PRIVACY) }
+    @Test fun beforeSubtitles() { for (he in listOf(true, false)) shootOld("3-half-subtitles", he, ToolGroup.SUBTITLES) }
+    @Test fun beforeSound() { for (he in listOf(true, false)) shootOld("4-half-sound", he, ToolGroup.SOUND) }
+    @Test fun beforeKeyboard() { for (he in listOf(true, false)) shootOld("6-keyboard-subtitle", he, ToolGroup.SUBTITLES, keyboard = true) }
+    @Test fun beforeAlert() { for (he in listOf(true, false)) shootOld("8-alert-half", he, ToolGroup.SOUND, alert = true) }
 
     @Test fun peek() { for (he in listOf(true, false)) shoot("1-peek", he, SheetSnap.PEEK) }
     @Test fun halfPrivacy() { for (he in listOf(true, false)) shoot("2-half-privacy", he, SheetSnap.HALF, ToolGroup.PRIVACY) }
@@ -156,6 +177,7 @@ class EditorSheetShotsTest {
         val dir = if (hebrew) LayoutDirection.Rtl else LayoutDirection.Ltr
         EditorTheme {
             CompositionLocalProvider(LocalLayoutDirection provides dir) {
+                if (shot.old) { OldHarness(shot); return@CompositionLocalProvider }
                 Column(Modifier.size(360.dp, heightDp.dp).background(Color.Black)) {
                     // The status bar and the navigation bar (about 48 dp together), and the keyboard when it is up.
                     Box(Modifier.fillMaxWidth().height(24.dp).background(Color(0xFF05060F)))
@@ -176,6 +198,30 @@ class EditorSheetShotsTest {
                     Box(Modifier.fillMaxWidth().height(24.dp).background(Color(0xFF05060F)))
                 }
             }
+        }
+    }
+
+    @Composable
+    private fun OldHarness(shot: Shot) {
+        val group = shot.group
+        Column(Modifier.size(360.dp, shot.heightDp.dp).background(Color.Black)) {
+            Box(Modifier.fillMaxWidth().height(24.dp).background(Color(0xFF05060F)))
+            Column(Modifier.weight(1f).fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
+                MockTopBar()
+                Box(Modifier.weight(1f).fillMaxWidth().testTag("old.video")) {
+                    MockVideo(Modifier.fillMaxSize())
+                    if (shot.alert) Box(Modifier.align(Alignment.BottomCenter)) { MockAlert() }
+                }
+                MockTransport()
+                if (!oldGroupOpen) Box(Modifier.fillMaxWidth().height(190.dp).testTag("old.tl")) { MockTimeline(TlDensity.FULL, group) }
+                else {
+                    Box(Modifier.fillMaxWidth().height(36.dp).testTag("old.tl").padding(horizontal = Space.L), contentAlignment = Alignment.Center) { Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(Color.Gray)) }
+                    Box(Modifier.fillMaxWidth().heightIn(max = 372.dp + 56.dp).testTag("old.panel")) { MockPanel(group) }
+                }
+                SheetGroupRow(if (oldGroupOpen) group else null, setOf(ToolGroup.SUBTITLES, ToolGroup.PRIVACY)) { }
+            }
+            if (shot.keyboard) Box(Modifier.fillMaxWidth().height(300.dp).background(Color(0xFF2A2C3C)), contentAlignment = Alignment.Center) { Text("keyboard", color = Color.LightGray) }
+            Box(Modifier.fillMaxWidth().height(24.dp).background(Color(0xFF05060F)))
         }
     }
 
