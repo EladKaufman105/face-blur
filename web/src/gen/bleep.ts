@@ -11,3 +11,17 @@ export const BLEEP_MIN_LEVEL = 0.02
 export const BLEEP_MAX_LEVEL = 0.32
 /** The beep when the speech's loudness is not known (the app before the sound is decoded). */
 export const BLEEP_FALLBACK_LEVEL = 0.16
+/** Seconds either side of a bleeped stretch that are bleeped too (the recognizer's word times are rarely exact, and the end of a word is its quietest part): when in doubt the beep covers more of the speech, never less. */
+export const BLEEP_PAD_S = 0.04
+
+// Recognized word times that collapsed (see WordTimes.kt, repairWordTimes in lib/subtitles.ts, shared/vectors/words/repair.json): the recognizer sometimes gives a word no length (start = end) and the word after it the time of both, so a bleep over the first one would be empty.
+/** A word shorter than this is collapsed, whatever its length in letters. */
+export const WORD_SHORT_FLOOR_MS = 60
+/** A word is collapsed when it is shorter than this per letter (or than WORD_SHORT_FLOOR_MS). */
+export const WORD_SHORT_MS_PER_LETTER = 30
+/** Collapsed words (and the next word, when they run into it) get at least this per letter, shared by letters. */
+export const WORD_NEED_MS_PER_LETTER = 40
+/** A word longer than this per letter has taken the time of the collapsed word after it: they share their time by letters, backward as well. */
+export const WORD_LONG_MS_PER_LETTER = 250
+/** The next word is joined to collapsed words only when it starts within this long of their end. */
+export const WORD_JOIN_GAP_MS = 300

@@ -57,6 +57,8 @@ case "${1:?shard}" in
     node tests/devdiag.cjs   # 1
     # The bleep's loudness follows the speech it replaces (the app's BleepLevelTest checks the same vectors): a quiet word a quiet beep, a loud one a louder beep under the cap, nothing clips (pure, no browser).
     node tests/bleep.cjs   # 1
+    # Collapsed word times (a word with no length) are mended and a bleep over one covers the word and a pad past it (the app's WordTimesTest checks the same vectors; pure, no browser).
+    node tests/wordtimes.cjs   # 1
     node tests/cutsrt.cjs   # 1
     # The mask check warns on under 3% of small edits that keep the bleeped word hidden.
     node tests/warnrate.cjs   # 1

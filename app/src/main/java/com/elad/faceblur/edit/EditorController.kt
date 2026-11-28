@@ -1031,7 +1031,7 @@ class EditorController(
             val ws = Subtitles.words(c.srcText)
             ws.forEachIndexed { i, w ->
                 if (SilenceFinder.isFiller(w)) {
-                    val (a, b) = Subtitles.wordSpanMs(c, i)
+                    val (a, b) = Subtitles.rawSpanMs(c, i)
                     if (b > a) ranges += longArrayOf(a, b)
                 }
             }
@@ -1367,8 +1367,11 @@ class EditorController(
 
     /** Bleeps spoken word [i] of subtitle [id] or puts it back. */
     fun toggleBleep(id: Int, i: Int) {
+        val was = model.cue(id)?.let { i in model.bleepedWords(it) } == true
         val on = model.toggleBleep(id, i)
         sync()
+        // Tapped off, but a neighbour's bleep covers the word: it stays bleeped.
+        if (was && on) { notice = t("המילה מצופצפת כי הצפצוף של מילה סמוכה מכסה אותה."); return }
         if (on && audio.voice == VoiceFx.NONE && model.bleeps.size == 1) notice = t("המילה תצפצף בייצוא. אפשר לשמוע בנגן.")
     }
 

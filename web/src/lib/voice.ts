@@ -2,7 +2,7 @@
 // keeps the timing (WSOLA time-stretch, then resampling), ring modulation for the robot and
 // disguise voices, and words replaced by a 1 kHz beep (or silence) with short fades. The beep is
 // as loud as the speech it replaces (bleepLevel), never louder than BLEEP_MAX_LEVEL.
-import { BLEEP_MAX_LEVEL, BLEEP_MIN_LEVEL, BLEEP_SPEECH_GAIN, BLEEP_WINDOW_S } from '../gen/bleep.ts'
+import { BLEEP_MAX_LEVEL, BLEEP_MIN_LEVEL, BLEEP_PAD_S, BLEEP_SPEECH_GAIN, BLEEP_WINDOW_S } from '../gen/bleep.ts'
 
 export type VoiceFx = 'none' | 'deep' | 'high' | 'robot' | 'disguise' | 'mute'
 
@@ -109,7 +109,8 @@ export function processVoice(x: Float32Array, rate: number, fx: VoiceFx, bleeps:
   // How loud each beep is: from the speech it replaces (the sound as it came, measured before any bleep is written).
   const levels = tone ? bleeps.map((b) => bleepLevel(speechRms(x, rate, b))) : []
   for (let k = 0; k < bleeps.length; k++) {
-    const b = bleeps[k]
+    // The beep reaches BLEEP_PAD_S past the words (their times are rarely exact), never less than the word.
+    const b = { start: bleeps[k].start - BLEEP_PAD_S, end: bleeps[k].end + BLEEP_PAD_S }
     const i0 = Math.max(0, Math.floor((b.start - FADE) * rate))
     const i1 = Math.min(y.length, Math.ceil((b.end + FADE) * rate))
     for (let i = i0; i < i1; i++) {
