@@ -445,6 +445,11 @@ object ProjectStore {
         val trs = e.cues.filter { it.trm != null }
         o.writeInt(trs.size)
         for (c in trs) { o.writeInt(c.id); o.str(c.trm!!) }
+        // Automatic blurs the user changed (by id): a re-run of detection never takes these away. Trailing data, after everything
+        // version 5 has: an older app stops reading before it and ignores it (and loses the list if it saves the project again); a file without it reads as no blur edited.
+        val edited = e.tracks.filter { it.edited }
+        o.writeInt(edited.size)
+        for (t in edited) o.writeInt(t.id)
         // The recognizer's times of words that were mended, per subtitle. This is the file's trailer: a future EDITS_VERSION 6 must put
         // its fields after it (readEdits reads it last, and stops quietly where a file ends before it).
         val mended = e.cues.filter { c -> c.words?.any { it.rawStartMs != it.startMs || it.rawEndMs != it.endMs || it.fwdStartMs != it.startMs || it.fwdEndMs != it.endMs } == true }
@@ -487,6 +492,16 @@ object ProjectStore {
             val trs = HashMap<Int, String>()
             repeat(i.readInt()) { val id = i.readInt(); trs[id] = i.str() }
             for (c in cues) c.trm = trs[c.id]
+        }
+        if (version >= 5) {
+            val edited = HashSet<Int>()
+            try {
+                repeat(i.readInt()) { edited += i.readInt() }
+            } catch (e: java.io.EOFException) {
+                // A file from before the list: no blur edited.
+                edited.clear()
+            }
+            for (t in tracks) t.edited = t.id in edited
         }
         // The recognizer's times of words that were mended (a trailer: older versions stop before it, files without it have none).
         runCatching {

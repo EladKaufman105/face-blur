@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# The web app's tests. Usage: ci/web-tests.sh <unit|1-7|subs>.
+# The web app's tests. Usage: ci/web-tests.sh <unit|1-8|subs>.
 #   unit  the pure tests (no browser, no server, no media; a few seconds): run them first, so a failure shows fast.
-#   1-7   the Chromium tests, in shards that take about the same time each (seconds measured on CI, in brackets;
+#   1-8   the Chromium tests, in shards that take about the same time each (seconds measured on CI, in brackets;
 #         [~n] estimated from a local run). They need the built web/dist served at http://localhost:4173
 #         (vite preview) and the test-media clips in /tmp/samples.
 #   subs  the subtitles (Whisper and ivrit.ai's models, downloaded): its own job.
@@ -51,6 +51,8 @@ case "${1:?shard}" in
     node tests/fusion.cjs   # 1
     # Selfie detection's pure parts: BlazeFace's anchors, decoding, weighted NMS and letterbox against MediaPipe's own results (the Android app's BlazeFaceTest checks the same fixture), the sensitivity's threshold (0.5 at 0 exactly, 0.3 at 1), the choice of mode (pure, no browser).
     node tests/blazeface.cjs   # 1
+    # The remembered choices (what may be remembered, the settings list) and the merge of a second detection into the blurs ("Run detection again": Add never fewer, Replace keeps manual and edited blurs, the flags never weaker with Add) (pure, no browser).
+    node tests/choices.cjs   # 1
     # The device report's pure parts and the rules that use the cores: how many CPU detectors run side by side (cores, memory, phones; never fewer than before), a software WebGPU adapter never used, the runtime's node placement read as counts, the pace not counting a detection that compiled shaders (pure, no browser).
     node tests/devdiag.cjs   # 1
     # The bleep's loudness follows the speech it replaces (the app's BleepLevelTest checks the same vectors): a quiet word a quiet beep, a loud one a louder beep under the cap, nothing clips (pure, no browser).
@@ -64,7 +66,7 @@ case "${1:?shard}" in
     # Cutting and masking share one alignment of tokens to words (seeded random cuts, bleeps and text edits).
     node tests/cutfuzz.cjs   # 1
     ;;
-  1) # about 187 s
+  1) # about 190 s
     # Face detection with YuNet: RetinaFace + YuNet at 960 px (in the detector workers, and as one detector with YuNet in its own worker) finds no fewer faces than the old web detector (RetinaFace alone, 640 px) on the same frames of the stress clip and the classroom.
     t detect.cjs "$U" $R/detect 1.5 $S/stress_cuts.mp4 $S/classroom.mp4   # 73
     # Templates (a built-in look applied, edited and restored, copied and deleted) and two videos
@@ -187,6 +189,10 @@ case "${1:?shard}" in
     # clip; "blur and save straight" stopping at the check screen; the mode kept in a template (older versions read normal); a sensitivity
     # finding extra detections and no fewer faces (classroom).
     t selfie.cjs "$U" $S/headpose.mp4 $S/portrait_rot90.mp4 $S/classroom.mp4 $R/selfie   # ~60 (measured locally)
+    ;;
+  8) # about 150 s
+    # Run detection again: the sheet, the question (Add / Replace, Remember my choice), Add and Replace each one undo step, no question once remembered, Settings > Remembered choices (Clear, Clear all, the empty state, in English), Stop leaving the blurs as they were, a Fast run's notice kept by Add.
+    t rerun.cjs "$U" $S/walk.mp4 $R/rerun   # ~150
     ;;
   subs) # Whisper's model downloads from Hugging Face: its own job, only when subtitle code changes. The small one (whisper-base, 77 MB on the CPU) is forced: the phone path, and quick. The page is isolated here (threads), as on the site.
     t subs.cjs "http://localhost:4173/?backend=wasm&subsmodel=base" $S/speech_en.mp4 $R/subs   # 60
