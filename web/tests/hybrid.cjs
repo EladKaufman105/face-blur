@@ -38,6 +38,7 @@ if (H.fusedRate(true) !== 2.5 || H.fusedRate(false) !== 5) fail('fusedRate')
 // A stream whose real rate is under the old Fast's 5 a second sends the fused pass back to 5 (never weaker than the old Fast); at 5 or more it stays at 2.5.
 if (H.fusedRate(true, 4.9) !== 5 || H.fusedRate(true, 5) !== 2.5 || H.fusedRate(true, 15) !== 2.5 || H.fusedRate(false, 15) !== 5) fail('fusedRate follows the real rate of the stream')
 // With the stride: 30 fps, a stride of 7 is 4.3 a second, a stride of 6 is 5.
+if (H.fusedRate(true, 4, 4) !== 2.5 || H.fusedRate(true, 2, 4) !== 5) fail('fusedRate: a video under 5 fps whose stream keeps up keeps 2.5')
 if (H.fusedRate(true, H.strideRate(30, 7)) !== 5 || H.fusedRate(true, H.strideRate(30, 6)) !== 2.5) fail('fusedRate at strides')
 if (H.baseStride(30, H.fusedRate(true)) !== 12 || H.baseStride(30, H.fusedRate(false)) !== 6) fail('the fused pass strides')
 

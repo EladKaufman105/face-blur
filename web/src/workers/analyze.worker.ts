@@ -202,7 +202,8 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   // then); without the stream, the old 5 a second.
   // The stream's real rate (frames a second at its stride): under the old Fast's 5 a second, the fused pass goes back to 5 (never weaker than the old Fast).
   let streamRate = Infinity
-  const fusedNow = () => fusedRate(!!stream && !stream.dead, streamRate)
+  let streamFps = nominalFps
+  const fusedNow = () => fusedRate(!!stream && !stream.dead, streamRate, streamFps)
   let maxRate = sensitive ? nominalFps : fast ? fusedNow() : fullRate(nominalFps)
   let rate = tune?.rate ? Math.min(maxRate, tune.rate) : maxRate
   const frameRate = new FrameRate(nominalFps)
@@ -291,14 +292,16 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
     if (raw) {
       const m = streamTimer.add(ms)
       if (m !== null && !tune?.ynrate) streamPace.step(m, 1)
-      streamRate = strideRate(frameRate.fps, streamPace.stride)
+      streamFps = frameRate.fps
+      streamRate = strideRate(streamFps, streamPace.stride)
       if (streamPace.reduced) reduce(`YuNet stream ${ms.toFixed(0)} ms a run: every ${streamPace.stride} frames`)
     }
     // The fused pass's rate follows the stream: 2.5 a second beside a stream of 5 or more, else (or with no stream) the old Fast's 5.
     if (fast && !tune?.rate && fusedNow() !== maxRate) {
       maxRate = fusedNow()
       rate = maxRate
-      reduce(`the YuNet stream gives ${streamRate.toFixed(1)} a second: the fused pass at ${maxRate}`)
+      // Only a slow stream is a reduction (the stream's own pace has set it already); back to 2.5 is its recovery.
+      if (maxRate > fusedRate(true)) reduce(`the YuNet stream gives ${streamRate.toFixed(1)} a second: the fused pass at ${maxRate}`)
     }
     const mapped = raw ? streamDets(raw) : []
     if (raw && mapped.length) lastDets = mapped

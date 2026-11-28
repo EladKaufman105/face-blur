@@ -24,8 +24,9 @@ export const strideRate = (fps: number, stride: number) => fps / Math.max(1, str
 /** The stream (or the fused pass, at [target]) at [stride] is reduced: its stride is larger than the target's. */
 export const streamReduced = (fps: number, stride: number, target: number = HYBRID_YUNET_RATE) => stride > baseStride(fps, target)
 
-/** The fused pass's rate: 2.5 a second beside the stream; the old Fast's 5 where the stream is gone (YuNet failed) or its real rate ([streamRealRate], frames a second) is under that 5: Fast is never weaker than the old Fast. */
-export const fusedRate = (streamAlive: boolean, streamRealRate = Infinity) => (streamAlive && streamRealRate >= FAST_RATE ? HYBRID_FUSED_RATE : FAST_RATE)
+/** The fused pass's rate: 2.5 a second beside the stream; the old Fast's 5 where the stream is gone (YuNet failed) or its real rate ([streamRealRate], frames a second) is under that 5: Fast is never weaker than the old Fast. A video of under 5 frames a second ([fps]) whose stream runs on every frame keeps 2.5. */
+export const fusedRate = (streamAlive: boolean, streamRealRate = Infinity, fps = Infinity) =>
+  streamAlive && streamRealRate >= Math.min(FAST_RATE, fps) ? HYBRID_FUSED_RATE : FAST_RATE
 
 /** Whether the frame [i] gets a YuNet stream run: every [stride]-th, and every frame the fused pass runs on (its faces merge with the stream's). */
 export const streamFrame = (i: number, stride: number, fused: boolean) => fused || i % Math.max(1, stride) === 0
