@@ -156,8 +156,8 @@ class FaceDetector(retinaPath: String, private val yunetPath: String, gpu: GpuFa
         } else bgr
         val size = Size(w.toDouble(), h.toDouble())
         val net = if (stream) {
-            // topK above the model's anchors (19,320 at 1280 x 736): nothing is cut before the NMS.
-            yunetStream?.takeIf { yunetStreamSize == size } ?: FaceDetectorYN.create(yunetPath, "", size, DetectTuning.HYBRID_YUNET_THRESHOLD, DetectConst.YUNET_NMS, POOL_TOP_K).also {
+            // topK above the model's anchors (33,600 at 1280 x 1280, the most a frame has here): nothing is cut before the NMS.
+            yunetStream?.takeIf { yunetStreamSize == size } ?: FaceDetectorYN.create(yunetPath, "", size, DetectTuning.HYBRID_YUNET_THRESHOLD, DetectConst.YUNET_NMS, STREAM_TOP_K).also {
                 yunetStream = it
                 yunetStreamSize = size
             }
@@ -243,5 +243,7 @@ class FaceDetector(retinaPath: String, private val yunetPath: String, gpu: GpuFa
         private const val YUNET_SIDE = DetectConst.YUNET_SIDE
         private const val YUNET_THRESHOLD = DetectConst.YUNET_THRESHOLD
         private const val POOL_TOP_K = 20000
+        /** Over the anchors of a 1280 x 1280 frame (160 x 160 + 80 x 80 + 40 x 40 = 33,600): the stream's NMS sees every candidate. */
+        private const val STREAM_TOP_K = 40000
     }
 }

@@ -35,6 +35,10 @@ if (!near(H.strideRate(30, 2), 15) || !near(H.strideRate(24, 2), 12) || !near(H.
 for (const fps of [12, 24, 25, 29.97, 30, 50, 60]) for (const rate of [2.5, 5, 8, 10, 15]) if (H.strideRate(fps, H.strideFor(fps, rate)) > Math.max(rate, fps) + 1e-9 || (rate < fps && H.strideRate(fps, H.strideFor(fps, rate)) > rate + 1e-9)) fail('a stride gave more than ' + rate + ' at ' + fps)
 // The fused pass: 2.5 a second beside the stream, the old 5 without it.
 if (H.fusedRate(true) !== 2.5 || H.fusedRate(false) !== 5) fail('fusedRate')
+// A stream whose real rate is under the old Fast's 5 a second sends the fused pass back to 5 (never weaker than the old Fast); at 5 or more it stays at 2.5.
+if (H.fusedRate(true, 4.9) !== 5 || H.fusedRate(true, 5) !== 2.5 || H.fusedRate(true, 15) !== 2.5 || H.fusedRate(false, 15) !== 5) fail('fusedRate follows the real rate of the stream')
+// With the stride: 30 fps, a stride of 7 is 4.3 a second, a stride of 6 is 5.
+if (H.fusedRate(true, H.strideRate(30, 7)) !== 5 || H.fusedRate(true, H.strideRate(30, 6)) !== 2.5) fail('fusedRate at strides')
 if (H.baseStride(30, H.fusedRate(true)) !== 12 || H.baseStride(30, H.fusedRate(false)) !== 6) fail('the fused pass strides')
 
 // ---- which frames the stream runs on: every stride-th, and every frame the fused pass runs on

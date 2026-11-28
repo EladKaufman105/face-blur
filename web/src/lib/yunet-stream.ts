@@ -21,6 +21,8 @@ export class YunetStream {
   private worker: YunetWorker | null
   private local: YunetFull | null = null
   private localTried = false
+  /** The thread's runs one after another (one ORT session never runs two at once). */
+  private localChain: Promise<unknown> = Promise.resolve()
 
   private constructor(private model: Uint8Array, worker: YunetWorker | null, local: YunetFull | null) {
     this.worker = worker
@@ -67,6 +69,10 @@ export class YunetStream {
       }
       return { dets: null, ms: 0, failed: true }
     }
+    const turn = this.localChain
+    let done!: () => void
+    this.localChain = new Promise<void>((r) => { done = r })
+    await turn
     try {
       if (!this.local && !this.localTried) {
         this.localTried = true
@@ -82,6 +88,7 @@ export class YunetStream {
       return { dets: null, ms: 0, failed: true }
     } finally {
       frame.close()
+      done()
     }
   }
 

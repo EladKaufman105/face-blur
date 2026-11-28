@@ -61,8 +61,8 @@ for (const d of ['VMware SVGA 3D', 'VirtualBox Graphics Adapter'])
   const leave = (o, vs = cpuFast) => P.leaveGpuForSpeed(gpuIn(o), vs)
   // Iris-Xe-like: a 1280 pass about 60 ms, 75 ms a detection: keeps up with 15 a second, never left, whatever the CPU numbers
   if (leave(win(75, 60))) fail('an iGPU that holds 1280 was left')
-  // Fast mode: 5 a second needed, a detection of 100 ms holds it
-  if (leave({ ...win(100, 80), maxRate: 5, sizeRate: 5, rate: 5 })) fail('fast mode at 100 ms was left')
+  // Fast mode (the hybrid's fused pass, 2.5 a second needed): a detection of 100 ms holds it
+  if (leave({ ...win(100, 80), maxRate: 2.5, sizeRate: 2.5, rate: 2.5 })) fail('fast mode at 100 ms was left')
   // A 10 fps clip needs 10 a second: 90 ms a detection holds it
   if (leave({ ...win(90, 70), maxRate: 15, nominal: 10, frameRate: 10 })) fail('a 10 fps clip at 90 ms was left')
   // Sensitive (every frame at 30 fps): 25 ms a frame is needed; 60 ms can't, and the CPU workers are faster

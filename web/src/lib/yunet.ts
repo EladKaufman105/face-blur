@@ -69,6 +69,8 @@ export class Yunet {
  */
 export class YunetFull {
   private canvas: OffscreenCanvas | null = null
+  /** The input tensor's data, kept per size (about 11 MB at 1280 x 736). */
+  private input: Float32Array | null = null
 
   private constructor(private session: ort.InferenceSession) {}
 
@@ -89,7 +91,8 @@ export class YunetFull {
     ctx.imageSmoothingEnabled = false
     ctx.drawImage(frame, 0, 0, w, h)
     const px = ctx.getImageData(0, 0, pw, ph).data
-    const input = new Float32Array(3 * pw * ph)
+    if (!this.input || this.input.length !== 3 * pw * ph) this.input = new Float32Array(3 * pw * ph)
+    const input = this.input
     fillBgr(input, px, pw * ph)
     const t = new ort.Tensor('float32', input, [1, 3, ph, pw])
     try {

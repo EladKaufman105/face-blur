@@ -6,7 +6,7 @@ import { DetectGate, FrameRate, Pacer, follow, fullRate, leaveGpuForSpeed, needR
 import { CoverageMeter, type Coverage } from '../lib/coverage'
 import { YunetWorker } from '../lib/yunet-worker'
 import { YunetStream } from '../lib/yunet-stream'
-import { StreamPace, StreamTimer, fusedRate, streamFrame, strideFor } from '../lib/hybrid'
+import { StreamPace, StreamTimer, fusedRate, streamFrame, strideFor, strideRate } from '../lib/hybrid'
 import { mergeStreams, streamDets } from '../lib/fusion'
 import { SELFIE_NO_GPU, StatsHistory, summary, type AnalysisStats, type StatsSnapshot } from '../lib/analysis-stats'
 import { DetectorPool } from '../lib/detector-pool'
@@ -200,7 +200,9 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   // can be far off, either way): every frame, or the pace's rate under it (see follow()).
   // Fast detection: the fused pass at 2.5 a second beside the YuNet stream (15 a second, on every n-th frame), never fewer (the pace's floor is the full rate
   // then); without the stream, the old 5 a second.
-  const fusedNow = () => fusedRate(!!stream && !stream.dead)
+  // The stream's real rate (frames a second at its stride): under the old Fast's 5 a second, the fused pass goes back to 5 (never weaker than the old Fast).
+  let streamRate = Infinity
+  const fusedNow = () => fusedRate(!!stream && !stream.dead, streamRate)
   let maxRate = sensitive ? nominalFps : fast ? fusedNow() : fullRate(nominalFps)
   let rate = tune?.rate ? Math.min(maxRate, tune.rate) : maxRate
   const frameRate = new FrameRate(nominalFps)
@@ -227,8 +229,9 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
     yunetOn = false
     reduce('no YuNet')
   }
+  // The stream is reported on its own (the fused pass still runs YuNet at 640 px without it).
+  let streamOn = !!stream
   if (fast && !stream) {
-    yunetOn = false
     reduce('no YuNet stream')
   }
   if (tune?.reduced) reduce('forced for a test')
@@ -239,7 +242,9 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   if (stream && streamPace.reduced) reduce('a weaker tune')
   // A pinned tune weaker than the default is a reduced detection like any other (a size that changes nothing for this video isn't).
   const long = Math.max(width, height)
-  if (tune && (Math.min(long, tune.side ?? startSide) < Math.min(long, cpuOnly || pool ? CPU_SIDE : GPU_SIDE) || (tune.rate ?? maxRate) < Math.min(maxRate, nominalFps))) reduce('a weaker tune')
+  // (Fast decodes its frames at GPU_SIDE on every backend, so a pin under that is weaker there too.)
+  const defaultSide = fast ? GPU_SIDE : cpuOnly || pool ? CPU_SIDE : GPU_SIDE
+  if (tune && (Math.min(long, tune.side ?? startSide) < Math.min(long, defaultSide) || (tune.rate ?? maxRate) < Math.min(maxRate, nominalFps))) reduce('a weaker tune')
   const spent: number[] = []
 
   const sink = new CanvasSink(video, { width: iw, height: ih, fit: 'fill', poolSize: 3 })
@@ -280,15 +285,20 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
     if (failed) reduce('YuNet stream failed')
     if (stream?.dead && !streamDeadSeen) {
       streamDeadSeen = true
-      yunetOn = false
-      maxRate = fusedNow()
-      rate = Math.max(rate, maxRate)
+      streamOn = false
       reduce('YuNet stream lost')
     }
     if (raw) {
       const m = streamTimer.add(ms)
       if (m !== null && !tune?.ynrate) streamPace.step(m, 1)
+      streamRate = strideRate(frameRate.fps, streamPace.stride)
       if (streamPace.reduced) reduce(`YuNet stream ${ms.toFixed(0)} ms a run: every ${streamPace.stride} frames`)
+    }
+    // The fused pass's rate follows the stream: 2.5 a second beside a stream of 5 or more, else (or with no stream) the old Fast's 5.
+    if (fast && !tune?.rate && fusedNow() !== maxRate) {
+      maxRate = fusedNow()
+      rate = maxRate
+      reduce(`the YuNet stream gives ${streamRate.toFixed(1)} a second: the fused pass at ${maxRate}`)
     }
     const mapped = raw ? streamDets(raw) : []
     if (raw && mapped.length) lastDets = mapped
@@ -391,59 +401,65 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   }
   const statsNow = () => history.add(snapshot())
   // The next frame decodes while this one is in detection.
-  const frames = sink.canvases()
-  let next = frames.next()
-  while (true) {
-    const tw = performance.now()
-    const r = await next
-    decodeWait += performance.now() - tw
-    if (r.done) break
-    next = frames.next()
-    const wc = r.value
-    const canvas = wc.canvas as OffscreenCanvas
-    const i = times.length
-    times.push(wc.timestamp)
-    const tc = performance.now()
-    const cut = cuts.isCut(canvas)
-    cutMs += performance.now() - tc
-    if (cut) cutList.push(i)
-    frameRate.add(wc.timestamp)
-    streamPace.setFps(frameRate.fps)
-    if (sensitive) ({ maxRate, rate, all } = follow(frameRate.fps, maxRate, rate, !!tune?.rate))
-    const take = gate.take(wc.timestamp, rate, cut, all)
-    meter.frame(wc.timestamp, cut, take, rate)
-    cover = meter.result()
-    if (cover.short && !reduced) reduce(measuredText(cover))
-    // Fast detection: the YuNet stream on every n-th frame (n whole frames) and on every frame the fused pass runs on; it starts before the fused pass, so the two overlap.
-    if (stream && !stream.dead && streamFrame(i, streamPace.stride, take)) {
-      if (take) both.add(i)
-      await stream.submit(canvas, (raw, ms, failed) => streamDone(i, raw, ms, failed))
-    }
-    if (take) {
-      minSide = Math.min(minSide, runSide(pool ? fineSide : detector!.side, frameSide))
-      if (pool) {
-        // Wait for a free detector (the decoder keeps going meanwhile), then pass the frame on.
-        const tp = performance.now()
-        await pool.free()
-        poolWait += performance.now() - tp
-        await pool.detect(canvas, i, (id, got, tm, ok, extra) => recordDets(id, got, tm, ok, extra), fineSide, lowThr, sensitivity)
-      } else {
-        const td = performance.now()
-        const checkBefore = detector!.stats.check
-        const got = await detector!.detect(canvas)
-        recordDets(i, got, { ms: performance.now() - td, ...detector!.last, checkMs: detector!.stats.check - checkBefore }, true, detector!.lastExtras)
-        // The GPU was left (slower than the CPU, or failed) on a device with cores to spare: the workers take over from the next frame.
-        await speedGate()
-        await toPool()
+  // The stream's worker is closed whatever happens in the loop (a throw mid-way).
+  try {
+    const frames = sink.canvases()
+    let next = frames.next()
+    while (true) {
+      const tw = performance.now()
+      const r = await next
+      decodeWait += performance.now() - tw
+      if (r.done) break
+      next = frames.next()
+      const wc = r.value
+      const canvas = wc.canvas as OffscreenCanvas
+      const i = times.length
+      times.push(wc.timestamp)
+      const tc = performance.now()
+      const cut = cuts.isCut(canvas)
+      cutMs += performance.now() - tc
+      if (cut) cutList.push(i)
+      frameRate.add(wc.timestamp)
+      streamPace.setFps(frameRate.fps)
+      if (sensitive) ({ maxRate, rate, all } = follow(frameRate.fps, maxRate, rate, !!tune?.rate))
+      const take = gate.take(wc.timestamp, rate, cut, all)
+      meter.frame(wc.timestamp, cut, take, rate)
+      cover = meter.result()
+      if (cover.short && !reduced) reduce(measuredText(cover))
+      // Fast detection: the YuNet stream on every n-th frame (n whole frames) and on every frame the fused pass runs on; it starts before the fused pass, so the two overlap.
+      if (stream && !stream.dead && streamFrame(i, streamPace.stride, take)) {
+        if (take) both.add(i)
+        await stream.submit(canvas, (raw, ms, failed) => streamDone(i, raw, ms, failed))
+      }
+      if (take) {
+        minSide = Math.min(minSide, runSide(pool ? fineSide : detector!.side, frameSide))
+        if (pool) {
+          // Wait for a free detector (the decoder keeps going meanwhile), then pass the frame on.
+          const tp = performance.now()
+          await pool.free()
+          poolWait += performance.now() - tp
+          await pool.detect(canvas, i, (id, got, tm, ok, extra) => recordDets(id, got, tm, ok, extra), fineSide, lowThr, sensitivity)
+        } else {
+          const td = performance.now()
+          const checkBefore = detector!.stats.check
+          const got = await detector!.detect(canvas)
+          recordDets(i, got, { ms: performance.now() - td, ...detector!.last, checkMs: detector!.stats.check - checkBefore }, true, detector!.lastExtras)
+          // The GPU was left (slower than the CPU, or failed) on a device with cores to spare: the workers take over from the next frame.
+          await speedGate()
+          await toPool()
+        }
+      }
+      const now = performance.now()
+      if (now - lastPost > 250) {
+        lastPost = now
+        const ps = Math.min(1, 480 / Math.max(iw, ih))
+        const preview = await createImageBitmap(canvas, { resizeWidth: Math.round(iw * ps), resizeHeight: Math.round(ih * ps) })
+        post({ type: 'progress', done: i + 1, total: Math.max(total, i + 1), preview, dets: lastDets, faces: found, backend: backendNow(), stats: statsNow() }, [preview])
       }
     }
-    const now = performance.now()
-    if (now - lastPost > 250) {
-      lastPost = now
-      const ps = Math.min(1, 480 / Math.max(iw, ih))
-      const preview = await createImageBitmap(canvas, { resizeWidth: Math.round(iw * ps), resizeHeight: Math.round(ih * ps) })
-      post({ type: 'progress', done: i + 1, total: Math.max(total, i + 1), preview, dets: lastDets, faces: found, backend: backendNow(), stats: statsNow() }, [preview])
-    }
+  } catch (err) {
+    stream?.close()
+    throw err
   }
   try {
     if (pool) await pool.drain()
@@ -482,7 +498,7 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
     })
   }
   // Fast detection's YuNet stream (a counter above 0 means YuNet really ran at the frame's full size): its runs, the faces in them, its stride, its size.
-  if (fast) log(`stream runs ${stream?.runs ?? 0}, faces ${stream?.faces ?? 0}, stride ${streamPace.stride} of ${nominalFps.toFixed(1)} fps, size ${iw}x${ih}`)
+  if (fast) log(`stream runs ${stream?.runs ?? 0}, faces ${stream?.faces ?? 0}, stride ${streamPace.stride} of ${nominalFps.toFixed(1)} fps, size ${iw}x${ih}, ${streamOn ? 'on' : 'off'}`)
   // The result, and what detection really covered: D (detections a second within shots, and the
   // fewest in a 2 s window against the need), G (the longest gap within a shot), S (the smallest
   // fine pass that ran, YuNet).

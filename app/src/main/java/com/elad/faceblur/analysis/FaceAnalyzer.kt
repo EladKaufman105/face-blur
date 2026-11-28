@@ -464,7 +464,8 @@ class FaceAnalyzer private constructor(
             }
         }
         // A run broken for more than a couple of detections starts over.
-        val gap = detectEvery * 3
+        // Fast mode follows the fused pass's faces only: its detections are fusedEvery apart.
+        val gap = (if (hybrid) fusedEvery else detectEvery) * 3
         followed.removeAll { idx - it.seen > gap }
     }
 

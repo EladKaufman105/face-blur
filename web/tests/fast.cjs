@@ -50,8 +50,8 @@ const PILL_EN = "Fast detection: it may blur things that aren't faces. In a crow
       const line = p.results[p.results.length - 1] ?? fail('no result line')
       const m = /tracks (\d+), reduced (\w+), .*; D ([\d.]+)\/s.*; mode (\w+), sensitivity ([\d.]+), extra (\d+)$/.exec(line) ?? fail('result line: ' + line)
       // Fast: the YuNet stream's own line (runs, faces, stride), logged just before the result.
-      const sm = /stream runs (\d+), faces (\d+), stride (\d+)/.exec(p.streams[p.streams.length - 1] ?? '')
-      return { tracks: Number(m[1]), reduced: m[2] === 'true', streamRuns: sm ? Number(sm[1]) : 0, rate: Number(m[3]), mode: m[4], sensitivity: Number(m[5]), extra: Number(m[6]), line }
+      const sm = /stream runs (\d+), faces (\d+), stride (\d+) of ([\d.]+) fps/.exec(p.streams[p.streams.length - 1] ?? '')
+      return { tracks: Number(m[1]), reduced: m[2] === 'true', streamRuns: sm ? Number(sm[1]) : 0, stride: sm ? Number(sm[3]) : 0, fps: sm ? Number(sm[4]) : 0, rate: Number(m[3]), mode: m[4], sensitivity: Number(m[5]), extra: Number(m[6]), line }
     }
 
     // ---- the ready screen (Hebrew): the modes, fast's warning, the slider and the summary
@@ -75,13 +75,16 @@ const PILL_EN = "Fast detection: it may blur things that aren't faces. In a crow
     await p.click('.blur-settings')
     console.log('ready screen:', ui.summary)
 
-    // ---- a fast run: the fused pass about 2.5 detections a second, YuNet's stream running, not reduced; the notice stays in the editor
+    // ---- a fast run: the fused pass about 2.5 detections a second (5 if a loaded machine's stream fell under 5 a second), YuNet's stream running, not reduced; the notice stays in the editor
     await p.click('.blur-faces')
     await p.waitForSelector('.editor .tabs', { timeout: 600000 })
     let r = await result(p)
-    if (r.mode !== 'fast' || r.sensitivity !== 0.4 || r.reduced || r.streamRuns === 0 || r.rate < 2 || r.rate > 3.2) fail('a fast run: ' + r.line)
+    if (r.mode !== 'fast' || r.sensitivity !== 0.4 || r.streamRuns === 0 || r.rate < 2 || r.rate > 5.6) fail('a fast run: ' + r.line)
+    // reduced agrees with the stream's measured stride, per the rule (a stride over round(fps / 15) is reduced); a loaded runner may reduce, never silently.
+    // (The deterministic not-reduced case is fasthybrid.cjs's pinned ynrate:12.)
+    if (r.stride > Math.max(1, Math.round(r.fps / 15)) && !r.reduced) fail('a fast run with a larger stride than the target is not reduced: ' + r.line + ' stride ' + r.stride)
     let notice = await p.evaluate(() => document.querySelector('.detect-fast')?.textContent.trim() ?? null)
-    if (notice !== WARN_HE || (await p.$('.detect-reduced'))) fail('the editor after a fast run: ' + notice)
+    if (notice !== WARN_HE || (!r.reduced && (await p.$('.detect-reduced')))) fail('the editor after a fast run: ' + notice)
     await p.click('.tabs button[data-g=sound]')
     await p.waitForTimeout(300)
     if ((await p.evaluate(() => document.querySelector('.detect-fast')?.textContent.trim())) !== WARN_HE) fail('the fast notice went away with a tab')

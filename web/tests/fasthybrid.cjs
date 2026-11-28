@@ -39,7 +39,8 @@ const [, , url, classroom, walk, out] = process.argv
     }
     // The crowded clip: the same frames through the old Fast (no stream) and the hybrid.
     const old = await run(classroom, 'stream:0')
-    const hybrid = await run(classroom, '')
+    // (Pinned at its target: both runs have no pacing, so the stride and the fused schedule don't depend on the machine's load.)
+    const hybrid = await run(classroom, 'ynrate:15')
     console.log(`classroom: old Fast ${old.tracks} tracks (stream runs ${old.streamRuns}); hybrid ${hybrid.tracks} tracks, ${hybrid.streamRuns} YuNet runs with ${hybrid.streamFaces} faces, stride ${hybrid.stride}, reduced ${hybrid.reduced}`)
     if (old.mode !== 'fast' || hybrid.mode !== 'fast') fail('the mode')
     if (old.streamRuns !== 0) fail('the old Fast ran the stream')
@@ -50,6 +51,9 @@ const [, , url, classroom, walk, out] = process.argv
     if (!slow.reduced || slow.streamRuns === 0 || slow.stride !== 3) fail('a stream pinned to 5 a second (target every frame of 12 fps) is not reduced: ' + slow.line)
     const pinned = await run(walk, 'ynrate:12')
     if (pinned.reduced || pinned.streamRuns === 0 || pinned.stride !== 1) fail('a stream pinned at its target: ' + pinned.line)
+    // A fine pass pinned under Fast's own frame size (the frames are decoded at 1280 px on every backend, CPU too) is a weaker pin: reduced.
+    const side = await run(classroom, 'side:960')
+    if (!side.reduced) fail('side:960 with Fast is not reduced: ' + side.line)
     console.log(`ynrate 5: reduced, stride ${slow.stride}; ynrate 12: not reduced, stride ${pinned.stride}`)
     console.log('fasthybrid: ok')
   } catch (e) {

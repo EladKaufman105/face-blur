@@ -1,5 +1,5 @@
 // Copies what the web app shares with the Android app (face and people models from the repo's models/ folder, fonts and sound effects from the app's assets) into public/, so there is one source of truth for each.
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { dirname, join } from 'node:path'
@@ -30,7 +30,14 @@ if (!existsSync(model) || statSync(model).mtimeMs < statSync(src).mtimeMs || !ex
 {
   const yunet = join(models, 'face_detection_yunet_2023mar.onnx')
   const out = join(pub, 'models', 'yunet_full.onnx')
-  if (!existsSync(out) || statSync(out).mtimeMs < statSync(yunet).mtimeMs) execFileSync('python3', [join(web, 'scripts', 'yunet_dynamic.py'), yunet, out], { stdio: 'inherit' })
+  const script = join(web, 'scripts', 'yunet_dynamic.py')
+  // Made again when the model or the script changes (a hash of both, kept beside the output).
+  const stamp = out + '.sha256'
+  const hash = createHash('sha256').update(readFileSync(yunet)).update(readFileSync(script)).digest('hex')
+  if (!existsSync(out) || !existsSync(stamp) || readFileSync(stamp, 'utf8') !== hash) {
+    execFileSync('python3', [script, yunet, out], { stdio: 'inherit' })
+    writeFileSync(stamp, hash)
+  }
 }
 // BlazeFace full range (MediaPipe, Apache-2.0), selfie mode's detector, converted from MediaPipe's TFLite model to ONNX (scripts/blazeface_to_onnx.py; float32, 2 MB).
 {
