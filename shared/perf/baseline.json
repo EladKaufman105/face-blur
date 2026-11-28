@@ -9,11 +9,7 @@
   },
   "web": {
     "note": "web/dist/assets of the release build (npm run build), hashes stripped; gzip at level 9",
-<<<<<<< HEAD
     "reason": "develop with run detection again, plus the export parity: no-blur warning, HDR note, language choice, people-background gate",
-=======
-    "reason": "develop as of 914dc97 (device report, GPU fallback, subtitles alignment, licences) plus run detection again",
->>>>>>> origin/develop
     "chunks": {
       "Licences.js": {
         "raw": 5197,
@@ -32,7 +28,6 @@
         "gzip": 43540
       },
       "export.worker.js": {
-<<<<<<< HEAD
         "raw": 1137653,
         "gzip": 288182
       },
@@ -43,25 +38,10 @@
       "index.js": {
         "raw": 475071,
         "gzip": 157337
-=======
-        "raw": 1137478,
-        "gzip": 288151
-      },
-      "follow.worker.js": {
-        "raw": 403701,
-        "gzip": 104163
->>>>>>> origin/develop
       },
       "index.css": {
         "raw": 68359,
         "gzip": 13845
-<<<<<<< HEAD
-=======
-      },
-      "index.js": {
-        "raw": 470781,
-        "gzip": 156032
->>>>>>> origin/develop
       },
       "ort-wasm-simd-threaded.asyncify.wasm": {
         "raw": 28747738,
