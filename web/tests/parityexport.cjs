@@ -16,7 +16,9 @@ const HE_MASKS = 'הרקע של האנשים עדיין לא מוכן: קודם 
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-t', '4', '-i', video, '-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-color_primaries', 'bt2020', '-color_trc', 'smpte2084', '-colorspace', 'bt2020nc', '-x264-params', 'colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc', '-movflags', '+write_colr', hdrVideo])
   // What the clip's tags really are (shown if the HDR note doesn't come: the runner's ffmpeg may tag differently).
   const hdrTags = (() => { try { return execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=color_transfer,color_primaries,color_space', '-of', 'compact', hdrVideo]).toString().trim() + ' | ' + execFileSync('ffmpeg', ['-version']).toString().split('\n')[0] } catch (e) { return 'ffprobe: ' + e.message } })()
-  console.log('hdr clip:', hdrTags)
+  // And what the web's reader (mediabunny, the same library the app uses) makes of it.
+  const hdrSeen = await (async () => { try { const m = await import('mediabunny'); const v = await new m.Input({ source: new m.BufferSource(fs.readFileSync(hdrVideo)), formats: m.ALL_FORMATS }).getPrimaryVideoTrack(); return JSON.stringify(await v.getColorSpace()) } catch (e) { return 'mediabunny: ' + e.message } })()
+  console.log('hdr clip:', hdrTags, '| read as', hdrSeen)
   const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] })
   const logs = []
   const check = (ok, what) => { console.log(ok ? 'ok  ' : 'FAIL', what); if (!ok) throw new Error(what) }
@@ -83,7 +85,7 @@ const HE_MASKS = 'הרקע של האנשים עדיין לא מוכן: קודם 
     // 4. An HDR video: the note says it is exported in SDR; the done screen says so too, with the faces' count.
     const h = await open(hdrVideo)
     await sheet(h)
-    await h.waitForSelector('.hdr-note', { timeout: 60000 }).catch((e) => { throw new Error(`no HDR note (clip: ${hdrTags}; last logs: ${logs.slice(-8).join(' / ')}): ${e.message}`) })
+    await h.waitForSelector('.hdr-note', { timeout: 60000 }).catch(async (e) => { const sheetText = await h.evaluate(() => document.querySelector('.export-sheet')?.innerText.slice(0, 400)).catch(() => '?'); const workers = await h.evaluate(() => performance.getEntriesByType('resource').map((r) => r.name.split('/').pop()).filter((n) => /worker/.test(n)).join(',')).catch(() => '?'); throw new Error(`no HDR note (clip: ${hdrTags}, read as ${hdrSeen}; workers: ${workers}; probe logs: ${logs.filter((l) => /probe/.test(l)).join(' / ')}; sheet: ${sheetText}): ${e.message}`) })
     const note = (await h.textContent('.hdr-note')).trim()
     check(/SDR/.test(note) && /HDR/.test(note), `HDR note: ${note}`)
     await h.screenshot({ path: `${out}/3_hdr.png` })
