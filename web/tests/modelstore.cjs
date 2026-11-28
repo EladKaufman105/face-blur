@@ -74,6 +74,16 @@ const keys = (p) => p.evaluate(async (CACHE) => (await caches.has(CACHE)) ? (awa
       await p.screenshot({ path: `${out}/${name}_he_confirm.png` })
       await p.click('.model-confirm .btn.ghost')
       if ((await keys(p)).length !== FILES.length) throw new Error(`${name}: Cancel deleted something`)
+      // In use (a job in any tab holds a shared Web Lock on the model): Delete is refused, nothing is removed.
+      if (await p.evaluate(() => 'locks' in navigator)) {
+        await p.evaluate(() => new Promise((ok) => { navigator.locks.request('onit-model:onnx-community/whisper-base_timestamped', { mode: 'shared' }, () => new Promise((r) => { window.__release = r })); setTimeout(ok, 200) }))
+        await p.click('.model-item[data-repo^="onnx-community"] .model-delete')
+        await p.click('.model-confirm-yes')
+        await p.waitForFunction(() => document.querySelector('.models-note')?.textContent.includes('בשימוש עכשיו'))
+        if ((await keys(p)).length !== FILES.length) throw new Error(`${name}: a model in use was deleted`)
+        await p.evaluate(() => window.__release())
+        await p.waitForTimeout(100)
+      }
       await p.click('.model-item[data-repo^="onnx-community"] .model-delete')
       await p.click('.model-confirm-yes')
       await p.waitForFunction(() => document.querySelectorAll('.model-item').length === 1)

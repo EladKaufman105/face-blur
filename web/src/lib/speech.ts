@@ -234,10 +234,36 @@ let threadsFailed = false
 /** The speech models (Hugging Face repos) a job is using right now: Settings > Models won't delete these. */
 export const busyRepos = signal<string[]>([])
 const busyCount = new Map<string, number>()
+const lockName = (repo: string) => `onit-model:${repo}`
+/** A shared Web Lock on the model, for as long as a job uses it: another tab of this origin (the release and the beta share the cache) can't delete it. No-op where there are no Web Locks. */
+function holdLock(repo: string): () => void {
+  if (!('locks' in navigator)) return () => {}
+  let done = false
+  let release = () => {}
+  navigator.locks.request(lockName(repo), { mode: 'shared' }, () => new Promise<void>((r) => { if (done) r(); else release = r })).catch(() => {})
+  return () => { done = true; release() }
+}
+const releases = new Map<string, () => void>()
 function markBusy(repo: string, on: boolean) {
   const n = (busyCount.get(repo) ?? 0) + (on ? 1 : -1)
   if (n > 0) busyCount.set(repo, n); else busyCount.delete(repo)
+  if (on && n === 1) releases.set(repo, holdLock(repo))
+  if (!on && n <= 0) { releases.get(repo)?.(); releases.delete(repo) }
   busyRepos.value = [...busyCount.keys()]
+}
+
+/** Models being deleted right now: they count as not in the browser (a run starting meanwhile asks first, it never re-downloads silently). */
+const deleting = new Set<string>()
+export function markDeleting(repo: string, on: boolean) { if (on) deleting.add(repo); else deleting.delete(repo) }
+
+/**
+ * Runs [fn] while no job in any tab of this origin uses the model (an exclusive Web Lock that is not waited for);
+ * 'busy' when one does. Without Web Locks only this tab's jobs are known.
+ */
+export async function whenModelUnused<T>(repo: string, fn: () => Promise<T>): Promise<T | 'busy'> {
+  if (busyCount.has(repo)) return 'busy'
+  if (!('locks' in navigator)) return fn()
+  return navigator.locks.request(lockName(repo), { mode: 'exclusive', ifAvailable: true }, async (lock) => (lock ? fn() : 'busy' as const))
 }
 /** Counts up when the models in the browser changed (one deleted): the screens that show "on device" read it again. */
 export const modelsVersion = signal(0)
@@ -250,7 +276,7 @@ export function modelName(repo: string): { label: string; hebrew: boolean } | nu
 
 /** A model deleted from the browser: nothing keeps it warm, and an earlier "download it" go-ahead for it no longer counts. */
 export function forgetModel(repo: string) {
-  dropWarm()
+  if (warm?.key.startsWith(`${repo}|`)) dropWarm()
   for (const k of [...granted]) if (k.startsWith(`${repo}|`)) granted.delete(k)
   modelsVersion.value++
 }
@@ -268,6 +294,7 @@ export const mbOf = (plan: SpeechPlan) => Math.max(1, Math.round(plan.bytes / 1e
 
 /** Whether the plan's two big files are already in the browser (so there is no download). */
 export async function planCached(plan: SpeechPlan): Promise<boolean> {
+  if (deleting.has(plan.repo)) return false
   try {
     if (!('caches' in window) || !(await caches.has('transformers-cache'))) return false
     const urls = (await (await caches.open('transformers-cache')).keys()).map((r) => r.url)

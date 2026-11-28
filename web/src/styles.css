@@ -1123,7 +1123,6 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .rerun-progress b { flex: 1; }
 .toast.with-action { display: flex; align-items: center; gap: var(--space-3); pointer-events: auto; padding-inline-end: 6px; }
 .toast.with-action button { border: 0; background: transparent; color: inherit; font-weight: 700; text-decoration: underline; min-height: 40px; padding: 0 12px; border-radius: 8px; }
-.models-row { border-top: 1px solid var(--outline-soft); padding: 0; min-height: 56px; }
 .models-sheet .sheet-body { display: grid; gap: var(--space-3); align-content: start; overflow: auto; }
 .model-item { border-top: 1px solid var(--outline-soft); padding: var(--space-2) 0; display: grid; gap: var(--space-1); }
 .model-line { display: flex; align-items: center; gap: var(--space-3); }
@@ -1151,3 +1150,4 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .settings-sep { border: 0; border-top: 1px solid var(--outline-soft); margin: 8px 0 0; width: 100%; }
 .settings-row { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; background: none; padding: 10px 0; font: inherit; color: inherit; text-align: start; cursor: pointer; }
 .settings-row .grow { display: grid; gap: 2px; }
+.settings-row.models-row { border-top: 1px solid var(--outline-soft); padding: 0; min-height: 56px; }

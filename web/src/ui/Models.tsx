@@ -21,6 +21,7 @@ addEnglish({
   'מחק הכל': 'Delete all',
   'למחוק את כל המודלים?': 'Delete all the models?',
   'יתפנו %s. מודל שנמחק יורד שוב בפעם הבאה שצריך אותו.': 'Frees %s. A deleted model downloads again the next time it is needed.',
+  'יתפנו %s (המודל שבשימוש יישאר). מודל שנמחק יורד שוב בפעם הבאה שצריך אותו.': 'Frees %s (the model in use is kept). A deleted model downloads again the next time it is needed.',
   'נמחקו כל המודלים': 'All the models were deleted',
   'נמחקו המודלים שלא בשימוש. את האחרים אפשר למחוק כשהעבודה תסתיים.': 'The models that are not in use were deleted. You can delete the others when the work is done.',
   'אין מודלים בדפדפן': 'No models in this browser',
@@ -69,9 +70,12 @@ function ModelsSheet({ onClose }: { onClose: () => void }) {
   const [note, setNote] = useState('')
   const refresh = () => listStoredModels().then((l) => { setList(l); setFailed(false) }, () => { setList([]); setFailed(true) }).then(() => siteStorage().then(setSite))
   // A job starting or ending, or a model deleted elsewhere, changes what can be deleted and what is there.
-  useEffect(() => { refresh() }, [modelsVersion.value])
   const busy = busyRepos.value
+  useEffect(() => { refresh() }, [modelsVersion.value, busy.join('|')])
   const total = (list ?? []).reduce((n, m) => n + m.bytes, 0)
+  // What Delete all frees: the listed models no job is using.
+  const freed = (list ?? []).filter((m) => !busy.includes(m.repo)).reduce((n, m) => n + m.bytes, 0)
+  const keptBusy = (list ?? []).some((m) => busy.includes(m.repo))
 
   const del = async (m: StoredModel) => {
     setAsking(null)
@@ -131,7 +135,7 @@ function ModelsSheet({ onClose }: { onClose: () => void }) {
               {asking === 'all' && (
                 <div class="confirm model-confirm model-confirm-all" role="group" aria-label={t('למחוק את כל המודלים?')}>
                   <strong>{t('למחוק את כל המודלים?')}</strong>
-                  <span class="small muted">{busy.length ? t('המודל בשימוש עכשיו. אפשר למחוק אותו כשהעבודה תסתיים.') : t('יתפנו %s. מודל שנמחק יורד שוב בפעם הבאה שצריך אותו.', ltr(modelSize(total)))}</span>
+                  <span class="small muted">{keptBusy ? t('יתפנו %s (המודל שבשימוש יישאר). מודל שנמחק יורד שוב בפעם הבאה שצריך אותו.', ltr(modelSize(freed))) : t('יתפנו %s. מודל שנמחק יורד שוב בפעם הבאה שצריך אותו.', ltr(modelSize(freed)))}</span>
                   <div class="row" style="gap:8px">
                     <button class="btn danger-btn small-btn model-confirm-yes" onClick={delAll}>{t('מחק הכל')}</button>
                     <button class="btn ghost small-btn" onClick={() => setAsking(null)}>{t('ביטול')}</button>

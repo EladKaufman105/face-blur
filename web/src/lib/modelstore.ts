@@ -4,7 +4,7 @@
 // selfie, people and speaker models are served with the site itself (the browser's HTTP cache, nothing of ours to
 // delete), and the runtime and sounds are the site's own files: none of those are listed or deleted here.
 // A deleted model downloads again the next time subtitles need it (Transformers.js puts it back in the cache).
-import { busyRepos, forgetModel } from './speech'
+import { busyRepos, forgetModel, markDeleting, whenModelUnused } from './speech'
 
 export const MODEL_CACHE = 'transformers-cache'
 const HUB = /(^|\.)huggingface\.co$/
@@ -23,11 +23,21 @@ export function repoOf(url: string): string | null {
   }
 }
 
-/** A stored file's size: the length it was stored with, else the stored bytes themselves. */
-async function sizeOf(res: Response): Promise<number> {
+/** Sizes read from the stored bytes (a file with no stored length), once per file: by its URL and its etag or date. */
+const measured = new Map<string, number>()
+
+/** A stored file's size: the length it was stored with, else the stored bytes, read once and remembered. */
+async function sizeOf(url: string, res: Response): Promise<number> {
   const n = Number(res.headers.get('content-length'))
   if (Number.isFinite(n) && n > 0) return n
-  try { return (await res.blob()).size } catch { return 0 }
+  const key = `${url}|${res.headers.get('etag') ?? res.headers.get('last-modified') ?? res.headers.get('date') ?? ''}`
+  const known = measured.get(key)
+  if (known !== undefined) return known
+  try {
+    const size = (await res.blob()).size
+    measured.set(key, size)
+    return size
+  } catch { return 0 }
 }
 
 /** Every model in the browser, biggest first, with the bytes its files take. */
@@ -41,7 +51,7 @@ export async function listStoredModels(): Promise<StoredModel[]> {
     const res = await cache.match(req)
     const m = byRepo.get(repo) ?? { repo, bytes: 0, files: 0 }
     m.files++
-    if (res) m.bytes += await sizeOf(res)
+    if (res) m.bytes += await sizeOf(req.url, res)
     byRepo.set(repo, m)
   }
   return [...byRepo.values()].sort((a, b) => b.bytes - a.bytes)
@@ -56,12 +66,21 @@ export const inUse = (repo: string) => busyRepos.value.includes(repo)
  */
 export async function deleteStoredModel(repo: string): Promise<'deleted' | 'busy'> {
   if (inUse(repo)) return 'busy'
-  if ('caches' in self && (await caches.has(MODEL_CACHE))) {
-    const cache = await caches.open(MODEL_CACHE)
-    for (const req of await cache.keys()) if (repoOf(req.url) === repo) await cache.delete(req)
+  // While the files go, the model counts as not downloaded (no run reads it as cached and skips the question).
+  markDeleting(repo, true)
+  try {
+    const r = await whenModelUnused(repo, async () => {
+      if ('caches' in self && (await caches.has(MODEL_CACHE))) {
+        const cache = await caches.open(MODEL_CACHE)
+        for (const req of await cache.keys()) if (repoOf(req.url) === repo) await cache.delete(req)
+      }
+      return 'deleted' as const
+    })
+    if (r === 'deleted') forgetModel(repo)
+    return r
+  } finally {
+    markDeleting(repo, false)
   }
-  forgetModel(repo)
-  return 'deleted'
 }
 
 /** Deletes every model that no job is using. Returns the repos that were deleted and the ones kept because they are in use. */
