@@ -8,6 +8,7 @@
 //  - a higher sensitivity on a clip with small faces: extra detections found, no fewer face tracks than the default.
 // Run: node tests/selfie.cjs <url> <talking head> <talking head, stored sideways> <clip with small faces> <out dir>
 const { chromium } = require('playwright')
+require('./langpatch.cjs')
 const fs = require('fs')
 const [, , url, head, sideways, crowd, out] = process.argv
 const WARN_HE = 'מצב סלפי מהיר מאוד, אבל מיועד לאדם אחד קרוב למצלמה. פנים קטנות או רחוקות ברקע עלולות לא להיטשטש. צפו בתוצאה לפני שמשתפים.'

@@ -1,5 +1,5 @@
-// A tool from the home screen: the editor opens without face detection (on the watermark
-// tab), faces are found from inside it, the export keeps the watermark, and "back to editing"
+// A tool from the home screen: the editor opens without face detection (on the picture tab, "Remove
+// background", as in the app; the watermark is set from the branding tab), faces are found from inside it, the export keeps the watermark, and "back to editing"
 // keeps everything.
 // Run: node tests/tools.cjs <url> <video> <out dir>
 const { chromium } = require('playwright')
@@ -15,8 +15,11 @@ const [, , url, video, out] = process.argv
     await p.waitForTimeout(1000)
     await p.screenshot({ path: `${out}/1_home_tools.png` })
     const chooser = p.waitForEvent('filechooser')
-    await p.click('.tool >> nth=2')
+    await p.click('.tool[data-tool=picture]')
     await (await chooser).setFiles(video)
+    await p.waitForSelector('.editor .tabs', { timeout: 30000 })
+    if ((await p.getAttribute('.tabs button[data-g=picture]', 'aria-selected')) !== 'true') throw new Error('the editor did not open on the picture tab')
+    await p.click('.tabs button[data-g=mark]')
     await p.waitForSelector('.editor .text-in', { timeout: 30000 })
     await p.fill('.text-in', '@onit')
     await p.waitForTimeout(800)

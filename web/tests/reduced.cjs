@@ -4,6 +4,7 @@
 // path as a device too slow for the full detection).
 // Run: node tests/reduced.cjs <url> <video> <out dir>
 const { chromium } = require('playwright')
+require('./langpatch.cjs')
 const fs = require('fs')
 const { execFileSync } = require('child_process')
 const [, , url, video, out] = process.argv

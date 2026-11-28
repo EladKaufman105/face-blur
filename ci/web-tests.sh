@@ -82,6 +82,8 @@ case "${1:?shard}" in
     t licences.cjs "$U" $R/licences   # 3
     # The export's privacy gates and defaults as the app has them: the no-blur warning, the export blocked while the people background has no masks, quality like the source, the HDR note and the faces' count on the done screen.
     t parityexport.cjs "$U" $S/walk.mp4 $R/parityexport   # ~40
+    # The home screen, settings and templates as the app's: Hebrew first, the four quick tools (Remove background opens the picture tab), the Licences row, a restore that asks, the template editor's export lists and watermark switch.
+    t parityhome.cjs "$U" $S/walk.mp4 $R/parityhome   # ~12
     ;;
   2) # about 189 s
     # The editor's panels on a phone (390 px), as the app's, part 1: each group one compact panel of a bounded height with its tools as chips, the video in view, nothing sideways, no empty "more options" (he and en, four phone sizes); no detection; jobs that outlive a group switch.

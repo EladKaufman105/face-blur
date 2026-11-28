@@ -6,7 +6,7 @@ import type { Analysis, Look } from './lib/types'
 import { Editor, type EditorTab } from './ui/Editor'
 import { Analyzing } from './ui/Analyzing'
 import { Exporting, type ExportJob } from './ui/Exporting'
-import { LockIcon, AddIcon, MergeIcon, SubtitlesIcon, SoundIcon, MarkIcon, MusicIcon, SettingsIcon, CloseIcon, CheckIcon } from './ui/icons'
+import { LockIcon, AddIcon, MergeIcon, SubtitlesIcon, SoundIcon, PictureIcon, MusicIcon, SettingsIcon, CloseIcon, CheckIcon } from './ui/icons'
 import { DEFAULT_LOOK } from './lib/types'
 import { NO_WATERMARK } from './lib/watermark'
 import { DEFAULT_SUB_STYLE } from './lib/subtitles'
@@ -28,6 +28,7 @@ import { loadTemplates } from './lib/templatestore'
 import { current as batchNow, running as batchRunning, startBatch, version as batchVersion, doneCount } from './lib/batch'
 import { videoSize as sizeOf } from './lib/templaterun'
 import './ui/templates-en'
+import './ui/home-en'
 import { SpeechAsk } from './ui/SpeechUi'
 import { CrashDialog, ErrorDetails } from './ui/ErrorReport'
 
@@ -299,6 +300,8 @@ function Header() {
 
 /** Language, light / dark mode and the color palette, as the app's settings. */
 function Settings({ onClose }: { onClose: () => void }) {
+  // The licences open over the settings, as in the app.
+  const [licences, setLicences] = useState<ComponentType<{ onClose: () => void }> | null>(null)
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
     addEventListener('keydown', key)
@@ -335,7 +338,15 @@ function Settings({ onClose }: { onClose: () => void }) {
             ))}
           </div>
           <TemplatesManager />
+          <hr class="settings-sep" />
+          <button class="settings-row licences-row" onClick={() => { import('./ui/Licences').then((m) => setLicences(() => m.Licences)) }}>
+            <span class="grow">
+              <strong>{t('רישיונות קוד פתוח')}</strong>
+              <span class="small muted">{t('המודלים, הספריות והגופנים ש-ONIT בנוי מהם')}</span>
+            </span>
+          </button>
         </div>
+        {licences && (() => { const L = licences; return <L onClose={() => setLicences(null)} /> })()}
       </div>
     </div>
   )
@@ -408,7 +419,7 @@ function Home({ onPick, onTool, onProject, onBatch, onQueue, error, details }: {
             </div>
           </section>
         )}
-        <section class="card batch-entry">
+        {!batchRunning() && <section class="card batch-entry">
           <div class="row">
             <span class="tool-icon" style={{ color: 'var(--primary)', background: 'color-mix(in srgb, var(--primary) 16%, transparent)' }}><MergeIcon /></span>
             <div class="grow">
@@ -417,14 +428,14 @@ function Home({ onPick, onTool, onProject, onBatch, onQueue, error, details }: {
             </div>
           </div>
           <button class="btn tonal several" onClick={onBatch}>{t('בחירת סרטונים ותבנית')}</button>
-        </section>
+        </section>}
         <ProjectsSection onOpen={onProject} />
         <section>
           <h3 class="section-title" style="margin:4px 0 4px">{t('כלים נוספים')}</h3>
           <p class="small muted" style="margin:0 0 10px">{t('פותח את העורך ישר, בלי זיהוי פנים')}</p>
           <div class="tools">
-            {([['subs', 'כתוביות', SubtitlesIcon, 'var(--amber)'], ['sound', 'קול ואפקטים', SoundIcon, 'var(--cyan)'], ['mark', 'סימן מים', MarkIcon, 'var(--violet)'], ['mp3', 'המרה ל-MP3', MusicIcon, 'var(--cyan)']] as const).map(([tab, label, Icon, color]) => (
-              <button class="tool" onClick={() => { toolTab.current = tab; if (toolInput.current) toolInput.current.accept = tab === 'mp3' ? 'video/*,audio/*' : 'video/*'; toolInput.current?.click() }}>
+            {([['subs', 'כתוביות', SubtitlesIcon, 'var(--amber)'], ['picture', 'הסרת רקע', PictureIcon, 'var(--violet)'], ['sound', 'קול ואפקטים', SoundIcon, 'var(--cyan)'], ['mp3', 'המרה ל-MP3', MusicIcon, 'var(--cyan)']] as const).map(([tab, label, Icon, color]) => (
+              <button class="tool" data-tool={tab} onClick={() => { toolTab.current = tab; if (toolInput.current) toolInput.current.accept = tab === 'mp3' ? 'video/*,audio/*' : 'video/*'; toolInput.current?.click() }}>
                 <span class="tool-icon" style={{ color, background: `color-mix(in srgb, ${color} 18%, transparent)` }}><Icon /></span>
                 <span>{t(label)}</span>
               </button>
