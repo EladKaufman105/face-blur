@@ -5,7 +5,7 @@ ONIT is an Android video editor with a browser version in `web/`. See README.md 
 ## Branches
 
 - `main`: releases only. A merge publishes a public GitHub release (APK): the tested beta's release candidate when `main`'s tree is that beta's, else once the emulator e2e passes. The web app from `main` is at https://eladkaufman105.github.io/face-blur/.
-- `develop`: integration branch and the default branch. A merge publishes a beta pre-release of "ONIT Beta" once the emulator e2e passes (merges that change only `web/` make no beta). It has its own app id and installs beside ONIT. The web app from `develop` is the beta web app, at https://eladkaufman105.github.io/face-blur/beta/.
+- `develop`: integration branch and the default branch. A merge publishes a beta pre-release of "ONIT Beta" once the emulator e2e passes (merges that change only `web/`, docs or CI files, the lists `EXCLUDES` and `PIPELINE` in `ci/promote-check.sh`, make no beta: a pipeline-only change still runs `build.yml` to test it, and publishes nothing). It has its own app id and installs beside ONIT. The web app from `develop` is the beta web app, at https://eladkaufman105.github.io/face-blur/beta/.
 - Never push, force-push, rebase or delete `main` or `develop`. Repository rulesets block this.
 - `labs` is retired. Do not push to it.
 
@@ -52,7 +52,7 @@ Every change reaches `develop` or `main` through a PR. No human approval is requ
 
 The Android emulator e2e runs after merge (`build.yml`): the instrumented tests in 4 parallel emulator shards, plus the release build's self-test. It gates the beta. Tests marked `@Weekly` and the full EndToEndTest clip set run weekly (Sunday) and in manual runs with `full`; those runs publish nothing. The arm64 APKs are built in parallel and published only when every shard passed.
 
-Each beta run also builds the release candidate (RC): the next release's APK, kept 90 days as the artifact `release-candidate`. When `main`'s tree is the newest beta's (outside `EXCLUDES` in `ci/promote-check.sh`, the same list as `build.yml`'s `paths-ignore`), `build.yml` checks the RC (`ci/verify-rc.sh`) and releases it without a rebuild or emulator run. Otherwise, and for every hotfix, it rebuilds and runs the e2e first. On a release PR, `android-build` skips the build when the merged tree is a tested beta's, and `web-build` skips the tests when `web.yml` already tested the same web files on `develop`.
+Each beta run also builds the release candidate (RC): the next release's APK, kept 90 days as the artifact `release-candidate`. When `main`'s tree is the newest beta's (outside `EXCLUDES` and `PIPELINE` in `ci/promote-check.sh`; `EXCLUDES` is the same list as `build.yml`'s `paths-ignore`, `PIPELINE` are CI-only files), `build.yml` checks the RC (`ci/verify-rc.sh`) and releases it without a rebuild or emulator run. Otherwise, and for every hotfix, it rebuilds and runs the e2e first. On a release PR, `android-build` skips the build when the merged tree is a tested beta's, and `web-build` skips the tests when `web.yml` already tested the same web files on `develop`.
 
 On a PR, `pr.yml` builds Android (debug) only when Android files, `ci/` or workflows change, and builds and tests the web app (Chromium, parallel shards, one per numbered case of `ci/web-tests.sh`) only when `web/`, `shared/`, the models in `models/`, the assets it copies from `app/src/main/assets` or workflows change (`shared/` also builds Android). `android-build` and `web-build` always report, and pass when their work was skipped. A push to `develop` that changes web files (`web/`, `models/`, the assets it copies from `app/src/main/assets`, `web.yml`, `web-tests.yml`, `ci/web-tests.sh`, `ci/web_i18n_check.py`, `ci/shared_gen.py`, `ci/perf_check.py`, `shared/`, `ci/publish-pages.sh`, `ci/pages-build.sh` or `.github/actions/`) runs the web tests, then deploys the beta web app. Such a push to `main` deploys the release web app without tests. Neither touches the other. A manual run of `web.yml` runs every web test on the branch it's started from, then deploys the release (always built from `main`), the beta (always built from `develop`) or both; the weekly run only tests. Results are workflow artifacts on the run.
 
@@ -73,7 +73,7 @@ For every PR into `develop`, and for hotfix PRs into `main`:
 
 1. Open a PR from `develop` into `main`. No review loop.
 2. Check that PR checks are green.
-3. Check that the release is the beta that was tested on a device: nothing outside `EXCLUDES` changed on `develop` since the newest beta.
+3. Check that the release is the beta that was tested on a device: nothing outside `EXCLUDES` and `PIPELINE` changed on `develop` since the newest beta.
 
 ```
 git fetch origin --tags

@@ -39,7 +39,8 @@ jobs:
           fetch-depth: 0
           filter: blob:none
 
-      # A release may differ from its beta only in build.yml's paths-ignore: one list, in two places.
+      # A release may differ from its beta only in build.yml's paths-ignore (one list, in two places) and
+      # in PIPELINE (CI-only files): this also checks PIPELINE.
       - name: build.yml's paths-ignore is EXCLUDES in ci/promote-check.sh
         run: bash ci/promote-check.sh lint
 
