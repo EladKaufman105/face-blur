@@ -2,6 +2,7 @@
 // batch, and "blur and save" with a template): the same steps the editor's panels run -
 // find the faces, create the subtitles, change the voice and clean the sound, cut the pauses and
 // filler words, find the people for the background, steady the picture - then export.
+import './exportparity-en'
 import type { Analysis, Track } from './types'
 import type { AnalyzeMessage, AnalyzeRequest } from '../workers/analyze.worker'
 import type { AudioMessage, AudioRequest } from '../workers/audio.worker'
@@ -321,14 +322,14 @@ export async function processVideo(file: File, s: TemplateSettings, report: (pha
       if (!times.length) { times = r.times; analysis = { ...analysis, times: r.times, fps: r.fps } }
     } catch (e) {
       if (e instanceof Aborted) throw e
-      if (people) notes.push(t('זיהוי האנשים נכשל, אז הרקע לא הוחלף'))
       if (s.stabilize > 0) notes.push(t('הייצוב לא הופעל'))
     }
     stepNo++
   }
   const steadied = picture && s.stabilize > 0 ? steady(picture.motion, picture.cuts, analysis.height / analysis.width, analysis.fps, s.stabilize) : null
   if (picture && s.stabilize > 0 && !steadied) notes.push(t('הייצוב לא הופעל'))
-  if (people && !picture?.masks && !notes.includes(t('זיהוי האנשים נכשל, אז הרקע לא הוחלף'))) notes.push(t('זיהוי האנשים נכשל, אז הרקע לא הוחלף'))
+  // (A people background without masks is not exported: batch.ts refuses it after saving the project, as the app's BatchRunner.)
+  if (people && !picture?.masks) notes.push(t('זיהוי האנשים נכשל, אז הרקע לא הוחלף'))
 
   // A frame of another shape follows the faces.
   const [cw, ch] = cropFraction(analysis.width, analysis.height, ASPECT_RATIO[s.aspect])
@@ -345,7 +346,7 @@ export async function processVideo(file: File, s: TemplateSettings, report: (pha
 export function jobOf(file: File, s: TemplateSettings, p: Processed): ExportJob {
   const style = styleOf(s)
   const bg = s.background
-  const usable = bg.fill !== 'none' && (bg.key !== 'person' || !!p.picture?.masks)
+  const usable = bg.fill !== 'none'
   return {
     file, times: p.analysis.times, tracks: p.tracks, look: s.look, width: p.analysis.width, height: p.analysis.height, sfx: [],
     watermark: s.watermark, cues: dropCutWords(p.cues, new CutMap(p.cuts), p.words).map((c) => ({ ...c, text: shownText(c, c.text, style.show, style.maskBleeped !== false) })), subStyle: style, words: p.words, voice: p.voice, anonymize: s.voice !== 'none', cuts: p.cuts, options: exportOptionsOf(s), standalone: true,

@@ -1,3 +1,4 @@
+import '../lib/exportparity-en'
 import { useEffect, useState } from 'preact/hooks'
 import { t } from '../i18n'
 import { estimatedBytes, fpsChoices, outputFps, outputSize, resolutionChoices, sizeText, type ExportCodec, type ExportOptions, type ExportQuality } from '../lib/exportopts'
@@ -15,6 +16,15 @@ type Props = {
   srcBitrate?: number | null
   duration?: number
   hasCues: boolean
+  /** Every blur is off or there are none: faces would show (the app's `noBlur`). */
+  noBlur?: boolean
+  /** The source is HDR (the export is in standard colours). null until it's known. */
+  hdr?: boolean | null
+  /** The subtitles have a translation: the burned-in language has four choices (the app's `SubLang`). */
+  hasTranslation?: boolean
+  /** Which language the video burns in (with a translation), and its change. */
+  burnLang?: 'src' | 'tr' | 'both'
+  onBurnLang?: (s: 'src' | 'tr' | 'both') => void
   /** Bleeped words the subtitles no longer have (they would be heard): said before exporting. */
   lostBleeps?: number
   /** Subtitles that may show a bleeped word (its text was edited): exporting asks first. */
@@ -103,6 +113,7 @@ export function ExportSheet(p: Props) {
               <p class="small muted" style="margin:0">
                 {o.quality === 'original' ? t('בלי כיווץ: אותה איכות כמו הסרטון המקורי.') : o.quality === 'high' ? t('איכות גבוהה בקובץ קטן יותר.') : t('קובץ קטן לשליחה, באיכות טובה.')}
               </p>
+              {p.hdr && <p class="small hdr-note" role="note" style="margin:0;color:var(--primary);font-weight:600">{t('סרטון HDR: בדפדפן הוא יוצא ב-SDR (צבעים רגילים), והצבעים עלולים להשתנות. האפליקציה באנדרואיד שומרת HDR כשהקידוד הוא HEVC.')}</p>}
               <h4 class="caption">{t('קידוד')}</h4>
               <div class="seg" role="radiogroup">
                 {([['same', t('כמו המקור')], ['avc', 'H.264'], ['hevc', 'HEVC']] as [ExportCodec, string][]).map(([c, label]) => (
@@ -110,17 +121,26 @@ export function ExportSheet(p: Props) {
                 ))}
               </div>
               <p class="small muted" style="margin:0">
-                {o.codec === 'same' ? t('אותו פורמט כמו הסרטון המקורי (%s).', p.sourceHevc ? 'HEVC' : 'H.264') : o.codec === 'avc' ? t('נפתח בכל מכשיר ואתר.') : t('קובץ קטן יותר באותה איכות. נתמך ברוב המכשירים החדשים.')}
+                {o.codec === 'same' ? t('אותו פורמט כמו הסרטון המקורי (%s).', p.sourceHevc ? 'HEVC' : 'H.264') : o.codec === 'avc' ? t('נפתח בכל מכשיר ואתר. סרטון HDR יומר לצבעים רגילים.') : t('קובץ קטן יותר באותה איכות. נתמך ברוב המכשירים החדשים.')}
               </p>
             </>
           )}
           {p.hasCues && o.format !== 'mp3' && (
             <>
               <h4 class="caption">{t('כתוביות בסרטון המיוצא')}</h4>
-              <div class="seg seg2 burn-seg" role="radiogroup">
-                <button class={o.burn !== false ? 'on' : ''} role="radio" aria-checked={o.burn !== false} onClick={() => set({ burn: true })}>{t('לצרוב בסרטון')}</button>
-                <button class={o.burn === false ? 'on' : ''} role="radio" aria-checked={o.burn === false} onClick={() => set({ burn: false })}>{t('לא לצרוב')}</button>
-              </div>
+              {p.hasTranslation && p.onBurnLang ? (
+                <div class="seg seg4 burn-seg burn-lang" role="radiogroup">
+                  {([['src', t('כמו שנאמר')], ['tr', t('תרגום')], ['both', t('שתיהן')], ['none', t('בלי')]] as [string, string][]).map(([v, label]) => {
+                    const on = v === 'none' ? o.burn === false : o.burn !== false && (p.burnLang ?? 'src') === v
+                    return <button class={on ? 'on' : ''} role="radio" aria-checked={on} data-burn={v} onClick={() => { if (v === 'none') set({ burn: false }); else { set({ burn: true }); p.onBurnLang!(v as 'src' | 'tr' | 'both') } }}>{label}</button>
+                  })}
+                </div>
+              ) : (
+                <div class="seg seg2 burn-seg" role="radiogroup">
+                  <button class={o.burn !== false ? 'on' : ''} role="radio" aria-checked={o.burn !== false} onClick={() => set({ burn: true })}>{t('לצרוב בסרטון')}</button>
+                  <button class={o.burn === false ? 'on' : ''} role="radio" aria-checked={o.burn === false} onClick={() => set({ burn: false })}>{t('לא לצרוב')}</button>
+                </div>
+              )}
               <p class="small muted" style="margin:0">{o.burn === false ? t('הכתוביות לא ייצרבו בסרטון.') : t('הכתוביות ייצרבו בתמונה ויופיעו בכל נגן.')}</p>
             </>
           )}
@@ -132,6 +152,7 @@ export function ExportSheet(p: Props) {
             return <p class="export-estimate" style="margin:0;font-weight:600">{t('יוצא: %s · %s · גודל משוער %s', `\u2066${w}×${h}\u2069`, `\u2066${Math.round(outputFps(p.fps, o.fps))} fps\u2069`, `\u2066${sizeText(bytes)}\u2069`)}</p>
           })()}
         </div>
+        {p.noBlur && o.format !== 'mp3' && <p class="small no-blur-warning" role="alert" style="margin:0;color:var(--danger-text);font-weight:700">{t('אין טשטוש פעיל: הפנים בסרטון לא יטושטשו.')}</p>}
         <button class="btn primary export-go" disabled={blocked} onClick={p.onGo}><SaveIcon /> {o.format === 'mp3' ? t('שמור MP3') : p.action ?? t('ייצא')}</button>
       </div>
     </div>

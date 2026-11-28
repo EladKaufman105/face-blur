@@ -1,7 +1,9 @@
+import '../lib/exportparity-en'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { t, duration } from '../i18n'
 import { canKeepAwake, useWakeLock } from '../lib/wakelock'
 import type { ExportMessage } from '../workers/export.worker'
+import type { FollowMessage, FollowRequest } from '../workers/follow.worker'
 import { exportRequest, type ExportJob } from '../lib/exportjob'
 import { BackIcon, CheckIcon, SaveIcon, ShareIcon, SubtitlesIcon } from './icons'
 import { CutMap } from '../lib/cutmap'
@@ -23,6 +25,8 @@ export function Exporting({ job, onBack, onNew, onEdit }: { job: ExportJob; onBa
   // The export as it's made: a small picture now and then.
   const live = useRef<HTMLCanvasElement>(null)
   const [seen, setSeen] = useState(false)
+  // The source is HDR: the video is made in standard colours, and the done screen says so.
+  const [hdr, setHdr] = useState(false)
   // Tap the percentage to open the stats panel (how the export is going; ?debug shows it from the start).
   const [debug, setDebug] = useState(() => new URLSearchParams(location.search).has('debug'))
   const [stats, setStats] = useState<ExportStats | null>(null)
@@ -34,6 +38,14 @@ export function Exporting({ job, onBack, onNew, onEdit }: { job: ExportJob; onBa
     // The stats' last minute: new for each export.
     let history: ExportHistory | null = null
     setStats(null)
+    setHdr(false)
+    // HDR in the source (read from its colours, no frames): the picture is made in standard colours, and the done screen says so.
+    const probe = job.options?.format === 'mp3' ? null : new Worker(new URL('../workers/follow.worker.ts', import.meta.url), { type: 'module' })
+    if (probe) {
+      probe.onmessage = (e: MessageEvent<FollowMessage>) => { if (e.data.type === 'hdr') setHdr(e.data.hdr); probe.terminate() }
+      probe.onerror = () => probe.terminate()
+      probe.postMessage({ type: 'hdr', file: job.file } satisfies FollowRequest)
+    }
     worker.onmessage = (e: MessageEvent<ExportMessage>) => {
       const m = e.data
       if (m.type === 'progress') setProgress(m.progress)
@@ -57,7 +69,7 @@ export function Exporting({ job, onBack, onNew, onEdit }: { job: ExportJob; onBa
       if (cancelled) return
       worker.postMessage(req, transfer)
     })().catch((e) => setError({ message: friendlyExport('failed', String(e?.message ?? e)), details: technical('export request', e) }))
-    return () => { cancelled = true; worker.terminate() }
+    return () => { cancelled = true; worker.terminate(); probe?.terminate() }
   }, [job])
 
   const opts = job.options ?? DEFAULT_EXPORT
@@ -129,9 +141,10 @@ export function Exporting({ job, onBack, onNew, onEdit }: { job: ExportJob; onBa
         <div class="face-icon"><CheckIcon /></div>
         <div class="grow">
           <strong style="font-size:20px">{mp3 ? t('קובץ ה-MP3 מוכן') : t('הסרטון מוכן')}</strong>
-          <div class="small muted">{name} · {(result.blob.size / 1e6).toFixed(1)} MB</div>
+          <div class="small muted">{name} · {(result.blob.size / 1e6).toFixed(1)} MB{!mp3 && <span class="face-count"> · {job.tracks.length === 1 ? t('פנים אחת') : t('%d פנים', job.tracks.length)}</span>}</div>
         </div>
       </div>
+      {!mp3 && hdr && <p class="small hdr-done-note" role="note" style="margin:0;color:var(--primary);font-weight:600">{t('הסרטון המקורי הוא HDR, ויוצא ב-SDR (צבעים רגילים): הצבעים עלולים להיראות אחרת.')}</p>}
       {!mp3 && (job.tracks.length > 0 || job.twoSteps) && <p class="small muted review-note">{t('כדאי לעבור על הסרטון לפני פרסום: זיהוי אוטומטי עלול לפספס פנים מסובבות, מוסתרות או קטנות מאוד.')}</p>}
       {!mp3 && job.tracks.length === 0 && !job.twoSteps && (job.words?.length ?? 0) > 0 && <p class="small muted review-note">{t('כדאי לעבור על הכתוביות לפני פרסום: זיהוי דיבור ותרגום אוטומטיים עלולים לטעות.')}</p>}
       <div class="actions">

@@ -4,6 +4,7 @@ import { addEnglish } from '../i18n'
 
 addEnglish({
   'לא ניתן לשמור בדפדפן (אין מקום פנוי?). השינוי יישמר עד שהדף ייסגר.': "Couldn't save in the browser (no room left?). The change lasts until the page closes.",
+  'זיהוי האנשים נכשל, אז הרקע לא הוחלף': 'Finding the people failed, so the background wasn’t replaced',
   // Templates
   'תבנית': 'Template',
   'תבניות': 'Templates',
@@ -98,7 +99,6 @@ addEnglish({
   'התרגום לא הצליח, והכתוביות נשארו בשפת הדיבור.': 'The translation failed; the subtitles stay in the spoken language.',
   'לא נמצא דיבור למדידת העוצמה': 'No speech found to measure the loudness',
   'אין כתוביות, אז לא נחתכו מילות מילוי': 'There are no subtitles, so no filler words were cut',
-  'זיהוי האנשים נכשל, אז הרקע לא הוחלף': 'Finding the people failed, so the background wasn’t replaced',
   'הייצוב לא הופעל': 'Steadying wasn’t applied',
   // Batch
   'כמה סרטונים': 'Several videos',

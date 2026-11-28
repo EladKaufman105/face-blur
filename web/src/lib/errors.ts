@@ -1,5 +1,6 @@
 // What went wrong, as the app's ProcessingErrors and CrashLog: a message to act on, and the technical part to copy
 // (to send by hand if it keeps happening). Nothing here sends anything anywhere: the details only go to the clipboard.
+import './exportparity-en'
 import { signal } from '@preact/signals'
 import { t } from '../i18n'
 import { BETA } from './channel'
@@ -24,6 +25,7 @@ export function technical(what: string, e: unknown, code?: string): string {
 /** An export's failure (the export worker's code and message), said so that it's clear what to try next. */
 export function friendlyExport(code: string, message: string): string {
   if (code === 'anonymize') return t('השינוי בקול או הצפצופים לא הוחלו, ולכן שום דבר לא יוצא (כדי שהקול המקורי לא יישמר)')
+  if (code === 'no-masks') return t('הרקע של האנשים עדיין לא מוכן, ולכן הסרטון לא נשמר. זהה את האנשים או כבה את הרקע ונסה שוב.')
   if (code === 'encoder') return t('המכשיר לא הצליח לשמור ברזולוציה הזו. בחר 1080p או 720p בהגדרות הייצוא ונסה שוב.')
   if (code === 'invalid') return t('המכשיר לא הצליח לפענח את הסרטון הזה. נסה רזולוציה נמוכה יותר בהגדרות הייצוא.')
   if (code === 'no-video') return t('לא ניתן לפתוח את הסרטון')

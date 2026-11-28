@@ -40,7 +40,7 @@ export function Ready({ file, detect, onDetect, onBlur, onBlurAndSave, onReplace
   const url = useMemo(() => URL.createObjectURL(file), [file])
   useEffect(() => () => URL.revokeObjectURL(url), [url])
   const [meta, setMeta] = useState<{ w: number; h: number; dur: number } | null>(null)
-  const [src, setSrc] = useState<{ fps: number; codec: string; bitrate: number; duration: number } | null>(null)
+  const [src, setSrc] = useState<{ fps: number; codec: string; bitrate: number; duration: number; hdr: boolean } | null>(null)
   const [look, setLook] = useState<Look>(loadLook)
   const [open, setOpen] = useState(false)
   const [sheet, setSheet] = useState(false)
@@ -83,7 +83,7 @@ export function Ready({ file, detect, onDetect, onBlur, onBlurAndSave, onReplace
     const w = new Worker(new URL('../workers/follow.worker.ts', import.meta.url), { type: 'module' })
     w.onmessage = (e: MessageEvent<FollowMessage>) => {
       w.terminate()
-      if (e.data.type === 'times') setSrc({ fps: e.data.fps, codec: e.data.codec, bitrate: e.data.bitrate, duration: e.data.duration })
+      if (e.data.type === 'times') setSrc({ fps: e.data.fps, codec: e.data.codec, bitrate: e.data.bitrate, duration: e.data.duration, hdr: e.data.hdr })
     }
     w.onerror = () => w.terminate()
     w.postMessage({ type: 'times', file } satisfies FollowRequest)
@@ -194,6 +194,8 @@ export function Ready({ file, detect, onDetect, onBlur, onBlurAndSave, onReplace
           srcBitrate={src?.bitrate ?? null}
           duration={Number.isFinite(meta.dur) && meta.dur > 0 ? meta.dur : src?.duration ?? 0}
           hasCues={false}
+          noBlur={!!tpl?.blurOff}
+          hdr={src?.hdr ?? null}
           options={options}
           onChange={setOptions}
           onClose={() => setSheet(false)}
