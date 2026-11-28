@@ -64,8 +64,9 @@ class VoiceDsp(
     private val beepHz = BEEP_HZ / pitchAfter
     private val ringHz = fx.ringHz / pitchAfter
 
-    private val starts = LongArray(bleeps.size) { bleeps[it][0] * 1000 }
-    private val ends = LongArray(bleeps.size) { bleeps[it][1] * 1000 }
+    // The beep reaches BLEEP_PAD_S past the words (their times are rarely exact), never less than the word.
+    private val starts = LongArray(bleeps.size) { bleeps[it][0] * 1000 - PAD_US }
+    private val ends = LongArray(bleeps.size) { bleeps[it][1] * 1000 + PAD_US }
     private val levels = FloatArray(bleeps.size) { bleepLevels?.takeIf { l -> l.size == bleeps.size }?.get(it) ?: BleepConst.BLEEP_FALLBACK_LEVEL }
     private val cutStarts = LongArray(cuts.size) { cuts[it][0] * 1000 }
     private val cutEnds = LongArray(cuts.size) { cuts[it][1] * 1000 }
@@ -245,6 +246,7 @@ class VoiceDsp(
 
     companion object {
         private const val FADE_US = 8_000L
+        private val PAD_US = (BleepConst.BLEEP_PAD_S * 1_000_000f).toLong()
         private const val BEEP_HZ = 1000.0
     }
 }
