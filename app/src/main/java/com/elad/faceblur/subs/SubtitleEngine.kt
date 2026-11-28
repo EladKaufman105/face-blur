@@ -121,7 +121,8 @@ object SubtitleEngine {
         } finally {
             WhisperNative.free(h)
         }
-        val lines = sentences(raw).map { s ->
+        // whisper.cpp sometimes gives a word no length: mended before the words are grouped (a bleep over it would be empty).
+        val lines = sentences(WordTimes.repair(raw.sortedBy { it.first })).map { s ->
             // People switch languages mid-video (the Hebrew model writes English speech in
             // English), so each sentence keeps its own language.
             val t = s.text

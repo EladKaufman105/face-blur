@@ -1,4 +1,5 @@
 import type { CutMap } from './cutmap'
+import { WORD_JOIN_GAP_MS, WORD_NEED_MS_PER_LETTER, WORD_SHORT_FLOOR_MS, WORD_SHORT_MS_PER_LETTER } from '../gen/bleep.ts'
 // Subtitles: words from speech recognition -> cues, how they look, drawing them, and SRT.
 
 export interface Word { start: number; end: number; text: string }
@@ -642,7 +643,46 @@ export function splitCueAtTime(cue: Cue, time: number, words: Word[], bleeped?: 
   return splitCue(cue, tokens[k].i, words, bleeped, orphans)
 }
 
-/** The time stretches of the bleeped words. */
+const letterCount = (text: string) => Math.max(1, Array.from(text).filter((c) => /[\p{L}\p{N}]/u.test(c)).length)
+
+/**
+ * Word times with the collapsed ones mended (the app's WordTimes.repair; vectors: shared/vectors/words/repair.json). The recognizer
+ * sometimes gives a word no length (start = end) and the next word the time of both, so a bleep over the first would be empty and the
+ * speech would stay in the video. A word shorter than WORD_SHORT_MS_PER_LETTER per letter (and WORD_SHORT_FLOOR_MS) is collapsed; a
+ * run of them and the word after (when it starts within WORD_JOIN_GAP_MS and the run has less than WORD_NEED_MS_PER_LETTER per
+ * letter) share their time by letters. With no word after, the run's end is pushed out to what it needs, but not into the next word.
+ * Same length and order; words that are fine are the same objects.
+ */
+export function repairWordTimes(words: Word[]): Word[] {
+  const n = words.length
+  const s = words.map((w) => Math.round(w.start * 1000)), e = words.map((w) => Math.round(w.end * 1000)), l = words.map((w) => letterCount(w.text))
+  const short = (i: number) => e[i] - s[i] < Math.max(WORD_SHORT_FLOOR_MS, WORD_SHORT_MS_PER_LETTER * l[i])
+  const out = words.slice()
+  for (let i = 0; i < n;) {
+    if (!short(i)) { i++; continue }
+    let j = i
+    while (j + 1 < n && short(j + 1)) j++
+    const a = s[i]
+    let b = e[i], lt = 0
+    for (let m = i; m <= j; m++) { b = Math.max(b, e[m]); lt += l[m] }
+    let k = j
+    if (b - a < WORD_NEED_MS_PER_LETTER * lt && k + 1 < n && s[k + 1] - b <= WORD_JOIN_GAP_MS) { k++; b = Math.max(b, e[k]); lt += l[k] }
+    if (b - a < WORD_NEED_MS_PER_LETTER * lt) b = Math.max(b, Math.min(a + WORD_NEED_MS_PER_LETTER * lt, k + 1 < n ? s[k + 1] : Infinity))
+    let c = 0, from = a
+    for (let m = i; m <= k; m++) {
+      c += l[m]
+      const to = a + Math.floor(((b - a) * c) / lt)
+      out[m] = { ...words[m], start: from / 1000, end: to / 1000 }
+      from = to
+    }
+    i = k + 1
+  }
+  return out
+}
+
+/** The time stretches of the bleeped words (collapsed word times mended first, see [repairWordTimes]). */
 export function bleepRanges(words: Word[], bleeped: Set<number>) {
-  return [...bleeped].sort((a, b) => a - b).map((k) => ({ start: words[k].start, end: words[k].end }))
+  if (bleeped.size === 0) return []
+  const w = repairWordTimes(words)
+  return [...bleeped].sort((a, b) => a - b).map((k) => ({ start: w[k].start, end: w[k].end }))
 }
