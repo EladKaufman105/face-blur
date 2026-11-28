@@ -7,7 +7,7 @@ import { storageKey } from './channel'
 import { lang, t } from '../i18n'
 import { stalled } from './watchdog'
 import type { SubsMessage, SubsRequest } from '../workers/subs.worker'
-import { isNoise, repairWordTimes, withDtwSpans, type Word } from './subtitles'
+import { isNoise, repairWordTimes, type Word } from './subtitles'
 import { isMemoryError } from './memerr'
 
 /** What the person picks: "fast" (small, light on a phone) or "better" (bigger, slower, more exact). */
@@ -592,7 +592,7 @@ export function transcribeFile(
             phase = m.total > 0 && m.loaded >= m.total ? 'load' : 'download'
             return show({ stage: 'download', progress: m.progress, loaded: m.loaded, total: m.total, audio: audioP < 1 ? audioP : undefined })
           case 'transcribe': phase = 'recognize'; return show({ stage: 'recognize', progress: m.progress, win: m.win })
-          case 'done': console.info(`ONIT subs phases (ms): ${timeline.join(' ')}`); console.info(`ONIT subs: ${plan.model} (${plan.repo}) ${m.device}, model ${m.ms.load} ms, recognition ${m.ms.recognize} ms (to the first token ${m.ms.first}, ${m.ms.tokens} tokens ${m.ms.decode}, word timings ${m.ms.after})`); return end(() => resolve({ words: repairWordTimes(withDtwSpans(m.words.filter((w) => !isNoise(w.text)).sort((a, b) => a.start - b.start))), plan }), plan)
+          case 'done': console.info(`ONIT subs phases (ms): ${timeline.join(' ')}`); console.info(`ONIT subs: ${plan.model} (${plan.repo}) ${m.device}, model ${m.ms.load} ms, recognition ${m.ms.recognize} ms (to the first token ${m.ms.first}, ${m.ms.tokens} tokens ${m.ms.decode}, word timings ${m.ms.after})`); return end(() => resolve({ words: repairWordTimes(m.words.filter((w) => !isNoise(w.text)).sort((a, b) => a.start - b.start)), plan }), plan)
           case 'error': return failOrFallback(m.code, m.message)
         }
       }

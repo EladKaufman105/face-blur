@@ -3,6 +3,7 @@ package com.elad.faceblur.subs
 import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
+import com.elad.faceblur.edit.Subtitles
 import com.elad.faceblur.edit.TimedWord
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -142,7 +143,12 @@ object SubtitleEngine {
         var k = 0
         // Each sentence's words keep the recognizer's times beside the mended ones (a bleep covers both).
         val lines = sentences(mended).map { s0 ->
-            val s = Sentence(s0.startMs, s0.endMs, s0.text, s0.words.map { w -> given[k].let { g -> TimedWord(w.startMs, w.endMs, g.first, g.second, min(w.startMs, fwd[k].first), max(w.endMs, fwd[k].second), dtwBy[k]?.first ?: -1, dtwBy[k]?.second ?: -1) }.also { k++ } })
+            val s = Sentence(s0.startMs, s0.endMs, s0.text, s0.words.map { w -> given[k].let { g ->
+                val plain = TimedWord(w.startMs, w.endMs, g.first, g.second, min(w.startMs, fwd[k].first), max(w.endMs, fwd[k].second))
+                // A DTW span that disagrees with the recognizer's own word span is not trusted (see DtwSpan.checked).
+                val d = dtwBy[k]?.let { DtwSpan.checked(it, w.startMs to max(w.endMs, w.startMs + 80), Subtitles.bleepSpanMsOf(plain)) }
+                if (d == null) plain else plain.withDtw(d.first, d.second)
+            }.also { k++ } })
             // People switch languages mid-video (the Hebrew model writes English speech in
             // English), so each sentence keeps its own language.
             val t = s.text

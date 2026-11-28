@@ -589,7 +589,7 @@ class EditModel(
         val n = Subtitles.words(c.srcText).size
         val out = HashSet<Int>()
         for (i in 0 until n) {
-            val (a, b) = Subtitles.wordSpanMs(c, i)
+            val (a, b) = Subtitles.judgeSpanMs(c, i)
             if (bleepCovers(a, b)) out += i
         }
         return out
@@ -602,7 +602,7 @@ class EditModel(
     fun toggleBleep(id: Int, i: Int): Boolean {
         val c = cue(id) ?: return false
         // Whether it is bleeped goes by the word's own (mended) time; what a bleep covers is more (see [Subtitles.bleepSpanMs]).
-        val (wa, wb) = Subtitles.wordSpanMs(c, i)
+        val (wa, wb) = Subtitles.judgeSpanMs(c, i)
         val (a, b) = Subtitles.bleepSpanMs(c, i)
         if (b <= a) return false
         snapshot()

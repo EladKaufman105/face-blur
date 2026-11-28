@@ -34,20 +34,9 @@ for (const c of vec.cases) {
   if (n !== 16 || covered !== 16) fail(c.why + ': ' + covered + ' of ' + n + ' covered')
   console.log(`dtwspan: ${covered}/${n} marked words covered; mean over-coverage ${(over / n).toFixed(0)} ms, mean spill into the marked neighbours ${(spill / n).toFixed(0)} ms (with the ${PAD} ms pad)`)
 }
-// The web's words (the recognizer's start = the first token, end = the next token): the span never covers less than the word's own times did.
-const words = vec.cases[0].words.map((w, k, a) => ({ text: ' w' + k, start: w.first / 1000, end: (k + 1 < a.length ? a[k + 1].first : w.last + 300) / 1000 }))
-const before = words.map((w) => S.bleepSpan(w))
-const withD = S.withDtwSpans(words)
-withD.forEach((w, k) => {
-  const sp = S.bleepSpan(w)
-  if (sp.start > before[k].start + 1e-9 || sp.end < before[k].end - 1e-9) fail('web word ' + k + ': the span is shorter than before')
-  if (Math.abs(sp.start - Math.max(0, words[k].start - C.DTW_LEAD_MS / 1000)) > 1e-9) fail('web word ' + k + ': the start is not the first token minus the lead: ' + sp.start)
-})
-// A word without DTW times is as it was.
-if (S.bleepSpan({ text: 'x', start: 1, end: 2 }).end !== 2) fail('a word without a DTW span changed')
-// Repair keeps the DTW span, saved or not.
-const rep = S.repairWordTimes(withD)
-rep.forEach((w, k) => { if (w.ds !== withD[k].ds || w.de !== withD[k].de) fail('repair lost the DTW span of word ' + k) })
+// The web app does not use the span (pending measurement): bleepSpan ignores it, as on develop.
+if (S.withDtwSpans) fail('withDtwSpans is back in the web app')
+if (S.bleepSpan({ text: 'x', start: 1, end: 2 }).end !== 2) fail('bleepSpan changed')
 // No next word, no cap; a comma that reaches further than the last letter's tail is kept; a close next word caps it but never under last + the minimum tail.
 const [, e1] = S.dtwSpanMs(1000, 1200, -1, null), [, e2] = S.dtwSpanMs(1000, 1200, 1400, null), [, e3] = S.dtwSpanMs(1000, 1200, -1, 1250), [, e4] = S.dtwSpanMs(1000, 1200, -1, 1600)
 if (e1 !== 1200 + C.DTW_TAIL_MS || e2 !== 1400 || e3 !== 1200 + C.DTW_MIN_TAIL_MS || e4 !== 1200 + C.DTW_TAIL_MS) fail('the rule: ' + [e1, e2, e3, e4])

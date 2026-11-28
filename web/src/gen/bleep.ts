@@ -28,10 +28,12 @@ export const WORD_JOIN_GAP_MS = 300
 
 // Bleep span from token-level DTW times (cross-attention alignment: whisper.cpp dtw_token_timestamps in the app, transformers.js word timestamps on the web; see DtwSpan.kt, dtwSpans in lib/subtitles.ts, shared/vectors/words/dtw.json). Fitted on a clip with the owner's by-ear word marks: a word's first letter is aligned 70-250 ms late, its last letter within about 50 ms of the true end, a comma token marks the end of the word before it; the time of a . ? ! token is 0.4-0.6 s late and is never used.
 /** A bleep starts this long before the DTW time of the word's first letter. */
-export const DTW_LEAD_MS = 220
+export const DTW_LEAD_MS = 250
 /** A bleep ends this long after the DTW time of the word's last letter (or at the DTW time of the comma after the word, if that is later). */
-export const DTW_TAIL_MS = 80
+export const DTW_TAIL_MS = 110
 /** A bleep ends at least this long before the DTW time of the next word's first letter (but never before the last letter's DTW time plus DTW_MIN_TAIL_MS). */
 export const DTW_NEXT_GAP_MS = 100
+/** App only: a DTW span that overlaps the recognizer's own (repaired) word span by less than this percent of the shorter of the two is taken as failed for that word, and the bleep covers both spans (DtwSpan.checked). */
+export const DTW_MIN_OVERLAP_PERCENT = 30
 /** The shortest a bleep reaches past the DTW time of the word's last letter, whatever the next word's time. */
 export const DTW_MIN_TAIL_MS = 30

@@ -2,7 +2,7 @@ import type { CutMap } from './cutmap'
 import { DTW_LEAD_MS, DTW_MIN_TAIL_MS, DTW_NEXT_GAP_MS, DTW_TAIL_MS, WORD_JOIN_GAP_MS, WORD_LONG_MS_PER_LETTER, WORD_NEED_MS_PER_LETTER, WORD_SHORT_FLOOR_MS, WORD_SHORT_MS_PER_LETTER } from '../gen/bleep.ts'
 // Subtitles: words from speech recognition -> cues, how they look, drawing them, and SRT.
 
-export interface Word { start: number; end: number; text: string; /** What the recognizer gave when [start]/[end] were mended (see [repairWordTimes]). */ rs?: number; re?: number; /** The time a collapsed word gets from the word after it alone (no backward share): a bleep covers it too. */ fs?: number; fe?: number; /** The stretch of the word's sound from the recognizer's DTW times, before the bleep's pad (see [withDtwSpans]); a bleep covers it as well. */ ds?: number; de?: number }
+export interface Word { start: number; end: number; text: string; /** What the recognizer gave when [start]/[end] were mended (see [repairWordTimes]). */ rs?: number; re?: number; /** The time a collapsed word gets from the word after it alone (no backward share): a bleep covers it too. */ fs?: number; fe?: number }
 export interface Cue {
   id: number
   start: number
@@ -742,12 +742,12 @@ export function repairWordTimes(words: Word[], back = true): Word[] {
 
 /** A word's stretch for a bleep: its (mended) time, the time the recognizer gave it and the time it gets from the word after it alone, whichever reaches further each way: when in doubt the bleep covers more. */
 export const bleepSpan = (w: Word): { start: number; end: number } => {
-  const start = Math.min(w.start, w.rs ?? w.start, w.fs ?? w.start, w.ds ?? Infinity)
-  return { start, end: Math.max(w.end, w.re ?? w.end, w.fe ?? w.end, w.de ?? 0, start + 0.08) }
+  const start = Math.min(w.start, w.rs ?? w.start, w.fs ?? w.start)
+  return { start, end: Math.max(w.end, w.re ?? w.end, w.fe ?? w.end, start + 0.08) }
 }
 
 /**
- * The span (ms, before the bleep's pad) a bleep covers over a word, from token-level DTW times: [first] of its first letter, [last] of
+ * Not used by the web app yet (pending measurement of transformers.js word times). The span (ms, before the bleep's pad) a bleep covers over a word, from token-level DTW times: [first] of its first letter, [last] of
  * its last letter, [comma] of the comma that ends it (-1: none), [nextFirst] of the next word's first letter (null: no next word).
  * The app's DtwSpan.spans; vectors: shared/vectors/words/dtw.json. The first letter is aligned late (so the start goes back by
  * DTW_LEAD_MS), the last letter about right, a comma at the end of the word; the end is kept DTW_NEXT_GAP_MS off the next word.
@@ -757,20 +757,6 @@ export function dtwSpanMs(first: number, last: number, comma: number, nextFirst:
   let end = Math.max(last + DTW_TAIL_MS, comma)
   if (nextFirst !== null) end = Math.min(end, Math.max(nextFirst - DTW_NEXT_GAP_MS, last + DTW_MIN_TAIL_MS))
   return [start, Math.max(end, start + 1)]
-}
-
-/**
- * [words] (in time order, as the recognizer gave them) with each one's DTW span ([Word.ds]/[Word.de]). The web's recognizer (transformers.js,
- * word timestamps from cross attention) gives a word the DTW time of its first token as its start and that of the next token (the next
- * word's first, or its own comma) as its end: the start stands for the first letter, and the end for the last letter (never earlier
- * than it, so the span never covers less). Rule applied, tuning unverified on the web (no model could be run: docs/parity.md).
- */
-export function withDtwSpans(words: Word[]): Word[] {
-  return words.map((w, k) => {
-    const n = words[k + 1]
-    const [s, e] = dtwSpanMs(Math.round(w.start * 1000), Math.round(w.end * 1000), -1, n ? Math.round(n.start * 1000) : null)
-    return { ...w, ds: s / 1000, de: e / 1000 }
-  })
 }
 
 /** The time stretches of the bleeped words (collapsed word times mended first, see [repairWordTimes]; see [bleepSpan]). */

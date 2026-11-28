@@ -54,8 +54,9 @@ whisper_alignment_heads_preset dtw_preset(const char * path) {
     size_t n = fread(h, sizeof(int32_t), 12, f);
     fclose(f);
     if (n != 12 || static_cast<uint32_t>(h[0]) != 0x67676d6cu) return WHISPER_AHEADS_NONE;
-    const int vocab = h[1], state = h[3], a_layer = h[5], t_state = h[7], t_layer = h[9], mels = h[10];
-    if (state != t_state) return WHISPER_AHEADS_NONE;
+    const int vocab = h[1], state = h[3], a_head = h[4], a_layer = h[5], t_state = h[7], t_head = h[8], t_layer = h[9], mels = h[10];
+    // Every Whisper has 64 dims per head (n_text_head matches the preset's heads: 20 for 1280).
+    if (state != t_state || a_head != t_head || t_head * 64 != state) return WHISPER_AHEADS_NONE;
     const bool en = vocab == 51864, multi = vocab == 51865;
     if (state == 1280 && a_layer == 32) {
         if (vocab == 51866 && mels == 128) return t_layer == 4 ? WHISPER_AHEADS_LARGE_V3_TURBO : t_layer == 32 ? WHISPER_AHEADS_LARGE_V3 : WHISPER_AHEADS_NONE;
@@ -83,16 +84,26 @@ Java_com_elad_faceblur_subs_WhisperNative_init(JNIEnv * env, jobject, jstring pa
     // used only when the model's dims match a preset, else flash attention as before and the plain word times.
     const whisper_alignment_heads_preset preset = dtw_preset(p);
     const bool dtw = preset != WHISPER_AHEADS_NONE;
+    // DTW is experimental in whisper.cpp (a failed WHISPER_ASSERT can abort the process).
     cp.flash_attn = !dtw;
     cp.dtw_token_timestamps = dtw;
     cp.dtw_aheads_preset = preset;
     whisper_context * w = whisper_init_from_file_with_params(p, cp);
+    bool dtw_on = dtw && w;
+    if (!w && dtw) {
+        // The model must load whatever DTW does: again without it, flash attention back on.
+        cp.flash_attn = true;
+        cp.dtw_token_timestamps = false;
+        cp.dtw_aheads_preset = WHISPER_AHEADS_NONE;
+        w = whisper_init_from_file_with_params(p, cp);
+        LOG("DTW init failed, loaded without it: %s", w ? "ok" : "failed");
+    }
     env->ReleaseStringUTFChars(path, p);
     if (!w) return 0;
     auto * c = new Ctx();
     c->w = w;
-    c->dtw = dtw;
-    LOG("model loaded (dtw preset %d): %s", (int) preset, whisper_print_system_info());
+    c->dtw = dtw_on;
+    LOG("model loaded (dtw preset %d, on %d): %s", (int) preset, (int) dtw_on, whisper_print_system_info());
     return reinterpret_cast<jlong>(c);
 }
 
@@ -222,7 +233,8 @@ Java_com_elad_faceblur_subs_WhisperNative_tokenDtw(JNIEnv *, jobject, jlong h, j
 /** Token k of segment i as UTF-8 bytes (decoded on the Kotlin side). */
 JNIEXPORT jbyteArray JNICALL
 Java_com_elad_faceblur_subs_WhisperNative_tokenText(JNIEnv * env, jobject, jlong h, jint i, jint k) {
-    const char * t = whisper_full_get_token_text(of(h)->w, i, k);
+    Ctx * c = of(h);
+    const char * t = c ? whisper_full_get_token_text(c->w, i, k) : nullptr;
     jsize len = t ? (jsize) strlen(t) : 0;
     jbyteArray out = env->NewByteArray(len);
     if (len > 0) env->SetByteArrayRegion(out, 0, len, reinterpret_cast<const jbyte *>(t));

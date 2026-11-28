@@ -36,7 +36,7 @@ object Subtitles {
         var n = 0
         for (c in cues) {
             for (i in words(c.srcText).indices) {
-                val (a, b) = wordSpanMs(c, i)
+                val (a, b) = judgeSpanMs(c, i)
                 if (!bleepCovers(map, a, b)) continue
                 n++
                 for ((s, e) in map.subMap(map.floorKey(a) ?: a, true, b, false)) if (e > a) heard += s
@@ -153,6 +153,16 @@ object Subtitles {
         if (i !in src.indices) return 0L to 0L
         c.words?.takeIf { it.size == src.size }?.let { return bleepSpanMsOf(it[i]) }
         return wordSpanMs(c, i)
+    }
+
+    /**
+     * The stretch whose coverage by bleeps says whether word [i] of [c] is bleeped: the word's own (mended) time, as before; for a word with a
+     * DTW span, that span (the stretch a bleep over it covers: a whisper time that is off must not make a bleeped word look unbleeped).
+     */
+    fun judgeSpanMs(c: Cue, i: Int): Pair<Long, Long> {
+        val src = words(c.srcText)
+        val w = c.words?.takeIf { it.size == src.size && i in src.indices }?.get(i)
+        return if (w != null && w.dtwStartMs >= 0 && w.dtwEndMs > w.dtwStartMs) bleepSpanMsOf(w) else wordSpanMs(c, i)
     }
 
     /** [bleepSpanMs] of a word. */
