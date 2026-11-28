@@ -68,13 +68,6 @@ export function ExportSheet(p: Props) {
           <button class="icon-btn" aria-label={t('סגור')} onClick={p.onClose}><CloseIcon size={20} /></button>
         </div>
         <div class="sheet-body">
-          {(p.lostBleeps ?? 0) > 0 && <p class="small lost-note" role="note" style="margin:0;color:var(--primary)">{p.lostBleeps === 1 ? t('מילה מצופצפת אחת לא נמצאה בכתוביות החדשות ולא תצופצף') : t('%d מילים מצופצפות לא נמצאו בכתוביות החדשות ולא יצופצפו', p.lostBleeps ?? 0)}</p>}
-          {(p.maskWarn ?? 0) > 0 && carries && (
-            <label class="small mask-warn-note confirm" role="alert" style="margin:0;display:flex;gap:8px;align-items:flex-start">
-              <input type="checkbox" class="mask-warn-ok" checked={maskOk} onChange={(e) => setMaskOk((e.currentTarget as HTMLInputElement).checked)} />
-              <span>{p.maskWarn === 1 ? t('בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה, וסמן כדי לייצא בכל זאת.') : t('ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותן, וסמן כדי לייצא בכל זאת.', p.maskWarn ?? 0)}</span>
-            </label>
-          )}
           <h4 class="caption">{t('מה לשמור')}</h4>
           <div class="seg seg2 export-format" role="radiogroup">
             <button class={o.format === 'mp4' ? 'on' : ''} role="radio" aria-checked={o.format === 'mp4'} onClick={() => set({ format: 'mp4' })}>{t('סרטון')}</button>
@@ -152,8 +145,18 @@ export function ExportSheet(p: Props) {
             return <p class="export-estimate" style="margin:0;font-weight:600">{t('יוצא: %s · %s · גודל משוער %s', `\u2066${w}×${h}\u2069`, `\u2066${Math.round(outputFps(p.fps, o.fps))} fps\u2069`, `\u2066${sizeText(bytes)}\u2069`)}</p>
           })()}
         </div>
-        {p.noBlur && o.format !== 'mp3' && <p class="small no-blur-warning" role="alert" style="margin:0;color:var(--danger-text);font-weight:700">{t('אין טשטוש פעיל: הפנים בסרטון לא יטושטשו.')}</p>}
-        <button class="btn primary export-go" disabled={blocked} onClick={p.onGo}><SaveIcon /> {o.format === 'mp3' ? t('שמור MP3') : p.action ?? t('ייצא')}</button>
+        {/* The footer never scrolls (its warnings and gates can't be scrolled away): what the export must say first, then the button. */}
+        <div class="export-foot">
+          {(p.lostBleeps ?? 0) > 0 && <p class="small lost-note" role="note" style="margin:0;color:var(--primary)">{p.lostBleeps === 1 ? t('מילה מצופצפת אחת לא נמצאה בכתוביות החדשות ולא תצופצף') : t('%d מילים מצופצפות לא נמצאו בכתוביות החדשות ולא יצופצפו', p.lostBleeps ?? 0)}</p>}
+          {(p.maskWarn ?? 0) > 0 && carries && (
+            <label class="small mask-warn-note confirm" role="alert" style="margin:0;display:flex;gap:8px;align-items:flex-start">
+              <input type="checkbox" class="mask-warn-ok" checked={maskOk} onChange={(e) => setMaskOk((e.currentTarget as HTMLInputElement).checked)} />
+              <span>{p.maskWarn === 1 ? t('בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה, וסמן כדי לייצא בכל זאת.') : t('ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותן, וסמן כדי לייצא בכל זאת.', p.maskWarn ?? 0)}</span>
+            </label>
+          )}
+          {p.noBlur && o.format !== 'mp3' && <p class="small no-blur-warning" role="alert" style="margin:0;color:var(--danger-text);font-weight:700">{t('אין טשטוש פעיל: הפנים בסרטון לא יטושטשו.')}</p>}
+          <button class="btn primary export-go" disabled={blocked} onClick={p.onGo}><SaveIcon /> {o.format === 'mp3' ? t('שמור MP3') : p.action ?? t('ייצא')}</button>
+        </div>
       </div>
     </div>
   )

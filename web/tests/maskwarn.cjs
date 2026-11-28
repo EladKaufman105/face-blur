@@ -82,6 +82,9 @@ const WORDS = [['שלום', 1, 1.5], ['לכולם', 1.6, 2.5], ['היום', 4, 4
     await p.click('.export-bar .btn')
     await p.waitForSelector('.export-go')
     if (!(await p.$eval('.export-go', (e) => e.disabled))) fail('exporting is not blocked with a subtitle that may show a bleeped word')
+    // The gate is in the sheet's footer with the button (never in the options' scroll, where it could be scrolled away).
+    if (!(await p.$('.export-foot .mask-warn-note')) || !(await p.$('.export-foot .export-go'))) fail('the mask warning and the button are not in the export footer')
+    if (await p.$('.sheet-body .mask-warn-note, .sheet-body .export-go')) fail('the mask warning or the button is inside the scrolling body')
     await p.check('.mask-warn-ok')
     if (await p.$eval('.export-go', (e) => e.disabled)) fail('confirming does not unblock the export')
     await p.press('body', 'Escape')

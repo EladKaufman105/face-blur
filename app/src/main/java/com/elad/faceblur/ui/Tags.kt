@@ -41,6 +41,8 @@ object Tags {
     const val FAST_NOTICE = "editor.fastNotice"
     const val SELFIE_WARNING = "selfieWarning"
     const val SELFIE_NOTICE = "editor.selfieNotice"
+    const val DETECTION_NOTICES = "editor.detectionNotices"
+    const val TIMELINE = "editor.timeline"
     const val BACK = "editor.back"
     const val PROPERTIES = "editor.properties"
     const val EXPORT = "editor.export"

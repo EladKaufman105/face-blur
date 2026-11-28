@@ -20,6 +20,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getBoundsInRoot
+import com.elad.faceblur.ui.ExportSheetBody
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -298,6 +301,88 @@ class EditorScreenTest {
         scope.cancel()
         session.close()
         if (frac < 0.5f) fail("manual tracker followed only $frac of the face")
+    }
+
+
+    /** Probes the first sample clip (a copy in the cache). */
+    private fun probeSample(): VideoInfo {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val ctx = inst.targetContext
+        val names = inst.context.assets.list("samples")?.toList() ?: emptyList()
+        val name = listOf("classroom.mp4", "walk.mp4").firstOrNull { it in names } ?: error("no sample clip")
+        val src = File(ctx.cacheDir, "pins_$name")
+        inst.context.assets.open("samples/$name").use { i -> src.outputStream().use { i.copyTo(it) } }
+        return VideoInfo.probe(ctx, Uri.fromFile(src))
+    }
+
+    /**
+     * Privacy pins: in the export sheet on a 360x640 dp phone, with subtitles (and a translation) and a watermark set, the
+     * no-blur warning and the Export button are in view without scrolling (the footer is pinned under the options' scroll).
+     * The sheet's room is the screen less the status bar and the sheet's top margin (600 dp is generous to the code).
+     */
+    private fun exportFooterInView(lang: Lang) {
+        val info = probeSample()
+        I18n.lang = lang
+        try {
+            rule.setContent {
+                EditorTheme {
+                    CompositionLocalProvider(LocalLayoutDirection provides if (lang == Lang.HE) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                        Box(Modifier.size(360.dp, 600.dp).testTag("sheetRoom")) {
+                            ExportSheetBody(
+                                info, ExportOptions(watermark = Watermark(text = "@onit", position = WatermarkPosition.CENTER, size = 1.6f)), {},
+                                onExport = {}, hasSubs = true, hasTranslation = true, action = "export", onEditWatermark = {},
+                                onSaveTemplate = {}, audioOnly = false, onAudioOnly = {}, noBlur = true,
+                            )
+                        }
+                    }
+                }
+            }
+            rule.waitForIdle()
+            val room = rule.onNodeWithTag("sheetRoom").getBoundsInRoot()
+            for (tag in listOf(Tags.NO_BLUR_WARNING, Tags.EXPORT_GO)) {
+                rule.onNodeWithTag(tag).assertIsDisplayed()
+                val b = rule.onNodeWithTag(tag).getBoundsInRoot()
+                if (b.bottom > room.bottom || b.top < room.top) fail("$lang: $tag is outside the sheet's room without scrolling: $b in $room")
+            }
+        } finally {
+            I18n.lang = Lang.HE
+        }
+    }
+
+    @Test
+    fun exportFooterPinnedOnSmallPhone() = exportFooterInView(Lang.HE)
+
+    @Test
+    fun exportFooterPinnedOnSmallPhoneEnglish() = exportFooterInView(Lang.EN)
+
+    /**
+     * Privacy pins: the fast detection notice is a pill on the video's top edge, never over the timeline (its bounds
+     * and the timeline's don't overlap), on a 360x640 dp phone.
+     */
+    @Test
+    fun detectionNoticeOffTimeline() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val ctx = inst.targetContext
+        val info = probeSample()
+        val normal = Settings(BlurMode.BLUR, 0.6f, 1.6f, false)
+        val analysis = runBlocking(Dispatchers.Main) { FaceBlurProcessor(ctx).analyze(info, normal) {} }
+        val session = EditSession(info, Settings(BlurMode.BLUR, 0.6f, 1.6f, false, fast = true), analysis, 0)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        val ctrl = EditorController(session, scope)
+        rule.setContent {
+            EditorTheme {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    Box(Modifier.size(360.dp, 640.dp)) { EditorScreen(ctrl, onClose = {}, onExport = {}) }
+                }
+            }
+        }
+        rule.waitForIdle()
+        Thread.sleep(1500)
+        val notice = rule.onNodeWithTag(Tags.FAST_NOTICE).getBoundsInRoot()
+        val timeline = rule.onNodeWithTag(Tags.TIMELINE).getBoundsInRoot()
+        if (notice.bottom > timeline.top) fail("the fast notice $notice overlaps the timeline $timeline")
+        scope.cancel()
+        session.close()
     }
 
     /** Settings screen with the export card, then English with another palette, then app settings. */

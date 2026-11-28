@@ -311,13 +311,43 @@ fun ExportSheet(
     noBlur: Boolean = false,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        ExportSheetBody(
+            info, options, onChange, onExport, hasSubs, hasTranslation, action, onEditWatermark, onSaveTemplate,
+            audioOnly, onAudioOnly, noBlur,
+        )
+    }
+}
+
+/**
+ * The export sheet's content: the options scroll; the privacy warning and the button are pinned under them
+ * (as the web's export sheet), so they are in view on every phone, with subtitles and a watermark set.
+ * The footer never scrolls. (The web's mask-warning checkbox and lost-bleeps note have no use here: the app
+ * masks a bleeped word by its place and keeps bleeps as time ranges, see docs/parity.md.)
+ */
+@Composable
+fun ExportSheetBody(
+    info: VideoInfo,
+    options: ExportOptions,
+    onChange: (ExportOptions) -> Unit,
+    onExport: () -> Unit,
+    hasSubs: Boolean,
+    hasTranslation: Boolean,
+    action: String,
+    onEditWatermark: (() -> Unit)?,
+    onSaveTemplate: (() -> Unit)?,
+    audioOnly: Boolean,
+    onAudioOnly: ((Boolean) -> Unit)?,
+    noBlur: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier.fillMaxWidth()) {
         Column(
             Modifier
+                .weight(1f, fill = false)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = Space.XL)
-                .padding(bottom = Space.L)
-                .navigationBarsPadding(),
+                .padding(bottom = Space.M),
             verticalArrangement = Arrangement.spacedBy(Space.L),
         ) {
             Text(t("הגדרות ייצוא"), style = AppType.Title)
@@ -341,6 +371,17 @@ fun ExportSheet(
                     SubtitleExportOptions(options, onChange, hasTranslation)
                 }
             }
+        }
+        HorizontalDivider()
+        // The footer: never inside the scroll, so a warning can't be scrolled away.
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Space.XL)
+                .padding(top = Space.M, bottom = Space.S)
+                .navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(Space.S),
+        ) {
             if (noBlur && !audioOnly) NoBlurWarning(t("אין טשטוש פעיל: הפנים בסרטון לא יטושטשו."), Modifier.testTag(Tags.NO_BLUR_WARNING))
             // The one place the video leaves the editor: the brand's main button.
             GradientButton(if (audioOnly) t("שמור MP3") else action, onExport, Modifier.fillMaxWidth().testTag(Tags.EXPORT_GO), icon = EditorIcons.ExportIcon)

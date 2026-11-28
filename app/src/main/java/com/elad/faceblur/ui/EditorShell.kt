@@ -350,8 +350,28 @@ private fun ActionButton(a: ContextAction, feature: Feature, modifier: Modifier)
 }
 
 /**
+ * The detection notices (fast, selfie): small pills on the video's top edge for as long as the editor is open
+ * (as the web app's `DetectionNotice`). Never on the timeline.
+ */
+@Composable
+internal fun EditorDetectionNotices(ctrl: EditorController, modifier: Modifier = Modifier) {
+    val fast = ctrl.session.settings.fast && !ctrl.session.subtitlesOnly
+    val selfie = ctrl.session.settings.selfie && !ctrl.session.subtitlesOnly
+    if (!fast && !selfie) return
+    Column(
+        modifier.padding(Space.S),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Space.XS),
+    ) {
+        // Fast detection may have missed a face for a moment: said as long as the editor is open.
+        if (fast) FastPill()
+        if (selfie) SelfiePill()
+    }
+}
+
+/**
  * Messages, and the progress of work that runs in the background (following a face, making
- * subtitles): off the faces, at the edge of the video or over the timeline.
+ * subtitles): off the faces, at the video's bottom edge. Never on the timeline.
  */
 @Composable
 internal fun EditorMessages(ctrl: EditorController, modifier: Modifier = Modifier) {
@@ -360,9 +380,6 @@ internal fun EditorMessages(ctrl: EditorController, modifier: Modifier = Modifie
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Space.S),
     ) {
-        // Fast detection may have missed a face for a moment: said as long as the editor is open (as the web app's notice).
-        if (ctrl.session.settings.fast && !ctrl.session.subtitlesOnly) FastPill()
-        if (ctrl.session.settings.selfie && !ctrl.session.subtitlesOnly) SelfiePill()
         if (ctrl.addMode) {
             Banner(t("הקש על הפנים שצריך לטשטש"), action = t("ביטול")) { ctrl.addMode = false }
         } else if (!ctrl.playing && ctrl.cutHere != null) {
