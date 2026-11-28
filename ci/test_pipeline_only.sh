@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
-# Tests the "no app change, no beta" decision (ci/promote-check.sh no-app-change, which build.yml's
-# plan job runs on develop) and the promote check's tree rule, on throwaway git repos with tags:
-# only EXCLUDES and PIPELINE files changed since the newest beta -> no beta (mode=pipeline); any
-# other file -> a beta; the next beta number and release-guard are not affected by a skipped run.
+# Tests the "no app change, no beta" decision (ci/promote-check.sh no-app-change, run through
+# ci/plan-mode.sh as build.yml's plan job does) and the promote check's rules, on throwaway git
+# repos with tags: only EXCLUDES and PIPELINE files changed since the newest beta -> no beta
+# (mode=pipeline); any other file -> a beta; the next beta number and release-guard are not
+# affected by a skipped run. On main, PIPELINE-only differences may promote the beta's RC but never
+# fall back to the full rebuild.
 set -euo pipefail
 
 CI="$(cd "$(dirname "$0")" && pwd)"
 PC="$CI/promote-check.sh"
 VS="$CI/version.sh"
 RG="$CI/release-guard.sh"
+PM="$CI/plan-mode.sh"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 FAILS=0
@@ -35,6 +38,18 @@ decide() {
   if [ "$got" = "$want" ]; then ok "$what: $got${out:+ ($out)}"; else bad "$what: $got, wanted $want ($(tr '\n' ' ' < "$TMP/err"))"; fi
 }
 
+# mode_of <what> <wanted mode> <ref> <event> [VAR=value ...]: plan-mode.sh's mode, and prev_beta
+# for pipeline.
+mode_of() {
+  local what=$1 want=$2 ref=$3 event=$4 out mode
+  shift 4
+  out=$(env GITHUB_REF="$ref" GITHUB_EVENT_NAME="$event" "$@" bash "$PM" 2> "$TMP/err") || out="mode=(exit $?)"
+  mode=$(printf '%s\n' "$out" | sed -n 's/^mode=//p')
+  if [ "$mode" = "$want" ]; then ok "plan-mode, $what: $mode"; else bad "plan-mode, $what: $mode, wanted $want ($(tr '\n' ' ' < "$TMP/err"))"; fi
+  LAST_OUT=$out
+}
+has() { if grep -qxF -- "$2" <<< "$1"; then ok "plan-mode: $2"; else bad "plan-mode: no $2 in: $1"; fi; }
+
 # The history so far: v2.0.0 on main, an app change and beta 1, then more.
 git init -q -b main "$TMP/repo"
 cd "$TMP/repo"
@@ -49,14 +64,26 @@ decide "HEAD is the beta" skip 2.1.0-beta.2
 # #68's file set: the workflow, a new CI script, web files.
 change "CI: release notes" .github/workflows/build.yml ci/release-notes.sh web/src/a.ts
 decide "#68: build.yml, release-notes.sh, web" skip
+mode_of "#68 pushed to develop" pipeline refs/heads/develop push
+has "$LAST_OUT" prev_beta=v2.1.0-beta.1
+has "$LAST_OUT" version=2.1.0-beta.2
+has "$LAST_OUT" 'kinds=["beta","rc"]'
+mode_of "#68, a manual run" full refs/heads/develop workflow_dispatch
+mode_of "#68, the weekly run" test refs/heads/develop schedule TEST_ONLY=true
+mode_of "#68 on another branch" full refs/heads/ci/x push
 # Every PIPELINE and EXCLUDES path alone.
 while read -r f; do
   change "touch $f" "$f"
   decide "only $f" skip
 done < <(bash "$PC" pipeline; printf '%s\n' docs/parity.md .claude/agents/x.md web/src/b.ts models/m.json shared/perf/baseline.json shared/vectors/words/repair.json .github/actions/apt-install/action.yml)
 # A skipped run took no version: the next beta is still number 2, and HEAD is in no beta.
-[ "$(bash "$VS" beta 2> /dev/null)" = 2.1.0-beta.2 ] && ok "next beta is still 2.1.0-beta.2" || bad "next beta number"
-bash "$RG" beta 2.1.0-beta.2 HEAD > /dev/null 2>&1 && ok "release-guard: HEAD is in no beta" || bad "release-guard stops a skipped run's successor"
+if [ "$(bash "$VS" beta 2> /dev/null)" = 2.1.0-beta.2 ]; then ok "next beta is still 2.1.0-beta.2"; else bad "next beta number"; fi
+# release-guard stops a commit a beta has (a re-run), and lets a skipped run's successor through.
+if bash "$RG" beta 2.1.0-beta.2 HEAD > /dev/null 2>&1; then ok "release-guard: HEAD is in no beta"; else bad "release-guard stops the skipped run's commit"; fi
+if bash "$RG" beta 2.1.0-beta.2 v2.1.0-beta.1 > /dev/null 2>&1; then bad "release-guard let a commit in a beta through"; else ok "release-guard: stops a commit that is in a beta"; fi
+git checkout -q --detach v2.1.0-beta.1
+mode_of "a re-run of the beta's own commit" '(exit 1)' refs/heads/develop push
+git checkout -q -
 
 # #63's file set: app code, shared data, a test, web-tests.sh, docs.
 change "Bleep fix" app/src/main/java/VoiceDsp.kt shared/audio/bleep.json app/src/test/WordTimesTest.kt ci/web-tests.sh docs/parity.md
@@ -84,17 +111,18 @@ git reset -q --hard HEAD~2
 # The next app change after skipped runs: beta 2, and the notes start at beta 1.
 change "app again" app/Main.kt
 decide "next app change" build
+mode_of "next app change" full refs/heads/develop push
 V=$(bash "$VS" beta 2> /dev/null)
-[ "$V" = 2.1.0-beta.2 ] && ok "next beta: $V" || bad "next beta: $V"
+if [ "$V" = 2.1.0-beta.2 ]; then ok "next beta: $V"; else bad "next beta: $V"; fi
 git tag "v$V"
 prev=$(git tag --merged HEAD --no-contains HEAD --list 'v*-beta.*' --sort=-creatordate | head -n1)
-[ "$prev" = v2.1.0-beta.1 ] && ok "notes since $prev" || bad "notes since $prev"
+if [ "$prev" = v2.1.0-beta.1 ]; then ok "notes since $prev"; else bad "notes since $prev"; fi
 # release-notes.sh lists the skipped pipeline commit and the app commit, from beta 1.
 git tag -d "v$V" > /dev/null
 change "CI: pipeline PR (#70)" .github/workflows/pr.yml
 change "Editor: app PR (#71)" app/Editor.kt
 notes=$(bash "$CI/release-notes.sh" beta)
-grep -q "since v2.1.0-beta.1" <<< "$notes" && grep -q "pipeline PR" <<< "$notes" && grep -q "app PR" <<< "$notes" && ok "release notes cover the skipped run" || bad "release notes: $notes"
+if grep -q "since v2.1.0-beta.1" <<< "$notes" && grep -q "pipeline PR" <<< "$notes" && grep -q "app PR" <<< "$notes"; then ok "release notes cover the skipped run"; else bad "release notes: $notes"; fi
 
 # A new version line: the first beta of 2.2.0 differs in versionName, so it is never skipped.
 git tag v2.1.0
@@ -112,12 +140,74 @@ change "old main" app/Main.kt
 git tag v2.0.0
 change "app feature" app/Main.kt web/a.ts
 git tag v2.1.0-beta.1
+BETA_SHA=$(git rev-parse HEAD)
+
+# A fake GitHub API where beta 1's run passed and its RC exists (see test_version.sh).
+API="$TMP/api"
+SHA_RC=$(printf 'rc' | sha256sum | cut -d' ' -f1)
+fake() { mkdir -p "$API"; printf '%s\n' "$2" > "$API/$(printf '%s' "$1" | tr '/?&=' '____').json"; }
+good_api() {
+  rm -rf "$API"
+  fake repos/o/r/releases/tags/v2.1.0-beta.1 "{\"prerelease\": true, \"draft\": false, \"body\": \"Beta\\r\\n\\r\\nrc-run: 555\\r\\nrc-sha256: $SHA_RC\"}"
+  fake repos/o/r/actions/runs/555 "{\"path\": \".github/workflows/build.yml\", \"event\": \"push\", \"head_branch\": \"develop\", \"head_sha\": \"$BETA_SHA\", \"status\": \"completed\", \"conclusion\": \"success\", \"head_repository\": {\"full_name\": \"o/r\"}, \"run_number\": 200}"
+  fake 'repos/o/r/actions/runs/555/jobs?per_page=100' '{"jobs": [{"name": "e2e (shard 1)", "conclusion": "success"}, {"name": "publish", "conclusion": "success"}]}'
+  fake 'repos/o/r/actions/runs/555/artifacts?name=release-candidate' '{"artifacts": [{"name": "release-candidate", "expired": false}]}'
+  fake repos/o/r/releases/latest '{"body": "ONIT 2.0, build 128. APK"}'
+}
+# plan_is <what> <promote|full|refused> [VAR=value ...]: promote-check plan HEAD. refused: exit 1
+# with the "make a new beta first" message.
+plan_is() {
+  local what=$1 want=$2 got out
+  shift 2
+  if out=$(env PROMOTE_FAKE_API="$API" GITHUB_REPOSITORY=o/r "$@" bash "$PC" plan HEAD 2> "$TMP/err"); then
+    got=$(printf '%s\n' "$out" | sed -n 's/^mode=//p')
+  elif grep -q "make a new beta first" "$TMP/err" && grep -q "run Build on develop manually" "$TMP/err"; then got=refused
+  else got="error: $(tr '\n' ' ' < "$TMP/err")"; fi
+  if [ "$got" = "$want" ]; then ok "main plan, $what: $got"; else bad "main plan, $what: $got, wanted $want"; fi
+  LAST_OUT=$out
+}
+
+# main's tree is the beta's: promote, or the full rebuild when it can't (no pipeline files differ).
+good_api
+plan_is "the beta's own tree" promote
+if grep -qx pipeline_changed=true <<< "$LAST_OUT"; then bad "pipeline_changed set for the beta's own tree"; else ok "main plan: no pipeline_changed"; fi
+rm -rf "$API"
+plan_is "the beta's own tree, RC can't be checked" full
+good_api
+plan_is "the beta's own tree, force_full" full FORCE_FULL=true
+
+# Then CI files change (and a web file, docs).
 change "CI only" .github/workflows/build.yml ci/promote-check.sh CLAUDE.md README.md ci/test_pipeline_only.sh web/b.ts docs/x.md
-if out=$(bash "$PC" HEAD 2> "$TMP/err"); then ok "promote: pipeline-only change after the beta is the beta's tree"; else bad "promote: $out $(cat "$TMP/err")"; fi
-reason=$(bash "$PC" plan HEAD 2> /dev/null | sed -n 's/^reason=//p')
-case "$reason" in *"tree isn't a beta's"*) bad "promote plan: $reason" ;; *) ok "promote plan: not rejected for the tree (${reason:-promote})" ;; esac
+if out=$(bash "$PC" HEAD 2> "$TMP/err"); then ok "release check: exit 0 when only PIPELINE files differ"; else bad "release check: $out $(cat "$TMP/err")"; fi
+if grep -q "pipeline-only changes since v2.1.0-beta.1 (the release promotes the beta's APK" "$TMP/err" && grep -q ".github/workflows/build.yml" "$TMP/err" && ! grep -q "web/b.ts" "$TMP/err"; then
+  ok "release check: prints the pipeline files as a note"; else bad "release check note: $(cat "$TMP/err")"; fi
+good_api
+plan_is "pipeline files differ, RC fine" promote
+if grep -qx pipeline_changed=true <<< "$LAST_OUT"; then ok "main plan: pipeline_changed=true"; else bad "main plan: no pipeline_changed in: $LAST_OUT"; fi
+plan_is "pipeline files differ, force_full" refused FORCE_FULL=true
+rm -rf "$API"
+plan_is "pipeline files differ, no API answers" refused
+good_api
+fake 'repos/o/r/actions/runs/555/artifacts?name=release-candidate' '{"artifacts": [{"name": "release-candidate", "expired": true}]}'
+plan_is "pipeline files differ, RC expired" refused
+good_api
+fake 'repos/o/r/actions/runs/555/jobs?per_page=100' '{"jobs": [{"name": "e2e (shard 1)", "conclusion": "failure"}, {"name": "publish", "conclusion": "success"}]}'
+plan_is "pipeline files differ, an e2e shard failed" refused
+good_api
+
+# An app change after the beta: not the beta's tree, a genuine full rebuild (also with PIPELINE files changed).
 change "app fix" app/Main.kt
-if bash "$PC" HEAD > /dev/null 2>&1; then bad "promote: an app change after the beta is still its tree"; else ok "promote: an app change after the beta takes the full path"; fi
+if bash "$PC" HEAD > /dev/null 2>&1; then bad "release check: an app change after the beta is still its tree"; else ok "release check: an app change after the beta is not its tree"; fi
+plan_is "an app change" full
+plan_is "an app change, force_full" full FORCE_FULL=true
+# plan-mode on main passes the refusal on, with its exit code.
+git checkout -q -B main HEAD~1
+good_api
+export PROMOTE_FAKE_API="$API" GITHUB_REPOSITORY=o/r
+mode_of "main, pipeline files differ" promote refs/heads/main push
+has "$LAST_OUT" pipeline_changed=true
+mode_of "main, pipeline files differ, force_full" '(exit 1)' refs/heads/main push FORCE_FULL=true
+unset PROMOTE_FAKE_API GITHUB_REPOSITORY
 
 if [ "$FAILS" -gt 0 ]; then echo "$FAILS failed"; exit 1; fi
 echo "all passed"

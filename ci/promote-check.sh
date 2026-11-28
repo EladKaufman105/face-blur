@@ -4,14 +4,20 @@
 #   ci/promote-check.sh [ref]          Git only (the release check, and the release PR's
 #                                      android-build). The newest beta of the release version
 #                                      merged into ref (default origin/develop), and the files
-#                                      outside EXCLUDES that changed since. Exit 0: none, the tree
-#                                      is the beta's. 1: files changed (listed) or no beta. 2: error.
+#                                      outside EXCLUDES and PIPELINE that changed since. Exit 0: none,
+#                                      the tree is the beta's; PIPELINE files that differ are printed
+#                                      as a note (stderr): the release promotes the beta's APK. 1: files changed (listed) or no beta. 2: error.
 #   ci/promote-check.sh plan [ref]     build.yml on main. Prints key=value lines for $GITHUB_OUTPUT:
 #                                      version, and mode=promote with rc_run, rc_sha256,
 #                                      rc_version_code and beta when the beta's release candidate
 #                                      (RC) can be released, else mode=full (today's full e2e).
-#                                      Exits non-zero only when ci/version.sh fails ("already
-#                                      released"). Every other miss is mode=full.
+#                                      Exits non-zero when ci/version.sh fails ("already
+#                                      released"), and when PIPELINE files differ from the beta's
+#                                      tree (printed as pipeline_changed=true with mode=promote) and
+#                                      the RC can't be promoted or force_full is set: then the
+#                                      release would be built by a build.yml no beta tested, so it
+#                                      never falls back to the full rebuild. Every other miss is
+#                                      mode=full.
 #   ci/promote-check.sh web-tested [ref]
 #                                      pr.yml on a PR into main. Prints the commit of a successful
 #                                      web.yml push run on develop that ran the web tests on the
@@ -60,19 +66,22 @@ EXCLUDES=(
 
 # The paths that change how CI runs or publishes, not what goes into the APK. Unlike EXCLUDES they
 # are NOT in build.yml's paths-ignore: a change to them still runs build.yml (build and e2e, to test
-# the pipeline), but a develop run where nothing else changed since the newest beta publishes no beta
-# (mode=pipeline), and a release may differ from its beta here too. Only add a path that cannot
+# the pipeline), but a develop push where nothing else changed since the newest beta (of the same
+# version line) publishes no beta (mode=pipeline), and a release may differ from its beta here too.
+# On main such a release only PROMOTES the beta's RC, it never rebuilds (build.yml itself decides how
+# release APKs are built, and no beta tested the new one): see plan. Only add a path that cannot
 # change the APK's bytes or the app's behaviour; when unsure leave it out (a beta too many is better
-# than a release that differs from its beta). Not here, on purpose: app/**, shared/**, gradle files,
-# version.properties, the scripts the build runs (ci/fetch-*.sh, ci/version.sh, ci/i18n_check.py,
-# ci/shared_gen.py, ci/licences_check.py, ci/e2e.sh, ci/ccache.sh), scripts/**, ml/**,
-# THIRD-PARTY-NOTICES.md, .gitignore. `lint` fails if a path here overlaps EXCLUDES, matches no
-# file, or is one of those.
+# than a release that differs from its beta). `lint` checks the FILES each path matches: it fails if
+# one is also in EXCLUDES, a path matches no file, or a file is under app/, shared/ (not perf or
+# vectors), a gradle file (*.kts, *.gradle, gradle.properties, gradle/, gradlew*), version.properties,
+# ci/fetch-*, ci/version.sh, ci/e2e.sh, ci/ccache.sh, ci/i18n_check.py, ci/shared_gen.py,
+# ci/licences_check.py, scripts/, ml/, THIRD-PARTY-NOTICES.md or .gitignore.
 PIPELINE=(
   '.github/workflows/build.yml'
   '.github/workflows/pr.yml'
   '.github/workflows/pr-guard.yml'
   'ci/promote-check.sh'
+  'ci/plan-mode.sh'
   'ci/release-guard.sh'
   'ci/release-notes.sh'
   'ci/verify-rc.sh'
@@ -140,6 +149,13 @@ changed() {
   git -C "$ROOT" diff --no-renames --name-only "$1" "$2" -- . "${specs[@]}"
 }
 
+# pipeline_changed <beta> <ref>: the PIPELINE files that differ.
+pipeline_changed() {
+  local specs=() p
+  for p in "${PIPELINE[@]}"; do specs+=(":(glob)$p"); done
+  git -C "$ROOT" diff --no-renames --name-only "$1" "$2" -- "${specs[@]}"
+}
+
 # tree <ref>: prints version, beta; exit 0 when ref's tree equals the beta's outside EXCLUDES and PIPELINE.
 tree() {
   local ref=$1 version beta files
@@ -156,17 +172,31 @@ tree() {
     return 1
   fi
   log "$ref is $beta's tree (outside EXCLUDES and PIPELINE)"
+  files=$(pipeline_changed "$beta" "$ref") || return 2
+  if [ -n "$files" ]; then
+    log "pipeline-only changes since $beta (the release promotes the beta's APK, it is not rebuilt; these files are not in it): $(printf '%s\n' "$files" | tr '\n' ' ')"
+  fi
 }
 
 # plan <ref>: see the header. Prints key=value lines; full on any miss.
 plan() {
-  local ref=$1 out version beta rc_run rc_sha body run jobs arts last_code tag_sha
-  full() { log "full e2e: $*"; echo "mode=full"; echo "reason=$*"; exit 0; }
+  local ref=$1 out version beta rc_run rc_sha body run jobs arts last_code tag_sha pl=""
+  # PIPELINE files that differ from the beta's: the release may only promote its RC. A rebuild would
+  # use a build.yml (JDK, runner, gradle flags) that no beta tested.
+  full() {
+    if [ -n "$pl" ]; then
+      echo "::error::pipeline files changed since $beta and its RC can't be promoted: make a new beta first (run Build on develop manually) and release that. ($*)" >&2
+      printf 'changed: %s\n' "$(printf '%s\n' "$pl" | tr '\n' ' ')" >&2
+      exit 1
+    fi
+    log "full e2e: $*"; echo "mode=full"; echo "reason=$*"; exit 0
+  }
   version=$(bash "$HERE/version.sh" release "$ref") || exit 2
   echo "version=$version"
-  [ "${FORCE_FULL:-false}" != true ] || full "asked for (force_full)"
   out=$(tree "$ref" 2>&1) || full "the tree isn't a beta's: $(printf '%s' "$out" | tr '\n' ' ')"
   beta=$(beta_of "$ref" "$version")
+  pl=$(pipeline_changed "$beta" "$ref") || exit 2
+  [ "${FORCE_FULL:-false}" != true ] || full "asked for (force_full)"
   tag_sha=$(git rev-parse "$beta^{commit}")
 
   # The beta's release names the run that built its RC (written by build.yml's publish job).
@@ -204,6 +234,7 @@ plan() {
   echo "rc_run=$rc_run"
   echo "rc_sha256=$rc_sha"
   echo "rc_version_code=$r_number"
+  if [ -n "$pl" ]; then echo "pipeline_changed=true"; fi
   log "promote $beta's release candidate (run $rc_run, versionCode $r_number) as $version"
 }
 
@@ -256,7 +287,7 @@ no_app_change() {
 }
 
 lint() {
-  local want have p f bad=0 e forbidden
+  local want have p f bad=0 e matched
   want=$(printf '%s\n' "${EXCLUDES[@]}" | sort)
   have=$(yaml_list "$ROOT/.github/workflows/build.yml" 'on["push"]["paths-ignore"]' | sort) || return 2
   if [ "$want" != "$have" ]; then
@@ -267,19 +298,24 @@ lint() {
   echo "paths-ignore == EXCLUDES (${#EXCLUDES[@]} paths)"
 
   # PIPELINE: no path is also in EXCLUDES (the workflow wouldn't run for it), every path matches a
-  # file (a renamed file must not quietly leave the list), and none is a path the APK is built from.
-  forbidden=('app/*' 'shared/*' 'build.gradle.kts' 'settings.gradle.kts' 'gradle.properties' 'gradle/*' 'gradlew' 'gradlew.bat' 'version.properties' 'ci/fetch-*' 'ci/version.sh' 'ci/i18n_check.py' 'ci/shared_gen.py' 'ci/licences_check.py' 'ci/e2e.sh' 'ci/ccache.sh' 'scripts/*')
+  # file (a renamed file must not quietly leave the list), and no file it matches goes into the APK
+  # or its build.
   for p in "${PIPELINE[@]}"; do
     for e in "${EXCLUDES[@]}"; do
       if [ "$p" = "$e" ]; then echo "::error::PIPELINE path $p is also in EXCLUDES"; bad=1; fi
     done
-    for f in "${forbidden[@]}"; do
-      # shellcheck disable=SC2254
-      case "$p" in $f) echo "::error::PIPELINE path $p goes into the APK or its build; it must not be in PIPELINE"; bad=1 ;; esac
-    done
-    if [ -z "$(git -C "$ROOT" ls-files -- ":(glob)$p" | head -n 1)" ]; then
-      echo "::error::PIPELINE path $p matches no file"; bad=1
-    fi
+    matched=$(git -C "$ROOT" ls-files -- ":(glob)$p")
+    if [ -z "$matched" ]; then echo "::error::PIPELINE path $p matches no file"; bad=1; fi
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      case "$f" in
+        shared/perf/* | shared/vectors/*) ;;
+        app/* | shared/* | *.kts | *.gradle | gradle.properties | gradle/* | gradlew | gradlew.bat | version.properties | \
+          ci/fetch-* | ci/version.sh | ci/e2e.sh | ci/ccache.sh | ci/i18n_check.py | ci/shared_gen.py | ci/licences_check.py | \
+          scripts/* | ml/* | THIRD-PARTY-NOTICES.md | .gitignore)
+          echo "::error::PIPELINE path $p matches $f, which goes into the APK or its build"; bad=1 ;;
+      esac
+    done <<< "$matched"
   done
   [ "$bad" = 0 ] || return 1
   echo "PIPELINE ok (${#PIPELINE[@]} paths)"

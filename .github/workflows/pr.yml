@@ -107,6 +107,13 @@ jobs:
               - '.github/workflows/web-tests.yml'
               - '.github/actions/**'
 
+      # The release pipeline's scripts (versions, promote, the no-beta decision), on throwaway git repos.
+      - name: Release pipeline tests
+        if: steps.f.outputs.workflows == 'true'
+        run: |
+          bash ci/test_version.sh
+          bash ci/test_pipeline_only.sh
+
       # Into main: done already on develop? Any doubt (an error, no match) runs the work.
       - name: Already built and tested on develop
         id: done
