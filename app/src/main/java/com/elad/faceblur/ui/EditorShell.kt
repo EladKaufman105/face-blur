@@ -204,7 +204,7 @@ internal fun GroupBar(
 
 /** A group: its icon in its color over its name; a dot when it's changing the video. */
 @Composable
-private fun GroupButton(g: ToolGroup, on: Boolean, current: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+internal fun GroupButton(g: ToolGroup, on: Boolean, current: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val tint = g.tint
     val alpha = if (enabled) 1f else 0.38f
     val pill by animateColorAsState(if (current) tint.copy(alpha = 0.2f) else Color.Transparent, tween(Motion.STATE), label = "group")

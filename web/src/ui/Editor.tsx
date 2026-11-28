@@ -4,7 +4,7 @@ import { t, duration, lang } from '../i18n'
 import { BlurRenderer, ellipseFor, type Ellipse } from '../lib/renderer'
 import { frameAt, loadLook, saveLook, trackBox, type Analysis, type BlurMode, type Look, type Track } from '../lib/types'
 import type { ExportJob } from './Exporting'
-import { AddIcon, BackIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, CutIcon, EyeOffIcon, FaceIcon, TuneIcon, VisibleIcon, PictureIcon, MarkIcon, SafeAreaIcon, SettingsIcon, TemplateIcon, PauseIcon, PlayIcon, RedoIcon, SaveIcon, SoundIcon, SubtitlesIcon, UndoIcon } from './icons'
+import { AddIcon, BackIcon, ChevronDownIcon, ChevronUpIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, CutIcon, EyeOffIcon, FaceIcon, TuneIcon, VisibleIcon, PictureIcon, MarkIcon, SafeAreaIcon, SettingsIcon, TemplateIcon, PauseIcon, PlayIcon, RedoIcon, SaveIcon, SoundIcon, SubtitlesIcon, UndoIcon } from './icons'
 import { FRAME, Timeline } from './Timeline'
 import { BlurBar } from './BlurBar'
 import { CueBar, CueSidePanel } from './CueBar'
@@ -52,6 +52,7 @@ import type { DetectChoice } from './DetectControls'
 import { modeOf } from '../lib/sensitivity'
 import { mergeFlags, mergeRerun, resample, RERUN_KEY, sameFrames, type RerunMode } from '../lib/rerun'
 import { getChoice, rememberChoice } from '../lib/choices'
+import { demoThumb, demoTracks, sheetDemo, densityOf, keyboardSheet, nearest, sheetFlag, sheetLayout, snapHeight, snapsOf, type SheetSnap } from '../lib/sheet'
 
 type Props = {
   file: File
@@ -106,8 +107,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   }, [])
   // Opened from a tool on the home screen, faces aren't found yet; they can be, from here.
   const [an, setAn] = useState(saved?.analysis ?? analysis)
-  const [tracks, setTracks] = useState<Track[]>(saved?.tracks ?? analysis.tracks)
-  const [thumbOf, setThumbOf] = useState<Map<number, string | null>>(() => new Map(saved?.thumbs ?? analysis.tracks.map((tr, k): [number, string | null] => [tr.id, thumbs0[k] ?? null])))
+  const [tracks, setTracks] = useState<Track[]>(saved?.tracks ?? (analysis.tracks.length === 0 && sheetDemo() ? demoTracks(analysis.times) : analysis.tracks))
+  const [thumbOf, setThumbOf] = useState<Map<number, string | null>>(() => new Map(saved?.thumbs ?? (analysis.tracks.length === 0 && sheetDemo() ? tracks.map((tr): [number, string | null] => [tr.id, demoThumb(tr.id)]) : analysis.tracks.map((tr, k): [number, string | null] => [tr.id, thumbs0[k] ?? null]))))
   const [detecting, setDetecting] = useState(false)
   const [detectInfo, setDetectInfo] = useState(saved?.detectInfo ?? info)
   // Faces searched for (a video opened from a tool has frame times only once a blur is added).
@@ -214,6 +215,17 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const narrow = phone || tablet
   /** The wide screen's compact top row (the site header gives way to the brand and settings in it). */
   const compact = wideScreen && !narrow
+  // DEMO (flag, off by default): the phone's pinned stage and resizing tool sheet (lib/sheet.ts).
+  const sheetOn = useMemo(sheetFlag, [])
+  const sheet = sheetOn && phone && !tablet
+  const edRef = useRef<HTMLElement>(null)
+  const alertRef = useRef<HTMLDivElement>(null)
+  const [sheetSnap, setSheetSnap] = useState<SheetSnap>(initTab !== undefined ? 'half' : 'peek')
+  const lastOpen = useRef<SheetSnap>('half')
+  const [availH, setAvailH] = useState(0)
+  const [alertH, setAlertH] = useState(0)
+  const [dragH, setDragH] = useState<number | null>(null)
+  const [kbUp, setKbUp] = useState(false)
   const [subTab, setSubTab] = useState<Record<string, string>>({})
   const [styleTab, setStyleTab] = useState('looks')
   const bodyRef = useRef<HTMLDivElement>(null)
@@ -1574,6 +1586,164 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
 
     </>
   )
+  // ---- DEMO: the phone's tool sheet (lib/sheet.ts). The stage (top bar, video, transport, timeline) is pinned; the sheet under it has
+  // three snaps (peek, half, full) set by a drag on its header or by its buttons; the video takes what is left. Nothing overlaps.
+  const alertCount = (lostBleeps > 0 ? 1 : 0) + (maskWarned.length > 0 ? 1 : 0) + (soundFail ? 1 : 0) + (tplRun && (tplBusy || tplRun.notes.length > 0) ? 1 : 0)
+  const hasAlert = sheet && alertCount > 0
+  useEffect(() => {
+    if (!sheet || typeof ResizeObserver === 'undefined') return
+    const el = edRef.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setAvailH(el.clientHeight))
+    ro.observe(el)
+    setAvailH(el.clientHeight)
+    return () => ro.disconnect()
+  }, [sheet, detecting, hidden])
+  useEffect(() => {
+    const el = alertRef.current
+    if (!hasAlert || !el || typeof ResizeObserver === 'undefined') { setAlertH(0); return }
+    const ro = new ResizeObserver(() => setAlertH(el.offsetHeight))
+    ro.observe(el)
+    setAlertH(el.offsetHeight)
+    return () => ro.disconnect()
+  }, [hasAlert])
+  // The panel and the snap say the same thing: open means half or full, closed means peek (a tool opened from elsewhere opens the sheet).
+  useEffect(() => { if (sheet) { setPanelOpen(sheetSnap !== 'peek'); if (sheetSnap !== 'peek') lastOpen.current = sheetSnap } }, [sheet, sheetSnap])
+  useEffect(() => {
+    if (!sheet) return
+    if (panelOpen && sheetSnap === 'peek') setSheetSnap('half')
+    else if (!panelOpen && sheetSnap !== 'peek') setSheetSnap('peek')
+  }, [sheet, panelOpen])
+  // The keyboard: a text field in the sheet has the focus (the web: the layout viewport shrinks with it, `interactive-widget=resizes-content`; with `visualViewport` as the fallback, `--kb`).
+  useEffect(() => {
+    if (!sheet) return
+    const isText = (el: Element | null) => !!el && !!el.closest('.side') && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && /^(text|search|number|email|url|tel|password)$/.test((el as HTMLInputElement).type)) || (el as HTMLElement).isContentEditable)
+    const on = () => setKbUp(isText(document.activeElement))
+    const off = () => setTimeout(on, 0)
+    addEventListener('focusin', on)
+    addEventListener('focusout', off)
+    const vv = window.visualViewport
+    const kbVar = () => { const k = vv ? Math.max(0, innerHeight - vv.height - vv.offsetTop) : 0; edRef.current?.style.setProperty('--kb', `${Math.round(k)}px`) }
+    vv?.addEventListener('resize', kbVar)
+    kbVar()
+    return () => { removeEventListener('focusin', on); removeEventListener('focusout', off); vv?.removeEventListener('resize', kbVar) }
+  }, [sheet])
+  const layout = sheet && availH > 0 ? sheetLayout(availH, hasAlert ? alertH : 0) : null
+  const kbMode = !!layout && kbUp
+  const snapNow: SheetSnap = !layout ? 'peek' : layout.half === null && sheetSnap === 'half' ? 'full' : sheetSnap
+  const clampH = (h: number) => (layout ? Math.max(layout.peek, Math.min(layout.full, h)) : h)
+  const sheetH = !layout ? 0 : kbMode ? keyboardSheet(availH, hasAlert ? alertH : 0) : dragH !== null ? clampH(dragH) : snapHeight(layout, snapNow)
+  const density = kbMode ? 'mini' : layout ? densityOf(dragH !== null ? nearest(layout, dragH) : snapNow) : 'full'
+  const tlH = layout ? layout.tl[density] : 0
+  const snapList = layout ? snapsOf(layout) : []
+  const snapTo = (s: SheetSnap) => { setDragH(null); setSheetSnap(s) }
+  const stepSnap = (d: 1 | -1) => { const i = snapList.indexOf(snapNow); const n = snapList[Math.max(0, Math.min(snapList.length - 1, i + d))]; if (n) snapTo(n) }
+  const grip = useRef<{ id: number; x0: number; y0: number; h0: number; moved: boolean; pts: [number, number][] } | null>(null)
+  const gripped = useRef(false)
+  const gripDown = (e: PointerEvent) => {
+    if (!layout || kbMode || e.button > 0) return
+    const el = e.currentTarget as HTMLElement
+    grip.current = { id: e.pointerId, x0: e.clientX, y0: e.clientY, h0: sheetH, moved: false, pts: [[e.timeStamp, e.clientY]] }
+    // The move and the release are heard on the window: a mouse that leaves the handle in one step is still dragging it (a finger is held by the page already).
+    const move = (ev: PointerEvent) => gripMove(ev, el)
+    const up = (ev: PointerEvent) => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); gripUp(ev) }
+    addEventListener('pointermove', move)
+    addEventListener('pointerup', up)
+    addEventListener('pointercancel', up)
+  }
+  const gripMove = (e: PointerEvent, el: HTMLElement) => {
+    const g = grip.current
+    if (!g || g.id !== e.pointerId || !layout) return
+    if (!g.moved) {
+      // A drag starts after 8 px of vertical movement (a tap on a group is still a tap).
+      if (Math.abs(e.clientY - g.y0) < 8 || Math.abs(e.clientY - g.y0) < Math.abs(e.clientX - g.x0)) return
+      g.moved = true
+      g.y0 = e.clientY
+      try { el.setPointerCapture(e.pointerId) } catch {}
+    }
+    g.pts.push([e.timeStamp, e.clientY])
+    while (g.pts.length > 2 && e.timeStamp - g.pts[0][0] > 100) g.pts.shift()
+    setDragH(clampH(g.h0 - (e.clientY - g.y0)))
+  }
+  const gripUp = (e: PointerEvent) => {
+    const g = grip.current
+    grip.current = null
+    if (!g || !g.moved || !layout) return
+    gripped.current = true
+    setTimeout(() => { gripped.current = false }, 0)
+    // Where the sheet would stop if it went on at the speed it was let go with (up is positive, px per ms, 180 ms ahead).
+    const a = g.pts[0]
+    const b = g.pts[g.pts.length - 1]
+    const v = b[0] > a[0] ? (a[1] - b[1]) / (b[0] - a[0]) : 0
+    const h = clampH(g.h0 - (e.clientY - g.y0) + v * 180)
+    snapTo(nearest(layout, h))
+  }
+  const SNAP_NAME: Record<SheetSnap, string> = { peek: 'מכווץ', half: 'חצי', full: 'מלא' }
+  const sheetHandle = sheet && (
+    <div class="ts-handle" onPointerDown={gripDown} onClickCapture={(e) => { if (gripped.current) { e.stopPropagation(); e.preventDefault() } }}>
+      <button
+        class="ts-grip"
+        aria-label={`${t('גודל לוח הכלים')}: ${t(SNAP_NAME[snapNow])}`}
+        onClick={() => snapTo(snapNow === 'peek' ? (lastOpen.current === 'half' && layout?.half === null ? 'full' : lastOpen.current) : 'peek')}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowUp') { e.preventDefault(); stepSnap(1) }
+          else if (e.key === 'ArrowDown') { e.preventDefault(); stepSnap(-1) }
+          else if (e.key === 'Home') { e.preventDefault(); snapTo('peek') }
+          else if (e.key === 'End') { e.preventDefault(); snapTo('full') }
+        }}
+      ><span class="ts-bar" /></button>
+      {!kbMode && (
+        <div class="ts-size">
+          <button class="ts-smaller" aria-label={t('הקטן')} title={t('הקטן')} disabled={snapNow === 'peek'} onClick={() => stepSnap(-1)}><ChevronDownIcon size={18} /></button>
+          <button class="ts-bigger" aria-label={t('הגדל')} title={t('הגדל')} disabled={snapNow === 'full'} onClick={() => stepSnap(1)}><ChevronUpIcon size={18} /></button>
+        </div>
+      )}
+    </div>
+  )
+  // The alerts (a lost bleep, a mask warning, a failed sound step, a template running) sit between the timeline and the sheet, whatever the snap and the keyboard; they take their own room (the snaps shrink to fit them). On a wider screen they stay in the side column.
+  const alertEls = (
+    <>
+      {tplRun && (tplBusy || tplRun.notes.length > 0) && (
+        <section class="card tpl-run" role="status">
+          <div class="row">
+            <strong class="grow">{tplBusy ? t('מחיל את התבנית…') : t('שלב בתבנית לא הושלם')}</strong>
+            {!tplBusy && <button class="icon-btn" aria-label={t('סגור')} onClick={() => setTplRun(null)}><CloseIcon size={18} /></button>}
+          </div>
+          {tplBusy && (
+            <>
+              <div class="small muted tpl-step">{tplRun.step ?? (voiceBusy ? t('מעבד את הסאונד') : picBusy ? (picBusy.what === 'people' ? t('מזהה אנשים… %d%', Math.round(picBusy.progress * 100)) : t('מודד את תנועת המצלמה… %d%', Math.round(picBusy.progress * 100))) : '')}</div>
+              <div class={'progress' + (tplRun.step !== null && tplRun.indet ? ' indet' : '')}><div style={tplRun.step !== null && tplRun.indet ? undefined : { width: `${Math.max(3, Math.round((tplRun.step !== null ? tplRun.progress : picBusy ? picBusy.progress : 0.5) * 100))}%` }} /></div>
+              {tplRun.step !== null && <button class="btn tonal tpl-cancel" onClick={cancelTpl}>{t('ביטול')}</button>}
+            </>
+          )}
+          {tplRun.notes.map((n) => <p class="small tpl-note" style="margin:0;color:var(--primary)">{n}</p>)}
+        </section>
+      )}
+      {lostBleeps > 0 && (
+        <div class="lost-bleeps card confirm" role="alert">
+          <p class="small" style="margin:0">{lostBleeps === 1 ? t('מילה מצופצפת אחת לא נמצאה בכתוביות החדשות, ולכן היא לא מצופצפת. בטל את הפעולה או צפצף אותה שוב.') : t('%d מילים מצופצפות לא נמצאו בכתוביות החדשות, ולכן הן לא מצופצפות. בטל את הפעולה או צפצף אותן שוב.', lostBleeps)}</p>
+          <div class="row"><button class="btn ghost small-btn" onClick={() => setLost(null)}>{t('הבנתי')}</button></div>
+        </div>
+      )}
+      {maskWarned.length > 0 && (
+        <div class="mask-warn card confirm" role="alert">
+          <p class="small" style="margin:0">{maskWarned.length === 1 ? t('בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.') : t('ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותן: תקן את הטקסט, או צפצף את המילה שוב.', maskWarned.length)}</p>
+          <div class="row"><button class="btn tonal small-btn mask-warn-go" onClick={() => { const c = [...maskWarned].sort((a, b) => a.start - b.start)[0]; selectCue(c.id); seek(c.start + 0.01) }}>{t('עבור לכתובית')}</button></div>
+        </div>
+      )}
+      {soundFail && (
+        <div class="sound-error card" role="alert" data-hard={soundFail.hard ? '1' : '0'}>
+          <p class="small" style="margin:0">{soundFail.hard ? t('שינוי הקול נכשל, ולכן אי אפשר לייצא (כדי שהקול המקורי לא יישמר בטעות)') : t('עיבוד הסאונד נכשל. הסרטון ייוצא עם הסאונד המקורי')}</p>
+          <div class="row" style="gap:8px;flex-wrap:wrap">
+            <button class="btn tonal sound-retry" onClick={retrySound}>{t('נסה שוב')}</button>
+            {soundFail.hard && <button class="btn ghost sound-drop" onClick={voice !== 'none' ? dropVoice : dropBleeps}>{voice !== 'none' ? t('הסר את שינוי הקול') : t('הסר את הצפצופים')}</button>}
+            {!soundFail.hard && <button class="btn ghost" onClick={() => setSoundFail(null)}>{t('הבנתי')}</button>}
+          </div>
+        </div>
+      )}
+    </>
+  )
+
   return (
     <>
     {detecting && (
@@ -1612,7 +1782,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         }}
       />
     )}
-    <main class={'editor' + (narrow && !detecting && !hidden ? ' narrow' : '') + (tablet && !detecting && !hidden ? ' tablet' : '') + (phone && panelOpen ? ' panel-open' : '') + (tablet && panelOpen ? ' panel-shown' : '') + (compact && !detecting && !hidden ? ' compact-top' : '')} style={detecting || hidden ? 'display:none' : ''}>
+    <main ref={edRef} data-tool={tab} class={'editor' + (narrow && !detecting && !hidden ? ' narrow' : '') + (sheet && !detecting && !hidden ? ' tsheet ts-' + snapNow + ' tl-' + density + (kbMode ? ' ts-kb' : '') + (dragH !== null ? ' ts-drag' : '') + (hasAlert ? ' ts-alert' : '') : '') + (tablet && !detecting && !hidden ? ' tablet' : '') + (phone && !sheet && panelOpen ? ' panel-open' : '') + (tablet && panelOpen ? ' panel-shown' : '') + (compact && !detecting && !hidden ? ' compact-top' : '')} style={detecting || hidden ? 'display:none' : sheet && layout ? ({ '--sheet-h': `${sheetH}px`, '--tl-h': `${tlH}px`, '--video-min': `${kbMode ? 72 : Math.round(layout.videoMin)}px` } as any) : undefined}>
       {tablet && groupBar}
       <div class="player">
         <div class={'row top-row' + (BETA ? ' beta' : '') + (safeAvailable && tracks.length > 0 ? ' many' : '')}>
@@ -1741,8 +1911,10 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         {cueProps && <CueBar {...cueProps} open={cueOpen && !sideCue} noEdit={sideCue} />}
       </div>
 
+      {sheet && hasAlert && <div class="alert-strip" ref={alertRef}>{alertEls}</div>}
       <aside class="side">
-        {tplRun && (tplBusy || tplRun.notes.length > 0) && (
+        {sheetHandle}
+        {!sheet && tplRun && (tplBusy || tplRun.notes.length > 0) && (
           <section class="card tpl-run" role="status">
             <div class="row">
               <strong class="grow">{tplBusy ? t('מחיל את התבנית…') : t('שלב בתבנית לא הושלם')}</strong>
@@ -1758,12 +1930,12 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             {tplRun.notes.map((n) => <p class="small tpl-note" style="margin:0;color:var(--primary)">{n}</p>)}
           </section>
         )}
-        {!tablet && groupBar}
+        {!tablet && (sheet ? <div class="ts-groups" onPointerDown={gripDown} onClickCapture={(e) => { if (gripped.current) { e.stopPropagation(); e.preventDefault() } }}>{groupBar}</div> : groupBar)}
         {/* One tree on every screen size (a phone turned past 600 px keeps a running job): the phone's panel, or on a wide screen a wrapper that is not there to the layout. */}
           {sideCue && <CueSidePanel {...cueProps!} />}
-          <div hidden={(narrow && !panelOpen) || sideCue} class={narrow ? 'panel' + (tab === 'subs' && part === 'style' ? ' has-inner' : '') : 'panel-flat'} data-g={tab} style={{ '--g': groupColor } as any}>
+          <div hidden={(narrow && !sheet && !panelOpen) || sideCue} class={narrow ? 'panel' + (tab === 'subs' && part === 'style' ? ' has-inner' : '') : 'panel-flat'} data-g={tab} style={{ '--g': groupColor } as any}>
             {/* A phone's panel takes the timeline's place: this thin scrubber stays over it (as the app's MiniScrubber), so moving through the video never means closing the panel. */}
-            {phone && !tablet && panelOpen && (
+            {phone && !tablet && !sheet && panelOpen && (
               <input
                 type="range"
                 class="mini-scrubber"
@@ -1781,7 +1953,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
               {!narrow ? null : subList.length > 0
                 ? <ChipTabs items={subList} value={part} onPick={(id) => setSubTab({ ...subTab, [tab]: id })} label={t(groupName)} />
                 : <h2 class="panel-title">{t(groupName)}</h2>}
-              {narrow && <button class="icon-btn panel-close" onClick={closePanel} aria-label={t('סגור')} title={t('סגור')}><CloseIcon size={22} /></button>}
+              {narrow && (sheet
+                ? <button class="btn tonal small-btn panel-done" onClick={closePanel}>{t('סיום')}</button>
+                : <button class="icon-btn panel-close" onClick={closePanel} aria-label={t('סגור')} title={t('סגור')}><CloseIcon size={22} /></button>)}
             </div>
             {narrow && tab === 'subs' && part === 'style' && <ChipTabs items={STYLE_PARTS} value={styleTab} onPick={setStyleTab} cls="inner" label={t('עיצוב כתוביות')} />}
             <div class="panel-body" ref={bodyRef} id={PANEL_ID} role={narrow ? 'tabpanel' : undefined} aria-labelledby={narrow && subList.length > 0 ? `tab-${tab === 'subs' && part === 'style' ? 'inner' : 'tool'}-${tab === 'subs' && part === 'style' ? styleTab : part}` : undefined} aria-label={narrow && subList.length === 0 ? t(groupName) : undefined}>{panelBody}</div>
@@ -1799,19 +1973,19 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             <dt><kbd>Esc</kbd></dt><dd>{t('ביטול הבחירה')}</dd>
           </dl>
         </details>
-        {lostBleeps > 0 && (
+        {!sheet && lostBleeps > 0 && (
           <div class="lost-bleeps card confirm" role="alert">
             <p class="small" style="margin:0">{lostBleeps === 1 ? t('מילה מצופצפת אחת לא נמצאה בכתוביות החדשות, ולכן היא לא מצופצפת. בטל את הפעולה או צפצף אותה שוב.') : t('%d מילים מצופצפות לא נמצאו בכתוביות החדשות, ולכן הן לא מצופצפות. בטל את הפעולה או צפצף אותן שוב.', lostBleeps)}</p>
             <div class="row"><button class="btn ghost small-btn" onClick={() => setLost(null)}>{t('הבנתי')}</button></div>
           </div>
         )}
-        {maskWarned.length > 0 && (
+        {!sheet && maskWarned.length > 0 && (
           <div class="mask-warn card confirm" role="alert">
             <p class="small" style="margin:0">{maskWarned.length === 1 ? t('בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.') : t('ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותן: תקן את הטקסט, או צפצף את המילה שוב.', maskWarned.length)}</p>
             <div class="row"><button class="btn tonal small-btn mask-warn-go" onClick={() => { const c = [...maskWarned].sort((a, b) => a.start - b.start)[0]; selectCue(c.id); seek(c.start + 0.01) }}>{t('עבור לכתובית')}</button></div>
           </div>
         )}
-        {soundFail && (
+        {!sheet && soundFail && (
           <div class="sound-error card" role="alert" data-hard={soundFail.hard ? '1' : '0'}>
             <p class="small" style="margin:0">{soundFail.hard ? t('שינוי הקול נכשל, ולכן אי אפשר לייצא (כדי שהקול המקורי לא יישמר בטעות)') : t('עיבוד הסאונד נכשל. הסרטון ייוצא עם הסאונד המקורי')}</p>
             <div class="row" style="gap:8px;flex-wrap:wrap">

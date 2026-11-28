@@ -179,6 +179,16 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash ci/ccache.sh stats
 
+      # The tool sheet demo's screenshots (EditorSheetShotsTest, drawn on the JVM) and their measured heights.
+      - name: Upload the editor sheet demo's screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: editor-sheet-shots
+          path: app/build/sheet-shots
+          retention-days: 14
+          if-no-files-found: ignore
+
       - name: Upload the unit test report
         if: failure()
         uses: actions/upload-artifact@v6

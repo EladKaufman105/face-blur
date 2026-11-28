@@ -76,6 +76,8 @@ case "${1:?shard}" in
     t templates.cjs "$U" $S/speech_two.mp4 $S/walk.mp4 $R/templates   # 88
     # Settings: language, light / dark / the device's, the color palette; kept after a reload.
     t settings.cjs "$U" $R/settings   # 2
+    # The phone editor's tool sheet DEMO (a flag, off by default): the pinned stage and the sheet's three snaps at three phone sizes, he and en; a drag, the buttons, the groups' taps, Done, the keyboard layout and an alert's row. A clip with no faces.
+    t sheetdemo.cjs "$U" $S/green_screen.mp4 $R/sheetdemo   # ~40
     # A video shared to the installed app (Web Share Target) or opened with it.
     t share.cjs "$U" $S/walk.mp4 $R/share   # 2
     # The page is cross-origin isolated by the service worker (threads for WebAssembly): one reload on the first visit, none after.

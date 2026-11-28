@@ -23,6 +23,13 @@ export function setLang(l: Lang) {
 }
 
 const EN: Record<string, string> = {
+  // The phone editor's tool sheet (a demo behind a flag).
+  'הגדל': 'Bigger',
+  'הקטן': 'Smaller',
+  'גודל לוח הכלים': 'Tool panel size',
+  'מכווץ': 'Collapsed',
+  'חצי': 'Half',
+  'מלא': 'Full',
   // The analysis stats panel.
   'זיהוי': 'Detect',
   'המתנה': 'Wait',

@@ -159,6 +159,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -495,6 +496,56 @@ fun EditorScreen(
                 }
             }
         }
+    } else if (SheetFlag.enabled(LocalContext.current)) {
+    // DEMO (debug builds with files/sheet.flag only): the pinned stage and the resizing tool sheet (EditorSheet.kt). The panels' content is the
+    // same as in the old layout, in the sheet's body (as the tablet's side panel: it fills the height it is given). The timeline's densities are
+    // approximated here by showing the top of today's timeline (the web has the real ones).
+    val sheet = rememberSheetState()
+    // The root pads for the keyboard (safeDrawing, which holds the ime): nothing in the sheet pads for it again.
+    val keyboard = imeVisible()
+    // The panel and the snap say the same thing: closed is peek, an open panel is half or full.
+    LaunchedEffect(ctrl.panel) {
+        if (ctrl.panel == null) sheet.set(SheetSnap.PEEK) else if (sheet.snap == SheetSnap.PEEK) sheet.set(SheetSnap.HALF)
+    }
+    LaunchedEffect(sheet.snap) {
+        if (sheet.snap == SheetSnap.PEEK) ctrl.closePanel() else if (ctrl.panel == null) openGroup(ToolGroup.PRIVACY)
+    }
+    val groupsOn = ToolGroup.entries.filter { groupOn(it, ctrl, export, watermarkOn) }.toSet()
+    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+        PhoneSheetLayout(
+            state = sheet,
+            keyboard = keyboard,
+            topBar = topBar,
+            video = { m -> videoArea(m, export, subStyle, false) },
+            transport = { CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { Transport(ctrl, busy, zoom) } },
+            timeline = { _, _ ->
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { Timeline(ctrl, busy, subStyle, thumbs, zoom) }
+            },
+            alert = {
+                // Nothing (no height) when there are no messages: the strip takes room only with something in it.
+                Box(
+                    Modifier.layout { m, c ->
+                        val p = m.measure(c)
+                        if (p.height <= (Space.S * 3).roundToPx()) layout(p.width, 0) {} else layout(p.width, p.height) { p.place(0, 0) }
+                    },
+                ) { EditorMessages(ctrl) }
+            },
+            groups = {
+                val open = if (sheet.snap == SheetSnap.PEEK) null else ctrl.panel?.let { groupOf(it) }
+                SheetGroupRow(open, groupsOn, enabled = !busy) { g ->
+                    if (open == g) sheet.set(SheetSnap.PEEK) else openGroup(g)
+                }
+            },
+            body = {
+                CompositionLocalProvider(LocalSidePanel provides true, LocalPanelHide provides { sheet.set(SheetSnap.PEEK) }) {
+                    val p: Any? = if (propsOpen && selecting) PROPS else ctrl.panel
+                    Column(Modifier.fillMaxSize()) {
+                        if (p is EditorPanel) panelArea(p) else if (p != null) PropertiesPanel(ctrl, busy, subStyle)
+                    }
+                }
+            },
+        )
+    }
     } else {
     Column(
         Modifier
