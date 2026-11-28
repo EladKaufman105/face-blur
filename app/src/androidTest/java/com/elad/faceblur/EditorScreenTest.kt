@@ -21,6 +21,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getBoundsInRoot
 import com.elad.faceblur.ui.ExportSheetBody
 import androidx.compose.ui.test.onLast
@@ -356,8 +358,43 @@ class EditorScreenTest {
     fun exportFooterPinnedOnSmallPhoneEnglish() = exportFooterInView(Lang.EN)
 
     /**
-     * Privacy pins: the fast detection notice is a pill on the video's top edge, never over the timeline (its bounds
-     * and the timeline's don't overlap), on a 360x640 dp phone.
+     * The export sheet's footer with subtitles that may show a bleeped word (as the web's): the warning and its box are in view with the
+     * button, the button is off until the box is ticked. (At 360 dp wide, 600 dp tall.)
+     */
+    @Test
+    fun exportFooterAsksBeforeExportingSubtitlesThatMayShowABleepedWord() {
+        val info = probeSample()
+        var went = 0
+        rule.setContent {
+            EditorTheme {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    Box(Modifier.size(360.dp, 600.dp).testTag("sheetRoom")) {
+                        ExportSheetBody(
+                            info, ExportOptions(), {}, onExport = { went++ }, hasSubs = true, hasTranslation = false, action = "export",
+                            onEditWatermark = null, onSaveTemplate = null, audioOnly = false, onAudioOnly = null, noBlur = false, maskWarn = 2,
+                        )
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+        val room = rule.onNodeWithTag("sheetRoom").getBoundsInRoot()
+        for (tag in listOf(Tags.MASK_WARN_NOTE, Tags.EXPORT_GO)) {
+            rule.onNodeWithTag(tag).assertIsDisplayed()
+            val b = rule.onNodeWithTag(tag).getBoundsInRoot()
+            if (b.bottom > room.bottom) fail("$tag is below the sheet's room without scrolling")
+        }
+        rule.onNodeWithTag(Tags.EXPORT_GO).assertIsNotEnabled()
+        rule.onNodeWithTag(Tags.MASK_WARN_NOTE).performClick()
+        rule.onNodeWithTag(Tags.EXPORT_GO).assertIsEnabled()
+        rule.onNodeWithTag(Tags.EXPORT_GO).performClick()
+        if (went != 1) fail("the export did not go after the box was ticked")
+    }
+
+    /**
+     * Privacy pins: the fast detection notice is a small pill on the video's top edge, never over the timeline (its bounds and the
+     * timeline's don't overlap), nor over the safe zone's platform chooser (with the zone on it goes under it); and it takes no
+     * touch: a tap on it reaches the video (with "add blur" on, it puts a blur there). At 360x640 dp.
      */
     @Test
     fun detectionNoticeOffTimeline() {
@@ -369,10 +406,11 @@ class EditorScreenTest {
         val session = EditSession(info, Settings(BlurMode.BLUR, 0.6f, 1.6f, false, fast = true), analysis, 0)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         val ctrl = EditorController(session, scope)
+        var export by mutableStateOf(ExportOptions())
         rule.setContent {
             EditorTheme {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                    Box(Modifier.size(360.dp, 640.dp)) { EditorScreen(ctrl, onClose = {}, onExport = {}) }
+                    Box(Modifier.size(360.dp, 640.dp)) { EditorScreen(ctrl, onClose = {}, onExport = {}, export = export, onExportChange = { export = it }) }
                 }
             }
         }
@@ -381,6 +419,22 @@ class EditorScreenTest {
         val notice = rule.onNodeWithTag(Tags.FAST_NOTICE).getBoundsInRoot()
         val timeline = rule.onNodeWithTag(Tags.TIMELINE).getBoundsInRoot()
         if (notice.bottom > timeline.top) fail("the fast notice $notice overlaps the timeline $timeline")
+
+        // The safe zone's chooser (a vertical frame, the zone on): the notice is under it, not over it.
+        rule.runOnIdle { export = ExportOptions(aspect = com.elad.faceblur.edit.ExportAspect.VERTICAL); ctrl.safeZoneOn = true }
+        rule.waitForIdle()
+        Thread.sleep(800)
+        val chooser = rule.onNodeWithTag(Tags.SAFE_ZONE + ".chooser").getBoundsInRoot()
+        val under = rule.onNodeWithTag(Tags.FAST_NOTICE).getBoundsInRoot()
+        if (under.top < chooser.bottom) fail("the fast notice $under covers the safe zone's chooser $chooser")
+
+        // No touch is taken: a tap on the notice reaches the video (add-blur puts a blur where it is).
+        rule.runOnIdle { ctrl.safeZoneOn = false; ctrl.addMode = true }
+        rule.waitForIdle()
+        val before = rule.runOnIdle { ctrl.model.tracks.size }
+        rule.onNodeWithTag(Tags.FAST_NOTICE).performTouchInput { click(center) }
+        rule.waitForIdle()
+        if (rule.runOnIdle { ctrl.model.tracks.size } != before + 1) fail("a tap on the fast notice did not reach the video")
         scope.cancel()
         session.close()
     }

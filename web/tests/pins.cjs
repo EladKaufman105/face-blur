@@ -1,4 +1,4 @@
-// Privacy pins on a phone, in Hebrew and English, at 360x640, 390x844 and 412x915: what the person must see is never
+// Privacy pins on a phone, in Hebrew and English, at 360x640, 390x844, 412x915 and 360x560: what the person must see is never
 // scrolled away or pushed off the screen.
 //  - the export sheet: the no-blur warning, the gates (lost bleeps, a subtitle that may show a bleeped word) and the Export
 //    button are in the sheet's footer, inside the viewport, not in the scroll;
@@ -12,7 +12,7 @@ const { chromium } = require('playwright')
 require('./langpatch.cjs')
 const fs = require('fs')
 const [, , url, video, out] = process.argv
-const SIZES = [[360, 640], [390, 844], [412, 915]]
+const SIZES = [[360, 640], [390, 844], [412, 915], [360, 560]]
 const TEXT = {
   he: {
     lost: '3 מילים מצופצפות לא נמצאו בכתוביות החדשות, ולכן הן לא מצופצפות. בטל את הפעולה או צפצף אותן שוב.',
@@ -21,6 +21,7 @@ const TEXT = {
     lostNote: '3 מילים מצופצפות לא נמצאו בכתוביות החדשות ולא יצופצפו',
     maskNote: 'ב-3 כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותן, וסמן כדי לייצא בכל זאת.',
     none: 'אף אחד',
+    ok: 'הבנתי', go: 'עבור לכתובית', retry: 'נסה שוב', drop: 'הסר את שינוי הקול', tpl: 'מחיל את התבנית…', step: 'מעבד את הסאונד', cancel: 'ביטול',
   },
   en: {
     lost: '3 bleeped words were not found in the new subtitles, so they are not bleeped. Undo, or bleep them again.',
@@ -29,6 +30,7 @@ const TEXT = {
     lostNote: '3 bleeped words were not found in the new subtitles and will not be bleeped',
     maskNote: 'In 3 subtitles a word that may be the bleeped word is shown, so it may be visible. Check them, and tick to export anyway.',
     none: 'None',
+    ok: 'Got it', go: 'Go to the subtitle', retry: 'Try again', drop: 'Remove the voice change', tpl: 'Applying the template…', step: 'Processing the sound', cancel: 'Cancel',
   },
 }
 
@@ -57,11 +59,13 @@ const TEXT = {
 
       const rect = (sel) => p.evaluate((s) => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, vis: getComputedStyle(e).visibility !== 'hidden' && r.height > 0 } }, sel)
       const inView = (r, what, vh, vw) => { if (!r) fail(what + ': missing'); if (r.top < -0.5 || r.bottom > vh + 0.5 || r.left < -0.5 || r.right > vw + 0.5) fail(`${what}: outside the viewport (${Math.round(r.top)}..${Math.round(r.bottom)} of ${vh}, ${Math.round(r.left)}..${Math.round(r.right)} of ${vw})`) }
+      // The real markup of the editor's cards (W/ui/Editor.tsx), with the real labels.
       const cards = (T) => [
-        `<div class="lost-bleeps card confirm" role="alert"><p class="small" style="margin:0">${T.lost}</p><div class="row"><button class="btn ghost small-btn">OK</button></div></div>`,
-        `<div class="mask-warn card confirm" role="alert"><p class="small" style="margin:0">${T.mask}</p><div class="row"><button class="btn tonal small-btn mask-warn-go">Go</button></div></div>`,
-        `<div class="sound-error card" role="alert" data-hard="1"><p class="small" style="margin:0">${T.sound}</p><div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn tonal sound-retry">Retry</button><button class="btn ghost sound-drop">Drop</button></div></div>`,
+        `<div class="lost-bleeps card confirm" role="alert"><p class="small" style="margin:0">${T.lost}</p><div class="row"><button class="btn ghost small-btn">${T.ok}</button></div></div>`,
+        `<div class="mask-warn card confirm" role="alert"><p class="small" style="margin:0">${T.mask}</p><div class="row"><button class="btn tonal small-btn mask-warn-go">${T.go}</button></div></div>`,
+        `<div class="sound-error card" role="alert" data-hard="1"><p class="small" style="margin:0">${T.sound}</p><div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn tonal sound-retry">${T.retry}</button><button class="btn ghost sound-drop">${T.drop}</button></div></div>`,
       ]
+      const tplCard = (T) => `<section class="card tpl-run" role="status"><div class="row"><strong class="grow">${T.tpl}</strong></div><div class="small muted tpl-step">${T.step}</div><div class="progress indet"><div></div></div><button class="btn tonal tpl-cancel">${T.cancel}</button></section>`
       const setAlerts = (html) => p.evaluate((html) => {
         document.querySelectorAll('.inj-alert').forEach((e) => e.remove())
         const side = document.querySelector('.side')
@@ -90,13 +94,14 @@ const TEXT = {
           if (!panelOpen && tl && tl.vis && screen.bottom > tl.top + 1) fail(`${what}: the video overlaps the timeline`)
 
           // 2. The alert cards, all three at once: nothing off the screen, nothing over anything else, the page does not scroll.
-          await setAlerts(cards(T))
+          for (const [scenario, html] of [['the three alert cards', cards(T)], ['a template running and the bleeps card', [tplCard(T), cards(T)[0]]]]) {
+          await setAlerts(html)
           await p.waitForTimeout(250)
           const q = await p.evaluate(() => {
             const r = (s) => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, vis: getComputedStyle(e).visibility !== 'hidden' && b.height > 0 } }
             return { vh: innerHeight, vw: innerWidth, screen: r('.screen'), transport: r('.transport'), tl: r('.tl'), panel: r('.panel:not([hidden])'), tabs: r('.side > .tabs'), cards: [...document.querySelectorAll('.inj-alert')].map((e) => { const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right } }), scrollH: document.documentElement.scrollHeight, scrollW: document.documentElement.scrollWidth }
           })
-          const aw = `${what} with the three alert cards`
+          const aw = `${what} with ${scenario}`
           if (q.scrollH > q.vh + 1 || q.scrollW > q.vw + 1) fail(`${aw}: the page scrolls (${q.scrollW}x${q.scrollH} in ${q.vw}x${q.vh})`)
           inView(q.tabs, aw + ': the bar of groups', q.vh, q.vw)
           inView(q.screen, aw + ': the video', q.vh, q.vw)
@@ -107,15 +112,19 @@ const TEXT = {
           if (last.bottom > q.tabs.top + 1) fail(`${aw}: the cards are over the bar of groups`)
           if (panelOpen) {
             inView(q.panel, aw + ': the panel', q.vh, q.vw)
-            if (q.panel.bottom - q.panel.top < 80) fail(`${aw}: the panel is ${Math.round(q.panel.bottom - q.panel.top)} px tall`)
+            if (q.panel.bottom - q.panel.top < 90) fail(`${aw}: the panel is ${Math.round(q.panel.bottom - q.panel.top)} px tall`)
             if (q.panel.top < last.bottom - 1 || q.panel.bottom > q.tabs.top + 1) fail(`${aw}: the panel overlaps a card or the bar of groups`)
           } else {
             inView(q.tl, aw + ': the timeline', q.vh, q.vw)
             if (q.tl.bottom - q.tl.top < 90) fail(`${aw}: the timeline is ${Math.round(q.tl.bottom - q.tl.top)} px tall`)
             if (q.tl.bottom > first.top + 1) fail(`${aw}: the timeline overlaps the cards`)
           }
-          if (w === 360 && panelOpen) await p.screenshot({ path: `${out}/${lang}_${w}x${h}_alerts.png` })
+          // Whole: a card's text and its buttons are not clipped (a card that scrolls inside itself hides a warning).
+          const clipped = await p.evaluate(() => [...document.querySelectorAll('.inj-alert')].filter((e) => e.scrollHeight > e.clientHeight + 1 || [...e.querySelectorAll('p, button')].some((c) => { const r = c.getBoundingClientRect(), b = e.getBoundingClientRect(); return r.bottom > b.bottom + 1 || r.top < b.top - 1 || r.right > b.right + 1 || r.left < b.left - 1 })).map((e) => e.className))
+          if (clipped.length) fail(`${aw}: clipped: ${clipped.join(', ')}`)
+          if (w === 360 && panelOpen && h === 640 && scenario === 'the three alert cards') await p.screenshot({ path: `${out}/${lang}_${w}x${h}_alerts.png` })
           await setAlerts([])
+          }
         }
 
         // 3. The export sheet: the warning, the gates and the button inside the viewport, in the footer and not in the scroll.
@@ -151,6 +160,16 @@ const TEXT = {
       }
       await p.context().close()
     }
+    // The viewport meta: a phone lets the keyboard shrink the layout (resizes-content), a tablet (600 px both ways, held either way) does not: its layout
+    // follows the viewport's height and orientation, which a keyboard would flip (see lib/keyboard.ts).
+    for (const [w, h, want] of [[390, 844, 'resizes-content'], [360, 640, 'resizes-content'], [800, 1280, 'resizes-visual'], [1280, 800, 'resizes-visual'], [820, 1180, 'resizes-visual']]) {
+      const q = await (await b.newContext({ viewport: { width: w, height: h }, screen: { width: w, height: h }, deviceScaleFactor: 1, isMobile: true, hasTouch: true })).newPage()
+      await q.goto(url)
+      const meta = await q.getAttribute('meta[name=viewport]', 'content')
+      if (!meta.includes('interactive-widget=' + want) || (meta.match(/interactive-widget/g) ?? []).length !== 1) fail(`${w}x${h}: the viewport meta is "${meta}", wanted ${want}`)
+      await q.context().close()
+    }
+    console.log('ok   viewport meta')
     console.log('PASS')
   } catch (e) {
     if (p) await p.screenshot({ path: `${out}/failure.png` }).catch(() => {})

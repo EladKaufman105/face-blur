@@ -12,6 +12,7 @@ import com.elad.faceblur.analysis.FrameStore
 import com.elad.faceblur.audio.AudioEdit
 import com.elad.faceblur.audio.VoiceFx
 import com.elad.faceblur.effects.Background
+import com.elad.faceblur.edit.BleepText
 import com.elad.faceblur.edit.Cue
 import com.elad.faceblur.edit.EditState
 import com.elad.faceblur.edit.EditTrack
@@ -83,6 +84,7 @@ object ProjectStore {
 
     /** Starts the trailer of the edits file (the recognizer's times of mended words): a trailer of another layout does not begin with it. */
     private const val TRAILER_MAGIC = 0x57545234
+    private const val BLEEP_TEXTS_MAGIC = 0x42545831
 
     fun root(context: Context) = File(context.filesDir, "projects")
 
@@ -456,6 +458,10 @@ object ProjectStore {
         o.writeInt(TRAILER_MAGIC)
         o.writeInt(mended.size)
         for (c in mended) { o.writeInt(c.id); o.writeInt(c.words!!.size); for (t in c.words!!) { o.writeLong(t.rawStartMs); o.writeLong(t.rawEndMs); o.writeLong(t.fwdStartMs); o.writeLong(t.fwdEndMs) } }
+        // What the bleeped words said (after the mended times, with its own magic: older versions stop before it, a file without it has none).
+        o.writeInt(BLEEP_TEXTS_MAGIC)
+        o.writeInt(e.bleepTexts.size)
+        for (t in e.bleepTexts) { o.writeLong(t.startMs); o.writeLong(t.endMs); o.str(t.text) }
     }
 
     fun readEdits(f: File): EditState = input(f).use { i ->
@@ -515,6 +521,12 @@ object ProjectStore {
                 if (c != null && w != null && w.size == raw.size) c.words = w.mapIndexed { k, t -> TimedWord(t.startMs, t.endMs, raw[k][0], raw[k][1], raw[k][2], raw[k][3]) }
             }
         }
-        EditState(tracks, cues, bleeps, nextId, nextCueId, sfx, removed)
+        // What the bleeped words said (read last; absent in older files, and then the editor reads it from the timed words).
+        val bleepTexts = ArrayList<BleepText>()
+        runCatching {
+            if (i.readInt() != BLEEP_TEXTS_MAGIC) return@runCatching
+            repeat(i.readInt()) { bleepTexts += BleepText(i.readLong(), i.readLong(), i.str()) }
+        }
+        EditState(tracks, cues, bleeps, nextId, nextCueId, sfx, removed, bleepTexts)
     }
 }

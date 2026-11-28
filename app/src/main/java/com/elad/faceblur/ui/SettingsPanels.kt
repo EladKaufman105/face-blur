@@ -21,10 +21,15 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Checkbox
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -309,11 +314,13 @@ fun ExportSheet(
     onAudioOnly: ((Boolean) -> Unit)? = null,
     /** In the editor: no blur is on, so the faces in the video stay as they are. */
     noBlur: Boolean = false,
+    /** In the editor: subtitles that may show a bleeped word (see [com.elad.faceblur.edit.EditModel.maskWarned]); exporting asks first. */
+    maskWarn: Int = 0,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         ExportSheetBody(
             info, options, onChange, onExport, hasSubs, hasTranslation, action, onEditWatermark, onSaveTemplate,
-            audioOnly, onAudioOnly, noBlur,
+            audioOnly, onAudioOnly, noBlur, maskWarn = maskWarn,
         )
     }
 }
@@ -339,7 +346,11 @@ fun ExportSheetBody(
     onAudioOnly: ((Boolean) -> Unit)?,
     noBlur: Boolean,
     modifier: Modifier = Modifier,
+    /** Subtitles that may show a bleeped word: the video's export waits for the box below to be ticked (as the web's). */
+    maskWarn: Int = 0,
 ) {
+    var maskOk by remember { mutableStateOf(false) }
+    val gated = maskWarn > 0 && !audioOnly
     Column(modifier.fillMaxWidth()) {
         Column(
             Modifier
@@ -382,14 +393,34 @@ fun ExportSheetBody(
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(Space.S),
         ) {
+            if (gated) {
+                Row(
+                    Modifier.fillMaxWidth().testTag(Tags.MASK_WARN_NOTE)
+                        .toggleable(maskOk, role = androidx.compose.ui.semantics.Role.Checkbox) { maskOk = it }
+                        .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Assertive },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(maskOk, onCheckedChange = null, modifier = Modifier.testTag(Tags.MASK_WARN_OK))
+                    Spacer(Modifier.width(Space.S))
+                    Text(maskWarnText(maskWarn, export = true), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                }
+            }
             if (noBlur && !audioOnly) NoBlurWarning(t("אין טשטוש פעיל: הפנים בסרטון לא יטושטשו."), Modifier.testTag(Tags.NO_BLUR_WARNING))
             // The one place the video leaves the editor: the brand's main button.
-            GradientButton(if (audioOnly) t("שמור MP3") else action, onExport, Modifier.fillMaxWidth().testTag(Tags.EXPORT_GO), icon = EditorIcons.ExportIcon)
+            GradientButton(if (audioOnly) t("שמור MP3") else action, onExport, Modifier.fillMaxWidth().testTag(Tags.EXPORT_GO), icon = EditorIcons.ExportIcon, enabled = !gated || maskOk)
             if (onSaveTemplate != null) {
                 TextButton(onClick = onSaveTemplate, modifier = Modifier.fillMaxWidth()) { Text(t("שמור כתבנית")) }
             }
         }
     }
+}
+
+/** What a subtitle that may show a bleeped word says: in the editor's alert, and in the export sheet's footer (with what to do, as the web's). */
+internal fun maskWarnText(n: Int, export: Boolean): String = when {
+    export && n == 1 -> t("בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה, וסמן כדי לייצא בכל זאת.")
+    export -> t("ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותן, וסמן כדי לייצא בכל זאת.").format(n)
+    n == 1 -> t("בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.")
+    else -> t("ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותן: תקן את הטקסט, או צפצף את המילה שוב.").format(n)
 }
 
 /** Language, light / dark mode and color palette. */

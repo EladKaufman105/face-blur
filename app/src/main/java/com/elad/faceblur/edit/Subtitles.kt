@@ -14,6 +14,9 @@ object Subtitles {
 
     fun words(s: String): List<String> = s.trim().split(Regex("""\s+""")).filter { it.isNotEmpty() }
 
+    /** A spoken word as compared with another: lower case, letters and digits only (no punctuation, Hebrew points or Arabic marks). */
+    fun norm(w: String): String = buildString { for (ch in w) if (Character.isLetterOrDigit(ch)) append(ch.lowercaseChar()) }
+
     /** Whether most of [a, b) is in [bleeps] (start ms -> end ms). */
     fun bleepCovers(bleeps: TreeMap<Long, Long>, a: Long, b: Long): Boolean {
         if (b <= a) return false

@@ -568,8 +568,10 @@ private fun EditorVideoArea(ctrl: EditorController, export: ExportOptions, subSt
     Box(modifier.fillMaxWidth().background(Color.Black), contentAlignment = Alignment.Center) {
         VideoWithOverlay(ctrl, export.subs, subStyle, export.aspect, export.watermark, chooser = chooser)
         // Never over the timeline: the notices at the top edge, the messages and progress pills at the foot.
-        EditorDetectionNotices(ctrl, Modifier.align(Alignment.TopCenter).testTag(Tags.DETECTION_NOTICES))
-        EditorMessages(ctrl, Modifier.align(Alignment.BottomCenter))
+        // With the safe zone's platform chooser (and its mirror switch) on, the notices go under it: they never cover it.
+        val chooserShown = chooser && ctrl.safeZoneOn && SafeZone.appliesTo(export.aspect, ctrl.session.info.displayWidth, ctrl.session.info.displayHeight)
+        EditorDetectionNotices(ctrl, Modifier.align(Alignment.TopCenter).padding(top = if (chooserShown) SafeChooserTop + SafeChooserHeight else 0.dp).testTag(Tags.DETECTION_NOTICES))
+        EditorMessages(ctrl, Modifier.align(Alignment.BottomCenter).testTag(Tags.EDITOR_MESSAGES))
     }
 }
 

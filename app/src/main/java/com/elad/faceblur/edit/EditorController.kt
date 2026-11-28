@@ -1389,6 +1389,22 @@ class EditorController(
         list.minOfOrNull { it.startMs }?.let { first -> seek(frameAt(cueRelUs(first + 10))) }
     }
 
+    /**
+     * Subtitles that may show a bleeped word (their text was edited, or recognized again, so that it is in none of their words; see
+     * [EditModel.maskWarned]), while hiding bleeped words is on. Read in a composition (it follows [version]).
+     */
+    val maskWarned: List<Cue> get() {
+        @Suppress("UNUSED_VARIABLE") val v = version
+        return if (audio.maskWords) model.maskWarned() else emptyList()
+    }
+
+    /** Selects the first subtitle that may show a bleeped word and goes to it. */
+    fun goToMaskWarned() {
+        val c = maskWarned.minByOrNull { it.startMs } ?: return
+        selectCue(c.id)
+        seek(frameAt(cueRelUs(c.startMs + 10)))
+    }
+
     /** Words bleeped in all subtitles. */
     val bleepedCount get() = model.cues.sumOf { model.bleepedWords(it).size }
 
