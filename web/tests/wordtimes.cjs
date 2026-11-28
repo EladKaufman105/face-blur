@@ -40,4 +40,33 @@ if (same(b.start + 0.02, b.end - 0.02)) fail('the speech is still there inside t
 if (same(b.start - C.BLEEP_PAD_S + 0.015, b.start)) fail('no pad before the word')
 if (same(b.end, b.end + C.BLEEP_PAD_S - 0.015)) fail('no pad after the word')
 if (!same(b.start - C.BLEEP_PAD_S - 0.02, b.start - C.BLEEP_PAD_S - 0.012)) fail('the sound before the pad changed')
+
+// never less: a bleep over a word covers the time the recognizer gave it as well as the mended time (a mended word can start later)
+{
+  const raw = W([['אז', 5820, 5820], ['למה', 5820, 5860], ['אתה', 5860, 5910], ['הולך', 5910, 6270], ['לשם', 6270, 6940]])
+  const r = S.repairWordTimes(raw)
+  const h = r[3]
+  if (!(h.start > 6.0 && h.rs === 5.91 && h.re === 6.27)) fail('the mended word does not keep the recognizer times: ' + JSON.stringify(h))
+  const [bh] = S.bleepRanges(raw, new Set([3]))
+  if (!(bh.start <= 5.91 && bh.end >= 6.27)) fail('the bleep of a word that moved later does not cover its recognized time: ' + JSON.stringify(bh))
+}
+// fuzz: random words (many collapsed, one-letter, digits, niqqud): mended twice = mended once, same length, in order, never a negative length,
+// and the bleep span always holds the recognizer's time and the mended time
+{
+  let seed = 7
+  const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff }
+  const texts = ['א', 'כן', 'למה', 'שלום', 'הגדולים', 'לוחצים', ',', 'x', '12', 'הַגְּדוֹלִים']
+  const key = (a) => JSON.stringify(a.map((w) => [Math.round(w.start * 1000), Math.round(w.end * 1000)]))
+  for (let it = 0; it < 30000; it++) {
+    const n = 1 + Math.floor(rnd() * 7); let t = Math.floor(rnd() * 1000); const ws = []
+    for (let i = 0; i < n; i++) { const len = rnd() < 0.4 ? Math.floor(rnd() * 3) * 20 : Math.floor(rnd() * 600); ws.push({ text: ' ' + texts[Math.floor(rnd() * texts.length)], start: t / 1000, end: (t + len) / 1000 }); t += len + (rnd() < 0.5 ? 0 : Math.floor(rnd() * 400)) }
+    const r1 = S.repairWordTimes(ws), r2 = S.repairWordTimes(r1)
+    if (r1.length !== n || key(r1) !== key(r2)) fail('not stable: ' + key(ws) + ' -> ' + key(r1) + ' -> ' + key(r2))
+    r1.forEach((w, i) => {
+      if (w.end < w.start) fail('negative length ' + key(ws))
+      const sp = S.bleepSpan(w), ow = ws[i]
+      if (sp.start > ow.start + 1e-9 || sp.end < ow.end - 1e-9 || sp.start > w.start + 1e-9 || sp.end < w.end - 1e-9) fail('span does not hold the times ' + key(ws))
+    })
+  }
+}
 console.log('PASS', JSON.stringify(b))

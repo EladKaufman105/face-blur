@@ -144,6 +144,20 @@ object Subtitles {
         return wordStartMs(c, i) to end
     }
 
+    /**
+     * The stretch a bleep over spoken word [i] of [c] covers: the word's (mended) time and the time the recognizer gave it,
+     * whichever reaches further each way (a mended word can start later than it was given): when in doubt the bleep covers more.
+     */
+    fun bleepSpanMs(c: Cue, i: Int): Pair<Long, Long> {
+        val src = words(c.srcText)
+        if (i !in src.indices) return 0L to 0L
+        c.words?.takeIf { it.size == src.size }?.let { return bleepSpanMsOf(it[i]) }
+        return wordSpanMs(c, i)
+    }
+
+    /** [bleepSpanMs] of a word. */
+    fun bleepSpanMsOf(w: TimedWord): Pair<Long, Long> = min(w.startMs, w.rawStartMs) to max(max(w.endMs, w.rawEndMs), w.startMs + 80)
+
     /** [s] with the words at [hide] masked (punctuation around them kept). */
     fun mask(s: String, hide: Set<Int>): String {
         var i = -1

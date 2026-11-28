@@ -442,6 +442,10 @@ object ProjectStore {
         val trs = e.cues.filter { it.trm != null }
         o.writeInt(trs.size)
         for (c in trs) { o.writeInt(c.id); o.str(c.trm!!) }
+        // The recognizer's times of words that were mended, per subtitle.
+        val mended = e.cues.filter { c -> c.words?.any { it.rawStartMs != it.startMs || it.rawEndMs != it.endMs } == true }
+        o.writeInt(mended.size)
+        for (c in mended) { o.writeInt(c.id); o.writeInt(c.words!!.size); for (t in c.words!!) { o.writeLong(t.rawStartMs); o.writeLong(t.rawEndMs) } }
     }
 
     fun readEdits(f: File): EditState = input(f).use { i ->
@@ -478,6 +482,16 @@ object ProjectStore {
             val trs = HashMap<Int, String>()
             repeat(i.readInt()) { val id = i.readInt(); trs[id] = i.str() }
             for (c in cues) c.trm = trs[c.id]
+        }
+        // The recognizer's times of words that were mended (a trailer: older versions stop before it, files without it have none).
+        runCatching {
+            val byId = cues.associateBy { it.id }
+            repeat(i.readInt()) {
+                val c = byId[i.readInt()]
+                val raw = List(i.readInt()) { i.readLong() to i.readLong() }
+                val w = c?.words
+                if (c != null && w != null && w.size == raw.size) c.words = w.mapIndexed { k, t -> TimedWord(t.startMs, t.endMs, raw[k].first, raw[k].second) }
+            }
         }
         EditState(tracks, cues, bleeps, nextId, nextCueId, sfx, removed)
     }

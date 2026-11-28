@@ -39,8 +39,11 @@ class EditTrack(
     )
 }
 
-/** When a word is said (media time, ms). */
-class TimedWord(val startMs: Long, val endMs: Long)
+/**
+ * When a word is said (media time, ms). [rawStartMs]/[rawEndMs]: what the recognizer gave when the times were mended (see
+ * [com.elad.faceblur.subs.WordTimes]); a bleep covers both ([Subtitles.bleepSpanMs]).
+ */
+class TimedWord(val startMs: Long, val endMs: Long, val rawStartMs: Long = startMs, val rawEndMs: Long = endMs)
 
 /** A new subtitle sentence from speech recognition. */
 class NewCue(val startMs: Long, val endMs: Long, val he: String, val en: String, val src: String, val words: List<TimedWord>?)
@@ -394,8 +397,11 @@ class EditModel(
         tracks += st.tracks
         cues.clear()
         cues += st.cues.sortedBy { it.startMs }
+        // A project saved before collapsed word times were mended (or one with words nobody mended): its words are, and a bleep
+        // that covered such a word grows to the mended word. Nothing changes in a project that is mended already.
+        val bl = com.elad.faceblur.subs.WordTimes.repairSaved(cues, st.bleeps)
         bleeps.clear()
-        for (b in st.bleeps) if (b.size == 2 && b[1] > b[0]) bleeps[b[0]] = b[1]
+        for (b in bl) if (b.size == 2 && b[1] > b[0]) bleeps[b[0]] = b[1]
         nextId = max(st.nextId, (tracks.maxOfOrNull { it.id } ?: 0) + 1)
         nextCueId = max(st.nextCueId, (cues.maxOfOrNull { max(it.id, it.group) } ?: 0) + 1)
         sfx.clear()
@@ -525,10 +531,12 @@ class EditModel(
     /** Bleeps spoken word [i] of subtitle [id] out of the sound, or puts it back. Returns whether it's bleeped now. */
     fun toggleBleep(id: Int, i: Int): Boolean {
         val c = cue(id) ?: return false
-        val (a, b) = Subtitles.wordSpanMs(c, i)
+        // Whether it is bleeped goes by the word's own (mended) time; what a bleep covers is more (see [Subtitles.bleepSpanMs]).
+        val (wa, wb) = Subtitles.wordSpanMs(c, i)
+        val (a, b) = Subtitles.bleepSpanMs(c, i)
         if (b <= a) return false
         snapshot()
-        val on = !bleepCovers(a, b)
+        val on = !bleepCovers(wa, wb)
         if (on) {
             // Merge with stretches it touches (or nearly: one beep over neighbouring words).
             var s = a

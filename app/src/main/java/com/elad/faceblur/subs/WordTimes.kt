@@ -1,6 +1,10 @@
 package com.elad.faceblur.subs
 
+import com.elad.faceblur.edit.Cue
+import com.elad.faceblur.edit.Subtitles
+import com.elad.faceblur.edit.TimedWord
 import com.elad.faceblur.gen.BleepConst
+import java.util.TreeMap
 import kotlin.math.max
 import kotlin.math.min
 
@@ -12,19 +16,21 @@ import kotlin.math.min
  * A word shorter than [BleepConst.WORD_SHORT_MS_PER_LETTER] per letter (and [BleepConst.WORD_SHORT_FLOOR_MS]) is collapsed; a run
  * of them and the word after (when it starts within [BleepConst.WORD_JOIN_GAP_MS] and the run has less than
  * [BleepConst.WORD_NEED_MS_PER_LETTER] per letter) share their time by letters. With no word after, the run's end is pushed out to
- * what it needs, but not into the next word. Same length and order.
+ * what it needs, but not into the next word. The passes repeat until nothing changes (a mended word can still be short for its
+ * letters), so a mended list is mended as it is. Same length and order.
+ *
+ * Limit: a word that is short but not under the threshold (30 ms a letter) is not touched, so a bleep over it has only the pad
+ * ([BleepConst.BLEEP_PAD_S]) to make up for times that are a little off.
  */
 object WordTimes {
-    private fun letters(text: String) = max(1, text.count { Character.isLetterOrDigit(it) })
+    /** The letters and digits of [text] by code point (a mark such as niqqud is none), at least 1; the web app's letterCount. */
+    private fun letters(text: String) = max(1, text.codePoints().filter { Character.isLetterOrDigit(it) }.count().toInt())
 
-    /** [words]: (start ms, end ms, text), in time order. */
-    fun repair(words: List<Triple<Long, Long, String>>): List<Triple<Long, Long, String>> {
-        val n = words.size
-        val s = LongArray(n) { words[it].first }
-        val e = LongArray(n) { words[it].second }
-        val l = IntArray(n) { letters(words[it].third) }
+    /** One pass over [s]/[e] (ms); whether anything changed. */
+    private fun pass(s: LongArray, e: LongArray, l: IntArray): Boolean {
+        val n = s.size
         fun short(i: Int) = e[i] - s[i] < max(BleepConst.WORD_SHORT_FLOOR_MS, BleepConst.WORD_SHORT_MS_PER_LETTER * l[i])
-        val out = words.toMutableList()
+        var changed = false
         var i = 0
         while (i < n) {
             if (!short(i)) { i++; continue }
@@ -44,10 +50,61 @@ object WordTimes {
             for (m in i..k) {
                 c += l[m]
                 val to = a + (b - a) * c / lt
-                out[m] = Triple(from, to, words[m].third)
+                if (s[m] != from || e[m] != to) changed = true
+                s[m] = from
+                e[m] = to
                 from = to
             }
             i = k + 1
+        }
+        return changed
+    }
+
+    /** [words]: (start ms, end ms, text), in time order. */
+    fun repair(words: List<Triple<Long, Long, String>>): List<Triple<Long, Long, String>> {
+        val s = LongArray(words.size) { words[it].first }
+        val e = LongArray(words.size) { words[it].second }
+        val l = IntArray(words.size) { letters(words[it].third) }
+        var passes = 0
+        while (passes++ < 32 && pass(s, e, l)) { /* until nothing changes */ }
+        return words.mapIndexed { m, w -> if (s[m] == w.first && e[m] == w.second) w else Triple(s[m], e[m], w.third) }
+    }
+
+    /**
+     * The words of [cues] (all of them together, in time order) mended in place, each moved word keeping what it was as its raw
+     * time, and each stretch of [bleeps] (start, end ms) that mostly covered a word as it was (its old span) grown to cover the
+     * word as mended as well. This is what a project saved before the repair gets when it is loaded. Returns the bleeps, sorted
+     * and joined where they touch. A project already mended is not changed.
+     */
+    fun repairSaved(cues: List<Cue>, bleeps: List<LongArray>): List<LongArray> {
+        val map = TreeMap<Long, Long>()
+        for (b in bleeps) if (b.size == 2 && b[1] > b[0]) map[b[0]] = max(b[1], map[b[0]] ?: b[1])
+        class Slot(val cue: Cue, val at: Int, val word: TimedWord, val text: String)
+        val slots = ArrayList<Slot>()
+        for (c in cues) {
+            val w = c.words ?: continue
+            val src = Subtitles.words(c.srcText)
+            if (w.size == src.size) w.forEachIndexed { i, t -> slots += Slot(c, i, t, src[i]) }
+        }
+        slots.sortBy { it.word.startMs }
+        val fixed = repair(slots.map { Triple(it.word.startMs, it.word.endMs, it.text) })
+        val grown = ArrayList<LongArray>()
+        val newWords = HashMap<Cue, Array<TimedWord?>>()
+        slots.forEachIndexed { k, sl ->
+            val (s, e) = fixed[k].first to fixed[k].second
+            val old = sl.word
+            if (s == old.startMs && e == old.endMs) return@forEachIndexed
+            val oldSpan = Subtitles.bleepSpanMsOf(old) // as the old app's bleep covered it (its time and, if kept, the raw one)
+            val tw = TimedWord(s, e, min(old.rawStartMs, old.startMs), max(old.rawEndMs, old.endMs))
+            newWords.getOrPut(sl.cue) { arrayOfNulls(sl.cue.words!!.size) }[sl.at] = tw
+            if (Subtitles.bleepCovers(map, oldSpan.first, oldSpan.second)) Subtitles.bleepSpanMsOf(tw).let { grown += longArrayOf(it.first, it.second) }
+        }
+        for ((c, repl) in newWords) c.words = c.words!!.mapIndexed { i, w -> repl[i] ?: w }
+        val all = (map.entries.map { longArrayOf(it.key, it.value) } + grown).sortedBy { it[0] }
+        val out = ArrayList<LongArray>()
+        for (b in all) {
+            val last = out.lastOrNull()
+            if (last != null && b[0] <= last[1]) last[1] = max(last[1], b[1]) else out += longArrayOf(b[0], b[1])
         }
         return out
     }

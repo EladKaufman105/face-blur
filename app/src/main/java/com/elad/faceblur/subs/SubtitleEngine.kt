@@ -122,7 +122,15 @@ object SubtitleEngine {
             WhisperNative.free(h)
         }
         // whisper.cpp sometimes gives a word no length: mended before the words are grouped (a bleep over it would be empty).
-        val lines = sentences(WordTimes.repair(raw.sortedBy { it.first })).map { s ->
+        val first = raw.sortedBy { it.first }
+        val mended = WordTimes.repair(first)
+        // As sentences() orders them: by the mended start (the sort is stable).
+        val order = mended.indices.sortedBy { mended[it].first }
+        val given = order.map { first[it] }
+        var k = 0
+        // Each sentence's words keep the recognizer's times beside the mended ones (a bleep covers both).
+        val lines = sentences(mended).map { s0 ->
+            val s = Sentence(s0.startMs, s0.endMs, s0.text, s0.words.map { w -> given[k++].let { g -> TimedWord(w.startMs, w.endMs, g.first, g.second) } })
             // People switch languages mid-video (the Hebrew model writes English speech in
             // English), so each sentence keeps its own language.
             val t = s.text
