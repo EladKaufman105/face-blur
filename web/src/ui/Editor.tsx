@@ -124,7 +124,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const clean: Cleanup = useMemo(() => ({ denoise, enhance, loud: loudOn }), [denoise, enhance, loudOn])
   const [exportOpen, setExportOpen] = useState(false)
   const [exportOpts, setExportOpts] = useState(() => (tpl ? exportOptionsOf(tpl, loadExportOptions()) : { ...loadExportOptions(), aspect: saved?.aspect ?? 'original' }))
-  const [srcInfo, setSrcInfo] = useState<{ codec: string; fps: number; bitrate: number } | null>(null)
+  const [srcInfo, setSrcInfo] = useState<{ codec: string; fps: number; bitrate: number; hdr: boolean } | null>(null)
   // The safe zone, a view aid: where a short-video platform's own screens cover a vertical frame (drawn here only, never exported).
   const safeAvailable = appliesTo(exportOpts.aspect, W, H)
   // On or off for good once chosen: kept with the project, and it stays on while the chooser is out of the way (a panel open on a phone) until it is turned off.
@@ -936,7 +936,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       w.terminate()
       const m = e.data
       if (m.type !== 'times') return
-      setSrcInfo({ codec: m.codec, fps: m.fps, bitrate: m.bitrate })
+      setSrcInfo({ codec: m.codec, fps: m.fps, bitrate: m.bitrate, hdr: m.hdr })
       if (!state.current.times.length) setAn((a) => (a.times.length ? a : { ...a, times: m.times, fps: m.fps }))
     }
     w.onerror = () => w.terminate()
@@ -1728,6 +1728,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         srcBitrate={srcInfo?.bitrate ?? null}
         duration={dur}
         hasCues={cues.length > 0}
+        noBlur={enabled.length === 0}
+        hdr={srcInfo?.hdr ?? null}
+        hasTranslation={cues.some((c) => c.tr !== undefined)}
+        burnLang={subStyle.show ?? 'src'}
+        onBurnLang={(v) => setSubStyle((s) => ({ ...s, show: v }))}
         lostBleeps={lostBleeps}
         maskWarn={maskWarned.length}
         options={exportOpts}
@@ -1736,9 +1741,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         onGo={() => {
           // A template or the sound still working, or a voice change that isn't in the processed sound: not exported.
           if (tplBusy || soundBlocked) { setExportOpen(false); return }
+          // The people background has no masks (yet): saving would leave it out without a word, as the app's MaskPolicy.exportBlocked refuses.
+          if (background.fill !== 'none' && background.key === 'person' && (!picture?.masks || picBusy)) { setExportOpen(false); setNotice(t('הרקע של האנשים עדיין לא מוכן: קודם מזהים את האנשים בלשונית הרקע, או מכבים את הרקע.')); return }
           setExportOpen(false)
           saveExportOptions(exportOpts)
-          onExport({ file, times, tracks: enabled, look, width: W, height: H, sfx, watermark: mark, cues: exportedCues(), subStyle, voice: voiceAudio ? { rate: voiceAudio.rate, data: voiceAudio.data } : null, anonymize: voice !== 'none' || bleeped.size > 0, showsBleeps: subStyle.maskBleeped === false && bleeped.size > 0, cuts, words, options: exportOpts, picture: { background: background.fill !== 'none' && (background.key !== 'person' || picture?.masks) ? background : null, masks: background.key === 'person' && background.fill !== 'none' ? picture?.masks ?? null : null, steady: steadied, path: framePath } })
+          onExport({ file, times, tracks: enabled, look, width: W, height: H, sfx, watermark: mark, cues: exportedCues(), subStyle, voice: voiceAudio ? { rate: voiceAudio.rate, data: voiceAudio.data } : null, anonymize: voice !== 'none' || bleeped.size > 0, showsBleeps: subStyle.maskBleeped === false && bleeped.size > 0, cuts, words, options: exportOpts, picture: { background: background.fill !== 'none' ? background : null, masks: background.key === 'person' && background.fill !== 'none' ? picture?.masks ?? null : null, steady: steadied, path: framePath } })
         }}
       />
     )}

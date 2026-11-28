@@ -142,6 +142,8 @@ async function run(req: ExportRequest) {
     if (own) return post({ type: 'error', code: 'anonymize', message: 'the voice change or the bleeps were not applied, so nothing was exported (the original voice would be kept)' })
   }
   if (o.format === 'mp3') return mp3(req, t0)
+  // The last gate (the editor and the batch stop earlier): a people background without its masks is never left out without a word.
+  if (req.picture?.background?.key === 'person' && !req.picture.masks) return post({ type: 'error', code: 'no-masks', message: 'the people background has no masks, so nothing was exported' })
   const { file, times, tracks, look, sfx, overlay, cues, subStyle, base, words, voice, cuts: cutList } = req
   const cuts = new CutMap(cutList ?? [])
   const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS })
