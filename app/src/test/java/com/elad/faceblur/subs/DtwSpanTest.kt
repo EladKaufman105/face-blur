@@ -152,8 +152,8 @@ class DtwSpanTest {
         // One cue, one ASCII word per vector word; the recognizer's own span for each is its marked time (or DTW's when unmarked).
         val timed = ws.mapIndexed { k, w ->
             val (s, e) = spans[k]!!
-            val ms = if (w.has("mark_start")) w.getLong("mark_start") else s + 250
-            val me = if (w.has("mark_end")) w.getLong("mark_end") else e - 110
+            val ms = if (w.has("mark_start")) w.getLong("mark_start") else ws[k - 1].getLong("mark_end")
+            val me = if (w.has("mark_end")) w.getLong("mark_end") else ws[k + 1].getLong("mark_start")
             val ch = DtwSpan.checked(s to e, ms to me, minOf(s, ms) to maxOf(e, me))
             check(ch.trusted) { "word $k not trusted" }
             TimedWord(ms, me, ms, me, ms, me, ch.start, ch.end, ch.trusted)
@@ -177,6 +177,52 @@ class DtwSpanTest {
             check(m.bleepedWords(m.cues[0]).isEmpty() && m.bleeps.isEmpty()) { "word $k: ${m.bleepedWords(m.cues[0])} ${m.bleeps}" }
         }
         println("dtwspan: single-word bleeps on the 17 vector words: $extra extra words masked")
+        assertEquals(0, extra)
+    }
+
+    @Test
+    fun anOldBleepGrowsToTheDtwSpanWhenTheSubtitlesAreMadeAgain() {
+        // Old bleep over the recognizer's time 1000-1400; the re-run has DTW 1230-1530 for the word (57% of it was covered).
+        val m = model()
+        m.restore(com.elad.faceblur.edit.EditState(emptyList(), listOf(com.elad.faceblur.edit.Cue(1, 500, 4000, "aa bb", "", src = "he", words = listOf(TimedWord(1000, 1400), TimedWord(2000, 2400)))), listOf(longArrayOf(1000, 1400)), 1, 2, emptyList(), emptyList()))
+        check(m.bleepedWords(m.cues[0]) == setOf(0)) { "before ${m.bleepedWords(m.cues[0])} ${m.bleeps}" }
+        m.setSentences(listOf(com.elad.faceblur.edit.NewCue(500, 4000, "aa bb", "", "he", listOf(TimedWord(1000, 1400, 1000, 1400, 1000, 1400, 1230, 1530, true), TimedWord(2000, 2400)))))
+        check(m.bleepedWords(m.cues[0]) == setOf(0)) { "${m.bleepedWords(m.cues[0])} ${m.bleeps}" }
+        check(!m.maskedSentence(m.cues[0], true).contains("aa") && m.maskedSentence(m.cues[0], true).contains("bb")) { m.maskedSentence(m.cues[0], true) }
+        check(m.bleeps.size == 1 && m.bleeps.firstKey() <= 1000L && m.bleeps.firstEntry().value >= 1530L) { "${m.bleeps}" }
+        // Undo brings the old subtitles and bleep back; the sound is never less than the old bleep.
+        check(!m.toggleBleep(m.cues[0].id, 0)); check(m.bleeps.isEmpty())
+    }
+
+    @Test
+    fun everyVectorWordBleepedWithOldSpansIsStillOnlyThemselvesAfterADtwRerun() {
+        val a = vectors().getJSONArray("cases").getJSONObject(0).getJSONArray("words")
+        val ws = (0 until a.length()).map { a.getJSONObject(it) }
+        val spans = DtwSpan.spans(ws.map { DtwSpan.Word(it.getLong("first"), it.getLong("last"), it.getLong("comma")) })
+        val text = ws.indices.joinToString(" ") { "w$it" }
+        // The recognizer's own time of each word (its mark; an unmarked word: its DTW span, never ending before it starts).
+        // (an unmarked word: the gap between its marked neighbours)
+        val own = ws.mapIndexed { k, w -> if (w.has("mark_start")) w.getLong("mark_start") to w.getLong("mark_end") else ws[k - 1].getLong("mark_end") to ws[k + 1].getLong("mark_start") }
+        own.forEachIndexed { k, (s, e) -> check(e > s) { "word $k own span $s..$e" } }
+        val dtwWords = ws.indices.map { k ->
+            val (s, e) = spans[k]!!
+            val ch = DtwSpan.checked(s to e, own[k], minOf(s, own[k].first) to maxOf(e, own[k].second))
+            TimedWord(own[k].first, own[k].second, own[k].first, own[k].second, own[k].first, own[k].second, ch.start, ch.end, ch.trusted)
+        }
+        var extra = 0
+        for (k in ws.indices) {
+            val old = ws.indices.map { TimedWord(own[it].first, own[it].second) }
+            val m = model()
+            m.restore(com.elad.faceblur.edit.EditState(emptyList(), listOf(com.elad.faceblur.edit.Cue(1, 0, 20000, text, "", src = "he", words = old)), listOf(longArrayOf(own[k].first, own[k].second)), 1, 2, emptyList(), emptyList()))
+            check(m.bleepedWords(m.cues[0]) == setOf(k)) { "word $k before: ${m.bleepedWords(m.cues[0])}" }
+            m.setSentences(listOf(com.elad.faceblur.edit.NewCue(0, 20000, text, "", "he", dtwWords)))
+            val got = m.bleepedWords(m.cues[0])
+            extra += got.size - 1
+            check(k in got) { "word $k lost its bleep: $got" }
+            check(got == setOf(k)) { "word $k: bleeped $got" }
+            check(m.bleeps.firstKey() <= own[k].first && m.bleeps.lastEntry().value >= own[k].second) { "less sound: ${m.bleeps}" }
+        }
+        println("dtwspan: old-span bleeps on the 17 vector words, then a DTW re-run: $extra extra words masked")
         assertEquals(0, extra)
     }
 }

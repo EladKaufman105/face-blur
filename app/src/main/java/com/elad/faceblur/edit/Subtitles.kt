@@ -47,6 +47,24 @@ object Subtitles {
         return n + map.keys.count { it !in heard }
     }
 
+    /**
+     * The bleep spans to add to [bleeps] (start ms -> end ms, made for the words as they were timed before) when [cues] replace the
+     * subtitles: of each word whose own (repaired) time is mostly under them, its whole bleep span ([bleepSpanMsOf]: a DTW span reaches further
+     * than the time the old bleep was made from). Like [com.elad.faceblur.subs.WordTimes.repairSaved] for a project that loads. Judged against [bleeps] as they are, not as they grow.
+     */
+    fun bleepGrowth(cues: List<Cue>, bleeps: TreeMap<Long, Long>): List<Pair<Long, Long>> {
+        if (bleeps.isEmpty()) return emptyList()
+        val out = ArrayList<Pair<Long, Long>>()
+        for (c in cues) {
+            val ws = c.words?.takeIf { it.size == words(c.srcText).size } ?: continue
+            for (i in ws.indices) {
+                val (a, b) = wordSpanMs(c, i)
+                if (bleepCovers(bleeps, a, b)) out += bleepSpanMsOf(ws[i])
+            }
+        }
+        return out
+    }
+
     /** One subtitle from several (texts joined; word times kept if every part has them). */
     fun merge(cs: List<Cue>): Cue {
         val f = cs.first()

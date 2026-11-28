@@ -596,9 +596,6 @@ class EditModel(
         return out
     }
 
-    /** Whether most of [a, b) is bleeped. */
-    private fun bleepCovers(a: Long, b: Long): Boolean = Subtitles.bleepCovers(bleeps, a, b)
-
     /** Bleeps spoken word [i] of subtitle [id] out of the sound, or puts it back. Returns whether it's bleeped now. */
     fun toggleBleep(id: Int, i: Int): Boolean {
         val c = cue(id) ?: return false
@@ -619,6 +616,10 @@ class EditModel(
             }
             bleeps[s] = e
         } else {
+            // What comes out is the word's bleep span and the time the old bleep was made from (a bleep kept across a re-run with DTW times starts before the DTW span).
+            val (wa, wb) = Subtitles.wordSpanMs(c, i)
+            val ua = min(a, wa)
+            val ub = max(b, wb)
             // The other words that are bleeped now: their whole bleep span is under the bleeps already (a word covered only by this
             // word's bleep is not kept).
             val old = bleeps.entries.map { it.key to it.value }
@@ -630,11 +631,11 @@ class EditModel(
             // Take all this word's bleep out of every stretch, then give every kept word back its own, only where it was bleeped before
             // (so un-bleeping never adds sound): a word is never un-bleeped by another's toggle. A word bleeped only because a
             // neighbour's bleep covers it stays so, and the tap does not change it.
-            val hit = bleeps.entries.filter { (x, y) -> x < b && y > a }.map { it.key to it.value }
+            val hit = bleeps.entries.filter { (x, y) -> x < ub && y > ua }.map { it.key to it.value }
             for ((x, y) in hit) {
                 bleeps.remove(x)
-                if (x < a) bleeps[x] = a
-                if (y > b) bleeps[b] = y
+                if (x < ua) bleeps[x] = ua
+                if (y > ub) bleeps[ub] = y
             }
             for ((x, y) in keep) for ((s0, e0) in old) addBleepPiece(max(x, s0), min(y, e0))
         }
@@ -894,6 +895,8 @@ class EditModel(
             val id = nextCueId++
             cues += Cue(id, n.startMs, n.endMs, n.he, n.en, id, n.src, n.words)
         }
+        // The bleeps stay (never less sound); each new word that was mostly under one as it was timed gets its whole bleep span, as when a project loads.
+        for ((a, b) in Subtitles.bleepGrowth(cues, bleeps)) addBleepPiece(a, b)
         changed()
     }
 
