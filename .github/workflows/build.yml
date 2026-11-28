@@ -95,6 +95,7 @@ jobs:
       rc_run: ${{ steps.plan.outputs.rc_run }}
       rc_sha256: ${{ steps.plan.outputs.rc_sha256 }}
       rc_version_code: ${{ steps.plan.outputs.rc_version_code }}
+      notes: ${{ steps.notes.outputs.notes }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -132,6 +133,16 @@ jobs:
               esac
             fi
           } | tee -a "$GITHUB_OUTPUT"
+
+      # "What's new": the PRs merged since the previous beta (develop) or release (main), for the
+      # release page. ci/release-notes.sh never fails the run.
+      - name: Release notes
+        id: notes
+        if: github.event_name != 'schedule' && inputs.full != true
+        shell: bash
+        run: |
+          case "$GITHUB_REF" in refs/heads/main) K=release ;; *) K=beta ;; esac
+          { echo "notes<<ONIT_NOTES_EOF"; bash ci/release-notes.sh "$K"; echo "ONIT_NOTES_EOF"; } | tee -a "$GITHUB_OUTPUT"
 
       - name: Download the release candidate
         id: rc
@@ -234,10 +245,13 @@ jobs:
           tag_name: v${{ env.VERSION }}
           target_commitish: ${{ github.sha }}
           name: ONIT ${{ env.VERSION }}
-          body: "ONIT ${{ env.VERSION }}, build ${{ needs.plan.outputs.rc_version_code }} (the Android versionCode). APK for arm64 (vivo X300 Pro). Commit ${{ github.sha }}. The release candidate of beta ${{ needs.plan.outputs.beta }}, built and tested in run ${{ needs.plan.outputs.rc_run }}."
+          # The first line stays "ONIT <version>, build <versionCode>": ci/promote-check.sh reads it.
+          body: |
+            ONIT ${{ env.VERSION }}, build ${{ needs.plan.outputs.rc_version_code }} (the Android versionCode). APK for arm64 (vivo X300 Pro). Commit ${{ github.sha }}. The release candidate of beta ${{ needs.plan.outputs.beta }}, built and tested in run ${{ needs.plan.outputs.rc_run }}.
+
+            ${{ needs.plan.outputs.notes }}
           files: out/*.apk
           make_latest: true
-          generate_release_notes: true
 
       - name: Wait, then check the tag again
         if: steps.try1.outcome == 'failure'
@@ -702,10 +716,13 @@ jobs:
           tag_name: v${{ env.VERSION }}
           target_commitish: ${{ github.sha }}
           name: ONIT ${{ env.VERSION }}
-          body: "ONIT ${{ env.VERSION }}, build ${{ github.run_number }} (the Android versionCode). APK for arm64 (vivo X300 Pro). Commit ${{ github.sha }}"
+          # The first line stays "ONIT <version>, build <versionCode>": ci/promote-check.sh reads it.
+          body: |
+            ONIT ${{ env.VERSION }}, build ${{ github.run_number }} (the Android versionCode). APK for arm64 (vivo X300 Pro). Commit ${{ github.sha }}
+
+            ${{ needs.plan.outputs.notes }}
           files: out/*.apk
           make_latest: true
-          generate_release_notes: true
 
       - name: Wait, then check the tag again
         if: steps.release1.outcome == 'failure'
@@ -747,6 +764,8 @@ jobs:
           name: ONIT Beta ${{ env.VERSION }}
           body: |
             Beta ${{ env.VERSION }} from develop (installs beside ONIT as "ONIT Beta"), build ${{ github.run_number }}. Commit ${{ github.sha }}
+
+            ${{ needs.plan.outputs.notes }}
 
             rc-run: ${{ github.run_id }}
             rc-sha256: ${{ steps.rc.outputs.sha256 }}
