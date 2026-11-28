@@ -52,10 +52,11 @@ class EditsRoundTripTest {
     fun aFileWithoutTheEditedListReadsAsNoBlurEdited() {
         val f = File(tmp.root, "edits.bin")
         ProjectStore.writeEdits(f, state(false, false))
-        // Made into what an app from before the list wrote: the same version 5, without the trailing list (its count, 4 bytes, as none were edited).
+        // Made into what an app from before the list wrote: the same version 5, without the trailing list (its count, 4 bytes, as none were edited)
+        // and without the mended-words trailer after it (its marker and an empty count, 8 bytes).
         val raw = GZIPInputStream(f.inputStream()).use { it.readBytes() }
         assertEquals(5, raw[3].toInt())
-        val old = raw.copyOf(raw.size - 4)
+        val old = raw.copyOf(raw.size - 4 - MENDED_TRAILER_EMPTY)
         val out = ByteArrayOutputStream()
         GZIPOutputStream(out).use { it.write(old) }
         f.writeBytes(out.toByteArray())
@@ -72,10 +73,12 @@ class EditsRoundTripTest {
         ProjectStore.writeEdits(f, st)
         val raw = GZIPInputStream(f.inputStream()).use { it.readBytes() }
         assertEquals(5, raw[3].toInt())
-        // One id (4 bytes) and its count (4 bytes) at the end: the part an older reader never reaches.
-        val tail = java.nio.ByteBuffer.wrap(raw, raw.size - 8, 8)
+        // Its count (4 bytes) and one id (4 bytes), then only the mended-words trailer (marker and an empty count): the part an older reader never reaches.
+        val tail = java.nio.ByteBuffer.wrap(raw, raw.size - 8 - MENDED_TRAILER_EMPTY, 8 + MENDED_TRAILER_EMPTY)
         assertEquals(1, tail.int)
         assertEquals(st.tracks[0].id, tail.int)
+        tail.int // the mended-words marker
+        assertEquals(0, tail.int)
         assertEquals(listOf(true, false), ProjectStore.readEdits(f).tracks.map { it.edited })
     }
 
@@ -94,5 +97,10 @@ class EditsRoundTripTest {
         assertEquals(2, back.tracks.size)
         assertTrue(back.tracks.none { it.off })
         assertFalse(back.tracks.any { it.off })
+    }
+
+    private companion object {
+        /** The mended-words trailer of a project with no mended word: its marker (4 bytes) and a count of 0 (4 bytes). */
+        const val MENDED_TRAILER_EMPTY = 8
     }
 }

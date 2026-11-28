@@ -203,6 +203,7 @@ const EN: Record<string, string> = {
   'מעבד את הקול…': 'Processing the voice…',
   'שינוי קול מקשה לזהות את הדובר, אבל לא מבטיח אנונימיות מלאה.': "A voice change makes the speaker harder to recognize, but doesn't guarantee full anonymity.",
   'צפצוף מילים': 'Bleep words',
+  'המילה מצופצפת כי הצפצוף של מילה סמוכה מכסה אותה.': "The word is bleeped because a neighbouring word's bleep covers it.",
   '%d מילים': '%d words',
   'בחר מילים בטקסט: הן יוחלפו בצפצוף (או בשקט) וב-**** בכתוביות.': 'Pick words in the text: they become a beep (or silence) and **** in the subtitles.',
   'סיום': 'Done',

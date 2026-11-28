@@ -18,7 +18,7 @@ const toks = (s) => s.match(/\S+/g) ?? []
 
 // ---- the words of a subtitle are made with it
 {
-  const words = W([['you', 1.0], ['[music]', 1.2], ['bastard', 1.55], ['ok.', 1.6], ['next', 1.6]])
+  const words = W([['you', 1.0], ['[music]', 1.2], ['bastard', 1.55, 1.6], ['ok.', 1.6], ['next', 1.6]])
   const cues = wordsToCues(words)
   eq('wordsToCues', cues.map((c) => [c.text, c.wi]), [['you bastard ok.', [0, 2, 3]], ['next', [4]]])
   // (Whisper gives "ok." and "next" the same start: the words are the subtitle's, not the time's.)
