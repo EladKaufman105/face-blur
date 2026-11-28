@@ -920,7 +920,7 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
   .panel-body .sub-fine > .caption.tab-name { display: none; }
   .panel-body .chips.wrap { flex-wrap: wrap; overflow: visible; }
   /* A message above the panel (a failed sound step, a template running): the panel gives it room. */
-  .editor.narrow:has(.side > .sound-error, .side > .tpl-run, .side > .lost-bleeps, .side > .mask-warn) { --slot-h: clamp(200px, 34dvh, 320px); }
+  .editor.narrow:has(.side > .sound-error, .side > .tpl-run, .side > .lost-bleeps, .side > .mask-warn) { --slot-h: clamp(180px, 26dvh, 300px); }
   .editor.narrow .side > .card { padding: 6px 10px; margin: 0; flex: none; gap: 4px; }
   .editor.narrow .side > .sound-error p, .editor.narrow .side > .lost-bleeps p, .editor.narrow .side > .mask-warn p { font-size: 13px; line-height: 1.3; }
   /* The alert cards (a failed sound step, bleeps lost, a subtitle that may show a bleeped word, a template running) can never push the panel or the video off the screen:
