@@ -17,9 +17,29 @@ R=/tmp/web-results
 FULL="${FULL:-0}"
 export FULL
 # A script that fails is run once more (a timing flake shows as a warning); two failures fail the shard.
+# The failure's own lines (FAIL ..., the error and its first call frames), as an annotation anyone can read
+# on the run page (the log itself needs sign-in). A GitHub annotation is one line: newlines are %0A.
+note() {
+  local level=$1 title=$2 log=$3 text
+  text=$(grep -v '^\s*at .*node_modules' "$log" | grep -E -A12 'FAIL|Error|error:|Timeout|expect' | head -40)
+  [ -n "$text" ] || text=$(tail -25 "$log")
+  text=${text//'%'/'%25'}; text=${text//$'\r'/}; text=${text//$'\n'/'%0A'}
+  echo "::$level title=$title::$text"
+}
 t() {
   echo "::group::$*"
-  node "tests/$1" "${@:2}" || { echo "::warning::tests/$1 failed once, running it again"; node "tests/$1" "${@:2}"; }
+  local log
+  log=$(mktemp)
+  if ! node "tests/$1" "${@:2}" 2>&1 | tee "$log"; then
+    note warning "tests/$1 failed once, running it again" "$log"
+    if ! node "tests/$1" "${@:2}" 2>&1 | tee "$log"; then
+      echo "::endgroup::"
+      note error "tests/$1 failed" "$log"
+      rm -f "$log"
+      return 1
+    fi
+  fi
+  rm -f "$log"
   echo "::endgroup::"
 }
 
@@ -33,8 +53,16 @@ case "${1:?shard}" in
     node tests/blazeface.cjs   # 1
     # The remembered choices (what may be remembered, the settings list) and the merge of a second detection into the blurs ("Run detection again": Add never fewer, Replace keeps manual and edited blurs, the flags never weaker with Add) (pure, no browser).
     node tests/choices.cjs   # 1
+    # The device report's pure parts and the rules that use the cores: how many CPU detectors run side by side (cores, memory, phones; never fewer than before), a software WebGPU adapter never used, the runtime's node placement read as counts, the pace not counting a detection that compiled shaders (pure, no browser).
+    node tests/devdiag.cjs   # 1
     # The bleep's loudness follows the speech it replaces (the app's BleepLevelTest checks the same vectors): a quiet word a quiet beep, a loud one a louder beep under the cap, nothing clips (pure, no browser).
     node tests/bleep.cjs   # 1
+    node tests/cutsrt.cjs   # 1
+    # The mask check warns on under 3% of small edits that keep the bleeped word hidden.
+    node tests/warnrate.cjs   # 1
+    node tests/watchdog.cjs   # 1
+    # Cutting and masking share one alignment of tokens to words (seeded random cuts, bleeps and text edits).
+    node tests/cutfuzz.cjs   # 1
     ;;
   1) # about 190 s
     # Face detection with YuNet: RetinaFace + YuNet at 960 px (in the detector workers, and as one detector with YuNet in its own worker) finds no fewer faces than the old web detector (RetinaFace alone, 640 px) on the same frames of the stress clip and the classroom.
@@ -52,6 +80,8 @@ case "${1:?shard}" in
     t pinch.cjs "$U" $S/walk.mp4 $R/pinch   # 8
     # The keyboard: groups by number, play / pause, a frame step, undo and redo.
     t keys.cjs "$U" $S/walk.mp4 $R/keys.png   # 6
+    # Open-source licences (the footer's link): the models, libraries and fonts the web app is made of, each with its notice and full text, served by the site itself (no request leaves it).
+    t licences.cjs "$U" $R/licences   # 3
     ;;
   2) # about 189 s
     # The editor's panels on a phone (390 px), as the app's, part 1: each group one compact panel of a bounded height with its tools as chips, the video in view, nothing sideways, no empty "more options" (he and en, four phone sizes); no detection; jobs that outlive a group switch.
@@ -92,6 +122,8 @@ case "${1:?shard}" in
     t usernotes.cjs "$U" $S/speech_two.mp4 $S/walk.mp4 $R/usernotes   # 43
     # The speech model's flow with no download: faster / better quality kept, a stuck recognition ends with an error and a retry, Cancel ends the worker, a template asks before downloading.
     t subsflow.cjs "$U" $S/speech_two.mp4 $R/subsflow   # 38
+    # A software WebGPU adapter (headless Chromium's SwiftShader, not told ?backend=wasm) is never used for detection: the CPU workers run (more than one on a machine with cores), the report says why and lists the adapter, node placement, threads, isolation and the detector pool.
+    t softgpu.cjs "http://localhost:4173/?coi=0" $S/walk.mp4 $R/softgpu   # ~25
     # A subtitles job shows life at once (no model: a stub for the Hub): the model is asked for at the start, beside the sound's reading, and the sound's percent shows with the model's phase.
     t subsstart.cjs "$U" $S/speech_two.mp4 $R/subsstart strict   # 8
     ;;
@@ -133,8 +165,10 @@ case "${1:?shard}" in
     t project.cjs "$U" $S/speech_two.mp4 $R/project   # 15
     # Which speech model the subtitles tab offers (no download): ivrit.ai's for Hebrew, with its size; Whisper for the other languages.
     t subsplan.cjs "$U" $S/speech_two.mp4 $R/subsplan   # 15
-    # The analysis stats panel: tiles and charts that update, more details, an (i), Copy (the report).
+    # The analysis stats panel: tiles and charts that update, more details, an (i), Copy details (the report, with the GPU, node placement, threads, isolation and detector pool).
     t stats.cjs "$U" $S/walk.mp4 $R/stats   # 14
+    # The export's stats panel: a tap on the percentage opens tiles (encode speed, frames, blur per frame, encoder, time), details, (i), Copy; phone (he) and desktop (en); the pure history and report.
+    t exportstats.cjs "$U" $S/speech_two.mp4 $R/exportstats   # ~25
     # Subtitles on the timeline, as the app's: a tap selects, the bar's Start / End here, split, merge, delete and text, the edges dragged, all undone; bleeps follow their words. Desktop and a phone.
     t cues.cjs "$U" $S/speech_two.mp4 $R/cues   # 13
     t cues.cjs "$U" $S/speech_two.mp4 $R/cuesp phone   # 13

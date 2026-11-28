@@ -1,3 +1,8 @@
+// The anchors and the box decoding (steps, sizes, variances 0.1 and 0.2) are adapted from the reference
+// implementation's PriorBox and decode: biubug6/Pytorch_Retinaface (https://github.com/biubug6/Pytorch_Retinaface,
+// MIT License, "Copyright (c) 2019"), which yakhyo/retinaface-pytorch follows (MIT, Copyright (c) 2024
+// Yakhyokhuja Valikhujaev). Licence text: shared/assets/licences/MIT.txt, see THIRD-PARTY-NOTICES.md.
+//
 // RetinaFace (MobileNetV2 backbone, yakhyo/retinaface-pytorch, MIT; trained on WIDER FACE) fused
 // with YuNet (OpenCV Zoo, 2023mar), the same models, decoding and fusion as the Android app, run
 // with ONNX Runtime Web (RetinaFace on WebGPU when the browser has it, else WebAssembly; YuNet,
@@ -11,8 +16,10 @@ import { Yunet } from './yunet'
 // The values: shared/detect/detect.json, shared with the app (generated).
 import { COARSE_MIN_BOX, COARSE_SIDE, CPU_SIDE, GPU_SIDE, LOW_SIDE, VERIFY_SIDE } from '../gen/detect'
 import type { YunetWorker } from './yunet-worker'
+import { adapterText, isSoftwareAdapter, type GpuDiag } from './devicediag'
 
 export { RF_THRESHOLD, iou, nmsIou }
+export type { GpuDiag }
 
 const STEPS = [8, 16, 32]
 const MIN_SIZES = [[16, 32], [64, 128], [256, 512]]
@@ -42,6 +49,7 @@ export interface DetectStats {
 
 type Session = ort.InferenceSession
 
+
 export class FaceDetector {
   private priorCache = new Map<string, Float32Array>()
   private coarse: OffscreenCanvas | null = null
@@ -61,19 +69,44 @@ export class FaceDetector {
   // The GPU's results are compared with the CPU's on the first frames with faces.
   private checking: boolean
   private agreed = 0
+  /** Runs of the check that counted for the timing (warm ones only). */
+  private timed = 0
   private gpuMs = 0
   private cpuMs = 0
+  private yunetMs = 0
+  private yunetN = 0
+  /** The GPU-vs-CPU check's means (ms per frame, at the same size), once it ended with the two agreeing (null before): the analysis decides on them (pace.ts' leaveGpuForSpeed). */
+  speed: { gpuMs: number; cpuMs: number; yunetMs: number } | null = null
+  private probeLater = false
   /** Long side the fine pass runs at (lowered when the device is slow). */
   side: number
   /** Why detection left the GPU, if it did. */
   fellBack: string | null = null
+  /** Detection left a GPU that works because the CPU is faster (not a failure, a mismatch or a software adapter): the pace still judges it against the GPU's size, so the drop is flagged. */
+  leftForSpeed = false
   /** YuNet couldn't be loaded: RetinaFace alone (weaker than the app's detection). */
   yunetMissing = false
+  /** What the GPU path found (null: no WebGPU in this browser, or none tried). */
+  gpuDiag: GpuDiag | null = null
+  /**
+   * CPU detectors that would run side by side if detection moves to the CPU (the analysis' worker pool): the GPU-vs-CPU check
+   * compares the GPU with that many CPUs, not one (a 16-core CPU beats a weak GPU that a single core doesn't).
+   */
+  cpuLanes = 1
+  /** Shapes each session has run (a WebGPU session compiles its shaders for each new one: that run isn't the device's pace). */
+  private shapes = new Set<string>()
+  /** The latest detection ran a shape for the first time on the GPU (its time includes the shaders compiling). */
+  private cold = false
   /** The latest detection's RetinaFace passes (ms): the fine one, and fine + coarse (the pacing's inputs, see lib/pace.ts). */
-  readonly last = { fineMs: 0, rfMs: 0, extraMs: 0 }
+  readonly last: { fineMs: number; rfMs: number; extraMs: number; cold: boolean } = { fineMs: 0, rfMs: 0, extraMs: 0, cold: false }
   /** Time this detection spent on a sensitivity's extra work (the pool's decoding, fusion and crops), kept out of the pace's timings. */
   private extraMs = 0
   readonly stats: DetectStats = { detections: 0, pre: 0, inf: 0, dec: 0, coarse: 0, coarseRuns: 0, check: 0, verify: 0, nms: 0, yunetFaces: 0 }
+
+  /** The float32 model's bytes (the analysis' CPU workers start from them when detection moves off the GPU). */
+  get fp32Bytes(): Uint8Array {
+    return this.model32
+  }
 
   private constructor(private gpu: Session | null, private model32: Uint8Array, public precision: 'fp16' | 'fp32', yunet: Uint8Array | null) {
     this.checking = gpu !== null
@@ -104,9 +137,9 @@ export class FaceDetector {
 
   /**
    * [base]: the folder with retinaface_fp32.onnx, retinaface_fp16.onnx and yunet.onnx; [fp32], [yunet]: those models' bytes if already loaded.
-   * [ynWorker]: YuNet already running in a worker of its own (from [yunet]): this thread's YuNet is then made only if that worker fails (one YuNet runtime, not two, on a phone short of memory).
+   * [ynMake]: starts YuNet in a worker of its own (from [yunet]); this thread's YuNet is then made only if that fails (one YuNet runtime, not two, on a phone short of memory). [poolNext]: the CPU workers take over if detection ends up on the CPU (no CPU session or YuNet worker is made for that case).
    */
-  static async create(base: string, force?: Backend, fp32?: Uint8Array, yunet?: Uint8Array | null, ynWorker?: YunetWorker | null): Promise<FaceDetector> {
+  static async create(base: string, force?: Backend, fp32?: Uint8Array, yunet?: Uint8Array | null, ynMake?: (() => Promise<YunetWorker | null>) | null, poolNext = false): Promise<FaceDetector> {
     // One thread: ORT's thread pool can't start from inside a bundled module worker (WebGPU is
     // the fast path anyway).
     ort.env.wasm.numThreads = 1
@@ -120,26 +153,89 @@ export class FaceDetector {
     // yunet === null: the caller tried and failed. Without it detection goes on (RetinaFace alone) and says so.
     const ynBytes = yunet !== undefined ? yunet : await load('yunet.onnx').catch((e) => { console.warn('ONIT: no YuNet', e); return null })
     const gpuApi = (navigator as any).gpu
+    let diag: GpuDiag | null = null
+    let why: string | null = null
     if (gpuApi && force !== 'wasm') {
       try {
         const adapter = await gpuApi.requestAdapter()
         if (adapter) {
           // Half precision where the GPU has it: about twice the speed on phones and tablets.
           const half = adapter.features?.has?.('shader-f16') === true
-          const model = half ? await load('retinaface_fp16.onnx') : model32
-          const s = await ort.InferenceSession.create(model, { executionProviders: ['webgpu'], graphOptimizationLevel: 'all' })
-          const g = new FaceDetector(s, model32, half ? 'fp16' : 'fp32', ynBytes)
-          await g.startYunet(ynWorker)
-          return g
+          diag = { adapter: adapterText(adapter), f16: half, software: isSoftwareAdapter(adapter), nodesGpu: null, nodesCpu: null, model: half ? 'fp16' : 'fp32', firstRunMs: null }
+          // A software adapter (the browser's WebGPU on the CPU, e.g. SwiftShader): measured 785 ms against the CPU's 273 ms for one
+          // frame, and it keeps the CPU workers from starting. Never used: the CPU's own path is the faster one.
+          if (diag.software) why = 'software WebGPU adapter (a slower CPU path)'
+          else {
+            const model = half ? await load('retinaface_fp16.onnx') : model32
+            const s = await ort.InferenceSession.create(model, { executionProviders: ['webgpu'], graphOptimizationLevel: 'all' })
+            const g = new FaceDetector(s, model32, half ? 'fp16' : 'fp32', ynBytes)
+            g.gpuDiag = diag
+            g.gpuModel = model
+            await g.startYunet(await ynMake?.() ?? null)
+            return g
+          }
         }
       } catch (e) {
         console.warn('ONIT: no WebGPU face detection', e)
+        why = `GPU failed: ${String((e as Error)?.message ?? e).slice(0, 160)}`
+        if (diag) diag.failed = why
       }
     }
     const d = new FaceDetector(null, model32, 'fp32', ynBytes)
-    await d.cpuSession()
-    await d.startYunet(ynWorker)
+    d.gpuDiag = diag
+    if (why) d.fellBack = why
+    // The CPU workers take over at once (poolNext): this detector's own CPU session and YuNet worker would be thrown away.
+    if (!poolNext) await d.settleCpu(ynMake)
     return d
+  }
+
+  /** The CPU path's own session and YuNet (in a worker of its own, from [ynMake], or here), made now: for a detector that stays on the CPU. */
+  async settleCpu(ynMake?: (() => Promise<YunetWorker | null>) | null) {
+    if (this.gpu) return
+    await this.cpuSession()
+    if (!this.ynWorker && !this.yn) await this.startYunet(await ynMake?.() ?? null)
+  }
+
+  /** The GPU session's model (fp16 or fp32), for the placement probe. */
+  gpuModel: Uint8Array | null = null
+  private probed = false
+
+  /**
+   * Where ONNX Runtime put the model's nodes (on the GPU, on the CPU), for the device report: a verbose session in a worker of its
+   * own, started only when someone looks (the stats panel is opened; never in a normal analysis, never during the backend check).
+   * The worker keeps the runtime's verbose log out of the console. The report says "not measured yet" until it answers; a worker
+   * that fails or doesn't answer in 60 s leaves it so.
+   */
+  probePlacement() {
+    const diag = this.gpuDiag, model = this.gpuModel
+    if (this.probed || !diag || !model || typeof Worker === 'undefined') return
+    // Not while the GPU-vs-CPU check runs (its timings): at its end.
+    if (this.checking) { this.probeLater = true; return }
+    this.probed = true
+    let w: Worker | null = null
+    const stop = () => { w?.terminate(); w = null }
+    try {
+      w = new Worker(new URL('../workers/placement.worker.ts', import.meta.url), { type: 'module' })
+      const timer = setTimeout(stop, 60000)
+      w.onmessage = (e: MessageEvent<{ gpu: number | null; cpu: number | null }>) => {
+        diag.nodesGpu = e.data.gpu
+        diag.nodesCpu = e.data.cpu
+        clearTimeout(timer)
+        stop()
+      }
+      w.onerror = (e) => { e.preventDefault(); clearTimeout(timer); stop() }
+      w.postMessage({ model: model.slice() })
+    } catch {
+      stop()
+    }
+  }
+
+  /** Gives back what this detector holds on the CPU (its WebAssembly session and YuNet) once the workers took over. The GPU session stays (see leaveGpu). */
+  release() {
+    this.cpu?.release().catch(() => {})
+    this.cpu = null
+    this.yn?.release()
+    this.yn = null
   }
 
   private async cpuSession(): Promise<Session> {
@@ -185,11 +281,14 @@ export class FaceDetector {
   }
 
   /** From now on on the CPU. The GPU session isn't released: on some drivers that breaks WebGPU. */
-  private leaveGpu(why: string) {
+  private leaveGpu(why: string, forSpeed = false) {
+    this.leftForSpeed = forSpeed
     console.warn('ONIT: face detection moves to the CPU:', why)
     this.fellBack = why
     this.gpu = null
-    this.checking = false
+    this.endCheck()
+    // The model that runs from now on is the float32 one (the stats said "CPU fp16" for a run that had left the half-precision GPU).
+    this.precision = 'fp32'
     this.side = Math.min(this.side, CPU_SIDE)
   }
 
@@ -203,6 +302,7 @@ export class FaceDetector {
     const src = Math.max(frame.width, frame.height) > this.side * 1.05 ? this.resize(frame, this.side) : frame
     const st = this.stats
     st.detections++
+    this.cold = false
     // YuNet in its worker starts first, on a copy of the frame, and works while RetinaFace does.
     const ynWorker = this.ynWorker
     // A sensitivity above 0: YuNet's candidates from the pool's lower threshold; the default ones are those from its own up
@@ -221,7 +321,7 @@ export class FaceDetector {
     if (big) st.coarse += shrinkMs
     if (this.checking) {
       t = performance.now()
-      await this.check(coarse)
+      await this.check(coarse, ynJob)
       st.check += performance.now() - t
     }
     t = performance.now()
@@ -275,6 +375,7 @@ export class FaceDetector {
     }
     st.verify += performance.now() - t
     this.last.extraMs = this.extraMs
+    this.last.cold = this.cold
     return kept
   }
 
@@ -297,9 +398,13 @@ export class FaceDetector {
   }
 
   /** Compares the GPU's faces with the CPU's; on disagreement, detection moves to the CPU. */
-  private async check(frame: OffscreenCanvas) {
+  private async check(frame: OffscreenCanvas, ynJob: Promise<Det[] | null> | null) {
     const t0 = performance.now()
+    const was = this.cold
+    this.cold = false
     const gpu = await this.run(frame, RF_THRESHOLD, 0)
+    const coldRun = this.cold
+    this.cold = this.cold || was
     const t1 = performance.now()
     if (!this.gpu) return
     const cpu = await this.runOn(await this.cpuSession(), frame, RF_THRESHOLD, 0)
@@ -308,15 +413,39 @@ export class FaceDetector {
     const same = gpu.length === cpu.length && cpu.every((c) => gpu.some((g) => iou(g, c) > 0.8 && Math.abs(g.score - c.score) < 0.08))
     if (!same) return this.leaveGpu('results differ from the CPU')
     // Timing after the first (the GPU compiles its shaders then): a weak GPU can be slower
-    // than the CPU.
-    if (this.agreed > 0) {
+    // than the CPU. Only runs of a shape both sessions have run before count (a first run of either is warm-up, not pace).
+    if (this.agreed > 0 && !coldRun) {
       this.gpuMs += t1 - t0
       this.cpuMs += t2 - t1
+      this.timed++
     }
-    if (++this.agreed >= 3) {
-      this.checking = false
-      if (this.cpuMs < this.gpuMs * 0.9) this.leaveGpu(`the CPU is faster here (${this.cpuMs.toFixed(0)} vs ${this.gpuMs.toFixed(0)} ms)`)
+    // YuNet runs after RetinaFace in each CPU worker (beside it, on the GPU's path): its time counts on the CPU's side. Timed when its
+    // worker is idle (this detection's own job done first), else the wait behind that job would be counted as YuNet's time.
+    if (this.agreed > 0 && !coldRun && (this.ynWorker || this.yunetModel)) {
+      if (ynJob) await ynJob.catch(() => null)
+      const ty = performance.now()
+      const ok = this.ynWorker ? await createImageBitmap(frame).then((b) => this.ynWorker!.run(b, this.ynThr), () => null).then((r) => r !== null) : (await this.yunet(frame), !this.yunetMissing)
+      if (ok) { this.yunetMs += performance.now() - ty; this.yunetN++ }
     }
+    if (++this.agreed >= 3 && this.timed >= 2) {
+      const n = this.timed
+      this.speed = { gpuMs: this.gpuMs / n, cpuMs: this.cpuMs / n, yunetMs: this.yunetN > 0 ? this.yunetMs / this.yunetN : 0 }
+      this.endCheck()
+    }
+  }
+
+  /** The check is over (the faces agreed and were timed, or the GPU is left). */
+  private endCheck() {
+    this.checking = false
+    if (this.probeLater) {
+      this.probeLater = false
+      this.probePlacement()
+    }
+  }
+
+  /** The analysis found the CPU faster than a GPU that can't keep up: from now on on the CPU (flagged by the pace as a drop from the GPU's size). */
+  leaveForSpeed(why: string) {
+    this.leaveGpu(why, true)
   }
 
   /** Sets [dets]' verify scores: each re-detected on a square crop twice its size, 192 px. */
@@ -398,6 +527,20 @@ export class FaceDetector {
 
   private async inferOn(session: Session, input: Float32Array, dims: number[]): Promise<[Float32Array, Float32Array]> {
     const t = new ort.Tensor('float32', input, dims)
+    // A WebGPU session compiles its shaders for each shape it sees: that first run is far slower than the next ones.
+    if (session === this.gpu) {
+      const key = dims.join('x')
+      if (!this.shapes.has(key)) {
+        this.shapes.add(key)
+        this.cold = true
+        const t0 = performance.now()
+        const res = await session.run({ input: t }, ['loc', 'conf'])
+        if (this.gpuDiag && this.gpuDiag.firstRunMs === null) this.gpuDiag.firstRunMs = performance.now() - t0
+        const out: [Float32Array, Float32Array] = [res.loc.data as Float32Array, res.conf.data as Float32Array]
+        t.dispose()
+        return out
+      }
+    }
     const res = await session.run({ input: t }, ['loc', 'conf'])
     const out: [Float32Array, Float32Array] = [res.loc.data as Float32Array, res.conf.data as Float32Array]
     t.dispose()

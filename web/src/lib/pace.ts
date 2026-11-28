@@ -28,6 +28,7 @@
 // was before YuNet.
 
 // The shared values: shared/detect/detect.json (generated). With the extension: tests/fusion.cjs runs this file in Node.
+import { cpuBeatsGpu, type GpuVsCpu } from './devicediag.ts'
 import { CPU_SIDE as MID_SIDE, GPU_SLOW_MS, LOW_SIDE, MIN_RATE, RATE } from '../gen/detect.ts'
 
 /** The smallest the fine pass gets (the app's LOW_SIDE), the size between, and the fewest detections per second (the app's MIN_RATE). */
@@ -261,7 +262,9 @@ export function pace(i: PaceIn): Pace {
 /**
  * A detection's times (ms): whole, RetinaFace's passes (fine + coarse), its fine pass; and the GPU's check against the CPU inside
  * it, if it ran, and a sensitivity's extra work (lib/sensitivity.ts), both left out of the pace: a sensitivity never makes the
- * default detection lighter.
+ * default detection lighter. A detection that ran a shape on the GPU for the first time (the pace changed the frame's size, or the
+ * first frames) compiled shaders, a second or more on a weak GPU: that detection isn't counted (it would read as a slow device,
+ * shrink the frame, and compile again at the next size).
  */
 export interface Timing {
   ms: number
@@ -269,6 +272,8 @@ export interface Timing {
   fineMs: number
   checkMs?: number
   extraMs?: number
+  /** A first run of a shape on the GPU (its shaders compiled in this detection): warm-up, not the device's pace. */
+  cold?: boolean
 }
 
 /**
@@ -290,6 +295,7 @@ export class Pacer {
 
   /** The means when [t] completes a window, else null. */
   add(t: Timing): { recentMs: number; rfMs: number; fineMs: number } | null {
+    if (t.cold) return null
     if (++this.seen <= this.warmup) return null
     this.window.push({ ms: Math.max(0, t.ms - (t.checkMs ?? 0) - (t.extraMs ?? 0)), rfMs: t.rfMs, fineMs: t.fineMs })
     if (this.window.length < Pacer.WINDOW) return null
@@ -298,4 +304,14 @@ export class Pacer {
     this.window = []
     return out
   }
+}
+
+/**
+ * Whether a GPU that works is left for the CPU's detectors. Only when the pace itself would have lowered detection on the GPU (the
+ * frame's size or the rate, from the GPU's own measured detections: [i] with the GPU's windows) and the CPU is faster at the same
+ * size. A GPU that keeps up with the rate the clip needs (fast 5 a second, normal min(15, fps), sensitive every frame) is never left:
+ * the CPU's frame is smaller (960, 640) and the video would be marked reduced for nothing.
+ */
+export function leaveGpuForSpeed(i: PaceIn, vs: GpuVsCpu): boolean {
+  return pace({ ...i, gpu: true, workers: 1 }).reduced && cpuBeatsGpu(vs)
 }

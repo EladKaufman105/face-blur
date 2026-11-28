@@ -5,6 +5,7 @@
 import { signal } from '@preact/signals'
 import { storageKey } from './channel'
 import { lang, t } from '../i18n'
+import { stalled } from './watchdog'
 import type { SubsMessage, SubsRequest } from '../workers/subs.worker'
 import type { Word } from './subtitles'
 import { isMemoryError } from './memerr'
@@ -353,7 +354,7 @@ export type SpeechStatus =
 export class SpeechAborted extends Error {
   constructor() { super('aborted') }
 }
-/** A failed job; [code]: 'no-audio' (no sound in the video), 'stalled' (no progress for too long), 'failed'. */
+/** A failed job; [code]: 'no-audio' (no sound in the video), 'stalled' (no progress for too long), 'audio' (the sound could not be read), 'failed'. */
 export class SpeechError extends Error {
   constructor(message: string, readonly code = 'failed') { super(message) }
 }
@@ -443,10 +444,12 @@ export function transcribeFile(
     let worker: Worker | null = null
     let timer = 0
     let finished = false
-    let last = Date.now()
+    // Signs of life, apart for the two things that run together at the start: the sound's reading and the model's
+    // download and load (a hung decode is not hidden by the model's messages, nor a stalled download by the sound's).
+    let lastA = Date.now(), lastM = Date.now()
     // A tab put to sleep (or a frozen worker) says nothing: that is not "stuck". Coming back counts from now.
     let lastCheck = Date.now()
-    const alive = () => { last = Date.now(); lastCheck = last }
+    const alive = () => { lastA = lastM = Date.now(); lastCheck = lastM }
     const onVisible = () => { if (document.visibilityState === 'visible') alive() }
     document.addEventListener('visibilitychange', onVisible)
     document.addEventListener('resume', alive)
@@ -500,6 +503,16 @@ export function transcribeFile(
         // (Only the worker's own 'threads' says so: a stalled or failed download is not the threads.)
         // A lack of memory while the model loads with threads gets the same second try: each thread reserves
         // memory of its own, so one thread may fit where several don't.
+        // The video's sound could not be read: neither the graphics processor nor the threads are to blame, and nothing else would help.
+        if (code === 'too-long') {
+          end(() => reject(new SpeechError(t('הסאונד של הסרטון ארוך מדי לכתוביות (יותר משלוש שעות).'), 'too-long')))
+          return
+        }
+        if (code === 'audio') {
+          console.info(`ONIT subs phases (ms): ${timeline.join(' ')} audio-failed@${Date.now() - t0} ${message}`)
+          end(() => reject(new SpeechError(t('לא הצלחנו לקרוא את הסאונד של הסרטון, אז אי אפשר ליצור כתוביות.'), 'audio')))
+          return
+        }
         const loadingPhase = phase === 'load' || phase === 'download'
         if (plan.device === 'wasm' && plan.threads > 1 && !usedOneThread && (code === 'threads' || (code === 'memory' && loadingPhase))) {
           usedOneThread = true
@@ -545,17 +558,22 @@ export function transcribeFile(
       timer = window.setInterval(() => {
         const now = Date.now()
         // The timer itself was paused (a frozen tab): the quiet is not the job's.
-        if (now - lastCheck > 5000) last = now
+        if (now - lastCheck > 5000) lastA = lastM = now
         lastCheck = now
-        const quiet = now - last
-        if (quiet > limitFor(phase, plan)) {
-          const secs = Math.round(quiet / 1000)
+        // What is quiet for too long (see stalled): the sound beside the model, the model by its phase's limit.
+        const over = stalled(phase, audioP < 1, now - lastA, now - lastM, limitFor('audio', plan), limitFor(phase, plan))
+        if (over) {
+          const secs = Math.round(over.quiet / 1000)
           failOrFallback('stalled', t('הזיהוי נתקע: אין התקדמות כבר %d שניות. אפשר לנסות שוב, או לבחור "מהיר".', secs))
         }
       }, 1000)
       w.onmessage = (e: MessageEvent<SubsMessage>) => {
         const m = e.data
-        last = Date.now()
+        // Whose sign of life it is: the sound's reading, or the model (everything else, and in recognition both).
+        const now = Date.now()
+        if (m.type === 'audio' || (m.type === 'tick' && m.from === 'audio')) lastA = now
+        else if (m.type === 'tick' || m.type === 'load' || m.type === 'download') lastM = now
+        else lastA = lastM = now
         switch (m.type) {
           case 'tick': return
           case 'audio': {

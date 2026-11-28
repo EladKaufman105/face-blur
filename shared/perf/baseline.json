@@ -9,35 +9,39 @@
   },
   "web": {
     "note": "web/dist/assets of the release build (npm run build), hashes stripped; gzip at level 9",
-    "reason": "run detection again",
+    "reason": "develop as of 914dc97 (device report, GPU fallback, subtitles alignment, licences) plus run detection again",
     "chunks": {
+      "Licences.js": {
+        "raw": 5197,
+        "gzip": 2006
+      },
       "analyze.worker.js": {
-        "raw": 559704,
-        "gzip": 154127
+        "raw": 564605,
+        "gzip": 155890
       },
       "audio.worker.js": {
         "raw": 373045,
         "gzip": 96263
       },
       "detect.worker.js": {
-        "raw": 131620,
-        "gzip": 42675
+        "raw": 134188,
+        "gzip": 43540
       },
       "export.worker.js": {
-        "raw": 1136368,
-        "gzip": 287718
+        "raw": 1137478,
+        "gzip": 288151
       },
       "follow.worker.js": {
         "raw": 403701,
         "gzip": 104163
       },
       "index.css": {
-        "raw": 64355,
-        "gzip": 13106
+        "raw": 68359,
+        "gzip": 13845
       },
       "index.js": {
-        "raw": 445723,
-        "gzip": 146624
+        "raw": 470781,
+        "gzip": 156032
       },
       "ort-wasm-simd-threaded.asyncify.wasm": {
         "raw": 28747738,
@@ -51,13 +55,17 @@
         "raw": 526397,
         "gzip": 143119
       },
+      "placement.worker.js": {
+        "raw": 121334,
+        "gzip": 39031
+      },
       "speakers.worker.js": {
         "raw": 488309,
         "gzip": 132139
       },
       "subs.worker.js": {
-        "raw": 919411,
-        "gzip": 250476
+        "raw": 919659,
+        "gzip": 250580
       },
       "thumbs.worker.js": {
         "raw": 396894,

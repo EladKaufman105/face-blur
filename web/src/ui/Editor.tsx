@@ -8,7 +8,8 @@ import { AddIcon, BackIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, CutIco
 import { FRAME, Timeline } from './Timeline'
 import { BlurBar } from './BlurBar'
 import { CueBar, CueSidePanel } from './CueBar'
-import { SafeZoneBar } from './SafeZoneBar'
+import { SafeZoneBar, SAFE_PILL_RESERVED } from './SafeZoneBar'
+import { EditorBrand } from './EditorBrand'
 import { appliesTo, easeOut, GLIDE_MS, mixZone, zoneOf, type Platform, type Zone } from '../lib/safezone'
 import { drawSafeZone } from '../lib/safezonemock'
 import { CutTab, wordSpan } from './CutTab'
@@ -32,8 +33,8 @@ import { speechLine } from './SpeechUi'
 import { cleanupOn, type Cleanup } from '../lib/cleanup'
 import { loadExportOptions, saveExportOptions } from '../lib/exportopts'
 import { Analyzing } from './Analyzing'
-import { ChipTabs, PANEL_ID, STYLE_PARTS, subsOf, useNarrow, useTablet } from './panels'
-import { bleepRanges, cutCues, cueAt, cueRoom, cueWi, maskCue, maskWarning, mergeCues, migrateCues, orphansOf, retimeCue, shownText, splitCueAtTime, trVisible, type Cue, type SubStyle, type Word } from '../lib/subtitles'
+import { ChipTabs, PANEL_ID, STYLE_PARTS, subsOf, useNarrow, useTablet, useWideScreen } from './panels'
+import { bleepRanges, cutCues, dropCutWords, cueAt, cueRoom, cueWi, maskCue, maskWarning, mergeCues, migrateCues, orphansOf, retimeCue, shownText, splitCueAtTime, trVisible, type Cue, type SubStyle, type Word } from '../lib/subtitles'
 import { DEFAULT_SUB_STYLE, loadSubFont, normalizeStyle } from '../lib/substyle'
 import { cueWordTimes, drawCue } from '../lib/subrender'
 import { getFont } from '../lib/projects'
@@ -143,12 +144,15 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const [srcInfo, setSrcInfo] = useState<{ codec: string; fps: number; bitrate: number } | null>(null)
   // The safe zone, a view aid: where a short-video platform's own screens cover a vertical frame (drawn here only, never exported).
   const safeAvailable = appliesTo(exportOpts.aspect, W, H)
-  const [safeOn, setSafeOn] = useState(false)
+  // On or off for good once chosen: kept with the project, and it stays on while the chooser is out of the way (a panel open on a phone) until it is turned off.
+  const [safeOn, setSafeOn] = useState(saved?.safe?.on ?? false)
+  /** The zone mirrored, for an app in a right-to-left language (the button column at the left). */
+  const [safeMirror, setSafeMirror] = useState(saved?.safe?.mirrored ?? false)
   /** The blur view (as the app's): the real blur in the player, or outlines only (to see the faces under it). Only here, never in the export. */
   const [blurView, setBlurView] = useState(true)
   // With no blur left the switch goes (it shows only with blurs): the next blur starts on the real blur again.
   useEffect(() => { if (tracks.length === 0 && !blurView) setBlurView(true) }, [tracks.length, blurView])
-  const [safePlatform, setSafePlatform] = useState<Platform>(() => { try { const p = localStorage.getItem(storageKey('safezone.platform')); return p === 'reels' || p === 'shorts' ? p : 'tiktok' } catch { return 'tiktok' } })
+  const [safePlatform, setSafePlatform] = useState<Platform>(() => { const k = saved?.safe?.platform; if (k === 'tiktok' || k === 'reels' || k === 'shorts') return k; try { const p = localStorage.getItem(storageKey('safezone.platform')); return p === 'reels' || p === 'shorts' ? p : 'tiktok' } catch { return 'tiktok' } })
   const safe = useRef<{ platform: Platform; from: Zone; at: number }>({ platform: safePlatform, from: zoneOf(safePlatform), at: -1e9 })
   // The picture tools: the camera's motion, the cuts and the people (from one pass over the video).
   const [picture, setPicture] = useState<ProjectPicture | null>(project?.picture ?? null)
@@ -165,7 +169,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   )
   const cutMap = useMemo(() => new CutMap(cuts), [cuts])
   const url = useMemo(() => URL.createObjectURL(file), [file])
-  // How wide the exported frame is on screen: the safe zone's chooser is as wide as it.
+  // How wide the exported frame is on screen: the safe zone's floating chooser is as wide as it (at most 122 px).
   const viewBox = useRef<HTMLDivElement>(null)
   const [viewW, setViewW] = useState(0)
   useEffect(() => {
@@ -205,8 +209,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   // A phone shows one sub-tool of the open group at a time (as the app does); a wide screen shows them all.
   const phone = useNarrow()
   const tablet = useTablet()
+  const wideScreen = useWideScreen()
   /** One group's panel at a time, its tools as chips, one top bar: a phone and a tablet (the page as before on a wider screen). */
   const narrow = phone || tablet
+  /** The wide screen's compact top row (the site header gives way to the brand and settings in it). */
+  const compact = wideScreen && !narrow
   const [subTab, setSubTab] = useState<Record<string, string>>({})
   const [styleTab, setStyleTab] = useState('looks')
   const bodyRef = useRef<HTMLDivElement>(null)
@@ -242,7 +249,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const scheduler = useMemo(() => new SfxScheduler(), [])
   const orphans = useMemo(() => orphansOf(cues, bleeped), [cues, bleeped])
   const anRef = useRef(an)
-  const state = useRef({ off, look, mediaTime: 0, sfx, mark, cues, subStyle, words, bleeped, orphans, voiceBuf: null as AudioBuffer | null, tracks, selected, cuts, cutMap, fps: an.fps, times, steadied, crop, framePath, masks: null as PeopleMasks | null, background, safeOn: false, blurView: true })
+  const state = useRef({ off, look, mediaTime: 0, sfx, mark, cues, subStyle, words, bleeped, orphans, voiceBuf: null as AudioBuffer | null, tracks, selected, cuts, cutMap, fps: an.fps, times, steadied, crop, framePath, masks: null as PeopleMasks | null, background, safeOn: false, safeMirror: false, safePill: true, blurView: true })
   // (The drawing runs in callbacks made once: it reads the frame times from here, as they can
   // arrive later, from a search for faces or a first blur by hand.)
   state.current.times = times
@@ -252,6 +259,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   state.current.masks = picture?.masks ?? null
   state.current.background = background
   state.current.safeOn = safeOn && safeAvailable
+  state.current.safeMirror = safeMirror
+  // The pill is only there while it is shown (not behind an open phone panel, not on a short screen): the mock's top makes room for it then.
+  state.current.safePill = !(phone && panelOpen)
   state.current.blurView = blurView
   state.current.tracks = tracks
   anRef.current = an
@@ -418,7 +428,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       }
       tc.restore()
       // The safe zone's mock of a platform's screens, over everything and only here (never in the export).
-      if (state.current.safeOn && fw >= 2 && fh >= 2) drawSafeZone(tc, safe.current.platform, zoneNow(), fx, fy, fw, fh)
+      if (state.current.safeOn && fw >= 2 && fh >= 2) drawSafeZone(tc, safe.current.platform, zoneNow(), fx, fy, fw, fh, state.current.safePill && !matchMedia('(max-height: 479px)').matches ? Math.max(0, SAFE_PILL_RESERVED * (W / (viewBox.current?.clientWidth || W)) - fy) : 0, state.current.safeMirror)
     }
   }
 
@@ -507,7 +517,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   // Redraw the paused frame when the look, the faces or the watermark change.
   useEffect(() => {
     if (video.current?.paused) draw()
-  }, [off, look, mark, cues, subStyle, tracks, selected, background, picture, steadied, framePath, crop, bleeped, words, safeOn, safeAvailable, blurView])
+  }, [off, look, mark, cues, subStyle, tracks, selected, background, picture, steadied, framePath, crop, bleeped, words, safeOn, safeMirror, safeAvailable, blurView, phone, panelOpen])
 
   // The background's picture, loaded once for the preview.
   useEffect(() => {
@@ -670,7 +680,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     const timer = setTimeout(() => {
       const state: ProjectState = {
         analysis: an, analyzed, detectInfo, tracks, thumbs: [...thumbOf.entries()], off: [...off], look, cues, words, bleeped: [...bleeped], tone, voice,
-        sfx, mark, subStyle, cuts, denoise, enhance, loud: loudOn, background, steady: steadyLevel, aspect: exportOpts.aspect,
+        sfx, mark, subStyle, cuts, denoise, enhance, loud: loudOn, background, steady: steadyLevel, aspect: exportOpts.aspect, safe: { on: safeOn, platform: safePlatform, mirrored: safeMirror },
       }
       const pic = savedPicture.current !== picture ? picture : undefined
       savedPicture.current = picture
@@ -681,7 +691,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       })
     }, 1200)
     return () => clearTimeout(timer)
-  }, [projectTick, an, analyzed, tracks, thumbOf, off, look, cues, words, bleeped, tone, voice, sfx, mark, subStyle, cuts, denoise, enhance, loudOn, background, steadyLevel, exportOpts.aspect, picture, dur, detecting])
+  }, [projectTick, an, analyzed, tracks, thumbOf, off, look, cues, words, bleeped, tone, voice, sfx, mark, subStyle, cuts, denoise, enhance, loudOn, background, steadyLevel, exportOpts.aspect, safeOn, safePlatform, safeMirror, picture, dur, detecting])
 
   // A short message over the video (what a tool did, or why it couldn't).
   useEffect(() => {
@@ -1301,8 +1311,20 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const masked = (c: Cue) => (subStyle.maskBleeped === false ? c.text : maskCue(c, words, bleeped, orphans))
   /** What the video shows of a subtitle: its masked text, and its translation where that can't give a masked word away. */
   const shown = (c: Cue) => shownText(c, masked(c), subStyle.show, subStyle.maskBleeped !== false)
+  /** The subtitles as the video and the .srt file have them: the words cut out of the video taken out first (a translation goes with them), then what shows. */
+  const exportedCues = () =>
+    // The masking is the preview's (decided on the whole subtitle); the cut words are taken out of that, and it is never masked again.
+    dropCutWords(cues, cutMap, words, masked).map((c) => ({ ...c, text: shownText(c, c.text, subStyle.show, subStyle.maskBleeped !== false) }))
   /** The subtitles whose text was edited so that a bleeped word of theirs may show (see [maskWarning]). */
-  const maskWarned = useMemo(() => (subStyle.maskBleeped === false ? [] : cues.filter((c) => maskWarning(c, words, bleeped, orphans))), [cues, words, bleeped, orphans, subStyle.maskBleeped])
+  // Only the subtitles that changed are checked again (a cue object is replaced when it is edited).
+  const warnCache = useRef<{ key: unknown[]; byCue: WeakMap<Cue, boolean> }>({ key: [], byCue: new WeakMap() })
+  const maskWarned = useMemo(() => {
+    if (subStyle.maskBleeped === false) return []
+    const key = [words, bleeped, orphans.join(',')]
+    if (key.some((k, i) => k !== warnCache.current.key[i])) warnCache.current = { key, byCue: new WeakMap() }
+    const by = warnCache.current.byCue
+    return cues.filter((c) => { let w = by.get(c); if (w === undefined) { w = maskWarning(c, words, bleeped, orphans); by.set(c, w) } return w })
+  }, [cues, words, bleeped, orphans, subStyle.maskBleeped])
   /** The selected subtitle's bar and properties (a tablet with its panel open shows the properties there, as the app's). */
   const cueProps = selCue && !selTrack ? {
     cue: selCue,
@@ -1523,7 +1545,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         {(tab === 'subs' || subsSeen.current) && (
           <div class="subs-keep" hidden={tab !== 'subs'}>
           <SubtitlesTab
-            srtCues={() => cutCues(cues.map((c) => ({ ...c, text: shown(c) })), cutMap)}
+            srtCues={() => cutCues(exportedCues(), cutMap)}
             onBusy={setSubsBusy}
             onLost={setLost}
             onAttention={() => { setSubsAlert(true); setSubTab((s) => ({ ...s, subs: 'make' })) }}
@@ -1588,7 +1610,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         }}
       />
     )}
-    <main class={'editor' + (narrow && !detecting && !hidden ? ' narrow' : '') + (tablet && !detecting && !hidden ? ' tablet' : '') + (phone && panelOpen ? ' panel-open' : '') + (tablet && panelOpen ? ' panel-shown' : '')} style={detecting || hidden ? 'display:none' : ''}>
+    <main class={'editor' + (narrow && !detecting && !hidden ? ' narrow' : '') + (tablet && !detecting && !hidden ? ' tablet' : '') + (phone && panelOpen ? ' panel-open' : '') + (tablet && panelOpen ? ' panel-shown' : '') + (compact && !detecting && !hidden ? ' compact-top' : '')} style={detecting || hidden ? 'display:none' : ''}>
       {tablet && groupBar}
       <div class="player">
         <div class={'row top-row' + (BETA ? ' beta' : '') + (safeAvailable && tracks.length > 0 ? ' many' : '')}>
@@ -1596,20 +1618,22 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             ? <button class="icon-btn back-btn" onClick={onClose} aria-label={t('סרטון חדש')} title={t('סרטון חדש')}><span class="flip"><BackIcon /></span></button>
             : <button class="btn ghost" onClick={onClose} style="padding-inline:6px"><span class="flip"><BackIcon /></span> {t('סרטון חדש')}</button>}
           {narrow && BETA && <span class="beta-mini">BETA</span>}
+          {compact && <EditorBrand />}
           <div class="grow" />
           <span class="small muted detect-info">{detectInfo}</span>
           {!narrow && editTools}
+          {compact && <button class="icon-btn settings-open" onClick={() => window.dispatchEvent(new Event('onit:settings'))} aria-label={t('הגדרות')} title={t('הגדרות')}><SettingsIcon size={22} /></button>}
           {narrow && <div class="export-bar">{editTools}{saveTplIcon}<button class="icon-btn settings-open" onClick={() => window.dispatchEvent(new Event('onit:settings'))} aria-label={t('הגדרות')} title={t('הגדרות')}><SettingsIcon size={22} /></button>{exportBtn}</div>}
         </div>
         {an.reduced && !narrow && <DetectionNotice />}
         {an.fast && !narrow && <DetectionNotice fast />}
         {an.selfie && !narrow && <DetectionNotice selfie />}
-        {safeAvailable && <SafeZoneBar open={safeOn} platform={safePlatform} frameWidth={frameW} onPick={choosePlatform} />}
         <div class={'screen' + (adding ? ' adding' : '') + (selected !== null ? ' sel' : '')} onPointerDown={onScreenDown} onPointerMove={onScreenMove} onPointerUp={onScreenUp} onPointerCancel={(e) => { press.current = null; touches.current.delete(e.pointerId); if (touches.current.size < 2) pinch.current = null }}>
           <div class="view" ref={viewBox} style={{ aspectRatio: `${W} / ${H}`, width: `min(100%, calc(var(--screen-h) * ${(W / H).toFixed(4)}))` }}>
             <canvas ref={canvas} width={W} height={H} />
             <canvas ref={rings} class="layer" width={W} height={H} />
             <canvas ref={overlay} class="layer" width={W} height={H} />
+            {safeAvailable && <SafeZoneBar open={safeOn} platform={safePlatform} frameWidth={frameW} mirrored={safeMirror} onPick={choosePlatform} onMirror={setSafeMirror} />}
             {(an.reduced || an.fast || an.selfie) && narrow && <DetectionNotice overlay reduced={!!an.reduced} fast={!!an.fast} selfie={!!an.selfie} />}
           </div>
           <video ref={video} src={url} playsInline preload="auto" />
@@ -1781,7 +1805,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         )}
         {maskWarned.length > 0 && (
           <div class="mask-warn card confirm" role="alert">
-            <p class="small" style="margin:0">{maskWarned.length === 1 ? t('בכתובית אחת מילה מצופצפת לא נמצאת בטקסט, ולכן הכתובית עלולה להציג אותה. תקן את הטקסט כדי שיופיע בו, או צפצף את המילה שוב.') : t('ב-%d כתוביות מילה מצופצפת לא נמצאת בטקסט, ולכן הן עלולות להציג אותה. תקן את הטקסט, או צפצף את המילה שוב.', maskWarned.length)}</p>
+            <p class="small" style="margin:0">{maskWarned.length === 1 ? t('בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.') : t('ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותן: תקן את הטקסט, או צפצף את המילה שוב.', maskWarned.length)}</p>
             <div class="row"><button class="btn tonal small-btn mask-warn-go" onClick={() => { const c = [...maskWarned].sort((a, b) => a.start - b.start)[0]; selectCue(c.id); seek(c.start + 0.01) }}>{t('עבור לכתובית')}</button></div>
           </div>
         )}
@@ -1833,7 +1857,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           if (tplBusy || soundBlocked) { setExportOpen(false); return }
           setExportOpen(false)
           saveExportOptions(exportOpts)
-          onExport({ file, times, tracks: enabled, look, width: W, height: H, sfx, watermark: mark, cues: cues.map((c) => ({ ...c, text: shown(c) })), subStyle, voice: voiceAudio ? { rate: voiceAudio.rate, data: voiceAudio.data } : null, anonymize: voice !== 'none' || bleeped.size > 0, cuts, words, options: exportOpts, picture: { background: background.fill !== 'none' && (background.key !== 'person' || picture?.masks) ? background : null, masks: background.key === 'person' && background.fill !== 'none' ? picture?.masks ?? null : null, steady: steadied, path: framePath } })
+          onExport({ file, times, tracks: enabled, look, width: W, height: H, sfx, watermark: mark, cues: exportedCues(), subStyle, voice: voiceAudio ? { rate: voiceAudio.rate, data: voiceAudio.data } : null, anonymize: voice !== 'none' || bleeped.size > 0, showsBleeps: subStyle.maskBleeped === false && bleeped.size > 0, cuts, words, options: exportOpts, picture: { background: background.fill !== 'none' && (background.key !== 'person' || picture?.masks) ? background : null, masks: background.key === 'person' && background.fill !== 'none' ? picture?.masks ?? null : null, steady: steadied, path: framePath } })
         }}
       />
     )}

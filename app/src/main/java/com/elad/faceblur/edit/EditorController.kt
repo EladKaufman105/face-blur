@@ -128,7 +128,23 @@ class EditorController(
     /** Draw the platform's safe zone over the preview (a view aid for vertical frames; never in the export). */
     var safeZoneOn by mutableStateOf(false)
     /** The platform whose zone is drawn. */
-    var safePlatform by mutableStateOf(com.elad.faceblur.template.Platform.TIKTOK)
+    var safePlatform by mutableStateOf(
+        runCatching { com.elad.faceblur.template.Platform.valueOf(prefs?.safePlatform.orEmpty()) }.getOrDefault(com.elad.faceblur.template.Platform.TIKTOK),
+    )
+        private set
+
+    /** The platform picked in the chooser: kept for new projects too. */
+    fun chooseSafePlatform(p: com.elad.faceblur.template.Platform) {
+        safePlatform = p
+        prefs?.safePlatform = p.name
+    }
+
+    /** Sets the platform a saved project had, without making it the one new projects start with. */
+    fun restoreSafePlatform(p: com.elad.faceblur.template.Platform) {
+        safePlatform = p
+    }
+    /** The zone and the mock mirrored, for an app in a right-to-left language (the button column at the left). */
+    var safeMirrored by mutableStateOf(false)
 
     /**
      * How far the player's GPU effects were cut back after failing on this device: 0 all of them
@@ -841,10 +857,18 @@ class EditorController(
         // Each beep as loud as the speech it replaces: needs the sound decoded (once, kept; until then the fallback level).
         val needLevels = audio.tone && b.isNotEmpty()
         val levels = if (needLevels) pcm16k?.let { BleepLevel.levels(it, com.elad.faceblur.subs.AudioDecoder.RATE, b, audio.gain) } else null
-        if (needLevels && levels == null && pcm16k == null && !levelsTried && ctx != null) {
-            levelsTried = true
+        if (needLevels && levels == null && pcm16k == null && !levelsBusy && levelTries < 2 && ctx != null) {
+            // One decode at a time; a failure (a busy decoder) or a video with no sound counts as a try, and there are two.
+            levelsBusy = true
             scope.launch {
-                withContext(Dispatchers.IO) { runCatching { mono16k(ctx) } }
+                val ok = try {
+                    withContext(Dispatchers.IO) {
+                        runCatching { mono16k(ctx) }.onFailure { android.util.Log.w("ONIT", "bleep levels: decode failed", it) }.getOrNull() != null
+                    }
+                } finally {
+                    levelsBusy = false
+                }
+                if (!ok) levelTries++
                 dspVersion = -1
                 rebuildVoice()
             }
@@ -897,9 +921,13 @@ class EditorController(
     }
 
     /** The video's sound, mono at 16 kHz, decoded once and kept (silences, loudness). */
-    private var pcm16k: FloatArray? = null
-    /** The sound was asked for the beeps' levels once (a video with no sound is not asked again). */
-    private var levelsTried = false
+    @Volatile private var pcm16k: FloatArray? = null
+    /** A decode for the beeps' levels is running (only one at a time). */
+    private var levelsBusy = false
+    /** How often that decode failed (a failed one gets one more try). */
+    private var levelTries = 0
+    /** The video's sound if it is already decoded here (an export reuses it). */
+    val decodedSound: FloatArray? get() = pcm16k
     private fun mono16k(ctx: Context): FloatArray? {
         pcm16k?.let { return it }
         val x = com.elad.faceblur.subs.AudioDecoder.decode(ctx, session.info.uri, { true }) {}
