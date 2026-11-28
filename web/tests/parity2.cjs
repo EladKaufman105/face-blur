@@ -39,13 +39,14 @@ function png(w, h, [r, g, b, a]) {
     p.on('pageerror', (e) => p.logs.push(`[pageerror] ${e.message}`))
     return p
   }
-  /** A tool of the home screen (0 subtitles, 1 sound, 2 watermark, 3 MP3) on [file]: the editor opens with no face search. */
+  /** A tool of the home screen (0 subtitles, 1 remove background, 2 sound, 3 MP3; 'mark' opens the picture tool and then the branding tab, the watermark having no tool of its own) on [file]: the editor opens with no face search. */
   const tool = async (p, k, file) => {
     const chooser = p.waitForEvent('filechooser')
-    await p.click(`.tool >> nth=${k}`)
+    await p.click(`.tool[data-tool=${k === 'mark' ? 'picture' : ['subs', 'picture', 'sound', 'mp3'][k]}]`)
     await (await chooser).setFiles(file)
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
     await p.waitForTimeout(1200)
+    if (k === 'mark') await p.click('.tabs button[data-g=mark]')
   }
   const tap = (p, sel, touch) => (touch ? p.tap(sel) : p.click(sel))
   /** How many pixels of the editor's overlay (over the video) are not clear, and a signature of them. */
@@ -90,7 +91,7 @@ function png(w, h, [r, g, b, a]) {
       const p = (cur = await newPage())
       await p.goto(url)
       await p.waitForTimeout(800)
-      await tool(p, 2, video)
+      await tool(p, 'mark', video)
       await p.waitForSelector('.card input[type=file][accept="image/*"]', { state: 'attached' })
       await p.setInputFiles('.card input[type=file][accept="image/*"]', logoFile)
       await p.waitForSelector('img[src^="data:image/png"]')
@@ -112,7 +113,7 @@ function png(w, h, [r, g, b, a]) {
       // A new visit: the logo is there with no choosing (the tab, the preview), and it comes back when "Text" and "Logo" are toggled.
       await p.reload()
       await p.waitForTimeout(1000)
-      await tool(p, 2, video)
+      await tool(p, 'mark', video)
       if (!(await p.$('img[src^="data:image/png"]'))) fail('the logo is gone after a reload')
       const o2 = await p.evaluate(() => { const c = document.querySelectorAll('.view canvas')[2]; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let red = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 150 && d[i + 1] < 90 && d[i + 3] > 150) red++; return red })
       if (o2 < 200) fail('the logo is not drawn after a reload: ' + o2)

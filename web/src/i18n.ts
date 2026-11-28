@@ -9,7 +9,8 @@ function initial(): Lang {
     const saved = localStorage.getItem(storageKey('lang'))
     if (saved === 'he' || saved === 'en') return saved
   } catch {}
-  return navigator.language?.startsWith('he') || !navigator.language ? 'he' : 'en'
+  // Hebrew until the user picks English, as in the Android app (the browser's language is not asked).
+  return 'he'
 }
 
 export const lang = signal<Lang>(initial())

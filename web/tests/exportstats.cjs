@@ -5,6 +5,7 @@
 // Hebrew and English.
 // Run: node tests/exportstats.cjs <url> <video> <out dir>
 const { chromium } = require('playwright')
+require('./langpatch.cjs')
 const fs = require('fs')
 const [, , url, video, out] = process.argv
 const fail = (m) => { throw new Error(m) }

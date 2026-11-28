@@ -8,6 +8,7 @@
 // - an error nothing caught: the report dialog with its details, Copy, Close (a cancelled job's AbortError never shows it).
 // Run: node tests/parity3.cjs <url> <video with speech> <out dir>
 const { chromium } = require('playwright')
+require('./langpatch.cjs')
 const fs = require('fs')
 const [, , url, video, out] = process.argv
 const SRT = `1\n00:00:01,000 --> 00:00:03,000\nשלום לכולם\n\n2\n00:00:04,000 --> 00:00:06,000\nהיום נדבר\n\n3\n00:00:08,000 --> 00:00:09,000\nתודה רבה\n`

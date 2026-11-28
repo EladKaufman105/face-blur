@@ -5,6 +5,7 @@
 // The adapter is made by Chromium's flags (--enable-unsafe-webgpu, SwiftShader); the page is NOT told ?backend=wasm.
 // Run: node tests/softgpu.cjs <url, without ?backend> <video> <out dir>
 const { chromium } = require('playwright')
+require('./langpatch.cjs')
 const fs = require('fs')
 const [, , url, video, out] = process.argv
 // Without a software adapter the test proves nothing: on a developer's machine it skips, in CI (SwiftShader is expected) it fails.

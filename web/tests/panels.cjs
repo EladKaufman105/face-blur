@@ -9,6 +9,7 @@
 // the crowded phone and a sound error, the phone's states and short screens, a wide screen); without one, both.
 // Run: node tests/panels.cjs <url> <video> <out dir> [a video with at least 3 face tracks, for the crowded case; default: the first video] [1|2]
 const { chromium } = require('playwright')
+require('./langpatch.cjs')
 const fs = require('fs')
 const [, , pageUrl, video, out, crowded, partArg] = process.argv
 const part = Number(partArg) || 0

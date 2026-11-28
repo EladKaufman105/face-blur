@@ -5,6 +5,7 @@
 // bleep tool's words from a stand-in worker).
 // Run: node tests/parity.cjs <url> <video> <out dir> <a font file>
 const { chromium } = require('playwright')
+require('./langpatch.cjs')
 const fs = require('fs')
 const [, , url, video, out, fontFile] = process.argv
 const SRT = `1\n00:00:00,500 --> 00:00:02,500\nשלום לכולם ברוכים הבאים\n\n2\n00:00:02,600 --> 00:00:05,000\nזה סרטון לדוגמה\n`

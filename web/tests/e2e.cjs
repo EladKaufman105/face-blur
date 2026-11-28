@@ -82,6 +82,10 @@ const DEVICES = {
     console.log('export', ((Date.now() - t1) / 1000).toFixed(1), 's')
     await p.waitForTimeout(1500)
     await p.screenshot({ path: `${out}/6_done.png` })
+    // The done screen says how many faces were blurred (as the app's), and the count matches the faces that were on.
+    const doneFaces = await p.textContent('.face-count').catch(() => null)
+    console.log('done screen:', doneFaces)
+    if (!doneFaces || !/(\d+ פנים|פנים אחת)/.test(doneFaces)) throw new Error('the done screen does not count the faces: ' + doneFaces)
     const href = await p.getAttribute('a[download]', 'href')
     const bytes = await p.evaluate(async (h) => Array.from(new Uint8Array(await (await fetch(h)).arrayBuffer())), href)
     fs.writeFileSync(`${out}/out.mp4`, Buffer.from(bytes))

@@ -28,7 +28,7 @@ const level = (f, a, b) => {
     await p.goto(url)
     await p.waitForTimeout(800)
     const chooser = p.waitForEvent('filechooser')
-    await p.click('.tool >> nth=1')
+    await p.click('.tool[data-tool=sound]')
     await (await chooser).setFiles(video)
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
     await p.click('.mine-chip')
