@@ -33,7 +33,7 @@ const SUBTITLES: Record<TemplateCategory, string> = {
 const SIZES = [0, 1080, 720, 480]
 const RATES = [0, 60, 30, 24]
 const PAUSES = [500, 800, 1200]
-const withValue = (list: number[], v: number | undefined) => (v === undefined || list.includes(v) ? list : [...list, v].sort((a, b) => (a === 0 ? -1 : b === 0 ? 1 : b - a)))
+const withValue = (list: number[], v: number | undefined, ascending = false) => (v === undefined || list.includes(v) ? list : [...list, v].sort((a, b) => (a === 0 ? -1 : b === 0 ? 1 : ascending ? a - b : b - a)))
 
 /** Asks before the user's changes to a built-in look are thrown away (the app's "Restore the original template?"). */
 function RestoreAsk({ name, onYes, onNo }: { name: string; onYes: () => void; onNo: () => void }) {
@@ -235,7 +235,7 @@ export function TemplateEditor({ template, onClose, onSaved }: Props) {
                 <SwitchRow cls="tpl-silences" title={t('חיתוך שתיקות')} text={t('חותך הפסקות ארוכות בדיבור')} on={cuts.silences} onChange={(on) => patch('cuts', { silences: on })} />
                 {cuts.silences && (
                   <div class="chips">
-                    {withValue(PAUSES, cuts.minPauseMs).map((ms) => chip(cuts.minPauseMs === ms, t('הפסקה מעל %s שנ׳', `⁦${ms / 1000}⁩`), () => patch('cuts', { minPauseMs: ms })))}
+                    {withValue(PAUSES, cuts.minPauseMs, true).map((ms) => chip(cuts.minPauseMs === ms, t('הפסקה מעל %s שנ׳', `⁦${ms / 1000}⁩`), () => patch('cuts', { minPauseMs: ms })))}
                   </div>
                 )}
                 <SwitchRow cls="tpl-fillers" title={t('חיתוך מילות מילוי')} text={t('דורש כתוביות עם זמני מילים')} on={cuts.fillers} onChange={(on) => patch('cuts', { fillers: on })} />
@@ -270,7 +270,7 @@ export function TemplateEditor({ template, onClose, onSaved }: Props) {
                     <button class={(exp.codec ?? 'same') === c ? 'on' : ''} role="radio" aria-checked={(exp.codec ?? 'same') === c} onClick={() => patch('export', { codec: c })}>{label}</button>
                   ))}
                 </div>
-                <SwitchRow cls="tpl-wm" title={t('סימן מים')} text={t('כבוי: סימן המים נשאר כמו שהוא')} on={exp.watermark !== undefined} onChange={(on) => setDraft((d) => ({ ...d, export: { ...d.export!, watermark: on ? { ...NO_WATERMARK, text: '@' } : undefined } }))} />
+                <SwitchRow cls="tpl-wm" title={t('סימן מים')} text={t('כבוי: סימן המים נשאר כמו שהוא')} on={exp.watermark !== undefined} onChange={(on) => setDraft((d) => ({ ...d, export: { ...d.export!, watermark: on ? { ...NO_WATERMARK } : undefined } }))} />
                 {exp.watermark && <WatermarkTab mark={exp.watermark} onChange={(w) => patch('export', { watermark: w })} template />}
               </>
             ))}

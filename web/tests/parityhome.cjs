@@ -38,9 +38,12 @@ const [, , url, video, out] = process.argv
     if (!(await p.textContent('.licences-row')).includes('רישיונות קוד פתוח')) fail('the licences row text')
     await p.click('.licences-row')
     await p.waitForSelector('[role=dialog] >> text=רישיונות', { timeout: 15000 }).catch(() => fail('the licences did not open'))
+    await p.waitForTimeout(600) // the sheet fades in
     await p.screenshot({ path: `${out}/1_licences.png` })
     await p.keyboard.press('Escape')
     await p.waitForTimeout(300)
+    if (!(await p.$('.settings-sheet'))) fail('Escape closed the settings with the licences')
+    if (await p.$('.licences-row').then((x) => !x)) fail('the settings are gone')
 
     // The template editor's own restore button asks first.
     await p.goto(url)
@@ -71,7 +74,7 @@ const [, , url, video, out] = process.argv
     if (await p.$('[data-cat=export] .text-in')) fail('the watermark controls show with the switch off')
     await p.$eval('.tpl-wm input', (e) => e.click())
     await p.waitForSelector('[data-cat=export] .text-in')
-    if ((await p.inputValue('[data-cat=export] .text-in')) !== '@') fail('the watermark text starts with @')
+    if ((await p.inputValue('[data-cat=export] .text-in')) !== '') fail('the watermark text starts empty')
     await p.$eval('.tpl-wm input', (e) => e.click())
     if (await p.$('[data-cat=export] .text-in')) fail('the watermark controls stay with the switch off')
     await p.screenshot({ path: `${out}/2_template_export.png` })

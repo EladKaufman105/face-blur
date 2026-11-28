@@ -302,8 +302,11 @@ function Header() {
 function Settings({ onClose }: { onClose: () => void }) {
   // The licences open over the settings, as in the app.
   const [licences, setLicences] = useState<ComponentType<{ onClose: () => void }> | null>(null)
+  // Escape with the licences open closes the licences alone (their own handler); the settings stay.
+  const licencesOpen = useRef(false)
+  licencesOpen.current = licences !== null
   useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !licencesOpen.current) onClose() }
     addEventListener('keydown', key)
     return () => removeEventListener('keydown', key)
   }, [])
