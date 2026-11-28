@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.elad.faceblur.analysis.AnalysisResult
 import com.elad.faceblur.analysis.Box
+import com.elad.faceblur.analysis.DetectMode
 import com.elad.faceblur.pipeline.Settings
 import com.elad.faceblur.pipeline.VideoInfo
 import com.elad.faceblur.track.FaceTimeline
@@ -35,6 +36,7 @@ import com.elad.faceblur.audio.SfxPlayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -475,12 +477,14 @@ class EditorController(
     fun undo() {
         if (trackingProgress != null) return
         model.undo()
+        model.detection?.let { applyDetection(it) }
         sync()
     }
 
     fun redo() {
         if (trackingProgress != null) return
         model.redo()
+        model.detection?.let { applyDetection(it) }
         sync()
     }
 
@@ -1027,7 +1031,7 @@ class EditorController(
             val ws = Subtitles.words(c.srcText)
             ws.forEachIndexed { i, w ->
                 if (SilenceFinder.isFiller(w)) {
-                    val (a, b) = Subtitles.wordSpanMs(c, i)
+                    val (a, b) = Subtitles.rawSpanMs(c, i)
                     if (b > a) ranges += longArrayOf(a, b)
                 }
             }
@@ -1191,6 +1195,99 @@ class EditorController(
         findJob?.cancel()
     }
 
+    /** The remembered choices (null in a session made without preferences, as in tests). */
+    val choices get() = prefs?.choices
+
+    /** The message after "Run detection again": its text, and the model's version when it came (it goes when anything else changes: undo, redo or an edit). */
+    class RerunToast(val text: String, val token: Int)
+
+    var rerunToast by mutableStateOf<RerunToast?>(null)
+
+    /** Whether the whole model pack of [detect] is on the device (the selfie pack for selfie mode, else the faces pack). */
+    fun detectionReady(detect: DetectMode): Boolean {
+        val ctx = appContext ?: return false
+        return com.elad.faceblur.models.ModelStore.get(ctx).isUsable(detectPack(detect))
+    }
+
+    private fun detectPack(detect: DetectMode) =
+        if (detect == DetectMode.SELFIE) com.elad.faceblur.models.PackId.SELFIE else com.elad.faceblur.models.PackId.FACES
+
+    /**
+     * "Run detection again": the existing analysis pipeline runs on the same video with [detect] and [sensitivity] (never without the
+     * model pack of that mode: a way to detect weaker is never swapped in). Only when it is done, the faces it found come in by [merge]'s
+     * rules as one undo step; Stop (or leaving) changes nothing. The project's detection (its notices) follows, never getting weaker
+     * by an Add ([RerunMerge.detectAfter]). Progress and Stop are the ones "Find faces" shows.
+     */
+    fun rerunDetection(detect: DetectMode, sensitivity: Float, merge: RerunMode) {
+        val ctx = appContext ?: return
+        if (session.subtitlesOnly || findJob?.isActive == true || findFacesProgress != null) return
+        if (!detectionReady(detect)) {
+            notice = if (detect == DetectMode.SELFIE) t("כדי להשתמש במצב סלפי צריך את מודל הסלפי") else t("כדי לטשטש פנים צריך את מודל זיהוי הפנים")
+            return
+        }
+        if (segmentProgress != null || segmentJob?.isActive == true) {
+            notice = t("אי אפשר לזהות פנים בזמן שהאנשים מזוהים. חכה שהזיהוי יסתיים או בטל אותו.")
+            return
+        }
+        pauser()
+        addMode = false
+        rerunToast = null
+        findFacesProgress = 0f
+        val look = session.settings
+        val asked = Settings(look.mode, look.strength, look.padding, detect == DetectMode.EXTENDED, detect == DetectMode.FAST, sensitivity, detect == DetectMode.SELFIE)
+        // ATOMIC: the body (and its finally) runs even if cancelled before it starts, so the progress is always cleared.
+        findJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.ATOMIC) {
+            try {
+                val found = FaceBlurProcessor(ctx).analyze(session.info, asked) { p -> main.post { if (findFacesProgress != null) findFacesProgress = p } }
+                try {
+                    // The blurs are read as they are now (what was edited while it ran stays), on this model's frames.
+                    val before = model.tracks.size
+                    ensureActive()
+                    val faces = found.tracks.map { RerunMerge.remap(it, found.times, model.times) }
+                    val now = session.settings
+                    val kept = RerunMerge.detectAfter(now.detect, detect, merge)
+                    val after = RerunMerge.Detection(kept, RerunMerge.sensitivityAfter(now.sensitivity, sensitivity, merge))
+                    // The undo step puts the old detection back with the blurs ([applyDetection] after undo and redo).
+                    model.detection = RerunMerge.Detection(now.detect, now.sensitivity)
+                    val r = model.rerun(faces, merge, after)
+                    // (With no change in the blurs there is no undo step; the model raised its detection, undo and redo steps too.)
+                    applyDetection(after)
+                    sync()
+                    if (before == 0 && model.tracks.isNotEmpty()) playerEpoch++
+                    if (r.added == 0 && r.removed == 0) {
+                        notice = t("לא נמצאו פנים נוספים")
+                    } else {
+                        rerunToast = RerunToast(rerunText(merge, r), model.version)
+                    }
+                } finally {
+                    found.close()
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: com.elad.faceblur.models.ModelMissing) {
+                notice = if (detect == DetectMode.SELFIE) t("כדי להשתמש במצב סלפי צריך את מודל הסלפי") else t("כדי לטשטש פנים צריך את מודל זיהוי הפנים")
+            } catch (e: Exception) {
+                android.util.Log.w("ONIT", "running detection again failed", e)
+                notice = t("זיהוי הפנים נכשל")
+            } finally {
+                findFacesProgress = null
+            }
+        }
+    }
+
+    /** The project's detection set to [d] (extended, fast and selfie are flags in [Settings]). */
+    private fun applyDetection(d: RerunMerge.Detection) {
+        val now = session.settings
+        session.settings = Settings(now.mode, now.strength, now.padding, d.mode == DetectMode.EXTENDED, d.mode == DetectMode.FAST, d.sensitivity, d.mode == DetectMode.SELFIE)
+    }
+
+    private fun rerunText(merge: RerunMode, r: RerunMerge.Result): String = when {
+        merge == RerunMode.ADD -> if (r.added == 1) t("נמצאו פנים נוספים: אחד") else t("נמצאו %d פנים נוספים").format(r.added)
+        r.added == 0 -> t("הוחלף: לא נמצאו פנים")
+        r.added == 1 -> t("הוחלף: פנים אחד")
+        else -> t("הוחלף: %d פנים").format(r.added)
+    }
+
     /** Turns a face's blur off or back on (one undo step). */
     fun toggleBlurOff(id: Int) {
         model.toggleOff(id)
@@ -1270,8 +1367,11 @@ class EditorController(
 
     /** Bleeps spoken word [i] of subtitle [id] or puts it back. */
     fun toggleBleep(id: Int, i: Int) {
+        val was = model.cue(id)?.let { i in model.bleepedWords(it) } == true
         val on = model.toggleBleep(id, i)
         sync()
+        // Tapped off, but a neighbour's bleep covers the word: it stays bleeped.
+        if (was && on) { notice = t("המילה מצופצפת כי הצפצוף של מילה סמוכה מכסה אותה."); return }
         if (on && audio.voice == VoiceFx.NONE && model.bleeps.size == 1) notice = t("המילה תצפצף בייצוא. אפשר לשמוע בנגן.")
     }
 

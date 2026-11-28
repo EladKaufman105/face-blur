@@ -24,7 +24,8 @@
     try { theme = localStorage.getItem(k + 'theme') || 'dark'; lang = localStorage.getItem(k + 'lang') } catch (e) {}
     if (theme === 'system') theme = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
     d.dataset.theme = theme === 'light' ? 'light' : 'dark'
-    if (!lang) lang = (navigator.language || 'he').indexOf('he') === 0 ? 'he' : 'en'
+    // Hebrew until English is picked, as in the app.
+    if (lang !== 'en') lang = 'he'
     d.dataset.lang = lang
   })()
 </script>

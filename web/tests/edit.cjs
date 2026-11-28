@@ -27,7 +27,7 @@ const PHONE = { viewport: { width: 393, height: 852 }, deviceScaleFactor: 2, isM
     await p.waitForTimeout(1000)
     // The sound tool: the editor opens without searching for faces.
     const chooser = p.waitForEvent('filechooser')
-    await p.click('.tool >> nth=1')
+    await p.click('.tool[data-tool=sound]')
     await (await chooser).setFiles(video)
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
     await p.waitForTimeout(1500)

@@ -3,6 +3,7 @@
 // an agent on the clipboard. Phone width and desktop; Hebrew and English; light and dark.
 // Run: node tests/stats.cjs <url> <video> <out dir>
 const { chromium } = require('playwright')
+require('./langpatch.cjs')
 const fs = require('fs')
 const [, , url, video, out] = process.argv
 

@@ -6,6 +6,7 @@
 //    detections found, no fewer face tracks than the default.
 // Run: node tests/fast.cjs <url> <video> <video with distant faces> <out dir>
 const { chromium } = require('playwright')
+require('./langpatch.cjs')
 const fs = require('fs')
 const [, , url, video, crowd, out] = process.argv
 const WARN_HE = 'זיהוי מהיר מפספס פחות פנים מבעבר, אבל עלול לטשטש גם כמה דברים שאינם פנים. בקהל כדאי לבדוק את התוצאה בעורך לפני ששומרים או משתפים.'

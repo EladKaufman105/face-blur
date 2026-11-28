@@ -23,19 +23,30 @@ export type ExportOptions = {
   aspect: Aspect
 }
 
-export const DEFAULT_EXPORT: ExportOptions = { format: 'mp4', shortSide: 0, fps: 0, quality: 'high', codec: 'same', srt: false, aspect: 'original' }
+/**
+ * The app's defaults (`ExportOptions` in the app): quality "like the source", the source's codec, and the subtitles
+ * also saved as .srt (a template's or a batch's choice; the editor's export has no such switch and the done screen offers the file).
+ */
+export const DEFAULT_EXPORT: ExportOptions = { format: 'mp4', shortSide: 0, fps: 0, quality: 'original', codec: 'same', srt: true, aspect: 'original' }
+
+/** The saved choices' version: 2 is the app's defaults. Choices saved before it only held the old defaults (high quality, no .srt), so those two start from the new defaults. */
+const SAVED_VERSION = 2
 
 export function loadExportOptions(): ExportOptions {
   try {
     const o = JSON.parse(localStorage.getItem(storageKey('export')) ?? 'null')
     // The frame is the video's own choice: each video starts as shot.
-    if (o && typeof o === 'object') return { ...DEFAULT_EXPORT, ...o, format: 'mp4', aspect: 'original' }
+    if (o && typeof o === 'object') {
+      const { v, ...rest } = o
+      if (v !== SAVED_VERSION) { delete rest.quality; delete rest.srt }
+      return { ...DEFAULT_EXPORT, ...rest, format: 'mp4', aspect: 'original' }
+    }
   } catch {}
   return DEFAULT_EXPORT
 }
 
 export function saveExportOptions(o: ExportOptions) {
-  try { localStorage.setItem(storageKey('export'), JSON.stringify(o)) } catch {}
+  try { localStorage.setItem(storageKey('export'), JSON.stringify({ ...o, v: SAVED_VERSION })) } catch {}
 }
 
 /** Smaller sizes offered for a source (the short side, below the source's). */

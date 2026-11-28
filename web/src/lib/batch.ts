@@ -2,6 +2,7 @@
 // one template, processed one after another in the workers. One failure doesn't stop the rest;
 // every video is exported and kept as a project in a folder (the batch). The tab has to stay
 // open: the screen is kept awake and leaving the page asks first.
+import { friendlyExport } from './errors'
 import { signal } from '@preact/signals'
 import { storageKey } from './channel'
 import { t } from '../i18n'
@@ -307,6 +308,8 @@ async function processOne(b: Batch, item: BatchItem) {
       item.progress = 1
       return
     }
+    // Never saved without the people background (the project is saved above, so the work is kept and can be opened): it would leave it out without a word.
+    if (s.background.fill !== 'none' && s.background.key === 'person' && !p.picture?.masks) throw new StepError(friendlyExport('no-masks', ''), 'no-masks')
     item.status = 'exporting'
     item.phase = 'export'
     item.detail = undefined
@@ -352,6 +355,7 @@ async function processOne(b: Batch, item: BatchItem) {
 
 function friendly(e: unknown): string {
   if (e instanceof StepError && e.code === 'voice-failed') return e.message
+  if (e instanceof StepError && e.code === 'no-masks') return friendlyExport('no-masks', e.message)
   if (e instanceof StepError && e.code === 'anonymize') return t('השינוי בקול או הצפצופים לא הוחלו, ולכן שום דבר לא יוצא (כדי שהקול המקורי לא יישמר)')
   const m = String((e as Error)?.message ?? e)
   if (/decode|codec/i.test(m)) return t('הדפדפן לא מצליח לפענח את הסרטון הזה (%s). נסה Chrome או Safari מעודכנים.', m.replace("can't decode ", '').slice(0, 80))

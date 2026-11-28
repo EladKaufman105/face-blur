@@ -38,7 +38,7 @@ const lufs = (f) => {
     await p.goto(url)
     await p.waitForTimeout(800)
     const chooser = p.waitForEvent('filechooser')
-    await p.click(`.tool >> nth=${k}`)
+    await p.click(`.tool[data-tool=${['subs', 'sound', 'picture', 'mp3'][k]}]`)
     await (await chooser).setFiles(file)
   }
   try {

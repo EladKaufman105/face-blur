@@ -81,6 +81,9 @@ object ProjectStore {
     private const val ANALYSIS_VERSION = 1
     private const val EDITS_VERSION = 5
 
+    /** Starts the trailer of the edits file (the recognizer's times of mended words): a trailer of another layout does not begin with it. */
+    private const val TRAILER_MAGIC = 0x57545234
+
     fun root(context: Context) = File(context.filesDir, "projects")
 
     fun dir(context: Context, id: String) = File(root(context), id)
@@ -442,6 +445,17 @@ object ProjectStore {
         val trs = e.cues.filter { it.trm != null }
         o.writeInt(trs.size)
         for (c in trs) { o.writeInt(c.id); o.str(c.trm!!) }
+        // Automatic blurs the user changed (by id): a re-run of detection never takes these away. Trailing data, after everything
+        // version 5 has: an older app stops reading before it and ignores it (and loses the list if it saves the project again); a file without it reads as no blur edited.
+        val edited = e.tracks.filter { it.edited }
+        o.writeInt(edited.size)
+        for (t in edited) o.writeInt(t.id)
+        // The recognizer's times of words that were mended, per subtitle. This is the file's trailer: a future EDITS_VERSION 6 must put
+        // its fields after it (readEdits reads it last, and stops quietly where a file ends before it).
+        val mended = e.cues.filter { c -> c.words?.any { it.rawStartMs != it.startMs || it.rawEndMs != it.endMs || it.fwdStartMs != it.startMs || it.fwdEndMs != it.endMs } == true }
+        o.writeInt(TRAILER_MAGIC)
+        o.writeInt(mended.size)
+        for (c in mended) { o.writeInt(c.id); o.writeInt(c.words!!.size); for (t in c.words!!) { o.writeLong(t.rawStartMs); o.writeLong(t.rawEndMs); o.writeLong(t.fwdStartMs); o.writeLong(t.fwdEndMs) } }
     }
 
     fun readEdits(f: File): EditState = input(f).use { i ->
@@ -478,6 +492,28 @@ object ProjectStore {
             val trs = HashMap<Int, String>()
             repeat(i.readInt()) { val id = i.readInt(); trs[id] = i.str() }
             for (c in cues) c.trm = trs[c.id]
+        }
+        if (version >= 5) {
+            val edited = HashSet<Int>()
+            try {
+                repeat(i.readInt()) { edited += i.readInt() }
+            } catch (e: java.io.EOFException) {
+                // A file from before the list: no blur edited.
+                edited.clear()
+            }
+            for (t in tracks) t.edited = t.id in edited
+        }
+        // The recognizer's times of words that were mended (a trailer: older versions stop before it, files without it have none).
+        runCatching {
+            val byId = cues.associateBy { it.id }
+            // A trailer that starts with anything else is another layout (or none): skipped, not read.
+            if (i.readInt() != TRAILER_MAGIC) return@runCatching
+            repeat(i.readInt()) {
+                val c = byId[i.readInt()]
+                val raw = List(i.readInt()) { longArrayOf(i.readLong(), i.readLong(), i.readLong(), i.readLong()) }
+                val w = c?.words
+                if (c != null && w != null && w.size == raw.size) c.words = w.mapIndexed { k, t -> TimedWord(t.startMs, t.endMs, raw[k][0], raw[k][1], raw[k][2], raw[k][3]) }
+            }
         }
         EditState(tracks, cues, bleeps, nextId, nextCueId, sfx, removed)
     }

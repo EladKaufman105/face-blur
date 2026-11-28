@@ -9,7 +9,8 @@ function initial(): Lang {
     const saved = localStorage.getItem(storageKey('lang'))
     if (saved === 'he' || saved === 'en') return saved
   } catch {}
-  return navigator.language?.startsWith('he') || !navigator.language ? 'he' : 'en'
+  // Hebrew until the user picks English, as in the Android app (the browser's language is not asked).
+  return 'he'
 }
 
 export const lang = signal<Lang>(initial())
@@ -202,6 +203,7 @@ const EN: Record<string, string> = {
   'מעבד את הקול…': 'Processing the voice…',
   'שינוי קול מקשה לזהות את הדובר, אבל לא מבטיח אנונימיות מלאה.': "A voice change makes the speaker harder to recognize, but doesn't guarantee full anonymity.",
   'צפצוף מילים': 'Bleep words',
+  'המילה מצופצפת כי הצפצוף של מילה סמוכה מכסה אותה.': "The word is bleeped because a neighbouring word's bleep covers it.",
   '%d מילים': '%d words',
   'בחר מילים בטקסט: הן יוחלפו בצפצוף (או בשקט) וב-**** בכתוביות.': 'Pick words in the text: they become a beep (or silence) and **** in the subtitles.',
   'סיום': 'Done',
@@ -711,6 +713,35 @@ const EN: Record<string, string> = {
   'מאפיינים': 'Properties',
   'תצוגה': 'Preview',
   'תצוגה: טשטוש או קווי מתאר': 'Preview: blur or outlines',
+  // Run detection again, and the remembered choices.
+  'זהה פנים שוב': 'Run detection again',
+  'הרץ': 'Run',
+  'המשך': 'Continue',
+  'עצור': 'Stop',
+  'מזהה פנים…': 'Detecting faces…',
+  'זיהוי הפנים נכשל': 'Finding the faces failed',
+  'מה לעשות בטשטושים הקיימים?': 'What to do with the existing blurs?',
+  'יש %d טשטושים בסרטון.': 'There are %d blurs in this video.',
+  'הוסף לטשטושים הקיימים': 'Add to existing blurs',
+  'מומלץ': 'Recommended',
+  'אף פעם לא פחות טשטושים. עריכות ידניות נשמרות.': 'Never fewer blurs. Your manual edits are kept.',
+  'החלף את הטשטושים הקיימים': 'Replace existing blurs',
+  'עריכות ידניות נשמרות.': 'Your manual edits are kept.',
+  'שים לב: טשטושים שזוהו אוטומטית ולא נמצאו שוב יוסרו.': 'Note: auto-detected blurs that are not found again will be removed.',
+  'זכור את הבחירה שלי': 'Remember my choice',
+  'נמצאו פנים נוספים: אחד': 'Found 1 more face',
+  'נמצאו %d פנים נוספים': 'Found %d more faces',
+  'לא נמצאו פנים נוספים': 'No more faces found',
+  'הוחלף: לא נמצאו פנים': 'Replaced: no faces found',
+  'הוחלף: פנים אחד': 'Replaced: 1 face',
+  'הוחלף: %d פנים': 'Replaced: %d faces',
+  'בחירות שנשמרו': 'Remembered choices',
+  '%d בחירות שמורות': '%d remembered choices',
+  'שואלים בכל פעם': 'Asking each time',
+  'אין בחירות שמורות': 'No remembered choices',
+  'כשתסמנו "זכור את הבחירה שלי" בחלון, הבחירה תופיע כאן, ואפשר יהיה לנקות אותה.': 'When you tick "Remember my choice" in a dialog, the choice shows up here, and you can clear it.',
+  'בחירות שנשמרו כדי שלא נשאל שוב. ניקוי מחזיר את השאלה.': 'Choices kept so we do not ask again. Clearing brings the question back.',
+  'נקה הכל': 'Clear all',
 }
 
 /** More English (the beta's own strings, see ui/Beta.tsx). */

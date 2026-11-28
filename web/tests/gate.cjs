@@ -8,6 +8,7 @@
 // not only the tune, says so); one of 13 measures 13 or more and doesn't. See tests/fusion.cjs for the rules.
 // Run: node tests/gate.cjs <url> <video> <out dir>
 const { chromium } = require('playwright')
+require('./langpatch.cjs')
 const fs = require('fs')
 const { execFileSync } = require('child_process')
 const [, , url, video, out] = process.argv

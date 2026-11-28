@@ -20,6 +20,7 @@ import { CleanupCard, SwitchRow, WatermarkTab } from './EditorTabs'
 import { TemplatePreview, lastFrame } from './TemplatePreview'
 import { templateLabel } from './TemplatePicker'
 import './templates-en'
+import './home-en'
 
 const TITLES: Record<TemplateCategory, string> = {
   blur: 'טשטוש פנים', subs: 'כתוביות', voice: 'קול', cuts: 'חיתוכים', background: 'רקע', stabilize: 'ייצוב', export: 'ייצוא וסימן מים',
@@ -28,9 +29,25 @@ const SUBTITLES: Record<TemplateCategory, string> = {
   blur: 'סגנון, עוצמה וגודל האזור', subs: 'עיצוב, שפה וחלוקה', voice: 'שינוי קול וניקוי סאונד', cuts: 'שתיקות ומילות מילוי', background: 'מה מאחורי האנשים', stabilize: 'סרטון פחות רועד', export: 'צורה, איכות וסימן מים',
 }
 
-const SIZES = [0, 2160, 1440, 1080, 720, 480]
-const RATES = [0, 60, 50, 30, 25, 24]
-const PAUSES = [500, 800, 1200, 2000]
+// The app's choices (its template editor). A value a template already holds from before (2160, 50 fps, a 2 s pause) stays listed, so it still shows as chosen.
+const SIZES = [0, 1080, 720, 480]
+const RATES = [0, 60, 30, 24]
+const PAUSES = [500, 800, 1200]
+const withValue = (list: number[], v: number | undefined, ascending = false) => (v === undefined || list.includes(v) ? list : [...list, v].sort((a, b) => (a === 0 ? -1 : b === 0 ? 1 : ascending ? a - b : b - a)))
+
+/** Asks before the user's changes to a built-in look are thrown away (the app's "Restore the original template?"). */
+function RestoreAsk({ name, onYes, onNo }: { name: string; onYes: () => void; onNo: () => void }) {
+  return (
+    <div class="confirm tpl-restore-ask" role="alertdialog" aria-label={t('לשחזר את התבנית המקורית?')}>
+      <strong class="small">{t('לשחזר את התבנית המקורית?')}</strong>
+      <span class="small">{t('השינויים שעשית ב"%s" יימחקו, והתבנית תחזור למה שהגיע עם האפליקציה.', name)}</span>
+      <div class="row" style="flex-wrap:wrap">
+        <button class="btn small-btn danger-btn tpl-restore-yes" onClick={onYes}>{t('שחזר')}</button>
+        <button class="btn ghost small-btn tpl-restore-no" onClick={onNo}>{t('ביטול')}</button>
+      </div>
+    </div>
+  )
+}
 
 /** The categories at their neutral values (what a switched-on category starts as). */
 const defaults = (): Template => blankTemplate('blank', '')
@@ -56,9 +73,10 @@ export function TemplateEditor({ template, onClose, onSaved }: Props) {
   const base = useMemo(() => currentSettings({ sensitive: false, hebrewUi: lang.value === 'he', watermark: NO_WATERMARK, options: { ...DEFAULT_EXPORT } }), [])
   // Leaving with changes that were not saved asks first (as the app's "Save changes?"): Esc, the backdrop and the X.
   const [askLeave, setAskLeave] = useState(false)
+  const [askRestore, setAskRestore] = useState(false)
   const dirty = name !== template.name || !sameJson(draft, template)
   const leave = useRef<() => void>(() => {})
-  leave.current = () => { if (askLeave) setAskLeave(false); else if (dirty) setAskLeave(true); else onClose() }
+  leave.current = () => { if (askRestore) setAskRestore(false); else if (askLeave) setAskLeave(false); else if (dirty) setAskLeave(true); else onClose() }
   useEffect(() => {
     // In the capture phase: this sheet closes alone (the settings under it stay).
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); leave.current() } }
@@ -69,7 +87,7 @@ export function TemplateEditor({ template, onClose, onSaved }: Props) {
   const toggle = (c: TemplateCategory, on: boolean) => {
     setDraft((d) => {
       const n: Template = { ...d }
-      if (on) (n as any)[c] = (stash.current as any)[c] ?? (defaults() as any)[c]
+      if (on) (n as any)[c] = (stash.current as any)[c] ?? (c === 'export' ? { ...defaults().export!, watermark: undefined } : (defaults() as any)[c])
       else { (stash.current as any)[c] = (d as any)[c]; delete n[c] }
       return n
     })
@@ -217,7 +235,7 @@ export function TemplateEditor({ template, onClose, onSaved }: Props) {
                 <SwitchRow cls="tpl-silences" title={t('חיתוך שתיקות')} text={t('חותך הפסקות ארוכות בדיבור')} on={cuts.silences} onChange={(on) => patch('cuts', { silences: on })} />
                 {cuts.silences && (
                   <div class="chips">
-                    {PAUSES.map((ms) => chip(cuts.minPauseMs === ms, t('הפסקה מעל %s שנ׳', `⁦${ms / 1000}⁩`), () => patch('cuts', { minPauseMs: ms })))}
+                    {withValue(PAUSES, cuts.minPauseMs, true).map((ms) => chip(cuts.minPauseMs === ms, t('הפסקה מעל %s שנ׳', `⁦${ms / 1000}⁩`), () => patch('cuts', { minPauseMs: ms })))}
                   </div>
                 )}
                 <SwitchRow cls="tpl-fillers" title={t('חיתוך מילות מילוי')} text={t('דורש כתוביות עם זמני מילים')} on={cuts.fillers} onChange={(on) => patch('cuts', { fillers: on })} />
@@ -234,11 +252,11 @@ export function TemplateEditor({ template, onClose, onSaved }: Props) {
                 <FrameCard aspect={exp.aspect ?? 'original'} onChange={(a) => patch('export', { aspect: a })} hasFaces />
                 <h4 class="caption">{t('רזולוציה')}</h4>
                 <div class="chips tpl-size">
-                  {SIZES.map((v) => chip((exp.shortSide ?? 0) === v, v ? `${v}p` : t('מקור'), () => patch('export', { shortSide: v })))}
+                  {withValue(SIZES, exp.shortSide).map((v) => chip((exp.shortSide ?? 0) === v, v ? `${v}p` : t('מקור'), () => patch('export', { shortSide: v })))}
                 </div>
                 <h4 class="caption">{t('קצב פריימים')}</h4>
                 <div class="chips tpl-fps">
-                  {RATES.map((v) => chip((exp.fps ?? 0) === v, v ? `⁦${v} fps⁩` : t('מקור'), () => patch('export', { fps: v })))}
+                  {withValue(RATES, exp.fps).map((v) => chip((exp.fps ?? 0) === v, v ? `⁦${v} fps⁩` : t('מקור'), () => patch('export', { fps: v })))}
                 </div>
                 <h4 class="caption">{t('איכות וגודל קובץ')}</h4>
                 <div class="seg" role="radiogroup">
@@ -252,18 +270,20 @@ export function TemplateEditor({ template, onClose, onSaved }: Props) {
                     <button class={(exp.codec ?? 'same') === c ? 'on' : ''} role="radio" aria-checked={(exp.codec ?? 'same') === c} onClick={() => patch('export', { codec: c })}>{label}</button>
                   ))}
                 </div>
-                <WatermarkTab mark={exp.watermark ?? NO_WATERMARK} onChange={(w) => patch('export', { watermark: w })} template />
+                <SwitchRow cls="tpl-wm" title={t('סימן מים')} text={t('כבוי: סימן המים נשאר כמו שהוא')} on={exp.watermark !== undefined} onChange={(on) => setDraft((d) => ({ ...d, export: { ...d.export!, watermark: on ? { ...NO_WATERMARK } : undefined } }))} />
+                {exp.watermark && <WatermarkTab mark={exp.watermark} onChange={(w) => patch('export', { watermark: w })} template />}
               </>
             ))}
           </div>
         </div>
         {storeFailed.value && <p class="small tpl-store-error" role="alert" style="margin:0;color:#e5484d">{t('לא ניתן לשמור בדפדפן (אין מקום פנוי?). השינוי יישמר עד שהדף ייסגר.')}</p>}
         <div class="tpl-foot">
-          {edited && <button class="btn tonal tpl-restore" onClick={async () => { await restoreTemplate(template.id); onSaved?.(template.id); onClose() }}>{t('שחזר מקור')}</button>}
+          {edited && <button class="btn tonal tpl-restore" onClick={() => setAskRestore(true)}>{t('שחזר מקור')}</button>}
           <span class="grow" />
           <button class="btn ghost" onClick={() => leave.current()}>{t('ביטול')}</button>
           <button class="btn primary tpl-save" disabled={busy || (!template.builtIn && !name.trim())} onClick={save}>{t('שמור')}</button>
         </div>
+        {askRestore && <RestoreAsk name={templateLabel(template)} onNo={() => setAskRestore(false)} onYes={async () => { await restoreTemplate(template.id); onSaved?.(template.id); onClose() }} />}
         {askLeave && (
           <div class="confirm tpl-leave" role="alertdialog" aria-label={t('לשמור את השינויים?')}>
             <strong class="small">{t('לשמור את השינויים?')}</strong>
@@ -285,6 +305,7 @@ export function TemplatesManager() {
   const [editing, setEditing] = useState<Template | null>(null)
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null)
   const [deleting, setDeleting] = useState<string | null>(null)
+  const [restoring, setRestoring] = useState<string | null>(null)
   const users = userTemplates.value
   const looks = lookTemplates.value
   const base = useMemo(() => currentSettings({ sensitive: false, hebrewUi: lang.value === 'he', watermark: NO_WATERMARK, options: { ...DEFAULT_EXPORT } }), [])
@@ -310,10 +331,11 @@ export function TemplatesManager() {
             <button class="icon-btn tpl-edit" aria-label={`${t('עריכה')}: ${templateLabel(tp)}`} title={t('עריכה')} onClick={() => setEditing(tp)}><EditIcon size={20} /></button>
             <button class="btn ghost small-btn tpl-dup" onClick={async () => { await duplicateTemplate(tp.id, `${templateLabel(tp)} ${t('(עותק)')}`) }}>{t('שכפל')}</button>
             {!tp.builtIn && <button class="btn ghost small-btn tpl-rename" onClick={() => setRenaming({ id: tp.id, name: tp.name })}>{t('שנה שם')}</button>}
-            {edited && <button class="btn ghost small-btn tpl-restore-row" onClick={() => restoreTemplate(tp.id)}>{t('שחזר מקור')}</button>}
+            {edited && <button class="btn ghost small-btn tpl-restore-row" onClick={() => setRestoring(restoring === tp.id ? null : tp.id)}>{t('שחזר מקור')}</button>}
             {!tp.builtIn && <button class="icon-btn danger tpl-del" aria-label={`${t('מחק')}: ${tp.name}`} title={t('מחק')} onClick={() => setDeleting(deleting === tp.id ? null : tp.id)}><DeleteIcon size={20} /></button>}
           </div>
         </div>
+        {restoring === tp.id && <RestoreAsk name={templateLabel(tp)} onNo={() => setRestoring(null)} onYes={async () => { await restoreTemplate(tp.id); setRestoring(null) }} />}
         {deleting === tp.id && (
           <div class="confirm">
             <span class="small">{t('התבנית "%s" תימחק. סרטונים שכבר עובדו לא ישתנו.', tp.name)}</span>
