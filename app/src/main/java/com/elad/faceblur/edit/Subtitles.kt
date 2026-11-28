@@ -157,6 +157,8 @@ object Subtitles {
 
     /** [bleepSpanMs] of a word. */
     fun bleepSpanMsOf(w: TimedWord): Pair<Long, Long> {
+        // The DTW stretch is measured against the sound (and the rule keeps it off the next word): it replaces the times it was fitted to improve.
+        if (w.dtwStartMs >= 0 && w.dtwEndMs > w.dtwStartMs) return w.dtwStartMs to w.dtwEndMs
         val s = min(w.startMs, min(w.rawStartMs, w.fwdStartMs))
         return s to max(max(w.endMs, w.rawEndMs), max(w.fwdEndMs, s + 80))
     }

@@ -84,6 +84,9 @@ object ProjectStore {
     /** Starts the trailer of the edits file (the recognizer's times of mended words): a trailer of another layout does not begin with it. */
     private const val TRAILER_MAGIC = 0x57545234
 
+    /** The second trailer section, after the first: the DTW bleep stretch of each word (see [TimedWord.dtwStartMs]). */
+    private const val DTW_MAGIC = 0x44545731
+
     fun root(context: Context) = File(context.filesDir, "projects")
 
     fun dir(context: Context, id: String) = File(root(context), id)
@@ -451,11 +454,17 @@ object ProjectStore {
         o.writeInt(edited.size)
         for (t in edited) o.writeInt(t.id)
         // The recognizer's times of words that were mended, per subtitle. This is the file's trailer: a future EDITS_VERSION 6 must put
-        // its fields after it (readEdits reads it last, and stops quietly where a file ends before it).
+        // its fields after it and after the DTW section that follows it (readEdits reads them last, and stops quietly where a file ends before them).
         val mended = e.cues.filter { c -> c.words?.any { it.rawStartMs != it.startMs || it.rawEndMs != it.endMs || it.fwdStartMs != it.startMs || it.fwdEndMs != it.endMs } == true }
         o.writeInt(TRAILER_MAGIC)
         o.writeInt(mended.size)
         for (c in mended) { o.writeInt(c.id); o.writeInt(c.words!!.size); for (t in c.words!!) { o.writeLong(t.rawStartMs); o.writeLong(t.rawEndMs); o.writeLong(t.fwdStartMs); o.writeLong(t.fwdEndMs) } }
+        // The DTW bleep stretches of words, per subtitle, in a section of their own after the mended times (an older app stops reading
+        // before it; a file without it has none, and its words are bleeped by their mended times as before).
+        val dtw = e.cues.filter { c -> c.words?.any { it.dtwStartMs >= 0 } == true }
+        o.writeInt(DTW_MAGIC)
+        o.writeInt(dtw.size)
+        for (c in dtw) { o.writeInt(c.id); o.writeInt(c.words!!.size); for (t in c.words!!) { o.writeLong(t.dtwStartMs); o.writeLong(t.dtwEndMs) } }
     }
 
     fun readEdits(f: File): EditState = input(f).use { i ->
@@ -513,6 +522,17 @@ object ProjectStore {
                 val raw = List(i.readInt()) { longArrayOf(i.readLong(), i.readLong(), i.readLong(), i.readLong()) }
                 val w = c?.words
                 if (c != null && w != null && w.size == raw.size) c.words = w.mapIndexed { k, t -> TimedWord(t.startMs, t.endMs, raw[k][0], raw[k][1], raw[k][2], raw[k][3]) }
+            }
+        }
+        // The DTW bleep stretches (a section after the mended times: files without it have none).
+        runCatching {
+            val byId = cues.associateBy { it.id }
+            if (i.readInt() != DTW_MAGIC) return@runCatching
+            repeat(i.readInt()) {
+                val c = byId[i.readInt()]
+                val span = List(i.readInt()) { longArrayOf(i.readLong(), i.readLong()) }
+                val w = c?.words
+                if (c != null && w != null && w.size == span.size) c.words = w.mapIndexed { k, t -> t.withDtw(span[k][0], span[k][1]) }
             }
         }
         EditState(tracks, cues, bleeps, nextId, nextCueId, sfx, removed)

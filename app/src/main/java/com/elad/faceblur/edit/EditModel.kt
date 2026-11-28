@@ -53,7 +53,17 @@ class TimedWord(
     /** The time a collapsed word gets from the word after it alone (no backward share): a bleep covers it too. */
     val fwdStartMs: Long = startMs,
     val fwdEndMs: Long = endMs,
-)
+    /**
+     * The stretch of the word's sound from the token-level DTW times (see [com.elad.faceblur.subs.DtwSpan]), before the bleep's pad;
+     * -1 when the recognizer gave none (old projects, models without a DTW preset). When it is there a bleep covers this and not
+     * the times above ([Subtitles.bleepSpanMsOf]).
+     */
+    val dtwStartMs: Long = -1,
+    val dtwEndMs: Long = -1,
+) {
+    /** The same word with the DTW stretch [s]..[e] (ms; -1 none). */
+    fun withDtw(s: Long, e: Long) = TimedWord(startMs, endMs, rawStartMs, rawEndMs, fwdStartMs, fwdEndMs, s, e)
+}
 
 /** A new subtitle sentence from speech recognition. */
 class NewCue(val startMs: Long, val endMs: Long, val he: String, val en: String, val src: String, val words: List<TimedWord>?)

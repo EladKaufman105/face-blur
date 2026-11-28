@@ -79,6 +79,8 @@ object SubtitleEngine {
         val h = WhisperNative.init(modelPath)
         if (h == 0L) error("model failed to load")
         val raw = ArrayList<Triple<Long, Long, String>>()
+        // Each word's token-level DTW times, in step with [raw] (null: the model has no DTW, or the word no letter with a time).
+        val dtw = ArrayList<DtwSpan.Word?>()
         var detected = lang
         try {
             val threads = Runtime.getRuntime().availableProcessors().let { min(6, max(2, it - 2)) }
@@ -113,26 +115,34 @@ object SubtitleEngine {
             if (r != 0) error("transcription failed ($r)")
             if (audioSec > 3f) onSpeed((SystemClock.elapsedRealtime() - t0) / 1000f / audioSec)
             detected = WhisperNative.language(h).ifEmpty { lang }
+            val hasDtw = WhisperNative.hasDtw(h)
             for (i in 0 until WhisperNative.segments(h)) {
                 val text = String(WhisperNative.segmentText(h, i), Charsets.UTF_8).trim()
                 if (text.isEmpty() || isNoise(text)) continue
                 raw += Triple(WhisperNative.segmentStart(h, i), WhisperNative.segmentEnd(h, i), text)
+                dtw += if (!hasDtw) null else DtwSpan.word(List(WhisperNative.tokenCount(h, i)) { k ->
+                    String(WhisperNative.tokenText(h, i, k), Charsets.UTF_8) to WhisperNative.tokenDtw(h, i, k)
+                })
             }
         } finally {
             WhisperNative.free(h)
         }
         // whisper.cpp sometimes gives a word no length: mended before the words are grouped (a bleep over it would be empty).
-        val first = raw.sortedBy { it.first }
+        val byStart = raw.indices.sortedBy { raw[it].first }
+        val first = byStart.map { raw[it] }
+        // The bleep span of each word by its DTW times (the rule needs the word after), in the same order as [first].
+        val dtwSpans = DtwSpan.spans(byStart.map { dtw[it] })
         val mended = WordTimes.repair(first)
         // As sentences() orders them: by the mended start (the sort is stable).
         val forward = WordTimes.repair(first, false)
         val order = mended.indices.sortedBy { mended[it].first }
         val given = order.map { first[it] }
         val fwd = order.map { forward[it] }
+        val dtwBy = order.map { dtwSpans[it] }
         var k = 0
         // Each sentence's words keep the recognizer's times beside the mended ones (a bleep covers both).
         val lines = sentences(mended).map { s0 ->
-            val s = Sentence(s0.startMs, s0.endMs, s0.text, s0.words.map { w -> given[k].let { g -> TimedWord(w.startMs, w.endMs, g.first, g.second, min(w.startMs, fwd[k].first), max(w.endMs, fwd[k].second)) }.also { k++ } })
+            val s = Sentence(s0.startMs, s0.endMs, s0.text, s0.words.map { w -> given[k].let { g -> TimedWord(w.startMs, w.endMs, g.first, g.second, min(w.startMs, fwd[k].first), max(w.endMs, fwd[k].second), dtwBy[k]?.first ?: -1, dtwBy[k]?.second ?: -1) }.also { k++ } })
             // People switch languages mid-video (the Hebrew model writes English speech in
             // English), so each sentence keeps its own language.
             val t = s.text
