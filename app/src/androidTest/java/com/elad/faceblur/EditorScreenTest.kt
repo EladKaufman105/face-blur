@@ -38,6 +38,7 @@ import com.elad.faceblur.pipeline.WatermarkLook
 import com.elad.faceblur.pipeline.Watermark
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import com.elad.faceblur.i18n.I18n
