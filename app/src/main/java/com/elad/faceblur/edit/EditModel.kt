@@ -549,16 +549,34 @@ class EditModel(
             }
             bleeps[s] = e
         } else {
-            // Cut [a, b) out of every stretch.
-            val hit = bleeps.entries.filter { (x, y) -> x < b && y > a }.map { it.key to it.value }
+            // The words that stay bleeped (before the cut: those whose own time is mostly bleeped now).
+            val keep = cues.flatMap { cc -> Subtitles.words(cc.srcText).indices.map { k -> cc to k } }
+                .filter { (cc, k) -> !(cc === c && k == i) && Subtitles.wordSpanMs(cc, k).let { (x, y) -> bleepCovers(x, y) } }
+                .map { (cc, k) -> Subtitles.bleepSpanMs(cc, k) }
+            // Cut this word's own (mended) time out of every stretch, not the more a bleep covers of it (that may be a neighbour's)...
+            val hit = bleeps.entries.filter { (x, y) -> x < wb && y > wa }.map { it.key to it.value }
             for ((x, y) in hit) {
                 bleeps.remove(x)
-                if (x < a) bleeps[x] = a
-                if (y > b) bleeps[b] = y
+                if (x < wa) bleeps[x] = wa
+                if (y > wb) bleeps[wb] = y
+            }
+            // ...and give every other bleeped word back what it needs, except this word's own time.
+            for ((x, y) in keep) {
+                if (x < wa) addBleepPiece(x, min(y, wa))
+                if (y > wb) addBleepPiece(max(x, wb), y)
             }
         }
         changed()
         return on
+    }
+
+    /** Adds the stretch [a, b) to the bleeps, joined with those it overlaps or touches. */
+    private fun addBleepPiece(a: Long, b: Long) {
+        if (b <= a) return
+        var s = a
+        var e = b
+        for ((x, y) in bleeps.entries.filter { (x, y) -> x <= e && y >= s }.map { it.key to it.value }) { s = min(s, x); e = max(e, y); bleeps.remove(x) }
+        bleeps[s] = e
     }
 
     /**

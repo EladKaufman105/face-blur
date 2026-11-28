@@ -8,7 +8,7 @@ import { fontFamily, SUB_COLORS, SUB_FONTS } from '../lib/substyle'
 import { FontAxes } from './FontAxes'
 import { AddIcon, CloseIcon, CutIcon, DeleteIcon, MergeIcon, PlayIcon } from './icons'
 import { deleteSound, listSounds, saveSound } from '../lib/projects'
-import { LANGUAGES, cueWi, isNoise, maskCue, maskWarning, mergeCues, newCueId, orphansOf, parseSrt, unownedIn, splitCue, toSrt, trVisible, wordsToCues, type Cue, type SubShow, type SubStyle, type Word } from '../lib/subtitles'
+import { LANGUAGES, cueWi, isNoise, maskCue, maskWarning, mergeCues, newCueId, orphansOf, parseSrt, bleepSpan, repairWordTimes, unownedIn, splitCue, toSrt, trVisible, wordsToCues, type Cue, type SubShow, type SubStyle, type Word } from '../lib/subtitles'
 import { SubStyleCard } from './SubStyleCard'
 import { canTranslate, guessLang, LANG_NAMES, translateAll } from '../lib/translate'
 import { MAX_SPEAKERS } from '../lib/speakers'
@@ -492,7 +492,9 @@ export function SubtitlesTab({ srtCues, onLost, onAttention, onBusy, hidden, par
       const r = await transcribeFile(file, lang, { plan, onStatus: (s) => { if (ctl.current === c) setRun(s) }, signal: c.signal })
       if (ctl.current !== c) return
       const now = live.current
-      const old = [...now.bleeped].map((i) => now.words[i]).filter((w): w is Word => !!w)
+      // What each old bleep covered: the word's mended time and the time the recognizer gave it (see bleepSpan).
+      const mended = repairWordTimes(now.words)
+      const old = [...now.bleeped].map((i) => mended[i]).filter((w): w is Word => !!w).map((w) => ({ ...w, ...bleepSpan(w) }))
       const made = wordsToCues(r.words)
       // Nothing recognized (or only noise): the old words and their bleeps stay as they are.
       if (!made.length) { setRun(null); return }
@@ -512,7 +514,7 @@ export function SubtitlesTab({ srtCues, onLost, onAttention, onBusy, hidden, par
       // heard). Undo brings the old ones back, and the notice says so.
       const covered = (o: Word) => {
         const len = o.end - o.start
-        const words = [...kept].map((i) => r.words[i])
+        const words = [...kept].map((i) => ({ ...r.words[i], ...bleepSpan(r.words[i]) }))
         if (len <= 0.001) return words.some((w) => hits(o, w))
         return words.reduce((sum, w) => sum + shared(o, w), 0) >= len / 2
       }

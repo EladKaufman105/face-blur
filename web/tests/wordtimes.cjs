@@ -69,4 +69,22 @@ if (!same(b.start - C.BLEEP_PAD_S - 0.02, b.start - C.BLEEP_PAD_S - 0.012)) fail
     })
   }
 }
+
+// the word before took the collapsed word's time: the bleep reaches back over it (and the mended word starts earlier, not at 8.58)
+{
+  const raw = W([['שלום', 7000, 8580], ['הגדולים', 8580, 8580], ['לוחצים', 8580, 9050]])
+  const [b] = S.bleepRanges(raw, new Set([1]))
+  if (!(b.start < 7.7 && b.end >= 8.58)) fail('the bleep does not reach back: ' + JSON.stringify(b))
+}
+// masking follows what is heard as a beep, as the app does: a bleep over the second word also covers the first (its recognized time
+// was the second's), so the first is masked too; a bleep over the first alone masks only it
+{
+  const raw = W(vec.cases[0].in)
+  const k = raw.findIndex((w) => w.text.trim() === 'הגדוילים')
+  const cues = S.wordsToCues(raw)
+  const c = cues.find((c) => c.wi.includes(k))
+  const only = (i) => S.maskCue(c, raw, new Set([i]), [])
+  if (only(k) !== '**** לוחצים.') fail('bleep over the first word: ' + only(k))
+  if (only(k + 1) !== '**** ****.') fail('bleep over the second word: ' + only(k + 1))
+}
 console.log('PASS', JSON.stringify(b))

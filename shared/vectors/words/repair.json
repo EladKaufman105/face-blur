@@ -438,6 +438,70 @@
      1160
     ]
    ]
+  },
+  {
+   "why": "the word before took the collapsed word's time (a long word, then a collapsed one, then the next): they share it backward too",
+   "in": [
+    [
+     "שלום",
+     7000,
+     8580
+    ],
+    [
+     "הגדולים",
+     8580,
+     8580
+    ],
+    [
+     "לוחצים",
+     8580,
+     9050
+    ]
+   ],
+   "out": [
+    [
+     "שלום",
+     7000,
+     7574
+    ],
+    [
+     "הגדולים",
+     7574,
+     8580
+    ],
+    [
+     "לוחצים",
+     8580,
+     9050
+    ]
+   ]
+  },
+  {
+   "why": "a long word with no collapsed word after it is left alone (it may just be slow)",
+   "in": [
+    [
+     "שלום",
+     7000,
+     8580
+    ],
+    [
+     "הגדולים",
+     8700,
+     9500
+    ]
+   ],
+   "out": [
+    [
+     "שלום",
+     7000,
+     8580
+    ],
+    [
+     "הגדולים",
+     8700,
+     9500
+    ]
+   ]
   }
  ]
 }

@@ -1,5 +1,5 @@
 import type { CutMap } from './cutmap'
-import { WORD_JOIN_GAP_MS, WORD_NEED_MS_PER_LETTER, WORD_SHORT_FLOOR_MS, WORD_SHORT_MS_PER_LETTER } from '../gen/bleep.ts'
+import { WORD_JOIN_GAP_MS, WORD_LONG_MS_PER_LETTER, WORD_NEED_MS_PER_LETTER, WORD_SHORT_FLOOR_MS, WORD_SHORT_MS_PER_LETTER } from '../gen/bleep.ts'
 // Subtitles: words from speech recognition -> cues, how they look, drawing them, and SRT.
 
 export interface Word { start: number; end: number; text: string; /** What the recognizer gave when [start]/[end] were mended (see [repairWordTimes]). */ rs?: number; re?: number }
@@ -499,7 +499,38 @@ export function alignCue(tokens: string[], of: number[], words: Word[], loose = 
  * its place), or a count that no longer holds a word's text, may show: [warn], which blocks the export until it is checked.
  * [orphans]: bleeped words in no subtitle; those that start inside the cue's time count as its own, by text.
  */
-function analyse(cue: Cue, words: Word[], bleeped: Set<number>, orphans?: number[]) {
+const coveredMemo = new WeakMap<Word[], WeakMap<Set<number>, Set<number>>>()
+/**
+ * The bleeped words and every word whose own (mended) time is mostly under a bleep: a bleep covers a word's recognized time too,
+ * which can reach into the word next to it, and a word that is heard as a beep is masked, as in the app (`EditModel.bleepedWords`).
+ */
+export function withCovered(words: Word[], bleeped: Set<number>): Set<number> {
+  if (bleeped.size === 0) return bleeped
+  let by = coveredMemo.get(words)
+  if (!by) coveredMemo.set(words, (by = new WeakMap()))
+  const hit = by.get(bleeped)
+  if (hit) return hit
+  const w = repairWordTimes(words)
+  const rs: { start: number; end: number }[] = []
+  for (const r of bleepRanges(words, bleeped)) {
+    const last = rs[rs.length - 1]
+    if (last && r.start <= last.end) last.end = Math.max(last.end, r.end)
+    else rs.push({ ...r })
+  }
+  const out = new Set(bleeped)
+  w.forEach((x, k) => {
+    if (out.has(k)) return
+    const [a, b] = wordSpan(x)
+    let c = 0
+    for (const r of rs) c += Math.max(0, Math.min(b, r.end) - Math.max(a, r.start))
+    if (c * 2 >= b - a) out.add(k)
+  })
+  by.set(bleeped, out)
+  return out
+}
+
+function analyse(cue: Cue, words: Word[], bleepedSet: Set<number>, orphans?: number[]) {
+  const bleeped = withCovered(words, bleepedSet)
   const tokens = tokensOf(cue.text)
   const masked = new Set<number>()
   const wi = cueWi(cue)
@@ -655,14 +686,16 @@ function repairPass(s: number[], e: number[], l: number[]): boolean {
     if (!short(i)) { i++; continue }
     let j = i
     while (j + 1 < n && short(j + 1)) j++
-    const a = s[i]
+    // The word before is long for its letters and ends where these start (or after): it took their time, so they share it backward too.
+    const p = i > 0 && e[i - 1] - s[i - 1] > WORD_LONG_MS_PER_LETTER * l[i - 1] && s[i] - e[i - 1] <= WORD_JOIN_GAP_MS ? i - 1 : i
+    const a = s[p]
     let b = e[i], lt = 0
-    for (let m = i; m <= j; m++) { b = Math.max(b, e[m]); lt += l[m] }
+    for (let m = p; m <= j; m++) { b = Math.max(b, e[m]); lt += l[m] }
     let k = j
     if (b - a < WORD_NEED_MS_PER_LETTER * lt && k + 1 < n && s[k + 1] - b <= WORD_JOIN_GAP_MS) { k++; b = Math.max(b, e[k]); lt += l[k] }
     if (b - a < WORD_NEED_MS_PER_LETTER * lt) b = Math.max(b, Math.min(a + WORD_NEED_MS_PER_LETTER * lt, k + 1 < n ? s[k + 1] : Infinity))
     let c = 0, from = a
-    for (let m = i; m <= k; m++) {
+    for (let m = p; m <= k; m++) {
       c += l[m]
       const to = a + Math.floor(((b - a) * c) / lt)
       if (s[m] !== from || e[m] !== to) changed = true
@@ -679,7 +712,8 @@ function repairPass(s: number[], e: number[], l: number[]): boolean {
  * sometimes gives a word no length (start = end) and the next word the time of both, so a bleep over the first would be empty and the
  * speech would stay in the video. A word shorter than WORD_SHORT_MS_PER_LETTER per letter (and WORD_SHORT_FLOOR_MS) is collapsed; a
  * run of them and the word after (when it starts within WORD_JOIN_GAP_MS and the run has less than WORD_NEED_MS_PER_LETTER per
- * letter) share their time by letters. With no word after, the run's end is pushed out to what it needs, but not into the next word.
+ * letter) share their time by letters; so does a word before them that is longer than WORD_LONG_MS_PER_LETTER per letter (it took their
+ * time). With no word after, the run's end is pushed out to what it needs, but not into the next word.
  * The passes repeat until nothing changes (a mended word can still be short for its letters), so a mended list is mended as it is.
  * [words] in time order; same length and order; words that are fine are the same objects; a word that moved keeps what it was in
  * [Word.rs]/[Word.re] (the recognizer's times), which [wordSpan] and [bleepRanges] still cover.

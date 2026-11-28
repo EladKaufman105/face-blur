@@ -23,6 +23,8 @@ object BleepConst {
     const val WORD_SHORT_MS_PER_LETTER = 30
     /** Collapsed words (and the next word, when they run into it) get at least this per letter, shared by letters. */
     const val WORD_NEED_MS_PER_LETTER = 40
+    /** A word longer than this per letter has taken the time of the collapsed word after it: they share their time by letters, backward as well. */
+    const val WORD_LONG_MS_PER_LETTER = 250
     /** The next word is joined to collapsed words only when it starts within this long of their end. */
     const val WORD_JOIN_GAP_MS = 300
 }

@@ -150,6 +150,42 @@ class SavedProjectBleepTest {
     }
 }
 
+/** Un-bleeping a word never un-bleeps another: a bleep covers a word's recognized time too, which can reach into a neighbour. */
+class UnbleepNeighbourTest {
+    private fun model() = com.elad.faceblur.edit.EditModel(LongArray(10) { it * 33_333L }, IntArray(0), FloatArray(20), 16f / 9f, emptyMap(), 30f, emptyList())
+
+    private fun loaded(): com.elad.faceblur.edit.EditModel {
+        val c = com.elad.faceblur.edit.Cue(1, 7980, 8980, "הגדוילים לוחצים.", "", src = "he", words = listOf(
+            com.elad.faceblur.edit.TimedWord(7980, 7980), com.elad.faceblur.edit.TimedWord(7980, 8980)))
+        val m = model()
+        m.restore(com.elad.faceblur.edit.EditState(emptyList(), listOf(c), emptyList(), 1, 2, emptyList(), emptyList()))
+        return m
+    }
+
+    @Test
+    fun unbleepingTheSecondWordLeavesTheFirstBleeped() {
+        val m = loaded()
+        val w = m.cues[0].words!!
+        check(w[0].endMs == w[1].startMs && w[0].endMs in 8500..8600) { "${w.map { it.startMs to it.endMs }}" }
+        check(m.toggleBleep(1, 0))
+        check(m.toggleBleep(1, 1))
+        check(!m.toggleBleep(1, 1))
+        check(m.bleepedWords(m.cues[0]) == setOf(0)) { "${m.bleepedWords(m.cues[0])} ${m.bleeps}" }
+        check(m.bleeps.size == 1 && m.bleeps.firstKey() == 7980L && m.bleeps.firstEntry().value == w[0].endMs) { "${m.bleeps}" }
+    }
+
+    @Test
+    fun unbleepingTheFirstWordLeavesTheSecondBleeped() {
+        val m = loaded()
+        val w = m.cues[0].words!!
+        check(m.toggleBleep(1, 0))
+        check(m.toggleBleep(1, 1))
+        check(!m.toggleBleep(1, 0))
+        check(m.bleepedWords(m.cues[0]) == setOf(1)) { "${m.bleepedWords(m.cues[0])} ${m.bleeps}" }
+        check(m.bleeps.firstKey() >= w[0].endMs - 1 && m.bleeps.lastEntry().value >= 8980L) { "${m.bleeps}" }
+    }
+}
+
 /** The mended list is mended as it is, whatever the words: random lists (many collapsed, one-letter, digits, niqqud). */
 class WordTimesFuzzTest {
     @Test

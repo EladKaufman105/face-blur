@@ -16,7 +16,8 @@ import kotlin.math.min
  * A word shorter than [BleepConst.WORD_SHORT_MS_PER_LETTER] per letter (and [BleepConst.WORD_SHORT_FLOOR_MS]) is collapsed; a run
  * of them and the word after (when it starts within [BleepConst.WORD_JOIN_GAP_MS] and the run has less than
  * [BleepConst.WORD_NEED_MS_PER_LETTER] per letter) share their time by letters. With no word after, the run's end is pushed out to
- * what it needs, but not into the next word. The passes repeat until nothing changes (a mended word can still be short for its
+ * what it needs, but not into the next word. A word before them that is longer than [BleepConst.WORD_LONG_MS_PER_LETTER] per letter took their time: it
+ * joins the sharing (backward). The passes repeat until nothing changes (a mended word can still be short for its
  * letters), so a mended list is mended as it is. Same length and order.
  *
  * Limit: a word that is short but not under the threshold (30 ms a letter) is not touched, so a bleep over it has only the pad
@@ -36,10 +37,12 @@ object WordTimes {
             if (!short(i)) { i++; continue }
             var j = i
             while (j + 1 < n && short(j + 1)) j++
-            val a = s[i]
+            // The word before is long for its letters and ends where these start (or after): it took their time, so they share it backward too.
+            val p = if (i > 0 && e[i - 1] - s[i - 1] > BleepConst.WORD_LONG_MS_PER_LETTER * l[i - 1] && s[i] - e[i - 1] <= BleepConst.WORD_JOIN_GAP_MS) i - 1 else i
+            val a = s[p]
             var b = e[i]
             var lt = 0L
-            for (m in i..j) { b = max(b, e[m]); lt += l[m] }
+            for (m in p..j) { b = max(b, e[m]); lt += l[m] }
             var k = j
             if (b - a < BleepConst.WORD_NEED_MS_PER_LETTER * lt && k + 1 < n && s[k + 1] - b <= BleepConst.WORD_JOIN_GAP_MS) {
                 k++; b = max(b, e[k]); lt += l[k]
@@ -47,7 +50,7 @@ object WordTimes {
             if (b - a < BleepConst.WORD_NEED_MS_PER_LETTER * lt) b = max(b, min(a + BleepConst.WORD_NEED_MS_PER_LETTER * lt, if (k + 1 < n) s[k + 1] else Long.MAX_VALUE))
             var c = 0L
             var from = a
-            for (m in i..k) {
+            for (m in p..k) {
                 c += l[m]
                 val to = a + (b - a) * c / lt
                 if (s[m] != from || e[m] != to) changed = true
