@@ -35,12 +35,15 @@ object DtwSpan {
      * [BleepConst.DTW_MIN_OVERLAP_PERCENT] of the shorter one, DTW failed for this word, and the span is the union of [dtw] and [old]
      * (the span a bleep covered before DTW, which holds [whisper]); else it is [dtw].
      */
-    fun checked(dtw: Pair<Long, Long>, whisper: Pair<Long, Long>, old: Pair<Long, Long>): Pair<Long, Long> {
+    fun checked(dtw: Pair<Long, Long>, whisper: Pair<Long, Long>, old: Pair<Long, Long>): Checked {
         val overlap = max(0L, min(dtw.second, whisper.second) - max(dtw.first, whisper.first))
         val shorter = min(dtw.second - dtw.first, whisper.second - whisper.first)
-        if (overlap * 100 >= BleepConst.DTW_MIN_OVERLAP_PERCENT * shorter) return dtw
-        return min(dtw.first, old.first) to max(dtw.second, old.second)
+        if (overlap * 100 >= BleepConst.DTW_MIN_OVERLAP_PERCENT * shorter) return Checked(dtw.first, dtw.second, true)
+        return Checked(min(dtw.first, old.first), max(dtw.second, old.second), false)
     }
+
+    /** A word's bleep span [start]..[end] and whether it is a [trusted] DTW span (else the union of DTW and the old span). */
+    class Checked(val start: Long, val end: Long, val trusted: Boolean)
 
     /** The span (start, end ms, before the bleep's pad) of each of [words] (in time order); null for a word without DTW times. */
     fun spans(words: List<Word?>): List<Pair<Long, Long>?> = words.mapIndexed { k, w ->

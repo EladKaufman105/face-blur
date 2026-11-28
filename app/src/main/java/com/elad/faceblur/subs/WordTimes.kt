@@ -106,7 +106,7 @@ object WordTimes {
             val tw = TimedWord(
                 s, e, min(old.rawStartMs, old.startMs), max(old.rawEndMs, old.endMs),
                 min(old.fwdStartMs, fwd[k].first), max(old.fwdEndMs, fwd[k].second),
-                old.dtwStartMs, old.dtwEndMs,
+                old.dtwStartMs, old.dtwEndMs, old.dtwTrusted,
             )
             newWords.getOrPut(sl.cue) { arrayOfNulls(sl.cue.words!!.size) }[sl.at] = tw
             if (Subtitles.bleepCovers(map, oldSpan.first, oldSpan.second)) Subtitles.bleepSpanMsOf(tw).let { grown += longArrayOf(it.first, it.second) }

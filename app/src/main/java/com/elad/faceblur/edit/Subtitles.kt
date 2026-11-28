@@ -15,11 +15,11 @@ object Subtitles {
     fun words(s: String): List<String> = s.trim().split(Regex("""\s+""")).filter { it.isNotEmpty() }
 
     /** Whether most of [a, b) is in [bleeps] (start ms -> end ms). */
-    fun bleepCovers(bleeps: TreeMap<Long, Long>, a: Long, b: Long): Boolean {
+    fun bleepCovers(bleeps: TreeMap<Long, Long>, a: Long, b: Long, percent: Int = 50): Boolean {
         if (b <= a) return false
         var covered = 0L
         for ((s, e) in bleeps.subMap(bleeps.floorKey(a) ?: a, true, b, false)) covered += max(0L, min(e, b) - max(s, a))
-        return covered * 2 >= b - a
+        return covered * 100 >= percent * (b - a)
     }
 
     /**
@@ -36,8 +36,10 @@ object Subtitles {
         var n = 0
         for (c in cues) {
             for (i in words(c.srcText).indices) {
-                val (a, b) = judgeSpanMs(c, i)
-                if (!bleepCovers(map, a, b)) continue
+                if (!judgeCovers(map, c, i)) continue
+                // A stretch over the word's DTW span is this word's too (not a stretch of no word).
+                val dw = c.words?.getOrNull(i)?.takeIf { it.dtwTrusted && it.dtwStartMs >= 0 }
+                val (a, b) = if (dw != null) bleepSpanMsOf(dw) else wordSpanMs(c, i)
                 n++
                 for ((s, e) in map.subMap(map.floorKey(a) ?: a, true, b, false)) if (e > a) heard += s
             }
@@ -156,13 +158,15 @@ object Subtitles {
     }
 
     /**
-     * The stretch whose coverage by bleeps says whether word [i] of [c] is bleeped: the word's own (mended) time, as before; for a word with a
-     * DTW span, that span (the stretch a bleep over it covers: a whisper time that is off must not make a bleeped word look unbleeped).
+     * Whether word [i] of [c] is bleeped by [bleeps] (start ms -> end ms): most (half) of the word's own (mended) time is under them, as before;
+     * for a word with a trusted DTW span, nearly all (BleepConst.DTW_JUDGE_PERCENT) of that span, which is what a bleep over the word covers
+     * (a whisper time that is off must not make a bleeped word look unbleeped, and the overlapping span of a neighbour's bleep must not make it look bleeped).
      */
-    fun judgeSpanMs(c: Cue, i: Int): Pair<Long, Long> {
+    fun judgeCovers(bleeps: TreeMap<Long, Long>, c: Cue, i: Int): Boolean {
         val src = words(c.srcText)
         val w = c.words?.takeIf { it.size == src.size && i in src.indices }?.get(i)
-        return if (w != null && w.dtwStartMs >= 0 && w.dtwEndMs > w.dtwStartMs) bleepSpanMsOf(w) else wordSpanMs(c, i)
+        if (w == null || w.dtwStartMs < 0 || w.dtwEndMs <= w.dtwStartMs || !w.dtwTrusted) return wordSpanMs(c, i).let { (a, b) -> bleepCovers(bleeps, a, b) }
+        return bleepCovers(bleeps, w.dtwStartMs, w.dtwEndMs, com.elad.faceblur.gen.BleepConst.DTW_JUDGE_PERCENT)
     }
 
     /** [bleepSpanMs] of a word. */

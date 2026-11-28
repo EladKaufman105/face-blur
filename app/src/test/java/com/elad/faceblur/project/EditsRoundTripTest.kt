@@ -103,7 +103,7 @@ class EditsRoundTripTest {
     }
 
     private fun dtwState(): EditState {
-        val words = listOf(TimedWord(1000, 1300, 900, 1250, 950, 1300, 700, 1400), TimedWord(1400, 1700), TimedWord(1800, 2000, 1750, 2050, 1800, 2000, 1500, 2100))
+        val words = listOf(TimedWord(1000, 1300, 900, 1250, 950, 1300, 700, 1400, true), TimedWord(1400, 1700), TimedWord(1800, 2000, 1750, 2050, 1800, 2000, 1500, 2100))
         val c = Cue(1, 500, 3000, "a b c", "", 0, "a b c", words, 0)
         return EditState(listOf(track(1, false)), listOf(c, Cue(2, 3100, 3500, "d", "")), listOf(longArrayOf(700, 1400)), 10, 5, emptyList(), emptyList())
     }
@@ -115,6 +115,7 @@ class EditsRoundTripTest {
         val w = ProjectStore.readEdits(f).cues[0].words!!
         assertEquals(listOf(700L, -1L, 1500L), w.map { it.dtwStartMs })
         assertEquals(listOf(1400L, -1L, 2100L), w.map { it.dtwEndMs })
+        assertEquals(listOf(true, false, false), w.map { it.dtwTrusted })
         // The mended times of the first section are kept beside them.
         assertEquals(listOf(900L, 1400L, 1750L), w.map { it.rawStartMs })
         assertEquals(1250L, w[0].rawEndMs)
@@ -129,9 +130,9 @@ class EditsRoundTripTest {
         val f = File(tmp.root, "edits.bin")
         ProjectStore.writeEdits(f, dtwState())
         // What the app wrote before the section: the file ends after the mended-words trailer. The section is marker, count 1, the cue id,
-        // its word count, and 3 words of 2 longs.
+        // its word count, and 3 words of 2 longs and a flag.
         val raw = GZIPInputStream(f.inputStream()).use { it.readBytes() }
-        val section = 4 + 4 + 4 + 4 + 3 * 16
+        val section = 4 + 4 + 4 + 4 + 3 * 17
         val old = raw.copyOf(raw.size - section)
         val out = ByteArrayOutputStream()
         GZIPOutputStream(out).use { it.write(old) }

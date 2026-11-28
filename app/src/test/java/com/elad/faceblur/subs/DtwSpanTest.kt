@@ -95,11 +95,11 @@ class DtwSpanTest {
     @Test
     fun aDtwSpanThatDisagreesWithTheRecognizersWordIsNotTrusted() {
         // Overlap of at least 30% of the shorter span: DTW stands.
-        assertEquals(900L to 1500L, DtwSpan.checked(900L to 1500L, 1000L to 1400L, 800L to 1400L))
-        assertEquals(1250L to 1900L, DtwSpan.checked(1250L to 1900L, 1000L to 1400L, 800L to 1400L))
+        assertEquals(900L to 1500L, DtwSpan.checked(900L to 1500L, 1000L to 1400L, 800L to 1400L).let { it.start to it.end })
+        assertEquals(1250L to 1900L, DtwSpan.checked(1250L to 1900L, 1000L to 1400L, 800L to 1400L).let { it.start to it.end })
         // Less (here none): the union of both.
-        assertEquals(800L to 1900L, DtwSpan.checked(1450L to 1900L, 1000L to 1400L, 800L to 1400L))
-        assertEquals(500L to 1400L, DtwSpan.checked(500L to 700L, 1000L to 1400L, 900L to 1400L).let { it.first to it.second })
+        DtwSpan.checked(1450L to 1900L, 1000L to 1400L, 800L to 1400L).let { assertEquals(800L to 1900L, it.start to it.end); check(!it.trusted) }
+        assertEquals(500L to 1400L, DtwSpan.checked(500L to 700L, 1000L to 1400L, 900L to 1400L).let { it.start to it.end })
     }
 
     private fun model() = com.elad.faceblur.edit.EditModel(LongArray(10) { it * 33_333L }, IntArray(0), FloatArray(20), 16f / 9f, emptyMap(), 30f, emptyList())
@@ -114,7 +114,7 @@ class DtwSpanTest {
     @Test
     fun aWordBleepedByItsDtwSpanIsBleepedMaskedAndTogglesOff() {
         // The recognizer's time 1000-1400, the DTW span 1450-1900 (not trusted at load, but stored so here).
-        val m = loaded(listOf(TimedWord(1000, 1400, 1000, 1400, 1000, 1400, 1450, 1900), TimedWord(2000, 2400), TimedWord(2500, 2900)))
+        val m = loaded(listOf(TimedWord(1000, 1400, 1000, 1400, 1000, 1400, 1450, 1900, true), TimedWord(2000, 2400), TimedWord(2500, 2900)))
         check(m.toggleBleep(1, 0)) { "on" }
         check(m.bleepedWords(m.cues[0]) == setOf(0)) { "${m.bleepedWords(m.cues[0])} ${m.bleeps}" }
         check(!m.maskedSentence(m.cues[0], true).contains("aa")) { m.maskedSentence(m.cues[0], true) }
@@ -127,7 +127,7 @@ class DtwSpanTest {
     @Test
     fun aCollapsedRepairedWordWithADtwSpanToggles() {
         // Collapsed (2000-2040 mended from 2000-2000) with a DTW span over the whole word.
-        val m = loaded(listOf(TimedWord(1000, 1400), TimedWord(2000, 2040, 2000, 2000, 2000, 2040, 1900, 2350), TimedWord(2500, 2900)))
+        val m = loaded(listOf(TimedWord(1000, 1400), TimedWord(2000, 2040, 2000, 2000, 2000, 2040, 1900, 2350, true), TimedWord(2500, 2900)))
         check(m.toggleBleep(1, 1))
         check(m.bleepedWords(m.cues[0]) == setOf(1)) { "${m.bleepedWords(m.cues[0])} ${m.bleeps}" }
         check(m.bleeps.firstKey() == 1900L && m.bleeps.firstEntry().value == 2350L) { "${m.bleeps}" }
@@ -137,10 +137,46 @@ class DtwSpanTest {
 
     @Test
     fun unbleepingADtwWordLeavesTheOtherBleepedWordWhole() {
-        val m = loaded(listOf(TimedWord(1000, 1400, 1000, 1400, 1000, 1400, 900, 1500), TimedWord(1450, 1900, 1450, 1900, 1450, 1900, 1400, 2000), TimedWord(2500, 2900)))
+        val m = loaded(listOf(TimedWord(1000, 1400, 1000, 1400, 1000, 1400, 900, 1500, true), TimedWord(1450, 1900, 1450, 1900, 1450, 1900, 1400, 2000, true), TimedWord(2500, 2900)))
         check(m.toggleBleep(1, 0)); check(m.toggleBleep(1, 1))
         check(!m.toggleBleep(1, 1))
         check(m.bleepedWords(m.cues[0]) == setOf(0)) { "${m.bleepedWords(m.cues[0])} ${m.bleeps}" }
         check(m.bleeps.firstKey() == 900L && m.bleeps.firstEntry().value >= 1500L && m.bleeps.lastEntry().value <= 1500L) { "${m.bleeps}" }
+    }
+
+    @Test
+    fun aSingleWordBleepOnTheVectorMasksOnlyThatWord() {
+        val a = vectors().getJSONArray("cases").getJSONObject(0).getJSONArray("words")
+        val ws = (0 until a.length()).map { a.getJSONObject(it) }
+        val spans = DtwSpan.spans(ws.map { DtwSpan.Word(it.getLong("first"), it.getLong("last"), it.getLong("comma")) })
+        // One cue, one ASCII word per vector word; the recognizer's own span for each is its marked time (or DTW's when unmarked).
+        val timed = ws.mapIndexed { k, w ->
+            val (s, e) = spans[k]!!
+            val ms = if (w.has("mark_start")) w.getLong("mark_start") else s + 250
+            val me = if (w.has("mark_end")) w.getLong("mark_end") else e - 110
+            val ch = DtwSpan.checked(s to e, ms to me, minOf(s, ms) to maxOf(e, me))
+            check(ch.trusted) { "word $k not trusted" }
+            TimedWord(ms, me, ms, me, ms, me, ch.start, ch.end, ch.trusted)
+        }
+        val text = ws.indices.joinToString(" ") { "w$it" }
+        var extra = 0
+        for (k in ws.indices) {
+            val c = com.elad.faceblur.edit.Cue(1, 0, 20000, text, "", src = "he", words = timed)
+            val m = model()
+            m.restore(com.elad.faceblur.edit.EditState(emptyList(), listOf(c), emptyList(), 1, 2, emptyList(), emptyList()))
+            // The word's own bleep covers its judged span fully.
+            val (bs, be) = Subtitles.bleepSpanMs(c, k)
+            check(Subtitles.bleepCovers(java.util.TreeMap(mapOf(bs to be)), bs, be, 100)) { "word $k" }
+            check(m.toggleBleep(1, k)) { "word $k on" }
+            val got = m.bleepedWords(m.cues[0])
+            extra += got.size - 1
+            check(got == setOf(k)) { "word $k: bleeped $got" }
+            check(Subtitles.bleepedWordCount(m.cues, m.bleeps.map { longArrayOf(it.key, it.value) }) == 1) { "word $k: count" }
+            check(m.maskedSentence(m.cues[0], true).split(" ").count { it.contains("w") } == ws.size - 1) { "word $k: masked ${m.maskedSentence(m.cues[0], true)}" }
+            check(!m.toggleBleep(1, k)) { "word $k off" }
+            check(m.bleepedWords(m.cues[0]).isEmpty() && m.bleeps.isEmpty()) { "word $k: ${m.bleepedWords(m.cues[0])} ${m.bleeps}" }
+        }
+        println("dtwspan: single-word bleeps on the 17 vector words: $extra extra words masked")
+        assertEquals(0, extra)
     }
 }

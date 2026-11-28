@@ -141,13 +141,16 @@ object SubtitleEngine {
         val fwd = order.map { forward[it] }
         val dtwBy = order.map { dtwSpans[it] }
         var k = 0
+        var withDtwN = 0
+        var fellBack = 0
         // Each sentence's words keep the recognizer's times beside the mended ones (a bleep covers both).
         val lines = sentences(mended).map { s0 ->
             val s = Sentence(s0.startMs, s0.endMs, s0.text, s0.words.map { w -> given[k].let { g ->
                 val plain = TimedWord(w.startMs, w.endMs, g.first, g.second, min(w.startMs, fwd[k].first), max(w.endMs, fwd[k].second))
                 // A DTW span that disagrees with the recognizer's own word span is not trusted (see DtwSpan.checked).
                 val d = dtwBy[k]?.let { DtwSpan.checked(it, w.startMs to max(w.endMs, w.startMs + 80), Subtitles.bleepSpanMsOf(plain)) }
-                if (d == null) plain else plain.withDtw(d.first, d.second)
+                if (d != null) { withDtwN++; if (!d.trusted) fellBack++ }
+                if (d == null) plain else plain.withDtw(d.start, d.end, d.trusted)
             }.also { k++ } })
             // People switch languages mid-video (the Hebrew model writes English speech in
             // English), so each sentence keeps its own language.
@@ -158,6 +161,7 @@ object SubtitleEngine {
                 else -> SubLine(s.startMs, s.endMs, t, t, "", s.words)
             }
         }
+        if (withDtwN > 0) android.util.Log.d("FaceBlur", "DTW word spans: $withDtwN words, $fellBack fell back to the recognizer's own times")
         if (!translate || lines.isEmpty()) return@withContext SubResult(lines, detected, false)
         val out = lines.toMutableList()
         val ok = try {

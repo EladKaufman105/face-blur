@@ -60,9 +60,11 @@ class TimedWord(
      */
     val dtwStartMs: Long = -1,
     val dtwEndMs: Long = -1,
+    /** The DTW stretch agreed with the recognizer's own word span (else it is the union of both): then "bleeped" is judged by nearly all of it being under bleeps, see [Subtitles.judgeCovers]. */
+    val dtwTrusted: Boolean = false,
 ) {
     /** The same word with the DTW stretch [s]..[e] (ms; -1 none). */
-    fun withDtw(s: Long, e: Long) = TimedWord(startMs, endMs, rawStartMs, rawEndMs, fwdStartMs, fwdEndMs, s, e)
+    fun withDtw(s: Long, e: Long, trusted: Boolean = false) = TimedWord(startMs, endMs, rawStartMs, rawEndMs, fwdStartMs, fwdEndMs, s, e, trusted)
 }
 
 /** A new subtitle sentence from speech recognition. */
@@ -589,8 +591,7 @@ class EditModel(
         val n = Subtitles.words(c.srcText).size
         val out = HashSet<Int>()
         for (i in 0 until n) {
-            val (a, b) = Subtitles.judgeSpanMs(c, i)
-            if (bleepCovers(a, b)) out += i
+            if (Subtitles.judgeCovers(bleeps, c, i)) out += i
         }
         return out
     }
@@ -602,11 +603,10 @@ class EditModel(
     fun toggleBleep(id: Int, i: Int): Boolean {
         val c = cue(id) ?: return false
         // Whether it is bleeped goes by the word's own (mended) time; what a bleep covers is more (see [Subtitles.bleepSpanMs]).
-        val (wa, wb) = Subtitles.judgeSpanMs(c, i)
         val (a, b) = Subtitles.bleepSpanMs(c, i)
         if (b <= a) return false
         snapshot()
-        val on = !bleepCovers(wa, wb)
+        val on = !Subtitles.judgeCovers(bleeps, c, i)
         if (on) {
             // Merge with stretches it touches (or nearly: one beep over neighbouring words).
             var s = a
@@ -640,7 +640,7 @@ class EditModel(
         }
         changed()
         // What it is now: a word whose neighbour's bleep covers it is still bleeped after its own tap.
-        return bleepCovers(wa, wb)
+        return Subtitles.judgeCovers(bleeps, c, i)
     }
 
     /** Adds the stretch [a, b) to the bleeps, joined with those it overlaps or touches. */

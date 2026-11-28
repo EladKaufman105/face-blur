@@ -35,5 +35,7 @@ export const DTW_TAIL_MS = 110
 export const DTW_NEXT_GAP_MS = 100
 /** App only: a DTW span that overlaps the recognizer's own (repaired) word span by less than this percent of the shorter of the two is taken as failed for that word, and the bleep covers both spans (DtwSpan.checked). */
 export const DTW_MIN_OVERLAP_PERCENT = 30
+/** App only: a word with a trusted DTW span counts as bleeped when at least this percent of that span is under bleeps (other words: half of their own time). Neighbouring spans overlap by their lead and gap, so a bleep over one word covers about half of a short neighbour's span, never nearly all of it. */
+export const DTW_JUDGE_PERCENT = 90
 /** The shortest a bleep reaches past the DTW time of the word's last letter, whatever the next word's time. */
 export const DTW_MIN_TAIL_MS = 30
