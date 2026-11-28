@@ -9,67 +9,71 @@
   },
   "web": {
     "note": "web/dist/assets of the release build (npm run build), hashes stripped; gzip at level 9",
-    "reason": "compact top bar, export stats, floating safe-zone chooser",
+    "reason": "develop as of 914dc97 (device report, GPU fallback, subtitles alignment, licences) plus run detection again",
     "chunks": {
       "Licences.js": {
         "raw": 5197,
         "gzip": 2006
       },
       "analyze.worker.js": {
-        "raw": 559704,
-        "gzip": 154774
+        "raw": 564605,
+        "gzip": 155890
       },
       "audio.worker.js": {
         "raw": 373045,
-        "gzip": 96613
+        "gzip": 96263
       },
       "detect.worker.js": {
-        "raw": 131620,
-        "gzip": 42932
+        "raw": 134188,
+        "gzip": 43540
       },
       "export.worker.js": {
-        "raw": 1137444,
-        "gzip": 289088
+        "raw": 1137478,
+        "gzip": 288151
       },
       "follow.worker.js": {
         "raw": 403701,
-        "gzip": 104579
-      },
-      "index.js": {
-        "raw": 450144,
-        "gzip": 149654
+        "gzip": 104163
       },
       "index.css": {
-        "raw": 65883,
-        "gzip": 13456
+        "raw": 68359,
+        "gzip": 13845
+      },
+      "index.js": {
+        "raw": 470781,
+        "gzip": 156032
       },
       "ort-wasm-simd-threaded.asyncify.wasm": {
         "raw": 28747738,
-        "gzip": 7113512
+        "gzip": 7101248
       },
       "ort-wasm-simd-threaded.asyncify.mjs": {
         "raw": 53457,
-        "gzip": 19465
+        "gzip": 19380
       },
       "picture.worker.js": {
         "raw": 526397,
-        "gzip": 143774
+        "gzip": 143119
+      },
+      "placement.worker.js": {
+        "raw": 121334,
+        "gzip": 39031
       },
       "speakers.worker.js": {
         "raw": 488309,
-        "gzip": 132727
+        "gzip": 132139
       },
       "subs.worker.js": {
-        "raw": 919407,
-        "gzip": 251666
+        "raw": 919659,
+        "gzip": 250580
       },
       "thumbs.worker.js": {
         "raw": 396894,
-        "gzip": 101764
+        "gzip": 101350
       },
       "yunet.worker.js": {
         "raw": 122842,
-        "gzip": 39980
+        "gzip": 39731
       }
     }
   },
