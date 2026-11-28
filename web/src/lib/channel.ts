@@ -16,7 +16,7 @@ export const storeName = (name: string) => `${PREFIX}-${name}`
 
 // Shared by both on purpose: what only holds copies of downloaded files that nothing edits.
 // Today that's Transformers.js's model cache (Cache Storage "transformers-cache": Whisper's files
-// from Hugging Face), kept under its default name in both; neither app deletes from it. The other
+// from Hugging Face), kept under its default name in both; only Settings > Models (lib/modelstore.ts) deletes from it, for both. The other
 // models, the runtime and the sounds come from the site itself (the browser's HTTP cache only).
 
 /** The release's project database, which the beta can copy projects from (read only). */

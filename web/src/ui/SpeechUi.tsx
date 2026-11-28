@@ -2,7 +2,7 @@
 // before anything downloads), the progress of a job, and the question before a template downloads.
 import { useEffect, useState } from 'preact/hooks'
 import { t } from '../i18n'
-import { answerSpeechAsk, device, gpuFailed, hebrew, spokenLanguage, mbOf, planCached, planFor, probeDevice, qualityChoice, setQuality, speechAsk, defaultQuality, type Quality, type SpeechPlan, type SpeechStatus } from '../lib/speech'
+import { answerSpeechAsk, device, gpuFailed, hebrew, spokenLanguage, mbOf, planCached, planFor, modelsVersion, probeDevice, qualityChoice, setQuality, speechAsk, defaultQuality, type Quality, type SpeechPlan, type SpeechStatus } from '../lib/speech'
 
 /** The plan now (the device's graphics processor is asked once, then the plan may change), and whether its files are already here. */
 export function useSpeechPlan(language: string | null = null): { plan: SpeechPlan; cached: boolean | null } {
@@ -17,7 +17,7 @@ export function useSpeechPlan(language: string | null = null): { plan: SpeechPla
     setCached(null)
     planCached(plan).then((c) => { if (live) setCached(c) })
     return () => { live = false }
-  }, [plan.repo, plan.dtype])
+  }, [plan.repo, plan.dtype, modelsVersion.value])
   return { plan, cached }
 }
 
@@ -39,7 +39,7 @@ export function QualityChoice({ cls, language = null }: { cls?: string; language
     let live = true
     Promise.all(sizes.map(planCached)).then((h) => { if (live) setHave(h) })
     return () => { live = false }
-  }, [sizes.map((s) => s.repo + s.dtype).join()])
+  }, [sizes.map((s) => s.repo + s.dtype).join(), modelsVersion.value])
   return (
     <div class={'chips speech-quality ' + (cls ?? '')} role="radiogroup" aria-label={t('איכות הזיהוי')}>
       {options.map(([q, label], k) => (
