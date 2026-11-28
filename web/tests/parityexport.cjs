@@ -12,8 +12,9 @@ const HE_MASKS = 'הרקע של האנשים עדיין לא מוכן: קודם 
 ;(async () => {
   fs.mkdirSync(out, { recursive: true })
   const hdrVideo = `${out}/hdr.mp4`
-  // The same clip, tagged as HDR (PQ, BT.2020): the colour tags are what the web reads.
-  execFileSync('ffmpeg', ['-v', 'error', '-y', '-t', '4', '-i', video, '-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-color_primaries', 'bt2020', '-color_trc', 'smpte2084', '-colorspace', 'bt2020nc', '-x264-params', 'colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc', '-movflags', '+write_colr', hdrVideo])
+  // The same clip, tagged as HDR (PQ, BT.2020): the colour tags are what the web reads. The frames carry the tags too
+  // (setparams): a newer ffmpeg (8) takes the source frames' own colours (SDR) over the output options.
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-t', '4', '-i', video, '-an', '-vf', 'setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-color_primaries', 'bt2020', '-color_trc', 'smpte2084', '-colorspace', 'bt2020nc', '-x264-params', 'colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc', '-movflags', '+write_colr', hdrVideo])
   // What the clip's tags really are (shown if the HDR note doesn't come: the runner's ffmpeg may tag differently).
   const hdrTags = (() => { try { return execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=color_transfer,color_primaries,color_space', '-of', 'compact', hdrVideo]).toString().trim() + ' | ' + execFileSync('ffmpeg', ['-version']).toString().split('\n')[0] } catch (e) { return 'ffprobe: ' + e.message } })()
   // And what the web's reader (mediabunny, the same library the app uses) makes of it.
