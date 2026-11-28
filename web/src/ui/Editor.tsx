@@ -1030,11 +1030,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     w.onmessage = (e: MessageEvent<FollowMessage>) => {
       w.terminate()
       const m = e.data
-      if (m.type !== 'times') return
+      if (m.type !== 'times') { if (m.type === 'error') console.warn('[probe] the source could not be read:', m.message); return }
       setSrcInfo({ codec: m.codec, fps: m.fps, bitrate: m.bitrate, hdr: m.hdr })
       if (!state.current.times.length) setAn((a) => (a.times.length ? a : { ...a, times: m.times, fps: m.fps }))
     }
-    w.onerror = () => w.terminate()
+    w.onerror = (e) => { console.warn('[probe] worker failed:', e.message); w.terminate() }
     w.postMessage({ type: 'times', file } satisfies FollowRequest)
   }
 
