@@ -185,7 +185,7 @@ plan() {
   # use a build.yml (JDK, runner, gradle flags) that no beta tested.
   full() {
     if [ -n "$pl" ]; then
-      echo "::error::pipeline files changed since $beta and its RC can't be promoted: make a new beta first (run Build on develop manually) and release that. ($*)" >&2
+      echo "::error::pipeline files changed since $beta and its RC can't be promoted: make a new beta first (run Build on develop manually, with "full" unticked) and release that. ($*)" >&2
       printf 'changed: %s\n' "$(printf '%s\n' "$pl" | tr '\n' ' ')" >&2
       exit 1
     fi

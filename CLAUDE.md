@@ -74,6 +74,8 @@ ONIT is an Android video editor (blurs faces, subtitles, voice) with a browser v
 
 ## When CI fails
 
+- A release refused with "pipeline files changed since <beta> and its RC can't be promoted": make a new beta first. Run "Build" on `develop` by hand (Actions, Run workflow) with "full" unticked (ticked is a test-only run that publishes nothing), test that beta, then release it.
+
 - e2e fails after a merge into `develop`: no beta. Fix it with a normal PR into `develop`.
 - e2e fails after a merge into `main`: no release. Fix it with a `hotfix/*` PR.
 - The weekly full e2e (Sunday, `build.yml`) fails: nothing is published. Fix it with a normal PR into `develop`.
