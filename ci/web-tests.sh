@@ -88,6 +88,8 @@ case "${1:?shard}" in
     t parityexport.cjs "$U" $S/walk.mp4 $R/parityexport   # ~40
     # The home screen, settings and templates as the app's: Hebrew first, the four quick tools (Remove background opens the picture tab), the Licences row, a restore that asks, the template editor's export lists and watermark switch.
     t parityhome.cjs "$U" $S/walk.mp4 $R/parityhome   # ~12
+    # Settings > Models, as the app's: the speech models in the browser (Cache Storage "transformers-cache", seeded with fake files of known sizes) listed with their sizes, one deleted after a question, Delete all, the empty state, Escape closing only the sheet; he and en, phone and desktop. No model downloads.
+    t modelstore.cjs "$U" $R/modelstore   # ~6
     ;;
   2) # about 189 s
     # The editor's panels on a phone (390 px), as the app's, part 1: each group one compact panel of a bounded height with its tools as chips, the video in view, nothing sideways, no empty "more options" (he and en, four phone sizes); no detection; jobs that outlive a group switch.
