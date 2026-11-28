@@ -9,8 +9,11 @@ import kotlin.math.roundToInt
  * How faces are looked for:
  *  - [NORMAL] (the default): about 15 detections a second of video.
  *  - [EXTENDED] ("sensitive"): every frame, and the tracker takes weaker evidence.
- *  - [FAST]: the same detector at 5 detections a second (never fewer), for long videos. It may
- *    briefly miss small or distant faces, or faces at the frame's edge; the app says so.
+ *  - [FAST]: the hybrid, for long videos: YuNet on every n-th frame at the frame's full size (15 a
+ *    second, or every frame of a slower video, score threshold 0.3: the "stream") plus the fused
+ *    detector (RetinaFace + YuNet) 2.5 times a second, both into the one tracker. It misses fewer
+ *    faces than the fused pass alone did (5 a second), but may blur a few things that aren't faces,
+ *    and crowds are worth a look in the editor; the app says so.
  *  - [SELFIE]: a talking head. MediaPipe's BlazeFace on every frame ([BlazeFace]), no other
  *    detector. Very fast, and finds one face close to the camera very well; it misses most faces
  *    under about 48 px, so small or distant faces in the background may stay unblurred; the app says so.
@@ -139,14 +142,19 @@ object DetectTuning {
     /** Detections per second of video normal detection aims at, and the fewest a slow device goes down to. */
     const val RATE = DetectConst.RATE
     const val MIN_RATE = DetectConst.MIN_RATE
-    /** Fast detection's rate: also its floor. */
+    /** Fast detection's old rate (the fused pass alone, before the hybrid). */
     const val FAST_RATE = DetectConst.FAST_RATE
+    /** Fast detection's YuNet stream: a second's detections at the frame's full size; the fused pass beside it; the stream's score threshold. */
+    const val HYBRID_YUNET_RATE = DetectConst.HYBRID_YUNET_RATE
+    const val HYBRID_FUSED_RATE = DetectConst.HYBRID_FUSED_RATE
+    const val HYBRID_YUNET_THRESHOLD = DetectConst.HYBRID_YUNET_THRESHOLD
 
     /**
      * Which frames get a detection at [fps]: every `first`-th frame, and on a device that can't
      * keep up, every `second`-th at most. Normal: every fps / 15 frames (rounded), down to fps /
-     * 8. Extended: every frame. Fast: never fewer than about 5 a second (within 2%: 29.97 fps
-     * is every 6th frame, 4.995 a second; 24 fps every 4th, 6 a second), and the same at most.
+     * 8. Extended: every frame. Fast: the frames the YuNet stream runs on ([ynCadence]: every
+     * fps / 15 frames, rounded, the fused pass's frames ([fusedCadence]) are a subset of the
+     * frames handed over too), and the same at most: the stream never gets fewer frames.
      * Selfie: every frame (BlazeFace is light enough that no device needs fewer).
      */
     fun cadence(mode: DetectMode, fps: Float): Pair<Int, Int> = when (mode) {
@@ -155,10 +163,62 @@ object DetectTuning {
             val base = max(1, (fps / RATE).roundToInt())
             base to max(base, (fps / MIN_RATE).toInt())
         }
-        DetectMode.FAST -> {
-            val every = max(1, (fps / (FAST_RATE * 0.98f)).toInt())
-            every to every
+        DetectMode.FAST -> ynCadence(fps).let { it to it }
+    }
+
+    /**
+     * Fast detection, the hybrid. The YuNet stream runs on every [ynCadence]-th frame (the target's
+     * stride: round(fps / 15), at least 1), the fused pass on every [fusedCadence]-th, and on the
+     * frames the fused pass runs on the stream runs too ([streamFrame]): the two merge there
+     * ([mergeStreams]). A rate is whole frames, so a stride for at most `rate` a second is
+     * ceil(fps / rate) ([strideFor]); a stride over the target's is reduced ([hybridReduced]):
+     * never silent, and the stream's size never drops below the frame's own.
+     */
+    fun ynCadence(fps: Float): Int = max(1, (fps / HYBRID_YUNET_RATE).roundToInt())
+
+    /** The fused pass's stride in Fast detection: round(fps / 2.5), at least 1. */
+    fun fusedCadence(fps: Float): Int = max(1, (fps / HYBRID_FUSED_RATE).roundToInt())
+
+    /** The real stride for at most [rate] a second: whole frames, so ceil(fps / rate), at least 1 (the slack keeps 30 / 15 at 2). */
+    fun strideFor(fps: Float, rate: Float): Int = max(1, kotlin.math.ceil(fps / max(1e-6f, rate) - 1e-6f).toInt())
+
+    /** What a stride really gives: frames a second. */
+    fun strideRate(fps: Float, stride: Int): Float = fps / max(1, stride)
+
+    /** The stream (or a pass at [target] a second) at [stride] is reduced: its stride is larger than the target's, max(1, round(fps / target)). */
+    fun hybridReduced(fps: Float, stride: Int, target: Float = HYBRID_YUNET_RATE): Boolean =
+        stride > max(1, (fps / target).roundToInt())
+
+    /** Whether frame [idx] gets a YuNet stream run: every [ynEvery]-th, and every frame the fused pass runs on ([fusedEvery]). */
+    fun streamFrame(idx: Int, ynEvery: Int, fusedEvery: Int): Boolean = idx % max(1, ynEvery) == 0 || idx % max(1, fusedEvery) == 0
+
+    /**
+     * The YuNet stream's score on the tracker's scale: [HYBRID_YUNET_THRESHOLD] (0.3) maps to the tracker's
+     * cut (0.4), 1 stays 1, linearly between: a face YuNet is only just sure of is a detection the tracker
+     * takes (it ignores under 0.4), a sure one is strong evidence. As the benchmark that chose this mode.
+     */
+    fun hybridScore(s: Float): Float {
+        val cut = DEFAULT.cut
+        return (cut + (s - HYBRID_YUNET_THRESHOLD) * (1f - cut) / (1f - HYBRID_YUNET_THRESHOLD)).coerceIn(0f, 1f)
+    }
+
+    /** The stream's [raw] faces (scores from the threshold up) as the tracker's detections: [hybridScore] scores, no crop re-check. */
+    fun streamDets(raw: List<Det>): List<Det> = raw.map { Det(it.box, hybridScore(it.score)) }
+
+    /**
+     * A frame both streams ran on: the fused pass's faces [fused] (re-checked) and the stream's [yn]
+     * (already [streamDets]) as one list, NMS at the fusion's 0.4 (the highest score of a face wins,
+     * the fused pass's first on a tie). A face both found keeps the best crop re-check of the two,
+     * never losing that evidence to the stream's score. New objects: neither list is changed.
+     */
+    fun mergeStreams(fused: List<Det>, yn: List<Det>): List<Det> {
+        val keep = ArrayList<Det>()
+        for (d in (fused + yn).sortedByDescending { it.score }) {
+            val k = keep.firstOrNull { Geometry.iou(it.box, d.box) >= DetectConst.FUSE_NMS }
+            if (k == null) keep += Det(d.box, d.score, d.verify)
+            else if (d.verify > k.verify) k.verify = d.verify
         }
+        return keep
     }
 
     /**

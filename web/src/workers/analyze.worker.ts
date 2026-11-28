@@ -5,17 +5,20 @@ import { CPU_SIDE, FaceDetector, GPU_SIDE, LOW_SIDE, type DetectStats } from '..
 import { DetectGate, FrameRate, Pacer, follow, fullRate, leaveGpuForSpeed, needRate, pace, runSide, type Timing } from '../lib/pace'
 import { CoverageMeter, type Coverage } from '../lib/coverage'
 import { YunetWorker } from '../lib/yunet-worker'
+import { YunetStream } from '../lib/yunet-stream'
+import { StreamPace, StreamTimer, fusedRate, streamFrame, strideFor } from '../lib/hybrid'
+import { mergeStreams, streamDets } from '../lib/fusion'
 import { SELFIE_NO_GPU, StatsHistory, summary, type AnalysisStats, type StatsSnapshot } from '../lib/analysis-stats'
 import { DetectorPool } from '../lib/detector-pool'
 import { fallbackPoolSize, poolSize as wantedPool, wasmSimd, type DeviceDiag, type GpuDiag } from '../lib/devicediag'
 import { CutDetector } from '../lib/cuts'
 import { track } from '../lib/tracker'
 import { lowConfidenceTracks } from '../lib/lowconf'
-import { FAST_RATE, modeOf, quantize, selfieThreshold, thresholds, widen, type DetectMode } from '../lib/sensitivity'
+import { modeOf, quantize, selfieThreshold, thresholds, widen, type DetectMode } from '../lib/sensitivity'
 import { BLAZEFACE_MODEL, BlazeFaceDetector } from '../lib/blazeface-detector'
 import type { Det, Track } from '../lib/types'
 
-export type AnalyzeRequest = { file: File; sensitive: boolean; /** Fast detection (5 a second; [sensitive] wins). */ fast?: boolean; /** Selfie detection (BlazeFace on every frame; [sensitive] and [fast] win). */ selfie?: boolean; /** 0..1: more faces blurred, never fewer (lib/sensitivity.ts). */ sensitivity?: number; base: string; backend?: 'webgpu' | 'wasm'; /** How many CPU detectors to run side by side (default: by core count). */ workers?: number; /** The device's main pointer is touch (a phone or tablet, even when its browser asks for the desktop site): the pool is sized as for a phone. */ touch?: boolean; /** For tests on localhost only (the page's ?detect=yunet:0,side:640,rate:5): detection pinned to these settings, no pacing. A tune weaker than the default marks the video reduced, with the thresholds as they are. */ tune?: Tune }
+export type AnalyzeRequest = { file: File; sensitive: boolean; /** Fast detection (the hybrid: YuNet at full size 15 a second + the fused pass 2.5 a second; [sensitive] wins). */ fast?: boolean; /** Selfie detection (BlazeFace on every frame; [sensitive] and [fast] win). */ selfie?: boolean; /** 0..1: more faces blurred, never fewer (lib/sensitivity.ts). */ sensitivity?: number; base: string; backend?: 'webgpu' | 'wasm'; /** How many CPU detectors to run side by side (default: by core count). */ workers?: number; /** The device's main pointer is touch (a phone or tablet, even when its browser asks for the desktop site): the pool is sized as for a phone. */ touch?: boolean; /** For tests on localhost only (the page's ?detect=yunet:0,side:640,rate:5): detection pinned to these settings, no pacing. A tune weaker than the default marks the video reduced, with the thresholds as they are. */ tune?: Tune }
 export type AnalyzeMessage =
   | { type: 'ready'; backend: string; width: number; height: number; duration: number; fps: number }
   | { type: 'progress'; done: number; total: number; preview?: ImageBitmap; dets?: Det[]; faces: number; backend: string; stats: AnalysisStats }
@@ -23,7 +26,7 @@ export type AnalyzeMessage =
   | { type: 'error'; code: string; message: string }
   | { type: 'log'; message: string }
 
-export type Tune = { yunet?: boolean; side?: number; rate?: number; /** As if the device were too slow: the reduced mode from the start (the notice, the flag, the lower thresholds). */ reduced?: boolean }
+export type Tune = { yunet?: boolean; side?: number; rate?: number; /** Fast detection's YuNet stream pinned to this many a second (no pacing); under the target it is reduced. */ ynrate?: number; /** false: Fast detection without its YuNet stream, as Fast was before the hybrid (the fused pass at 5 a second): the baseline of the hybrid's test. */ stream?: boolean; /** As if the device were too slow: the reduced mode from the start (the notice, the flag, the lower thresholds). */ reduced?: boolean }
 
 /** The measures for a log line: "D 15.0/s (window min 14.6, need 12.0, 30 windows, 0 short), G 2 frames 0.083 s, cuts 3 (0 missed), S 960 px, YuNet on". */
 const coverageText = (c: Coverage, side: number, yunet: boolean) =>
@@ -89,6 +92,8 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   const cpuOnly = backend === 'wasm' || !gpu || !(await gpu.requestAdapter().catch(() => null))
   // YuNet's bytes (null: it couldn't be had, and detection says so; or a test's tune turned it off).
   const yunet = tune?.yunet === false ? null : await fetch(base + 'models/yunet.onnx').then(async (r) => (r.ok ? new Uint8Array(await r.arrayBuffer()) : null)).catch(() => null)
+  // Fast detection's stream: YuNet at the frame's full size (the same weights, input left open: models/yunet_full.onnx).
+  const yunetFull = fast && tune?.yunet !== false && tune?.stream !== false ? await fetch(base + 'models/yunet_full.onnx').then(async (r) => (r.ok ? new Uint8Array(await r.arrayBuffer()) : null)).catch(() => null) : null
   // If the workers can't start (memory, a module that won't load), one detector here, as before.
   let pool: DetectorPool | null = null
   const fp32 = async () => new Uint8Array(await (await fetch(base + 'models/retinaface_fp32.onnx')).arrayBuffer())
@@ -170,12 +175,15 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   const backendNow = () => detector?.backend ?? 'wasm'
   // Why detection isn't on the GPU, for the stats panel.
   const noGpu = () => detector?.fellBack ?? leftGpu ?? (backend === 'wasm' ? 'forced with ?backend=wasm' : !gpu ? 'no WebGPU in this browser' : 'no WebGPU adapter')
-  log(`detector ${backendNow()} ${precision}${pool ? ' x' + pool.size : ''}${ynWorker ? ', YuNet in a worker' : ''} ${(performance.now() - t0).toFixed(0)} ms`)
+  // Fast detection's YuNet stream, in a worker of its own (else here). None: Fast goes back to its old 5 a second and says reduced.
+  let stream: YunetStream | null = yunetFull ? await YunetStream.create(yunetFull) : null
+  log(`detector ${backendNow()} ${precision}${pool ? ' x' + pool.size : ''}${ynWorker ? ', YuNet in a worker' : ''}${stream ? ', YuNet stream' : ''} ${(performance.now() - t0).toFixed(0)} ms`)
   post({ type: 'ready', backend: backendNow(), width, height, duration, fps: nominalFps })
 
   // Frames are decoded at the detector's starting size (it may lower it later): the app's 1280 px
   // on the GPU, 960 px on the CPU.
-  const startSide = tune?.side ?? (fast && detector?.backend === 'wasm' ? CPU_SIDE : detector?.side) ?? (cpuOnly || pool ? CPU_SIDE : GPU_SIDE)
+  // Fast detection: the frames' full size is the app's 1280 px (the YuNet stream runs on them as they are; the fused pass shrinks them to its own side).
+  const startSide = tune?.side ?? (fast ? GPU_SIDE : detector?.side) ?? (cpuOnly || pool ? CPU_SIDE : GPU_SIDE)
   const side = Math.min(Math.max(width, height), startSide)
   const s = side / Math.max(width, height)
   const iw = Math.max(32, Math.round(width * s / 32) * 32)
@@ -190,8 +198,10 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   // face. Also when the frames really detected fall short (lib/coverage.ts), whatever the rate.
   // In wide detection the full rate is the frame rate measured as the frames come (the nominal one
   // can be far off, either way): every frame, or the pace's rate under it (see follow()).
-  // Fast detection: 5 a second, never fewer (the pace's floor is the full rate then).
-  let maxRate = sensitive ? nominalFps : fast ? FAST_RATE : fullRate(nominalFps)
+  // Fast detection: the fused pass at 2.5 a second beside the YuNet stream (15 a second, on every n-th frame), never fewer (the pace's floor is the full rate
+  // then); without the stream, the old 5 a second.
+  const fusedNow = () => fusedRate(!!stream && !stream.dead)
+  let maxRate = sensitive ? nominalFps : fast ? fusedNow() : fullRate(nominalFps)
   let rate = tune?.rate ? Math.min(maxRate, tune.rate) : maxRate
   const frameRate = new FrameRate(nominalFps)
   let all = sensitive && !tune?.rate
@@ -217,7 +227,16 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
     yunetOn = false
     reduce('no YuNet')
   }
+  if (fast && !stream) {
+    yunetOn = false
+    reduce('no YuNet stream')
+  }
   if (tune?.reduced) reduce('forced for a test')
+  // The YuNet stream's stride: a whole number of frames (see lib/hybrid.ts), judged against the target's; a test's pin only ever weaker.
+  const streamPace = new StreamPace(nominalFps)
+  const streamTimer = new StreamTimer()
+  if (tune?.ynrate) streamPace.stride = strideFor(nominalFps, tune.ynrate)
+  if (stream && streamPace.reduced) reduce('a weaker tune')
   // A pinned tune weaker than the default is a reduced detection like any other (a size that changes nothing for this video isn't).
   const long = Math.max(width, height)
   if (tune && (Math.min(long, tune.side ?? startSide) < Math.min(long, cpuOnly || pool ? CPU_SIDE : GPU_SIDE) || (tune.rate ?? maxRate) < Math.min(maxRate, nominalFps))) reduce('a weaker tune')
@@ -236,7 +255,7 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   // frame develop's gate (at most 15 a second, or the nominal rate when sensitive) would have taken
   // at that rate; a cut's frame always; every frame in wide detection at its full rate. What that
   // really covered is measured as it goes.
-  // Fast detection has no old gate to keep (no detection before it ran at 5 a second): the schedule alone.
+  // Fast detection has no old gate to keep (the fused pass is new at this rate): the schedule alone.
   const gate = new DetectGate(fast ? undefined : sensitive ? nominalFps : 15)
   const meter = new CoverageMeter({ needAt: (f) => needRate(f, sensitive, maxRate, fast) })
   let cover: Coverage = meter.result()
@@ -245,6 +264,39 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   const ranSide = () => (Number.isFinite(minSide) ? minSide : runSide(fineSide, frameSide))
   let found = 0
   let decodeWait = 0, detectMs = 0, cutMs = 0, poolWait = 0
+  // Fast detection: a frame both streams ran on gets the two merged (lib/fusion.ts mergeStreams) when the later one answers; any order.
+  const both = new Set<number>()
+  const pendingFused = new Map<number, Det[]>()
+  const pendingStream = new Map<number, Det[]>()
+  const fusedDone = (i: number, got: Det[]) => {
+    const y = pendingStream.get(i)
+    if (!both.has(i)) dets.set(i, got)
+    else if (y) { dets.set(i, mergeStreams(got, y)); pendingStream.delete(i); both.delete(i) }
+    else pendingFused.set(i, got)
+  }
+  // The stream's answer for frame [i]: scored for the tracker, alone on a frame only it ran on. Null: YuNet couldn't run (reduced at once; a dead stream sends the fused pass back to its old rate).
+  let streamDeadSeen = false
+  const streamDone = (i: number, raw: Det[] | null, ms: number, failed: boolean) => {
+    if (failed) reduce('YuNet stream failed')
+    if (stream?.dead && !streamDeadSeen) {
+      streamDeadSeen = true
+      yunetOn = false
+      maxRate = fusedNow()
+      rate = Math.max(rate, maxRate)
+      reduce('YuNet stream lost')
+    }
+    if (raw) {
+      const m = streamTimer.add(ms)
+      if (m !== null && !tune?.ynrate) streamPace.step(m, 1)
+      if (streamPace.reduced) reduce(`YuNet stream ${ms.toFixed(0)} ms a run: every ${streamPace.stride} frames`)
+    }
+    const mapped = raw ? streamDets(raw) : []
+    if (raw && mapped.length) lastDets = mapped
+    const f = pendingFused.get(i)
+    if (!both.has(i)) dets.set(i, mapped)
+    else if (f) { dets.set(i, mergeStreams(f, mapped)); pendingFused.delete(i); both.delete(i) }
+    else pendingStream.set(i, mapped)
+  }
   // Where a detection's result goes (in the pool, in any order), and the pace follows from it.
   const recordDets = (i: number, got: Det[], tm: Timing, yunetOk = true, extra: Det[] = []) => {
     const ms = tm.ms
@@ -255,7 +307,7 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
     }
     lastDets = got
     detectMs += ms
-    dets.set(i, got)
+    fusedDone(i, got)
     if (extra.length > 0) extraDets.set(i, extra)
     found = Math.max(found, got.filter((d) => d.score >= 0.6).length)
     // After the first (warm-up) detections, every 4 detections: the pace that keeps analysis
@@ -274,7 +326,7 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
       const { recentMs: recent, rfMs } = w
       const gpuNow = backendNow() === 'webgpu'
       const startNow = gpuNow || leftSpeed || detector?.leftForSpeed ? GPU_SIDE : fast ? LOW_SIDE : CPU_SIDE
-      const p = pace({ ...w, workers: pool?.size ?? 1, maxRate, side: fineSide, startSide: startNow, rate, gpu: gpuNow, frameSide, frameRate: frameRate.fps, nominal: nominalFps, sizeRate: fast ? FAST_RATE : undefined })
+      const p = pace({ ...w, workers: pool?.size ?? 1, maxRate, side: fineSide, startSide: startNow, rate, gpu: gpuNow, frameSide, frameRate: frameRate.fps, nominal: nominalFps, sizeRate: fast ? fusedNow() : undefined })
       rate = p.rate
       if (p.side !== fineSide) {
         // Fast detection on the CPU stays at its 640 (no step up to 960 that fastCpuSide takes back at once).
@@ -295,7 +347,7 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
     speedDecided = true
     const { w, side, rate: r } = speedWin
     speedWin = null
-    const paceIn = { ...w, workers: 1, maxRate, side, startSide: GPU_SIDE, rate: r, gpu: true, frameSide, frameRate: frameRate.fps, nominal: nominalFps, sizeRate: fast ? FAST_RATE : undefined }
+    const paceIn = { ...w, workers: 1, maxRate, side, startSide: GPU_SIDE, rate: r, gpu: true, frameSide, frameRate: frameRate.fps, nominal: nominalFps, sizeRate: fast ? fusedNow() : undefined }
     let vs = { ...d.speed, lanes: fallbackPool }
     if (!leaveGpuForSpeed(paceIn, vs)) return
     // The workers start before the GPU is left for them; if they can't, the CPU is one detector (YuNet overlapping) or the GPU stays.
@@ -356,11 +408,17 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
     cutMs += performance.now() - tc
     if (cut) cutList.push(i)
     frameRate.add(wc.timestamp)
+    streamPace.setFps(frameRate.fps)
     if (sensitive) ({ maxRate, rate, all } = follow(frameRate.fps, maxRate, rate, !!tune?.rate))
     const take = gate.take(wc.timestamp, rate, cut, all)
     meter.frame(wc.timestamp, cut, take, rate)
     cover = meter.result()
     if (cover.short && !reduced) reduce(measuredText(cover))
+    // Fast detection: the YuNet stream on every n-th frame (n whole frames) and on every frame the fused pass runs on; it starts before the fused pass, so the two overlap.
+    if (stream && !stream.dead && streamFrame(i, streamPace.stride, take)) {
+      if (take) both.add(i)
+      await stream.submit(canvas, (raw, ms, failed) => streamDone(i, raw, ms, failed))
+    }
     if (take) {
       minSide = Math.min(minSide, runSide(pool ? fineSide : detector!.side, frameSide))
       if (pool) {
@@ -389,11 +447,16 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   }
   try {
     if (pool) await pool.drain()
+    await stream?.drain()
   } finally {
+    stream?.close()
     pool?.close()
     ;(spare as DetectorPool | null)?.close()
     ;(ynWorker as YunetWorker | null)?.close()
   }
+  // A frame whose other half never came (the stream lost): its own half counts.
+  for (const [i, f] of pendingFused) dets.set(i, f)
+  for (const [i, y] of pendingStream) dets.set(i, y)
   cover = meter.result(true)
   if (cover.short && !reduced) reduce(measuredText(cover))
   log(`frames ${times.length}, detections ${spent.length}, detect avg ${(detectMs / Math.max(1, spent.length)).toFixed(0)} ms, decode wait ${decodeWait.toFixed(0)} ms, side ${fineSide}, rate ${rate.toFixed(1)}, reduced ${reduced}`)
@@ -418,6 +481,8 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
       return track(n, all, cutList, fps, height / width, sensitive, thr)
     })
   }
+  // Fast detection's YuNet stream (a counter above 0 means YuNet really ran at the frame's full size): its runs, the faces in them, its stride, its size.
+  if (fast) log(`stream runs ${stream?.runs ?? 0}, faces ${stream?.faces ?? 0}, stride ${streamPace.stride} of ${nominalFps.toFixed(1)} fps, size ${iw}x${ih}`)
   // The result, and what detection really covered: D (detections a second within shots, and the
   // fewest in a 2 s window against the need), G (the longest gap within a shot), S (the smallest
   // fine pass that ran, YuNet).

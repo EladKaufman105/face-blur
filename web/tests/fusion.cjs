@@ -865,7 +865,8 @@ if (!L.isLowConfidence({ fast: true }) || L.isLowConfidence({ fast: false })) fa
   if (L.lowConfidenceTracks([tr], new Map([[0, [det(0.5, 0.5, 0.1, 0.1, 0.5, 0.95)]]])) !== 0) fail('a re-check from 0.4 no longer counts')
 }
 
-// ---- fast detection: 5 a second, never fewer; judged against 5, so a device that keeps up is never 'reduced'
+// ---- the old fast detection (the fused pass alone) at 5 a second, never fewer; judged against 5, so a device that keeps up is never 'reduced'.
+// Fast is now the hybrid (tests/hybrid.cjs); this is what it goes back to if its YuNet stream is lost (lib/hybrid.ts fusedRate(false)).
 {
   if (S.FAST_RATE !== 5 || S.modeOf(false, true) !== 'fast' || S.modeOf(true, true) !== 'extended' || S.modeOf(false) !== 'normal') fail('modes')
   for (const fps of [8, 10, 12, 15, 20, 23.976, 24, 25, 29.97, 30, 48, 50, 59.94, 60, 120]) {

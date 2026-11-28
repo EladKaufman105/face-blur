@@ -431,7 +431,7 @@ private fun ProgressPill(text: String, progress: Float?, onStop: () -> Unit) {
 private fun FastPill() {
     Surface(shape = RoundedCornerShape(Radius.Panel), color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.95f), modifier = Modifier.testTag(Tags.FAST_NOTICE)) {
         Text(
-            t("זיהוי מהיר: פנים קטנות או רחוקות עלולות להתפספס לרגע. כדאי לצפות בתוצאה."),
+            t("זיהוי מהיר: עלול לטשטש גם דברים שאינם פנים. בקהל כדאי לבדוק בעורך."),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onTertiaryContainer,
             textAlign = TextAlign.Center,

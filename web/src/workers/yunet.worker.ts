@@ -1,19 +1,21 @@
 // YuNet in a worker of its own (see lib/yunet-worker.ts).
-import { Yunet } from '../lib/yunet'
+import { Yunet, YunetFull } from '../lib/yunet'
 import type { YunetReply, YunetRequest } from '../lib/yunet-worker'
 
 const post = (m: YunetReply) => (self as unknown as Worker).postMessage(m)
-let yunet: Yunet | null = null
+let yunet: Yunet | YunetFull | null = null
 
 self.onmessage = async (e: MessageEvent<YunetRequest>) => {
   const m = e.data
   try {
     if (m.type === 'init') {
-      yunet = await Yunet.create(m.model)
+      yunet = m.full ? await YunetFull.create(m.model) : await Yunet.create(m.model)
       post({ type: 'ready' })
     } else if (yunet) {
       try {
-        post({ type: 'dets', id: m.id, dets: await yunet.detect(m.frame, m.threshold) })
+        const t = performance.now()
+        const dets = await yunet.detect(m.frame, m.threshold)
+        post({ type: 'dets', id: m.id, dets, ms: performance.now() - t })
       } finally {
         m.frame.close()
       }

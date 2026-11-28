@@ -5,6 +5,21 @@ import * as ort from 'onnxruntime-web/webgpu'
 import type { Det } from './types'
 import { YUNET_SIDE, decodeYunet } from './fusion'
 
+/** The model's outputs as decodeYunet reads them. */
+const levels = (r: Record<string, ort.Tensor>) => {
+  const get = (k: string) => r[k].data as Float32Array
+  return { cls: [get('cls_8'), get('cls_16'), get('cls_32')], obj: [get('obj_8'), get('obj_16'), get('obj_32')], bbox: [get('bbox_8'), get('bbox_16'), get('bbox_32')] }
+}
+
+/** The model's BGR input, 0..255 as they are (no mean), from [px]'s RGBA, [n] pixels, planar. */
+function fillBgr(input: Float32Array, px: Uint8ClampedArray, n: number) {
+  for (let i = 0, j = 0; i < n; i++, j += 4) {
+    input[i] = px[j + 2]
+    input[n + i] = px[j + 1]
+    input[2 * n + i] = px[j]
+  }
+}
+
 export class Yunet {
   private canvas = new OffscreenCanvas(YUNET_SIDE, YUNET_SIDE)
   private input = new Float32Array(3 * YUNET_SIDE * YUNET_SIDE)
@@ -31,17 +46,54 @@ export class Yunet {
     const px = ctx.getImageData(0, 0, S, S).data
     const n = S * S
     const input = this.input
-    // BGR, 0..255 as they are (no mean).
-    for (let i = 0, j = 0; i < n; i++, j += 4) {
-      input[i] = px[j + 2]
-      input[n + i] = px[j + 1]
-      input[2 * n + i] = px[j]
-    }
+    fillBgr(input, px, n)
     const t = new ort.Tensor('float32', input, [1, 3, S, S])
     try {
-      const r = await this.session.run({ input: t })
-      const get = (k: string) => r[k].data as Float32Array
-      return decodeYunet({ cls: [get('cls_8'), get('cls_16'), get('cls_32')], obj: [get('obj_8'), get('obj_16'), get('obj_32')], bbox: [get('bbox_8'), get('bbox_16'), get('bbox_32')] }, w, h, threshold)
+      return decodeYunet(levels(await this.session.run({ input: t })), w, h, threshold)
+    } finally {
+      t.dispose()
+    }
+  }
+
+  release() {
+    this.session.release().catch(() => {})
+  }
+}
+
+/**
+ * YuNet at the frame's full size (Fast detection's stream): the same model and weights as [Yunet], with the input's height and width
+ * left open (scripts/yunet_dynamic.py makes yunet_full.onnx from the app's file; OpenCV's FaceDetectorYN relies on the same freedom
+ * with setInputSize). The frame is drawn as it is in the top left corner of an input padded to a multiple of 32 with black, as
+ * FaceDetectorYN pads it, and nothing is scaled: a face the frame has at 20 px is 20 px to the model. Measured against OpenCV on
+ * test frames: the same faces (docs/web-detection.md).
+ */
+export class YunetFull {
+  private canvas: OffscreenCanvas | null = null
+
+  private constructor(private session: ort.InferenceSession) {}
+
+  static async create(model: Uint8Array): Promise<YunetFull> {
+    ort.env.wasm.numThreads = 1
+    ort.env.logLevel = 'error'
+    return new YunetFull(await ort.InferenceSession.create(model, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' }))
+  }
+
+  /** Its faces on [frame] at its own size, as fractions of the frame; scores from [threshold]. Throws if the model fails to run. */
+  async detect(frame: OffscreenCanvas | ImageBitmap, threshold: number): Promise<Det[]> {
+    const w = frame.width, h = frame.height
+    const pw = Math.max(32, Math.ceil(w / 32) * 32), ph = Math.max(32, Math.ceil(h / 32) * 32)
+    if (!this.canvas || this.canvas.width !== pw || this.canvas.height !== ph) this.canvas = new OffscreenCanvas(pw, ph)
+    const ctx = this.canvas.getContext('2d', { willReadFrequently: true })!
+    ctx.fillStyle = '#000'
+    ctx.fillRect(0, 0, pw, ph)
+    ctx.imageSmoothingEnabled = false
+    ctx.drawImage(frame, 0, 0, w, h)
+    const px = ctx.getImageData(0, 0, pw, ph).data
+    const input = new Float32Array(3 * pw * ph)
+    fillBgr(input, px, pw * ph)
+    const t = new ort.Tensor('float32', input, [1, 3, ph, pw])
+    try {
+      return decodeYunet(levels(await this.session.run({ input: t })), w, h, threshold, pw, ph)
     } finally {
       t.dispose()
     }

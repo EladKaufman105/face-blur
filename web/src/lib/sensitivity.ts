@@ -2,8 +2,9 @@
 // browser): web/tests/fusion.cjs imports it.
 //
 // Modes: normal (the default, about 15 detections a second), extended ("sensitive": every frame,
-// weaker evidence), fast (the same detector at 5 a second, never fewer; it may briefly miss
-// small or distant faces, or faces at the frame's edge, and says so) and selfie (a talking head:
+// weaker evidence), fast (the hybrid: YuNet at full size 15 a second plus the fused detector 2.5 a
+// second; it misses fewer faces than before but may blur things that are not faces, and says so)
+// and selfie (a talking head:
 // MediaPipe's BlazeFace on every frame, lib/blazeface.ts, no other detector; it finds one close
 // face very well and misses most faces under about 48 px, and says so).
 //

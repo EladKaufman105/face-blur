@@ -60,7 +60,7 @@ object OpenCv {
  */
 class FaceAnalyzer private constructor(
     context: Context,
-    /** Normal, extended (every frame, weaker evidence), fast (5 a second) or selfie (BlazeFace on every frame): see [DetectMode]. */
+    /** Normal, extended (every frame, weaker evidence), fast (the hybrid: YuNet at full size 15 a second + the fused pass 2.5 a second) or selfie (BlazeFace on every frame): see [DetectMode]. */
     private val mode: DetectMode,
     private val fps: Float,
     /** 0..1: above 0, lower thresholds add faces, never take any away (see [DetectTuning]). */
@@ -171,12 +171,18 @@ class FaceAnalyzer private constructor(
     private var frameMsTotal = 0L
     private var waitMsTotal = 0L
 
-    // Detection ~15 times per second of video (every frame in sensitive mode, 5 a second in fast
-    // mode); camera motion and cut detection run on every frame. On a slow phone or tablet (where
-    // the frames wait for the detectors) fewer, down to ~8 per second (fast mode stays at 5), and
-    // the crop check only for uncertain faces: the tracker fills the frames between.
+    // Detection ~15 times per second of video (every frame in sensitive mode); camera motion and cut
+    // detection run on every frame. On a slow phone or tablet (where the frames wait for the
+    // detectors) fewer, down to ~8 per second, and the crop check only for uncertain faces: the
+    // tracker fills the frames between.
+    // Fast mode (the hybrid): the frames that get a detection are the YuNet stream's, every
+    // ynCadence-th (15 a second at the frame's full size), and the fused pass runs on every
+    // fusedCadence-th of them too (2.5 a second); the stream never gets fewer frames and its size
+    // never drops (no device is allowed to lower it silently: the frames just wait).
     private val baseEvery = DetectTuning.cadence(mode, fps).first
     private val maxEvery = DetectTuning.cadence(mode, fps).second
+    private val hybrid = mode == DetectMode.FAST
+    private val fusedEvery = if (hybrid) DetectTuning.fusedCadence(fps) else baseEvery
     /** Where the CPU's fine pass starts: fast mode at 640 px (on a trusted GPU it's at the frame's size anyway). */
     private val startCpuSide = if (mode == DetectMode.FAST) LOW_SIDE else RetinaFaceDetector.CPU_FINE_SIDE
 
@@ -293,7 +299,10 @@ class FaceAnalyzer private constructor(
 
     /** Whether the next frame is one to detect faces on (so it's needed at full size). */
     @Synchronized
-    fun wantsFull(): Boolean = times.size % detectEvery == 0
+    fun wantsFull(): Boolean = detects(times.size)
+
+    /** Whether frame [idx] gets a detection: every [detectEvery]-th; in fast mode also the fused pass's frames. */
+    private fun detects(idx: Int): Boolean = if (hybrid) DetectTuning.streamFrame(idx, detectEvery, fusedEvery) else idx % detectEvery == 0
 
     /**
      * @param full the frame is at [maxSide] (for detection); else at [motionSize] (motion only).
@@ -340,7 +349,7 @@ class FaceAnalyzer private constructor(
         motion[2 * idx + 1] = m[1]
 
         var waited = 0L
-        if (full && idx % detectEvery == 0) {
+        if (full && detects(idx)) {
             failure.get()?.let { throw it }
             // The worker gets its own copy (native, once); the frame's buffer is reused.
             val frame = Mat()
@@ -362,7 +371,8 @@ class FaceAnalyzer private constructor(
             val known = followedBoxes()
             // On a GPU, every other detection may leave out the coarse pass (it's the CPU's
             // biggest cost there) unless a big face is in view.
-            val maySkipCoarse = g != null && g.active && !bigFace && (idx / detectEvery) % 2 == 1
+            val fusedFrame = !hybrid || idx % fusedEvery == 0
+            val maySkipCoarse = g != null && g.active && !bigFace && (idx / (if (hybrid) fusedEvery else detectEvery)) % 2 == 1
             pool.execute {
                 try {
                     if (gen == generation && selfie) {
@@ -377,16 +387,30 @@ class FaceAnalyzer private constructor(
                             dets[idx] = r.faces
                             lastDets = r.faces
                         }
+                    } else if (gen == generation && !fusedFrame) {
+                        // Fast mode, a frame only the YuNet stream runs on: YuNet at the frame's full size, no re-check.
+                        val d0 = SystemClock.elapsedRealtime()
+                        val det = detector()
+                        val r = det.detectStream(frame)
+                        detectMsTotal.addAndGet(SystemClock.elapsedRealtime() - d0)
+                        detections.incrementAndGet()
+                        yunetUsTotal.addAndGet(det.lastStreamUs)
+                        if (gen == generation) {
+                            dets[idx] = r
+                            lastDets = r
+                        }
                     } else if (gen == generation) {
                         val d0 = SystemClock.elapsedRealtime()
                         val det = detector()
-                        val found = det.detect(frame, lite, known, cpuSide, maySkipCoarse, sensitivity)
+                        val fused = det.detect(frame, lite, known, cpuSide, maySkipCoarse, sensitivity)
+                        // Fast mode: the YuNet stream runs on this frame too; the two merge (NMS 0.4, the fused pass's re-check kept).
+                        val found = if (hybrid) DetectTuning.mergeStreams(fused, det.detectStream(frame)) else fused
                         detectMsTotal.addAndGet(SystemClock.elapsedRealtime() - d0)
                         detections.incrementAndGet()
                         fineUsTotal.addAndGet(det.lastFineUs)
                         coarseUsTotal.addAndGet(det.lastCoarseUs)
                         gpuCallUsTotal.addAndGet(det.lastGpuCallUs)
-                        yunetUsTotal.addAndGet(det.lastYunetUs)
+                        yunetUsTotal.addAndGet(det.lastYunetUs + if (hybrid) det.lastStreamUs else 0L)
                         cropUsTotal.addAndGet(det.lastCropUs)
                         cropsTotal.addAndGet(det.lastCrops)
                         extraUsWindow.addAndGet(det.lastExtraUs)
@@ -394,8 +418,8 @@ class FaceAnalyzer private constructor(
                             if (det.lastExtras.isNotEmpty()) extraDets[idx] = det.lastExtras
                             dets[idx] = found
                             lastDets = found
-                            bigFace = found.any { RetinaFaceDetector.isBig(it.box, frame.cols(), frame.rows()) }
-                            follow(idx, found)
+                            bigFace = fused.any { RetinaFaceDetector.isBig(it.box, frame.cols(), frame.rows()) }
+                            follow(idx, fused)
                         }
                     }
                 } catch (t: Throwable) {
@@ -448,7 +472,7 @@ class FaceAnalyzer private constructor(
      * Every 1.5 s or so: if the frames spent over a third of the time waiting for a free
      * detector, detection is what holds the analysis back, so it gets lighter: on the CPU, the
      * fine pass at 640 px first (about half the work); then less often (down to [DetectTuning.MIN_RATE];
-     * fast mode stays at its 5 a second and only gets lighter).
+     * fast mode's stream stays at its rate and only gets lighter checks).
      * Lighter also means crops only for uncertain faces and no YuNet.
      */
     private fun adapt(idx: Int) {
@@ -487,7 +511,7 @@ class FaceAnalyzer private constructor(
             }
             PaceStep.SIDE -> android.util.Log.i("ONIT", "face detection slower than the video: $LOW_SIDE px, lite")
             PaceStep.RATE -> android.util.Log.i("ONIT", "face detection slower than the video: every ${next.every} frames, lite")
-            // Fast mode never goes under 5 a second: lighter checks only.
+            // Fast mode's stream never gets fewer frames: lighter checks only.
             PaceStep.LITE -> android.util.Log.i("ONIT", "fast face detection slower than the video: lite")
             // Detection keeps up easily now (the GPU's check is over, say): back toward the usual pace.
             PaceStep.RELAX, PaceStep.NONE -> Unit

@@ -26,6 +26,12 @@ if (!existsSync(model) || statSync(model).mtimeMs < statSync(src).mtimeMs || !ex
   const out = join(pub, 'models', 'yunet.onnx')
   if (!existsSync(out) || statSync(out).mtimeMs < statSync(yunet).mtimeMs) copy(yunet, out)
 }
+// The same YuNet with its input's height and width left open (scripts/yunet_dynamic.py), Fast detection's stream at the frame's full size: weights and nodes untouched, so the same detector as the app's, at any frame size.
+{
+  const yunet = join(models, 'face_detection_yunet_2023mar.onnx')
+  const out = join(pub, 'models', 'yunet_full.onnx')
+  if (!existsSync(out) || statSync(out).mtimeMs < statSync(yunet).mtimeMs) execFileSync('python3', [join(web, 'scripts', 'yunet_dynamic.py'), yunet, out], { stdio: 'inherit' })
+}
 // BlazeFace full range (MediaPipe, Apache-2.0), selfie mode's detector, converted from MediaPipe's TFLite model to ONNX (scripts/blazeface_to_onnx.py; float32, 2 MB).
 {
   const blaze = join(models, 'blazeface_full_range.onnx')

@@ -244,7 +244,7 @@ Each task is one PR into `develop` that follows CLAUDE.md and passes the gates i
   - `DEFAULT` and `MOST` thresholds; the pool 0.20 / 0.25 / 0.45; `MAX_EXTRA_CHECKS` 12; `SAME_FACE_IOU` 0.3.
   - Fusion: IoU 0.3, weight 0.8, YuNet-only 0.6 at ×0.85, NMS 0.4.
   - `RF_THRESHOLD` 0.35, `YUNET_THRESHOLD` 0.4, `CLEAR` 0.8.
-  - Sides 1280 / 960 / 640 / 480 / 192; rates 15 / 8 / 5 (×0.98).
+  - Sides 1280 / 960 / 640 / 480 / 192; rates 15 / 8 / 5 (the old Fast), and the hybrid Fast's: YuNet stream 15 a second at threshold 0.3, fused pass 2.5 a second.
   - The 11 `OfflineTracker` constants, and `CutDetector` 25 / 0.75 / 45.
 - Constants that exist only on the web (`OLD`, `BUDGET_MS`, `APP_SHARE`, the reduced thresholds) stay in `pace.ts` and `fusion.ts`.
 - `copy-assets.mjs` takes the speaker model's URL and SHA-256 from `model-registry.json`, and verifies it.

@@ -84,7 +84,7 @@ class Settings(
     val padding: Float,
     /** Extended detection. */
     val sensitive: Boolean,
-    /** Fast detection (5 a second); extended wins if both are set. */
+    /** Fast detection (the hybrid: YuNet at full size + the fused pass); extended wins if both are set. */
     fast: Boolean = false,
     /** 0..1: more faces blurred, never fewer (see [com.elad.faceblur.analysis.DetectTuning]). */
     sensitivity: Float = 0f,

@@ -156,7 +156,7 @@ export function Ready({ file, detect, onDetect, onBlur, onBlurAndSave, onReplace
             <span class={'chevron' + (open ? ' up' : '')} aria-hidden="true">⌄</span>
           </button>
           {/* Fast detection's warning stays in view with the settings folded (open, it is under the choice). */}
-          {!open && detect.mode === 'fast' && <p class="small fast-warning fast-warning-folded" role="note">{t('זיהוי מהיר בודק פחות פריימים, ולכן מהיר יותר. הוא עלול לפספס לרגע פנים קטנות, רחוקות או בקצה המסך. כדאי לצפות בתוצאה לפני שמשתפים.')}</p>}
+          {!open && detect.mode === 'fast' && <p class="small fast-warning fast-warning-folded" role="note">{t('זיהוי מהיר מפספס פחות פנים מבעבר, אבל עלול לטשטש גם כמה דברים שאינם פנים. בקהל כדאי לבדוק את התוצאה בעורך לפני ששומרים או משתפים.')}</p>}
           {!open && detect.mode === 'selfie' && <p class="small fast-warning fast-warning-folded selfie-warning selfie-warning-folded" role="note">{t('מצב סלפי מהיר מאוד, אבל מיועד לאדם אחד קרוב למצלמה. פנים קטנות או רחוקות ברקע עלולות לא להיטשטש. צפו בתוצאה לפני שמשתפים.')}</p>}
           {open && (
             <div class="fold-body">
