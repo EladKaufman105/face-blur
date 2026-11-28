@@ -1,6 +1,7 @@
 // Fast detection and the sensitivity, in the browser:
 //  - the ready screen: four modes, selfie's the last (fast's warning shows when it is picked), the sensitivity slider and the summary line;
-//  - a fast run measured near 5 detections a second (not reduced), its notice kept in the editor (Hebrew; English on a
+//  - a fast run (the hybrid: the fused pass measured near 2.5 detections a second, YuNet's stream running; reduced only with its notice, as on a CPU-only
+//    machine whose full-size YuNet can't hold 15 a second), its notice kept in the editor (Hebrew; English on a
 //    phone as a pill over the video), and "blur and save straight" stopping at the check screen;
 //  - a higher sensitivity on a clip with distant faces (classroom, detection pinned at 320 px: many borderline faces): extra
 //    detections found, no fewer face tracks than the default.
@@ -9,8 +10,8 @@ const { chromium } = require('playwright')
 require('./langpatch.cjs')
 const fs = require('fs')
 const [, , url, video, crowd, out] = process.argv
-const WARN_HE = 'זיהוי מהיר בודק פחות פריימים, ולכן מהיר יותר. הוא עלול לפספס לרגע פנים קטנות, רחוקות או בקצה המסך. כדאי לצפות בתוצאה לפני שמשתפים.'
-const PILL_EN = 'Fast detection: small or distant faces may be missed for a moment. Watch the result.'
+const WARN_HE = 'זיהוי מהיר מפספס פחות פנים מבעבר, אבל עלול לטשטש גם כמה דברים שאינם פנים. בקהל כדאי לבדוק את התוצאה בעורך לפני ששומרים או משתפים.'
+const PILL_EN = "Fast detection: it may blur things that aren't faces. In a crowd, check in the editor."
 
 ;(async () => {
   fs.mkdirSync(out, { recursive: true })
@@ -21,9 +22,11 @@ const PILL_EN = 'Fast detection: small or distant faces may be missed for a mome
     const page = async (locale, phone) => {
       const p = await (await b.newContext(phone ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale } : { viewport: { width: 1366, height: 860 }, locale })).newPage()
       p.results = []
+      p.streams = []
       p.on('console', (m) => {
         logs.push(`[${m.type()}] ${m.text()}`)
         if (m.text().startsWith('ONIT analyze: result ')) p.results.push(m.text())
+        if (m.text().startsWith('ONIT analyze: stream runs ')) p.streams.push(m.text())
       })
       p.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`))
       await p.goto(url)
@@ -42,12 +45,14 @@ const PILL_EN = 'Fast detection: small or distant faces may be missed for a mome
         r.dispatchEvent(new Event('input', { bubbles: true }))
       }, sens)
     }
-    /** The analysis's result line: mode, sensitivity, tracks, reduced and D (detections a second). */
+    /** The analysis's result line: mode, sensitivity, tracks, reduced, the YuNet stream's runs and D (detections a second of the fused pass). */
     const result = async (p) => {
       await p.waitForFunction(() => true)
       const line = p.results[p.results.length - 1] ?? fail('no result line')
       const m = /tracks (\d+), reduced (\w+), .*; D ([\d.]+)\/s.*; mode (\w+), sensitivity ([\d.]+), extra (\d+)$/.exec(line) ?? fail('result line: ' + line)
-      return { tracks: Number(m[1]), reduced: m[2] === 'true', rate: Number(m[3]), mode: m[4], sensitivity: Number(m[5]), extra: Number(m[6]), line }
+      // Fast: the YuNet stream's own line (runs, faces, stride), logged just before the result.
+      const sm = /stream runs (\d+), faces (\d+), stride (\d+) of ([\d.]+) fps/.exec(p.streams[p.streams.length - 1] ?? '')
+      return { tracks: Number(m[1]), reduced: m[2] === 'true', streamRuns: sm ? Number(sm[1]) : 0, stride: sm ? Number(sm[3]) : 0, fps: sm ? Number(sm[4]) : 0, rate: Number(m[3]), mode: m[4], sensitivity: Number(m[5]), extra: Number(m[6]), line }
     }
 
     // ---- the ready screen (Hebrew): the modes, fast's warning, the slider and the summary
@@ -71,18 +76,22 @@ const PILL_EN = 'Fast detection: small or distant faces may be missed for a mome
     await p.click('.blur-settings')
     console.log('ready screen:', ui.summary)
 
-    // ---- a fast run: about 5 detections a second, not reduced; the notice stays in the editor
+    // ---- a fast run: the fused pass about 2.5 detections a second (5 if a loaded machine's stream fell under 5 a second), YuNet's stream running, not reduced; the notice stays in the editor
     await p.click('.blur-faces')
     await p.waitForSelector('.editor .tabs', { timeout: 600000 })
     let r = await result(p)
-    if (r.mode !== 'fast' || r.sensitivity !== 0.4 || r.reduced || r.rate < 4.5 || r.rate > 5.6) fail('a fast run: ' + r.line)
+    if (r.mode !== 'fast' || r.sensitivity !== 0.4 || r.streamRuns === 0 || r.rate < 2 || r.rate > 5.6) fail('a fast run: ' + r.line)
+    // reduced agrees with the stream's measured stride, per the rule (a stride over round(fps / 15) is reduced); a loaded runner may reduce, never silently.
+    // (The deterministic not-reduced case is fasthybrid.cjs's pinned ynrate:12.)
+    if (r.stride > Math.max(1, Math.round(r.fps / 15)) && !r.reduced) fail('a fast run with a larger stride than the target is not reduced: ' + r.line + ' stride ' + r.stride)
     let notice = await p.evaluate(() => document.querySelector('.detect-fast')?.textContent.trim() ?? null)
-    if (notice !== WARN_HE || (await p.$('.detect-reduced'))) fail('the editor after a fast run: ' + notice)
+    // On a CPU-only machine (CI forces wasm) full-size YuNet often can't hold 15 a second: then the run is reduced and the notice shows, never silently.
+    if (notice !== WARN_HE || !!(await p.$('.detect-reduced')) !== r.reduced) fail(`the editor after a fast run (reduced ${r.reduced}): ` + notice)
     await p.click('.tabs button[data-g=sound]')
     await p.waitForTimeout(300)
     if ((await p.evaluate(() => document.querySelector('.detect-fast')?.textContent.trim())) !== WARN_HE) fail('the fast notice went away with a tab')
     await p.screenshot({ path: `${out}/1_editor_fast.png` })
-    console.log(`fast run: ${r.rate}/s, ${r.tracks} tracks, notice kept`)
+    console.log(`fast run: fused ${r.rate}/s, ${r.streamRuns} stream runs, ${r.tracks} tracks, reduced ${r.reduced}, notice kept`)
 
     // ---- a normal run of the same clip: its full rate, no fast notice
     p = await page('he-IL')
@@ -90,14 +99,14 @@ const PILL_EN = 'Fast detection: small or distant faces may be missed for a mome
     await p.click('.blur-faces')
     await p.waitForSelector('.editor .tabs', { timeout: 600000 })
     const n = await result(p)
-    // (On a slow machine normal detection may run reduced, down to 8 a second: still well over fast's 5.)
+    // (On a slow machine normal detection may run reduced, down to 8 a second: still well over fast's fused 2.5.)
     if (n.mode !== 'normal' || n.sensitivity !== 0 || n.rate < 1.5 * r.rate || (await p.$('.detect-fast'))) fail('a normal run: ' + n.line)
     console.log(`normal run: ${n.rate}/s, ${n.tracks} tracks`)
 
     // ---- English on a phone: the fast notice as a pill over the video
     p = await page('en-US', true)
     await ready(p, video, 'fast', 0)
-    if ((await p.evaluate(() => document.querySelector('.fast-warning')?.textContent.trim())) !== "Fast detection checks fewer frames, so it's quicker. It may briefly miss small or distant faces, or faces at the edge of the frame. Watch the result before you share it.") fail('the English warning')
+    if ((await p.evaluate(() => document.querySelector('.fast-warning')?.textContent.trim())) !== "Fast detection misses fewer faces than before, but it may also blur a few things that aren't faces. In a crowd, check the result in the editor before you share it.") fail('the English warning')
     if (await p.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)) fail('the ready screen scrolls sideways on a phone')
     await p.screenshot({ path: `${out}/2_ready_phone_en.png`, fullPage: true })
     await p.click('.blur-faces')

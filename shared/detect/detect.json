@@ -24,7 +24,9 @@
     { "section": "Detections per second of video: DetectTuning.RATE / MIN_RATE / FAST_RATE, lib/pace.ts, lib/sensitivity.ts." },
     { "name": "RATE", "type": "float", "value": 15, "doc": "Normal detection's rate." },
     { "name": "MIN_RATE", "type": "float", "value": 8, "doc": "The fewest a slow device goes down to." },
-    { "name": "FAST_RATE", "type": "float", "value": 5, "doc": "Fast detection's rate: also its floor." },
+    { "name": "FAST_RATE", "type": "float", "value": 5, "doc": "Fast detection's old rate (the fused pass alone): what the fused pass goes back to if Fast's YuNet stream fails." },
+    { "name": "HYBRID_YUNET_RATE", "type": "float", "value": 15, "doc": "Fast detection's YuNet stream: detections per second at the frame's full size (or every frame of a slower video)." },
+    { "name": "HYBRID_FUSED_RATE", "type": "float", "value": 2.5, "doc": "Fast detection's fused pass (RetinaFace + YuNet) beside the YuNet stream." },
 
     { "section": "RetinaFace + YuNet fusion: DetectTuning.fuse, lib/fusion.ts fuse." },
     { "name": "FUSE_IOU", "type": "float", "value": 0.3, "doc": "A YuNet face overlapping a RetinaFace one more than this (IoU) is the same face." },
@@ -36,6 +38,7 @@
     { "section": "The detectors: FaceDetector, RetinaFaceDetector, FaceAnalyzer; lib/fusion.ts, lib/detector.ts, lib/pace.ts." },
     { "name": "RF_THRESHOLD", "type": "float", "value": 0.35, "doc": "RetinaFace's score threshold." },
     { "name": "YUNET_THRESHOLD", "type": "float", "value": 0.4, "doc": "YuNet's score threshold." },
+    { "name": "HYBRID_YUNET_THRESHOLD", "type": "float", "value": 0.3, "doc": "Fast detection's YuNet stream's score threshold (lower than YUNET_THRESHOLD: a missed face is worse than a stray box)." },
     { "name": "YUNET_NMS", "type": "float", "value": 0.3, "doc": "YuNet's own NMS IoU." },
     { "name": "CLEAR", "type": "float", "value": 0.8, "doc": "A face this sure counts as strong evidence by itself: no crop re-check, no \"check the faces\" flag." },
     { "name": "GPU_SIDE", "type": "int", "value": 1280, "doc": "The fine pass's long side on the GPU (the frames' long side)." },

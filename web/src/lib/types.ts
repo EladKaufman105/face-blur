@@ -41,7 +41,7 @@ export interface Analysis {
   lowConfidence?: number
   /** Detection ran lighter than the app's (a slow device: a smaller frame, fewer detections per second, or no YuNet): faces may be missed, so the video is to be checked. */
   reduced?: boolean
-  /** Found with fast detection (5 a second): small or distant faces may be missed for a moment, so the video is to be checked. */
+  /** Found with fast detection (the hybrid): a few things that are not faces may be blurred and a crowd is worth a look, so the video is to be checked. */
   fast?: boolean
   /** Found with selfie detection (BlazeFace, one close face): small or distant faces in the background may be missed, so the video is to be checked. */
   selfie?: boolean

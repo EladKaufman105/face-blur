@@ -29,7 +29,7 @@ data class BlurPart(
     val padding: Float? = null,
     /** Extended (sensitive) detection. */
     val sensitive: Boolean? = null,
-    /** Fast detection (5 a second); [sensitive] wins if both are true. */
+    /** Fast detection (the hybrid: YuNet at full size + the fused pass); [sensitive] wins if both are true. */
     val fast: Boolean? = null,
     /** 0..1: more faces blurred, never fewer (see [com.elad.faceblur.analysis.DetectTuning]). */
     val sensitivity: Float? = null,

@@ -29,22 +29,21 @@ class DetectModesTest {
     }
 
     @Test
-    fun fastIsFiveASecondAndNeverFewer() {
+    fun fastFramesAreTheYuNetStreams() {
         for (fps in listOf(1f, 4f, 5f, 8f, 10f, 12f, 15f, 20f, 23.976f, 24f, 25f, 29.97f, 30f, 48f, 50f, 59.94f, 60f, 120f, 240f)) {
             val (base, most) = DetectTuning.cadence(DetectMode.FAST, fps)
-            assertEquals("fast never adapts the rate at $fps", base, most)
-            val rate = fps / base
-            // Every frame of a clip with fewer than 5 a second; else at least 5 a second (within 2%), and the fewest
-            // frames that keep that (24 fps: every 4th, 6 a second; 8 fps: every frame).
-            if (fps < 5f) assertEquals(1, base)
-            else assertTrue("fast at $fps: $rate a second", rate >= 4.9f && fps / (base + 1) < 4.9f)
-            // Never more often than normal detection (fast is lighter), except where both are every frame.
-            assertTrue(base >= DetectTuning.cadence(DetectMode.NORMAL, fps).first)
+            assertEquals("the stream never gets fewer frames at $fps", base, most)
+            assertEquals(DetectTuning.ynCadence(fps), base)
+            // Every n-th frame, n = fps / 15 rounded, at least 1: the stream's target (as normal detection's rate).
+            assertEquals(max(1, (fps / 15f).roundToInt()), base)
+            // At full rate, as often as normal detection.
+            assertEquals(DetectTuning.cadence(DetectMode.NORMAL, fps).first, base)
         }
-        assertEquals(6 to 6, DetectTuning.cadence(DetectMode.FAST, 30f))
-        assertEquals(6 to 6, DetectTuning.cadence(DetectMode.FAST, 29.97f))
-        assertEquals(12 to 12, DetectTuning.cadence(DetectMode.FAST, 60f))
-        assertEquals(4 to 4, DetectTuning.cadence(DetectMode.FAST, 24f))
+        assertEquals(2 to 2, DetectTuning.cadence(DetectMode.FAST, 30f))
+        assertEquals(2 to 2, DetectTuning.cadence(DetectMode.FAST, 29.97f))
+        assertEquals(4 to 4, DetectTuning.cadence(DetectMode.FAST, 60f))
+        assertEquals(2 to 2, DetectTuning.cadence(DetectMode.FAST, 24f))
+        assertEquals(1 to 1, DetectTuning.cadence(DetectMode.FAST, 12f))
     }
 
     @Test

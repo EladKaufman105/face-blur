@@ -73,7 +73,7 @@ export interface PaceIn {
    * keeps a bigger frame where that detection took a smaller one and more frames, nor the reverse.
    */
   nominal?: number
-  /** Fast detection: the rate the frame's size is judged against is at most this (5 a second), so the frame isn't shrunk to chase 15. */
+  /** Fast detection: the rate the frame's size is judged against is at most this (the fused pass's 2.5 a second), so the frame isn't shrunk to chase 15. */
   sizeRate?: number
 }
 
@@ -108,7 +108,7 @@ export const APP_SHARE = 0.97
  * The fewest detections a second, measured (lib/coverage.ts), that still count as full detection
  * where the frames come at [fps] (the frame rate measured, not the nominal one): 80% of the full
  * rate [maxRate] (at most of the frames), and in normal detection no more than 97% of the app's
- * own cadence at [fps]; wide (every frame): 80% of the frames; [fast] (maxRate 5 a second): 80% of
+ * own cadence at [fps]; wide (every frame): 80% of the frames; [fast] (maxRate the fused pass's 2.5 a second): 80% of
  * that, at most of the frames (4 a second).
  */
 export const needRate = (fps: number, sensitive: boolean, maxRate = sensitive ? fps : fullRate(fps), fast = false) =>
@@ -309,7 +309,7 @@ export class Pacer {
 /**
  * Whether a GPU that works is left for the CPU's detectors. Only when the pace itself would have lowered detection on the GPU (the
  * frame's size or the rate, from the GPU's own measured detections: [i] with the GPU's windows) and the CPU is faster at the same
- * size. A GPU that keeps up with the rate the clip needs (fast 5 a second, normal min(15, fps), sensitive every frame) is never left:
+ * size. A GPU that keeps up with the rate the clip needs (fast: the fused pass's 2.5 a second, normal min(15, fps), sensitive every frame) is never left:
  * the CPU's frame is smaller (960, 640) and the video would be marked reduced for nothing.
  */
 export function leaveGpuForSpeed(i: PaceIn, vs: GpuVsCpu): boolean {

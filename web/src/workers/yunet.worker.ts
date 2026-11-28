@@ -1,19 +1,26 @@
 // YuNet in a worker of its own (see lib/yunet-worker.ts).
-import { Yunet } from '../lib/yunet'
+import { Yunet, YunetFull } from '../lib/yunet'
 import type { YunetReply, YunetRequest } from '../lib/yunet-worker'
 
 const post = (m: YunetReply) => (self as unknown as Worker).postMessage(m)
-let yunet: Yunet | null = null
+let yunet: Yunet | YunetFull | null = null
 
-self.onmessage = async (e: MessageEvent<YunetRequest>) => {
-  const m = e.data
+// Messages are handled one at a time: one ONNX Runtime session never runs two inputs at once (and the full-size input's buffer is reused).
+let turn: Promise<void> = Promise.resolve()
+self.onmessage = (e: MessageEvent<YunetRequest>) => {
+  turn = turn.then(() => handle(e.data))
+}
+
+async function handle(m: YunetRequest) {
   try {
     if (m.type === 'init') {
-      yunet = await Yunet.create(m.model)
+      yunet = m.full ? await YunetFull.create(m.model) : await Yunet.create(m.model)
       post({ type: 'ready' })
     } else if (yunet) {
       try {
-        post({ type: 'dets', id: m.id, dets: await yunet.detect(m.frame, m.threshold) })
+        const t = performance.now()
+        const dets = await yunet.detect(m.frame, m.threshold)
+        post({ type: 'dets', id: m.id, dets, ms: performance.now() - t })
       } finally {
         m.frame.close()
       }
