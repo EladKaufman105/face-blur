@@ -1,6 +1,7 @@
 // Fast detection and the sensitivity, in the browser:
 //  - the ready screen: four modes, selfie's the last (fast's warning shows when it is picked), the sensitivity slider and the summary line;
-//  - a fast run (the hybrid: the fused pass measured near 2.5 detections a second, YuNet's stream running; not reduced), its notice kept in the editor (Hebrew; English on a
+//  - a fast run (the hybrid: the fused pass measured near 2.5 detections a second, YuNet's stream running; reduced only with its notice, as on a CPU-only
+//    machine whose full-size YuNet can't hold 15 a second), its notice kept in the editor (Hebrew; English on a
 //    phone as a pill over the video), and "blur and save straight" stopping at the check screen;
 //  - a higher sensitivity on a clip with distant faces (classroom, detection pinned at 320 px: many borderline faces): extra
 //    detections found, no fewer face tracks than the default.
@@ -84,12 +85,13 @@ const PILL_EN = "Fast detection: it may blur things that aren't faces. In a crow
     // (The deterministic not-reduced case is fasthybrid.cjs's pinned ynrate:12.)
     if (r.stride > Math.max(1, Math.round(r.fps / 15)) && !r.reduced) fail('a fast run with a larger stride than the target is not reduced: ' + r.line + ' stride ' + r.stride)
     let notice = await p.evaluate(() => document.querySelector('.detect-fast')?.textContent.trim() ?? null)
-    if (notice !== WARN_HE || (!r.reduced && (await p.$('.detect-reduced')))) fail('the editor after a fast run: ' + notice)
+    // On a CPU-only machine (CI forces wasm) full-size YuNet often can't hold 15 a second: then the run is reduced and the notice shows, never silently.
+    if (notice !== WARN_HE || !!(await p.$('.detect-reduced')) !== r.reduced) fail(`the editor after a fast run (reduced ${r.reduced}): ` + notice)
     await p.click('.tabs button[data-g=sound]')
     await p.waitForTimeout(300)
     if ((await p.evaluate(() => document.querySelector('.detect-fast')?.textContent.trim())) !== WARN_HE) fail('the fast notice went away with a tab')
     await p.screenshot({ path: `${out}/1_editor_fast.png` })
-    console.log(`fast run: fused ${r.rate}/s, ${r.streamRuns} stream runs, ${r.tracks} tracks, notice kept`)
+    console.log(`fast run: fused ${r.rate}/s, ${r.streamRuns} stream runs, ${r.tracks} tracks, reduced ${r.reduced}, notice kept`)
 
     // ---- a normal run of the same clip: its full rate, no fast notice
     p = await page('he-IL')

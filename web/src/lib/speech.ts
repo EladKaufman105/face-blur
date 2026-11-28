@@ -231,6 +231,56 @@ export function wasmThreads(_d: Device = device.value): number {
 /** The threads didn't start on this device (this session): later jobs go straight to one thread. */
 let threadsFailed = false
 
+/** The speech models (Hugging Face repos) a job is using right now: Settings > Models won't delete these. */
+export const busyRepos = signal<string[]>([])
+const busyCount = new Map<string, number>()
+const lockName = (repo: string) => `onit-model:${repo}`
+/** A shared Web Lock on the model, for as long as a job uses it: another tab of this origin (the release and the beta share the cache) can't delete it. No-op where there are no Web Locks. */
+function holdLock(repo: string): () => void {
+  if (!('locks' in navigator)) return () => {}
+  let done = false
+  let release = () => {}
+  navigator.locks.request(lockName(repo), { mode: 'shared' }, () => new Promise<void>((r) => { if (done) r(); else release = r })).catch(() => {})
+  return () => { done = true; release() }
+}
+const releases = new Map<string, () => void>()
+function markBusy(repo: string, on: boolean) {
+  const n = (busyCount.get(repo) ?? 0) + (on ? 1 : -1)
+  if (n > 0) busyCount.set(repo, n); else busyCount.delete(repo)
+  if (on && n === 1) releases.set(repo, holdLock(repo))
+  if (!on && n <= 0) { releases.get(repo)?.(); releases.delete(repo) }
+  busyRepos.value = [...busyCount.keys()]
+}
+
+/** Models being deleted right now: they count as not in the browser (a run starting meanwhile asks first, it never re-downloads silently). */
+const deleting = new Set<string>()
+export function markDeleting(repo: string, on: boolean) { if (on) deleting.add(repo); else deleting.delete(repo) }
+
+/**
+ * Runs [fn] while no job in any tab of this origin uses the model (an exclusive Web Lock that is not waited for);
+ * 'busy' when one does. Without Web Locks only this tab's jobs are known.
+ */
+export async function whenModelUnused<T>(repo: string, fn: () => Promise<T>): Promise<T | 'busy'> {
+  if (busyCount.has(repo)) return 'busy'
+  if (!('locks' in navigator)) return fn()
+  return navigator.locks.request(lockName(repo), { mode: 'exclusive', ifAvailable: true }, async (lock) => (lock ? fn() : 'busy' as const))
+}
+/** Counts up when the models in the browser changed (one deleted): the screens that show "on device" read it again. */
+export const modelsVersion = signal(0)
+
+/** A model's name as shown (its repo's label), or the repo's own name for one this version doesn't know. */
+export function modelName(repo: string): { label: string; hebrew: boolean } | null {
+  const m = Object.values(MODELS).find((x) => x.repo === repo)
+  return m ? { label: m.label, hebrew: m.repo === MODELS.ivrit.repo } : null
+}
+
+/** A model deleted from the browser: nothing keeps it warm, and an earlier "download it" go-ahead for it no longer counts. */
+export function forgetModel(repo: string) {
+  if (warm?.key.startsWith(`${repo}|`)) dropWarm()
+  for (const k of [...granted]) if (k.startsWith(`${repo}|`)) granted.delete(k)
+  modelsVersion.value++
+}
+
 /** What a download agreement is for: the model and its file kinds. */
 const planKey = (p: SpeechPlan) => `${p.repo}|${p.revision ?? ''}|${p.encDtype}|${p.dtype}`
 
@@ -244,6 +294,7 @@ export const mbOf = (plan: SpeechPlan) => Math.max(1, Math.round(plan.bytes / 1e
 
 /** Whether the plan's two big files are already in the browser (so there is no download). */
 export async function planCached(plan: SpeechPlan): Promise<boolean> {
+  if (deleting.has(plan.repo)) return false
   try {
     if (!('caches' in window) || !(await caches.has('transformers-cache'))) return false
     const urls = (await (await caches.open('transformers-cache')).keys()).map((r) => r.url)
@@ -444,6 +495,9 @@ export function transcribeFile(
     let worker: Worker | null = null
     let timer = 0
     let finished = false
+    // The models this job uses (the CPU fallback may use another): kept from deletion until it ends.
+    const using = new Set<string>()
+    const use = (repo: string) => { if (!using.has(repo)) { using.add(repo); markBusy(repo, true) } }
     // Signs of life, apart for the two things that run together at the start: the sound's reading and the model's
     // download and load (a hung decode is not hidden by the model's messages, nor a stalled download by the sound's).
     let lastA = Date.now(), lastM = Date.now()
@@ -462,6 +516,8 @@ export function transcribeFile(
     const end = (fn: () => void, keep?: SpeechPlan) => {
       if (finished) return
       finished = true
+      for (const r of using) markBusy(r, false)
+      using.clear()
       signal?.removeEventListener('abort', onAbort)
       document.removeEventListener('visibilitychange', onVisible)
       document.removeEventListener('resume', alive)
@@ -482,6 +538,7 @@ export function transcribeFile(
     const seenStage = new Set<string>()
     const attempt = (plan: SpeechPlan) => {
       stop()
+      use(plan.repo)
       let phase: keyof typeof LIMITS | 'recognize' = 'audio'
       // How far the sound is (it is read beside the model's download and load); 1 when done.
       let audioP = 0
