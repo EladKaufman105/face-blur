@@ -221,7 +221,7 @@ class EditModel(
     private var nextSfxId = 1
     /** Stretches cut out of the video: start ms -> end ms (see [CutMap]). */
     val removed = TreeMap<Long, Long>()
-    private class Snap(val tracks: List<EditTrack>, val cues: List<Cue>, val bleeps: Map<Long, Long>, val sfx: List<SfxClip>, val removed: Map<Long, Long>, val detection: RerunMerge.Detection?)
+    private class Snap(val tracks: List<EditTrack>, val cues: List<Cue>, val bleeps: Map<Long, Long>, val sfx: List<SfxClip>, val removed: Map<Long, Long>, var detection: RerunMerge.Detection?)
     private val undo = ArrayDeque<Snap>()
     /** Undone changes, to redo (cleared by any new change). */
     private val redo = ArrayDeque<Snap>()
@@ -387,13 +387,30 @@ class EditModel(
             RerunMerge.Existing(t.id, RerunMerge.isEdited(t), shown, t.off)
         }
         val plan = RerunMerge.plan(there, found, mode)
-        if (plan.add.isEmpty() && plan.removeIds.isEmpty()) return RerunMerge.Result(0, 0)
+        if (plan.add.isEmpty() && plan.removeIds.isEmpty()) {
+            // No undo step, but the detection still follows, and no undo or redo may bring back a weaker one.
+            if (after != null) raiseDetection(after, mode)
+            return RerunMerge.Result(0, 0)
+        }
         snapshot()
         tracks.removeAll { it.id in plan.removeIds }
         plan.add.forEachIndexed { i, p -> tracks += EditTrack(nextId++, false, TreeMap(p), p.firstKey(), p.lastKey(), off = i in plan.addOff) }
         if (after != null) detection = after
         changed()
         return RerunMerge.Result(plan.add.size, plan.removeIds.size)
+    }
+
+    /**
+     * The detection becomes [after] with no undo step (an Add that changed no blurs). For Add it goes into every undo and redo step too
+     * (never weaker than [after]), so no undo or redo brings back weaker flags and a notice.
+     */
+    fun raiseDetection(after: RerunMerge.Detection, mode: RerunMode) {
+        detection = after
+        if (mode != RerunMode.ADD) return
+        for (s in undo + redo) {
+            val d = s.detection ?: continue
+            s.detection = RerunMerge.Detection(RerunMerge.detectAfter(d.mode, after.mode, RerunMode.ADD), max(d.sensitivity, after.sensitivity))
+        }
     }
 
     /** How many undo steps there are (a message with "Undo" stays only while this is what it was). */

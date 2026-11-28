@@ -362,4 +362,39 @@ class RerunMergeTest {
         assertNull(RerunMode.of("nope"))
         assertEquals("rerun.merge", RerunMerge.CHOICE_KEY)
     }
+
+    // The sequence of EditorController.rerunDetection.
+    private fun ctrlRerun(m: EditModel, cur: RerunMerge.Detection, faces: List<TreeMap<Int, Box>>, det: DetectMode, merge: RerunMode): RerunMerge.Detection {
+        val after = RerunMerge.Detection(RerunMerge.detectAfter(cur.mode, det, merge), RerunMerge.sensitivityAfter(cur.sensitivity, 0f, merge))
+        m.detection = RerunMerge.Detection(cur.mode, cur.sensitivity)
+        m.rerun(faces, merge, after)
+        return after
+    }
+
+    @Test
+    fun anAddThatChangedNothingKeepsItsFlagsThroughUndoOfAnEarlierStep() {
+        val m = model(path(0, 49, 0.2f, 0.3f))
+        var d = RerunMerge.Detection(DetectMode.NORMAL, 0f)
+        d = ctrlRerun(m, d, listOf(path(0, 49, 0.2f, 0.3f), path(0, 49, 0.8f, 0.8f)), DetectMode.EXTENDED, RerunMode.ADD)
+        m.toggleOff(m.tracks[1].id)
+        d = ctrlRerun(m, d, listOf(path(0, 49, 0.8f, 0.8f)), DetectMode.FAST, RerunMode.ADD)
+        assertEquals(DetectMode.FAST, m.detection!!.mode)
+        assertTrue(m.undo())
+        assertEquals(DetectMode.FAST, m.detection!!.mode)
+        assertTrue(m.redo())
+        assertEquals(DetectMode.FAST, m.detection!!.mode)
+    }
+
+    @Test
+    fun anAddThatChangedNothingKeepsItsFlagsThroughRedo() {
+        val m = model(path(0, 49, 0.2f, 0.3f))
+        var d = RerunMerge.Detection(DetectMode.NORMAL, 0f)
+        d = ctrlRerun(m, d, listOf(path(0, 49, 0.8f, 0.8f)), DetectMode.EXTENDED, RerunMode.ADD)
+        assertTrue(m.undo())
+        d = m.detection!!
+        d = ctrlRerun(m, d, listOf(path(0, 49, 0.2f, 0.3f)), DetectMode.SELFIE, RerunMode.ADD)
+        assertEquals(DetectMode.SELFIE, m.detection!!.mode)
+        assertTrue(m.redo())
+        assertEquals(DetectMode.SELFIE, m.detection!!.mode)
+    }
 }

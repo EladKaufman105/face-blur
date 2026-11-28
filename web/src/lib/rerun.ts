@@ -41,6 +41,15 @@ function shownBox(t: Track, i: number): Det | null {
   return { cx: t.boxes[k * 4], cy: t.boxes[k * 4 + 1], w: t.boxes[k * 4 + 2] * sc, h: t.boxes[k * 4 + 3] * sc, score: 0, verify: 0 }
 }
 
+/** [t] with the boxes it shows (its size as the user set it), to compare with a found face. */
+function shownTrack(t: Track): Track {
+  const sc = t.scale ?? 1
+  if (sc === 1) return t
+  const boxes = new Float32Array(t.boxes)
+  for (let k = 0; k < boxes.length; k += 4) { boxes[k + 2] *= sc; boxes[k + 3] *= sc }
+  return { ...t, boxes }
+}
+
 /** Whether the matching blur nearest in time to frames [a]..[b] is turned off (a tie with one that is on counts as on). */
 function nearestIsOff(same: Track[], off: ReadonlySet<number>, a: number, b: number): boolean {
   const gap = (m: Track) => (lastOf(m) < a ? a - lastOf(m) : m.first > b ? m.first - b : 0)
@@ -63,7 +72,8 @@ export function mergeRerun(existing: Track[], off: ReadonlySet<number>, found: T
   const from = new Map<number, number>()
   const newOff = new Set<number>()
   for (const f of found) {
-    const same = keep.filter((k) => sameFace(k, f))
+    // (The boxes a blur shows, its size as set: as the app compares them.)
+    const same = keep.filter((k) => sameFace(shownTrack(k), f))
     if (same.length === 0) {
       const tr = { ...f, id: id++ }
       added.push(tr)

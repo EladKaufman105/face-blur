@@ -36,6 +36,7 @@ import com.elad.faceblur.audio.SfxPlayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -1241,6 +1242,7 @@ class EditorController(
                 try {
                     // The blurs are read as they are now (what was edited while it ran stays), on this model's frames.
                     val before = model.tracks.size
+                    ensureActive()
                     val faces = found.tracks.map { RerunMerge.remap(it, found.times, model.times) }
                     val now = session.settings
                     val kept = RerunMerge.detectAfter(now.detect, detect, merge)
@@ -1248,8 +1250,7 @@ class EditorController(
                     // The undo step puts the old detection back with the blurs ([applyDetection] after undo and redo).
                     model.detection = RerunMerge.Detection(now.detect, now.sensitivity)
                     val r = model.rerun(faces, merge, after)
-                    // (With no change in the blurs there is no undo step, and the detection still follows: the model's copy too.)
-                    model.detection = after
+                    // (With no change in the blurs there is no undo step; the model raised its detection, undo and redo steps too.)
                     applyDetection(after)
                     sync()
                     if (before == 0 && model.tracks.isNotEmpty()) playerEpoch++
