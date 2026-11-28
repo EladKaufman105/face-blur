@@ -1005,7 +1005,7 @@ class EditorController(
                     return@launch
                 }
                 val words = model.cues.flatMap { c ->
-                    Subtitles.words(c.srcText).indices.map { i -> Subtitles.bleepSpanMs(c, i).let { (a, b) -> longArrayOf(a, b) } }
+                    Subtitles.words(c.srcText).indices.map { i -> Subtitles.wordSpanMs(c, i).let { (a, b) -> longArrayOf(a, b) } }
                 }
                 // The decoded sound starts at media time 0, like the subtitles' times.
                 val ranges = withContext(Dispatchers.Default) {

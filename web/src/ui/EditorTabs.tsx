@@ -764,7 +764,9 @@ export function SubtitlesTab({ srtCues, onLost, onAttention, onBusy, hidden, par
                   {bleeping && words.length > 0 ? (
                     <div class="word-chips" dir="auto">
                       {cueWi(c).map((k) => (words[k] ? (
-                        <button class={'word' + (bleeped.has(k) || covered.has(k) ? ' on' : '')} title={!bleeped.has(k) && covered.has(k) ? t('המילה מצופצפת כי הצפצוף של מילה סמוכה מכסה אותה.') : undefined} onClick={() => {
+                        <button class={'word' + (bleeped.has(k) || covered.has(k) ? ' on' : '')} onClick={() => {
+                          // On only because a neighbour's bleep covers it: the tap does not add it (nor can it take it off).
+                          if (!bleeped.has(k) && covered.has(k)) { setListNote(t('המילה מצופצפת כי הצפצוף של מילה סמוכה מכסה אותה.')); return }
                           const n = new Set(bleeped)
                           if (n.has(k)) n.delete(k)
                           else n.add(k)

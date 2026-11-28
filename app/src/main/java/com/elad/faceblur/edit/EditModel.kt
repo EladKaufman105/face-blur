@@ -557,20 +557,24 @@ class EditModel(
             }
             bleeps[s] = e
         } else {
-            // The other words that are bleeped now (their own time is mostly under a bleep).
+            // The other words that are bleeped now: their whole bleep span is under the bleeps already (a word covered only by this
+            // word's bleep is not kept).
+            val old = bleeps.entries.map { it.key to it.value }
+            fun under(x: Long, y: Long) = old.fold(0L) { n, (s0, e0) -> n + max(0L, min(e0, y) - max(s0, x)) } >= y - x
             val keep = cues.flatMap { cc -> Subtitles.words(cc.srcText).indices.map { k -> cc to k } }
-                .filter { (cc, k) -> !(cc === c && k == i) && Subtitles.wordSpanMs(cc, k).let { (x, y) -> bleepCovers(x, y) } }
+                .filter { (cc, k) -> !(cc === c && k == i) }
                 .map { (cc, k) -> Subtitles.bleepSpanMs(cc, k) }
-            // Take all this word's bleep out of every stretch, then give every other bleeped word back all of its own: a word is never
-            // un-bleeped by another's toggle. A word that is bleeped only because a neighbour's bleep covers it stays so (and the tap
-            // does not change it).
+                .filter { (x, y) -> under(x, y) }
+            // Take all this word's bleep out of every stretch, then give every kept word back its own, only where it was bleeped before
+            // (so un-bleeping never adds sound): a word is never un-bleeped by another's toggle. A word bleeped only because a
+            // neighbour's bleep covers it stays so, and the tap does not change it.
             val hit = bleeps.entries.filter { (x, y) -> x < b && y > a }.map { it.key to it.value }
             for ((x, y) in hit) {
                 bleeps.remove(x)
                 if (x < a) bleeps[x] = a
                 if (y > b) bleeps[b] = y
             }
-            for ((x, y) in keep) addBleepPiece(x, y)
+            for ((x, y) in keep) for ((s0, e0) in old) addBleepPiece(max(x, s0), min(y, e0))
         }
         changed()
         // What it is now: a word whose neighbour's bleep covers it is still bleeped after its own tap.

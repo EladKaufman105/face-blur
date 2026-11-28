@@ -81,6 +81,9 @@ object ProjectStore {
     private const val ANALYSIS_VERSION = 1
     private const val EDITS_VERSION = 5
 
+    /** Starts the trailer of the edits file (the recognizer's times of mended words): a trailer of another layout does not begin with it. */
+    private const val TRAILER_MAGIC = 0x57545234
+
     fun root(context: Context) = File(context.filesDir, "projects")
 
     fun dir(context: Context, id: String) = File(root(context), id)
@@ -445,6 +448,7 @@ object ProjectStore {
         // The recognizer's times of words that were mended, per subtitle. This is the file's trailer: a future EDITS_VERSION 6 must put
         // its fields after it (readEdits reads it last, and stops quietly where a file ends before it).
         val mended = e.cues.filter { c -> c.words?.any { it.rawStartMs != it.startMs || it.rawEndMs != it.endMs || it.fwdStartMs != it.startMs || it.fwdEndMs != it.endMs } == true }
+        o.writeInt(TRAILER_MAGIC)
         o.writeInt(mended.size)
         for (c in mended) { o.writeInt(c.id); o.writeInt(c.words!!.size); for (t in c.words!!) { o.writeLong(t.rawStartMs); o.writeLong(t.rawEndMs); o.writeLong(t.fwdStartMs); o.writeLong(t.fwdEndMs) } }
     }
@@ -487,6 +491,8 @@ object ProjectStore {
         // The recognizer's times of words that were mended (a trailer: older versions stop before it, files without it have none).
         runCatching {
             val byId = cues.associateBy { it.id }
+            // A trailer that starts with anything else is another layout (or none): skipped, not read.
+            if (i.readInt() != TRAILER_MAGIC) return@runCatching
             repeat(i.readInt()) {
                 val c = byId[i.readInt()]
                 val raw = List(i.readInt()) { longArrayOf(i.readLong(), i.readLong(), i.readLong(), i.readLong()) }

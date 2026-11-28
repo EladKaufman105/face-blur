@@ -192,6 +192,44 @@ class UnbleepNeighbourTest {
         check(m.bleepedWords(m.cues[0]) == setOf(0)) { "${m.bleepedWords(m.cues[0])} ${m.bleeps}" }
     }
 
+    private fun probe(): com.elad.faceblur.edit.EditModel {
+        val c = com.elad.faceblur.edit.Cue(1, 6880, 8980, "לשם? הגדוילים לוחצים.", "", src = "he", words = listOf(
+            com.elad.faceblur.edit.TimedWord(6880, 7980), com.elad.faceblur.edit.TimedWord(7980, 7980), com.elad.faceblur.edit.TimedWord(7980, 8980)))
+        val m = model()
+        m.restore(com.elad.faceblur.edit.EditState(emptyList(), listOf(c), emptyList(), 1, 2, emptyList(), emptyList()))
+        return m
+    }
+
+    @Test
+    fun tappingAWordTwiceLeavesNothingBleepedAndNeverAddsSound() {
+        val m = probe()
+        check(m.toggleBleep(1, 0))
+        val once = m.bleeps.map { (a, b) -> a to b }
+        check(!m.toggleBleep(1, 0))
+        check(m.bleeps.isEmpty() && m.bleepedWords(m.cues[0]).isEmpty()) { "${m.bleeps} ${m.bleepedWords(m.cues[0])}" }
+        // The collapsed word, on and off: nothing is left over.
+        check(m.toggleBleep(1, 1))
+        check(!m.toggleBleep(1, 1))
+        check(m.bleeps.isEmpty()) { "${m.bleeps}" }
+        // Un-bleeping a neighbour never adds sound: what is left lies inside what was bleeped before.
+        check(m.toggleBleep(1, 0) && m.toggleBleep(1, 2))
+        val both = m.bleeps.map { (a, b) -> a to b }
+        m.toggleBleep(1, 2)
+        check(m.bleeps.all { (a, b) -> both.any { (x, y) -> a >= x && b <= y } }) { "${m.bleeps} not inside $both" }
+        check(once.isNotEmpty())
+    }
+
+    @Test
+    fun theSecondWordOnAndOffNeverAddsSound() {
+        val m = loaded()
+        check(m.toggleBleep(1, 1))
+        val on = m.bleeps.map { (a, b) -> a to b }
+        m.toggleBleep(1, 1)
+        // The first word was covered by that bleep, so it may stay (the stretches cannot say who asked for it): never more than before.
+        check(m.bleeps.all { (a, b) -> on.any { (x, y) -> a >= x && b <= y } }) { "${m.bleeps} not inside $on" }
+        check(m.bleepedWords(m.cues[0]).none { it == 1 }) { "the second word is off: ${m.bleepedWords(m.cues[0])}" }
+    }
+
     @Test
     fun theProbeKeepsTheForwardShareOfACollapsedWord() {
         // A long word, a collapsed one (its audio is 7.97-8.58 s) and a long one: shared backward, the bleep still covers the forward share.

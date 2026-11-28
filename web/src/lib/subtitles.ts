@@ -269,7 +269,7 @@ function goneTokens(c: Cue, toks: string[], words: Word[], cuts: CutMap): { gone
   if (!own) {
     // The recognized words inside the cue's time (by binary search: words are in time order).
     of = []
-    for (let k = firstStartingAt(words, c.start - 30); k < words.length && words[k].start < c.end; k++) {
+    for (let k = firstStartingAt(words, c.start - 30); k < words.length && wordSpan(words[k])[0] < c.end; k++) {
       const [ra, rb] = wordSpan(words[k])
       const mid = (ra + rb) / 2
       if (mid >= c.start && mid < c.end && !isNoise(words[k].text)) of.push(k)

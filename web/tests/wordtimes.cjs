@@ -94,6 +94,15 @@ if (!same(b.start - C.BLEEP_PAD_S - 0.02, b.start - C.BLEEP_PAD_S - 0.012)) fail
   const [b] = S.bleepRanges(raw, new Set([1]))
   if (!(b.start <= 7.18 + 1e-9 && b.end >= 8.55)) fail('the bleep of the probe: ' + JSON.stringify(b))
 }
+// tapping a word on and off adds nothing: the covered neighbour is masked while it is on, and nothing is left when it is off
+{
+  const raw = W([['לשם?', 6880, 7980], ['הגדוילים', 7980, 7980], ['לוחצים.', 7980, 8980]])
+  const on = S.withCovered(raw, new Set([0]))
+  if (!on.has(1) || on.has(2)) fail('covered by the first word: ' + [...on])
+  if (S.bleepRanges(raw, new Set()).length !== 0 || S.withCovered(raw, new Set()).size !== 0) fail('something left after the tap off')
+  const [r] = S.bleepRanges(raw, new Set([0]))
+  if (!(r.start <= 6.88 + 1e-9 && r.end >= 7.98 - 1e-9 && r.end < 8)) fail('the first word bleep: ' + JSON.stringify(r))
+}
 // masking follows what is heard as a beep, as the app does: a bleep over the second word also covers the first (its recognized time
 // was the second's), so the first is masked too; a bleep over the first alone masks only it
 {

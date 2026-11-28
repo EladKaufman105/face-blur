@@ -34,7 +34,7 @@ import { cleanupOn, type Cleanup } from '../lib/cleanup'
 import { loadExportOptions, saveExportOptions } from '../lib/exportopts'
 import { Analyzing } from './Analyzing'
 import { ChipTabs, PANEL_ID, STYLE_PARTS, subsOf, useNarrow, useTablet, useWideScreen } from './panels'
-import { bleepRanges, cutCues, dropCutWords, cueAt, cueRoom, cueWi, maskCue, maskWarning, mergeCues, migrateCues, orphansOf, retimeCue, shownText, splitCueAtTime, trVisible, type Cue, type SubStyle, type Word } from '../lib/subtitles'
+import { mendedSpan, bleepRanges, cutCues, dropCutWords, cueAt, cueRoom, cueWi, maskCue, maskWarning, mergeCues, migrateCues, orphansOf, retimeCue, shownText, splitCueAtTime, trVisible, type Cue, type SubStyle, type Word } from '../lib/subtitles'
 import { DEFAULT_SUB_STYLE, loadSubFont, normalizeStyle } from '../lib/substyle'
 import { cueWordTimes, drawCue } from '../lib/subrender'
 import { getFont } from '../lib/projects'
@@ -594,7 +594,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         run(t('חותך'))
         let ranges = state.current.cuts
         if (tpl.cutSilences) {
-          try { ranges = addCuts(ranges, await findPauses(file, tpl.minPauseMs / 1000, ws.map(wordSpan), ctl.signal)).ranges } catch (e) { if (e instanceof Aborted) return; notes.push(t('אין סאונד בסרטון')) }
+          try { ranges = addCuts(ranges, await findPauses(file, tpl.minPauseMs / 1000, ws.map(mendedSpan), ctl.signal)).ranges } catch (e) { if (e instanceof Aborted) return; notes.push(t('אין סאונד בסרטון')) }
         }
         if (tpl.cutFillers) {
           if (ws.length === 0) notes.push(t('אין כתוביות, אז לא נחתכו מילות מילוי'))
@@ -1110,7 +1110,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       setNotice(t('נחתכו %d שתיקות · %s שנ׳', added, (cutTotal(ranges) - before).toFixed(1)))
     }
     w.onerror = () => { w.terminate(); setCutBusy(false); setNotice(t('אין סאונד בסרטון')) }
-    const req: AudioRequest = { type: 'silences', file, minPause, words: words.map(wordSpan) }
+    const req: AudioRequest = { type: 'silences', file, minPause, words: words.map(mendedSpan) }
     w.postMessage(req)
   }
   const cutFillers = () => {
