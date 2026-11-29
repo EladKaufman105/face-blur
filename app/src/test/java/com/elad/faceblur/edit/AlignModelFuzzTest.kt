@@ -9,7 +9,7 @@ import org.junit.Test
  * subtitles with bleeped words, in a small pool of words (many equal ones) and a large one: a token that is a bleeped word (or a
  * respelling of one, or has one joined to it) never shows in what the export writes while no subtitle warns, and never in a subtitle that
  * does not warn while another one does (the export asks first, and its alert must point to the subtitle that shows it). A word said
- * unbleeped as well ("heard") is exempt. A third kind of run uses Hebrew names, with the prefix letters ו ה ב כ ל מ ש (one or two) before a bleeped word, exact or respelled.
+ * unbleeped as well ("heard") is exempt. A third kind of run uses Hebrew names, with the prefix letters ו ה ב כ ל מ ש (chains of up to four) before a bleeped word, exact or respelled.
  * Complements the pure fuzz (AlignFuzzTest, the web's cutfuzz.cjs).
  */
 class AlignModelFuzzTest {
@@ -44,7 +44,7 @@ class AlignModelFuzzTest {
         val out = ArrayList<String>()
         if (n in all) out += n
         for (sf in listOf("y", "ie", "ish")) if (n.endsWith(sf) && n.dropLast(sf.length) in all) out += n.dropLast(sf.length)
-        for (sf in listOf("י", "וש", "יאל")) if (n !in all && n.length > sf.length + 1 && n.endsWith(sf)) {
+        for (sf in listOf("י", "וש", "יאל")) if (n.length > sf.length + 1 && n.endsWith(sf)) {
             val base = n.dropLast(sf.length)
             if (base in all) out += base
             if (base.last() in FINAL_TO_REGULAR) { val fb = base.dropLast(1) + FINAL[FINAL_TO_REGULAR.indexOf(base.last())]; if (fb in all) out += fb }
@@ -52,11 +52,13 @@ class AlignModelFuzzTest {
         if (n.length > 2 && n[1] == 'h' && (n[0] + n.substring(2)) in all) out += n[0] + n.substring(2)
         return out
     }
-    fun origins(tok: String): List<String> {
+    /** The words of the pool a token may be made of; a part that is a word said unbleeped as it is ([said]) is that word, nothing else. */
+    fun origins(tok: String, said: Set<String> = emptySet()): List<String> {
         val out = ArrayList<String>()
         val all = pool + hpool
         for (p0 in tok.lowercase().split('-', '־')) {
             val n = p0.filter { it.isLetter() }.removeSuffix("s")
+            if (n in said) continue
             var o = originsOf(n, all)
             // A Hebrew word with one or two prefix letters before a word of the pool (when it is no word of the pool as it is): both readings.
             if (o.isEmpty() && n.length > 2 && n[0].code in 0x5D0..0x5EA && n[0] in PFX) {
@@ -115,7 +117,8 @@ class AlignModelFuzzTest {
                             // A bleeped (or any) Hebrew word with prefix letters, exact or respelled, added or typed over a word of the subtitle.
                             "prefix", "prefixOver" -> {
                                 val w = if (bl.isNotEmpty() && rnd() < 0.7) pick(bl) else other()
-                                val typed = prefixed(if (rnd() < 0.5) w else respell(w, pick(listOf("near", "far", "poss"))))
+                                val typed = if (rnd() < 0.25) prefixed("\"" + (if (rnd() < 0.3) w else respell(w, "near")) + "\"")  // a prefix, then the name in quotes
+                                    else prefixed(if (rnd() < 0.5) w else respell(w, pick(listOf("near", "far", "poss"))))
                                 if (tk.isNotEmpty() && rnd() < 0.5) tk[ri(tk.size)] = typed else tk.add(ri(tk.size + 1), typed)
                             }
                         }
@@ -137,14 +140,14 @@ class AlignModelFuzzTest {
             val warned = m.maskWarned().map { it.id }.toSet()
             for (e in m.exportCues(true)) for (tok in Subtitles.words(e.he)) {
                 if (tok.contains("****") && !tok.contains('-')) continue
-                for (o in origins(tok)) {
+                for (o in origins(tok, heard)) {
                     if (o !in bTexts) continue
                     // "בשרון" is ב and שרון, or ב, ש and רון: when the other reading is a word said unbleeped, the token is not told from it.
                     val letters = tok.lowercase().filter { it.isLetter() }.removeSuffix("s")
                     // The other reading is a word said unbleeped, exactly, after the prefix letters ("כששרון": כש and שרון, or כ, ש and רון), or the token has quotes inside.
                     val twoReadings = origins(tok).any { x -> x !in bTexts && x in heard && letters.endsWith(x) && letters.length > x.length && letters.dropLast(x.length).all { it in PFX } }
-                    // A token with quotes inside after its first letters ("ומשל"רון",'s") is junk the text cannot be told from.
-                    val quotesInside = tok.trim { !it.isLetter() }.any { it in "\"״“”" }
+                    // A token with quotes inside, the one right after the prefix letters aside, ("ומשל"רון",'s") is junk the text cannot be told from.
+                    val quotesInside = tok.trim { !it.isLetter() }.replace(Regex("^([$PFX]{1,4})[\"״“”](?=[א-ת])"), "$1").any { it in "\"״“”" }
                     val isHeard = o in heard || twoReadings || quotesInside
                     val form = if (tok.contains('-') || tok.contains('־')) "hyph" else { val n = tok.lowercase().filter { it.isLetter() }; if (n == o) "exact" else if (n.length > 2 && n[1] == 'h') "far" else if (n == o + "s") "poss" else "near" }
                     val kind = (if (e.id in warned) "own-warn" else if (warned.isNotEmpty()) "other-warn" else "NO-WARN") + (if (isHeard) "(heard)" else "") + "/" + form

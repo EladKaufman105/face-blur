@@ -5402,6 +5402,250 @@
    ],
    "masked": "he 12th fine",
    "warn": true
+  },
+  {
+   "name": "a prefix and quotes around a respelled bleeped name warn (ל\"רוני\")",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "רון",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ל\"רוני\" שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ל\"רוני\" שלום",
+   "warn": true
+  },
+  {
+   "name": "a prefix and quotes around the exact bleeped name: hidden (ל\"רון\")",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "רון",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ל\"רון\" שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ****\" שלום",
+   "warn": false
+  },
+  {
+   "name": "a prefix chain and quotes around a respelled bleeped name warn (וכשל\"שרוני\")",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "שרון",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר וכשל\"שרוני\" שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר וכשל\"שרוני\" שלום",
+   "warn": true
+  },
+  {
+   "name": "a Hebrew acronym with a quote inside is left alone (צה\"ל)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "רון",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר צה\"ל שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר צה\"ל שלום",
+   "warn": false
   }
  ]
 }

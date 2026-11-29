@@ -72,8 +72,11 @@ object Align {
         while (b > a && !isWordCp(cps[b - 1])) b--
         val sb = StringBuilder()
         for (k in a until b) sb.appendCodePoint(cps[k])
-        return sb.toString().lowercase(java.util.Locale.ROOT)
+        // A quote after the prefix letters of a Hebrew word ("ל\"רוני\"") is part of how it was typed, not of the word ("צה\"ל" stays).
+        return sb.toString().lowercase(java.util.Locale.ROOT).replace(PREFIX_QUOTE, "$1")
     }
+
+    private val PREFIX_QUOTE = Regex("^([ובכלמשה]{1,4})[\"\u05F4\u201C\u201D](?=[\u05D0-\u05EA])")
 
     private const val HEBREW_PREFIX = "ובכלמשה"
 
@@ -212,7 +215,7 @@ object Align {
     private fun partLooksLike0(p0: String, w0: String, tight: Boolean = false): Boolean {
         val p = fold(p0)
         val w = fold(w0)
-        if (near(p, w)) return true
+        if (near(p, w) && (w.length > 1 || p.length <= 2)) return true
         if (p.length < 2 || w.length < 2) return false
         val lim = if (w.length >= 4 && !tight) 2 else 1
         return abs(p.codePointCount(0, p.length) - w.codePointCount(0, w.length)) <= lim && editDistance(p, w) <= lim

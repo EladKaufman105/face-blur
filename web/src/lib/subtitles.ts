@@ -341,6 +341,8 @@ const normWordOf = (w: string) =>
     .replace(/[­​-‏‪-‮⁠-⁤﻿]/g, '')
     .replace(/[֑-ׇֽֿׁׂًׅׄ-ٰٟـ]/g, '')
     .replace(/^[^\p{L}\p{N}\p{M}]+|[^\p{L}\p{N}\p{M}]+$/gu, '')
+    // A quote after the prefix letters of a Hebrew word ("ל\"רוני\"") is part of how it was typed, not of the word ("צה\"ל" stays).
+    .replace(/^([ובכלמשה]{1,4})["״“”](?=[א-ת])/, '$1')
     .toLowerCase()
 /** What [normWord] worked out before (the same words are compared again and again). */
 const normMemo = new Map<string, string>()
@@ -453,7 +455,7 @@ const FINAL_RE = /[ךםןףץ]/
 const fold = (s: string) => (FINAL_RE.test(s) ? s.replace(/[ךםןףץ]/g, (c) => FIN[c]) : s)
 const partLooksLike0 = (p0: string, w0: string, tight = false) => {
   const p = fold(p0), w = fold(w0)
-  if (near(p, w)) return true
+  if (near(p, w) && (w.length > 1 || p.length <= 2)) return true
   if (p.length < 2 || w.length < 2) return false
   const lim = w.length >= 4 && !tight ? 2 : 1
   return Math.abs([...p].length - [...w].length) <= lim && editDistance(p, w) <= lim
