@@ -844,7 +844,8 @@ class EditModel(
     /** How many subtitles the automatic .srt files leave out because they may show a bleeped word (see [automaticSrtCues]). */
     fun automaticSrtLeftOut(): Int {
         val warned = maskWarned().map { it.id }.toSet()
-        return if (warned.isEmpty()) 0 else exportCues(true).count { it.id in warned }
+        // (A subtitle cut out of the video entirely is in no file either way: not counted.)
+        return if (warned.isEmpty()) 0 else cutMap().mapCues(exportCues(true).filter { it.id in warned }).size
     }
 
     /** The automatic files differ from the video's subtitles: a bleeped word the video shows is hidden in them, or a warned subtitle is left out. */

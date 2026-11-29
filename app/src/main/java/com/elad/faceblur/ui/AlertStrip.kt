@@ -58,7 +58,7 @@ internal class StripAlert(
 @Composable
 internal fun AlertStrip(alerts: List<StripAlert>, modifier: Modifier = Modifier) {
     if (alerts.isEmpty()) return
-    // Every headline is always in view; only an opened alert's text is held to a tenth of the room its parent gives, and scrolls.
+    // Every headline is always in view; only an opened alert's text is held to a tenth of the room its parent gives (to about two lines where that room is under 360 dp), and scrolls.
     Column(modifier.fillMaxWidth().padding(horizontal = Space.S, vertical = Space.XS), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
         for (a in alerts) AlertCard(a)
     }
@@ -92,7 +92,10 @@ private fun AlertCard(a: StripAlert) {
                 Column(
                     Modifier
                         .layout { m, c ->
-                            val cap = if (c.hasBoundedHeight) (c.maxHeight * 0.1f).toInt().coerceAtLeast(minOf(c.maxHeight, 64.dp.roundToPx())) else 4000.dp.roundToPx()
+                            var cap = if (c.hasBoundedHeight) (c.maxHeight * 0.1f).toInt().coerceAtLeast(minOf(c.maxHeight, 64.dp.roundToPx())) else 4000.dp.roundToPx()
+                            // A short room (a phone held sideways: the column under the top bar is some 270 dp): the text is held to a line or two, so
+                            // the headlines, the transport and the timeline all stay on the screen at a large font.
+                            if (c.hasBoundedHeight && c.maxHeight < 360.dp.roundToPx()) cap = minOf(cap, 40.dp.roundToPx())
                             val p = m.measure(c.copy(maxHeight = cap))
                             layout(p.width, p.height) { p.place(0, 0) }
                         }

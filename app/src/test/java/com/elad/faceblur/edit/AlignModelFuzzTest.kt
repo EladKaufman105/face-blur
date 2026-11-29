@@ -44,12 +44,14 @@ class AlignModelFuzzTest {
 
     @Test
     fun noBleepedWordShowsWithNoWarningWhateverTheOperations() {
-        val runs = 3000
+        // 11 seeds of 3000 runs take some ten seconds; the weekly and manual full builds set ALIGN_FUZZ_RUNS (see build.yml) for far more.
+        val runs = System.getenv("ALIGN_FUZZ_RUNS")?.toIntOrNull() ?: 3000
         val stats = HashMap<String, Int>()
         var shown = 0
         val report = ArrayList<String>()
         // Several seeds: one lucky seed must not hide a leak.
-        for (sd in listOf(99L, 7L, 1234L, 20261129L, 31L, 555L, 8080L, 424242L, 4242L, 90210L, 777L)) {
+        val seeds = listOf(99L, 7L, 1234L, 20261129L, 31L, 555L, 8080L, 424242L, 4242L, 90210L, 777L)
+        for (sd in seeds) {
         seed = sd
         for (it in 0 until runs) {
             val m = model()
@@ -119,7 +121,7 @@ class AlignModelFuzzTest {
             }
         }
         }
-        assertEquals("silent leaks, 11 seeds of $runs runs: $stats\n" + report.joinToString("\n"), 0, stats["LEAK-NO-WARN"] ?: 0)
+        assertEquals("silent leaks, ${seeds.size} seeds of $runs runs: $stats\n" + report.joinToString("\n"), 0, stats["LEAK-NO-WARN"] ?: 0)
     }
 
 }

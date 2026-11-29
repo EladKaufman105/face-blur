@@ -187,6 +187,7 @@ fun MainScreen(vm: MainViewModel) {
                 subStyle = vm.subtitleStyle,
                 onSubStyleChange = vm::changeSubStyle,
                 onSaveTemplate = { saveTemplate = true },
+                srtSaved = vm.sessionExport != null,
                 audioOnly = vm.exportAudioOnly,
                 onAudioOnly = { vm.exportAudioOnly = it },
             )
@@ -606,9 +607,12 @@ private fun DoneCard(state: UiState.Done, onEdit: (() -> Unit)?, srtCtrl: Editor
                             }
                             if (state.result.keptHdr) append(t(" · HDR נשמר"))
                             if (state.result.srtFiles > 0) append(t(" · כתוביות SRT ב-Download/ONIT"))
-                            if (state.result.srtLeftOut > 0 && state.result.srtFiles == 0) append(t(" · לא נשמר SRT: כל הכתוביות עלולות להראות מילה מצופצפת"))
+                            // Why no file, or fewer subtitles in it: the save failed; every subtitle left was left out (cut ones are not counted); some were.
+                            if (state.result.srtFailed) append(t(" · לא נשמר SRT: השמירה נכשלה"))
+                            else if (state.result.srtLeftOut > 0 && state.result.srtFiles == 0) append(t(" · לא נשמר SRT: כל הכתוביות עלולות להראות מילה מצופצפת"))
                             else if (state.result.srtLeftOut > 0) append(t(" · %d כתוביות לא נכנסו ל-SRT כי הן עלולות להראות מילה מצופצפת").format(state.result.srtLeftOut))
-                            else if (state.result.srtMasked) append(t(" (המילים המצופצפות מוסתרות)"))
+                            // Both notes when both apply.
+                            if (state.result.srtMasked) append(t(" (המילים המצופצפות מוסתרות)"))
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
