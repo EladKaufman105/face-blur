@@ -60,6 +60,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.elad.faceblur.i18n.t
@@ -290,8 +291,18 @@ internal fun PhoneSheetLayout(
             if (!keyboard) Box(Modifier.testTag("sheet.transport")) { transport() }
             Box(Modifier.fillMaxWidth().height(tlH.dp).clipToBounds().testTag("sheet.timeline")) { timeline(dens, tlH.dp) }
             // The selected clip's bar and the alert strip: no height when they have nothing to show.
+            // (Measured with the whole stage's height, not what the rows above it left: a privacy headline is never cut. When it leaves
+            // the sheet and the video no room, they give way: the sheet's height follows [extraH].)
+            val stageMaxPx = constraints.maxHeight
             Column(
-                Modifier.fillMaxWidth().testTag("sheet.alert").onSizeChanged { extraH.floatValue = with(density) { it.height.toDp().value } },
+                Modifier
+                    .fillMaxWidth()
+                    .testTag("sheet.alert")
+                    .layout { m, c ->
+                        val p = m.measure(c.copy(maxHeight = stageMaxPx))
+                        layout(p.width, p.height) { p.place(0, 0) }
+                    }
+                    .onSizeChanged { extraH.floatValue = with(density) { it.height.toDp().value } },
             ) {
                 stageExtra()
                 alert()
