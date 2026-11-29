@@ -4140,6 +4140,658 @@
    ],
    "masked": "dan's said",
    "warn": false
+  },
+  {
+   "name": "רון bleeped, רוני typed in another subtitle warns (final letter, suffix or three prefix letters)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "רון",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר רוני שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר רוני שלום",
+   "warn": true
+  },
+  {
+   "name": "רון bleeped, ורוני typed in another subtitle warns (final letter, suffix or three prefix letters)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "רון",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ורוני שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ורוני שלום",
+   "warn": true
+  },
+  {
+   "name": "רון bleeped, לרוני typed in another subtitle warns (final letter, suffix or three prefix letters)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "רון",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר לרוני שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר לרוני שלום",
+   "warn": true
+  },
+  {
+   "name": "דן bleeped, ודני typed in another subtitle warns (final letter, suffix or three prefix letters)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "דן",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ודני שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ודני שלום",
+   "warn": true
+  },
+  {
+   "name": "חן bleeped, חני typed in another subtitle warns (final letter, suffix or three prefix letters)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "חן",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר חני שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר חני שלום",
+   "warn": true
+  },
+  {
+   "name": "רן bleeped, רני typed in another subtitle warns (final letter, suffix or three prefix letters)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "רן",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר רני שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר רני שלום",
+   "warn": true
+  },
+  {
+   "name": "כהן bleeped, כהני typed in another subtitle warns (final letter, suffix or three prefix letters)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "כהן",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר כהני שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר כהני שלום",
+   "warn": true
+  },
+  {
+   "name": "נתן bleeped, נתני typed in another subtitle warns (final letter, suffix or three prefix letters)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "נתן",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר נתני שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר נתני שלום",
+   "warn": true
+  },
+  {
+   "name": "דן bleeped, וכשדנן typed in another subtitle warns (final letter, suffix or three prefix letters)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "דן",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר וכשדנן שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר וכשדנן שלום",
+   "warn": true
+  },
+  {
+   "name": "דני bleeped, וכשדאני typed in another subtitle warns (final letter, suffix or three prefix letters)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "דני",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר וכשדאני שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר וכשדאני שלום",
+   "warn": true
+  },
+  {
+   "name": "a hand-made subtitle with a suffixed bleeped name warns (final letter)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "רון",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    }
+   ],
+   "cue": {
+    "text": "רוני אמר",
+    "wi": null,
+    "start": 5,
+    "end": 6
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "רוני אמר",
+   "warn": true
   }
  ]
 }

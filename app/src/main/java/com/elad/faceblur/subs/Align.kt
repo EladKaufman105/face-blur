@@ -164,7 +164,18 @@ object Align {
     }
 
     /** [forms], without the prefix-less ones under 3 letters (a two-letter rest is any word: "בי" of "אבי"). */
-    private fun longForms(norm: String): List<String> = forms(norm).let { fs -> if (fs.size == 1) fs else fs.filterIndexed { i, f -> i == 0 || f.length >= 3 } }
+    private fun longForms(norm: String): List<String> {
+        val fs = ArrayList(forms(norm))
+        // Three prefix letters ("וכשדאני"): the rest too.
+        if (norm.length > 4 && isHebrewStart(norm) && (0..2).all { HEBREW_PREFIX.contains(norm[it]) }) fs += norm.substring(3)
+        return if (fs.size == 1) fs else fs.filterIndexed { i, f -> i == 0 || f.length >= 3 }
+    }
+
+    /** A Hebrew word with its final letters (ך ם ן ף ץ) as the regular ones: "רון" and "רוני" are alike up to the suffix. */
+    private fun fold(s: String): String {
+        if (s.none { it in "ךםןףץ" }) return s
+        return s.map { when (it) { 'ך' -> 'כ'; 'ם' -> 'מ'; 'ן' -> 'נ'; 'ף' -> 'פ'; 'ץ' -> 'צ'; else -> it } }.joinToString("")
+    }
 
     /** The first of each list is the text as it is (judged as before); a prefix-less form is judged tighter (one letter off at most): a short rest is near many words. */
     private fun formsLookLike(ps: List<String>, ws: List<String>): Boolean {
@@ -185,7 +196,9 @@ object Align {
     private fun heardAs(x: String, heard: Set<String>, keys: Set<String>): Boolean =
         x in heard || forms(x).let { fs -> fs.none { it in keys } && fs.any { it in heard } }
 
-    private fun partLooksLike0(p: String, w: String, tight: Boolean = false): Boolean {
+    private fun partLooksLike0(p0: String, w0: String, tight: Boolean = false): Boolean {
+        val p = fold(p0)
+        val w = fold(w0)
         if (near(p, w)) return true
         if (p.length < 2 || w.length < 2) return false
         val lim = if (w.length >= 4 && !tight) 2 else 1

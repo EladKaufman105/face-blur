@@ -37,10 +37,17 @@ class AlignModelFuzzTest {
     /** Hebrew names, some one the other with a prefix letter ("שרון", "רון"): the Hebrew prefix generators (ו ה ב כ ל מ ש, one or two letters) work on these. */
     val hpool = listOf("שרון", "רון", "דני", "טלי", "טל", "מיכל", "בני", "לילך", "כרמל", "הדר", "ורד", "נועם", "גלעד", "הילה")
     val PFX = "ובכלמשה"
+    /** Hebrew final letters and their regular forms: a suffix ("רוני" for "רון") needs the regular one. */
+    val FINAL = "ךםןףץ"
+    val FINAL_TO_REGULAR = "כמנפצ"
     private fun originsOf(n: String, all: List<String>): List<String> {
         val out = ArrayList<String>()
         if (n in all) out += n
         if (n.endsWith("y") && n.dropLast(1) in all) out += n.dropLast(1)
+        if (n.length > 2 && n.endsWith("י") && n[n.length - 2] in FINAL_TO_REGULAR) {
+            val base = n.dropLast(2) + FINAL[FINAL_TO_REGULAR.indexOf(n[n.length - 2])]
+            if (base in all) out += base
+        }
         if (n.length > 2 && n[1] == 'h' && (n[0] + n.substring(2)) in all) out += n[0] + n.substring(2)
         return out
     }
@@ -62,7 +69,7 @@ class AlignModelFuzzTest {
     /** A word with one or two Hebrew prefix letters before it. */
     fun prefixed(w: String): String = (if (rnd() < 0.5) "" + PFX[ri(PFX.length)] else "" + PFX[ri(PFX.length)] + PFX[ri(PFX.length)]) + w
     fun respell(t: String, kind: String) = when (kind) {
-        "near" -> t + "y"; "far" -> t.substring(0, 1) + "h" + t.substring(1); "case" -> t.uppercase(); "quote" -> "\"$t\","; "poss" -> "$t's"; else -> "$t,"
+        "near" -> if (t.isNotEmpty() && t.last() in FINAL) t.dropLast(1) + FINAL_TO_REGULAR[FINAL.indexOf(t.last())] + "י" else t + "y"; "far" -> t.substring(0, 1) + "h" + t.substring(1); "case" -> t.uppercase(); "quote" -> "\"$t\","; "poss" -> "$t's"; else -> "$t,"
     }
     private fun run(runs: Int, seeds: List<Long>, poolSize: Int, source: List<String> = pool): Pair<Map<String, Int>, String> {
         val stats = HashMap<String, Int>(); var shown = 0; val report = ArrayList<String>()
@@ -129,7 +136,7 @@ class AlignModelFuzzTest {
                 for (o in origins(tok)) {
                     if (o !in bTexts) continue
                     // "בשרון" is ב and שרון, or ב, ש and רון: when the other reading is a word said unbleeped, the token is not told from it.
-                    val isHeard = o in heard || origins(tok).any { it !in bTexts && it in heard }
+                    val isHeard = o in heard || (tok.trim { !it.isLetter() }.any { it in "\"״“”" } && origins(tok).any { it !in bTexts && it in heard })
                     val form = if (tok.contains('-') || tok.contains('־')) "hyph" else { val n = tok.lowercase().filter { it.isLetter() }; if (n == o) "exact" else if (n.length > 2 && n[1] == 'h') "far" else if (n == o + "s") "poss" else "near" }
                     val kind = (if (e.id in warned) "own-warn" else if (warned.isNotEmpty()) "other-warn" else "NO-WARN") + (if (isHeard) "(heard)" else "") + "/" + form
                     stats[kind] = (stats[kind] ?: 0) + 1
