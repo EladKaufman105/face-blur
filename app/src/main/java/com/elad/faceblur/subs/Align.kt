@@ -212,8 +212,7 @@ object Align {
     private fun partLooksLike0(p0: String, w0: String, tight: Boolean = false): Boolean {
         val p = fold(p0)
         val w = fold(w0)
-        // A word of two letters or fewer ("דן") is near only what is one letter longer or shorter at most ("דני", not "דנה" with a suffix of two or "חנות").
-        if (near(p, w) && (w.length > 2 || abs(p.length - w.length) <= 1)) return true
+        if (near(p, w)) return true
         if (p.length < 2 || w.length < 2) return false
         val lim = if (w.length >= 4 && !tight) 2 else 1
         return abs(p.codePointCount(0, p.length) - w.codePointCount(0, w.length)) <= lim && editDistance(p, w) <= lim

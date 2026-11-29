@@ -453,8 +453,7 @@ const FINAL_RE = /[ךםןףץ]/
 const fold = (s: string) => (FINAL_RE.test(s) ? s.replace(/[ךםןףץ]/g, (c) => FIN[c]) : s)
 const partLooksLike0 = (p0: string, w0: string, tight = false) => {
   const p = fold(p0), w = fold(w0)
-  // A word of two letters or fewer ("דן") is near only what is one letter longer or shorter at most (not "חנות").
-  if (near(p, w) && (w.length > 2 || Math.abs(p.length - w.length) <= 1)) return true
+  if (near(p, w)) return true
   if (p.length < 2 || w.length < 2) return false
   const lim = w.length >= 4 && !tight ? 2 : 1
   return Math.abs([...p].length - [...w].length) <= lim && editDistance(p, w) <= lim

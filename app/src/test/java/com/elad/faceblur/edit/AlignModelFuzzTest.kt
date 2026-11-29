@@ -43,10 +43,11 @@ class AlignModelFuzzTest {
     private fun originsOf(n: String, all: List<String>): List<String> {
         val out = ArrayList<String>()
         if (n in all) out += n
-        if (n.endsWith("y") && n.dropLast(1) in all) out += n.dropLast(1)
-        if (n.length > 2 && n.endsWith("י") && n[n.length - 2] in FINAL_TO_REGULAR) {
-            val base = n.dropLast(2) + FINAL[FINAL_TO_REGULAR.indexOf(n[n.length - 2])]
+        for (sf in listOf("y", "ie", "ish")) if (n.endsWith(sf) && n.dropLast(sf.length) in all) out += n.dropLast(sf.length)
+        for (sf in listOf("י", "וש", "יאל")) if (n !in all && n.length > sf.length + 1 && n.endsWith(sf)) {
+            val base = n.dropLast(sf.length)
             if (base in all) out += base
+            if (base.last() in FINAL_TO_REGULAR) { val fb = base.dropLast(1) + FINAL[FINAL_TO_REGULAR.indexOf(base.last())]; if (fb in all) out += fb }
         }
         if (n.length > 2 && n[1] == 'h' && (n[0] + n.substring(2)) in all) out += n[0] + n.substring(2)
         return out
@@ -66,10 +67,13 @@ class AlignModelFuzzTest {
         }
         return out
     }
-    /** A word with a chain of one to four Hebrew prefix letters before it ("ו", "ש" or "כש" or "מש", then ב כ ל מ ה: "וכשלרוני"). */
+    /** A word with a chain of up to four Hebrew prefix letters (it can be empty) before it ("ו", "ש" or "כש" or "מש", then ב כ ל מ ה: "וכשלרוני"). */
     fun prefixed(w: String): String = (if (rnd() < 0.5) "ו" else "") + pick(listOf("", "ש", "כש", "מש")) + pick(listOf("", "ב", "כ", "ל", "מ", "ה")) + w
     fun respell(t: String, kind: String) = when (kind) {
-        "near" -> t.trimEnd { !it.isLetter() }.let { b -> if (b.isNotEmpty() && b.last() in FINAL) b.dropLast(1) + FINAL_TO_REGULAR[FINAL.indexOf(b.last())] + "י" else b + "y" }; "far" -> t.substring(0, 1) + "h" + t.substring(1); "case" -> t.uppercase(); "quote" -> "\"$t\","; "poss" -> "$t's"; else -> "$t,"
+        "near" -> t.trimEnd { !it.isLetter() }.let { b ->
+            val heb = b.isNotEmpty() && b[0].code in 0x5D0..0x5EA
+            val sfx = if (heb) pick(listOf("י", "י", "וש", "יאל")) else pick(listOf("y", "y", "ie", "ish"))
+            if (heb && b.last() in FINAL) b.dropLast(1) + FINAL_TO_REGULAR[FINAL.indexOf(b.last())] + sfx else b + sfx }; "far" -> t.substring(0, 1) + "h" + t.substring(1); "case" -> t.uppercase(); "quote" -> "\"$t\","; "poss" -> "$t's"; else -> "$t,"
     }
     private fun run(runs: Int, seeds: List<Long>, poolSize: Int, source: List<String> = pool): Pair<Map<String, Int>, String> {
         val stats = HashMap<String, Int>(); var shown = 0; val report = ArrayList<String>()
@@ -138,9 +142,10 @@ class AlignModelFuzzTest {
                     // "בשרון" is ב and שרון, or ב, ש and רון: when the other reading is a word said unbleeped, the token is not told from it.
                     val letters = tok.lowercase().filter { it.isLetter() }.removeSuffix("s")
                     // The other reading is a word said unbleeped, exactly, after the prefix letters ("כששרון": כש and שרון, or כ, ש and רון), or the token has quotes inside.
-                    val twoReadings = origins(tok).any { x -> x !in bTexts && x in heard && letters.endsWith(x) && letters.length > x.length && letters.dropLast(x.length).all { it in PFX } } ||
-                        tok.trim { !it.isLetter() }.any { it in "\"״“”" }
-                    val isHeard = o in heard || (twoReadings && origins(tok).any { it !in bTexts && it in heard })
+                    val twoReadings = origins(tok).any { x -> x !in bTexts && x in heard && letters.endsWith(x) && letters.length > x.length && letters.dropLast(x.length).all { it in PFX } }
+                    // A token with quotes inside after its first letters ("ומשל"רון",'s") is junk the text cannot be told from.
+                    val quotesInside = tok.trim { !it.isLetter() }.any { it in "\"״“”" }
+                    val isHeard = o in heard || twoReadings || quotesInside
                     val form = if (tok.contains('-') || tok.contains('־')) "hyph" else { val n = tok.lowercase().filter { it.isLetter() }; if (n == o) "exact" else if (n.length > 2 && n[1] == 'h') "far" else if (n == o + "s") "poss" else "near" }
                     val kind = (if (e.id in warned) "own-warn" else if (warned.isNotEmpty()) "other-warn" else "NO-WARN") + (if (isHeard) "(heard)" else "") + "/" + form
                     stats[kind] = (stats[kind] ?: 0) + 1

@@ -5097,6 +5097,311 @@
    ],
    "masked": "אמר **** שלום",
    "warn": false
+  },
+  {
+   "name": "a short bleeped word דן, דנוש typed in another subtitle warns",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "דן",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר דנוש שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר דנוש שלום",
+   "warn": true
+  },
+  {
+   "name": "a short bleeped word דן, דניאל typed in another subtitle warns",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "דן",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר דניאל שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר דניאל שלום",
+   "warn": true
+  },
+  {
+   "name": "a short bleeped word ed, eddie typed in another subtitle warns",
+   "words": [
+    {
+     "text": "saw",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "the",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "ed",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "today",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "he",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "said",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "fine",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "he eddie fine",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "he eddie fine",
+   "warn": true
+  },
+  {
+   "name": "a short bleeped word jo, joey typed in another subtitle warns",
+   "words": [
+    {
+     "text": "saw",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "the",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "jo",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "today",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "he",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "said",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "fine",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "he joey fine",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "he joey fine",
+   "warn": true
+  },
+  {
+   "name": "a short bleeped word 12, 12th typed in another subtitle warns",
+   "words": [
+    {
+     "text": "saw",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "the",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "12",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "today",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "he",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "said",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "fine",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "he 12th fine",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "he 12th fine",
+   "warn": true
   }
  ]
 }
