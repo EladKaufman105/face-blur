@@ -423,12 +423,15 @@ const looksLikeN = (n: string, w: string) => !!w && (n.search(/[-־]/) < 0 ? [n]
  * without a possessive "'s" ("phimor's" for "pimor").
  */
 const partLooksLike = (p: string, w: string) => {
-  const wf = forms(w)
-  if (formsLookLike(forms(p), wf)) return true
+  const wf = longForms(w)
+  if (formsLookLike(longForms(p), wf)) return true
   const q = p.replace(/['\u2019]s$/, '')
-  return q !== p && formsLookLike(forms(q), wf)
+  return q !== p && formsLookLike(longForms(q), wf)
 }
-const formsLookLike = (ps: string[], ws: string[]) => ps.some((a) => ws.some((b) => partLooksLike0(a, b)))
+/** [forms], without the prefix-less ones under 3 letters (a two-letter rest is any word: "בי" of "אבי"). */
+const longForms = (norm: string) => { const fs = forms(norm); return fs.length === 1 ? fs : fs.filter((f, i) => i === 0 || f.length >= 3) }
+/** The first of each list is the text as it is (judged as before); a prefix-less form is judged tighter (one letter off at most): a short rest is near many words. */
+const formsLookLike = (ps: string[], ws: string[]) => ps.some((a, i) => ws.some((b, j) => partLooksLike0(a, b, i > 0 || j > 0)))
 /**
  * Whether the normalized token or part [n] is a word heard as is: itself, without a Hebrew prefix, or without a possessive "'s". A text
  * that is a bleeped one, or has a prefix-less form that is ([keys]), is heard only as it is: another prefix-less form of it may be a word heard, while it is the bleeped one.
@@ -439,10 +442,10 @@ const isHeard = (n: string, heard: Set<string>, keys: Set<string>) => {
   return heardAs(n, heard, keys) || (q !== n && heardAs(q, heard, keys))
 }
 const heardAs = (x: string, heard: Set<string>, keys: Set<string>) => heard.has(x) || (!forms(x).some((f) => keys.has(f)) && forms(x).some((f) => heard.has(f)))
-const partLooksLike0 = (p: string, w: string) => {
+const partLooksLike0 = (p: string, w: string, tight = false) => {
   if (near(p, w)) return true
   if (p.length < 2 || w.length < 2) return false
-  const lim = w.length >= 4 ? 2 : 1
+  const lim = w.length >= 4 && !tight ? 2 : 1
   return Math.abs([...p].length - [...w].length) <= lim && editDistance(p, w) <= lim
 }
 

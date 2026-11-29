@@ -157,14 +157,18 @@ object Align {
      * without a possessive "'s" ("phimor's" for "pimor").
      */
     private fun partLooksLike(p: String, w: String): Boolean {
-        val wf = forms(w)
-        if (formsLookLike(forms(p), wf)) return true
+        val wf = longForms(w)
+        if (formsLookLike(longForms(p), wf)) return true
         val q = p.replace(POSSESSIVE, "")
-        return q != p && formsLookLike(forms(q), wf)
+        return q != p && formsLookLike(longForms(q), wf)
     }
 
+    /** [forms], without the prefix-less ones under 3 letters (a two-letter rest is any word: "בי" of "אבי"). */
+    private fun longForms(norm: String): List<String> = forms(norm).let { fs -> if (fs.size == 1) fs else fs.filterIndexed { i, f -> i == 0 || f.length >= 3 } }
+
+    /** The first of each list is the text as it is (judged as before); a prefix-less form is judged tighter (one letter off at most): a short rest is near many words. */
     private fun formsLookLike(ps: List<String>, ws: List<String>): Boolean {
-        for (a in ps) for (b in ws) if (partLooksLike0(a, b)) return true
+        for (i in ps.indices) for (j in ws.indices) if (partLooksLike0(ps[i], ws[j], i > 0 || j > 0)) return true
         return false
     }
 
@@ -181,10 +185,10 @@ object Align {
     private fun heardAs(x: String, heard: Set<String>, keys: Set<String>): Boolean =
         x in heard || forms(x).let { fs -> fs.none { it in keys } && fs.any { it in heard } }
 
-    private fun partLooksLike0(p: String, w: String): Boolean {
+    private fun partLooksLike0(p: String, w: String, tight: Boolean = false): Boolean {
         if (near(p, w)) return true
         if (p.length < 2 || w.length < 2) return false
-        val lim = if (w.length >= 4) 2 else 1
+        val lim = if (w.length >= 4 && !tight) 2 else 1
         return abs(p.codePointCount(0, p.length) - w.codePointCount(0, w.length)) <= lim && editDistance(p, w) <= lim
     }
 
