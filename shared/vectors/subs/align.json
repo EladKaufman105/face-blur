@@ -5036,6 +5036,67 @@
    ],
    "masked": "אמר וכשליוספי שלום",
    "warn": true
+  },
+  {
+   "name": "the exact bleeped name with four prefix letters typed in another subtitle is hidden",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "רון",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר וכשלרון שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר **** שלום",
+   "warn": false
   }
  ]
 }

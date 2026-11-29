@@ -69,7 +69,7 @@ class AlignModelFuzzTest {
     /** A word with a chain of one to four Hebrew prefix letters before it ("ו", "ש" or "כש" or "מש", then ב כ ל מ ה: "וכשלרוני"). */
     fun prefixed(w: String): String = (if (rnd() < 0.5) "ו" else "") + pick(listOf("", "ש", "כש", "מש")) + pick(listOf("", "ב", "כ", "ל", "מ", "ה")) + w
     fun respell(t: String, kind: String) = when (kind) {
-        "near" -> if (t.isNotEmpty() && t.last() in FINAL) t.dropLast(1) + FINAL_TO_REGULAR[FINAL.indexOf(t.last())] + "י" else t + "y"; "far" -> t.substring(0, 1) + "h" + t.substring(1); "case" -> t.uppercase(); "quote" -> "\"$t\","; "poss" -> "$t's"; else -> "$t,"
+        "near" -> t.trimEnd { !it.isLetter() }.let { b -> if (b.isNotEmpty() && b.last() in FINAL) b.dropLast(1) + FINAL_TO_REGULAR[FINAL.indexOf(b.last())] + "י" else b + "y" }; "far" -> t.substring(0, 1) + "h" + t.substring(1); "case" -> t.uppercase(); "quote" -> "\"$t\","; "poss" -> "$t's"; else -> "$t,"
     }
     private fun run(runs: Int, seeds: List<Long>, poolSize: Int, source: List<String> = pool): Pair<Map<String, Int>, String> {
         val stats = HashMap<String, Int>(); var shown = 0; val report = ArrayList<String>()

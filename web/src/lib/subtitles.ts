@@ -378,7 +378,13 @@ function hit(token: string, keys: Set<string>): boolean {
 }
 function hitN(n: string, token: string, keys: Set<string>): boolean {
   if (n === '') return keys.has('raw:' + token.trim())
-  return [n, ...n.split(/[-־]+/).map(normWord).filter(Boolean)].some((p) => forms(p).some((f) => keys.has(f)))
+  return [n, ...n.split(/[-־]+/).map(normWord).filter(Boolean)].some((p) => hitForms(p).some((f) => keys.has(f)))
+}
+/** [forms] with up to four prefix letters off ("וכשלרון"), for the exact text of a bleeped word. */
+function hitForms(norm: string): string[] {
+  const out = forms(norm)
+  if (/^[֐-׿]/.test(norm)) for (let k = 2; k < 4 && norm.length > k + 2 && [...Array(k + 1).keys()].every((i) => HEBREW_PREFIX.includes(norm[i])); ) { k++; out.push(norm.slice(k)) }
+  return out
 }
 
 export const tokensOf = (text: string) => [...text.matchAll(/\S+/g)].map((m) => ({ t: m[0], i: m.index! }))

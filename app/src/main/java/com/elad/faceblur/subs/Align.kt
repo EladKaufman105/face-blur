@@ -89,6 +89,16 @@ object Align {
         return out
     }
 
+    /** [forms] with up to four prefix letters off ("וכשלרון"), for the exact text of a bleeped word. */
+    private fun hitForms(norm: String): List<String> {
+        val out = ArrayList(forms(norm))
+        if (isHebrewStart(norm)) {
+            var k = 2
+            while (k < 4 && norm.length > k + 2 && (0..k).all { HEBREW_PREFIX.contains(norm[it]) }) { k++; out += norm.substring(k) }
+        }
+        return out
+    }
+
     private val DASHES = Regex("[-־]+")
 
     private fun parts(norm: String): List<String> = norm.split(DASHES).map { normWord(it) }
@@ -101,7 +111,7 @@ object Align {
 
     private fun hitN(n: String, token: String, keys: Set<String>): Boolean {
         if (n == "") return keys.contains("raw:" + token.trim())
-        return (listOf(n) + parts(n).filter { it.isNotEmpty() }).any { p -> forms(p).any { f -> keys.contains(f) } }
+        return (listOf(n) + parts(n).filter { it.isNotEmpty() }).any { p -> hitForms(p).any { f -> keys.contains(f) } }
     }
 
     /** Whether [a] looks like a respelling of [b]: not the same, and they start alike (3 letters, or the shorter one whole). */
