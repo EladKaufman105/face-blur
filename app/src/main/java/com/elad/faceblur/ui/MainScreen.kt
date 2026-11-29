@@ -606,7 +606,9 @@ private fun DoneCard(state: UiState.Done, onEdit: (() -> Unit)?, srtCtrl: Editor
                             }
                             if (state.result.keptHdr) append(t(" · HDR נשמר"))
                             if (state.result.srtFiles > 0) append(t(" · כתוביות SRT ב-Download/ONIT"))
-                            if (state.result.srtMasked) append(t(" (המילים המצופצפות מוסתרות)"))
+                            if (state.result.srtLeftOut > 0 && state.result.srtFiles == 0) append(t(" · לא נשמר SRT: כל הכתוביות עלולות להראות מילה מצופצפת"))
+                            else if (state.result.srtLeftOut > 0) append(t(" · %d כתוביות לא נכנסו ל-SRT כי הן עלולות להראות מילה מצופצפת").format(state.result.srtLeftOut))
+                            else if (state.result.srtMasked) append(t(" (המילים המצופצפות מוסתרות)"))
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

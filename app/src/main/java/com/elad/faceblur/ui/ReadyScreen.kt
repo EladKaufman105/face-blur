@@ -122,6 +122,8 @@ internal fun ReadyContent(vm: MainViewModel, s: UiState.Ready, wide: Boolean, on
             onExport = { saveSheet = false; vm.review = false; vm.start() },
             onDismiss = { saveSheet = false },
             action = if (blurOff) t("שמור ישר") else t("טשטש ושמור"),
+            // As the web's: a template with no blur says so before saving.
+            noBlur = blurOff,
         )
     }
 }

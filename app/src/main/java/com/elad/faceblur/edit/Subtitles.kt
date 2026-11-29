@@ -1,5 +1,7 @@
 package com.elad.faceblur.edit
 
+import com.elad.faceblur.subs.Align
+import com.elad.faceblur.subs.SpokenWord
 import com.elad.faceblur.subs.SubLanguages
 import java.util.TreeMap
 import kotlin.math.ceil
@@ -12,7 +14,9 @@ object Subtitles {
     /** Pause kept on screen after a chunk's last word before the next chunk starts. */
     private const val HOLD_MS = 600L
 
-    fun words(s: String): List<String> = s.trim().split(Regex("""\s+""")).filter { it.isNotEmpty() }
+    fun words(s: String): List<String> = s.split(WS_RUN).filter { it.isNotEmpty() }
+
+    private val WS_RUN = Regex("[${com.elad.faceblur.subs.Align.WS}]+")
 
     /** Whether most of [a, b) is in [bleeps] (start ms -> end ms). */
     fun bleepCovers(bleeps: TreeMap<Long, Long>, a: Long, b: Long, percent: Int = 50): Boolean {
@@ -83,6 +87,7 @@ object Subtitles {
             if (timed) cs.flatMap { it.words!! } else null,
             f.speaker,
             cs.map { it.trm }.distinct().singleOrNull(),
+            if (cs.all { it.wi != null }) cs.flatMap { it.wi!! } else null,
         )
     }
 
@@ -120,14 +125,18 @@ object Subtitles {
      * Splits [c] into pieces by [rule] (in spoken words), in group [group]; [newId] gives ids.
      * The translation is spread over the pieces in proportion.
      */
-    fun split(c: Cue, rule: SplitRule, group: Int, newId: () -> Int): List<Cue> =
-        splitAt(c, bounds(words(c.srcText), rule), group, newId)
+    fun split(c: Cue, rule: SplitRule, group: Int, words: List<SpokenWord>? = null, newId: () -> Int): List<Cue> =
+        splitAt(c, bounds(words(c.srcText), rule), group, words, newId)
 
-    /** Splits [c] at the spoken-word [bounds] (0, ..., word count). */
-    fun splitAt(c: Cue, bounds: IntArray, group: Int, newId: () -> Int): List<Cue> {
+    /**
+     * Splits [c] at the spoken-word [bounds] (0, ..., word count). Each piece gets the words of the recording ([c]'s [Cue.wi]) that
+     * its text has ([Align.splitWi]; [recorded]: the recording's word list, which tells their texts).
+     */
+    fun splitAt(c: Cue, bounds: IntArray, group: Int, recorded: List<SpokenWord>? = null, newId: () -> Int): List<Cue> {
         val src = words(c.srcText)
         val k = bounds.size - 1
-        if (k <= 1) return listOf(Cue(newId(), c.startMs, c.endMs, c.he, c.en, group, c.src, c.words, c.speaker, c.trm))
+        val wis = c.wi?.let { Align.splitWi(Align.tokensOf(c.srcText), it, recorded.orEmpty(), if (k <= 1) intArrayOf(0, src.size) else bounds) }
+        if (k <= 1) return listOf(Cue(newId(), c.startMs, c.endMs, c.he, c.en, group, c.src, c.words, c.speaker, c.trm, wis?.first()))
         val srcIsEnglish = c.src == "en" || (c.src == "" && c.he.isBlank())
         val other = words(c.otherText)
         val otherParts = spread(other, (0 until k).map { bounds[it + 1] - bounds[it] })
@@ -151,7 +160,7 @@ object Subtitles {
             val otherText = otherParts[j]
             val he = if (srcIsEnglish) otherText else srcText
             val en = if (srcIsEnglish) srcText else otherText
-            out += Cue(newId(), start, end, he, en, group, c.src, wt?.subList(a, e)?.toList(), c.speaker, c.trm)
+            out += Cue(newId(), start, end, he, en, group, c.src, wt?.subList(a, e)?.toList(), c.speaker, c.trm, wis?.get(j))
         }
         return out
     }
@@ -184,8 +193,24 @@ object Subtitles {
     fun judgeCovers(bleeps: TreeMap<Long, Long>, c: Cue, i: Int): Boolean {
         val src = words(c.srcText)
         val w = c.words?.takeIf { it.size == src.size && i in src.indices }?.get(i)
-        if (w == null || w.dtwStartMs < 0 || w.dtwEndMs <= w.dtwStartMs || !w.dtwTrusted) return wordSpanMs(c, i).let { (a, b) -> bleepCovers(bleeps, a, b) }
+        if (w == null) return wordSpanMs(c, i).let { (a, b) -> bleepCovers(bleeps, a, b) }
+        return judgeCoversWord(bleeps, w)
+    }
+
+    /** [judgeCovers] of a word of the recording's list. */
+    fun judgeCoversWord(bleeps: TreeMap<Long, Long>, w: TimedWord): Boolean {
+        if (w.dtwStartMs < 0 || w.dtwEndMs <= w.dtwStartMs || !w.dtwTrusted) return bleepCovers(bleeps, w.startMs, max(w.endMs, w.startMs + 80))
         return bleepCovers(bleeps, w.dtwStartMs, w.dtwEndMs, com.elad.faceblur.gen.BleepConst.DTW_JUDGE_PERCENT)
+    }
+
+    /** The recognized words of [c]'s spoken text, timed: its own times where they still match the text, else spread by length. */
+    fun timedWords(c: Cue): List<TimedWord> {
+        val n = words(c.srcText).size
+        c.words?.takeIf { it.size == n }?.let { return it }
+        return List(n) { i ->
+            val s = wordStartMs(c, i)
+            TimedWord(s, if (i + 1 < n) wordStartMs(c, i + 1) else c.endMs)
+        }
     }
 
     /** Whether word [i] of [c] has a DTW span that agreed with the recognizer's own word span. */
@@ -215,22 +240,8 @@ object Subtitles {
         return wordSpanMs(c, i)
     }
 
-    /** [s] with the words at [hide] masked (punctuation around them kept). */
-    fun mask(s: String, hide: Set<Int>): String {
-        var i = -1
-        return Regex("""\S+""").replace(s) { m ->
-            i++
-            if (i !in hide) m.value
-            else {
-                val w = m.value
-                // A mark (Hebrew point, Arabic diacritic) belongs to its letter: none is left showing, as on the web.
-                val a = w.indexOfFirst { SubLanguages.isWordChar(it) }
-                val b = w.indexOfLast { SubLanguages.isWordChar(it) }
-                // Always 4 stars: the length shouldn't hint at the word.
-                if (a < 0) w else w.substring(0, a) + "****" + w.substring(b + 1)
-            }
-        }
-    }
+    /** [s] with the words at [hide] masked (punctuation around them kept; see [Align.maskText]). */
+    fun mask(s: String, hide: Set<Int>): String = Align.maskText(s, hide)
 
     /** When spoken word [i] of [c] starts: its recognized time, or spread by length. */
     fun wordStartMs(c: Cue, i: Int): Long {

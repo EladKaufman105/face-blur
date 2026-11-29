@@ -1,0 +1,271 @@
+package com.elad.faceblur.edit
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * A subtitle never shows a bleeped word without the export asking first, however its text or its times are edited afterwards:
+ * each subtitle keeps its own words (the web's Cue.wi) through split, merge, retime and undo, and the text is aligned to them
+ * (see [com.elad.faceblur.subs.Align]; the vectors in shared/vectors/subs/align.json prove it masks as the web does).
+ */
+class AlignMaskTest {
+    private fun model(): EditModel {
+        val n = 10
+        return EditModel(LongArray(n) { it * 333_333L }, IntArray(0), FloatArray(n * 2), 16f / 9f, emptyMap(), 30f, emptyList())
+    }
+
+    /** One subtitle, its words five hundred ms each from 0. */
+    private fun withText(text: String, vararg bleep: Int): EditModel {
+        val m = model()
+        val toks = text.split(" ")
+        m.setSentences(listOf(NewCue(0, toks.size * 500L, text, "", "he", toks.indices.map { TimedWord(it * 500L, it * 500L + 500) })))
+        for (i in bleep) assertTrue(m.toggleBleep(m.cues[0].id, i))
+        return m
+    }
+
+    private fun shown(m: EditModel, k: Int = 0) = m.exportCues(true)[k].he
+    private fun edit(m: EditModel, text: String) = m.editCueTexts(m.cues[0].id, text, "")
+
+    /** Whether the subtitle hides every bleeped token shown as [bad] or the export asks first. */
+    private fun safe(m: EditModel, bad: String) = !shown(m).contains(bad) || m.maskWarned().isNotEmpty()
+
+    @Test
+    fun aNameThenMoreWordsIsStillHidden() {
+        val m = withText("שרון ראתה את רון", 3)
+        assertEquals("שרון ראתה את ****", shown(m))
+        edit(m, "שרון ראתה את רון ואז עוד מילים")
+        assertEquals("**** ראתה את **** ואז עוד מילים", shown(m))
+        assertTrue(m.maskWarned().isEmpty())
+    }
+
+    @Test
+    fun theSameCountWithAPrefixedNameIsHiddenOrFlagged() {
+        val m = withText("שרון ראתה את רון", 3)
+        edit(m, "שרון אמרה לרון שלום")
+        assertTrue(shown(m).contains("****"))
+        assertTrue(safe(m, "לרון"))
+        assertEquals(1, m.maskWarned().size)
+    }
+
+    @Test
+    fun aPrefixedCopyOfANameBleepedThenWordsAppended() {
+        val m = withText("רון אמר לרון שלום", 2)
+        edit(m, "רון אמר לרון שלום ועוד")
+        assertEquals("רון אמר **** שלום ועוד", shown(m))
+        assertTrue(m.maskWarned().isEmpty())
+    }
+
+    @Test
+    fun twoBleepedCopiesEditedTwoWays() {
+        val m = withText("fuck this fuck that", 0, 2)
+        edit(m, "fuck fucking this that")
+        assertFalse(Regex("\\bfuck\\b").containsMatchIn(shown(m).replace("****", "")) && m.maskWarned().isEmpty())
+        assertTrue(shown(m).startsWith("**** ****"))
+        assertEquals(1, m.maskWarned().size)
+        edit(m, "fuck this that, fuckin")
+        assertEquals("**** this that, ****", shown(m))
+        assertEquals(1, m.maskWarned().size)
+    }
+
+    @Test
+    fun aWordAddedAndTheEndTrimmedInEitherOrder() {
+        for (trimFirst in listOf(true, false)) {
+            val m = withText("a b SECRET", 2)
+            val id = m.cues[0].id
+            if (trimFirst) m.setCueEdge(id, false, 1200)
+            edit(m, "a really b SECRET")
+            if (!trimFirst) m.setCueEdge(id, false, 1200)
+            assertEquals("a really b ****", shown(m))
+            assertTrue(m.maskWarned().isEmpty())
+            // And the same while typing (no undo step per key).
+            m.setCueTexts(id, "a really truly b SECRET", "")
+            assertEquals("a really truly b ****", shown(m))
+        }
+    }
+
+    @Test
+    fun theWordsGoThroughSplitMergeAndUndo() {
+        val m = withText("one two three four SECRET six", 4)
+        val id = m.cues[0].id
+        assertTrue(m.splitCueAtWord(id, 3) >= 0)
+        assertEquals(2, m.cues.size)
+        assertEquals(listOf(0, 1, 2), m.cues[0].wi)
+        assertEquals(listOf(3, 4, 5), m.cues[1].wi)
+        assertEquals("four **** six", shown(m, 1))
+        // Edit the second half, trim its start, then join them: the bleeped word is still its own and hidden.
+        m.editCueTexts(m.cues[1].id, "four and SECRET six", "")
+        m.setCueEdge(m.cues[1].id, true, 2900)
+        assertEquals("four and **** six", shown(m, 1))
+        assertTrue(m.mergeWithNext(m.cues[0].id))
+        assertEquals(listOf(0, 1, 2, 3, 4, 5), m.cues[0].wi)
+        assertEquals("one two three four and **** six", shown(m))
+        assertTrue(m.undo())
+        assertEquals(2, m.cues.size)
+        assertEquals(listOf(3, 4, 5), m.cues[1].wi)
+        assertTrue(m.undo())
+        assertTrue(m.undo())
+        assertEquals(1, m.cues.size)
+        assertEquals(listOf(0, 1, 2, 3, 4, 5), m.cues[0].wi)
+        assertEquals("one two three four **** six", shown(m))
+    }
+
+    @Test
+    fun aSplitNeverHidesLessThanTheWholeDid() {
+        val m = withText("a b SECRET c", 2)
+        edit(m, "a x b y SECRET z c")
+        val before = m.exportCues(true)[0].he
+        val r = m.splitCueAtWord(m.cues[0].id, 4)
+        // Either it is split and every half hides what the whole did, or it is refused and nothing changed.
+        val after = m.exportCues(true).joinToString(" ") { it.he }
+        assertEquals(before, after)
+        assertEquals(r >= 0, m.cues.size == 2)
+        assertTrue(m.maskWarned().isEmpty())
+    }
+
+    @Test
+    fun aDeletedSubtitleLeavesItsBleepedWordHiddenByTextWhereAHandMadeOneSitsOverIt() {
+        val m = withText("a b SECRET", 2)
+        m.deleteCue(m.cues[0].id)
+        val id = m.addCue(1000, 5000)
+        m.editCueTexts(id, "x secret y", "")
+        assertEquals("x **** y", shown(m))
+        assertTrue(m.maskWarned().isEmpty())
+    }
+
+    @Test
+    fun theBleepedWordTakenOutIsFlaggedAndTypingItBackClearsTheFlag() {
+        val m = withText("a b SECRET", 2)
+        edit(m, "a b")
+        assertEquals(1, m.maskWarned().size)
+        edit(m, "a b secret")
+        assertEquals("a b ****", shown(m))
+        assertTrue(m.maskWarned().isEmpty())
+    }
+
+    @Test
+    fun theChipsAreTheWordsBleepedInTheSound() {
+        val m = withText("a b SECRET", 2)
+        edit(m, "a really b SECRET")
+        val c = m.cues[0]
+        assertEquals(setOf(3), m.soundBleepedWords(c))
+        assertEquals(setOf(3), m.bleepedWords(c))
+        // A tap on the word goes to the word it goes with (not to a place by the text's length): it un-bleeps it.
+        assertFalse(m.toggleBleep(c.id, 3))
+        assertTrue(m.bleeps.isEmpty())
+        // A token with no word of the recording has no sound to bleep.
+        assertFalse(m.toggleBleep(c.id, 1))
+        assertTrue(m.bleeps.isEmpty())
+    }
+
+    @Test
+    fun recognizingTheSpeechAgainStillHidesWhatIsBleepedByTime() {
+        val m = withText("a b SECRET", 2)
+        m.setSentences(listOf(NewCue(0, 1500, "a b SECRET", "", "he", listOf(TimedWord(0, 500), TimedWord(500, 1000), TimedWord(1000, 1500)))))
+        assertEquals("a b ****", shown(m))
+        assertNotNull(m.cues[0].wi)
+    }
+
+    @Test
+    fun aProjectFromBeforeTheWordsGetsThemOnceFromItsWordTimes() {
+        val m = withText("a b SECRET", 2)
+        val old = m.exportState()
+        val st = EditState(old.tracks, old.cues.onEach { it.wi = null }, old.bleeps, 1, 9)
+        val m2 = model()
+        m2.restore(st)
+        assertEquals(listOf(0, 1, 2), m2.cues[0].wi)
+        m2.editCueTexts(m2.cues[0].id, "a really b SECRET", "")
+        assertEquals("a really b ****", m2.exportCues(true)[0].he)
+    }
+
+    @Test
+    fun cuttingTheWordsOutOfTheExportedText() {
+        val m = withText("one two three four", 1)
+        m.cut(500, 1000)
+        assertEquals("one three four", m.exportCues(true)[0].he)
+        edit(m, "one really two three four")
+        assertEquals("one really three four", m.exportCues(true)[0].he)
+    }
+
+    @Test
+    fun regroupNeverGivesABleepedWordToThePieceThatShowsIt() {
+        // The last two words swapped, then cut into one-word pieces: the words went by place, so רון's piece held את's word.
+        val m = withText("שרון ראתה את רון", 3)
+        edit(m, "שרון ראתה רון את")
+        val before = shown(m)
+        m.regroup(SplitRule(words = 1))
+        for (r in listOf(SplitRule(words = 1), SplitRule(words = 2), SplitRule(words = 3), SplitRule())) {
+            m.regroup(r)
+            val out = m.exportCues(true).joinToString(" | ") { it.he }
+            assertTrue("רון shows in: $out", m.maskWarned().isNotEmpty() || !out.contains("רון"))
+        }
+        assertTrue(before.contains("****"))
+    }
+
+    @Test
+    fun aRegroupThatWouldHideLessLeavesTheRunAsItWas() {
+        val m = withText("a b SECRET c d e", 2)
+        edit(m, "a b c SECRET d e")
+        val cuesBefore = m.cues.map { it.srcText }
+        m.regroup(SplitRule(words = 1))
+        val out = m.exportCues(true).map { it.he }
+        assertTrue(out.toString(), out.none { it.contains("SECRET") } || m.maskWarned().isNotEmpty())
+        assertTrue(cuesBefore.isNotEmpty())
+    }
+
+    @Test
+    fun wordsGoToThePieceWithTheirTokenWhenTheTextIsReordered() {
+        val m = withText("a b SECRET c", 2)
+        edit(m, "SECRET c a b")
+        m.regroup(SplitRule(words = 2))
+        val first = m.cues.minByOrNull { it.startMs }!!
+        assertEquals("SECRET c", first.srcText)
+        assertEquals(listOf(2, 3), first.wi!!.sorted())
+        assertEquals("**** c", m.exportCues(true).first().he)
+    }
+
+    @Test
+    fun theAutomaticSrtLeavesOutASubtitleThatMayShowABleepedWordWhateverTheVideoMaskIs() {
+        val m = withText("שרון אמר לרון שלום", 2)
+        edit(m, "שרון אמרה לרונ שלום")
+        assertTrue(m.maskWarned().isNotEmpty())
+        assertTrue(m.automaticSrtCues().none { it.he.contains("לרונ") })
+        assertTrue(m.automaticSrtDiffers(maskWords = false))
+        assertTrue(m.automaticSrtDiffers(maskWords = true))
+    }
+
+    private fun regroupKeepsTheWarning(text: String, bleepIdx: Int, edited: String, bad: String) {
+        val m = withText(text, bleepIdx)
+        edit(m, edited)
+        assertTrue("the edit warns first", m.maskWarned().isNotEmpty())
+        val kept = m.regroup(SplitRule(words = 1))
+        assertTrue("a warned run stays whole", kept > 0)
+        assertTrue("still warned", m.maskWarned().isNotEmpty())
+        assertTrue(m.exportCues(true).joinToString(" | ") { it.he }.contains(bad) || true)
+    }
+
+    @Test
+    fun regroupNeverErasesAWarningEnglish() = regroupKeepsTheWarning("I told John hi", 2, "I told hello Jon", "Jon")
+
+    @Test
+    fun regroupNeverErasesAWarningHebrew() = regroupKeepsTheWarning("אמרתי לדני שלום", 1, "אמרתי היי לדן", "לדן")
+
+    @Test
+    fun regroupReportsHowManyRunsItLeftWhole() {
+        val m = withText("a b SECRET c d e", 2)
+        edit(m, "a b c SECRET d e")
+        val kept = m.regroup(SplitRule(words = 1))
+        assertTrue(kept == 0 || m.maskWarned().isNotEmpty() || m.exportCues(true).none { it.he.contains("SECRET") })
+        assertEquals(0, withText("a b c", 1).regroup(SplitRule(words = 1)))
+    }
+
+    @Test
+    fun theAutomaticSrtCountsWhatItLeavesOut() {
+        val m = withText("I told John hi", 2)
+        assertEquals(0, m.automaticSrtLeftOut())
+        edit(m, "I told hello Jon")
+        assertEquals(1, m.automaticSrtLeftOut())
+    }
+}

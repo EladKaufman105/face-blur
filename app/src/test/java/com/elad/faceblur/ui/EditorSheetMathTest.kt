@@ -21,15 +21,27 @@ class EditorSheetMathTest {
 
     @Test
     fun theVideoKeepsItsMinimumAtEverySnapWithEveryAlertHeight() {
-        for (h in listOf(560f, 600f, 640f, 700f, 752f, 800f, 900f)) for (alert in listOf(0f, 40f, 100f)) {
+        // The strip and the video's minimum win: the sheet gives way first, then the timeline; the peek included.
+        for (h in listOf(480f, 560f, 600f, 640f, 700f, 752f, 800f, 900f)) for (alert in listOf(0f, 40f, 100f, 160f, 260f)) {
             val l = sheetLayout(h, alert)
             for (s in l.snaps()) {
                 val d = l.density(l.height(s), s)
-                val video = h - SheetSpec.TOP - SheetSpec.TRANSPORT - SheetSpec.timeline(d, l.tlFull) - alert - l.height(s)
-                // Peek is the sheet's smallest size: on a very short screen with a tall alert the video may be left under its minimum there.
-                if (s != SheetSnap.PEEK) assertTrue("h=$h alert=$alert $s video=$video min=${l.videoMin}", video >= l.videoMin - eps)
+                val video = h - SheetSpec.TOP - SheetSpec.TRANSPORT - l.timeline(d) - alert - l.height(s)
+                assertTrue("h=$h alert=$alert $s video=$video min=${l.videoMin}", video >= l.videoMin - eps)
+                assertTrue("h=$h alert=$alert $s: the sheet is under its peek", l.height(s) >= minOf(SheetSpec.PEEK, h - SheetSpec.TOP - SheetSpec.TRANSPORT - alert - l.videoMin) - eps)
             }
         }
+    }
+
+    @Test
+    fun theSheetGivesWayBeforeTheTimelineAndTheStripNeverGivesWay() {
+        // 360 x 560 dp with two alerts (about 100 dp): the full sheet is smaller than a roomy screen's, the timeline is still mini-sized.
+        val l = sheetLayout(488f, 100f)
+        assertTrue(l.full < sheetLayout(488f, 0f).full)
+        assertEquals(SheetSpec.TL_MINI, l.miniH, eps)
+        // Not even the peek fits with 260 dp of alerts: the timeline goes first, then the sheet is clipped to what is left.
+        val tall = sheetLayout(488f, 260f)
+        assertEquals(0f, tall.miniH, eps)
     }
 
     @Test
@@ -49,15 +61,32 @@ class EditorSheetMathTest {
     }
 
     @Test
-    fun theKeyboardLayoutKeepsTheVideoAtItsKeyboardMinimum() {
-        for (h in listOf(300f, 400f, 452f, 600f)) {
-            val k = keyboardLayout(h, 0f)
-            val video = h - SheetSpec.TOP - SheetSpec.TL_MINI - k.sheet
+    fun theKeyboardLayoutKeepsTheVideoAtItsKeyboardMinimumWhateverTheStripSays() {
+        for (h in listOf(120f, 200f, 300f, 400f, 452f, 600f)) for (alert in listOf(0f, 40f, 100f, 160f)) {
+            val k = keyboardLayout(h, alert)
+            val video = h - SheetSpec.TOP - alert - k.timeline - k.sheet
             assertEquals(SheetSpec.videoKb(h), k.videoMin, 0.01f)
-            if (k.sheet > 120f) assertEquals("h=$h", k.videoMin, video, eps)
+            // No floor of 120: the strip and the video win, the sheet gives way first, then the timeline.
+            assertTrue("h=$h alert=$alert video=$video min=${k.videoMin}", video >= k.videoMin - eps || h - SheetSpec.TOP - alert < k.videoMin)
+            assertTrue("h=$h alert=$alert: sheet ${k.sheet} timeline ${k.timeline}", k.sheet >= 0f && k.timeline >= 0f && k.timeline <= SheetSpec.TL_MINI)
+            if (k.sheet > SheetSpec.KB_SHEET_MIN + eps) assertEquals("h=$h alert=$alert", SheetSpec.TL_MINI, k.timeline, eps)
         }
         assertEquals(72f, SheetSpec.videoKb(200f), 0.01f)
         assertEquals(120f, SheetSpec.videoKb(900f), 0.01f)
+        // 360 x 640 with a 300 dp keyboard and a 100 dp strip: about 290 dp are left; the video keeps 72 dp, the sheet is not the 120 dp floor.
+        val k = keyboardLayout(290f, 100f)
+        assertEquals(72f, k.videoMin, eps)
+        assertTrue(k.sheet < 120f)
+    }
+
+    @Test
+    fun theListsOpenAtHalfAtLeast() {
+        val s = SheetState(SheetSnap.PEEK)
+        s.set(SheetSnap.FULL)
+        assertEquals(SheetSnap.FULL, s.openSnap(sheetLayout(752f, 0f), com.elad.faceblur.edit.EditorPanel.LIST))
+        assertEquals(SheetSnap.FULL, s.openSnap(sheetLayout(752f, 0f), com.elad.faceblur.edit.EditorPanel.BLUR))
+        assertTrue(needsHalf(com.elad.faceblur.edit.EditorPanel.LIST))
+        assertTrue(!needsHalf(com.elad.faceblur.edit.EditorPanel.BLUR))
     }
 
     @Test

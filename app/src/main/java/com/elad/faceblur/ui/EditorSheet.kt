@@ -95,6 +95,8 @@ internal object SheetSpec {
     /** Under this height (after the keyboard) there is no half snap. */
     const val SHORT_H = 600f
     const val MARGIN = 6f
+    /** With the keyboard up, the sheet keeps this much (the handle and one field) as long as the strip and the video's minimum leave it. */
+    const val KB_SHEET_MIN = 96f
     /** The video's smallest height at the full snap, with the keyboard down. */
     fun videoMin(h: Float) = max(140f, 0.2f * h)
     /** With the keyboard up: clamp(72, 22% of what is left, 120). */
@@ -106,7 +108,14 @@ internal object SheetSpec {
  * The sheet's height at each snap for a stage [h] dp high (the keyboard already out of it). [extra]: the room the stage's other parts take
  * (the alert strip, the selected clip's bar), so the snaps shrink to fit them. [tlFull]: the full timeline's height.
  */
-internal class SheetLayout(val peek: Float, val half: Float?, val full: Float, val videoMin: Float, val fixed: Float, val tlFull: Float, val h: Float) {
+internal class SheetLayout(
+    val peek: Float, val half: Float?, val full: Float, val videoMin: Float, val fixed: Float, val tlFull: Float, val h: Float,
+    /** The mini timeline's height: [SheetSpec.TL_MINI], less when the strip and the video minimum leave no more (the timeline gives way last). */
+    val miniH: Float = SheetSpec.TL_MINI,
+) {
+    /** A timeline density's height in this layout. */
+    fun timeline(d: TlDensity): Float = if (d == TlDensity.MINI) miniH else SheetSpec.timeline(d, tlFull)
+
     fun height(s: SheetSnap): Float = when (s) {
         SheetSnap.PEEK -> peek
         SheetSnap.HALF -> half ?: full
@@ -130,26 +139,47 @@ internal class SheetLayout(val peek: Float, val half: Float?, val full: Float, v
             SheetSnap.HALF -> listOf(TlDensity.COMPACT, TlDensity.MINI)
             SheetSnap.FULL -> listOf(TlDensity.MINI)
         }
-        return order.firstOrNull { h - fixed - sheetH - SheetSpec.timeline(it, tlFull) >= videoMin } ?: TlDensity.MINI
+        return order.firstOrNull { h - fixed - sheetH - timeline(it) >= videoMin } ?: TlDensity.MINI
     }
 }
 
+/**
+ * The strip and the video's minimum win. What is left is for the sheet and the timeline; the sheet gives way first (its full snap is what
+ * is left, down to its peek), then the timeline (the mini one shrinks to what remains, down to nothing). Never more than the room.
+ */
 internal fun sheetLayout(h: Float, extra: Float, tlFull: Float = SheetSpec.TL_FULL): SheetLayout {
     val fixed = SheetSpec.TOP + SheetSpec.TRANSPORT + extra
     val vmin = SheetSpec.videoMin(h)
-    val full = max(SheetSpec.PEEK, (h - fixed - vmin - SheetSpec.TL_MINI - SheetSpec.MARGIN).roundToInt().toFloat())
+    val room = max(0f, h - fixed - vmin)
+    val wantFull = room - SheetSpec.TL_MINI - SheetSpec.MARGIN
+    val full: Float
+    val miniH: Float
+    if (wantFull >= SheetSpec.PEEK) {
+        full = wantFull.roundToInt().toFloat()
+        miniH = SheetSpec.TL_MINI
+    } else {
+        full = min(SheetSpec.PEEK, room)
+        miniH = max(0f, min(SheetSpec.TL_MINI, room - full - SheetSpec.MARGIN))
+    }
+    val peek = min(SheetSpec.PEEK, full)
     val wanted = min(380f, max(260f, 0.42f * h))
-    val room = h - fixed - vmin - SheetSpec.TL_COMPACT
-    val half = if (h < SheetSpec.SHORT_H) null else min(wanted, room).roundToInt().toFloat()
-    return SheetLayout(SheetSpec.PEEK, half?.takeIf { it > SheetSpec.PEEK + 24f && it < full - 24f }, full, vmin, fixed, tlFull, h)
+    val halfRoom = room - SheetSpec.TL_COMPACT
+    val half = if (h < SheetSpec.SHORT_H) null else min(wanted, halfRoom).roundToInt().toFloat()
+    return SheetLayout(peek, half?.takeIf { it > peek + 24f && it < full - 24f }, full, vmin, fixed, tlFull, h, miniH)
 }
 
-/** With the keyboard up: the sheet is full, the groups and the transport are gone, the timeline is mini, the video keeps its keyboard minimum. */
-internal class KeyboardLayout(val sheet: Float, val videoMin: Float)
+/**
+ * With the keyboard up: the sheet is full, the groups and the transport are gone, the timeline is mini, the video keeps its keyboard
+ * minimum. The strip and the video win: the sheet gets what is left less the mini timeline, but at least [SheetSpec.KB_SHEET_MIN] as long as that
+ * much is left; when it is not, the timeline gives way (down to nothing) before the sheet does.
+ */
+internal class KeyboardLayout(val sheet: Float, val videoMin: Float, val timeline: Float)
 
 internal fun keyboardLayout(h: Float, extra: Float): KeyboardLayout {
     val vmin = SheetSpec.videoKb(h)
-    return KeyboardLayout(max(120f, (h - SheetSpec.TOP - vmin - SheetSpec.TL_MINI - extra).roundToInt().toFloat()), vmin)
+    val room = max(0f, h - SheetSpec.TOP - vmin - extra)
+    val sheet = max(min(room, SheetSpec.KB_SHEET_MIN), room - SheetSpec.TL_MINI).roundToInt().toFloat()
+    return KeyboardLayout(sheet, vmin, min(SheetSpec.TL_MINI, room - sheet).coerceAtLeast(0f))
 }
 
 internal fun densityOf(s: SheetSnap): TlDensity = when (s) {
@@ -158,13 +188,13 @@ internal fun densityOf(s: SheetSnap): TlDensity = when (s) {
     SheetSnap.FULL -> TlDensity.MINI
 }
 
-/** The tools that are lists of things (the subtitles, the speakers, the bleep words) open at half at least. */
-internal fun needsHalf(p: com.elad.faceblur.edit.EditorPanel): Boolean = p == com.elad.faceblur.edit.EditorPanel.LIST
+/** The tools that are lists of things (the subtitles; the speakers and the bleep words when they get their tabs) open at half at least. */
+internal fun needsHalf(p: com.elad.faceblur.edit.EditorPanel?): Boolean = p == com.elad.faceblur.edit.EditorPanel.LIST
 
 /** The snap a tool opens at, kept for the session (half to begin with): the one the person last chose with a tool open. */
 private var keptSnap = SheetSnap.HALF
 
-/** The sheet's snap (kept through a rotation); the snap a tool opens at is kept for the session. */
+/** The sheet's snap (kept through a rotation and a recreated activity: see [rememberSheetState]); the snap a tool opens at is kept for the session. */
 @Stable
 internal class SheetState(initial: SheetSnap) {
     var snap by mutableStateOf(initial)
@@ -177,100 +207,34 @@ internal class SheetState(initial: SheetSnap) {
         if (s != SheetSnap.PEEK) keptSnap = s
     }
 
-    /** What a tool opens at: the kept snap, with a short screen's full for half, and half at least for the lists. */
+    /** What a tool opens at: the kept snap (half at least for the lists), and on a short screen, with no half, full. */
     fun openSnap(layout: SheetLayout?, panel: com.elad.faceblur.edit.EditorPanel? = null): SheetSnap {
-        val base = if (needsHalf(panel ?: com.elad.faceblur.edit.EditorPanel.BLUR) && keptSnap == SheetSnap.PEEK) SheetSnap.HALF else keptSnap
+        val base = if (needsHalf(panel)) maxOf(keptSnap, SheetSnap.HALF) else keptSnap
         return if (base == SheetSnap.HALF && layout != null && layout.half == null) SheetSnap.FULL else base
+    }
+
+    companion object {
+        /** The snap only: a drag in flight does not outlive a rotation. */
+        val Saver: androidx.compose.runtime.saveable.Saver<SheetState, String> = androidx.compose.runtime.saveable.Saver(
+            save = { it.snap.name },
+            restore = { SheetState(SheetSnap.valueOf(it)) },
+        )
     }
 }
 
 @Composable
-internal fun rememberSheetState(initial: SheetSnap = SheetSnap.PEEK): SheetState {
-    val saved = rememberSaveable { mutableStateOf(initial.name) }
-    val state = remember { SheetState(SheetSnap.valueOf(saved.value)) }
-    saved.value = state.snap.name
-    return state
-}
+internal fun rememberSheetState(initial: SheetSnap = SheetSnap.PEEK): SheetState =
+    rememberSaveable(saver = SheetState.Saver) { SheetState(initial) }
 
 /** True while the on-screen keyboard is up. (The editor's root already pads for it with safeDrawing: nothing here pads twice.) */
 @Composable
 internal fun imeVisible(): Boolean = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
-/** One alert in the strip: a line that is always there, and what it says in full (with its buttons) when it is tapped. */
-internal class AlertItem(
-    val id: String,
-    val line: String,
-    val strong: Boolean = false,
-    /** A test tag for the line (the older notices keep theirs). */
-    val tag: String? = null,
-    /** A button that is always in the line (Stop, Cancel, Undo): what it does is not for a tap to open first. */
-    val action: Pair<String, () -> Unit>? = null,
-    /** What the alert says in full; null when the line says it all. */
-    val body: (@Composable () -> Unit)? = null,
-)
+/** True inside the phone's tool sheet: the video shows no message of its own (the alert strip says them all). */
+internal val LocalSheetEditor = androidx.compose.runtime.staticCompositionLocalOf { false }
 
 /** The timeline's lane that belongs to the open tool (the compact timeline shows only that one). */
 internal enum class TlLane { BLUR, SUBS, SFX }
-
-/**
- * The alert strip: between the timeline and the sheet, with its own room, whatever the sheet's snap and the keyboard. Each alert is one
- * line; a tap opens it (one at a time, so the strip stays short). It never folds away and never scrolls: these are privacy alerts and
- * failures (the people background that blocks the export, the detection notices when the video is small).
- */
-@Composable
-internal fun AlertStrip(items: List<AlertItem>, modifier: Modifier = Modifier) {
-    if (items.isEmpty()) return
-    var open by rememberSaveable { mutableStateOf<String?>(null) }
-    val ids = items.joinToString { it.id }
-    LaunchedEffect(ids) { if (open != null && items.none { it.id == open }) open = null }
-    Column(modifier.fillMaxWidth().padding(horizontal = Space.S, vertical = Space.XS).testTag(Tags.ALERT_STRIP), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(Space.XS)) {
-        for (a in items) {
-            val on = open == a.id
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(1.dp, if (a.strong) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth().testTag(Tags.alert(a.id)),
-            ) {
-                Column {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 36.dp)
-                            .then(if (a.body != null) Modifier.clickable(onClickLabel = if (on) t("כווץ") else t("הרחב"), role = Role.Button) { open = if (on) null else a.id } else Modifier)
-                            .padding(start = Space.M, end = if (a.action != null) Space.XS else Space.M, top = Space.XS, bottom = Space.XS),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            a.line,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Bold,
-                            color = if (a.strong) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f).then(if (a.tag != null) Modifier.testTag(a.tag) else Modifier),
-                        )
-                        a.action?.let { (label, act) -> TextButton(onClick = act) { Text(label) } }
-                        if (a.body != null) {
-                            Icon(
-                                if (on) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
-                                null,
-                                Modifier.size(18.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    if (on && a.body != null) {
-                        Column(
-                            Modifier.fillMaxWidth().padding(start = Space.M, end = Space.M, bottom = Space.S).testTag(Tags.alertBody(a.id)),
-                            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(Space.XS),
-                        ) { a.body.invoke() }
-                    }
-                }
-            }
-        }
-    }
-}
 
 /**
  * The phone editor's pinned stage and tool sheet. Top to bottom, nothing over anything: the top bar, the video (what is left, at least its
@@ -314,7 +278,7 @@ internal fun PhoneSheetLayout(
             state.dragging != null -> layout.density(target, layout.nearest(state.dragging!!))
             else -> layout.density(target, snapNow)
         }
-        val tlH = SheetSpec.timeline(dens, layout.tlFull)
+        val tlH = if (kb != null) kb.timeline else layout.timeline(dens)
         val videoMin = kb?.videoMin ?: layout.videoMin
 
         Column(Modifier.fillMaxSize()) {

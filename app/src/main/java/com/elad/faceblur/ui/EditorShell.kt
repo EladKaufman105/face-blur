@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -351,18 +352,15 @@ private fun ActionButton(a: ContextAction, feature: Feature, modifier: Modifier)
 
 /**
  * Messages, and the progress of work that runs in the background (following a face, making
- * subtitles): off the faces, at the edge of the video or over the timeline.
+ * subtitles): off the faces, at the video's bottom edge. Never on the timeline.
  */
 @Composable
 internal fun EditorMessages(ctrl: EditorController, modifier: Modifier = Modifier) {
     Column(
-        modifier.padding(Space.S),
+        modifier.padding(Space.XS),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Space.S),
     ) {
-        // Fast detection may have missed a face for a moment: said as long as the editor is open (as the web app's notice).
-        if (ctrl.session.settings.fast && !ctrl.session.subtitlesOnly) FastPill()
-        if (ctrl.session.settings.selfie && !ctrl.session.subtitlesOnly) SelfiePill()
         if (ctrl.addMode) {
             Banner(t("הקש על הפנים שצריך לטשטש"), action = t("ביטול")) { ctrl.addMode = false }
         } else if (!ctrl.playing && ctrl.cutHere != null) {
@@ -373,7 +371,7 @@ internal fun EditorMessages(ctrl: EditorController, modifier: Modifier = Modifie
         ctrl.notice?.let { msg ->
             LaunchedEffect(msg) {
                 // A message with technical details stays long enough to be read (or captured).
-                delay(if ('\n' in msg) 12000 else 4000)
+                delay(noticeMillis(msg))
                 if (ctrl.notice == msg) ctrl.notice = null
             }
         }
@@ -423,115 +421,42 @@ internal fun EditorMessages(ctrl: EditorController, modifier: Modifier = Modifie
     }
 }
 
+/**
+ * What the editor floats over the video (the pills and banners) is drawn with a plain background and no pointer input: a touch
+ * goes through to the video (a face to tap, a handle to drag) and to what is under it. Only a button in one takes touches.
+ * About two thirds opaque, so the picture shows through.
+ */
+private val OverlayBg = Color.Black.copy(alpha = 0.66f)
+private val OverlayShape = RoundedCornerShape(10.dp)
+
 @Composable
 private fun ProgressPill(text: String, progress: Float?, onStop: () -> Unit) {
-    Surface(shape = RoundedCornerShape(Radius.Panel), color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f), shadowElevation = 4.dp) {
-        Row(Modifier.padding(start = Space.M, end = Space.XS), verticalAlignment = Alignment.CenterVertically) {
-            if (progress != null) {
-                CircularProgressIndicator(progress = { progress }, modifier = Modifier.size(20.dp), strokeWidth = 3.dp)
-            } else {
-                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 3.dp)
-            }
-            Spacer(Modifier.width(Space.S))
-            Text(text, style = MaterialTheme.typography.bodyMedium.tnum())
-            TextButton(onClick = onStop) { Text(t("עצור")) }
+    Row(Modifier.background(OverlayBg, OverlayShape).padding(start = Space.S, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (progress != null) {
+            CircularProgressIndicator(progress = { progress }, modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White, trackColor = Color.White.copy(alpha = 0.3f))
+        } else {
+            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
         }
+        Spacer(Modifier.width(Space.S))
+        Text(text, style = MaterialTheme.typography.labelMedium.tnum(), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        OverlayButton(t("עצור"), onStop)
     }
 }
 
-/**
- * The phone sheet's alert strip: what [EditorMessages] says, as one line each (a tap opens the whole text; a button that acts, as Stop
- * or Undo, is in the line). Nothing floats over the video or the timeline with the new editor.
- */
+/** A text button for an overlay: light on the dark pill, the usual touch size. */
 @Composable
-internal fun editorAlertItems(ctrl: EditorController): List<AlertItem> {
-    val items = mutableListOf<AlertItem>()
-    fun full(text: String): @Composable () -> Unit = { Text(text, style = MaterialTheme.typography.bodySmall) }
-    if (ctrl.session.settings.fast && !ctrl.session.subtitlesOnly) {
-        items += AlertItem("fast", t("זיהוי מהיר: כדאי לבדוק"), tag = Tags.FAST_NOTICE, body = full(t("זיהוי מהיר: עלול לטשטש גם דברים שאינם פנים. בקהל כדאי לבדוק בעורך.")))
-    }
-    if (ctrl.session.settings.selfie && !ctrl.session.subtitlesOnly) {
-        items += AlertItem("selfie", t("מצב סלפי: כדאי לצפות בתוצאה"), tag = Tags.SELFIE_NOTICE, body = full(t("מצב סלפי: פנים קטנות או רחוקות ברקע עלולות לא להיטשטש. כדאי לצפות בתוצאה.")))
-    }
-    if (ctrl.addMode) {
-        items += AlertItem("add", t("הקש על הפנים שצריך לטשטש"), action = t("ביטול") to { ctrl.addMode = false })
-    } else if (!ctrl.playing && ctrl.cutHere != null) {
-        items += AlertItem("cut", t("הקטע הזה נחתך מהסרטון"), action = t("החזר") to { ctrl.restoreCutHere() })
-    } else if (ctrl.model.tracks.isEmpty() && !ctrl.session.subtitlesOnly && ctrl.notice == null && ctrl.panel == null) {
-        items += AlertItem("nofaces", t("לא זוהו פנים"), action = t("הוסף טשטוש") to { ctrl.pauser(); ctrl.addMode = true })
-    }
-    ctrl.notice?.let { msg ->
-        LaunchedEffect(msg) {
-            delay(if ('\n' in msg) 12000 else 4000)
-            if (ctrl.notice == msg) ctrl.notice = null
-        }
-        val first = msg.lineSequence().first()
-        items += AlertItem("notice", first, strong = '\n' in msg, body = if (msg.length > first.length) full(msg) else null)
-    }
-    ctrl.rerunToast?.let { toast ->
-        @Suppress("UNUSED_VARIABLE") val v = ctrl.version
-        if (ctrl.model.version == toast.token) {
-            LaunchedEffect(toast) {
-                delay(6000)
-                if (ctrl.rerunToast === toast) ctrl.rerunToast = null
-            }
-            items += AlertItem("rerun", toast.text, tag = Tags.RERUN_UNDO, action = t("בטל") to { ctrl.rerunToast = null; ctrl.undo() })
-        }
-    }
-    ctrl.trackingProgress?.let { items += AlertItem("tracking", t("עוקב אחרי הפנים…"), action = t("עצור") to ctrl::cancelTracking) }
-    ctrl.findFacesProgress?.let { p -> items += AlertItem("find", t("מזהה פנים… %d%%").format((p * 100).roundToInt()), action = t("עצור") to ctrl::cancelFindFaces) }
-    if (!ctrl.subsSheet) ctrl.speakersProgress?.let { items += AlertItem("speakers", t("מזהה דוברים…"), action = t("עצור") to ctrl::cancelSpeakers) }
-    if (!ctrl.bgPanel) ctrl.segmentProgress?.let { items += AlertItem("people", t("מזהה אנשים…"), action = t("עצור") to ctrl::cancelFindPeople) }
-    if (!ctrl.subsSheet) {
-        val sp = ctrl.subsProgress
-        val eta = rememberEta()
-        if (sp != null) {
-            val determinate = sp.first != SubtitleEngine.Stage.PACK
-            val left = if (determinate) etaText(eta.remainingMs(sp.first, sp.second)) else null
-            items += AlertItem("subs", subsStageText(sp.first, sp.second) + (left?.let { " · $it" } ?: ""), action = t("עצור") to ctrl::cancelSubtitles)
-        }
-    }
-    return items
-}
-
-/** The editor's lasting word after fast detection (the full warning is on the ready and result screens). */
-@Composable
-private fun FastPill() {
-    Surface(shape = RoundedCornerShape(Radius.Panel), color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.95f), modifier = Modifier.testTag(Tags.FAST_NOTICE)) {
-        Text(
-            t("זיהוי מהיר: עלול לטשטש גם דברים שאינם פנים. בקהל כדאי לבדוק בעורך."),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onTertiaryContainer,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = Space.M, vertical = Space.XS),
-        )
-    }
-}
-
-/** The editor's lasting word after selfie detection (the full warning is on the ready and result screens). */
-@Composable
-private fun SelfiePill() {
-    Surface(shape = RoundedCornerShape(Radius.Panel), color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.95f), modifier = Modifier.testTag(Tags.SELFIE_NOTICE)) {
-        Text(
-            t("מצב סלפי: פנים קטנות או רחוקות ברקע עלולות לא להיטשטש. כדאי לצפות בתוצאה."),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onTertiaryContainer,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = Space.M, vertical = Space.XS),
-        )
-    }
+private fun OverlayButton(text: String, onClick: () -> Unit) {
+    TextButton(onClick = onClick, colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFFFD0C7))) { Text(text, style = MaterialTheme.typography.labelLarge) }
 }
 
 @Composable
 private fun Banner(text: String, action: String? = null, onAction: () -> Unit = {}) {
-    Surface(shape = RoundedCornerShape(Radius.Card), color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f), shadowElevation = 4.dp) {
-        Row(
-            Modifier.heightIn(min = 40.dp).padding(start = Space.M, end = if (action != null) Space.XS else Space.M),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(text, style = MaterialTheme.typography.bodyMedium)
-            if (action != null) TextButton(onClick = onAction) { Text(action) }
-        }
+    Row(
+        Modifier.background(OverlayBg, OverlayShape).padding(start = Space.S, end = if (action != null) 2.dp else Space.S, top = if (action == null) Space.XS else 0.dp, bottom = if (action == null) Space.XS else 0.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, style = MaterialTheme.typography.labelLarge, color = Color.White, modifier = Modifier.weight(1f, fill = false))
+        if (action != null) OverlayButton(action, onAction)
     }
 }
 

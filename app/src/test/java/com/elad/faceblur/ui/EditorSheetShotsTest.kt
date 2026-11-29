@@ -289,12 +289,9 @@ class EditorSheetShotsTest {
     @Composable private fun MockAlert() {
         AlertStrip(
             listOf(
-                AlertItem(
-                    "sound", t("שינוי הקול נכשל, ולכן אי אפשר לייצא"), strong = true,
-                    body = {
-                        Text(t("שינוי הקול נכשל, ולכן אי אפשר לייצא (כדי שהקול המקורי לא יישמר בטעות)"), style = MaterialTheme.typography.bodySmall)
-                        Row { TextButton(onClick = {}) { Text(t("נסה שוב")) }; TextButton(onClick = {}) { Text(t("הסר את שינוי הקול")) } }
-                    },
+                StripAlert(
+                    "alert.sound", t("שינוי הקול נכשל, ולכן אי אפשר לייצא"),
+                    text = t("שינוי הקול נכשל, ולכן אי אפשר לייצא (כדי שהקול המקורי לא יישמר בטעות)"), severe = true,
                 ),
             ),
         )

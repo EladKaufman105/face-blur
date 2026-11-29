@@ -1,0 +1,192 @@
+package com.elad.faceblur.ui
+
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.layout.layout
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import com.elad.faceblur.edit.EditorController
+import com.elad.faceblur.i18n.t
+import com.elad.faceblur.subs.SubtitleEngine
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+
+/**
+ * One thing the editor says that the user must see (a privacy notice): a headline, which opens to the full [text] on a tap, and
+ * the [action] it offers, under the text. No limit on lines: the text is never cut short.
+ */
+internal class StripAlert(
+    val tag: String,
+    val headline: String,
+    /** What the headline opens to; null: the headline says it all. */
+    val text: String? = null,
+    val action: String? = null,
+    val onAction: () -> Unit = {},
+    /** A leak (a bleeped word may show), not a reminder: drawn in the error colors. */
+    val severe: Boolean = false,
+    /** The action's button sits in the headline's row (Stop, Undo, Cancel: a short word that acts), not under the text. */
+    val actionInline: Boolean = false,
+)
+
+/**
+ * The editor's alert strip: full width, under the video and above the timeline (never over the video, whose frame can be narrow),
+ * one card per alert. The redesigned editor's alert strip shows the same items.
+ */
+@Composable
+internal fun AlertStrip(alerts: List<StripAlert>, modifier: Modifier = Modifier) {
+    if (alerts.isEmpty()) return
+    // Every headline is always in view; only an opened alert's text is held to a tenth of the room its parent gives, and scrolls.
+    Column(modifier.fillMaxWidth().padding(horizontal = Space.S, vertical = Space.XS), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
+        for (a in alerts) AlertCard(a)
+    }
+}
+
+@Composable
+private fun AlertCard(a: StripAlert) {
+    var open by rememberSaveable(a.tag) { mutableStateOf(false) }
+    val bg = if (a.severe) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+    val fg = if (a.severe) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface
+    Surface(color = bg, contentColor = fg, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth().testTag(a.tag).animateContentSize()) {
+        Column(Modifier.padding(horizontal = Space.M, vertical = Space.S)) {
+            val expandable = a.text != null
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 24.dp)
+                    .then(
+                        if (expandable) Modifier.clickable(onClickLabel = if (open) t("הסתר פרטים") else t("הצג פרטים"), role = Role.Button) { open = !open }
+                        else Modifier,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(a.headline, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f).testTag(a.tag + ".headline"))
+                if (a.action != null && a.actionInline) {
+                    TextButton(onClick = a.onAction, modifier = Modifier.testTag(a.tag + ".action")) { Text(a.action, style = MaterialTheme.typography.labelLarge) }
+                }
+                if (expandable) {
+                    Spacer(Modifier.width(Space.S))
+                    Icon(if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null, Modifier.size(20.dp))
+                }
+            }
+            if (open && a.text != null) {
+                Column(
+                    Modifier
+                        .layout { m, c ->
+                            val cap = if (c.hasBoundedHeight) (c.maxHeight * 0.1f).toInt().coerceAtLeast(minOf(c.maxHeight, 64.dp.roundToPx())) else 4000.dp.roundToPx()
+                            val p = m.measure(c.copy(maxHeight = cap))
+                            layout(p.width, p.height) { p.place(0, 0) }
+                        }
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    Text(a.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = Space.XS).testTag(a.tag + ".text"))
+                }
+            }
+            if (a.action != null && !a.actionInline) {
+                TextButton(onClick = a.onAction, modifier = Modifier.testTag(a.tag + ".action")) { Text(a.action, style = MaterialTheme.typography.labelLarge) }
+            }
+        }
+    }
+}
+
+/** How long a plain message stays: longer for a long one (it has to be read), 12 s with technical details. */
+internal fun noticeMillis(msg: String): Long = if ('\n' in msg) 12000L else (4000L + msg.length * 60L).coerceAtMost(10000L)
+
+/**
+ * The editor's alert strip: the privacy notices (a subtitle that may show a bleeped word, said for as long as it is so: the export sheet
+ * asks before exporting; the reminders after fast and selfie detection, said as long as the editor is open) and, with [sheet] (the phone's
+ * tool sheet: nothing floats over the video or the timeline there), everything else the editor says: the add-a-face and cut prompts, a
+ * plain message (the people background's export block among them: its whole text, never cut), the rerun's Undo and the progress of work
+ * that goes on (with its Stop). A headline is never cut; only an opened text scrolls.
+ * (As the web app's `DetectionNotice` and mask alert.)
+ */
+@Composable
+internal fun EditorAlertStrip(ctrl: EditorController, modifier: Modifier = Modifier, sheet: Boolean = false) {
+    val fast = ctrl.session.settings.fast && !ctrl.session.subtitlesOnly
+    val selfie = ctrl.session.settings.selfie && !ctrl.session.subtitlesOnly
+    val warned = ctrl.maskWarned
+    val alerts = buildList {
+        if (warned.isNotEmpty()) {
+            add(StripAlert(Tags.MASK_WARN_ALERT, t("ייתכן שמילה מצופצפת תופיע בכתוביות"), maskWarnText(warned.size, export = false), t("עבור לכתובית"), { ctrl.goToMaskWarned() }, severe = true))
+        }
+        if (sheet) addAll(sheetAlerts(ctrl))
+        if (fast) add(StripAlert(Tags.FAST_NOTICE, t("זיהוי מהיר: בקהל כדאי לבדוק")))
+        if (selfie) add(StripAlert(Tags.SELFIE_NOTICE, t("סלפי: פנים רחוקות עלולות לא להיטשטש")))
+    }
+    AlertStrip(alerts, modifier.testTag(Tags.DETECTION_NOTICES))
+}
+
+/** What [EditorMessages] floats over the video, as strip cards: one line each, the button that acts in the line. */
+@Composable
+private fun sheetAlerts(ctrl: EditorController): List<StripAlert> {
+    val items = mutableListOf<StripAlert>()
+    fun inline(tag: String, headline: String, label: String, act: () -> Unit) = StripAlert(tag, headline, action = label, onAction = act, actionInline = true)
+    if (ctrl.addMode) {
+        items += inline("alert.add", t("הקש על הפנים שצריך לטשטש"), t("ביטול")) { ctrl.addMode = false }
+    } else if (!ctrl.playing && ctrl.cutHere != null) {
+        items += inline("alert.cut", t("הקטע הזה נחתך מהסרטון"), t("החזר")) { ctrl.restoreCutHere() }
+    } else if (ctrl.model.tracks.isEmpty() && !ctrl.session.subtitlesOnly && ctrl.notice == null && ctrl.panel == null) {
+        items += inline("alert.nofaces", t("לא זוהו פנים"), t("הוסף טשטוש")) { ctrl.pauser(); ctrl.addMode = true }
+    }
+    ctrl.notice?.let { msg ->
+        LaunchedEffect(msg) {
+            delay(noticeMillis(msg))
+            if (ctrl.notice == msg) ctrl.notice = null
+        }
+        // The first line is the headline, whole (it wraps); a message of several lines opens to all of them.
+        val first = msg.lineSequence().first()
+        items += StripAlert("alert.notice", first, text = if (msg.length > first.length) msg else null, severe = '\n' in msg)
+    }
+    ctrl.rerunToast?.let { toast ->
+        @Suppress("UNUSED_VARIABLE") val v = ctrl.version
+        if (ctrl.model.version == toast.token) {
+            LaunchedEffect(toast) {
+                delay(6000)
+                if (ctrl.rerunToast === toast) ctrl.rerunToast = null
+            }
+            items += StripAlert(Tags.RERUN_UNDO, toast.text, action = t("בטל"), onAction = { ctrl.rerunToast = null; ctrl.undo() }, actionInline = true)
+        }
+    }
+    ctrl.trackingProgress?.let { items += inline("alert.tracking", t("עוקב אחרי הפנים…"), t("עצור"), ctrl::cancelTracking) }
+    ctrl.findFacesProgress?.let { p -> items += inline("alert.find", t("מזהה פנים… %d%%").format((p * 100).roundToInt()), t("עצור"), ctrl::cancelFindFaces) }
+    if (!ctrl.subsSheet) ctrl.speakersProgress?.let { items += inline("alert.speakers", t("מזהה דוברים…"), t("עצור"), ctrl::cancelSpeakers) }
+    if (!ctrl.bgPanel) ctrl.segmentProgress?.let { items += inline("alert.people", t("מזהה אנשים…"), t("עצור"), ctrl::cancelFindPeople) }
+    if (!ctrl.subsSheet) {
+        val sp = ctrl.subsProgress
+        val eta = rememberEta()
+        if (sp != null) {
+            val determinate = sp.first != SubtitleEngine.Stage.PACK
+            val left = if (determinate) etaText(eta.remainingMs(sp.first, sp.second)) else null
+            items += inline("alert.subs", subsStageText(sp.first, sp.second) + (left?.let { " · $it" } ?: ""), t("עצור"), ctrl::cancelSubtitles)
+        }
+    }
+    return items
+}

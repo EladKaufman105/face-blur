@@ -12,6 +12,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.onNodeWithTag
@@ -22,6 +27,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getBoundsInRoot
+import com.elad.faceblur.ui.ExportSheetBody
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -36,6 +48,7 @@ import com.elad.faceblur.pipeline.Watermark
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import com.elad.faceblur.i18n.I18n
@@ -51,6 +64,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.elad.faceblur.edit.EditSession
+import com.elad.faceblur.edit.NewCue
+import com.elad.faceblur.edit.TimedWord
 import com.elad.faceblur.edit.EditorController
 import com.elad.faceblur.effects.BlurMode
 import com.elad.faceblur.pipeline.FaceBlurProcessor
@@ -310,6 +325,329 @@ class EditorScreenTest {
         if (frac < 0.5f) fail("manual tracker followed only $frac of the face")
     }
 
+
+    /** Probes the first sample clip (a copy in the cache). */
+    private fun probeSample(): VideoInfo {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val ctx = inst.targetContext
+        val names = inst.context.assets.list("samples")?.toList() ?: emptyList()
+        val name = listOf("classroom.mp4", "walk.mp4").firstOrNull { it in names } ?: error("no sample clip")
+        val src = File(ctx.cacheDir, "pins_$name")
+        inst.context.assets.open("samples/$name").use { i -> src.outputStream().use { i.copyTo(it) } }
+        return VideoInfo.probe(ctx, Uri.fromFile(src))
+    }
+
+    /**
+     * Privacy pins: in the export sheet on a 360x640 dp phone, with subtitles (and a translation) and a watermark set, the
+     * no-blur warning and the Export button are in view without scrolling (the footer is pinned under the options' scroll).
+     * The sheet's room is the screen less the status bar and the sheet's top margin (600 dp is generous to the code).
+     */
+    private fun exportFooterInView(lang: Lang) {
+        val info = probeSample()
+        I18n.lang = lang
+        try {
+            rule.setContent {
+                EditorTheme {
+                    CompositionLocalProvider(LocalLayoutDirection provides if (lang == Lang.HE) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                        Box(Modifier.size(360.dp, 600.dp).testTag("sheetRoom")) {
+                            ExportSheetBody(
+                                info, ExportOptions(watermark = Watermark(text = "@onit", position = WatermarkPosition.CENTER, size = 1.6f)), {},
+                                onExport = {}, hasSubs = true, hasTranslation = true, action = "export", onEditWatermark = {},
+                                onSaveTemplate = {}, audioOnly = false, onAudioOnly = {}, noBlur = true,
+                            )
+                        }
+                    }
+                }
+            }
+            rule.waitForIdle()
+            val room = rule.onNodeWithTag("sheetRoom").getBoundsInRoot()
+            for (tag in listOf(Tags.NO_BLUR_WARNING, Tags.EXPORT_GO)) {
+                rule.onNodeWithTag(tag).assertIsDisplayed()
+                val b = rule.onNodeWithTag(tag).getBoundsInRoot()
+                if (b.bottom > room.bottom || b.top < room.top) fail("$lang: $tag is outside the sheet's room without scrolling: $b in $room")
+            }
+        } finally {
+            I18n.lang = Lang.HE
+        }
+    }
+
+    @Test
+    fun exportFooterPinnedOnSmallPhone() = exportFooterInView(Lang.HE)
+
+    @Test
+    fun exportFooterPinnedOnSmallPhoneEnglish() = exportFooterInView(Lang.EN)
+
+    /**
+     * The export sheet's footer with subtitles that may show a bleeped word (as the web's): the warning and its box are in view with the
+     * button, the button is off until the box is ticked. (At 360 dp wide, 600 dp tall.)
+     */
+    @Test
+    fun exportFooterAsksBeforeExportingSubtitlesThatMayShowABleepedWord() {
+        val info = probeSample()
+        var went = 0
+        rule.setContent {
+            EditorTheme {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    Box(Modifier.size(360.dp, 600.dp).testTag("sheetRoom")) {
+                        ExportSheetBody(
+                            info, ExportOptions(), {}, onExport = { went++ }, hasSubs = true, hasTranslation = false, action = "export",
+                            onEditWatermark = null, onSaveTemplate = null, audioOnly = false, onAudioOnly = null, noBlur = false, maskWarn = 2,
+                        )
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+        val room = rule.onNodeWithTag("sheetRoom").getBoundsInRoot()
+        for (tag in listOf(Tags.MASK_WARN_NOTE, Tags.EXPORT_GO)) {
+            rule.onNodeWithTag(tag).assertIsDisplayed()
+            val b = rule.onNodeWithTag(tag).getBoundsInRoot()
+            if (b.bottom > room.bottom) fail("$tag is below the sheet's room without scrolling")
+        }
+        rule.onNodeWithTag(Tags.EXPORT_GO).assertIsNotEnabled()
+        rule.onNodeWithTag(Tags.MASK_WARN_NOTE).performClick()
+        rule.onNodeWithTag(Tags.EXPORT_GO).assertIsEnabled()
+        rule.onNodeWithTag(Tags.EXPORT_GO).performClick()
+        if (went != 1) fail("the export did not go after the box was ticked")
+    }
+
+    /**
+     * The mask gate in the editor itself (not the sheet's body alone): a subtitle edited so that it may show a bleeped word puts an
+     * alert in the strip under the video (full width, off the video), which opens on a tap to all its words, and the export sheet opened
+     * from the editor has the box in its footer with Export off until it is ticked.
+     */
+    @Test
+    fun editorExportSheetIsGatedBySubtitlesThatMayShowABleepedWord() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val info = probeSample()
+        val normal = Settings(BlurMode.BLUR, 0.6f, 1.6f, false)
+        val analysis = runBlocking(Dispatchers.Main) { FaceBlurProcessor(ctx).analyze(info, normal) {} }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        val ctrl = EditorController(EditSession(info, normal, analysis, 0), scope)
+        var went = 0
+        rule.setContent {
+            EditorTheme {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    Box(Modifier.size(360.dp, 640.dp)) { EditorScreen(ctrl, onClose = {}, onExport = { went++ }) }
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.runOnIdle {
+            ctrl.importSubtitles(listOf(NewCue(0, 900, "a b SECRET", "", "he", listOf(TimedWord(0, 300), TimedWord(300, 600), TimedWord(600, 900)))))
+            val id = ctrl.model.cues[0].id
+            ctrl.toggleBleep(id, 2)
+            ctrl.selectCue(id)
+            ctrl.editSelectedCueTexts("x y z w", "")
+        }
+        rule.waitForIdle()
+        if (rule.runOnIdle { ctrl.maskWarned.size } != 1) fail("the edited subtitle is not flagged")
+        rule.onNodeWithTag(Tags.MASK_WARN_ALERT).assertIsDisplayed()
+        // The alert is a strip of the full width, above the timeline; a tap opens its whole text, with the action under it.
+        val banner = rule.onNodeWithTag(Tags.MASK_WARN_ALERT).getBoundsInRoot()
+        val timeline = rule.onNodeWithTag(Tags.TIMELINE).getBoundsInRoot()
+        if (banner.bottom > timeline.top) fail("the mask alert $banner is over the timeline $timeline")
+        if ((banner.right - banner.left) < 300.dp) fail("the mask alert is not a full-width strip: $banner")
+        rule.onNodeWithTag(Tags.MASK_WARN_ALERT).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag(Tags.MASK_WARN_ALERT + ".text").assertIsDisplayed()
+        rule.onNodeWithTag(Tags.MASK_WARN_ALERT + ".action").assertIsDisplayed()
+        // Opened, it still sits above the timeline, which is still on the screen.
+        val open = rule.onNodeWithTag(Tags.MASK_WARN_ALERT).getBoundsInRoot()
+        val timelineNow = rule.onNodeWithTag(Tags.TIMELINE).getBoundsInRoot()
+        if (open.bottom > timelineNow.top + 1.dp) fail("the opened mask alert $open runs over the timeline $timelineNow")
+        if (timelineNow.bottom > 640.dp + 1.dp) fail("the timeline $timelineNow is pushed off the screen by the opened alert")
+        rule.onNodeWithTag(Tags.EXPORT).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag(Tags.MASK_WARN_NOTE).assertIsDisplayed()
+        rule.onNodeWithTag(Tags.EXPORT_GO).assertIsNotEnabled()
+        rule.onNodeWithTag(Tags.MASK_WARN_NOTE).performClick()
+        rule.onNodeWithTag(Tags.EXPORT_GO).assertIsEnabled()
+        rule.onNodeWithTag(Tags.EXPORT_GO).performClick()
+        rule.waitForIdle()
+        if (went != 1) fail("the export did not go after the box was ticked")
+        // Fixing the subtitle takes the gate away: the sheet has no box.
+        rule.runOnIdle { ctrl.editSelectedCueTexts("x secret z w", "") }
+        rule.waitForIdle()
+        if (rule.runOnIdle { ctrl.maskWarned.size } != 0) fail("the fixed subtitle is still flagged")
+        rule.onNodeWithTag(Tags.EXPORT).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag(Tags.EXPORT_GO).assertIsEnabled()
+        rule.onAllNodesWithTag(Tags.MASK_WARN_NOTE).assertCountEquals(0)
+        scope.cancel()
+    }
+
+    /**
+     * Privacy pins: the fast detection notice is a card of the alert strip, under the video and above the timeline (its bounds and the
+     * timeline's don't overlap), full width, and not over the safe zone's platform chooser (with the zone on it, the strip is under the
+     * video that holds the chooser). At 360x640 dp.
+     */
+    @Test
+    fun detectionNoticeOffTimeline() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val ctx = inst.targetContext
+        val info = probeSample()
+        val normal = Settings(BlurMode.BLUR, 0.6f, 1.6f, false)
+        val analysis = runBlocking(Dispatchers.Main) { FaceBlurProcessor(ctx).analyze(info, normal) {} }
+        val session = EditSession(info, Settings(BlurMode.BLUR, 0.6f, 1.6f, false, fast = true), analysis, 0)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        val ctrl = EditorController(session, scope)
+        var export by mutableStateOf(ExportOptions())
+        rule.setContent {
+            EditorTheme {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    Box(Modifier.size(360.dp, 640.dp)) { EditorScreen(ctrl, onClose = {}, onExport = {}, export = export, onExportChange = { export = it }) }
+                }
+            }
+        }
+        rule.waitForIdle()
+        Thread.sleep(1500)
+        val notice = rule.onNodeWithTag(Tags.FAST_NOTICE).getBoundsInRoot()
+        val timeline = rule.onNodeWithTag(Tags.TIMELINE).getBoundsInRoot()
+        if (notice.bottom > timeline.top) fail("the fast notice $notice overlaps the timeline $timeline")
+        if ((notice.right - notice.left) < 300.dp) fail("the fast notice is not a full-width strip: $notice")
+
+        // The safe zone's chooser (a vertical frame, the zone on): the notice is under the video, not over the chooser.
+        rule.runOnIdle { export = ExportOptions(aspect = com.elad.faceblur.edit.ExportAspect.VERTICAL); ctrl.safeZoneOn = true }
+        rule.waitForIdle()
+        Thread.sleep(800)
+        val chooser = rule.onNodeWithTag(Tags.SAFE_ZONE + ".chooser").getBoundsInRoot()
+        val under = rule.onNodeWithTag(Tags.FAST_NOTICE).getBoundsInRoot()
+        if (under.top < chooser.bottom) fail("the fast notice $under covers the safe zone's chooser $chooser")
+        scope.cancel()
+        session.close()
+    }
+
+    /**
+     * A small phone (360x560 dp) at twice the font size, with the mask alert and a detection notice both open: every headline stays on the
+     * screen (an opened text is held to a tenth of the room and scrolls), so the timeline stays on the screen under the strip.
+     */
+    @Test
+    fun everyAlertHeadlineAndTheTimelineStayOnASmallPhoneWithLargeFonts() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val ctx = inst.targetContext
+        val info = probeSample()
+        val normal = Settings(BlurMode.BLUR, 0.6f, 1.6f, false)
+        val analysis = runBlocking(Dispatchers.Main) { FaceBlurProcessor(ctx).analyze(info, normal) {} }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        val ctrl = EditorController(EditSession(info, Settings(BlurMode.BLUR, 0.6f, 1.6f, false, fast = true), analysis, 0), scope)
+        val d = ctx.resources.displayMetrics.density
+        rule.setContent {
+            EditorTheme {
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides LayoutDirection.Rtl,
+                    androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d, 2f),
+                ) {
+                    Box(Modifier.size(360.dp, 560.dp)) { EditorScreen(ctrl, onClose = {}, onExport = {}) }
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.runOnIdle {
+            ctrl.importSubtitles(listOf(NewCue(0, 900, "a b SECRET", "", "he", listOf(TimedWord(0, 300), TimedWord(300, 600), TimedWord(600, 900)))))
+            val id = ctrl.model.cues[0].id
+            ctrl.toggleBleep(id, 2)
+            ctrl.selectCue(id)
+            ctrl.editSelectedCueTexts("x y z w", "")
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag(Tags.MASK_WARN_ALERT).performClick()
+        rule.onNodeWithTag(Tags.FAST_NOTICE).performClick()
+        rule.waitForIdle()
+        val strip = rule.onNodeWithTag(Tags.DETECTION_NOTICES).getBoundsInRoot()
+        val timeline = rule.onNodeWithTag(Tags.TIMELINE).getBoundsInRoot()
+        // Every headline is on the screen, the mask alert first, whatever is open.
+        val warn = rule.onNodeWithTag(Tags.MASK_WARN_ALERT).assertIsDisplayed().getBoundsInRoot()
+        val fast = rule.onNodeWithTag(Tags.FAST_NOTICE).assertIsDisplayed().getBoundsInRoot()
+        if (warn.top >= fast.top) fail("the mask alert $warn is not above the notice $fast")
+        if (fast.bottom > 560.dp || warn.top < 0.dp) fail("a headline is off the screen: $warn $fast")
+        if (strip.bottom > timeline.top + 1.dp) fail("the strip $strip runs over the timeline $timeline")
+        if (timeline.bottom > 560.dp + 1.dp || timeline.bottom - timeline.top < 40.dp) fail("the timeline $timeline is off the screen or squeezed out")
+        scope.cancel()
+    }
+
+    /** Whether the text of the node tagged [tag] is all laid out: no ellipsis, nothing cut. */
+    private fun assertTextNotCut(tag: String) {
+        val node = rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
+        val results = ArrayList<androidx.compose.ui.text.TextLayoutResult>()
+        node.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(results)
+        for (r in results) if (r.hasVisualOverflow || (0 until r.lineCount).any { r.isLineEllipsized(it) }) fail("$tag is cut short: ${r.layoutInput.text}")
+    }
+
+    /**
+     * The privacy notices are never cut short, whatever the font: on a portrait frame (9:16, 360 dp wide) at a font scale of 1.5, the
+     * alert strip's headline, its opened text and its action show all their words (no ellipsis), as a full-width strip.
+     */
+    @Test
+    fun alertStripShowsItsWholeTextAtLargeFontOnAPortraitFrame() {
+        val d = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
+        var went = 0
+        rule.setContent {
+            EditorTheme {
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides LayoutDirection.Rtl,
+                    androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d, 1.5f),
+                ) {
+                    // (Scrollable: the strip under the 640 dp frame is laid out whole, whatever the window's height.)
+                    androidx.compose.foundation.layout.Column(Modifier.width(360.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                        Box(Modifier.size(360.dp, 640.dp).testTag("portraitFrame"))
+                        com.elad.faceblur.ui.AlertStrip(
+                            listOf(
+                                com.elad.faceblur.ui.StripAlert(
+                                    "alert", "ייתכן שמילה מצופצפת תופיע בכתוביות", com.elad.faceblur.ui.maskWarnText(2, export = false), "עבור לכתובית", { went++ }, severe = true,
+                                ),
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+        val alert = rule.onNodeWithTag("alert").getBoundsInRoot()
+        if ((alert.right - alert.left) < 300.dp) fail("the alert is not a full-width strip: $alert")
+        rule.onNodeWithTag("alert").performScrollTo().performClick()
+        rule.waitForIdle()
+        assertTextNotCut("alert.text")
+        rule.onNodeWithTag("alert.action").performScrollTo().assertIsDisplayed()
+        val text = rule.onNodeWithTag("alert.text", useUnmergedTree = true).getBoundsInRoot()
+        val action = rule.onNodeWithTag("alert.action").getBoundsInRoot()
+        if (action.top < text.bottom) fail("the action $action is not under the text $text")
+        rule.onNodeWithTag("alert.action").performScrollTo().performClick()
+        if (went != 1) fail("the alert's action did not go")
+    }
+
+    /**
+     * Privacy pins: with a footer that takes more than 60% of the sheet (a font twice the size, the mask gate's text, the no-blur
+     * warning), nothing is pinned: the sheet scrolls as a whole, so the options and the button are all reachable.
+     */
+    @Test
+    fun exportSheetScrollsAsAWholeWhenTheFooterIsTall() {
+        val info = probeSample()
+        val d = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
+        var went = 0
+        rule.setContent {
+            EditorTheme {
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides LayoutDirection.Rtl,
+                    androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d, 2f),
+                ) {
+                    Box(Modifier.size(360.dp, 560.dp).testTag("sheetRoom")) {
+                        ExportSheetBody(
+                            info, ExportOptions(), {}, onExport = { went++ }, hasSubs = true, hasTranslation = true, action = "export",
+                            onEditWatermark = null, onSaveTemplate = {}, audioOnly = false, onAudioOnly = null, noBlur = true, maskWarn = 3,
+                        )
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+        // Everything can be reached by scrolling: the first option, and the footer's note and button.
+        for (tag in listOf(Tags.MASK_WARN_NOTE, Tags.NO_BLUR_WARNING, Tags.EXPORT_GO)) rule.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag(Tags.MASK_WARN_NOTE).performClick()
+        rule.onNodeWithTag(Tags.EXPORT_GO).performScrollTo().performClick()
+        if (went != 1) fail("the export did not go after the box was ticked")
+    }
+
     /** Settings screen with the export card, then English with another palette, then app settings. */
     /**
      * A tall video on a landscape tablet: the video at full height, the panel and the timeline
@@ -478,29 +816,110 @@ class EditorScreenTest {
      */
     private fun sheetBoxes(note: (String) -> Unit) {
         fun box(tag: String) = rule.onNodeWithTag(tag).getBoundsInRoot()
+        fun check(g: com.elad.faceblur.ui.ToolGroup, at: String) {
+            val root = box("sheet.root")
+            val video = box("sheet.video")
+            val tl = box("sheet.timeline")
+            val sheet = box("sheet.sheet")
+            val groups = box("sheet.groups")
+            note("${g.name} $at: root=${root.height.value} video=${video.height.value} timeline=${tl.height.value} sheet=${sheet.height.value}")
+            if (tl.bottom.value > sheet.top.value + 1f) fail("${g.name} $at: the timeline (${tl.bottom}) runs under the sheet (${sheet.top})")
+            if (video.bottom.value > tl.top.value + 1f) fail("${g.name} $at: the video runs under the timeline")
+            if (groups.top.value < sheet.top.value - 1f || groups.bottom.value > sheet.bottom.value + 1f) fail("${g.name} $at: the groups row is outside the sheet")
+            if (sheet.width.value > root.width.value + 1f) fail("${g.name} $at: the sheet is wider than the screen")
+            if (video.height.value < maxOf(140f, 0.2f * root.height.value) - 1f) fail("${g.name} $at: the video is only ${video.height.value} dp high")
+        }
         for (g in com.elad.faceblur.ui.ToolGroup.entries) {
+            // Peek first (the sheet is at peek or the last group's snap: step down), then the group opens at its snap, then Bigger through the snaps.
+            repeat(3) { runCatching { rule.onNodeWithTag("sheet.smaller").performClick(); rule.waitForIdle() } }
+            Thread.sleep(500)
+            check(g, "peek")
             rule.onNodeWithTag(Tags.group(g.name)).performClick()
             rule.waitForIdle()
-            // Down to the smallest open snap, then up through every one.
-            repeat(3) { runCatching { rule.onNodeWithTag("sheet.smaller").performClick(); rule.waitForIdle() } }
             repeat(3) {
                 Thread.sleep(500)
-                val root = box("sheet.root")
-                val video = box("sheet.video")
-                val tl = box("sheet.timeline")
-                val sheet = box("sheet.sheet")
-                val groups = box("sheet.groups")
-                note("${g.name}: root=${root.height.value} video=${video.height.value} timeline=${tl.height.value} sheet=${sheet.height.value}")
-                if (tl.bottom.value > sheet.top.value + 1f) fail("${g.name}: the timeline (${tl.bottom}) runs under the sheet (${sheet.top})")
-                if (video.bottom.value > tl.top.value + 1f) fail("${g.name}: the video runs under the timeline")
-                if (groups.top.value < sheet.top.value - 1f || groups.bottom.value > sheet.bottom.value + 1f) fail("${g.name}: the groups row is outside the sheet")
-                if (sheet.width.value > root.width.value + 1f) fail("${g.name}: the sheet is wider than the screen")
-                val open = sheet.height.value > 110f
-                if (open && video.height.value < maxOf(140f, 0.2f * root.height.value) - 1f) fail("${g.name}: the video is only ${video.height.value} dp high")
+                check(g, "snap$it")
                 runCatching { rule.onNodeWithTag("sheet.bigger").performClick(); rule.waitForIdle() }
             }
+            // The sheet reopens with the last group (not Privacy): step down to peek and up again.
+            repeat(3) { runCatching { rule.onNodeWithTag("sheet.smaller").performClick(); rule.waitForIdle() } }
+            runCatching { rule.onNodeWithTag("sheet.bigger").performClick(); rule.waitForIdle() }
+            Thread.sleep(300)
+            rule.onNodeWithTag(Tags.group(g.name)).assertExists()
+            val reopened = rule.onAllNodesWithTag(Tags.PANEL_DONE).fetchSemanticsNodes().isNotEmpty()
+            note("${g.name}: reopened from peek, panel open=$reopened")
             // Done: back to the peek.
             runCatching { rule.onNodeWithTag(Tags.PANEL_DONE).performClick(); rule.waitForIdle() }
+        }
+    }
+
+    /**
+     * The strip and the video's minimum win over the sheet, with the keyboard up and with a tall alert (the people background's block, a
+     * whole sentence, at a font 1.0 and 2.0) on a 360 x 560 and a 360 x 640 phone (about 48 dp of system bars out, 300 dp of keyboard):
+     * the strip is in view above the sheet and its headline is not cut; the video keeps its keyboard minimum (72 dp); nothing overlaps;
+     * and with no keyboard the video keeps max(140 dp, 20%) and the strip is above the sheet at every snap.
+     */
+    @Test
+    fun sheetKeepsTheStripAndTheVideoWithTheKeyboardAndAlerts() {
+        val d = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
+        val people = "הרקע של האנשים עדיין לא מוכן: קודם מזהים את האנשים בלשונית הרקע, או מכבים את הרקע."
+        var room by mutableStateOf(212f)
+        var kb by mutableStateOf(true)
+        var font by mutableStateOf(1f)
+        val state = com.elad.faceblur.ui.SheetState(com.elad.faceblur.ui.SheetSnap.FULL)
+        rule.setContent {
+            EditorTheme {
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides LayoutDirection.Rtl,
+                    androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d, font),
+                ) {
+                    Box(Modifier.size(360.dp, room.dp).testTag("room")) {
+                        com.elad.faceblur.ui.PhoneSheetLayout(
+                            state = state, keyboard = kb,
+                            topBar = { Box(Modifier.fillMaxWidth().height(56.dp)) },
+                            video = { m -> Box(m.background(androidx.compose.ui.graphics.Color.Black)) },
+                            transport = { Box(Modifier.fillMaxWidth().height(48.dp)) },
+                            timeline = { _, _ -> Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.DarkGray)) },
+                            alert = {
+                                com.elad.faceblur.ui.AlertStrip(
+                                    listOf(
+                                        com.elad.faceblur.ui.StripAlert("alert.notice", people),
+                                        com.elad.faceblur.ui.StripAlert("alert.mask", "ייתכן שמילה מצופצפת תופיע בכתוביות", severe = true),
+                                    ),
+                                )
+                            },
+                            groups = { Box(Modifier.fillMaxSize()) },
+                            body = { androidx.compose.material3.OutlinedTextField("", {}, Modifier.fillMaxWidth().testTag("field")) },
+                        )
+                    }
+                }
+            }
+        }
+        fun box(tag: String) = rule.onNodeWithTag(tag).getBoundsInRoot()
+        fun check(label: String, videoMin: Float) {
+            rule.waitForIdle()
+            Thread.sleep(700)
+            val root = box("room")
+            val video = box("sheet.video")
+            val tl = box("sheet.timeline")
+            val alert = box("sheet.alert")
+            val sheet = box("sheet.sheet")
+            val v = video.height.value
+            if (v < videoMin - 1f) fail("$label: the video is only $v dp (minimum $videoMin)")
+            if (alert.top.value < tl.bottom.value - 1f) fail("$label: the strip $alert is under the timeline $tl")
+            if (alert.bottom.value > sheet.top.value + 1f) fail("$label: the strip $alert is under the sheet $sheet")
+            if (sheet.bottom.value > root.bottom.value + 1f) fail("$label: the sheet $sheet is past the screen $root")
+            assertTextNotCut("alert.notice.headline")
+            assertTextNotCut("alert.mask.headline")
+        }
+        for ((total, name) in listOf(560 to "360x560", 640 to "360x640")) for (f in listOf(1f, 2f)) {
+            rule.runOnIdle { font = f; kb = true; room = (total - 48 - 300).toFloat() }
+            check("$name font $f keyboard", com.elad.faceblur.ui.SheetSpec.videoKb(room))
+            rule.runOnIdle { kb = false; room = (total - 48).toFloat() }
+            for (s in listOf(com.elad.faceblur.ui.SheetSnap.PEEK, com.elad.faceblur.ui.SheetSnap.HALF, com.elad.faceblur.ui.SheetSnap.FULL)) {
+                rule.runOnIdle { state.snap = s }
+                check("$name font $f $s", maxOf(140f, 0.2f * room))
+            }
         }
     }
 

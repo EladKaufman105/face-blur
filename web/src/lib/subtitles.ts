@@ -367,7 +367,7 @@ function hit(token: string, keys: Set<string>): boolean {
   return [n, ...n.split(/[-־]+/).map(normWord).filter(Boolean)].some((p) => forms(p).some((f) => keys.has(f)))
 }
 
-const tokensOf = (text: string) => [...text.matchAll(/\S+/g)].map((m) => ({ t: m[0], i: m.index! }))
+export const tokensOf = (text: string) => [...text.matchAll(/\S+/g)].map((m) => ({ t: m[0], i: m.index! }))
 
 /** The bleeped words that no subtitle holds (a subtitle was deleted): they are still said, so a subtitle made by hand over them masks them too. */
 export function orphansOf(cues: Cue[], bleeped: Set<number>): number[] {
@@ -540,7 +540,9 @@ function analyse(cue: Cue, words: Word[], bleepedSet: Set<number>, orphans?: num
   const wi = cueWi(cue)
   const mine = wi.filter((k) => bleeped.has(k) && words[k])
   const orph = (orphans ?? []).filter((k) => words[k] && !wi.includes(k) && words[k].start >= cue.start - 0.01 && words[k].start < cue.end + 0.01)
-  if (mine.length === 0 && orph.length === 0) return { tokens, masked, warn: false }
+  // A bleeped word that no subtitle holds, said in none of this one's words and outside its time: a token it was typed as (one that goes with none of its words) is hidden too.
+  const far = (orphans ?? []).filter((k) => words[k] && !wi.includes(k) && !orph.includes(k))
+  if (mine.length === 0 && orph.length === 0 && far.length === 0) return { tokens, masked, warn: false }
   let warn = false
   if (mine.length > 0) {
     const al = alignCue(tokens.map((x) => x.t), wi, words)
@@ -586,6 +588,11 @@ function analyse(cue: Cue, words: Word[], bleepedSet: Set<number>, orphans?: num
       tokens.forEach((x, p) => { if (!masked.has(p) && !(al.tok[p] >= 0 && !al.weak.has(al.tok[p])) && bn.some((w) => looksLike(x.t, w))) warn = true })
     }
   }
+  if (far.length > 0) {
+    const keys = new Set(far.map((k) => keyOf(words[k].text)))
+    const al = wi.length > 0 ? alignCue(tokens.map((x) => x.t), wi, words) : null
+    tokens.forEach((x, p) => { if ((!al || al.tok[p] < 0 || al.weak.has(al.tok[p])) && hit(x.t, keys)) masked.add(p) })
+  }
   if (orph.length > 0) {
     const keys = new Set(orph.map((k) => keyOf(words[k].text)))
     tokens.forEach((x, p) => { if (hit(x.t, keys)) masked.add(p) })
@@ -621,6 +628,33 @@ export const maskWarning = (cue: Cue, words: Word[], bleeped: Set<number>, orpha
 export const hasBleeped = (cue: Cue, bleeped: Set<number>) => bleeped.size > 0 && cueWi(cue).some((k) => bleeped.has(k))
 
 /**
+ * Which part (0 until bounds.length - 1) each word of [wi] goes to when the text is cut at the token [bounds] (0, ..., token count):
+ * the part that holds the token the word is aligned to (see [alignCue], so a text with its words moved still gives each word to
+ * the part with its token), a word only near-respelled to the part with that token, and a word with no token to the part of the
+ * next token with its text (the one before, when none). The app's `Align.splitWi`.
+ */
+export function splitWi(tokens: { t: string; i: number }[], wi: number[], words: Word[], bounds: number[]): number[][] {
+  const k = bounds.length - 1
+  const out: number[][] = Array.from({ length: k }, () => [])
+  const partOf = (i: number) => { let p = 0; while (p + 1 < k && bounds[p + 1] <= i) p++; return p }
+  const al = wi.length > 0 && wi.every((j) => words[j]) ? alignCue(tokens.map((x) => x.t), wi, words, true) : null
+  let cursor = 0, side = 0
+  wi.forEach((j, q) => {
+    const at = al ? (al.word[q] >= 0 ? al.word[q] : (al.near.get(q) ?? -1)) : -1
+    if (at >= 0) { side = partOf(at); cursor = at + 1 }
+    else if (!al && tokens.length === wi.length) side = partOf(q)
+    else {
+      const key = words[j] ? keyOf(words[j].text) : null
+      let i = cursor
+      while (key !== null && i < tokens.length && keyOf(tokens[i].t) !== key) i++
+      if (key !== null && i < tokens.length) { cursor = i + 1; side = partOf(i) }
+    }
+    out[side].push(j)
+  })
+  return out
+}
+
+/**
  * [cue] in two at character [at] of its text (moved to the nearest gap between words): the words go to the half that has
  * their text (the first [n] words, while the text is the words said). Null when it can't be split (a cue under 0.4 s, one
  * word), or when what a half masks is less than the whole did (given [bleeped]).
@@ -636,19 +670,7 @@ export function splitCue(cue: Cue, at: number, words: Word[], bleeped?: Set<numb
   if (n1 <= 0 || n1 >= tokens.length) return null
   const textA = cue.text.slice(0, tokens[n1].i).trim(), textB = cue.text.slice(tokens[n1].i).trim()
   const wi = cueWi(cue)
-  const w1: number[] = [], w2: number[] = []
-  if (tokens.length === wi.length) { w1.push(...wi.slice(0, n1)); w2.push(...wi.slice(n1)) }
-  else {
-    // The text was edited: each word goes where the next token with its text is (a word with none stays with the one before).
-    let cursor = 0, side = 0
-    for (const k of wi) {
-      const key = words[k] ? keyOf(words[k].text) : null
-      let i = cursor
-      while (key !== null && i < tokens.length && keyOf(tokens[i].t) !== key) i++
-      if (key !== null && i < tokens.length) { cursor = i + 1; side = i >= n1 ? 1 : 0 }
-      ;(side ? w2 : w1).push(k)
-    }
-  }
+  const [w1, w2] = splitWi(tokens, wi, words, [0, n1, tokens.length])
   const len = cue.end - cue.start
   const next = w2.map((k) => words[k]?.start).find((x) => x !== undefined && x > cue.start && x < cue.end)
   let t = next ?? cue.start + len * (textA.length / (textA.length + textB.length))
