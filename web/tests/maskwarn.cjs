@@ -90,6 +90,12 @@ const WORDS = [['שלום', 1, 1.5], ['לכולם', 1.6, 2.5], ['היום', 4, 4
     await p.press('body', 'Escape')
     await p.waitForSelector('.export-go', { state: 'detached' })
     await p.screenshot({ path: `${out}/1_warn.png` })
+    // "Save subtitles (SRT)" asks first too (where its button is on the screen).
+    if (await p.$('.srt-save')) {
+      await p.click('.srt-save')
+      await p.waitForSelector('.srt-ask', { timeout: 3000 }).catch(() => fail('the SRT save did not ask with a subtitle that may show a bleeped word'))
+      await p.click('.srt-ask-no')
+    }
     // Undo takes the edit back, and the warning with it.
     await p.fill('.cue-props .cue-prop-text', 'שלום לכולם')
     await p.waitForFunction(() => !document.querySelector('.mask-warn'))

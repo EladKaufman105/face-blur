@@ -550,6 +550,7 @@ fun EditorScreen(
             audioOnly = audioOnly,
             onAudioOnly = onAudioOnly,
             noBlur = ctrl.model.blursOn == 0,
+            maskWarn = ctrl.maskWarned.size,
         )
     }
 }
@@ -567,10 +568,8 @@ private fun EditorVideoArea(ctrl: EditorController, export: ExportOptions, subSt
     val chooser = !panelOpen && LocalConfiguration.current.screenHeightDp >= 480
     Box(modifier.fillMaxWidth().background(Color.Black), contentAlignment = Alignment.Center) {
         VideoWithOverlay(ctrl, export.subs, subStyle, export.aspect, export.watermark, chooser = chooser)
-        // Never over the timeline: the notices at the top edge, the messages and progress pills at the foot.
-        // With the safe zone's platform chooser (and its mirror switch) on, the notices go under it: they never cover it.
-        val chooserShown = chooser && ctrl.safeZoneOn && SafeZone.appliesTo(export.aspect, ctrl.session.info.displayWidth, ctrl.session.info.displayHeight)
-        EditorDetectionNotices(ctrl, Modifier.align(Alignment.TopCenter).padding(top = if (chooserShown) SafeChooserTop + SafeChooserHeight else 0.dp).testTag(Tags.DETECTION_NOTICES))
+        // Never over the timeline: the notices at the video's top edge (inside the video's own frame, under the safe zone's chooser:
+        // see VideoWithOverlay), the messages and progress pills at the foot.
         EditorMessages(ctrl, Modifier.align(Alignment.BottomCenter).testTag(Tags.EDITOR_MESSAGES))
     }
 }
@@ -676,7 +675,7 @@ private fun VideoWithOverlay(
             if (SystemClock.uptimeMillis() - sync.lastFrameReportMs > 300) ctrl.onFrameShown(at)
         }
     }
-    Box(Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = true)) {
+    BoxWithConstraints(Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = true)) {
         AndroidView(
             factory = { ctx ->
                 (LayoutInflater.from(ctx).inflate(R.layout.editor_player, null) as PlayerView).also { it.player = player }
@@ -710,6 +709,13 @@ private fun VideoWithOverlay(
                 }
             }
         }
+        // The notices (fast, selfie, a subtitle that may show a bleeped word) on the video's top edge, in this frame as the chooser is, and
+        // under it (and under its mirror switch when that is stacked under the pill): they never cover it.
+        val chooserShown = chooser && ctrl.safeZoneOn && SafeZone.appliesTo(frameShape, ctrl.session.info.displayWidth, ctrl.session.info.displayHeight)
+        val pillW = (maxWidth - SafeMirrorSlot).coerceIn(84.dp, SafeChooserMaxWidth)
+        val stacked = maxWidth < pillW + SafeMirrorSlot - 6.dp
+        val below = if (!chooserShown) 0.dp else SafeChooserTop + SafeChooserHeight + (if (stacked) 4.dp + SafeMirrorHeight else 0.dp)
+        EditorDetectionNotices(ctrl, Modifier.align(Alignment.TopCenter).padding(top = below).testTag(Tags.DETECTION_NOTICES))
     }
 }
 
@@ -1860,6 +1866,8 @@ private val SafeChooserHeight: Dp = 34.dp
 private val SafeChooserMaxWidth: Dp = 122.dp
 /** The room the mirror switch takes beside the pill: its 32 dp and the gap, plus a little air at the video's edge. */
 private val SafeMirrorSlot: Dp = 44.dp
+/** The mirror switch's height (when it stacks under the pill). */
+private val SafeMirrorHeight: Dp = 32.dp
 
 /** The chooser's visible segments and the gap between them. */
 private val SegmentHeight: Dp = 30.dp

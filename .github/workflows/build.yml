@@ -609,7 +609,7 @@ jobs:
             part: 0
             classes: com.elad.faceblur.EndToEndTest,com.elad.faceblur.SubtitlesTest,com.elad.faceblur.models.ModelGateTest,com.elad.faceblur.models.ModelDownloaderTest
             selftest: 0
-          # 3: EditorScreenTest (~120), SelfieTest (~15, estimated), the self-test (~75)
+          # 3: EditorScreenTest (~120, plus ~40 estimated for the five privacy-pin tests: three of them need no analysis, two analyse a clip), SelfieTest (~15, estimated), the self-test (~75)
           - shard: 3
             part: 0
             classes: com.elad.faceblur.EditorScreenTest,com.elad.faceblur.SelfieTest

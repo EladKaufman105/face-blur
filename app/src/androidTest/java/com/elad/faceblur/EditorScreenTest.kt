@@ -22,6 +22,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getBoundsInRoot
 import com.elad.faceblur.ui.ExportSheetBody
@@ -54,6 +56,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.elad.faceblur.edit.EditSession
+import com.elad.faceblur.edit.NewCue
+import com.elad.faceblur.edit.TimedWord
 import com.elad.faceblur.edit.EditorController
 import com.elad.faceblur.effects.BlurMode
 import com.elad.faceblur.pipeline.FaceBlurProcessor
@@ -390,6 +394,61 @@ class EditorScreenTest {
         rule.onNodeWithTag(Tags.EXPORT_GO).assertIsEnabled()
         rule.onNodeWithTag(Tags.EXPORT_GO).performClick()
         if (went != 1) fail("the export did not go after the box was ticked")
+    }
+
+    /**
+     * The mask gate in the editor itself (not the sheet's body alone): a subtitle edited so that it may show a bleeped word puts the
+     * banner on the video's top, and the export sheet opened from the editor has the box in its footer with Export off until it is
+     * ticked; the banner's words are all there (no cut short at 360 dp); "Save subtitles" asks first.
+     */
+    @Test
+    fun editorExportSheetIsGatedBySubtitlesThatMayShowABleepedWord() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val info = probeSample()
+        val normal = Settings(BlurMode.BLUR, 0.6f, 1.6f, false)
+        val analysis = runBlocking(Dispatchers.Main) { FaceBlurProcessor(ctx).analyze(info, normal) {} }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        val ctrl = EditorController(EditSession(info, normal, analysis, 0), scope)
+        var went = 0
+        rule.setContent {
+            EditorTheme {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    Box(Modifier.size(360.dp, 640.dp)) { EditorScreen(ctrl, onClose = {}, onExport = { went++ }) }
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.runOnIdle {
+            ctrl.importSubtitles(listOf(NewCue(0, 900, "a b SECRET", "", "he", listOf(TimedWord(0, 300), TimedWord(300, 600), TimedWord(600, 900)))))
+            val id = ctrl.model.cues[0].id
+            ctrl.toggleBleep(id, 2)
+            ctrl.selectCue(id)
+            ctrl.editSelectedCueTexts("x y z w", "")
+        }
+        rule.waitForIdle()
+        if (rule.runOnIdle { ctrl.maskWarned.size } != 1) fail("the edited subtitle is not flagged")
+        rule.onNodeWithTag(Tags.MASK_WARN_ALERT).assertIsDisplayed()
+        // The whole text of the banner is on the screen: it is not cut to a few lines.
+        val banner = rule.onNodeWithTag(Tags.MASK_WARN_ALERT).getBoundsInRoot()
+        if (banner.bottom > 640.dp) fail("the mask banner runs off the screen: $banner")
+        rule.onNodeWithTag(Tags.EXPORT).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag(Tags.MASK_WARN_NOTE).assertIsDisplayed()
+        rule.onNodeWithTag(Tags.EXPORT_GO).assertIsNotEnabled()
+        rule.onNodeWithTag(Tags.MASK_WARN_NOTE).performClick()
+        rule.onNodeWithTag(Tags.EXPORT_GO).assertIsEnabled()
+        rule.onNodeWithTag(Tags.EXPORT_GO).performClick()
+        rule.waitForIdle()
+        if (went != 1) fail("the export did not go after the box was ticked")
+        // Fixing the subtitle takes the gate away: the sheet has no box.
+        rule.runOnIdle { ctrl.editSelectedCueTexts("x secret z w", "") }
+        rule.waitForIdle()
+        if (rule.runOnIdle { ctrl.maskWarned.size } != 0) fail("the fixed subtitle is still flagged")
+        rule.onNodeWithTag(Tags.EXPORT).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag(Tags.EXPORT_GO).assertIsEnabled()
+        rule.onAllNodesWithTag(Tags.MASK_WARN_NOTE).assertCountEquals(0)
+        scope.cancel()
     }
 
     /**

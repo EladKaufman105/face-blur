@@ -314,7 +314,10 @@ fun ExportSheet(
     onAudioOnly: ((Boolean) -> Unit)? = null,
     /** In the editor: no blur is on, so the faces in the video stay as they are. */
     noBlur: Boolean = false,
-    /** In the editor: subtitles that may show a bleeped word (see [com.elad.faceblur.edit.EditModel.maskWarned]); exporting asks first. */
+    /**
+     * How many subtitles may show a bleeped word (the editor passes `ctrl.maskWarned.size`, see [com.elad.faceblur.edit.EditModel.maskWarned]):
+     * with any, a box in the footer must be ticked before Export goes. The template, batch and save-straight sheets have no bleeps: 0.
+     */
     maskWarn: Int = 0,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -397,7 +400,7 @@ fun ExportSheetBody(
                 Row(
                     Modifier.fillMaxWidth().testTag(Tags.MASK_WARN_NOTE)
                         .toggleable(maskOk, role = androidx.compose.ui.semantics.Role.Checkbox) { maskOk = it }
-                        .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Assertive },
+                        .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Checkbox(maskOk, onCheckedChange = null, modifier = Modifier.testTag(Tags.MASK_WARN_OK))

@@ -158,11 +158,27 @@ const TEXT = {
         await p.click(`.panel .actions .btn:has-text("${lang === 'he' ? 'הכל' : 'All'}")`)
         console.log('ok  ', tag)
       }
+      // A phone on its side or with the keyboard up (360x420): the panel open, the mask warning and a blur's bar (.ctx-bar) under the video at once:
+      // nothing off the screen, nothing over anything else, the page does not scroll.
+      await p.setViewportSize({ width: 360, height: 420 })
+      await openPanel(true)
+      await setAlerts([cards(T)[1]])
+      await p.evaluate(() => { const bar = document.createElement('div'); bar.className = 'ctx-bar inj-alert-bar'; bar.setAttribute('role', 'toolbar'); bar.innerHTML = '<button class="btn tonal small-btn">1</button><button class="btn tonal small-btn">2</button><button class="btn tonal small-btn">3</button>'; document.querySelector('.player').appendChild(bar) })
+      await p.waitForTimeout(300)
+      const k = await p.evaluate(() => { const r = (s) => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right } }; return { vh: innerHeight, vw: innerWidth, scrollH: document.documentElement.scrollHeight, screen: r('.screen'), bar: r('.ctx-bar'), card: r('.inj-alert'), panel: r('.panel:not([hidden])'), tabs: r('.side > .tabs') } })
+      const kw = `${lang} 360x420 panel open with the mask card and a blur's bar`
+      if (k.scrollH > k.vh + 1) fail(`${kw}: the page scrolls (${k.scrollH} in ${k.vh})`)
+      for (const [name, r] of [['video', k.screen], ['bar', k.bar], ['card', k.card], ['panel', k.panel], ['bar of groups', k.tabs]]) inView(r, `${kw}: the ${name}`, k.vh, k.vw)
+      if (k.screen.bottom - k.screen.top < 40) fail(`${kw}: the video is ${Math.round(k.screen.bottom - k.screen.top)} px tall`)
+      if (k.panel.bottom - k.panel.top < 60) fail(`${kw}: the panel is ${Math.round(k.panel.bottom - k.panel.top)} px tall`)
+      if (k.card.top < k.screen.bottom - 1 && k.card.top < k.bar.bottom - 1) fail(`${kw}: the card is over the video or its bar`)
+      if (k.panel.top < k.card.bottom - 1 || k.panel.bottom > k.tabs.top + 1) fail(`${kw}: the panel overlaps the card or the bar of groups`)
+      console.log(`ok   ${lang} 360x420`)
       await p.context().close()
     }
-    // The viewport meta: a phone lets the keyboard shrink the layout (resizes-content), a tablet (600 px both ways, held either way) does not: its layout
+    // The viewport meta: an upright phone lets the keyboard shrink the layout (resizes-content), a phone on its side and a tablet (600 px both ways, held either way) does not: its layout
     // follows the viewport's height and orientation, which a keyboard would flip (see lib/keyboard.ts).
-    for (const [w, h, want] of [[390, 844, 'resizes-content'], [360, 640, 'resizes-content'], [800, 1280, 'resizes-visual'], [1280, 800, 'resizes-visual'], [820, 1180, 'resizes-visual']]) {
+    for (const [w, h, want] of [[390, 844, 'resizes-content'], [360, 640, 'resizes-content'], [844, 390, 'resizes-visual'], [640, 360, 'resizes-visual'], [800, 1280, 'resizes-visual'], [1280, 800, 'resizes-visual'], [820, 1180, 'resizes-visual']]) {
       const q = await (await b.newContext({ viewport: { width: w, height: h }, screen: { width: w, height: h }, deviceScaleFactor: 1, isMobile: true, hasTouch: true })).newPage()
       await q.goto(url)
       const meta = await q.getAttribute('meta[name=viewport]', 'content')

@@ -1367,7 +1367,7 @@ class EditorController(
 
     /** Bleeps spoken word [i] of subtitle [id] or puts it back. */
     fun toggleBleep(id: Int, i: Int) {
-        val was = model.cue(id)?.let { i in model.bleepedWords(it) } == true
+        val was = model.cue(id)?.let { i in model.soundBleepedWords(it) } == true
         val on = model.toggleBleep(id, i)
         sync()
         // Tapped off, but a neighbour's bleep covers the word: it stays bleeped.
@@ -1406,13 +1406,16 @@ class EditorController(
     }
 
     /** Words bleeped in all subtitles. */
-    val bleepedCount get() = model.cues.sumOf { model.bleepedWords(it).size }
+    val bleepedCount get() = model.cues.sumOf { model.soundBleepedWords(it).size }
+
+    /** Words hidden in the subtitles (by time, or by the text of a bleeped word). */
+    val hiddenCount get() = model.cues.sumOf { model.bleepedWords(it).size }
 
     /** The .srt files the export would save now (the same text, hidden words and times), one per language. */
     fun srtFiles(): List<com.elad.faceblur.subs.Srt.SrtFile> = com.elad.faceblur.subs.Srt.files(model.srtCues(audio.maskWords))
 
     /** Bleeped words would be in the .srt files as they are: hiding them in the subtitles is switched off. */
-    val srtShowsBleeps get() = !audio.maskWords && bleepedCount > 0
+    val srtShowsBleeps get() = !audio.maskWords && hiddenCount > 0
 
     /** What the .srt files saved now are named by: the video's name. */
     val srtBaseName get() = session.info.name

@@ -12,17 +12,18 @@ export function kbHeight(layoutH: number, vv: { height: number; offsetTop: numbe
 }
 
 /**
- * How the keyboard affects the layout viewport. A phone's layout rules do not depend on the viewport's height or orientation,
- * so the keyboard may shrink it ('resizes-content'). A tablet (a screen 600 px or more both ways, held either way) picks its
- * layout by the viewport's height and orientation (PHONE_QUERY / TABLET_QUERY in ui/panels.tsx): with the keyboard up a shrunken viewport
- * would flip the editor between its layouts (and a portrait tablet would count as landscape), so it keeps the default
- * ('resizes-visual': the layout stays, the keyboard covers it, `--kb` says by how much).
+ * How the keyboard affects the layout viewport. Only a phone held upright lets it shrink ('resizes-content'): its layout rules do
+ * not depend on the viewport's height. A tablet (a screen 600 px or more both ways, held either way) picks its layout by the
+ * viewport's height and orientation (PHONE_QUERY / TABLET_QUERY in ui/panels.tsx), and a phone on its side would have almost no
+ * viewport left: with the keyboard up a shrunken viewport would flip the layouts (or count a portrait tablet as landscape). They
+ * keep the default ('resizes-visual': the layout stays, the keyboard covers it, `--kb` says by how much).
+ * [screenW] and [screenH] are the screen's, which turn with the device.
  */
 export function interactiveWidget(screenW: number, screenH: number): 'resizes-content' | 'resizes-visual' {
-  return Math.min(screenW, screenH) >= 600 ? 'resizes-visual' : 'resizes-content'
+  return Math.min(screenW, screenH) < 600 && screenH > screenW ? 'resizes-content' : 'resizes-visual'
 }
 
-/** Sets the viewport meta's `interactive-widget` for this screen (see [interactiveWidget]). */
+/** Sets the viewport meta's `interactive-widget` for this screen and how it is held (see [interactiveWidget]). */
 export function applyViewportMode(): void {
   try {
     const meta = document.querySelector('meta[name=viewport]')
@@ -36,6 +37,9 @@ export function applyViewportMode(): void {
 
 export function watchKeyboard(): void {
   applyViewportMode()
+  // Turned over: the mode follows (the screen's size turns with the device, not with the keyboard).
+  try { screen.orientation?.addEventListener('change', applyViewportMode) } catch {}
+  window.addEventListener('orientationchange', applyViewportMode)
   const vv = window.visualViewport
   if (!vv) return
   const root = document.documentElement

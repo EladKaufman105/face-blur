@@ -21,7 +21,7 @@ object Subtitles {
     fun bleepCovers(bleeps: TreeMap<Long, Long>, a: Long, b: Long): Boolean {
         if (b <= a) return false
         var covered = 0L
-        for ((s, e) in bleeps.subMap(bleeps.floorKey(a) ?: a, true, b, false)) covered += max(0L, min(e, b) - max(s, a))
+        for ((s, e) in bleeps.subMap(bleeps.floorKey(a) ?: a, true, max(a, b), false)) covered += max(0L, min(e, b) - max(s, a))
         return covered * 2 >= b - a
     }
 
@@ -42,7 +42,7 @@ object Subtitles {
                 val (a, b) = wordSpanMs(c, i)
                 if (!bleepCovers(map, a, b)) continue
                 n++
-                for ((s, e) in map.subMap(map.floorKey(a) ?: a, true, b, false)) if (e > a) heard += s
+                for ((s, e) in map.subMap(map.floorKey(a) ?: a, true, max(a, b), false)) if (e > a) heard += s
             }
         }
         return n + map.keys.count { it !in heard }

@@ -358,7 +358,10 @@ private fun ActionButton(a: ContextAction, feature: Feature, modifier: Modifier)
 internal fun EditorDetectionNotices(ctrl: EditorController, modifier: Modifier = Modifier) {
     val fast = ctrl.session.settings.fast && !ctrl.session.subtitlesOnly
     val selfie = ctrl.session.settings.selfie && !ctrl.session.subtitlesOnly
-    if (!fast && !selfie) return
+    // A subtitle that may show a bleeped word: said for as long as it is so (the export sheet asks before exporting). On the video's top,
+    // not its foot, so "Go to the subtitle" never leaves it over the subtitle's preview line; the whole text, never cut short.
+    val warned = ctrl.maskWarned
+    if (!fast && !selfie && warned.isEmpty()) return
     Column(
         modifier.padding(Space.XS),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -367,6 +370,9 @@ internal fun EditorDetectionNotices(ctrl: EditorController, modifier: Modifier =
         // Fast detection may have missed a face for a moment: said as long as the editor is open.
         if (fast) FastPill()
         if (selfie) SelfiePill()
+        if (warned.isNotEmpty()) {
+            Box(Modifier.testTag(Tags.MASK_WARN_ALERT)) { Banner(maskWarnText(warned.size, export = false), action = t("עבור לכתובית"), maxLines = Int.MAX_VALUE) { ctrl.goToMaskWarned() } }
+        }
     }
 }
 
@@ -381,11 +387,6 @@ internal fun EditorMessages(ctrl: EditorController, modifier: Modifier = Modifie
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Space.S),
     ) {
-        // A subtitle that may show a bleeped word: said for as long as it is so (the export sheet asks before exporting).
-        val warned = ctrl.maskWarned
-        if (warned.isNotEmpty()) {
-            Box(Modifier.testTag(Tags.MASK_WARN_ALERT)) { Banner(maskWarnText(warned.size, export = false), action = t("עבור לכתובית")) { ctrl.goToMaskWarned() } }
-        }
         if (ctrl.addMode) {
             Banner(t("הקש על הפנים שצריך לטשטש"), action = t("ביטול")) { ctrl.addMode = false }
         } else if (!ctrl.playing && ctrl.cutHere != null) {
@@ -404,7 +405,7 @@ internal fun EditorMessages(ctrl: EditorController, modifier: Modifier = Modifie
             ctrl.notice,
             transitionSpec = { (fadeIn(tween(Motion.STATE)) + slideInVertically(tween(Motion.STATE)) { it / 2 }) togetherWith fadeOut(tween(Motion.CONTENT)) },
             label = "notice",
-        ) { msg -> if (msg != null) Banner(msg) }
+        ) { msg -> if (msg != null) Banner(msg, maxLines = if ('\n' in msg) Int.MAX_VALUE else 3) }
         // "Run detection again" came in: what it did, with Undo, for as long as nothing else is edited.
         ctrl.rerunToast?.let { toast ->
             @Suppress("UNUSED_VARIABLE") val v = ctrl.version
@@ -488,20 +489,19 @@ private fun NoticePill(text: String, tag: String) {
         text,
         style = MaterialTheme.typography.labelSmall,
         color = Color.White,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
+        // Wraps at a large font size: a notice that is about privacy is never cut short.
         textAlign = TextAlign.Center,
         modifier = Modifier.testTag(tag).background(OverlayBg, OverlayShape).padding(horizontal = Space.S, vertical = 2.dp),
     )
 }
 
 @Composable
-private fun Banner(text: String, action: String? = null, onAction: () -> Unit = {}) {
+private fun Banner(text: String, action: String? = null, maxLines: Int = 3, onAction: () -> Unit = {}) {
     Row(
         Modifier.background(OverlayBg, OverlayShape).padding(start = Space.S, end = if (action != null) 2.dp else Space.S, top = if (action == null) Space.XS else 0.dp, bottom = if (action == null) Space.XS else 0.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text, style = MaterialTheme.typography.labelLarge, color = Color.White, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        Text(text, style = MaterialTheme.typography.labelLarge, color = Color.White, maxLines = maxLines, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
         if (action != null) OverlayButton(action, onAction)
     }
 }
