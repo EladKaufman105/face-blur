@@ -1028,9 +1028,9 @@ class EditorScreenTest {
         settle()
         run {
             val strip = rule.onNodeWithTag("sheet.alert", useUnmergedTree = true).fetchSemanticsNode()
-            val h = rule.onNodeWithTag("alert.tall.headline", useUnmergedTree = true).fetchSemanticsNode()
+            val h = rule.onNodeWithTag("alert.tall", useUnmergedTree = true).fetchSemanticsNode()
             val dy = (h.positionInRoot.y - strip.positionInRoot.y) / d
-            if (kotlin.math.abs(dy) > 1f) fail("the tall headline's top is $dy dp from the strip's top")
+            if (kotlin.math.abs(dy) > 1f) fail("the tall alert's top is $dy dp from the strip's top")
         }
         rule.runOnIdle { alerts = listOf(mask, notice, fast, selfie, extra) }
         settle()
