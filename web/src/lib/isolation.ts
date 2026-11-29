@@ -18,7 +18,7 @@ const wanted = () => new URLSearchParams(location.search).get('coi') !== '0'
  * (WebKit fails to start module workers in parallel on a page a service worker controls), so there the
  * worker only serves the share target, as before isolation existed, and the app uses one thread.
  */
-function coep(): string {
+export function coep(): string {
   if (!wanted()) return 'off'
   return 'credentialless' in window || (typeof HTMLIFrameElement !== 'undefined' && 'credentialless' in HTMLIFrameElement.prototype) ? 'credentialless' : 'off'
 }

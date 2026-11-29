@@ -228,11 +228,18 @@ export function packPlan(model: ModelKey, d: Device = device.value): SpeechPlan 
   return planForModel(model === 'ivrit' ? 'hebrew' : 'better', model, d, gpuFailed.value, true)
 }
 
-/** The packs a person needs to use subtitles with no connection: Hebrew's, and the Whisper this device runs for other languages. */
-export function offlineModels(d: Device = device.value): ModelKey[] {
+/**
+ * The packs to keep for subtitles with no connection: the multilingual Whisper this device's jobs run (a phone's is the small one), and
+ * Hebrew's ivrit.ai pack when [withIvrit] (a choice of its own: 763 MB, and a phone only runs it when the person picks "Hebrew model").
+ */
+export function offlineModels(d: Device = device.value, withIvrit: boolean = !d.weak): ModelKey[] {
   const other = planFor(qualityChoice.value ?? defaultQuality(d, 'english'), d, gpuFailed.value, 'english').model
-  return other === 'ivrit' ? ['ivrit'] : ['ivrit', other]
+  if (other === 'ivrit') return ['ivrit']
+  return withIvrit ? ['ivrit', other] : [other]
 }
+
+/** The models Settings > Models is loading right now (their files are coming in): a subtitles job for the same model waits, so the two never fetch the same files at once. */
+export const preloading = new Set<string>()
 
 /**
  * How many threads WebAssembly gets: only a cross-origin isolated page has them (see lib/isolation.ts).
@@ -687,13 +694,23 @@ export function transcribeFile(
       w.postMessage(req)
     }
     // No connection: a model that is in the browser runs from there; one that is not says so (nothing waits for a network that is not there).
-    if (navigator.onLine === false) {
-      planCached(opts.plan).then((have) => {
-        if (finished) return
-        if (have) attempt(opts.plan)
-        else end(() => reject(new SpeechError(offlineModelText(), 'offline')))
-      })
-    } else attempt(opts.plan)
+    const begin = () => {
+      if (finished) return
+      // The same model is being downloaded from Settings: wait for it (a progress line meanwhile) instead of fetching it twice.
+      if (preloading.has(opts.plan.repo)) {
+        onStatus({ stage: 'download', progress: 0, loaded: 0, total: 0 })
+        setTimeout(begin, 700)
+        return
+      }
+      if (navigator.onLine === false) {
+        planCached(opts.plan).then((have) => {
+          if (finished) return
+          if (have) attempt(opts.plan)
+          else end(() => reject(new SpeechError(offlineModelText(), 'offline')))
+        })
+      } else attempt(opts.plan)
+    }
+    begin()
   })
 }
 

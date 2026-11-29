@@ -1,96 +1,192 @@
-// The web app offline: the service worker (public/sw.js) keeps the build's files (the app shell) in a cache named for the
-// build ("onit-shell-<id>", "onit-beta-shell-<id>" in the beta); once it is whole the browser goes offline, the page is
-// reloaded and opens from the cache, still cross-origin isolated (the isolation headers are added to cached responses too),
-// finds faces in a clip with the network off, keeps nothing of the person's or another site's in the shell cache, and
-// subtitles with a model that isn't downloaded say so (no hang); with the model in the browser's cache they would not ask
-// the network (the Hub is a local route, and no request reaches it offline). The share target still answers.
-// Run: node tests/offline.cjs <url (no ?coi=0)> <video with faces> <video with speech> <out dir> [cache prefix: onit-shell- | onit-beta-shell-]
+// The web app offline, and only when asked: the service worker (public/sw.js) keeps the build's files (the app shell) in a cache of
+// that build ("onit-shell-<id>") only after "Keep the app for offline" is turned on, under the person's network rule.
+//  - Not asked: nothing is cached and no fill traffic reaches the server.
+//  - Asked on (simulated) mobile data: the question with the size; "Wait for Wi-Fi" holds it; "Download now" fills the core only
+//    (not the optional models) and writes the marker.
+//  - Kept: the server is stopped (and the browser set offline): the page reloads from the cache, still cross-origin isolated, finds faces
+//    in a clip; a model in the browser needs no request; one that isn't says so.
+//  - A deploy (a changed copy of the build is "the next build"): online, the page comes from the network and is the new build; the next
+//    build's fill copies the files whose hash did not change; with its fill failing (a file's connection cut: nothing is marked complete)
+//    and the network gone, the older complete cache serves the older build, whole; a page of the older build still open gets its own
+//    chunks (a 404 on the server) from it; when the next build is complete the older cache goes.
+// The server is this test's own (a static one over the built folder), so "offline" is real. Hugging Face is a local route.
+// Run: node tests/offline.cjs <built folder> <video with faces> <video with speech> <out dir> [cache prefix: onit-shell- | onit-beta-shell-]
 const { chromium } = require('playwright')
 const fs = require('fs')
-const [, , url, video, speech, out, prefix = 'onit-shell-'] = process.argv
+const http = require('http')
+const path = require('path')
+const [, , distArg, video, speech, out, prefix = 'onit-shell-'] = process.argv
+const dist = path.resolve(distArg)
 const fail = (m) => { throw new Error(m) }
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.ttf': 'font/ttf', '.png': 'image/png', '.svg': 'image/svg+xml', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg' }
+
+/** A static server over [state.root]; [state.cut] (a regex) cuts the connection of the paths it matches; every path asked is in [state.hits]. */
+function makeServer(state) {
+  const sockets = new Set()
+  const server = http.createServer((req, res) => {
+    const u = new URL(req.url, 'http://x')
+    let p = decodeURIComponent(u.pathname)
+    if (p.endsWith('/')) p += 'index.html'
+    state.hits.push(p)
+    if (state.cut && state.cut.test(p)) return req.socket.destroy()
+    fs.readFile(path.join(p === '/sw.js' && state.swFrom ? state.swFrom : state.root, p), (e, b) => {
+      if (e) { res.writeHead(404); return res.end('not found') }
+      res.writeHead(200, { 'content-type': MIME[path.extname(p)] || 'application/octet-stream', 'content-length': b.length, 'cache-control': 'no-cache' })
+      res.end(b)
+    })
+  })
+  server.on('connection', (s) => { sockets.add(s); s.on('close', () => sockets.delete(s)) })
+  return {
+    start: (port = 0) => new Promise((r) => server.listen(port, '127.0.0.1', () => r(server.address().port))),
+    stop: () => new Promise((r) => { for (const s of sockets) s.destroy(); server.close(() => r()) }),
+  }
+}
+
+/** "The next build" of a built folder: the main script and the licences' chunk renamed and changed (new hashes, new references), the file list written again. */
+async function makeNext(from, to) {
+  fs.rmSync(to, { recursive: true, force: true })
+  fs.cpSync(from, to, { recursive: true })
+  const files = fs.readdirSync(path.join(to, 'assets'))
+  const rename = {}
+  for (const re of [/^index-(.*)\.js$/, /^Licences-(.*)\.js$/]) {
+    const f = files.find((x) => re.test(x))
+    if (!f) fail('no ' + re + ' in the build')
+    rename[f] = f.replace(re, (m, h) => m.replace(h, 'NEXT' + h))
+  }
+  for (const [a, b] of Object.entries(rename)) fs.renameSync(path.join(to, 'assets', a), path.join(to, 'assets', b))
+  const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]))
+  for (const f of walk(to)) {
+    if (!/\.(html|js|mjs|css)$/.test(f) || f.endsWith('sw.js')) continue
+    let s = fs.readFileSync(f, 'utf8')
+    let changed = false
+    for (const [a, b] of Object.entries(rename)) if (s.includes(a)) { s = s.split(a).join(b); changed = true }
+    if (changed || /assets[\\/]index-NEXT/.test(f)) fs.writeFileSync(f, s + (f.endsWith('.js') ? '\n/* next build */' : ''))
+  }
+  const { writeShell } = await import(path.join(__dirname, '..', 'scripts', 'shell-list.mjs'))
+  return writeShell(to, fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8'))
+}
 
 ;(async () => {
   fs.mkdirSync(out, { recursive: true })
+  const next = path.join(out, 'next-build')
+  const state = { root: dist, hits: [], cut: null, swFrom: null }
+  const srv = makeServer(state)
+  const port = await srv.start()
+  const url = `http://localhost:${port}/?backend=wasm`
+  const swText = (root) => fs.readFileSync(path.join(root, 'sw.js'), 'utf8')
+  const listOf = (root) => JSON.parse(swText(root).match(/const SHELL = (\{.*\})\n/)[1])
+  const list1 = listOf(dist)
+  const bytes = (l, gs) => l.files.filter((f) => gs.includes(f.g)).reduce((n, f) => n + f.s, 0)
   const b = await chromium.launch()
   const ctx = await b.newContext({ viewport: { width: 1280, height: 860 }, locale: 'he-IL' })
+  // The connection type is the test's to set (sessionStorage 'ctype'): a phone on mobile data.
+  await ctx.addInitScript(() => {
+    Object.defineProperty(navigator, 'connection', { value: { get type() { try { return sessionStorage.getItem('ctype') || 'wifi' } catch { return 'wifi' } }, saveData: false, addEventListener() {}, removeEventListener() {} }, configurable: true })
+  })
   const logs = []
-  // A fake Hub (small files; the models open as no real model): counts what reaches it.
   let hub = 0
   const CFG = JSON.stringify({ model_type: 'whisper', architectures: ['WhisperForConditionalGeneration'], d_model: 8, vocab_size: 10, num_mel_bins: 80, encoder_layers: 1, decoder_layers: 1, encoder_attention_heads: 1, decoder_attention_heads: 1 })
   const TOK = JSON.stringify({ version: '1.0', truncation: null, padding: null, added_tokens: [], normalizer: null, pre_tokenizer: null, post_processor: null, decoder: null, model: { type: 'BPE', vocab: { a: 0 }, merges: [] } })
   const PRE = JSON.stringify({ feature_extractor_type: 'WhisperFeatureExtractor', feature_size: 80, sampling_rate: 16000, hop_length: 160, n_fft: 400, chunk_length: 30, n_samples: 480000, nb_max_frames: 3000, padding_side: 'right', padding_value: 0, return_attention_mask: false, processor_class: 'WhisperProcessor' })
-  await ctx.route(/huggingface\.co|\.hf\.co/, (r) => {
+  await ctx.route(/huggingface\.co|\.hf\.co/, async (r) => {
     hub++
-    const req = r.request()
-    const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-expose-headers': '*' }
-    if (req.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors })
-    const file = new URL(req.url()).pathname.replace(/^\/[^/]+\/[^/]+\/resolve\/[^/]+\//, '')
-    const body = file === 'config.json' ? Buffer.from(CFG) : file === 'tokenizer.json' ? Buffer.from(TOK) : file === 'preprocessor_config.json' ? Buffer.from(PRE) : file === 'tokenizer_config.json' ? Buffer.from('{}') : /^onnx\/.*\.onnx$/.test(file) ? Buffer.alloc(600000, 7) : null
-    if (!body) return r.fulfill({ status: 404, headers: cors })
-    if (req.headers().range) return r.fulfill({ status: 206, headers: { ...cors, 'content-range': `bytes 0-0/${body.length}`, 'content-length': '1' }, body: body.subarray(0, 1) })
-    return r.fulfill({ status: 200, headers: { ...cors, 'content-length': String(body.length), 'content-type': 'application/octet-stream' }, body })
+    try {
+      const req = r.request()
+      const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-expose-headers': '*' }
+      if (req.method() === 'OPTIONS') return await r.fulfill({ status: 204, headers: cors })
+      const file = new URL(req.url()).pathname.replace(/^\/[^/]+\/[^/]+\/resolve\/[^/]+\//, '')
+      const body = file === 'config.json' ? Buffer.from(CFG) : file === 'tokenizer.json' ? Buffer.from(TOK) : file === 'preprocessor_config.json' ? Buffer.from(PRE) : file === 'tokenizer_config.json' ? Buffer.from('{}') : /^onnx\/.*\.onnx$/.test(file) ? Buffer.alloc(600000, 7) : null
+      if (!body) return await r.fulfill({ status: 404, headers: cors })
+      if (req.headers().range) return await r.fulfill({ status: 206, headers: { ...cors, 'content-range': `bytes 0-0/${body.length}`, 'content-length': '1' }, body: body.subarray(0, 1) })
+      return await r.fulfill({ status: 200, headers: { ...cors, 'content-length': String(body.length), 'content-type': 'application/octet-stream' }, body })
+    } catch (e) { /* the page went away or the route was cut: nothing to answer */ }
   })
   const p = await ctx.newPage()
   p.on('console', (m) => logs.push(`[${m.type()}] ${m.text()}`))
-  p.on('requestfailed', (r) => logs.push('[reqfail] ' + r.url().slice(0, 120) + ' ' + (r.failure()?.errorText))); p.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`))
-  const shell = () => p.evaluate(async (prefix) => {
+  p.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`))
+  const shells = (pg = p) => pg.evaluate(async (prefix) => {
     const out = []
     for (const n of await caches.keys()) {
-      if (!n.startsWith(prefix)) continue
+      if (!n.startsWith(prefix) || n === prefix + 'meta') continue
       const c = await caches.open(n)
-      out.push({ name: n, keys: (await c.keys()).map((r) => r.url), done: !!(await c.match(new URL('shell-complete', new URL('./', location.href)).href)) })
+      const m = await c.match(new URL('shell-complete', new URL('./', location.href)).href)
+      out.push({ name: n, keys: (await c.keys()).map((r) => new URL(r.url).pathname), done: !!m, groups: m ? (await m.json()).groups : null })
     }
     return out
   }, prefix)
+  const waitFor = async (fn, what, ms = 120000) => { const t0 = Date.now(); for (;;) { const v = await fn(); if (v) return v; if (Date.now() - t0 > ms) fail('timed out: ' + what); await p.waitForTimeout(400) } }
+  const hero = () => p.waitForSelector('.hero input[type=file]', { state: 'attached', timeout: 60000 })
+  const openModels = async () => { await p.click('.settings-btn'); await p.waitForSelector('.settings-sheet'); await p.click('.models-row'); await p.waitForSelector('.models-sheet .model-item') }
+  const scriptName = () => p.evaluate(() => [...document.scripts].map((s) => s.src).find((s) => /\/assets\/index-/.test(s)) ?? '')
   try {
-    // ---- first visit: the page loads from the network (one reload for isolation), the worker caches the shell
+    // ---- 1. first visit, nothing asked: nothing is cached, no fill traffic
     await p.goto(url)
-    await p.waitForSelector('.hero input[type=file]', { state: 'attached', timeout: 60000 })
+    await hero()
     const iso1 = await p.evaluate(() => window.crossOriginIsolated)
     console.log('first visit: crossOriginIsolated =', iso1)
-    for (let i = 0; i < 240 && !(await shell()).some((c) => c.done); i++) await p.waitForTimeout(500)
-    const caches1 = await shell()
-    if (caches1.length !== 1 || !caches1[0].done) fail('the shell caches: ' + JSON.stringify(caches1.map((c) => [c.name, c.keys.length, c.done])))
-    const keys = caches1[0].keys
-    console.log('shell cache:', caches1[0].name, keys.length, 'files')
-    // The list is the build's own (sw.js says it), nothing else: no other site's file, no home/ (the landing page's videos), no user data.
-    const sw = await (await fetch(new URL('sw.js', url.split('?')[0]).href)).text()
-    const list = JSON.parse(sw.match(/const SHELL = (\{.*\})\n/)[1])
-    if (keys.length !== list.files.length + 1) fail(`cached ${keys.length - 1} of ${list.files.length}: the marker is the extra one`)
-    const origin = new URL(url).origin
-    if (keys.some((k) => !k.startsWith(origin + '/'))) fail('a foreign key in the shell cache')
-    if (keys.some((k) => /\/home\/|\.mp4|\/share|shared-video/.test(k))) fail('something that is not the app in the shell cache')
-    for (const must of ['index.html', 'models/retinaface_fp16.onnx', 'models/yunet.onnx', 'fonts/allo_hebrew.ttf', 'manifest.webmanifest']) if (!keys.some((k) => k.endsWith('/' + must))) fail('not in the shell: ' + must)
-    if (!keys.some((k) => /\/assets\/.*\.wasm$/.test(k)) || !keys.some((k) => /\/assets\/.*\.worker-.*\.js$/.test(k))) fail('the runtime or the workers are not in the shell')
-    // A cache of the other channel is never touched: only this channel's prefix exists.
-    const other = prefix === 'onit-shell-' ? 'onit-beta-shell-' : 'onit-shell-'
-    if ((await p.evaluate((o) => caches.keys().then((k) => k.filter((n) => n.startsWith(o))), other)).length) fail('the other channel has a shell cache here')
+    await p.waitForTimeout(9000)
+    if ((await shells()).length) fail('a shell cache without being asked: ' + JSON.stringify((await shells()).map((c) => c.name)))
+    const fillTraffic = () => state.hits.filter((h) => /\/models\/(speaker|people|blazeface|retinaface_fp16)/.test(h))
+    if (fillTraffic().length) fail('fill traffic without being asked: ' + fillTraffic().join())
+    console.log('not asked: no cache, no fill traffic (' + state.hits.length + ' requests so far)')
 
-    // ---- a model downloaded for offline (Settings > Models; the fake Hub), then the network goes
-    await p.click('.settings-btn')
-    await p.click('.models-row')
-    await p.waitForSelector('.models-sheet .model-item')
+    // ---- 2. a model downloaded for offline (Settings > Models; the fake Hub)
+    await openModels()
     await p.click('.model-item[data-repo="onnx-community/whisper-base_timestamped"] .model-download')
     await p.waitForSelector('.model-item[data-repo="onnx-community/whisper-base_timestamped"][data-state=ready]', { timeout: 60000 })
+    if ((await shells()).length) fail('downloading a model filled the app shell')
     await p.keyboard.press('Escape')
     await p.keyboard.press('Escape')
     const hubBefore = hub
-    console.log('hub requests for the download:', hubBefore)
 
-    // ---- offline: reload, the page comes from the cache and is still isolated
+    // ---- 3. asked, on mobile data: the question with the size; wait for Wi-Fi; download now = the core only
+    await p.evaluate(() => sessionStorage.setItem('ctype', 'cellular'))
+    await p.reload()
+    await hero()
+    await openModels()
+    await p.waitForSelector('.keep-app-switch')
+    const coreSize = bytes(list1, ['core'])
+    console.log('core:', (coreSize / 1e6).toFixed(1), 'MB; optional:', JSON.stringify(Object.fromEntries(['fp16', 'people', 'speakers', 'selfie'].map((g) => [g, +(bytes(list1, [g]) / 1e6).toFixed(1)]))))
+    const hitsBefore = state.hits.length
+    await p.click('.keep-app-switch')
+    await p.waitForSelector('.model-question')
+    const q = await p.textContent('.model-question')
+    console.log('question:', q.replace(/\s+/g, ' '))
+    if (!q.includes('להוריד בחבילת הגלישה') || !/\d+ MB/.test(q) || !q.includes('האפליקציה עצמה')) fail('the question: ' + q)
+    await p.click('.model-wifi')
+    await p.waitForSelector('.keep-now')
+    await p.waitForTimeout(1500)
+    const fetched = state.hits.slice(hitsBefore).filter((h) => /\/(models|fonts|sfx)\/|\.wasm$/.test(h))
+    if (fetched.length || (await shells()).length) fail('the shell was fetched while waiting for Wi-Fi: ' + fetched.join())
+    await p.click('.keep-now')
+    await p.waitForSelector('.keep-done', { timeout: 120000 })
+    const c1 = (await shells())
+    if (c1.length !== 1 || !c1[0].done) fail('the shell cache: ' + JSON.stringify(c1.map((c) => [c.name, c.keys.length, c.done])))
+    const want1 = list1.files.filter((f) => f.g === 'core').length
+    const got1 = c1[0].keys.filter((k) => !/shell-(complete|manifest)$/.test(k)).length
+    console.log('shell cache:', c1[0].name, got1, 'of', want1, 'core files; groups', JSON.stringify(c1[0].groups))
+    if (got1 !== want1) fail(`cached ${got1} of ${want1} core files`)
+    if (c1[0].keys.some((k) => /\/models\/(speaker|people|blazeface|retinaface_fp16)/.test(k))) fail('an optional model was kept without being asked')
+    if (c1[0].keys.some((k) => /\/home\/|\.mp4|\/share/.test(k))) fail('something that is not the app in the shell cache')
+    if (fillTraffic().length) fail('optional models were fetched: ' + fillTraffic().join())
+    await p.keyboard.press('Escape')
+    await p.keyboard.press('Escape')
+
+    // ---- 4. offline for real: the server is stopped (then the browser set offline too)
+    await srv.stop()
+    await p.reload()
+    await hero()
+    const stopped = await p.evaluate(() => ({ iso: window.crossOriginIsolated, controlled: !!navigator.serviceWorker.controller, online: navigator.onLine }))
+    console.log('server stopped, browser still "online":', JSON.stringify(stopped))
+    if (!stopped.controlled || stopped.iso !== iso1) fail('from the cache with the server stopped: ' + JSON.stringify(stopped))
     await ctx.setOffline(true)
     await p.reload()
-    await p.waitForSelector('.hero input[type=file]', { state: 'attached', timeout: 60000 })
-    const state = await p.evaluate(() => ({ iso: window.crossOriginIsolated, controlled: !!navigator.serviceWorker.controller, online: navigator.onLine, title: document.title }))
-    console.log('offline reload:', JSON.stringify(state))
-    if (state.online || !state.controlled) fail('not offline / not controlled: ' + JSON.stringify(state))
-    if (state.iso !== iso1) fail(`isolation changed offline: ${iso1} -> ${state.iso}`)
-    // A deep link with a query (the tests' ?backend=wasm) opens too.
-    await p.goto(url.includes('?') ? url + '&offline=1' : url + '?offline=1')
-    await p.waitForSelector('.hero input[type=file]', { state: 'attached', timeout: 60000 })
-
-    // ---- face detection on a clip, with the network off
+    await hero()
+    const state2 = await p.evaluate(() => ({ iso: window.crossOriginIsolated, controlled: !!navigator.serviceWorker.controller, online: navigator.onLine }))
+    console.log('offline reload:', JSON.stringify(state2))
+    if (state2.online || !state2.controlled || state2.iso !== iso1) fail('offline reload: ' + JSON.stringify(state2))
+    // The page on screen is what the cache has: its script is the build's.
+    if (!(await scriptName()).includes('/assets/index-')) fail('no main script on the offline page')
     await p.setInputFiles('.hero input[type=file]', video)
     await p.waitForSelector('.ready')
     await p.click('.blur-faces')
@@ -101,24 +197,22 @@ const fail = (m) => { throw new Error(m) }
     if (faces < 1) fail('no faces found offline')
     await p.screenshot({ path: `${out}/offline_editor.png` })
 
-    // ---- subtitles with a model that isn't downloaded: the message, now, no hang
+    // Subtitles with a model that isn't downloaded: the message, now, no hang.
     await p.click('.tabs [data-g=subs]')
     await p.waitForSelector('.speech-offline', { timeout: 15000 })
+    const OFFLINE = 'צריך מודל שלא הורד. התחברו לאינטרנט או הורידו אותו קודם בהגדרות › מודלים.'
     const msg = (await p.textContent('.speech-offline')).trim()
-    console.log('subtitles offline:', msg)
-    if (msg !== 'צריך מודל שלא הורד. התחברו לאינטרנט או הורידו אותו קודם בהגדרות › מודלים.') fail('the offline text: ' + msg)
+    if (msg !== OFFLINE) fail('the offline text: ' + msg)
     await p.click('.subs-create')
-    await p.waitForSelector('.speech-offline, .card.error, .subs-error, [role=alert]', { timeout: 15000 })
-    // After the tap: the job ends at once with that message (nothing waits on the network).
-    await p.waitForFunction(() => document.body.textContent.includes('צריך מודל שלא הורד'), null, { timeout: 15000 })
+    await p.waitForSelector('.subs-error', { timeout: 15000 })
+    const err1 = (await p.textContent('.subs-error')).trim()
+    if (!err1.includes(OFFLINE)) fail('the error after the tap: ' + err1)
     if (await p.$('.speech-progress')) fail('a progress bar is still there: the job hangs')
     if (hub !== hubBefore) fail(`the Hub was asked ${hub - hubBefore} times offline`)
-    await p.screenshot({ path: `${out}/offline_subs.png` })
 
-    // ---- the same with the model that IS downloaded (base, forced): no offline message, and the job reads it from the cache with no request at all
-    // (the model opens as no real one, so it ends with that error: what matters is that it got that far and asked nobody)
-    await p.goto((url.includes('?') ? url + '&' : url + '?') + 'subsmodel=base')
-    await p.waitForSelector('.hero input[type=file]', { state: 'attached', timeout: 60000 })
+    // The same with the model that IS downloaded (base, forced): not "not downloaded", and it asks nobody (it opens as no real model, so it ends with that error).
+    await p.goto(url + '&subsmodel=base')
+    await hero()
     const chooser = p.waitForEvent('filechooser')
     await p.click('.tool >> nth=0')
     await (await chooser).setFiles(speech)
@@ -126,19 +220,90 @@ const fail = (m) => { throw new Error(m) }
     await p.waitForSelector('text=צור כתוביות')
     await p.waitForSelector('.speech-note')
     if (await p.$('.speech-offline')) fail('the offline message shows for a model that is on the device')
-    if (!(await p.textContent('.speech-note')).includes('המודל כבר במכשיר')) fail('the note does not say the model is here: ' + (await p.textContent('.speech-note')))
+    if (!(await p.textContent('.speech-note')).includes('המודל כבר במכשיר')) fail('the note does not say the model is here')
     await p.click('.subs-create')
-    await p.waitForFunction(() => /session|model|Can't|protobuf|נכשל|שגיאה|error/i.test(document.body.textContent) || !!document.querySelector('.card.error, [role=alert]'), null, { timeout: 60000 })
-    const err = await p.evaluate(() => document.body.textContent.includes('צריך מודל שלא הורד'))
-    if (err) fail('a model on the device was reported as not downloaded')
+    await p.waitForSelector('.subs-error', { timeout: 60000 })
+    const err2 = (await p.textContent('.subs-error')).trim()
+    console.log('cached model offline ends with:', err2.slice(0, 120))
+    if (err2.includes(OFFLINE) || !/session|protobuf|model|Can't/i.test(err2)) fail('a downloaded model\'s job: ' + err2)
     if (hub !== hubBefore) fail(`a cached model asked the Hub ${hub - hubBefore} times offline`)
-    await p.screenshot({ path: `${out}/offline_cached_model.png` })
 
-    // ---- back online: the same page works (the network is used again for what isn't cached)
+    // ---- 5. a deploy: the next build, the network back, one file that changed never arriving (its connection is cut)
     await ctx.setOffline(false)
+    const list2 = await makeNext(dist, next)
+    state.root = next
+    state.swFrom = next // (the worker script is always the newest one, as on a site)
+    state.cut = /\/assets\/Licences-NEXT/ // (a file that changed: the unchanged ones are copied from the older cache and never asked for)
+    state.hits.length = 0
+    await srv.start(port)
+    await p.evaluate(() => sessionStorage.setItem('ctype', 'wifi'))
     await p.goto(url)
-    await p.waitForSelector('.hero input[type=file]', { state: 'attached', timeout: 60000 })
-    if ((await p.evaluate(() => window.crossOriginIsolated)) !== iso1) fail('isolation changed back online')
+    await hero()
+    const newScript = (await scriptName()).split('/').pop()
+    console.log('after the deploy, online: the page is', newScript)
+    if (!/NEXT/.test(newScript)) fail('online, the page was not the new build: ' + newScript)
+    // The worker of the new build takes over; "Keep the app" is on, so this build's files are kept too (Wi-Fi): they all arrive but the cut one.
+    await waitFor(async () => (await shells()).some((c) => c.name === prefix + list2.id && c.keys.length > 20), 'the new build\'s fill')
+    await p.waitForTimeout(8000)
+    let cs = await shells()
+    console.log('caches during the failing fill:', JSON.stringify(cs.map((c) => [c.name.slice(-12), c.keys.length, c.done])))
+    const cur2 = cs.find((c) => c.name === prefix + list2.id)
+    if (!cur2) fail('no cache for the next build')
+    if (cur2.done) fail('the next build was marked complete with a file cut: an aborted fetch must not complete a cache')
+    if (!cs.find((c) => c.name === c1[0].name)?.done) fail('the older complete cache was changed or deleted while the new one is not complete')
+    // Unchanged files were copied from the older cache, not fetched again.
+    const refetched = state.hits.filter((h) => /\/models\/(retinaface_fp32|yunet)\.onnx$|ort-wasm.*\.wasm$/.test(h))
+    if (refetched.length) fail('unchanged files were fetched again for the next build: ' + refetched.join())
+    if (!cur2.keys.some((k) => /\/models\/retinaface_fp32\.onnx$/.test(k))) fail('an unchanged file was not copied into the next build\'s cache')
+    // The page says the offline copy is from an older version while it updates.
+    await openModels()
+    await p.waitForSelector('.keep-older', { timeout: 20000 })
+    console.log('status line:', (await p.textContent('.keep-older')).trim())
+    if (await p.$('.models-ready')) fail('Ready offline shows while the new build is not complete')
+    await p.keyboard.press('Escape')
+    await p.keyboard.press('Escape')
+
+    // An old page's chunk: this page loaded the old build before the deploy? Here it is the new build; use a page of the old build instead:
+    // go back to the old files for a moment, open a page on them, then put the next build back (the old chunk is then a 404 on the server).
+    state.root = dist
+    const old = await ctx.newPage()
+    old.on('pageerror', (e) => logs.push(`[pageerror old] ${e.message}`))
+    await old.goto(url + '&old=1')
+    await old.waitForSelector('.hero input[type=file]', { state: 'attached', timeout: 60000 })
+    state.root = next
+    const oldIdx = (await old.evaluate(() => [...document.scripts].map((s) => s.src).find((s) => /\/assets\/index-/.test(s)) ?? '')).split('/').pop()
+    // (The worker the next build has is in charge of this page too: it was claimed at activation, or loads it from its cache.)
+    console.log('an old page open:', oldIdx)
+    await old.click('.licences-link')
+    await old.waitForSelector('.licences-sheet', { timeout: 30000 })
+    console.log('the old page opened its licences chunk (a 404 on the server) from the older cache')
+    await old.close()
+
+    // ---- 6. offline before the next build completes: the older complete cache serves the older build, whole
+    state.root = next
+    await srv.stop()
+    await ctx.setOffline(true)
+    await p.reload()
+    await hero()
+    const offScript = (await scriptName()).split('/').pop()
+    const offIso = await p.evaluate(() => window.crossOriginIsolated)
+    console.log('offline, next build incomplete: the page is', offScript, 'isolated', offIso)
+    if (/NEXT/.test(offScript)) fail('offline, the incomplete next build was used instead of the older complete one')
+    if (offIso !== iso1) fail('isolation lost on the older copy')
+    await p.click('.licences-link')
+    await p.waitForSelector('.licences-sheet', { timeout: 30000 })
+    await p.keyboard.press('Escape')
+
+    // ---- 7. the network back and the cut removed: the next build completes, the older cache goes
+    await ctx.setOffline(false)
+    state.cut = null
+    await srv.start(port)
+    await p.goto(url)
+    await hero()
+    await openModels()
+    await p.waitForSelector('.keep-done', { timeout: 120000 })
+    const done2 = await waitFor(async () => { const c = await shells(); return c.length === 1 && c[0].done && c[0].name === prefix + list2.id ? c : null }, 'the older cache to go', 60000)
+    console.log('next build complete:', done2[0].name, done2[0].keys.length - 2, 'files; the older cache is gone')
     console.log('OK')
   } catch (e) {
     console.log(logs.slice(-25).join('\n'))
@@ -146,5 +311,7 @@ const fail = (m) => { throw new Error(m) }
     process.exitCode = 1
   } finally {
     await b.close()
+    await srv.stop().catch(() => {})
+    fs.rmSync(next, { recursive: true, force: true })
   }
 })()

@@ -22,6 +22,9 @@ const fail = (m) => { throw new Error(m) }
 /** The fake Hub: the config and tokenizer files, two 600 KB "ONNX" files; [gate] holds the decoder back (so a download is seen part way). */
 function fakeHub(state) {
   return async (route) => {
+    try { await handle(route) } catch (e) { /* the page went away or the request was cut: nothing to answer */ }
+  }
+  async function handle(route) {
     const req = route.request()
     const u = new URL(req.url())
     const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-expose-headers': '*' }
@@ -157,6 +160,9 @@ const IVRIT_REPO = 'instush/ivrit-whisper-large-v3-turbo-timestamped-onnx'
       await p.click('.settings-btn')
       await p.click('.models-row')
       await p.waitForSelector('.models-sheet .model-item')
+      // Download all for offline: Hebrew's pack is a choice of its own, with its size.
+      const ivritChoice = await p.textContent('.offline-ivrit + span')
+      if (!/ivrit\.ai/.test(ivritChoice) || !/\d+ MB/.test(ivritChoice)) fail('the Hebrew choice: ' + ivritChoice)
       const chip = await p.textContent(`${row(IVRIT_REPO)} .model-state`)
       if (chip !== 'Not downloaded') fail('English chip: ' + chip)
       // A big download on mobile data asks first; "Wait for Wi-Fi" holds it, "Download now" on the row starts it.

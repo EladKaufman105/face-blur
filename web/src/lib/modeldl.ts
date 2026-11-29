@@ -10,7 +10,8 @@
 import { signal } from '@preact/signals'
 import { storageKey } from './channel'
 import { t } from '../i18n'
-import { markBusy, MODELS, modelsVersion, packPlan, PACK_MODELS, planCached, type ModelKey } from './speech'
+import { busyRepos, device, markBusy, MODELS, modelsVersion, packPlan, PACK_MODELS, planCached, preloading, type ModelKey } from './speech'
+import { dropShell, offlineSupported, rememberKeep, shell, startShell, stopShell, wantedGroups } from './offline'
 import type { PreloadRequest, SubsMessage } from '../workers/subs.worker'
 
 // ------------------------------------------------------------------ the network rule (the app's NetworkRule / NetworkPolicy)
@@ -59,6 +60,7 @@ export function updateRule(r: Rule) {
   rule.value = r
   try { localStorage.setItem(RULE_KEY(), JSON.stringify(r)) } catch {}
   pump()
+  pumpShell()
 }
 
 // ------------------------------------------------------------------ the packs
@@ -104,14 +106,21 @@ export const PACK_TERMS: Record<ModelKey, { requiresAcceptance: boolean; version
 }
 const ACCEPT_KEY = () => storageKey('models.accepted')
 const accepted = (): Record<string, number> => { try { return JSON.parse(localStorage.getItem(ACCEPT_KEY()) ?? '{}') } catch { return {} } }
+/** A pack deleted: its acceptance of the licence terms goes (a later download asks again), as the app's ModelStore.delete. */
+export function forgetAcceptance(repo: string) {
+  const all = accepted()
+  for (const k of PACK_MODELS) if (MODELS[k].repo === repo) delete all[k]
+  try { localStorage.setItem(ACCEPT_KEY(), JSON.stringify(all)) } catch {}
+}
 const consentNeeded = (keys: ModelKey[]) => keys.filter((k) => PACK_TERMS[k].requiresAcceptance && accepted()[k] !== PACK_TERMS[k].version)
 
 // ------------------------------------------------------------------ what the sheet asks the person
 
 /** "Download on mobile data?": the packs a tap asked for and their size. */
-export const question = signal<{ keys: ModelKey[]; bytes: number } | null>(null)
+/** [shell]: keeping the app for offline is part of the tap (its bytes are in [bytes]). */
+export const question = signal<{ keys: ModelKey[]; bytes: number; shell: boolean } | null>(null)
 /** The licence consent before a download: the packs whose terms are not accepted, and what the tap asked for. */
-export const consentAsk = signal<{ need: ModelKey[]; want: ModelKey[] } | null>(null)
+export const consentAsk = signal<{ need: ModelKey[]; want: ModelKey[]; shell?: boolean } | null>(null)
 /** A line shown over the app for a few seconds (the app's toast): a model ready, a download failed. */
 export const toast = signal<{ id: number; text: string } | null>(null)
 let toastId = 0
@@ -141,23 +150,27 @@ export const pending = () => queue.length > 0
  * for mobile data by the person's rule. Nothing starts before the answer.
  * @returns what happens now ('wait-net': the sheet says it starts when online).
  */
-export function request(keys: ModelKey[]): Decision {
+export function request(keys: ModelKey[], opts: { shell?: boolean } = {}): Decision {
   const want = [...new Set(keys)].filter((k) => !isReady(k) && (!jobs.value[k] || jobs.value[k]!.kind === 'failed'))
-  if (!want.length) return 'start'
+  const sb = opts.shell && offlineSupported() ? shellNeedBytes() : 0
+  const wantShell = sb > 0
+  if (!want.length && !wantShell) return 'start'
   void keepStorage()
   // Terms that need accepting come first, for every pack of the tap in one question; nothing is queued before that.
   const need = consentNeeded(want)
   if (need.length) {
-    consentAsk.value = { need, want }
+    consentAsk.value = { need, want, shell: opts.shell }
     return 'start'
   }
-  const bytes = want.reduce((n, k) => n + bytesLeft(k), 0)
-  const d = decide(rule.value, net.value, bytes, { asking: true })
+  const bytes = want.reduce((n, k) => n + bytesLeft(k), 0) + sb
+  // Keeping the app is never started with Save-Data on unless the person says yes.
+  const d = wantShell && saveData() && net.value !== 'none' ? 'ask' : decide(rule.value, net.value, bytes, { asking: true })
   if (d === 'ask') {
-    question.value = { keys: want, bytes }
+    question.value = { keys: want, bytes, shell: wantShell }
     return d
   }
   enqueue(want, false, false)
+  if (wantShell) shellStart(d)
   return d
 }
 
@@ -169,7 +182,7 @@ export function acceptConsent(): Decision {
   const all = accepted()
   for (const k of a.need) all[k] = PACK_TERMS[k].version
   try { localStorage.setItem(ACCEPT_KEY(), JSON.stringify(all)) } catch {}
-  return request(a.want)
+  return request(a.want, { shell: a.shell })
 }
 /** The consent was cancelled: nothing is queued and nothing is recorded. */
 export const declineConsent = () => { consentAsk.value = null }
@@ -180,6 +193,9 @@ export function answer(downloadNow: boolean) {
   if (!q) return
   question.value = null
   enqueue(q.keys, !downloadNow, downloadNow)
+  if (q.shell) {
+    if (downloadNow) { shellMobileOk = true; shellStart('start') } else { shellWifiWait = true; shellWaiting.value = { wifi: true } }
+  }
 }
 export const dismissQuestion = () => { question.value = null }
 
@@ -241,7 +257,10 @@ function begin(k: ModelKey) {
   active = me
   setJob(k, { kind: 'downloading', loaded: 0, total: packPlan(k).bytes })
   const aborted = new Promise<'stopped'>((r) => { stopNow = () => r('stopped') })
-  download(k, (j) => { if (!stopped) setJob(k, j) }, aborted).then(
+  download(k, (j) => { if (!stopped) setJob(k, j) }, aborted).then(async () => {
+    // Ready only when its files really are all in the browser.
+    if (!(await planCached(packPlan(k)))) throw new DownloadError('the model\'s files are not all in the browser', 'network')
+  }).then(
     () => {
       const q = queue.indexOf(k)
       if (q >= 0) queue.splice(q, 1)
@@ -293,6 +312,15 @@ async function download(k: ModelKey, report: (j: Job) => void, aborted: Promise<
     const e = await navigator.storage?.estimate?.()
     if (e?.quota && e.quota - (e.usage ?? 0) < plan.bytes + SPACE_MARGIN) throw new DownloadError('not enough space', 'space')
   } catch (err) { if (err instanceof DownloadError) throw err }
+  // A subtitles job in this tab is using the model (its files are coming in or in use): wait for it, never fetch the same files twice.
+  let gone = false
+  void aborted.then(() => { gone = true })
+  while (busyRepos.value.includes(plan.repo) && !gone) {
+    report({ kind: 'queued' })
+    await new Promise((r) => setTimeout(r, 700))
+  }
+  if (gone) throw new Stopped()
+  preloading.add(plan.repo)
   await new Promise<void>((resolve, reject) => {
     const w = new Worker(new URL('../workers/subs.worker.ts', import.meta.url), { type: 'module' })
     // Held like a job in use: Settings > Models won't delete the model (in any tab) while its files come in.
@@ -301,6 +329,7 @@ async function download(k: ModelKey, report: (j: Job) => void, aborted: Promise<
     const end = (fn: () => void) => {
       if (over) return
       over = true
+      preloading.delete(plan.repo)
       markBusy(plan.repo, false)
       w.onmessage = null; w.onerror = null
       w.terminate()
@@ -337,6 +366,79 @@ async function download(k: ModelKey, report: (j: Job) => void, aborted: Promise<
   })
 }
 
+// ------------------------------------------------------------------ keeping the app for offline (the service worker's shell cache)
+
+/** Keeping the app waits for Wi-Fi (or for a network). */
+export const shellWaiting = signal<{ wifi: boolean } | null>(null)
+let shellMobileOk = false
+let shellWifiWait = false
+const saveData = () => (navigator as any).connection?.saveData === true
+/** The groups kept beside the core: the person's, and RetinaFace's half-precision file when this device's graphics processor uses it. */
+export const groupsNow = () => wantedGroups(device.value.gpu?.f16 === true)
+
+/** The bytes keeping the app still takes now (0: all of it is kept, or this browser can't keep it). */
+export function shellNeedBytes(): number {
+  const s = shell.value
+  if (!s || !s.supported) return 0
+  const want = groupsNow()
+  const missing = s.current === 'complete' ? want.filter((g) => !s.groups.includes(g)) : ['core', ...want]
+  return missing.reduce((n, g) => n + (s.sizes[g] ?? 0), 0)
+}
+
+function shellDecision(): Decision {
+  if (saveData() && net.value !== 'none' && !shellMobileOk) return 'ask'
+  return decide(rule.value, net.value, shellNeedBytes(), { mobileOk: shellMobileOk, wifiWait: shellWifiWait })
+}
+
+async function fillShell() {
+  shellWaiting.value = null
+  rememberKeep(true)
+  await startShell(groupsNow())
+}
+
+function shellStart(d: Decision) {
+  if (d === 'start') void fillShell()
+  else shellWaiting.value = { wifi: d !== 'wait-net' }
+}
+
+/** Waiting for the network or Wi-Fi: looked at again when the network or the rule changes. */
+function pumpShell() {
+  if (!shellWaiting.value) return
+  const d = shellDecision()
+  if (d === 'start') void fillShell()
+  else shellWaiting.value = { wifi: d !== 'wait-net' }
+}
+
+/** "Download now" on keeping the app, which waits for Wi-Fi. */
+export function shellDownloadNow() {
+  shellMobileOk = true
+  shellWifiWait = false
+  pumpShell()
+}
+
+/** The switch "Keep the app for offline": on (by the network rule, as the models'), or off (what was kept is deleted). */
+export function setKeepApp(on: boolean) {
+  if (on) { rememberKeep(true); request([], { shell: true }) } else {
+    shellWaiting.value = null
+    shellMobileOk = shellWifiWait = false
+    void dropShell()
+  }
+}
+
+/** Cancel while the app is being kept or waits to be. */
+export function cancelShell() {
+  shellWaiting.value = null
+  shellMobileOk = shellWifiWait = false
+  rememberKeep(false)
+  void stopShell()
+}
+
+/** The page loaded with the choice on: this build's files are kept too (by the same rule: it may ask, or wait for Wi-Fi). */
+export function resumeShell(s: NonNullable<typeof shell.value>) {
+  if (!s.supported || shellWaiting.value || s.current === 'filling' || shellNeedBytes() === 0) return
+  request([], { shell: true })
+}
+
 // ------------------------------------------------------------------ the network, storage, the tab's title
 
 function changed() {
@@ -345,6 +447,7 @@ function changed() {
   if (n === net.value) return
   net.value = n
   pump()
+  pumpShell()
 }
 if (typeof window !== 'undefined') {
   addEventListener('online', changed)

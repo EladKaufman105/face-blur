@@ -713,7 +713,7 @@ export function SubtitlesTab({ srtCues, onLost, onAttention, onBusy, hidden, par
           {busy && run && <SpeechProgress status={run} onCancel={cancel} />}
           {run?.stage === 'error' && (
             <div style="margin-top:10px">
-              <p class="small" style="color:var(--primary);margin:0 0 8px">{t('משהו השתבש')}: {run.message}</p>
+              <p class="small subs-error" style="color:var(--primary);margin:0 0 8px">{t('משהו השתבש')}: {run.message}</p>
               <button class="btn tonal" onClick={start}>{t('נסה שוב')}</button>
             </div>
           )}

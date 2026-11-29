@@ -1,37 +1,108 @@
-// The web app itself offline: public/sw.js keeps the build's files (the app shell) in Cache Storage, in a cache named
-// for the build ("onit-shell-<version>", "onit-beta-shell-<version>" in the beta), and writes a marker into it when
-// every file is there. This is the page's side: ask the worker to finish the job, and read the marker for the
-// "Ready offline" line in Settings > Models.
+// The web app itself offline, only when the person chooses it ("Keep the app for offline" in Settings > Models, or "Download all for
+// offline"): the service worker (public/sw.js) then keeps the build's files in a cache of that build, the page asks it to
+// start, stop or stop keeping them, and reads its state here. Nothing is cached before that choice.
 import { signal } from '@preact/signals'
-import { BETA } from './channel'
+import { storageKey } from './channel'
+import { coep } from './isolation'
 
-const PREFIX = BETA ? 'onit-beta-shell-' : 'onit-shell-'
-
-/** Whether every file of the app is in this browser's cache, so the page opens with no connection. */
-export async function shellCached(): Promise<boolean> {
-  try {
-    if (!('caches' in self)) return false
-    const marker = new URL('shell-complete', new URL('./', location.href)).href
-    for (const name of await caches.keys()) {
-      if (name.startsWith(PREFIX) && (await (await caches.open(name)).match(marker))) return true
-    }
-  } catch {}
-  return false
+export type ShellStatus = {
+  /** The worker keeps a shell in this browser (Chromium, isolated): elsewhere offline use is not offered. */
+  supported: boolean
+  id: string | null
+  /** The person's choice is on (the worker has it too). */
+  optIn: boolean
+  /** The optional groups the worker keeps beside the core: 'fp16', 'people', 'speakers', 'selfie'. */
+  groups: string[]
+  /** This build's cache: 'complete' (every wanted file is in), 'filling', or 'none'. */
+  current: 'complete' | 'filling' | 'none'
+  /** A complete cache of an older build exists (it answers while this build's is not complete). */
+  older: boolean
+  done: number
+  total: number
+  error: 'space' | 'network' | null
+  /** The bytes of each group of this build's files. */
+  sizes: Record<string, number>
 }
 
-/** True once the shell is whole (set by [watchShell], read by the models sheet). */
-export const shellReady = signal(false)
+/** Offline use is offered where the page is isolated (Chromium): the worker keeps no shell in WebKit or Firefox. */
+export const offlineSupported = () => 'serviceWorker' in navigator && window.isSecureContext && coep() === 'credentialless'
 
-/** Asks the service worker to finish caching the app (it also does it by itself), and checks until it has. */
+/** The latest state the worker gave (null: not asked yet, or no worker). */
+export const shell = signal<ShellStatus | null>(null)
+
+const KEEP = () => storageKey('offline.app')
+const EXTRA = () => storageKey('offline.groups')
+/** "Keep the app for offline" as the person left it. */
+export const keepApp = signal<boolean>((() => { try { return localStorage.getItem(KEEP()) === '1' } catch { return false } })())
+/** The optional groups the person wants kept with the core. */
+export const extraGroups = signal<string[]>((() => { try { return JSON.parse(localStorage.getItem(EXTRA()) ?? '[]') } catch { return [] } })())
+
+const IVRIT = () => storageKey('offline.ivrit')
+/** Whether "Download all for offline" includes Hebrew's pack (null: the device's default: yes, except on a phone). */
+export const ivritChoice = signal<boolean | null>((() => { try { const v = localStorage.getItem(IVRIT()); return v === null ? null : v === '1' } catch { return null } })())
+export function rememberIvrit(on: boolean) {
+  ivritChoice.value = on
+  try { localStorage.setItem(IVRIT(), on ? '1' : '0') } catch {}
+}
+
+export function rememberKeep(on: boolean) {
+  keepApp.value = on
+  try { localStorage.setItem(KEEP(), on ? '1' : '0') } catch {}
+}
+export function rememberGroups(g: string[]) {
+  extraGroups.value = g
+  try { localStorage.setItem(EXTRA(), JSON.stringify(g)) } catch {}
+}
+
+/** The groups to keep: the person's, and RetinaFace's half-precision file when this device's graphics processor uses it (passed by the caller). */
+export const wantedGroups = (fp16: boolean) => [...new Set([...extraGroups.value, ...(fp16 ? ['fp16'] : [])])]
+
+/** A message to the active worker and its answer (null: no worker, or it did not answer). */
+async function ask(msg: unknown): Promise<ShellStatus | null> {
+  try {
+    if (!('serviceWorker' in navigator)) return null
+    const reg = await Promise.race([navigator.serviceWorker.ready, new Promise<null>((r) => setTimeout(() => r(null), 5000))])
+    const sw = reg?.active
+    if (!sw) return null
+    return await new Promise<ShellStatus | null>((resolve) => {
+      const ch = new MessageChannel()
+      const t = setTimeout(() => resolve(null), 5000)
+      ch.port1.onmessage = (e) => { clearTimeout(t); resolve(e.data as ShellStatus) }
+      sw.postMessage(msg, [ch.port2])
+    })
+  } catch { return null }
+}
+
+export async function refreshShell(): Promise<ShellStatus | null> {
+  const s = await ask({ type: 'status' })
+  if (s) shell.value = s
+  return s
+}
+/** Starts keeping the app (the groups beside the core); the worker goes on in the background. */
+export async function startShell(groups: string[]) {
+  const s = await ask({ type: 'fill', groups })
+  if (s) shell.value = s
+  watchShell()
+}
+export async function stopShell() {
+  const s = await ask({ type: 'stop' })
+  if (s) shell.value = s
+}
+/** Stops keeping the app and deletes what was kept. */
+export async function dropShell() {
+  rememberKeep(false)
+  const s = await ask({ type: 'off' })
+  if (s) shell.value = s
+}
+
+let timer = 0
+/** Reads the worker's state every second while a fill runs (and once more at its end). */
 export function watchShell() {
-  if (!('serviceWorker' in navigator)) return
-  // A few seconds after the page is up, so keeping the app does not compete with the page's own loading (the models and the runtime are about 100 MB).
-  const ask = () => setTimeout(() => navigator.serviceWorker.ready.then((reg) => reg.active?.postMessage('onit-shell')).catch(() => {}), 4000)
-  if (document.readyState === 'complete') ask(); else addEventListener('load', ask, { once: true })
-  let tries = 0
-  const check = async () => {
-    shellReady.value = await shellCached()
-    if (!shellReady.value && ++tries < 120) setTimeout(check, 2000)
+  if (timer) return
+  const tick = async () => {
+    const s = await refreshShell()
+    timer = 0
+    if (s && s.current === 'filling') timer = window.setTimeout(tick, 1000)
   }
-  void check()
+  timer = window.setTimeout(tick, 400)
 }
