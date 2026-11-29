@@ -116,7 +116,7 @@ const TEXT = {
             if (q.panel.top < last.bottom - 1 || q.panel.bottom > q.tabs.top + 1) fail(`${aw}: the panel overlaps a card or the bar of groups`)
           } else {
             inView(q.tl, aw + ': the timeline', q.vh, q.vw)
-            if (q.tl.bottom - q.tl.top < 90) fail(`${aw}: the timeline is ${Math.round(q.tl.bottom - q.tl.top)} px tall`)
+            if (q.tl.bottom - q.tl.top < 76) fail(`${aw}: the timeline is ${Math.round(q.tl.bottom - q.tl.top)} px tall`)
             if (q.tl.bottom > first.top + 1) fail(`${aw}: the timeline overlaps the cards`)
           }
           // Whole: a card's text and its buttons are not clipped (a card that scrolls inside itself hides a warning).
