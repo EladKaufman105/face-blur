@@ -1049,6 +1049,95 @@ class EditorScreenTest {
         if (range().value() <= 0f) fail("the strip went back to its start when an alert only went away")
     }
 
+    /**
+     * What an arrival may move at the cap (font 2.0, 360 x 640, keyboard up): a progress tick is no arrival (the strip stays at its start and the
+     * mask warning whole); a prompt that comes in beside the mask warning does not push it out of view; a gate that comes in during a drag is still
+     * brought into view when the finger lifts, after a progress alert came in; the selected clip's bar is outside the strip and its height is taken off the cap.
+     */
+    @Test
+    fun sheetStripRanksWhatComesIn() {
+        val d = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
+        fun alert(tag: String, text: String, gate: Boolean = false, ident: String? = null) =
+            com.elad.faceblur.ui.StripAlert(tag, text, severe = gate, gate = gate, ident = ident)
+        val mask = alert("alert.mask", "ייתכן שמילה מצופצפת תופיע בכתוביות", gate = true)
+        val fast = alert("alert.fast", "זיהוי מהיר: בקהל כדאי לבדוק")
+        val selfie = alert("alert.selfie", "סלפי: פנים רחוקות עלולות לא להיטשטש")
+        val extra = alert("alert.extra", "התראה נוספת שלא נכנסת למסך הקטן")
+        val notice = alert("alert.notice", "שינוי הקול נכשל", gate = true)
+        fun find(p: Int) = alert("alert.find", "מזהה פנים… $p%", ident = "alert.find")
+        var alerts by mutableStateOf(listOf(mask, fast, selfie, extra))
+        var bar by mutableStateOf(false)
+        val state = com.elad.faceblur.ui.SheetState(com.elad.faceblur.ui.SheetSnap.FULL)
+        rule.setContent {
+            EditorTheme {
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides LayoutDirection.Rtl,
+                    androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d, 2f),
+                ) {
+                    Box(Modifier.size(360.dp, (640 - 48 - 300).dp).testTag("room")) {
+                        com.elad.faceblur.ui.PhoneSheetLayout(
+                            state = state, keyboard = true,
+                            topBar = { Box(Modifier.fillMaxWidth().height(56.dp)) },
+                            video = { m -> Box(m.background(androidx.compose.ui.graphics.Color.Black)) },
+                            transport = { Box(Modifier.fillMaxWidth().height(48.dp)) },
+                            timeline = { _, _ -> Box(Modifier.fillMaxSize()) },
+                            alert = { com.elad.faceblur.ui.AlertStrip(alerts) },
+                            stageExtra = { if (bar) Box(Modifier.fillMaxWidth().height(40.dp).testTag("test.bar")) },
+                            groups = { Box(Modifier.fillMaxSize()) },
+                            body = { Box(Modifier.fillMaxSize()) },
+                        )
+                    }
+                }
+            }
+        }
+        fun scrollRange(n: androidx.compose.ui.semantics.SemanticsNode): androidx.compose.ui.semantics.ScrollAxisRange? =
+            (if (androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange in n.config) n.config[androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange] else null) ?: n.children.firstNotNullOfOrNull { scrollRange(it) }
+        fun range() = scrollRange(rule.onNodeWithTag("sheet.alert", useUnmergedTree = true).fetchSemanticsNode())
+            ?: throw AssertionError("the strip has no vertical scroll range")
+        fun whole(tag: String): Boolean {
+            val strip = rule.onNodeWithTag("sheet.alert", useUnmergedTree = true).fetchSemanticsNode()
+            val h = rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
+            return h.positionInRoot.y >= strip.positionInRoot.y - 1f && h.positionInRoot.y + h.size.height <= strip.positionInRoot.y + strip.size.height + 1f
+        }
+        fun settle() { rule.waitForIdle(); Thread.sleep(600); rule.waitForIdle() }
+        settle()
+        if (range().maxValue() <= 0f) fail("the strip has nothing to scroll: it is not at its cap")
+        if (!whole("alert.mask")) fail("the mask warning is not whole at the start")
+        // A progress alert comes in behind the mask warning, then its percent ticks: nothing moves.
+        rule.runOnIdle { alerts = alerts + find(11) }
+        settle()
+        for (p in 12..15) { rule.runOnIdle { alerts = alerts.dropLast(1) + find(p) }; settle() }
+        if (range().value() != 0f) fail("a progress tick moved the strip (${range().value()})")
+        if (!whole("alert.mask")) fail("a progress tick pushed the mask warning out of view")
+        // A prompt comes in beside the mask warning: it does not push it out of view.
+        rule.runOnIdle { alerts = alerts + alert("alert.cut", "הקטע הזה נחתך מהסרטון") }
+        settle()
+        if (!whole("alert.mask")) fail("a prompt pushed the mask warning out of view")
+        // A gate comes in during a drag, then a progress alert: the gate is brought into view when the finger lifts.
+        rule.runOnIdle { alerts = listOf(mask, fast, selfie, extra) }
+        settle()
+        rule.onNodeWithTag("sheet.alert").performTouchInput { down(center); moveBy(androidx.compose.ui.geometry.Offset(0f, -40f), 50L) }
+        rule.runOnIdle { alerts = alerts + notice }
+        Thread.sleep(300)
+        rule.runOnIdle { alerts = alerts + find(30) }
+        Thread.sleep(300)
+        rule.onNodeWithTag("sheet.alert").performTouchInput { up() }
+        settle()
+        if (!whole("alert.notice")) fail("the gate that came in during a drag is not in view")
+        // The selected clip's bar: outside the strip, and its height comes off the cap.
+        rule.runOnIdle { alerts = listOf(mask, fast, selfie, extra) }
+        settle()
+        val capBefore = rule.onNodeWithTag("sheet.alert").fetchSemanticsNode().size.height / d
+        rule.runOnIdle { bar = true }
+        settle()
+        val strip = rule.onNodeWithTag("sheet.alert").fetchSemanticsNode()
+        val b = rule.onNodeWithTag("test.bar", useUnmergedTree = true).fetchSemanticsNode()
+        val stripBottom = strip.positionInRoot.y + strip.size.height
+        if (b.positionInRoot.y < stripBottom - 1f) fail("the clip's bar is inside the strip")
+        val capAfter = strip.size.height / d
+        if (capAfter > capBefore - 40f + 1f) fail("the bar's 40 dp did not come off the strip's cap ($capBefore -> $capAfter)")
+    }
+
     private fun <T> android.app.Instrumentation.onMain(block: () -> T): T {
         var r: Any? = null
         runOnMainSync { r = block() }

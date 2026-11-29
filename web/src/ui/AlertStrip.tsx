@@ -27,8 +27,8 @@ export function AlertStrip({ items, innerRef, kb = false }: { items: AlertItem[]
   useEffect(() => { if (open !== null && !items.some((a) => a.id === open)) setOpen(null) }, [ids])
   // An alert that came in is brought into view: at the start when it is the first, else scrolled so that its top meets the strip's top where it is not
   // whole in view (a privacy alert behind the ones already there is never left below the fold). What came in is told by id and message (a failure that
-  // replaces its progress under the same id came in). A quiet one (a pill that moved into the strip), and a notice that comes in beside a privacy alert
-  // (a strong one), never move the strip: they must not push a gate out of view. Nothing moves when alerts only went away.
+  // replaces its progress under the same id came in). A quiet one (a pill that moved into the strip) never moves the strip; one that is not a gate
+  // (a strong one) does not move it where a gate that is whole would not stay whole. Nothing moves when alerts only went away.
   // Again a frame later: the strip's room (--alert-max) and the sheet settle after this render.
   const prev = useRef<string[]>([])
   const keys = items.map((a) => a.id + '|' + a.line)
@@ -36,17 +36,32 @@ export function AlertStrip({ items, innerRef, kb = false }: { items: AlertItem[]
   useLayoutEffect(() => {
     const old = prev.current
     prev.current = keys
-    const anyStrong = items.some((a) => a.strong)
-    const i = items.findIndex((a, n) => !old.includes(keys[n]) && !a.quiet && (a.strong || !anyStrong))
+    const i = items.findIndex((a, n) => !old.includes(keys[n]) && !a.quiet)
     if (i < 0) return
     const bring = () => {
       const s = innerRef.current
       if (!s) return
-      if (i === 0) { s.scrollTop = 0; return }
+      const sr = s.getBoundingClientRect()
       const row = s.children[i] as HTMLElement | undefined
       if (!row) return
-      const sr = s.getBoundingClientRect(), rr = row.getBoundingClientRect()
-      if (rr.top < sr.top - 0.5 || rr.bottom > sr.bottom + 0.5) s.scrollTop += rr.top - sr.top
+      const rr = row.getBoundingClientRect()
+      const cur = s.scrollTop
+      let want = cur
+      if (i === 0) want = 0
+      else if (rr.top < sr.top - 0.5 || rr.bottom > sr.bottom + 0.5) want = cur + (rr.top - sr.top)
+      want = Math.max(0, Math.min(want, s.scrollHeight - s.clientHeight))
+      const delta = want - cur
+      if (delta === 0) return
+      if (!items[i].strong) {
+        for (let j = 0; j < items.length; j++) {
+          if (!items[j].strong) continue
+          const g = (s.children[j] as HTMLElement | undefined)?.getBoundingClientRect()
+          if (!g) continue
+          const whole = g.top >= sr.top - 0.5 && g.bottom <= sr.bottom + 0.5
+          if (whole && (g.top - delta < sr.top - 0.5 || g.bottom - delta > sr.bottom + 0.5)) return
+        }
+      }
+      s.scrollTop = want
     }
     bring()
     const raf = requestAnimationFrame(() => { bring() })

@@ -1599,6 +1599,10 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const peopleBlocked = background.fill !== 'none' && background.key === 'person' && (!picture?.masks || picBusy?.what === 'people')
   /** With the keyboard up the video is at its small minimum: the detection pills move from it into the strip. */
   const pillsInStrip = sheet && kbUp && (!!an.reduced || !!an.fast || !!an.selfie)
+  // (The pills that moved into the strip just now are not arrivals; one that comes while they are there is.)
+  const pillsWere = useRef(false)
+  const pillsMoved = pillsInStrip && !pillsWere.current
+  useEffect(() => { pillsWere.current = pillsInStrip })
   const alertItems: AlertItem[] = !sheet ? [] : [
     // Privacy and gates first (the mask warning, lost bleeps, a failed sound step, the people block, then the detection reminders), then progress and other notices.
     ...(maskWarned.length > 0 ? [{
@@ -1644,9 +1648,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       line: t('הרקע של האנשים לא מוכן: אי אפשר לייצא'),
       body: <p class="small" style="margin:0">{t('הרקע של האנשים עדיין לא מוכן: קודם מזהים את האנשים בלשונית הרקע, או מכבים את הרקע.')}</p>,
     }] : []),
-    ...(pillsInStrip && an.reduced ? [{ id: 'detect-reduced', quiet: true, line: t('הזיהוי הופחת במכשיר הזה; כדאי לבדוק את הפנים.'), body: <p class="small" style="margin:0">{t('הזיהוי הופחת במכשיר הזה; כדאי לבדוק את הפנים.')}</p> }] : []),
-    ...(pillsInStrip && an.fast ? [{ id: 'detect-fast', quiet: true, line: t('זיהוי מהיר: בקהל כדאי לבדוק'), body: <FastNotice /> }] : []),
-    ...(pillsInStrip && an.selfie ? [{ id: 'detect-selfie', quiet: true, line: t('סלפי: פנים רחוקות עלולות לא להיטשטש'), body: <SelfieNotice /> }] : []),
+    ...(pillsInStrip && an.reduced ? [{ id: 'detect-reduced', quiet: pillsMoved, line: t('הזיהוי הופחת במכשיר הזה; כדאי לבדוק את הפנים.'), body: <p class="small" style="margin:0">{t('הזיהוי הופחת במכשיר הזה; כדאי לבדוק את הפנים.')}</p> }] : []),
+    ...(pillsInStrip && an.fast ? [{ id: 'detect-fast', quiet: pillsMoved, line: t('זיהוי מהיר: בקהל כדאי לבדוק'), body: <FastNotice /> }] : []),
+    ...(pillsInStrip && an.selfie ? [{ id: 'detect-selfie', quiet: pillsMoved, line: t('סלפי: פנים רחוקות עלולות לא להיטשטש'), body: <SelfieNotice /> }] : []),
     ...(tplRun && (tplBusy || tplRun.notes.length > 0) ? [{
       id: 'tpl-run',
       line: tplBusy ? t('מחיל את התבנית…') : t('שלב בתבנית לא הושלם'),

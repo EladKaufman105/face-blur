@@ -68,7 +68,13 @@ internal class StripAlert(
     val severe: Boolean = false,
     /** The action's button sits in the headline's row (Stop, Undo, Cancel: a short word that acts), not under the text. */
     val actionInline: Boolean = false,
-)
+    /** What the alert is, for what has come in: by default its tag and its headline (a replaced message is a new alert); a progress alert whose headline changes with each tick is its tag. */
+    val ident: String? = null,
+    /** A privacy gate (the mask warning, a plain message that blocks): never left out of view by an arrival that is not one. */
+    val gate: Boolean = false,
+) {
+    val id: String get() = ident ?: (tag + "|" + headline)
+}
 
 /** The scroll of the phone sheet's alert strip and its viewport (null scroll elsewhere): [AlertStrip] brings an alert that comes in into view. */
 internal class StripScroll(val state: ScrollState) {
@@ -85,36 +91,50 @@ internal val LocalStripScroll = staticCompositionLocalOf<StripScroll?> { null }
 internal fun AlertStrip(alerts: List<StripAlert>, modifier: Modifier = Modifier) {
     val strip = LocalStripScroll.current
     val reduced = reducedMotion()
-    // What an alert is: its tag and its message (a notice replaced under the same tag, the rerun's Undo, came in).
-    val keys = alerts.map { it.tag + "|" + it.headline }
+    val ids = alerts.map { it.id }
     val before = remember { arrayOf(emptyList<String>()) }
     // The alert to bring into view, until its scroll has finished (a change of the alerts meanwhile must not lose it).
     val pending = remember { arrayOf<String?>(null) }
     val cards = remember { HashMap<String, LayoutCoordinates>() }
     // An alert that comes in is brought into view, whole: at the start when it is the first, else scrolled so that its top meets the strip's top where
-    // it is not whole in view. A privacy alert behind the ones already there is never left below the fold; nothing moves when alerts only go away. A finger on the strip is waited for (a scroll
-    // in progress would cancel this one).
-    LaunchedEffect(keys) {
+    // it is not whole in view. A privacy alert behind the ones already there is never left below the fold. Of what came in and what is still pending
+    // a gate ranks first, then the place in the strip: a gate is never replaced by a lesser change. What is not a gate does not move the strip where a
+    // gate that is whole would not stay whole. Nothing moves when alerts only go away. A finger on the strip is waited for (a scroll in progress
+    // would cancel this one).
+    LaunchedEffect(ids) {
         val old = before[0]
-        before[0] = keys
-        val fresh = alerts.indices.firstOrNull { keys[it] !in old }?.let { keys[it] }
-            ?: pending[0]?.takeIf { it in keys }
-        if (fresh == null) { pending[0] = null; return@LaunchedEffect }
-        pending[0] = fresh
+        before[0] = ids
+        cards.keys.retainAll(ids.toSet())
+        val news = alerts.indices.filter { ids[it] !in old }
+        val pend = pending[0]?.let { ids.indexOf(it) }?.takeIf { it >= 0 }
+        val pick = (news + listOfNotNull(pend)).distinct().minWithOrNull(compareBy<Int>({ !alerts[it].gate }, { it }))
+        if (pick == null) { pending[0] = null; return@LaunchedEffect }
+        pending[0] = ids[pick]
         if (strip == null) { pending[0] = null; return@LaunchedEffect }
         withFrameNanos { }
         withFrameNanos { }
         snapshotFlow { strip.state.isScrollInProgress }.first { !it }
-        if (keys.first() == fresh) {
-            strip.state.scrollTo(0)
-        } else {
-            val vp = strip.viewport?.takeIf { it.isAttached }
-            val card = cards[fresh]?.takeIf { it.isAttached }
-            if (vp != null && card != null) {
-                val top = card.positionInRoot().y - vp.positionInRoot().y
-                if (top < -1f || top + card.size.height > vp.size.height + 1f) {
-                    if (reduced) strip.state.scrollBy(top) else strip.state.animateScrollBy(top)
-                }
+        val vp = strip.viewport?.takeIf { it.isAttached }
+        if (vp != null) {
+            val cur = strip.state.value.toFloat()
+            val vpTop = vp.positionInRoot().y
+            // How far the strip would move: to the start for the first alert, else to bring the card's top to the strip's top where it is not whole.
+            val want = if (pick == 0) -cur else {
+                val card = cards[ids[pick]]?.takeIf { it.isAttached }
+                val top = if (card != null) card.positionInRoot().y - vpTop else 0f
+                if (card == null || (top >= -1f && top + card.size.height <= vp.size.height + 1f)) 0f else top
+            }
+            val delta = (cur + want).coerceIn(0f, strip.state.maxValue.toFloat()) - cur
+            // A gate that is whole now stays whole, or the move is not made (for what is not a gate).
+            val keepsGates = alerts[pick].gate || alerts.indices.all { i ->
+                if (!alerts[i].gate) return@all true
+                val g = cards[ids[i]]?.takeIf { it.isAttached } ?: return@all true
+                val t0 = g.positionInRoot().y - vpTop
+                val whole = t0 >= -1f && t0 + g.size.height <= vp.size.height + 1f
+                !whole || (t0 - delta >= -1f && t0 - delta + g.size.height <= vp.size.height + 1f)
+            }
+            if (delta != 0f && keepsGates) {
+                if (pick == 0) strip.state.scrollTo(0) else if (reduced) strip.state.scrollBy(delta) else strip.state.animateScrollBy(delta)
             }
         }
         pending[0] = null
@@ -122,7 +142,7 @@ internal fun AlertStrip(alerts: List<StripAlert>, modifier: Modifier = Modifier)
     if (alerts.isEmpty()) return
     // Every headline is always in view; only an opened alert's text is held to a tenth of the room its parent gives, and scrolls.
     Column(modifier.fillMaxWidth().padding(horizontal = Space.S, vertical = Space.XS), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
-        for (a in alerts) key(a.tag) { Box(Modifier.fillMaxWidth().onGloballyPositioned { cards[a.tag + "|" + a.headline] = it }) { AlertCard(a) } }
+        for (a in alerts) key(a.tag) { Box(Modifier.fillMaxWidth().onGloballyPositioned { cards[a.id] = it }) { AlertCard(a) } }
     }
 }
 
@@ -195,7 +215,7 @@ internal fun EditorAlertStrip(ctrl: EditorController, modifier: Modifier = Modif
     // then the detection reminders), then the prompts, progress and the rest.
     val alerts = buildList {
         if (warned.isNotEmpty()) {
-            add(StripAlert(Tags.MASK_WARN_ALERT, t("ייתכן שמילה מצופצפת תופיע בכתוביות"), maskWarnText(warned.size, export = false), t("עבור לכתובית"), { ctrl.goToMaskWarned() }, severe = true))
+            add(StripAlert(Tags.MASK_WARN_ALERT, t("ייתכן שמילה מצופצפת תופיע בכתוביות"), maskWarnText(warned.size, export = false), t("עבור לכתובית"), { ctrl.goToMaskWarned() }, severe = true, gate = true))
         }
         if (sheet) addAll(sheetGateAlerts(ctrl))
         if (fast) add(StripAlert(Tags.FAST_NOTICE, t("זיהוי מהיר: בקהל כדאי לבדוק")))
@@ -216,16 +236,20 @@ private fun sheetGateAlerts(ctrl: EditorController): List<StripAlert> {
         }
         // The first line is the headline, whole (it wraps); a message of several lines opens to all of them.
         val first = msg.lineSequence().first()
-        items += StripAlert("alert.notice", first, text = if (msg.length > first.length) msg else null, severe = '\n' in msg)
+        items += StripAlert("alert.notice", first, text = if (msg.length > first.length) msg else null, severe = '\n' in msg, gate = true)
     }
     return items
 }
+
+private val PROGRESS_TAGS = setOf("alert.find", "alert.subs", "alert.tracking", "alert.speakers", "alert.people")
 
 /** What [EditorMessages] floats over the video, as strip cards: one line each, the button that acts in the line. */
 @Composable
 private fun sheetAlerts(ctrl: EditorController): List<StripAlert> {
     val items = mutableListOf<StripAlert>()
-    fun inline(tag: String, headline: String, label: String, act: () -> Unit) = StripAlert(tag, headline, action = label, onAction = act, actionInline = true)
+    // (The progress alerts say their percent or stage in the headline: they are told by their tag, so a tick is not an alert that came in.)
+    fun inline(tag: String, headline: String, label: String, act: () -> Unit) =
+        StripAlert(tag, headline, action = label, onAction = act, actionInline = true, ident = if (tag in PROGRESS_TAGS) tag else null)
     if (ctrl.addMode) {
         items += inline("alert.add", t("הקש על הפנים שצריך לטשטש"), t("ביטול")) { ctrl.addMode = false }
     } else if (!ctrl.playing && ctrl.cutHere != null) {

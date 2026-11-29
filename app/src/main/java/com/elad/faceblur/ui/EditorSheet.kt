@@ -105,6 +105,8 @@ internal object SheetSpec {
     const val KB_SHEET_MIN = 120f
     /** With the keyboard up the sheet keeps at least this much (the focused field), ahead of the video's keyboard minimum. */
     const val KB_SHEET_FLOOR = 56f
+    /** What a strip keeps of its cap when a tall bar takes the rest: about a headline. */
+    const val STRIP_FLOOR = 48f
     /** The most room the alert strip may take before it scrolls as a whole: with the keyboard up all but the sheet's floor; else all but the top bar, the transport and the sheet's peek. */
     fun alertMax(h: Float, kb: Boolean): Float = max(0f, if (kb) h - KB_SHEET_FLOOR else h - TOP - TRANSPORT - PEEK)
     /** The video's smallest height at the full snap, with the keyboard down. */
@@ -302,7 +304,9 @@ internal fun PhoneSheetLayout(
         val topNow = kb?.top ?: SheetSpec.TOP
         // The video's minimum gives way where the strip and the rest leave no more: it is never forced past what the stage has.
         val videoMin = kb?.videoMin ?: min(layout.videoMin, max(0f, h - SheetSpec.TOP - SheetSpec.TRANSPORT - tlH - extraH.floatValue - sheetH))
-        val alertMaxDp = max(0f, SheetSpec.alertMax(h, keyboard) - barH.floatValue)
+        val alertMaxBase = SheetSpec.alertMax(h, keyboard)
+        // (A tall bar on a short screen with the keyboard up leaves the strip a floor: its first headline.)
+        val alertMaxDp = max(alertMaxBase - barH.floatValue, min(alertMaxBase, SheetSpec.STRIP_FLOOR))
 
         Column(Modifier.fillMaxSize()) {
             // The top bar gives way last, whole (with the keyboard up, after the video, and only where the strip and the sheet's floor leave it no room).
@@ -310,9 +314,9 @@ internal fun PhoneSheetLayout(
             Box(Modifier.weight(1f).fillMaxWidth().heightIn(min = videoMin.dp).testTag("sheet.video")) { video(Modifier.fillMaxSize()) }
             if (!keyboard) Box(Modifier.testTag("sheet.transport")) { transport() }
             Box(Modifier.fillMaxWidth().height(tlH.dp).clipToBounds().testTag("sheet.timeline")) { timeline(dens, tlH.dp) }
-            // The selected clip's bar and the alert strip: no height when they have nothing to show. A headline is never cut: where the strip
-            // alone is taller than the room it may have ([alertMaxDp]) it scrolls as a whole, and the strip's own room is what the sheet counts.
-            // The strip's scroll and viewport are read by [AlertStrip]: an alert that comes in is brought into view there (the first headline first: the alerts come before the context bar).
+            // The alert strip: no height when it has nothing to show. A headline is never cut: where the strip alone is taller than the room it
+            // may have ([alertMaxDp]: the cap less the selected clip's bar under it) it scrolls as a whole. The strip's scroll and viewport are read
+            // by [AlertStrip]: an alert that comes in is brought into view there. The strip's room and the bar's are what the sheet counts.
             val stripScroll = androidx.compose.foundation.rememberScrollState()
             val strip = remember(stripScroll) { StripScroll(stripScroll) }
             Box(

@@ -40,8 +40,8 @@ async function open(b, vp, locale, extra, o = {}) {
   let release
   const gate = new Promise((r) => { release = r })
   if (o.audioFail) {
-    const fail = "self.postMessage({ type: 'error', id: e.data.id, code: 'failed', message: 'forced failure' })"
-    await ctx.route(/audio\.worker[^/]*\.js/, (r) => r.fulfill({ contentType: 'text/javascript', body: 'self.onmessage = (e) => { ' + (o.audioGate ? "fetch('/__sound-fail').then(() => { " + fail + ' }, () => { ' + fail + ' })' : fail) + ' }' }))
+    const failMsg = "self.postMessage({ type: 'error', id: e.data.id, code: 'failed', message: 'forced failure' })"
+    await ctx.route(/audio\.worker[^/]*\.js/, (r) => r.fulfill({ contentType: 'text/javascript', body: 'self.onmessage = (e) => { ' + (o.audioGate ? "fetch('/__sound-fail').then(() => { " + failMsg + ' }, () => { ' + failMsg + ' })' : failMsg) + ' }' }))
     if (o.audioGate) await ctx.route(/__sound-fail/, async (r) => { await gate; await r.fulfill({ contentType: 'text/plain', body: 'go' }) })
   }
   const p = await ctx.newPage()
