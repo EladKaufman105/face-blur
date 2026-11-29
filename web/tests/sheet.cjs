@@ -13,13 +13,16 @@
 //  - the alert strip: one line per alert, between the timeline and the sheet, visible at every snap and with the keyboard up, a tap opens
 //    one alert (its buttons), the snaps shrink to fit it and the video still keeps its minimum;
 //  - the nested scrolls are gone: no sideways scroller in the sheet's body.
-// Run: node tests/sheet.cjs <url> <video with faces> <out dir> [snaps|alerts]   (the two halves are two shards; no mode runs both)
+//  - the strip at its cap, at large text (26 and 40 px): no row squashed, the strip scrolls as a whole, its first row whole at scroll 0, privacy first.
+// Run: node tests/sheet.cjs <url> <video with faces> <out dir> [snaps|alerts|alerts2|cap|all]   (the parts are in three shards; `all` runs them in one)
 const { chromium } = require('playwright')
 require('./langpatch.cjs')
 const fs = require('fs')
 const [, , pageUrl, video, out, MODE = 'all'] = process.argv
-const SNAPS = MODE !== 'alerts'
-const ALERTS = MODE !== 'snaps'
+const SNAPS = MODE === 'all' || MODE === 'snaps'
+const ALERTS = MODE === 'all' || MODE === 'alerts'
+const ALERTS2 = MODE === 'all' || MODE === 'alerts2'
+const CAP = MODE === 'all' || MODE === 'cap'
 const q = (extra, det = 'yunet:0,side:320,rate:2') => pageUrl + (pageUrl.includes('?') ? '&' : '?') + 'detect=' + det + extra
 const fail = (m) => { throw new Error(m) }
 const SRT = '1\n00:00:00,500 --> 00:00:02,500\nשלום לכולם ברוכים הבאים\n\n2\n00:00:02,600 --> 00:00:05,000\nזה סרטון לדוגמה\n\n3\n00:00:05,100 --> 00:00:08,000\nעם כתוביות בעברית\n'
@@ -55,7 +58,8 @@ const densityOf = (m) => (m.cls.match(/tl-(full|compact|mini)/) || [])[1]
 // (down to its peek), then the timeline (the mini one shrinks, down to nothing).
 function layoutOf(H, extra) {
   const fixed = 56 + 44 + 16 + extra
-  const vmin = Math.max(140, 0.2 * H)
+  // (The groups row, the peek, comes before the video's minimum.)
+  const vmin = Math.min(Math.max(140, 0.2 * H), Math.max(0, H - fixed - 104))
   const room = Math.max(0, H - fixed - vmin)
   const wantFull = room - 48 - 6
   const full = wantFull >= 104 ? Math.round(wantFull) : Math.min(104, room)
@@ -69,7 +73,7 @@ function kbLayoutOf(H, extra) {
   // What gives way, last to first: the strip, the sheet's 56 (the field), the video's keyboard minimum, the top bar; then the sheet to 120, the mini timeline.
   let left = Math.max(0, H - extra - 12 - 56)
   const video = Math.min(Math.min(120, Math.max(72, 0.22 * H)), left); left -= video
-  const top = Math.min(56, left); left -= top
+  const top = left >= 56 ? 56 : 0; left -= top // (whole or not at all)
   const more = Math.max(Math.min(left, 64), left - 48); left -= more
   return { vmin: video, sheet: Math.round(56 + more), timeline: Math.min(48, left), top }
 }
@@ -229,7 +233,9 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
       await p.context().close()
     }
     // The alert strip: a failed voice change. One line, between the timeline and the sheet, at every snap and with the keyboard up; a tap opens it; the snaps shrink to fit it.
-    if (ALERTS) for (const [vp, reduced] of [[{ width: 390, height: 844 }, false], [{ width: 360, height: 640 }, false], [{ width: 360, height: 640 }, true], [{ width: 360, height: 560 }, false], [{ width: 360, height: 560 }, true]]) for (const locale of ['he-IL', 'en-US']) {
+    const ALERT_CASES = [[{ width: 390, height: 844 }, false, 1], [{ width: 360, height: 640 }, false, 1], [{ width: 360, height: 640 }, true, 1], [{ width: 360, height: 560 }, false, 2], [{ width: 360, height: 560 }, true, 2]]
+    if (ALERTS || ALERTS2) for (const [vp, reduced, part] of ALERT_CASES) for (const locale of ['he-IL', 'en-US']) {
+      if (part === 1 ? !ALERTS : !ALERTS2) continue
       // (`reduced`: the reduced-detection notice joins the strip when the keyboard is up, so two alerts are in it.)
       const tag = `${vp.width}x${vp.height} ${locale.slice(0, 2)} alert${reduced ? '+reduced' : ''}`
       const p = await open(b, vp, locale, '&sheet=1', { audioFail: true, reducedDetect: reduced })
@@ -296,6 +302,48 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
       if (Math.abs(topH - KL.top) > E) fail(`${tag}: the top bar is ${topH} with the keyboard up and an alert, expected ${KL.top}`)
       console.log(tag + ' keyboard', JSON.stringify({ alert: Math.round(m.alert.h), video: Math.round(m.video.h), sheet: Math.round(m.sheet.h), tl: Math.round(m.tl.h), field: fb.map(Math.round) }))
       await p.screenshot({ path: `${out}/${vp.width}x${vp.height}-${locale.slice(0, 2)}-alert-kb.png` })
+      await p.context().close()
+    }
+    // The strip at its cap, at a large text size (26 px, then 40 px a line): a failed voice change, the people background's block and the reduced-detection
+    // notice (the keyboard up), in the order privacy first. The strip scrolls as a whole: no row is squashed (scrollHeight <= clientHeight), the strip has a
+    // scroll range, and the first row is whole at scroll 0.
+    if (CAP) for (const [vp, locale] of [[{ width: 360, height: 560 }, 'he-IL'], [{ width: 360, height: 560 }, 'en-US'], [{ width: 360, height: 640 }, 'en-US']]) {
+      const tag = `${vp.width}x${vp.height} ${locale.slice(0, 2)} cap`
+      const p = await open(b, vp, locale, '&sheet=1', { audioFail: true, reducedDetect: true })
+      if (await p.$('.panel-done')) { await p.click('.panel-done'); await settle(p) }
+      await p.click('.tabs button[data-g=picture]'); await settle(p)
+      await p.click('.bg-key button >> nth=0'); await p.click('.bg-fill button >> nth=1'); await settle(p)
+      await p.click('.tabs button[data-g=sound]'); await settle(p)
+      await p.click('.panel-head [data-sub=voice]'); await p.waitForTimeout(300)
+      await p.click('.panel-body .chip >> nth=1')
+      await p.waitForSelector('.alert-strip .sound-error', { timeout: 20000 })
+      await p.click('.tabs button[data-g=subs]'); await settle(p)
+      await p.setInputFiles('.srt-import input', `${out}/in.srt`); await p.waitForTimeout(800)
+      await p.click('.panel-head [data-sub=list]'); await p.waitForTimeout(300)
+      await (await p.$('.panel-body textarea.cue-text')).focus()
+      await p.setViewportSize({ width: vp.width, height: vp.height - 300 }); await p.waitForTimeout(1200)
+      // Privacy first: the failed sound step, the people block, then the detection reminder.
+      const ids = await p.$$eval('.alert-row', (e) => e.map((x) => x.className.split(' ')[1]))
+      const order = ['sound-error', 'people-block', 'detect-reduced'].map((i) => ids.indexOf(i))
+      if (order.some((i) => i < 0) || order[0] > order[1] || order[1] > order[2]) fail(`${tag}: the strip's order is ${ids.join()}`)
+      for (const px of [26, 40]) {
+        const st = await p.addStyleTag({ content: `.alert-line{font-size:${px}px !important;line-height:1.3 !important}` }); await p.waitForTimeout(900)
+        await p.evaluate(() => { document.querySelector('.editor > .alert-strip').scrollTop = 0 })
+        const r = await p.evaluate(() => {
+          const s = document.querySelector('.editor > .alert-strip')
+          const sr = s.getBoundingClientRect()
+          const rows = [...s.querySelectorAll('.alert-row')].map((x) => { const b = x.getBoundingClientRect(); return { id: x.className.split(' ')[1], squashed: x.scrollHeight > x.clientHeight + 0.5, top: b.top, bottom: b.bottom } })
+          return { scrollH: s.scrollHeight, clientH: s.clientHeight, top: sr.top, bottom: sr.bottom, rows }
+        })
+        const sq = r.rows.filter((x) => x.squashed).map((x) => x.id)
+        if (sq.length) fail(`${tag} ${px}px: a row is squashed (its text is clipped): ${sq.join()}`)
+        if (r.scrollH <= r.clientH + 1) fail(`${tag} ${px}px: the strip has no scroll range (${r.clientH} of ${r.scrollH}): it is not at its cap`)
+        if (r.rows[0].top < r.top - 0.5 || r.rows[0].bottom > r.bottom + 0.5) fail(`${tag} ${px}px: the first row is not whole at scroll 0`)
+        const m = await measure(p)
+        if (m.sheet.h < 55 || m.sheet.bottom > m.vh + 0.5) fail(`${tag} ${px}px: the sheet is ${m.sheet.h} px / off the screen`)
+        console.log(tag, px, JSON.stringify({ strip: `${r.clientH}/${r.scrollH}`, rows: r.rows.length, sheet: Math.round(m.sheet.h) }))
+        await st.evaluate((e) => e.remove())
+      }
       await p.context().close()
     }
     console.log('OK')

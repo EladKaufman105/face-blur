@@ -1600,20 +1600,15 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   /** With the keyboard up the video is at its small minimum: the detection pills move from it into the strip. */
   const pillsInStrip = sheet && kbUp && (!!an.reduced || !!an.fast || !!an.selfie)
   const alertItems: AlertItem[] = !sheet ? [] : [
-    ...(tplRun && (tplBusy || tplRun.notes.length > 0) ? [{
-      id: 'tpl-run',
-      line: tplBusy ? t('מחיל את התבנית…') : t('שלב בתבנית לא הושלם'),
+    // Privacy and gates first (the mask warning, lost bleeps, a failed sound step, the people block, then the detection reminders), then progress and other notices.
+    ...(maskWarned.length > 0 ? [{
+      id: 'mask-warn',
+      strong: true,
+      line: t('מילה מצופצפת עלולה להיראות בכתוביות'),
       body: (
         <>
-          {tplBusy && (
-            <>
-              <div class="small muted tpl-step">{tplRun.step ?? (voiceBusy ? t('מעבד את הסאונד') : picBusy ? (picBusy.what === 'people' ? t('מזהה אנשים… %d%', Math.round(picBusy.progress * 100)) : t('מודד את תנועת המצלמה… %d%', Math.round(picBusy.progress * 100))) : '')}</div>
-              <div class={'progress' + (tplRun.step !== null && tplRun.indet ? ' indet' : '')}><div style={tplRun.step !== null && tplRun.indet ? undefined : { width: `${Math.max(3, Math.round((tplRun.step !== null ? tplRun.progress : picBusy ? picBusy.progress : 0.5) * 100))}%` }} /></div>
-              {tplRun.step !== null && <button class="btn tonal tpl-cancel" onClick={cancelTpl}>{t('ביטול')}</button>}
-            </>
-          )}
-          {tplRun.notes.map((n) => <p class="small tpl-note" style="margin:0;color:var(--primary)">{n}</p>)}
-          {!tplBusy && <div class="row"><button class="btn ghost small-btn" onClick={() => setTplRun(null)}>{t('סגור')}</button></div>}
+          <p class="small" style="margin:0">{maskWarned.length === 1 ? t('בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.') : t('ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותן: תקן את הטקסט, או צפצף את המילה שוב.', maskWarned.length)}</p>
+          <div class="row"><button class="btn tonal small-btn mask-warn-go" onClick={() => { const c = [...maskWarned].sort((a, b) => a.start - b.start)[0]; selectCue(c.id); seek(c.start + 0.01) }}>{t('עבור לכתובית')}</button></div>
         </>
       ),
     }] : []),
@@ -1625,17 +1620,6 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         <>
           <p class="small" style="margin:0">{lostBleeps === 1 ? t('מילה מצופצפת אחת לא נמצאה בכתוביות החדשות, ולכן היא לא מצופצפת. בטל את הפעולה או צפצף אותה שוב.') : t('%d מילים מצופצפות לא נמצאו בכתוביות החדשות, ולכן הן לא מצופצפות. בטל את הפעולה או צפצף אותן שוב.', lostBleeps)}</p>
           <div class="row"><button class="btn ghost small-btn" onClick={() => setLost(null)}>{t('הבנתי')}</button></div>
-        </>
-      ),
-    }] : []),
-    ...(maskWarned.length > 0 ? [{
-      id: 'mask-warn',
-      strong: true,
-      line: t('מילה מצופצפת עלולה להיראות בכתוביות'),
-      body: (
-        <>
-          <p class="small" style="margin:0">{maskWarned.length === 1 ? t('בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.') : t('ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותן: תקן את הטקסט, או צפצף את המילה שוב.', maskWarned.length)}</p>
-          <div class="row"><button class="btn tonal small-btn mask-warn-go" onClick={() => { const c = [...maskWarned].sort((a, b) => a.start - b.start)[0]; selectCue(c.id); seek(c.start + 0.01) }}>{t('עבור לכתובית')}</button></div>
         </>
       ),
     }] : []),
@@ -1663,6 +1647,23 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     ...(pillsInStrip && an.reduced ? [{ id: 'detect-reduced', line: t('הזיהוי הופחת במכשיר הזה; כדאי לבדוק את הפנים.'), body: <p class="small" style="margin:0">{t('הזיהוי הופחת במכשיר הזה; כדאי לבדוק את הפנים.')}</p> }] : []),
     ...(pillsInStrip && an.fast ? [{ id: 'detect-fast', line: t('זיהוי מהיר: בקהל כדאי לבדוק'), body: <FastNotice /> }] : []),
     ...(pillsInStrip && an.selfie ? [{ id: 'detect-selfie', line: t('סלפי: פנים רחוקות עלולות לא להיטשטש'), body: <SelfieNotice /> }] : []),
+    ...(tplRun && (tplBusy || tplRun.notes.length > 0) ? [{
+      id: 'tpl-run',
+      line: tplBusy ? t('מחיל את התבנית…') : t('שלב בתבנית לא הושלם'),
+      body: (
+        <>
+          {tplBusy && (
+            <>
+              <div class="small muted tpl-step">{tplRun.step ?? (voiceBusy ? t('מעבד את הסאונד') : picBusy ? (picBusy.what === 'people' ? t('מזהה אנשים… %d%', Math.round(picBusy.progress * 100)) : t('מודד את תנועת המצלמה… %d%', Math.round(picBusy.progress * 100))) : '')}</div>
+              <div class={'progress' + (tplRun.step !== null && tplRun.indet ? ' indet' : '')}><div style={tplRun.step !== null && tplRun.indet ? undefined : { width: `${Math.max(3, Math.round((tplRun.step !== null ? tplRun.progress : picBusy ? picBusy.progress : 0.5) * 100))}%` }} /></div>
+              {tplRun.step !== null && <button class="btn tonal tpl-cancel" onClick={cancelTpl}>{t('ביטול')}</button>}
+            </>
+          )}
+          {tplRun.notes.map((n) => <p class="small tpl-note" style="margin:0;color:var(--primary)">{n}</p>)}
+          {!tplBusy && <div class="row"><button class="btn ghost small-btn" onClick={() => setTplRun(null)}>{t('סגור')}</button></div>}
+        </>
+      ),
+    }] : []),
   ]
   const hasAlert = alertItems.length > 0
   const alertKey = alertItems.map((a) => a.id).join()
@@ -1728,6 +1729,14 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const videoMinNow = kbLayout ? kbLayout.videoMin : layout ? Math.min(layout.videoMin, Math.max(0, availH - layout.fixed - sheetH - tlH)) : 140
   const topNow = kbLayout ? kbLayout.top : SHEET.top
   const alertMaxNow = Math.round(alertMax(availH, kbMode))
+  // The sheet's height changed while a field has the focus (the mask warning came up, a strip grew): the field is kept in view.
+  useEffect(() => {
+    if (!sheet || !kbMode) return
+    const f = document.activeElement
+    if (!f || !f.closest('.side') || !(f.tagName === 'TEXTAREA' || f.tagName === 'INPUT' || (f as HTMLElement).isContentEditable)) return
+    const id = setTimeout(() => { if (document.activeElement === f) (f as HTMLElement).scrollIntoView({ block: 'nearest', behavior: 'instant' as ScrollBehavior }) }, 260)
+    return () => clearTimeout(id)
+  }, [sheet, kbMode, Math.round(sheetH)])
   const snapList = layout ? snapsOf(layout) : []
   /** A snap the person chose: kept for the session when a tool is open. */
   const snapTo = (s: SheetSnap) => { setDragH(null); setSheetSnap(s); keepSnap(s) }
@@ -1839,7 +1848,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         }}
       />
     )}
-    <main ref={edRef} data-tool={tab} class={'editor' + (narrow && !detecting && !hidden ? ' narrow' : '') + (sheet && !detecting && !hidden ? ' tsheet ts-' + snapNow + ' tl-' + density + (kbMode ? ' ts-kb' : '') + (dragH !== null ? ' ts-drag' : '') + (hasAlert ? ' ts-alert' : '') : '') + (tablet && !detecting && !hidden ? ' tablet' : '') + (phone && !sheet && panelOpen ? ' panel-open' : '') + (tablet && panelOpen ? ' panel-shown' : '') + (compact && !detecting && !hidden ? ' compact-top' : '')} style={detecting || hidden ? 'display:none' : sheet && layout ? ({ '--sheet-h': `${sheetH}px`, '--tl-h': `${tlH}px`, '--video-min': `${Math.round(videoMinNow)}px`, '--top-h': `${Math.round(topNow)}px`, '--alert-max': `${alertMaxNow}px` } as any) : undefined}>
+    <main ref={edRef} data-tool={tab} class={'editor' + (narrow && !detecting && !hidden ? ' narrow' : '') + (sheet && !detecting && !hidden ? ' tsheet ts-' + snapNow + ' tl-' + density + (kbMode ? ' ts-kb' : '') + (dragH !== null ? ' ts-drag' : '') + (hasAlert ? ' ts-alert' : '') + (topNow <= 0 ? ' ts-notop' : '') + (tlH <= 0 ? ' ts-notl' : '') : '') + (tablet && !detecting && !hidden ? ' tablet' : '') + (phone && !sheet && panelOpen ? ' panel-open' : '') + (tablet && panelOpen ? ' panel-shown' : '') + (compact && !detecting && !hidden ? ' compact-top' : '')} style={detecting || hidden ? 'display:none' : sheet && layout ? ({ '--sheet-h': `${sheetH}px`, '--tl-h': `${tlH}px`, '--video-min': `${Math.round(videoMinNow)}px`, '--top-h': `${Math.round(topNow)}px`, '--alert-max': `${alertMaxNow}px` } as any) : undefined}>
       {tablet && groupBar}
       <div class="player">
         <div class={'row top-row' + (BETA ? ' beta' : '') + (safeAvailable && tracks.length > 0 ? ' many' : '')}>

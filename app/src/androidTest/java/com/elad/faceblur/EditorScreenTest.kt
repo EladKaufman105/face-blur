@@ -883,8 +883,9 @@ class EditorScreenTest {
                             alert = {
                                 com.elad.faceblur.ui.AlertStrip(
                                     listOf(
-                                        com.elad.faceblur.ui.StripAlert("alert.notice", people),
+                                        // As in production: the mask warning first, then the plain message.
                                         com.elad.faceblur.ui.StripAlert("alert.mask", "ייתכן שמילה מצופצפת תופיע בכתוביות", severe = true),
+                                        com.elad.faceblur.ui.StripAlert("alert.notice", people),
                                     ),
                                 )
                             },
@@ -914,7 +915,7 @@ class EditorScreenTest {
             val alertH = alert[3] - alert[1]
             // What the video's minimum is: the keyboard layout's, or max(140, 20%) as far as the stage has the room.
             val videoMin = if (kbNow) com.elad.faceblur.ui.keyboardLayout(rootH, alertH).videoMin
-            else minOf(maxOf(140f, 0.2f * rootH), maxOf(0f, rootH - 56f - 48f - alertH))
+            else minOf(maxOf(140f, 0.2f * rootH), maxOf(0f, rootH - 56f - 48f - alertH - com.elad.faceblur.ui.SheetSpec.PEEK))
             if (v < videoMin - 1f) fail("$label: the video is only $v dp (minimum $videoMin)")
             // Nothing is outside the room, unclipped: not the strip over the top bar, not the sheet behind the keyboard.
             if (alert[1] < root[1] - 1f || alert[3] > root[3] + 1f) fail("$label: the strip ${alert.toList()} is outside the room ${root.toList()}")
@@ -924,6 +925,20 @@ class EditorScreenTest {
             if (alert[1] < tl[3] - 1f && tl[3] - tl[1] > 0f) fail("$label: the strip is under the timeline")
             // Every headline: whole (nothing cut) and inside the strip's slot, or the strip is at its cap and scrolls as a whole.
             val cap = com.elad.faceblur.ui.SheetSpec.alertMax(rootH, kbNow)
+            val atCap = alertH >= cap - 1f
+            if (atCap) {
+                // At its cap the strip scrolls as a whole: a vertical scroll range with room to go, resting at 0, and the first headline whole inside it.
+                fun scrollRange(n: androidx.compose.ui.semantics.SemanticsNode): androidx.compose.ui.semantics.ScrollAxisRange? =
+                    n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange) ?: n.children.firstNotNullOfOrNull { scrollRange(it) }
+                val range = scrollRange(rule.onNodeWithTag("sheet.alert", useUnmergedTree = true).fetchSemanticsNode())
+                if (range == null) fail("$label: the strip is at its cap ($cap dp) and has no vertical scroll range")
+                else {
+                    if (range.maxValue() <= 0f) fail("$label: the strip is at its cap and has nothing to scroll (max ${range.maxValue()})")
+                    if (range.value() != 0f) fail("$label: the strip rests at ${range.value()}, not at 0")
+                    val first = ubox("alert.mask.headline", merged = false)
+                    if (first[1] < alert[1] - 1f || first[3] > alert[3] + 1f) fail("$label: the first headline ${first.toList()} is not whole inside the strip ${alert.toList()} at scroll 0")
+                }
+            }
             for (tag in listOf("alert.notice.headline", "alert.mask.headline")) {
                 assertTextNotCut(tag)
                 val hb = ubox(tag, merged = false)

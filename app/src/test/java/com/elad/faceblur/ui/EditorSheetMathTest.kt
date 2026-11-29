@@ -27,10 +27,13 @@ class EditorSheetMathTest {
             for (s in l.snaps()) {
                 val d = l.density(l.height(s), s)
                 val video = h - SheetSpec.TOP - SheetSpec.TRANSPORT - l.timeline(d) - alert - l.height(s)
-                // (With so tall a strip that the stage alone leaves the video under its minimum there is nothing to give: the sheet and the timeline are 0.)
-                val feasible = h - SheetSpec.TOP - SheetSpec.TRANSPORT - alert >= l.videoMin
+                // The groups row (the peek) comes before the video's minimum: the video gives way to it, so the sheet is never under its peek
+                // (unless the strip alone leaves less than that; the strip's cap keeps the peek).
+                val feasible = h - SheetSpec.TOP - SheetSpec.TRANSPORT - alert >= SheetSpec.PEEK
                 assertTrue("h=$h alert=$alert $s video=$video min=${l.videoMin}", !feasible || video >= l.videoMin - eps)
-                assertTrue("h=$h alert=$alert $s: the sheet is under its peek", l.height(s) >= minOf(SheetSpec.PEEK, h - SheetSpec.TOP - SheetSpec.TRANSPORT - alert - l.videoMin) - eps)
+                assertTrue("h=$h alert=$alert $s: the sheet is under its peek", !feasible || l.height(s) >= SheetSpec.PEEK - eps)
+                // A capped strip (no keyboard) still leaves the peek.
+                assertTrue(SheetSpec.alertMax(h, false) <= h - SheetSpec.TOP - SheetSpec.TRANSPORT - SheetSpec.PEEK + eps)
             }
         }
     }
@@ -73,7 +76,8 @@ class EditorSheetMathTest {
             // The sheet keeps its floor (the focused field) wherever the strip leaves the room; the video and the top bar give way before it.
             if (h - alert >= SheetSpec.KB_SHEET_FLOOR) assertTrue("h=$h alert=$alert: sheet ${k.sheet}", k.sheet >= SheetSpec.KB_SHEET_FLOOR - eps)
             // The top bar gives way only after the video has.
-            if (k.top < SheetSpec.TOP) assertTrue("h=$h alert=$alert", k.videoMin < SheetSpec.videoKb(h) + eps && k.sheet <= SheetSpec.KB_SHEET_FLOOR + eps)
+            // The top bar goes whole, never in part.
+            assertTrue("h=$h alert=$alert: top ${k.top}", k.top == 0f || k.top == SheetSpec.TOP)
             if (k.videoMin < SheetSpec.videoKb(h) - eps) assertTrue("h=$h alert=$alert", k.timeline == 0f)
         }
         assertEquals(72f, SheetSpec.videoKb(200f), 0.01f)

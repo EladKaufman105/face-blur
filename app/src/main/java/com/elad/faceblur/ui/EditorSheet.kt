@@ -104,8 +104,8 @@ internal object SheetSpec {
     const val KB_SHEET_MIN = 120f
     /** With the keyboard up the sheet keeps at least this much (the focused field), ahead of the video's keyboard minimum. */
     const val KB_SHEET_FLOOR = 56f
-    /** The most room the alert strip may take before it scrolls as a whole: with the keyboard up all but the sheet's floor; else all but the top bar and the transport. */
-    fun alertMax(h: Float, kb: Boolean): Float = max(0f, if (kb) h - KB_SHEET_FLOOR else h - TOP - TRANSPORT)
+    /** The most room the alert strip may take before it scrolls as a whole: with the keyboard up all but the sheet's floor; else all but the top bar, the transport and the sheet's peek. */
+    fun alertMax(h: Float, kb: Boolean): Float = max(0f, if (kb) h - KB_SHEET_FLOOR else h - TOP - TRANSPORT - PEEK)
     /** The video's smallest height at the full snap, with the keyboard down. */
     fun videoMin(h: Float) = max(140f, 0.2f * h)
     /** With the keyboard up: clamp(72, 22% of what is left, 120). */
@@ -153,12 +153,13 @@ internal class SheetLayout(
 }
 
 /**
- * The strip and the video's minimum win. What is left is for the sheet and the timeline; the sheet gives way first (its full snap is what
+ * The strip and the sheet's peek (the groups row) win, then the video's minimum. What is left is for the sheet and the timeline; the sheet gives way first (its full snap is what
  * is left, down to its peek), then the timeline (the mini one shrinks to what remains, down to nothing). Never more than the room.
  */
 internal fun sheetLayout(h: Float, extra: Float, tlFull: Float = SheetSpec.TL_FULL): SheetLayout {
     val fixed = SheetSpec.TOP + SheetSpec.TRANSPORT + extra
-    val vmin = SheetSpec.videoMin(h)
+    // The groups row (the peek) comes before the video's minimum: the video gives way to it, so an opened alert or a capped strip never takes the sheet under its peek.
+    val vmin = min(SheetSpec.videoMin(h), max(0f, h - fixed - SheetSpec.PEEK))
     val room = max(0f, h - fixed - vmin)
     val wantFull = room - SheetSpec.TL_MINI - SheetSpec.MARGIN
     val full: Float
@@ -189,7 +190,8 @@ internal fun keyboardLayout(h: Float, extra: Float): KeyboardLayout {
     var left = max(0f, h - extra - SheetSpec.KB_SHEET_FLOOR)
     val video = min(SheetSpec.videoKb(h), left)
     left -= video
-    val top = min(SheetSpec.TOP, left)
+    // The top bar goes whole or stays whole (never a part of it).
+    val top = if (left >= SheetSpec.TOP) SheetSpec.TOP else 0f
     left -= top
     val more = max(min(left, SheetSpec.KB_SHEET_MIN - SheetSpec.KB_SHEET_FLOOR), left - SheetSpec.TL_MINI)
     left -= more
@@ -299,8 +301,8 @@ internal fun PhoneSheetLayout(
         val alertMaxDp = SheetSpec.alertMax(h, keyboard)
 
         Column(Modifier.fillMaxSize()) {
-            // The top bar gives way last (with the keyboard up, after the video, and only where the strip and the sheet's floor leave it no room).
-            if (topNow >= SheetSpec.TOP) topBar() else Box(Modifier.fillMaxWidth().height(topNow.dp).clipToBounds()) { topBar() }
+            // The top bar gives way last, whole (with the keyboard up, after the video, and only where the strip and the sheet's floor leave it no room).
+            if (topNow >= SheetSpec.TOP) topBar()
             Box(Modifier.weight(1f).fillMaxWidth().heightIn(min = videoMin.dp).testTag("sheet.video")) { video(Modifier.fillMaxSize()) }
             if (!keyboard) Box(Modifier.testTag("sheet.transport")) { transport() }
             Box(Modifier.fillMaxWidth().height(tlH.dp).clipToBounds().testTag("sheet.timeline")) { timeline(dens, tlH.dp) }

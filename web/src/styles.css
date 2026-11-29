@@ -1200,6 +1200,9 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .editor.tsheet.tl-compact[data-tool=faces] .tl-faces, .editor.tsheet.tl-compact[data-tool=subs] .tl-subs, .editor.tsheet.tl-compact[data-tool=sound] .tl-subs, .editor.tsheet.tl-compact[data-tool=sound] .tl-sfx { display: block; }
 /* mini: the filmstrip with thin marks (subtitles, bleeps, blurs); it still scrubs, and a tap moves the sheet to half */
 .editor.tsheet.tl-mini .tl { padding: 3px 0; }
+.editor.tsheet.ts-notl .tl { padding: 0; }
+/* the top bar is dropped whole where the keyboard leaves it no room */
+.editor.narrow.tsheet.ts-notop .player > .top-row { display: none; }
 .editor.tsheet.tl-mini .tl-ruler, .editor.tsheet.tl-mini .tl-zoom { display: none; }
 .editor.tsheet.tl-mini .tl-strip, .editor.tsheet.tl-mini .tl-thumb { height: 22px; }
 .editor.tsheet.tl-mini .tl-cut { top: 0; }
@@ -1208,7 +1211,7 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .editor.tsheet.tl-mini .tl-cue-text, .editor.tsheet.tl-mini .tl-cue-speaker, .editor.tsheet.tl-mini .tl-handle { display: none; }
 .editor.tsheet.tl-mini .tl-bleep { top: 0; }
 /* the alert strip: one line each, a tap opens it; never folded, its headlines never cut; only where it alone is taller than the room it may have does it scroll, as a whole */
-.editor.tsheet > .alert-strip { flex: none; display: grid; gap: 4px; width: 100%; max-width: 640px; align-self: center; max-height: var(--alert-max, none); overflow-y: auto; }
+.editor.tsheet > .alert-strip { flex: none; display: grid; grid-auto-rows: max-content; gap: 4px; width: 100%; max-width: 640px; align-self: center; max-height: var(--alert-max, none); overflow-y: auto; }
 /* (The row also carries the old cards' classes, which style a card: .sound-error, .tpl-run; the strip's own rules win.) */
 .editor.tsheet .alert-row { display: block; margin: 0; padding: 0; gap: 0; background: var(--surface); border: 1px solid var(--outline-soft); border-radius: 12px; overflow: hidden; }
 .editor.tsheet .alert-row.strong { border-color: var(--coral); }

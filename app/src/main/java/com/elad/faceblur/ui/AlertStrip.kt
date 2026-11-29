@@ -135,15 +135,34 @@ internal fun EditorAlertStrip(ctrl: EditorController, modifier: Modifier = Modif
     val fast = ctrl.session.settings.fast && !ctrl.session.subtitlesOnly
     val selfie = ctrl.session.settings.selfie && !ctrl.session.subtitlesOnly
     val warned = ctrl.maskWarned
+    // Privacy and gates first (the mask warning, then a plain message: the failed sound step and the people background's block among them,
+    // then the detection reminders), then the prompts, progress and the rest.
     val alerts = buildList {
         if (warned.isNotEmpty()) {
             add(StripAlert(Tags.MASK_WARN_ALERT, t("ייתכן שמילה מצופצפת תופיע בכתוביות"), maskWarnText(warned.size, export = false), t("עבור לכתובית"), { ctrl.goToMaskWarned() }, severe = true))
         }
-        if (sheet) addAll(sheetAlerts(ctrl))
+        if (sheet) addAll(sheetGateAlerts(ctrl))
         if (fast) add(StripAlert(Tags.FAST_NOTICE, t("זיהוי מהיר: בקהל כדאי לבדוק")))
         if (selfie) add(StripAlert(Tags.SELFIE_NOTICE, t("סלפי: פנים רחוקות עלולות לא להיטשטש")))
+        if (sheet) addAll(sheetAlerts(ctrl))
     }
     AlertStrip(alerts, modifier.testTag(Tags.DETECTION_NOTICES))
+}
+
+/** The plain messages the editor says (a failed sound step, the people background's export block): gates, so they come before the reminders and the progress. */
+@Composable
+private fun sheetGateAlerts(ctrl: EditorController): List<StripAlert> {
+    val items = mutableListOf<StripAlert>()
+    ctrl.notice?.let { msg ->
+        LaunchedEffect(msg) {
+            delay(noticeMillis(msg))
+            if (ctrl.notice == msg) ctrl.notice = null
+        }
+        // The first line is the headline, whole (it wraps); a message of several lines opens to all of them.
+        val first = msg.lineSequence().first()
+        items += StripAlert("alert.notice", first, text = if (msg.length > first.length) msg else null, severe = '\n' in msg)
+    }
+    return items
 }
 
 /** What [EditorMessages] floats over the video, as strip cards: one line each, the button that acts in the line. */
@@ -157,15 +176,6 @@ private fun sheetAlerts(ctrl: EditorController): List<StripAlert> {
         items += inline("alert.cut", t("הקטע הזה נחתך מהסרטון"), t("החזר")) { ctrl.restoreCutHere() }
     } else if (ctrl.model.tracks.isEmpty() && !ctrl.session.subtitlesOnly && ctrl.notice == null && ctrl.panel == null) {
         items += inline("alert.nofaces", t("לא זוהו פנים"), t("הוסף טשטוש")) { ctrl.pauser(); ctrl.addMode = true }
-    }
-    ctrl.notice?.let { msg ->
-        LaunchedEffect(msg) {
-            delay(noticeMillis(msg))
-            if (ctrl.notice == msg) ctrl.notice = null
-        }
-        // The first line is the headline, whole (it wraps); a message of several lines opens to all of them.
-        val first = msg.lineSequence().first()
-        items += StripAlert("alert.notice", first, text = if (msg.length > first.length) msg else null, severe = '\n' in msg)
     }
     ctrl.rerunToast?.let { toast ->
         @Suppress("UNUSED_VARIABLE") val v = ctrl.version
