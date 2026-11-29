@@ -48,6 +48,8 @@ export const SHEET = {
   /** Below this height (after the keyboard) there is no half snap. */
   shortH: 600,
   margin: 6,
+  /** With the keyboard up the sheet keeps this much (a field and its header) as long as the strip and the video's minimum leave it. */
+  kbSheetMin: 120,
   /** The video's smallest height at the full snap, with the keyboard down. */
   videoMin: (H: number) => Math.max(140, 0.2 * H),
   /** With the keyboard up: clamp(72, 22% of what is left, 120). */
@@ -55,6 +57,9 @@ export const SHEET = {
 }
 
 export const TL_H: Record<Density, number> = { full: SHEET.tlFull, compact: SHEET.tlCompact, mini: SHEET.tlMini }
+
+/** A density's height in a layout: the mini one is smaller when the strip and the video's minimum leave no more room. */
+export const tlHeight = (l: SheetLayout, d: Density): number => (d === 'mini' ? l.miniH : TL_H[d])
 
 export interface SheetLayout {
   /** The sheet's height at each snap (half is null on a short screen, or where it would be the same as peek or full). */
@@ -64,29 +69,49 @@ export interface SheetLayout {
   videoMin: number
   /** The room the stage's fixed parts take: the top bar, the transport, the alert strip and the gaps between them. */
   fixed: number
+  /** The mini timeline's height: SHEET.tlMini, or less when nothing more is left (the timeline gives way last). */
+  miniH: number
 }
 
 /**
  * H: the editor's height (between the system bars, the keyboard already out of it). extra: the room the stage's other parts take, with
  * their gaps: the alert strip (0 with none) and a selected blur's bar. They take their own room, and the snaps shrink to fit them.
+ * The strip and the video's minimum win. What is left is for the sheet and the timeline: the sheet gives way first (its full snap is
+ * what is left, down to its peek), then the timeline (the mini one shrinks to what remains, down to nothing).
  */
 export function sheetLayout(H: number, extra: number): SheetLayout {
   // The top bar, the video, the transport, the timeline and the sheet: four gaps.
   const fixed = SHEET.top + SHEET.transport + SHEET.gap * 4 + extra
   const vmin = SHEET.videoMin(H)
-  const peek = SHEET.peek
-  const full = Math.max(peek, Math.round(H - fixed - vmin - SHEET.tlMini - SHEET.margin))
+  const room = Math.max(0, H - fixed - vmin)
+  const wantFull = room - SHEET.tlMini - SHEET.margin
+  let full: number
+  let miniH: number
+  if (wantFull >= SHEET.peek) {
+    full = Math.round(wantFull)
+    miniH = SHEET.tlMini
+  } else {
+    full = Math.min(SHEET.peek, room)
+    miniH = Math.max(0, Math.min(SHEET.tlMini, room - full - SHEET.margin))
+  }
+  const peek = Math.min(SHEET.peek, full)
   const wanted = Math.min(380, Math.max(260, 0.42 * H))
-  const room = H - fixed - vmin - SHEET.tlCompact
-  const half = H < SHEET.shortH ? null : Math.round(Math.min(wanted, room))
-  return { peek, half: half !== null && half > peek + 24 && half < full - 24 ? half : null, full, videoMin: vmin, fixed }
+  const halfRoom = room - SHEET.tlCompact
+  const half = H < SHEET.shortH ? null : Math.round(Math.min(wanted, halfRoom))
+  return { peek, half: half !== null && half > peek + 24 && half < full - 24 ? half : null, full, videoMin: vmin, fixed, miniH }
 }
 
-/** With the keyboard up: the sheet is full, the groups and the transport are gone, the timeline is mini, the video keeps its keyboard minimum. */
-export function keyboardLayout(H: number, extra: number): { sheet: number; videoMin: number } {
+/**
+ * With the keyboard up: the sheet is full, the groups and the transport are gone, the timeline is mini, the video keeps its keyboard
+ * minimum. The strip and the video win: the sheet gets what is left less the mini timeline, but at least SHEET.kbSheetMin as long as that
+ * much is left; when it is not, the timeline gives way (down to nothing) before the sheet does.
+ */
+export function keyboardLayout(H: number, extra: number): { sheet: number; videoMin: number; timeline: number } {
   // The top bar, the video, the timeline and the sheet: three gaps.
   const vmin = SHEET.videoKb(H)
-  return { sheet: Math.max(120, Math.round(H - SHEET.top - vmin - SHEET.tlMini - extra - SHEET.gap * 3)), videoMin: vmin }
+  const room = Math.max(0, H - SHEET.top - vmin - extra - SHEET.gap * 3)
+  const sheet = Math.round(Math.max(Math.min(room, SHEET.kbSheetMin), room - SHEET.tlMini))
+  return { sheet, videoMin: vmin, timeline: Math.max(0, Math.min(SHEET.tlMini, room - sheet)) }
 }
 
 export const snapHeight = (l: SheetLayout, s: SheetSnap): number => (s === 'peek' ? l.peek : s === 'half' ? l.half ?? l.full : l.full)
@@ -111,11 +136,14 @@ export function nearest(l: SheetLayout, h: number): SheetSnap {
  */
 export function densityFor(l: SheetLayout, H: number, sheetH: number, snap: SheetSnap): Density {
   const order: Density[] = snap === 'peek' ? ['full', 'compact', 'mini'] : snap === 'half' ? ['compact', 'mini'] : ['mini']
-  for (const d of order) if (H - l.fixed - sheetH - TL_H[d] >= l.videoMin) return d
+  for (const d of order) if (H - l.fixed - sheetH - tlHeight(l, d) >= l.videoMin) return d
   return 'mini'
 }
 
-/** The snap a tool opens at: the one kept for the session (half to begin with); a short screen has no half. */
+/**
+ * The snap a tool opens at: the one kept for the session (half to begin with; an open snap is only ever half or full, so a tool,
+ * the lists of subtitles, speakers and bleep words among them, opens at half at least); a short screen has no half.
+ */
 let kept: SheetSnap = 'half'
 export function keptSnap(l: SheetLayout | null): SheetSnap {
   return kept === 'half' && l && l.half === null ? 'full' : kept

@@ -32,6 +32,8 @@ const EN: Record<string, string> = {
   'הרקע של האנשים לא מוכן: אי אפשר לייצא': "The people background isn't ready: export is blocked",
   'עורך חדש בטלפון': 'New phone editor',
   'לוח כלים שמשנה את גודלו, ועל המסך תמיד הסרטון וציר הזמן. כבו כדי לחזור לעורך הקודם. נכנס לתוקף כשפותחים סרטון.': 'A tool panel that changes size, with the video and the timeline always on screen. Turn it off to go back to the previous editor. Takes effect when a video is opened.',
+  'זיהוי מהיר: בקהל כדאי לבדוק': 'Fast detection: check crowds',
+  'סלפי: פנים רחוקות עלולות לא להיטשטש': 'Selfie: far faces may stay sharp',
   'הגדל': 'Bigger',
   'הקטן': 'Smaller',
   'גודל לוח הכלים': 'Tool panel size',

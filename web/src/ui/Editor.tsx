@@ -53,7 +53,7 @@ import type { DetectChoice } from './DetectControls'
 import { modeOf } from '../lib/sensitivity'
 import { mergeFlags, mergeRerun, resample, RERUN_KEY, sameFrames, type RerunMode } from '../lib/rerun'
 import { getChoice, rememberChoice } from '../lib/choices'
-import { SHEET, SNAP_NAME, TL_H, densityFor, keepSnap, keptSnap, keyboardLayout, nearest, sheetFlag, sheetLayout, snapHeight, snapsOf, type Density, type SheetLayout, type SheetSnap } from '../lib/sheet'
+import { SHEET, SNAP_NAME, densityFor, keepSnap, keptSnap, keyboardLayout, nearest, sheetFlag, sheetLayout, snapHeight, snapsOf, tlHeight, type Density, type SheetLayout, type SheetSnap } from '../lib/sheet'
 
 type Props = {
   file: File
@@ -1661,8 +1661,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       body: <p class="small" style="margin:0">{t('הרקע של האנשים עדיין לא מוכן: קודם מזהים את האנשים בלשונית הרקע, או מכבים את הרקע.')}</p>,
     }] : []),
     ...(pillsInStrip && an.reduced ? [{ id: 'detect-reduced', line: t('הזיהוי הופחת במכשיר הזה; כדאי לבדוק את הפנים.'), body: <p class="small" style="margin:0">{t('הזיהוי הופחת במכשיר הזה; כדאי לבדוק את הפנים.')}</p> }] : []),
-    ...(pillsInStrip && an.fast ? [{ id: 'detect-fast', line: t('זיהוי מהיר: עלול לטשטש גם דברים שאינם פנים. בקהל כדאי לבדוק בעורך.'), body: <FastNotice /> }] : []),
-    ...(pillsInStrip && an.selfie ? [{ id: 'detect-selfie', line: t('מצב סלפי: פנים קטנות או רחוקות ברקע עלולות לא להיטשטש. כדאי לצפות בתוצאה.'), body: <SelfieNotice /> }] : []),
+    ...(pillsInStrip && an.fast ? [{ id: 'detect-fast', line: t('זיהוי מהיר: בקהל כדאי לבדוק'), body: <FastNotice /> }] : []),
+    ...(pillsInStrip && an.selfie ? [{ id: 'detect-selfie', line: t('סלפי: פנים רחוקות עלולות לא להיטשטש'), body: <SelfieNotice /> }] : []),
   ]
   const hasAlert = alertItems.length > 0
   const alertKey = alertItems.map((a) => a.id).join()
@@ -1684,15 +1684,10 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   }, [sheet, detecting, hidden, alertKey, !!selTrack, kbUp])
   // The panel is open when the sheet is (a tool opened from elsewhere opens the sheet at the snap kept for the session).
   useEffect(() => { if (sheet && sheetSnap !== 'peek') keepSnap(sheetSnap) }, [sheet, sheetSnap])
-  // The keyboard: a text field in the sheet has the focus. Chrome with `interactive-widget=resizes-content` shrinks the layout viewport with it (the
-  // editor's height is what the arithmetic counts); where it does not (Safari) `visualViewport` says how much is covered: `--kb`, taken off the editor's height.
+  // The keyboard: a text field in the sheet has the focus (lib/keyboard.ts sets the viewport's mode and `--kb` on the page: where the layout
+  // viewport shrinks with the keyboard the editor's height is what the arithmetic counts; where it does not, `--kb` is taken off it by the padding).
   useEffect(() => {
     if (!sheet) return
-    try {
-      const m = document.querySelector('meta[name=viewport]')
-      const c = m?.getAttribute('content') ?? ''
-      if (m && !/interactive-widget/.test(c)) m.setAttribute('content', c + ', interactive-widget=resizes-content')
-    } catch {}
     const isText = (el: Element | null) => !!el && !!el.closest('.side') && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && /^(text|search|number|email|url|tel|password)$/.test((el as HTMLInputElement).type)) || (el as HTMLElement).isContentEditable)
     const on = () => {
       const f = document.activeElement
@@ -1704,11 +1699,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     const off = () => setTimeout(on, 0)
     addEventListener('focusin', on)
     addEventListener('focusout', off)
-    const vv = window.visualViewport
-    const kbVar = () => { const k = vv ? Math.max(0, innerHeight - vv.height - vv.offsetTop) : 0; edRef.current?.style.setProperty('--kb', k > 80 ? `${Math.round(k)}px` : '0px') }
-    vv?.addEventListener('resize', kbVar)
-    kbVar()
-    return () => { removeEventListener('focusin', on); removeEventListener('focusout', off); vv?.removeEventListener('resize', kbVar) }
+    return () => { removeEventListener('focusin', on); removeEventListener('focusout', off) }
   }, [sheet])
   const extraH = (hasAlert ? alertH + SHEET.gap : 0) + (ctxH > 0 ? ctxH + SHEET.gap : 0)
   const layout = sheet && availH > 0 ? sheetLayout(availH, extraH) : null
@@ -1719,7 +1710,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const clampH = (h: number) => (layout ? Math.max(layout.peek, Math.min(layout.full, h)) : h)
   const sheetH = !layout ? 0 : kbLayout ? kbLayout.sheet : dragH !== null ? clampH(dragH) : snapHeight(layout, snapNow)
   const density: Density = kbMode ? 'mini' : layout ? (dragH !== null ? densityFor(layout, availH, sheetH, nearest(layout, dragH)) : densityFor(layout, availH, sheetH, snapNow)) : 'full'
-  const tlH = TL_H[density]
+  const tlH = kbLayout ? kbLayout.timeline : layout ? tlHeight(layout, density) : SHEET.tlFull
   const videoMinNow = kbLayout ? kbLayout.videoMin : layout ? layout.videoMin : 140
   const snapList = layout ? snapsOf(layout) : []
   /** A snap the person chose: kept for the session when a tool is open. */
@@ -1786,8 +1777,13 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       )}
     </div>
   )
-  /** A tap on the mini timeline opens the sheet's half (the timeline still scrubs: a tap is a press that did not move). */
-  const miniTap = () => { if (sheet && density === 'mini' && !kbMode && snapNow === 'full') stepSnap(-1) }
+  /** A tap on the mini timeline moves the sheet to half, or to full on a short screen (the timeline still scrubs: a tap is a press that did not move). */
+  const miniTap = () => {
+    if (!sheet || density !== 'mini' || kbMode || !layout) return
+    // A tap goes to half, or to full where there is no half (as the app).
+    const to: SheetSnap = layout.half !== null ? 'half' : 'full'
+    if (snapNow !== to) snapTo(to)
+  }
 
   return (
     <>
