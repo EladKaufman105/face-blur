@@ -911,8 +911,10 @@ class EditorScreenTest {
             if (stageLeft >= videoMin && v < videoMin - 1f) fail("$label: the video is only $v dp (minimum $videoMin)")
             if (stageLeft < videoMin && v < stageLeft - 1f) fail("$label: the video is only $v dp, the stage leaves $stageLeft")
             if (alert.top.value < tl.bottom.value - 1f) fail("$label: the strip $alert is under the timeline $tl")
-            if (alert.bottom.value > sheet.top.value + 1f) fail("$label: the strip $alert is under the sheet $sheet")
-            if (sheet.bottom.value > root.bottom.value + 1f) fail("$label: the sheet $sheet is past the screen $root")
+            // (A sheet the strip and the top bar leave no room at all is 0 dp high, at the origin: nothing to be under.)
+            val noSheet = sheet.height.value < 1f
+            if (!noSheet && alert.bottom.value > sheet.top.value + 1f) fail("$label: the strip $alert is under the sheet $sheet")
+            if (!noSheet && sheet.bottom.value > root.bottom.value + 1f) fail("$label: the sheet $sheet is past the screen $root")
             assertTextNotCut("alert.notice.headline")
             assertTextNotCut("alert.mask.headline")
         }
