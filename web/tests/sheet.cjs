@@ -82,7 +82,7 @@ function check(label, m, snap, { alert = false } = {}) {
   // The timeline's density: the snap's, or the next one down when the video would be under its minimum.
   const TL = { full: 190, compact: 98, mini: L.miniH }
   const order = want0 === 'peek' ? ['full', 'compact', 'mini'] : want0 === 'half' ? ['compact', 'mini'] : ['mini']
-  const wantD = order.find((d) => H - L.fixed - m.sheet.h - TL[d] >= vmin) || 'mini'
+  const wantD = order.find((d) => H - L.fixed - m.sheet.h - TL[d] >= vmin - 1) || 'mini' // (a pixel of rounding: the half is made to leave the video exactly its minimum)
   if (densityOf(m) !== wantD) fail(`${label}: the timeline is ${densityOf(m)}, expected ${wantD}`)
   if (Math.abs(m.tl.h - TL[wantD]) > E) fail(`${label}: the timeline is ${m.tl.h} px, expected ${TL[wantD]}`)
   if (m.tl.bottom > m.sheet.top + 0.5) fail(`${label}: the timeline reaches the sheet (${m.tl.bottom} > ${m.sheet.top})`)
