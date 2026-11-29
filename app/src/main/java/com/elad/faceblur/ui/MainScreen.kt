@@ -187,7 +187,7 @@ fun MainScreen(vm: MainViewModel) {
                 subStyle = vm.subtitleStyle,
                 onSubStyleChange = vm::changeSubStyle,
                 onSaveTemplate = { saveTemplate = true },
-                srtSaved = vm.sessionExport != null,
+                srtSaved = vm.sessionExport?.saveSrt == true,
                 audioOnly = vm.exportAudioOnly,
                 onAudioOnly = { vm.exportAudioOnly = it },
             )

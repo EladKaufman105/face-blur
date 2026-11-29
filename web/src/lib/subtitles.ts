@@ -370,11 +370,26 @@ function hit(token: string, keys: Set<string>): boolean {
 export const tokensOf = (text: string) => [...text.matchAll(/\S+/g)].map((m) => ({ t: m[0], i: m.index! }))
 
 /** The bleeped words that no subtitle holds (a subtitle was deleted): they are still said, so a subtitle made by hand over them masks them too. */
-export function orphansOf(cues: Cue[], bleeped: Set<number>): number[] {
+export function orphansOf(cues: Cue[], bleeped: Set<number>, words?: Word[]): number[] {
   if (bleeped.size === 0) return []
   const owned = new Set<number>()
-  for (const c of cues) for (const k of cueWi(c)) owned.add(k)
-  return [...bleeped].filter((k) => !owned.has(k))
+  // With the recording's [words]: a bleeped word its own subtitle no longer says (no token, or only a weak one that does not look like it) is not held there; other subtitles treat it as an orphan.
+  const b = words ? withCovered(words, bleeped) : bleeped
+  for (const c of cues) {
+    const wi = cueWi(c)
+    const gone = words ? new Set(displaced(c.text, wi, words, b)) : null
+    for (const k of wi) if (!gone || !gone.has(k)) owned.add(k)
+  }
+  return [...b].filter((k) => !owned.has(k))
+}
+
+/** The bleeped words of [wi] that [text] no longer says (no token, or only a weak one that does not look like it) (the app's `Align.displaced`). */
+export function displaced(text: string, wi: number[], words: Word[], bleeped: Set<number>): number[] {
+  if (!wi.some((k) => bleeped.has(k))) return []
+  const tokens = tokensOf(text)
+  const al = alignCue(tokens.map((x) => x.t), wi, words)
+  if (al.exact) return []
+  return wi.filter((k, q) => bleeped.has(k) && !!words[k] && (al.word[q] < 0 || (al.weak.has(q) && !looksLike(tokens[al.word[q]].t, normWord(words[k].text)))))
 }
 
 /** The words with no subtitle yet that start inside [start, end] (what a subtitle made by hand there holds). */
@@ -544,7 +559,17 @@ function analyse(cue: Cue, words: Word[], bleepedSet: Set<number>, orphans?: num
   const far = (orphans ?? []).filter((k) => words[k] && !wi.includes(k) && !orph.includes(k))
   // A subtitle with no word of its own (made by hand, or imported): any bleeped word of the video may have been typed into it, in time or not.
   const any = wi.some((k) => words[k]) ? [] : [...bleeped].filter((k) => words[k]).sort((a, b) => a - b)
-  if (mine.length === 0 && orph.length === 0 && far.length === 0 && any.length === 0) return { tokens, masked, warn: false }
+  // Every bleeped word of the video, typed into any subtitle: a token that says one is hidden, unless it goes strongly with its own unbleeped word of that text.
+  const allKeys = new Set([...bleeped].filter((k) => words[k]).map((k) => keyOf(words[k].text)))
+  const allNorm = [...bleeped].filter((k) => words[k]).map((k) => normWord(words[k].text)).filter(Boolean)
+  const typed = allKeys.size > 0 && tokens.some((x) => hit(x.t, allKeys) || allNorm.some((w) => looksLike(x.t, w)))
+  if (mine.length === 0 && orph.length === 0 && far.length === 0 && any.length === 0 && !typed) return { tokens, masked, warn: false }
+  // The texts said in the recording and not bleeped: a token that is one of them is a word heard as is, not a respelling to warn for.
+  let heardSet: Set<string> | null = null
+  const heard = (t: string) => {
+    if (!heardSet) heardSet = new Set(words.filter((_, k) => !bleeped.has(k)).map((x) => normWord(x.text)))
+    return heardSet.has(normWord(t))
+  }
   let warn = false
   if (mine.length > 0) {
     const al = alignCue(tokens.map((x) => x.t), wi, words)
@@ -556,8 +581,7 @@ function analyse(cue: Cue, words: Word[], bleepedSet: Set<number>, orphans?: num
       tokens.forEach((x, p) => { if (hit(x.t, keys)) masked.add(p) })
       // The same count, every token with a word and only bleeped words respelled in place: they are as good as said (as before).
       // (Only when each one's text is near the word's: an unrelated word in a bleeped word's place is not as good as said.)
-      const inPlace = tokens.length === wi.length && al.tok.every((q, i) => q === i) &&
-        [...al.weak].every((q) => bleeped.has(wi[q]) && !!words[wi[q]] && looksLike(tokens[al.word[q]].t, normWord(words[wi[q]].text)))
+      const inPlace = tokens.length === wi.length && al.tok.every((q, i) => q === i) && [...al.weak].every((q) => bleeped.has(wi[q]))
       wi.forEach((k, q) => {
         if (!bleeped.has(k) || !words[k]) return
         if (al.word[q] >= 0) {
@@ -598,20 +622,26 @@ function analyse(cue: Cue, words: Word[], bleepedSet: Set<number>, orphans?: num
     tokens.forEach((x, p) => { if ((!al || al.tok[p] < 0 || al.weak.has(al.tok[p])) && hit(x.t, keys)) masked.add(p) })
     // A token that goes with none of the subtitle's words and looks like one of them, but is not hidden: that word, deleted and typed again with another spelling.
     const fn = far.map((k) => normWord(words[k].text)).filter(Boolean)
-    tokens.forEach((x, p) => { if (!masked.has(p) && (!al || al.tok[p] < 0 || al.weak.has(al.tok[p])) && fn.some((w) => looksLike(x.t, w))) warn = true })
+    tokens.forEach((x, p) => { if (!masked.has(p) && (!al || al.tok[p] < 0 || al.weak.has(al.tok[p])) && !heard(x.t) && fn.some((w) => looksLike(x.t, w))) warn = true })
   }
   if (any.length > 0) {
     // Every token that says a bleeped word is hidden; one that only looks like one of them warns.
     const keys = new Set(any.map((k) => keyOf(words[k].text)))
     tokens.forEach((x, p) => { if (hit(x.t, keys)) masked.add(p) })
     const bn = any.map((k) => normWord(words[k].text)).filter(Boolean)
-    tokens.forEach((x, p) => { if (!masked.has(p) && bn.some((w) => looksLike(x.t, w))) warn = true })
+    tokens.forEach((x, p) => { if (!masked.has(p) && !heard(x.t) && bn.some((w) => looksLike(x.t, w))) warn = true })
   }
   if (orph.length > 0) {
     const keys = new Set(orph.map((k) => keyOf(words[k].text)))
     tokens.forEach((x, p) => { if (hit(x.t, keys)) masked.add(p) })
     const noHit = (k: number) => !tokens.some((x) => hit(x.t, new Set([keyOf(words[k].text)])))
     if (orph.some(noHit)) warn = true
+  }
+  if (typed && any.length === 0) {
+    const al = wi.some((k) => words[k]) ? alignCue(tokens.map((x) => x.t), wi, words) : null
+    tokens.forEach((x, p) => { if (hit(x.t, allKeys) && !(al && al.tok[p] >= 0 && !al.weak.has(al.tok[p]) && !bleeped.has(wi[al.tok[p]]))) masked.add(p) })
+    // One that only looks like a bleeped word (typed with another spelling in a subtitle that does not say it) and is not a word heard as is: it warns.
+    tokens.forEach((x, p) => { if (!masked.has(p) && (!al || al.tok[p] < 0 || al.weak.has(al.tok[p])) && !heard(x.t) && allNorm.some((w) => looksLike(x.t, w))) warn = true })
   }
   if (tokens.length === 0) warn = false
   return { tokens, masked, warn }

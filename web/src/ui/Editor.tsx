@@ -247,7 +247,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const [mark, setMark] = useState<Watermark>(() => (saved?.mark ? normalizeWatermark(saved.mark) : tpl ? normalizeWatermark(tpl.watermark) : loadWatermark()))
   const logo = useRef<HTMLImageElement | null>(null)
   const scheduler = useMemo(() => new SfxScheduler(), [])
-  const orphans = useMemo(() => orphansOf(cues, bleeped), [cues, bleeped])
+  const orphans = useMemo(() => orphansOf(cues, bleeped, words), [cues, bleeped, words])
   const anRef = useRef(an)
   const state = useRef({ off, look, mediaTime: 0, sfx, mark, cues, subStyle, words, bleeped, orphans, voiceBuf: null as AudioBuffer | null, tracks, selected, cuts, cutMap, fps: an.fps, times, steadied, crop, framePath, masks: null as PeopleMasks | null, background, safeOn: false, safeMirror: false, safePill: true, blurView: true })
   // (The drawing runs in callbacks made once: it reads the frame times from here, as they can

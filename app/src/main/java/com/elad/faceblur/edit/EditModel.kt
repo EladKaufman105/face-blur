@@ -524,7 +524,8 @@ class EditModel(
         if (ctxVersion != version) {
             val b = if (bleeps.isEmpty()) emptySet() else words.indices.filterTo(HashSet()) { Subtitles.judgeCoversWord(bleeps, words[it].t) }
             val owned = HashSet<Int>()
-            for (c in cues) c.wi?.let { owned += it }
+            // A bleeped word its own subtitle no longer says (no token, or only a weak one that does not look like it) is not held there: other subtitles treat it as an orphan.
+            for (c in cues) c.wi?.let { wi -> val gone = Align.displaced(c.srcText, wi, words, b).toSet(); wi.filterTo(owned) { it !in gone } }
             ctxValue = Ctx(b, Align.orphansOf(owned, b))
             ctxVersion = version
         }

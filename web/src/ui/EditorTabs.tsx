@@ -198,7 +198,7 @@ function TranslateCard({ cues, words, bleeped, maskOn, onCues, show, onShow, onB
     try {
       const ordered = [...cues].sort((a, b) => a.start - b.start)
       // What is translated is what the video shows (the bleeped words masked), so the translation can't give one away.
-      const orph = orphansOf(latest.current, bleeped)
+      const orph = orphansOf(latest.current, bleeped, words)
       const sent = ordered.map((c) => (maskOn ? maskCue(c, words, bleeped, orph) : c.text))
       const out = await translateAll(sent, from, to, (stage, p) => setRun({ stage, p }))
       if (!alive.current) return

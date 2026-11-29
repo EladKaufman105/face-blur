@@ -497,7 +497,7 @@ class FaceBlurProcessor(private val context: Context) {
             Srt.saveAll(context, base, srtCues)
         } else 0
         val renderMs = SystemClock.elapsedRealtime() - t1
-        return Outcome.Saved(saved, timeline.trackCount, keptHdr, analysis.frameCount, analysisMs, renderMs, srts, srtMasked = srts > 0 && model.automaticSrtDiffers(audio.maskWords), srtLeftOut = if (export.saveSrt) model.automaticSrtLeftOut() else 0, srtFailed = export.saveSrt && srtCues.isNotEmpty() && srts == 0)
+        return Outcome.Saved(saved, timeline.trackCount, keptHdr, analysis.frameCount, analysisMs, renderMs, srts, srtMasked = srts > 0 && model.automaticSrtDiffers(audio.maskWords), srtLeftOut = if (export.saveSrt) model.automaticSrtLeftOut() else 0, srtFailed = export.saveSrt && srts == 0 && Srt.files(srtCues).isNotEmpty())
     }
 
     private suspend fun runWithHdrFallback(modes: List<Int>, block: suspend (Int) -> Unit) {

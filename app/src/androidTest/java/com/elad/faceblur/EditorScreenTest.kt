@@ -598,6 +598,11 @@ class EditorScreenTest {
         if (fast.bottom > 330.dp || warn.top < 0.dp) fail("a headline is off the screen: $warn $fast")
         if (strip.bottom > timeline.top + 1.dp) fail("the strip $strip runs over the timeline $timeline (warn $warn, fast $fast)")
         if (timeline.bottom > 330.dp + 1.dp || timeline.bottom - timeline.top < 16.dp) fail("the timeline $timeline is off the screen or squeezed out")
+        // The action is on the screen too, in the headline row (not inside the short scrolling text): it goes to the subtitle.
+        rule.runOnIdle { ctrl.selectCue(null) }
+        rule.onNodeWithTag(Tags.MASK_WARN_ALERT + ".action").assertIsDisplayed().performClick()
+        rule.waitForIdle()
+        if (ctrl.selectedCueId != ctrl.model.cues[0].id) fail("the action did not go to the subtitle: ${ctrl.selectedCueId}")
         scope.cancel()
     }
 

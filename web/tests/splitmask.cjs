@@ -80,8 +80,8 @@ const toks = (s) => s.match(/\S+/g) ?? []
 {
   const w = W([['a', 0], ['bad', 0.5], ['c', 1]])
   const fits = { id: 1, start: 0, end: 2, text: 'a worse c', wi: [0, 1, 2] }
-  // (An unrelated word in a bleeped word's place is hidden in place, and said: the export asks first.)
-  eq('renamed word, same count', [maskCue(fits, w, new Set([1])), maskWarning(fits, w, new Set([1]))], ['a **** c', true])
+  // (An unrelated word in a bleeped word's place is hidden in place; the word is displaced, so a subtitle that says it elsewhere is masked or warned, not this one.)
+  eq('renamed word, same count', [maskCue(fits, w, new Set([1])), maskWarning(fits, w, new Set([1]))], ['a **** c', false])
   const near = { id: 1, start: 0, end: 2, text: 'a bade c', wi: [0, 1, 2] }
   eq('respelled word, same count', [maskCue(near, w, new Set([1])), maskWarning(near, w, new Set([1]))], ['a **** c', false])
   const lost = { id: 1, start: 0, end: 2, text: 'a worse c d', wi: [0, 1, 2] }

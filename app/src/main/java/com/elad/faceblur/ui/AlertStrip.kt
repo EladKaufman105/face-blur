@@ -17,9 +17,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -77,7 +79,7 @@ private fun AlertCard(a: StripAlert, short: Boolean) {
     val fg = if (a.severe) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface
     Surface(color = bg, contentColor = fg, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth().testTag(a.tag).animateContentSize()) {
         Column(Modifier.padding(horizontal = Space.M, vertical = if (short) Space.XS else Space.S)) {
-            val inBox = short && a.text != null && a.action != null
+            val inRow = short && a.text != null && a.action != null
             val expandable = a.text != null
             Row(
                 Modifier
@@ -90,6 +92,8 @@ private fun AlertCard(a: StripAlert, short: Boolean) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(a.headline, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                // A short room: the action is an icon at the end of the headline row (its label is the description), never inside the scrolling text.
+                if (inRow) IconButton(onClick = a.onAction, modifier = Modifier.testTag(a.tag + ".action")) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, a.action) }
                 if (expandable) {
                     Spacer(Modifier.width(Space.S))
                     Icon(if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null, Modifier.size(20.dp))
@@ -107,10 +111,9 @@ private fun AlertCard(a: StripAlert, short: Boolean) {
                         .verticalScroll(rememberScrollState()),
                 ) {
                     Text(a.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = Space.XS).testTag(a.tag + ".text"))
-                    if (inBox) TextButton(onClick = a.onAction, modifier = Modifier.testTag(a.tag + ".action")) { Text(a.action!!, style = MaterialTheme.typography.labelLarge) }
                 }
             }
-            if (a.action != null && !inBox) {
+            if (a.action != null && !inRow) {
                 TextButton(onClick = a.onAction, modifier = Modifier.testTag(a.tag + ".action")) { Text(a.action, style = MaterialTheme.typography.labelLarge) }
             }
         }

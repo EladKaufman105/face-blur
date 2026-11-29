@@ -76,12 +76,14 @@ class AlignModelFuzzTest {
                 when (pick(listOf("edit", "edit", "edit", "regroup", "split", "merge", "edge", "replace", "undo", "redo", "delAdd"))) {
                     "edit" -> {
                         val tk = Subtitles.words(c.srcText).toMutableList()
-                        when (pick(listOf("ins", "del", "resp", "swap", "move", "insdel"))) {
+                        when (pick(listOf("ins", "del", "resp", "swap", "move", "insdel", "copy"))) {
                             "ins" -> tk.add(ri(tk.size + 1), "zq${zq++}")
                             "del" -> if (tk.size > 1) tk.removeAt(ri(tk.size))
                             "resp" -> if (tk.isNotEmpty()) { val i = ri(tk.size); tk[i] = respell(tk[i], pick(listOf("near", "far", "case", "quote", "punct"))) }
                             "swap" -> if (tk.size > 1) { val i = ri(tk.size - 1); val x = tk[i]; tk[i] = tk[i + 1]; tk[i + 1] = x }
                             "move" -> if (tk.size > 1) { val x = tk.removeAt(ri(tk.size)); tk.add(ri(tk.size + 1), x) }
+                            // A word of another subtitle typed into this one (a bleeped name moved from the subtitle that had it).
+                            "copy" -> { val from = Subtitles.words(pick(m.cues.toList()).srcText); if (from.isNotEmpty()) tk.add(ri(tk.size + 1), pick(from)) }
                             "insdel" -> if (tk.size > 1) { tk.removeAt(ri(tk.size)); tk.add(ri(tk.size + 1), "zq${zq++}") }
                         }
                         m.editCueTexts(c.id, tk.joinToString(" "), "")
@@ -122,6 +124,8 @@ class AlignModelFuzzTest {
         }
         }
         assertEquals("silent leaks, ${seeds.size} seeds of $runs runs: $stats\n" + report.joinToString("\n"), 0, stats["LEAK-NO-WARN"] ?: 0)
+        // A bleeped word shown in a cue that does not warn while another cue does: the warning would point to the wrong subtitle.
+        assertEquals("leaks in a subtitle that does not warn (another does), ${seeds.size} seeds of $runs runs: $stats\n" + report.joinToString("\n"), 0, stats["leak-other-warn"] ?: 0)
     }
 
 }

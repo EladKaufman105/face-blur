@@ -245,7 +245,7 @@ class AlignMaskTest {
         assertTrue("a warned run stays whole", kept > 0)
         assertTrue("still warned", m.maskWarned().isNotEmpty())
         assertEquals("the warned run is left exactly as it was", before, m.exportCues(true).map { it.he })
-        assertTrue("the text the person typed is still there, for them to fix", m.exportCues(true).joinToString(" | ") { it.he }.contains(bad) || m.exportCues(true).joinToString(" | ") { it.he }.contains("****"))
+        assertTrue("the text the person typed is still there, for them to fix", m.exportCues(true).joinToString(" | ") { it.he }.contains(bad))
     }
 
     @Test
@@ -308,5 +308,41 @@ class AlignMaskTest {
         assertEquals(1, m.maskWarned().size)
         assertTrue(m.automaticSrtCues().none { it.he.contains("labey") })
         assertEquals(1, m.automaticSrtLeftOut())
+    }
+
+    /** Two subtitles with their own words: A "kote labe muver" (labe bleeped), B "teran fevur lipe". */
+    private fun twoCues(): EditModel {
+        val m = model()
+        m.setSentences(listOf(
+            NewCue(0, 1500, "kote labe muver", "", "he", listOf(TimedWord(0, 500), TimedWord(500, 1000), TimedWord(1000, 1500))),
+            NewCue(2000, 3500, "teran fevur lipe", "", "he", listOf(TimedWord(2000, 2500), TimedWord(2500, 3000), TimedWord(3000, 3500)))))
+        assertTrue(m.toggleBleep(m.cues[0].id, 1))
+        return m
+    }
+
+    @Test
+    fun aBleepedNameTakenOutOfOneSubtitleAndTypedIntoAnotherIsHiddenThere() {
+        val m = twoCues()
+        m.editCueTexts(m.cues[0].id, "kote he muver", "")
+        assertTrue("taking the name out is the anonymizing edit: no warning", m.maskWarned().isEmpty())
+        m.editCueTexts(m.cues[1].id, "teran labe lipe", "")
+        assertEquals("the other subtitle hides it", "teran **** lipe", m.exportCues(true)[1].he)
+        assertTrue(m.maskWarned().isEmpty())
+    }
+
+    @Test
+    fun aRespelledNameTypedIntoAnotherSubtitleWarnsThere() {
+        val m = twoCues()
+        m.editCueTexts(m.cues[0].id, "kote he muver", "")
+        m.editCueTexts(m.cues[1].id, "teran labbe lipe", "")
+        assertEquals(listOf(m.cues[1].id), m.maskWarned().map { it.id })
+    }
+
+    @Test
+    fun aNameANearRespellingStillHoldsIsHiddenWhenTypedExactlyIntoAnotherSubtitle() {
+        val m = twoCues()
+        m.editCueTexts(m.cues[0].id, "kote labo muver", "")
+        m.editCueTexts(m.cues[1].id, "teran labe lipe", "")
+        assertEquals("teran **** lipe", m.exportCues(true)[1].he)
     }
 }

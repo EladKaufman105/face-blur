@@ -230,6 +230,16 @@ object Align {
         return Alignment(false, tok, word, near, weak, form)
     }
 
+    /** The bleeped words of [wi] that [text] no longer says (no token, or only a weak one that does not look like it): other subtitles treat them as orphans. */
+    fun displaced(text: String, wi: List<Int>, words: List<SpokenWord>, bleeped: Set<Int>): List<Int> {
+        if (wi.none { it in bleeped }) return emptyList()
+        val tokens = tokensOf(text)
+        val al = alignCue(tokens.map { it.t }, wi, words)
+        if (al.exact) return emptyList()
+        return wi.indices.filter { q -> val k = wi[q]; k in bleeped && words.getOrNull(k) != null &&
+            (al.word[q] < 0 || (q in al.weak && !looksLike(tokens[al.word[q]].t, normWord(words[k].text)))) }.map { wi[it] }
+    }
+
     /** The bleeped words that no subtitle holds (a subtitle was deleted): they are still said. [owned]: the words some subtitle holds. */
     fun orphansOf(owned: Set<Int>, bleeped: Set<Int>): List<Int> = bleeped.filter { it !in owned }.sorted()
 
@@ -253,7 +263,13 @@ object Align {
         val far = orphans.filter { k -> words.getOrNull(k) != null && k !in wi && k !in orph }
         // A subtitle with no word of its own (made by hand, or imported): any bleeped word of the video may have been typed into it, in time or not.
         val any = if (wi.any { words.getOrNull(it) != null }) emptyList() else bleeped.filter { words.getOrNull(it) != null }.sorted()
-        if (mine.isEmpty() && orph.isEmpty() && far.isEmpty() && any.isEmpty()) return Analysis(tokens, masked, false, sound)
+        // Every bleeped word of the video, typed into any subtitle: a token that says one is hidden, unless it goes strongly with its own unbleeped word of that text.
+        val allKeys = if (bleeped.isEmpty()) emptySet() else bleeped.filter { words.getOrNull(it) != null }.map { keyOf(words[it].text) }.toSet()
+        val allNorm = if (bleeped.isEmpty()) emptyList() else bleeped.filter { words.getOrNull(it) != null }.map { normWord(words[it].text) }.filter { it.isNotEmpty() }
+        val typed = allKeys.isNotEmpty() && tokens.any { hit(it.t, allKeys) || allNorm.any { w -> looksLike(it.t, w) } }
+        if (mine.isEmpty() && orph.isEmpty() && far.isEmpty() && any.isEmpty() && !typed) return Analysis(tokens, masked, false, sound)
+        // The texts said in the recording and not bleeped: a token that is one of them is a word heard as is, not a respelling to warn for.
+        val heard by lazy { words.indices.filter { it !in bleeped }.map { normWord(words[it].text) }.toSet() }
         var warn = false
         if (mine.isNotEmpty()) {
             val al = alignCue(tokens.map { it.t }, wi, words)
@@ -265,8 +281,7 @@ object Align {
                 tokens.forEachIndexed { p, x -> if (hit(x.t, keys)) masked += p }
                 // The same count, every token with a word and only bleeped words respelled in place: they are as good as said.
                 // (Only when each one's text is near the word's: an unrelated word in a bleeped word's place is not as good as said.)
-                val inPlace = tokens.size == wi.size && al.tok.indices.all { al.tok[it] == it } &&
-                    al.weak.all { q -> wi[q] in bleeped && words.getOrNull(wi[q])?.let { looksLike(tokens[al.word[q]].t, normWord(it.text)) } == true }
+                val inPlace = tokens.size == wi.size && al.tok.indices.all { al.tok[it] == it } && al.weak.all { q -> wi[q] in bleeped }
                 wi.forEachIndexed { q, k ->
                     if (k !in bleeped || words.getOrNull(k) == null) return@forEachIndexed
                     if (al.word[q] >= 0) {
@@ -310,20 +325,28 @@ object Align {
             tokens.forEachIndexed { p, x -> if ((al == null || al.tok[p] < 0 || al.tok[p] in al.weak) && hit(x.t, keys)) masked += p }
             // A token that goes with none of the subtitle's words and looks like one of them, but is not hidden: that word, deleted and typed again with another spelling.
             val fn = far.map { normWord(words[it].text) }.filter { it.isNotEmpty() }
-            tokens.forEachIndexed { p, x -> if (p !in masked && (al == null || al.tok[p] < 0 || al.tok[p] in al.weak) && fn.any { w -> looksLike(x.t, w) }) warn = true }
+            tokens.forEachIndexed { p, x -> if (p !in masked && (al == null || al.tok[p] < 0 || al.tok[p] in al.weak) && normWord(x.t) !in heard && fn.any { w -> looksLike(x.t, w) }) warn = true }
         }
         if (any.isNotEmpty()) {
             // Every token that says a bleeped word is hidden; one that only looks like one of them warns.
             val keys = any.map { keyOf(words[it].text) }.toSet()
             tokens.forEachIndexed { p, x -> if (hit(x.t, keys)) masked += p }
             val bn = any.map { normWord(words[it].text) }.filter { it.isNotEmpty() }
-            tokens.forEachIndexed { p, x -> if (p !in masked && bn.any { w -> looksLike(x.t, w) }) warn = true }
+            tokens.forEachIndexed { p, x -> if (p !in masked && normWord(x.t) !in heard && bn.any { w -> looksLike(x.t, w) }) warn = true }
         }
         if (orph.isNotEmpty()) {
             val keys = orph.map { keyOf(words[it].text) }.toSet()
             tokens.forEachIndexed { p, x -> if (hit(x.t, keys)) masked += p }
             val noHit = { k: Int -> tokens.none { hit(it.t, setOf(keyOf(words[k].text))) } }
             if (orph.any(noHit)) warn = true
+        }
+        if (typed && any.isEmpty()) {
+            val al = if (wi.any { words.getOrNull(it) != null }) alignCue(tokens.map { it.t }, wi, words) else null
+            tokens.forEachIndexed { p, x ->
+                if (hit(x.t, allKeys) && !(al != null && al.tok[p] >= 0 && al.tok[p] !in al.weak && wi[al.tok[p]] !in bleeped)) masked += p
+            }
+            // One that only looks like a bleeped word (typed with another spelling in a subtitle that does not say it) and is not a word heard as is: it warns.
+            tokens.forEachIndexed { p, x -> if (p !in masked && (al == null || al.tok[p] < 0 || al.tok[p] in al.weak) && normWord(x.t) !in heard && allNorm.any { w -> looksLike(x.t, w) }) warn = true }
         }
         if (tokens.isEmpty()) warn = false
         return Analysis(tokens, masked, warn, sound)
