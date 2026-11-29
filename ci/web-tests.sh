@@ -2,7 +2,7 @@
 # The web app's tests. Usage: ci/web-tests.sh <unit|1-10|subs>.
 #   unit  the pure tests (no browser, no server, no media; a few seconds): run them first, so a failure shows fast.
 #   1-10  the Chromium tests, in shards that take about the same time each. A shard's own header gives its job time in seconds (set-up
-#         included) as measured on CI run 46276041197, or as estimated after a rebalance; the number after each test is the test's own
+#         included) as measured on CI run 46289665733, or as estimated after a rebalance; the number after each test is the test's own
 #         seconds (measured on CI, [~n] estimated from a local run). They need the built web/dist served at http://localhost:4173
 #         (vite preview) and the test-media clips in /tmp/samples.
 #   subs  the subtitles (Whisper and ivrit.ai's models, downloaded): its own job.
@@ -79,7 +79,7 @@ case "${1:?shard}" in
     # The keyboard's height (--kb) and which screens let it resize the layout viewport: a phone yes, a tablet no (its layout follows the viewport's height and orientation).
     node tests/keyboard.cjs   # 1
     ;;
-  1) # about 355 s
+  1) # about 274 s
     # Face detection with YuNet: RetinaFace + YuNet at 960 px (in the detector workers, and as one detector with YuNet in its own worker) finds no fewer faces than the old web detector (RetinaFace alone, 640 px) on the same frames of the stress clip and the classroom.
     t detect.cjs "$U" $R/detect 1.5 $S/stress_cuts.mp4 $S/classroom.mp4   # 73
     # Templates (a built-in look applied, edited and restored, copied and deleted) and two videos
@@ -124,7 +124,7 @@ case "${1:?shard}" in
       t e2e.cjs "$U" $S/walk.mp4 $R/tablet tablet   # 34
     fi
     ;;
-  3) # about 305 s (236 + the alert strip at its cap, ~70)
+  3) # about 365 s (236 + the alert strip at its cap, ~70, + a new alert at a scrolled strip, ~60: estimated)
     # The editor's panels on a phone, part 2: many face tracks and a failed sound step on the smallest phone; the phone's states at four sizes and on short screens (he and en); a wide screen's "more options".
     t panels.cjs "$U0" $S/speech_two.mp4 $R/panels2 $S/classroom.mp4 2   # ~63
     # A deep voice on a clip with speech.
@@ -136,7 +136,7 @@ case "${1:?shard}" in
     # Where it was filmed and on what phone don't go out with the export.
     t privacy.cjs "$U" $S/speech_two.mp4 $R/privacy   # 13
     # The phone editor's tool sheet, the alert strip at its cap: three alerts (a failed voice change, the people background's block, the reduced-detection notice; privacy first) with the keyboard up at 26 and 40 px text, 360x560 (he, en) and 360x640: no row squashed, the strip scrolls as a whole, its first row whole at scroll 0.
-    t sheet.cjs "$U" $S/speech_two.mp4 $R/sheetcap cap   # ~70
+    t sheet.cjs "$U" $S/speech_two.mp4 $R/sheetcap cap   # ~130 (70 + 60: the cap screens, then a mask warning that comes in while the strip is scrolled to its end)
     ;;
   4) # about 320 s (FULL=1: more)
     # The picture: a green screen, a 9:16 frame, a steadied camera, the people's background (on 6 s of their video; FULL=1: all of it).
@@ -177,7 +177,7 @@ case "${1:?shard}" in
     # copy, the report of an error nothing caught.
     t parity3.cjs "$U" $S/speech_two.mp4 $R/parity3   # 25
     ;;
-  6) # about 445 s
+  6) # about 513 s
     # The sound's cleanup, MP3 (from the editor and the home screen), a lower size and frame rate.
     t sound.cjs "$U" $S/speech_two.mp4 $S/speech_en.mp4 $S/classroom60.mp4 $R/sound   # 28
     # No faces found: wider detection offered, a blur by hand in the editor.
@@ -203,7 +203,7 @@ case "${1:?shard}" in
     # A template's translation (no model, a stubbed translator): the editor's switch and the video's four choices, the switch on the ready screen, translated in "save straight away" and in the editor it opens; a browser with none: a note, the subtitles kept.
     t tpltranslate.cjs "$U" $S/speech_two.mp4 $R/tpltranslate   # 22
     ;;
-  7) # about 400 s (229 + the alert strip, part 2, ~170; it took 570 s as one part with the reduced-notice screens)
+  7) # about 444 s (229 + the alert strip, part 2, ~170; it took 570 s as one part with the reduced-notice screens)
     # Which frames get a detection, measured in the browser: a clip re-timed to 20, 24, 25 (WebM), 30 and 31 fps at the full rate (15 a second or the app's cadence), no notice; a tune under the need measured short.
     t gate.cjs "$U" $S/walk.mp4 $R/gate   # ~70 (110 measured locally)
     # Fast detection and the sensitivity: the ready screen's modes, fast's warning and the slider; a fast run measured near 5 a second
@@ -218,7 +218,7 @@ case "${1:?shard}" in
     # The phone editor's tool sheet, the alert strip, part 2: the same at 360x560 (he and en).
     t sheet.cjs "$U" $S/speech_two.mp4 $R/sheetalerts2 alerts2   # ~170
     ;;
-  8) # about 425 s (255 + the alert strip, part 3, ~170)
+  8) # about 410 s (255 + the alert strip, part 3, ~170)
     # Run detection again: the sheet, the question (Add / Replace, Remember my choice), Add and Replace each one undo step, no question once remembered, Settings > Remembered choices (Clear, Clear all, the empty state, in English), Stop leaving the blurs as they were, a Fast run's notice kept by Add.
     t rerun.cjs "$U" $S/walk.mp4 $R/rerun   # ~150
     # Privacy pins on a phone (360x640, 390x844, 412x915; he and en): the export sheet's warning, gates and button in its footer and inside the screen, the editor's alert cards never pushing the video, panel or groups off it, the detection notices on the video and not over the timeline.

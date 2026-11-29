@@ -132,6 +132,12 @@ internal fun noticeMillis(msg: String): Long = if ('\n' in msg) 12000L else (400
  */
 @Composable
 internal fun EditorAlertStrip(ctrl: EditorController, modifier: Modifier = Modifier, sheet: Boolean = false) {
+    AlertStrip(editorStripAlerts(ctrl, sheet), modifier.testTag(Tags.DETECTION_NOTICES))
+}
+
+/** The alerts of [EditorAlertStrip], in order (the phone sheet reads their tags to put its strip back at the start when they change). */
+@Composable
+internal fun editorStripAlerts(ctrl: EditorController, sheet: Boolean): List<StripAlert> {
     val fast = ctrl.session.settings.fast && !ctrl.session.subtitlesOnly
     val selfie = ctrl.session.settings.selfie && !ctrl.session.subtitlesOnly
     val warned = ctrl.maskWarned
@@ -146,7 +152,7 @@ internal fun EditorAlertStrip(ctrl: EditorController, modifier: Modifier = Modif
         if (selfie) add(StripAlert(Tags.SELFIE_NOTICE, t("סלפי: פנים רחוקות עלולות לא להיטשטש")))
         if (sheet) addAll(sheetAlerts(ctrl))
     }
-    AlertStrip(alerts, modifier.testTag(Tags.DETECTION_NOTICES))
+    return alerts
 }
 
 /** The plain messages the editor says (a failed sound step, the people background's export block): gates, so they come before the reminders and the progress. */

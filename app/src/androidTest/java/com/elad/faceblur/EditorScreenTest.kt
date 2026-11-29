@@ -963,6 +963,65 @@ class EditorScreenTest {
         }
     }
 
+    /**
+     * A privacy alert that arrives while the strip is scrolled to its end (the mask warning comes in at the top): the strip goes back to its
+     * start, so the new first headline is in view and the strip rests at 0.
+     */
+    @Test
+    fun sheetStripGoesBackToItsStartWhenAnAlertComesIn() {
+        val d = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
+        val people = "הרקע של האנשים עדיין לא מוכן: קודם מזהים את האנשים בלשונית הרקע, או מכבים את הרקע."
+        val notice = com.elad.faceblur.ui.StripAlert("alert.notice", people)
+        val fast = com.elad.faceblur.ui.StripAlert("alert.fast", "זיהוי מהיר: בקהל כדאי לבדוק")
+        val selfie = com.elad.faceblur.ui.StripAlert("alert.selfie", "סלפי: פנים רחוקות עלולות לא להיטשטש")
+        val mask = com.elad.faceblur.ui.StripAlert("alert.mask", "ייתכן שמילה מצופצפת תופיע בכתוביות", severe = true)
+        var alerts by mutableStateOf(listOf(notice, fast, selfie))
+        val state = com.elad.faceblur.ui.SheetState(com.elad.faceblur.ui.SheetSnap.FULL)
+        rule.setContent {
+            EditorTheme {
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides LayoutDirection.Rtl,
+                    androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d, 2f),
+                ) {
+                    // 360 x 640 with the keyboard up (about 48 dp of system bars out, 300 dp of keyboard): the strip is at its cap at font 2.0.
+                    Box(Modifier.size(360.dp, (640 - 48 - 300).dp).testTag("room")) {
+                        com.elad.faceblur.ui.PhoneSheetLayout(
+                            state = state, keyboard = true,
+                            topBar = { Box(Modifier.fillMaxWidth().height(56.dp)) },
+                            video = { m -> Box(m.background(androidx.compose.ui.graphics.Color.Black)) },
+                            transport = { Box(Modifier.fillMaxWidth().height(48.dp)) },
+                            timeline = { _, _ -> Box(Modifier.fillMaxSize()) },
+                            alert = { com.elad.faceblur.ui.AlertStrip(alerts) },
+                            alertIds = alerts.map { it.tag },
+                            groups = { Box(Modifier.fillMaxSize()) },
+                            body = { Box(Modifier.fillMaxSize()) },
+                        )
+                    }
+                }
+            }
+        }
+        fun scrollRange(n: androidx.compose.ui.semantics.SemanticsNode): androidx.compose.ui.semantics.ScrollAxisRange? =
+            (if (androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange in n.config) n.config[androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange] else null) ?: n.children.firstNotNullOfOrNull { scrollRange(it) }
+        fun range() = scrollRange(rule.onNodeWithTag("sheet.alert", useUnmergedTree = true).fetchSemanticsNode())
+        rule.waitForIdle()
+        val before = range() ?: throw AssertionError("the strip has no vertical scroll range")
+        if (before.maxValue() <= 0f) fail("the strip has nothing to scroll (max ${before.maxValue()}): it is not at its cap")
+        // Scrolled to its end.
+        repeat(4) { rule.onNodeWithTag("sheet.alert").performTouchInput { swipeUp() }; rule.waitForIdle() }
+        if (range()!!.value() <= 0f) fail("the strip did not scroll")
+        // The mask warning comes in at the top.
+        rule.runOnIdle { alerts = listOf(mask) + alerts }
+        rule.waitForIdle()
+        Thread.sleep(500)
+        val after = range() ?: throw AssertionError("the strip has no vertical scroll range after the new alert")
+        if (after.value() != 0f) fail("the strip rests at ${after.value()} after a new alert, not at 0")
+        val strip = rule.onNodeWithTag("sheet.alert", useUnmergedTree = true).fetchSemanticsNode()
+        val first = rule.onNodeWithTag("alert.mask.headline", useUnmergedTree = true).fetchSemanticsNode()
+        if (first.positionInRoot.y < strip.positionInRoot.y - 1f || first.positionInRoot.y + first.size.height > strip.positionInRoot.y + strip.size.height + 1f) {
+            fail("the new first headline is not in view in the strip")
+        }
+    }
+
     private fun <T> android.app.Instrumentation.onMain(block: () -> T): T {
         var r: Any? = null
         runOnMainSync { r = block() }

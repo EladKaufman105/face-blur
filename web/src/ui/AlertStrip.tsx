@@ -23,6 +23,8 @@ export function AlertStrip({ items, innerRef, kb = false }: { items: AlertItem[]
   const ids = items.map((a) => a.id).join()
   // An alert that went away leaves nothing open.
   useEffect(() => { if (open !== null && !items.some((a) => a.id === open)) setOpen(null) }, [ids])
+  // The set or the order of the alerts changed (a privacy alert comes in at the top): the strip goes back to its start, so the first headline is never out of view.
+  useEffect(() => { if (innerRef.current) innerRef.current.scrollTop = 0 }, [ids])
   // The keyboard comes up: an opened text closes (the headlines stay).
   useEffect(() => { if (kb) setOpen(null) }, [kb])
   return (
