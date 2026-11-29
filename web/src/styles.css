@@ -995,6 +995,7 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
   .editor.narrow:has(.side > .sound-error, .side > .tpl-run, .side > .lost-bleeps, .side > .mask-warn) { --slot-h: clamp(110px, calc(100dvh - 430px), 300px); }
   .editor.narrow .side > .sound-error p, .editor.narrow .side > .lost-bleeps p, .editor.narrow .side > .mask-warn p { font-size: 12px; line-height: 1.25; }
   .editor.narrow .side > .card { padding: 4px 8px; gap: 3px; }
+  .editor.narrow:has(.side > .sound-error, .side > .tpl-run, .side > .lost-bleeps, .side > .mask-warn) .side > .panel { min-height: 76px; }
   .panel .subtabs .chip { min-height: 40px; }
   .panel-body { padding-block: 4px 6px; }
   /* With a blur's bar under the video, the panel gives up more: it must not reach the bar. */

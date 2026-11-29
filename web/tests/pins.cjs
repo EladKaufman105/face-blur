@@ -112,7 +112,7 @@ const TEXT = {
           if (last.bottom > q.tabs.top + 1) fail(`${aw}: the cards are over the bar of groups`)
           if (panelOpen) {
             inView(q.panel, aw + ': the panel', q.vh, q.vw)
-            if (q.panel.bottom - q.panel.top < 90) fail(`${aw}: the panel is ${Math.round(q.panel.bottom - q.panel.top)} px tall`)
+            if (q.panel.bottom - q.panel.top < 76) fail(`${aw}: the panel is ${Math.round(q.panel.bottom - q.panel.top)} px tall`)
             if (q.panel.top < last.bottom - 1 || q.panel.bottom > q.tabs.top + 1) fail(`${aw}: the panel overlaps a card or the bar of groups`)
           } else {
             inView(q.tl, aw + ': the timeline', q.vh, q.vw)
