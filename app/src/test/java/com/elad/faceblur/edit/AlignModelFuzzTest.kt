@@ -57,7 +57,7 @@ class AlignModelFuzzTest {
         val out = ArrayList<String>()
         val all = pool + hpool
         for (p0 in tok.lowercase().split('-', '־')) {
-            val n = p0.filter { it.isLetter() }.removeSuffix("s")
+            val n = p0.filter { it.isLetter() }.let { l -> if (l in all) l else l.removeSuffix("s") }
             if (n in said) continue
             var o = originsOf(n, all)
             // A Hebrew word with one or two prefix letters before a word of the pool (when it is no word of the pool as it is): both readings.
@@ -117,7 +117,7 @@ class AlignModelFuzzTest {
                             // A bleeped (or any) Hebrew word with prefix letters, exact or respelled, added or typed over a word of the subtitle.
                             "prefix", "prefixOver" -> {
                                 val w = if (bl.isNotEmpty() && rnd() < 0.7) pick(bl) else other()
-                                val typed = if (rnd() < 0.25) prefixed("\"" + (if (rnd() < 0.3) w else respell(w, "near")) + "\"")  // a prefix, then the name in quotes
+                                val typed = if (rnd() < 0.25) run { val q = pick(listOf("\"\"", "''", "׳׳", "“”", "‘’", "״״", "„“", "«»", "()")); prefixed(q.substring(0, 1) + (if (rnd() < 0.3) w else respell(w, "near")) + q.substring(1)) }  // a prefix, then the name in quotes or brackets
                                     else prefixed(if (rnd() < 0.5) w else respell(w, pick(listOf("near", "far", "poss"))))
                                 if (tk.isNotEmpty() && rnd() < 0.5) tk[ri(tk.size)] = typed else tk.add(ri(tk.size + 1), typed)
                             }
@@ -147,7 +147,7 @@ class AlignModelFuzzTest {
                     // The other reading is a word said unbleeped, exactly, after the prefix letters ("כששרון": כש and שרון, or כ, ש and רון), or the token has quotes inside.
                     val twoReadings = origins(tok).any { x -> x !in bTexts && x in heard && letters.endsWith(x) && letters.length > x.length && letters.dropLast(x.length).all { it in PFX } }
                     // A token with quotes inside, the one right after the prefix letters aside, ("ומשל"רון",'s") is junk the text cannot be told from.
-                    val quotesInside = tok.trim { !it.isLetter() }.replace(Regex("^([$PFX]{1,4})[\"״“”](?=[א-ת])"), "$1").any { it in "\"״“”" }
+                    val quotesInside = tok.trim { !it.isLetter() }.replace(Regex("^([$PFX]{1,4})[\"״“”'׳‘’„«»(](?=[א-ת])"), "$1").any { it in "\"״“”" }
                     val isHeard = o in heard || twoReadings || quotesInside
                     val form = if (tok.contains('-') || tok.contains('־')) "hyph" else { val n = tok.lowercase().filter { it.isLetter() }; if (n == o) "exact" else if (n.length > 2 && n[1] == 'h') "far" else if (n == o + "s") "poss" else "near" }
                     val kind = (if (e.id in warned) "own-warn" else if (warned.isNotEmpty()) "other-warn" else "NO-WARN") + (if (isHeard) "(heard)" else "") + "/" + form

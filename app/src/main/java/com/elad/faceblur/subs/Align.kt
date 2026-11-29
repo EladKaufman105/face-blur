@@ -76,7 +76,7 @@ object Align {
         return sb.toString().lowercase(java.util.Locale.ROOT).replace(PREFIX_QUOTE, "$1")
     }
 
-    private val PREFIX_QUOTE = Regex("^([ובכלמשה]{1,4})[\"\u05F4\u201C\u201D](?=[\u05D0-\u05EA])")
+    private val PREFIX_QUOTE = Regex("^([ובכלמשה]{1,4})[\"\u05F4\u201C\u201D'\u05F3\u2018\u2019\u201E\u00AB\u00BB(](?=[\u05D0-\u05EA])")
 
     private const val HEBREW_PREFIX = "ובכלמשה"
 
@@ -173,7 +173,7 @@ object Align {
         val wf = longForms(w)
         if (formsLookLike(longForms(p), wf)) return true
         val q = p.replace(POSSESSIVE, "")
-        return q != p && formsLookLike(longForms(q), wf)
+        return q != p && (q == w || formsLookLike(longForms(q), wf))
     }
 
     /** [forms], without the prefix-less ones under 3 letters (a two-letter rest is any word: "בי" of "אבי"). */

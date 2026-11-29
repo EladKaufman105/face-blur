@@ -56,7 +56,7 @@ const NAMES = {
   en: ['Dani', 'Ronen', 'Yossi', 'Kfir', 'Gaza', 'Shira', 'Avi', 'Maya', 'Tal', 'Noa', 'Omer', 'Golani'],
   he: ['דני', 'יוסי', 'אבי', 'שירה', 'מאיה', 'טל', 'נועה', 'עומר', 'רונן', 'כפיר', 'דן', 'גל'],
 }
-// [hand-made cue, far orphan] limits in percent, by language and length of the recording (measured: en 10.2/2.3, 2.6/1.1; he 11.0/3.5, 0.8/0.3; a short recording has few heard words).
+// [hand-made cue, far orphan] limits in percent, by language and length of the recording (measured: en 10.2/2.3, 2.6/1.1; he 11.0/3.5, 0.8/0.4; a short recording has few heard words).
 const BUDGET = { en: { 40: [12, 4], 200: [3.5, 2] }, he: { 40: [12, 5], 200: [1.5, 1] } }
 const M = 4000
 for (const lang of ['en', 'he']) for (const n of [40, 200]) {

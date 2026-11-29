@@ -342,7 +342,7 @@ const normWordOf = (w: string) =>
     .replace(/[֑-ׇֽֿׁׂًׅׄ-ٰٟـ]/g, '')
     .replace(/^[^\p{L}\p{N}\p{M}]+|[^\p{L}\p{N}\p{M}]+$/gu, '')
     // A quote after the prefix letters of a Hebrew word ("ל\"רוני\"") is part of how it was typed, not of the word ("צה\"ל" stays).
-    .replace(/^([ובכלמשה]{1,4})["״“”](?=[א-ת])/, '$1')
+    .replace(/^([ובכלמשה]{1,4})["״“”'׳‘’„«»(](?=[א-ת])/, '$1')
     .toLowerCase()
 /** What [normWord] worked out before (the same words are compared again and again). */
 const normMemo = new Map<string, string>()
@@ -434,7 +434,7 @@ const partLooksLike = (p: string, w: string) => {
   const wf = longForms(w)
   if (formsLookLike(longForms(p), wf)) return true
   const q = p.replace(/['\u2019]s$/, '')
-  return q !== p && formsLookLike(longForms(q), wf)
+  return q !== p && (q === w || formsLookLike(longForms(q), wf))
 }
 /** [forms], without the prefix-less ones under 3 letters (a two-letter rest is any word: "בי" of "אבי"). */
 const longForms = (norm: string) => { const fs = forms(norm); if (norm.length > 4 && /^[֐-׿]/.test(norm) && [0, 1, 2].every((i) => HEBREW_PREFIX.includes(norm[i]))) { fs.push(norm.slice(3)); if (norm.length > 6 && HEBREW_PREFIX.includes(norm[3])) fs.push(norm.slice(4)) } return fs.length === 1 ? fs : fs.filter((f, i) => i === 0 || f.length >= 3) }
