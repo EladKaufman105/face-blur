@@ -1591,7 +1591,7 @@ class EditorController(
         val id = selectedCueId ?: return
         val r = model.splitCueAtTime(id, nowMs)
         if (r < 0) {
-            notice = t("אפשר לפצל רק כתובית עם יותר ממילה אחת")
+            notice = t("אי אפשר לפצל כאן: הכתובית קצרה מדי, יש בה מילה אחת, או שמילה מוסתרת לא תישאר מוסתרת")
             return
         }
         sync()
@@ -1600,12 +1600,12 @@ class EditorController(
 
     /** Splits so spoken word [k] starts a new subtitle. */
     fun splitCueAtWord(id: Int, k: Int) {
-        if (model.splitCueAtWord(id, k) >= 0) sync()
+        if (model.splitCueAtWord(id, k) >= 0) sync() else notice = t("אי אפשר לפצל כאן: הכתובית קצרה מדי, יש בה מילה אחת, או שמילה מוסתרת לא תישאר מוסתרת")
     }
 
     /** Splits at the cursor in the spoken text (-1: in the middle). */
     fun splitCueAtCaret(id: Int, offset: Int) {
-        if (model.splitCueAtChar(id, offset) >= 0) sync() else notice = t("אפשר לפצל רק כתובית עם יותר ממילה אחת")
+        if (model.splitCueAtChar(id, offset) >= 0) sync() else notice = t("אי אפשר לפצל כאן: הכתובית קצרה מדי, יש בה מילה אחת, או שמילה מוסתרת לא תישאר מוסתרת")
     }
 
     /** Find and replace in every subtitle; returns how many were replaced. */

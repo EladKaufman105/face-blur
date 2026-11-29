@@ -273,7 +273,7 @@ internal val English: Map<String, String> = mapOf(
     // Effects, fonts, split / merge
     "אות אחר אות" to "Letter by letter",
     "אין כאן מקום לכתובית חדשה. אפשר לפצל כתובית קיימת." to "No room for a new subtitle here. You can split an existing one.",
-    "אפשר לפצל רק כתובית עם יותר ממילה אחת" to "Only a subtitle with more than one word can be split",
+    "אי אפשר לפצל כאן: הכתובית קצרה מדי, יש בה מילה אחת, או שמילה מוסתרת לא תישאר מוסתרת" to "Can't split here: the subtitle is too short, has one word, or a hidden word would show",
     "גופנים מובנים" to "Built-in fonts",
     "גליץ'" to "Glitch",
     "הגופן נוסף, אבל אין בו אותיות עבריות: טקסט בעברית יוצג בגופן אחר." to "Font added, but it has no Hebrew letters: Hebrew text will use another font.",
@@ -837,7 +837,6 @@ internal val English: Map<String, String> = mapOf(
     "לשמור SRT שאולי חושף מילה מצופצפת?" to "Save an SRT that may show a bleeped word?",
     "בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות גם בקובץ ה-SRT. בדוק אותה לפני ששומרים. אל תפרסם את הקובץ." to "In 1 subtitle a word that may be the bleeped word is shown, so it may be visible in the SRT file too. Check it before saving. Do not publish the file.",
     "ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות גם בקובץ ה-SRT. בדוק אותן לפני ששומרים. אל תפרסם את הקובץ." to "In %d subtitles a word that may be the bleeped word is shown, so it may be visible in the SRT file too. Check them before saving. Do not publish the file.",
-    "%s: מוסתרת בכתובית בלבד, לא מצופצפת בקול" to "%s: hidden in the subtitle only, not bleeped in the sound",
     "קובץ ה-SRT יכלול את המילים המצופצפות כפי שהן. אל תפרסם אותו." to "The SRT will have the bleeped words as they are. Don't publish it.",
     "קובצי ה-SRT נשמרו" to "SRT files saved",
     "ה-SRT לא נשמר" to "The SRT wasn't saved",

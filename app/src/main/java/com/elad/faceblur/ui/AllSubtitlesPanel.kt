@@ -267,28 +267,22 @@ private fun CueRow(ctrl: EditorController, c: Cue, current: Boolean, translated:
 fun BleepWords(ctrl: EditorController, c: Cue, rtl: Boolean, modifier: Modifier = Modifier) {
     val words = Subtitles.words(c.srcText)
     val bleeped = ctrl.model.soundBleepedWords(c)
-    val textOnly = ctrl.model.textHiddenWords(c)
     CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
         FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             words.forEachIndexed { i, w ->
                 val on = i in bleeped
-                // Hidden in the subtitle only (by the text of a bleeped word), not bleeped in the sound: outlined in red and italic; a
-                // tap bleeps this word in the sound.
-                val hiddenOnly = !on && i in textOnly
                 Surface(
                     onClick = { ctrl.toggleBleep(c.id, i) },
                     shape = RoundedCornerShape(8.dp),
                     color = if (on) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.surfaceContainerHigh,
                     contentColor = if (on) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onSurface,
-                    border = if (hiddenOnly) androidx.compose.foundation.BorderStroke(1.5.dp, MaterialTheme.colorScheme.error) else null,
-                    modifier = if (hiddenOnly) Modifier.semantics { contentDescription = t("%s: מוסתרת בכתובית בלבד, לא מצופצפת בקול").format(w) } else Modifier,
                 ) {
                     Row(Modifier.padding(horizontal = 9.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (on) {
                             Icon(AppIcons.Mute, null, Modifier.size(14.dp))
                             Spacer(Modifier.width(3.dp))
                         }
-                        Text(w, style = MaterialTheme.typography.bodyMedium, fontStyle = if (hiddenOnly) androidx.compose.ui.text.font.FontStyle.Italic else null)
+                        Text(w, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
