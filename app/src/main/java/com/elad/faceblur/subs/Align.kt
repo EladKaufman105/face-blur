@@ -168,13 +168,18 @@ object Align {
         return false
     }
 
-    /** Whether the normalized token or part [n] is a word heard as is: itself, without a Hebrew prefix, or without a possessive "'s". */
-    private fun isHeard(n: String, heard: Set<String>): Boolean {
+    /**
+     * Whether the normalized token or part [n] is a word heard as is: itself, without a Hebrew prefix, or without a possessive "'s". A text
+     * that is a bleeped one, or has a prefix-less form that is ([keys]), is heard only as it is: another prefix-less form of it may be a word heard, while it is the bleeped one.
+     */
+    private fun isHeard(n: String, heard: Set<String>, keys: Set<String>): Boolean {
         if (heard.isEmpty()) return false
-        if (forms(n).any { it in heard }) return true
         val q = n.replace(POSSESSIVE, "")
-        return q != n && forms(q).any { it in heard }
+        return heardAs(n, heard, keys) || (q != n && heardAs(q, heard, keys))
     }
+
+    private fun heardAs(x: String, heard: Set<String>, keys: Set<String>): Boolean =
+        x in heard || forms(x).let { fs -> fs.none { it in keys } && fs.any { it in heard } }
 
     private fun partLooksLike0(p: String, w: String): Boolean {
         if (near(p, w)) return true
@@ -394,14 +399,14 @@ object Align {
             tokens.forEachIndexed { p, x -> if ((al == null || al.tok[p] < 0 || al.tok[p] in al.weak) && hit(x.t, keys)) masked += p }
             // A token that goes with none of the subtitle's words and looks like one of them, but is not hidden: that word, deleted and typed again with another spelling.
             val fn = far.map { normWord(words[it].text) }.filter { it.isNotEmpty() }
-            tokens.forEachIndexed { p, x -> if (p !in masked && (al == null || al.tok[p] < 0 || al.tok[p] in al.weak) && !isHeard(normWord(x.t), heard) && fn.any { w -> looksLike(x.t, w) }) warn = true }
+            tokens.forEachIndexed { p, x -> if (p !in masked && (al == null || al.tok[p] < 0 || al.tok[p] in al.weak) && !isHeard(normWord(x.t), heard, allKeys) && fn.any { w -> looksLike(x.t, w) }) warn = true }
         }
         if (any.isNotEmpty()) {
             // Every token that says a bleeped word is hidden; one that only looks like one of them warns.
             val keys = any.map { keyOf(words[it].text) }.toSet()
             tokens.forEachIndexed { p, x -> if (hit(x.t, keys)) masked += p }
             val bn = any.map { normWord(words[it].text) }.filter { it.isNotEmpty() }
-            tokens.forEachIndexed { p, x -> if (p !in masked && !isHeard(normWord(x.t), heard) && bn.any { w -> looksLike(x.t, w) }) warn = true }
+            tokens.forEachIndexed { p, x -> if (p !in masked && !isHeard(normWord(x.t), heard, allKeys) && bn.any { w -> looksLike(x.t, w) }) warn = true }
         }
         if (orph.isNotEmpty()) {
             val keys = orph.map { keyOf(words[it].text) }.toSet()
@@ -417,7 +422,7 @@ object Align {
                 val own = if (al != null && al.tok[p] >= 0 && al.tok[p] !in al.weak && wi[al.tok[p]] !in bleeped) words.getOrNull(wi[al.tok[p]])?.let { keyOf(it.text) } else null
                 if (own == null) {
                     if (hitN(ns[p], x.t, allKeys)) masked += p
-                    else if (!isHeard(ns[p], heard) && allNorm.any { w -> looksLikeN(ns[p], w) }) warn = true
+                    else if (!isHeard(ns[p], heard, allKeys) && allNorm.any { w -> looksLikeN(ns[p], w) }) warn = true
                 } else {
                     // A token that is joined (hyphen, maqaf) holds, besides its own word, a part of another: that part is judged the same way.
                     for (part in parts(ns[p])) {
@@ -425,7 +430,7 @@ object Align {
                         val fs = forms(part)
                         if (part == own) continue
                         if (fs.any { it in allKeys }) masked += p
-                        else if (!isHeard(part, heard) && allNorm.any { w -> partLooksLike(part, w) }) warn = true
+                        else if (!isHeard(part, heard, allKeys) && allNorm.any { w -> partLooksLike(part, w) }) warn = true
                     }
                 }
             }

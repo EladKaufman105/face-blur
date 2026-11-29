@@ -429,13 +429,16 @@ const partLooksLike = (p: string, w: string) => {
   return q !== p && formsLookLike(forms(q), wf)
 }
 const formsLookLike = (ps: string[], ws: string[]) => ps.some((a) => ws.some((b) => partLooksLike0(a, b)))
-/** Whether the normalized token or part [n] is a word heard as is: itself, without a Hebrew prefix, or without a possessive "'s". */
-const isHeard = (n: string, heard: Set<string>) => {
+/**
+ * Whether the normalized token or part [n] is a word heard as is: itself, without a Hebrew prefix, or without a possessive "'s". A text
+ * that is a bleeped one, or has a prefix-less form that is ([keys]), is heard only as it is: another prefix-less form of it may be a word heard, while it is the bleeped one.
+ */
+const isHeard = (n: string, heard: Set<string>, keys: Set<string>) => {
   if (heard.size === 0) return false
-  if (forms(n).some((f) => heard.has(f))) return true
   const q = n.replace(/['\u2019]s$/, '')
-  return q !== n && forms(q).some((f) => heard.has(f))
+  return heardAs(n, heard, keys) || (q !== n && heardAs(q, heard, keys))
 }
+const heardAs = (x: string, heard: Set<string>, keys: Set<string>) => heard.has(x) || (!forms(x).some((f) => keys.has(f)) && forms(x).some((f) => heard.has(f)))
 const partLooksLike0 = (p: string, w: string) => {
   if (near(p, w)) return true
   if (p.length < 2 || w.length < 2) return false
@@ -639,7 +642,7 @@ function analyseNow(cue: Cue, words: Word[], bleeped: Set<number>, orphans: numb
   if (mine.length === 0 && orph.length === 0 && far.length === 0 && any.length === 0 && !typed) return { tokens, masked, warn: false }
   // The texts said in the recording, not bleeped and not cut out: a token that is one of them is a word heard as is, not a respelling to warn for.
   const heardSet = sd ? sd.heard : new Set<string>()
-  const heard = (t: string) => isHeard(normWord(t), heardSet)
+  const heard = (t: string) => isHeard(normWord(t), heardSet, allKeys)
   let warn = false
   if (mine.length > 0) {
     const al = alignCue(tokens.map((x) => x.t), wi, words)
@@ -715,7 +718,7 @@ function analyseNow(cue: Cue, words: Word[], bleeped: Set<number>, orphans: numb
       const own = al && al.tok[p] >= 0 && !al.weak.has(al.tok[p]) && !bleeped.has(wi[al.tok[p]]) && words[wi[al.tok[p]]] ? keyOf(words[wi[al.tok[p]]].text) : null
       if (own === null) {
         if (hitN(ns[p], x.t, allKeys)) masked.add(p)
-        else if (!isHeard(ns[p], heardSet) && allNorm.some((w) => looksLikeN(ns[p], w))) warn = true
+        else if (!isHeard(ns[p], heardSet, allKeys) && allNorm.some((w) => looksLikeN(ns[p], w))) warn = true
       } else {
         // A token that is joined (hyphen, maqaf) holds, besides its own word, a part of another: that part is judged the same way.
         for (const part of ns[p].split(/[-־]+/).map(normWord)) {
@@ -723,7 +726,7 @@ function analyseNow(cue: Cue, words: Word[], bleeped: Set<number>, orphans: numb
           const fs = forms(part)
           if (part === own) continue
           if (fs.some((f) => allKeys.has(f))) masked.add(p)
-          else if (!isHeard(part, heardSet) && allNorm.some((w) => partLooksLike(part, w))) warn = true
+          else if (!isHeard(part, heardSet, allKeys) && allNorm.some((w) => partLooksLike(part, w))) warn = true
         }
       }
     })

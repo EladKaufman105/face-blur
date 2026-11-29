@@ -9,7 +9,7 @@ import org.junit.Test
  * subtitles with bleeped words, in a small pool of words (many equal ones) and a large one: a token that is a bleeped word (or a
  * respelling of one, or has one joined to it) never shows in what the export writes while no subtitle warns, and never in a subtitle that
  * does not warn while another one does (the export asks first, and its alert must point to the subtitle that shows it). A word said
- * unbleeped as well ("heard") is exempt.
+ * unbleeped as well ("heard") is exempt. A third kind of run uses Hebrew names, with the prefix letters ו ה ב כ ל מ ש (one or two) before a bleeped word, exact or respelled.
  * Complements the pure fuzz (AlignFuzzTest, the web's cutfuzz.cjs).
  */
 class AlignModelFuzzTest {
@@ -34,25 +34,40 @@ class AlignModelFuzzTest {
         }
         out.toList()
     }
+    /** Hebrew names, some one the other with a prefix letter ("שרון", "רון"): the Hebrew prefix generators (ו ה ב כ ל מ ש, one or two letters) work on these. */
+    val hpool = listOf("שרון", "רון", "דני", "טלי", "טל", "מיכל", "בני", "לילך", "כרמל", "הדר", "ורד", "נועם", "גלעד", "הילה")
+    val PFX = "ובכלמשה"
+    private fun originsOf(n: String, all: List<String>): List<String> {
+        val out = ArrayList<String>()
+        if (n in all) out += n
+        if (n.endsWith("y") && n.dropLast(1) in all) out += n.dropLast(1)
+        if (n.length > 2 && n[1] == 'h' && (n[0] + n.substring(2)) in all) out += n[0] + n.substring(2)
+        return out
+    }
     fun origins(tok: String): List<String> {
         val out = ArrayList<String>()
+        val all = pool + hpool
         for (p0 in tok.lowercase().split('-', '־')) {
             val n = p0.filter { it.isLetter() }.removeSuffix("s")
-            if (n in pool) out += n
-            if (n.endsWith("y") && n.dropLast(1) in pool) out += n.dropLast(1)
-            if (n.length > 2 && n[1] == 'h' && (n[0] + n.substring(2)) in pool) out += n[0] + n.substring(2)
+            var o = originsOf(n, all)
+            // A Hebrew word with one or two prefix letters before a word of the pool (when it is no word of the pool as it is).
+            if (o.isEmpty() && n.length > 2 && n[0].code in 0x5D0..0x5EA && n[0] in PFX) o = originsOf(n.substring(1), all)
+            if (o.isEmpty() && n.length > 3 && n[0].code in 0x5D0..0x5EA && n[0] in PFX && n[1] in PFX) o = originsOf(n.substring(2), all)
+            out += o
         }
         return out
     }
+    /** A word with one or two Hebrew prefix letters before it. */
+    fun prefixed(w: String): String = (if (rnd() < 0.5) "" + PFX[ri(PFX.length)] else "" + PFX[ri(PFX.length)] + PFX[ri(PFX.length)]) + w
     fun respell(t: String, kind: String) = when (kind) {
         "near" -> t + "y"; "far" -> t.substring(0, 1) + "h" + t.substring(1); "case" -> t.uppercase(); "quote" -> "\"$t\","; "poss" -> "$t's"; else -> "$t,"
     }
-    private fun run(runs: Int, seeds: List<Long>, poolSize: Int): Pair<Map<String, Int>, String> {
+    private fun run(runs: Int, seeds: List<Long>, poolSize: Int, source: List<String> = pool): Pair<Map<String, Int>, String> {
         val stats = HashMap<String, Int>(); var shown = 0; val report = ArrayList<String>()
         for (sd in seeds) { seed = sd
         for (it in 0 until runs) {
             val m = model(); val log = ArrayList<String>(); var t = 0L
-            val P = pool.take(poolSize)
+            val P = source.take(poolSize); val heb = source === hpool
             val sentences = (0 until 1 + ri(4)).map {
                 val n = 2 + ri(4); val ws = (0 until n).map { pick(P) }
                 val gap = if (rnd() < 0.5) 0L else 300L
@@ -73,7 +88,7 @@ class AlignModelFuzzTest {
                         val tk = Subtitles.words(c.srcText).toMutableList()
                         val other = { Subtitles.words(pick(m.cues.toList()).srcText).let { if (it.isEmpty()) "zz" else pick(it) } }
                         val bl = m.bleepedSet().map { m.words[it].text }
-                        when (pick(listOf("ins", "del", "resp", "swap", "move", "copy", "copyResp", "copyBleeped", "hyph", "displace"))) {
+                        when (pick(listOf("ins", "del", "resp", "swap", "move", "copy", "copyResp", "copyBleeped", "hyph", "displace") + (if (heb) listOf("prefix", "prefix", "prefixOver", "prefixOver") else emptyList()))) {
                             "ins" -> tk.add(ri(tk.size + 1), "zq${zq++}")
                             "del" -> if (tk.size > 1) tk.removeAt(ri(tk.size))
                             "resp" -> if (tk.isNotEmpty()) { val i = ri(tk.size); tk[i] = respell(tk[i], pick(listOf("near", "far", "case", "quote", "punct", "poss"))) }
@@ -84,6 +99,12 @@ class AlignModelFuzzTest {
                             "copyBleeped" -> if (bl.isNotEmpty()) { val w = pick(bl); tk.add(ri(tk.size + 1), if (rnd() < 0.5) w else respell(w, pick(listOf("near", "far", "case", "poss")))) }
                             "hyph" -> if (tk.isNotEmpty()) { val i = ri(tk.size); val w = if (bl.isNotEmpty() && rnd() < 0.6) pick(bl) else other(); tk[i] = if (rnd() < 0.5) tk[i] + "-" + w else w + "-" + tk[i] }
                             "displace" -> if (tk.isNotEmpty()) tk[ri(tk.size)] = "he"
+                            // A bleeped (or any) Hebrew word with prefix letters, exact or respelled, added or typed over a word of the subtitle.
+                            "prefix", "prefixOver" -> {
+                                val w = if (bl.isNotEmpty() && rnd() < 0.7) pick(bl) else other()
+                                val typed = prefixed(if (rnd() < 0.5) w else respell(w, pick(listOf("near", "far", "poss"))))
+                                if (tk.isNotEmpty() && rnd() < 0.5) tk[ri(tk.size)] = typed else tk.add(ri(tk.size + 1), typed)
+                            }
                         }
                         m.editCueTexts(c.id, tk.joinToString(" "), ""); log += "edit ${c.id} -> ${tk.joinToString(" ")}"
                     }
@@ -94,7 +115,7 @@ class AlignModelFuzzTest {
                     "replace" -> { val tk = Subtitles.words(c.srcText); if (tk.isNotEmpty()) { val f = pick(tk).lowercase().filter { it.isLetter() }; if (f.length > 1) { val r = respell(f, pick(listOf("near", "far"))); m.replaceAll(f, r); log += "replaceAll $f -> $r" } } }
                     "undo" -> { m.undo(); log += "undo" }
                     "delAdd" -> { val a = c.startMs; val b = c.endMs; m.deleteCue(c.id); val id = m.addCue(a, t); m.beginGesture(); m.setCueEdge(id, false, b); val typed = if (rnd() < 0.5) c.srcText else Subtitles.words(c.srcText).joinToString(" ") { if (rnd() < 0.3) respell(it, "near") else it }; m.editCueTexts(id, typed, ""); log += "delete ${c.id}, add $id text=$typed" }
-                    "hand" -> { val bl = m.bleepedSet().map { m.words[it].text }; val a = t + 500 + ri(2000).toLong(); val id = m.addCue(a, a + 800); val w = if (bl.isNotEmpty() && rnd() < 0.5) pick(bl) else pick(pool); val typed = listOf(pick(pool), if (rnd() < 0.5) w else respell(w, pick(listOf("near", "far", "case", "poss")))).joinToString(" "); m.editCueTexts(id, typed, ""); log += "hand $id '$typed'" }
+                    "hand" -> { val bl = m.bleepedSet().map { m.words[it].text }; val a = t + 500 + ri(2000).toLong(); val id = m.addCue(a, a + 800); val w = if (bl.isNotEmpty() && rnd() < 0.5) pick(bl) else pick(source); val typed = listOf(pick(source), if (rnd() < 0.5) w else if (heb && rnd() < 0.6) prefixed(respell(w, pick(listOf("near", "far", "poss", "none")))) else respell(w, pick(listOf("near", "far", "case", "poss")))).joinToString(" "); m.editCueTexts(id, typed, ""); log += "hand $id '$typed'" }
                 }
             }
             val bleeped = m.bleepedSet()
@@ -126,6 +147,12 @@ class AlignModelFuzzTest {
         // Several seeds, in both pools: one lucky seed must not hide a leak.
         for (poolSize in listOf(14, 60)) {
             val (st, rep) = run(runs, seeds, poolSize)
+            for ((k, v) in st) stats[k] = (stats[k] ?: 0) + v
+            report.append(rep).append('\n')
+        }
+        // Hebrew names, with prefix letters (ו ה ב כ ל מ ש, one or two) before the bleeped word, exact or respelled.
+        for (poolSize in listOf(6, hpool.size)) {
+            val (st, rep) = run(runs, seeds, poolSize, hpool)
             for ((k, v) in st) stats[k] = (stats[k] ?: 0) + v
             report.append(rep).append('\n')
         }

@@ -3562,6 +3562,584 @@
    ],
    "masked": "phimor's said",
    "warn": true
+  },
+  {
+   "name": "a Hebrew prefix and a respelling of a bleeped name in another subtitle warns (ודניי)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "דני",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "כהן",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ודניי שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ודניי שלום",
+   "warn": true
+  },
+  {
+   "name": "a Hebrew prefix and a respelling of a bleeped name in another subtitle warns (לדאני)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "דני",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "כהן",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר לדאני שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר לדאני שלום",
+   "warn": true
+  },
+  {
+   "name": "a Hebrew prefix and a respelling of a bleeped name in another subtitle warns (שדניי)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "דני",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "כהן",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר שדניי שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר שדניי שלום",
+   "warn": true
+  },
+  {
+   "name": "a Hebrew prefix and a respelling of a bleeped name in another subtitle warns (ובדניי)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "דני",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "כהן",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ובדניי שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ובדניי שלום",
+   "warn": true
+  },
+  {
+   "name": "a Hebrew prefix and the exact bleeped name in another subtitle is hidden",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "דני",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "כהן",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ודני שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר **** שלום",
+   "warn": false
+  },
+  {
+   "name": "a Hebrew prefix and a respelling of a bleeped name in a hand-made subtitle warns",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "דני",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "כהן",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "ודניי אמר",
+    "wi": null,
+    "start": 5,
+    "end": 6
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "masked": "ודניי אמר",
+   "warn": true
+  },
+  {
+   "name": "a bleeped name respelled in place with a Hebrew prefix in its own subtitle is hidden",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "דני",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "כהן",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "ראיתי את לדאני אתמול",
+    "wi": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "start": 0,
+    "end": 2
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    4,
+    5,
+    6
+   ],
+   "masked": "ראיתי את **** אתמול",
+   "warn": false
+  },
+  {
+   "name": "a prefix before a heard word is a word heard, not a respelling of a bleeped name",
+   "words": [
+    {
+     "text": "טל",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "טלי",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "אמר",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "כהן",
+     "start": 1.5,
+     "end": 2.0
+    }
+   ],
+   "cue": {
+    "text": "אמר וטל כהן",
+    "wi": [
+     2,
+     3
+    ],
+    "start": 1,
+    "end": 2
+   },
+   "bleeped": [
+    1
+   ],
+   "others": [
+    0,
+    1
+   ],
+   "masked": "אמר וטל כהן",
+   "warn": false
+  },
+  {
+   "name": "the exact bleeped name typed over the cue's own word with one more prefix letter is hidden",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "רון",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אמר",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "שרון",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "שלום",
+     "start": 2.5,
+     "end": 3.0
+    }
+   ],
+   "cue": {
+    "text": "ראיתי את שרון",
+    "wi": [
+     0,
+     1,
+     2
+    ],
+    "start": 0,
+    "end": 1.5
+   },
+   "bleeped": [
+    4
+   ],
+   "others": [
+    3,
+    4,
+    5
+   ],
+   "masked": "ראיתי את ****",
+   "warn": false
+  },
+  {
+   "name": "a possessive of a word heard as is does not warn",
+   "words": [
+    {
+     "text": "kote",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "dani",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "muver",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "teran",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "dan",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "lipe",
+     "start": 2.5,
+     "end": 3.0
+    }
+   ],
+   "cue": {
+    "text": "dan's said",
+    "wi": null,
+    "start": 5,
+    "end": 6
+   },
+   "bleeped": [
+    1
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "masked": "dan's said",
+   "warn": false
   }
  ]
 }
