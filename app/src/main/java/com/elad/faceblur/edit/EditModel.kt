@@ -1024,8 +1024,8 @@ class EditModel(
 
     /**
      * Re-splits every sentence into subtitles of up to [n] words of the spoken language (0: whole
-     * sentences), keeping the other language alongside. One undo step. Returns how many runs were left as they were because the pieces
-     * would hide less than the run did, or warn (see [keepsMask]).
+     * sentences), keeping the other language alongside. One undo step. Returns how many runs the regrouping would have changed but
+     * left as they were, because the run warns or its pieces would hide less than it did or warn (see [keepsMask]); a run whose pieces equal it is not counted.
      */
     fun regroup(rule: SplitRule, undoable: Boolean = true): Int {
         if (cues.isEmpty()) return 0
@@ -1042,8 +1042,9 @@ class EditModel(
                 while (b < cs.size && cs[b].speaker == cs[a].speaker) b++
                 val run = cs.subList(a, b)
                 val pieces = Subtitles.split(Subtitles.merge(run), rule, g, words) { nextCueId++ }
-                // A run whose pieces would hide less than it did, or newly warn, stays as it was (the words could not tell where they went).
-                if (keepsMask(run, pieces)) out += pieces else { out += run; kept++ }
+                // A run that warns, or whose pieces would hide less than it did or warn, stays as it was (the words could not tell where they
+                // went). It is counted (for the notice) only when the regrouping would have changed it: pieces that equal the run leave nothing out.
+                if (keepsMask(run, pieces)) out += pieces else { out += run; if (differs(run, pieces)) kept++ }
                 a = b
             }
         }
@@ -1053,9 +1054,13 @@ class EditModel(
         return kept
     }
 
+    /** Whether [pieces] are not the subtitles of [run] as they are (another count, text, time or words). */
+    private fun differs(run: List<Cue>, pieces: List<Cue>): Boolean =
+        pieces.size != run.size || run.indices.any { run[it].srcText != pieces[it].srcText || run[it].startMs != pieces[it].startMs || run[it].endMs != pieces[it].endMs || run[it].wi.orEmpty() != pieces[it].wi.orEmpty() }
+
     /**
-     * Whether [after] (the same text cut or joined differently from [before], in order) hides every word [before] hid, and warns only
-     * where [before] did ([Align.keepsMask]).
+     * Whether [after] (the same text cut or joined differently from [before], in order) hides every word [before] hid and neither
+     * [before] nor [after] warns ([Align.keepsMask]): a run that warns is never regrouped.
      */
     private fun keepsMask(before: List<Cue>, after: List<Cue>): Boolean {
         val x = ctx()

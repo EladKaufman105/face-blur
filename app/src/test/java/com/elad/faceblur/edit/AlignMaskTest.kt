@@ -240,10 +240,12 @@ class AlignMaskTest {
         val m = withText(text, bleepIdx)
         edit(m, edited)
         assertTrue("the edit warns first", m.maskWarned().isNotEmpty())
+        val before = m.exportCues(true).map { it.he }
         val kept = m.regroup(SplitRule(words = 1))
         assertTrue("a warned run stays whole", kept > 0)
         assertTrue("still warned", m.maskWarned().isNotEmpty())
-        assertTrue(m.exportCues(true).joinToString(" | ") { it.he }.contains(bad) || true)
+        assertEquals("the warned run is left exactly as it was", before, m.exportCues(true).map { it.he })
+        assertTrue("the text the person typed is still there, for them to fix", m.exportCues(true).joinToString(" | ") { it.he }.contains(bad) || m.exportCues(true).joinToString(" | ") { it.he }.contains("****"))
     }
 
     @Test
@@ -257,7 +259,21 @@ class AlignMaskTest {
         val m = withText("a b SECRET c d e", 2)
         edit(m, "a b c SECRET d e")
         val kept = m.regroup(SplitRule(words = 1))
-        assertTrue(kept == 0 || m.maskWarned().isNotEmpty() || m.exportCues(true).none { it.he.contains("SECRET") })
+        // The text reordered: the pieces still hide the word, so the run is cut and nothing is counted.
+        assertEquals(0, kept)
+        assertEquals(6, m.exportCues(true).size)
+        assertTrue(m.exportCues(true).none { it.he.contains("SECRET") })
+        // A run that warns and would be cut differently is left whole and counted.
+        val w = withText("x y SECRET", 2)
+        edit(w, "x SECRT y")
+        assertTrue(w.maskWarned().isNotEmpty())
+        assertEquals(1, w.regroup(SplitRule(words = 1)))
+        assertEquals(1, w.exportCues(true).size)
+        // A run that warns whose pieces would equal it is not counted: it was not changed by being left whole.
+        val one = withText("x y SECRET", 2)
+        edit(one, "x SECRT y")
+        assertTrue(one.maskWarned().isNotEmpty())
+        assertEquals(0, one.regroup(SplitRule()))
         assertEquals(0, withText("a b c", 1).regroup(SplitRule(words = 1)))
     }
 
@@ -266,6 +282,31 @@ class AlignMaskTest {
         val m = withText("I told John hi", 2)
         assertEquals(0, m.automaticSrtLeftOut())
         edit(m, "I told hello Jon")
+        assertEquals(1, m.automaticSrtLeftOut())
+    }
+
+    private fun handMade(typed: String): EditModel {
+        val m = withText("kote labe muver", 1)
+        val id = m.addCue(3000, 4000)
+        m.editCueTexts(id, typed, "")
+        return m
+    }
+
+    @Test
+    fun aBleepedWordTypedIntoAWordlessSubtitleIsMasked() {
+        val m = handMade("labe said")
+        assertTrue(m.cue(m.cues.last().id)!!.wi.isNullOrEmpty())
+        assertEquals("**** said", m.exportCues(true).last().he)
+        assertTrue(m.maskWarned().isEmpty())
+        assertEquals("**** said", m.automaticSrtCues().last().he)
+        assertEquals(0, m.automaticSrtLeftOut())
+    }
+
+    @Test
+    fun aRespellingTypedIntoAWordlessSubtitleWarnsAndStaysOutOfTheSrt() {
+        val m = handMade("labey said")
+        assertEquals(1, m.maskWarned().size)
+        assertTrue(m.automaticSrtCues().none { it.he.contains("labey") })
         assertEquals(1, m.automaticSrtLeftOut())
     }
 }
