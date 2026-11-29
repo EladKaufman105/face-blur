@@ -480,15 +480,15 @@ class EditModel(
         tracks += st.tracks
         cues.clear()
         cues += st.cues.sortedBy { it.startMs }
-        words.clear()
-        st.words?.let { words += it }
-        // A project saved before the words were kept: each subtitle gets its words once, from its own word times (as the web's migrateCues).
-        for (c in cues) if (c.wi == null || st.words == null) ownWords(c)
         // A project saved before collapsed word times were mended (or one with words nobody mended): its words are, and a bleep
         // that covered such a word grows to the mended word. Nothing changes in a project that is mended already.
         val bl = com.elad.faceblur.subs.WordTimes.repairSaved(cues, st.bleeps)
         bleeps.clear()
         for (b in bl) if (b.size == 2 && b[1] > b[0]) bleeps[b[0]] = b[1]
+        words.clear()
+        st.words?.let { words += it }
+        // A project saved before the words were kept: each subtitle gets its words once, from its own (mended) word times (as the web's migrateCues).
+        for (c in cues) if (c.wi == null || st.words == null) ownWords(c)
         nextId = max(st.nextId, (tracks.maxOfOrNull { it.id } ?: 0) + 1)
         nextCueId = max(st.nextCueId, (cues.maxOfOrNull { max(it.id, it.group) } ?: 0) + 1)
         sfx.clear()

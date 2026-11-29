@@ -433,7 +433,7 @@ class EditorScreenTest {
         val banner = rule.onNodeWithTag(Tags.MASK_WARN_ALERT).getBoundsInRoot()
         val timeline = rule.onNodeWithTag(Tags.TIMELINE).getBoundsInRoot()
         if (banner.bottom > timeline.top) fail("the mask alert $banner is over the timeline $timeline")
-        if (banner.width < 300.dp) fail("the mask alert is not a full-width strip: $banner")
+        if ((banner.right - banner.left) < 300.dp) fail("the mask alert is not a full-width strip: $banner")
         rule.onNodeWithTag(Tags.MASK_WARN_ALERT).performClick()
         rule.waitForIdle()
         rule.onNodeWithTag(Tags.MASK_WARN_ALERT + ".text").assertIsDisplayed()
@@ -488,7 +488,7 @@ class EditorScreenTest {
         val notice = rule.onNodeWithTag(Tags.FAST_NOTICE).getBoundsInRoot()
         val timeline = rule.onNodeWithTag(Tags.TIMELINE).getBoundsInRoot()
         if (notice.bottom > timeline.top) fail("the fast notice $notice overlaps the timeline $timeline")
-        if (notice.width < 300.dp) fail("the fast notice is not a full-width strip: $notice")
+        if ((notice.right - notice.left) < 300.dp) fail("the fast notice is not a full-width strip: $notice")
 
         // The safe zone's chooser (a vertical frame, the zone on): the notice is under the video, not over the chooser.
         rule.runOnIdle { export = ExportOptions(aspect = com.elad.faceblur.edit.ExportAspect.VERTICAL); ctrl.safeZoneOn = true }
@@ -505,7 +505,7 @@ class EditorScreenTest {
     private fun assertTextNotCut(tag: String) {
         val node = rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
         val results = ArrayList<androidx.compose.ui.text.TextLayoutResult>()
-        node.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult)?.action?.invoke(results)
+        node.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(results)
         for (r in results) if (r.hasVisualOverflow || (0 until r.lineCount).any { r.isLineEllipsized(it) }) fail("$tag is cut short: ${r.layoutInput.text}")
     }
 
@@ -538,7 +538,7 @@ class EditorScreenTest {
         }
         rule.waitForIdle()
         val alert = rule.onNodeWithTag("alert").getBoundsInRoot()
-        if (alert.width < 300.dp) fail("the alert is not a full-width strip: $alert")
+        if ((alert.right - alert.left) < 300.dp) fail("the alert is not a full-width strip: $alert")
         rule.onNodeWithTag("alert").performClick()
         rule.waitForIdle()
         assertTextNotCut("alert.text")
