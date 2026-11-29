@@ -98,6 +98,8 @@ val LocalPanelTabs = staticCompositionLocalOf<PanelTabs?> { null }
  */
 @Composable
 fun PanelHeader(title: String, color: Color, onDone: () -> Unit, actions: @Composable RowScope.() -> Unit = {}) {
+    // With the keyboard up in the tool sheet the field has the room (the header comes back with the keyboard's going).
+    if (LocalSheetKeyboard.current) return
     val side = LocalSidePanel.current
     val tabs = LocalPanelTabs.current
     Row(

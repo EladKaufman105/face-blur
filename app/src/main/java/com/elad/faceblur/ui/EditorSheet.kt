@@ -96,7 +96,7 @@ internal object SheetSpec {
     const val SHORT_H = 600f
     const val MARGIN = 6f
     /** With the keyboard up, the sheet keeps this much (the handle and one field) as long as the strip and the video's minimum leave it. */
-    const val KB_SHEET_MIN = 96f
+    const val KB_SHEET_MIN = 120f
     /** The video's smallest height at the full snap, with the keyboard down. */
     fun videoMin(h: Float) = max(140f, 0.2f * h)
     /** With the keyboard up: clamp(72, 22% of what is left, 120). */
@@ -230,6 +230,9 @@ internal fun rememberSheetState(initial: SheetSnap = SheetSnap.PEEK): SheetState
 @Composable
 internal fun imeVisible(): Boolean = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
+/** True while the keyboard is up inside the tool sheet: a panel's header (its tabs and Done) is not drawn, the field has the room. */
+internal val LocalSheetKeyboard = androidx.compose.runtime.staticCompositionLocalOf { false }
+
 /** True inside the phone's tool sheet: the video shows no message of its own (the alert strip says them all). */
 internal val LocalSheetEditor = androidx.compose.runtime.staticCompositionLocalOf { false }
 
@@ -321,10 +324,13 @@ internal fun PhoneSheetLayout(
                             },
                         ),
                     ) {
-                        HandleRow(state, layout, snapNow, keyboard)
+                        // (With the keyboard up the handle row and the panel's header give way: the field takes the sheet.)
+                        if (!keyboard) HandleRow(state, layout, snapNow, keyboard)
                         if (!keyboard) Box(Modifier.fillMaxWidth().height(SheetSpec.GROUPS.dp).testTag("sheet.groups")) { groups() }
                     }
-                    if (snapNow != SheetSnap.PEEK || keyboard) Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().testTag("sheet.body")) { body() }
+                    if (snapNow != SheetSnap.PEEK || keyboard) Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().testTag("sheet.body")) {
+                        androidx.compose.runtime.CompositionLocalProvider(LocalSheetKeyboard provides keyboard) { body() }
+                    }
                 }
             }
         }

@@ -76,7 +76,7 @@ class EditorSheetMathTest {
         // 360 x 640 with a 300 dp keyboard and a 100 dp strip: about 290 dp are left; the video keeps 72 dp, the sheet is not the 120 dp floor.
         val k = keyboardLayout(290f, 100f)
         assertEquals(72f, k.videoMin, eps)
-        assertTrue(k.sheet < 120f)
+        assertTrue(k.sheet < SheetSpec.KB_SHEET_MIN)
     }
 
     @Test

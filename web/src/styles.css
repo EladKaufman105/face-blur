@@ -1245,5 +1245,7 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 /* the keyboard: the sheet is full, the groups, the size buttons and the transport are gone, the timeline is mini, the video keeps its keyboard minimum */
 .editor.tsheet.ts-kb .ts-groups, .editor.tsheet.ts-kb .transport, .editor.tsheet.ts-kb .ts-handle { display: none; }
 .editor.tsheet.ts-kb > .side > .panel { display: flex; }
+/* (With the keyboard up the field takes the sheet: the panel's header gives way, the keyboard's own button closes it.) */
+.editor.tsheet.ts-kb .panel-head { display: none; }
 /* Where the layout viewport does not shrink with the keyboard (Safari), --kb (from visualViewport) is taken off the editor's room. */
 .editor.tsheet { padding-bottom: var(--kb, 0px); }
