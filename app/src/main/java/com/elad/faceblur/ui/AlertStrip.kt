@@ -92,7 +92,7 @@ private fun AlertCard(a: StripAlert) {
                 Column(
                     Modifier
                         .layout { m, c ->
-                            val cap = if (c.hasBoundedHeight) (c.maxHeight * 0.1f).toInt().coerceAtLeast(minOf(c.maxHeight, 64.dp.roundToPx())) else c.maxHeight
+                            val cap = if (c.hasBoundedHeight) (c.maxHeight * 0.1f).toInt().coerceAtLeast(minOf(c.maxHeight, 64.dp.roundToPx())) else 4000.dp.roundToPx()
                             val p = m.measure(c.copy(maxHeight = cap))
                             layout(p.width, p.height) { p.place(0, 0) }
                         }
