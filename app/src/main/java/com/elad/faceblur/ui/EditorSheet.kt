@@ -284,7 +284,7 @@ internal fun PhoneSheetLayout(
         }
         val tlH = if (kb != null) kb.timeline else layout.timeline(dens)
         val videoMin = kb?.videoMin ?: layout.videoMin
-        val stageMaxPx = constraints.maxHeight
+        val stageMaxPx = constraints.maxHeight * 3
 
         Column(Modifier.fillMaxSize()) {
             topBar()
@@ -292,7 +292,7 @@ internal fun PhoneSheetLayout(
             if (!keyboard) Box(Modifier.testTag("sheet.transport")) { transport() }
             Box(Modifier.fillMaxWidth().height(tlH.dp).clipToBounds().testTag("sheet.timeline")) { timeline(dens, tlH.dp) }
             // The selected clip's bar and the alert strip: no height when they have nothing to show.
-            // (Measured with the whole stage's height, not what the rows above it left: a privacy headline is never cut. When it leaves
+            // (Measured with three times the stage's height, not what the rows above it left: a privacy headline is never cut, even where it overflows a very short screen. When it leaves
             // the sheet and the video no room, they give way: the sheet's height follows [extraH].)
             Column(
                 Modifier
