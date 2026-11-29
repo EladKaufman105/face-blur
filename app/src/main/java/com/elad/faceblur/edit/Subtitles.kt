@@ -1,5 +1,6 @@
 package com.elad.faceblur.edit
 
+import com.elad.faceblur.gen.BleepConst
 import com.elad.faceblur.subs.SubLanguages
 import java.util.TreeMap
 import kotlin.math.ceil
@@ -59,7 +60,11 @@ object Subtitles {
             val ws = c.words?.takeIf { it.size == words(c.srcText).size } ?: continue
             for (i in ws.indices) {
                 val (a, b) = wordSpanMs(c, i)
-                if (bleepCovers(bleeps, a, b)) out += bleepSpanMsOf(ws[i])
+                if (!bleepCovers(bleeps, a, b)) continue
+                // A word with a trusted DTW span must have half of that under the bleeps too (its whisper time can sit inside the word before's bleep).
+                val w = ws[i]
+                if (hasTrustedDtw(c, i) && !bleepCovers(bleeps, w.dtwStartMs, w.dtwEndMs, BleepConst.DTW_GROW_PERCENT)) continue
+                out += bleepSpanMsOf(w)
             }
         }
         return out
@@ -185,6 +190,17 @@ object Subtitles {
         val w = c.words?.takeIf { it.size == src.size && i in src.indices }?.get(i)
         if (w == null || w.dtwStartMs < 0 || w.dtwEndMs <= w.dtwStartMs || !w.dtwTrusted) return wordSpanMs(c, i).let { (a, b) -> bleepCovers(bleeps, a, b) }
         return bleepCovers(bleeps, w.dtwStartMs, w.dtwEndMs, com.elad.faceblur.gen.BleepConst.DTW_JUDGE_PERCENT)
+    }
+
+    /** Whether word [i] of [c] has a DTW span that agreed with the recognizer's own word span. */
+    fun hasTrustedDtw(c: Cue, i: Int): Boolean {
+        val w = c.words?.takeIf { it.size == words(c.srcText).size }?.getOrNull(i)
+        return w != null && w.dtwTrusted && w.dtwStartMs >= 0 && w.dtwEndMs > w.dtwStartMs
+    }
+
+    /** The stretch a silence cut must leave alone for word [i] of [c]: its bleep span when it has a trusted DTW span, else its own time as before. */
+    fun protectSpanMs(c: Cue, i: Int): Pair<Long, Long> {
+        return if (hasTrustedDtw(c, i)) bleepSpanMsOf(c.words!![i]) else wordSpanMs(c, i)
     }
 
     /** [bleepSpanMs] of a word. */

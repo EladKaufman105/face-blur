@@ -621,13 +621,14 @@ class EditModel(
             val ua = min(a, wa)
             val ub = max(b, wb)
             // The other words that are bleeped now: their whole bleep span is under the bleeps already (a word covered only by this
-            // word's bleep is not kept).
+            // word's bleep is not kept). "Bleeped" is as the editor counts it (Subtitles.judgeCovers).
             val old = bleeps.entries.map { it.key to it.value }
             fun under(x: Long, y: Long) = old.fold(0L) { n, (s0, e0) -> n + max(0L, min(e0, y) - max(s0, x)) } >= y - x
             val keep = cues.flatMap { cc -> Subtitles.words(cc.srcText).indices.map { k -> cc to k } }
                 .filter { (cc, k) -> !(cc === c && k == i) }
+                // A word with a trusted DTW span is kept when the editor counts it as bleeped (90% of its span under the bleeps); the others as on develop: their whole span.
+                .filter { (cc, k) -> if (Subtitles.hasTrustedDtw(cc, k)) Subtitles.judgeCovers(bleeps, cc, k) else Subtitles.bleepSpanMs(cc, k).let { (x, y) -> under(x, y) } }
                 .map { (cc, k) -> Subtitles.bleepSpanMs(cc, k) }
-                .filter { (x, y) -> under(x, y) }
             // Take all this word's bleep out of every stretch, then give every kept word back its own, only where it was bleeped before
             // (so un-bleeping never adds sound): a word is never un-bleeped by another's toggle. A word bleeped only because a
             // neighbour's bleep covers it stays so, and the tap does not change it.

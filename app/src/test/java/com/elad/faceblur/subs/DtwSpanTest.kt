@@ -190,7 +190,7 @@ class DtwSpanTest {
         check(m.bleepedWords(m.cues[0]) == setOf(0)) { "${m.bleepedWords(m.cues[0])} ${m.bleeps}" }
         check(!m.maskedSentence(m.cues[0], true).contains("aa") && m.maskedSentence(m.cues[0], true).contains("bb")) { m.maskedSentence(m.cues[0], true) }
         check(m.bleeps.size == 1 && m.bleeps.firstKey() <= 1000L && m.bleeps.firstEntry().value >= 1530L) { "${m.bleeps}" }
-        // Undo brings the old subtitles and bleep back; the sound is never less than the old bleep.
+        // Toggling the word off takes out the whole bleep, the old part too.
         check(!m.toggleBleep(m.cues[0].id, 0)); check(m.bleeps.isEmpty())
     }
 
@@ -224,5 +224,28 @@ class DtwSpanTest {
         }
         println("dtwspan: old-span bleeps on the 17 vector words, then a DTW re-run: $extra extra words masked")
         assertEquals(0, extra)
+    }
+
+    @Test
+    fun aDtwRerunOverDtwBleepsDoesNotGrowTheNextWord() {
+        // Word 0 is bleeped by its DTW span 900-1500; word 1's whisper time 1100-1300 sits inside it, but its own DTW span 1400-1900 is only 100 of 500 under it (20%).
+        val m = model()
+        val words = listOf(TimedWord(1000, 1400, 1000, 1400, 1000, 1400, 900, 1500, true), TimedWord(1100, 1300, 1100, 1300, 1100, 1300, 1400, 1900, true))
+        m.restore(com.elad.faceblur.edit.EditState(emptyList(), listOf(com.elad.faceblur.edit.Cue(1, 500, 4000, "aa bb", "", src = "he", words = words)), listOf(longArrayOf(900, 1500)), 1, 2, emptyList(), emptyList()))
+        m.setSentences(listOf(com.elad.faceblur.edit.NewCue(500, 4000, "aa bb", "", "he", words)))
+        check(m.bleeps.size == 1 && m.bleeps.firstKey() == 900L && m.bleeps.firstEntry().value == 1500L) { "${m.bleeps}" }
+        check(m.bleepedWords(m.cues[0]) == setOf(0)) { "${m.bleepedWords(m.cues[0])}" }
+    }
+
+    @Test
+    fun unbleepingKeepsOnlyTheWordsCountedAsBleeped() {
+        // Word 1's span is only partly under word 0's bleep (not counted as bleeped), so un-bleeping word 0 leaves no bleep behind for it.
+        val m = model()
+        val words = listOf(TimedWord(1000, 1400, 1000, 1400, 1000, 1400, 900, 1500, true), TimedWord(1450, 1900, 1450, 1900, 1450, 1900, 1200, 2000, true))
+        m.restore(com.elad.faceblur.edit.EditState(emptyList(), listOf(com.elad.faceblur.edit.Cue(1, 500, 4000, "aa bb", "", src = "he", words = words)), emptyList(), 1, 2, emptyList(), emptyList()))
+        check(m.toggleBleep(1, 0))
+        check(m.bleepedWords(m.cues[0]) == setOf(0))
+        check(!m.toggleBleep(1, 0))
+        check(m.bleeps.isEmpty()) { "${m.bleeps}" }
     }
 }

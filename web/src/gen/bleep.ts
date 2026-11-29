@@ -37,5 +37,7 @@ export const DTW_NEXT_GAP_MS = 100
 export const DTW_MIN_OVERLAP_PERCENT = 30
 /** App only: a word with a trusted DTW span counts as bleeped when at least this percent of that span is under bleeps (other words: half of their own time). Neighbouring spans overlap by their lead and gap, so a bleep over one word covers about half of a short neighbour's span, never nearly all of it. */
 export const DTW_JUDGE_PERCENT = 90
+/** App only: when subtitles are made again, a kept bleep grows to the whole DTW span of a word only if at least this percent of that span is already under the bleeps (the word's own time is under them too): an old bleep over the recognizer's time covers part of the DTW span (a bleep over a neighbour, a word with an early time, covers less). */
+export const DTW_GROW_PERCENT = 25
 /** The shortest a bleep reaches past the DTW time of the word's last letter, whatever the next word's time. */
 export const DTW_MIN_TAIL_MS = 30
