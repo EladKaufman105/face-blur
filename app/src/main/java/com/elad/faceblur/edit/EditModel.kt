@@ -53,7 +53,19 @@ class TimedWord(
     /** The time a collapsed word gets from the word after it alone (no backward share): a bleep covers it too. */
     val fwdStartMs: Long = startMs,
     val fwdEndMs: Long = endMs,
-)
+    /**
+     * The stretch of the word's sound from the token-level DTW times (see [com.elad.faceblur.subs.DtwSpan]), before the bleep's pad;
+     * -1 when the recognizer gave none (old projects, models without a DTW preset). When it is there a bleep covers this and not
+     * the times above ([Subtitles.bleepSpanMsOf]).
+     */
+    val dtwStartMs: Long = -1,
+    val dtwEndMs: Long = -1,
+    /** The DTW stretch agreed with the recognizer's own word span (else it is the union of both): then "bleeped" is judged by nearly all of it being under bleeps, see [Subtitles.judgeCovers]. */
+    val dtwTrusted: Boolean = false,
+) {
+    /** The same word with the DTW stretch [s]..[e] (ms; -1 none). */
+    fun withDtw(s: Long, e: Long, trusted: Boolean = false) = TimedWord(startMs, endMs, rawStartMs, rawEndMs, fwdStartMs, fwdEndMs, s, e, trusted)
+}
 
 /** A new subtitle sentence from speech recognition. */
 class NewCue(val startMs: Long, val endMs: Long, val he: String, val en: String, val src: String, val words: List<TimedWord>?)
@@ -184,15 +196,7 @@ class EditState(
     val sfx: List<SfxClip> = emptyList(),
     /** Stretches cut out of the video: start, end (ms). */
     val removed: List<LongArray> = emptyList(),
-    /** What each bleeped word said (see [BleepText]). */
-    val bleepTexts: List<BleepText> = emptyList(),
 )
-
-/**
- * What a bleep says: the text of the spoken word it hides ([Subtitles.norm]ed) and when it was said (ms). Kept so a subtitle
- * edited or re-recognized after the bleep still hides that word, by its text, when its word times no longer say where it is.
- */
-class BleepText(val startMs: Long, val endMs: Long, val text: String)
 
 /** Which subtitle text to show / burn in: as spoken, its translation, both, or none. */
 enum class SubLang { NONE, ORIGINAL, TRANSLATED, BOTH }
@@ -235,14 +239,12 @@ class EditModel(
     private var nextCueId = 1
     /** Stretches of sound to bleep: start ms -> end ms. */
     val bleeps = TreeMap<Long, Long>()
-    /** What the bleeped words said (see [BleepText]): the subtitles hide those texts too, wherever the words moved to. */
-    val bleepTexts = ArrayList<BleepText>()
     /** Sound effects, by start. */
     val sfx = ArrayList<SfxClip>()
     private var nextSfxId = 1
     /** Stretches cut out of the video: start ms -> end ms (see [CutMap]). */
     val removed = TreeMap<Long, Long>()
-    private class Snap(val tracks: List<EditTrack>, val cues: List<Cue>, val bleeps: Map<Long, Long>, val sfx: List<SfxClip>, val removed: Map<Long, Long>, var detection: RerunMerge.Detection?, val bleepTexts: List<BleepText> = emptyList())
+    private class Snap(val tracks: List<EditTrack>, val cues: List<Cue>, val bleeps: Map<Long, Long>, val sfx: List<SfxClip>, val removed: Map<Long, Long>, var detection: RerunMerge.Detection?)
     private val undo = ArrayDeque<Snap>()
     /** Undone changes, to redo (cleared by any new change). */
     private val redo = ArrayDeque<Snap>()
@@ -445,7 +447,7 @@ class EditModel(
      */
     var detection: RerunMerge.Detection? = null
 
-    private fun current() = Snap(tracks.map { it.copy() }, cues.map { it.copy() }, TreeMap(bleeps), sfx.map { it.copy() }, TreeMap(removed), detection, bleepTexts.toList())
+    private fun current() = Snap(tracks.map { it.copy() }, cues.map { it.copy() }, TreeMap(bleeps), sfx.map { it.copy() }, TreeMap(removed), detection)
 
     private fun snapshot() {
         undo.addLast(current())
@@ -458,7 +460,6 @@ class EditModel(
         tracks.map { it.copy() }, cues.map { it.copy() },
         bleeps.map { (a, b) -> longArrayOf(a, b) }, nextId, nextCueId, sfx.map { it.copy() },
         removed.map { (a, b) -> longArrayOf(a, b) },
-        bleepTexts.toList(),
     )
 
     /** Puts back a saved state (no undo history). */
@@ -472,10 +473,6 @@ class EditModel(
         val bl = com.elad.faceblur.subs.WordTimes.repairSaved(cues, st.bleeps)
         bleeps.clear()
         for (b in bl) if (b.size == 2 && b[1] > b[0]) bleeps[b[0]] = b[1]
-        bleepTexts.clear()
-        bleepTexts += st.bleepTexts
-        // A project saved before the texts were kept: what its timed words said is read now (before any edit changes them).
-        rememberBleepTexts()
         nextId = max(st.nextId, (tracks.maxOfOrNull { it.id } ?: 0) + 1)
         nextCueId = max(st.nextCueId, (cues.maxOfOrNull { max(it.id, it.group) } ?: 0) + 1)
         sfx.clear()
@@ -514,8 +511,6 @@ class EditModel(
         cues += u.cues
         bleeps.clear()
         bleeps.putAll(u.bleeps)
-        bleepTexts.clear()
-        bleepTexts += u.bleepTexts
         sfx.clear()
         sfx += u.sfx
         removed.clear()
@@ -590,118 +585,26 @@ class EditModel(
         changed()
     }
 
-    /** Spoken words of [c] that are bleeped in the sound, by their times alone (what the chips and the counts show). */
-    fun soundBleepedWords(c: Cue): Set<Int> {
-        if (bleeps.isEmpty()) return emptySet()
-        val ws = Subtitles.words(c.srcText)
-        val out = HashSet<Int>()
-        for (i in ws.indices) {
-            val (a, b) = Subtitles.wordSpanMs(c, i)
-            if (bleepCovers(a, b)) out += i
-        }
-        return out
-    }
-
-    /**
-     * Spoken words of [c] that are hidden in its subtitle (indices): the words under a bleep, by their times, and also the words
-     * that say what a bleeped word said ([bleepTexts], prefix-aware), as many of each text as were bleeped over [c] while a bleep
-     * is still over that word's time: once the text was edited (or the speech recognized again) the word times no longer say
-     * where a word is, so its text does. Never fewer than by time alone; a second copy that was not bleeped is shown as it sounds.
-     */
+    /** Spoken words of [c] that are bleeped (indices). */
     fun bleepedWords(c: Cue): Set<Int> {
         if (bleeps.isEmpty()) return emptySet()
-        val ws = Subtitles.words(c.srcText)
-        val out = HashSet(soundBleepedWords(c))
-        if (bleepTexts.isNotEmpty()) {
-            // As many words of a text as it was bleeped over this subtitle (no more: a second copy that was not bleeped is shown as it
-            // sounds); the ones bleeped by time first, then the others in order.
-            val toks = ws.map { Subtitles.norm(it) }
-            val sound = soundBleepedWords(c)
-            val counts = bleepTexts.filter { it.endMs > c.startMs && it.startMs < c.endMs && bleepTouches(it.startMs, it.endMs) }.groupingBy { it.text }.eachCount()
-            for ((text, k) in counts) {
-                val same = toks.indices.filter { textSays(toks[it], text) }
-                var need = k - same.count { it in sound }
-                for (i in same) if (i !in sound && need-- > 0) out += i
-            }
+        val n = Subtitles.words(c.srcText).size
+        val out = HashSet<Int>()
+        for (i in 0 until n) {
+            if (Subtitles.judgeCovers(bleeps, c, i)) out += i
         }
         return out
     }
-
-    /** Words hidden in the subtitle only, by their text: not bleeped in the sound (see [bleepedWords]). */
-    fun textHiddenWords(c: Cue): Set<Int> = bleepedWords(c) - soundBleepedWords(c)
-
-    /** Whether the normalized token [tok] is the normalized bleeped [text], or it with a Hebrew prefix letter or two (ל, ב, ה, ו ...) either way. */
-    private fun textSays(tok: String, text: String): Boolean {
-        if (tok.isEmpty() || text.isEmpty()) return false
-        if (tok == text) return true
-        fun pre(long: String, short: String) = short.length >= 2 && long.length > short.length && long.length - short.length <= 2 && long.endsWith(short) && long.dropLast(short.length).all { it in "והבכלמש" }
-        return pre(tok, text) || pre(text, tok)
-    }
-
-    /** Whether any bleep overlaps [a, b). */
-    private fun bleepTouches(a: Long, b: Long): Boolean {
-        val k = bleeps.floorKey(a)
-        return bleeps.subMap(k ?: a, true, max(a, b), false).any { (_, e) -> e > a }
-    }
-
-    /**
-     * Records what the spoken words of [c] that are bleeped by their (valid) times say, so the subtitle keeps hiding them
-     * when its text is edited. Called before the texts of subtitles change.
-     */
-    private fun rememberBleepTexts(only: Cue? = null) {
-        if (bleeps.isEmpty()) return
-        for (c in (if (only != null) listOf(only) else cues)) {
-            val ws = Subtitles.words(c.srcText)
-            // Only words whose own times are known: after an edit they are spread by length and say nothing true.
-            if (c.words?.size != ws.size) continue
-            for (i in ws.indices) {
-                val (a, b) = Subtitles.wordSpanMs(c, i)
-                if (!bleepCovers(a, b)) continue
-                val t = Subtitles.norm(ws[i])
-                if (t.isNotEmpty() && bleepTexts.none { it.text == t && it.startMs < b && it.endMs > a }) bleepTexts += BleepText(a, b, t)
-            }
-        }
-    }
-
-    /**
-     * Subtitles that may show a bleeped word (as the web's mask warning): a bleep over at least [MASK_WARN_MS] of the subtitle's
-     * time and none of its words hidden; or, in any subtitle that a bleep's remembered word ([bleepTexts]) falls in, no word of the
-     * subtitle that says that text (prefix-aware) is hidden (it was taken out, or respelled so that a bleep over its time hides a
-     * neighbour instead: it may show another way). Exporting asks first (the editor's alert and the export sheet's footer).
-     */
-    fun maskWarned(): List<Cue> {
-        if (bleeps.isEmpty()) return emptyList()
-        return cues.filter { c ->
-            val ws = Subtitles.words(c.srcText)
-            if (ws.isEmpty()) return@filter false
-            var over = 0L
-            val k = bleeps.floorKey(c.startMs)
-            for ((s, e) in bleeps.subMap(k ?: c.startMs, true, max(c.startMs, c.endMs), false)) over += max(0L, min(e, c.endMs) - max(s, c.startMs))
-            val hidden = bleepedWords(c)
-            if (over >= MASK_WARN_MS && hidden.isEmpty()) return@filter true
-            val toks = ws.map { Subtitles.norm(it) }
-            bleepTexts.any { t ->
-                val mid = (t.startMs + t.endMs) / 2
-                mid >= c.startMs && mid < c.endMs && bleepTouches(t.startMs, t.endMs) && toks.indices.none { i -> i in hidden && textSays(toks[i], t.text) }
-            }
-        }
-    }
-
-    /** Whether most of [a, b) is bleeped. */
-    private fun bleepCovers(a: Long, b: Long): Boolean = Subtitles.bleepCovers(bleeps, a, b)
 
     /** Bleeps spoken word [i] of subtitle [id] out of the sound, or puts it back. Returns whether it's bleeped now. */
     fun toggleBleep(id: Int, i: Int): Boolean {
         val c = cue(id) ?: return false
         // Whether it is bleeped goes by the word's own (mended) time; what a bleep covers is more (see [Subtitles.bleepSpanMs]).
-        val (wa, wb) = Subtitles.wordSpanMs(c, i)
         val (a, b) = Subtitles.bleepSpanMs(c, i)
         if (b <= a) return false
         snapshot()
-        val on = !bleepCovers(wa, wb)
-        val said = Subtitles.norm(Subtitles.words(c.srcText)[i])
+        val on = !Subtitles.judgeCovers(bleeps, c, i)
         if (on) {
-            if (said.isNotEmpty()) bleepTexts += BleepText(wa, wb, said)
             // Merge with stretches it touches (or nearly: one beep over neighbouring words).
             var s = a
             var e = b
@@ -713,39 +616,33 @@ class EditModel(
             }
             bleeps[s] = e
         } else {
+            // What comes out is the word's bleep span and the time the old bleep was made from (a bleep kept across a re-run with DTW times starts before the DTW span).
+            val (wa, wb) = Subtitles.wordSpanMs(c, i)
+            val ua = min(a, wa)
+            val ub = max(b, wb)
             // The other words that are bleeped now: their whole bleep span is under the bleeps already (a word covered only by this
-            // word's bleep is not kept).
+            // word's bleep is not kept). "Bleeped" is as the editor counts it (Subtitles.judgeCovers).
             val old = bleeps.entries.map { it.key to it.value }
             fun under(x: Long, y: Long) = old.fold(0L) { n, (s0, e0) -> n + max(0L, min(e0, y) - max(s0, x)) } >= y - x
             val keep = cues.flatMap { cc -> Subtitles.words(cc.srcText).indices.map { k -> cc to k } }
                 .filter { (cc, k) -> !(cc === c && k == i) }
+                // A word with a trusted DTW span is kept when the editor counts it as bleeped (90% of its span under the bleeps); the others as on develop: their whole span.
+                .filter { (cc, k) -> if (Subtitles.hasTrustedDtw(cc, k)) Subtitles.judgeCovers(bleeps, cc, k) else Subtitles.bleepSpanMs(cc, k).let { (x, y) -> under(x, y) } }
                 .map { (cc, k) -> Subtitles.bleepSpanMs(cc, k) }
-                .filter { (x, y) -> under(x, y) }
             // Take all this word's bleep out of every stretch, then give every kept word back its own, only where it was bleeped before
             // (so un-bleeping never adds sound): a word is never un-bleeped by another's toggle. A word bleeped only because a
             // neighbour's bleep covers it stays so, and the tap does not change it.
-            val hit = bleeps.entries.filter { (x, y) -> x < b && y > a }.map { it.key to it.value }
+            val hit = bleeps.entries.filter { (x, y) -> x < ub && y > ua }.map { it.key to it.value }
             for ((x, y) in hit) {
                 bleeps.remove(x)
-                if (x < a) bleeps[x] = a
-                if (y > b) bleeps[b] = y
+                if (x < ua) bleeps[x] = ua
+                if (y > ub) bleeps[ub] = y
             }
             for ((x, y) in keep) for ((s0, e0) in old) addBleepPiece(max(x, s0), min(y, e0))
         }
-        // What it is now: a word whose neighbour's bleep covers it is still bleeped after its own tap.
-        val now = bleepCovers(wa, wb)
-        if (!now) {
-            // Its remembered text goes: the one over its time, or (the subtitle's word times being spread by length) the one of this text
-            // nearest to it, so that no copy stays hidden by a text that no sound bleep stands for any more.
-            val mine = bleepTexts.filter { it.startMs < wb && it.endMs > wa }
-            if (mine.isNotEmpty()) bleepTexts.removeAll(mine.toSet())
-            else bleepTexts.filter { it.text == said && it.endMs > c.startMs && it.startMs < c.endMs }
-                .minByOrNull { abs((it.startMs + it.endMs) / 2 - (wa + wb) / 2) }?.let { bleepTexts.remove(it) }
-        }
-        // A text with no bleep over its time any more goes.
-        bleepTexts.removeAll { !bleepTouches(it.startMs, it.endMs) }
         changed()
-        return now
+        // What it is now: a word whose neighbour's bleep covers it is still bleeped after its own tap.
+        return Subtitles.judgeCovers(bleeps, c, i)
     }
 
     /** Adds the stretch [a, b) to the bleeps, joined with those it overlaps or touches. */
@@ -857,7 +754,6 @@ class EditModel(
         if (bleeps.isEmpty()) return
         snapshot()
         bleeps.clear()
-        bleepTexts.clear()
         changed()
     }
 
@@ -870,7 +766,7 @@ class EditModel(
     private fun cutCovers(a: Long, b: Long): Boolean {
         if (b <= a) return false
         var covered = 0L
-        for ((s, e) in removed.subMap(removed.floorKey(a) ?: a, true, max(a, b), false)) covered += max(0L, min(e, b) - max(s, a))
+        for ((s, e) in removed.subMap(removed.floorKey(a) ?: a, true, b, false)) covered += max(0L, min(e, b) - max(s, a))
         return covered * 2 >= b - a
     }
 
@@ -987,7 +883,6 @@ class EditModel(
     /** Replaces all subtitles (one undo step). */
     fun setCues(list: List<Triple<Long, Long, Pair<String, String>>>) {
         snapshot()
-        rememberBleepTexts()
         cues.clear()
         for ((a, b, t) in list.sortedBy { it.first }) cues += Cue(nextCueId++, a, b, t.first, t.second)
         changed()
@@ -996,12 +891,13 @@ class EditModel(
     /** Replaces all subtitles with recognized sentences, each its own group (one undo step). */
     fun setSentences(list: List<NewCue>) {
         snapshot()
-        rememberBleepTexts()
         cues.clear()
         for (n in list.sortedBy { it.startMs }) {
             val id = nextCueId++
             cues += Cue(id, n.startMs, n.endMs, n.he, n.en, id, n.src, n.words)
         }
+        // The bleeps stay (never less sound); each new word that was mostly under one as it was timed gets its whole bleep span, as when a project loads.
+        for ((a, b) in Subtitles.bleepGrowth(cues, bleeps)) addBleepPiece(a, b)
         changed()
     }
 
@@ -1014,7 +910,6 @@ class EditModel(
         snapshot()
         cues.clear()
         bleeps.clear()
-        bleepTexts.clear()
         for (n in list.sortedBy { it.startMs }) {
             val id = nextCueId++
             cues += Cue(id, n.startMs, n.endMs, n.he, n.en, id, n.src, n.words)
@@ -1029,7 +924,6 @@ class EditModel(
     fun regroup(rule: SplitRule, undoable: Boolean = true) {
         if (cues.isEmpty()) return
         if (undoable) snapshot()
-        rememberBleepTexts()
         val groups = LinkedHashMap<Int, MutableList<Cue>>()
         for (c in cues.sortedBy { it.startMs }) groups.getOrPut(c.group) { ArrayList() } += c
         val out = ArrayList<Cue>()
@@ -1057,7 +951,6 @@ class EditModel(
         val n = Subtitles.words(c.srcText).size
         if (k <= 0 || k >= n) return -1
         snapshot()
-        rememberBleepTexts(c)
         var first = true
         val parts = Subtitles.splitAt(c, intArrayOf(0, k, n), c.group) { if (first) { first = false; c.id } else nextCueId++ }
         // Splitting by hand ends the sentence there: what follows becomes a sentence of its own
@@ -1116,8 +1009,6 @@ class EditModel(
         val i = sorted.indexOfFirst { it.id == id }
         if (i < 0 || i + 1 >= sorted.size) return false
         snapshot()
-        rememberBleepTexts(sorted[i])
-        rememberBleepTexts(sorted[i + 1])
         val a = sorted[i]
         val b = sorted[i + 1]
         val m = Subtitles.merge(listOf(a, b))
@@ -1141,7 +1032,6 @@ class EditModel(
         }
         if (n == 0) return 0
         snapshot()
-        rememberBleepTexts()
         for (c in cues) {
             val he = c.he.replace(find, replace, ignoreCase)
             val en = c.en.replace(find, replace, ignoreCase)
@@ -1174,7 +1064,6 @@ class EditModel(
     fun editCue(id: Int, he: String, en: String) {
         val c = cue(id) ?: return
         snapshot()
-        rememberBleepTexts(c)
         if (c.he != he || c.en != en) c.trm = null
         c.he = he
         c.en = en
@@ -1185,7 +1074,6 @@ class EditModel(
     fun editCueTexts(id: Int, spoken: String, translation: String) {
         val c = cue(id) ?: return
         snapshot()
-        rememberBleepTexts(c)
         c.setTexts(spoken, translation)
         changed()
     }
@@ -1193,7 +1081,6 @@ class EditModel(
     /** Same without an undo step (typing; see [beginGesture]). */
     fun setCueTexts(id: Int, spoken: String, translation: String) {
         val c = cue(id) ?: return
-        rememberBleepTexts(c)
         c.setTexts(spoken, translation)
         changed()
     }
@@ -1201,7 +1088,6 @@ class EditModel(
     /** Fills in text without an undo step (a translation arriving). */
     fun setCueText(id: Int, he: String, en: String) {
         val c = cue(id) ?: return
-        rememberBleepTexts(c)
         if (c.he != he || c.en != en) c.trm = null
         c.he = he
         c.en = en
@@ -1370,7 +1256,7 @@ class EditModel(
             val blurs = fresh.exportState()
             var next = blurs.nextId
             val manual = kept.tracks.filter { it.manual }.map { remapTrack(it, old.times, fresh.times, next++) }
-            fresh.restore(EditState(blurs.tracks + manual, kept.cues, kept.bleeps, next, kept.nextCueId, kept.sfx, kept.removed, kept.bleepTexts))
+            fresh.restore(EditState(blurs.tracks + manual, kept.cues, kept.bleeps, next, kept.nextCueId, kept.sfx, kept.removed))
             fresh.raiseVersionTo(old.version + 1)
             return fresh
         }
@@ -1399,8 +1285,6 @@ class EditModel(
 
         /** Bleeped words closer than this sound as one beep. */
         const val BLEEP_JOIN_MS = 250L
-        /** A bleep over this much of a subtitle's time, with none of its words hidden, makes it a subtitle that may show a bleeped word. */
-        const val MASK_WARN_MS = 120L
         /** Cut words closer than this are cut as one stretch (no blip of sound between them). */
         const val CUT_JOIN_MS = 160L
         const val MIN_SCALE = 0.4f

@@ -14,15 +14,12 @@ object Subtitles {
 
     fun words(s: String): List<String> = s.trim().split(Regex("""\s+""")).filter { it.isNotEmpty() }
 
-    /** A spoken word as compared with another: lower case, letters and digits only (no punctuation, Hebrew points or Arabic marks). */
-    fun norm(w: String): String = buildString { for (ch in w) if (Character.isLetterOrDigit(ch)) append(ch.lowercaseChar()) }
-
     /** Whether most of [a, b) is in [bleeps] (start ms -> end ms). */
-    fun bleepCovers(bleeps: TreeMap<Long, Long>, a: Long, b: Long): Boolean {
+    fun bleepCovers(bleeps: TreeMap<Long, Long>, a: Long, b: Long, percent: Int = 50): Boolean {
         if (b <= a) return false
         var covered = 0L
-        for ((s, e) in bleeps.subMap(bleeps.floorKey(a) ?: a, true, max(a, b), false)) covered += max(0L, min(e, b) - max(s, a))
-        return covered * 2 >= b - a
+        for ((s, e) in bleeps.subMap(bleeps.floorKey(a) ?: a, true, b, false)) covered += max(0L, min(e, b) - max(s, a))
+        return covered * 100 >= percent * (b - a)
     }
 
     /**
@@ -39,13 +36,34 @@ object Subtitles {
         var n = 0
         for (c in cues) {
             for (i in words(c.srcText).indices) {
-                val (a, b) = wordSpanMs(c, i)
-                if (!bleepCovers(map, a, b)) continue
+                if (!judgeCovers(map, c, i)) continue
+                // A stretch over the word's DTW span is this word's too (not a stretch of no word).
+                val dw = c.words?.getOrNull(i)?.takeIf { it.dtwTrusted && it.dtwStartMs >= 0 }
+                val (a, b) = if (dw != null) bleepSpanMsOf(dw) else wordSpanMs(c, i)
                 n++
-                for ((s, e) in map.subMap(map.floorKey(a) ?: a, true, max(a, b), false)) if (e > a) heard += s
+                for ((s, e) in map.subMap(map.floorKey(a) ?: a, true, b, false)) if (e > a) heard += s
             }
         }
         return n + map.keys.count { it !in heard }
+    }
+
+    /**
+     * The bleep spans to add to [bleeps] (start ms -> end ms, made for the words as they were timed before) when [cues] replace the
+     * subtitles: of each word whose own (repaired) time is mostly under them, its whole bleep span ([bleepSpanMsOf]: a DTW span reaches further
+     * than the time the old bleep was made from). Like [com.elad.faceblur.subs.WordTimes.repairSaved] for a project that loads. Judged against [bleeps] as they are, not as they grow.
+     */
+    fun bleepGrowth(cues: List<Cue>, bleeps: TreeMap<Long, Long>): List<Pair<Long, Long>> {
+        if (bleeps.isEmpty()) return emptyList()
+        val out = ArrayList<Pair<Long, Long>>()
+        for (c in cues) {
+            val ws = c.words?.takeIf { it.size == words(c.srcText).size } ?: continue
+            for (i in ws.indices) {
+                val (a, b) = wordSpanMs(c, i)
+                if (!bleepCovers(bleeps, a, b)) continue
+                out += bleepSpanMsOf(ws[i])
+            }
+        }
+        return out
     }
 
     /** One subtitle from several (texts joined; word times kept if every part has them). */
@@ -158,8 +176,33 @@ object Subtitles {
         return wordSpanMs(c, i)
     }
 
+    /**
+     * Whether word [i] of [c] is bleeped by [bleeps] (start ms -> end ms): most (half) of the word's own (mended) time is under them, as before;
+     * for a word with a trusted DTW span, nearly all (BleepConst.DTW_JUDGE_PERCENT) of that span, which is what a bleep over the word covers
+     * (a whisper time that is off must not make a bleeped word look unbleeped, and the overlapping span of a neighbour's bleep must not make it look bleeped).
+     */
+    fun judgeCovers(bleeps: TreeMap<Long, Long>, c: Cue, i: Int): Boolean {
+        val src = words(c.srcText)
+        val w = c.words?.takeIf { it.size == src.size && i in src.indices }?.get(i)
+        if (w == null || w.dtwStartMs < 0 || w.dtwEndMs <= w.dtwStartMs || !w.dtwTrusted) return wordSpanMs(c, i).let { (a, b) -> bleepCovers(bleeps, a, b) }
+        return bleepCovers(bleeps, w.dtwStartMs, w.dtwEndMs, com.elad.faceblur.gen.BleepConst.DTW_JUDGE_PERCENT)
+    }
+
+    /** Whether word [i] of [c] has a DTW span that agreed with the recognizer's own word span. */
+    fun hasTrustedDtw(c: Cue, i: Int): Boolean {
+        val w = c.words?.takeIf { it.size == words(c.srcText).size }?.getOrNull(i)
+        return w != null && w.dtwTrusted && w.dtwStartMs >= 0 && w.dtwEndMs > w.dtwStartMs
+    }
+
+    /** The stretch a silence cut must leave alone for word [i] of [c]: its bleep span when it has a trusted DTW span, else its own time as before. */
+    fun protectSpanMs(c: Cue, i: Int): Pair<Long, Long> {
+        return if (hasTrustedDtw(c, i)) bleepSpanMsOf(c.words!![i]) else wordSpanMs(c, i)
+    }
+
     /** [bleepSpanMs] of a word. */
     fun bleepSpanMsOf(w: TimedWord): Pair<Long, Long> {
+        // The DTW stretch is measured against the sound (and the rule keeps it off the next word): it replaces the times it was fitted to improve.
+        if (w.dtwStartMs >= 0 && w.dtwEndMs > w.dtwStartMs) return w.dtwStartMs to w.dtwEndMs
         val s = min(w.startMs, min(w.rawStartMs, w.fwdStartMs))
         return s to max(max(w.endMs, w.rawEndMs), max(w.fwdEndMs, s + 80))
     }

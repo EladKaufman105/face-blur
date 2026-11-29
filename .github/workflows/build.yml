@@ -6,11 +6,17 @@ name: Build APK
 # push to main: a release. When main's tree is a tested beta's (ci/promote-check.sh), that beta's
 #   RC is checked and released as it is ("promote", no build, no emulator). Otherwise, and always
 #   for a hotfix, the full path: build, emulator e2e, publish, as before.
+# push to develop where everything changed since the newest beta of this version's line is in
+#   EXCLUDES or PIPELINE (ci/promote-check.sh): "pipeline" mode. The same build and emulator e2e,
+#   to test the change, but nothing is published, promoted, tagged or versioned. The next app change
+#   makes the next beta number, and its notes start at the last beta. If main's tree differs from
+#   its beta only in PIPELINE, the release only promotes that beta's RC and never rebuilds.
 # Sunday, and manual runs with "full": every instrumented test (also @Weekly ones) and every
 #   EndToEndTest clip. These runs publish, tag and version nothing.
 # Both publish only what passed the emulator end-to-end test.
 #
-# plan           what this run does: promote, full or test (on main: ci/promote-check.sh plan)
+# plan           what this run does: promote, full, pipeline or test (ci/plan-mode.sh; on main:
+#                ci/promote-check.sh plan). pipeline tests the build and e2e, never publishes or promotes.
 # promote        main, promote only: the RC, checked again, released
 # build-release  arm64 release APKs: the beta and the RC (develop) or the release (main)   \
 # build-test     x86_64 test APKs for the emulator                                          | in
@@ -23,7 +29,8 @@ on:
     branches: [main, develop]
     # Paths that don't go into the APK (the web app has its own workflow). Keep this list the
     # same as EXCLUDES in ci/promote-check.sh: a release may differ from its beta only here.
-    # pr.yml checks that they match.
+    # pr.yml checks that they match. Files that only change how CI runs (PIPELINE in
+    # ci/promote-check.sh) are NOT listed: they run this workflow to test it, and make no beta.
     paths-ignore:
       - '.github/workflows/models.yml'
       - '.github/workflows/web.yml'
@@ -78,8 +85,9 @@ env:
   SAVE_CACHES: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
 
 jobs:
-  # What this run does. mode: promote (main, the RC passed every check), full (build, e2e, publish)
-  # or test (weekly / manual "full": build and e2e only).
+  # What this run does. mode: promote (main, the RC passed every check), full (build, e2e, publish),
+  # pipeline (develop, no app change since the newest beta: build and e2e, publish nothing) or
+  # test (weekly / manual "full": build and e2e only).
   plan:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -92,6 +100,8 @@ jobs:
       kinds: ${{ steps.plan.outputs.kinds }}
       e2e_full: ${{ steps.plan.outputs.e2e_full }}
       beta: ${{ steps.plan.outputs.beta }}
+      pipeline_changed: ${{ steps.plan.outputs.pipeline_changed }}
+      prev_beta: ${{ steps.plan.outputs.prev_beta }}
       rc_run: ${{ steps.plan.outputs.rc_run }}
       rc_sha256: ${{ steps.plan.outputs.rc_sha256 }}
       rc_version_code: ${{ steps.plan.outputs.rc_version_code }}
@@ -115,24 +125,7 @@ jobs:
         run: |
           set -euo pipefail
           git fetch --tags --force
-          if [ "$TEST_ONLY" != true ] && [ "$GITHUB_REF" = refs/heads/develop ]; then
-            V=$(bash ci/version.sh beta)
-            # A re-run of a run whose commit is in a beta already (its own, or a newer commit's
-            # that took over) stops here: no second beta of the same change.
-            bash ci/release-guard.sh beta "$V"
-          fi
-          {
-            if [ "$TEST_ONLY" = true ]; then
-              echo "mode=test"; echo "version=0.0.0-dev"; echo 'kinds=["dev"]'; echo "e2e_full=true"
-            else
-              echo "e2e_full=false"
-              case "$GITHUB_REF" in
-                refs/heads/main) bash ci/promote-check.sh plan HEAD; echo 'kinds=["release"]' ;;
-                refs/heads/develop) echo "mode=full"; echo "version=$V"; echo 'kinds=["beta","rc"]' ;;
-                *) echo "mode=full"; echo "version=0.0.0-dev"; echo 'kinds=["dev"]' ;;
-              esac
-            fi
-          } | tee -a "$GITHUB_OUTPUT"
+          bash ci/plan-mode.sh | tee -a "$GITHUB_OUTPUT"
 
       # "What's new": the PRs merged since the previous beta (develop) or release (main), for the
       # release page. ci/release-notes.sh never fails the run.
@@ -180,7 +173,14 @@ jobs:
           REASON: ${{ steps.plan.outputs.reason }}
           BETA: ${{ steps.plan.outputs.beta }}
           VERSION: ${{ steps.plan.outputs.version }}
+          PREV_BETA: ${{ steps.plan.outputs.prev_beta }}
+          PIPELINE_CHANGED: ${{ steps.plan.outputs.pipeline_changed }}
         run: |
+          if [ "$MODE" = promote ] && [ "$VERIFY" != success ] && [ "$PIPELINE_CHANGED" = true ]; then
+            # Pipeline files differ from the beta's: a rebuild would use a build.yml no beta tested.
+            echo "::error::build.yml changed since $BETA and its RC can't be promoted (it couldn't be downloaded or failed its checks): make a new beta first (run Build on develop manually, with \"full\" unticked) and release that."
+            exit 1
+          fi
           if [ "$MODE" = promote ] && [ "$VERIFY" != success ]; then
             MODE=full
             REASON="the release candidate couldn't be downloaded or failed its checks"
@@ -189,6 +189,7 @@ jobs:
           case "$MODE" in
             promote) MSG="Promote: $VERSION is the release candidate of $BETA, released without a rebuild." ;;
             full) MSG="Full path: build, emulator e2e, publish ($VERSION).${REASON:+ Why: $REASON}" ;;
+            pipeline) MSG="No app change since $PREV_BETA: tested, no beta. Build and emulator e2e ran; nothing is published and no version is used." ;;
             *) MSG="Test only: every instrumented test, nothing published." ;;
           esac
           echo "::notice::$MSG"
@@ -271,7 +272,7 @@ jobs:
   build-release:
     name: build-release (${{ matrix.kind }})
     needs: plan
-    if: needs.plan.outputs.mode == 'full'
+    if: needs.plan.outputs.mode == 'full' || needs.plan.outputs.mode == 'pipeline'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
@@ -352,9 +353,11 @@ jobs:
       # promotes it.
       - uses: actions/upload-artifact@v6
         with:
-          name: ${{ matrix.kind == 'rc' && 'release-candidate' || 'release-apk' }}
+          # A pipeline-mode run (nothing published) keeps its APKs a day, under names that main's
+          # promote and publish never read: not the 90-day "release-candidate".
+          name: ${{ needs.plan.outputs.mode == 'pipeline' && format('pipeline-only-{0}', matrix.kind) || (matrix.kind == 'rc' && 'release-candidate' || 'release-apk') }}
           path: out/*.apk
-          retention-days: ${{ matrix.kind == 'rc' && 90 || 7 }}
+          retention-days: ${{ needs.plan.outputs.mode == 'pipeline' && 1 || (matrix.kind == 'rc' && 90 || 7) }}
           compression-level: 0
           if-no-files-found: error
 
