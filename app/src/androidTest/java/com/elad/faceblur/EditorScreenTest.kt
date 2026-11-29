@@ -964,18 +964,20 @@ class EditorScreenTest {
     }
 
     /**
-     * A privacy alert that arrives while the strip is scrolled to its end (the mask warning comes in at the top): the strip goes back to its
-     * start, so the new first headline is in view and the strip rests at 0.
+     * The strip at its cap brings an alert that comes in into view: a mask warning is showing, a gate arrives second (it is behind the
+     * first and must not be left below the fold: its headline is whole in the strip), and one arriving at the top while the strip is
+     * scrolled to its end puts the strip back at its start. An alert that only goes away does not move the scroll.
      */
     @Test
-    fun sheetStripGoesBackToItsStartWhenAnAlertComesIn() {
+    fun sheetStripBringsAnAlertThatComesInIntoView() {
         val d = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
         val people = "הרקע של האנשים עדיין לא מוכן: קודם מזהים את האנשים בלשונית הרקע, או מכבים את הרקע."
         val notice = com.elad.faceblur.ui.StripAlert("alert.notice", people)
         val fast = com.elad.faceblur.ui.StripAlert("alert.fast", "זיהוי מהיר: בקהל כדאי לבדוק")
         val selfie = com.elad.faceblur.ui.StripAlert("alert.selfie", "סלפי: פנים רחוקות עלולות לא להיטשטש")
+        val extra = com.elad.faceblur.ui.StripAlert("alert.extra", "התראה נוספת שלא נכנסת למסך הקטן")
         val mask = com.elad.faceblur.ui.StripAlert("alert.mask", "ייתכן שמילה מצופצפת תופיע בכתוביות", severe = true)
-        var alerts by mutableStateOf(listOf(notice, fast, selfie))
+        var alerts by mutableStateOf(listOf(mask, fast, selfie, extra))
         val state = com.elad.faceblur.ui.SheetState(com.elad.faceblur.ui.SheetSnap.FULL)
         rule.setContent {
             EditorTheme {
@@ -992,7 +994,6 @@ class EditorScreenTest {
                             transport = { Box(Modifier.fillMaxWidth().height(48.dp)) },
                             timeline = { _, _ -> Box(Modifier.fillMaxSize()) },
                             alert = { com.elad.faceblur.ui.AlertStrip(alerts) },
-                            alertIds = alerts.map { it.tag },
                             groups = { Box(Modifier.fillMaxSize()) },
                             body = { Box(Modifier.fillMaxSize()) },
                         )
@@ -1003,23 +1004,32 @@ class EditorScreenTest {
         fun scrollRange(n: androidx.compose.ui.semantics.SemanticsNode): androidx.compose.ui.semantics.ScrollAxisRange? =
             (if (androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange in n.config) n.config[androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange] else null) ?: n.children.firstNotNullOfOrNull { scrollRange(it) }
         fun range() = scrollRange(rule.onNodeWithTag("sheet.alert", useUnmergedTree = true).fetchSemanticsNode())
-        rule.waitForIdle()
-        val before = range() ?: throw AssertionError("the strip has no vertical scroll range")
-        if (before.maxValue() <= 0f) fail("the strip has nothing to scroll (max ${before.maxValue()}): it is not at its cap")
-        // Scrolled to its end.
-        repeat(4) { rule.onNodeWithTag("sheet.alert").performTouchInput { swipeUp() }; rule.waitForIdle() }
-        if (range()!!.value() <= 0f) fail("the strip did not scroll")
-        // The mask warning comes in at the top.
-        rule.runOnIdle { alerts = listOf(mask) + alerts }
-        rule.waitForIdle()
-        Thread.sleep(500)
-        val after = range() ?: throw AssertionError("the strip has no vertical scroll range after the new alert")
-        if (after.value() != 0f) fail("the strip rests at ${after.value()} after a new alert, not at 0")
-        val strip = rule.onNodeWithTag("sheet.alert", useUnmergedTree = true).fetchSemanticsNode()
-        val first = rule.onNodeWithTag("alert.mask.headline", useUnmergedTree = true).fetchSemanticsNode()
-        if (first.positionInRoot.y < strip.positionInRoot.y - 1f || first.positionInRoot.y + first.size.height > strip.positionInRoot.y + strip.size.height + 1f) {
-            fail("the new first headline is not in view in the strip")
+            ?: throw AssertionError("the strip has no vertical scroll range")
+        fun wholeInStrip(tag: String): Boolean {
+            val strip = rule.onNodeWithTag("sheet.alert", useUnmergedTree = true).fetchSemanticsNode()
+            val h = rule.onNodeWithTag("$tag.headline", useUnmergedTree = true).fetchSemanticsNode()
+            return h.positionInRoot.y >= strip.positionInRoot.y - 1f && h.positionInRoot.y + h.size.height <= strip.positionInRoot.y + strip.size.height + 1f
         }
+        fun settle() { rule.waitForIdle(); Thread.sleep(600); rule.waitForIdle() }
+        settle()
+        if (range().maxValue() <= 0f) fail("the strip has nothing to scroll (max ${range().maxValue()}): it is not at its cap")
+        // A gate arrives second, behind the mask warning: its headline is whole in the strip.
+        rule.runOnIdle { alerts = listOf(mask, notice, fast, selfie, extra) }
+        settle()
+        if (!wholeInStrip("alert.notice")) fail("the gate that arrived second is not whole in view")
+        // Back to the first one: scrolled to the end, an alert comes in at the top: the strip rests at 0 with its headline whole.
+        repeat(4) { rule.onNodeWithTag("sheet.alert").performTouchInput { swipeUp() }; rule.waitForIdle() }
+        if (range().value() <= 0f) fail("the strip did not scroll")
+        val top = com.elad.faceblur.ui.StripAlert("alert.top", "התראת פרטיות חדשה", severe = true)
+        rule.runOnIdle { alerts = listOf(top) + alerts }
+        settle()
+        if (range().value() != 0f) fail("the strip rests at ${range().value()} after a new alert at the top, not at 0")
+        if (!wholeInStrip("alert.top")) fail("the new first headline is not in view")
+        // An alert that only goes away does not move the scroll to the start.
+        repeat(4) { rule.onNodeWithTag("sheet.alert").performTouchInput { swipeUp() }; rule.waitForIdle() }
+        rule.runOnIdle { alerts = alerts.filter { it.tag != "alert.extra" } }
+        settle()
+        if (range().value() <= 0f) fail("the strip went back to its start when an alert only went away")
     }
 
     private fun <T> android.app.Instrumentation.onMain(block: () -> T): T {

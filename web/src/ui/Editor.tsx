@@ -1728,7 +1728,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   // (The video's minimum gives way where the strip and the rest leave no more: it is never forced past what the stage has.)
   const videoMinNow = kbLayout ? kbLayout.videoMin : layout ? Math.min(layout.videoMin, Math.max(0, availH - layout.fixed - sheetH - tlH)) : 140
   const topNow = kbLayout ? kbLayout.top : SHEET.top
-  const alertMaxNow = Math.round(alertMax(availH, kbMode))
+  const alertMaxNow = Math.round(alertMax(availH, kbMode, ctxH))
   // The sheet's height changed while a field has the focus (the mask warning came up, a strip grew): the field is kept in view.
   useEffect(() => {
     if (!sheet || !kbMode) return

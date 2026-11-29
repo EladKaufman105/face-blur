@@ -528,7 +528,6 @@ fun EditorScreen(
         else -> TlLane.BLUR
     }
     val tlFull = (SheetSpec.TL_FULL + (if (ctrl.model.cues.isNotEmpty()) 28f else 0f) + (if (ctrl.model.sfx.isNotEmpty()) 23f else 0f)).dp
-    val stripAlerts = editorStripAlerts(ctrl, sheet = true)
     CompositionLocalProvider(LocalSheetEditor provides true) {
     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
         PhoneSheetLayout(
@@ -553,8 +552,7 @@ fun EditorScreen(
                 ) { ContextBar(ctrl, busy, onProperties = { propsOpen = true }, modifier = Modifier.padding(horizontal = Space.S, vertical = Space.XS)) }
             },
             tlFull = tlFull,
-            alert = { AlertStrip(stripAlerts, Modifier.testTag(Tags.DETECTION_NOTICES)) },
-            alertIds = stripAlerts.map { it.tag },
+            alert = { EditorAlertStrip(ctrl, sheet = true) },
             groups = {
                 val open = if (sheet.snap == SheetSnap.PEEK) null else ctrl.panel?.let { groupOf(it) }
                 SheetGroupRow(open, groupsOn, enabled = !busy) { g ->

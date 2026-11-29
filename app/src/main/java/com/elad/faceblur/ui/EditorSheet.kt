@@ -267,8 +267,6 @@ internal fun PhoneSheetLayout(
     transport: @Composable () -> Unit,
     timeline: @Composable (TlDensity, Dp) -> Unit,
     alert: @Composable () -> Unit,
-    /** The tags of the alerts in the strip, in order: when they change the strip is scrolled back to its start. */
-    alertIds: List<String> = emptyList(),
     groups: @Composable () -> Unit,
     body: @Composable () -> Unit,
     modifier: Modifier = Modifier,
@@ -319,13 +317,12 @@ internal fun PhoneSheetLayout(
                     .testTag("sheet.alert")
                     .onSizeChanged { extraH.floatValue = with(density) { it.height.toDp().value } },
             ) {
-                // A privacy alert that comes in (or any change of the set or the order) puts the strip back at its start: the first headline is never out of view.
+                // The strip's scroll is read by [AlertStrip]: an alert that comes in is brought into view there (the first headline first: the alerts come before the context bar).
                 val stripScroll = androidx.compose.foundation.rememberScrollState()
-                LaunchedEffect(alertIds) { stripScroll.scrollTo(0) }
                 Column(Modifier.fillMaxWidth().verticalScroll(stripScroll)) {
-                    androidx.compose.runtime.CompositionLocalProvider(LocalSheetKeyboard provides keyboard) {
-                        stageExtra()
+                    androidx.compose.runtime.CompositionLocalProvider(LocalSheetKeyboard provides keyboard, LocalStripScroll provides stripScroll) {
                         alert()
+                        stageExtra()
                     }
                 }
             }

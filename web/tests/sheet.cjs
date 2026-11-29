@@ -14,7 +14,7 @@
 //    one alert (its buttons), the snaps shrink to fit it and the video still keeps its minimum;
 //  - the nested scrolls are gone: no sideways scroller in the sheet's body.
 //  - the strip at its cap, at large text (26 and 40 px): no row squashed, the strip scrolls as a whole, its first row whole at scroll 0, privacy first;
-//    a privacy alert that comes in while the strip is scrolled to its end puts the strip back at its start (the new first headline is in view).
+//    an alert that comes in at a strip scrolled to its end is brought into view (first or second, whole), and one that only goes away does not move the strip.
 // Run: node tests/sheet.cjs <url> <video with faces> <out dir> [snaps|alerts|alerts2|alerts3|cap|all]   (the parts are in three shards; `all` runs them in one)
 const { chromium } = require('playwright')
 require('./langpatch.cjs')
@@ -35,7 +35,8 @@ const GROUPS = ['faces', 'edit', 'picture', 'subs', 'sound', 'mark']
 async function open(b, vp, locale, extra, o = {}) {
   const ctx = await b.newContext({ viewport: vp, locale, hasTouch: true, isMobile: true, deviceScaleFactor: 2, reducedMotion: o.reduced ? 'reduce' : 'no-preference' })
   await ctx.route(/huggingface\.co|\.hf\.co/, (r) => r.abort())
-  if (o.audioFail) await ctx.route(/audio\.worker[^/]*\.js/, (r) => r.fulfill({ contentType: 'text/javascript', body: "self.onmessage = (e) => self.postMessage({ type: 'error', id: e.data.id, code: 'failed', message: 'forced failure' })" }))
+  // (audioDelay: the failure comes that many ms after the step starts: an alert that arrives while others are showing.)
+  if (o.audioFail) await ctx.route(/audio\.worker[^/]*\.js/, (r) => r.fulfill({ contentType: 'text/javascript', body: "self.onmessage = (e) => setTimeout(() => self.postMessage({ type: 'error', id: e.data.id, code: 'failed', message: 'forced failure' }), " + (o.audioDelay || 0) + ")" }))
   const p = await ctx.newPage()
   await p.goto(q(extra, o.reducedDetect ? 'yunet:0,side:320,rate:2,reduced:1' : undefined))
   await p.waitForTimeout(800)
@@ -349,12 +350,14 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
       }
       await p.context().close()
     }
-    // A privacy alert that comes in while the strip is scrolled to its end (a subtitle edited so that a bleeped word may show: the mask warning, at the
-    // top): the strip goes back to its start, so the new first headline is in view (scroll anchoring must not keep the strip where it was).
+    // An alert that comes in is brought into view, at the strip's cap (he, 360x560, the keyboard up, 40 px): the people block and the reduced notice are showing and the
+    // strip is scrolled to its end; a subtitle edited so that a bleeped word may show brings the mask warning in at the top (the strip rests at 0, the warning whole: scroll
+    // anchoring must not keep the strip where it was); then the sound failure arrives SECOND, behind it (its headline is whole in view, not left below the fold); an alert
+    // that only goes away does not send the strip back to its start.
     if (CAP) {
-      const vp = { width: 360, height: 640 }
-      const tag = '360x640 en cap-new-alert'
-      const p = await open(b, vp, 'en-US', '&sheet=1', { audioFail: true, reducedDetect: true })
+      const vp = { width: 360, height: 560 }
+      const tag = '360x560 he cap-new-alert'
+      const p = await open(b, vp, 'he-IL', '&sheet=1', { audioFail: true, audioDelay: 9000, reducedDetect: true })
       if (await p.$('.panel-done:visible')) { await p.click('.panel-done:visible'); await settle(p) }
       await p.click('.tabs button[data-g=subs]'); await settle(p)
       await p.setInputFiles('.srt-import input', `${out}/in.srt`); await p.waitForTimeout(2500)
@@ -378,30 +381,45 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
       await p.click('.bg-key button >> nth=0'); await p.click('.bg-fill button >> nth=1'); await settle(p)
       await p.click('.tabs button[data-g=sound]'); await settle(p)
       await p.click('.panel-head [data-sub=voice]'); await p.waitForTimeout(300)
-      await p.click('.panel-body .chip >> nth=1')
-      await p.waitForSelector('.alert-strip .sound-error', { timeout: 20000 })
+      await p.click('.panel-body .chip >> nth=1') // (the failure comes 9 s from now)
       await p.click('.tabs button[data-g=subs]'); await settle(p)
       await p.click('.panel-head [data-sub=list]'); await p.waitForTimeout(300)
       await (await p.$('.panel-body textarea.cue-text')).focus()
       await p.setViewportSize({ width: vp.width, height: vp.height - 300 }); await p.waitForTimeout(1200)
       await p.addStyleTag({ content: '.alert-line{font-size:40px !important;line-height:1.3 !important}' }); await p.waitForTimeout(900)
-      if (await p.$('.alert-row.mask-warn')) fail(`${tag}: a mask warning before any edit`)
-      // Scrolled to the end of the strip.
-      const sc = await p.evaluate(() => { const s = document.querySelector('.editor > .alert-strip'); s.scrollTop = s.scrollHeight; return { top: s.scrollTop, max: s.scrollHeight - s.clientHeight } })
-      if (sc.max < 20 || sc.top < sc.max - 1) fail(`${tag}: the strip is not scrolled to its end (${sc.top} of ${sc.max})`)
-      // The first subtitle is edited so that its bleeped word is gone.
+      const strip = () => p.evaluate(() => {
+        const s = document.querySelector('.editor > .alert-strip'), sr = s.getBoundingClientRect()
+        const rows = [...s.querySelectorAll('.alert-row')].map((x) => { const l = x.querySelector('.alert-line').getBoundingClientRect(); return { id: x.className.split(' ')[1], whole: l.top >= sr.top - 0.5 && l.bottom <= sr.bottom + 0.5 } })
+        return { scrollTop: s.scrollTop, max: s.scrollHeight - s.clientHeight, rows }
+      })
+      let r = await strip()
+      if (r.rows.some((x) => x.id === 'mask-warn' || x.id === 'sound-error')) fail(`${tag}: a mask warning or the sound failure before the edit: ${r.rows.map((x) => x.id)}`)
+      if (r.max < 20) fail(`${tag}: the strip is not at its cap (${r.max})`)
+      await p.evaluate(() => { const s = document.querySelector('.editor > .alert-strip'); s.scrollTop = s.scrollHeight })
+      // The first subtitle is edited so that its bleeped word is gone: the mask warning comes in at the top.
       await p.fill('.panel-body textarea.cue-text >> nth=0', 'ברכה לכולם ועוד')
       await p.waitForSelector('.alert-row.mask-warn', { timeout: 5000 })
       await p.waitForTimeout(600)
-      const r = await p.evaluate(() => {
-        const s = document.querySelector('.editor > .alert-strip'), sr = s.getBoundingClientRect()
-        const rows = [...s.querySelectorAll('.alert-row')], f = rows[0].getBoundingClientRect()
-        return { first: rows[0].className, scrollTop: s.scrollTop, top: f.top - sr.top, bottom: f.bottom - sr.bottom }
-      })
-      if (!/mask-warn/.test(r.first)) fail(`${tag}: the first row is ${r.first}, not the mask warning`)
-      if (r.scrollTop !== 0) fail(`${tag}: the strip kept its scroll (${r.scrollTop}) when the mask warning came in`)
-      if (r.top < -0.5 || r.bottom > 0.5) fail(`${tag}: the mask warning is not whole in view (${r.top}, ${r.bottom})`)
+      r = await strip()
+      if (r.rows[0].id !== 'mask-warn') fail(`${tag}: the first row is ${r.rows[0].id}, not the mask warning`)
+      if (r.scrollTop !== 0 || !r.rows[0].whole) fail(`${tag}: the mask warning is not in view (scrollTop ${r.scrollTop})`)
+      if (r.rows.some((x) => x.id === 'sound-error')) fail(`${tag}: the sound failure came before the mask warning was checked: raise the delay`)
+      // The sound failure arrives second.
+      await p.waitForSelector('.alert-strip .sound-error', { timeout: 30000 })
+      await p.waitForTimeout(700)
+      r = await strip()
+      const ids = r.rows.map((x) => x.id)
+      if (ids[0] !== 'mask-warn' || ids[1] !== 'sound-error') fail(`${tag}: the order is ${ids}`)
+      if (!r.rows[1].whole) fail(`${tag}: the sound failure that arrived second is not whole in view (scrollTop ${r.scrollTop} of ${r.max})`)
       console.log(tag, JSON.stringify(r))
+      // The mask warning goes away (the text is put back): the strip does not go back to its start.
+      await p.evaluate(() => { const s = document.querySelector('.editor > .alert-strip'); s.scrollTop = s.scrollHeight })
+      const t0 = (await strip()).scrollTop
+      await p.fill('.panel-body textarea.cue-text >> nth=0', 'שלום לכולם ברוכים הבאים')
+      await p.waitForFunction(() => !document.querySelector('.alert-row.mask-warn'), null, { timeout: 5000 })
+      await p.waitForTimeout(600)
+      r = await strip()
+      if (r.scrollTop <= 0 || r.scrollTop < Math.min(t0 - 5, r.max) - 1) fail(`${tag}: the strip moved when an alert only went away (${t0} -> ${r.scrollTop} of ${r.max})`)
       await p.context().close()
     }
     console.log('OK')

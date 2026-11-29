@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact'
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ChevronDownIcon, ChevronUpIcon } from './icons'
 
 /** One alert: a line that is always there, and what it says in full (with its buttons) when it is tapped. */
@@ -23,8 +23,29 @@ export function AlertStrip({ items, innerRef, kb = false }: { items: AlertItem[]
   const ids = items.map((a) => a.id).join()
   // An alert that went away leaves nothing open.
   useEffect(() => { if (open !== null && !items.some((a) => a.id === open)) setOpen(null) }, [ids])
-  // The set or the order of the alerts changed (a privacy alert comes in at the top): the strip goes back to its start, so the first headline is never out of view.
-  useEffect(() => { if (innerRef.current) innerRef.current.scrollTop = 0 }, [ids])
+  // An alert that came in (the first new id) is brought into view: at the start when it is the first, else scrolled so that its top meets the strip's top
+  // where it is not whole in view (a privacy alert behind the ones already there is never left below the fold). Nothing moves when alerts only went away.
+  // Again a frame later: the strip's room (--alert-max) and the sheet settle after this render.
+  const prev = useRef<string[]>([])
+  useLayoutEffect(() => {
+    const now = items.map((a) => a.id)
+    const old = prev.current
+    prev.current = now
+    const fresh = now.find((id) => !old.includes(id))
+    if (fresh === undefined) return
+    const bring = () => {
+      const s = innerRef.current
+      if (!s) return
+      if (now[0] === fresh) { s.scrollTop = 0; return }
+      const row = s.children[now.indexOf(fresh)] as HTMLElement | undefined
+      if (!row) return
+      const sr = s.getBoundingClientRect(), rr = row.getBoundingClientRect()
+      if (rr.top < sr.top - 0.5 || rr.bottom > sr.bottom + 0.5) s.scrollTop += rr.top - sr.top
+    }
+    bring()
+    const raf = requestAnimationFrame(() => { bring(); })
+    return () => cancelAnimationFrame(raf)
+  }, [ids])
   // The keyboard comes up: an opened text closes (the headlines stay).
   useEffect(() => { if (kb) setOpen(null) }, [kb])
   return (

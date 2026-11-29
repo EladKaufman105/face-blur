@@ -124,8 +124,11 @@ export function keyboardLayout(H: number, extra: number): { sheet: number; video
   return { sheet: Math.round(SHEET.kbSheetFloor + more), videoMin: video, timeline, top }
 }
 
-/** The most room the alert strip may take before it scrolls as a whole: with the keyboard up all but the sheet's floor; else all but the top bar, the transport and the sheet's peek. */
-export const alertMax = (H: number, kb: boolean): number => Math.max(0, kb ? H - SHEET.kbSheetFloor - SHEET.gap * 4 : H - SHEET.top - SHEET.transport - SHEET.gap * 5 - SHEET.peek)
+/**
+ * The most room the alert strip may take before it scrolls as a whole: with the keyboard up all but the sheet's floor; else all but the top bar, the transport and the sheet's peek.
+ * The selected clip's bar (`ctx`, its height, 0 when it is not shown) and its gap come out of it first: the sheet never drops under its peek.
+ */
+export const alertMax = (H: number, kb: boolean, ctx = 0): number => Math.max(0, (kb ? H - SHEET.kbSheetFloor - SHEET.gap * 4 : H - SHEET.top - SHEET.transport - SHEET.gap * 5 - SHEET.peek) - (ctx > 0 ? ctx + SHEET.gap : 0))
 
 export const snapHeight = (l: SheetLayout, s: SheetSnap): number => (s === 'peek' ? l.peek : s === 'half' ? l.half ?? l.full : l.full)
 
