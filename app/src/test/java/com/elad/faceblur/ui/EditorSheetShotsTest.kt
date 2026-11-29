@@ -11,8 +11,8 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -41,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -207,19 +208,25 @@ class EditorSheetShotsTest {
         val group = shot.group
         Column(Modifier.size(360.dp, shot.heightDp.dp).background(Color.Black)) {
             Box(Modifier.fillMaxWidth().height(24.dp).background(Color(0xFF05060F)))
-            Column(Modifier.weight(1f).fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
-                MockTopBar()
-                Box(Modifier.weight(1f).fillMaxWidth().testTag("old.video")) {
-                    MockVideo(Modifier.fillMaxSize())
-                    if (shot.alert) Box(Modifier.align(Alignment.BottomCenter)) { MockAlert() }
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
+                // The heights are worked out here (the video takes what is left after the others, as in today's layout), so nothing depends on weights.
+                val open = oldGroupOpen
+                val below = if (open) 36.dp + minOf(428.dp, (maxHeight - 56.dp - 48.dp - 36.dp - 60.dp).coerceAtLeast(0.dp)) else 190.dp
+                val videoH = (maxHeight - 56.dp - 48.dp - 60.dp - below).coerceAtLeast(0.dp)
+                Column(Modifier.fillMaxSize()) {
+                    MockTopBar()
+                    Box(Modifier.fillMaxWidth().height(videoH).clip(RectangleShape).testTag("old.video")) {
+                        MockVideo(Modifier.fillMaxSize())
+                        if (shot.alert) Box(Modifier.align(Alignment.BottomCenter)) { MockAlert() }
+                    }
+                    MockTransport()
+                    if (!open) Box(Modifier.fillMaxWidth().height(190.dp).clip(RectangleShape).testTag("old.tl")) { MockTimeline(TlDensity.FULL, group) }
+                    else {
+                        Box(Modifier.fillMaxWidth().height(36.dp).testTag("old.tl").padding(horizontal = Space.L), contentAlignment = Alignment.Center) { Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(Color.Gray)) }
+                        Box(Modifier.fillMaxWidth().height(below - 36.dp).clip(RectangleShape).testTag("old.panel")) { MockPanel(group) }
+                    }
+                    SheetGroupRow(if (open) group else null, setOf(ToolGroup.SUBTITLES, ToolGroup.PRIVACY)) { }
                 }
-                MockTransport()
-                if (!oldGroupOpen) Box(Modifier.fillMaxWidth().height(190.dp).testTag("old.tl")) { MockTimeline(TlDensity.FULL, group) }
-                else {
-                    Box(Modifier.fillMaxWidth().height(36.dp).testTag("old.tl").padding(horizontal = Space.L), contentAlignment = Alignment.Center) { Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(Color.Gray)) }
-                    Box(Modifier.fillMaxWidth().heightIn(max = 372.dp + 56.dp).testTag("old.panel")) { MockPanel(group) }
-                }
-                SheetGroupRow(if (oldGroupOpen) group else null, setOf(ToolGroup.SUBTITLES, ToolGroup.PRIVACY)) { }
             }
             if (shot.keyboard) Box(Modifier.fillMaxWidth().height(300.dp).background(Color(0xFF2A2C3C)), contentAlignment = Alignment.Center) { Text("keyboard", color = Color.LightGray) }
             Box(Modifier.fillMaxWidth().height(24.dp).background(Color(0xFF05060F)))
@@ -235,7 +242,7 @@ class EditorSheetShotsTest {
     }
 
     @Composable private fun MockVideo(m: Modifier) {
-        Box(m.background(Color.Black), contentAlignment = Alignment.Center) {
+        Box(m.clip(RectangleShape).background(Color.Black), contentAlignment = Alignment.Center) {
             Canvas(Modifier.fillMaxHeight().aspectRatio(9f / 16f)) {
                 drawRect(Brush.verticalGradient(listOf(Color(0xFF2A7C80), Color(0xFF5A3CCB))))
                 for ((cx, cy, r) in listOf(Triple(0.35f, 0.38f, 0.17f), Triple(0.68f, 0.56f, 0.15f), Triple(0.5f, 0.78f, 0.12f))) {
