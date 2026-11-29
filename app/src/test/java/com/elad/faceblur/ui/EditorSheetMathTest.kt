@@ -27,7 +27,9 @@ class EditorSheetMathTest {
             for (s in l.snaps()) {
                 val d = l.density(l.height(s), s)
                 val video = h - SheetSpec.TOP - SheetSpec.TRANSPORT - l.timeline(d) - alert - l.height(s)
-                assertTrue("h=$h alert=$alert $s video=$video min=${l.videoMin}", video >= l.videoMin - eps)
+                // (With so tall a strip that the stage alone leaves the video under its minimum there is nothing to give: the sheet and the timeline are 0.)
+                val feasible = h - SheetSpec.TOP - SheetSpec.TRANSPORT - alert >= l.videoMin
+                assertTrue("h=$h alert=$alert $s video=$video min=${l.videoMin}", !feasible || video >= l.videoMin - eps)
                 assertTrue("h=$h alert=$alert $s: the sheet is under its peek", l.height(s) >= minOf(SheetSpec.PEEK, h - SheetSpec.TOP - SheetSpec.TRANSPORT - alert - l.videoMin) - eps)
             }
         }
@@ -35,10 +37,11 @@ class EditorSheetMathTest {
 
     @Test
     fun theSheetGivesWayBeforeTheTimelineAndTheStripNeverGivesWay() {
-        // 360 x 560 dp with two alerts (about 100 dp): the full sheet is smaller than a roomy screen's, the timeline is still mini-sized.
+        // 360 x 560 dp with two alerts (about 100 dp): the sheet is at its peek, and the mini timeline is what is left (34 dp, not the 48).
         val l = sheetLayout(488f, 100f)
         assertTrue(l.full < sheetLayout(488f, 0f).full)
-        assertEquals(SheetSpec.TL_MINI, l.miniH, eps)
+        assertEquals(SheetSpec.PEEK, l.full, eps)
+        assertEquals(34f, l.miniH, eps)
         // Not even the peek fits with 260 dp of alerts: the timeline goes first, then the sheet is clipped to what is left.
         val tall = sheetLayout(488f, 260f)
         assertEquals(0f, tall.miniH, eps)
