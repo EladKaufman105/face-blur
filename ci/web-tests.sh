@@ -203,7 +203,7 @@ case "${1:?shard}" in
     # A template's translation (no model, a stubbed translator): the editor's switch and the video's four choices, the switch on the ready screen, translated in "save straight away" and in the editor it opens; a browser with none: a note, the subtitles kept.
     t tpltranslate.cjs "$U" $S/speech_two.mp4 $R/tpltranslate   # 22
     ;;
-  7) # about 415 s (229 + the alert strip, part 2, ~185)
+  7) # about 400 s (229 + the alert strip, part 2, ~170; it took 570 s as one part with the reduced-notice screens)
     # Which frames get a detection, measured in the browser: a clip re-timed to 20, 24, 25 (WebM), 30 and 31 fps at the full rate (15 a second or the app's cadence), no notice; a tune under the need measured short.
     t gate.cjs "$U" $S/walk.mp4 $R/gate   # ~70 (110 measured locally)
     # Fast detection and the sensitivity: the ready screen's modes, fast's warning and the slider; a fast run measured near 5 a second
@@ -215,16 +215,18 @@ case "${1:?shard}" in
     # clip; "blur and save straight" stopping at the check screen; the mode kept in a template (older versions read normal); a sensitivity
     # finding extra detections and no fewer faces (classroom).
     t selfie.cjs "$U" $S/headpose.mp4 $S/portrait_rot90.mp4 $S/classroom.mp4 $R/selfie   # ~60 (measured locally)
-    # The phone editor's tool sheet, the alert strip, part 2: the same at 360x560 (he and en, with and without the reduced-detection notice).
-    t sheet.cjs "$U" $S/speech_two.mp4 $R/sheetalerts2 alerts2   # ~185
+    # The phone editor's tool sheet, the alert strip, part 2: the same at 360x560 (he and en).
+    t sheet.cjs "$U" $S/speech_two.mp4 $R/sheetalerts2 alerts2   # ~170
     ;;
-  8) # about 265 s (150 + pins.cjs ~100 of tests)
+  8) # about 425 s (255 + the alert strip, part 3, ~170)
     # Run detection again: the sheet, the question (Add / Replace, Remember my choice), Add and Replace each one undo step, no question once remembered, Settings > Remembered choices (Clear, Clear all, the empty state, in English), Stop leaving the blurs as they were, a Fast run's notice kept by Add.
     t rerun.cjs "$U" $S/walk.mp4 $R/rerun   # ~150
     # Privacy pins on a phone (360x640, 390x844, 412x915; he and en): the export sheet's warning, gates and button in its footer and inside the screen, the editor's alert cards never pushing the video, panel or groups off it, the detection notices on the video and not over the timeline.
     t pins.cjs "$U" $S/walk.mp4 $R/pins   # ~100
+    # The phone editor's tool sheet, the alert strip, part 3: the same at 360x560 with the reduced-detection notice (he and en).
+    t sheet.cjs "$U" $S/speech_two.mp4 $R/sheetalerts3 alerts3   # ~170
     ;;
-  9) # about 320 s (sheet.cjs as a whole took 1072 s on CI: its parts are in shards 9, 10, 7 and 3)
+  9) # about 320 s (sheet.cjs as a whole took 1072 s on CI: its parts are in shards 9, 10, 7, 8 and 3)
     # The phone editor's tool sheet (the flag on), the snaps: the pinned stage and the three snaps at 390x844, 360x740, 360x640 and 412x915, in he and en; the box checks, the handle, a drag, the keyboard.
     t sheet.cjs "$U" $S/speech_two.mp4 $R/sheet snaps   # ~215 (shard 9 took 317 s of job time)
     ;;

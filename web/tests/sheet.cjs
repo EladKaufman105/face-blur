@@ -14,7 +14,7 @@
 //    one alert (its buttons), the snaps shrink to fit it and the video still keeps its minimum;
 //  - the nested scrolls are gone: no sideways scroller in the sheet's body.
 //  - the strip at its cap, at large text (26 and 40 px): no row squashed, the strip scrolls as a whole, its first row whole at scroll 0, privacy first.
-// Run: node tests/sheet.cjs <url> <video with faces> <out dir> [snaps|alerts|alerts2|cap|all]   (the parts are in three shards; `all` runs them in one)
+// Run: node tests/sheet.cjs <url> <video with faces> <out dir> [snaps|alerts|alerts2|alerts3|cap|all]   (the parts are in three shards; `all` runs them in one)
 const { chromium } = require('playwright')
 require('./langpatch.cjs')
 const fs = require('fs')
@@ -22,6 +22,7 @@ const [, , pageUrl, video, out, MODE = 'all'] = process.argv
 const SNAPS = MODE === 'all' || MODE === 'snaps'
 const ALERTS = MODE === 'all' || MODE === 'alerts'
 const ALERTS2 = MODE === 'all' || MODE === 'alerts2'
+const ALERTS3 = MODE === 'all' || MODE === 'alerts3'
 const CAP = MODE === 'all' || MODE === 'cap'
 const q = (extra, det = 'yunet:0,side:320,rate:2') => pageUrl + (pageUrl.includes('?') ? '&' : '?') + 'detect=' + det + extra
 const fail = (m) => { throw new Error(m) }
@@ -233,9 +234,9 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
       await p.context().close()
     }
     // The alert strip: a failed voice change. One line, between the timeline and the sheet, at every snap and with the keyboard up; a tap opens it; the snaps shrink to fit it.
-    const ALERT_CASES = [[{ width: 390, height: 844 }, false, 1], [{ width: 360, height: 640 }, false, 1], [{ width: 360, height: 640 }, true, 1], [{ width: 360, height: 560 }, false, 2], [{ width: 360, height: 560 }, true, 2]]
-    if (ALERTS || ALERTS2) for (const [vp, reduced, part] of ALERT_CASES) for (const locale of ['he-IL', 'en-US']) {
-      if (part === 1 ? !ALERTS : !ALERTS2) continue
+    const ALERT_CASES = [[{ width: 390, height: 844 }, false, 1], [{ width: 360, height: 640 }, false, 1], [{ width: 360, height: 640 }, true, 1], [{ width: 360, height: 560 }, false, 2], [{ width: 360, height: 560 }, true, 3]]
+    if (ALERTS || ALERTS2 || ALERTS3) for (const [vp, reduced, part] of ALERT_CASES) for (const locale of ['he-IL', 'en-US']) {
+      if (!(part === 1 ? ALERTS : part === 2 ? ALERTS2 : ALERTS3)) continue
       // (`reduced`: the reduced-detection notice joins the strip when the keyboard is up, so two alerts are in it.)
       const tag = `${vp.width}x${vp.height} ${locale.slice(0, 2)} alert${reduced ? '+reduced' : ''}`
       const p = await open(b, vp, locale, '&sheet=1', { audioFail: true, reducedDetect: reduced })
