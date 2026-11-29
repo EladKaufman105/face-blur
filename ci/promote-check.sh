@@ -93,6 +93,15 @@ PIPELINE=(
   'README.md'
 )
 
+# The PIPELINE paths that change how a rebuild comes out: build.yml (JDK, runner, gradle flags, env)
+# and any script its build jobs run (none now: ci/ccache.sh, ci/fetch-*, ci/e2e.sh and
+# ci/i18n_check.py are not PIPELINE). When one differs from the beta's, main's release may only
+# promote the beta's RC and never rebuild (plan). Docs and other CI-only files don't block a rebuild.
+# A subset of PIPELINE (lint).
+REBUILD=(
+  '.github/workflows/build.yml'
+)
+
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # The repository it runs in (tests run it in throwaway repositories).
 ROOT="$(git rev-parse --show-toplevel)"
@@ -149,16 +158,18 @@ changed() {
   git -C "$ROOT" diff --no-renames --name-only "$1" "$2" -- . "${specs[@]}"
 }
 
-# pipeline_changed <beta> <ref>: the PIPELINE files that differ.
+# pipeline_changed <beta> <ref> [rebuild]: the PIPELINE files that differ (only the REBUILD ones with
+# a third argument).
 pipeline_changed() {
-  local specs=() p
-  for p in "${PIPELINE[@]}"; do specs+=(":(glob)$p"); done
+  local specs=() p list=("${PIPELINE[@]}")
+  [ -z "${3:-}" ] || list=("${REBUILD[@]}")
+  for p in "${list[@]}"; do specs+=(":(glob)$p"); done
   git -C "$ROOT" diff --no-renames --name-only "$1" "$2" -- "${specs[@]}"
 }
 
 # tree <ref>: prints version, beta; exit 0 when ref's tree equals the beta's outside EXCLUDES and PIPELINE.
 tree() {
-  local ref=$1 version beta files
+  local ref=$1 version beta files pf
   git rev-parse -q --verify "$ref^{commit}" > /dev/null || { log "no such commit: $ref"; return 2; }
   version=$(bash "$HERE/version.sh" release "$ref") || return 2
   echo "version=$version"
@@ -166,26 +177,28 @@ tree() {
   if [ -z "$beta" ]; then log "no beta of $version is merged into $ref (a hotfix?)"; return 1; fi
   echo "beta=$beta"
   files=$(changed "$beta" "$ref") || return 2
+  pf=$(pipeline_changed "$beta" "$ref") || return 2
   if [ -n "$files" ]; then
     log "changed since $beta (outside EXCLUDES and PIPELINE):"
     printf '%s\n' "$files"
+    # The "release anyway" path (a full rebuild) with CI files changed too.
+    if [ -n "$pf" ]; then log "pipeline files also changed since $beta: $(printf '%s\n' "$pf" | tr '\n' ' ')"; fi
     return 1
   fi
   log "$ref is $beta's tree (outside EXCLUDES and PIPELINE)"
-  files=$(pipeline_changed "$beta" "$ref") || return 2
-  if [ -n "$files" ]; then
-    log "pipeline-only changes since $beta (the release promotes the beta's APK, it is not rebuilt; these files are not in it): $(printf '%s\n' "$files" | tr '\n' ' ')"
+  if [ -n "$pf" ]; then
+    log "pipeline-only changes since $beta (the release promotes the beta's APK, it is not rebuilt; these files are not in it): $(printf '%s\n' "$pf" | tr '\n' ' ')"
   fi
 }
 
 # plan <ref>: see the header. Prints key=value lines; full on any miss.
 plan() {
   local ref=$1 out version beta rc_run rc_sha body run jobs arts last_code tag_sha pl=""
-  # PIPELINE files that differ from the beta's: the release may only promote its RC. A rebuild would
-  # use a build.yml (JDK, runner, gradle flags) that no beta tested.
+  # REBUILD files (build.yml) that differ from the beta's: the release may only promote its RC. A
+  # rebuild would use a build.yml (JDK, runner, gradle flags) that no beta tested.
   full() {
     if [ -n "$pl" ]; then
-      echo "::error::pipeline files changed since $beta and its RC can't be promoted: make a new beta first (run Build on develop manually, with "full" unticked) and release that. ($*)" >&2
+      echo "::error::pipeline files (build.yml) changed since $beta and its RC can't be promoted: make a new beta first (run Build on develop manually, with \"full\" unticked) and release that. ($*)" >&2
       printf 'changed: %s\n' "$(printf '%s\n' "$pl" | tr '\n' ' ')" >&2
       exit 1
     fi
@@ -195,7 +208,7 @@ plan() {
   echo "version=$version"
   out=$(tree "$ref" 2>&1) || full "the tree isn't a beta's: $(printf '%s' "$out" | tr '\n' ' ')"
   beta=$(beta_of "$ref" "$version")
-  pl=$(pipeline_changed "$beta" "$ref") || exit 2
+  pl=$(pipeline_changed "$beta" "$ref" rebuild) || exit 2
   [ "${FORCE_FULL:-false}" != true ] || full "asked for (force_full)"
   tag_sha=$(git rev-parse "$beta^{commit}")
 
@@ -287,7 +300,7 @@ no_app_change() {
 }
 
 lint() {
-  local want have p f bad=0 e matched
+  local want have p f bad=0 e matched excluded
   want=$(printf '%s\n' "${EXCLUDES[@]}" | sort)
   have=$(yaml_list "$ROOT/.github/workflows/build.yml" 'on["push"]["paths-ignore"]' | sort) || return 2
   if [ "$want" != "$have" ]; then
@@ -300,14 +313,16 @@ lint() {
   # PIPELINE: no path is also in EXCLUDES (the workflow wouldn't run for it), every path matches a
   # file (a renamed file must not quietly leave the list), and no file it matches goes into the APK
   # or its build.
+  excluded=$(for e in "${EXCLUDES[@]}"; do git -C "$ROOT" ls-files -- ":(glob)$e"; done)
+  for p in "${REBUILD[@]}"; do
+    case " ${PIPELINE[*]} " in *" $p "*) ;; *) echo "::error::REBUILD path $p is not in PIPELINE"; bad=1 ;; esac
+  done
   for p in "${PIPELINE[@]}"; do
-    for e in "${EXCLUDES[@]}"; do
-      if [ "$p" = "$e" ]; then echo "::error::PIPELINE path $p is also in EXCLUDES"; bad=1; fi
-    done
     matched=$(git -C "$ROOT" ls-files -- ":(glob)$p")
     if [ -z "$matched" ]; then echo "::error::PIPELINE path $p matches no file"; bad=1; fi
     while IFS= read -r f; do
       [ -n "$f" ] || continue
+      if grep -qxF -- "$f" <<< "$excluded"; then echo "::error::PIPELINE path $p matches $f, which EXCLUDES covers too"; bad=1; fi
       case "$f" in
         shared/perf/* | shared/vectors/*) ;;
         app/* | shared/* | *.kts | *.gradle | gradle.properties | gradle/* | gradlew | gradlew.bat | version.properties | \

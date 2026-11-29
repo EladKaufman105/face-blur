@@ -176,28 +176,43 @@ plan_is "the beta's own tree, RC can't be checked" full
 good_api
 plan_is "the beta's own tree, force_full" full FORCE_FULL=true
 
-# Then CI files change (and a web file, docs).
-change "CI only" .github/workflows/build.yml ci/promote-check.sh CLAUDE.md README.md ci/test_pipeline_only.sh web/b.ts docs/x.md
+# Docs and other CI-only files change (and a web file): the release check notes them, promote works,
+# but they don't block a rebuild: an expired RC or force_full gives the full path.
+change "docs and CI-only" CLAUDE.md README.md CONTRIBUTING.md .github/workflows/pr.yml ci/release-notes.sh ci/promote-check.sh ci/test_pipeline_only.sh web/b.ts docs/x.md
 if out=$(bash "$PC" HEAD 2> "$TMP/err"); then ok "release check: exit 0 when only PIPELINE files differ"; else bad "release check: $out $(cat "$TMP/err")"; fi
-if grep -q "pipeline-only changes since v2.1.0-beta.1 (the release promotes the beta's APK" "$TMP/err" && grep -q ".github/workflows/build.yml" "$TMP/err" && ! grep -q "web/b.ts" "$TMP/err"; then
+if grep -q "pipeline-only changes since v2.1.0-beta.1 (the release promotes the beta's APK" "$TMP/err" && grep -q "README.md" "$TMP/err" && ! grep -q "web/b.ts" "$TMP/err"; then
   ok "release check: prints the pipeline files as a note"; else bad "release check note: $(cat "$TMP/err")"; fi
 good_api
-plan_is "pipeline files differ, RC fine" promote
-if grep -qx pipeline_changed=true <<< "$LAST_OUT"; then ok "main plan: pipeline_changed=true"; else bad "main plan: no pipeline_changed in: $LAST_OUT"; fi
-plan_is "pipeline files differ, force_full" refused FORCE_FULL=true
+plan_is "docs-only diff, RC fine" promote
+if grep -qx pipeline_changed=true <<< "$LAST_OUT"; then bad "pipeline_changed set for a docs-only diff"; else ok "main plan: docs-only diff has no pipeline_changed"; fi
+fake 'repos/o/r/actions/runs/555/artifacts?name=release-candidate' '{"artifacts": [{"name": "release-candidate", "expired": true}]}'
+plan_is "docs-only diff, RC expired" full
+good_api
+plan_is "docs-only diff, force_full" full FORCE_FULL=true
 rm -rf "$API"
-plan_is "pipeline files differ, no API answers" refused
+plan_is "docs-only diff, no API answers" full
+
+# Then build.yml changes: how a rebuild comes out. Promote only, never a rebuild.
+change "build.yml" .github/workflows/build.yml
+good_api
+plan_is "build.yml differs, RC fine" promote
+if grep -qx pipeline_changed=true <<< "$LAST_OUT"; then ok "main plan: pipeline_changed=true"; else bad "main plan: no pipeline_changed in: $LAST_OUT"; fi
+plan_is "build.yml differs, force_full" refused FORCE_FULL=true
+rm -rf "$API"
+plan_is "build.yml differs, no API answers" refused
 good_api
 fake 'repos/o/r/actions/runs/555/artifacts?name=release-candidate' '{"artifacts": [{"name": "release-candidate", "expired": true}]}'
-plan_is "pipeline files differ, RC expired" refused
+plan_is "build.yml differs, RC expired" refused
 good_api
 fake 'repos/o/r/actions/runs/555/jobs?per_page=100' '{"jobs": [{"name": "e2e (shard 1)", "conclusion": "failure"}, {"name": "publish", "conclusion": "success"}]}'
-plan_is "pipeline files differ, an e2e shard failed" refused
+plan_is "build.yml differs, an e2e shard failed" refused
 good_api
 
 # An app change after the beta: not the beta's tree, a genuine full rebuild (also with PIPELINE files changed).
 change "app fix" app/Main.kt
-if bash "$PC" HEAD > /dev/null 2>&1; then bad "release check: an app change after the beta is still its tree"; else ok "release check: an app change after the beta is not its tree"; fi
+if bash "$PC" HEAD > "$TMP/err" 2>&1; then bad "release check: an app change after the beta is still its tree"; else ok "release check: an app change after the beta is not its tree"; fi
+# The note comes after the app file list.
+if grep -q "pipeline files also changed since v2.1.0-beta.1" "$TMP/err" && grep -q "app/Main.kt" "$TMP/err"; then ok "release check: the pipeline note comes with the app files"; else bad "release check, app files: $(cat "$TMP/err")"; fi
 plan_is "an app change" full
 plan_is "an app change, force_full" full FORCE_FULL=true
 # plan-mode on main passes the refusal on, with its exit code.
@@ -206,7 +221,7 @@ good_api
 export PROMOTE_FAKE_API="$API" GITHUB_REPOSITORY=o/r
 mode_of "main, pipeline files differ" promote refs/heads/main push
 has "$LAST_OUT" pipeline_changed=true
-mode_of "main, pipeline files differ, force_full" '(exit 1)' refs/heads/main push FORCE_FULL=true
+mode_of "main, build.yml differs, force_full" '(exit 1)' refs/heads/main push FORCE_FULL=true
 unset PROMOTE_FAKE_API GITHUB_REPOSITORY
 
 if [ "$FAILS" -gt 0 ]; then echo "$FAILS failed"; exit 1; fi
