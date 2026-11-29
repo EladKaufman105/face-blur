@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -53,9 +56,25 @@ internal class StripAlert(
  * one card per alert. The redesigned editor's alert strip shows the same items.
  */
 @Composable
-internal fun AlertStrip(alerts: List<StripAlert>, modifier: Modifier = Modifier) {
+internal fun AlertStrip(alerts: List<StripAlert>, modifier: Modifier = Modifier, maxShare: Float = 0f) {
     if (alerts.isEmpty()) return
-    Column(modifier.fillMaxWidth().padding(horizontal = Space.S, vertical = Space.XS), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
+    // Never taller than [maxShare] of the room its parent gives (the video and the timeline keep theirs, even with large fonts and every
+    // card open): it scrolls.
+    Column(
+        modifier.fillMaxWidth().then(
+            if (maxShare > 0f) {
+                Modifier
+                    .layout { m, c ->
+                        val cap = (c.maxHeight * maxShare).toInt().coerceAtLeast(minOf(c.maxHeight, 96.dp.roundToPx()))
+                        val p = m.measure(c.copy(maxHeight = if (c.hasBoundedHeight) cap else c.maxHeight))
+                        layout(p.width, p.height) { p.place(0, 0) }
+                    }
+                    .verticalScroll(rememberScrollState())
+            } else Modifier,
+        )
+            .padding(horizontal = Space.S, vertical = Space.XS),
+        verticalArrangement = Arrangement.spacedBy(Space.XS),
+    ) {
         for (a in alerts) AlertCard(a)
     }
 }
@@ -112,5 +131,6 @@ internal fun EditorAlertStrip(ctrl: EditorController, modifier: Modifier = Modif
         if (fast) add(StripAlert(Tags.FAST_NOTICE, t("זיהוי מהיר: בקהל כדאי לבדוק")))
         if (selfie) add(StripAlert(Tags.SELFIE_NOTICE, t("סלפי: פנים רחוקות עלולות לא להיטשטש")))
     }
-    AlertStrip(alerts, modifier.testTag(Tags.DETECTION_NOTICES))
+    // A fifth of the room its column gives at most (the rest is the video, the transport and the timeline).
+    AlertStrip(alerts, modifier.testTag(Tags.DETECTION_NOTICES), 0.2f)
 }

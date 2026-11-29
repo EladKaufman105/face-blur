@@ -14,7 +14,9 @@ object Subtitles {
     /** Pause kept on screen after a chunk's last word before the next chunk starts. */
     private const val HOLD_MS = 600L
 
-    fun words(s: String): List<String> = s.trim().split(Regex("""\s+""")).filter { it.isNotEmpty() }
+    fun words(s: String): List<String> = s.split(WS_RUN).filter { it.isNotEmpty() }
+
+    private val WS_RUN = Regex("[${com.elad.faceblur.subs.Align.WS}]+")
 
     /** Whether most of [a, b) is in [bleeps] (start ms -> end ms). */
     fun bleepCovers(bleeps: TreeMap<Long, Long>, a: Long, b: Long, percent: Int = 50): Boolean {

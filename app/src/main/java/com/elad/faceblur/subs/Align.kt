@@ -21,7 +21,10 @@ object Align {
 
     fun tokensOf(text: String): List<Tok> = TOKEN.findAll(text).map { Tok(it.value, it.range.first) }.toList()
 
-    private val TOKEN = Regex("""\S+""")
+    /** JavaScript's `\s` exactly (not Kotlin's ASCII-only one, nor Java's Unicode one, which counts U+0085 and not U+FEFF): the web tokenizes by it. */
+    const val WS = "\\t\\n\\u000B\\u000C\\r \\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF"
+
+    private val TOKEN = Regex("[^$WS]+")
 
     private fun isLetter(cp: Int) = when (Character.getType(cp).toByte()) {
         Character.UPPERCASE_LETTER, Character.LOWERCASE_LETTER, Character.TITLECASE_LETTER, Character.MODIFIER_LETTER, Character.OTHER_LETTER -> true
@@ -123,7 +126,7 @@ object Align {
         if (w.isEmpty()) return false
         val n = normWord(token)
         return (listOf(n) + parts(n)).any { p ->
-            near(p, w) || (p.codePointCount(0, p.length) >= 2 && w.codePointCount(0, w.length) >= 2 && editDistance(p, w) <= (if (w.codePointCount(0, w.length) >= 4) 2 else 1))
+            near(p, w) || (p.length >= 2 && w.length >= 2 && editDistance(p, w) <= (if (w.length >= 4) 2 else 1))
         }
     }
 
@@ -246,7 +249,9 @@ object Align {
         val sound = LinkedHashSet<Int>()
         val mine = wi.filter { it in bleeped && words.getOrNull(it) != null }
         val orph = orphans.filter { k -> words.getOrNull(k) != null && k !in wi && words[k].t.startMs >= startMs - 10 && words[k].t.startMs < endMs + 10 }
-        if (mine.isEmpty() && orph.isEmpty()) return Analysis(tokens, masked, false, sound)
+        // A bleeped word that no subtitle holds, said in none of this one's words and outside its time: a token it was typed as (one that goes with none of its words) is hidden too.
+        val far = orphans.filter { k -> words.getOrNull(k) != null && k !in wi && k !in orph }
+        if (mine.isEmpty() && orph.isEmpty() && far.isEmpty()) return Analysis(tokens, masked, false, sound)
         var warn = false
         if (mine.isNotEmpty()) {
             val al = alignCue(tokens.map { it.t }, wi, words)
@@ -295,6 +300,11 @@ object Align {
                 }
             }
         }
+        if (far.isNotEmpty()) {
+            val keys = far.map { keyOf(words[it].text) }.toSet()
+            val al = if (wi.isNotEmpty()) alignCue(tokens.map { it.t }, wi, words) else null
+            tokens.forEachIndexed { p, x -> if ((al == null || al.tok[p] < 0) && hit(x.t, keys)) masked += p }
+        }
         if (orph.isNotEmpty()) {
             val keys = orph.map { keyOf(words[it].text) }.toSet()
             tokens.forEachIndexed { p, x -> if (hit(x.t, keys)) masked += p }
@@ -313,10 +323,15 @@ object Align {
             if (++p !in masked) m.value
             else {
                 val tok = m.value
-                val a = tok.indexOfFirst { isWordCp(it.code) }
-                val b = tok.indexOfLast { isWordCp(it.code) }
-                // (A token with no letters is hidden whole.)
-                if (a < 0) "****" else tok.substring(0, a) + "****" + tok.substring(b + 1)
+                // (A token with no letter or digit, a mark does not count, is hidden whole; else the marks and letters at its ends are replaced, the punctuation kept.)
+                if (tok.codePoints().noneMatch { isLetter(it) || isNumber(it) }) "****"
+                else {
+                    var a = 0
+                    while (a < tok.length && !isWordCp(tok.codePointAt(a))) a += Character.charCount(tok.codePointAt(a))
+                    var b = tok.length
+                    while (b > a && !isWordCp(tok.codePointBefore(b))) b -= Character.charCount(tok.codePointBefore(b))
+                    tok.substring(0, a) + "****" + tok.substring(b)
+                }
             }
         }
     }
@@ -343,28 +358,71 @@ object Align {
     }
 
     /**
-     * Which part (0 until bounds.size - 1) each word of [wi] goes to when the text is cut into parts at the token [bounds] (0, ..., token
-     * count): by place while the text is the words said, else each word goes where the next token with its text is (a word with none
-     * stays with the one before).
+     * Which part (0 until bounds.size - 1) each word of [wi] goes to when the text is cut into parts at the token [bounds] (0, ...,
+     * token count): the part that holds the token the word is aligned to ([alignCue], so a text with its words moved still gives each
+     * word to the part with its token), a word only near-respelled to the part with that token, and a word with no token to the part
+     * of the next token with its text (the one before, when none).
      */
     fun splitWi(tokens: List<Tok>, wi: List<Int>, words: List<SpokenWord>, bounds: IntArray): List<List<Int>> {
         val k = bounds.size - 1
         val out = List(k) { ArrayList<Int>() }
         fun partOf(i: Int): Int { var p = 0; while (p + 1 < k && bounds[p + 1] <= i) p++; return p }
-        if (tokens.size == wi.size) {
-            wi.forEachIndexed { i, w -> out[partOf(i)] += w }
-            return out
-        }
+        val known = wi.filter { words.getOrNull(it) != null }
+        val al = if (known.size == wi.size && wi.isNotEmpty()) alignCue(tokens.map { it.t }, wi, words, true) else null
         var cursor = 0
         var side = 0
-        for (w in wi) {
-            val key = words.getOrNull(w)?.let { keyOf(it.text) }
-            var i = cursor
-            while (key != null && i < tokens.size && keyOf(tokens[i].t) != key) i++
-            if (key != null && i < tokens.size) { cursor = i + 1; side = partOf(i) }
+        wi.forEachIndexed { q, w ->
+            val at = al?.let { if (it.word[q] >= 0) it.word[q] else (it.near[q] ?: -1) } ?: -1
+            if (at >= 0) {
+                side = partOf(at)
+                cursor = at + 1
+            } else if (al == null && tokens.size == wi.size) {
+                side = partOf(q)
+            } else {
+                val key = words.getOrNull(w)?.let { keyOf(it.text) }
+                var i = cursor
+                while (key != null && i < tokens.size && keyOf(tokens[i].t) != key) i++
+                if (key != null && i < tokens.size) { cursor = i + 1; side = partOf(i) }
+            }
             out[side] += w
         }
         return out
+    }
+
+    /** A subtitle as the analysis sees it: its text, its words, its time. */
+    class Part(val text: String, val wi: List<Int>, val startMs: Long, val endMs: Long)
+
+    /**
+     * Whether [after] (the text of [before] cut or joined differently, in order) hides every token [before] hid, and warns only where
+     * [before] did: otherwise the words could not tell where they went, and a bleeped word may show.
+     */
+    fun keepsMask(before: List<Part>, after: List<Part>, words: List<SpokenWord>, bleeped: Set<Int>, orphans: List<Int>): Boolean {
+        if (bleeped.isEmpty() && orphans.isEmpty()) return true
+        fun scan(list: List<Part>): Pair<Set<Int>, Boolean> {
+            val m = HashSet<Int>()
+            var off = 0
+            var warn = false
+            for (c in list) {
+                val r = analyse(c.text, c.wi, c.startMs, c.endMs, words, bleeped, orphans)
+                for (p in r.masked) m += off + p
+                if (r.warn) warn = true
+                off += r.tokens.size
+            }
+            return m to warn
+        }
+        val (was, wasWarn) = scan(before)
+        val (now, nowWarn) = scan(after)
+        return now.containsAll(was) && (wasWarn || !nowWarn)
+    }
+
+    /** The split of one subtitle into two (the web's `splitCue`): refused when the subtitle or a half warns, or a half masks less than the whole did. */
+    fun splitAllowed(whole: Part, a: Part, b: Part, words: List<SpokenWord>, bleeped: Set<Int>, orphans: List<Int>): Boolean {
+        if (bleeped.isEmpty()) return true
+        val was = analyse(whole.text, whole.wi, whole.startMs, whole.endMs, words, bleeped, orphans)
+        val h1 = analyse(a.text, a.wi, a.startMs, a.endMs, words, bleeped, orphans)
+        val h2 = analyse(b.text, b.wi, b.startMs, b.endMs, words, bleeped, orphans)
+        val n1 = h1.tokens.size
+        return !(was.warn || h1.warn || h2.warn || was.masked.any { p -> !(if (p < n1) p in h1.masked else (p - n1) in h2.masked) })
     }
 
     // ------------------------------------------------------------------ cutting

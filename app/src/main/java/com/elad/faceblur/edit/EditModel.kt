@@ -832,12 +832,18 @@ class EditModel(
      */
     fun srtCues(mask: Boolean): List<Cue> = cutMap().mapCues(exportCues(mask))
 
-    /** The files an export saves by itself: never a bleeped word, whatever the video's own mask setting (the done screen's action asks first). */
-    fun automaticSrtCues(): List<Cue> = srtCues(true)
+    /**
+     * The files an export saves by itself: never a bleeped word, whatever the video's own mask setting (the done screen's action asks
+     * first). A subtitle that may still show one ([maskWarned], worked out whether or not the video hides bleeped words) is left out.
+     */
+    fun automaticSrtCues(): List<Cue> {
+        val warned = maskWarned().map { it.id }.toSet()
+        return cutMap().mapCues(exportCues(true).filter { it.id !in warned })
+    }
 
-    /** The automatic files hide a bleeped word that the video's subtitles show: the mask is off and a bleeped word is in a subtitle that stays (not cut out). */
+    /** The automatic files differ from the video's subtitles: a bleeped word the video shows is hidden in them, or a warned subtitle is left out. */
     fun automaticSrtDiffers(maskWords: Boolean): Boolean =
-        !maskWords && srtCues(false).map { it.he to it.en } != srtCues(true).map { it.he to it.en }
+        srtCues(maskWords).map { it.he to it.en } != automaticSrtCues().map { it.he to it.en }
 
     /** Removes every bleep (one undo step). */
     fun clearBleeps() {
@@ -1026,13 +1032,26 @@ class EditModel(
             while (a < cs.size) {
                 var b = a + 1
                 while (b < cs.size && cs[b].speaker == cs[a].speaker) b++
-                out += Subtitles.split(Subtitles.merge(cs.subList(a, b)), rule, g, words) { nextCueId++ }
+                val run = cs.subList(a, b)
+                val pieces = Subtitles.split(Subtitles.merge(run), rule, g, words) { nextCueId++ }
+                // A run whose pieces would hide less than it did, or newly warn, stays as it was (the words could not tell where they went).
+                out += if (keepsMask(run, pieces)) pieces else run
                 a = b
             }
         }
         cues.clear()
         cues += out.sortedBy { it.startMs }
         changed()
+    }
+
+    /**
+     * Whether [after] (the same text cut or joined differently from [before], in order) hides every word [before] hid, and warns only
+     * where [before] did ([Align.keepsMask]).
+     */
+    private fun keepsMask(before: List<Cue>, after: List<Cue>): Boolean {
+        val x = ctx()
+        fun part(c: Cue) = Align.Part(c.srcText, c.wi.orEmpty(), c.startMs, c.endMs)
+        return Align.keepsMask(before.map(::part), after.map(::part), words, x.bleeped, x.orphans)
     }
 
     /**
@@ -1048,11 +1067,8 @@ class EditModel(
         // A subtitle that shows a bleeped word, or a half that would hide less than the whole did, is not split (the web's splitCue): the halves could not tell which word went where.
         if (bleeps.isNotEmpty()) {
             val x = ctx()
-            fun an(p: Cue) = Align.analyse(p.srcText, p.wi.orEmpty(), p.startMs, p.endMs, words, x.bleeped, x.orphans)
-            val was = analysis(c)
-            val h1 = an(parts[0])
-            val h2 = an(parts[1])
-            if (was.warn || h1.warn || h2.warn || was.masked.any { p -> !(if (p < k) p in h1.masked else (p - k) in h2.masked) }) return -1
+            fun part(p: Cue) = Align.Part(p.srcText, p.wi.orEmpty(), p.startMs, p.endMs)
+            if (!Align.splitAllowed(part(c), part(parts[0]), part(parts[1]), words, x.bleeped, x.orphans)) return -1
         }
         snapshot()
         // Splitting by hand ends the sentence there: what follows becomes a sentence of its own

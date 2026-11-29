@@ -438,8 +438,11 @@ class EditorScreenTest {
         rule.waitForIdle()
         rule.onNodeWithTag(Tags.MASK_WARN_ALERT + ".text").assertIsDisplayed()
         rule.onNodeWithTag(Tags.MASK_WARN_ALERT + ".action").assertIsDisplayed()
+        // Opened, it still sits above the timeline, which is still on the screen.
         val open = rule.onNodeWithTag(Tags.MASK_WARN_ALERT).getBoundsInRoot()
-        if (open.bottom > timeline.top + 1.dp && open.bottom > 640.dp) fail("the opened mask alert runs off the screen: $open")
+        val timelineNow = rule.onNodeWithTag(Tags.TIMELINE).getBoundsInRoot()
+        if (open.bottom > timelineNow.top + 1.dp) fail("the opened mask alert $open runs over the timeline $timelineNow")
+        if (timelineNow.bottom > 640.dp + 1.dp) fail("the timeline $timelineNow is pushed off the screen by the opened alert")
         rule.onNodeWithTag(Tags.EXPORT).performClick()
         rule.waitForIdle()
         rule.onNodeWithTag(Tags.MASK_WARN_NOTE).assertIsDisplayed()
@@ -499,6 +502,50 @@ class EditorScreenTest {
         if (under.top < chooser.bottom) fail("the fast notice $under covers the safe zone's chooser $chooser")
         scope.cancel()
         session.close()
+    }
+
+    /**
+     * A small phone (360x560 dp) at twice the font size, with the mask alert and a detection notice both open: the strip is held to a
+     * fifth of the screen and scrolls, so the video keeps room and the timeline stays on the screen under it.
+     */
+    @Test
+    fun alertStripLeavesRoomForTheVideoAndTheTimelineOnASmallPhoneWithLargeFonts() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val ctx = inst.targetContext
+        val info = probeSample()
+        val normal = Settings(BlurMode.BLUR, 0.6f, 1.6f, false)
+        val analysis = runBlocking(Dispatchers.Main) { FaceBlurProcessor(ctx).analyze(info, normal) {} }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        val ctrl = EditorController(EditSession(info, Settings(BlurMode.BLUR, 0.6f, 1.6f, false, fast = true), analysis, 0), scope)
+        val d = ctx.resources.displayMetrics.density
+        rule.setContent {
+            EditorTheme {
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides LayoutDirection.Rtl,
+                    androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d, 2f),
+                ) {
+                    Box(Modifier.size(360.dp, 560.dp)) { EditorScreen(ctrl, onClose = {}, onExport = {}) }
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.runOnIdle {
+            ctrl.importSubtitles(listOf(NewCue(0, 900, "a b SECRET", "", "he", listOf(TimedWord(0, 300), TimedWord(300, 600), TimedWord(600, 900)))))
+            val id = ctrl.model.cues[0].id
+            ctrl.toggleBleep(id, 2)
+            ctrl.selectCue(id)
+            ctrl.editSelectedCueTexts("x y z w", "")
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag(Tags.MASK_WARN_ALERT).performClick()
+        rule.onNodeWithTag(Tags.FAST_NOTICE).performClick()
+        rule.waitForIdle()
+        val strip = rule.onNodeWithTag(Tags.DETECTION_NOTICES).getBoundsInRoot()
+        val timeline = rule.onNodeWithTag(Tags.TIMELINE).getBoundsInRoot()
+        if (strip.bottom - strip.top > 560.dp * 0.2f + 1.dp) fail("the strip $strip is taller than a fifth of the screen")
+        if (strip.bottom > timeline.top + 1.dp) fail("the strip $strip runs over the timeline $timeline")
+        if (timeline.bottom > 560.dp + 1.dp || timeline.bottom - timeline.top < 40.dp) fail("the timeline $timeline is off the screen or squeezed out")
+        scope.cancel()
     }
 
     /** Whether the text of the node tagged [tag] is all laid out: no ellipsis, nothing cut. */

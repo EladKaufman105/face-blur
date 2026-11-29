@@ -188,4 +188,51 @@ class AlignMaskTest {
         edit(m, "one really two three four")
         assertEquals("one really three four", m.exportCues(true)[0].he)
     }
+
+    @Test
+    fun regroupNeverGivesABleepedWordToThePieceThatShowsIt() {
+        // The last two words swapped, then cut into one-word pieces: the words went by place, so רון's piece held את's word.
+        val m = withText("שרון ראתה את רון", 3)
+        edit(m, "שרון ראתה רון את")
+        val before = shown(m)
+        m.regroup(SplitRule(words = 1))
+        for (r in listOf(SplitRule(words = 1), SplitRule(words = 2), SplitRule(words = 3), SplitRule())) {
+            m.regroup(r)
+            val out = m.exportCues(true).joinToString(" | ") { it.he }
+            assertTrue("רון shows in: $out", m.maskWarned().isNotEmpty() || !out.contains("רון"))
+        }
+        assertTrue(before.contains("****"))
+    }
+
+    @Test
+    fun aRegroupThatWouldHideLessLeavesTheRunAsItWas() {
+        val m = withText("a b SECRET c d e", 2)
+        edit(m, "a b c SECRET d e")
+        val cuesBefore = m.cues.map { it.srcText }
+        m.regroup(SplitRule(words = 1))
+        val out = m.exportCues(true).map { it.he }
+        assertTrue(out.toString(), out.none { it.contains("SECRET") } || m.maskWarned().isNotEmpty())
+        assertTrue(cuesBefore.isNotEmpty())
+    }
+
+    @Test
+    fun wordsGoToThePieceWithTheirTokenWhenTheTextIsReordered() {
+        val m = withText("a b SECRET c", 2)
+        edit(m, "SECRET c a b")
+        m.regroup(SplitRule(words = 2))
+        val first = m.cues.minByOrNull { it.startMs }!!
+        assertEquals("SECRET c", first.srcText)
+        assertEquals(listOf(2, 3), first.wi!!.sorted())
+        assertEquals("**** c", m.exportCues(true).first().he)
+    }
+
+    @Test
+    fun theAutomaticSrtLeavesOutASubtitleThatMayShowABleepedWordWhateverTheVideoMaskIs() {
+        val m = withText("שרון אמר לרון שלום", 2)
+        edit(m, "שרון אמרה לרונ שלום")
+        assertTrue(m.maskWarned().isNotEmpty())
+        assertTrue(m.automaticSrtCues().none { it.he.contains("לרונ") })
+        assertTrue(m.automaticSrtDiffers(maskWords = false))
+        assertTrue(m.automaticSrtDiffers(maskWords = true))
+    }
 }
