@@ -150,7 +150,16 @@ object Align {
         return (if (n.indexOf('-') < 0 && n.indexOf('־') < 0) listOf(n) else listOf(n) + parts(n)).any { p -> partLooksLike(p, w) }
     }
 
+    private val POSSESSIVE = Regex("['\u2019]s$")
+
+    /** [partLooksLike0] for the part, and for it without a possessive "'s" ("phimor's" for "pimor"). */
     private fun partLooksLike(p: String, w: String): Boolean {
+        if (partLooksLike0(p, w)) return true
+        val q = p.replace(POSSESSIVE, "")
+        return q != p && partLooksLike0(q, w)
+    }
+
+    private fun partLooksLike0(p: String, w: String): Boolean {
         if (near(p, w)) return true
         if (p.length < 2 || w.length < 2) return false
         val lim = if (w.length >= 4) 2 else 1

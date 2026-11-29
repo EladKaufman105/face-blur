@@ -418,7 +418,13 @@ function pairScore(t: { key: string; forms: Set<string>; norm: string; parts: st
 /** Whether [token] looks like a respelling of the word with the normalized text [w]: the token, or a part of it joined with a hyphen or a maqaf, starts like it. */
 const looksLike = (token: string, w: string) => looksLikeN(normWord(token), w)
 const looksLikeN = (n: string, w: string) => !!w && (n.search(/[-־]/) < 0 ? [n] : [n, ...n.split(/[-־]+/).map(normWord)]).some((p) => partLooksLike(p, w))
+/** [partLooksLike0] for the part, and for it without a possessive "'s" ("phimor's" for "pimor"). */
 const partLooksLike = (p: string, w: string) => {
+  if (partLooksLike0(p, w)) return true
+  const q = p.replace(/['\u2019]s$/, '')
+  return q !== p && partLooksLike0(q, w)
+}
+const partLooksLike0 = (p: string, w: string) => {
   if (near(p, w)) return true
   if (p.length < 2 || w.length < 2) return false
   const lim = w.length >= 4 ? 2 : 1

@@ -9,7 +9,7 @@ import org.junit.Test
  * subtitles with bleeped words, in a small pool of words (many equal ones) and a large one: a token that is a bleeped word (or a
  * respelling of one, or has one joined to it) never shows in what the export writes while no subtitle warns, and never in a subtitle that
  * does not warn while another one does (the export asks first, and its alert must point to the subtitle that shows it). A word said
- * unbleeped as well ("heard") is exempt, and so is a far respelling of a word (the documented limitation: see docs/parity.md).
+ * unbleeped as well ("heard") is exempt.
  * Complements the pure fuzz (AlignFuzzTest, the web's cutfuzz.cjs).
  */
 class AlignModelFuzzTest {
@@ -109,7 +109,7 @@ class AlignModelFuzzTest {
                     val form = if (tok.contains('-') || tok.contains('־')) "hyph" else { val n = tok.lowercase().filter { it.isLetter() }; if (n == o) "exact" else if (n.length > 2 && n[1] == 'h') "far" else if (n == o + "s") "poss" else "near" }
                     val kind = (if (e.id in warned) "own-warn" else if (warned.isNotEmpty()) "other-warn" else "NO-WARN") + (if (isHeard) "(heard)" else "") + "/" + form
                     stats[kind] = (stats[kind] ?: 0) + 1
-                    if (!isHeard && !kind.startsWith("own") && (form != "far" || System.getenv("FUZZ_FAR") != null) && shown < 4) { shown++; report.add("$kind tok=$tok cue=${e.id} '${e.he}'\n  " + log.joinToString("\n  ") + "\n  final=" + m.exportCues(true).map { "${it.id}:'${it.he}'" } + " warned=$warned") }
+                    if (!isHeard && !kind.startsWith("own") && shown < 4) { shown++; report.add("$kind tok=$tok cue=${e.id} '${e.he}'\n  " + log.joinToString("\n  ") + "\n  final=" + m.exportCues(true).map { "${it.id}:'${it.he}'" } + " warned=$warned") }
                 }
             }
         } }
@@ -130,7 +130,7 @@ class AlignModelFuzzTest {
             report.append(rep).append('\n')
         }
         if (System.getenv("FUZZ_STATS") != null) println("STATS $stats\n$report")
-        val bad = stats.filter { (k, _) -> !k.startsWith("own") && !k.contains("(heard)") && !k.endsWith("/far") }
+        val bad = stats.filter { (k, _) -> !k.startsWith("own") && !k.contains("(heard)") }
         assertEquals("a bleeped word shows with no warning, or in a subtitle that does not warn while another does, ${seeds.size} seeds of $runs runs: $stats\n$report", emptyMap<String, Int>(), bad)
     }
 }
