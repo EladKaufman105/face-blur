@@ -1,5 +1,6 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { gatesStayVisible, type StripBox } from '../lib/stripscroll'
 import { ChevronDownIcon, ChevronUpIcon } from './icons'
 
 /** One alert: a line that is always there, and what it says in full (with its buttons) when it is tapped. */
@@ -31,13 +32,17 @@ export function AlertStrip({ items, innerRef, kb = false }: { items: AlertItem[]
   // (a strong one) does not move it where a gate that is whole would not stay whole. Nothing moves when alerts only went away.
   // Again a frame later: the strip's room (--alert-max) and the sheet settle after this render.
   const prev = useRef<string[]>([])
+  // The arrival still to be brought into view (kept when the alerts change again before it was).
+  const pending = useRef<string | null>(null)
   const keys = items.map((a) => a.id + '|' + a.line)
   const keyStr = keys.join('\n')
   useLayoutEffect(() => {
     const old = prev.current
     prev.current = keys
-    const i = items.findIndex((a, n) => !old.includes(keys[n]) && !a.quiet)
-    if (i < 0) return
+    let i = items.findIndex((a, n) => !old.includes(keys[n]) && !a.quiet)
+    if (i < 0 && pending.current !== null) i = keys.indexOf(pending.current)
+    if (i < 0) { pending.current = null; return }
+    pending.current = keys[i]
     const bring = () => {
       const s = innerRef.current
       if (!s) return
@@ -53,18 +58,18 @@ export function AlertStrip({ items, innerRef, kb = false }: { items: AlertItem[]
       const delta = want - cur
       if (delta === 0) return
       if (!items[i].strong) {
+        const gates: StripBox[] = []
         for (let j = 0; j < items.length; j++) {
           if (!items[j].strong) continue
           const g = (s.children[j] as HTMLElement | undefined)?.getBoundingClientRect()
-          if (!g) continue
-          const whole = g.top >= sr.top - 0.5 && g.bottom <= sr.bottom + 0.5
-          if (whole && (g.top - delta < sr.top - 0.5 || g.bottom - delta > sr.bottom + 0.5)) return
+          if (g) gates.push({ top: g.top - sr.top, bottom: g.bottom - sr.top })
         }
+        if (!gatesStayVisible(gates, delta, sr.height)) return
       }
       s.scrollTop = want
     }
     bring()
-    const raf = requestAnimationFrame(() => { bring() })
+    const raf = requestAnimationFrame(() => { bring(); pending.current = null })
     return () => cancelAnimationFrame(raf)
   }, [keyStr])
   // The keyboard comes up: an opened text closes (the headlines stay).

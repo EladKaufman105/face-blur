@@ -330,7 +330,7 @@ internal fun PhoneSheetLayout(
                     .onSizeChanged { stripH.floatValue = with(density) { it.height.toDp().value }; extraH.floatValue = stripH.floatValue + barH.floatValue },
             ) {
                 Column(Modifier.fillMaxWidth().verticalScroll(stripScroll)) {
-                    androidx.compose.runtime.CompositionLocalProvider(LocalSheetKeyboard provides keyboard, LocalStripScroll provides strip) {
+                    androidx.compose.runtime.CompositionLocalProvider(LocalSheetKeyboard provides keyboard, LocalStripScroll provides strip, LocalStripCap provides alertMaxDp) {
                         alert()
                     }
                 }

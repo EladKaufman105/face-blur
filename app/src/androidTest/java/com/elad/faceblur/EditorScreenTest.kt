@@ -50,6 +50,7 @@ import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import com.elad.faceblur.i18n.I18n
 import com.elad.faceblur.i18n.Lang
@@ -1189,6 +1190,88 @@ class EditorScreenTest {
         if (b.positionInRoot.y < stripBottom - 1f) fail("the clip's bar is inside the strip")
         val capAfter = strip.size.height / d
         if (capAfter > capBefore - 40f + 1f) fail("the bar's 40 dp did not come off the strip's cap ($capBefore -> $capAfter)")
+    }
+
+    /** The strip of the phone sheet alone, 360 x 640 with the keyboard up at font 2.0, with a bar of [barDp] dp under it (stageExtra). */
+    private fun setStripContent(alerts: () -> List<com.elad.faceblur.ui.StripAlert>, barDp: () -> Int) {
+        val d = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
+        val state = com.elad.faceblur.ui.SheetState(com.elad.faceblur.ui.SheetSnap.FULL)
+        rule.setContent {
+            EditorTheme {
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides LayoutDirection.Rtl,
+                    androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d, 2f),
+                ) {
+                    Box(Modifier.size(360.dp, (640 - 48 - 300).dp).testTag("room")) {
+                        com.elad.faceblur.ui.PhoneSheetLayout(
+                            state = state, keyboard = true,
+                            topBar = { Box(Modifier.fillMaxWidth().height(56.dp)) },
+                            video = { m -> Box(m.background(androidx.compose.ui.graphics.Color.Black)) },
+                            transport = { Box(Modifier.fillMaxWidth().height(48.dp)) },
+                            timeline = { _, _ -> Box(Modifier.fillMaxSize()) },
+                            alert = { com.elad.faceblur.ui.AlertStrip(alerts()) },
+                            stageExtra = { if (barDp() > 0) Box(Modifier.fillMaxWidth().height(barDp().dp).testTag("test.bar")) },
+                            groups = { Box(Modifier.fillMaxSize()) },
+                            body = { Box(Modifier.fillMaxSize()) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    /** How much of a node (by tag) is in the strip, in px. */
+    private fun visibleInStrip(tag: String): Float {
+        val strip = rule.onNodeWithTag("sheet.alert", useUnmergedTree = true).fetchSemanticsNode()
+        val n = rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
+        val top = n.positionInRoot.y - strip.positionInRoot.y
+        return maxOf(0f, minOf(top + n.size.height, strip.size.height.toFloat()) - maxOf(top, 0f))
+    }
+
+    /**
+     * A gate that is not whole (the strip is at its 48 dp floor under a 200 dp bar, so the mask warning is cut) is not taken further out of view by a
+     * prompt that comes in; and a scroll the finger took (it dragged during the bring) is the end of that arrival: an alert that then goes away
+     * does not send the strip back to it.
+     */
+    @Test
+    fun sheetStripKeepsAGateThatIsNotWholeInViewAndLetsTheFingerWin() {
+        fun alert(tag: String, text: String, gate: Boolean = false) = com.elad.faceblur.ui.StripAlert(tag, text, severe = gate, gate = gate)
+        val mask = alert("alert.mask", "ייתכן שמילה מצופצפת תופיע בכתוביות", gate = true)
+        val fast = alert("alert.fast", "זיהוי מהיר: בקהל כדאי לבדוק")
+        val selfie = alert("alert.selfie", "סלפי: פנים רחוקות עלולות לא להיטשטש")
+        val extra = alert("alert.extra", "התראה נוספת שלא נכנסת למסך הקטן")
+        var alerts by mutableStateOf(listOf(mask, fast, selfie))
+        var bar by mutableStateOf(200)
+        setStripContent({ alerts }, { bar })
+        rule.waitForIdle(); Thread.sleep(600); rule.waitForIdle()
+        val strip = rule.onNodeWithTag("sheet.alert").fetchSemanticsNode()
+        val d = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
+        if (strip.size.height / d > 60f) fail("the strip is ${strip.size.height / d} dp: not at its floor")
+        val maskFull = rule.onNodeWithTag("alert.mask", useUnmergedTree = true).fetchSemanticsNode().size.height.toFloat()
+        val before = visibleInStrip("alert.mask")
+        if (before >= maskFull - 1f) fail("the mask warning is whole in a strip at its floor: the case is not made")
+        rule.runOnIdle { alerts = alerts + alert("alert.cut", "הקטע הזה נחתך מהסרטון") }
+        rule.waitForIdle(); Thread.sleep(800); rule.waitForIdle()
+        val after = visibleInStrip("alert.mask")
+        if (after < before - 1f) fail("a prompt took the mask warning further out of view ($before -> $after px)")
+        // The finger takes the scroll during the bring of a gate that comes in; an alert then goes away: the strip does not go back.
+        rule.runOnIdle { bar = 0; alerts = listOf(mask, fast, selfie, extra) }
+        rule.waitForIdle(); Thread.sleep(600); rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        rule.runOnIdle { alerts = alerts + alert("alert.notice", "שינוי הקול נכשל", gate = true) }
+        rule.mainClock.advanceTimeBy(80)
+        rule.onNodeWithTag("sheet.alert").performTouchInput { swipeDown() }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle(); Thread.sleep(600); rule.waitForIdle()
+        fun value(n: androidx.compose.ui.semantics.SemanticsNode): Float? {
+            val p = androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange
+            return (if (p in n.config) n.config[p].value() else null) ?: n.children.firstNotNullOfOrNull { value(it) }
+        }
+        val v = value(rule.onNodeWithTag("sheet.alert", useUnmergedTree = true).fetchSemanticsNode()) ?: 0f
+        rule.runOnIdle { alerts = alerts.filter { it.tag != "alert.extra" } }
+        rule.waitForIdle(); Thread.sleep(800); rule.waitForIdle()
+        val v2 = value(rule.onNodeWithTag("sheet.alert", useUnmergedTree = true).fetchSemanticsNode()) ?: 0f
+        if (v2 > v + 1f) fail("the strip went back to the gate after the finger took the scroll ($v -> $v2)")
     }
 
     private fun <T> android.app.Instrumentation.onMain(block: () -> T): T {

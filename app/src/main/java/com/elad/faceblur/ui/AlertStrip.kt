@@ -12,9 +12,15 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
+import kotlin.math.max
+import kotlin.math.min
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -86,6 +92,9 @@ internal class StripScroll(val state: ScrollState) {
 
 internal val LocalStripScroll = staticCompositionLocalOf<StripScroll?> { null }
 
+/** The room (dp) the phone sheet gives its alert strip before it scrolls (null elsewhere): the strip's own constraints are unbounded inside its scroll, so this is what "short" and an opened text's cap go by. */
+internal val LocalStripCap = compositionLocalOf<Float?> { null }
+
 /**
  * The editor's alert strip: full width, under the video and above the timeline (never over the video, whose frame can be narrow),
  * one card per alert. The redesigned editor's alert strip shows the same items.
@@ -114,31 +123,38 @@ internal fun AlertStrip(alerts: List<StripAlert>, modifier: Modifier = Modifier)
         if (pick == null) { pending[0] = null; return@LaunchedEffect }
         pending[0] = ids[pick]
         if (strip == null) { pending[0] = null; return@LaunchedEffect }
-        withFrameNanos { }
-        withFrameNanos { }
-        snapshotFlow { strip.state.isScrollInProgress }.first { !it }
-        val vp = strip.viewport?.takeIf { it.isAttached }
-        if (vp != null) {
-            val cur = strip.state.value.toFloat()
-            val vpTop = vp.positionInRoot().y
-            // How far the strip would move: to the start for the first alert, else to bring the card's top to the strip's top where it is not whole.
-            val want = if (pick == 0) -cur else {
-                val card = cards[ids[pick]]?.takeIf { it.isAttached }
-                val top = if (card != null) card.positionInRoot().y - vpTop else 0f
-                if (card == null || (top >= -1f && top + card.size.height <= vp.size.height + 1f)) 0f else top
+        try {
+            withFrameNanos { }
+            withFrameNanos { }
+            snapshotFlow { strip.state.isScrollInProgress }.first { !it }
+            val vp = strip.viewport?.takeIf { it.isAttached }
+            if (vp != null) {
+                val cur = strip.state.value.toFloat()
+                val vpTop = vp.positionInRoot().y
+                val vpH = vp.size.height.toFloat()
+                // How far the strip would move: to the start for the first alert, else to bring the card's top to the strip's top where it is not whole.
+                val want = if (pick == 0) -cur else {
+                    val card = cards[ids[pick]]?.takeIf { it.isAttached }
+                    val top = if (card != null) card.positionInRoot().y - vpTop else 0f
+                    if (card == null || (top >= -1f && top + card.size.height <= vpH + 1f)) 0f else top
+                }
+                val delta = (cur + want).coerceIn(0f, strip.state.maxValue.toFloat()) - cur
+                // What is not a gate does not move the strip where a gate that is in view at all would end up less in view (whole or not).
+                fun vis(t: Float, h: Float) = max(0f, min(t + h, vpH) - max(t, 0f))
+                val keepsGates = alerts[pick].gate || alerts.indices.all { i ->
+                    if (!alerts[i].gate) return@all true
+                    val g = cards[ids[i]]?.takeIf { it.isAttached } ?: return@all true
+                    val t0 = g.positionInRoot().y - vpTop
+                    val h = g.size.height.toFloat()
+                    vis(t0, h) <= 0f || vis(t0 - delta, h) >= vis(t0, h) - 1f
+                }
+                if (delta != 0f && keepsGates) {
+                    if (pick == 0) strip.state.scrollTo(0) else if (reduced) strip.state.scrollBy(delta) else strip.state.animateScrollBy(delta)
+                }
             }
-            val delta = (cur + want).coerceIn(0f, strip.state.maxValue.toFloat()) - cur
-            // A gate that is whole now stays whole, or the move is not made (for what is not a gate).
-            val keepsGates = alerts[pick].gate || alerts.indices.all { i ->
-                if (!alerts[i].gate) return@all true
-                val g = cards[ids[i]]?.takeIf { it.isAttached } ?: return@all true
-                val t0 = g.positionInRoot().y - vpTop
-                val whole = t0 >= -1f && t0 + g.size.height <= vp.size.height + 1f
-                !whole || (t0 - delta >= -1f && t0 - delta + g.size.height <= vp.size.height + 1f)
-            }
-            if (delta != 0f && keepsGates) {
-                if (pick == 0) strip.state.scrollTo(0) else if (reduced) strip.state.scrollBy(delta) else strip.state.animateScrollBy(delta)
-            }
+        } catch (e: CancellationException) {
+            // The finger took the scroll (this coroutine is alive): that is the end of this arrival. Cancelled by a change of the alerts: it is kept pending.
+            if (!currentCoroutineContext().isActive) throw e
         }
         pending[0] = null
     }
@@ -146,16 +162,17 @@ internal fun AlertStrip(alerts: List<StripAlert>, modifier: Modifier = Modifier)
     // Every headline is always in view; only an opened alert's text is held to a tenth of the room its parent gives (to about two lines where that room is under 360 dp), and scrolls.
     // A short room (a phone held sideways: the column under the top bar is some 270 dp) packs each card tighter: the opened text and its
     // action share one short scrolling box, so the headlines, the transport and the timeline all stay on the screen at a large font.
+    val cap = LocalStripCap.current
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val short = maxHeight < 360.dp
+        val short = (cap ?: maxHeight.value) < 360f
         Column(Modifier.fillMaxWidth().padding(horizontal = Space.S, vertical = Space.XS), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
-            for (a in alerts) key(a.tag) { Box(Modifier.fillMaxWidth().onGloballyPositioned { cards[a.id] = it }) { AlertCard(a, short) } }
+            for (a in alerts) key(a.tag) { Box(Modifier.fillMaxWidth().onGloballyPositioned { cards[a.id] = it }) { AlertCard(a, short, cap) } }
         }
     }
 }
 
 @Composable
-private fun AlertCard(a: StripAlert, short: Boolean) {
+private fun AlertCard(a: StripAlert, short: Boolean, stripCap: Float?) {
     var open by rememberSaveable(a.tag) { mutableStateOf(false) }
     // The keyboard comes up in the tool sheet: an opened text closes (the headlines stay).
     if (LocalSheetKeyboard.current) LaunchedEffect(Unit) { open = false }
@@ -163,7 +180,7 @@ private fun AlertCard(a: StripAlert, short: Boolean) {
     val fg = if (a.severe) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface
     Surface(color = bg, contentColor = fg, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth().testTag(a.tag).animateContentSize()) {
         Column(Modifier.padding(horizontal = Space.M, vertical = if (short) Space.XS else Space.S)) {
-            val inRow = short && a.text != null && a.action != null
+            val inRow = short && a.text != null && a.action != null && !a.actionInline
             val expandable = a.text != null
             Row(
                 Modifier
@@ -190,7 +207,7 @@ private fun AlertCard(a: StripAlert, short: Boolean) {
                 Column(
                     Modifier
                         .layout { m, c ->
-                            var cap = if (c.hasBoundedHeight) (c.maxHeight * 0.1f).toInt().coerceAtLeast(minOf(c.maxHeight, 64.dp.roundToPx())) else 4000.dp.roundToPx()
+                            var cap = if (c.hasBoundedHeight) (c.maxHeight * 0.1f).toInt().coerceAtLeast(minOf(c.maxHeight, 64.dp.roundToPx())) else if (stripCap != null) (stripCap * 0.4f).dp.roundToPx().coerceAtLeast(72.dp.roundToPx()) else 4000.dp.roundToPx()
                             if (short) cap = minOf(cap, 40.dp.roundToPx())
                             val p = m.measure(c.copy(maxHeight = cap))
                             layout(p.width, p.height) { p.place(0, 0) }
