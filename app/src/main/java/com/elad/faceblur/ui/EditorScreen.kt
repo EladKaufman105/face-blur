@@ -358,8 +358,8 @@ fun EditorScreen(
             EditorVideoArea(ctrl, ex, st, modifier, panelOpen)
         }
     }
-    // The timeline (with, on a phone, the selected clip's bar over its bottom edge; the messages and the
-    // detection notices are on the video, never here), what belongs to the selected clip, and the groups of tools.
+    // The timeline (with, on a phone, the selected clip's bar over its bottom edge; the messages are on the video and the
+    // privacy notices in the alert strip under it, never here), what belongs to the selected clip, and the groups of tools.
     val timelineArea: @Composable (Boolean, Dp?) -> Unit = { bar, fill ->
         Box(Modifier.fillMaxWidth().testTag(Tags.TIMELINE)) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -461,6 +461,7 @@ fun EditorScreen(
                         Row(Modifier.weight(1f)) {
                             Column(Modifier.width(videoW).fillMaxHeight()) {
                                 videoArea(Modifier.weight(1f), export, subStyle, false)
+                                EditorAlertStrip(ctrl)
                             }
                             Column(Modifier.weight(1f).fillMaxHeight()) {
                                 if (!hidden) {
@@ -481,6 +482,7 @@ fun EditorScreen(
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         topBar()
                         videoArea(Modifier.weight(1f), export, subStyle, false)
+                        EditorAlertStrip(ctrl)
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { Transport(ctrl, busy, zoom) }
                         timelineArea(false, null)
                     }
@@ -503,6 +505,8 @@ fun EditorScreen(
         topBar()
         val phoneShows: Any? = if (propsOpen && selecting) PROPS else ctrl.panel
         videoArea(Modifier.weight(1f), export, subStyle, phoneShows != null)
+        // The privacy notices: full width under the video, above the timeline (never in the video's own, maybe narrow, frame).
+        EditorAlertStrip(ctrl)
 
         // Video controls and timelines run left to right even in a Hebrew UI.
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { Transport(ctrl, busy, zoom) }
@@ -557,8 +561,8 @@ fun EditorScreen(
 
 
 /**
- * The video with its overlays and the messages over it: the detection notices on its top edge, the other
- * messages and the progress of background work at its foot. Moved, not rebuilt, when the layout
+ * The video with its overlays and the messages over it: the messages and the progress of background work at its foot (the privacy
+ * notices are in the alert strip under it). Moved, not rebuilt, when the layout
  * changes (a phone turned on its side): the player and its surface keep going.
  */
 @Composable
@@ -568,8 +572,7 @@ private fun EditorVideoArea(ctrl: EditorController, export: ExportOptions, subSt
     val chooser = !panelOpen && LocalConfiguration.current.screenHeightDp >= 480
     Box(modifier.fillMaxWidth().background(Color.Black), contentAlignment = Alignment.Center) {
         VideoWithOverlay(ctrl, export.subs, subStyle, export.aspect, export.watermark, chooser = chooser)
-        // Never over the timeline: the notices at the video's top edge (inside the video's own frame, under the safe zone's chooser:
-        // see VideoWithOverlay), the messages and progress pills at the foot.
+        // Never over the timeline: the messages and progress pills at the foot.
         EditorMessages(ctrl, Modifier.align(Alignment.BottomCenter).testTag(Tags.EDITOR_MESSAGES))
     }
 }
@@ -709,13 +712,6 @@ private fun VideoWithOverlay(
                 }
             }
         }
-        // The notices (fast, selfie, a subtitle that may show a bleeped word) on the video's top edge, in this frame as the chooser is, and
-        // under it (and under its mirror switch when that is stacked under the pill): they never cover it.
-        val chooserShown = chooser && ctrl.safeZoneOn && SafeZone.appliesTo(frameShape, ctrl.session.info.displayWidth, ctrl.session.info.displayHeight)
-        val pillW = (maxWidth - SafeMirrorSlot).coerceIn(84.dp, SafeChooserMaxWidth)
-        val stacked = maxWidth < pillW + SafeMirrorSlot - 6.dp
-        val below = if (!chooserShown) 0.dp else SafeChooserTop + SafeChooserHeight + (if (stacked) 4.dp + SafeMirrorHeight else 0.dp)
-        EditorDetectionNotices(ctrl, Modifier.align(Alignment.TopCenter).padding(top = below).testTag(Tags.DETECTION_NOTICES))
     }
 }
 

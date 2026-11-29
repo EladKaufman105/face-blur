@@ -15,6 +15,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -74,6 +75,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -329,10 +331,10 @@ fun ExportSheet(
 }
 
 /**
- * The export sheet's content: the options scroll; the privacy warning and the button are pinned under them
- * (as the web's export sheet), so they are in view on every phone, with subtitles and a watermark set.
- * The footer never scrolls. (The web's mask-warning checkbox and lost-bleeps note have no use here: the app
- * masks a bleeped word by its place and keeps bleeps as time ranges, see docs/parity.md.)
+ * The export sheet's content: the options scroll; the privacy warnings and the button are pinned under them (as the web's export
+ * sheet), so they are in view on every phone, with subtitles and a watermark set. The footer holds the mask gate (the full text of what
+ * may show, and the box that must be ticked before the video exports) and the no-blur warning. When the footer would take more than
+ * [FOOTER_SHARE] of the sheet's height (a large font), nothing is pinned: the sheet scrolls as a whole, footer last.
  */
 @Composable
 fun ExportSheetBody(
@@ -354,16 +356,12 @@ fun ExportSheetBody(
 ) {
     var maskOk by remember { mutableStateOf(false) }
     val gated = maskWarn > 0 && !audioOnly
-    Column(modifier.fillMaxWidth()) {
-        Column(
-            Modifier
-                .weight(1f, fill = false)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = Space.XL)
-                .padding(bottom = Space.M),
-            verticalArrangement = Arrangement.spacedBy(Space.L),
-        ) {
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val room = constraints.maxHeight
+        // The footer's own height, measured where it is: it is the same pinned and in the scroll (the same width), so this does not flip back and forth.
+        var footerPx by remember { mutableIntStateOf(0) }
+        val scrollsAll = room != androidx.compose.ui.unit.Constraints.Infinity && footerPx > room * FOOTER_SHARE
+        val optionsBody: @Composable ColumnScope.() -> Unit = {
             Text(t("הגדרות ייצוא"), style = AppType.Title)
             if (onAudioOnly != null) {
                 Segments(
@@ -386,37 +384,65 @@ fun ExportSheetBody(
                 }
             }
         }
-        HorizontalDivider()
-        // The footer: never inside the scroll, so a warning can't be scrolled away.
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Space.XL)
-                .padding(top = Space.M, bottom = Space.S)
-                .navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(Space.S),
-        ) {
-            if (gated) {
-                Row(
-                    Modifier.fillMaxWidth().testTag(Tags.MASK_WARN_NOTE)
-                        .toggleable(maskOk, role = androidx.compose.ui.semantics.Role.Checkbox) { maskOk = it }
-                        .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Checkbox(maskOk, onCheckedChange = null, modifier = Modifier.testTag(Tags.MASK_WARN_OK))
-                    Spacer(Modifier.width(Space.S))
-                    Text(maskWarnText(maskWarn, export = true), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        val footer: @Composable () -> Unit = {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .onSizeChanged { footerPx = it.height }
+                    .padding(horizontal = Space.XL)
+                    .padding(top = Space.M, bottom = Space.S)
+                    .navigationBarsPadding(),
+                verticalArrangement = Arrangement.spacedBy(Space.S),
+            ) {
+                if (gated) {
+                    Row(
+                        Modifier.fillMaxWidth().testTag(Tags.MASK_WARN_NOTE)
+                            .toggleable(maskOk, role = androidx.compose.ui.semantics.Role.Checkbox) { maskOk = it }
+                            .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(maskOk, onCheckedChange = null, modifier = Modifier.testTag(Tags.MASK_WARN_OK))
+                        Spacer(Modifier.width(Space.S))
+                        Text(maskWarnText(maskWarn, export = true), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    }
+                }
+                if (noBlur && !audioOnly) NoBlurWarning(t("אין טשטוש פעיל: הפנים בסרטון לא יטושטשו."), Modifier.testTag(Tags.NO_BLUR_WARNING))
+                // The one place the video leaves the editor: the brand's main button.
+                GradientButton(if (audioOnly) t("שמור MP3") else action, onExport, Modifier.fillMaxWidth().testTag(Tags.EXPORT_GO), icon = EditorIcons.ExportIcon, enabled = !gated || maskOk)
+                if (onSaveTemplate != null) {
+                    TextButton(onClick = onSaveTemplate, modifier = Modifier.fillMaxWidth()) { Text(t("שמור כתבנית")) }
                 }
             }
-            if (noBlur && !audioOnly) NoBlurWarning(t("אין טשטוש פעיל: הפנים בסרטון לא יטושטשו."), Modifier.testTag(Tags.NO_BLUR_WARNING))
-            // The one place the video leaves the editor: the brand's main button.
-            GradientButton(if (audioOnly) t("שמור MP3") else action, onExport, Modifier.fillMaxWidth().testTag(Tags.EXPORT_GO), icon = EditorIcons.ExportIcon, enabled = !gated || maskOk)
-            if (onSaveTemplate != null) {
-                TextButton(onClick = onSaveTemplate, modifier = Modifier.fillMaxWidth()) { Text(t("שמור כתבנית")) }
+        }
+        if (scrollsAll) {
+            // A footer too tall to pin: the sheet scrolls as a whole, so the options are never squeezed out of view.
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = Space.XL).padding(bottom = Space.M), verticalArrangement = Arrangement.spacedBy(Space.L), content = optionsBody)
+                HorizontalDivider()
+                footer()
+            }
+        } else {
+            Column(Modifier.fillMaxWidth()) {
+                Column(
+                    Modifier
+                        .weight(1f, fill = false)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = Space.XL)
+                        .padding(bottom = Space.M),
+                    verticalArrangement = Arrangement.spacedBy(Space.L),
+                    content = optionsBody,
+                )
+                HorizontalDivider()
+                // The footer: never inside the scroll, so a warning can't be scrolled away.
+                footer()
             }
         }
     }
 }
+
+/** The share of the export sheet's height the pinned footer may take; with more, the whole sheet scrolls. */
+private const val FOOTER_SHARE = 0.6f
 
 /** What a subtitle that may show a bleeped word says: in the editor's alert, and in the export sheet's footer (with what to do, as the web's). */
 internal fun maskWarnText(n: Int, export: Boolean): String = when {

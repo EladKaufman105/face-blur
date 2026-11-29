@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.onNodeWithTag
@@ -397,9 +398,9 @@ class EditorScreenTest {
     }
 
     /**
-     * The mask gate in the editor itself (not the sheet's body alone): a subtitle edited so that it may show a bleeped word puts the
-     * banner on the video's top, and the export sheet opened from the editor has the box in its footer with Export off until it is
-     * ticked; the banner's words are all there (no cut short at 360 dp); "Save subtitles" asks first.
+     * The mask gate in the editor itself (not the sheet's body alone): a subtitle edited so that it may show a bleeped word puts an
+     * alert in the strip under the video (full width, off the video), which opens on a tap to all its words, and the export sheet opened
+     * from the editor has the box in its footer with Export off until it is ticked.
      */
     @Test
     fun editorExportSheetIsGatedBySubtitlesThatMayShowABleepedWord() {
@@ -428,9 +429,17 @@ class EditorScreenTest {
         rule.waitForIdle()
         if (rule.runOnIdle { ctrl.maskWarned.size } != 1) fail("the edited subtitle is not flagged")
         rule.onNodeWithTag(Tags.MASK_WARN_ALERT).assertIsDisplayed()
-        // The whole text of the banner is on the screen: it is not cut to a few lines.
+        // The alert is a strip of the full width, above the timeline; a tap opens its whole text, with the action under it.
         val banner = rule.onNodeWithTag(Tags.MASK_WARN_ALERT).getBoundsInRoot()
-        if (banner.bottom > 640.dp) fail("the mask banner runs off the screen: $banner")
+        val timeline = rule.onNodeWithTag(Tags.TIMELINE).getBoundsInRoot()
+        if (banner.bottom > timeline.top) fail("the mask alert $banner is over the timeline $timeline")
+        if (banner.width < 300.dp) fail("the mask alert is not a full-width strip: $banner")
+        rule.onNodeWithTag(Tags.MASK_WARN_ALERT).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag(Tags.MASK_WARN_ALERT + ".text").assertIsDisplayed()
+        rule.onNodeWithTag(Tags.MASK_WARN_ALERT + ".action").assertIsDisplayed()
+        val open = rule.onNodeWithTag(Tags.MASK_WARN_ALERT).getBoundsInRoot()
+        if (open.bottom > timeline.top + 1.dp && open.bottom > 640.dp) fail("the opened mask alert runs off the screen: $open")
         rule.onNodeWithTag(Tags.EXPORT).performClick()
         rule.waitForIdle()
         rule.onNodeWithTag(Tags.MASK_WARN_NOTE).assertIsDisplayed()
@@ -452,9 +461,9 @@ class EditorScreenTest {
     }
 
     /**
-     * Privacy pins: the fast detection notice is a small pill on the video's top edge, never over the timeline (its bounds and the
-     * timeline's don't overlap), nor over the safe zone's platform chooser (with the zone on it goes under it); and it takes no
-     * touch: a tap on it reaches the video (with "add blur" on, it puts a blur there). At 360x640 dp.
+     * Privacy pins: the fast detection notice is a card of the alert strip, under the video and above the timeline (its bounds and the
+     * timeline's don't overlap), full width, and not over the safe zone's platform chooser (with the zone on it, the strip is under the
+     * video that holds the chooser). At 360x640 dp.
      */
     @Test
     fun detectionNoticeOffTimeline() {
@@ -479,24 +488,98 @@ class EditorScreenTest {
         val notice = rule.onNodeWithTag(Tags.FAST_NOTICE).getBoundsInRoot()
         val timeline = rule.onNodeWithTag(Tags.TIMELINE).getBoundsInRoot()
         if (notice.bottom > timeline.top) fail("the fast notice $notice overlaps the timeline $timeline")
+        if (notice.width < 300.dp) fail("the fast notice is not a full-width strip: $notice")
 
-        // The safe zone's chooser (a vertical frame, the zone on): the notice is under it, not over it.
+        // The safe zone's chooser (a vertical frame, the zone on): the notice is under the video, not over the chooser.
         rule.runOnIdle { export = ExportOptions(aspect = com.elad.faceblur.edit.ExportAspect.VERTICAL); ctrl.safeZoneOn = true }
         rule.waitForIdle()
         Thread.sleep(800)
         val chooser = rule.onNodeWithTag(Tags.SAFE_ZONE + ".chooser").getBoundsInRoot()
         val under = rule.onNodeWithTag(Tags.FAST_NOTICE).getBoundsInRoot()
         if (under.top < chooser.bottom) fail("the fast notice $under covers the safe zone's chooser $chooser")
-
-        // No touch is taken: a tap on the notice reaches the video (add-blur puts a blur where it is).
-        rule.runOnIdle { ctrl.safeZoneOn = false; ctrl.addMode = true }
-        rule.waitForIdle()
-        val before = rule.runOnIdle { ctrl.model.tracks.size }
-        rule.onNodeWithTag(Tags.FAST_NOTICE).performTouchInput { click(center) }
-        rule.waitForIdle()
-        if (rule.runOnIdle { ctrl.model.tracks.size } != before + 1) fail("a tap on the fast notice did not reach the video")
         scope.cancel()
         session.close()
+    }
+
+    /** Whether the text of the node tagged [tag] is all laid out: no ellipsis, nothing cut. */
+    private fun assertTextNotCut(tag: String) {
+        val node = rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
+        val results = ArrayList<androidx.compose.ui.text.TextLayoutResult>()
+        node.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult)?.action?.invoke(results)
+        for (r in results) if (r.hasVisualOverflow || (0 until r.lineCount).any { r.isLineEllipsized(it) }) fail("$tag is cut short: ${r.layoutInput.text}")
+    }
+
+    /**
+     * The privacy notices are never cut short, whatever the font: on a portrait frame (9:16, 360 dp wide) at a font scale of 1.5, the
+     * alert strip's headline, its opened text and its action show all their words (no ellipsis), as a full-width strip.
+     */
+    @Test
+    fun alertStripShowsItsWholeTextAtLargeFontOnAPortraitFrame() {
+        val d = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
+        var went = 0
+        rule.setContent {
+            EditorTheme {
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides LayoutDirection.Rtl,
+                    androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d, 1.5f),
+                ) {
+                    androidx.compose.foundation.layout.Column(Modifier.width(360.dp)) {
+                        Box(Modifier.size(360.dp, 640.dp).testTag("portraitFrame"))
+                        com.elad.faceblur.ui.AlertStrip(
+                            listOf(
+                                com.elad.faceblur.ui.StripAlert(
+                                    "alert", "ייתכן שמילה מצופצפת תופיע בכתוביות", com.elad.faceblur.ui.maskWarnText(2, export = false), "עבור לכתובית", { went++ }, severe = true,
+                                ),
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+        val alert = rule.onNodeWithTag("alert").getBoundsInRoot()
+        if (alert.width < 300.dp) fail("the alert is not a full-width strip: $alert")
+        rule.onNodeWithTag("alert").performClick()
+        rule.waitForIdle()
+        assertTextNotCut("alert.text")
+        rule.onNodeWithTag("alert.action").assertIsDisplayed()
+        val text = rule.onNodeWithTag("alert.text", useUnmergedTree = true).getBoundsInRoot()
+        val action = rule.onNodeWithTag("alert.action").getBoundsInRoot()
+        if (action.top < text.bottom) fail("the action $action is not under the text $text")
+        rule.onNodeWithTag("alert.action").performClick()
+        if (went != 1) fail("the alert's action did not go")
+    }
+
+    /**
+     * Privacy pins: with a footer that takes more than 60% of the sheet (a font twice the size, the mask gate's text, the no-blur
+     * warning), nothing is pinned: the sheet scrolls as a whole, so the options and the button are all reachable.
+     */
+    @Test
+    fun exportSheetScrollsAsAWholeWhenTheFooterIsTall() {
+        val info = probeSample()
+        val d = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
+        var went = 0
+        rule.setContent {
+            EditorTheme {
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides LayoutDirection.Rtl,
+                    androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d, 2f),
+                ) {
+                    Box(Modifier.size(360.dp, 560.dp).testTag("sheetRoom")) {
+                        ExportSheetBody(
+                            info, ExportOptions(), {}, onExport = { went++ }, hasSubs = true, hasTranslation = true, action = "export",
+                            onEditWatermark = null, onSaveTemplate = {}, audioOnly = false, onAudioOnly = null, noBlur = true, maskWarn = 3,
+                        )
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+        // Everything can be reached by scrolling: the first option, and the footer's note and button.
+        for (tag in listOf(Tags.MASK_WARN_NOTE, Tags.NO_BLUR_WARNING, Tags.EXPORT_GO)) rule.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag(Tags.MASK_WARN_NOTE).performClick()
+        rule.onNodeWithTag(Tags.EXPORT_GO).performScrollTo().performClick()
+        if (went != 1) fail("the export did not go after the box was ticked")
     }
 
     /** Settings screen with the export card, then English with another palette, then app settings. */
