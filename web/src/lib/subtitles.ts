@@ -348,7 +348,7 @@ export const normWord = (w: string) => {
   if (w.length > 64) return normWordOf(w)
   let r = normMemo.get(w)
   if (r === undefined) {
-    if (normMemo.size > 200000) normMemo.clear()
+    if (normMemo.size > 20000) normMemo.clear()
     r = normWordOf(w)
     normMemo.set(w, r)
   }
@@ -418,11 +418,23 @@ function pairScore(t: { key: string; forms: Set<string>; norm: string; parts: st
 /** Whether [token] looks like a respelling of the word with the normalized text [w]: the token, or a part of it joined with a hyphen or a maqaf, starts like it. */
 const looksLike = (token: string, w: string) => looksLikeN(normWord(token), w)
 const looksLikeN = (n: string, w: string) => !!w && (n.search(/[-־]/) < 0 ? [n] : [n, ...n.split(/[-־]+/).map(normWord)]).some((p) => partLooksLike(p, w))
-/** [partLooksLike0] for the part, and for it without a possessive "'s" ("phimor's" for "pimor"). */
+/**
+ * [partLooksLike0] for the part and the word, each with and without its Hebrew prefix letters ([forms]: "ודניי" for "דני"), and for the part
+ * without a possessive "'s" ("phimor's" for "pimor").
+ */
 const partLooksLike = (p: string, w: string) => {
-  if (partLooksLike0(p, w)) return true
+  const wf = forms(w)
+  if (formsLookLike(forms(p), wf)) return true
   const q = p.replace(/['\u2019]s$/, '')
-  return q !== p && partLooksLike0(q, w)
+  return q !== p && formsLookLike(forms(q), wf)
+}
+const formsLookLike = (ps: string[], ws: string[]) => ps.some((a) => ws.some((b) => partLooksLike0(a, b)))
+/** Whether the normalized token or part [n] is a word heard as is: itself, without a Hebrew prefix, or without a possessive "'s". */
+const isHeard = (n: string, heard: Set<string>) => {
+  if (heard.size === 0) return false
+  if (forms(n).some((f) => heard.has(f))) return true
+  const q = n.replace(/['\u2019]s$/, '')
+  return q !== n && forms(q).some((f) => heard.has(f))
 }
 const partLooksLike0 = (p: string, w: string) => {
   if (near(p, w)) return true
@@ -598,11 +610,13 @@ function saidOf(words: Word[], bleeped: Set<number>): Said {
 }
 /** What [analyse] worked out for a subtitle (a cue object is replaced when it is edited), good while the words, bleeps, orphans and [Said] stay the same. */
 const analyseMemo = new WeakMap<Cue, { text: string; start: number; end: number; wi: number[] | undefined; words: Word[]; bleeped: Set<number>; orphans: number[] | undefined; said: Said; result: ReturnType<typeof analyseNow> }>()
+/** Whether two lists of word numbers hold the same ones (an `orphans` array is new on every edit, its content seldom is). */
+const sameList = (a: number[] | undefined, b: number[] | undefined) => a === b || (!!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]))
 function analyse(cue: Cue, words: Word[], bleepedSet: Set<number>, orphans?: number[]) {
   const bleeped = withCovered(words, bleepedSet)
   const said = bleeped.size > 0 ? saidOf(words, bleeped) : null
   const m = analyseMemo.get(cue)
-  if (said && m && m.text === cue.text && m.start === cue.start && m.end === cue.end && m.wi === cue.wi && m.words === words && m.bleeped === bleeped && m.orphans === orphans && m.said === said) return m.result
+  if (said && m && m.text === cue.text && m.start === cue.start && m.end === cue.end && m.wi === cue.wi && m.words === words && m.bleeped === bleeped && sameList(m.orphans, orphans) && m.said === said) return m.result
   const result = analyseNow(cue, words, bleeped, orphans, said)
   if (said) analyseMemo.set(cue, { text: cue.text, start: cue.start, end: cue.end, wi: cue.wi, words, bleeped, orphans, said, result })
   return result
@@ -617,7 +631,7 @@ function analyseNow(cue: Cue, words: Word[], bleeped: Set<number>, orphans: numb
   const far = (orphans ?? []).filter((k) => words[k] && !wi.includes(k) && !orph.includes(k))
   // A subtitle with no word of its own (made by hand, or imported): any bleeped word of the video may have been typed into it, in time or not.
   const any = wi.some((k) => words[k]) ? [] : [...bleeped].filter((k) => words[k]).sort((a, b) => a - b)
-  // Every bleeped word of the video, typed into any subtitle: a token that says one is hidden, unless it goes strongly with its own unbleeped word of that text.
+  // Every bleeped word of the video, typed into any subtitle: a token that says one is hidden, unless it is exactly the text of its own unbleeped word (a prefix of it or another spelling is not).
   const allKeys = sd ? sd.keys : new Set<string>()
   const allNorm = sd ? sd.norms : []
   const ns = allKeys.size === 0 ? [] : tokens.map((x) => normWord(x.t))
@@ -625,7 +639,7 @@ function analyseNow(cue: Cue, words: Word[], bleeped: Set<number>, orphans: numb
   if (mine.length === 0 && orph.length === 0 && far.length === 0 && any.length === 0 && !typed) return { tokens, masked, warn: false }
   // The texts said in the recording, not bleeped and not cut out: a token that is one of them is a word heard as is, not a respelling to warn for.
   const heardSet = sd ? sd.heard : new Set<string>()
-  const heard = (t: string) => heardSet.has(normWord(t))
+  const heard = (t: string) => isHeard(normWord(t), heardSet)
   let warn = false
   if (mine.length > 0) {
     const al = alignCue(tokens.map((x) => x.t), wi, words)
@@ -701,15 +715,15 @@ function analyseNow(cue: Cue, words: Word[], bleeped: Set<number>, orphans: numb
       const own = al && al.tok[p] >= 0 && !al.weak.has(al.tok[p]) && !bleeped.has(wi[al.tok[p]]) && words[wi[al.tok[p]]] ? keyOf(words[wi[al.tok[p]]].text) : null
       if (own === null) {
         if (hitN(ns[p], x.t, allKeys)) masked.add(p)
-        else if (!heardSet.has(ns[p]) && allNorm.some((w) => looksLikeN(ns[p], w))) warn = true
+        else if (!isHeard(ns[p], heardSet) && allNorm.some((w) => looksLikeN(ns[p], w))) warn = true
       } else {
         // A token that is joined (hyphen, maqaf) holds, besides its own word, a part of another: that part is judged the same way.
         for (const part of ns[p].split(/[-־]+/).map(normWord)) {
           if (!part) continue
           const fs = forms(part)
-          if (fs.includes(own)) continue
+          if (part === own) continue
           if (fs.some((f) => allKeys.has(f))) masked.add(p)
-          else if (!heardSet.has(part) && allNorm.some((w) => partLooksLike(part, w))) warn = true
+          else if (!isHeard(part, heardSet) && allNorm.some((w) => partLooksLike(part, w))) warn = true
         }
       }
     })

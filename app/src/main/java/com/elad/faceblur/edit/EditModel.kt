@@ -486,6 +486,7 @@ class EditModel(
         bleeps.clear()
         for (b in bl) if (b.size == 2 && b[1] > b[0]) bleeps[b[0]] = b[1]
         words.clear()
+        wordsReplaced = true
         st.words?.let { words += it }
         // A project saved before the words were kept: each subtitle gets its words once, from its own (mended) word times (as the web's migrateCues).
         for (c in cues) if (c.wi == null || st.words == null) ownWords(c)
@@ -524,6 +525,8 @@ class EditModel(
     private class Ctx(val bleeped: Set<Int>, val orphans: List<Int>, val said: Align.Said, val stamp: Int)
     private var ctxVersion = -1
     private var ctxStamp = 0
+    /** The word list was replaced since [ctx] last looked: what was worked out for a subtitle is no longer good, even when the bleeped words and the texts look the same. */
+    private var wordsReplaced = false
     private var ctxValue = Ctx(emptySet(), emptyList(), Align.Said.EMPTY, 0)
     private fun ctx(): Ctx {
         if (ctxVersion != version) {
@@ -533,7 +536,8 @@ class EditModel(
             val orphans = Align.orphansOf(owned, b)
             val said = if (b.isEmpty()) Align.Said.EMPTY else Align.saidOf(words, b) { k -> removed.isNotEmpty() && cutCovers(words[k].t.rawStartMs, max(words[k].t.rawEndMs, words[k].t.rawStartMs + 80)) }
             val old = ctxValue
-            ctxValue = if (old.bleeped == b && old.orphans == orphans && old.said == said) Ctx(old.bleeped, old.orphans, old.said, old.stamp) else Ctx(b, orphans, said, ++ctxStamp)
+            ctxValue = if (!wordsReplaced && old.bleeped == b && old.orphans == orphans && old.said == said) Ctx(old.bleeped, old.orphans, old.said, old.stamp) else Ctx(b, orphans, said, ++ctxStamp)
+            wordsReplaced = false
             ctxVersion = version
         }
         return ctxValue
@@ -564,6 +568,7 @@ class EditModel(
         cues.clear()
         cues += u.cues
         words.clear()
+        wordsReplaced = true
         words += u.words
         bleeps.clear()
         bleeps.putAll(u.bleeps)
@@ -1005,6 +1010,7 @@ class EditModel(
         snapshot()
         cues.clear()
         words.clear()
+        wordsReplaced = true
         for ((a, b, t) in list.sortedBy { it.first }) cues += Cue(nextCueId++, a, b, t.first, t.second).also { ownWords(it) }
         changed()
     }
@@ -1014,6 +1020,7 @@ class EditModel(
         snapshot()
         cues.clear()
         words.clear()
+        wordsReplaced = true
         for (n in list.sortedBy { it.startMs }) {
             val id = nextCueId++
             cues += Cue(id, n.startMs, n.endMs, n.he, n.en, id, n.src, n.words).also { ownWords(it) }
@@ -1032,6 +1039,7 @@ class EditModel(
         snapshot()
         cues.clear()
         words.clear()
+        wordsReplaced = true
         bleeps.clear()
         for (n in list.sortedBy { it.startMs }) {
             val id = nextCueId++

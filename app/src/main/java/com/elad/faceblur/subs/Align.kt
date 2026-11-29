@@ -55,7 +55,7 @@ object Align {
         if (w.length > 64) return normWordOf(w)
         normMemo[w]?.let { return it }
         val r = normWordOf(w)
-        if (normMemo.size > 200_000) normMemo.clear()
+        if (normMemo.size > 20_000) normMemo.clear()
         normMemo[w] = r
         return r
     }
@@ -152,11 +152,28 @@ object Align {
 
     private val POSSESSIVE = Regex("['\u2019]s$")
 
-    /** [partLooksLike0] for the part, and for it without a possessive "'s" ("phimor's" for "pimor"). */
+    /**
+     * [partLooksLike0] for the part and the word, each with and without its Hebrew prefix letters ([forms]: "ודניי" for "דני"), and for the part
+     * without a possessive "'s" ("phimor's" for "pimor").
+     */
     private fun partLooksLike(p: String, w: String): Boolean {
-        if (partLooksLike0(p, w)) return true
+        val wf = forms(w)
+        if (formsLookLike(forms(p), wf)) return true
         val q = p.replace(POSSESSIVE, "")
-        return q != p && partLooksLike0(q, w)
+        return q != p && formsLookLike(forms(q), wf)
+    }
+
+    private fun formsLookLike(ps: List<String>, ws: List<String>): Boolean {
+        for (a in ps) for (b in ws) if (partLooksLike0(a, b)) return true
+        return false
+    }
+
+    /** Whether the normalized token or part [n] is a word heard as is: itself, without a Hebrew prefix, or without a possessive "'s". */
+    private fun isHeard(n: String, heard: Set<String>): Boolean {
+        if (heard.isEmpty()) return false
+        if (forms(n).any { it in heard }) return true
+        val q = n.replace(POSSESSIVE, "")
+        return q != n && forms(q).any { it in heard }
     }
 
     private fun partLooksLike0(p: String, w: String): Boolean {
@@ -313,7 +330,7 @@ object Align {
         val far = orphans.filter { k -> words.getOrNull(k) != null && k !in wi && k !in orph }
         // A subtitle with no word of its own (made by hand, or imported): any bleeped word of the video may have been typed into it, in time or not.
         val any = if (wi.any { words.getOrNull(it) != null }) emptyList() else bleeped.filter { words.getOrNull(it) != null }.sorted()
-        // Every bleeped word of the video, typed into any subtitle: a token that says one is hidden, unless it goes strongly with its own unbleeped word of that text.
+        // Every bleeped word of the video, typed into any subtitle: a token that says one is hidden, unless it is exactly the text of its own unbleeped word (a prefix of it or another spelling is not).
         val sd = said ?: if (bleeped.isEmpty()) Said.EMPTY else saidOf(words, bleeped)
         val allKeys = sd.keys
         val allNorm = sd.norms
@@ -377,14 +394,14 @@ object Align {
             tokens.forEachIndexed { p, x -> if ((al == null || al.tok[p] < 0 || al.tok[p] in al.weak) && hit(x.t, keys)) masked += p }
             // A token that goes with none of the subtitle's words and looks like one of them, but is not hidden: that word, deleted and typed again with another spelling.
             val fn = far.map { normWord(words[it].text) }.filter { it.isNotEmpty() }
-            tokens.forEachIndexed { p, x -> if (p !in masked && (al == null || al.tok[p] < 0 || al.tok[p] in al.weak) && normWord(x.t) !in heard && fn.any { w -> looksLike(x.t, w) }) warn = true }
+            tokens.forEachIndexed { p, x -> if (p !in masked && (al == null || al.tok[p] < 0 || al.tok[p] in al.weak) && !isHeard(normWord(x.t), heard) && fn.any { w -> looksLike(x.t, w) }) warn = true }
         }
         if (any.isNotEmpty()) {
             // Every token that says a bleeped word is hidden; one that only looks like one of them warns.
             val keys = any.map { keyOf(words[it].text) }.toSet()
             tokens.forEachIndexed { p, x -> if (hit(x.t, keys)) masked += p }
             val bn = any.map { normWord(words[it].text) }.filter { it.isNotEmpty() }
-            tokens.forEachIndexed { p, x -> if (p !in masked && normWord(x.t) !in heard && bn.any { w -> looksLike(x.t, w) }) warn = true }
+            tokens.forEachIndexed { p, x -> if (p !in masked && !isHeard(normWord(x.t), heard) && bn.any { w -> looksLike(x.t, w) }) warn = true }
         }
         if (orph.isNotEmpty()) {
             val keys = orph.map { keyOf(words[it].text) }.toSet()
@@ -400,15 +417,15 @@ object Align {
                 val own = if (al != null && al.tok[p] >= 0 && al.tok[p] !in al.weak && wi[al.tok[p]] !in bleeped) words.getOrNull(wi[al.tok[p]])?.let { keyOf(it.text) } else null
                 if (own == null) {
                     if (hitN(ns[p], x.t, allKeys)) masked += p
-                    else if (ns[p] !in heard && allNorm.any { w -> looksLikeN(ns[p], w) }) warn = true
+                    else if (!isHeard(ns[p], heard) && allNorm.any { w -> looksLikeN(ns[p], w) }) warn = true
                 } else {
                     // A token that is joined (hyphen, maqaf) holds, besides its own word, a part of another: that part is judged the same way.
                     for (part in parts(ns[p])) {
                         if (part.isEmpty()) continue
                         val fs = forms(part)
-                        if (own in fs) continue
+                        if (part == own) continue
                         if (fs.any { it in allKeys }) masked += p
-                        else if (part !in heard && allNorm.any { w -> partLooksLike(part, w) }) warn = true
+                        else if (!isHeard(part, heard) && allNorm.any { w -> partLooksLike(part, w) }) warn = true
                     }
                 }
             }
