@@ -59,15 +59,15 @@ class AlignModelFuzzTest {
             var o = originsOf(n, all)
             // A Hebrew word with one or two prefix letters before a word of the pool (when it is no word of the pool as it is): both readings.
             if (o.isEmpty() && n.length > 2 && n[0].code in 0x5D0..0x5EA && n[0] in PFX) {
-                o = originsOf(n.substring(1), all)
-                if (n.length > 3 && n[1] in PFX) o = o + originsOf(n.substring(2), all)
+                var k = 0
+                while (k < 4 && k < n.length - 2 && n[k] in PFX) { k++; o = o + originsOf(n.substring(k), all) }
             }
             out += o
         }
         return out
     }
-    /** A word with one or two Hebrew prefix letters before it. */
-    fun prefixed(w: String): String = (if (rnd() < 0.5) "" + PFX[ri(PFX.length)] else "" + PFX[ri(PFX.length)] + PFX[ri(PFX.length)]) + w
+    /** A word with a chain of one to four Hebrew prefix letters before it ("ו", "ש" or "כש" or "מש", then ב כ ל מ ה: "וכשלרוני"). */
+    fun prefixed(w: String): String = (if (rnd() < 0.5) "ו" else "") + pick(listOf("", "ש", "כש", "מש")) + pick(listOf("", "ב", "כ", "ל", "מ", "ה")) + w
     fun respell(t: String, kind: String) = when (kind) {
         "near" -> if (t.isNotEmpty() && t.last() in FINAL) t.dropLast(1) + FINAL_TO_REGULAR[FINAL.indexOf(t.last())] + "י" else t + "y"; "far" -> t.substring(0, 1) + "h" + t.substring(1); "case" -> t.uppercase(); "quote" -> "\"$t\","; "poss" -> "$t's"; else -> "$t,"
     }
@@ -136,7 +136,11 @@ class AlignModelFuzzTest {
                 for (o in origins(tok)) {
                     if (o !in bTexts) continue
                     // "בשרון" is ב and שרון, or ב, ש and רון: when the other reading is a word said unbleeped, the token is not told from it.
-                    val isHeard = o in heard || (tok.trim { !it.isLetter() }.any { it in "\"״“”" } && origins(tok).any { it !in bTexts && it in heard })
+                    val letters = tok.lowercase().filter { it.isLetter() }.removeSuffix("s")
+                    // The other reading is a word said unbleeped, exactly, after the prefix letters ("כששרון": כש and שרון, or כ, ש and רון), or the token has quotes inside.
+                    val twoReadings = origins(tok).any { x -> x !in bTexts && x in heard && letters.endsWith(x) && letters.length > x.length && letters.dropLast(x.length).all { it in PFX } } ||
+                        tok.trim { !it.isLetter() }.any { it in "\"״“”" }
+                    val isHeard = o in heard || (twoReadings && origins(tok).any { it !in bTexts && it in heard })
                     val form = if (tok.contains('-') || tok.contains('־')) "hyph" else { val n = tok.lowercase().filter { it.isLetter() }; if (n == o) "exact" else if (n.length > 2 && n[1] == 'h') "far" else if (n == o + "s") "poss" else "near" }
                     val kind = (if (e.id in warned) "own-warn" else if (warned.isNotEmpty()) "other-warn" else "NO-WARN") + (if (isHeard) "(heard)" else "") + "/" + form
                     stats[kind] = (stats[kind] ?: 0) + 1

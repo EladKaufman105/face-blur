@@ -429,7 +429,7 @@ const partLooksLike = (p: string, w: string) => {
   return q !== p && formsLookLike(longForms(q), wf)
 }
 /** [forms], without the prefix-less ones under 3 letters (a two-letter rest is any word: "בי" of "אבי"). */
-const longForms = (norm: string) => { const fs = forms(norm); if (norm.length > 4 && /^[֐-׿]/.test(norm) && [0, 1, 2].every((i) => HEBREW_PREFIX.includes(norm[i]))) fs.push(norm.slice(3)); return fs.length === 1 ? fs : fs.filter((f, i) => i === 0 || f.length >= 3) }
+const longForms = (norm: string) => { const fs = forms(norm); if (norm.length > 4 && /^[֐-׿]/.test(norm) && [0, 1, 2].every((i) => HEBREW_PREFIX.includes(norm[i]))) { fs.push(norm.slice(3)); if (norm.length > 6 && HEBREW_PREFIX.includes(norm[3])) fs.push(norm.slice(4)) } return fs.length === 1 ? fs : fs.filter((f, i) => i === 0 || f.length >= 3) }
 /** The first of each list is the text as it is (judged as before); a prefix-less form is judged tighter (one letter off at most): a short rest is near many words. */
 const formsLookLike = (ps: string[], ws: string[]) => ps.some((a, i) => ws.some((b, j) => partLooksLike0(a, b, i > 0 || j > 0)))
 /**
@@ -443,10 +443,12 @@ const isHeard = (n: string, heard: Set<string>, keys: Set<string>) => {
 }
 const heardAs = (x: string, heard: Set<string>, keys: Set<string>) => heard.has(x) || (!forms(x).some((f) => keys.has(f)) && forms(x).some((f) => heard.has(f)))
 const FIN: Record<string, string> = { 'ך': 'כ', 'ם': 'מ', 'ן': 'נ', 'ף': 'פ', 'ץ': 'צ' }
-const fold = (s: string) => s.replace(/[ךםןףץ]/g, (c) => FIN[c])
+const FINAL_RE = /[ךםןףץ]/
+const fold = (s: string) => (FINAL_RE.test(s) ? s.replace(/[ךםןףץ]/g, (c) => FIN[c]) : s)
 const partLooksLike0 = (p0: string, w0: string, tight = false) => {
   const p = fold(p0), w = fold(w0)
-  if (near(p, w)) return true
+  // A word of two letters or fewer ("דן") is near only what is one letter longer or shorter at most (not "חנות").
+  if (near(p, w) && (w.length > 2 || Math.abs(p.length - w.length) <= 1)) return true
   if (p.length < 2 || w.length < 2) return false
   const lim = w.length >= 4 && !tight ? 2 : 1
   return Math.abs([...p].length - [...w].length) <= lim && editDistance(p, w) <= lim
