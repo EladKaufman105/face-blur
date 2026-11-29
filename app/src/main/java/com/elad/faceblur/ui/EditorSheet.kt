@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -96,8 +98,14 @@ internal object SheetSpec {
     /** Under this height (after the keyboard) there is no half snap. */
     const val SHORT_H = 600f
     const val MARGIN = 6f
+    /** An upright tablet (under 840 dp) gets the sheet and the strip no wider than this, centered. */
+    const val MAX_WIDTH = 640f
     /** With the keyboard up, the sheet keeps this much (the handle and one field) as long as the strip and the video's minimum leave it. */
     const val KB_SHEET_MIN = 120f
+    /** With the keyboard up the sheet keeps at least this much (the focused field), ahead of the video's keyboard minimum. */
+    const val KB_SHEET_FLOOR = 56f
+    /** The most room the alert strip may take before it scrolls as a whole: with the keyboard up all but the sheet's floor; else all but the top bar and the transport. */
+    fun alertMax(h: Float, kb: Boolean): Float = max(0f, if (kb) h - KB_SHEET_FLOOR else h - TOP - TRANSPORT)
     /** The video's smallest height at the full snap, with the keyboard down. */
     fun videoMin(h: Float) = max(140f, 0.2f * h)
     /** With the keyboard up: clamp(72, 22% of what is left, 120). */
@@ -170,17 +178,22 @@ internal fun sheetLayout(h: Float, extra: Float, tlFull: Float = SheetSpec.TL_FU
 }
 
 /**
- * With the keyboard up: the sheet is full, the groups and the transport are gone, the timeline is mini, the video keeps its keyboard
- * minimum. The strip and the video win: the sheet gets what is left less the mini timeline, but at least [SheetSpec.KB_SHEET_MIN] as long as that
- * much is left; when it is not, the timeline gives way (down to nothing) before the sheet does.
+ * With the keyboard up: the sheet is full (its header, the groups and the transport are gone), the timeline is mini. What gives way, last to
+ * first: the alert strip (it scrolls as a whole when it alone is too tall: [SheetSpec.alertMax]), the sheet's floor ([SheetSpec.KB_SHEET_FLOOR]:
+ * the focused field), the video's keyboard minimum, the top bar; then what is left goes to the sheet (up to [SheetSpec.KB_SHEET_MIN], then the mini
+ * timeline). [top] is the top bar's height, [videoMin] the video's.
  */
-internal class KeyboardLayout(val sheet: Float, val videoMin: Float, val timeline: Float)
+internal class KeyboardLayout(val sheet: Float, val videoMin: Float, val timeline: Float, val top: Float)
 
 internal fun keyboardLayout(h: Float, extra: Float): KeyboardLayout {
-    val vmin = SheetSpec.videoKb(h)
-    val room = max(0f, h - SheetSpec.TOP - vmin - extra)
-    val sheet = max(min(room, SheetSpec.KB_SHEET_MIN), room - SheetSpec.TL_MINI).roundToInt().toFloat()
-    return KeyboardLayout(sheet, vmin, min(SheetSpec.TL_MINI, room - sheet).coerceAtLeast(0f))
+    var left = max(0f, h - extra - SheetSpec.KB_SHEET_FLOOR)
+    val video = min(SheetSpec.videoKb(h), left)
+    left -= video
+    val top = min(SheetSpec.TOP, left)
+    left -= top
+    val more = max(min(left, SheetSpec.KB_SHEET_MIN - SheetSpec.KB_SHEET_FLOOR), left - SheetSpec.TL_MINI)
+    left -= more
+    return KeyboardLayout((SheetSpec.KB_SHEET_FLOOR + more).roundToInt().toFloat(), video, min(SheetSpec.TL_MINI, left), top)
 }
 
 internal fun densityOf(s: SheetSnap): TlDensity = when (s) {
@@ -188,9 +201,6 @@ internal fun densityOf(s: SheetSnap): TlDensity = when (s) {
     SheetSnap.HALF -> TlDensity.COMPACT
     SheetSnap.FULL -> TlDensity.MINI
 }
-
-/** The tools that are lists of things (the subtitles; the speakers and the bleep words when they get their tabs) open at half at least. */
-internal fun needsHalf(p: com.elad.faceblur.edit.EditorPanel?): Boolean = p == com.elad.faceblur.edit.EditorPanel.LIST
 
 /** The snap a tool opens at, kept for the session (half to begin with): the one the person last chose with a tool open. */
 private var keptSnap = SheetSnap.HALF
@@ -208,9 +218,9 @@ internal class SheetState(initial: SheetSnap) {
         if (s != SheetSnap.PEEK) keptSnap = s
     }
 
-    /** What a tool opens at: the kept snap (half at least for the lists), and on a short screen, with no half, full. */
-    fun openSnap(layout: SheetLayout?, panel: com.elad.faceblur.edit.EditorPanel? = null): SheetSnap {
-        val base = if (needsHalf(panel)) maxOf(keptSnap, SheetSnap.HALF) else keptSnap
+    /** What a tool opens at: the kept snap (only ever half or full, so every tool, the lists too, opens at half at least), and on a short screen, with no half, full. */
+    fun openSnap(layout: SheetLayout?): SheetSnap {
+        val base = keptSnap
         return if (base == SheetSnap.HALF && layout != null && layout.half == null) SheetSnap.FULL else base
     }
 
@@ -238,7 +248,7 @@ internal val LocalSheetKeyboard = androidx.compose.runtime.staticCompositionLoca
 internal val LocalSheetEditor = androidx.compose.runtime.staticCompositionLocalOf { false }
 
 /** The timeline's lane that belongs to the open tool (the compact timeline shows only that one). */
-internal enum class TlLane { BLUR, SUBS, SFX }
+internal enum class TlLane { BLUR, SUBS, SFX, SOUND }
 
 /**
  * The phone editor's pinned stage and tool sheet. Top to bottom, nothing over anything: the top bar, the video (what is left, at least its
@@ -283,36 +293,41 @@ internal fun PhoneSheetLayout(
             else -> layout.density(target, snapNow)
         }
         val tlH = if (kb != null) kb.timeline else layout.timeline(dens)
-        val videoMin = kb?.videoMin ?: layout.videoMin
-        val stageMaxPx = constraints.maxHeight * 3
+        val topNow = kb?.top ?: SheetSpec.TOP
+        // The video's minimum gives way where the strip and the rest leave no more: it is never forced past what the stage has.
+        val videoMin = kb?.videoMin ?: min(layout.videoMin, max(0f, h - SheetSpec.TOP - SheetSpec.TRANSPORT - tlH - extraH.floatValue - sheetH))
+        val alertMaxDp = SheetSpec.alertMax(h, keyboard)
 
         Column(Modifier.fillMaxSize()) {
-            topBar()
+            // The top bar gives way last (with the keyboard up, after the video, and only where the strip and the sheet's floor leave it no room).
+            if (topNow >= SheetSpec.TOP) topBar() else Box(Modifier.fillMaxWidth().height(topNow.dp).clipToBounds()) { topBar() }
             Box(Modifier.weight(1f).fillMaxWidth().heightIn(min = videoMin.dp).testTag("sheet.video")) { video(Modifier.fillMaxSize()) }
             if (!keyboard) Box(Modifier.testTag("sheet.transport")) { transport() }
             Box(Modifier.fillMaxWidth().height(tlH.dp).clipToBounds().testTag("sheet.timeline")) { timeline(dens, tlH.dp) }
-            // The selected clip's bar and the alert strip: no height when they have nothing to show.
-            // (Measured with three times the stage's height, not what the rows above it left: a privacy headline is never cut, even where it overflows a very short screen. When it leaves
-            // the sheet and the video no room, they give way: the sheet's height follows [extraH].)
-            Column(
+            // The selected clip's bar and the alert strip: no height when they have nothing to show. A headline is never cut: where the strip
+            // alone is taller than the room it may have ([alertMaxDp]) it scrolls as a whole, and the strip's own room is what the sheet counts.
+            Box(
                 Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .widthIn(max = SheetSpec.MAX_WIDTH.dp)
                     .fillMaxWidth()
+                    .heightIn(max = alertMaxDp.dp)
                     .testTag("sheet.alert")
-                    .layout { m, c ->
-                        val p = m.measure(c.copy(maxHeight = stageMaxPx))
-                        layout(p.width, p.height) { p.place(0, 0) }
-                    }
                     .onSizeChanged { extraH.floatValue = with(density) { it.height.toDp().value } },
             ) {
-                stageExtra()
-                alert()
+                Column(Modifier.fillMaxWidth().verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                    androidx.compose.runtime.CompositionLocalProvider(LocalSheetKeyboard provides keyboard) {
+                        stageExtra()
+                        alert()
+                    }
+                }
             }
             // The sheet: its header (the handle row and the groups) is dragged; its body only scrolls.
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
                 tonalElevation = 3.dp,
-                modifier = Modifier.fillMaxWidth().height(sheetH.dp).testTag("sheet.sheet"),
+                modifier = Modifier.align(Alignment.CenterHorizontally).widthIn(max = SheetSpec.MAX_WIDTH.dp).fillMaxWidth().height(sheetH.dp).testTag("sheet.sheet"),
             ) {
                 Column(Modifier.fillMaxSize()) {
                     val drag = rememberDraggableState { dy ->

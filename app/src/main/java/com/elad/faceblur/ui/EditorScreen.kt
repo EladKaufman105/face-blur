@@ -513,7 +513,7 @@ fun EditorScreen(
     LaunchedEffect(ctrl.panel) { ctrl.panel?.let { lastGroup = groupOf(it) } }
     LaunchedEffect(ctrl.panel, showsProps) {
         if (ctrl.panel == null && !showsProps) sheet.snap = SheetSnap.PEEK
-        else if (sheet.snap == SheetSnap.PEEK) sheet.snap = sheet.openSnap(null, ctrl.panel)
+        else if (sheet.snap == SheetSnap.PEEK) sheet.snap = sheet.openSnap(null)
     }
     LaunchedEffect(sheet.snap) {
         if (sheet.snap == SheetSnap.PEEK) {
@@ -524,7 +524,7 @@ fun EditorScreen(
     val groupsOn = ToolGroup.entries.filter { groupOn(it, ctrl, export, watermarkOn) }.toSet()
     val lane = when (ctrl.panel) {
         EditorPanel.SUBTITLES, EditorPanel.LIST, EditorPanel.STYLE -> TlLane.SUBS
-        EditorPanel.VOICE -> TlLane.SUBS
+        EditorPanel.VOICE -> TlLane.SOUND
         else -> TlLane.BLUR
     }
     val tlFull = (SheetSpec.TL_FULL + (if (ctrl.model.cues.isNotEmpty()) 28f else 0f) + (if (ctrl.model.sfx.isNotEmpty()) 23f else 0f)).dp
@@ -1336,10 +1336,10 @@ private fun Timeline(
     val stripTop = if (mini) with(density) { 4.dp.toPx() } else rulerH + with(density) { 2.dp.toPx() }
     @Suppress("UNUSED_VARIABLE") val vers = ctrl.version
     // Which lanes there are: all of them in the full timeline, the open tool's in the compact one, none in the mini one.
-    val hasSubs = ctrl.model.cues.isNotEmpty() && (dens == TlDensity.FULL || (dens == TlDensity.COMPACT && openLane == TlLane.SUBS))
+    val hasSubs = ctrl.model.cues.isNotEmpty() && (dens == TlDensity.FULL || (dens == TlDensity.COMPACT && (openLane == TlLane.SUBS || openLane == TlLane.SOUND)))
     val subsTop = if (hasSubs) stripTop + stripPx + with(density) { 6.dp.toPx() } else -1f
     val subsH = with(density) { 22.dp.toPx() }
-    val hasSfx = ctrl.model.sfx.isNotEmpty() && (dens == TlDensity.FULL || (dens == TlDensity.COMPACT && openLane == TlLane.SFX))
+    val hasSfx = ctrl.model.sfx.isNotEmpty() && (dens == TlDensity.FULL || (dens == TlDensity.COMPACT && (openLane == TlLane.SFX || openLane == TlLane.SOUND)))
     val sfxH = with(density) { 18.dp.toPx() }
     val sfxTop = if (hasSfx) (if (hasSubs) subsTop + subsH else stripTop + stripPx) + with(density) { 5.dp.toPx() } else -1f
     val rowsTop = (if (hasSfx) sfxTop + sfxH else if (hasSubs) subsTop + subsH else stripTop + stripPx) + with(density) { 8.dp.toPx() }

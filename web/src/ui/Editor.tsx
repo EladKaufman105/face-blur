@@ -53,7 +53,7 @@ import type { DetectChoice } from './DetectControls'
 import { modeOf } from '../lib/sensitivity'
 import { mergeFlags, mergeRerun, resample, RERUN_KEY, sameFrames, type RerunMode } from '../lib/rerun'
 import { getChoice, rememberChoice } from '../lib/choices'
-import { SHEET, SNAP_NAME, densityFor, keepSnap, keptSnap, keyboardLayout, nearest, sheetFlag, sheetLayout, snapHeight, snapsOf, tlHeight, type Density, type SheetLayout, type SheetSnap } from '../lib/sheet'
+import { SHEET, SNAP_NAME, alertMax, densityFor, keepSnap, keptSnap, keyboardLayout, nearest, sheetFlag, sheetLayout, snapHeight, snapsOf, tlHeight, type Density, type SheetLayout, type SheetSnap } from '../lib/sheet'
 
 type Props = {
   file: File
@@ -1689,17 +1689,30 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   useEffect(() => {
     if (!sheet) return
     const isText = (el: Element | null) => !!el && !!el.closest('.side') && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && /^(text|search|number|email|url|tel|password)$/.test((el as HTMLInputElement).type)) || (el as HTMLElement).isContentEditable)
+    // A real on-screen keyboard (not only a focused field: a hardware keyboard takes none of the room): `--kb` says so (Safari), or the layout
+    // viewport shrank by one (Chrome on Android: 80 px is a browser bar, not a keyboard).
+    let baseH = innerHeight
+    let baseW = innerWidth
+    const real = () => {
+      if (innerWidth !== baseW) { baseW = innerWidth; baseH = innerHeight }
+      baseH = Math.max(baseH, innerHeight)
+      const kb = parseFloat(document.documentElement.style.getPropertyValue('--kb')) || 0
+      return kb > 0 || baseH - innerHeight >= 80
+    }
     const on = () => {
       const f = document.activeElement
-      const up = isText(f)
+      const up = isText(f) && real()
       setKbUp(up)
       // The focused field scrolls into view in the sheet's one scroller (after the layout has settled).
       if (up) setTimeout(() => { if (document.activeElement === f) (f as HTMLElement).scrollIntoView({ block: 'nearest', behavior: 'instant' as ScrollBehavior }) }, 260)
     }
     const off = () => setTimeout(on, 0)
+    const later = () => setTimeout(on, 30)
     addEventListener('focusin', on)
     addEventListener('focusout', off)
-    return () => { removeEventListener('focusin', on); removeEventListener('focusout', off) }
+    addEventListener('resize', later)
+    window.visualViewport?.addEventListener('resize', later)
+    return () => { removeEventListener('focusin', on); removeEventListener('focusout', off); removeEventListener('resize', later); window.visualViewport?.removeEventListener('resize', later) }
   }, [sheet])
   const extraH = (hasAlert ? alertH + SHEET.gap : 0) + (ctxH > 0 ? ctxH + SHEET.gap : 0)
   const layout = sheet && availH > 0 ? sheetLayout(availH, extraH) : null
@@ -1711,7 +1724,10 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const sheetH = !layout ? 0 : kbLayout ? kbLayout.sheet : dragH !== null ? clampH(dragH) : snapHeight(layout, snapNow)
   const density: Density = kbMode ? 'mini' : layout ? (dragH !== null ? densityFor(layout, availH, sheetH, nearest(layout, dragH)) : densityFor(layout, availH, sheetH, snapNow)) : 'full'
   const tlH = kbLayout ? kbLayout.timeline : layout ? tlHeight(layout, density) : SHEET.tlFull
-  const videoMinNow = kbLayout ? kbLayout.videoMin : layout ? layout.videoMin : 140
+  // (The video's minimum gives way where the strip and the rest leave no more: it is never forced past what the stage has.)
+  const videoMinNow = kbLayout ? kbLayout.videoMin : layout ? Math.min(layout.videoMin, Math.max(0, availH - layout.fixed - sheetH - tlH)) : 140
+  const topNow = kbLayout ? kbLayout.top : SHEET.top
+  const alertMaxNow = Math.round(alertMax(availH, kbMode))
   const snapList = layout ? snapsOf(layout) : []
   /** A snap the person chose: kept for the session when a tool is open. */
   const snapTo = (s: SheetSnap) => { setDragH(null); setSheetSnap(s); keepSnap(s) }
@@ -1823,7 +1839,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         }}
       />
     )}
-    <main ref={edRef} data-tool={tab} class={'editor' + (narrow && !detecting && !hidden ? ' narrow' : '') + (sheet && !detecting && !hidden ? ' tsheet ts-' + snapNow + ' tl-' + density + (kbMode ? ' ts-kb' : '') + (dragH !== null ? ' ts-drag' : '') + (hasAlert ? ' ts-alert' : '') : '') + (tablet && !detecting && !hidden ? ' tablet' : '') + (phone && !sheet && panelOpen ? ' panel-open' : '') + (tablet && panelOpen ? ' panel-shown' : '') + (compact && !detecting && !hidden ? ' compact-top' : '')} style={detecting || hidden ? 'display:none' : sheet && layout ? ({ '--sheet-h': `${sheetH}px`, '--tl-h': `${tlH}px`, '--video-min': `${Math.round(videoMinNow)}px` } as any) : undefined}>
+    <main ref={edRef} data-tool={tab} class={'editor' + (narrow && !detecting && !hidden ? ' narrow' : '') + (sheet && !detecting && !hidden ? ' tsheet ts-' + snapNow + ' tl-' + density + (kbMode ? ' ts-kb' : '') + (dragH !== null ? ' ts-drag' : '') + (hasAlert ? ' ts-alert' : '') : '') + (tablet && !detecting && !hidden ? ' tablet' : '') + (phone && !sheet && panelOpen ? ' panel-open' : '') + (tablet && panelOpen ? ' panel-shown' : '') + (compact && !detecting && !hidden ? ' compact-top' : '')} style={detecting || hidden ? 'display:none' : sheet && layout ? ({ '--sheet-h': `${sheetH}px`, '--tl-h': `${tlH}px`, '--video-min': `${Math.round(videoMinNow)}px`, '--top-h': `${Math.round(topNow)}px`, '--alert-max': `${alertMaxNow}px` } as any) : undefined}>
       {tablet && groupBar}
       <div class="player">
         <div class={'row top-row' + (BETA ? ' beta' : '') + (safeAvailable && tracks.length > 0 ? ' many' : '')}>
@@ -1953,7 +1969,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         {cueProps && <CueBar {...cueProps} open={cueOpen && !sideCue} noEdit={sideCue} />}
       </div>
 
-      {sheet && hasAlert && <AlertStrip items={alertItems} innerRef={alertRef} />}
+      {sheet && hasAlert && <AlertStrip items={alertItems} innerRef={alertRef} kb={kbMode} />}
       <aside class="side">
         {sheetHandle}
         {!sheet && tplRun && (tplBusy || tplRun.notes.length > 0) && (

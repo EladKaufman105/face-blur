@@ -14,15 +14,17 @@ export type AlertItem = {
 
 /**
  * The editor's alert strip (the phone's tool sheet layout): between the timeline and the sheet, with its own room, whatever the sheet's
- * snap and the keyboard. Each alert is one line; a tap opens it (one at a time, so the strip stays short). It never folds away and
- * never scrolls: these are the privacy alerts and the failures (the lost bleeps, the mask warning, the sound failure, the people background,
+ * snap and the keyboard. Each alert is one line; a tap opens it (one at a time, so the strip stays short). It never folds away, and its headlines are never cut:
+ * where the strip alone is taller than the room it may have (`--alert-max`), it scrolls as a whole, at a large font: these are the privacy alerts and the failures (the lost bleeps, the mask warning, the sound failure, the people background,
  * the detection notices).
  */
-export function AlertStrip({ items, innerRef }: { items: AlertItem[]; innerRef: { current: HTMLDivElement | null } }) {
+export function AlertStrip({ items, innerRef, kb = false }: { items: AlertItem[]; innerRef: { current: HTMLDivElement | null }; kb?: boolean }) {
   const [open, setOpen] = useState<string | null>(null)
   const ids = items.map((a) => a.id).join()
   // An alert that went away leaves nothing open.
   useEffect(() => { if (open !== null && !items.some((a) => a.id === open)) setOpen(null) }, [ids])
+  // The keyboard comes up: an opened text closes (the headlines stay).
+  useEffect(() => { if (kb) setOpen(null) }, [kb])
   return (
     <div class="alert-strip" ref={innerRef}>
       {items.map((a) => {

@@ -73,6 +73,8 @@ internal fun AlertStrip(alerts: List<StripAlert>, modifier: Modifier = Modifier)
 @Composable
 private fun AlertCard(a: StripAlert) {
     var open by rememberSaveable(a.tag) { mutableStateOf(false) }
+    // The keyboard comes up in the tool sheet: an opened text closes (the headlines stay).
+    if (LocalSheetKeyboard.current) LaunchedEffect(Unit) { open = false }
     val bg = if (a.severe) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHigh
     val fg = if (a.severe) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface
     Surface(color = bg, contentColor = fg, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth().testTag(a.tag).animateContentSize()) {

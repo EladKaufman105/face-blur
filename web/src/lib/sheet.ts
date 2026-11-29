@@ -50,6 +50,8 @@ export const SHEET = {
   margin: 6,
   /** With the keyboard up the sheet keeps this much (a field and its header) as long as the strip and the video's minimum leave it. */
   kbSheetMin: 120,
+  /** With the keyboard up the sheet keeps at least this much (the focused field), ahead of the video's keyboard minimum. */
+  kbSheetFloor: 56,
   /** The video's smallest height at the full snap, with the keyboard down. */
   videoMin: (H: number) => Math.max(140, 0.2 * H),
   /** With the keyboard up: clamp(72, 22% of what is left, 120). */
@@ -102,17 +104,26 @@ export function sheetLayout(H: number, extra: number): SheetLayout {
 }
 
 /**
- * With the keyboard up: the sheet is full, the groups and the transport are gone, the timeline is mini, the video keeps its keyboard
- * minimum. The strip and the video win: the sheet gets what is left less the mini timeline, but at least SHEET.kbSheetMin as long as that
- * much is left; when it is not, the timeline gives way (down to nothing) before the sheet does.
+ * With the keyboard up: the sheet is full (its header, the groups and the transport are gone), the timeline is mini. What gives way, last to
+ * first: the alert strip (it scrolls as a whole when it alone is too tall: [alertMax]), the sheet's floor (SHEET.kbSheetFloor: the focused
+ * field), the video's keyboard minimum, the top bar, then what is left goes to the sheet (up to SHEET.kbSheetMin, then the mini timeline).
+ * `top` is the top bar's height (it gives way only after the video has), `videoMin` the video's (it gives way before the top bar).
  */
-export function keyboardLayout(H: number, extra: number): { sheet: number; videoMin: number; timeline: number } {
+export function keyboardLayout(H: number, extra: number): { sheet: number; videoMin: number; timeline: number; top: number } {
   // The top bar, the video, the timeline and the sheet: three gaps.
-  const vmin = SHEET.videoKb(H)
-  const room = Math.max(0, H - SHEET.top - vmin - extra - SHEET.gap * 3)
-  const sheet = Math.round(Math.max(Math.min(room, SHEET.kbSheetMin), room - SHEET.tlMini))
-  return { sheet, videoMin: vmin, timeline: Math.max(0, Math.min(SHEET.tlMini, room - sheet)) }
+  let left = Math.max(0, H - extra - SHEET.gap * 3 - SHEET.kbSheetFloor)
+  const video = Math.min(SHEET.videoKb(H), left)
+  left -= video
+  const top = Math.min(SHEET.top, left)
+  left -= top
+  const more = Math.max(Math.min(left, SHEET.kbSheetMin - SHEET.kbSheetFloor), left - SHEET.tlMini)
+  left -= more
+  const timeline = Math.min(SHEET.tlMini, left)
+  return { sheet: Math.round(SHEET.kbSheetFloor + more), videoMin: video, timeline, top }
 }
+
+/** The most room the alert strip may take before it scrolls as a whole: with the keyboard up all but the sheet's floor; else all but the top bar and the transport. */
+export const alertMax = (H: number, kb: boolean): number => Math.max(0, kb ? H - SHEET.kbSheetFloor - SHEET.gap * 4 : H - SHEET.top - SHEET.transport - SHEET.gap * 4)
 
 export const snapHeight = (l: SheetLayout, s: SheetSnap): number => (s === 'peek' ? l.peek : s === 'half' ? l.half ?? l.full : l.full)
 

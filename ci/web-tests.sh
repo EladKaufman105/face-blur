@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# The web app's tests. Usage: ci/web-tests.sh <unit|1-8|subs>.
+# The web app's tests. Usage: ci/web-tests.sh <unit|1-10|subs>.
 #   unit  the pure tests (no browser, no server, no media; a few seconds): run them first, so a failure shows fast.
-#   1-8   the Chromium tests, in shards that take about the same time each (seconds measured on CI, in brackets;
+#   1-10  the Chromium tests, in shards that take about the same time each (seconds measured on CI, in brackets;
 #         [~n] estimated from a local run). They need the built web/dist served at http://localhost:4173
 #         (vite preview) and the test-media clips in /tmp/samples.
 #   subs  the subtitles (Whisper and ivrit.ai's models, downloaded): its own job.
@@ -135,7 +135,7 @@ case "${1:?shard}" in
     # Where it was filmed and on what phone don't go out with the export.
     t privacy.cjs "$U" $S/speech_two.mp4 $R/privacy   # 13
     ;;
-  4) # about 340 s (187 + sheet.cjs ~150; FULL=1: about 400 s)
+  4) # about 190 s (FULL=1: about 250 s)
     # The picture: a green screen, a 9:16 frame, a steadied camera, the people's background (on 6 s of their video; FULL=1: all of it).
     t picture.cjs "$U" $S/green_screen.mp4 $S/classroom.mp4 $S/walk.mp4 $S/speech_two.mp4 $R/picture   # ~60
     # The ready screen: the video first, the blur's settings, "blur and save" without the editor.
@@ -148,8 +148,6 @@ case "${1:?shard}" in
     t softgpu.cjs "http://localhost:4173/?coi=0" $S/walk.mp4 $R/softgpu   # ~25
     # A subtitles job shows life at once (no model: a stub for the Hub): the model is asked for at the start, beside the sound's reading, and the sound's percent shows with the model's phase.
     t subsstart.cjs "$U" $S/speech_two.mp4 $R/subsstart strict   # 8
-    # The phone editor's tool sheet (the flag on): the pinned stage and the three snaps at 390x844, 360x740, 360x640 and 412x915, in he and en; the box checks, the handle, a drag, the alert strip and the keyboard.
-    t sheet.cjs "$U" $S/speech_two.mp4 $R/sheet   # ~150 (measured locally)
     ;;
   5) # about 210 s
     # A subtitle edited so a bleeped word may show: the alert, the mark on the timeline, the export asking first; a deleted subtitle's bleeps listed.
@@ -220,6 +218,14 @@ case "${1:?shard}" in
     t rerun.cjs "$U" $S/walk.mp4 $R/rerun   # ~150
     # Privacy pins on a phone (360x640, 390x844, 412x915; he and en): the export sheet's warning, gates and button in its footer and inside the screen, the editor's alert cards never pushing the video, panel or groups off it, the detection notices on the video and not over the timeline.
     t pins.cjs "$U" $S/walk.mp4 $R/pins   # ~100
+    ;;
+  9) # about 500 s (sheet.cjs as a whole took 1072 s on CI: its two halves are two shards; the split between them is a guess until measured)
+    # The phone editor's tool sheet (the flag on), the snaps: the pinned stage and the three snaps at 390x844, 360x740, 360x640 and 412x915, in he and en; the box checks, the handle, a drag, the keyboard.
+    t sheet.cjs "$U" $S/speech_two.mp4 $R/sheet snaps
+    ;;
+  10) # about 500 s (see 9)
+    # The phone editor's tool sheet, the alert strip: a failed voice change (and the reduced-detection notice) at 390x844, 360x640 and 360x560, in he and en: one line each, between the timeline and the sheet at every snap, a tap opens one, and with the keyboard up the strip, the video's minimum, the 56 px of the sheet and the focused field.
+    t sheet.cjs "$U" $S/speech_two.mp4 $R/sheetalerts alerts
     ;;
   subs) # Whisper's model downloads from Hugging Face: its own job, only when subtitle code changes. The small one (whisper-base, 77 MB on the CPU) is forced: the phone path, and quick. The page is isolated here (threads), as on the site.
     t subs.cjs "http://localhost:4173/?backend=wasm&subsmodel=base" $S/speech_en.mp4 $R/subs   # 60

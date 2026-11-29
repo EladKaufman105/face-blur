@@ -895,36 +895,55 @@ class EditorScreenTest {
                 }
             }
         }
-        fun box(tag: String) = rule.onNodeWithTag(tag).getBoundsInRoot()
-        fun check(label: String, videoMin: Float) {
+        // UNCLIPPED boxes in dp (getBoundsInRoot is clipped by its parents: a strip that spills over the top bar would pass): [left, top, right, bottom].
+        fun ubox(tag: String, merged: Boolean = true): FloatArray {
+            val n = rule.onNodeWithTag(tag, useUnmergedTree = !merged).fetchSemanticsNode()
+            val x = n.positionInRoot.x / d; val y = n.positionInRoot.y / d
+            return floatArrayOf(x, y, x + n.size.width / d, y + n.size.height / d)
+        }
+        fun check(label: String, kbNow: Boolean) {
             rule.waitForIdle()
             Thread.sleep(700)
-            val root = box("room")
-            val video = box("sheet.video")
-            val tl = box("sheet.timeline")
-            val alert = box("sheet.alert")
-            val sheet = box("sheet.sheet")
-            val v = video.height.value
-            // (When the strip alone leaves the video under its minimum - two long notices on a 360 x 560 phone with the keyboard up - the strip
-            // wins: a privacy headline is never cut. The video then has what is left of the top bar and the strip.)
-            val stageLeft = root.height.value - 56f - (if (kb) 0f else 48f) - alert.height.value
-            if (stageLeft >= videoMin && v < videoMin - 1f) fail("$label: the video is only $v dp (minimum $videoMin)")
-            if (stageLeft < videoMin && v < stageLeft - 1f) fail("$label: the video is only $v dp, the stage leaves $stageLeft")
-            if (alert.top.value < tl.bottom.value - 1f) fail("$label: the strip $alert is under the timeline $tl")
-            // (A sheet the strip and the top bar leave no room at all is 0 dp high, at the origin: nothing to be under.)
-            val noSheet = sheet.height.value < 1f
-            if (!noSheet && alert.bottom.value > sheet.top.value + 1f) fail("$label: the strip $alert is under the sheet $sheet")
-            if (!noSheet && sheet.bottom.value > root.bottom.value + 1f) fail("$label: the sheet $sheet is past the screen $root")
-            assertTextNotCut("alert.notice.headline")
-            assertTextNotCut("alert.mask.headline")
+            val root = ubox("room")
+            val rootH = root[3] - root[1]
+            val video = ubox("sheet.video")
+            val tl = ubox("sheet.timeline")
+            val alert = ubox("sheet.alert")
+            val sheet = ubox("sheet.sheet")
+            val v = video[3] - video[1]
+            val alertH = alert[3] - alert[1]
+            // What the video's minimum is: the keyboard layout's, or max(140, 20%) as far as the stage has the room.
+            val videoMin = if (kbNow) com.elad.faceblur.ui.keyboardLayout(rootH, alertH).videoMin
+            else minOf(maxOf(140f, 0.2f * rootH), maxOf(0f, rootH - 56f - 48f - alertH))
+            if (v < videoMin - 1f) fail("$label: the video is only $v dp (minimum $videoMin)")
+            // Nothing is outside the room, unclipped: not the strip over the top bar, not the sheet behind the keyboard.
+            if (alert[1] < root[1] - 1f || alert[3] > root[3] + 1f) fail("$label: the strip ${alert.toList()} is outside the room ${root.toList()}")
+            if (video[1] < root[1] - 1f) fail("$label: the video starts above the room")
+            val noSheet = sheet[3] - sheet[1] < 1f
+            if (!noSheet && (sheet[3] > root[3] + 1f || sheet[1] < alert[3] - 1f)) fail("$label: the sheet ${sheet.toList()} is outside the room or under the strip ${alert.toList()}")
+            if (alert[1] < tl[3] - 1f && tl[3] - tl[1] > 0f) fail("$label: the strip is under the timeline")
+            // Every headline: whole (nothing cut) and inside the strip's slot, or the strip is at its cap and scrolls as a whole.
+            val cap = com.elad.faceblur.ui.SheetSpec.alertMax(rootH, kbNow)
+            for (tag in listOf("alert.notice.headline", "alert.mask.headline")) {
+                assertTextNotCut(tag)
+                val hb = ubox(tag, merged = false)
+                val inside = hb[1] >= alert[1] - 1f && hb[3] <= alert[3] + 1f
+                if (!inside && alertH < cap - 1f) fail("$label: $tag ${hb.toList()} is outside the strip ${alert.toList()}, which is not at its cap $cap")
+                if (hb[3] > root[3] + 1f && inside) fail("$label: $tag is behind the keyboard")
+            }
+            if (kbNow && !noSheet) {
+                val f = ubox("field")
+                if (sheet[3] - sheet[1] < 55f) fail("$label: the sheet is ${sheet[3] - sheet[1]} dp with the keyboard up (it keeps 56)")
+                if (f[1] < sheet[1] - 1f || f[1] >= sheet[3] || f[1] > root[3]) fail("$label: the focused field ${f.toList()} is not inside the sheet ${sheet.toList()} and on the screen")
+            }
         }
         for ((total, name) in listOf(560 to "360x560", 640 to "360x640")) for (f in listOf(1f, 2f)) {
             rule.runOnIdle { font = f; kb = true; room = (total - 48 - 300).toFloat() }
-            check("$name font $f keyboard", com.elad.faceblur.ui.SheetSpec.videoKb(room))
+            check("$name font $f keyboard", true)
             rule.runOnIdle { kb = false; room = (total - 48).toFloat() }
             for (s in listOf(com.elad.faceblur.ui.SheetSnap.PEEK, com.elad.faceblur.ui.SheetSnap.HALF, com.elad.faceblur.ui.SheetSnap.FULL)) {
                 rule.runOnIdle { state.snap = s }
-                check("$name font $f $s", maxOf(140f, 0.2f * room))
+                check("$name font $f $s", false)
             }
         }
     }

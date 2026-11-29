@@ -1188,7 +1188,7 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
    above say about heights is overridden here (!important where their selectors are the stronger). */
 .editor.narrow.tsheet { gap: 4px; }
 /* The top bar is 56 at every height (the short-screen rules shrink it to 52 and 48: the snaps' arithmetic counts 56). */
-.editor.narrow.tsheet .player > .top-row { height: 56px; min-height: 56px; }
+.editor.narrow.tsheet .player > .top-row { height: var(--top-h, 56px); min-height: var(--top-h, 56px); overflow: hidden; }
 .editor.tsheet > .player { flex: 1 1 0; min-height: 0; overflow: hidden; }
 .editor.tsheet .player > .screen { flex: 1 1 0; min-height: var(--video-min, 140px) !important; }
 .editor.tsheet .player > .tl { flex: 0 0 var(--tl-h, 190px); height: var(--tl-h, 190px); min-height: 0 !important; overflow: hidden; }
@@ -1207,8 +1207,8 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .editor.tsheet.tl-mini .tl-cue, .editor.tsheet.tl-mini .tl-face, .editor.tsheet.tl-mini .tl-sound { height: 3px; line-height: 0; font-size: 0; padding: 0; border-radius: 1.5px; min-width: 3px; }
 .editor.tsheet.tl-mini .tl-cue-text, .editor.tsheet.tl-mini .tl-cue-speaker, .editor.tsheet.tl-mini .tl-handle { display: none; }
 .editor.tsheet.tl-mini .tl-bleep { top: 0; }
-/* the alert strip: one line each, a tap opens it; never folded, never scrolled */
-.editor.tsheet > .alert-strip { flex: none; display: grid; gap: 4px; width: 100%; max-width: 640px; align-self: center; }
+/* the alert strip: one line each, a tap opens it; never folded, its headlines never cut; only where it alone is taller than the room it may have does it scroll, as a whole */
+.editor.tsheet > .alert-strip { flex: none; display: grid; gap: 4px; width: 100%; max-width: 640px; align-self: center; max-height: var(--alert-max, none); overflow-y: auto; }
 /* (The row also carries the old cards' classes, which style a card: .sound-error, .tpl-run; the strip's own rules win.) */
 .editor.tsheet .alert-row { display: block; margin: 0; padding: 0; gap: 0; background: var(--surface); border: 1px solid var(--outline-soft); border-radius: 12px; overflow: hidden; }
 .editor.tsheet .alert-row.strong { border-color: var(--coral); }

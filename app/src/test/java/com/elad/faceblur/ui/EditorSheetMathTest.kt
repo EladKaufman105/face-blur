@@ -64,32 +64,36 @@ class EditorSheetMathTest {
     }
 
     @Test
-    fun theKeyboardLayoutKeepsTheVideoAtItsKeyboardMinimumWhateverTheStripSays() {
-        for (h in listOf(120f, 200f, 300f, 400f, 452f, 600f)) for (alert in listOf(0f, 40f, 100f, 160f)) {
+    fun theKeyboardLayoutGivesWayInTheRightOrder() {
+        for (h in listOf(60f, 120f, 200f, 300f, 400f, 452f, 600f)) for (alert in listOf(0f, 40f, 100f, 160f, 400f)) {
             val k = keyboardLayout(h, alert)
-            val video = h - SheetSpec.TOP - alert - k.timeline - k.sheet
-            assertEquals(SheetSpec.videoKb(h), k.videoMin, 0.01f)
-            // No floor of 120: the strip and the video win, the sheet gives way first, then the timeline.
-            assertTrue("h=$h alert=$alert video=$video min=${k.videoMin}", video >= k.videoMin - eps || h - SheetSpec.TOP - alert < k.videoMin)
-            assertTrue("h=$h alert=$alert: sheet ${k.sheet} timeline ${k.timeline}", k.sheet >= 0f && k.timeline >= 0f && k.timeline <= SheetSpec.TL_MINI)
-            if (k.sheet > SheetSpec.KB_SHEET_MIN + eps) assertEquals("h=$h alert=$alert", SheetSpec.TL_MINI, k.timeline, eps)
+            val total = k.top + k.videoMin + k.timeline + k.sheet + alert
+            assertTrue("h=$h alert=$alert: ${k.top} ${k.videoMin} ${k.timeline} ${k.sheet} take more than $h", total <= h + eps || h - alert < SheetSpec.KB_SHEET_FLOOR)
+            assertTrue(k.sheet >= 0f && k.timeline in 0f..SheetSpec.TL_MINI && k.top in 0f..SheetSpec.TOP)
+            // The sheet keeps its floor (the focused field) wherever the strip leaves the room; the video and the top bar give way before it.
+            if (h - alert >= SheetSpec.KB_SHEET_FLOOR) assertTrue("h=$h alert=$alert: sheet ${k.sheet}", k.sheet >= SheetSpec.KB_SHEET_FLOOR - eps)
+            // The top bar gives way only after the video has.
+            if (k.top < SheetSpec.TOP) assertTrue("h=$h alert=$alert", k.videoMin < SheetSpec.videoKb(h) + eps && k.sheet <= SheetSpec.KB_SHEET_FLOOR + eps)
+            if (k.videoMin < SheetSpec.videoKb(h) - eps) assertTrue("h=$h alert=$alert", k.timeline == 0f)
         }
         assertEquals(72f, SheetSpec.videoKb(200f), 0.01f)
         assertEquals(120f, SheetSpec.videoKb(900f), 0.01f)
-        // 360 x 640 with a 300 dp keyboard and a 100 dp strip: about 290 dp are left; the video keeps 72 dp, the sheet is not the 120 dp floor.
-        val k = keyboardLayout(290f, 100f)
-        assertEquals(72f, k.videoMin, eps)
-        assertTrue(k.sheet < SheetSpec.KB_SHEET_MIN)
+        // 360 x 560 with a 300 dp keyboard (212 dp) and a 100 dp strip: the sheet keeps 56, the video 56 (the top bar is whole): nothing left for more.
+        val k = keyboardLayout(212f, 100f)
+        assertEquals(56f, k.sheet, eps)
+        assertEquals(56f, k.videoMin, eps)
+        assertEquals(0f, k.top, eps)
+        // A strip taller than the room scrolls: its cap leaves the sheet its floor.
+        assertEquals(212f - SheetSpec.KB_SHEET_FLOOR, SheetSpec.alertMax(212f, true), eps)
     }
 
     @Test
     fun theListsOpenAtHalfAtLeast() {
         val s = SheetState(SheetSnap.PEEK)
         s.set(SheetSnap.FULL)
-        assertEquals(SheetSnap.FULL, s.openSnap(sheetLayout(752f, 0f), com.elad.faceblur.edit.EditorPanel.LIST))
-        assertEquals(SheetSnap.FULL, s.openSnap(sheetLayout(752f, 0f), com.elad.faceblur.edit.EditorPanel.BLUR))
-        assertTrue(needsHalf(com.elad.faceblur.edit.EditorPanel.LIST))
-        assertTrue(!needsHalf(com.elad.faceblur.edit.EditorPanel.BLUR))
+        // An open snap is only ever half or full, so a tool (the lists too) never opens at peek.
+        assertEquals(SheetSnap.FULL, s.openSnap(sheetLayout(752f, 0f)))
+        assertTrue(SheetState(SheetSnap.PEEK).openSnap(sheetLayout(752f, 0f)) != SheetSnap.PEEK)
     }
 
     @Test
