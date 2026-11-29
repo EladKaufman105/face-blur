@@ -227,14 +227,26 @@ class DtwSpanTest {
     }
 
     @Test
-    fun aDtwRerunOverDtwBleepsDoesNotGrowTheNextWord() {
-        // Word 0 is bleeped by its DTW span 900-1500; word 1's whisper time 1100-1300 sits inside it, but its own DTW span 1400-1900 is only 100 of 500 under it (20%).
+    fun aDtwRerunOverDtwBleepsMayGrowTheNextWordButNothingIsUnmasked() {
+        // Accepted over-bleep: word 1's whisper time 1100-1300 sits inside word 0's bleep, so it grows to its DTW span 1400-1900 (privacy-safe: more sound, more masked).
         val m = model()
         val words = listOf(TimedWord(1000, 1400, 1000, 1400, 1000, 1400, 900, 1500, true), TimedWord(1100, 1300, 1100, 1300, 1100, 1300, 1400, 1900, true))
         m.restore(com.elad.faceblur.edit.EditState(emptyList(), listOf(com.elad.faceblur.edit.Cue(1, 500, 4000, "aa bb", "", src = "he", words = words)), listOf(longArrayOf(900, 1500)), 1, 2, emptyList(), emptyList()))
         m.setSentences(listOf(com.elad.faceblur.edit.NewCue(500, 4000, "aa bb", "", "he", words)))
-        check(m.bleeps.size == 1 && m.bleeps.firstKey() == 900L && m.bleeps.firstEntry().value == 1500L) { "${m.bleeps}" }
-        check(m.bleepedWords(m.cues[0]) == setOf(0)) { "${m.bleepedWords(m.cues[0])}" }
+        check(m.bleeps.firstKey() == 900L && m.bleeps.lastEntry().value >= 1500L) { "never less sound: ${m.bleeps}" }
+        check(0 in m.bleepedWords(m.cues[0])) { "word 0 stays masked: ${m.bleepedWords(m.cues[0])}" }
+    }
+
+    @Test
+    fun aShortWhisperTimeWithALongDtwSpanIsGrownMaskedAndBleepedAfterARerun() {
+        // Whisper 1000-1200 (200 ms), trusted DTW 800-1400 (600 ms; 200 of 200 overlap): the old bleep covers a third of the DTW span.
+        val m = model()
+        val old = listOf(TimedWord(1000, 1200), TimedWord(2000, 2400))
+        m.restore(com.elad.faceblur.edit.EditState(emptyList(), listOf(com.elad.faceblur.edit.Cue(1, 500, 4000, "aa bb", "", src = "he", words = old)), listOf(longArrayOf(1000, 1200)), 1, 2, emptyList(), emptyList()))
+        m.setSentences(listOf(com.elad.faceblur.edit.NewCue(500, 4000, "aa bb", "", "he", listOf(TimedWord(1000, 1200, 1000, 1200, 1000, 1200, 800, 1400, true), TimedWord(2000, 2400)))))
+        check(m.bleepedWords(m.cues[0]) == setOf(0)) { "${m.bleepedWords(m.cues[0])} ${m.bleeps}" }
+        check(!m.maskedSentence(m.cues[0], true).contains("aa") && m.maskedSentence(m.cues[0], true).contains("bb"))
+        check(m.bleeps.firstKey() <= 800L && m.bleeps.lastEntry().value >= 1400L) { "${m.bleeps}" }
     }
 
     @Test

@@ -1,6 +1,5 @@
 package com.elad.faceblur.edit
 
-import com.elad.faceblur.gen.BleepConst
 import com.elad.faceblur.subs.SubLanguages
 import java.util.TreeMap
 import kotlin.math.ceil
@@ -61,10 +60,7 @@ object Subtitles {
             for (i in ws.indices) {
                 val (a, b) = wordSpanMs(c, i)
                 if (!bleepCovers(bleeps, a, b)) continue
-                // A word with a trusted DTW span must have half of that under the bleeps too (its whisper time can sit inside the word before's bleep).
-                val w = ws[i]
-                if (hasTrustedDtw(c, i) && !bleepCovers(bleeps, w.dtwStartMs, w.dtwEndMs, BleepConst.DTW_GROW_PERCENT)) continue
-                out += bleepSpanMsOf(w)
+                out += bleepSpanMsOf(ws[i])
             }
         }
         return out
