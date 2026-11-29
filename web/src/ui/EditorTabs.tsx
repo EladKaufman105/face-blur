@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { storageKey } from '../lib/channel'
 import { lastLogo, readLogo, saveLogo } from '../lib/logostore'
 import { t, duration } from '../i18n'
@@ -198,7 +198,7 @@ function TranslateCard({ cues, words, bleeped, maskOn, onCues, show, onShow, onB
     try {
       const ordered = [...cues].sort((a, b) => a.start - b.start)
       // What is translated is what the video shows (the bleeped words masked), so the translation can't give one away.
-      const orph = orphansOf(latest.current, bleeped, words)
+      const orph = orphansOf(latest.current, bleeped)
       const sent = ordered.map((c) => (maskOn ? maskCue(c, words, bleeped, orph) : c.text))
       const out = await translateAll(sent, from, to, (stage, p) => setRun({ stage, p }))
       if (!alive.current) return
@@ -422,7 +422,7 @@ export function SubtitlesTab({ srtCues, onLost, onAttention, onBusy, hidden, par
   const caret = useRef(new Map<number, number>())
   const sorted = [...cues].sort((a, b) => a.start - b.start)
   // Bleeped words that no subtitle has any more (its subtitle was deleted): they stay bleeped in the sound until removed.
-  const orphans = [...bleeped].filter((k) => !cues.some((c) => cueWi(c).includes(k)))
+  const orphans = useMemo(() => orphansOf(cues, bleeped), [cues, bleeped])
   const speakers = cues.reduce((m, c) => Math.max(m, c.speaker ?? 0), 0)
   const replaceAll = () => {
     let n = 0

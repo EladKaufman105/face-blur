@@ -139,6 +139,34 @@ const toks = (s) => s.match(/\S+/g) ?? []
   const owned = { ...typed, wi: unownedIn(left, w, 3, 4.2) }
   eq('hand-made with its words', [maskCue(owned, w, b, orphansOf([...left, owned], b)), maskWarning(owned, w, b)], ['you are ****.', false])
 }
+// ---- a bleeped name joined to another word, a name taken out of a first word, a word heard only where it is cut out
+{
+  const { CutMap } = (() => { const m = { exports: {} }; new Function('module', 'exports', 'require', ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src/lib/cutmap.ts'), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText)(m, m.exports, () => ({})); return m.exports })()
+  const w = W([['kote', 0], ['labe', 0.5], ['muver', 1], ['teran', 2], ['fevur', 2.5], ['lipe', 3]])
+  const A = { id: 1, start: 0, end: 1.5, text: 'kote labe muver', wi: [0, 1, 2] }
+  const b = new Set([1])
+  for (const text of ['teran labe-fevur lipe', 'teran fevur-labe lipe', 'teran fevur־labe lipe']) {
+    const B = { id: 2, start: 2, end: 3.5, text, wi: [3, 4, 5] }
+    const o = orphansOf([A, B], b)
+    eq('joined name hidden: ' + text, [maskCue(B, w, b, o).includes('****'), maskCue(B, w, b, o).includes('labe')], [true, false])
+  }
+  const J = { id: 2, start: 2, end: 3.5, text: 'teran fevur-labey lipe', wi: [3, 4, 5] }
+  eq('joined respelling warns', maskWarning(J, w, b, orphansOf([A, J], b)), true)
+  // The name taken out of the first word of a cue: the cue before it is innocent.
+  const w2 = W([['teran', 0], ['fevur', 0.5], ['lipe', 1], ['labe', 1.5], ['kote', 2], ['muver', 2.5]])
+  const P = { id: 1, start: 0, end: 1.5, text: 'teran fevur lipe', wi: [0, 1, 2] }
+  const Q = { id: 2, start: 1.5, end: 3, text: 'he kote muver', wi: [3, 4, 5] }
+  const b2 = new Set([3]), o2 = orphansOf([P, Q], b2)
+  eq('neighbour of a taken-out name', [maskWarning(P, w2, b2, o2), maskWarning(Q, w2, b2, o2)], [false, false])
+  // "dani" said elsewhere but cut out of the video is not a word heard.
+  const w3 = W([['kote', 0], ['danny', 0.5], ['muver', 1], ['teran', 2], ['dani', 2.5], ['lipe', 3]])
+  const H = { id: 3, start: 5, end: 6, text: 'dani said', wi: [] }
+  const b3 = new Set([1]), cues3 = [{ id: 1, start: 0, end: 1.5, text: 'kote danny muver', wi: [0, 1, 2] }, { id: 2, start: 2, end: 3.5, text: 'teran dani lipe', wi: [3, 4, 5] }, H]
+  eq('dani is heard', maskWarning(H, w3, b3, orphansOf(cues3, b3)), false)
+  S.setWordCuts(w3, new CutMap([[2.45, 2.75]]))
+  eq('dani is cut out: not heard', maskWarning(H, w3, b3, orphansOf(cues3, b3)), true)
+  S.setWordCuts(w3, new CutMap([]))
+}
 // ---- migration: a word goes to one subtitle only; an empty one has no warning
 {
   const w = W([['done.', 2.0, 2.3], ['Next', 2.005], ['one', 2.3]])

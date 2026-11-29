@@ -516,21 +516,32 @@ class EditModel(
     /** The words some subtitle holds. */
     private fun ownedWords(): Set<Int> = cues.flatMapTo(HashSet()) { it.wi.orEmpty() }
 
-    /** The bleeped words (by their times; see [Subtitles.judgeCoversWord]) and those in no subtitle, for [analysis]; kept until the next change. */
-    private class Ctx(val bleeped: Set<Int>, val orphans: List<Int>)
+    /**
+     * The bleeped words (by their times; see [Subtitles.judgeCoversWord]), those in no subtitle and what the recording says of the bleeped
+     * words ([Align.Said], without the words cut out of the video), for [analysis]; kept until the next change. [stamp] stays while
+     * they stay the same, so what was worked out for a subtitle (see [analysis]) stays good through the many changes that touch none of it.
+     */
+    private class Ctx(val bleeped: Set<Int>, val orphans: List<Int>, val said: Align.Said, val stamp: Int)
     private var ctxVersion = -1
-    private var ctxValue = Ctx(emptySet(), emptyList())
+    private var ctxStamp = 0
+    private var ctxValue = Ctx(emptySet(), emptyList(), Align.Said.EMPTY, 0)
     private fun ctx(): Ctx {
         if (ctxVersion != version) {
             val b = if (bleeps.isEmpty()) emptySet() else words.indices.filterTo(HashSet()) { Subtitles.judgeCoversWord(bleeps, words[it].t) }
             val owned = HashSet<Int>()
-            // A bleeped word its own subtitle no longer says (no token, or only a weak one that does not look like it) is not held there: other subtitles treat it as an orphan.
-            for (c in cues) c.wi?.let { wi -> val gone = Align.displaced(c.srcText, wi, words, b).toSet(); wi.filterTo(owned) { it !in gone } }
-            ctxValue = Ctx(b, Align.orphansOf(owned, b))
+            for (c in cues) c.wi?.let { owned += it }
+            val orphans = Align.orphansOf(owned, b)
+            val said = if (b.isEmpty()) Align.Said.EMPTY else Align.saidOf(words, b) { k -> removed.isNotEmpty() && cutCovers(words[k].t.rawStartMs, max(words[k].t.rawEndMs, words[k].t.rawStartMs + 80)) }
+            val old = ctxValue
+            ctxValue = if (old.bleeped == b && old.orphans == orphans && old.said == said) Ctx(old.bleeped, old.orphans, old.said, old.stamp) else Ctx(b, orphans, said, ++ctxStamp)
             ctxVersion = version
         }
         return ctxValue
     }
+
+    /** What [analysis] worked out for a subtitle, good while its text, words and times and the [Ctx] stay as they were. */
+    private class Memo(val stamp: Int, val text: String, val wi: List<Int>?, val startMs: Long, val endMs: Long, val result: Align.Analysis)
+    private val memo = HashMap<Int, Memo>()
 
     fun undo(): Boolean {
         val u = undo.removeLastOrNull() ?: return false
@@ -638,7 +649,12 @@ class EditModel(
     fun analysis(c: Cue): Align.Analysis {
         if (bleeps.isEmpty()) return Align.Analysis(emptyList(), emptySet(), false, emptySet())
         val x = ctx()
-        return Align.analyse(c.srcText, c.wi.orEmpty(), c.startMs, c.endMs, words, x.bleeped, x.orphans)
+        val m = memo[c.id]
+        if (m != null && m.stamp == x.stamp && m.startMs == c.startMs && m.endMs == c.endMs && m.text == c.srcText && m.wi == c.wi) return m.result
+        val r = Align.analyse(c.srcText, c.wi.orEmpty(), c.startMs, c.endMs, words, x.bleeped, x.orphans, x.said)
+        if (memo.size > 20_000) memo.clear()
+        memo[c.id] = Memo(x.stamp, c.srcText, c.wi?.toList(), c.startMs, c.endMs, r)
+        return r
     }
 
     /** Spoken words (tokens) of [c] that its subtitle hides: the ones that go with a bleeped word, and those that say what one said (indices). */
@@ -1067,7 +1083,7 @@ class EditModel(
     private fun keepsMask(before: List<Cue>, after: List<Cue>): Boolean {
         val x = ctx()
         fun part(c: Cue) = Align.Part(c.srcText, c.wi.orEmpty(), c.startMs, c.endMs)
-        return Align.keepsMask(before.map(::part), after.map(::part), words, x.bleeped, x.orphans)
+        return Align.keepsMask(before.map(::part), after.map(::part), words, x.bleeped, x.orphans, x.said)
     }
 
     /**
@@ -1084,7 +1100,7 @@ class EditModel(
         if (bleeps.isNotEmpty()) {
             val x = ctx()
             fun part(p: Cue) = Align.Part(p.srcText, p.wi.orEmpty(), p.startMs, p.endMs)
-            if (!Align.splitAllowed(part(c), part(parts[0]), part(parts[1]), words, x.bleeped, x.orphans)) return -1
+            if (!Align.splitAllowed(part(c), part(parts[0]), part(parts[1]), words, x.bleeped, x.orphans, x.said)) return -1
         }
         snapshot()
         // Splitting by hand ends the sentence there: what follows becomes a sentence of its own

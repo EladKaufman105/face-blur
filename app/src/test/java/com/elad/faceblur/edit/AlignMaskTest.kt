@@ -345,4 +345,66 @@ class AlignMaskTest {
         m.editCueTexts(m.cues[1].id, "teran labe lipe", "")
         assertEquals("teran **** lipe", m.exportCues(true)[1].he)
     }
+
+    /** Two subtitles with their own words, [gap] ms apart, 500 ms a word: [a] and [b]. */
+    private fun two(a: String, b: String, gap: Long = 500): EditModel {
+        val m = model()
+        val na = a.split(" ").size
+        val nb = b.split(" ").size
+        val ea = na * 500L
+        fun tw(from: Long, n: Int) = (0 until n).map { TimedWord(from + it * 500L, from + (it + 1) * 500L) }
+        m.setSentences(listOf(NewCue(0, ea, a, "", "he", tw(0, na)), NewCue(ea + gap, ea + gap + nb * 500L, b, "", "he", tw(ea + gap, nb))))
+        return m
+    }
+
+    private fun shownAll(m: EditModel) = m.exportCues(true).sortedBy { it.startMs }.map { it.he }
+
+    @Test
+    fun aBleepedNameJoinedToAnotherWordWithAHyphenOrAMaqafIsHidden() {
+        for (typed in listOf("teran labe-fevur lipe", "teran fevur-labe lipe", "teran fevur־labe lipe")) {
+            val m = two("kote labe muver", "teran fevur lipe")
+            assertTrue(m.toggleBleep(m.cues[0].id, 1))
+            m.editCueTexts(m.cues[1].id, typed, "")
+            assertTrue("$typed: no name shows: ${shownAll(m)}", shownAll(m)[1].contains("****"))
+            assertTrue("$typed: not in the .srt files", m.automaticSrtCues().none { it.he.contains("labe") })
+        }
+        val he = two("ראיתי את דני אתמול", "אמר כהן שלום")
+        assertTrue(he.toggleBleep(he.cues[0].id, 2))
+        for (typed in listOf("אמר דני-כהן שלום", "אמר דני־כהן שלום")) {
+            he.editCueTexts(he.cues[1].id, typed, "")
+            assertTrue("$typed: ${shownAll(he)}", !shownAll(he)[1].contains("דני"))
+        }
+    }
+
+    @Test
+    fun aRespellingJoinedToAnotherWordWarnsInTheCueThatHasIt() {
+        val m = two("kote labe muver", "teran fevur lipe")
+        assertTrue(m.toggleBleep(m.cues[0].id, 1))
+        m.editCueTexts(m.cues[1].id, "teran fevur-labey lipe", "")
+        assertEquals(listOf(m.cues[1].id), m.maskWarned().map { it.id })
+    }
+
+    @Test
+    fun aNameTakenOutOfAFirstWordNeverMakesTheSubtitleBeforeItWarn() {
+        for (gap in listOf(0L, 5L, 200L)) {
+            val m = two("teran fevur lipe", "labe kote muver", gap)
+            assertTrue(m.toggleBleep(m.cues[1].id, 0))
+            m.editCueTexts(m.cues[1].id, "he kote muver", "")
+            assertTrue("gap $gap: no warning (the neighbour is innocent): ${m.maskWarned().map { it.id }}", m.maskWarned().isEmpty())
+            assertEquals(0, m.automaticSrtLeftOut())
+            assertTrue(m.splitCueAtWord(m.cues[0].id, 1) >= 0)
+        }
+    }
+
+    @Test
+    fun aWordCutOutOfTheVideoIsNotAWordHeard() {
+        for (cut in listOf(false, true)) {
+            val m = two("kote danny muver", "teran dani lipe")
+            assertTrue(m.toggleBleep(m.cues[0].id, 1))
+            if (cut) m.cut(2500, 3000)
+            val id = m.addCue(3200, 3300)
+            m.editCueTexts(id, "dani said", "")
+            assertEquals("cut=$cut", cut, m.maskWarned().any { it.id == id })
+        }
+    }
 }

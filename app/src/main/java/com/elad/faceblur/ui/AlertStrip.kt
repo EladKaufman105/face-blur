@@ -17,7 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Icon
@@ -93,7 +93,7 @@ private fun AlertCard(a: StripAlert, short: Boolean) {
             ) {
                 Text(a.headline, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
                 // A short room: the action is an icon at the end of the headline row (its label is the description), never inside the scrolling text.
-                if (inRow) IconButton(onClick = a.onAction, modifier = Modifier.testTag(a.tag + ".action")) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, a.action) }
+                if (inRow) IconButton(onClick = a.onAction, modifier = Modifier.testTag(a.tag + ".action")) { Icon(Icons.AutoMirrored.Filled.ArrowForward, a.action) }
                 if (expandable) {
                     Spacer(Modifier.width(Space.S))
                     Icon(if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null, Modifier.size(20.dp))

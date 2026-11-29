@@ -336,12 +336,24 @@ export function shownText(c: Cue, text: string, show: SubShow | undefined, maskO
 export const trVisible = (c: Cue, masked: string) => !c.tr || (c.trm ?? c.text) === masked
 
 /** A word as compared: NFC, no zero-width marks, no Hebrew points or Arabic diacritics, the punctuation around it gone, lower case. */
-export const normWord = (w: string) =>
+const normWordOf = (w: string) =>
   w.normalize('NFC')
     .replace(/[­​-‏‪-‮⁠-⁤﻿]/g, '')
     .replace(/[֑-ׇֽֿׁׂًׅׄ-ٰٟـ]/g, '')
     .replace(/^[^\p{L}\p{N}\p{M}]+|[^\p{L}\p{N}\p{M}]+$/gu, '')
     .toLowerCase()
+/** What [normWord] worked out before (the same words are compared again and again). */
+const normMemo = new Map<string, string>()
+export const normWord = (w: string) => {
+  if (w.length > 64) return normWordOf(w)
+  let r = normMemo.get(w)
+  if (r === undefined) {
+    if (normMemo.size > 200000) normMemo.clear()
+    r = normWordOf(w)
+    normMemo.set(w, r)
+  }
+  return r
+}
 
 const HEBREW_PREFIX = 'ובכלמשה'
 /** The forms of a token that count as a bleeped word: itself, and without one or two Hebrew prefix letters (ו, ה, ב, כ, ל, מ, ש). */
@@ -362,7 +374,9 @@ const keyOf = (text: string) => normWord(text) || 'raw:' + text.trim()
  * "ו-כלב", counts by each of its parts too.
  */
 function hit(token: string, keys: Set<string>): boolean {
-  const n = normWord(token)
+  return hitN(normWord(token), token, keys)
+}
+function hitN(n: string, token: string, keys: Set<string>): boolean {
   if (n === '') return keys.has('raw:' + token.trim())
   return [n, ...n.split(/[-־]+/).map(normWord).filter(Boolean)].some((p) => forms(p).some((f) => keys.has(f)))
 }
@@ -370,26 +384,11 @@ function hit(token: string, keys: Set<string>): boolean {
 export const tokensOf = (text: string) => [...text.matchAll(/\S+/g)].map((m) => ({ t: m[0], i: m.index! }))
 
 /** The bleeped words that no subtitle holds (a subtitle was deleted): they are still said, so a subtitle made by hand over them masks them too. */
-export function orphansOf(cues: Cue[], bleeped: Set<number>, words?: Word[]): number[] {
+export function orphansOf(cues: Cue[], bleeped: Set<number>): number[] {
   if (bleeped.size === 0) return []
   const owned = new Set<number>()
-  // With the recording's [words]: a bleeped word its own subtitle no longer says (no token, or only a weak one that does not look like it) is not held there; other subtitles treat it as an orphan.
-  const b = words ? withCovered(words, bleeped) : bleeped
-  for (const c of cues) {
-    const wi = cueWi(c)
-    const gone = words ? new Set(displaced(c.text, wi, words, b)) : null
-    for (const k of wi) if (!gone || !gone.has(k)) owned.add(k)
-  }
-  return [...b].filter((k) => !owned.has(k))
-}
-
-/** The bleeped words of [wi] that [text] no longer says (no token, or only a weak one that does not look like it) (the app's `Align.displaced`). */
-export function displaced(text: string, wi: number[], words: Word[], bleeped: Set<number>): number[] {
-  if (!wi.some((k) => bleeped.has(k))) return []
-  const tokens = tokensOf(text)
-  const al = alignCue(tokens.map((x) => x.t), wi, words)
-  if (al.exact) return []
-  return wi.filter((k, q) => bleeped.has(k) && !!words[k] && (al.word[q] < 0 || (al.weak.has(q) && !looksLike(tokens[al.word[q]].t, normWord(words[k].text)))))
+  for (const c of cues) for (const k of cueWi(c)) owned.add(k)
+  return [...bleeped].filter((k) => !owned.has(k))
 }
 
 /** The words with no subtitle yet that start inside [start, end] (what a subtitle made by hand there holds). */
@@ -417,15 +416,28 @@ function pairScore(t: { key: string; forms: Set<string>; norm: string; parts: st
 }
 
 /** Whether [token] looks like a respelling of the word with the normalized text [w]: the token, or a part of it joined with a hyphen or a maqaf, starts like it. */
-const looksLike = (token: string, w: string) => !!w && [normWord(token), ...normWord(token).split(/[-־]+/).map(normWord)].some((p) => near(p, w) || (p.length >= 2 && w.length >= 2 && editDistance(p, w) <= (w.length >= 4 ? 2 : 1)))
+const looksLike = (token: string, w: string) => looksLikeN(normWord(token), w)
+const looksLikeN = (n: string, w: string) => !!w && (n.search(/[-־]/) < 0 ? [n] : [n, ...n.split(/[-־]+/).map(normWord)]).some((p) => partLooksLike(p, w))
+const partLooksLike = (p: string, w: string) => {
+  if (near(p, w)) return true
+  if (p.length < 2 || w.length < 2) return false
+  const lim = w.length >= 4 ? 2 : 1
+  return Math.abs([...p].length - [...w].length) <= lim && editDistance(p, w) <= lim
+}
 
-/** The number of letters to change, add or take out to turn [a] into [b]. */
+/** The number of letters to change, add or take out to turn [a] into [b]; two letters next to each other swapped count as one (optimal string alignment). */
 function editDistance(a: string, b: string): number {
   const x = [...a], y = [...b]
+  let prev2: number[] = []
   let prev = Array.from({ length: y.length + 1 }, (_, j) => j)
   for (let i = 1; i <= x.length; i++) {
     const cur = [i]
-    for (let j = 1; j <= y.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1))
+    for (let j = 1; j <= y.length; j++) {
+      let v = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1))
+      if (i > 1 && j > 1 && x[i - 1] === y[j - 2] && x[i - 2] === y[j - 1]) v = Math.min(v, prev2[j - 2] + 1)
+      cur[j] = v
+    }
+    prev2 = prev
     prev = cur
   }
   return prev[y.length]
@@ -548,8 +560,48 @@ export function withCovered(words: Word[], bleeped: Set<number>): Set<number> {
   return out
 }
 
+/**
+ * What the recording says of the bleeped words, worked out once for all subtitles (the app's `Align.Said`): the keys and normalized
+ * texts of the bleeped words, and the texts said unbleeped and not cut out ("heard": a token that is one of them is a word heard as is).
+ */
+export interface Said { keys: Set<string>; norms: string[]; heard: Set<string> }
+const cutsOf = new WeakMap<Word[], CutMap>()
+/** Tells the masking which stretches of the video are cut out (a word mostly cut is not "heard"); call it with the recording's words before masking. */
+export function setWordCuts(words: Word[], cuts: CutMap) { cutsOf.set(words, cuts) }
+const saidMemo = new WeakMap<Word[], { bleeped: Set<number>; cuts: CutMap | undefined; said: Said }>()
+function saidOf(words: Word[], bleeped: Set<number>): Said {
+  const cuts = cutsOf.get(words)
+  const m = saidMemo.get(words)
+  if (m && m.bleeped === bleeped && m.cuts === cuts) return m.said
+  const keys = new Set<string>(), norms = new Set<string>(), heard = new Set<string>()
+  for (const k of bleeped) {
+    const w = words[k]
+    if (!w) continue
+    keys.add(keyOf(w.text))
+    const n = normWord(w.text)
+    if (n) norms.add(n)
+  }
+  words.forEach((w, k) => {
+    if (bleeped.has(k)) return
+    if (cuts) { const [a, b] = wordSpan(w); if (covers(cuts, a, b)) return }
+    heard.add(normWord(w.text))
+  })
+  const said = { keys, norms: [...norms], heard }
+  saidMemo.set(words, { bleeped, cuts, said })
+  return said
+}
+/** What [analyse] worked out for a subtitle (a cue object is replaced when it is edited), good while the words, bleeps, orphans and [Said] stay the same. */
+const analyseMemo = new WeakMap<Cue, { text: string; start: number; end: number; wi: number[] | undefined; words: Word[]; bleeped: Set<number>; orphans: number[] | undefined; said: Said; result: ReturnType<typeof analyseNow> }>()
 function analyse(cue: Cue, words: Word[], bleepedSet: Set<number>, orphans?: number[]) {
   const bleeped = withCovered(words, bleepedSet)
+  const said = bleeped.size > 0 ? saidOf(words, bleeped) : null
+  const m = analyseMemo.get(cue)
+  if (said && m && m.text === cue.text && m.start === cue.start && m.end === cue.end && m.wi === cue.wi && m.words === words && m.bleeped === bleeped && m.orphans === orphans && m.said === said) return m.result
+  const result = analyseNow(cue, words, bleeped, orphans, said)
+  if (said) analyseMemo.set(cue, { text: cue.text, start: cue.start, end: cue.end, wi: cue.wi, words, bleeped, orphans, said, result })
+  return result
+}
+function analyseNow(cue: Cue, words: Word[], bleeped: Set<number>, orphans: number[] | undefined, sd: Said | null) {
   const tokens = tokensOf(cue.text)
   const masked = new Set<number>()
   const wi = cueWi(cue)
@@ -560,16 +612,14 @@ function analyse(cue: Cue, words: Word[], bleepedSet: Set<number>, orphans?: num
   // A subtitle with no word of its own (made by hand, or imported): any bleeped word of the video may have been typed into it, in time or not.
   const any = wi.some((k) => words[k]) ? [] : [...bleeped].filter((k) => words[k]).sort((a, b) => a - b)
   // Every bleeped word of the video, typed into any subtitle: a token that says one is hidden, unless it goes strongly with its own unbleeped word of that text.
-  const allKeys = new Set([...bleeped].filter((k) => words[k]).map((k) => keyOf(words[k].text)))
-  const allNorm = [...bleeped].filter((k) => words[k]).map((k) => normWord(words[k].text)).filter(Boolean)
-  const typed = allKeys.size > 0 && tokens.some((x) => hit(x.t, allKeys) || allNorm.some((w) => looksLike(x.t, w)))
+  const allKeys = sd ? sd.keys : new Set<string>()
+  const allNorm = sd ? sd.norms : []
+  const ns = allKeys.size === 0 ? [] : tokens.map((x) => normWord(x.t))
+  const typed = allKeys.size > 0 && tokens.some((x, p) => hitN(ns[p], x.t, allKeys) || allNorm.some((w) => looksLikeN(ns[p], w)))
   if (mine.length === 0 && orph.length === 0 && far.length === 0 && any.length === 0 && !typed) return { tokens, masked, warn: false }
-  // The texts said in the recording and not bleeped: a token that is one of them is a word heard as is, not a respelling to warn for.
-  let heardSet: Set<string> | null = null
-  const heard = (t: string) => {
-    if (!heardSet) heardSet = new Set(words.filter((_, k) => !bleeped.has(k)).map((x) => normWord(x.text)))
-    return heardSet.has(normWord(t))
-  }
+  // The texts said in the recording, not bleeped and not cut out: a token that is one of them is a word heard as is, not a respelling to warn for.
+  const heardSet = sd ? sd.heard : new Set<string>()
+  const heard = (t: string) => heardSet.has(normWord(t))
   let warn = false
   if (mine.length > 0) {
     const al = alignCue(tokens.map((x) => x.t), wi, words)
@@ -639,9 +689,24 @@ function analyse(cue: Cue, words: Word[], bleepedSet: Set<number>, orphans?: num
   }
   if (typed && any.length === 0) {
     const al = wi.some((k) => words[k]) ? alignCue(tokens.map((x) => x.t), wi, words) : null
-    tokens.forEach((x, p) => { if (hit(x.t, allKeys) && !(al && al.tok[p] >= 0 && !al.weak.has(al.tok[p]) && !bleeped.has(wi[al.tok[p]]))) masked.add(p) })
-    // One that only looks like a bleeped word (typed with another spelling in a subtitle that does not say it) and is not a word heard as is: it warns.
-    tokens.forEach((x, p) => { if (!masked.has(p) && (!al || al.tok[p] < 0 || al.weak.has(al.tok[p])) && !heard(x.t) && allNorm.some((w) => looksLike(x.t, w))) warn = true })
+    tokens.forEach((x, p) => {
+      if (masked.has(p)) return
+      // The text of the unbleeped word of its own that the token goes with strongly (none: it is new, or only near).
+      const own = al && al.tok[p] >= 0 && !al.weak.has(al.tok[p]) && !bleeped.has(wi[al.tok[p]]) && words[wi[al.tok[p]]] ? keyOf(words[wi[al.tok[p]]].text) : null
+      if (own === null) {
+        if (hitN(ns[p], x.t, allKeys)) masked.add(p)
+        else if (!heardSet.has(ns[p]) && allNorm.some((w) => looksLikeN(ns[p], w))) warn = true
+      } else {
+        // A token that is joined (hyphen, maqaf) holds, besides its own word, a part of another: that part is judged the same way.
+        for (const part of ns[p].split(/[-־]+/).map(normWord)) {
+          if (!part) continue
+          const fs = forms(part)
+          if (fs.includes(own)) continue
+          if (fs.some((f) => allKeys.has(f))) masked.add(p)
+          else if (!heardSet.has(part) && allNorm.some((w) => partLooksLike(part, w))) warn = true
+        }
+      }
+    })
   }
   if (tokens.length === 0) warn = false
   return { tokens, masked, warn }
