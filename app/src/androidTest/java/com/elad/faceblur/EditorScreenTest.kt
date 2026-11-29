@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.onNodeWithTag
@@ -570,7 +571,8 @@ class EditorScreenTest {
                     LocalLayoutDirection provides LayoutDirection.Rtl,
                     androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d, 1.5f),
                 ) {
-                    androidx.compose.foundation.layout.Column(Modifier.width(360.dp)) {
+                    // (Scrollable: the strip under the 640 dp frame is laid out whole, whatever the window's height.)
+                    androidx.compose.foundation.layout.Column(Modifier.width(360.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
                         Box(Modifier.size(360.dp, 640.dp).testTag("portraitFrame"))
                         com.elad.faceblur.ui.AlertStrip(
                             listOf(
@@ -586,14 +588,14 @@ class EditorScreenTest {
         rule.waitForIdle()
         val alert = rule.onNodeWithTag("alert").getBoundsInRoot()
         if ((alert.right - alert.left) < 300.dp) fail("the alert is not a full-width strip: $alert")
-        rule.onNodeWithTag("alert").performClick()
+        rule.onNodeWithTag("alert").performScrollTo().performClick()
         rule.waitForIdle()
         assertTextNotCut("alert.text")
-        rule.onNodeWithTag("alert.action").assertIsDisplayed()
+        rule.onNodeWithTag("alert.action").performScrollTo().assertIsDisplayed()
         val text = rule.onNodeWithTag("alert.text", useUnmergedTree = true).getBoundsInRoot()
         val action = rule.onNodeWithTag("alert.action").getBoundsInRoot()
         if (action.top < text.bottom) fail("the action $action is not under the text $text")
-        rule.onNodeWithTag("alert.action").performClick()
+        rule.onNodeWithTag("alert.action").performScrollTo().performClick()
         if (went != 1) fail("the alert's action did not go")
     }
 
