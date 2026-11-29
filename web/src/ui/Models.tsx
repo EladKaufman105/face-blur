@@ -8,7 +8,7 @@ import { addEnglish, t } from '../i18n'
 import { deleteAllStoredModels, deleteStoredModel, listStoredModels, modelSize, siteStorage, type StoredModel } from '../lib/modelstore'
 import { busyRepos, device, MODELS, modelName, modelsVersion, offlineModels, packPlan, PACK_MODELS, type ModelKey } from '../lib/speech'
 import {
-  acceptConsent, answer, cancel, cancelShell, canTellMetered, consentAsk, declineConsent, dismissQuestion, dismissToast, downloadNow, groupsNow, jobs, keepStorage, net, online, packLabel, PACK_TERMS,
+  acceptConsent, answer, cancel, cancelShell, canTellMetered, consentAsk, declineConsent, dismissQuestion, dismissToast, downloadNow, groupsNow, jobs, keepStorage, net, online, packLabel, PACK_TERMS, shellOffer, shellOfferLater, shellOfferNow, shellOfferWifi,
   persisted, question, readPersisted, readyPacks, refreshReady, request, RULE_CHOICES_MB, rule, setKeepApp, shellDownloadNow, shellNeedBytes, shellWaiting, toast, updateRule, type Fail, type Job, type Rule,
 } from '../lib/modeldl'
 import { extraGroups, ivritChoice, keepApp, offlineSupported, refreshShell, rememberGroups, rememberIvrit, shell, watchShell } from '../lib/offline'
@@ -94,6 +94,9 @@ addEnglish({
   'האפליקציה שמורה, אפשר להשתמש בה בלי חיבור.': 'The app is saved: you can use it with no connection.',
   'העותק לשימוש בלי חיבור הוא מגרסה ישנה יותר, מתעדכן…': 'The offline copy is from an older version, updating…',
   'שמירת האפליקציה נכשלה. אפשר לנסות שוב.': 'Saving the app failed. You can try again.',
+  'מושהה, יימשך מעצמו': 'Paused, will continue',
+  'אחר כך': 'Later',
+  'גרסה חדשה של האפליקציה מחכה להישמר לשימוש בלי חיבור (%s ברשת סלולרית).': 'A new version of the app is waiting to be kept for offline use (%s on mobile data).',
   'הסרת רקע': 'Remove background',
   'זיהוי דוברים': 'Find speakers',
   'מצב סלפי': 'Selfie mode',
@@ -319,6 +322,17 @@ function KeepApp() {
           <button class="btn ghost small-btn keep-cancel" onClick={cancelShell}>{t('ביטול')}</button>
         </div>
       )}
+      {shellOffer.value && (
+        <div class="confirm keep-offer" role="group">
+          <span class="small">{t('גרסה חדשה של האפליקציה מחכה להישמר לשימוש בלי חיבור (%s ברשת סלולרית).', ltr(modelSize(shellOffer.value.bytes)))}</span>
+          <div class="row" style="gap:8px;flex-wrap:wrap">
+            <button class="btn tonal small-btn keep-offer-now" onClick={shellOfferNow}>{t('הורד עכשיו')}</button>
+            <button class="btn ghost small-btn keep-offer-wifi" onClick={shellOfferWifi}>{t('חכה ל-Wi-Fi')}</button>
+            <button class="btn ghost small-btn keep-offer-later" onClick={shellOfferLater}>{t('אחר כך')}</button>
+          </div>
+        </div>
+      )}
+      {on && !w && s.current === 'paused' && !shellOffer.value && <span class="small muted keep-state keep-paused">{t('מושהה, יימשך מעצמו')}</span>}
       {on && !w && s.current === 'filling' && (
         <>
           <div class="progress keep-bar" role="progressbar" aria-valuenow={pct}><div style={{ width: `${Math.max(2, pct)}%` }} /></div>

@@ -9,7 +9,7 @@ const font = new FontFace('Allo Hebrew', `url(${new URL('fonts/allo_hebrew.ttf',
 font.load().then((f) => document.fonts.add(f)).catch(() => {})
 
 import { startServiceWorker } from './lib/isolation'
-import { keepApp, refreshShell } from './lib/offline'
+import { announceBuild, keepApp, refreshShell } from './lib/offline'
 import { resumeShell } from './lib/modeldl'
 import { loadLogo } from './lib/logostore'
 import { installCrashReport } from './lib/errors'
@@ -31,6 +31,7 @@ startServiceWorker().catch(() => false).then((reloading) => {
     render(<App />, document.getElementById('app')!)
     // Only when the person chose "Keep the app for offline": this build's files are kept too (the worker keeps nothing otherwise).
     // (Also when a newer version of the worker takes over while the page is open: its build's files are then kept too.)
+    announceBuild()
     if ('serviceWorker' in navigator) {
       const resume = () => { if (keepApp.value) void refreshShell().then((s) => { if (s) resumeShell(s) }) }
       resume()

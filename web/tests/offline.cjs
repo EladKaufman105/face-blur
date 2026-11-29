@@ -29,11 +29,13 @@ function makeServer(state) {
     if (p.endsWith('/')) p += 'index.html'
     state.hits.push(p)
     if (state.cut && state.cut.test(p)) return req.socket.destroy()
-    fs.readFile(path.join(p === '/sw.js' && state.swFrom ? state.swFrom : state.root, p), (e, b) => {
+    // [state.delay]: { re, ms }: the first byte of the paths it matches comes late (a slow link).
+    const late = state.delay && state.delay.re.test(p) ? state.delay.ms : 0
+    setTimeout(() => fs.readFile(path.join(p === '/sw.js' && state.swFrom ? state.swFrom : state.root, p), (e, b) => {
       if (e) { res.writeHead(404); return res.end('not found') }
       res.writeHead(200, { 'content-type': MIME[path.extname(p)] || 'application/octet-stream', 'content-length': b.length, 'cache-control': 'no-cache' })
       res.end(b)
-    })
+    }), late)
   })
   server.on('connection', (s) => { sockets.add(s); s.on('close', () => sockets.delete(s)) })
   return {
@@ -62,6 +64,8 @@ async function makeNext(from, to) {
     for (const [a, b] of Object.entries(rename)) if (s.includes(a)) { s = s.split(a).join(b); changed = true }
     if (changed || /assets[\\/]index-NEXT/.test(f)) fs.writeFileSync(f, s + (f.endsWith('.js') ? '\n/* next build */' : ''))
   }
+  // An unhashed file that changed (the same address in both builds): a page of the older build must keep getting the older one.
+  fs.appendFileSync(path.join(to, 'licences', 'MIT.txt'), '\n(next build)')
   const { writeShell } = await import(path.join(__dirname, '..', 'scripts', 'shell-list.mjs'))
   return writeShell(to, fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8'))
 }
@@ -69,7 +73,7 @@ async function makeNext(from, to) {
 ;(async () => {
   fs.mkdirSync(out, { recursive: true })
   const next = path.join(out, 'next-build')
-  const state = { root: dist, hits: [], cut: null, swFrom: null }
+  const state = { root: dist, hits: [], cut: null, swFrom: null, delay: null }
   const srv = makeServer(state)
   const port = await srv.start()
   const url = `http://localhost:${port}/?backend=wasm`
@@ -172,6 +176,19 @@ async function makeNext(from, to) {
     await p.keyboard.press('Escape')
     await p.keyboard.press('Escape')
 
+    // ---- 3b. a slow link, with no cache holding the file: the answer is waited for, never "offline"
+    // (the first byte of a model that was not kept, and of a page that is not kept, comes after the 8 s and 4 s waits)
+    state.delay = { re: /\/models\/speaker\.onnx$|\/home\//, ms: 10000 }
+    const slow = await p.evaluate(async () => { const r = await fetch(new URL('models/speaker.onnx', location.href)); return { status: r.status, bytes: (await r.arrayBuffer()).byteLength } })
+    console.log('slow model (not kept):', JSON.stringify(slow))
+    if (slow.status !== 200 || slow.bytes < 1e6) fail('a model not kept, slow to answer: ' + JSON.stringify(slow))
+    const home = await p.goto(url.replace('/?', '/home/?'), { timeout: 60000 })
+    if (!home || home.status() !== 200 || !(await p.content()).includes('<html')) fail('a page not kept, slow to answer, did not load')
+    console.log('slow page (not kept) loaded:', p.url())
+    state.delay = null
+    await p.goto(url)
+    await hero()
+
     // ---- 4. offline for real: the server is stopped (then the browser set offline too)
     await srv.stop()
     await p.reload()
@@ -263,6 +280,49 @@ async function makeNext(from, to) {
     await p.keyboard.press('Escape')
     await p.keyboard.press('Escape')
 
+    // A slow page online (its first byte after 4 s): the older complete cache answers with its own index.html; that page then gets the
+    // older build's own unhashed files (licences/MIT.txt differs in the next build), never the new build's.
+    state.delay = { re: /\/index\.html$/, ms: 6000 }
+    await p.goto(url, { timeout: 60000 })
+    await hero()
+    state.delay = null
+    const slowScript = (await scriptName()).split('/').pop()
+    const mit = await p.evaluate(async () => (await fetch(new URL('licences/MIT.txt', location.href))).text())
+    console.log('slow page online: the page is', slowScript, '; licences/MIT.txt has "(next build)":', mit.includes('(next build)'))
+    if (/NEXT/.test(slowScript)) fail('the slow page was not served from the older complete cache')
+    if (mit.includes('(next build)')) fail('builds mixed: the older page got the next build\'s licences/MIT.txt')
+
+    // The question is never put over the page on load: over mobile data (asking every time) the new files are offered in the Models sheet;
+    // "Later" is remembered.
+    await p.goto(url)
+    await hero()
+    await openModels()
+    await p.click('.rule-mb[data-mb="0"]')
+    await p.keyboard.press('Escape')
+    await p.keyboard.press('Escape')
+    await p.evaluate(() => { sessionStorage.setItem('ctype', 'cellular'); sessionStorage.removeItem('onit.offline.later'); localStorage.removeItem('onit.offline.later') })
+    await p.reload()
+    await hero()
+    await p.waitForTimeout(2500)
+    if (await p.$('.model-question')) fail('the question was put over the page on load')
+    await openModels()
+    await p.waitForSelector('.keep-offer', { timeout: 20000 })
+    console.log('offer in the sheet:', (await p.textContent('.keep-offer')).replace(/\s+/g, ' ').trim())
+    await p.click('.keep-offer-later')
+    if (await p.$('.keep-offer')) fail('the offer stayed after Later')
+    await p.keyboard.press('Escape')
+    await p.keyboard.press('Escape')
+    await p.reload()
+    await hero()
+    await p.waitForTimeout(2000)
+    await openModels()
+    await p.waitForTimeout(800)
+    if (await p.$('.keep-offer') || await p.$('.model-question')) fail('asked again after Later')
+    await p.click('.rule-mb[data-mb="50"]')
+    await p.keyboard.press('Escape')
+    await p.keyboard.press('Escape')
+    await p.evaluate(() => sessionStorage.setItem('ctype', 'wifi'))
+
     // An old page's chunk: this page loaded the old build before the deploy? Here it is the new build; use a page of the old build instead:
     // go back to the old files for a moment, open a page on them, then put the next build back (the old chunk is then a 404 on the server).
     state.root = dist
@@ -294,16 +354,47 @@ async function makeNext(from, to) {
     await p.waitForSelector('.licences-sheet', { timeout: 30000 })
     await p.keyboard.press('Escape')
 
-    // ---- 7. the network back and the cut removed: the next build completes, the older cache goes
+    // ---- 7. the network back and the cut removed: the next build completes; the older cache stays while a page of the older build is open, then goes
     await ctx.setOffline(false)
     state.cut = null
     await srv.start(port)
+    state.root = dist // (a page of the older build is opened and stays open)
+    const old2 = await ctx.newPage()
+    await old2.goto(url + '&old2=1')
+    await old2.waitForSelector('.hero input[type=file]', { state: 'attached', timeout: 60000 })
+    await old2.waitForTimeout(1500)
+    state.root = next
     await p.goto(url)
     await hero()
     await openModels()
     await p.waitForSelector('.keep-done', { timeout: 120000 })
-    const done2 = await waitFor(async () => { const c = await shells(); return c.length === 1 && c[0].done && c[0].name === prefix + list2.id ? c : null }, 'the older cache to go', 60000)
+    await p.waitForTimeout(2500)
+    cs = await shells()
+    console.log('next build complete, an older page open:', JSON.stringify(cs.map((c) => [c.name.slice(-12), c.done])))
+    if (!cs.some((c) => c.name === c1[0].name)) fail('the older cache was deleted while a page of that build is open')
+    await old2.close()
+    await p.reload() // (the page tells the worker it is there: the older cache can go now)
+    await hero()
+    const done2 = await waitFor(async () => { const c = await shells(); return c.length === 1 && c[0].done && c[0].name === prefix + list2.id ? c : null }, 'the older cache to go', 60000).catch(async (e) => {
+      const map = await p.evaluate(async (prefix) => (await (await (await caches.open(prefix + 'meta')).match(new URL('shell-clients', new URL('./', location.href)).href))?.text()) ?? '(none)', prefix)
+      console.log('page now:', await scriptName(), await p.evaluate(() => document.querySelector('meta[name=onit-shell]')?.content), 'pages open:', ctx.pages().length)
+      console.log('clients map:', map, '; caches:', JSON.stringify((await shells()).map((c) => [c.name, c.done])), '; ids: old', c1[0].name, 'next', prefix + list2.id)
+      throw e
+    })
     console.log('next build complete:', done2[0].name, done2[0].keys.length - 2, 'files; the older cache is gone')
+
+    // ---- 8. on and at once off: nothing is left (a stopped fill removes what it stored, and a fill about to start does not start)
+    await openModels()
+    await p.click('.keep-app-switch') // off
+    await waitFor(async () => (await shells()).length === 0, 'the caches to go after "off"', 30000)
+    state.hits.length = 0
+    await p.click('.keep-app-switch') // on
+    await p.click('.keep-app-switch') // off, at once
+    await p.waitForTimeout(5000)
+    cs = await shells()
+    if (cs.length) fail('on then off at once left a cache: ' + JSON.stringify(cs.map((c) => [c.name, c.keys.length, c.done])))
+    const optin = await p.evaluate(async (prefix) => !!(await (await caches.open(prefix + 'meta')).match(new URL('shell-optin', new URL('./', location.href)).href)), prefix)
+    if (optin) fail('the choice is still on in the worker after "off"')
     console.log('OK')
   } catch (e) {
     console.log(logs.slice(-25).join('\n'))

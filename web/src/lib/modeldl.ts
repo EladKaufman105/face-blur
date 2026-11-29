@@ -11,7 +11,7 @@ import { signal } from '@preact/signals'
 import { storageKey } from './channel'
 import { t } from '../i18n'
 import { busyRepos, device, markBusy, MODELS, modelsVersion, packPlan, PACK_MODELS, planCached, preloading, type ModelKey } from './speech'
-import { dropShell, offlineSupported, rememberKeep, shell, startShell, stopShell, wantedGroups } from './offline'
+import { dropShell, keepApp, offlineSupported, rememberKeep, setPauseHandler, shell, startShell, stopShell, wantedGroups } from './offline'
 import type { PreloadRequest, SubsMessage } from '../workers/subs.worker'
 
 // ------------------------------------------------------------------ the network rule (the app's NetworkRule / NetworkPolicy)
@@ -197,7 +197,7 @@ export function answer(downloadNow: boolean) {
     if (downloadNow) { shellMobileOk = true; shellStart('start') } else { shellWifiWait = true; shellWaiting.value = { wifi: true } }
   }
 }
-export const dismissQuestion = () => { question.value = null }
+export const dismissQuestion = () => { if (question.value?.shell) markLater(); question.value = null }
 
 /** "Download now" on a download that waits for Wi-Fi. */
 export function downloadNow(k: ModelKey) {
@@ -376,18 +376,16 @@ const saveData = () => (navigator as any).connection?.saveData === true
 /** The groups kept beside the core: the person's, and RetinaFace's half-precision file when this device's graphics processor uses it. */
 export const groupsNow = () => wantedGroups(device.value.gpu?.f16 === true)
 
-/** The bytes keeping the app still takes now (0: all of it is kept, or this browser can't keep it). */
+/** The bytes keeping the app still takes now: only the files that have to be fetched (not stored yet, not an unchanged file of the last complete cache); 0 when this browser can't keep it. */
 export function shellNeedBytes(): number {
   const s = shell.value
   if (!s || !s.supported) return 0
-  const want = groupsNow()
-  const missing = s.current === 'complete' ? want.filter((g) => !s.groups.includes(g)) : ['core', ...want]
-  return missing.reduce((n, g) => n + (s.sizes[g] ?? 0), 0)
+  return ['core', ...groupsNow()].reduce((n, g) => n + (s.need?.[g] ?? 0), 0)
 }
 
-function shellDecision(): Decision {
+function shellDecision(asking = false): Decision {
   if (saveData() && net.value !== 'none' && !shellMobileOk) return 'ask'
-  return decide(rule.value, net.value, shellNeedBytes(), { mobileOk: shellMobileOk, wifiWait: shellWifiWait })
+  return decide(rule.value, net.value, shellNeedBytes(), { mobileOk: shellMobileOk, wifiWait: shellWifiWait, asking })
 }
 
 async function fillShell() {
@@ -433,11 +431,37 @@ export function cancelShell() {
   void stopShell()
 }
 
-/** The page loaded with the choice on: this build's files are kept too (by the same rule: it may ask, or wait for Wi-Fi). */
-export function resumeShell(s: NonNullable<typeof shell.value>) {
-  if (!s.supported || shellWaiting.value || s.current === 'filling' || shellNeedBytes() === 0) return
-  request([], { shell: true })
+/** A new version's files to keep, over mobile data: a note in the Models sheet (never a question over the editor). */
+export const shellOffer = signal<{ bytes: number } | null>(null)
+const LATER = () => storageKey('offline.later')
+/** The person said "Later" (or dismissed the question): not offered again this session, nor for 24 hours. */
+function laterActive() {
+  try {
+    if (sessionStorage.getItem(LATER()) === '1') return true
+    return Date.now() - Number(localStorage.getItem(LATER()) ?? 0) < 24 * 3600 * 1000
+  } catch { return false }
 }
+function markLater() {
+  try { sessionStorage.setItem(LATER(), '1'); localStorage.setItem(LATER(), String(Date.now())) } catch {}
+}
+export function shellOfferNow() { shellOffer.value = null; shellMobileOk = true; void fillShell() }
+export function shellOfferWifi() { shellOffer.value = null; shellWifiWait = true; shellWaiting.value = { wifi: true } }
+export function shellOfferLater() { shellOffer.value = null; markLater() }
+
+/**
+ * The page loaded (or a newer worker took over) with the choice on. A fill that stopped part way goes on at once. Otherwise this build's
+ * files are kept by the rule: started (Wi-Fi, or small), waiting, or, over mobile data, offered in the Models sheet (not asked over the editor).
+ */
+export function resumeShell(s: NonNullable<typeof shell.value>) {
+  if (!s.supported || shellWaiting.value || s.current === 'filling' || s.current === 'complete' && shellNeedBytes() === 0) return
+  if (s.current === 'paused') { void fillShell(); return }
+  const bytes = shellNeedBytes()
+  if (bytes === 0) return
+  const d = shellDecision(true)
+  if (d === 'start') void fillShell()
+  else if (d === 'ask') { if (!laterActive()) shellOffer.value = { bytes } } else shellStart(d)
+}
+setPauseHandler(() => { if (keepApp.value && !shellWaiting.value) void fillShell() })
 
 // ------------------------------------------------------------------ the network, storage, the tab's title
 

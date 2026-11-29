@@ -19,8 +19,12 @@
 //    for a file the network no longer has (a 404: an open page of an older build asking for its own
 //    chunks). It answers from the newest complete cache, as a whole: an older build's index.html comes with
 //    that build's own files. Nothing is written to a cache except by a fill.
-//  - Older builds' caches stay while a page that was open before this worker took over is still open, and
-//    go once the current build's cache is complete.
+//  - A page tells the worker which build it is (a meta tag of index.html); the worker keeps the page-to-build map in
+//    Cache Storage. A page of an older build gets that build's own unhashed files (models, fonts, sounds) from its
+//    cache first, so builds are never mixed. Older builds' caches stay while a page of that build is open, and go
+//    once the current build's cache is complete.
+//  - A fill is resumable: it skips what is stored, stops by itself after four minutes (a worker's work after one
+//    message is limited), and the page starts it again while the choice is on and the cache is not complete.
 // The models the speech recognition downloads are not here: Transformers.js keeps those in its own cache
 // ("transformers-cache", see lib/modeldl.ts). A cached page, script or worker still gets the isolation headers.
 // Only where the page is isolated (Chromium): elsewhere this worker keeps no shell (WebKit can't start module
@@ -55,28 +59,39 @@ const ENTRIES = new Map((SHELL ? SHELL.files : []).map((f) => [new URL(f.p, SCOP
 
 // A new version takes over at once (the page's isolation reload needs it quickly).
 self.addEventListener('install', () => self.skipWaiting())
-// The pages open now were loaded before this version: their builds' caches stay while they are open.
-let oldClients = new Set()
 self.addEventListener('activate', (e) => e.waitUntil((async () => {
   await self.clients.claim()
-  oldClients = new Set((await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).map((c) => c.id))
   try { await loaded; if (want) await cleanup() } catch {}
 })()))
 
-// ------------------------------------------------------------------ the person's choice, kept in Cache Storage (a worker has no localStorage)
+// ------------------------------------------------------------------ the person's choice and the pages' builds, kept in Cache Storage (a worker has no localStorage, and is stopped now and then)
 
+const CLIENTS = SCOPE + 'shell-clients'
 /** null: not read yet; false: off; { groups }: on, with the optional groups wanted. */
 let want = null
+/** Which build each open page (and worker) of this site is: { clientId: build id }. */
+let clientBuild = {}
 const loaded = (async () => {
   try {
-    const r = SHELL_OK ? await (await caches.open(META)).match(OPTIN) : null
+    const c = SHELL_OK ? await caches.open(META) : null
+    const r = c ? await c.match(OPTIN) : null
     want = r ? await r.json() : false
+    const m = c ? await c.match(CLIENTS) : null
+    if (m) clientBuild = await m.json()
   } catch { want = false }
 })()
 async function setWant(w) {
   want = w
   const c = await caches.open(META)
   if (w) await c.put(OPTIN, new Response(JSON.stringify(w))); else await c.delete(OPTIN)
+}
+async function saveClients() {
+  try { await (await caches.open(META)).put(CLIENTS, new Response(JSON.stringify(clientBuild))) } catch {}
+}
+async function noteClient(id, build) {
+  if (!id || !build || clientBuild[id] === build) return
+  clientBuild[id] = build
+  await saveClients()
 }
 const groupsOf = (w) => new Set(['core', ...((w && w.groups) || [])])
 
@@ -102,6 +117,7 @@ function completeCaches() {
   return memo
 }
 const forget = () => { memo = null }
+const buildOfName = (name) => name.slice(PREFIX.length)
 
 /** The cache key of a request of this site: its address without the query and the fragment, a folder as its index.html. */
 function keyOf(url) {
@@ -112,39 +128,40 @@ function keyOf(url) {
   return u.href
 }
 
-/** Older builds' caches go once the current build's is complete and no page that was open before this worker is open any more. */
+/** Older builds' caches go once the current build's is complete, except those of a build a page that is open now is on. */
 async function cleanup() {
   if (!CACHE) return
+  await loaded
   const all = await completeCaches()
   if (!all.some((c) => c.name === CACHE)) return
   const open = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
-  if (open.some((c) => oldClients.has(c.id))) return
-  for (const name of await caches.keys()) if (BUILD.test(name) && name !== CACHE) await caches.delete(name)
+  const live = new Set(open.map((c) => c.id))
+  // (The map forgets pages that are gone.)
+  let changed = false
+  for (const id of Object.keys(clientBuild)) if (!live.has(id) && !(id in workers)) { delete clientBuild[id]; changed = true }
+  if (changed) await saveClients()
+  const used = new Set(open.map((c) => clientBuild[c.id]).filter(Boolean))
+  for (const name of await caches.keys()) if (BUILD.test(name) && name !== CACHE && !used.has(buildOfName(name))) await caches.delete(name)
   forget()
 }
+/** Worker pages' ids are not window clients: kept by the map until the next cleanup after their page is gone (they follow their page's build). */
+const workers = {}
 
 // ------------------------------------------------------------------ the fill
 
 /** The files being fetched by the fill right now (a page request for the same file waits for it instead of asking twice). */
 const pending = new Map()
-/** The running fill: { done, total, stop, error }. */
+/** The running fill: { done, total, stop, paused, error }. */
 let run = null
 let lastError = null
 let filling = null
+/** Counts every start, stop and "off": a fill that is not the latest stops and removes what it stored. */
+let gen = 0
+/** The most a fill runs after one message (a worker is stopped some minutes after a message's work began). */
+const SLICE_MS = 4 * 60 * 1000
 
-async function doFill(groups) {
-  const cache = await caches.open(CACHE)
-  const wanted = groupsOf({ groups })
-  const mark = await cache.match(DONE)
-  if (mark) {
-    const have = new Set((await mark.json()).groups || [])
-    if ([...wanted].every((g) => g === 'core' || have.has(g))) return
-  }
-  const todo = [...ENTRIES].filter(([, f]) => wanted.has(f.g))
-  const state = { done: 0, total: todo.reduce((n, [, f]) => n + f.s, 0), stop: false, error: null }
-  run = state
-  lastError = null
-  // The older complete builds' files with their hashes: what did not change is copied.
+/** The older complete builds' manifests, { url: hash }, with their caches. */
+async function olderManifests() {
   const olders = []
   for (const c of await completeCaches()) {
     if (c.name === CACHE) continue
@@ -154,11 +171,31 @@ async function doFill(groups) {
       if (m) olders.push({ cache: oc, files: await m.json() })
     } catch {}
   }
+  return olders
+}
+
+async function doFill(groups, g) {
+  const cache = await caches.open(CACHE)
+  const wanted = groupsOf({ groups })
+  const mark = await cache.match(DONE)
+  if (mark) {
+    const have = new Set((await mark.json()).groups || [])
+    if ([...wanted].every((x) => x === 'core' || have.has(x))) return
+  }
+  const todo = [...ENTRIES].filter(([, f]) => wanted.has(f.g))
+  const state = { done: 0, total: todo.reduce((n, [, f]) => n + f.s, 0), stop: false, paused: false, error: null }
+  run = state
+  lastError = null
+  const t0 = Date.now()
+  // The older complete builds' files with their hashes: what did not change is copied.
+  const olders = await olderManifests()
   await cache.put(MANIFEST, new Response(JSON.stringify(Object.fromEntries([...ENTRIES].map(([u, f]) => [u, f.h])))))
   const queue = todo.slice()
+  const stopped = () => state.stop || g !== gen
   const fail = (e) => { if (!state.error) state.error = e && e.name === 'QuotaExceededError' ? 'space' : 'network' }
   const next = async () => {
-    for (let item = queue.pop(); item && !state.stop && !state.error; item = queue.pop()) {
+    for (let item = queue.pop(); item && !stopped() && !state.error; item = queue.pop()) {
+      if (Date.now() - t0 > SLICE_MS) { state.paused = true; break }
       const [u, f] = item
       try {
         if (await cache.match(u)) { state.done += f.s; continue }
@@ -171,6 +208,7 @@ async function doFill(groups) {
         if (copied) { state.done += f.s; continue }
         // Another request is fetching it: wait, then look again (it may have failed); fetch it here if it is still missing.
         if (pending.has(u)) { await pending.get(u); if (await cache.match(u)) { state.done += f.s; continue } }
+        if (stopped()) break
         const job = (async () => {
           const res = await fetch(new Request(u, { cache: 'no-cache' }))
           if (!res.ok) throw new Error(String(res.status))
@@ -184,13 +222,19 @@ async function doFill(groups) {
   }
   await Promise.all([next(), next()])
   lastError = state.error
-  run = null
-  if (state.stop || state.error) return
+  if (run === state) run = null
+  // Stopped (Cancel, "off", a newer start): what it stored goes, a partial cache is nothing.
+  if (stopped()) {
+    if (!(await cache.match(DONE))) await caches.delete(CACHE)
+    forget()
+    return
+  }
+  if (state.paused || state.error) return
   // Every wanted file must really be in (a fetch cut short stores nothing) before the marker says so.
   const have = new Set((await cache.keys()).map((r) => r.url))
   if (!todo.every(([u]) => have.has(u))) { lastError = 'network'; return }
   const prev = mark ? (await mark.json()).groups || [] : []
-  await cache.put(DONE, new Response(JSON.stringify({ t: Date.now(), groups: [...new Set([...prev, ...wanted])].filter((g) => g !== 'core') })))
+  await cache.put(DONE, new Response(JSON.stringify({ t: Date.now(), groups: [...new Set([...prev, ...wanted])].filter((x) => x !== 'core') })))
   forget()
   await cleanup()
 }
@@ -198,23 +242,52 @@ async function doFill(groups) {
 function startFill(groups) {
   if (!SHELL_OK || filling) return
   const w = { groups: [...new Set(groups)] }
-  filling = setWant(w).then(() => doFill(w.groups)).catch((e) => { lastError = e && e.name === 'QuotaExceededError' ? 'space' : 'network' }).finally(() => { filling = null; run = null })
+  const g = ++gen
+  filling = setWant(w).then(() => (g === gen ? doFill(w.groups, g) : undefined)).catch((e) => { lastError = e && e.name === 'QuotaExceededError' ? 'space' : 'network' }).finally(() => { filling = null; if (run && g === gen) run = null })
   return filling
 }
 
-/** What the page shows: the choice, the state of this build's cache, an older complete one, the fill's progress and error, the sizes. */
+/** Stops a fill that is running or about to start (and whatever it has stored). */
+function stopFill() {
+  gen++
+  if (run) run.stop = true
+}
+
+/** What the page shows: the choice, the state of this build's cache, an older complete one, the fill's progress and error, the sizes, and what still has to be fetched. */
 async function status() {
   await loaded
   const all = SHELL_OK ? await completeCaches() : []
   const cur = all.find((c) => c.name === CACHE)
   const wanted = groupsOf(want)
-  const covers = !!cur && [...wanted].every((g) => g === 'core' || (cur.groups || []).includes(g))
+  const covers = !!cur && [...wanted].every((x) => x === 'core' || (cur.groups || []).includes(x))
   const sizes = {}
   for (const f of ENTRIES.values()) sizes[f.g] = (sizes[f.g] || 0) + f.s
+  // What a fill would still fetch, by group: not stored in this build's cache and not an unchanged file of an older complete one.
+  const need = { ...sizes }
+  let started = false
+  if (SHELL_OK && CACHE && await caches.has(CACHE)) {
+    try {
+      const cache = await caches.open(CACHE)
+      const have = new Set((await cache.keys()).map((r) => r.url))
+      started = have.has(MANIFEST)
+      const olders = await olderManifests()
+      for (const k of Object.keys(need)) need[k] = 0
+      for (const [u, f] of ENTRIES) if (!have.has(u) && !olders.some((o) => o.files[u] === f.h)) need[f.g] = (need[f.g] || 0) + f.s
+    } catch {}
+  } else if (SHELL_OK) {
+    try {
+      const olders = await olderManifests()
+      for (const k of Object.keys(need)) need[k] = 0
+      for (const [u, f] of ENTRIES) if (!olders.some((o) => o.files[u] === f.h)) need[f.g] = (need[f.g] || 0) + f.s
+    } catch {}
+  }
+  const filling = !!run && !run.paused
   return {
     supported: SHELL_OK, id: SHELL ? SHELL.id : null, optIn: !!want, groups: (want && want.groups) || [],
-    current: covers ? 'complete' : run ? 'filling' : 'none', older: all.some((c) => c.name !== CACHE),
-    done: run ? run.done : 0, total: run ? run.total : 0, error: lastError, sizes,
+    // 'paused': a fill started and stopped part way (the worker was stopped, or its time was up): the page starts it again.
+    current: covers ? 'complete' : filling ? 'filling' : started && !lastError && want ? 'paused' : 'none',
+    older: all.some((c) => c.name !== CACHE),
+    done: run ? run.done : 0, total: run ? run.total : 0, error: lastError, sizes, need,
   }
 }
 
@@ -222,16 +295,17 @@ self.addEventListener('message', (e) => {
   const d = e.data || {}
   const reply = (v) => { try { if (e.ports[0]) e.ports[0].postMessage(v) } catch {} }
   if (d.type === 'status') e.waitUntil(status().then(reply))
+  else if (d.type === 'client') e.waitUntil(loaded.then(() => noteClient(e.source && e.source.id, d.build)).then(() => want && cleanup()).catch(() => {}))
   else if (d.type === 'fill') {
     const f = startFill(d.groups || [])
     if (f) e.waitUntil(f)
     e.waitUntil(loaded.then(() => new Promise((r) => setTimeout(r, 50))).then(status).then(reply))
   } else if (d.type === 'stop') {
-    if (run) run.stop = true
+    stopFill()
     e.waitUntil(status().then(reply))
   } else if (d.type === 'off') {
     e.waitUntil((async () => {
-      if (run) run.stop = true
+      stopFill()
       await loaded
       await setWant(false)
       for (const name of await caches.keys()) if (BUILD.test(name)) await caches.delete(name)
@@ -274,39 +348,60 @@ function isolated(res) {
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers })
 }
 
-/** [fetch], or a failure when no first bytes come within [ms] (the fetch itself goes on, unseen). */
-function fetchWithin(r, ms) {
-  const f = fetch(r)
-  f.catch(() => {})
-  return Promise.race([f, new Promise((_, no) => setTimeout(() => no(new Error('slow')), ms))])
-}
-
-/** The file from the newest complete cache that has it (an older build's index.html comes with that build's own files); undefined when none. */
-async function fromCaches(key) {
-  for (const c of await completeCaches()) {
+/** The file from the cache of build [first] (a page of that build), else the newest complete cache that has it; { res, build } or null. */
+async function fromCaches(key, first) {
+  const all = await completeCaches()
+  const order = first ? [...all.filter((c) => buildOfName(c.name) === first), ...all.filter((c) => buildOfName(c.name) !== first)] : all
+  for (const c of order) {
     const hit = await (await caches.open(c.name)).match(key)
-    if (hit) return hit
+    if (hit) return { res: hit, build: buildOfName(c.name) }
   }
-  return undefined
+  return null
 }
 
-/** The app shell while it is kept: the network first, the cache when there is no network, it fails or the file is gone. */
-async function shellFetch(r, url) {
+/** The first bytes within [ms], or 'slow' (the fetch goes on: [f] is still the answer to wait for). */
+const within = (f, ms) => Promise.race([f, new Promise((r) => setTimeout(() => r('slow'), ms))])
+
+/** The app shell while it is kept: the network first, the cache when there is no network, it is slow or fails, or the file is gone. */
+async function shellFetch(e, r, url) {
   const key = keyOf(url)
+  const doc = r.destination === 'document'
+  // The page this request belongs to: which build it is (a worker's script takes its page's build).
+  const mine = e.clientId && !doc ? clientBuild[e.clientId] : undefined
+  if (e.resultingClientId && !doc && mine) { workers[e.resultingClientId] = 1; void noteClient(e.resultingClientId, mine) }
+  // A page of an older build (it was served that build's index.html) gets that build's own unhashed files, never the new build's.
+  // (Never for a page itself: a navigation is a new page, of whatever build the network or the cache gives it.)
+  const older = !doc && mine && SHELL && mine !== SHELL.id && !/\/assets\//.test(new URL(key).pathname)
+  if (older) {
+    let own
+    try { const c = (await completeCaches()).find((x) => buildOfName(x.name) === mine); if (c) own = await (await caches.open(c.name)).match(key) } catch {}
+    if (own) return own
+  }
   // The fill is fetching this very file: wait for it, then take it from this build's cache (asking twice at once can abort one of the two).
   if (pending.has(key)) {
     await pending.get(key)
     try { const hit = await (await caches.open(CACHE)).match(key); if (hit) return hit } catch {}
   }
-  let res = null
-  if (navigator.onLine !== false) {
-    try { res = await fetchWithin(r, r.destination === 'document' ? 4000 : 8000) } catch {}
-    if (res && res.status < 400) return res
+  const cached = async () => {
+    let hit = null
+    try { hit = await fromCaches(key, mine) } catch {}
+    if (hit && doc && e.resultingClientId) void noteClient(e.resultingClientId, hit.build)
+    return hit ? hit.res : null
   }
-  // A 404 is the network saying the file is gone (an older build's chunk): the older builds' caches still have it.
-  let hit
-  try { hit = await fromCaches(key) } catch {}
+  if (navigator.onLine === false) {
+    const hit = await cached()
+    if (hit) return hit
+    throw new TypeError('offline')
+  }
+  const f = fetch(r)
+  f.catch(() => {})
+  let res = await within(f, doc ? 4000 : 8000).catch(() => null)
+  if (res && res !== 'slow' && res.status < 400) return res
+  // Slow, failed, or a 404 (the network says the file is gone: an older build's chunk): a complete cache that has it answers.
+  const hit = await cached()
   if (hit) return hit
+  // No cache has it: wait for the network as long as it takes (a slow link is not "offline").
+  if (res === 'slow') return await f
   if (res) return res
   throw new TypeError('offline')
 }
@@ -326,7 +421,7 @@ function serve(e) {
   if (!isolate && !(shellable && want !== false)) return
   e.respondWith((async () => {
     if (shellable && want === null) await loaded
-    const res = shellable && want ? await shellFetch(r, url) : await fetch(r)
+    const res = shellable && want ? await shellFetch(e, r, url) : await fetch(r)
     return isolate ? isolated(res) : res
   })())
 }

@@ -13,8 +13,8 @@ export type ShellStatus = {
   optIn: boolean
   /** The optional groups the worker keeps beside the core: 'fp16', 'people', 'speakers', 'selfie'. */
   groups: string[]
-  /** This build's cache: 'complete' (every wanted file is in), 'filling', or 'none'. */
-  current: 'complete' | 'filling' | 'none'
+  /** This build's cache: 'complete' (every wanted file is in), 'filling', 'paused' (started and stopped part way: the page starts it again), or 'none'. */
+  current: 'complete' | 'filling' | 'paused' | 'none'
   /** A complete cache of an older build exists (it answers while this build's is not complete). */
   older: boolean
   done: number
@@ -22,6 +22,8 @@ export type ShellStatus = {
   error: 'space' | 'network' | null
   /** The bytes of each group of this build's files. */
   sizes: Record<string, number>
+  /** The bytes of each group a fill would still fetch: what is not stored yet and not an unchanged file of the last complete cache. */
+  need: Record<string, number>
 }
 
 /** Offline use is offered where the page is isolated (Chromium): the worker keeps no shell in WebKit or Firefox. */
@@ -96,13 +98,26 @@ export async function dropShell() {
 }
 
 let timer = 0
-/** Reads the worker's state every second while a fill runs (and once more at its end). */
+let onPause: (() => void) | null = null
+/** What to do when a fill stopped part way (the worker was stopped, or its time was up) while the choice is on: start it again. */
+export function setPauseHandler(fn: () => void) { onPause = fn }
+/** Reads the worker's state every second while a fill runs or is paused (and once more at its end). */
 export function watchShell() {
   if (timer) return
   const tick = async () => {
     const s = await refreshShell()
     timer = 0
-    if (s && s.current === 'filling') timer = window.setTimeout(tick, 1000)
+    if (s && s.current === 'paused' && keepApp.value) onPause?.()
+    if (s && (s.current === 'filling' || (s.current === 'paused' && keepApp.value))) timer = window.setTimeout(tick, 1000)
   }
   timer = window.setTimeout(tick, 400)
+}
+
+/** Tells the worker which build this page is (index.html's meta tag, written at build time): a page of an older build gets that build's own files. */
+export function announceBuild() {
+  const id = document.querySelector('meta[name="onit-shell"]')?.getAttribute('content')
+  if (!id || !('serviceWorker' in navigator)) return
+  const post = () => navigator.serviceWorker.controller?.postMessage({ type: 'client', build: id })
+  post()
+  navigator.serviceWorker.addEventListener('controllerchange', post)
 }
