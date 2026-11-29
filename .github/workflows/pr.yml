@@ -39,7 +39,8 @@ jobs:
           fetch-depth: 0
           filter: blob:none
 
-      # A release may differ from its beta only in build.yml's paths-ignore: one list, in two places.
+      # A release may differ from its beta only in build.yml's paths-ignore (one list, in two places) and
+      # in PIPELINE (CI-only files): this also checks PIPELINE.
       - name: build.yml's paths-ignore is EXCLUDES in ci/promote-check.sh
         run: bash ci/promote-check.sh lint
 
@@ -105,6 +106,13 @@ jobs:
               - 'web/package-lock.json'
               - '.github/workflows/web-tests.yml'
               - '.github/actions/**'
+
+      # The release pipeline's scripts (versions, promote, the no-beta decision), on throwaway git repos.
+      - name: Release pipeline tests
+        if: steps.f.outputs.workflows == 'true'
+        run: |
+          bash ci/test_version.sh
+          bash ci/test_pipeline_only.sh
 
       # Into main: done already on develop? Any doubt (an error, no match) runs the work.
       - name: Already built and tested on develop

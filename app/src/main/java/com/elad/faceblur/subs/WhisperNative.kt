@@ -31,4 +31,19 @@ object WhisperNative {
     external fun segmentEnd(handle: Long, i: Int): Long
     external fun segmentText(handle: Long, i: Int): ByteArray
     external fun language(handle: Long): String
+
+    /**
+     * Whether token-level DTW times are on for the loaded model (it has a known alignment-heads preset: the dims of its header
+     * match one). Without them the tokens' [tokenDtw] are all -1 and word times are whisper.cpp's own.
+     */
+    external fun hasDtw(handle: Long): Boolean
+
+    /** The number of tokens of segment [i] (a word, with max length 1). */
+    external fun tokenCount(handle: Long, i: Int): Int
+
+    /** Token [k] of segment [i]: its DTW time in milliseconds, or -1 (a special token, or no DTW). */
+    external fun tokenDtw(handle: Long, i: Int, k: Int): Long
+
+    /** Token [k] of segment [i] as UTF-8 bytes. */
+    external fun tokenText(handle: Long, i: Int, k: Int): ByteArray
 }
