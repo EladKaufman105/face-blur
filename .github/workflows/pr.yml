@@ -189,17 +189,6 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
-      # TEMPORARY (demo PR only): the agent that builds this demo cannot download artifacts, so the heights and the PNGs are also printed to the log.
-      - name: Print the demo's heights and screenshots to the log
-        if: ${{ !cancelled() }}
-        run: |
-          cd app/build/sheet-shots 2>/dev/null || exit 0
-          for f in heights.csv heights-before.csv; do echo "== $f"; cat "$f" 2>/dev/null; done
-          echo "== PNGS-BEGIN"
-          tar czf - *.png | base64 -w 0 | fold -w 4000
-          echo
-          echo "== PNGS-END"
-
       - name: Upload the unit test report
         if: failure()
         uses: actions/upload-artifact@v6
