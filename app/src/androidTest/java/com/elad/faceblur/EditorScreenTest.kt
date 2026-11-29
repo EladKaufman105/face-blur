@@ -905,7 +905,11 @@ class EditorScreenTest {
             val alert = box("sheet.alert")
             val sheet = box("sheet.sheet")
             val v = video.height.value
-            if (v < videoMin - 1f) fail("$label: the video is only $v dp (minimum $videoMin)")
+            // (When the strip alone leaves the video under its minimum - two long notices on a 360 x 560 phone with the keyboard up - the strip
+            // wins: a privacy headline is never cut. The video then has what is left of the top bar and the strip.)
+            val stageLeft = root.height.value - 56f - (if (kb) 0f else 48f) - alert.height.value
+            if (stageLeft >= videoMin && v < videoMin - 1f) fail("$label: the video is only $v dp (minimum $videoMin)")
+            if (stageLeft < videoMin && v < stageLeft - 1f) fail("$label: the video is only $v dp, the stage leaves $stageLeft")
             if (alert.top.value < tl.bottom.value - 1f) fail("$label: the strip $alert is under the timeline $tl")
             if (alert.bottom.value > sheet.top.value + 1f) fail("$label: the strip $alert is under the sheet $sheet")
             if (sheet.bottom.value > root.bottom.value + 1f) fail("$label: the sheet $sheet is past the screen $root")
