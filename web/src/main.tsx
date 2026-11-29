@@ -9,6 +9,7 @@ const font = new FontFace('Allo Hebrew', `url(${new URL('fonts/allo_hebrew.ttf',
 font.load().then((f) => document.fonts.add(f)).catch(() => {})
 
 import { startServiceWorker } from './lib/isolation'
+import { watchShell } from './lib/offline'
 import { loadLogo } from './lib/logostore'
 import { installCrashReport } from './lib/errors'
 
@@ -27,5 +28,7 @@ startServiceWorker().catch(() => false).then((reloading) => {
     applyTheme(theme.value)
     applyPalette(palette.value)
     render(<App />, document.getElementById('app')!)
+    // The app's own files are kept for offline use by the service worker (public/sw.js); this asks it to finish and watches for it.
+    watchShell()
   })
 })

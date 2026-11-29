@@ -1,7 +1,8 @@
 import { defineConfig, type Plugin } from 'vite'
 import preact from '@preact/preset-vite'
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -66,10 +67,38 @@ function sharedGen(): Plugin {
   }
 }
 
+/**
+ * The app shell for offline use (public/sw.js): at the end of a build, the list of the built files and a version made from their
+ * names and bytes are written into dist/sw.js, so the service worker keeps exactly this build (a new build is a new cache; the old
+ * ones are dropped). The landing page (home/, with its videos), source maps and the worker itself are not in the list.
+ */
+function shell(): Plugin {
+  let outDir = 'dist'
+  let build = false
+  const walk = (dir: string, base = ''): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name), `${base}${e.name}/`) : [`${base}${e.name}`]))
+  return {
+    name: 'onit-shell',
+    configResolved(c) { outDir = resolve(web, c.build.outDir); build = c.command === 'build' },
+    closeBundle: {
+      order: 'post',
+      handler() {
+        if (!build) return
+        const files = walk(outDir).filter((f) => f !== 'sw.js' && !f.startsWith('home/') && !/\.(map|sha256|mp4)$/.test(f)).sort()
+        const h = createHash('sha256')
+        for (const f of files) h.update(f).update(String(statSync(join(outDir, f)).size)).update(createHash('sha256').update(readFileSync(join(outDir, f))).digest())
+        const sw = join(outDir, 'sw.js')
+        const src = readFileSync(sw, 'utf8')
+        if (!src.includes('/*SHELL*/null')) throw new Error('public/sw.js has no /*SHELL*/null to fill in')
+        writeFileSync(sw, src.replace('/*SHELL*/null', JSON.stringify({ id: h.digest('hex').slice(0, 12), files })))
+      },
+    },
+  }
+}
+
 // Served from GitHub Pages under /face-blur/ (relative base works anywhere).
 export default defineConfig({
   base: './',
-  plugins: [sharedGen(), preact(), ...(channel === 'beta' ? [beta()] : [])],
+  plugins: [sharedGen(), preact(), ...(channel === 'beta' ? [beta()] : []), shell()],
   define: {
     // The build's number on GitHub Actions (shown in the footer), "dev" locally.
     __BUILD__: JSON.stringify(process.env.GITHUB_RUN_NUMBER ?? 'dev'),

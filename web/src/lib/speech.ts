@@ -17,7 +17,7 @@ export type Dtype = 'fp32' | 'fp16' | 'q4' | 'q4f16' | 'q8'
 export type ModelKey = 'base' | 'small' | 'large' | 'ivrit'
 
 /** Hugging Face repos by onnx-community: Whisper with word timings (cross-attention alignment heads in their generation config). */
-const MODELS: Record<ModelKey, { repo: string; label: string; revision?: string }> = {
+export const MODELS: Record<ModelKey, { repo: string; label: string; revision?: string }> = {
   base: { repo: 'onnx-community/whisper-base_timestamped', label: 'Whisper base' },
   small: { repo: 'onnx-community/whisper-small_timestamped', label: 'Whisper small' },
   large: { repo: 'onnx-community/whisper-large-v3-turbo_timestamped', label: 'Whisper large-v3-turbo' },
@@ -179,7 +179,14 @@ export const gpuFailed = signal(false)
 /** The plan for [quality] on [d]: the model, the processor, the file kinds and what they weigh. */
 export function planFor(choice: Quality, d: Device, forceCpu = gpuFailed.value, language: string | null = spokenLanguage(null)): SpeechPlan {
   const quality = effectiveQuality(choice, d, language)
-  let model = modelFor(quality, d, language)
+  return planForModel(quality, modelFor(quality, d, language), d, forceCpu, false)
+}
+
+/**
+ * The plan that runs [model] on [d]. [keep]: the model stays as asked (Settings > Models downloads a pack for the model
+ * itself); without it, the big model on the CPU is "better quality"'s small one, as a job runs it.
+ */
+function planForModel(quality: Quality, model: ModelKey, d: Device, forceCpu: boolean, keep: boolean): SpeechPlan {
   const wanted = param('backend')
   // A phone runs on the CPU unless the address asks for its graphics processor (?backend=webgpu): that
   // path is for trying it (its results can't be checked here), the CPU's is the one known to be right.
@@ -188,7 +195,7 @@ export function planFor(choice: Quality, d: Device, forceCpu = gpuFailed.value, 
   if (dev === 'webgpu' && (model === 'large' || model === 'ivrit') && !d.gpu?.big) dev = 'wasm'
   // The big model on the CPU takes minutes for each 30 seconds: "better" is the small one there.
   // (Not the Hebrew one: it is the app's model for Hebrew, slow on a CPU as well, and has no small kin.)
-  if (dev === 'wasm' && model === 'large' && !forcedModel()) model = 'small'
+  if (!keep && dev === 'wasm' && model === 'large' && !forcedModel()) model = 'small'
   const f16 = dev === 'webgpu' && d.gpu?.f16 === true
   let encDtype: Dtype, dtype: Dtype
   // The Hebrew model is only there as 4-bit (on the CPU and the graphics processor alike).
@@ -211,6 +218,20 @@ export function planFor(choice: Quality, d: Device, forceCpu = gpuFailed.value, 
     quality, model, repo: MODELS[model].repo, revision: MODELS[model].revision ?? null, device: dev, encDtype, dtype, threads: dev === 'wasm' ? wasmThreads(d) : 1,
     files: [`onnx/encoder_model${SUFFIX[encDtype]}.onnx`, `onnx/decoder_model_merged${SUFFIX[dtype]}.onnx`], bytes: enc + dec + EXTRA_BYTES,
   }
+}
+
+/** The model packs Settings > Models offers, in the app's order: Hebrew subtitles, then the multilingual Whisper sizes. */
+export const PACK_MODELS: ModelKey[] = ['ivrit', 'base', 'small', 'large']
+
+/** What a pack downloads on this device: the files the job that runs [model] here reads (so a later run finds them in the browser). */
+export function packPlan(model: ModelKey, d: Device = device.value): SpeechPlan {
+  return planForModel(model === 'ivrit' ? 'hebrew' : 'better', model, d, gpuFailed.value, true)
+}
+
+/** The packs a person needs to use subtitles with no connection: Hebrew's, and the Whisper this device runs for other languages. */
+export function offlineModels(d: Device = device.value): ModelKey[] {
+  const other = planFor(qualityChoice.value ?? defaultQuality(d, 'english'), d, gpuFailed.value, 'english').model
+  return other === 'ivrit' ? ['ivrit'] : ['ivrit', other]
 }
 
 /**
@@ -244,7 +265,7 @@ function holdLock(repo: string): () => void {
   return () => { done = true; release() }
 }
 const releases = new Map<string, () => void>()
-function markBusy(repo: string, on: boolean) {
+export function markBusy(repo: string, on: boolean) {
   const n = (busyCount.get(repo) ?? 0) + (on ? 1 : -1)
   if (n > 0) busyCount.set(repo, n); else busyCount.delete(repo)
   if (on && n === 1) releases.set(repo, holdLock(repo))
@@ -282,7 +303,7 @@ export function forgetModel(repo: string) {
 }
 
 /** What a download agreement is for: the model and its file kinds. */
-const planKey = (p: SpeechPlan) => `${p.repo}|${p.revision ?? ''}|${p.encDtype}|${p.dtype}`
+export const planKey = (p: SpeechPlan) => `${p.repo}|${p.revision ?? ''}|${p.encDtype}|${p.dtype}`
 
 /** The plan the person's choice (or the device's default) gives. */
 export function currentPlan(d: Device = device.value, language: string | null = null): SpeechPlan {
@@ -565,6 +586,11 @@ export function transcribeFile(
           end(() => reject(new SpeechError(t('הסאונד של הסרטון ארוך מדי לכתוביות (יותר משלוש שעות).'), 'too-long')))
           return
         }
+        if (code === 'offline') {
+          console.info(`ONIT subs: ${plan.repo} is not (all) in the browser and there is no connection: ${message}`)
+          end(() => reject(new SpeechError(offlineModelText(), 'offline')))
+          return
+        }
         if (code === 'audio') {
           console.info(`ONIT subs phases (ms): ${timeline.join(' ')} audio-failed@${Date.now() - t0} ${message}`)
           end(() => reject(new SpeechError(t('לא הצלחנו לקרוא את הסאונד של הסרטון, אז אי אפשר ליצור כתוביות.'), 'audio')))
@@ -660,6 +686,16 @@ export function transcribeFile(
       const req: SubsRequest = { file, language: lang, repo: plan.repo, revision: plan.revision, device: plan.device, encDtype: plan.encDtype, dtype: plan.dtype, threads: plan.threads }
       w.postMessage(req)
     }
-    attempt(opts.plan)
+    // No connection: a model that is in the browser runs from there; one that is not says so (nothing waits for a network that is not there).
+    if (navigator.onLine === false) {
+      planCached(opts.plan).then((have) => {
+        if (finished) return
+        if (have) attempt(opts.plan)
+        else end(() => reject(new SpeechError(offlineModelText(), 'offline')))
+      })
+    } else attempt(opts.plan)
   })
 }
+
+/** What a job that needs a model that isn't downloaded says when there is no connection. */
+export const offlineModelText = () => t('צריך מודל שלא הורד. התחברו לאינטרנט או הורידו אותו קודם בהגדרות › מודלים.')

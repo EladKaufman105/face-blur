@@ -90,7 +90,7 @@ case "${1:?shard}" in
     t parityexport.cjs "$U" $S/walk.mp4 $R/parityexport   # ~40
     # The home screen, settings and templates as the app's: Hebrew first, the four quick tools (Remove background opens the picture tab), the Licences row, a restore that asks, the template editor's export lists and watermark switch.
     t parityhome.cjs "$U" $S/walk.mp4 $R/parityhome   # ~12
-    # Settings > Models, as the app's: the speech models in the browser (Cache Storage "transformers-cache", seeded with fake files of known sizes) listed with their sizes, one deleted after a question, Delete all, the empty state, Escape closing only the sheet; he and en, phone and desktop. No model downloads.
+    # Settings > Models, as the app's: the speech models in the browser (Cache Storage "transformers-cache", seeded with fake files of known sizes) among the packs, with their states and sizes, one deleted after a question, Delete all, Escape closing only the sheet; he and en, phone and desktop. No model downloads.
     t modelstore.cjs "$U" $R/modelstore   # ~6
     ;;
   2) # about 240 s (189 + fasthybrid.cjs ~50)
@@ -200,9 +200,13 @@ case "${1:?shard}" in
     # finding extra detections and no fewer faces (classroom).
     t selfie.cjs "$U" $S/headpose.mp4 $S/portrait_rot90.mp4 $S/classroom.mp4 $R/selfie   # ~60 (measured locally)
     ;;
-  8) # about 150 s
+  8) # about 180 s
     # Run detection again: the sheet, the question (Add / Replace, Remember my choice), Add and Replace each one undo step, no question once remembered, Settings > Remembered choices (Clear, Clear all, the empty state, in English), Stop leaving the blurs as they were, a Fast run's notice kept by Add.
     t rerun.cjs "$U" $S/walk.mp4 $R/rerun   # ~150
+    # Settings > Models downloads, as the app's: every pack (Hebrew subtitles, the Whisper sizes) with its state, Download through the pipeline a subtitles job opens (the Hub is a local route with small fake files) filling "transformers-cache" under Transformers.js's own keys, progress, On device, Cancel, mobile data asking first, Wi-Fi only, "Download all for offline" with the storage kept or not, no connection.
+    t modeldl.cjs "$U" $R/modeldl   # ~10
+    # The web app offline: the service worker keeps the app's files; with the network off the page reloads from them (still cross-origin isolated), finds faces in a clip, a model in the browser needs no request, one that isn't says so. The isolated page (no ?coi=0).
+    t offline.cjs "http://localhost:4173/?backend=wasm" $S/walk.mp4 $S/speech_two.mp4 $R/offline   # ~25
     ;;
   subs) # Whisper's model downloads from Hugging Face: its own job, only when subtitle code changes. The small one (whisper-base, 77 MB on the CPU) is forced: the phone path, and quick. The page is isolated here (threads), as on the site.
     t subs.cjs "http://localhost:4173/?backend=wasm&subsmodel=base" $S/speech_en.mp4 $R/subs   # 60

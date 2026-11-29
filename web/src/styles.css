@@ -1151,3 +1151,18 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .settings-row { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; background: none; padding: 10px 0; font: inherit; color: inherit; text-align: start; cursor: pointer; }
 .settings-row .grow { display: grid; gap: 2px; }
 .settings-row.models-row { border-top: 1px solid var(--outline-soft); padding: 0; min-height: 56px; }
+
+/* Settings > Models: downloads, the rule for mobile data, offline (ui/Models.tsx) */
+.models-usage { display: grid; gap: var(--space-2); }
+.models-usebar { height: 6px; }
+.models-ready { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--primary); }
+.models-ready svg { flex: none; }
+.model-group { display: grid; gap: 0; }
+.model-group-head { display: grid; gap: 2px; padding-top: var(--space-2); border-top: 1px solid var(--outline-soft); }
+.model-group .model-item { border-top: 0; padding-inline-start: var(--space-3); }
+.model-rec { color: var(--primary); font-weight: 600; }
+.model-fail { color: var(--danger-text); }
+.model-bar { height: 6px; }
+.model-rule { display: grid; gap: var(--space-2); }
+.model-actions .small-btn { min-height: 40px; }
+.model-toast { position: fixed; z-index: 60; bottom: 20px; pointer-events: auto; cursor: pointer; }

@@ -1,0 +1,387 @@
+// Downloading the speech models from Settings > Models, as the Android app's ModelDownloads does: one pack at a time in
+// the order asked, each started only when the person's network rule allows it, Cancel, Retry, "Download now" for one that
+// waits for Wi-Fi, the question before mobile data, the licence consent for a pack whose terms need accepting, and the
+// states the sheet shows (queued, downloading N%, checking, waiting, failed).
+//
+// A download is NOT a downloader of ours: it loads the model with the very pipeline a subtitles job opens (workers/subs.worker.ts,
+// `preload`), so Transformers.js fetches, and puts into Cache Storage "transformers-cache" under its own keys, exactly the files a
+// later run reads, with no network. The pipeline is released as soon as the files are there. Cancel ends that worker (the files
+// already complete stay in the cache and are not fetched again by the next try).
+import { signal } from '@preact/signals'
+import { storageKey } from './channel'
+import { t } from '../i18n'
+import { markBusy, MODELS, modelsVersion, packPlan, PACK_MODELS, planCached, type ModelKey } from './speech'
+import type { PreloadRequest, SubsMessage } from '../workers/subs.worker'
+
+// ------------------------------------------------------------------ the network rule (the app's NetworkRule / NetworkPolicy)
+
+/** The network now: none, a metered one (mobile data, or the browser's "save data"), or an unmetered one (Wi-Fi; also what a browser that can't tell is taken for). */
+export type Net = 'none' | 'metered' | 'unmetered'
+/** What to do with a download, now. */
+export type Decision = 'start' | 'ask' | 'wait-wifi' | 'wait-net'
+export type Rule = { wifiOnly: boolean; askOverMb: number }
+/** The sizes the person picks from (0: always ask on mobile data), as the app's. */
+export const RULE_CHOICES_MB = [0, 25, 50, 100, 250]
+export const DEFAULT_RULE: Rule = { wifiOnly: false, askOverMb: 50 }
+
+/** The app's NetworkPolicy.decide, as it is. */
+export function decide(rule: Rule, net: Net, bytes: number, o: { mobileOk?: boolean; asking?: boolean; wifiWait?: boolean } = {}): Decision {
+  if (net === 'none') return 'wait-net'
+  if (net === 'unmetered') return 'start'
+  if (o.mobileOk) return 'start'
+  if (o.wifiWait) return 'wait-wifi'
+  if (rule.wifiOnly) return 'wait-wifi'
+  if (bytes <= rule.askOverMb * 1e6 && rule.askOverMb > 0) return 'start'
+  return o.asking ? 'ask' : 'wait-wifi'
+}
+
+function netNow(): Net {
+  if (typeof navigator === 'undefined' || navigator.onLine === false) return 'none'
+  const c = (navigator as any).connection
+  return c && (c.type === 'cellular' || c.saveData === true) ? 'metered' : 'unmetered'
+}
+/** Whether this browser can tell mobile data from Wi-Fi (Chrome on Android): where it can't, every connection counts as Wi-Fi. */
+export const canTellMetered = () => typeof navigator !== 'undefined' && !!(navigator as any).connection && 'type' in (navigator as any).connection
+export const net = signal<Net>(netNow())
+export const online = signal<boolean>(typeof navigator === 'undefined' || navigator.onLine !== false)
+
+const RULE_KEY = () => storageKey('models.rule')
+function readRule(): Rule {
+  try {
+    const r = JSON.parse(localStorage.getItem(RULE_KEY()) ?? 'null')
+    if (r && typeof r.wifiOnly === 'boolean' && RULE_CHOICES_MB.includes(r.askOverMb)) return { wifiOnly: r.wifiOnly, askOverMb: r.askOverMb }
+  } catch {}
+  return DEFAULT_RULE
+}
+export const rule = signal<Rule>(readRule())
+/** The person changed the rule: waiting downloads are looked at again. */
+export function updateRule(r: Rule) {
+  rule.value = r
+  try { localStorage.setItem(RULE_KEY(), JSON.stringify(r)) } catch {}
+  pump()
+}
+
+// ------------------------------------------------------------------ the packs
+
+export type Fail = 'space' | 'network' | 'server' | 'memory'
+export type Job =
+  | { kind: 'queued' }
+  | { kind: 'downloading'; loaded: number; total: number }
+  /** All the files are here and the model is being opened to check it (no percent exists for this). */
+  | { kind: 'checking' }
+  | { kind: 'waiting'; wifi: boolean }
+  | { kind: 'failed'; reason: Fail }
+
+/** Each pack's job, while it has one (a finished or cancelled pack has none). */
+export const jobs = signal<Partial<Record<ModelKey, Job>>>({})
+/** The packs whose files are all in the browser. */
+export const readyPacks = signal<ModelKey[]>([])
+
+const setJob = (k: ModelKey, j: Job | null) => {
+  const next = { ...jobs.value }
+  if (j) next[k] = j; else delete next[k]
+  jobs.value = next
+  titleProgress()
+}
+
+/** Which packs are in the browser (read again after a download, a delete, or a model changing elsewhere). */
+export async function refreshReady() {
+  const have: ModelKey[] = []
+  for (const k of PACK_MODELS) if (await planCached(packPlan(k))) have.push(k)
+  readyPacks.value = have
+  return have
+}
+const isReady = (k: ModelKey) => readyPacks.value.includes(k)
+/** What a pack still has to download: all of it (a file that is complete in the cache is not fetched again, but a partial one isn't kept). */
+const bytesLeft = (k: ModelKey) => (isReady(k) ? 0 : packPlan(k).bytes)
+
+/** Licence terms to accept before a pack downloads (the app's `requiresAcceptance`, kept per pack and licence version). None of the web's speech packs needs it (MIT, Apache-2.0: the app's registry says the same). */
+export const PACK_TERMS: Record<ModelKey, { requiresAcceptance: boolean; version: number; licence: string }> = {
+  ivrit: { requiresAcceptance: false, version: 1, licence: 'Apache-2.0' },
+  base: { requiresAcceptance: false, version: 1, licence: 'MIT' },
+  small: { requiresAcceptance: false, version: 1, licence: 'MIT' },
+  large: { requiresAcceptance: false, version: 1, licence: 'MIT' },
+}
+const ACCEPT_KEY = () => storageKey('models.accepted')
+const accepted = (): Record<string, number> => { try { return JSON.parse(localStorage.getItem(ACCEPT_KEY()) ?? '{}') } catch { return {} } }
+const consentNeeded = (keys: ModelKey[]) => keys.filter((k) => PACK_TERMS[k].requiresAcceptance && accepted()[k] !== PACK_TERMS[k].version)
+
+// ------------------------------------------------------------------ what the sheet asks the person
+
+/** "Download on mobile data?": the packs a tap asked for and their size. */
+export const question = signal<{ keys: ModelKey[]; bytes: number } | null>(null)
+/** The licence consent before a download: the packs whose terms are not accepted, and what the tap asked for. */
+export const consentAsk = signal<{ need: ModelKey[]; want: ModelKey[] } | null>(null)
+/** A line shown over the app for a few seconds (the app's toast): a model ready, a download failed. */
+export const toast = signal<{ id: number; text: string } | null>(null)
+let toastId = 0
+let toastTimer = 0
+function say(text: string) {
+  toast.value = { id: ++toastId, text }
+  clearTimeout(toastTimer)
+  toastTimer = window.setTimeout(() => { toast.value = null }, 5000)
+}
+export const dismissToast = () => { toast.value = null }
+
+/** A pack's name as the sheet and the toasts write it. */
+export const packLabel = (k: ModelKey) => (k === 'ivrit' ? t('כתוביות בעברית') : MODELS[k].label)
+
+// ------------------------------------------------------------------ the queue
+
+const queue: ModelKey[] = []
+const mobileOk = new Set<ModelKey>()
+const wifiWait = new Set<ModelKey>()
+let active: { key: ModelKey; dead: boolean; stop: (why: 'cancel' | 'pause') => void } | null = null
+
+/** True while something is queued, waiting or downloading. */
+export const pending = () => queue.length > 0
+
+/**
+ * A tap on a download button: queues [keys] (the ones that can be downloaded), or asks first (`question`) when they are too big
+ * for mobile data by the person's rule. Nothing starts before the answer.
+ * @returns what happens now ('wait-net': the sheet says it starts when online).
+ */
+export function request(keys: ModelKey[]): Decision {
+  const want = [...new Set(keys)].filter((k) => !isReady(k) && (!jobs.value[k] || jobs.value[k]!.kind === 'failed'))
+  if (!want.length) return 'start'
+  void keepStorage()
+  // Terms that need accepting come first, for every pack of the tap in one question; nothing is queued before that.
+  const need = consentNeeded(want)
+  if (need.length) {
+    consentAsk.value = { need, want }
+    return 'start'
+  }
+  const bytes = want.reduce((n, k) => n + bytesLeft(k), 0)
+  const d = decide(rule.value, net.value, bytes, { asking: true })
+  if (d === 'ask') {
+    question.value = { keys: want, bytes }
+    return d
+  }
+  enqueue(want, false, false)
+  return d
+}
+
+/** "Accept & download": the terms are recorded and the tap goes on as it was (the network rule still applies). */
+export function acceptConsent(): Decision {
+  const a = consentAsk.value
+  if (!a) return 'start'
+  consentAsk.value = null
+  const all = accepted()
+  for (const k of a.need) all[k] = PACK_TERMS[k].version
+  try { localStorage.setItem(ACCEPT_KEY(), JSON.stringify(all)) } catch {}
+  return request(a.want)
+}
+/** The consent was cancelled: nothing is queued and nothing is recorded. */
+export const declineConsent = () => { consentAsk.value = null }
+
+/** The answer to the question: download now on mobile data, or wait for Wi-Fi (every pack it asked about waits, small ones too). */
+export function answer(downloadNow: boolean) {
+  const q = question.value
+  if (!q) return
+  question.value = null
+  enqueue(q.keys, !downloadNow, downloadNow)
+}
+export const dismissQuestion = () => { question.value = null }
+
+/** "Download now" on a download that waits for Wi-Fi. */
+export function downloadNow(k: ModelKey) {
+  mobileOk.add(k)
+  wifiWait.delete(k)
+  pump()
+}
+
+function enqueue(keys: ModelKey[], waitForWifi: boolean, mobile: boolean) {
+  for (const k of keys) {
+    if (!queue.includes(k)) queue.push(k)
+    if (mobile) { mobileOk.add(k); wifiWait.delete(k) } else if (waitForWifi) { wifiWait.add(k); mobileOk.delete(k) }
+    if (active?.key !== k) setJob(k, { kind: 'queued' })
+  }
+  pump()
+}
+
+/** Stops a download (the files already complete stay, to continue later) or takes it off the queue. */
+export function cancel(k: ModelKey) {
+  const i = queue.indexOf(k)
+  if (i >= 0) queue.splice(i, 1)
+  mobileOk.delete(k)
+  wifiWait.delete(k)
+  if (active?.key === k) active.stop('cancel')
+  setJob(k, null)
+  pump()
+}
+
+/** Looks at the queue again: marks what waits, pauses what may not go on, starts the next. */
+function pump() {
+  for (const k of [...queue]) if (isReady(k) && active?.key !== k) { queue.splice(queue.indexOf(k), 1); setJob(k, null) }
+  const d = (k: ModelKey) => decide(rule.value, net.value, bytesLeft(k), { mobileOk: mobileOk.has(k), wifiWait: wifiWait.has(k) })
+  for (const k of queue) {
+    if (k === active?.key && !active.dead) continue
+    const x = d(k)
+    setJob(k, x === 'start' ? { kind: 'queued' } : { kind: 'waiting', wifi: x !== 'wait-net' })
+  }
+  if (active && !active.dead) {
+    const x = d(active.key)
+    if (x !== 'start') {
+      // The network changed under it: it waits (its complete files kept) and goes on by itself.
+      const k = active.key
+      active.stop('pause')
+      setJob(k, { kind: 'waiting', wifi: x !== 'wait-net' })
+    }
+  }
+  if (!active) {
+    const next = queue.find((k) => d(k) === 'start')
+    if (next) begin(next)
+  }
+}
+
+function begin(k: ModelKey) {
+  let stopped: 'cancel' | 'pause' | null = null
+  let stopNow = () => {}
+  const me = { key: k, dead: false, stop: (why: 'cancel' | 'pause') => { stopped = why; me.dead = true; stopNow() } }
+  active = me
+  setJob(k, { kind: 'downloading', loaded: 0, total: packPlan(k).bytes })
+  const aborted = new Promise<'stopped'>((r) => { stopNow = () => r('stopped') })
+  download(k, (j) => { if (!stopped) setJob(k, j) }, aborted).then(
+    () => {
+      const q = queue.indexOf(k)
+      if (q >= 0) queue.splice(q, 1)
+      mobileOk.delete(k); wifiWait.delete(k)
+      setJob(k, null)
+      readyPacks.value = [...new Set([...readyPacks.value, k])]
+      modelsVersion.value++
+      say(t('המודל מוכן: %s', packLabel(k)))
+    },
+    (e) => {
+      if (e instanceof Stopped || stopped) {
+        // Paused by the network: it stays queued (pump marks it); cancelled by the person: off the queue already.
+        return
+      }
+      const q = queue.indexOf(k)
+      if (q >= 0) queue.splice(q, 1)
+      mobileOk.delete(k); wifiWait.delete(k)
+      const reason = (e as DownloadError).reason ?? 'network'
+      console.warn(`ONIT models: ${k} not downloaded: ${(e as Error)?.message ?? e}`)
+      setJob(k, { kind: 'failed', reason })
+      say(t('הורדת המודל נכשלה: %s', packLabel(k)))
+    },
+  ).finally(() => {
+    if (active === me) active = null
+    void refreshReady().then(() => pump())
+  })
+}
+
+class Stopped extends Error {}
+class DownloadError extends Error {
+  constructor(message: string, readonly reason: Fail) { super(message) }
+}
+
+/** Kept free beyond the files themselves (the app's SPACE_MARGIN). */
+const SPACE_MARGIN = 50e6
+
+function reasonOf(code: string, message: string): Fail {
+  if (code === 'memory') return 'memory'
+  if (/quota|no space|not enough space|storage/i.test(message)) return 'space'
+  if (/could not locate file|unauthorized|forbidden|\b(40\d|50\d)\b/i.test(message)) return 'server'
+  return 'network'
+}
+
+/** Loads [k]'s model in a worker (downloading what it needs into the cache) and releases it. Rejects with a DownloadError. */
+async function download(k: ModelKey, report: (j: Job) => void, aborted: Promise<'stopped'>): Promise<void> {
+  const plan = packPlan(k)
+  // Room first (the app checks free space before each file).
+  try {
+    const e = await navigator.storage?.estimate?.()
+    if (e?.quota && e.quota - (e.usage ?? 0) < plan.bytes + SPACE_MARGIN) throw new DownloadError('not enough space', 'space')
+  } catch (err) { if (err instanceof DownloadError) throw err }
+  await new Promise<void>((resolve, reject) => {
+    const w = new Worker(new URL('../workers/subs.worker.ts', import.meta.url), { type: 'module' })
+    // Held like a job in use: Settings > Models won't delete the model (in any tab) while its files come in.
+    markBusy(plan.repo, true)
+    let over = false
+    const end = (fn: () => void) => {
+      if (over) return
+      over = true
+      markBusy(plan.repo, false)
+      w.onmessage = null; w.onerror = null
+      w.terminate()
+      fn()
+    }
+    void aborted.then(() => end(() => reject(new Stopped())))
+    w.onmessage = (e: MessageEvent<SubsMessage>) => {
+      const m = e.data
+      switch (m.type) {
+        case 'download': return report(m.total > 0 && m.loaded >= m.total ? { kind: 'checking' } : { kind: 'downloading', loaded: m.loaded, total: m.total })
+        case 'load': return report({ kind: 'checking' })
+        case 'preloaded': return end(resolve)
+        case 'error': {
+          const reason = reasonOf(m.code, m.message)
+          // Not a failure of the download (out of memory, or a file that would not open as a model, while it opens): the files may be
+          // whole, which is what was asked for. A file still being stored when another fails is waited for, a few seconds at most.
+          if (reason === 'memory' || (reason === 'network' && !/fetch|network|load failed|offline/i.test(m.message))) {
+            const t0 = Date.now()
+            const look = () => planCached(plan).then((have) => {
+              if (have) end(resolve)
+              else if (Date.now() - t0 < 4000) setTimeout(look, 300)
+              else end(() => reject(new DownloadError(m.message, reason)))
+            })
+            void look()
+          } else end(() => reject(new DownloadError(m.message, reason)))
+          return
+        }
+      }
+    }
+    w.onerror = (e) => end(() => reject(new DownloadError(e.message || 'error', reasonOf('failed', e.message || ''))))
+    // The CPU path and one thread: the same files as a job's for this plan (the file kinds are in the request), without starting a graphics processor for a download.
+    const req: PreloadRequest = { preload: true, repo: plan.repo, revision: plan.revision, device: 'wasm', encDtype: plan.encDtype, dtype: plan.dtype, threads: 1 }
+    w.postMessage(req)
+  })
+}
+
+// ------------------------------------------------------------------ the network, storage, the tab's title
+
+function changed() {
+  online.value = navigator.onLine !== false
+  const n = netNow()
+  if (n === net.value) return
+  net.value = n
+  pump()
+}
+if (typeof window !== 'undefined') {
+  addEventListener('online', changed)
+  addEventListener('offline', changed)
+  ;(navigator as any).connection?.addEventListener?.('change', changed)
+}
+
+/** True when the browser promised to keep this site's data (the models) when space gets low; null: not asked / can't say. */
+export const persisted = signal<boolean | null>(null)
+
+/** Asks the browser not to evict the site's storage (the downloaded models): called when the person downloads for offline use. */
+export async function keepStorage(): Promise<boolean | null> {
+  try {
+    if (!navigator.storage?.persist) return null
+    const have = (await navigator.storage.persisted?.()) ?? false
+    persisted.value = have || (await navigator.storage.persist())
+  } catch {
+    persisted.value = null
+  }
+  return persisted.value
+}
+export async function readPersisted() {
+  // Only a yes is shown before the person has downloaded anything: "may be cleared" is what a download for offline reports.
+  try { if (await navigator.storage?.persisted?.()) persisted.value = true } catch {}
+}
+
+let baseTitle: string | null = null
+/** The notification's web kin: the tab's title carries the download's percent while one runs ("(37%) ONIT"). */
+function titleProgress() {
+  if (typeof document === 'undefined') return
+  const d = Object.values(jobs.value).find((j) => j?.kind === 'downloading') as Extract<Job, { kind: 'downloading' }> | undefined
+  if (d) {
+    if (baseTitle === null) baseTitle = document.title
+    const pct = d.total > 0 ? Math.min(99, Math.floor((d.loaded / d.total) * 100)) : 0
+    document.title = `(${pct}%) ${baseTitle}`
+  } else if (baseTitle !== null) {
+    document.title = baseTitle
+    baseTitle = null
+  }
+}

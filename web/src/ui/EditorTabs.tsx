@@ -14,8 +14,9 @@ import { canTranslate, guessLang, LANG_NAMES, translateAll } from '../lib/transl
 import { MAX_SPEAKERS } from '../lib/speakers'
 import { SpeakerDot, SpeakersCard } from './Speakers'
 import { VOICES, type VoiceFx } from '../lib/voice'
-import { currentPlan, grantSpeech, langChoice, mbOf, probeDevice, setLangChoice, SpeechAborted, transcribeFile, type SpeechStatus } from '../lib/speech'
+import { currentPlan, grantSpeech, offlineModelText, langChoice, mbOf, probeDevice, setLangChoice, SpeechAborted, transcribeFile, type SpeechStatus } from '../lib/speech'
 import { QualityChoice, SpeechProgress, useSpeechPlan } from './SpeechUi'
+import { online } from '../lib/modeldl'
 import type { Cleanup } from '../lib/cleanup'
 
 /** A row with a title, a line under it and a switch. */
@@ -373,6 +374,8 @@ function SpeechNote() {
       {t('הזיהוי רץ על המכשיר עם Whisper, והקול לא עוזב אותו.')}{' '}
       {plan.model === 'ivrit' && <>{t('מודל העברית של ivrit.ai, כמו באפליקציה.')}{' '}</>}
       {cached ? t('המודל כבר במכשיר.') : t('בפעם הראשונה יורד מודל של כ-%d MB (נשמר בדפדפן לפעמים הבאות).', mbOf(plan))}
+      {/* No connection and the model isn't here: say so now, not after a tap that would wait for a network that isn't there. */}
+      {cached === false && !online.value && <strong class="speech-offline" role="alert" style="display:block;margin-top:6px;color:var(--danger-text)">{offlineModelText()}</strong>}
     </p>
   )
 }
