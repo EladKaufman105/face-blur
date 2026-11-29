@@ -19,7 +19,7 @@ export function DetectionNotice({ overlay, fast, selfie, reduced = !fast && !sel
     return (
       <div class="detect-pills" style={PILL}>
         {reduced && <div class="detect-reduced detect-reduced-pill" role="status" style={PILL_LINE}>{text}</div>}
-        {fast && <div class="detect-fast detect-fast-pill" role="status" style={PILL_LINE}>{t('זיהוי מהיר: פנים קטנות או רחוקות עלולות להתפספס לרגע. כדאי לצפות בתוצאה.')}</div>}
+        {fast && <div class="detect-fast detect-fast-pill" role="status" style={PILL_LINE}>{t('זיהוי מהיר: עלול לטשטש גם דברים שאינם פנים. בקהל כדאי לבדוק בעורך.')}</div>}
         {selfie && <div class="detect-selfie detect-selfie-pill" role="status" style={PILL_LINE}>{t('מצב סלפי: פנים קטנות או רחוקות ברקע עלולות לא להיטשטש. כדאי לצפות בתוצאה.')}</div>}
       </div>
     )
@@ -37,7 +37,7 @@ export function DetectionNotice({ overlay, fast, selfie, reduced = !fast && !sel
 
 /** What fast detection may miss: where it is chosen, after the analysis and in the editor (for as long as the video is open). */
 export function FastNotice() {
-  return <p class="small detect-fast" role="status" style="margin:0;padding:6px 12px;color:var(--primary);font-weight:700">{t('זיהוי מהיר בודק פחות פריימים, ולכן מהיר יותר. הוא עלול לפספס לרגע פנים קטנות, רחוקות או בקצה המסך. כדאי לצפות בתוצאה לפני שמשתפים.')}</p>
+  return <p class="small detect-fast" role="status" style="margin:0;padding:6px 12px;color:var(--primary);font-weight:700">{t('זיהוי מהיר מפספס פחות פנים מבעבר, אבל עלול לטשטש גם כמה דברים שאינם פנים. בקהל כדאי לבדוק את התוצאה בעורך לפני ששומרים או משתפים.')}</p>
 }
 
 /** What selfie detection may miss: where it is chosen, after the analysis and in the editor (for as long as the video is open). */

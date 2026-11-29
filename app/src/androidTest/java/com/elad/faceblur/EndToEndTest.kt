@@ -63,7 +63,7 @@ class EndToEndTest {
         val exportRun = names.firstOrNull { it.startsWith("classroom60") }
         val exportOpts = ExportOptions(shortSide = 720, fps = 30, quality = ExportQuality.SAVER, codec = ExportCodec.H264)
         if (exportRun != null) all += Run(exportRun, Settings(BlurMode.BLUR, 0.6f, 1.6f, false), withOpts = true)
-        // Fast detection (5 a second) with a sensitivity above 0: the whole path (the second YuNet, the extra
+        // Fast detection (the hybrid: YuNet at full size + the fused pass) with a sensitivity above 0: the whole path (the second YuNet, the extra
         // detections and their crops, the tracker's steps) on a short clip with faces. Last, so the CI's
         // two parts keep their runs (this one joins part 1).
         names.firstOrNull { it.startsWith("walk") }?.let { all += Run(it, Settings(BlurMode.BLUR, 0.6f, 1.6f, false, fast = true, sensitivity = 0.5f)) }

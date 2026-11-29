@@ -75,7 +75,7 @@ export type TemplateSettings = {
   blurOff: boolean
   look: Look
   sensitive: boolean
-  /** Fast detection (5 a second); [sensitive] wins if both are true. */
+  /** Fast detection (the hybrid: YuNet at full size + the fused pass); [sensitive] wins if both are true. */
   fast: boolean
   /** Selfie detection (BlazeFace); [sensitive] and [fast] win. */
   selfie: boolean

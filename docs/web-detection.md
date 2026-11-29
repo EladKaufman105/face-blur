@@ -151,33 +151,112 @@ looks at those from 0.4 up to the clear 0.8).
 ## Fast detection
 
 A third mode beside normal and extended, for long videos (`fast` in the analysis request and in
-templates; the app's `DetectMode.FAST`). The same detection (RetinaFace fused with YuNet, the
-re-check of uncertain faces, the standard tracker) at 5 detections a second (`FAST_RATE` in
-`web/src/lib/sensitivity.ts`), never fewer. No MediaPipe: measured on 8 clips it misses most faces
-under 48 px. At 5 a second the tracker's hold of 0.25 s before a face's first detection covers the
-0.2 s between detections; on those clips it missed only a face half out of the frame for 0.27 s
-and a 21 px face for single frames (normal detection misses neither).
+templates; the app's `DetectMode.FAST`). It is a hybrid of two streams into the one tracker (the
+owner's decision, from the "ONIT Fast mode benchmark" report, option A):
 
-- Which frames: DetectGate's schedule at 5 a second, without the old gate beside it (no detection
-  before it ran at 5 a second, so there is nothing to stay above); every cut's frame.
-- The pace: the full rate is 5, so the rate never goes under it (a slow device takes longer); the
-  frame's size is judged against 5 a second (`sizeRate`), so it isn't shrunk to chase 15. On the
-  CPU the fine pass runs at 640 px from the start (the app's LOW_SIDE) on frames decoded at 960 px
-  (the re-check's crops see those); on the GPU at 1280 px, stepping down as normal detection does
-  when RetinaFace is slow (then reduced, with its notice).
-- What was really detected: judged against 5 a second (`needRate(fps, false, 5, true)`: 80% of it,
-  at most of the frames), so a device that keeps up never shows the reduced notice.
-- Never silent: its warning under the choice ("Fast detection checks fewer frames, so it's
-  quicker. It may briefly miss small or distant faces, or faces at the edge of the frame. Watch the
-  result before you share it."), on the check and "no faces" screens and in the editor for as long
-  as the video is open (a pill over the video on a phone); the video is flagged like low confidence
-  (`isLowConfidence`), so a batch flags it and "blur and save straight" stops at the check screen.
-  The stats panel shows the mode.
+- **The YuNet stream:** YuNet on every n-th frame at the frame's full size (the frames are decoded
+  at 1280 px, the app's `maxSide`), 15 a second or every frame of a slower video (n =
+  `max(1, round(fps / 15))`), score threshold 0.3. Its scores are mapped onto the tracker's scale
+  (0.3 becomes the tracker's cut 0.4, 1 stays 1: `hybridScore`), with no crop re-check.
+- **The fused pass:** RetinaFace + YuNet (at 640 px, as before) at 2.5 a second, with the
+  re-check of uncertain faces. Its frames also get a stream run, and on such a frame the two lists
+  merge by the fusion's NMS at 0.4 (`mergeStreams`: the higher score wins, the fused pass's
+  re-check is kept).
+- The same tracker as normal detection, fed exactly as normal detection feeds it.
 
-`web/tests/fusion.cjs` checks on simulated devices (fast and slow GPUs and CPUs) and clips (8 to
-120 fps, exact and millisecond times) that the rate stays at 5, the frames detected are 5 a second
-(every frame of a slower clip), never measured short, with gaps of at most 0.2 s and a frame, and
-that normal detection's pace is unchanged. `web/tests/fast.cjs` measures it in the browser.
+The values are in `shared/detect/detect.json` (`HYBRID_YUNET_RATE` 15, `HYBRID_FUSED_RATE` 2.5,
+`HYBRID_YUNET_THRESHOLD` 0.3), shared with the app; `FAST_RATE` (5) is what the fused pass goes
+back to if the stream is lost. The pure parts are `web/src/lib/hybrid.ts` and `fusion.ts`.
+
+Why full size: YuNet at 640 px gave 44.5% recall in the benchmark and lost most small faces; at
+full size it gave 80% alone and 88.1% in the hybrid.
+
+### YuNet at full size in the browser
+
+The web YuNet file declares a fixed 640 x 640 input, but the graph is shape-agnostic (its
+Reshape nodes take -1 and its Resize nodes scale by 2; OpenCV's `FaceDetectorYN` relies on that
+with `setInputSize`). `web/scripts/yunet_dynamic.py` makes `yunet_full.onnx` from the app's own
+file at build time (`copy-assets.mjs`): the same weights and nodes, with the input's height and
+width (and the outputs' anchor counts) left open. The OpenCV Zoo has no dynamic YuNet of its
+own: its `face_detection_yunet_2023mar.onnx` is byte-identical to the app's (SHA-256
+`8f2383e4...2fa4`, reachable on github.com's media URLs), so there is nothing to pin or
+download. `YunetFull` (`web/src/lib/yunet.ts`) draws the frame as it is in the top left corner
+of an input padded to a multiple of 32 with black, as `FaceDetectorYN` pads, and decodes with the
+padded grid (`decodeYunet`).
+
+The two options were measured against OpenCV's `FaceDetectorYN` at the frame's size (threshold
+0.3, NMS 0.3) on frames from classroom, classroom60, stress_cuts, walk, headpose and
+portrait_rot90 (24 frames each, at most 1280 px on the long side; a match is IoU above 0.5):
+
+| Method | OpenCV's faces found | Faces it returned that OpenCV has |
+|---|---|---|
+| Dynamic-input model (chosen) | 327 / 327 | 327 / 327 |
+| Overlapping 640 x 640 tiles (step 448), merged by NMS | 326 / 327 | 326 / 347 |
+| 640 px (what Fast ran before) | 323 / 327 | 323 / 337 |
+
+The dynamic model gives the same faces as OpenCV; tiles add boxes cut by the tile borders and
+cost about four runs of the model for one 1280 x 720 frame.
+
+### The pace, and never silent
+
+- A stream rate is a whole number of frames: the stride for at most `rate` a second is
+  `ceil(fps / rate)`, the target's is `max(1, round(fps / 15))`. The stream is `reduced` when its
+  stride is larger than the target's (`streamReduced`). Its size never drops below the frame's:
+  no silent fall to 640 px. A device that can't hold it only gets fewer frames, and says so.
+- `StreamPace` steps from the stream's warm measured run times (the median of a window of 6 runs
+  after 3 warm-up runs): capacity = 1000 ms / time (one YuNet worker); under the target's rate for
+  two windows in a row, the stride is `ceil(fps / capacity)` (a busy core for a moment delays the
+  runs but drops no frame: only the stride does); back to the target only with 15% to spare. The
+  measured frame rate moves the target stride along.
+- A YuNet failure (the model can't load, or a run fails: the worker, then the analysis thread's
+  fallback) calls `reduce()` at once. With no YuNet runtime left, the fused pass goes back to
+  5 a second and the video stays reduced.
+- The fused pass is paced as before at 2.5 a second (the rate never goes under it; the frame's
+  size is judged against it). The GPU is judged only from warm measured runs
+  (`leaveGpuForSpeed`), with the same target rate.
+- A test's pin (`?detect=ynrate:5`, on localhost only) that is weaker than the target sets
+  `reduced`; `?detect=stream:0` runs the old Fast (no stream) as the baseline of the browser test.
+- On a CPU-only browser a full-size YuNet run is a few hundred ms of WebAssembly (about 130 ms
+  for 1280 x 720 on one core here), so the stream usually runs under its target there and the
+  video is marked reduced, with the notice. A phone with a GPU doesn't change that: YuNet is on
+  WebAssembly. Test on a real device.
+
+### Numbers behind the decision (the benchmark, simulated speeds)
+
+10 hard crowd clips, 310 faces:
+
+| Mode | Recall | Faces with a gap of 0.5 s or more | of those, 48 px or larger | Stray boxes (box-s/min) | CPU | GPU |
+|---|---|---|---|---|---|---|
+| Normal | 83.9% | 98 | 7 | 48 | 1.0x | 1.0x |
+| Fast before | 75.1% | 148 | 18 | 29 | 2.5x | 2.2x |
+| Hybrid 0.3 | 88.1% | 87 | 8 | 116 | 2.7x | 1.9x |
+
+On ordinary footage (8 clips) both Fast modes reach about 99.5%, and the hybrid adds no stray
+boxes. The extra stray boxes in crowds are a deliberate trade-off: a missed face is a privacy
+failure, a stray blur is cosmetic and the user can fix it in the editor. The speeds are
+simulated; test on a real phone (CPU-only and GPU) before a release.
+
+### The rest
+
+- Which frames: the stream on `streamFrame` (every n-th frame, and every frame the fused pass
+  runs on); the fused pass on DetectGate's schedule at 2.5 a second, without the old gate; every
+  cut's frame gets both.
+- What was really detected (the stats panel's D): the fused pass's, judged against 2.5 a second
+  (`needRate(fps, false, 2.5, true)`). The stream's own runs, faces and stride are in a log line just
+  before the result's (`stream runs N, faces M, stride S of F fps, size WxH`).
+- Never silent: its warning under the choice ("Fast detection misses fewer faces than before, but
+  it may also blur a few things that aren't faces. In a crowd, check the result in the editor
+  before you share it."; a shorter pill over the video on a phone), on the check and "no faces"
+  screens and in the editor for as long as the video is open; the video is flagged like low
+  confidence (`isLowConfidence`), so a batch flags it and "blur and save straight" stops at the
+  check screen. The stats panel shows the mode.
+
+`web/tests/hybrid.cjs` (pure) checks the strides, reduced-when-the-target-is-missed, the stream's
+pace, its scoring, the merge and the tracks (a face only the stream sees is kept; the old Fast
+loses it). `web/tests/fusion.cjs` still checks the old Fast's pace (what the fused pass goes back
+to). `web/tests/fasthybrid.cjs` runs the classroom clip in the browser: YuNet's stream runs (its
+counter is above 0) and the hybrid finds at least as many face tracks as the old Fast;
+`web/tests/fast.cjs` measures the mode's run, notice and flag.
 
 ## Selfie detection
 
