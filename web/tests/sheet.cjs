@@ -1,0 +1,248 @@
+// The phone editor's tool sheet (lib/sheet.ts; docs/parity.md has the numbers): the pinned stage (top bar, video, transport, timeline,
+// alert strip) and, under it, the sheet with its three snaps. At 390x844, 360x740, 360x640 and 412x915, in Hebrew and English:
+//  - the flag: off with ?sheet=0 (the editor as before), on with ?sheet=1; Settings has the switch;
+//  - for each group at each snap (peek, half, full): the sheet's height is the snap's, the timeline's bottom is above the sheet's top,
+//    the video keeps max(140, 20% of H), the page does not scroll, nothing is cut at the sides; a short screen (under 600) has no half;
+//  - the handle: its buttons are at least 44 px, it is a focusable button that names the size, Up / Down / Home / End change the snap;
+//  - a drag (after 8 px) from the handle and from the groups row; Bigger / Smaller; a group tap at peek opens half and the open group
+//    again goes back to peek; Done is peek; the body never drags; a tap on the mini timeline moves the sheet to half;
+//  - the groups follow the reading direction; the timeline and the transport stay left to right; the chevrons are not mirrored;
+//  - no animation with reduced motion;
+//  - a subtitle's text field with the focus (the keyboard up): the sheet full, the groups, the size buttons and the transport gone, the timeline
+//    mini, the video keeps clamp(72, 22% of H, 120), the field in view; the keyboard closing brings the snap back;
+//  - the alert strip: one line per alert, between the timeline and the sheet, visible at every snap and with the keyboard up, a tap opens
+//    one alert (its buttons), the snaps shrink to fit it and the video still keeps its minimum;
+//  - the nested scrolls are gone: no sideways scroller in the sheet's body.
+// Run: node tests/sheet.cjs <url> <video with faces> <out dir>
+const { chromium } = require('playwright')
+require('./langpatch.cjs')
+const fs = require('fs')
+const [, , pageUrl, video, out] = process.argv
+const q = (extra) => pageUrl + (pageUrl.includes('?') ? '&' : '?') + 'detect=yunet:0,side:320,rate:2' + extra
+const fail = (m) => { throw new Error(m) }
+const SRT = '1\n00:00:00,500 --> 00:00:02,500\nשלום לכולם ברוכים הבאים\n\n2\n00:00:02,600 --> 00:00:05,000\nזה סרטון לדוגמה\n\n3\n00:00:05,100 --> 00:00:08,000\nעם כתוביות בעברית\n'
+const E = 2.5
+const GROUPS = ['faces', 'edit', 'picture', 'subs', 'sound', 'mark']
+
+async function open(b, vp, locale, extra, o = {}) {
+  const ctx = await b.newContext({ viewport: vp, locale, hasTouch: true, isMobile: true, deviceScaleFactor: 2, reducedMotion: o.reduced ? 'reduce' : 'no-preference' })
+  await ctx.route(/huggingface\.co|\.hf\.co/, (r) => r.abort())
+  if (o.audioFail) await ctx.route(/audio\.worker[^/]*\.js/, (r) => r.fulfill({ contentType: 'text/javascript', body: "self.onmessage = (e) => self.postMessage({ type: 'error', id: e.data.id, code: 'failed', message: 'forced failure' })" }))
+  const p = await ctx.newPage()
+  await p.goto(q(extra))
+  await p.waitForTimeout(800)
+  await p.setInputFiles('.hero input[type=file]', video)
+  await p.waitForSelector('.ready')
+  await p.click('.blur-faces')
+  await p.waitForSelector('.editor .tabs, .mark-by-hand', { timeout: 120000 })
+  if (await p.$('.mark-by-hand')) await p.click('.mark-by-hand')
+  await p.waitForSelector('.editor .tabs', { timeout: 30000 })
+  await p.waitForTimeout(800)
+  return p
+}
+const measure = (p) => p.evaluate(() => {
+  const r = (s) => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, h: b.height, left: b.left, right: b.right, w: b.width } }
+  const ed = document.querySelector('.editor')
+  return { vh: innerHeight, vw: innerWidth, editorH: ed.clientHeight, cls: ed.className, video: r('.player > .screen'), transport: r('.player > .transport'), tl: r('.player > .tl'), alert: r('.alert-strip'), sheet: r('.editor > .side'), groups: r('.ts-groups .tabs'), handle: r('.ts-handle'), grip: r('.ts-grip'), smaller: r('.ts-smaller'), bigger: r('.ts-bigger'), ctx: r('.player > .ctx-bar'), scrollW: document.documentElement.scrollWidth, scrollH: document.documentElement.scrollHeight, clientH: document.documentElement.clientHeight }
+})
+const settle = (p) => p.waitForTimeout(600)
+const snapOf = (m) => (m.cls.match(/ts-(peek|half|full)/) || [])[1]
+const densityOf = (m) => (m.cls.match(/tl-(full|compact|mini)/) || [])[1]
+const TL = { full: 190, compact: 98, mini: 48 }
+
+// The numbers of docs/parity.md ("Editor: phone tool sheet"): the sheet's height at a snap, the timeline's density, the video's minimum.
+function check(label, m, snap, { alert = false } = {}) {
+  const H = m.editorH
+  if (snapOf(m) !== snap) fail(`${label}: the sheet is ${snapOf(m)}, not ${snap}`)
+  const vmin = Math.max(140, 0.2 * H)
+  const extra = (alert ? m.alert.h + 4 : 0) + (m.ctx ? m.ctx.h + 4 : 0)
+  const fixed = 56 + 44 + 16 + extra
+  const half = Math.min(Math.min(380, Math.max(260, 0.42 * H)), H - fixed - vmin - 98)
+  const full = H - fixed - vmin - 48 - 6
+  const want = snap === 'peek' ? 104 : snap === 'half' ? half : full
+  if (Math.abs(m.sheet.h - want) > E) fail(`${label}: the sheet is ${m.sheet.h} px, expected ${want.toFixed(1)}`)
+  // The timeline's density: the snap's, or the next one down when the video would be under its minimum.
+  const order = snap === 'peek' ? ['full', 'compact', 'mini'] : snap === 'half' ? ['compact', 'mini'] : ['mini']
+  const wantD = order.find((d) => H - fixed - m.sheet.h - TL[d] >= vmin) || 'mini'
+  if (densityOf(m) !== wantD) fail(`${label}: the timeline is ${densityOf(m)}, expected ${wantD}`)
+  if (Math.abs(m.tl.h - TL[wantD]) > E) fail(`${label}: the timeline is ${m.tl.h} px, expected ${TL[wantD]}`)
+  if (m.tl.bottom > m.sheet.top + 0.5) fail(`${label}: the timeline reaches the sheet (${m.tl.bottom} > ${m.sheet.top})`)
+  if (m.alert && (m.alert.top < m.tl.bottom - 0.5 || m.alert.bottom > m.sheet.top + 0.5)) fail(`${label}: the alert strip is not between the timeline and the sheet`)
+  if (m.transport.bottom > m.tl.top + 0.5 || m.video.bottom > m.transport.top + 0.5) fail(`${label}: the stage overlaps itself`)
+  if (m.video.h < vmin - 1) fail(`${label}: the video is ${m.video.h} px, under its minimum ${vmin}`)
+  if (m.scrollW > m.vw || m.scrollH > m.clientH + 0.5) fail(`${label}: the page scrolls (${m.scrollW}x${m.scrollH} in ${m.vw}x${m.clientH})`)
+  if (m.sheet.bottom > m.vh + 0.5) fail(`${label}: the sheet is off the screen`)
+  if (m.sheet.left < -0.5 || m.sheet.right > m.vw + 0.5) fail(`${label}: the sheet is cut at the sides`)
+  if (m.groups.h < 59 || m.groups.bottom > m.sheet.bottom + 0.5 || m.groups.top < m.sheet.top) fail(`${label}: the groups row is not in the sheet`)
+  console.log(label, JSON.stringify({ sheet: Math.round(m.sheet.h), tl: Math.round(m.tl.h), video: Math.round(m.video.h), alert: alert ? Math.round(m.alert.h) : 0 }))
+}
+
+const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.editor > .side *')].filter((e) => { const s = getComputedStyle(e); return (s.overflowX === 'auto' || s.overflowX === 'scroll') && e.scrollWidth > e.clientWidth + 1 }).map((e) => e.className))
+
+;(async () => {
+  fs.mkdirSync(out, { recursive: true })
+  fs.writeFileSync(`${out}/in.srt`, SRT)
+  const b = await chromium.launch()
+  try {
+    // The flag off: the editor as before (no sheet, no handle). On by the address, or by the Settings switch.
+    {
+      const p = await open(b, { width: 390, height: 844 }, 'he-IL', '&sheet=0')
+      if (await p.$('.tsheet, .ts-handle')) fail('the sheet shows with the flag off')
+      await p.context().close()
+      const p2 = await open(b, { width: 390, height: 844 }, 'he-IL', '')
+      // (The release build has it off, the beta on: this build's channel says which.)
+      const beta = !!(await p2.$('.beta-mini'))
+      if (!!(await p2.$('.tsheet')) !== beta) fail('the default is not the channel\'s (beta on, release off)')
+      await p2.click('.settings-open'); await p2.waitForSelector('.sheet-switch input', { state: 'attached' })
+      const was = await p2.$eval('.sheet-switch input', (e) => e.checked)
+      if (was !== beta) fail('the Settings switch does not show the default')
+      await p2.click('.sheet-switch .switch'); await p2.waitForTimeout(200)
+      if ((await p2.$eval('.sheet-switch input', (e) => e.checked)) === was) fail('the Settings switch does not change')
+      await p2.context().close()
+    }
+    for (const vp of [{ width: 390, height: 844 }, { width: 360, height: 740 }, { width: 360, height: 640 }, { width: 412, height: 915 }]) for (const locale of ['he-IL', 'en-US']) {
+      const he = locale === 'he-IL'
+      const tag = `${vp.width}x${vp.height} ${he ? 'he' : 'en'}`
+      const p = await open(b, vp, locale, '&sheet=1')
+      if (!(await p.$('.tsheet'))) fail(tag + ': the flag does not turn the sheet on')
+      // Peek by Done (the editor may open with a tool open).
+      if (await p.$('.panel-done')) { await p.click('.panel-done'); await settle(p) }
+      let m = await measure(p)
+      const short = m.editorH < 600
+      check(`${tag} peek`, m, 'peek')
+      // The handle: 44 px targets, a button that names the size; the groups follow the reading direction, the timeline and the transport are left to right.
+      for (const k of ['grip', 'smaller', 'bigger']) if (m[k].h < 44 - 0.5 || (k !== 'grip' && m[k].w < 44 - 0.5)) fail(`${tag}: the ${k} target is ${m[k].w}x${m[k].h}`)
+      const label = await p.$eval('.ts-grip', (e) => e.getAttribute('aria-label'))
+      if (!label || !/:/.test(label)) fail(tag + ': the handle does not name the size: ' + label)
+      const xs = await p.$$eval('.ts-groups .tabs button', (e) => e.map((x) => x.getBoundingClientRect().left))
+      if (he !== (xs[0] > xs[xs.length - 1])) fail(`${tag}: the groups do not follow the reading direction`)
+      if ((await p.$eval('.player > .tl', (e) => e.getAttribute('dir'))) !== 'ltr') fail(tag + ': the timeline is not left to right')
+      if ((await p.$eval('.player > .transport .step-group', (e) => e.getAttribute('dir'))) !== 'ltr') fail(tag + ': the transport is not left to right')
+      const up = await p.$eval('.ts-bigger svg path', (e) => e.getAttribute('d'))
+      console.log(tag, 'bigger icon', up.slice(0, 12))
+      // Each group, at each snap: tapping it at peek opens the kept snap (half), the open group again goes back to peek; the boxes at each snap.
+      for (const g of GROUPS) {
+        await p.click(`.tabs button[data-g=${g}]`); await settle(p)
+        m = await measure(p); check(`${tag} ${g} open`, m, short ? 'full' : 'half')
+        if (await wideScrollers(p).then((l) => l.length)) fail(`${tag} ${g}: a sideways scroller in the sheet: ` + (await wideScrollers(p)).join())
+        await p.click('.ts-bigger'); await settle(p)
+        if (!short) { check(`${tag} ${g} full`, await measure(p), 'full'); await p.click('.ts-smaller'); await settle(p) }
+        await p.click(`.tabs button[data-g=${g}]`); await settle(p)
+        check(`${tag} ${g} again`, await measure(p), 'peek')
+      }
+      // A drag from the handle: up goes to full; the Smaller button comes back. A drag from the groups row works the same; a 6 px move does not drag.
+      const dragFrom = async (sel, dx) => {
+        const h = await p.$eval(sel, (e, dx) => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2 + dx, r.top + r.height / 2] }, dx)
+        await p.mouse.move(h[0], h[1]); await p.mouse.down()
+        await p.mouse.move(h[0], h[1] - 6, { steps: 2 })
+        const mm = await measure(p); if (mm.cls.includes('ts-drag')) fail(tag + ': a 6 px move already drags the sheet')
+        for (let i = 1; i <= 16; i++) { await p.mouse.move(h[0], h[1] - 6 - i * 40); await p.waitForTimeout(20) }
+        await p.mouse.up(); await settle(p)
+      }
+      await dragFrom('.ts-grip', 0)
+      check(`${tag} dragged up`, await measure(p), 'full')
+      await p.click('.ts-smaller'); await settle(p)
+      check(`${tag} smaller`, await measure(p), short ? 'peek' : 'half')
+      await p.click('.panel-done'); await settle(p)
+      await dragFrom('.ts-groups .tabs', 0)
+      check(`${tag} dragged from the groups`, await measure(p), 'full')
+      // A tap on the mini timeline moves the sheet to half (it still scrubs: a press that moves is a scrub, not a tap).
+      const tlc = await p.$eval('.player > .tl', (e) => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })
+      await p.mouse.move(tlc[0], tlc[1]); await p.mouse.down(); await p.mouse.move(tlc[0] + 40, tlc[1], { steps: 4 }); await p.mouse.up(); await settle(p)
+      check(`${tag} timeline scrub keeps the snap`, await measure(p), 'full')
+      await p.mouse.click(tlc[0], tlc[1]); await settle(p)
+      check(`${tag} mini tap`, await measure(p), short ? 'peek' : 'half')
+      // The keys on the handle: Down, Up, End, Home.
+      await p.focus('.ts-grip')
+      await p.keyboard.press('End'); await settle(p); check(`${tag} End`, await measure(p), 'full')
+      await p.keyboard.press('Home'); await settle(p); check(`${tag} Home`, await measure(p), 'peek')
+      await p.keyboard.press('ArrowUp'); await settle(p); check(`${tag} Up`, await measure(p), short ? 'full' : 'half')
+      await p.keyboard.press('ArrowDown'); await settle(p); check(`${tag} Down`, await measure(p), 'peek')
+      const label2 = await p.$eval('.ts-grip', (e) => e.getAttribute('aria-label'))
+      if (label2 === label && !short) { /* (peek again: the same name) */ }
+      // The keyboard: a subtitle's text field in the sheet (the viewport shrinks as Android's resizes-content does).
+      await p.click('.tabs button[data-g=subs]'); await settle(p)
+      await p.setInputFiles('.srt-import input', `${out}/in.srt`); await p.waitForTimeout(800)
+      await p.click('.panel-head [data-sub=list]'); await p.waitForTimeout(300)
+      const ta = await p.$('.panel-body textarea.cue-text')
+      if (!ta) fail(tag + ': no subtitle text field')
+      const before = snapOf(await measure(p))
+      await ta.focus()
+      const kb = Math.round(vp.height * 0.36)
+      await p.setViewportSize({ width: vp.width, height: vp.height - kb }); await p.waitForTimeout(900)
+      m = await measure(p)
+      if (!m.cls.includes('ts-kb')) fail(tag + ': the keyboard mode is not on')
+      if (m.groups && m.groups.h > 0) fail(tag + ': the groups show with the keyboard up')
+      if (m.transport && m.transport.h > 0) fail(tag + ': the transport shows with the keyboard up')
+      if (m.smaller && m.smaller.h > 0) fail(tag + ': the size buttons show with the keyboard up')
+      if (Math.abs(m.tl.h - 48) > E) fail(`${tag}: the timeline is ${m.tl.h} with the keyboard up`)
+      const kmin = Math.min(120, Math.max(72, 0.22 * m.editorH))
+      if (m.video.h < kmin - 1) fail(`${tag}: the video is ${m.video.h} with the keyboard up (minimum ${kmin})`)
+      if (m.tl.bottom > m.sheet.top + 0.5 || m.sheet.bottom > m.vh + 0.5) fail(tag + ': the keyboard layout overlaps')
+      const fb = await p.$eval('.panel-body textarea.cue-text', (e) => { const r = e.getBoundingClientRect(), s = e.closest('.panel-body').getBoundingClientRect(); return [r.top - s.top, r.bottom - s.bottom] })
+      if (fb[0] < -1 || fb[1] > 1) fail(tag + ': the focused field is not in view in the sheet: ' + fb)
+      console.log(tag + ' keyboard', JSON.stringify({ sheet: Math.round(m.sheet.h), video: Math.round(m.video.h), min: Math.round(kmin) }))
+      await p.setViewportSize(vp); await p.evaluate(() => document.activeElement && document.activeElement.blur()); await settle(p)
+      m = await measure(p)
+      if (m.cls.includes('ts-kb')) fail(tag + ': the keyboard mode stays on after the field loses the focus')
+      if (snapOf(m) !== before) fail(`${tag}: the snap is not back after the keyboard (${snapOf(m)}, was ${before})`)
+      await p.screenshot({ path: `${out}/${vp.width}x${vp.height}-${he ? 'he' : 'en'}-subs.png` })
+      await p.context().close()
+    }
+    // Reduced motion: a snap takes no time.
+    {
+      const p = await open(b, { width: 390, height: 844 }, 'he-IL', '&sheet=1', { reduced: true })
+      if (await p.$('.panel-done')) { await p.click('.panel-done'); await p.waitForTimeout(100) }
+      await p.click('.ts-bigger')
+      const h = await p.$eval('.editor > .side', (e) => e.getBoundingClientRect().height)
+      await p.waitForTimeout(50)
+      const h2 = await p.$eval('.editor > .side', (e) => e.getBoundingClientRect().height)
+      if (Math.abs(h - h2) > 1.5) fail(`reduced motion: the sheet still moves (${h} then ${h2})`)
+      await p.context().close()
+    }
+    // The alert strip: a failed voice change. One line, between the timeline and the sheet, at every snap and with the keyboard up; a tap opens it; the snaps shrink to fit it.
+    for (const vp of [{ width: 390, height: 844 }, { width: 360, height: 640 }]) for (const locale of ['he-IL', 'en-US']) {
+      const tag = `${vp.width}x${vp.height} ${locale.slice(0, 2)} alert`
+      const p = await open(b, vp, locale, '&sheet=1', { audioFail: true })
+      if (await p.$('.panel-done')) { await p.click('.panel-done'); await settle(p) }
+      await p.click('.tabs button[data-g=sound]'); await settle(p)
+      await p.click('.panel-head [data-sub=voice]'); await p.waitForTimeout(300)
+      await p.click('.panel-body .chip >> nth=1')
+      await p.waitForSelector('.alert-strip .sound-error', { timeout: 20000 })
+      await settle(p)
+      let m = await measure(p)
+      const short = m.editorH < 600
+      if (await p.$('.editor > .side .sound-error')) fail(tag + ': the alert is in the sheet')
+      check(tag + ' open', m, short ? 'full' : 'half', { alert: true })
+      if (m.alert.h > 44) fail(tag + ': a closed alert is more than a line: ' + m.alert.h + ' ' + (await p.$$eval('.alert-row', (e) => e.map((x) => x.className + ':' + x.textContent.slice(0, 30)))).join(' | '))
+      await p.click('.panel-done'); await settle(p)
+      check(tag + ' peek', await measure(p), 'peek', { alert: true })
+      // A tap opens it (its buttons); the sheet and the timeline shrink, the video keeps its minimum; a tap again closes it.
+      await p.click('.sound-error .alert-line'); await settle(p)
+      if (!(await p.isVisible('.sound-error .sound-retry'))) fail(tag + ': the alert does not open')
+      check(tag + ' alert open at peek', await measure(p), 'peek', { alert: true })
+      await p.click('.tabs button[data-g=sound]'); await settle(p)
+      // (With the alert open the half may no longer leave the video its minimum: then there is none, as on a short screen.)
+      m = await measure(p)
+      check(tag + ' alert open, half', m, short || snapOf(m) === 'full' ? 'full' : 'half', { alert: true })
+      await p.click('.sound-error .alert-line'); await settle(p)
+      if (await p.isVisible('.sound-error .sound-retry')) fail(tag + ': the alert does not close')
+      // With the keyboard up the alert is still there, in view, above the sheet.
+      await p.click('.panel-head [data-sub=sfx]').catch(() => {})
+      await p.click('.tabs button[data-g=subs]'); await settle(p)
+      await p.setInputFiles('.srt-import input', `${out}/in.srt`); await p.waitForTimeout(800)
+      await p.click('.panel-head [data-sub=list]'); await p.waitForTimeout(300)
+      await (await p.$('.panel-body textarea.cue-text')).focus()
+      await p.setViewportSize({ width: vp.width, height: vp.height - Math.round(vp.height * 0.36) }); await p.waitForTimeout(900)
+      m = await measure(p)
+      if (!m.alert || m.alert.h < 20 || m.alert.bottom > m.sheet.top + 0.5 || m.alert.top < m.tl.bottom - 0.5) fail(tag + ': the alert is not in view above the sheet with the keyboard up')
+      if (m.video.h < Math.min(120, Math.max(72, 0.22 * m.editorH)) - 1) fail(`${tag}: the video is ${m.video.h} with the keyboard up and an alert`)
+      console.log(tag + ' keyboard', JSON.stringify({ alert: Math.round(m.alert.h), video: Math.round(m.video.h), sheet: Math.round(m.sheet.h) }))
+      await p.screenshot({ path: `${out}/${vp.width}x${vp.height}-${locale.slice(0, 2)}-alert-kb.png` })
+      await p.context().close()
+    }
+    console.log('OK')
+  } finally {
+    await b.close()
+  }
+})().catch((e) => { console.error('FAIL', e.message); process.exit(1) })

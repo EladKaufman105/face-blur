@@ -12,6 +12,10 @@ set -euo pipefail
 cd "$(dirname "$0")/../web"
 # ?coi=0: the service worker doesn't isolate the page (no reload on the first visit): the same pages as before it was added. coi.cjs and the subs job test the isolated page.
 U="http://localhost:4173/?backend=wasm&coi=0"
+# The phone editor's tool sheet: off on this (the release) channel by default, so every test below runs the old phone editor unless it says
+# otherwise. U0 pins the old one (the tests of its geometry); U1 turns the tool sheet on (the flows that must work in both). sheet.cjs tests the sheet.
+U0="$U&sheet=0"
+U1="$U&sheet=1"
 S=/tmp/samples
 R=/tmp/web-results
 FULL="${FULL:-0}"
@@ -95,7 +99,7 @@ case "${1:?shard}" in
     ;;
   2) # about 240 s (189 + fasthybrid.cjs ~50)
     # The editor's panels on a phone (390 px), as the app's, part 1: each group one compact panel of a bounded height with its tools as chips, the video in view, nothing sideways, no empty "more options" (he and en, four phone sizes); no detection; jobs that outlive a group switch.
-    t panels.cjs "$U" $S/speech_two.mp4 $R/panels1 $S/classroom.mp4 1   # ~65
+    t panels.cjs "$U0" $S/speech_two.mp4 $R/panels1 $S/classroom.mp4 1   # ~65
     # Detection that ran lighter than the app's is never silent: the notice in the editor, on a phone, on the "no faces" screen (he and en), none after a full run; "blur and save straight" stopping at the check screen.
     t reduced.cjs "$U" $S/walk.mp4 $R/reduced   # 63
     # Fast detection, the hybrid, on the crowded classroom clip: YuNet's stream really runs (its counter is above 0) and the hybrid finds at least as many face tracks as the old Fast (the fused pass alone) on the same clip; a stream pinned under its target says reduced.
@@ -115,13 +119,13 @@ case "${1:?shard}" in
     ;;
   3) # about 198 s
     # The editor's panels on a phone, part 2: many face tracks and a failed sound step on the smallest phone; the phone's states at four sizes and on short screens (he and en); a wide screen's "more options".
-    t panels.cjs "$U" $S/speech_two.mp4 $R/panels2 $S/classroom.mp4 2   # ~63
+    t panels.cjs "$U0" $S/speech_two.mp4 $R/panels2 $S/classroom.mp4 2   # ~63
     # A deep voice on a clip with speech.
     (export VOICE=1; t e2e.cjs "$U" $S/speech_two.mp4 $R/voice)   # 58
     # The editor as the app's, part two: effect cards that play (still with less motion), font cards each in its font, a group's tool chips on one row (360-412 px, he and en), the tablet layouts (upright under 840 px: one column; the rail of groups and the panel beside the video).
     t parity.cjs "$U" $S/speech_two.mp4 $R/parity ../app/src/main/assets/fonts/heebo.ttf   # 54
     # Subtitles on a phone (390 px): the one button on the first screen, the looks as drawn cards, one tap applies one, a subtitle edited where it is, 44 px targets. No model.
-    t subsmobile.cjs "$U" $S/speech_two.mp4 $R/subsmobile   # 10
+    t subsmobile.cjs "$U0" $S/speech_two.mp4 $R/subsmobile   # 10
     # Where it was filmed and on what phone don't go out with the export.
     t privacy.cjs "$U" $S/speech_two.mp4 $R/privacy   # 13
     ;;
@@ -153,6 +157,8 @@ case "${1:?shard}" in
     # Face detection on the CPU path, the editor, the export: desktop and a phone.
     t e2e.cjs "$U" $S/walk.mp4 $R/desktop   # 28
     t e2e.cjs "$U" $S/walk.mp4 $R/phone phone   # 28
+    # The same flow with the tool sheet on (its Done is a panel close too).
+    t e2e.cjs "$U1" $S/walk.mp4 $R/phonesheet phone   # 28
     if [ "$FULL" = 1 ]; then
       # Editing on a phone.
       t edit.cjs "$U" $S/speech_two.mp4 $R/editp phone   # 18
@@ -184,6 +190,7 @@ case "${1:?shard}" in
     # Subtitles on the timeline, as the app's: a tap selects, the bar's Start / End here, split, merge, delete and text, the edges dragged, all undone; bleeps follow their words. Desktop and a phone.
     t cues.cjs "$U" $S/speech_two.mp4 $R/cues   # 13
     t cues.cjs "$U" $S/speech_two.mp4 $R/cuesp phone   # 13
+    t cues.cjs "$U1" $S/speech_two.mp4 $R/cuespsheet phone   # 13
     # A template's translation (no model, a stubbed translator): the editor's switch and the video's four choices, the switch on the ready screen, translated in "save straight away" and in the editor it opens; a browser with none: a note, the subtitles kept.
     t tpltranslate.cjs "$U" $S/speech_two.mp4 $R/tpltranslate   # 22
     ;;
@@ -203,6 +210,8 @@ case "${1:?shard}" in
   8) # about 150 s
     # Run detection again: the sheet, the question (Add / Replace, Remember my choice), Add and Replace each one undo step, no question once remembered, Settings > Remembered choices (Clear, Clear all, the empty state, in English), Stop leaving the blurs as they were, a Fast run's notice kept by Add.
     t rerun.cjs "$U" $S/walk.mp4 $R/rerun   # ~150
+    # The phone editor's tool sheet (the flag on): the pinned stage and the three snaps at 390x844, 360x740, 360x640 and 412x915, in he and en; the box checks, the handle, a drag, the alert strip and the keyboard.
+    t sheet.cjs "$U" $S/speech_two.mp4 $R/sheet   # ~120 (measured locally)
     ;;
   subs) # Whisper's model downloads from Hugging Face: its own job, only when subtitle code changes. The small one (whisper-base, 77 MB on the CPU) is forced: the phone path, and quick. The page is isolated here (threads), as on the site.
     t subs.cjs "http://localhost:4173/?backend=wasm&subsmodel=base" $S/speech_en.mp4 $R/subs   # 60

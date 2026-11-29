@@ -60,9 +60,37 @@ Rows marked **privacy** must be closed first.
 | Keyboard shortcuts | none | Space, J/K/L, arrows, Ctrl+Z, Delete, Esc (`Editor.tsx:1385`) | exception | Platform: keyboard |
 | Timeline lanes | Filmstrip, subtitles, sounds, blur, cuts, bleep marks | Filmstrip, subtitles, sounds, faces, cuts; bleep marks not seen (unverified) | differs | |
 | Subtitle clips on timeline | Tap selects, drag edges to retime (`EditorScreen.kt:1353`) | Tap selects, handles retime, one undo step (`W/ui/Timeline.tsx`, `web/tests/cues.cjs`) | same | Web clamps to the neighbours; the app lets them overlap |
-| Group bar | 6 groups with "on" dot | 6 groups | same | |
+| Group bar | 6 groups with "on" dot; inside the timeline's area, so it goes away while a panel is open (`A/ui/EditorScreen.kt`, `timelineArea`; "Done" first to switch group) | 6 groups with "on" dot, always on screen (`W/ui/Editor.tsx`, `W/styles.css`) | differs | Found by the layout handover: this row said `same`. The tool sheet demo (below) makes both the same: the groups are the sheet's header and never go away |
 | Per-face list | Tiles with a picture of each face, tap to turn its blur off or on, All / None, one undo step each (`A/ui/FacesList.kt`, in the privacy panel `A/ui/EditorScreen.kt:611`) | Thumbnails, tap to turn on/off, All / None (`W/ui/Editor.tsx`, Faces tab) | same | |
 | Find faces after entering via a tool | "Find faces" in the privacy panel of a session opened without detection; the edits stay (`A/ui/FacesList.kt:58`, `A/edit/EditorController.kt:1091`) | "Find faces" in Faces tab (`W/ui/Editor.tsx`) | same | |
+
+## Editor: phone tool sheet (option A: a pinned stage and a tool sheet)
+
+A phone's editor is a pinned stage (top bar, video, transport, timeline, the alert strip) over a tool sheet that changes size; nothing overlaps. The tablet and the desktop are unchanged (the same panel pages). The flag: ONIT Beta and the beta web app have it on, the release off; Settings has a switch on both platforms (it takes effect when an editor is next opened). With it off, today's phone editor is kept as it was.
+
+| Item | App | Web | Status | Notes |
+|---|---|---|---|---|
+| Editor: phone tool sheet (snaps, gestures, keyboard) | `A/ui/EditorSheet.kt` (`PhoneSheetLayout`, `SheetLayout`, `SheetFlag`), wired into the phone branch of `A/ui/EditorScreen.kt`; the Settings switch is in `A/ui/SettingsPanels.kt` (`AppSettingsSheet`); tests: `EditorSheetMathTest`, `EditorSheetShotsTest`, `EditorScreenTest.editAndExport` | `W/lib/sheet.ts`, `W/ui/Editor.tsx`, `W/styles.css` (`.editor.tsheet`), the Settings switch in `W/app.tsx`; `?sheet=1` / `?sheet=0` in the address wins for tests; `web/tests/sheet.cjs` | same | See the numbers below. Drag only from the handle row or the groups row, after 8 px, with fling projection; the body only scrolls; the timeline's scrub never moves the sheet; the sheet is scaled while dragging and resized on the snap. The handle is a focusable button naming the size (Up / Down / Home / End; custom actions Expand / Collapse in the app); reduced motion means no animation. A group tap at peek opens the snap kept for the session (half to begin with), a tap on the open group goes to peek, Done goes to peek. A list tool (subtitles list) opens at half at least |
+| Timeline densities | full (today's; the app's is 202 dp, taller with a subtitle or sound lane), compact 98 (ruler, filmstrip, the open tool's lane), mini 48 (filmstrip with thin marks; it scrubs, a tap moves the sheet to half) | The same three (190 / 98 / 48 px: the web's rows are shorter) | differs | The density follows the snap (peek full, half compact, full mini) and gives way to a smaller one when the video would be left under its minimum |
+| Editor: alert strip | `editorAlertItems` (`A/ui/EditorShell.kt`) and `AlertStrip` (`A/ui/EditorSheet.kt`): fast and selfie notices, "add a blur" prompts, notices, undo and progress (each with its Stop / Undo in the line) | `W/ui/AlertStrip.tsx`: the lost bleeps, the mask warning, the sound failure, the people background that blocks the export, the fast / selfie / reduced notices | differs | One line per alert, a tap opens it (one at a time). Between the timeline and the sheet, with its own room (the snaps shrink to fit it), shown at peek, never folded, never scrolled. On the web the fast / selfie / reduced pill moves into the strip when the video is at its keyboard minimum. The app has no lost-bleeps, mask-warning or sound-failure alert yet (the app's export has no such check), and its people-background block is on the export sheet |
+| Keyboard | `WindowInsets.ime` (the root already pads with `safeDrawing`: no second padding), `adjustResize` | `--kb` from `visualViewport`, and `interactive-widget=resizes-content` in the viewport meta | same | A text field with the focus: the sheet full, the groups, the size buttons and the transport hidden, the timeline mini, the video keeps its keyboard minimum, the field scrolled into view; all of it comes back when the keyboard closes |
+| Export sheet's warning and button | Pinned under the scrolling options (`A/ui/SettingsPanels.kt`, `ExportSheet`; `ExportSheetFitTest`) | Already so: the sheet's options scroll, the warning and the button are rows under them (`W/ui/ExportSheet.tsx`, `.sheet` in `W/styles.css`) | same | Visible without scrolling at 360 x 640 |
+| RTL | The groups and tabs follow the reading direction; the timeline and the transport stay left to right; the vertical gestures and the up / down chevrons are not mirrored | The same | same | No horizontal tab swipes |
+| Sideways scrollers | Only the timeline and the Ready carousel scroll sideways: the subtitle style tabs, the sound categories and the watermark fonts wrap | The same (the subtitle list, the sound effects, the chips, the faces and the swatches have no scroller of their own) | same | The panel tabs row and the context bar still scroll sideways in the app (TODO) |
+| Not in this change | The selected clip's bar in the header, the subtitle editor as a sheet page (the app still has its dialog, the web its modal sheet), the Speakers tab, Bleep words under Sound | Same | same | TODOs in `EditorScreen.kt` and `Editor.tsx` |
+
+The numbers (`H` is the editor's height between the system bars, with the keyboard already out of it; `X` is the room the alert strip and the selected clip's bar take). The app has no gap between the stage's rows, the web has 4 px.
+
+| | App (dp) | Web (px) |
+|---|---|---|
+| Top bar / transport | 56 / 48 | 56 / 44 |
+| Handle row / groups row | 44 / 60 | 44 / 60 |
+| Peek | 104 (handle row + groups) | 104 |
+| Half | `clamp(0.42 H, 260, 380)`, capped so the video keeps its minimum with the compact timeline; none under H = 600 | the same |
+| Full | `H - top - transport - X - videoMin - 48 - 6` | the same, minus the 4 gaps of 4 |
+| Video minimum | `max(140, 0.2 H)` | the same |
+| Video minimum, keyboard up | `clamp(0.22 H, 72, 120)` | the same |
+| Timeline full / compact / mini | 202 (with lanes 230 to 253) / 98 / 48 | 190 / 98 / 48 |
 
 ## Editor: tools by group
 

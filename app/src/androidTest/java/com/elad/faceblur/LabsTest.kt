@@ -62,6 +62,10 @@ class LabsTest {
     fun seedModels() = com.elad.faceblur.models.ModelSeed.install()
 
 
+    /** The tests that run the new phone editor turn its flag on (off in a non-beta build by default): back off for the others. */
+    @org.junit.After
+    fun sheetFlagOff() = com.elad.faceblur.ui.SheetFlag.set(InstrumentationRegistry.getInstrumentation().targetContext, false)
+
     @get:Rule
     val rule = createComposeRule()
 
@@ -138,6 +142,8 @@ class LabsTest {
         note("stabilizer: ${if (s == null) "none" else "zoom %.3f, max shift %.3f".format(s.zoom, s.shiftX.maxOf { abs(it) })}")
         val session = EditSession(info, settings, analysis, 0)
         val ctrl = EditorController(session, CoroutineScope(SupervisorJob() + Dispatchers.Main), ctx.applicationContext)
+        // The new phone editor (the tool sheet): a group opens it, "Done" brings it back to peek.
+        com.elad.faceblur.ui.SheetFlag.set(ctx, true)
         rule.setContent {
             EditorTheme {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -158,6 +164,15 @@ class LabsTest {
         rule.onNodeWithTag(Tags.tab(EditorPanel.STABILIZE)).performClick()
         rule.waitForIdle()
         if (inst.onMain { ctrl.panel } != EditorPanel.STABILIZE) fail("the tab opened ${inst.onMain { ctrl.panel }}")
+        rule.onNodeWithTag("sheet.sheet").assertExists()
+        rule.onNodeWithTag(Tags.PANEL_DONE).performClick()
+        rule.waitForIdle()
+        Thread.sleep(500)
+        if (inst.onMain { ctrl.panel } != null) fail("Done left ${inst.onMain { ctrl.panel }} open")
+        rule.onNodeWithTag(Tags.group("EDIT")).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag(Tags.tab(EditorPanel.STABILIZE)).performClick()
+        rule.waitForIdle()
         rule.runOnIdle { ctrl.chooseStabilize(2); ctrl.stabilizePanel = true }
         Thread.sleep(1500)
         shot("1_stabilized.png")

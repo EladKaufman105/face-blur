@@ -32,6 +32,7 @@ import com.elad.faceblur.pipeline.WatermarkPosition
 import com.elad.faceblur.pipeline.WatermarkLook
 import com.elad.faceblur.pipeline.Watermark
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
@@ -80,6 +81,10 @@ class EditorScreenTest {
     fun seedModels() = com.elad.faceblur.models.ModelSeed.install()
 
 
+    /** The tests that run the new phone editor turn its flag on (off in a non-beta build by default): back off for the others. */
+    @org.junit.After
+    fun sheetFlagOff() = com.elad.faceblur.ui.SheetFlag.set(InstrumentationRegistry.getInstrumentation().targetContext, false)
+
     @get:Rule
     val rule = createComposeRule()
 
@@ -87,6 +92,8 @@ class EditorScreenTest {
     fun editAndExport() {
         val inst = InstrumentationRegistry.getInstrumentation()
         val ctx = inst.targetContext
+        // The new phone editor: the pinned stage and the tool sheet.
+        com.elad.faceblur.ui.SheetFlag.set(ctx, true)
         // Not cleared: the other test in this class writes here too (test order isn't fixed).
         val outDir = File(ctx.getExternalFilesDir(null), "editor").apply { mkdirs() }
         val log = StringBuilder()
@@ -174,6 +181,7 @@ class EditorScreenTest {
         // Selected: its bar floats over the timeline; the groups stay.
         rule.onNodeWithTag(Tags.DESELECT).assertExists()
         rule.onNodeWithTag(Tags.group("PRIVACY")).assertExists()
+        sheetBoxes(::note)
 
         // Trim the clip's end by dragging its edge, then undo.
         rule.runOnIdle {
@@ -460,6 +468,38 @@ class EditorScreenTest {
             Thread.sleep(40)
         }
         rule.mainClock.autoAdvance = true
+    }
+
+    /**
+     * The phone sheet's boxes, in every group and at every snap (the Bigger button steps through them): the video keeps its minimum
+     * (max(140 dp, 20% of the height)), the timeline ends where the sheet begins, the groups row is in the sheet, and nothing is wider than the screen.
+     */
+    private fun sheetBoxes(note: (String) -> Unit) {
+        fun box(tag: String) = rule.onNodeWithTag(tag).getBoundsInRoot()
+        for (g in com.elad.faceblur.ui.ToolGroup.entries) {
+            rule.onNodeWithTag(Tags.group(g.name)).performClick()
+            rule.waitForIdle()
+            // Down to the smallest open snap, then up through every one.
+            repeat(3) { runCatching { rule.onNodeWithTag("sheet.smaller").performClick(); rule.waitForIdle() } }
+            repeat(3) {
+                Thread.sleep(500)
+                val root = box("sheet.root")
+                val video = box("sheet.video")
+                val tl = box("sheet.timeline")
+                val sheet = box("sheet.sheet")
+                val groups = box("sheet.groups")
+                note("${g.name}: root=${root.height.value} video=${video.height.value} timeline=${tl.height.value} sheet=${sheet.height.value}")
+                if (tl.bottom.value > sheet.top.value + 1f) fail("${g.name}: the timeline (${tl.bottom}) runs under the sheet (${sheet.top})")
+                if (video.bottom.value > tl.top.value + 1f) fail("${g.name}: the video runs under the timeline")
+                if (groups.top.value < sheet.top.value - 1f || groups.bottom.value > sheet.bottom.value + 1f) fail("${g.name}: the groups row is outside the sheet")
+                if (sheet.width.value > root.width.value + 1f) fail("${g.name}: the sheet is wider than the screen")
+                val open = sheet.height.value > 110f
+                if (open && video.height.value < maxOf(140f, 0.2f * root.height.value) - 1f) fail("${g.name}: the video is only ${video.height.value} dp high")
+                runCatching { rule.onNodeWithTag("sheet.bigger").performClick(); rule.waitForIdle() }
+            }
+            // Done: back to the peek.
+            runCatching { rule.onNodeWithTag(Tags.PANEL_DONE).performClick(); rule.waitForIdle() }
+        }
     }
 
     private fun <T> android.app.Instrumentation.onMain(block: () -> T): T {

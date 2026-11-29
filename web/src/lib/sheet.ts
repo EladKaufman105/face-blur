@@ -1,0 +1,129 @@
+// The phone editor's tool sheet: a pinned stage (top bar, video, transport, timeline, alert strip) and, under it, a tool sheet
+// with three snaps (peek, half, full). The numbers are in one place, and the same as the app's (EditorSheet.kt, docs/parity.md).
+//
+// The flag: the beta has the new editor on, the release has it off; Settings has a switch (stored per channel). For tests and
+// demos `?sheet=1` or `?sheet=0` in the address wins for the page's life (it is not stored).
+
+import { BETA, storageKey } from './channel'
+
+export type SheetSnap = 'peek' | 'half' | 'full'
+export type Density = 'full' | 'compact' | 'mini'
+
+const KEY = storageKey('sheet')
+const QUERY: boolean | null = (() => {
+  try {
+    const q = new URLSearchParams(location.search).get('sheet')
+    return q === '1' ? true : q === '0' ? false : null
+  } catch { return null }
+})()
+
+/** Whether the phone editor is the new one: the address's `?sheet=`, else the Settings switch, else the channel (the beta on, the release off). */
+export function sheetFlag(): boolean {
+  if (QUERY !== null) return QUERY
+  try {
+    const v = localStorage.getItem(KEY)
+    if (v === '1') return true
+    if (v === '0') return false
+  } catch {}
+  return BETA
+}
+
+/** The Settings switch. Takes effect when the editor is next opened. */
+export function setSheetFlag(on: boolean): void {
+  try { localStorage.setItem(KEY, on ? '1' : '0') } catch {}
+}
+
+/** The fixed sizes, in px (dp in the app). */
+export const SHEET = {
+  top: 56,
+  transport: 44,
+  gap: 4,
+  /** The handle row: the grip and the Bigger / Smaller buttons, each a 44 px touch target. */
+  handle: 44,
+  groups: 60,
+  peek: 104,
+  tlFull: 190,
+  tlCompact: 98,
+  tlMini: 48,
+  /** Below this height (after the keyboard) there is no half snap. */
+  shortH: 600,
+  margin: 6,
+  /** The video's smallest height at the full snap, with the keyboard down. */
+  videoMin: (H: number) => Math.max(140, 0.2 * H),
+  /** With the keyboard up: clamp(72, 22% of what is left, 120). */
+  videoKb: (H: number) => Math.min(120, Math.max(72, 0.22 * H)),
+}
+
+export const TL_H: Record<Density, number> = { full: SHEET.tlFull, compact: SHEET.tlCompact, mini: SHEET.tlMini }
+
+export interface SheetLayout {
+  /** The sheet's height at each snap (half is null on a short screen, or where it would be the same as peek or full). */
+  peek: number
+  half: number | null
+  full: number
+  videoMin: number
+  /** The room the stage's fixed parts take: the top bar, the transport, the alert strip and the gaps between them. */
+  fixed: number
+}
+
+/**
+ * H: the editor's height (between the system bars, the keyboard already out of it). extra: the room the stage's other parts take, with
+ * their gaps: the alert strip (0 with none) and a selected blur's bar. They take their own room, and the snaps shrink to fit them.
+ */
+export function sheetLayout(H: number, extra: number): SheetLayout {
+  // The top bar, the video, the transport, the timeline and the sheet: four gaps.
+  const fixed = SHEET.top + SHEET.transport + SHEET.gap * 4 + extra
+  const vmin = SHEET.videoMin(H)
+  const peek = SHEET.peek
+  const full = Math.max(peek, Math.round(H - fixed - vmin - SHEET.tlMini - SHEET.margin))
+  const wanted = Math.min(380, Math.max(260, 0.42 * H))
+  const room = H - fixed - vmin - SHEET.tlCompact
+  const half = H < SHEET.shortH ? null : Math.round(Math.min(wanted, room))
+  return { peek, half: half !== null && half > peek + 24 && half < full - 24 ? half : null, full, videoMin: vmin, fixed }
+}
+
+/** With the keyboard up: the sheet is full, the groups and the transport are gone, the timeline is mini, the video keeps its keyboard minimum. */
+export function keyboardLayout(H: number, extra: number): { sheet: number; videoMin: number } {
+  // The top bar, the video, the timeline and the sheet: three gaps.
+  const vmin = SHEET.videoKb(H)
+  return { sheet: Math.max(120, Math.round(H - SHEET.top - vmin - SHEET.tlMini - extra - SHEET.gap * 3)), videoMin: vmin }
+}
+
+export const snapHeight = (l: SheetLayout, s: SheetSnap): number => (s === 'peek' ? l.peek : s === 'half' ? l.half ?? l.full : l.full)
+
+/** The snaps there are, from the smallest. */
+export const snapsOf = (l: SheetLayout): SheetSnap[] => (l.half === null ? ['peek', 'full'] : ['peek', 'half', 'full'])
+
+/** The snap nearest a height (a drag's end, projected by the fling). */
+export function nearest(l: SheetLayout, h: number): SheetSnap {
+  let best: SheetSnap = 'peek'
+  let d = Infinity
+  for (const s of snapsOf(l)) {
+    const e = Math.abs(snapHeight(l, s) - h)
+    if (e < d) { d = e; best = s }
+  }
+  return best
+}
+
+/**
+ * The timeline's density at a snap: peek the full one, half the compact one, full the mini one. When the video would be left
+ * under its minimum (an alert strip with several lines, a short screen) the timeline gives way to the next one down.
+ */
+export function densityFor(l: SheetLayout, H: number, sheetH: number, snap: SheetSnap): Density {
+  const order: Density[] = snap === 'peek' ? ['full', 'compact', 'mini'] : snap === 'half' ? ['compact', 'mini'] : ['mini']
+  for (const d of order) if (H - l.fixed - sheetH - TL_H[d] >= l.videoMin) return d
+  return 'mini'
+}
+
+/** The snap a tool opens at: the one kept for the session (half to begin with); a short screen has no half. */
+let kept: SheetSnap = 'half'
+export function keptSnap(l: SheetLayout | null): SheetSnap {
+  return kept === 'half' && l && l.half === null ? 'full' : kept
+}
+/** A snap the person chose (a drag, the buttons, the handle) while a tool was open: kept for the session. */
+export function keepSnap(s: SheetSnap): void {
+  if (s !== 'peek') kept = s
+}
+
+/** The snap names, for the handle's label. */
+export const SNAP_NAME: Record<SheetSnap, string> = { peek: 'מכווץ', half: 'חצי', full: 'מלא' }

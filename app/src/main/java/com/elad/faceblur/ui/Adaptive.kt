@@ -117,11 +117,13 @@ fun PanelHeader(title: String, color: Color, onDone: () -> Unit, actions: @Compo
         }
         actions()
         val hide = LocalPanelHide.current
-        if (side && hide != null) {
+        // In the phone's tool sheet "Done" brings the sheet to peek (as on the old phone layout it closed the panel).
+        val inSheet = LocalSheetPanel.current
+        if (side && hide != null && !inSheet) {
             IconButton(onClick = hide, modifier = Modifier.testTag(Tags.PANEL_CLOSE)) { Icon(Icons.Filled.Close, t("סגור את הפאנל")) }
         }
-        if (!side) {
-            TextButton(onClick = onDone, modifier = Modifier.testTag(Tags.PANEL_DONE)) {
+        if (!side || inSheet) {
+            TextButton(onClick = if (inSheet && hide != null) hide else onDone, modifier = Modifier.testTag(Tags.PANEL_DONE)) {
                 Icon(Icons.Filled.Check, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(Space.XS))
                 Text(t("סיום"))

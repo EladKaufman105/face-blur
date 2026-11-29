@@ -16,6 +16,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
@@ -311,13 +312,13 @@ fun ExportSheet(
     noBlur: Boolean = false,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        // The options scroll; the warning and the export button stay in view under them, even on a short screen (360 x 640 dp).
+        Column(Modifier.fillMaxWidth().padding(horizontal = Space.XL).navigationBarsPadding()) {
         Column(
             Modifier
+                .weight(1f, fill = false)
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = Space.XL)
-                .padding(bottom = Space.L)
-                .navigationBarsPadding(),
+                .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(Space.L),
         ) {
             Text(t("הגדרות ייצוא"), style = AppType.Title)
@@ -341,12 +342,15 @@ fun ExportSheet(
                     SubtitleExportOptions(options, onChange, hasTranslation)
                 }
             }
+        }
+        Column(Modifier.fillMaxWidth().padding(top = Space.M, bottom = Space.L), verticalArrangement = Arrangement.spacedBy(Space.S)) {
             if (noBlur && !audioOnly) NoBlurWarning(t("אין טשטוש פעיל: הפנים בסרטון לא יטושטשו."), Modifier.testTag(Tags.NO_BLUR_WARNING))
             // The one place the video leaves the editor: the brand's main button.
             GradientButton(if (audioOnly) t("שמור MP3") else action, onExport, Modifier.fillMaxWidth().testTag(Tags.EXPORT_GO), icon = EditorIcons.ExportIcon)
             if (onSaveTemplate != null) {
                 TextButton(onClick = onSaveTemplate, modifier = Modifier.fillMaxWidth()) { Text(t("שמור כתבנית")) }
             }
+        }
         }
     }
 }
@@ -438,6 +442,24 @@ fun AppSettingsSheet(prefs: AppPrefs, onDismiss: () -> Unit, onTemplates: (() ->
                 Box(Modifier.testTag(Tags.MODELS_SETTINGS)) {
                     ActionRow(AppIcons.Download, t("מודלים"), t("מה במכשיר, הורדה ומחיקה, והורדות בסלולרי"), onClick = onModels)
                 }
+            }
+            // The new phone editor (EditorSheet.kt): on by default in ONIT Beta; takes effect the next time an editor opens.
+            val sheetContext = androidx.compose.ui.platform.LocalContext.current
+            var sheetOn by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(SheetFlag.enabled(sheetContext)) }
+            HorizontalDivider()
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .clickable(role = androidx.compose.ui.semantics.Role.Switch) { sheetOn = !sheetOn; SheetFlag.set(sheetContext, sheetOn) }
+                    .testTag(Tags.SHEET_SWITCH),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(t("עורך חדש לטלפון"), style = MaterialTheme.typography.titleSmall)
+                    Text(t("לוח כלים שמשנה גודל: הסרטון והציר תמיד בתצוגה, בלי חפיפות"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                androidx.compose.material3.Switch(checked = sheetOn, onCheckedChange = null)
             }
             // The models', libraries' and fonts' licences (LicencesUi.kt).
             var licences by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }

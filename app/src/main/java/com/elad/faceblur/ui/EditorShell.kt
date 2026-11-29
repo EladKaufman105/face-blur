@@ -204,7 +204,7 @@ internal fun GroupBar(
 
 /** A group: its icon in its color over its name; a dot when it's changing the video. */
 @Composable
-private fun GroupButton(g: ToolGroup, on: Boolean, current: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+internal fun GroupButton(g: ToolGroup, on: Boolean, current: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val tint = g.tint
     val alpha = if (enabled) 1f else 0.38f
     val pill by animateColorAsState(if (current) tint.copy(alpha = 0.2f) else Color.Transparent, tween(Motion.STATE), label = "group")
@@ -437,6 +437,61 @@ private fun ProgressPill(text: String, progress: Float?, onStop: () -> Unit) {
             TextButton(onClick = onStop) { Text(t("עצור")) }
         }
     }
+}
+
+/**
+ * The phone sheet's alert strip: what [EditorMessages] says, as one line each (a tap opens the whole text; a button that acts, as Stop
+ * or Undo, is in the line). Nothing floats over the video or the timeline with the new editor.
+ */
+@Composable
+internal fun editorAlertItems(ctrl: EditorController): List<AlertItem> {
+    val items = mutableListOf<AlertItem>()
+    fun full(text: String): @Composable () -> Unit = { Text(text, style = MaterialTheme.typography.bodySmall) }
+    if (ctrl.session.settings.fast && !ctrl.session.subtitlesOnly) {
+        items += AlertItem("fast", t("זיהוי מהיר: כדאי לבדוק"), tag = Tags.FAST_NOTICE, body = full(t("זיהוי מהיר: עלול לטשטש גם דברים שאינם פנים. בקהל כדאי לבדוק בעורך.")))
+    }
+    if (ctrl.session.settings.selfie && !ctrl.session.subtitlesOnly) {
+        items += AlertItem("selfie", t("מצב סלפי: כדאי לצפות בתוצאה"), tag = Tags.SELFIE_NOTICE, body = full(t("מצב סלפי: פנים קטנות או רחוקות ברקע עלולות לא להיטשטש. כדאי לצפות בתוצאה.")))
+    }
+    if (ctrl.addMode) {
+        items += AlertItem("add", t("הקש על הפנים שצריך לטשטש"), action = t("ביטול") to { ctrl.addMode = false })
+    } else if (!ctrl.playing && ctrl.cutHere != null) {
+        items += AlertItem("cut", t("הקטע הזה נחתך מהסרטון"), action = t("החזר") to { ctrl.restoreCutHere() })
+    } else if (ctrl.model.tracks.isEmpty() && !ctrl.session.subtitlesOnly && ctrl.notice == null && ctrl.panel == null) {
+        items += AlertItem("nofaces", t("לא זוהו פנים"), action = t("הוסף טשטוש") to { ctrl.pauser(); ctrl.addMode = true })
+    }
+    ctrl.notice?.let { msg ->
+        LaunchedEffect(msg) {
+            delay(if ('\n' in msg) 12000 else 4000)
+            if (ctrl.notice == msg) ctrl.notice = null
+        }
+        val first = msg.lineSequence().first()
+        items += AlertItem("notice", first, strong = '\n' in msg, body = if (msg.length > first.length) full(msg) else null)
+    }
+    ctrl.rerunToast?.let { toast ->
+        @Suppress("UNUSED_VARIABLE") val v = ctrl.version
+        if (ctrl.model.version == toast.token) {
+            LaunchedEffect(toast) {
+                delay(6000)
+                if (ctrl.rerunToast === toast) ctrl.rerunToast = null
+            }
+            items += AlertItem("rerun", toast.text, tag = Tags.RERUN_UNDO, action = t("בטל") to { ctrl.rerunToast = null; ctrl.undo() })
+        }
+    }
+    ctrl.trackingProgress?.let { items += AlertItem("tracking", t("עוקב אחרי הפנים…"), action = t("עצור") to ctrl::cancelTracking) }
+    ctrl.findFacesProgress?.let { p -> items += AlertItem("find", t("מזהה פנים… %d%%").format((p * 100).roundToInt()), action = t("עצור") to ctrl::cancelFindFaces) }
+    if (!ctrl.subsSheet) ctrl.speakersProgress?.let { items += AlertItem("speakers", t("מזהה דוברים…"), action = t("עצור") to ctrl::cancelSpeakers) }
+    if (!ctrl.bgPanel) ctrl.segmentProgress?.let { items += AlertItem("people", t("מזהה אנשים…"), action = t("עצור") to ctrl::cancelFindPeople) }
+    if (!ctrl.subsSheet) {
+        val sp = ctrl.subsProgress
+        val eta = rememberEta()
+        if (sp != null) {
+            val determinate = sp.first != SubtitleEngine.Stage.PACK
+            val left = if (determinate) etaText(eta.remainingMs(sp.first, sp.second)) else null
+            items += AlertItem("subs", subsStageText(sp.first, sp.second) + (left?.let { " · $it" } ?: ""), action = t("עצור") to ctrl::cancelSubtitles)
+        }
+    }
+    return items
 }
 
 /** The editor's lasting word after fast detection (the full warning is on the ready and result screens). */

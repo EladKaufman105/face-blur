@@ -74,13 +74,14 @@ const oneRow = async (p, label) => {
       await p.click('.effects .fx-card[data-effect=wordPop]')
       if ((await p.$$eval('.effects .fx-card.on', (e) => e.map((x) => x.dataset.effect))).join() !== 'wordPop') fail('a tapped effect is not the chosen one')
       // Each card moves (the canvas differs between frames); the one with no effect holds still.
-      const frames = async (sel) => { const s = new Set(); for (let i = 0; i < 12; i++) { s.add(await hash(p, sel)); await p.waitForTimeout(110) } return s.size }
+      const frames = async (sel) => { await p.$eval(sel, (e) => e.scrollIntoView({ block: 'center' })); await p.waitForTimeout(500); const s = new Set(); for (let i = 0; i < 12; i++) { s.add(await hash(p, sel)); await p.waitForTimeout(110) } return s.size }
       const moving = await frames('.effects .fx-card[data-effect=wordPop] canvas')
       const typing = await frames('.effects .fx-card[data-effect=typewriter] canvas')
       const none = await frames('.effects .fx-card[data-effect=none] canvas')
       console.log('frames in 1.3 s: wordPop', moving, 'typewriter', typing, 'none', none)
       if (moving < 3 || typing < 2) fail('the effect cards do not move')
       if (none !== 1) fail('the card with no effect moves')
+      await p.$eval('.effects .fx-card[data-effect=wordPop]', (e) => e.scrollIntoView({ block: 'center' })); await p.waitForTimeout(500)
       if ((await p.$eval('.effects .fx-card[data-effect=wordPop]', (e) => e.dataset.moving)) !== '1') fail('a moving card is not marked as moving')
       // Not more than about 30 pictures a second.
       const rate = await p.evaluate(() => new Promise((res) => { const c = document.querySelector('.effects .fx-card[data-effect=wordPop] canvas'); let n = 0; const g = c.getContext('2d'); const f = g.clearRect.bind(g); g.clearRect = (...a) => { n++; return f(...a) }; setTimeout(() => { g.clearRect = f; res(n) }, 1000) }))
