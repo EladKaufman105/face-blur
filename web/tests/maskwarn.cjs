@@ -90,15 +90,27 @@ const WORDS = [['שלום', 1, 1.5], ['לכולם', 1.6, 2.5], ['היום', 4, 4
     await p.press('body', 'Escape')
     await p.waitForSelector('.export-go', { state: 'detached' })
     await p.screenshot({ path: `${out}/1_warn.png` })
-    // "Save subtitles (SRT)" asks first too (where its button is on the screen).
-    if (await p.$('.srt-save')) {
-      await p.click('.srt-save')
-      await p.waitForSelector('.srt-ask', { timeout: 3000 }).catch(() => fail('the SRT save did not ask with a subtitle that may show a bleeped word'))
-      await p.click('.srt-ask-no')
-    }
-    // Undo takes the edit back, and the warning with it.
+    // "Save subtitles (SRT)" asks first too, in this order: the Subtitles tab, its save button, the question (with the mask text, and no
+    // file yet), "no", and after the text is fixed the file goes with no question.
+    const downloads = []
+    p.on('download', (d) => downloads.push(d.suggestedFilename()))
+    await tap('.tabs button[data-g=subs]')
+    await p.waitForSelector('.srt-save', { timeout: 5000 })
+    await p.click('.srt-save')
+    await p.waitForSelector('.srt-ask', { timeout: 3000 }).catch(() => fail('the SRT save did not ask with a subtitle that may show a bleeped word'))
+    if (!/עלולה להיראות גם בקובץ/.test(await p.textContent('.srt-ask'))) fail('the SRT question does not say what may show: ' + (await p.textContent('.srt-ask')))
+    await p.waitForTimeout(500)
+    if (downloads.length) fail('a file was saved before the question was answered: ' + downloads)
+    await p.click('.srt-ask-no')
+    await p.waitForSelector('.srt-ask', { state: 'detached', timeout: 3000 })
+    if (downloads.length) fail('a file was saved after "no": ' + downloads)
+    // Fixed back: the warning goes, and the file is saved at once, with no question.
     await p.fill('.cue-props .cue-prop-text', 'שלום לכולם')
     await p.waitForFunction(() => !document.querySelector('.mask-warn'))
+    await p.click('.srt-save')
+    for (let i = 0; i < 20 && !downloads.length; i++) await p.waitForTimeout(100)
+    if (!downloads.some((n) => /\.srt$/.test(n))) fail('the SRT was not saved after the text was fixed')
+    if (await p.$('.srt-ask')) fail('the SRT save asked with nothing that may show')
     // Deleting the subtitle with the bleeped word leaves the bleep: the notice, and the tab lists it.
     await select(0)
     await tap('.cue-delete')
