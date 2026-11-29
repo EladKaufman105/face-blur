@@ -1013,10 +1013,27 @@ class EditorScreenTest {
         fun settle() { rule.waitForIdle(); Thread.sleep(600); rule.waitForIdle() }
         settle()
         if (range().maxValue() <= 0f) fail("the strip has nothing to scroll (max ${range().maxValue()}): it is not at its cap")
-        // A gate arrives second, behind the mask warning: its headline is whole in the strip.
+        // The strip is scrolled to its end; a gate arrives second, behind the mask warning: the strip scrolls back to it, and its headline is whole.
+        repeat(4) { rule.onNodeWithTag("sheet.alert").performTouchInput { swipeUp() }; rule.waitForIdle() }
+        val atEnd = range().value()
+        if (atEnd <= 0f) fail("the strip did not scroll to its end")
         rule.runOnIdle { alerts = listOf(mask, notice, fast, selfie, extra) }
         settle()
+        if (range().value() == atEnd) fail("the strip did not move when a gate arrived second ($atEnd)")
         if (!wholeInStrip("alert.notice")) fail("the gate that arrived second is not whole in view")
+        // A gate whose headline is taller than the strip: its top is at the strip's top.
+        val tall = com.elad.faceblur.ui.StripAlert("alert.tall", "הרקע של האנשים עדיין לא מוכן: קודם מזהים את האנשים בלשונית הרקע, או מכבים את הרקע. ".repeat(6), severe = true)
+        repeat(4) { rule.onNodeWithTag("sheet.alert").performTouchInput { swipeUp() }; rule.waitForIdle() }
+        rule.runOnIdle { alerts = listOf(mask, tall, notice, fast, selfie, extra) }
+        settle()
+        run {
+            val strip = rule.onNodeWithTag("sheet.alert", useUnmergedTree = true).fetchSemanticsNode()
+            val h = rule.onNodeWithTag("alert.tall.headline", useUnmergedTree = true).fetchSemanticsNode()
+            val dy = (h.positionInRoot.y - strip.positionInRoot.y) / d
+            if (kotlin.math.abs(dy) > 1f) fail("the tall headline's top is $dy dp from the strip's top")
+        }
+        rule.runOnIdle { alerts = listOf(mask, notice, fast, selfie, extra) }
+        settle()
         // Back to the first one: scrolled to the end, an alert comes in at the top: the strip rests at 0 with its headline whole.
         repeat(4) { rule.onNodeWithTag("sheet.alert").performTouchInput { swipeUp() }; rule.waitForIdle() }
         if (range().value() <= 0f) fail("the strip did not scroll")

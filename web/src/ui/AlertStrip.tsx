@@ -10,6 +10,8 @@ export type AlertItem = {
   body: ComponentChildren
   /** A failure or a privacy gate (a stronger color) rather than a notice. */
   strong?: boolean
+  /** Never brought into view when it comes in (a pill that only moved into the strip because the keyboard came up). */
+  quiet?: boolean
 }
 
 /**
@@ -23,29 +25,33 @@ export function AlertStrip({ items, innerRef, kb = false }: { items: AlertItem[]
   const ids = items.map((a) => a.id).join()
   // An alert that went away leaves nothing open.
   useEffect(() => { if (open !== null && !items.some((a) => a.id === open)) setOpen(null) }, [ids])
-  // An alert that came in (the first new id) is brought into view: at the start when it is the first, else scrolled so that its top meets the strip's top
-  // where it is not whole in view (a privacy alert behind the ones already there is never left below the fold). Nothing moves when alerts only went away.
+  // An alert that came in is brought into view: at the start when it is the first, else scrolled so that its top meets the strip's top where it is not
+  // whole in view (a privacy alert behind the ones already there is never left below the fold). What came in is told by id and message (a failure that
+  // replaces its progress under the same id came in). A quiet one (a pill that moved into the strip), and a notice that comes in beside a privacy alert
+  // (a strong one), never move the strip: they must not push a gate out of view. Nothing moves when alerts only went away.
   // Again a frame later: the strip's room (--alert-max) and the sheet settle after this render.
   const prev = useRef<string[]>([])
+  const keys = items.map((a) => a.id + '|' + a.line)
+  const keyStr = keys.join('\n')
   useLayoutEffect(() => {
-    const now = items.map((a) => a.id)
     const old = prev.current
-    prev.current = now
-    const fresh = now.find((id) => !old.includes(id))
-    if (fresh === undefined) return
+    prev.current = keys
+    const anyStrong = items.some((a) => a.strong)
+    const i = items.findIndex((a, n) => !old.includes(keys[n]) && !a.quiet && (a.strong || !anyStrong))
+    if (i < 0) return
     const bring = () => {
       const s = innerRef.current
       if (!s) return
-      if (now[0] === fresh) { s.scrollTop = 0; return }
-      const row = s.children[now.indexOf(fresh)] as HTMLElement | undefined
+      if (i === 0) { s.scrollTop = 0; return }
+      const row = s.children[i] as HTMLElement | undefined
       if (!row) return
       const sr = s.getBoundingClientRect(), rr = row.getBoundingClientRect()
       if (rr.top < sr.top - 0.5 || rr.bottom > sr.bottom + 0.5) s.scrollTop += rr.top - sr.top
     }
     bring()
-    const raf = requestAnimationFrame(() => { bring(); })
+    const raf = requestAnimationFrame(() => { bring() })
     return () => cancelAnimationFrame(raf)
-  }, [ids])
+  }, [keyStr])
   // The keyboard comes up: an opened text closes (the headlines stay).
   useEffect(() => { if (kb) setOpen(null) }, [kb])
   return (

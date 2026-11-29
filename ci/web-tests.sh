@@ -124,7 +124,7 @@ case "${1:?shard}" in
       t e2e.cjs "$U" $S/walk.mp4 $R/tablet tablet   # 34
     fi
     ;;
-  3) # about 365 s (236 + the alert strip at its cap, ~70, + a new alert at a scrolled strip, ~60: estimated)
+  3) # about 455 s (236 + the alert strip at its cap, ~70, + the new-alert screens ~60, the subtitle's bar ~50 and the pills in the strip ~40: estimated)
     # The editor's panels on a phone, part 2: many face tracks and a failed sound step on the smallest phone; the phone's states at four sizes and on short screens (he and en); a wide screen's "more options".
     t panels.cjs "$U0" $S/speech_two.mp4 $R/panels2 $S/classroom.mp4 2   # ~63
     # A deep voice on a clip with speech.
@@ -136,7 +136,7 @@ case "${1:?shard}" in
     # Where it was filmed and on what phone don't go out with the export.
     t privacy.cjs "$U" $S/speech_two.mp4 $R/privacy   # 13
     # The phone editor's tool sheet, the alert strip at its cap: three alerts (a failed voice change, the people background's block, the reduced-detection notice; privacy first) with the keyboard up at 26 and 40 px text, 360x560 (he, en) and 360x640: no row squashed, the strip scrolls as a whole, its first row whole at scroll 0.
-    t sheet.cjs "$U" $S/speech_two.mp4 $R/sheetcap cap   # ~130 (70 + 60: the cap screens, then a mask warning that comes in while the strip is scrolled to its end)
+    t sheet.cjs "$U" $S/speech_two.mp4 $R/sheetcap cap   # ~220 (70 + 60 + 50 + 40: the cap screens, the alerts that come in at a scrolled strip, the selected subtitle's bar, the pills that move into the strip)
     ;;
   4) # about 320 s (FULL=1: more)
     # The picture: a green screen, a 9:16 frame, a steadied camera, the people's background (on 6 s of their video; FULL=1: all of it).

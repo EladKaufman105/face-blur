@@ -5,9 +5,11 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -82,30 +84,45 @@ internal val LocalStripScroll = staticCompositionLocalOf<StripScroll?> { null }
 @Composable
 internal fun AlertStrip(alerts: List<StripAlert>, modifier: Modifier = Modifier) {
     val strip = LocalStripScroll.current
-    val tags = alerts.map { it.tag }
+    val reduced = reducedMotion()
+    // What an alert is: its tag and its message (a notice replaced under the same tag, the rerun's Undo, came in).
+    val keys = alerts.map { it.tag + "|" + it.headline }
     val before = remember { arrayOf(emptyList<String>()) }
+    // The alert to bring into view, until its scroll has finished (a change of the alerts meanwhile must not lose it).
+    val pending = remember { arrayOf<String?>(null) }
     val cards = remember { HashMap<String, LayoutCoordinates>() }
-    // An alert that comes in (the first new one) is brought into view, whole: at the start when it is the first, else scrolled so that its top meets
-    // the strip's top where it is not whole in view. A privacy alert behind the ones already there is never left below the fold. Nothing moves when
-    // alerts only go away. A finger on the strip is waited for (a scroll in progress would cancel this one).
-    LaunchedEffect(tags) {
+    // An alert that comes in is brought into view, whole: at the start when it is the first, else scrolled so that its top meets the strip's top where
+    // it is not whole in view. A privacy alert behind the ones already there is never left below the fold; nothing moves when alerts only go away. A finger on the strip is waited for (a scroll
+    // in progress would cancel this one).
+    LaunchedEffect(keys) {
         val old = before[0]
-        before[0] = tags
-        val fresh = tags.firstOrNull { it !in old } ?: return@LaunchedEffect
-        if (strip == null) return@LaunchedEffect
+        before[0] = keys
+        val fresh = alerts.indices.firstOrNull { keys[it] !in old }?.let { keys[it] }
+            ?: pending[0]?.takeIf { it in keys }
+        if (fresh == null) { pending[0] = null; return@LaunchedEffect }
+        pending[0] = fresh
+        if (strip == null) { pending[0] = null; return@LaunchedEffect }
         withFrameNanos { }
         withFrameNanos { }
         snapshotFlow { strip.state.isScrollInProgress }.first { !it }
-        if (tags.first() == fresh) { strip.state.scrollTo(0); return@LaunchedEffect }
-        val vp = strip.viewport?.takeIf { it.isAttached } ?: return@LaunchedEffect
-        val card = cards[fresh]?.takeIf { it.isAttached } ?: return@LaunchedEffect
-        val top = card.positionInRoot().y - vp.positionInRoot().y
-        if (top < -1f || top + card.size.height > vp.size.height + 1f) strip.state.animateScrollBy(top)
+        if (keys.first() == fresh) {
+            strip.state.scrollTo(0)
+        } else {
+            val vp = strip.viewport?.takeIf { it.isAttached }
+            val card = cards[fresh]?.takeIf { it.isAttached }
+            if (vp != null && card != null) {
+                val top = card.positionInRoot().y - vp.positionInRoot().y
+                if (top < -1f || top + card.size.height > vp.size.height + 1f) {
+                    if (reduced) strip.state.scrollBy(top) else strip.state.animateScrollBy(top)
+                }
+            }
+        }
+        pending[0] = null
     }
     if (alerts.isEmpty()) return
     // Every headline is always in view; only an opened alert's text is held to a tenth of the room its parent gives, and scrolls.
     Column(modifier.fillMaxWidth().padding(horizontal = Space.S, vertical = Space.XS), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
-        for (a in alerts) Box(Modifier.fillMaxWidth().onGloballyPositioned { cards[a.tag] = it }) { AlertCard(a) }
+        for (a in alerts) key(a.tag) { Box(Modifier.fillMaxWidth().onGloballyPositioned { cards[a.tag + "|" + a.headline] = it }) { AlertCard(a) } }
     }
 }
 

@@ -279,6 +279,9 @@ internal fun PhoneSheetLayout(
     BoxWithConstraints(modifier.fillMaxSize().testTag("sheet.root")) {
         val h = maxHeight.value
         val extraH = remember { mutableFloatStateOf(0f) }
+        // The strip's and the selected clip's bar's heights (the bar is under the strip, outside its scroll: its height comes out of the strip's cap, as on the web).
+        val stripH = remember { mutableFloatStateOf(0f) }
+        val barH = remember { mutableFloatStateOf(0f) }
         val layout = sheetLayout(h, extraH.floatValue, tlFull.value)
         val snapNow = if (layout.half == null && state.snap == SheetSnap.HALF) SheetSnap.FULL else state.snap
         val kb = if (keyboard) keyboardLayout(h, extraH.floatValue) else null
@@ -299,7 +302,7 @@ internal fun PhoneSheetLayout(
         val topNow = kb?.top ?: SheetSpec.TOP
         // The video's minimum gives way where the strip and the rest leave no more: it is never forced past what the stage has.
         val videoMin = kb?.videoMin ?: min(layout.videoMin, max(0f, h - SheetSpec.TOP - SheetSpec.TRANSPORT - tlH - extraH.floatValue - sheetH))
-        val alertMaxDp = SheetSpec.alertMax(h, keyboard)
+        val alertMaxDp = max(0f, SheetSpec.alertMax(h, keyboard) - barH.floatValue)
 
         Column(Modifier.fillMaxSize()) {
             // The top bar gives way last, whole (with the keyboard up, after the video, and only where the strip and the sheet's floor leave it no room).
@@ -320,14 +323,23 @@ internal fun PhoneSheetLayout(
                     .heightIn(max = alertMaxDp.dp)
                     .testTag("sheet.alert")
                     .onGloballyPositioned { strip.viewport = it }
-                    .onSizeChanged { extraH.floatValue = with(density) { it.height.toDp().value } },
+                    .onSizeChanged { stripH.floatValue = with(density) { it.height.toDp().value }; extraH.floatValue = stripH.floatValue + barH.floatValue },
             ) {
                 Column(Modifier.fillMaxWidth().verticalScroll(stripScroll)) {
                     androidx.compose.runtime.CompositionLocalProvider(LocalSheetKeyboard provides keyboard, LocalStripScroll provides strip) {
                         alert()
-                        stageExtra()
                     }
                 }
+            }
+            // The selected clip's bar: under the strip, whole (never in its scroll, where it could sit below the fold).
+            Box(
+                Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .widthIn(max = SheetSpec.MAX_WIDTH.dp)
+                    .fillMaxWidth()
+                    .onSizeChanged { barH.floatValue = with(density) { it.height.toDp().value }; extraH.floatValue = stripH.floatValue + barH.floatValue },
+            ) {
+                androidx.compose.runtime.CompositionLocalProvider(LocalSheetKeyboard provides keyboard) { stageExtra() }
             }
             // The sheet: its header (the handle row and the groups) is dragged; its body only scrolls.
             Surface(

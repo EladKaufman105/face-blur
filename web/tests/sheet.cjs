@@ -36,8 +36,16 @@ async function open(b, vp, locale, extra, o = {}) {
   const ctx = await b.newContext({ viewport: vp, locale, hasTouch: true, isMobile: true, deviceScaleFactor: 2, reducedMotion: o.reduced ? 'reduce' : 'no-preference' })
   await ctx.route(/huggingface\.co|\.hf\.co/, (r) => r.abort())
   // (audioDelay: the failure comes that many ms after the step starts: an alert that arrives while others are showing.)
-  if (o.audioFail) await ctx.route(/audio\.worker[^/]*\.js/, (r) => r.fulfill({ contentType: 'text/javascript', body: "self.onmessage = (e) => setTimeout(() => self.postMessage({ type: 'error', id: e.data.id, code: 'failed', message: 'forced failure' }), " + (o.audioDelay || 0) + ")" }))
+  // (audioGate: the failure comes when the test says so (p.__releaseSound()): an alert that arrives while others are showing.)
+  let release
+  const gate = new Promise((r) => { release = r })
+  if (o.audioFail) {
+    const fail = "self.postMessage({ type: 'error', id: e.data.id, code: 'failed', message: 'forced failure' })"
+    await ctx.route(/audio\.worker[^/]*\.js/, (r) => r.fulfill({ contentType: 'text/javascript', body: 'self.onmessage = (e) => { ' + (o.audioGate ? "fetch('/__sound-fail').then(() => { " + fail + ' }, () => { ' + fail + ' })' : fail) + ' }' }))
+    if (o.audioGate) await ctx.route(/__sound-fail/, async (r) => { await gate; await r.fulfill({ contentType: 'text/plain', body: 'go' }) })
+  }
   const p = await ctx.newPage()
+  p.__releaseSound = release
   await p.goto(q(extra, o.reducedDetect ? 'yunet:0,side:320,rate:2,reduced:1' : undefined))
   await p.waitForTimeout(800)
   await p.setInputFiles('.hero input[type=file]', video)
@@ -357,7 +365,7 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
     if (CAP) {
       const vp = { width: 360, height: 560 }
       const tag = '360x560 he cap-new-alert'
-      const p = await open(b, vp, 'he-IL', '&sheet=1', { audioFail: true, audioDelay: 9000, reducedDetect: true })
+      const p = await open(b, vp, 'he-IL', '&sheet=1', { audioFail: true, audioGate: true, reducedDetect: true })
       if (await p.$('.panel-done:visible')) { await p.click('.panel-done:visible'); await settle(p) }
       await p.click('.tabs button[data-g=subs]'); await settle(p)
       await p.setInputFiles('.srt-import input', `${out}/in.srt`); await p.waitForTimeout(2500)
@@ -381,7 +389,7 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
       await p.click('.bg-key button >> nth=0'); await p.click('.bg-fill button >> nth=1'); await settle(p)
       await p.click('.tabs button[data-g=sound]'); await settle(p)
       await p.click('.panel-head [data-sub=voice]'); await p.waitForTimeout(300)
-      await p.click('.panel-body .chip >> nth=1') // (the failure comes 9 s from now)
+      await p.click('.panel-body .chip >> nth=1') // (the failure waits for the signal below)
       await p.click('.tabs button[data-g=subs]'); await settle(p)
       await p.click('.panel-head [data-sub=list]'); await p.waitForTimeout(300)
       await (await p.$('.panel-body textarea.cue-text')).focus()
@@ -403,8 +411,9 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
       r = await strip()
       if (r.rows[0].id !== 'mask-warn') fail(`${tag}: the first row is ${r.rows[0].id}, not the mask warning`)
       if (r.scrollTop !== 0 || !r.rows[0].whole) fail(`${tag}: the mask warning is not in view (scrollTop ${r.scrollTop})`)
-      if (r.rows.some((x) => x.id === 'sound-error')) fail(`${tag}: the sound failure came before the mask warning was checked: raise the delay`)
+      if (r.rows.some((x) => x.id === 'sound-error')) fail(`${tag}: the sound failure came before the signal`)
       // The sound failure arrives second.
+      p.__releaseSound()
       await p.waitForSelector('.alert-strip .sound-error', { timeout: 30000 })
       await p.waitForTimeout(700)
       r = await strip()
@@ -420,6 +429,55 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
       await p.waitForTimeout(600)
       r = await strip()
       if (r.scrollTop <= 0 || r.scrollTop < Math.min(t0 - 5, r.max) - 1) fail(`${tag}: the strip moved when an alert only went away (${t0} -> ${r.scrollTop} of ${r.max})`)
+      await p.context().close()
+    }
+    // The selected subtitle's bar (a tap on a subtitle of the timeline) takes room like the strip: it sits under the timeline, above the strip and the sheet, and the sheet keeps its peek.
+    if (CAP) for (const vp of [{ width: 360, height: 560 }, { width: 360, height: 640 }]) {
+      const tag = `${vp.width}x${vp.height} en cue-bar`
+      const p = await open(b, vp, 'en-US', '&sheet=1', { reducedDetect: true })
+      if (await p.$('.panel-done:visible')) { await p.click('.panel-done:visible'); await settle(p) }
+      await p.click('.tabs button[data-g=subs]'); await settle(p)
+      await p.setInputFiles('.srt-import input', `${out}/in.srt`); await p.waitForTimeout(1200)
+      if (await p.$('.panel-done:visible')) { await p.click('.panel-done:visible'); await settle(p) }
+      await p.waitForSelector('.tl-cue', { timeout: 10000 })
+      await p.click('.tl-cue >> nth=0'); await p.waitForSelector('.player > .ctx-bar', { timeout: 5000 }); await p.waitForTimeout(900)
+      const m = await measure(p)
+      if (!m.ctx) fail(`${tag}: no bar for the selected subtitle`)
+      if (m.ctx.top < m.tl.bottom - 0.5) fail(`${tag}: the subtitle's bar (${m.ctx.top}) is over the timeline (${m.tl.bottom})`)
+      if (m.alert && m.ctx.top < m.alert.bottom - 0.5 && m.ctx.bottom > m.alert.top + 0.5) fail(`${tag}: the subtitle's bar overlaps the alert strip`)
+      if (m.ctx.bottom > m.sheet.top + 0.5) fail(`${tag}: the subtitle's bar (${m.ctx.bottom}) runs under the sheet (${m.sheet.top})`)
+      if (m.sheet.h < 55 || m.sheet.bottom > m.vh + 0.5) fail(`${tag}: the sheet is ${m.sheet.h} px / off the screen`)
+      console.log(tag, JSON.stringify({ ctx: [Math.round(m.ctx.top), Math.round(m.ctx.bottom)], sheet: Math.round(m.sheet.top), tl: Math.round(m.tl.bottom) }))
+      await p.context().close()
+    }
+    // The detection pills move into the strip when the keyboard comes up: that is no arrival. With a sound failure and the people block showing (360x560, 26 px) the gates stay first and whole.
+    if (CAP) {
+      const vp = { width: 360, height: 560 }
+      const tag = '360x560 en pills-in-strip'
+      const p = await open(b, vp, 'en-US', '&sheet=1', { audioFail: true, reducedDetect: true })
+      if (await p.$('.panel-done:visible')) { await p.click('.panel-done:visible'); await settle(p) }
+      await p.click('.tabs button[data-g=picture]'); await settle(p)
+      await p.click('.bg-key button >> nth=0'); await p.click('.bg-fill button >> nth=1'); await settle(p)
+      await p.click('.tabs button[data-g=sound]'); await settle(p)
+      await p.click('.panel-head [data-sub=voice]'); await p.waitForTimeout(300)
+      await p.click('.panel-body .chip >> nth=1')
+      await p.waitForSelector('.alert-strip .sound-error', { timeout: 20000 })
+      await p.click('.tabs button[data-g=subs]'); await settle(p)
+      await p.setInputFiles('.srt-import input', `${out}/in.srt`); await p.waitForTimeout(800)
+      await p.click('.panel-head [data-sub=list]'); await p.waitForTimeout(300)
+      await p.addStyleTag({ content: '.alert-line{font-size:26px !important;line-height:1.3 !important}' }); await p.waitForTimeout(600)
+      await (await p.$('.panel-body textarea.cue-text')).focus()
+      await p.setViewportSize({ width: vp.width, height: vp.height - 300 }); await p.waitForTimeout(1500)
+      const r = await p.evaluate(() => {
+        const s = document.querySelector('.editor > .alert-strip'), sr = s.getBoundingClientRect()
+        const rows = [...s.querySelectorAll('.alert-row')].map((x) => { const l = x.querySelector('.alert-line').getBoundingClientRect(); return { id: x.className.split(' ')[1], whole: l.top >= sr.top - 0.5 && l.bottom <= sr.bottom + 0.5 } })
+        return { scrollTop: s.scrollTop, max: s.scrollHeight - s.clientHeight, rows }
+      })
+      const ids = r.rows.map((x) => x.id)
+      if (!ids.includes('detect-reduced')) fail(`${tag}: the reduced notice did not move into the strip (${ids})`)
+      if (ids[0] !== 'sound-error' || ids[1] !== 'people-block') fail(`${tag}: the gates are not first: ${ids}`)
+      if (r.scrollTop !== 0 || !r.rows[0].whole) fail(`${tag}: the pills moved the strip (scrollTop ${r.scrollTop}, ${JSON.stringify(r.rows)})`)
+      console.log(tag, JSON.stringify(r))
       await p.context().close()
     }
     console.log('OK')

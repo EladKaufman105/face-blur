@@ -1644,9 +1644,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       line: t('הרקע של האנשים לא מוכן: אי אפשר לייצא'),
       body: <p class="small" style="margin:0">{t('הרקע של האנשים עדיין לא מוכן: קודם מזהים את האנשים בלשונית הרקע, או מכבים את הרקע.')}</p>,
     }] : []),
-    ...(pillsInStrip && an.reduced ? [{ id: 'detect-reduced', line: t('הזיהוי הופחת במכשיר הזה; כדאי לבדוק את הפנים.'), body: <p class="small" style="margin:0">{t('הזיהוי הופחת במכשיר הזה; כדאי לבדוק את הפנים.')}</p> }] : []),
-    ...(pillsInStrip && an.fast ? [{ id: 'detect-fast', line: t('זיהוי מהיר: בקהל כדאי לבדוק'), body: <FastNotice /> }] : []),
-    ...(pillsInStrip && an.selfie ? [{ id: 'detect-selfie', line: t('סלפי: פנים רחוקות עלולות לא להיטשטש'), body: <SelfieNotice /> }] : []),
+    ...(pillsInStrip && an.reduced ? [{ id: 'detect-reduced', quiet: true, line: t('הזיהוי הופחת במכשיר הזה; כדאי לבדוק את הפנים.'), body: <p class="small" style="margin:0">{t('הזיהוי הופחת במכשיר הזה; כדאי לבדוק את הפנים.')}</p> }] : []),
+    ...(pillsInStrip && an.fast ? [{ id: 'detect-fast', quiet: true, line: t('זיהוי מהיר: בקהל כדאי לבדוק'), body: <FastNotice /> }] : []),
+    ...(pillsInStrip && an.selfie ? [{ id: 'detect-selfie', quiet: true, line: t('סלפי: פנים רחוקות עלולות לא להיטשטש'), body: <SelfieNotice /> }] : []),
     ...(tplRun && (tplBusy || tplRun.notes.length > 0) ? [{
       id: 'tpl-run',
       line: tplBusy ? t('מחיל את התבנית…') : t('שלב בתבנית לא הושלם'),
@@ -1682,7 +1682,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     ro.observe(ed)
     for (const el of [alertRef.current, ed.querySelector('.player > .ctx-bar'), ed.querySelector('.player')]) if (el) ro.observe(el)
     return () => ro.disconnect()
-  }, [sheet, detecting, hidden, alertKey, !!selTrack, kbUp])
+  }, [sheet, detecting, hidden, alertKey, !!selTrack, !!cueProps, kbUp])
   // The panel is open when the sheet is (a tool opened from elsewhere opens the sheet at the snap kept for the session).
   useEffect(() => { if (sheet && sheetSnap !== 'peek') keepSnap(sheetSnap) }, [sheet, sheetSnap])
   // The keyboard: a text field in the sheet has the focus (lib/keyboard.ts sets the viewport's mode and `--kb` on the page: where the layout
