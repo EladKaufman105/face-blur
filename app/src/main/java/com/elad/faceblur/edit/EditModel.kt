@@ -486,6 +486,7 @@ class EditModel(
         bleeps.clear()
         for (b in bl) if (b.size == 2 && b[1] > b[0]) bleeps[b[0]] = b[1]
         words.clear()
+        wordsReplaced = true
         st.words?.let { words += it }
         // A project saved before the words were kept: each subtitle gets its words once, from its own (mended) word times (as the web's migrateCues).
         for (c in cues) if (c.wi == null || st.words == null) ownWords(c)
@@ -516,20 +517,35 @@ class EditModel(
     /** The words some subtitle holds. */
     private fun ownedWords(): Set<Int> = cues.flatMapTo(HashSet()) { it.wi.orEmpty() }
 
-    /** The bleeped words (by their times; see [Subtitles.judgeCoversWord]) and those in no subtitle, for [analysis]; kept until the next change. */
-    private class Ctx(val bleeped: Set<Int>, val orphans: List<Int>)
+    /**
+     * The bleeped words (by their times; see [Subtitles.judgeCoversWord]), those in no subtitle and what the recording says of the bleeped
+     * words ([Align.Said], without the words cut out of the video), for [analysis]; kept until the next change. [stamp] stays while
+     * they stay the same, so what was worked out for a subtitle (see [analysis]) stays good through the many changes that touch none of it.
+     */
+    private class Ctx(val bleeped: Set<Int>, val orphans: List<Int>, val said: Align.Said, val stamp: Int)
     private var ctxVersion = -1
-    private var ctxValue = Ctx(emptySet(), emptyList())
+    private var ctxStamp = 0
+    /** The word list was replaced since [ctx] last looked: what was worked out for a subtitle is no longer good, even when the bleeped words and the texts look the same. */
+    private var wordsReplaced = false
+    private var ctxValue = Ctx(emptySet(), emptyList(), Align.Said.EMPTY, 0)
     private fun ctx(): Ctx {
         if (ctxVersion != version) {
             val b = if (bleeps.isEmpty()) emptySet() else words.indices.filterTo(HashSet()) { Subtitles.judgeCoversWord(bleeps, words[it].t) }
             val owned = HashSet<Int>()
             for (c in cues) c.wi?.let { owned += it }
-            ctxValue = Ctx(b, Align.orphansOf(owned, b))
+            val orphans = Align.orphansOf(owned, b)
+            val said = if (b.isEmpty()) Align.Said.EMPTY else Align.saidOf(words, b) { k -> removed.isNotEmpty() && cutCovers(words[k].t.rawStartMs, max(words[k].t.rawEndMs, words[k].t.rawStartMs + 80)) }
+            val old = ctxValue
+            ctxValue = if (!wordsReplaced && old.bleeped == b && old.orphans == orphans && old.said == said) Ctx(old.bleeped, old.orphans, old.said, old.stamp) else Ctx(b, orphans, said, ++ctxStamp)
+            wordsReplaced = false
             ctxVersion = version
         }
         return ctxValue
     }
+
+    /** What [analysis] worked out for a subtitle, good while its text, words and times and the [Ctx] stay as they were. */
+    private class Memo(val stamp: Int, val text: String, val wi: List<Int>?, val startMs: Long, val endMs: Long, val result: Align.Analysis)
+    private val memo = HashMap<Int, Memo>()
 
     fun undo(): Boolean {
         val u = undo.removeLastOrNull() ?: return false
@@ -552,6 +568,7 @@ class EditModel(
         cues.clear()
         cues += u.cues
         words.clear()
+        wordsReplaced = true
         words += u.words
         bleeps.clear()
         bleeps.putAll(u.bleeps)
@@ -637,7 +654,12 @@ class EditModel(
     fun analysis(c: Cue): Align.Analysis {
         if (bleeps.isEmpty()) return Align.Analysis(emptyList(), emptySet(), false, emptySet())
         val x = ctx()
-        return Align.analyse(c.srcText, c.wi.orEmpty(), c.startMs, c.endMs, words, x.bleeped, x.orphans)
+        val m = memo[c.id]
+        if (m != null && m.stamp == x.stamp && m.startMs == c.startMs && m.endMs == c.endMs && m.text == c.srcText && m.wi == c.wi) return m.result
+        val r = Align.analyse(c.srcText, c.wi.orEmpty(), c.startMs, c.endMs, words, x.bleeped, x.orphans, x.said)
+        if (memo.size > 20_000) memo.clear()
+        memo[c.id] = Memo(x.stamp, c.srcText, c.wi?.toList(), c.startMs, c.endMs, r)
+        return r
     }
 
     /** Spoken words (tokens) of [c] that its subtitle hides: the ones that go with a bleeped word, and those that say what one said (indices). */
@@ -844,7 +866,8 @@ class EditModel(
     /** How many subtitles the automatic .srt files leave out because they may show a bleeped word (see [automaticSrtCues]). */
     fun automaticSrtLeftOut(): Int {
         val warned = maskWarned().map { it.id }.toSet()
-        return if (warned.isEmpty()) 0 else exportCues(true).count { it.id in warned }
+        // (A subtitle cut out of the video entirely is in no file either way: not counted.)
+        return if (warned.isEmpty()) 0 else cutMap().mapCues(exportCues(true).filter { it.id in warned }).size
     }
 
     /** The automatic files differ from the video's subtitles: a bleeped word the video shows is hidden in them, or a warned subtitle is left out. */
@@ -987,6 +1010,7 @@ class EditModel(
         snapshot()
         cues.clear()
         words.clear()
+        wordsReplaced = true
         for ((a, b, t) in list.sortedBy { it.first }) cues += Cue(nextCueId++, a, b, t.first, t.second).also { ownWords(it) }
         changed()
     }
@@ -996,6 +1020,7 @@ class EditModel(
         snapshot()
         cues.clear()
         words.clear()
+        wordsReplaced = true
         for (n in list.sortedBy { it.startMs }) {
             val id = nextCueId++
             cues += Cue(id, n.startMs, n.endMs, n.he, n.en, id, n.src, n.words).also { ownWords(it) }
@@ -1014,6 +1039,7 @@ class EditModel(
         snapshot()
         cues.clear()
         words.clear()
+        wordsReplaced = true
         bleeps.clear()
         for (n in list.sortedBy { it.startMs }) {
             val id = nextCueId++
@@ -1024,8 +1050,8 @@ class EditModel(
 
     /**
      * Re-splits every sentence into subtitles of up to [n] words of the spoken language (0: whole
-     * sentences), keeping the other language alongside. One undo step. Returns how many runs were left as they were because the pieces
-     * would hide less than the run did, or warn (see [keepsMask]).
+     * sentences), keeping the other language alongside. One undo step. Returns how many runs the regrouping would have changed but
+     * left as they were, because the run warns or its pieces would hide less than it did or warn (see [keepsMask]); a run whose pieces equal it is not counted.
      */
     fun regroup(rule: SplitRule, undoable: Boolean = true): Int {
         if (cues.isEmpty()) return 0
@@ -1042,8 +1068,9 @@ class EditModel(
                 while (b < cs.size && cs[b].speaker == cs[a].speaker) b++
                 val run = cs.subList(a, b)
                 val pieces = Subtitles.split(Subtitles.merge(run), rule, g, words) { nextCueId++ }
-                // A run whose pieces would hide less than it did, or newly warn, stays as it was (the words could not tell where they went).
-                if (keepsMask(run, pieces)) out += pieces else { out += run; kept++ }
+                // A run that warns, or whose pieces would hide less than it did or warn, stays as it was (the words could not tell where they
+                // went). It is counted (for the notice) only when the regrouping would have changed it: pieces that equal the run leave nothing out.
+                if (keepsMask(run, pieces)) out += pieces else { out += run; if (differs(run, pieces)) kept++ }
                 a = b
             }
         }
@@ -1053,14 +1080,18 @@ class EditModel(
         return kept
     }
 
+    /** Whether [pieces] are not the subtitles of [run] as they are (another count, text, time or words). */
+    private fun differs(run: List<Cue>, pieces: List<Cue>): Boolean =
+        pieces.size != run.size || run.indices.any { run[it].srcText != pieces[it].srcText || run[it].startMs != pieces[it].startMs || run[it].endMs != pieces[it].endMs || run[it].wi.orEmpty() != pieces[it].wi.orEmpty() }
+
     /**
-     * Whether [after] (the same text cut or joined differently from [before], in order) hides every word [before] hid, and warns only
-     * where [before] did ([Align.keepsMask]).
+     * Whether [after] (the same text cut or joined differently from [before], in order) hides every word [before] hid and neither
+     * [before] nor [after] warns ([Align.keepsMask]): a run that warns is never regrouped.
      */
     private fun keepsMask(before: List<Cue>, after: List<Cue>): Boolean {
         val x = ctx()
         fun part(c: Cue) = Align.Part(c.srcText, c.wi.orEmpty(), c.startMs, c.endMs)
-        return Align.keepsMask(before.map(::part), after.map(::part), words, x.bleeped, x.orphans)
+        return Align.keepsMask(before.map(::part), after.map(::part), words, x.bleeped, x.orphans, x.said)
     }
 
     /**
@@ -1077,7 +1108,7 @@ class EditModel(
         if (bleeps.isNotEmpty()) {
             val x = ctx()
             fun part(p: Cue) = Align.Part(p.srcText, p.wi.orEmpty(), p.startMs, p.endMs)
-            if (!Align.splitAllowed(part(c), part(parts[0]), part(parts[1]), words, x.bleeped, x.orphans)) return -1
+            if (!Align.splitAllowed(part(c), part(parts[0]), part(parts[1]), words, x.bleeped, x.orphans, x.said)) return -1
         }
         snapshot()
         // Splitting by hand ends the sentence there: what follows becomes a sentence of its own

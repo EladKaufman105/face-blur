@@ -112,6 +112,8 @@ sealed interface Outcome {
         val srtMasked: Boolean = false,
         /** Subtitles left out of the automatic .srt files because they may show a bleeped word. */
         val srtLeftOut: Int = 0,
+        /** The automatic .srt files had subtitles to save and saving them failed: the done screen says so. */
+        val srtFailed: Boolean = false,
     ) : Outcome
     data object NoFaces : Outcome
 }
@@ -495,7 +497,7 @@ class FaceBlurProcessor(private val context: Context) {
             Srt.saveAll(context, base, srtCues)
         } else 0
         val renderMs = SystemClock.elapsedRealtime() - t1
-        return Outcome.Saved(saved, timeline.trackCount, keptHdr, analysis.frameCount, analysisMs, renderMs, srts, srtMasked = srts > 0 && model.automaticSrtDiffers(audio.maskWords), srtLeftOut = if (export.saveSrt) model.automaticSrtLeftOut() else 0)
+        return Outcome.Saved(saved, timeline.trackCount, keptHdr, analysis.frameCount, analysisMs, renderMs, srts, srtMasked = srts > 0 && model.automaticSrtDiffers(audio.maskWords), srtLeftOut = if (export.saveSrt) model.automaticSrtLeftOut() else 0, srtFailed = export.saveSrt && srts == 0 && Srt.files(srtCues).isNotEmpty())
     }
 
     private suspend fun runWithHdrFallback(modes: List<Int>, block: suspend (Int) -> Unit) {

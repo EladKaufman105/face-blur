@@ -164,3 +164,8 @@ dependencies {
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("junit:junit:4.13.2")
 }
+
+// The fuzz of the subtitle masking runs longer in the weekly and manual full builds (ALIGN_FUZZ_RUNS): a cached result of a short run must not stand in for it.
+tasks.withType<Test>().configureEach {
+    inputs.property("alignFuzzRuns", providers.environmentVariable("ALIGN_FUZZ_RUNS").orElse(""))
+}

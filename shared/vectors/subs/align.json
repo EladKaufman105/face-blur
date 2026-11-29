@@ -1899,6 +1899,4119 @@
    ],
    "masked": "**** muver teran",
    "warn": false
+  },
+  {
+   "name": "hand-made subtitle with no words, a bleeped word of another subtitle typed in",
+   "words": [
+    {
+     "text": "kote",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "labe",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "muver",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "teran",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "fevur",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "lipe",
+     "start": 2.5,
+     "end": 3
+    }
+   ],
+   "cue": {
+    "text": "labe said",
+    "wi": null,
+    "start": 4,
+    "end": 5
+   },
+   "bleeped": [
+    1
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "masked": "**** said",
+   "warn": false
+  },
+  {
+   "name": "hand-made subtitle with no words, the bleeped word typed with a capital and a comma",
+   "words": [
+    {
+     "text": "kote",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "labe",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "muver",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "teran",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "fevur",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "lipe",
+     "start": 2.5,
+     "end": 3
+    }
+   ],
+   "cue": {
+    "text": "Labe, said",
+    "wi": null,
+    "start": 4,
+    "end": 5
+   },
+   "bleeped": [
+    1
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "masked": "****, said",
+   "warn": false
+  },
+  {
+   "name": "hand-made subtitle with no words, a bleeped word no subtitle holds, said outside its time",
+   "words": [
+    {
+     "text": "kote",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "labe",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "muver",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "teran",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "fevur",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "lipe",
+     "start": 2.5,
+     "end": 3
+    }
+   ],
+   "cue": {
+    "text": "so labe said",
+    "wi": null,
+    "start": 4,
+    "end": 5
+   },
+   "bleeped": [
+    1
+   ],
+   "others": [
+    0,
+    2,
+    3,
+    4,
+    5
+   ],
+   "masked": "so **** said",
+   "warn": false
+  },
+  {
+   "name": "hand-made subtitle with no words, a respelling of a bleeped word",
+   "words": [
+    {
+     "text": "kote",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "labe",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "muver",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "teran",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "fevur",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "lipe",
+     "start": 2.5,
+     "end": 3
+    }
+   ],
+   "cue": {
+    "text": "labey said",
+    "wi": null,
+    "start": 4,
+    "end": 5
+   },
+   "bleeped": [
+    1
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "masked": "labey said",
+   "warn": true
+  },
+  {
+   "name": "hand-made subtitle with no words, nothing like a bleeped word",
+   "words": [
+    {
+     "text": "kote",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "labe",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "muver",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "teran",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "fevur",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "lipe",
+     "start": 2.5,
+     "end": 3
+    }
+   ],
+   "cue": {
+    "text": "hello there",
+    "wi": null,
+    "start": 4,
+    "end": 5
+   },
+   "bleeped": [
+    1
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "masked": "hello there",
+   "warn": false
+  },
+  {
+   "name": "hand-made subtitle with no words, the bleeped word joined with a hyphen",
+   "words": [
+    {
+     "text": "kote",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "labe",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "muver",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "teran",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "fevur",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "lipe",
+     "start": 2.5,
+     "end": 3
+    }
+   ],
+   "cue": {
+    "text": "well-labe said",
+    "wi": null,
+    "start": 4,
+    "end": 5
+   },
+   "bleeped": [
+    1
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "masked": "**** said",
+   "warn": false
+  },
+  {
+   "name": "hand-made subtitle with no words, a bleeped Hebrew word with a prefix",
+   "words": [
+    {
+     "text": "שרון",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "ראתה",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "את",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "רון",
+     "start": 1.5,
+     "end": 2
+    }
+   ],
+   "cue": {
+    "text": "ראיתי את ברון",
+    "wi": null,
+    "start": 4,
+    "end": 5
+   },
+   "bleeped": [
+    3
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "ראיתי את ****",
+   "warn": false
+  },
+  {
+   "name": "far orphan deleted and typed again with a near respelling",
+   "words": [
+    {
+     "text": "kote",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "labe",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "muver",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "teran",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "fevur",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "lipe",
+     "start": 2.5,
+     "end": 3
+    }
+   ],
+   "cue": {
+    "text": "kotey labe muver teran fevur",
+    "wi": [
+     1,
+     2,
+     3,
+     4
+    ],
+    "start": 0.5,
+    "end": 3
+   },
+   "bleeped": [
+    0
+   ],
+   "masked": "kotey labe muver teran fevur",
+   "warn": true
+  },
+  {
+   "name": "far orphan typed again with a far respelling",
+   "words": [
+    {
+     "text": "kote",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "labe",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "muver",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "teran",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "fevur",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "lipe",
+     "start": 2.5,
+     "end": 3
+    }
+   ],
+   "cue": {
+    "text": "khote labe muver",
+    "wi": [
+     2,
+     3
+    ],
+    "start": 1,
+    "end": 3
+   },
+   "bleeped": [
+    0,
+    1
+   ],
+   "masked": "khote **** muver",
+   "warn": true
+  },
+  {
+   "name": "far orphan typed again with a far respelling, a hyphen",
+   "words": [
+    {
+     "text": "kote",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "labe",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "muver",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "teran",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "fevur",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "lipe",
+     "start": 2.5,
+     "end": 3
+    }
+   ],
+   "cue": {
+    "text": "ko-te labe muver",
+    "wi": [
+     2,
+     3
+    ],
+    "start": 1,
+    "end": 3
+   },
+   "bleeped": [
+    0
+   ],
+   "masked": "ko-te labe muver",
+   "warn": true
+  },
+  {
+   "name": "far orphan, an added word that is nothing like it",
+   "words": [
+    {
+     "text": "kote",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "labe",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "muver",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "teran",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "fevur",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "lipe",
+     "start": 2.5,
+     "end": 3
+    }
+   ],
+   "cue": {
+    "text": "hello muver teran",
+    "wi": [
+     2,
+     3
+    ],
+    "start": 1,
+    "end": 3
+   },
+   "bleeped": [
+    0
+   ],
+   "masked": "hello muver teran",
+   "warn": false
+  },
+  {
+   "name": "far orphan, typed again exactly (masked, no warning)",
+   "words": [
+    {
+     "text": "kote",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "labe",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "muver",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "teran",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "fevur",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "lipe",
+     "start": 2.5,
+     "end": 3
+    }
+   ],
+   "cue": {
+    "text": "kote muver teran",
+    "wi": [
+     2,
+     3
+    ],
+    "start": 1,
+    "end": 3
+   },
+   "bleeped": [
+    0
+   ],
+   "masked": "**** muver teran",
+   "warn": false
+  },
+  {
+   "name": "unrelated word in place of a bleeped word (no warning here: the word is displaced, other subtitles answer for it)",
+   "words": [
+    {
+     "text": "kote",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "labe",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "muver",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "teran",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "fevur",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "lipe",
+     "start": 2.5,
+     "end": 3
+    }
+   ],
+   "cue": {
+    "text": "kote xyzzy muver",
+    "wi": [
+     0,
+     1,
+     2
+    ],
+    "start": 0,
+    "end": 1.5
+   },
+   "bleeped": [
+    1
+   ],
+   "masked": "kote **** muver",
+   "warn": false
+  },
+  {
+   "name": "near respelling in place of a bleeped word (no warning)",
+   "words": [
+    {
+     "text": "kote",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "labe",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "muver",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "teran",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "fevur",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "lipe",
+     "start": 2.5,
+     "end": 3
+    }
+   ],
+   "cue": {
+    "text": "kote lhabe muver",
+    "wi": [
+     0,
+     1,
+     2
+    ],
+    "start": 0,
+    "end": 1.5
+   },
+   "bleeped": [
+    1
+   ],
+   "masked": "kote **** muver",
+   "warn": false
+  },
+  {
+   "name": "unrelated word in place of a bleeped word, two words (no warning here: the word is displaced, other subtitles answer for it)",
+   "words": [
+    {
+     "text": "kote",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "labe",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "muver",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "teran",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "fevur",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "lipe",
+     "start": 2.5,
+     "end": 3
+    }
+   ],
+   "cue": {
+    "text": "zzz labe qqq teran",
+    "wi": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "start": 0,
+    "end": 2
+   },
+   "bleeped": [
+    0,
+    2
+   ],
+   "masked": "**** labe **** teran",
+   "warn": false
+  },
+  {
+   "name": "unrelated word in place of a bleeped Hebrew word (no warning here: the word is displaced, other subtitles answer for it)",
+   "words": [
+    {
+     "text": "שרון",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "ראתה",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "את",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "רון",
+     "start": 1.5,
+     "end": 2
+    }
+   ],
+   "cue": {
+    "text": "שרון ראתה את דנה",
+    "wi": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "start": 0,
+    "end": 2
+   },
+   "bleeped": [
+    3
+   ],
+   "masked": "**** ראתה את ****",
+   "warn": false
+  },
+  {
+   "name": "displaced bleeped word typed into another subtitle",
+   "words": [
+    {
+     "text": "kote",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "labe",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "muver",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "teran",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "fevur",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "lipe",
+     "start": 2.5,
+     "end": 3.0
+    }
+   ],
+   "cue": {
+    "text": "teran labe fevur lipe",
+    "wi": [
+     3,
+     4,
+     5
+    ],
+    "start": 1.5,
+    "end": 3
+   },
+   "bleeped": [
+    1
+   ],
+   "others": [
+    0,
+    2
+   ],
+   "masked": "teran **** fevur lipe",
+   "warn": false
+  },
+  {
+   "name": "two displaced bleeped words typed into another subtitle",
+   "words": [
+    {
+     "text": "kote",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "labe",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "muver",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "teran",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "fevur",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "lipe",
+     "start": 2.5,
+     "end": 3.0
+    }
+   ],
+   "cue": {
+    "text": "fevur kote lipe muver",
+    "wi": [
+     4,
+     5
+    ],
+    "start": 2,
+    "end": 3
+   },
+   "bleeped": [
+    0,
+    2
+   ],
+   "others": [
+    1,
+    3
+   ],
+   "masked": "fevur **** lipe ****",
+   "warn": false
+  },
+  {
+   "name": "displaced bleeped word respelled in another subtitle warns",
+   "words": [
+    {
+     "text": "kote",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "labe",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "muver",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "teran",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "fevur",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "lipe",
+     "start": 2.5,
+     "end": 3.0
+    }
+   ],
+   "cue": {
+    "text": "teran labbe fevur lipe",
+    "wi": [
+     3,
+     4,
+     5
+    ],
+    "start": 1.5,
+    "end": 3
+   },
+   "bleeped": [
+    1
+   ],
+   "others": [
+    0,
+    2
+   ],
+   "masked": "teran labbe fevur lipe",
+   "warn": true
+  },
+  {
+   "name": "displaced bleeped Hebrew word typed into another subtitle",
+   "words": [
+    {
+     "text": "שרון",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "ראתה",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "את",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "רון",
+     "start": 1.5,
+     "end": 2.0
+    }
+   ],
+   "cue": {
+    "text": "ראתה רון את",
+    "wi": [
+     1,
+     2
+    ],
+    "start": 0.5,
+    "end": 1.5
+   },
+   "bleeped": [
+    3
+   ],
+   "others": [
+    0
+   ],
+   "masked": "ראתה **** את",
+   "warn": false
+  },
+  {
+   "name": "a word another subtitle still owns, typed exactly into a subtitle with words",
+   "words": [
+    {
+     "text": "kote",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "labe",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "muver",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "teran",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "fevur",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "lipe",
+     "start": 2.5,
+     "end": 3.0
+    }
+   ],
+   "cue": {
+    "text": "teran labe fevur lipe",
+    "wi": [
+     3,
+     4,
+     5
+    ],
+    "start": 1.5,
+    "end": 3
+   },
+   "bleeped": [
+    1
+   ],
+   "others": [
+    0,
+    1,
+    2
+   ],
+   "masked": "teran **** fevur lipe",
+   "warn": false
+  },
+  {
+   "name": "a bleeped word's own text said unbleeped in the same subtitle stays shown",
+   "words": [
+    {
+     "text": "labe",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "teran",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "labe",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "lipe",
+     "start": 1.5,
+     "end": 2.0
+    }
+   ],
+   "cue": {
+    "text": "labe teran lipe",
+    "wi": [
+     2,
+     1,
+     3
+    ],
+    "start": 0,
+    "end": 2
+   },
+   "bleeped": [
+    0
+   ],
+   "others": [
+    0
+   ],
+   "masked": "labe teran lipe",
+   "warn": false
+  },
+  {
+   "name": "hand-made subtitle: a word heard unbleeped does not warn",
+   "words": [
+    {
+     "text": "Maya",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "went",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "home",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "many",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "friends",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "made",
+     "start": 2.5,
+     "end": 3.0
+    }
+   ],
+   "cue": {
+    "text": "I made many friends",
+    "wi": null,
+    "start": 5,
+    "end": 7
+   },
+   "bleeped": [
+    0
+   ],
+   "masked": "I made many friends",
+   "warn": false
+  },
+  {
+   "name": "hand-made subtitle: a near respelling of a bleeped word that is not heard warns",
+   "words": [
+    {
+     "text": "Maya",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "went",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "home",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "friends",
+     "start": 1.5,
+     "end": 2.0
+    }
+   ],
+   "cue": {
+    "text": "Mayah went",
+    "wi": null,
+    "start": 0,
+    "end": 2
+   },
+   "bleeped": [
+    0
+   ],
+   "masked": "Mayah went",
+   "warn": true
+  },
+  {
+   "name": "hand-made Hebrew subtitle: common words heard do not warn",
+   "words": [
+    {
+     "text": "אבי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "אני",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "הולך",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "הביתה",
+     "start": 1.5,
+     "end": 2.0
+    }
+   ],
+   "cue": {
+    "text": "אני הולך הביתה",
+    "wi": null,
+    "start": 5,
+    "end": 7
+   },
+   "bleeped": [
+    0
+   ],
+   "masked": "אני הולך הביתה",
+   "warn": false
+  },
+  {
+   "name": "far orphan: a word heard unbleeped does not warn",
+   "words": [
+    {
+     "text": "Maya",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "went",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "home",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "many",
+     "start": 1.5,
+     "end": 2.0
+    }
+   ],
+   "cue": {
+    "text": "many went",
+    "wi": [
+     1,
+     3
+    ],
+    "start": 0.5,
+    "end": 2
+   },
+   "bleeped": [
+    0
+   ],
+   "masked": "many went",
+   "warn": false
+  },
+  {
+   "name": "a bleeped name joined to the subtitle's own word with a hyphen is hidden",
+   "words": [
+    {
+     "text": "kote",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "labe",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "muver",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "teran",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "fevur",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "lipe",
+     "start": 2.5,
+     "end": 3.0
+    }
+   ],
+   "cue": {
+    "text": "teran labe-fevur lipe",
+    "wi": [
+     3,
+     4,
+     5
+    ],
+    "start": 1.5,
+    "end": 3
+   },
+   "bleeped": [
+    1
+   ],
+   "others": [
+    0,
+    1,
+    2
+   ],
+   "masked": "teran **** lipe",
+   "warn": false
+  },
+  {
+   "name": "a bleeped name joined to the subtitle's own word, the own word first, is hidden",
+   "words": [
+    {
+     "text": "kote",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "labe",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "muver",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "teran",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "fevur",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "lipe",
+     "start": 2.5,
+     "end": 3.0
+    }
+   ],
+   "cue": {
+    "text": "teran fevur-labe lipe",
+    "wi": [
+     3,
+     4,
+     5
+    ],
+    "start": 1.5,
+    "end": 3
+   },
+   "bleeped": [
+    1
+   ],
+   "others": [
+    0,
+    1,
+    2
+   ],
+   "masked": "teran **** lipe",
+   "warn": false
+  },
+  {
+   "name": "a bleeped name joined with a maqaf is hidden",
+   "words": [
+    {
+     "text": "kote",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "labe",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "muver",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "teran",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "fevur",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "lipe",
+     "start": 2.5,
+     "end": 3.0
+    }
+   ],
+   "cue": {
+    "text": "teran fevur־labe lipe",
+    "wi": [
+     3,
+     4,
+     5
+    ],
+    "start": 1.5,
+    "end": 3
+   },
+   "bleeped": [
+    1
+   ],
+   "others": [
+    0,
+    1,
+    2
+   ],
+   "masked": "teran **** lipe",
+   "warn": false
+  },
+  {
+   "name": "a respelling of a bleeped name joined to the subtitle's own word warns",
+   "words": [
+    {
+     "text": "kote",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "labe",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "muver",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "teran",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "fevur",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "lipe",
+     "start": 2.5,
+     "end": 3.0
+    }
+   ],
+   "cue": {
+    "text": "teran fevur-labey lipe",
+    "wi": [
+     3,
+     4,
+     5
+    ],
+    "start": 1.5,
+    "end": 3
+   },
+   "bleeped": [
+    1
+   ],
+   "others": [
+    0,
+    1,
+    2
+   ],
+   "masked": "teran fevur-labey lipe",
+   "warn": true
+  },
+  {
+   "name": "a bleeped Hebrew name joined with a maqaf is hidden",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "דני",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "כהן",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר דני־כהן שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר **** שלום",
+   "warn": false
+  },
+  {
+   "name": "two letters swapped in a bleeped name typed into another subtitle warn",
+   "words": [
+    {
+     "text": "kote",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "labe",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "muver",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "teran",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "fevur",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "lipe",
+     "start": 2.5,
+     "end": 3.0
+    }
+   ],
+   "cue": {
+    "text": "teran lbae lipe",
+    "wi": [
+     3,
+     4,
+     5
+    ],
+    "start": 1.5,
+    "end": 3
+   },
+   "bleeped": [
+    1
+   ],
+   "others": [
+    0,
+    1,
+    2
+   ],
+   "masked": "teran lbae lipe",
+   "warn": true
+  },
+  {
+   "name": "hand-made subtitle: a short bleeped name with two letters swapped warns",
+   "words": [
+    {
+     "text": "Tal",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "went",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "home",
+     "start": 1.0,
+     "end": 1.5
+    }
+   ],
+   "cue": {
+    "text": "Tla said",
+    "wi": null,
+    "start": 5,
+    "end": 6
+   },
+   "bleeped": [
+    0
+   ],
+   "masked": "Tla said",
+   "warn": true
+  },
+  {
+   "name": "hand-made subtitle: a possessive of a respelled bleeped name warns",
+   "words": [
+    {
+     "text": "pimor",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "went",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "home",
+     "start": 1.0,
+     "end": 1.5
+    }
+   ],
+   "cue": {
+    "text": "phimor's said",
+    "wi": null,
+    "start": 5,
+    "end": 6
+   },
+   "bleeped": [
+    0
+   ],
+   "masked": "phimor's said",
+   "warn": true
+  },
+  {
+   "name": "a Hebrew prefix and a respelling of a bleeped name in another subtitle warns (ודניי)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "דני",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "כהן",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ודניי שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ודניי שלום",
+   "warn": true
+  },
+  {
+   "name": "a Hebrew prefix and a respelling of a bleeped name in another subtitle warns (לדאני)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "דני",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "כהן",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר לדאני שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר לדאני שלום",
+   "warn": true
+  },
+  {
+   "name": "a Hebrew prefix and a respelling of a bleeped name in another subtitle warns (שדניי)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "דני",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "כהן",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר שדניי שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר שדניי שלום",
+   "warn": true
+  },
+  {
+   "name": "a Hebrew prefix and a respelling of a bleeped name in another subtitle warns (ובדניי)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "דני",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "כהן",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ובדניי שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ובדניי שלום",
+   "warn": true
+  },
+  {
+   "name": "a Hebrew prefix and the exact bleeped name in another subtitle is hidden",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "דני",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "כהן",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ודני שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר **** שלום",
+   "warn": false
+  },
+  {
+   "name": "a Hebrew prefix and a respelling of a bleeped name in a hand-made subtitle warns",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "דני",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "כהן",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "ודניי אמר",
+    "wi": null,
+    "start": 5,
+    "end": 6
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "masked": "ודניי אמר",
+   "warn": true
+  },
+  {
+   "name": "a bleeped name respelled in place with a Hebrew prefix in its own subtitle is hidden",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "דני",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "כהן",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "ראיתי את לדאני אתמול",
+    "wi": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "start": 0,
+    "end": 2
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    4,
+    5,
+    6
+   ],
+   "masked": "ראיתי את **** אתמול",
+   "warn": false
+  },
+  {
+   "name": "a prefix before a heard word is a word heard, not a respelling of a bleeped name",
+   "words": [
+    {
+     "text": "טל",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "טלי",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "אמר",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "כהן",
+     "start": 1.5,
+     "end": 2.0
+    }
+   ],
+   "cue": {
+    "text": "אמר וטל כהן",
+    "wi": [
+     2,
+     3
+    ],
+    "start": 1,
+    "end": 2
+   },
+   "bleeped": [
+    1
+   ],
+   "others": [
+    0,
+    1
+   ],
+   "masked": "אמר וטל כהן",
+   "warn": false
+  },
+  {
+   "name": "the exact bleeped name typed over the cue's own word with one more prefix letter is hidden",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "רון",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אמר",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "שרון",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "שלום",
+     "start": 2.5,
+     "end": 3.0
+    }
+   ],
+   "cue": {
+    "text": "ראיתי את שרון",
+    "wi": [
+     0,
+     1,
+     2
+    ],
+    "start": 0,
+    "end": 1.5
+   },
+   "bleeped": [
+    4
+   ],
+   "others": [
+    3,
+    4,
+    5
+   ],
+   "masked": "ראיתי את ****",
+   "warn": false
+  },
+  {
+   "name": "a possessive of a word heard as is does not warn",
+   "words": [
+    {
+     "text": "kote",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "dani",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "muver",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "teran",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "dan",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "lipe",
+     "start": 2.5,
+     "end": 3.0
+    }
+   ],
+   "cue": {
+    "text": "dan's said",
+    "wi": null,
+    "start": 5,
+    "end": 6
+   },
+   "bleeped": [
+    1
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "masked": "dan's said",
+   "warn": false
+  },
+  {
+   "name": "רון bleeped, רוני typed in another subtitle warns (final letter, suffix or three prefix letters)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "רון",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר רוני שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר רוני שלום",
+   "warn": true
+  },
+  {
+   "name": "רון bleeped, ורוני typed in another subtitle warns (final letter, suffix or three prefix letters)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "רון",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ורוני שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ורוני שלום",
+   "warn": true
+  },
+  {
+   "name": "רון bleeped, לרוני typed in another subtitle warns (final letter, suffix or three prefix letters)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "רון",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר לרוני שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר לרוני שלום",
+   "warn": true
+  },
+  {
+   "name": "דן bleeped, ודני typed in another subtitle warns (final letter, suffix or three prefix letters)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "דן",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ודני שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ודני שלום",
+   "warn": true
+  },
+  {
+   "name": "חן bleeped, חני typed in another subtitle warns (final letter, suffix or three prefix letters)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "חן",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר חני שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר חני שלום",
+   "warn": true
+  },
+  {
+   "name": "רן bleeped, רני typed in another subtitle warns (final letter, suffix or three prefix letters)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "רן",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר רני שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר רני שלום",
+   "warn": true
+  },
+  {
+   "name": "כהן bleeped, כהני typed in another subtitle warns (final letter, suffix or three prefix letters)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "כהן",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר כהני שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר כהני שלום",
+   "warn": true
+  },
+  {
+   "name": "נתן bleeped, נתני typed in another subtitle warns (final letter, suffix or three prefix letters)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "נתן",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר נתני שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר נתני שלום",
+   "warn": true
+  },
+  {
+   "name": "דן bleeped, וכשדנן typed in another subtitle warns (final letter, suffix or three prefix letters)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "דן",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר וכשדנן שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר וכשדנן שלום",
+   "warn": true
+  },
+  {
+   "name": "דני bleeped, וכשדאני typed in another subtitle warns (final letter, suffix or three prefix letters)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "דני",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר וכשדאני שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר וכשדאני שלום",
+   "warn": true
+  },
+  {
+   "name": "a hand-made subtitle with a suffixed bleeped name warns (final letter)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "רון",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    }
+   ],
+   "cue": {
+    "text": "רוני אמר",
+    "wi": null,
+    "start": 5,
+    "end": 6
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "רוני אמר",
+   "warn": true
+  },
+  {
+   "name": "רון bleeped, וכשלרוני typed in another subtitle warns (four prefix letters and a suffix)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "רון",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר וכשלרוני שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר וכשלרוני שלום",
+   "warn": true
+  },
+  {
+   "name": "דן bleeped, וכשלדני typed in another subtitle warns (four prefix letters and a suffix)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "דן",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר וכשלדני שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר וכשלדני שלום",
+   "warn": true
+  },
+  {
+   "name": "זונה bleeped, וכשהזונות typed in another subtitle warns (four prefix letters and a suffix)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "זונה",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר וכשהזונות שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר וכשהזונות שלום",
+   "warn": true
+  },
+  {
+   "name": "יוסף bleeped, וכשליוספי typed in another subtitle warns (four prefix letters and a suffix)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "יוסף",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר וכשליוספי שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר וכשליוספי שלום",
+   "warn": true
+  },
+  {
+   "name": "the exact bleeped name with four prefix letters typed in another subtitle is hidden",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "רון",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר וכשלרון שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר **** שלום",
+   "warn": false
+  },
+  {
+   "name": "a short bleeped word דן, דנוש typed in another subtitle warns",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "דן",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר דנוש שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר דנוש שלום",
+   "warn": true
+  },
+  {
+   "name": "a short bleeped word דן, דניאל typed in another subtitle warns",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "דן",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר דניאל שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר דניאל שלום",
+   "warn": true
+  },
+  {
+   "name": "a short bleeped word ed, eddie typed in another subtitle warns",
+   "words": [
+    {
+     "text": "saw",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "the",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "ed",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "today",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "he",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "said",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "fine",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "he eddie fine",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "he eddie fine",
+   "warn": true
+  },
+  {
+   "name": "a short bleeped word jo, joey typed in another subtitle warns",
+   "words": [
+    {
+     "text": "saw",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "the",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "jo",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "today",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "he",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "said",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "fine",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "he joey fine",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "he joey fine",
+   "warn": true
+  },
+  {
+   "name": "a short bleeped word 12, 12th typed in another subtitle warns",
+   "words": [
+    {
+     "text": "saw",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "the",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "12",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "today",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "he",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "said",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "fine",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "he 12th fine",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "he 12th fine",
+   "warn": true
+  },
+  {
+   "name": "a prefix and quotes around a respelled bleeped name warn (ל\"רוני\")",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "רון",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ל\"רוני\" שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ל\"רוני\" שלום",
+   "warn": true
+  },
+  {
+   "name": "a prefix and quotes around the exact bleeped name: hidden (ל\"רון\")",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "רון",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ל\"רון\" שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ****\" שלום",
+   "warn": false
+  },
+  {
+   "name": "a prefix chain and quotes around a respelled bleeped name warn (וכשל\"שרוני\")",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "שרון",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר וכשל\"שרוני\" שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר וכשל\"שרוני\" שלום",
+   "warn": true
+  },
+  {
+   "name": "a Hebrew acronym with a quote inside is left alone (צה\"ל)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "רון",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר צה\"ל שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר צה\"ל שלום",
+   "warn": false
+  },
+  {
+   "name": "a prefix and single quotes around a respelled bleeped name warn (ל'רוני')",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "רון",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ל'רוני' שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ל'רוני' שלום",
+   "warn": true
+  },
+  {
+   "name": "a prefix and single quotes around the exact bleeped name: hidden (ל'רון')",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "רון",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ל'רון' שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ****' שלום",
+   "warn": false
+  },
+  {
+   "name": "a prefix and geresh marks around a respelled bleeped name warn (ל׳רוני׳)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "רון",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ל׳רוני׳ שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ל׳רוני׳ שלום",
+   "warn": true
+  },
+  {
+   "name": "a prefix and brackets around a respelled bleeped name warn (ל(רוני))",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "רון",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "אמר",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "שלום",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ל(רוני) שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ל(רוני) שלום",
+   "warn": true
+  },
+  {
+   "name": "a one-letter bleeped word is not near a word that starts with it (a, apple)",
+   "words": [
+    {
+     "text": "saw",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "the",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "a",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "today",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "he",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "said",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "fine",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "he apple fine",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "he apple fine",
+   "warn": false
+  },
+  {
+   "name": "a possessive of a one-letter bleeped word warns (J's)",
+   "words": [
+    {
+     "text": "saw",
+     "start": 0.0,
+     "end": 0.5
+    },
+    {
+     "text": "the",
+     "start": 0.5,
+     "end": 1.0
+    },
+    {
+     "text": "J",
+     "start": 1.0,
+     "end": 1.5
+    },
+    {
+     "text": "today",
+     "start": 1.5,
+     "end": 2.0
+    },
+    {
+     "text": "he",
+     "start": 2.0,
+     "end": 2.5
+    },
+    {
+     "text": "said",
+     "start": 2.5,
+     "end": 3.0
+    },
+    {
+     "text": "fine",
+     "start": 3.0,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "he J's fine",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "he J's fine",
+   "warn": true
   }
  ]
 }

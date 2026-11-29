@@ -3,6 +3,7 @@ package com.elad.faceblur.ui
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,9 +17,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -58,19 +61,25 @@ internal class StripAlert(
 @Composable
 internal fun AlertStrip(alerts: List<StripAlert>, modifier: Modifier = Modifier) {
     if (alerts.isEmpty()) return
-    // Every headline is always in view; only an opened alert's text is held to a tenth of the room its parent gives, and scrolls.
-    Column(modifier.fillMaxWidth().padding(horizontal = Space.S, vertical = Space.XS), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
-        for (a in alerts) AlertCard(a)
+    // Every headline is always in view; only an opened alert's text is held to a tenth of the room its parent gives (to about two lines where that room is under 360 dp), and scrolls.
+    // A short room (a phone held sideways: the column under the top bar is some 270 dp) packs each card tighter: the opened text and its
+    // action share one short scrolling box, so the headlines, the transport and the timeline all stay on the screen at a large font.
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val short = maxHeight < 360.dp
+        Column(Modifier.fillMaxWidth().padding(horizontal = Space.S, vertical = Space.XS), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
+            for (a in alerts) AlertCard(a, short)
+        }
     }
 }
 
 @Composable
-private fun AlertCard(a: StripAlert) {
+private fun AlertCard(a: StripAlert, short: Boolean) {
     var open by rememberSaveable(a.tag) { mutableStateOf(false) }
     val bg = if (a.severe) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHigh
     val fg = if (a.severe) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface
     Surface(color = bg, contentColor = fg, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth().testTag(a.tag).animateContentSize()) {
-        Column(Modifier.padding(horizontal = Space.M, vertical = Space.S)) {
+        Column(Modifier.padding(horizontal = Space.M, vertical = if (short) Space.XS else Space.S)) {
+            val inRow = short && a.text != null && a.action != null
             val expandable = a.text != null
             Row(
                 Modifier
@@ -83,6 +92,8 @@ private fun AlertCard(a: StripAlert) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(a.headline, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                // A short room: the action is an icon at the end of the headline row (its label is the description), never inside the scrolling text.
+                if (inRow) IconButton(onClick = a.onAction, modifier = Modifier.testTag(a.tag + ".action")) { Icon(Icons.AutoMirrored.Filled.ArrowForward, a.action) }
                 if (expandable) {
                     Spacer(Modifier.width(Space.S))
                     Icon(if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null, Modifier.size(20.dp))
@@ -92,7 +103,8 @@ private fun AlertCard(a: StripAlert) {
                 Column(
                     Modifier
                         .layout { m, c ->
-                            val cap = if (c.hasBoundedHeight) (c.maxHeight * 0.1f).toInt().coerceAtLeast(minOf(c.maxHeight, 64.dp.roundToPx())) else 4000.dp.roundToPx()
+                            var cap = if (c.hasBoundedHeight) (c.maxHeight * 0.1f).toInt().coerceAtLeast(minOf(c.maxHeight, 64.dp.roundToPx())) else 4000.dp.roundToPx()
+                            if (short) cap = minOf(cap, 40.dp.roundToPx())
                             val p = m.measure(c.copy(maxHeight = cap))
                             layout(p.width, p.height) { p.place(0, 0) }
                         }
@@ -101,7 +113,7 @@ private fun AlertCard(a: StripAlert) {
                     Text(a.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = Space.XS).testTag(a.tag + ".text"))
                 }
             }
-            if (a.action != null) {
+            if (a.action != null && !inRow) {
                 TextButton(onClick = a.onAction, modifier = Modifier.testTag(a.tag + ".action")) { Text(a.action, style = MaterialTheme.typography.labelLarge) }
             }
         }

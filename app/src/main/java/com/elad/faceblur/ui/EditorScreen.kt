@@ -226,6 +226,8 @@ fun EditorScreen(
     subStyle: SubtitleStyle = SubtitleStyle(),
     onSubStyleChange: (SubtitleStyle) -> Unit = {},
     onSaveTemplate: (() -> Unit)? = null,
+    /** The export writes the automatic .srt files (a project's own export options do; a plain editor export forces them off, see [ExportOptions.forEditorExport]). */
+    srtSaved: Boolean = true,
 ) {
     var exportSheet by remember { mutableStateOf(false) }
     // A phone: the selected clip's properties in the timeline's place (the tablet has them beside).
@@ -555,7 +557,7 @@ fun EditorScreen(
             onAudioOnly = onAudioOnly,
             noBlur = ctrl.model.blursOn == 0,
             maskWarn = ctrl.maskWarned.size,
-            srtLeftOut = ctrl.srtLeftOut,
+            srtLeftOut = if (srtSaved) ctrl.srtLeftOut else 0,
         )
     }
 }
