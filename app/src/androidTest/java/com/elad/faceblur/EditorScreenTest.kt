@@ -971,8 +971,8 @@ class EditorScreenTest {
     @Test
     fun sheetStripBringsAnAlertThatComesInIntoView() {
         val d = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
-        val people = "הרקע של האנשים עדיין לא מוכן: קודם מזהים את האנשים בלשונית הרקע, או מכבים את הרקע."
-        val notice = com.elad.faceblur.ui.StripAlert("alert.notice", people)
+        // (A gate whose headline is short, so that it fits the strip whole: a headline taller than the strip can only have its top at the strip's top.)
+        val notice = com.elad.faceblur.ui.StripAlert("alert.notice", "שינוי הקול נכשל")
         val fast = com.elad.faceblur.ui.StripAlert("alert.fast", "זיהוי מהיר: בקהל כדאי לבדוק")
         val selfie = com.elad.faceblur.ui.StripAlert("alert.selfie", "סלפי: פנים רחוקות עלולות לא להיטשטש")
         val extra = com.elad.faceblur.ui.StripAlert("alert.extra", "התראה נוספת שלא נכנסת למסך הקטן")
