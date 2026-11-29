@@ -4,6 +4,7 @@ import com.elad.faceblur.analysis.Box
 import com.elad.faceblur.edit.Cue
 import com.elad.faceblur.edit.EditState
 import com.elad.faceblur.edit.EditTrack
+import com.elad.faceblur.edit.TimedWord
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.TreeMap
@@ -53,10 +54,10 @@ class EditsRoundTripTest {
         val f = File(tmp.root, "edits.bin")
         ProjectStore.writeEdits(f, state(false, false))
         // Made into what an app from before the list wrote: the same version 5, without the trailing list (its count, 4 bytes, as none were edited)
-        // and without the mended-words trailer after it (its marker and an empty count, 8 bytes).
+        // and without the mended-words trailer and the DTW section after it (each a marker and an empty count, 8 bytes).
         val raw = GZIPInputStream(f.inputStream()).use { it.readBytes() }
         assertEquals(5, raw[3].toInt())
-        val old = raw.copyOf(raw.size - 4 - MENDED_TRAILER_EMPTY)
+        val old = raw.copyOf(raw.size - 4 - MENDED_TRAILER_EMPTY - DTW_TRAILER_EMPTY)
         val out = ByteArrayOutputStream()
         GZIPOutputStream(out).use { it.write(old) }
         f.writeBytes(out.toByteArray())
@@ -74,10 +75,12 @@ class EditsRoundTripTest {
         val raw = GZIPInputStream(f.inputStream()).use { it.readBytes() }
         assertEquals(5, raw[3].toInt())
         // Its count (4 bytes) and one id (4 bytes), then only the mended-words trailer (marker and an empty count): the part an older reader never reaches.
-        val tail = java.nio.ByteBuffer.wrap(raw, raw.size - 8 - MENDED_TRAILER_EMPTY, 8 + MENDED_TRAILER_EMPTY)
+        val tail = java.nio.ByteBuffer.wrap(raw, raw.size - 8 - MENDED_TRAILER_EMPTY - DTW_TRAILER_EMPTY, 8 + MENDED_TRAILER_EMPTY + DTW_TRAILER_EMPTY)
         assertEquals(1, tail.int)
         assertEquals(st.tracks[0].id, tail.int)
         tail.int // the mended-words marker
+        assertEquals(0, tail.int)
+        tail.int // the DTW section's marker
         assertEquals(0, tail.int)
         assertEquals(listOf(true, false), ProjectStore.readEdits(f).tracks.map { it.edited })
     }
@@ -99,7 +102,65 @@ class EditsRoundTripTest {
         assertFalse(back.tracks.any { it.off })
     }
 
+    private fun dtwState(): EditState {
+        val words = listOf(TimedWord(1000, 1300, 900, 1250, 950, 1300, 700, 1400, true), TimedWord(1400, 1700), TimedWord(1800, 2000, 1750, 2050, 1800, 2000, 1500, 2100))
+        val c = Cue(1, 500, 3000, "a b c", "", 0, "a b c", words, 0)
+        return EditState(listOf(track(1, false)), listOf(c, Cue(2, 3100, 3500, "d", "")), listOf(longArrayOf(700, 1400)), 10, 5, emptyList(), emptyList())
+    }
+
+    @Test
+    fun theDtwStretchesOfWordsAreSavedAndReadBack() {
+        val f = File(tmp.root, "edits.bin")
+        ProjectStore.writeEdits(f, dtwState())
+        val w = ProjectStore.readEdits(f).cues[0].words!!
+        assertEquals(listOf(700L, -1L, 1500L), w.map { it.dtwStartMs })
+        assertEquals(listOf(1400L, -1L, 2100L), w.map { it.dtwEndMs })
+        assertEquals(listOf(true, false, false), w.map { it.dtwTrusted })
+        // The mended times of the first section are kept beside them.
+        assertEquals(listOf(900L, 1400L, 1750L), w.map { it.rawStartMs })
+        assertEquals(1250L, w[0].rawEndMs)
+        // A bleep over a word covers its DTW stretch, and a word without one its mended times as before.
+        assertEquals(700L to 1400L, com.elad.faceblur.edit.Subtitles.bleepSpanMsOf(w[0]))
+        assertEquals(1400L to 1700L, com.elad.faceblur.edit.Subtitles.bleepSpanMsOf(w[1]))
+        assertEquals(null, ProjectStore.readEdits(f).cues[1].words)
+    }
+
+    @Test
+    fun aFileFromBeforeTheDtwSectionLoadsWithoutDtwStretches() {
+        val f = File(tmp.root, "edits.bin")
+        ProjectStore.writeEdits(f, dtwState())
+        // What the app wrote before the section: the file ends after the mended-words trailer. The section is marker, count 1, the cue id,
+        // its word count, and 3 words of 2 longs and a flag.
+        val raw = GZIPInputStream(f.inputStream()).use { it.readBytes() }
+        val section = 4 + 4 + 4 + 4 + 3 * 17
+        val old = raw.copyOf(raw.size - section)
+        val out = ByteArrayOutputStream()
+        GZIPOutputStream(out).use { it.write(old) }
+        f.writeBytes(out.toByteArray())
+        val w = ProjectStore.readEdits(f).cues[0].words!!
+        assertTrue(w.all { it.dtwStartMs == -1L && it.dtwEndMs == -1L })
+        assertEquals(listOf(900L, 1400L, 1750L), w.map { it.rawStartMs })
+        assertEquals(1000L to 1300L, w[0].startMs to w[0].endMs)
+    }
+
+    @Test
+    fun aDtwSectionThatEndsEarlyDoesNotStopTheProjectLoading() {
+        val f = File(tmp.root, "edits.bin")
+        ProjectStore.writeEdits(f, dtwState())
+        val raw = GZIPInputStream(f.inputStream()).use { it.readBytes() }
+        val out = ByteArrayOutputStream()
+        GZIPOutputStream(out).use { it.write(raw.copyOf(raw.size - 20)) }
+        f.writeBytes(out.toByteArray())
+        val back = ProjectStore.readEdits(f)
+        assertEquals(2, back.cues.size)
+        assertEquals(1, back.bleeps.size)
+        assertEquals(listOf(900L, 1400L, 1750L), back.cues[0].words!!.map { it.rawStartMs })
+    }
+
     private companion object {
+        /** The DTW section of a project with no DTW stretch: its marker (4 bytes) and a count of 0 (4 bytes). */
+        const val DTW_TRAILER_EMPTY = 8
+
         /** The mended-words trailer of a project with no mended word: its marker (4 bytes) and a count of 0 (4 bytes). */
         const val MENDED_TRAILER_EMPTY = 8
     }

@@ -1,5 +1,5 @@
 import type { CutMap } from './cutmap'
-import { WORD_JOIN_GAP_MS, WORD_LONG_MS_PER_LETTER, WORD_NEED_MS_PER_LETTER, WORD_SHORT_FLOOR_MS, WORD_SHORT_MS_PER_LETTER } from '../gen/bleep.ts'
+import { DTW_LEAD_MS, DTW_MIN_TAIL_MS, DTW_NEXT_GAP_MS, DTW_TAIL_MS, WORD_JOIN_GAP_MS, WORD_LONG_MS_PER_LETTER, WORD_NEED_MS_PER_LETTER, WORD_SHORT_FLOOR_MS, WORD_SHORT_MS_PER_LETTER } from '../gen/bleep.ts'
 // Subtitles: words from speech recognition -> cues, how they look, drawing them, and SRT.
 
 export interface Word { start: number; end: number; text: string; /** What the recognizer gave when [start]/[end] were mended (see [repairWordTimes]). */ rs?: number; re?: number; /** The time a collapsed word gets from the word after it alone (no backward share): a bleep covers it too. */ fs?: number; fe?: number }
@@ -744,6 +744,19 @@ export function repairWordTimes(words: Word[], back = true): Word[] {
 export const bleepSpan = (w: Word): { start: number; end: number } => {
   const start = Math.min(w.start, w.rs ?? w.start, w.fs ?? w.start)
   return { start, end: Math.max(w.end, w.re ?? w.end, w.fe ?? w.end, start + 0.08) }
+}
+
+/**
+ * Not used by the web app yet (pending measurement of transformers.js word times). The span (ms, before the bleep's pad) a bleep covers over a word, from token-level DTW times: [first] of its first letter, [last] of
+ * its last letter, [comma] of the comma that ends it (-1: none), [nextFirst] of the next word's first letter (null: no next word).
+ * The app's DtwSpan.spans; vectors: shared/vectors/words/dtw.json. The first letter is aligned late (so the start goes back by
+ * DTW_LEAD_MS), the last letter about right, a comma at the end of the word; the end is kept DTW_NEXT_GAP_MS off the next word.
+ */
+export function dtwSpanMs(first: number, last: number, comma: number, nextFirst: number | null): [number, number] {
+  const start = Math.max(0, first - DTW_LEAD_MS)
+  let end = Math.max(last + DTW_TAIL_MS, comma)
+  if (nextFirst !== null) end = Math.min(end, Math.max(nextFirst - DTW_NEXT_GAP_MS, last + DTW_MIN_TAIL_MS))
+  return [start, Math.max(end, start + 1)]
 }
 
 /** The time stretches of the bleeped words (collapsed word times mended first, see [repairWordTimes]; see [bleepSpan]). */
