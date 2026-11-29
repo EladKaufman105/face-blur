@@ -929,7 +929,7 @@ class EditorScreenTest {
             if (atCap) {
                 // At its cap the strip scrolls as a whole: a vertical scroll range with room to go, resting at 0, and the first headline whole inside it.
                 fun scrollRange(n: androidx.compose.ui.semantics.SemanticsNode): androidx.compose.ui.semantics.ScrollAxisRange? =
-                    n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange) ?: n.children.firstNotNullOfOrNull { scrollRange(it) }
+                    (if (androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange in n.config) n.config[androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange] else null) ?: n.children.firstNotNullOfOrNull { scrollRange(it) }
                 val range = scrollRange(rule.onNodeWithTag("sheet.alert", useUnmergedTree = true).fetchSemanticsNode())
                 if (range == null) fail("$label: the strip is at its cap ($cap dp) and has no vertical scroll range")
                 else {
