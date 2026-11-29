@@ -61,6 +61,8 @@ case "${1:?shard}" in
     node tests/bleep.cjs   # 1
     # Collapsed word times (a word with no length) are mended and a bleep over one covers the word and a pad past it (the app's WordTimesTest checks the same vectors; pure, no browser).
     node tests/wordtimes.cjs   # 1
+    # A bleep over a word covers it by the recognizer's token-level DTW times (the app's DtwSpanTest checks the same vectors: DTW times and by-ear marks of 16 words, numbers only; pure, no browser).
+    node tests/dtwspan.cjs   # 1
     node tests/cutsrt.cjs   # 1
     # The mask check warns on under 3% of small edits that keep the bleeped word hidden.
     node tests/warnrate.cjs   # 1
