@@ -555,6 +555,7 @@ fun EditorScreen(
             onAudioOnly = onAudioOnly,
             noBlur = ctrl.model.blursOn == 0,
             maskWarn = ctrl.maskWarned.size,
+            srtLeftOut = ctrl.srtLeftOut,
         )
     }
 }

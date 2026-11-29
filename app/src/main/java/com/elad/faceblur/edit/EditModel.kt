@@ -841,6 +841,12 @@ class EditModel(
         return cutMap().mapCues(exportCues(true).filter { it.id !in warned })
     }
 
+    /** How many subtitles the automatic .srt files leave out because they may show a bleeped word (see [automaticSrtCues]). */
+    fun automaticSrtLeftOut(): Int {
+        val warned = maskWarned().map { it.id }.toSet()
+        return if (warned.isEmpty()) 0 else exportCues(true).count { it.id in warned }
+    }
+
     /** The automatic files differ from the video's subtitles: a bleeped word the video shows is hidden in them, or a warned subtitle is left out. */
     fun automaticSrtDiffers(maskWords: Boolean): Boolean =
         srtCues(maskWords).map { it.he to it.en } != automaticSrtCues().map { it.he to it.en }
@@ -1018,10 +1024,12 @@ class EditModel(
 
     /**
      * Re-splits every sentence into subtitles of up to [n] words of the spoken language (0: whole
-     * sentences), keeping the other language alongside. One undo step.
+     * sentences), keeping the other language alongside. One undo step. Returns how many runs were left as they were because the pieces
+     * would hide less than the run did, or warn (see [keepsMask]).
      */
-    fun regroup(rule: SplitRule, undoable: Boolean = true) {
-        if (cues.isEmpty()) return
+    fun regroup(rule: SplitRule, undoable: Boolean = true): Int {
+        if (cues.isEmpty()) return 0
+        var kept = 0
         if (undoable) snapshot()
         val groups = LinkedHashMap<Int, MutableList<Cue>>()
         for (c in cues.sortedBy { it.startMs }) groups.getOrPut(c.group) { ArrayList() } += c
@@ -1035,13 +1043,14 @@ class EditModel(
                 val run = cs.subList(a, b)
                 val pieces = Subtitles.split(Subtitles.merge(run), rule, g, words) { nextCueId++ }
                 // A run whose pieces would hide less than it did, or newly warn, stays as it was (the words could not tell where they went).
-                out += if (keepsMask(run, pieces)) pieces else run
+                if (keepsMask(run, pieces)) out += pieces else { out += run; kept++ }
                 a = b
             }
         }
         cues.clear()
         cues += out.sortedBy { it.startMs }
         changed()
+        return kept
     }
 
     /**

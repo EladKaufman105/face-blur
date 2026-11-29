@@ -591,7 +591,7 @@ function analyse(cue: Cue, words: Word[], bleepedSet: Set<number>, orphans?: num
   if (far.length > 0) {
     const keys = new Set(far.map((k) => keyOf(words[k].text)))
     const al = wi.length > 0 ? alignCue(tokens.map((x) => x.t), wi, words) : null
-    tokens.forEach((x, p) => { if ((!al || al.tok[p] < 0) && hit(x.t, keys)) masked.add(p) })
+    tokens.forEach((x, p) => { if ((!al || al.tok[p] < 0 || al.weak.has(al.tok[p])) && hit(x.t, keys)) masked.add(p) })
   }
   if (orph.length > 0) {
     const keys = new Set(orph.map((k) => keyOf(words[k].text)))

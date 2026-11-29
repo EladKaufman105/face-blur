@@ -51,6 +51,7 @@ object Tags {
     const val MASK_WARN_OK = "export.maskWarnOk"
     const val MASK_WARN_NOTE = "export.maskWarnNote"
     const val MASK_WARN_ALERT = "editor.maskWarn"
+    const val SRT_LEFT_OUT_NOTE = "export.srtLeftOut"
     const val MODELS_SHEET = "models.sheet"
     const val MODELS_DOWNLOAD_ALL = "models.downloadAll"
     const val MODELS_CHOOSE = "models.choose"

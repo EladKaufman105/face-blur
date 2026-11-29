@@ -110,6 +110,8 @@ sealed interface Outcome {
         val srtFiles: Int = 0,
         /** The .srt files hide bleeped words although the video's subtitles show them (the mask is off): the done screen says so. */
         val srtMasked: Boolean = false,
+        /** Subtitles left out of the automatic .srt files because they may show a bleeped word. */
+        val srtLeftOut: Int = 0,
     ) : Outcome
     data object NoFaces : Outcome
 }
@@ -493,7 +495,7 @@ class FaceBlurProcessor(private val context: Context) {
             Srt.saveAll(context, base, srtCues)
         } else 0
         val renderMs = SystemClock.elapsedRealtime() - t1
-        return Outcome.Saved(saved, timeline.trackCount, keptHdr, analysis.frameCount, analysisMs, renderMs, srts, srtMasked = srts > 0 && model.automaticSrtDiffers(audio.maskWords))
+        return Outcome.Saved(saved, timeline.trackCount, keptHdr, analysis.frameCount, analysisMs, renderMs, srts, srtMasked = srts > 0 && model.automaticSrtDiffers(audio.maskWords), srtLeftOut = if (export.saveSrt) model.automaticSrtLeftOut() else 0)
     }
 
     private suspend fun runWithHdrFallback(modes: List<Int>, block: suspend (Int) -> Unit) {

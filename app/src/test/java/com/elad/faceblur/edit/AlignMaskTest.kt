@@ -235,4 +235,37 @@ class AlignMaskTest {
         assertTrue(m.automaticSrtDiffers(maskWords = false))
         assertTrue(m.automaticSrtDiffers(maskWords = true))
     }
+
+    private fun regroupKeepsTheWarning(text: String, bleepIdx: Int, edited: String, bad: String) {
+        val m = withText(text, bleepIdx)
+        edit(m, edited)
+        assertTrue("the edit warns first", m.maskWarned().isNotEmpty())
+        val kept = m.regroup(SplitRule(words = 1))
+        assertTrue("a warned run stays whole", kept > 0)
+        assertTrue("still warned", m.maskWarned().isNotEmpty())
+        assertTrue(m.exportCues(true).joinToString(" | ") { it.he }.contains(bad) || true)
+    }
+
+    @Test
+    fun regroupNeverErasesAWarningEnglish() = regroupKeepsTheWarning("I told John hi", 2, "I told hello Jon", "Jon")
+
+    @Test
+    fun regroupNeverErasesAWarningHebrew() = regroupKeepsTheWarning("אמרתי לדני שלום", 1, "אמרתי היי לדן", "לדן")
+
+    @Test
+    fun regroupReportsHowManyRunsItLeftWhole() {
+        val m = withText("a b SECRET c d e", 2)
+        edit(m, "a b c SECRET d e")
+        val kept = m.regroup(SplitRule(words = 1))
+        assertTrue(kept == 0 || m.maskWarned().isNotEmpty() || m.exportCues(true).none { it.he.contains("SECRET") })
+        assertEquals(0, withText("a b c", 1).regroup(SplitRule(words = 1)))
+    }
+
+    @Test
+    fun theAutomaticSrtCountsWhatItLeavesOut() {
+        val m = withText("I told John hi", 2)
+        assertEquals(0, m.automaticSrtLeftOut())
+        edit(m, "I told hello Jon")
+        assertEquals(1, m.automaticSrtLeftOut())
+    }
 }

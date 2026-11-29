@@ -1414,6 +1414,12 @@ class EditorController(
     /** The .srt files the export would save now (the same text, hidden words and times), one per language. */
     fun srtFiles(): List<com.elad.faceblur.subs.Srt.SrtFile> = com.elad.faceblur.subs.Srt.files(model.srtCues(audio.maskWords))
 
+    /** How many subtitles the automatic .srt files (saved by the export) leave out because they may show a bleeped word. */
+    val srtLeftOut: Int get() {
+        @Suppress("UNUSED_VARIABLE") val v = version
+        return model.automaticSrtLeftOut()
+    }
+
     /** Bleeped words would be in the .srt files as they are: hiding them in the subtitles is switched off. */
     val srtShowsBleeps get() = !audio.maskWords && hiddenCount > 0
 
@@ -1547,8 +1553,9 @@ class EditorController(
     fun changeSplit(rule: SplitRule) {
         split = rule
         if (model.cues.isEmpty()) return
-        model.regroup(rule)
+        val kept = model.regroup(rule)
         sync()
+        if (kept > 0) notice = if (kept == 1) t("משפט אחד לא פוצל כדי שמילה מצופצפת תישאר מוסתרת") else t("%d משפטים לא פוצלו כדי שמילה מצופצפת תישאר מוסתרת").format(kept)
     }
 
     /** Picks what subtitles are translated into (null: English, or Hebrew for English speech). */

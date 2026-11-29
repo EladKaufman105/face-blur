@@ -506,11 +506,11 @@ class EditorScreenTest {
     }
 
     /**
-     * A small phone (360x560 dp) at twice the font size, with the mask alert and a detection notice both open: the strip is held to a
-     * fifth of the screen and scrolls, so the video keeps room and the timeline stays on the screen under it.
+     * A small phone (360x560 dp) at twice the font size, with the mask alert and a detection notice both open: every headline stays on the
+     * screen (an opened text is held to a tenth of the room and scrolls), so the timeline stays on the screen under the strip.
      */
     @Test
-    fun alertStripLeavesRoomForTheVideoAndTheTimelineOnASmallPhoneWithLargeFonts() {
+    fun everyAlertHeadlineAndTheTimelineStayOnASmallPhoneWithLargeFonts() {
         val inst = InstrumentationRegistry.getInstrumentation()
         val ctx = inst.targetContext
         val info = probeSample()
@@ -543,7 +543,11 @@ class EditorScreenTest {
         rule.waitForIdle()
         val strip = rule.onNodeWithTag(Tags.DETECTION_NOTICES).getBoundsInRoot()
         val timeline = rule.onNodeWithTag(Tags.TIMELINE).getBoundsInRoot()
-        if (strip.bottom - strip.top > 560.dp * 0.2f + 1.dp) fail("the strip $strip is taller than a fifth of the screen")
+        // Every headline is on the screen, the mask alert first, whatever is open.
+        val warn = rule.onNodeWithTag(Tags.MASK_WARN_ALERT).assertIsDisplayed().getBoundsInRoot()
+        val fast = rule.onNodeWithTag(Tags.FAST_NOTICE).assertIsDisplayed().getBoundsInRoot()
+        if (warn.top >= fast.top) fail("the mask alert $warn is not above the notice $fast")
+        if (fast.bottom > 560.dp || warn.top < 0.dp) fail("a headline is off the screen: $warn $fast")
         if (strip.bottom > timeline.top + 1.dp) fail("the strip $strip runs over the timeline $timeline")
         if (timeline.bottom > 560.dp + 1.dp || timeline.bottom - timeline.top < 40.dp) fail("the timeline $timeline is off the screen or squeezed out")
         scope.cancel()

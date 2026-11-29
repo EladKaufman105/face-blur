@@ -303,7 +303,7 @@ object Align {
         if (far.isNotEmpty()) {
             val keys = far.map { keyOf(words[it].text) }.toSet()
             val al = if (wi.isNotEmpty()) alignCue(tokens.map { it.t }, wi, words) else null
-            tokens.forEachIndexed { p, x -> if ((al == null || al.tok[p] < 0) && hit(x.t, keys)) masked += p }
+            tokens.forEachIndexed { p, x -> if ((al == null || al.tok[p] < 0 || al.tok[p] in al.weak) && hit(x.t, keys)) masked += p }
         }
         if (orph.isNotEmpty()) {
             val keys = orph.map { keyOf(words[it].text) }.toSet()
@@ -393,8 +393,8 @@ object Align {
     class Part(val text: String, val wi: List<Int>, val startMs: Long, val endMs: Long)
 
     /**
-     * Whether [after] (the text of [before] cut or joined differently, in order) hides every token [before] hid, and warns only where
-     * [before] did: otherwise the words could not tell where they went, and a bleeped word may show.
+     * Whether [after] (the text of [before] cut or joined differently, in order) hides every token [before] hid and does not warn,
+     * and [before] did not warn either: otherwise the words could not tell where they went, and a bleeped word may show.
      */
     fun keepsMask(before: List<Part>, after: List<Part>, words: List<SpokenWord>, bleeped: Set<Int>, orphans: List<Int>): Boolean {
         if (bleeped.isEmpty() && orphans.isEmpty()) return true
@@ -412,7 +412,8 @@ object Align {
         }
         val (was, wasWarn) = scan(before)
         val (now, nowWarn) = scan(after)
-        return now.containsAll(was) && (wasWarn || !nowWarn)
+        // A run that warns stays whole (the warning is about the words of the run as a whole, which pieces could no longer tell).
+        return !wasWarn && now.containsAll(was) && !nowWarn
     }
 
     /** The split of one subtitle into two (the web's `splitCue`): refused when the subtitle or a half warns, or a half masks less than the whole did. */

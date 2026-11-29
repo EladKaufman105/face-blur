@@ -44,11 +44,13 @@ class AlignModelFuzzTest {
 
     @Test
     fun noBleepedWordShowsWithNoWarningWhateverTheOperations() {
-        val runs = 3000
-        seed = 99L
+        val runs = 1000
         val stats = HashMap<String, Int>()
         var shown = 0
         val report = ArrayList<String>()
+        // Several seeds: one lucky seed must not hide a leak.
+        for (sd in listOf(99L, 7L, 1234L, 20261129L, 31L, 555L, 8080L, 424242L)) {
+        seed = sd
         for (it in 0 until runs) {
             val m = model()
             val log = ArrayList<String>()
@@ -116,7 +118,8 @@ class AlignModelFuzzTest {
                 }
             }
         }
-        assertEquals("silent leaks, of runs $runs: $stats\n" + report.joinToString("\n"), 0, stats["LEAK-NO-WARN"] ?: 0)
+        }
+        assertEquals("silent leaks, 8 seeds of $runs runs: $stats\n" + report.joinToString("\n"), 0, stats["LEAK-NO-WARN"] ?: 0)
     }
 
 }

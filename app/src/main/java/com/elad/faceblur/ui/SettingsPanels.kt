@@ -321,11 +321,13 @@ fun ExportSheet(
      * with any, a box in the footer must be ticked before Export goes. The template, batch and save-straight sheets have no bleeps: 0.
      */
     maskWarn: Int = 0,
+    /** How many subtitles the automatic .srt files will leave out (they may show a bleeped word); 0: none, or no .srt is saved. */
+    srtLeftOut: Int = 0,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         ExportSheetBody(
             info, options, onChange, onExport, hasSubs, hasTranslation, action, onEditWatermark, onSaveTemplate,
-            audioOnly, onAudioOnly, noBlur, maskWarn = maskWarn,
+            audioOnly, onAudioOnly, noBlur, maskWarn = maskWarn, srtLeftOut = srtLeftOut,
         )
     }
 }
@@ -353,6 +355,7 @@ fun ExportSheetBody(
     modifier: Modifier = Modifier,
     /** Subtitles that may show a bleeped word: the video's export waits for the box below to be ticked (as the web's). */
     maskWarn: Int = 0,
+    srtLeftOut: Int = 0,
 ) {
     var maskOk by remember { mutableStateOf(false) }
     val gated = maskWarn > 0 && !audioOnly
@@ -405,6 +408,14 @@ fun ExportSheetBody(
                         Spacer(Modifier.width(Space.S))
                         Text(maskWarnText(maskWarn, export = true), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                     }
+                }
+                if (srtLeftOut > 0 && !audioOnly && options.saveSrt) {
+                    Text(
+                        if (srtLeftOut == 1) t("כתובית אחת תושאר מחוץ לקובץ ה-SRT, כי היא עלולה להראות מילה מצופצפת.") else t("%d כתוביות יושארו מחוץ לקובצי ה-SRT, כי הן עלולות להראות מילה מצופצפת.").format(srtLeftOut),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag(Tags.SRT_LEFT_OUT_NOTE),
+                    )
                 }
                 if (noBlur && !audioOnly) NoBlurWarning(t("אין טשטוש פעיל: הפנים בסרטון לא יטושטשו."), Modifier.testTag(Tags.NO_BLUR_WARNING))
                 // The one place the video leaves the editor: the brand's main button.

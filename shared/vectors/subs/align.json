@@ -1859,6 +1859,46 @@
    ],
    "masked": "**** b **** c",
    "warn": false
+  },
+  {
+   "name": "a bleeped word no subtitle holds, typed in place of a word of the subtitle, outside its time",
+   "words": [
+    {
+     "text": "kote",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "labe",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "muver",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "teran",
+     "start": 1.5,
+     "end": 2
+    }
+   ],
+   "cue": {
+    "text": "kote muver teran",
+    "wi": [
+     1,
+     2,
+     3
+    ],
+    "start": 5,
+    "end": 6
+   },
+   "bleeped": [
+    0
+   ],
+   "masked": "**** muver teran",
+   "warn": false
   }
  ]
 }
