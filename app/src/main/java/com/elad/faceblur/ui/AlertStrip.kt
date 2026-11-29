@@ -3,6 +3,7 @@ package com.elad.faceblur.ui
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -59,18 +60,24 @@ internal class StripAlert(
 internal fun AlertStrip(alerts: List<StripAlert>, modifier: Modifier = Modifier) {
     if (alerts.isEmpty()) return
     // Every headline is always in view; only an opened alert's text is held to a tenth of the room its parent gives (to about two lines where that room is under 360 dp), and scrolls.
-    Column(modifier.fillMaxWidth().padding(horizontal = Space.S, vertical = Space.XS), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
-        for (a in alerts) AlertCard(a)
+    // A short room (a phone held sideways: the column under the top bar is some 270 dp) packs each card tighter: the opened text and its
+    // action share one short scrolling box, so the headlines, the transport and the timeline all stay on the screen at a large font.
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val short = maxHeight < 360.dp
+        Column(Modifier.fillMaxWidth().padding(horizontal = Space.S, vertical = Space.XS), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
+            for (a in alerts) AlertCard(a, short)
+        }
     }
 }
 
 @Composable
-private fun AlertCard(a: StripAlert) {
+private fun AlertCard(a: StripAlert, short: Boolean) {
     var open by rememberSaveable(a.tag) { mutableStateOf(false) }
     val bg = if (a.severe) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHigh
     val fg = if (a.severe) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface
     Surface(color = bg, contentColor = fg, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth().testTag(a.tag).animateContentSize()) {
-        Column(Modifier.padding(horizontal = Space.M, vertical = Space.S)) {
+        Column(Modifier.padding(horizontal = Space.M, vertical = if (short) Space.XS else Space.S)) {
+            val inBox = short && a.text != null && a.action != null
             val expandable = a.text != null
             Row(
                 Modifier
@@ -93,18 +100,17 @@ private fun AlertCard(a: StripAlert) {
                     Modifier
                         .layout { m, c ->
                             var cap = if (c.hasBoundedHeight) (c.maxHeight * 0.1f).toInt().coerceAtLeast(minOf(c.maxHeight, 64.dp.roundToPx())) else 4000.dp.roundToPx()
-                            // A short room (a phone held sideways: the column under the top bar is some 270 dp): the text is held to a line or two, so
-                            // the headlines, the transport and the timeline all stay on the screen at a large font.
-                            if (c.hasBoundedHeight && c.maxHeight < 360.dp.roundToPx()) cap = minOf(cap, 40.dp.roundToPx())
+                            if (short) cap = minOf(cap, 40.dp.roundToPx())
                             val p = m.measure(c.copy(maxHeight = cap))
                             layout(p.width, p.height) { p.place(0, 0) }
                         }
                         .verticalScroll(rememberScrollState()),
                 ) {
                     Text(a.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = Space.XS).testTag(a.tag + ".text"))
+                    if (inBox) TextButton(onClick = a.onAction, modifier = Modifier.testTag(a.tag + ".action")) { Text(a.action!!, style = MaterialTheme.typography.labelLarge) }
                 }
             }
-            if (a.action != null) {
+            if (a.action != null && !inBox) {
                 TextButton(onClick = a.onAction, modifier = Modifier.testTag(a.tag + ".action")) { Text(a.action, style = MaterialTheme.typography.labelLarge) }
             }
         }

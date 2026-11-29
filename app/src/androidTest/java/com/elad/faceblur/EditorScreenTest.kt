@@ -596,7 +596,7 @@ class EditorScreenTest {
         val fast = rule.onNodeWithTag(Tags.FAST_NOTICE).assertIsDisplayed().getBoundsInRoot()
         if (warn.top >= fast.top) fail("the mask alert $warn is not above the notice $fast")
         if (fast.bottom > 330.dp || warn.top < 0.dp) fail("a headline is off the screen: $warn $fast")
-        if (strip.bottom > timeline.top + 1.dp) fail("the strip $strip runs over the timeline $timeline")
+        if (strip.bottom > timeline.top + 1.dp) fail("the strip $strip runs over the timeline $timeline (warn $warn, fast $fast)")
         if (timeline.bottom > 330.dp + 1.dp || timeline.bottom - timeline.top < 16.dp) fail("the timeline $timeline is off the screen or squeezed out")
         scope.cancel()
     }
