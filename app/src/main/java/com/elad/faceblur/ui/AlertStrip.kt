@@ -1,12 +1,13 @@
 package com.elad.faceblur.ui
 
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -67,37 +68,44 @@ internal class StripAlert(
     val actionInline: Boolean = false,
 )
 
-/** The scroll of the phone sheet's alert strip (null elsewhere): [AlertStrip] brings an alert that comes in into view. */
-internal val LocalStripScroll = staticCompositionLocalOf<ScrollState?> { null }
+/** The scroll of the phone sheet's alert strip and its viewport (null scroll elsewhere): [AlertStrip] brings an alert that comes in into view. */
+internal class StripScroll(val state: ScrollState) {
+    var viewport: LayoutCoordinates? = null
+}
+
+internal val LocalStripScroll = staticCompositionLocalOf<StripScroll?> { null }
 
 /**
  * The editor's alert strip: full width, under the video and above the timeline (never over the video, whose frame can be narrow),
  * one card per alert. The redesigned editor's alert strip shows the same items.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun AlertStrip(alerts: List<StripAlert>, modifier: Modifier = Modifier) {
-    val scroll = LocalStripScroll.current
+    val strip = LocalStripScroll.current
     val tags = alerts.map { it.tag }
     val before = remember { arrayOf(emptyList<String>()) }
-    val requesters = remember { HashMap<String, BringIntoViewRequester>() }
-    // An alert that comes in (the first new one) is brought into view, whole: at the start when it is the first, else scrolled to where it is
-    // whole. A privacy alert behind the ones already there is never left below the fold. Nothing moves when alerts only go away. A finger on the
-    // strip is waited for (a scroll in progress would cancel this one).
+    val cards = remember { HashMap<String, LayoutCoordinates>() }
+    // An alert that comes in (the first new one) is brought into view, whole: at the start when it is the first, else scrolled so that its top meets
+    // the strip's top where it is not whole in view. A privacy alert behind the ones already there is never left below the fold. Nothing moves when
+    // alerts only go away. A finger on the strip is waited for (a scroll in progress would cancel this one).
     LaunchedEffect(tags) {
         val old = before[0]
         before[0] = tags
         val fresh = tags.firstOrNull { it !in old } ?: return@LaunchedEffect
-        if (scroll == null) return@LaunchedEffect
+        if (strip == null) return@LaunchedEffect
         withFrameNanos { }
         withFrameNanos { }
-        snapshotFlow { scroll.isScrollInProgress }.first { !it }
-        if (tags.first() == fresh) scroll.scrollTo(0) else requesters[fresh]?.bringIntoView()
+        snapshotFlow { strip.state.isScrollInProgress }.first { !it }
+        if (tags.first() == fresh) { strip.state.scrollTo(0); return@LaunchedEffect }
+        val vp = strip.viewport?.takeIf { it.isAttached } ?: return@LaunchedEffect
+        val card = cards[fresh]?.takeIf { it.isAttached } ?: return@LaunchedEffect
+        val top = card.positionInRoot().y - vp.positionInRoot().y
+        if (top < -1f || top + card.size.height > vp.size.height + 1f) strip.state.animateScrollBy(top)
     }
     if (alerts.isEmpty()) return
     // Every headline is always in view; only an opened alert's text is held to a tenth of the room its parent gives, and scrolls.
     Column(modifier.fillMaxWidth().padding(horizontal = Space.S, vertical = Space.XS), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
-        for (a in alerts) Box(Modifier.fillMaxWidth().bringIntoViewRequester(requesters.getOrPut(a.tag) { BringIntoViewRequester() })) { AlertCard(a) }
+        for (a in alerts) Box(Modifier.fillMaxWidth().onGloballyPositioned { cards[a.tag] = it }) { AlertCard(a) }
     }
 }
 

@@ -53,6 +53,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -308,6 +309,9 @@ internal fun PhoneSheetLayout(
             Box(Modifier.fillMaxWidth().height(tlH.dp).clipToBounds().testTag("sheet.timeline")) { timeline(dens, tlH.dp) }
             // The selected clip's bar and the alert strip: no height when they have nothing to show. A headline is never cut: where the strip
             // alone is taller than the room it may have ([alertMaxDp]) it scrolls as a whole, and the strip's own room is what the sheet counts.
+            // The strip's scroll and viewport are read by [AlertStrip]: an alert that comes in is brought into view there (the first headline first: the alerts come before the context bar).
+            val stripScroll = androidx.compose.foundation.rememberScrollState()
+            val strip = remember(stripScroll) { StripScroll(stripScroll) }
             Box(
                 Modifier
                     .align(Alignment.CenterHorizontally)
@@ -315,12 +319,11 @@ internal fun PhoneSheetLayout(
                     .fillMaxWidth()
                     .heightIn(max = alertMaxDp.dp)
                     .testTag("sheet.alert")
+                    .onGloballyPositioned { strip.viewport = it }
                     .onSizeChanged { extraH.floatValue = with(density) { it.height.toDp().value } },
             ) {
-                // The strip's scroll is read by [AlertStrip]: an alert that comes in is brought into view there (the first headline first: the alerts come before the context bar).
-                val stripScroll = androidx.compose.foundation.rememberScrollState()
                 Column(Modifier.fillMaxWidth().verticalScroll(stripScroll)) {
-                    androidx.compose.runtime.CompositionLocalProvider(LocalSheetKeyboard provides keyboard, LocalStripScroll provides stripScroll) {
+                    androidx.compose.runtime.CompositionLocalProvider(LocalSheetKeyboard provides keyboard, LocalStripScroll provides strip) {
                         alert()
                         stageExtra()
                     }
