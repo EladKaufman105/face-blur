@@ -228,7 +228,7 @@ release_of dev-web; plan_expect "a web change after the beta" promote
 release_of dev-docs; plan_expect "a docs change after the beta" promote
 release_of dev-wi18n; plan_expect "ci/web_i18n_check.py after the beta" promote
 release_of dev-app; plan_expect "an app change after the beta" full
-release_of dev-buildyml; plan_expect "a build.yml change after the beta" full
+release_of dev-buildyml; plan_expect "a build.yml change after the beta (PIPELINE)" promote
 release_of dev-props; plan_expect "a version.properties change after the beta" full
 release_of develop
 FORCE_FULL=true plan_expect "force_full" full
