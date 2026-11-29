@@ -354,19 +354,18 @@ fun EditorScreen(
     }
     // One video for both layouts (see EditorVideoArea).
     val videoArea = remember(ctrl) {
-        movableContentOf { modifier: Modifier, ex: ExportOptions, st: SubtitleStyle, messages: Boolean ->
-            EditorVideoArea(ctrl, ex, st, modifier, messages)
+        movableContentOf { modifier: Modifier, ex: ExportOptions, st: SubtitleStyle, panelOpen: Boolean ->
+            EditorVideoArea(ctrl, ex, st, modifier, panelOpen)
         }
     }
-    // The timeline (with the messages and, on a phone, the selected clip's bar over its bottom
-    // edge), what belongs to the selected clip, and the groups of tools.
+    // The timeline (with, on a phone, the selected clip's bar over its bottom edge; the messages are on the video and the
+    // privacy notices in the alert strip under it, never here), what belongs to the selected clip, and the groups of tools.
     val timelineArea: @Composable (Boolean, Dp?) -> Unit = { bar, fill ->
-        Box(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().testTag(Tags.TIMELINE)) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Timeline(ctrl, busy, subStyle, thumbs, zoom, fill, bottomInset = if (bar && selecting) ContextBarRoom else 0.dp)
             }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                EditorMessages(ctrl)
                 if (bar) {
                     AnimatedVisibility(
                         visible = selecting,
@@ -462,6 +461,7 @@ fun EditorScreen(
                         Row(Modifier.weight(1f)) {
                             Column(Modifier.width(videoW).fillMaxHeight()) {
                                 videoArea(Modifier.weight(1f), export, subStyle, false)
+                                EditorAlertStrip(ctrl)
                             }
                             Column(Modifier.weight(1f).fillMaxHeight()) {
                                 if (!hidden) {
@@ -482,6 +482,7 @@ fun EditorScreen(
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         topBar()
                         videoArea(Modifier.weight(1f), export, subStyle, false)
+                        EditorAlertStrip(ctrl)
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { Transport(ctrl, busy, zoom) }
                         timelineArea(false, null)
                     }
@@ -504,6 +505,8 @@ fun EditorScreen(
         topBar()
         val phoneShows: Any? = if (propsOpen && selecting) PROPS else ctrl.panel
         videoArea(Modifier.weight(1f), export, subStyle, phoneShows != null)
+        // The privacy notices: full width under the video, above the timeline (never in the video's own, maybe narrow, frame).
+        EditorAlertStrip(ctrl)
 
         // Video controls and timelines run left to right even in a Hebrew UI.
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { Transport(ctrl, busy, zoom) }
@@ -551,24 +554,27 @@ fun EditorScreen(
             audioOnly = audioOnly,
             onAudioOnly = onAudioOnly,
             noBlur = ctrl.model.blursOn == 0,
+            maskWarn = ctrl.maskWarned.size,
+            srtLeftOut = ctrl.srtLeftOut,
         )
     }
 }
 
 
 /**
- * The video with its overlays and the messages over it. Moved, not rebuilt, when the layout
+ * The video with its overlays and the messages over it: the messages and the progress of background work at its foot (the privacy
+ * notices are in the alert strip under it). Moved, not rebuilt, when the layout
  * changes (a phone turned on its side): the player and its surface keep going.
  */
 @Composable
-private fun EditorVideoArea(ctrl: EditorController, export: ExportOptions, subStyle: SubtitleStyle, modifier: Modifier, messages: Boolean) {
-    // The platform chooser's pill gives way with a panel open in the timeline's place (the video is small then; [messages] says a
+private fun EditorVideoArea(ctrl: EditorController, export: ExportOptions, subStyle: SubtitleStyle, modifier: Modifier, panelOpen: Boolean) {
+    // The platform chooser's pill gives way with a panel open in the timeline's place (the video is small then; [panelOpen] says a
     // phone has one open) and on a screen this short (a phone on its side): the zone itself stays on, for the platform chosen last.
-    val chooser = !messages && LocalConfiguration.current.screenHeightDp >= 480
+    val chooser = !panelOpen && LocalConfiguration.current.screenHeightDp >= 480
     Box(modifier.fillMaxWidth().background(Color.Black), contentAlignment = Alignment.Center) {
         VideoWithOverlay(ctrl, export.subs, subStyle, export.aspect, export.watermark, chooser = chooser)
-        // With a panel in the timeline's place (a phone), the messages go at the video's foot.
-        if (messages) EditorMessages(ctrl, Modifier.align(Alignment.BottomCenter))
+        // Never over the timeline: the messages and progress pills at the foot.
+        EditorMessages(ctrl, Modifier.align(Alignment.BottomCenter).testTag(Tags.EDITOR_MESSAGES))
     }
 }
 
@@ -673,7 +679,7 @@ private fun VideoWithOverlay(
             if (SystemClock.uptimeMillis() - sync.lastFrameReportMs > 300) ctrl.onFrameShown(at)
         }
     }
-    Box(Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = true)) {
+    BoxWithConstraints(Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = true)) {
         AndroidView(
             factory = { ctx ->
                 (LayoutInflater.from(ctx).inflate(R.layout.editor_player, null) as PlayerView).also { it.player = player }
@@ -1857,6 +1863,8 @@ private val SafeChooserHeight: Dp = 34.dp
 private val SafeChooserMaxWidth: Dp = 122.dp
 /** The room the mirror switch takes beside the pill: its 32 dp and the gap, plus a little air at the video's edge. */
 private val SafeMirrorSlot: Dp = 44.dp
+/** The mirror switch's height (when it stacks under the pill). */
+private val SafeMirrorHeight: Dp = 32.dp
 
 /** The chooser's visible segments and the gap between them. */
 private val SegmentHeight: Dp = 30.dp

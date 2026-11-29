@@ -15,6 +15,7 @@ import com.elad.faceblur.effects.Background
 import com.elad.faceblur.edit.Cue
 import com.elad.faceblur.edit.EditState
 import com.elad.faceblur.edit.EditTrack
+import com.elad.faceblur.subs.SpokenWord
 import com.elad.faceblur.edit.SfxClip
 import com.elad.faceblur.edit.Subtitles
 import com.elad.faceblur.edit.TimedWord
@@ -86,6 +87,8 @@ object ProjectStore {
 
     /** The second trailer section, after the first: the DTW bleep stretch of each word (see [TimedWord.dtwStartMs]). */
     private const val DTW_MAGIC = 0x44545731
+    /** Starts the recording's words and each subtitle's own word places (the section after the DTW stretches). */
+    private const val WORDS_MAGIC = 0x57445331
 
     fun root(context: Context) = File(context.filesDir, "projects")
 
@@ -465,6 +468,26 @@ object ProjectStore {
         o.writeInt(DTW_MAGIC)
         o.writeInt(dtw.size)
         for (c in dtw) { o.writeInt(c.id); o.writeInt(c.words!!.size); for (t in c.words!!) { o.writeLong(t.dtwStartMs); o.writeLong(t.dtwEndMs); o.writeBoolean(t.dtwTrusted) } }
+        // The recording's words (text and every time) and the places of each subtitle's own words in them, in a section of their own
+        // after the DTW stretches (an older app stops reading before it; a file without it is migrated once when it is opened, see
+        // [com.elad.faceblur.edit.EditModel.restore]).
+        val ws = e.words
+        if (ws != null) {
+            o.writeInt(WORDS_MAGIC)
+            o.writeInt(ws.size)
+            for (w in ws) {
+                val t = w.t
+                o.str(w.text)
+                o.writeLong(t.startMs); o.writeLong(t.endMs); o.writeLong(t.rawStartMs); o.writeLong(t.rawEndMs)
+                o.writeLong(t.fwdStartMs); o.writeLong(t.fwdEndMs); o.writeLong(t.dtwStartMs); o.writeLong(t.dtwEndMs); o.writeBoolean(t.dtwTrusted)
+            }
+            o.writeInt(e.cues.size)
+            for (c in e.cues) {
+                val wi = c.wi
+                o.writeInt(c.id)
+                if (wi == null) o.writeInt(-1) else { o.writeInt(wi.size); for (k in wi) o.writeInt(k) }
+            }
+        }
     }
 
     fun readEdits(f: File): EditState = input(f).use { i ->
@@ -535,6 +558,25 @@ object ProjectStore {
                 if (c != null && w != null && w.size == span.size) c.words = w.mapIndexed { k, t -> t.withDtw(span[k][0], span[k][1], span[k][2] == 1L) }
             }
         }
-        EditState(tracks, cues, bleeps, nextId, nextCueId, sfx, removed)
+        // The recording's words and each subtitle's own (a section after the DTW stretches: files without it have none, and are migrated).
+        var words: List<SpokenWord>? = null
+        runCatching {
+            if (i.readInt() != WORDS_MAGIC) return@runCatching
+            val ws = List(i.readInt()) {
+                val text = i.str()
+                SpokenWord(text, TimedWord(i.readLong(), i.readLong(), i.readLong(), i.readLong(), i.readLong(), i.readLong(), i.readLong(), i.readLong(), i.readBoolean()))
+            }
+            val byId = cues.associateBy { it.id }
+            repeat(i.readInt()) {
+                val c = byId[i.readInt()]
+                val n = i.readInt()
+                val wi = if (n < 0) null else List(n) { i.readInt() }
+                c?.wi = wi?.filter { it in ws.indices }
+            }
+            words = ws
+        }
+        // (A file that ends inside the section has no words: every subtitle takes its own again from its word times.)
+        if (words == null) for (c in cues) c.wi = null
+        EditState(tracks, cues, bleeps, nextId, nextCueId, sfx, removed, words)
     }
 }

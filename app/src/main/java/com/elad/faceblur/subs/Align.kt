@@ -1,0 +1,513 @@
+package com.elad.faceblur.subs
+
+import com.elad.faceblur.edit.CutMap
+import com.elad.faceblur.edit.TimedWord
+import java.text.Normalizer
+import kotlin.math.max
+import kotlin.math.min
+
+/** A word the speech recognizer heard (the recording's word list): its text as it was said, and when. */
+class SpokenWord(val text: String, val t: TimedWord)
+
+/**
+ * Which words of a subtitle its text still says, for masking and for cutting: the port of the web app's `alignCue`, `analyse`,
+ * `maskCue`, `maskWarning`, `orphansOf` and `goneTokens` (web/src/lib/subtitles.ts). Pure; shared vectors:
+ * shared/vectors/subs/align.json (run by AlignVectorsTest here and tests/alignvec.cjs on the web). A subtitle keeps its own word
+ * indices ([com.elad.faceblur.edit.Cue.wi], into the recording's word list); which words are bleeped goes by those, never by time.
+ */
+object Align {
+    /** A token of a subtitle's text and where it starts. */
+    class Tok(val t: String, val i: Int)
+
+    fun tokensOf(text: String): List<Tok> = TOKEN.findAll(text).map { Tok(it.value, it.range.first) }.toList()
+
+    /** JavaScript's `\s` exactly (not Kotlin's ASCII-only one, nor Java's Unicode one, which counts U+0085 and not U+FEFF): the web tokenizes by it. */
+    const val WS = "\\t\\n\\u000B\\u000C\\r \\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF"
+
+    private val TOKEN = Regex("[^$WS]+")
+
+    private fun isLetter(cp: Int) = when (Character.getType(cp).toByte()) {
+        Character.UPPERCASE_LETTER, Character.LOWERCASE_LETTER, Character.TITLECASE_LETTER, Character.MODIFIER_LETTER, Character.OTHER_LETTER -> true
+        else -> false
+    }
+
+    private fun isNumber(cp: Int) = when (Character.getType(cp).toByte()) {
+        Character.DECIMAL_DIGIT_NUMBER, Character.LETTER_NUMBER, Character.OTHER_NUMBER -> true
+        else -> false
+    }
+
+    private fun isMark(cp: Int) = when (Character.getType(cp).toByte()) {
+        Character.NON_SPACING_MARK, Character.COMBINING_SPACING_MARK, Character.ENCLOSING_MARK -> true
+        else -> false
+    }
+
+    /** A letter, digit or mark (\p{L}, \p{N}, \p{M}): what a word is made of. */
+    private fun isWordCp(cp: Int) = isLetter(cp) || isNumber(cp) || isMark(cp)
+
+    /** Whether [cp] is dropped from a word before comparing: zero-width and direction marks, Hebrew points, Arabic diacritics, tatweel. */
+    private fun dropped(cp: Int) = cp == 0xAD || cp in 0x200B..0x200F || cp in 0x202A..0x202E || cp in 0x2060..0x2064 || cp == 0xFEFF ||
+        cp in 0x0591..0x05BD || cp == 0x05BF || cp == 0x05C1 || cp == 0x05C2 || cp == 0x05C4 || cp == 0x05C5 || cp == 0x05C7 ||
+        cp in 0x064B..0x065F || cp == 0x0670 || cp == 0x0640
+
+    /** A word as compared: NFC, no zero-width marks, no Hebrew points or Arabic diacritics, the punctuation around it gone, lower case. */
+    fun normWord(w: String): String {
+        val n = Normalizer.normalize(w, Normalizer.Form.NFC)
+        val cps = n.codePoints().toArray().filter { !dropped(it) }
+        var a = 0
+        var b = cps.size
+        while (a < b && !isWordCp(cps[a])) a++
+        while (b > a && !isWordCp(cps[b - 1])) b--
+        val sb = StringBuilder()
+        for (k in a until b) sb.appendCodePoint(cps[k])
+        return sb.toString().lowercase(java.util.Locale.ROOT)
+    }
+
+    private const val HEBREW_PREFIX = "ובכלמשה"
+
+    private fun isHebrewStart(s: String) = s.isNotEmpty() && s[0].code in 0x0590..0x05FF
+
+    /** The forms of a token that count as a bleeped word: itself, and without one or two Hebrew prefix letters (ו, ה, ב, כ, ל, מ, ש). */
+    private fun forms(norm: String): List<String> {
+        val out = arrayListOf(norm)
+        if (isHebrewStart(norm)) {
+            if (norm.length > 2 && HEBREW_PREFIX.contains(norm[0])) out += norm.substring(1)
+            if (norm.length > 3 && HEBREW_PREFIX.contains(norm[0]) && HEBREW_PREFIX.contains(norm[1])) out += norm.substring(2)
+        }
+        return out
+    }
+
+    private val DASHES = Regex("[-־]+")
+
+    private fun parts(norm: String): List<String> = norm.split(DASHES).map { normWord(it) }
+
+    /** What a token must match to count as a bleeped word of [text]: its normalized text (a word with no letters: itself). */
+    fun keyOf(text: String): String = normWord(text).ifEmpty { "raw:" + text.trim() }
+
+    /** Whether [token] is a bleeped word with the [keys]: itself or a part of it joined with a hyphen or a maqaf, with the Hebrew prefix forms. */
+    private fun hit(token: String, keys: Set<String>): Boolean {
+        val n = normWord(token)
+        if (n == "") return keys.contains("raw:" + token.trim())
+        return (listOf(n) + parts(n).filter { it.isNotEmpty() }).any { p -> forms(p).any { f -> keys.contains(f) } }
+    }
+
+    /** Whether [a] looks like a respelling of [b]: not the same, and they start alike (3 letters, or the shorter one whole). */
+    private fun near(a: String, b: String): Boolean {
+        if (a.isEmpty() || b.isEmpty() || a == b) return false
+        val n = min(3, min(a.length, b.length))
+        return a.substring(0, n) == b.substring(0, n)
+    }
+
+    private fun alignNear(a: String, b: String) = min(a.length, b.length) >= 3 && near(a, b)
+
+    private class TokInfo(val key: String, val forms: Set<String>, val norm: String, val parts: List<String>)
+    private class WInfo(val key: String, val norm: String)
+
+    private fun pairScore(t: TokInfo, w: WInfo): Int {
+        if (t.key == w.key) return 3
+        if (t.forms.contains(w.key)) return 2
+        return if (w.norm.isNotEmpty() && (listOf(t.norm) + t.parts).any { p -> p.isNotEmpty() && alignNear(p, w.norm) }) 1 else 0
+    }
+
+    private fun editDistance(a: String, b: String): Int {
+        val x = a.codePoints().toArray()
+        val y = b.codePoints().toArray()
+        var prev = IntArray(y.size + 1) { it }
+        for (i in 1..x.size) {
+            val cur = IntArray(y.size + 1)
+            cur[0] = i
+            for (j in 1..y.size) cur[j] = min(min(prev[j] + 1, cur[j - 1] + 1), prev[j - 1] + if (x[i - 1] == y[j - 1]) 0 else 1)
+            prev = cur
+        }
+        return prev[y.size]
+    }
+
+    /** Whether [token] looks like a respelling of the word with the normalized text [w]. */
+    private fun looksLike(token: String, w: String): Boolean {
+        if (w.isEmpty()) return false
+        val n = normWord(token)
+        return (listOf(n) + parts(n)).any { p ->
+            near(p, w) || (p.length >= 2 && w.length >= 2 && editDistance(p, w) <= (if (w.length >= 4) 2 else 1))
+        }
+    }
+
+    private fun tokenInfo(token: String): TokInfo {
+        val norm = normWord(token)
+        val fs = LinkedHashSet<String>()
+        if (norm == "") fs += "raw:" + token.trim()
+        else for (p in listOf(norm) + parts(norm).filter { it.isNotEmpty() }) fs += forms(p)
+        return TokInfo(keyOf(token), fs, norm, parts(norm).filter { it.isNotEmpty() && it != norm })
+    }
+
+    /** The one alignment of a subtitle's tokens to its words (see [alignCue]). */
+    class Alignment(
+        /** The tokens are the words one for one and each says its word: the text is as said. */
+        val exact: Boolean,
+        /** The word (its place in the subtitle's list) each token goes with, or -1: a token the user added. */
+        val tok: IntArray,
+        /** The token each word goes with, or -1: the user took it out, or respelled it beyond telling. */
+        val word: IntArray,
+        /** A word with no token while a token it may have been respelled to is left over: that token (by the word's place). */
+        val near: Map<Int, Int>,
+        /** The words whose token is only a near respelling or a stretch pairing. */
+        val weak: Set<Int>,
+        /** The words whose token is a prefix or maqaf form of the word's text, not the text itself. */
+        val form: Set<Int>,
+    )
+
+    /**
+     * The one alignment of a subtitle's [tokens] to its words [of] (indices into [words]), for masking and for cutting alike
+     * (the web's `alignCue`). Exact when every token says its own word (then by place). Otherwise the best order-keeping match of the
+     * texts: the same text before a prefix or maqaf form before a near respelling, equal words in the order they come. Then
+     * out-of-order matches of the same text, then respellings in place where as many tokens as words are left over (anchored). A word
+     * with no token is "taken out", unless a token that no word has looks like it ([Alignment.near]). [loose] false (a subtitle with no
+     * words of its own): only the same text or a prefix form is a match.
+     */
+    fun alignCue(tokens: List<String>, of: List<Int>, words: List<SpokenWord>, loose: Boolean = true): Alignment {
+        val n = tokens.size
+        val m = of.size
+        val tok = IntArray(n) { -1 }
+        val word = IntArray(m) { -1 }
+        val near = LinkedHashMap<Int, Int>()
+        val weak = LinkedHashSet<Int>()
+        val form = LinkedHashSet<Int>()
+        val wi = of.map { k -> words.getOrNull(k)?.let { WInfo(keyOf(it.text), normWord(it.text)) } }
+        if (n == m && wi.indices.all { p -> wi[p] != null && wi[p]!!.key == keyOf(tokens[p]) }) {
+            for (p in 0 until n) { tok[p] = p; word[p] = p }
+            return Alignment(true, tok, word, near, weak, form)
+        }
+        val ti = tokens.map { tokenInfo(it) }
+        val f = Array(n + 1) { IntArray(m + 1) }
+        val sc = Array(n) { i ->
+            IntArray(m) { j ->
+                val w = wi[j]
+                if (w == null) 0 else {
+                    val s = pairScore(ti[i], w)
+                    if (loose) s else if (s >= 2) s else 0
+                }
+            }
+        }
+        for (i in n - 1 downTo 0) for (j in m - 1 downTo 0) f[i][j] = max(max(f[i + 1][j], f[i][j + 1]), if (sc[i][j] > 0) f[i + 1][j + 1] + sc[i][j] else 0)
+        var i = 0
+        var j = 0
+        while (i < n && j < m) {
+            if (sc[i][j] > 0 && f[i][j] == f[i + 1][j + 1] + sc[i][j]) {
+                tok[i] = j; word[j] = i
+                if (sc[i][j] == 1) weak += j
+                if (sc[i][j] == 2) form += j
+                i++; j++
+            } else if (f[i][j] == f[i + 1][j]) i++
+            else j++
+        }
+        val mono = (0 until n).filter { tok[it] >= 0 }
+        val monoWord = mono.map { tok[it] }
+        // A word still without a token whose text is in one that no word has (the text was reordered): out of order, the same text first.
+        for (minScore in intArrayOf(3, 2)) {
+            for (q in 0 until m) {
+                val w = wi[q]
+                if (word[q] >= 0 || w == null) continue
+                val x = (0 until n).firstOrNull { tok[it] < 0 && pairScore(ti[it], w) == minScore } ?: -1
+                if (x >= 0) { tok[x] = q; word[q] = x; if (minScore == 2) form += q }
+            }
+        }
+        // A stretch between two matches where as many tokens as words are left over: each was respelled in place (the first with the first).
+        val anchors = listOf(-1) + mono + listOf(n)
+        for (a in 0 until anchors.size - 1) {
+            val i0 = anchors[a] + 1
+            val i1 = anchors[a + 1]
+            val j0 = if (a == 0) 0 else monoWord[a - 1] + 1
+            val j1 = if (a + 2 == anchors.size) m else monoWord[a]
+            val ts = (i0 until i1).filter { tok[it] < 0 }
+            val ws = (j0 until j1).filter { word[it] < 0 && wi[it] != null }
+            if (loose && ts.isNotEmpty() && ts.size == ws.size) ts.forEachIndexed { x, ti2 -> tok[ti2] = ws[x]; word[ws[x]] = ti2; weak += ws[x] }
+        }
+        val taken = HashSet<Int>()
+        for (q in 0 until m) {
+            val w = wi[q]
+            if (!loose || word[q] >= 0 || w == null) continue
+            val x = (0 until n).firstOrNull { tok[it] < 0 && it !in taken && w.norm.isNotEmpty() && ti[it].norm != "" && pairScore(ti[it], w) == 1 } ?: -1
+            if (x >= 0) { taken += x; near[q] = x }
+        }
+        return Alignment(false, tok, word, near, weak, form)
+    }
+
+    /** The bleeped words that no subtitle holds (a subtitle was deleted): they are still said. [owned]: the words some subtitle holds. */
+    fun orphansOf(owned: Set<Int>, bleeped: Set<Int>): List<Int> = bleeped.filter { it !in owned }.sorted()
+
+    /** What [analyse] found: the tokens masked, whether a bleeped word may show, and the tokens that go with a sound-bleeped word. */
+    class Analysis(val tokens: List<Tok>, val masked: Set<Int>, val warn: Boolean, val sound: Set<Int>)
+
+    private val NONE = Analysis(emptyList(), emptySet(), false, emptySet())
+
+    /**
+     * Which tokens of a subtitle ([text], its words [wi], shown from [startMs] to [endMs]) are masked, and whether a bleeped word may
+     * show (the web's `analyse`). [bleeped]: the recording's bleeped words (indices into [words]); [orphans]: those in no subtitle:
+     * the ones that start inside the subtitle's time count as its own, by text.
+     */
+    fun analyse(text: String, wi: List<Int>, startMs: Long, endMs: Long, words: List<SpokenWord>, bleeped: Set<Int>, orphans: List<Int>): Analysis {
+        val tokens = tokensOf(text)
+        val masked = LinkedHashSet<Int>()
+        val sound = LinkedHashSet<Int>()
+        val mine = wi.filter { it in bleeped && words.getOrNull(it) != null }
+        val orph = orphans.filter { k -> words.getOrNull(k) != null && k !in wi && words[k].t.startMs >= startMs - 10 && words[k].t.startMs < endMs + 10 }
+        // A bleeped word that no subtitle holds, said in none of this one's words and outside its time: a token it was typed as (one that goes with none of its words) is hidden too.
+        val far = orphans.filter { k -> words.getOrNull(k) != null && k !in wi && k !in orph }
+        if (mine.isEmpty() && orph.isEmpty() && far.isEmpty()) return Analysis(tokens, masked, false, sound)
+        var warn = false
+        if (mine.isNotEmpty()) {
+            val al = alignCue(tokens.map { it.t }, wi, words)
+            if (al.exact) {
+                // The text as the words were said (one token for each word): masked by place.
+                wi.forEachIndexed { p, k -> if (k in bleeped) { masked += p; sound += p } }
+            } else {
+                val keys = mine.map { keyOf(words[it].text) }.toSet()
+                tokens.forEachIndexed { p, x -> if (hit(x.t, keys)) masked += p }
+                // The same count, every token with a word and only bleeped words respelled in place: they are as good as said.
+                val inPlace = tokens.size == wi.size && al.tok.indices.all { al.tok[it] == it } && al.weak.all { wi[it] in bleeped }
+                wi.forEachIndexed { q, k ->
+                    if (k !in bleeped || words.getOrNull(k) == null) return@forEachIndexed
+                    if (al.word[q] >= 0) {
+                        masked += al.word[q]
+                        sound += al.word[q]
+                        if (q in al.weak && !inPlace) warn = true
+                        // Aligned by a prefix form while a word of the subtitle has no token: that token may be the other word's, and this word's lost.
+                        if (q in al.form && al.word.any { it < 0 }) warn = true
+                    } else {
+                        // Taken out, or respelled beyond telling: said, and a token nobody has that looks like it is hidden.
+                        warn = true
+                        val w = normWord(words[k].text)
+                        tokens.forEachIndexed { p, x -> if (al.tok[p] < 0 && looksLike(x.t, w)) masked += p }
+                    }
+                }
+                // The count changed and a bleeped word's text is in fewer tokens than the words that said it.
+                if (tokens.size != wi.size) {
+                    for (key in keys) {
+                        val said = (wi + orph).count { words.getOrNull(it) != null && keyOf(words[it].text) == key }
+                        val found = tokens.count { hit(it.t, setOf(key)) }
+                        if (found < said) warn = true
+                    }
+                }
+                // A token joined with a hyphen or a maqaf that holds a part no word of the subtitle says and that looks like a bleeped word.
+                val bn2 = mine.map { normWord(words[it].text) }.filter { it.isNotEmpty() }
+                val said = wi.filter { words.getOrNull(it) != null }.flatMap { forms(normWord(words[it].text)) }.toSet()
+                for (x in tokens) {
+                    val ps = parts(normWord(x.t)).filter { it.isNotEmpty() }
+                    if (ps.size > 1 && ps.any { p -> !forms(p).any { f -> f in said } && p !in said && bn2.any { w -> looksLike(p, w) } }) warn = true
+                }
+                // A token that looks like a bleeped word but is not hidden (it goes with another word, or is new): it may be that word, moved.
+                val bn = bn2
+                tokens.forEachIndexed { p, x ->
+                    if (p !in masked && !(al.tok[p] >= 0 && al.tok[p] !in al.weak) && bn.any { w -> looksLike(x.t, w) }) warn = true
+                }
+            }
+        }
+        if (far.isNotEmpty()) {
+            val keys = far.map { keyOf(words[it].text) }.toSet()
+            val al = if (wi.isNotEmpty()) alignCue(tokens.map { it.t }, wi, words) else null
+            tokens.forEachIndexed { p, x -> if ((al == null || al.tok[p] < 0 || al.tok[p] in al.weak) && hit(x.t, keys)) masked += p }
+        }
+        if (orph.isNotEmpty()) {
+            val keys = orph.map { keyOf(words[it].text) }.toSet()
+            tokens.forEachIndexed { p, x -> if (hit(x.t, keys)) masked += p }
+            val noHit = { k: Int -> tokens.none { hit(it.t, setOf(keyOf(words[k].text))) } }
+            if (orph.any(noHit)) warn = true
+        }
+        if (tokens.isEmpty()) warn = false
+        return Analysis(tokens, masked, warn, sound)
+    }
+
+    /** [text] with the tokens [masked] as ****, the punctuation around them kept (always 4 stars, so the length doesn't hint at the word). */
+    fun maskText(text: String, masked: Set<Int>): String {
+        if (masked.isEmpty()) return text
+        var p = -1
+        return TOKEN.replace(text) { m ->
+            if (++p !in masked) m.value
+            else {
+                val tok = m.value
+                // (A token with no letter or digit, a mark does not count, is hidden whole; else the marks and letters at its ends are replaced, the punctuation kept.)
+                if (tok.codePoints().noneMatch { isLetter(it) || isNumber(it) }) "****"
+                else {
+                    var a = 0
+                    while (a < tok.length && !isWordCp(tok.codePointAt(a))) a += Character.charCount(tok.codePointAt(a))
+                    var b = tok.length
+                    while (b > a && !isWordCp(tok.codePointBefore(b))) b -= Character.charCount(tok.codePointBefore(b))
+                    tok.substring(0, a) + "****" + tok.substring(b)
+                }
+            }
+        }
+    }
+
+    /** The subtitle's text as the video shows it: its bleeped words as ****. */
+    fun maskCue(text: String, wi: List<Int>, startMs: Long, endMs: Long, words: List<SpokenWord>, bleeped: Set<Int>, orphans: List<Int>): String {
+        if (bleeped.isEmpty()) return text
+        return maskText(text, analyse(text, wi, startMs, endMs, words, bleeped, orphans).masked)
+    }
+
+    /** Whether a bleeped word of the subtitle is in none of its tokens and the text no longer fits its words: it may show. */
+    fun maskWarning(text: String, wi: List<Int>, startMs: Long, endMs: Long, words: List<SpokenWord>, bleeped: Set<Int>, orphans: List<Int>): Boolean =
+        bleeped.isNotEmpty() && analyse(text, wi, startMs, endMs, words, bleeped, orphans).warn
+
+    /** The words with no subtitle yet that start inside [startMs, endMs] (what a subtitle made by hand there holds). */
+    fun unownedIn(owned: Set<Int>, words: List<SpokenWord>, startMs: Long, endMs: Long): List<Int> =
+        words.indices.filter { k -> k !in owned && words[k].t.startMs >= startMs - 10 && words[k].t.startMs < endMs && hasLetters(words[k].text) }
+
+    /** Whether [t] is spoken text (not a noise tag such as [music] or a mark with no letter). */
+    fun hasLetters(t: String): Boolean {
+        val s = t.trim()
+        if (s.isEmpty() || (s.startsWith("[") && s.endsWith("]")) || (s.startsWith("(") && s.endsWith(")"))) return false
+        return s.codePoints().anyMatch { isLetter(it) || isNumber(it) }
+    }
+
+    /**
+     * Which part (0 until bounds.size - 1) each word of [wi] goes to when the text is cut into parts at the token [bounds] (0, ...,
+     * token count): the part that holds the token the word is aligned to ([alignCue], so a text with its words moved still gives each
+     * word to the part with its token), a word only near-respelled to the part with that token, and a word with no token to the part
+     * of the next token with its text (the one before, when none).
+     */
+    fun splitWi(tokens: List<Tok>, wi: List<Int>, words: List<SpokenWord>, bounds: IntArray): List<List<Int>> {
+        val k = bounds.size - 1
+        val out = List(k) { ArrayList<Int>() }
+        fun partOf(i: Int): Int { var p = 0; while (p + 1 < k && bounds[p + 1] <= i) p++; return p }
+        val known = wi.filter { words.getOrNull(it) != null }
+        val al = if (known.size == wi.size && wi.isNotEmpty()) alignCue(tokens.map { it.t }, wi, words, true) else null
+        var cursor = 0
+        var side = 0
+        wi.forEachIndexed { q, w ->
+            val at = al?.let { if (it.word[q] >= 0) it.word[q] else (it.near[q] ?: -1) } ?: -1
+            if (at >= 0) {
+                side = partOf(at)
+                cursor = at + 1
+            } else if (al == null && tokens.size == wi.size) {
+                side = partOf(q)
+            } else {
+                val key = words.getOrNull(w)?.let { keyOf(it.text) }
+                var i = cursor
+                while (key != null && i < tokens.size && keyOf(tokens[i].t) != key) i++
+                if (key != null && i < tokens.size) { cursor = i + 1; side = partOf(i) }
+            }
+            out[side] += w
+        }
+        return out
+    }
+
+    /** A subtitle as the analysis sees it: its text, its words, its time. */
+    class Part(val text: String, val wi: List<Int>, val startMs: Long, val endMs: Long)
+
+    /**
+     * Whether [after] (the text of [before] cut or joined differently, in order) hides every token [before] hid and does not warn,
+     * and [before] did not warn either: otherwise the words could not tell where they went, and a bleeped word may show.
+     */
+    fun keepsMask(before: List<Part>, after: List<Part>, words: List<SpokenWord>, bleeped: Set<Int>, orphans: List<Int>): Boolean {
+        if (bleeped.isEmpty() && orphans.isEmpty()) return true
+        fun scan(list: List<Part>): Pair<Set<Int>, Boolean> {
+            val m = HashSet<Int>()
+            var off = 0
+            var warn = false
+            for (c in list) {
+                val r = analyse(c.text, c.wi, c.startMs, c.endMs, words, bleeped, orphans)
+                for (p in r.masked) m += off + p
+                if (r.warn) warn = true
+                off += r.tokens.size
+            }
+            return m to warn
+        }
+        val (was, wasWarn) = scan(before)
+        val (now, nowWarn) = scan(after)
+        // A run that warns stays whole (the warning is about the words of the run as a whole, which pieces could no longer tell).
+        return !wasWarn && now.containsAll(was) && !nowWarn
+    }
+
+    /** The split of one subtitle into two (the web's `splitCue`): refused when the subtitle or a half warns, or a half masks less than the whole did. */
+    fun splitAllowed(whole: Part, a: Part, b: Part, words: List<SpokenWord>, bleeped: Set<Int>, orphans: List<Int>): Boolean {
+        if (bleeped.isEmpty()) return true
+        val was = analyse(whole.text, whole.wi, whole.startMs, whole.endMs, words, bleeped, orphans)
+        val h1 = analyse(a.text, a.wi, a.startMs, a.endMs, words, bleeped, orphans)
+        val h2 = analyse(b.text, b.wi, b.startMs, b.endMs, words, bleeped, orphans)
+        val n1 = h1.tokens.size
+        return !(was.warn || h1.warn || h2.warn || was.masked.any { p -> !(if (p < n1) p in h1.masked else (p - n1) in h2.masked) })
+    }
+
+    // ------------------------------------------------------------------ cutting
+
+    /** A spoken word's stretch as the recognizer gave it, for cutting: a mended time could cut part of the word before. */
+    private fun wordSpan(w: SpokenWord): Pair<Long, Long> = w.t.rawStartMs to max(w.t.rawEndMs, w.t.rawStartMs + 80)
+
+    private fun covers(cuts: CutMap, a: Long, b: Long): Boolean = b > a && ((b - a) * 1000 - cuts.keptUs(a * 1000, b * 1000)) * 2 >= (b - a) * 1000
+
+    /** Which tokens are cut out of the video (indices) and which of the subtitle's words went with them. */
+    class Gone(val gone: Set<Int>, val goneWi: Set<Int>)
+
+    /**
+     * [goneTokens], or null when no cut touches the subtitle: neither its time nor the span of any of its words.
+     */
+    fun cutTokens(toks: List<String>, wi: List<Int>, startMs: Long, endMs: Long, words: List<SpokenWord>, cuts: CutMap): Gone? {
+        if (cuts.isEmpty) return null
+        var lo = startMs
+        var hi = endMs
+        for (k in wi) if (words.getOrNull(k) != null) { val (a, b) = wordSpan(words[k]); lo = min(lo, a); hi = max(hi, b) }
+        if (cuts.keptUs(lo * 1000, hi * 1000) >= (hi - lo) * 1000) return null
+        return goneTokens(toks, wi, startMs, endMs, words, cuts)
+    }
+
+    /**
+     * Which of [toks] (the words of a subtitle's text) are cut out of the video, and which of the subtitle's words went with them.
+     * The tokens are aligned to the words by [alignCue] (the same alignment that masks): a token aligned to a cut word goes; a cut
+     * word the user already removed from the text is ignored; one that may have been respelled takes its near-respelling token
+     * with it; no token aligned to an uncut word ever goes. With no word of its own the recognized words inside its time stand in
+     * for them (the web's `goneTokens`).
+     */
+    private fun goneTokens(toks: List<String>, wiAll: List<Int>, startMs: Long, endMs: Long, words: List<SpokenWord>, cuts: CutMap): Gone {
+        val gone = LinkedHashSet<Int>()
+        val goneWi = LinkedHashSet<Int>()
+        val none = Gone(gone, goneWi)
+        val wi = wiAll.filter { words.getOrNull(it) != null }
+        val own = wi.isNotEmpty()
+        if (toks.isEmpty()) {
+            for (k in wi) { val (a, b) = wordSpan(words[k]); if (covers(cuts, a, b)) goneWi += k }
+            return none
+        }
+        var of = wi
+        if (!own) {
+            of = words.indices.filter { k ->
+                val (ra, rb) = wordSpan(words[k])
+                val mid = (ra + rb) / 2
+                mid >= startMs && mid < endMs && hasLetters(words[k].text)
+            }
+        }
+        if (of.isNotEmpty()) {
+            val al = alignCue(toks, of, words, own)
+            // An imported subtitle whose text shares no word (or prefix form of one) with those said may be in another language: kept as it is.
+            if (!own && !al.exact && !al.tok.indices.any { al.tok[it] >= 0 && al.tok[it] !in al.weak }) return none
+            of.forEachIndexed { q, k ->
+                val (a, b) = wordSpan(words[k])
+                if (!covers(cuts, a, b)) return@forEachIndexed
+                val p = if (al.word[q] >= 0) al.word[q] else (al.near[q] ?: -1)
+                if (p >= 0) gone += p
+                if (own) goneWi += k
+            }
+            return none
+        }
+        val total = toks.sumOf { it.length + 1 }
+        var at = startMs.toDouble()
+        toks.forEachIndexed { i, w ->
+            val len = ((w.length + 1).toDouble() / total) * (endMs - startMs)
+            val a = at.toLong()
+            val b = (at + len).toLong()
+            if (len > 0 && cuts.keptUs(a * 1000, b * 1000) < len * 1000 * 0.1) gone += i
+            at += len
+        }
+        return none
+    }
+
+    /** A subtitle's text with the tokens [gone] taken out (the text between the remaining tokens as it was); null: nothing is left. */
+    fun dropTokens(text: String, gone: Set<Int>): String? {
+        val bt = tokensOf(text)
+        val keep = bt.indices.filter { it !in gone }
+        if (keep.isEmpty()) return null
+        val sb = StringBuilder()
+        keep.forEachIndexed { j, i ->
+            if (j > 0) sb.append(text, if (i > 0) bt[i - 1].i + bt[i - 1].t.length else 0, bt[i].i)
+            sb.append(bt[i].t)
+        }
+        return sb.toString()
+    }
+}

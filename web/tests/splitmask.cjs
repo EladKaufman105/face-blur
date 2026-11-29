@@ -130,7 +130,8 @@ const toks = (s) => s.match(/\S+/g) ?? []
   const typed = { id: 999, start: 3, end: 4.2, text: 'you are bad.', wi: [] }
   eq('typed over the orphan', [maskCue(typed, w, b, orph), maskWarning(typed, w, b, orph)], ['you are ****.', false])
   eq('typed without the word', maskWarning({ ...typed, text: 'you are' }, w, b, orph), true)
-  eq('typed far from it', maskCue({ ...typed, start: 10, end: 11 }, w, b, orph), 'you are bad.')
+  // A bleeped word no subtitle holds is hidden in a token typed outside its time too (one that goes with none of the subtitle's words).
+  eq('typed far from it', maskCue({ ...typed, start: 10, end: 11 }, w, b, orph), 'you are ****.')
   eq('made by hand: the free words are its', unownedIn(left, w, 3, 4.2), [1, 2, 3])
   const owned = { ...typed, wi: unownedIn(left, w, 3, 4.2) }
   eq('hand-made with its words', [maskCue(owned, w, b, orphansOf([...left, owned], b)), maskWarning(owned, w, b)], ['you are ****.', false])
