@@ -566,6 +566,59 @@ class EditorScreenTest {
         scope.cancel()
     }
 
+    /**
+     * A phone held sideways (640x330 dp) at twice the font size, with the mask alert and a detection notice both open: every headline stays on the
+     * screen (an opened text is held to about two lines in a room this short and scrolls), so the transport and the timeline stay on the screen.
+     */
+    @Test
+    fun everyAlertHeadlineAndTheTimelineStayOnALandscapePhoneWithLargeFonts() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val ctx = inst.targetContext
+        val info = probeSample()
+        val normal = Settings(BlurMode.BLUR, 0.6f, 1.6f, false)
+        val analysis = runBlocking(Dispatchers.Main) { FaceBlurProcessor(ctx).analyze(info, normal) {} }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        val ctrl = EditorController(EditSession(info, Settings(BlurMode.BLUR, 0.6f, 1.6f, false, fast = true), analysis, 0), scope)
+        val d = ctx.resources.displayMetrics.density
+        rule.setContent {
+            EditorTheme {
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides LayoutDirection.Rtl,
+                    androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d, 2f),
+                ) {
+                    Box(Modifier.size(640.dp, 330.dp)) { EditorScreen(ctrl, onClose = {}, onExport = {}) }
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.runOnIdle {
+            ctrl.importSubtitles(listOf(NewCue(0, 900, "a b SECRET", "", "he", listOf(TimedWord(0, 300), TimedWord(300, 600), TimedWord(600, 900)))))
+            val id = ctrl.model.cues[0].id
+            ctrl.toggleBleep(id, 2)
+            ctrl.selectCue(id)
+            ctrl.editSelectedCueTexts("x y z w", "")
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag(Tags.MASK_WARN_ALERT).performClick()
+        rule.onNodeWithTag(Tags.FAST_NOTICE).performClick()
+        rule.waitForIdle()
+        val strip = rule.onNodeWithTag(Tags.DETECTION_NOTICES).getBoundsInRoot()
+        val timeline = rule.onNodeWithTag(Tags.TIMELINE).getBoundsInRoot()
+        // Every headline is on the screen, the mask alert first, whatever is open.
+        val warn = rule.onNodeWithTag(Tags.MASK_WARN_ALERT).assertIsDisplayed().getBoundsInRoot()
+        val fast = rule.onNodeWithTag(Tags.FAST_NOTICE).assertIsDisplayed().getBoundsInRoot()
+        if (warn.top >= fast.top) fail("the mask alert $warn is not above the notice $fast")
+        if (fast.bottom > 330.dp || warn.top < 0.dp) fail("a headline is off the screen: $warn $fast")
+        if (strip.bottom > timeline.top + 1.dp) fail("the strip $strip runs over the timeline $timeline (warn $warn, fast $fast)")
+        if (timeline.bottom > 330.dp + 1.dp || timeline.bottom - timeline.top < 16.dp) fail("the timeline $timeline is off the screen or squeezed out")
+        // The action is on the screen too, in the headline row (not inside the short scrolling text): it goes to the subtitle.
+        rule.runOnIdle { ctrl.selectCue(null) }
+        rule.onNodeWithTag(Tags.MASK_WARN_ALERT + ".action").assertIsDisplayed().performClick()
+        rule.waitForIdle()
+        if (ctrl.selectedCueId != ctrl.model.cues[0].id) fail("the action did not go to the subtitle: ${ctrl.selectedCueId}")
+        scope.cancel()
+    }
+
     /** Whether the text of the node tagged [tag] is all laid out: no ellipsis, nothing cut. */
     private fun assertTextNotCut(tag: String) {
         val node = rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()

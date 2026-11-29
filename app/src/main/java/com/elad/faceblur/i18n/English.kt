@@ -834,6 +834,7 @@ internal val English: Map<String, String> = mapOf(
     "ייתכן שמילה מצופצפת תופיע בכתוביות" to "A bleeped word may show in the subtitles",
     "משפט אחד לא פוצל כדי שמילה מצופצפת תישאר מוסתרת" to "One sentence was not split so a bleeped word stays hidden",
     "%d משפטים לא פוצלו כדי שמילה מצופצפת תישאר מוסתרת" to "%d sentences were not split so a bleeped word stays hidden",
+    " · לא נשמר SRT: השמירה נכשלה" to " · No SRT was saved: saving failed",
     " · לא נשמר SRT: כל הכתוביות עלולות להראות מילה מצופצפת" to " · No SRT was saved: every subtitle may show a bleeped word",
     " · %d כתוביות לא נכנסו ל-SRT כי הן עלולות להראות מילה מצופצפת" to " · %d subtitles were left out of the SRT because they may show a bleeped word",
     "כתובית אחת תושאר מחוץ לקובץ ה-SRT, כי היא עלולה להראות מילה מצופצפת." to "One subtitle will be left out of the SRT file, because it may show a bleeped word.",
