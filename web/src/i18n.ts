@@ -23,6 +23,8 @@ export function setLang(l: Lang) {
 }
 
 const EN: Record<string, string> = {
+  // Offline: a job that needs a model that isn't in the browser.
+  'צריך מודל שלא הורד. התחברו לאינטרנט או הורידו אותו קודם בהגדרות › מודלים.': 'This needs a model that isn\'t downloaded. Connect to the internet or download it in Settings → Models first.',
   // The phone editor's tool sheet and its alert strip.
   'מילה מצופצפת אחת אבדה': 'One bleeped word was lost',
   '%d מילים מצופצפות אבדו': '%d bleeped words were lost',
