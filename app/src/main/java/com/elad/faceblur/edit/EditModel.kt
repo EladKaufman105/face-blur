@@ -35,12 +35,33 @@ class EditTrack(
     var off: Boolean = false,
     /** The user changed this automatic blur (moved, resized, followed again, start or end, split): "Run detection again" never takes it away. */
     var edited: Boolean = false,
+    /**
+     * The person this blur is: blurs with the same value are one face seen in several stretches (see [com.elad.faceblur.analysis.FaceReid]);
+     * -1: its own person. Only a label: it never changes the frames a blur covers.
+     */
+    var person: Int = NO_PERSON,
 ) {
     fun copy() = EditTrack(
         id, manual, TreeMap(path), start, end, scale,
         TreeMap<Int, FloatArray>().also { m -> keys.forEach { (k, v) -> m[k] = v.copyOf() } },
-        off, edited,
+        off, edited, person,
     )
+
+    /** The key the blurs of one person share: [person], or (a blur by hand, an old project) one of its own that no assigned person can equal. */
+    val personKey: Int get() = if (person >= 0) person else -(id + 1)
+
+    companion object {
+        const val NO_PERSON = -1
+    }
+}
+
+/** One person in the editor: its blurs (stretches), in time order, and the frames from the first to the last. */
+class EditPerson(val key: Int, val tracks: List<EditTrack>) {
+    val first: Int get() = tracks.first().start
+    val last: Int get() = tracks.maxOf { it.end }
+    /** Every stretch is blurred. */
+    val allOn: Boolean get() = tracks.all { !it.off }
+    val allOff: Boolean get() = tracks.all { it.off }
 }
 
 /**
@@ -1296,7 +1317,7 @@ class EditModel(
         val t = track(id) ?: return null
         if (frame <= t.start || frame > t.end) return null
         snapshot()
-        val b = t.copy().let { EditTrack(nextId++, it.manual, it.path, frame, it.end, it.scale, it.keys, it.off, true) }
+        val b = t.copy().let { EditTrack(nextId++, it.manual, it.path, frame, it.end, it.scale, it.keys, it.off, true, it.person) }
         t.end = frame - 1
         t.edited = true
         tracks.add(tracks.indexOf(t) + 1, b)
@@ -1322,6 +1343,88 @@ class EditModel(
 
     /** How many blurs are on (not turned off). */
     val blursOn get() = tracks.count { !it.off }
+
+    // ------------------------------------------------------------------ people (one face seen in several stretches)
+
+    /**
+     * The people, in order of their first frame: the blurs that share [EditTrack.person]. A blur with none is a person of its own. Only
+     * labels: turning a person off turns each of its blurs off, so what is blurred is always what the blurs cover.
+     */
+    fun people(): List<EditPerson> =
+        tracks.groupBy { it.personKey }
+            .map { (k, ts) -> EditPerson(k, ts.sortedWith(compareBy<EditTrack> { it.start }.thenBy { it.id })) }
+            .sortedWith(compareBy<EditPerson> { it.first }.thenBy { it.tracks.first().id })
+
+    /** How many people are blurred (every stretch on): the count the faces list shows. */
+    val peopleOn get() = people().count { it.allOn }
+
+    private fun sameTime(a: List<EditTrack>, b: List<EditTrack>) = a.any { x -> b.any { y -> !(x.end < y.start || y.end < x.start) } }
+
+    private fun nextPersonKey() = (tracks.maxOfOrNull { max(it.id, it.person) } ?: 0) + 1
+
+    /**
+     * The people found by [com.elad.faceblur.analysis.FaceReid.groupTracks]: each group (blur ids) shares the person of its first blur, the
+     * other blurs keep their own. [undoable] false for the grouping done as the faces come in (it is part of how they were found);
+     * true for one the person asked for. Only labels change.
+     */
+    fun setPeople(groups: List<List<Int>>, undoable: Boolean = false) {
+        if (groups.isEmpty() && tracks.none { it.person >= 0 }) return
+        if (undoable) snapshot()
+        val of = HashMap<Int, Int>()
+        for (t in tracks) of[t.id] = t.id
+        for (g in groups) for (id in g) of[id] = g[0]
+        for (t in tracks) t.person = of.getValue(t.id)
+        changed()
+    }
+
+    /**
+     * Person [b] joined into person [a] by hand (one undo step): every blur of [b] takes [a]'s person. False, and nothing changes, if they
+     * were on screen together (two people) or either has no blur.
+     */
+    fun mergePeople(a: Int, b: Int): Boolean {
+        if (a == b) return false
+        val pa = tracks.filter { it.personKey == a }
+        val pb = tracks.filter { it.personKey == b }
+        if (pa.isEmpty() || pb.isEmpty() || sameTime(pa, pb)) return false
+        snapshot()
+        val key = if (a >= 0) a else if (b >= 0) b else nextPersonKey()
+        for (t in pa + pb) t.person = key
+        changed()
+        return true
+    }
+
+    /** The blurs [ids] taken out of their person into a new one together (a wrongly grouped face; one undo step). False if none has company. */
+    fun separate(ids: List<Int>): Boolean {
+        val want = ids.toSet()
+        val hasCompany = tracks.any { t -> t.id in want && tracks.any { o -> o.id !in want && o.personKey == t.personKey } }
+        if (!hasCompany) return false
+        snapshot()
+        val key = nextPersonKey()
+        for (t in tracks) if (t.id in want) t.person = key
+        changed()
+        return true
+    }
+
+    /** Every blur of person [key] on its own (the whole group was wrong; one undo step): the first keeps the key, the others get new ones. */
+    fun unmerge(key: Int): Boolean {
+        val mine = tracks.filter { it.personKey == key }.sortedWith(compareBy<EditTrack> { it.start }.thenBy { it.id })
+        if (mine.size < 2) return false
+        snapshot()
+        var next = nextPersonKey()
+        for (t in mine.drop(1)) t.person = next++
+        changed()
+        return true
+    }
+
+    /** Turns a person's blurs off if they are all on, else all on (one undo step). */
+    fun togglePersonOff(key: Int) {
+        val mine = tracks.filter { it.personKey == key }
+        if (mine.isEmpty()) return
+        snapshot()
+        val off = mine.all { !it.off }
+        for (t in mine) t.off = off
+        changed()
+    }
 
     /** Turns one blur off or back on (one undo step). */
     fun toggleOff(id: Int) {

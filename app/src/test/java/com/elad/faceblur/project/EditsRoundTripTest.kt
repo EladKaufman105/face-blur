@@ -213,4 +213,21 @@ class EditsRoundTripTest {
         /** The mended-words trailer of a project with no mended word: its marker (4 bytes) and a count of 0 (4 bytes). */
         const val MENDED_TRAILER_EMPTY = 8
     }
+
+    @Test
+    fun peopleAreSavedAndReadBack() {
+        val f = File(tmp.root, "edits.bin")
+        val st = state(false, false, false)
+        // (the words list, even an empty one, is what the section of people follows)
+        val withPeople = EditState(st.tracks, st.cues, st.bleeps, st.nextId, st.nextCueId, emptyList(), st.removed, emptyList())
+        withPeople.tracks[0].person = 1
+        withPeople.tracks[2].person = 1
+        ProjectStore.writeEdits(f, withPeople)
+        val back = ProjectStore.readEdits(f)
+        assertEquals(listOf(1, -1, 1), back.tracks.map { it.person })
+        assertEquals(listOf(1, -3, 1), back.tracks.map { it.personKey })
+        // A project saved without words has no section of people: every blur is its own.
+        ProjectStore.writeEdits(f, EditState(st.tracks, st.cues, st.bleeps, st.nextId, st.nextCueId, emptyList(), st.removed, null))
+        assertEquals(listOf(-1, -1, -1), ProjectStore.readEdits(f).tracks.map { it.person })
+    }
 }

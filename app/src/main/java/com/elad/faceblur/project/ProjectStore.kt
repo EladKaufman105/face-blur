@@ -86,6 +86,7 @@ object ProjectStore {
     private const val TRAILER_MAGIC = 0x57545234
 
     /** The second trailer section, after the first: the DTW bleep stretch of each word (see [TimedWord.dtwStartMs]). */
+    private const val PEOPLE_MAGIC = 0x50504c31
     private const val DTW_MAGIC = 0x44545731
     /** Starts the recording's words and each subtitle's own word places (the section after the DTW stretches). */
     private const val WORDS_MAGIC = 0x57445331
@@ -487,6 +488,12 @@ object ProjectStore {
                 o.writeInt(c.id)
                 if (wi == null) o.writeInt(-1) else { o.writeInt(wi.size); for (k in wi) o.writeInt(k) }
             }
+            // Which blurs are one person (blur id, person), last of all and only after the words (an older app stops reading before it and
+            // forgets the grouping if it saves the project again; a file without it has every blur its own person).
+            val people = e.tracks.filter { it.person >= 0 }
+            o.writeInt(PEOPLE_MAGIC)
+            o.writeInt(people.size)
+            for (t in people) { o.writeInt(t.id); o.writeInt(t.person) }
         }
     }
 
@@ -574,6 +581,13 @@ object ProjectStore {
                 c?.wi = wi?.filter { it in ws.indices }
             }
             words = ws
+        }
+        // Which blurs are one person (the last section: files without it have every blur its own person).
+        if (words != null) runCatching {
+            if (i.readInt() != PEOPLE_MAGIC) return@runCatching
+            val of = HashMap<Int, Int>()
+            repeat(i.readInt()) { val id = i.readInt(); of[id] = i.readInt() }
+            for (t in tracks) t.person = of[t.id] ?: EditTrack.NO_PERSON
         }
         // (A file that ends inside the section has no words: every subtitle takes its own again from its word times.)
         if (words == null) for (c in cues) c.wi = null
