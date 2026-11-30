@@ -11,7 +11,7 @@ import { signal } from '@preact/signals'
 import { storageKey } from './channel'
 import { t } from '../i18n'
 import { busyRepos, device, markBusy, MODELS, modelsVersion, packPlan, PACK_MODELS, planCached, preloading, type ModelKey } from './speech'
-import { dropShell, keepApp, offlineSupported, rememberKeep, setPauseHandler, shell, startShell, stopShell, wantedGroups } from './offline'
+import { dropShell, keepApp, offlineSupported, pauseShell, rememberKeep, setPauseHandler, shell, startShell, stopShell, wantedGroups } from './offline'
 import type { PreloadRequest, SubsMessage } from '../workers/subs.worker'
 
 // ------------------------------------------------------------------ the network rule (the app's NetworkRule / NetworkPolicy)
@@ -384,6 +384,8 @@ export function shellNeedBytes(): number {
 }
 
 function shellDecision(asking = false): Decision {
+  // Nothing left to fetch (all of it stored or copied): finishing needs no network, whatever the rule says.
+  if (shellNeedBytes() === 0) return 'start'
   if (saveData() && net.value !== 'none' && !shellMobileOk) return 'ask'
   return decide(rule.value, net.value, shellNeedBytes(), { mobileOk: shellMobileOk, wifiWait: shellWifiWait, asking })
 }
@@ -399,12 +401,20 @@ function shellStart(d: Decision) {
   else shellWaiting.value = { wifi: d !== 'wait-net' }
 }
 
-/** Waiting for the network or Wi-Fi: looked at again when the network or the rule changes. */
+/**
+ * The network or the rule changed: a fill that waits starts when the rule allows it; a fill that runs and is no longer allowed (the
+ * connection went to mobile data under "Wi-Fi only", or the network is gone) is paused, its files kept, and waits the same way.
+ */
 function pumpShell() {
-  if (!shellWaiting.value) return
+  const running = shell.value?.current === 'filling'
+  if (!shellWaiting.value && !running) return
   const d = shellDecision()
-  if (d === 'start') void fillShell()
-  else shellWaiting.value = { wifi: d !== 'wait-net' }
+  if (d === 'start') {
+    if (shellWaiting.value) void fillShell()
+    return
+  }
+  if (running) void pauseShell()
+  shellWaiting.value = { wifi: d !== 'wait-net' }
 }
 
 /** "Download now" on keeping the app, which waits for Wi-Fi. */
@@ -422,6 +432,9 @@ export function setKeepApp(on: boolean) {
     void dropShell()
   }
 }
+
+/** "Try again" after a failed fill: by the rule, as a first start. */
+export function retryShell() { request([], { shell: true }) }
 
 /** Cancel while the app is being kept or waits to be. */
 export function cancelShell() {
@@ -449,19 +462,27 @@ export function shellOfferWifi() { shellOffer.value = null; shellWifiWait = true
 export function shellOfferLater() { shellOffer.value = null; markLater() }
 
 /**
- * The page loaded (or a newer worker took over) with the choice on. A fill that stopped part way goes on at once. Otherwise this build's
- * files are kept by the rule: started (Wi-Fi, or small), waiting, or, over mobile data, offered in the Models sheet (not asked over the editor).
+ * The page loaded (or a newer worker took over) with the choice on, or a fill is found paused. What is still to fetch is kept by the rule, as
+ * for a first start: started (Wi-Fi, or small), waiting, or, over mobile data, offered in the Models sheet (never asked over the editor).
+ * A fill that failed is not tried again by itself for a day.
  */
-export function resumeShell(s: NonNullable<typeof shell.value>) {
-  if (!s.supported || shellWaiting.value || s.current === 'filling' || s.current === 'complete' && shellNeedBytes() === 0) return
-  if (s.current === 'paused') { void fillShell(); return }
+export function resumeShell(s: NonNullable<typeof shell.value>): boolean {
+  if (!s.supported || shellWaiting.value || s.current === 'filling') return false
+  if (s.current === 'complete' && shellNeedBytes() === 0) return false
+  if (s.error && Date.now() - s.errorAt < 24 * 3600 * 1000) return false
   const bytes = shellNeedBytes()
-  if (bytes === 0) return
   const d = shellDecision(true)
   if (d === 'start') void fillShell()
   else if (d === 'ask') { if (!laterActive()) shellOffer.value = { bytes } } else shellStart(d)
+  return d === 'start'
 }
-setPauseHandler(() => { if (keepApp.value && !shellWaiting.value) void fillShell() })
+setPauseHandler(() => {
+  const s = shell.value
+  if (!keepApp.value || !s) return false
+  resumeShell(s)
+  // (Watched while it goes on; when it waits, the network's or the rule's change starts it.)
+  return !shellWaiting.value && !shellOffer.value
+})
 
 // ------------------------------------------------------------------ the network, storage, the tab's title
 

@@ -67,6 +67,8 @@ self.addEventListener('activate', (e) => e.waitUntil((async () => {
 // ------------------------------------------------------------------ the person's choice and the pages' builds, kept in Cache Storage (a worker has no localStorage, and is stopped now and then)
 
 const CLIENTS = SCOPE + 'shell-clients'
+/** The last fill's error { error, t }: kept, so a worker that was stopped does not turn a failure into "paused". */
+const FAILED = SCOPE + 'shell-failed'
 /** null: not read yet; false: off; { groups }: on, with the optional groups wanted. */
 let want = null
 /** Which build each open page (and worker) of this site is: { clientId: build id }. */
@@ -78,12 +80,23 @@ const loaded = (async () => {
     want = r ? await r.json() : false
     const m = c ? await c.match(CLIENTS) : null
     if (m) clientBuild = await m.json()
+    const f = c ? await c.match(FAILED) : null
+    if (f) { const j = await f.json(); lastError = j.error; errorAt = j.t }
   } catch { want = false }
 })()
 async function setWant(w) {
   want = w
   const c = await caches.open(META)
   if (w) await c.put(OPTIN, new Response(JSON.stringify(w))); else await c.delete(OPTIN)
+}
+/** Remembers (or, with null, forgets) the fill's error. */
+async function setFailed(error) {
+  lastError = error
+  errorAt = error ? Date.now() : 0
+  try {
+    const c = await caches.open(META)
+    if (error) await c.put(FAILED, new Response(JSON.stringify({ error, t: errorAt }))); else await c.delete(FAILED)
+  } catch {}
 }
 async function saveClients() {
   try { await (await caches.open(META)).put(CLIENTS, new Response(JSON.stringify(clientBuild))) } catch {}
@@ -135,17 +148,15 @@ async function cleanup() {
   const all = await completeCaches()
   if (!all.some((c) => c.name === CACHE)) return
   const open = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
-  const live = new Set(open.map((c) => c.id))
-  // (The map forgets pages that are gone.)
+  // (The map, workers' entries too, forgets what is gone.)
+  const live = new Set((await self.clients.matchAll({ type: 'all', includeUncontrolled: true })).map((c) => c.id))
   let changed = false
-  for (const id of Object.keys(clientBuild)) if (!live.has(id) && !(id in workers)) { delete clientBuild[id]; changed = true }
+  for (const id of Object.keys(clientBuild)) if (!live.has(id)) { delete clientBuild[id]; changed = true }
   if (changed) await saveClients()
   const used = new Set(open.map((c) => clientBuild[c.id]).filter(Boolean))
   for (const name of await caches.keys()) if (BUILD.test(name) && name !== CACHE && !used.has(buildOfName(name))) await caches.delete(name)
   forget()
 }
-/** Worker pages' ids are not window clients: kept by the map until the next cleanup after their page is gone (they follow their page's build). */
-const workers = {}
 
 // ------------------------------------------------------------------ the fill
 
@@ -154,7 +165,10 @@ const pending = new Map()
 /** The running fill: { done, total, stop, paused, error }. */
 let run = null
 let lastError = null
+let errorAt = 0
 let filling = null
+/** A fill asked for while another ends (after a stop, or with a group added): started when that one is over. */
+let queued = null
 /** Counts every start, stop and "off": a fill that is not the latest stops and removes what it stored. */
 let gen = 0
 /** The most a fill runs after one message (a worker is stopped some minutes after a message's work began). */
@@ -183,18 +197,18 @@ async function doFill(groups, g) {
     if ([...wanted].every((x) => x === 'core' || have.has(x))) return
   }
   const todo = [...ENTRIES].filter(([, f]) => wanted.has(f.g))
-  const state = { done: 0, total: todo.reduce((n, [, f]) => n + f.s, 0), stop: false, paused: false, error: null }
+  const state = { done: 0, total: todo.reduce((n, [, f]) => n + f.s, 0), stop: false, paused: false, error: null, stored: 0 }
   run = state
-  lastError = null
   const t0 = Date.now()
   // The older complete builds' files with their hashes: what did not change is copied.
   const olders = await olderManifests()
   await cache.put(MANIFEST, new Response(JSON.stringify(Object.fromEntries([...ENTRIES].map(([u, f]) => [u, f.h])))))
   const queue = todo.slice()
   const stopped = () => state.stop || g !== gen
+  const ends = () => state.paused || stopped() || !!state.error
   const fail = (e) => { if (!state.error) state.error = e && e.name === 'QuotaExceededError' ? 'space' : 'network' }
   const next = async () => {
-    for (let item = queue.pop(); item && !stopped() && !state.error; item = queue.pop()) {
+    for (let item = queue.pop(); item && !ends(); item = queue.pop()) {
       if (Date.now() - t0 > SLICE_MS) { state.paused = true; break }
       const [u, f] = item
       try {
@@ -209,19 +223,29 @@ async function doFill(groups, g) {
         // Another request is fetching it: wait, then look again (it may have failed); fetch it here if it is still missing.
         if (pending.has(u)) { await pending.get(u); if (await cache.match(u)) { state.done += f.s; continue } }
         if (stopped()) break
+        // A file is given what is left of this slice: one that can't finish in it is not restarted for ever (see below).
+        const ctl = new AbortController()
+        let late = false
+        const timer = setTimeout(() => { late = true; ctl.abort() }, Math.max(1000, SLICE_MS - (Date.now() - t0)))
         const job = (async () => {
-          const res = await fetch(new Request(u, { cache: 'no-cache' }))
+          const res = await fetch(new Request(u, { cache: 'no-cache' }), { signal: ctl.signal })
           if (!res.ok) throw new Error(String(res.status))
           await cache.put(u, res)
         })()
         pending.set(u, job.catch(() => {}))
-        try { await job } finally { pending.delete(u) }
+        try { await job } catch (e) {
+          if (!late) throw e
+          // Out of time in the middle of a file. If nothing else was stored in this slice, this file alone does not fit one: say so and stop trying
+          // (the whole file would start again every time); otherwise the next slice tries it again.
+          if (state.stored === 0) state.error = 'slow'; else state.paused = true
+          break
+        } finally { clearTimeout(timer); pending.delete(u) }
+        state.stored++
         state.done += f.s
       } catch (e) { fail(e) }
     }
   }
   await Promise.all([next(), next()])
-  lastError = state.error
   if (run === state) run = null
   // Stopped (Cancel, "off", a newer start): what it stored goes, a partial cache is nothing.
   if (stopped()) {
@@ -229,27 +253,45 @@ async function doFill(groups, g) {
     forget()
     return
   }
-  if (state.paused || state.error) return
+  // A failure is kept (a worker that is stopped must not turn it into "paused"); a pause is not one.
+  if (state.error) { await setFailed(state.error); return }
+  if (state.paused) return
   // Every wanted file must really be in (a fetch cut short stores nothing) before the marker says so.
   const have = new Set((await cache.keys()).map((r) => r.url))
-  if (!todo.every(([u]) => have.has(u))) { lastError = 'network'; return }
+  if (!todo.every(([u]) => have.has(u))) { await setFailed('network'); return }
   const prev = mark ? (await mark.json()).groups || [] : []
   await cache.put(DONE, new Response(JSON.stringify({ t: Date.now(), groups: [...new Set([...prev, ...wanted])].filter((x) => x !== 'core') })))
   forget()
+  await setFailed(null)
   await cleanup()
 }
 
 function startFill(groups) {
-  if (!SHELL_OK || filling) return
+  if (!SHELL_OK) return
   const w = { groups: [...new Set(groups)] }
+  // One fill at a time: a fill asked for while another is ending (a stop, "off" then "on", a group added) starts when that one is over.
+  if (filling) { queued = w; return filling }
   const g = ++gen
-  filling = setWant(w).then(() => (g === gen ? doFill(w.groups, g) : undefined)).catch((e) => { lastError = e && e.name === 'QuotaExceededError' ? 'space' : 'network' }).finally(() => { filling = null; if (run && g === gen) run = null })
+  queued = null
+  filling = setWant(w).then(() => setFailed(null)).then(() => (g === gen ? doFill(w.groups, g) : undefined)).catch((e) => setFailed(e && e.name === 'QuotaExceededError' ? 'space' : 'network')).finally(() => {
+    filling = null
+    if (run && g === gen) run = null
+    const q = queued
+    queued = null
+    if (q) startFill(q.groups)
+  })
   return filling
+}
+
+/** Pauses the running fill: the files it stored stay (Stop and "off" delete them); the page starts it again when the rule allows. */
+function pauseFill() {
+  if (run) run.paused = true
 }
 
 /** Stops a fill that is running or about to start (and whatever it has stored). */
 function stopFill() {
   gen++
+  queued = null
   if (run) run.stop = true
 }
 
@@ -287,7 +329,7 @@ async function status() {
     // 'paused': a fill started and stopped part way (the worker was stopped, or its time was up): the page starts it again.
     current: covers ? 'complete' : filling ? 'filling' : started && !lastError && want ? 'paused' : 'none',
     older: all.some((c) => c.name !== CACHE),
-    done: run ? run.done : 0, total: run ? run.total : 0, error: lastError, sizes, need,
+    done: run ? run.done : 0, total: run ? run.total : 0, error: lastError, errorAt, sizes, need,
   }
 }
 
@@ -300,6 +342,9 @@ self.addEventListener('message', (e) => {
     const f = startFill(d.groups || [])
     if (f) e.waitUntil(f)
     e.waitUntil(loaded.then(() => new Promise((r) => setTimeout(r, 50))).then(status).then(reply))
+  } else if (d.type === 'pause') {
+    pauseFill()
+    e.waitUntil(status().then(reply))
   } else if (d.type === 'stop') {
     stopFill()
     e.waitUntil(status().then(reply))
@@ -310,7 +355,7 @@ self.addEventListener('message', (e) => {
       await setWant(false)
       for (const name of await caches.keys()) if (BUILD.test(name)) await caches.delete(name)
       forget()
-      lastError = null
+      await setFailed(null)
       reply(await status())
     })())
   } else if (d.type === 'cleanup') e.waitUntil(cleanup().catch(() => {}))
@@ -368,7 +413,7 @@ async function shellFetch(e, r, url) {
   const doc = r.destination === 'document'
   // The page this request belongs to: which build it is (a worker's script takes its page's build).
   const mine = e.clientId && !doc ? clientBuild[e.clientId] : undefined
-  if (e.resultingClientId && !doc && mine) { workers[e.resultingClientId] = 1; void noteClient(e.resultingClientId, mine) }
+  if (e.resultingClientId && !doc && mine) void noteClient(e.resultingClientId, mine)
   // A page of an older build (it was served that build's index.html) gets that build's own unhashed files, never the new build's.
   // (Never for a page itself: a navigation is a new page, of whatever build the network or the cache gives it.)
   const older = !doc && mine && SHELL && mine !== SHELL.id && !/\/assets\//.test(new URL(key).pathname)

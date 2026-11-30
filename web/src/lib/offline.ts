@@ -19,7 +19,9 @@ export type ShellStatus = {
   older: boolean
   done: number
   total: number
-  error: 'space' | 'network' | null
+  error: 'space' | 'network' | 'slow' | null
+  /** When the error was kept (ms): a failed fill is tried again by a tap, or after a day. */
+  errorAt: number
   /** The bytes of each group of this build's files. */
   sizes: Record<string, number>
   /** The bytes of each group a fill would still fetch: what is not stored yet and not an unchanged file of the last complete cache. */
@@ -86,6 +88,11 @@ export async function startShell(groups: string[]) {
   if (s) shell.value = s
   watchShell()
 }
+/** Pauses the running fill (what it stored stays; Stop deletes it): the rule no longer allows it. */
+export async function pauseShell() {
+  const s = await ask({ type: 'pause' })
+  if (s) shell.value = s
+}
 export async function stopShell() {
   const s = await ask({ type: 'stop' })
   if (s) shell.value = s
@@ -98,17 +105,17 @@ export async function dropShell() {
 }
 
 let timer = 0
-let onPause: (() => void) | null = null
-/** What to do when a fill stopped part way (the worker was stopped, or its time was up) while the choice is on: start it again. */
-export function setPauseHandler(fn: () => void) { onPause = fn }
+let onPause: (() => boolean) | null = null
+/** What to do when a fill stopped part way (the worker was stopped, or its time was up) while the choice is on: look at the rule and start it again if it allows (true: keep watching). */
+export function setPauseHandler(fn: () => boolean) { onPause = fn }
 /** Reads the worker's state every second while a fill runs or is paused (and once more at its end). */
 export function watchShell() {
   if (timer) return
   const tick = async () => {
     const s = await refreshShell()
     timer = 0
-    if (s && s.current === 'paused' && keepApp.value) onPause?.()
-    if (s && (s.current === 'filling' || (s.current === 'paused' && keepApp.value))) timer = window.setTimeout(tick, 1000)
+    const again = s && s.current === 'paused' && keepApp.value ? onPause?.() ?? false : false
+    if (s && (s.current === 'filling' || again)) timer = window.setTimeout(tick, 1000)
   }
   timer = window.setTimeout(tick, 400)
 }

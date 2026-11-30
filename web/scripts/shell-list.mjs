@@ -17,15 +17,16 @@ const walk = (dir, base = '') => readdirSync(dir, { withFileTypes: true }).flatM
 const META = /(<meta name="onit-shell" content=")[0-9a-f]*(")/
 
 export function shellList(outDir) {
-  // The build's version is made from every file but index.html (which names the others by their hashed names) and is written into index.html,
+  // The build's version is made from every file (index.html's own copy of the version left empty) and is written into index.html,
   // so the page can tell the worker which build it is (a page of an older build gets that build's own files).
-  const files0 = walk(outDir)
-    .filter((f) => f !== 'sw.js' && f !== 'index.html' && !f.startsWith('home/') && !/\.(map|sha256|mp4)$/.test(f))
-    .sort()
-    .map((p) => ({ p, h: createHash('sha256').update(readFileSync(join(outDir, p))).digest('hex').slice(0, 16) }))
-  const id = createHash('sha256').update(files0.map((f) => `${f.p}:${f.h}`).join('\n')).digest('hex').slice(0, 12)
   const idx = join(outDir, 'index.html')
   const html = readFileSync(idx, 'utf8')
+  const files0 = walk(outDir)
+    .filter((f) => f !== 'sw.js' && !f.startsWith('home/') && !/\.(map|sha256|mp4)$/.test(f))
+    .sort()
+    // (index.html is hashed with the id's own place left empty: an index-only change is a new build.)
+    .map((p) => ({ p, h: createHash('sha256').update(p === 'index.html' ? html.replace(META, '$1$2') : readFileSync(join(outDir, p))).digest('hex').slice(0, 16) }))
+  const id = createHash('sha256').update(files0.map((f) => `${f.p}:${f.h}`).join('\n')).digest('hex').slice(0, 12)
   if (META.test(html)) writeFileSync(idx, html.replace(META, `$1${id}$2`))
   const files = walk(outDir)
     .filter((f) => f !== 'sw.js' && !f.startsWith('home/') && !/\.(map|sha256|mp4)$/.test(f))

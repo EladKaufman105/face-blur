@@ -8,7 +8,7 @@ import { addEnglish, t } from '../i18n'
 import { deleteAllStoredModels, deleteStoredModel, listStoredModels, modelSize, siteStorage, type StoredModel } from '../lib/modelstore'
 import { busyRepos, device, MODELS, modelName, modelsVersion, offlineModels, packPlan, PACK_MODELS, type ModelKey } from '../lib/speech'
 import {
-  acceptConsent, answer, cancel, cancelShell, canTellMetered, consentAsk, declineConsent, dismissQuestion, dismissToast, downloadNow, groupsNow, jobs, keepStorage, net, online, packLabel, PACK_TERMS, shellOffer, shellOfferLater, shellOfferNow, shellOfferWifi,
+  acceptConsent, answer, cancel, cancelShell, canTellMetered, consentAsk, declineConsent, dismissQuestion, dismissToast, downloadNow, groupsNow, jobs, keepStorage, net, online, packLabel, PACK_TERMS, retryShell, shellOffer, shellOfferLater, shellOfferNow, shellOfferWifi,
   persisted, question, readPersisted, readyPacks, refreshReady, request, RULE_CHOICES_MB, rule, setKeepApp, shellDownloadNow, shellNeedBytes, shellWaiting, toast, updateRule, type Fail, type Job, type Rule,
 } from '../lib/modeldl'
 import { extraGroups, ivritChoice, keepApp, offlineSupported, refreshShell, rememberGroups, rememberIvrit, shell, watchShell } from '../lib/offline'
@@ -95,6 +95,7 @@ addEnglish({
   'העותק לשימוש בלי חיבור הוא מגרסה ישנה יותר, מתעדכן…': 'The offline copy is from an older version, updating…',
   'שמירת האפליקציה נכשלה. אפשר לנסות שוב.': 'Saving the app failed. You can try again.',
   'מושהה, יימשך מעצמו': 'Paused, will continue',
+  'קובץ גדול לא הסתיים בזמן: צריך חיבור מהיר יותר.': 'A large file did not finish in time: it needs a faster connection.',
   'אחר כך': 'Later',
   'גרסה חדשה של האפליקציה מחכה להישמר לשימוש בלי חיבור (%s ברשת סלולרית).': 'A new version of the app is waiting to be kept for offline use (%s on mobile data).',
   'הסרת רקע': 'Remove background',
@@ -339,7 +340,12 @@ function KeepApp() {
           <div class="row" style="gap:8px;align-items:center"><span class="small muted keep-state grow">{t('שומר את האפליקציה… %d%', pct)}</span><button class="btn ghost small-btn keep-cancel" onClick={cancelShell}>{t('ביטול')}</button></div>
         </>
       )}
-      {on && !w && s.current !== 'filling' && s.error && <span class="small model-fail keep-state" role="alert">{s.error === 'space' ? failText('space') : t('שמירת האפליקציה נכשלה. אפשר לנסות שוב.')}</span>}
+      {on && !w && s.current !== 'filling' && s.error && (
+        <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
+          <span class="small model-fail keep-state keep-error" role="alert">{s.error === 'space' ? failText('space') : s.error === 'slow' ? t('קובץ גדול לא הסתיים בזמן: צריך חיבור מהיר יותר.') : t('שמירת האפליקציה נכשלה. אפשר לנסות שוב.')}</span>
+          <button class="btn tonal small-btn keep-retry" onClick={retryShell}>{t('נסה שוב')}</button>
+        </div>
+      )}
       {on && !complete && s.older && <span class="small muted keep-state keep-older">{t('העותק לשימוש בלי חיבור הוא מגרסה ישנה יותר, מתעדכן…')}</span>}
       {on && complete && <span class="small keep-state keep-done">{t('האפליקציה שמורה, אפשר להשתמש בה בלי חיבור.')}</span>}
       {on && <span class="small muted">{t('שמור גם את המודלים של:')}</span>}

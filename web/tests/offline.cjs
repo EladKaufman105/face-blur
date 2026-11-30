@@ -85,7 +85,12 @@ async function makeNext(from, to) {
   const ctx = await b.newContext({ viewport: { width: 1280, height: 860 }, locale: 'he-IL' })
   // The connection type is the test's to set (sessionStorage 'ctype'): a phone on mobile data.
   await ctx.addInitScript(() => {
-    Object.defineProperty(navigator, 'connection', { value: { get type() { try { return sessionStorage.getItem('ctype') || 'wifi' } catch { return 'wifi' } }, saveData: false, addEventListener() {}, removeEventListener() {} }, configurable: true })
+    // window.__setConn('cellular' | 'wifi') changes it and says so (the browser's own 'change' event).
+    const conn = new EventTarget()
+    conn.saveData = false
+    Object.defineProperty(conn, 'type', { get() { try { return sessionStorage.getItem('ctype') || 'wifi' } catch { return 'wifi' } } })
+    Object.defineProperty(navigator, 'connection', { value: conn, configurable: true })
+    window.__setConn = (t) => { try { sessionStorage.setItem('ctype', t) } catch {} conn.dispatchEvent(new Event('change')) }
   })
   const logs = []
   let hub = 0
@@ -292,36 +297,6 @@ async function makeNext(from, to) {
     if (/NEXT/.test(slowScript)) fail('the slow page was not served from the older complete cache')
     if (mit.includes('(next build)')) fail('builds mixed: the older page got the next build\'s licences/MIT.txt')
 
-    // The question is never put over the page on load: over mobile data (asking every time) the new files are offered in the Models sheet;
-    // "Later" is remembered.
-    await p.goto(url)
-    await hero()
-    await openModels()
-    await p.click('.rule-mb[data-mb="0"]')
-    await p.keyboard.press('Escape')
-    await p.keyboard.press('Escape')
-    await p.evaluate(() => { sessionStorage.setItem('ctype', 'cellular'); sessionStorage.removeItem('onit.offline.later'); localStorage.removeItem('onit.offline.later') })
-    await p.reload()
-    await hero()
-    await p.waitForTimeout(2500)
-    if (await p.$('.model-question')) fail('the question was put over the page on load')
-    await openModels()
-    await p.waitForSelector('.keep-offer', { timeout: 20000 })
-    console.log('offer in the sheet:', (await p.textContent('.keep-offer')).replace(/\s+/g, ' ').trim())
-    await p.click('.keep-offer-later')
-    if (await p.$('.keep-offer')) fail('the offer stayed after Later')
-    await p.keyboard.press('Escape')
-    await p.keyboard.press('Escape')
-    await p.reload()
-    await hero()
-    await p.waitForTimeout(2000)
-    await openModels()
-    await p.waitForTimeout(800)
-    if (await p.$('.keep-offer') || await p.$('.model-question')) fail('asked again after Later')
-    await p.click('.rule-mb[data-mb="50"]')
-    await p.keyboard.press('Escape')
-    await p.keyboard.press('Escape')
-    await p.evaluate(() => sessionStorage.setItem('ctype', 'wifi'))
 
     // An old page's chunk: this page loaded the old build before the deploy? Here it is the new build; use a page of the old build instead:
     // go back to the old files for a moment, open a page on them, then put the next build back (the old chunk is then a 404 on the server).
@@ -367,6 +342,9 @@ async function makeNext(from, to) {
     await p.goto(url)
     await hero()
     await openModels()
+    // The failed fill is not tried again by itself (it failed a moment ago): a tap does, by the rule.
+    await p.waitForSelector('.keep-retry', { timeout: 20000 })
+    await p.click('.keep-retry')
     await p.waitForSelector('.keep-done', { timeout: 120000 })
     await p.waitForTimeout(2500)
     cs = await shells()
@@ -395,6 +373,91 @@ async function makeNext(from, to) {
     if (cs.length) fail('on then off at once left a cache: ' + JSON.stringify(cs.map((c) => [c.name, c.keys.length, c.done])))
     const optin = await p.evaluate(async (prefix) => !!(await (await caches.open(prefix + 'meta')).match(new URL('shell-optin', new URL('./', location.href)).href)), prefix)
     if (optin) fail('the choice is still on in the worker after "off"')
+
+    // ---- 9. the connection changes under a running fill: it pauses (now mobile data, which asks every time), its files stay, and it goes on over Wi-Fi
+    await p.click('.rule-mobile')
+    await p.click('.rule-mb[data-mb="0"]') // (mobile data: asks every time; over Wi-Fi it just goes)
+    state.delay = { re: /ort-wasm.*\.wasm$/, ms: 45000 } // (a big file arrives very late: the fill is still running when the connection changes, and still has it to fetch when the page loads again)
+    state.hits.length = 0
+    await p.click('.keep-app-switch') // on, over Wi-Fi: it starts
+    await waitFor(async () => (await shells()).some((c) => c.keys.length > 15), 'some files stored', 60000)
+    await p.evaluate(() => window.__setConn('cellular'))
+    await p.waitForSelector('.keep-now', { timeout: 15000 })
+    console.log('connection to mobile data: the sheet says', (await p.textContent('.keep-state')).trim())
+    await p.waitForTimeout(3000)
+    const mark = state.hits.length
+    await p.waitForTimeout(3000)
+    cs = await shells()
+    const paused = cs[0]
+    console.log('paused:', JSON.stringify(cs.map((c) => [c.name.slice(-12), c.keys.length, c.done])))
+    if (cs.length !== 1 || paused.done || paused.keys.length < 15) fail('the paused fill did not keep its files: ' + JSON.stringify(cs.map((c) => [c.keys.length, c.done])))
+    if (state.hits.length !== mark) fail('the fill went on over mobile data (Wi-Fi only)')
+    const storedBefore = new Set(paused.keys)
+    // On mobile data with the rule "ask every time": a load never puts the question over the page; the Models sheet offers it, and "Later" is remembered.
+    await p.evaluate(() => { sessionStorage.removeItem('onit.offline.later'); localStorage.removeItem('onit.offline.later') })
+    await p.reload()
+    await hero()
+    await p.waitForTimeout(2500)
+    if (await p.$('.model-question')) fail('the question was put over the page on load')
+    await openModels()
+    await p.waitForSelector('.keep-offer', { timeout: 20000 })
+    console.log('offer in the sheet:', (await p.textContent('.keep-offer')).replace(/\s+/g, ' ').trim())
+    await p.click('.keep-offer-later')
+    if (await p.$('.keep-offer')) fail('the offer stayed after Later')
+    await p.keyboard.press('Escape')
+    await p.keyboard.press('Escape')
+    await p.reload()
+    await hero()
+    await p.waitForTimeout(2000)
+    await openModels()
+    await p.waitForTimeout(800)
+    if (await p.$('.keep-offer') || await p.$('.model-question')) fail('asked again after Later')
+    await p.click('.rule-wifi')
+    await p.keyboard.press('Escape')
+    await p.keyboard.press('Escape')
+    // A load on mobile data: no fill traffic, and the page says it waits for Wi-Fi.
+    const m2 = state.hits.length
+    await p.reload()
+    await hero()
+    await p.waitForTimeout(3000)
+    const asked = state.hits.slice(m2).filter((h) => /\/models\//.test(h))
+    if (asked.length) fail('a load on mobile data fetched models: ' + asked.join())
+    await openModels()
+    await p.waitForSelector('.keep-now', { timeout: 15000 })
+    if (!(await p.textContent('.keep-state')).includes('ממתין ל-Wi-Fi')) fail('no "waiting for Wi-Fi" note: ' + (await p.textContent('.keep-state')))
+    if ((await shells())[0].done) fail('complete on mobile data')
+    // Wi-Fi again: it goes on by itself, and what was stored is not fetched again.
+    state.delay = null
+    const m3 = state.hits.length
+    await p.evaluate(() => window.__setConn('wifi'))
+    await p.waitForSelector('.keep-done', { timeout: 120000 })
+    const again = state.hits.slice(m3).filter((h) => storedBefore.has(`http://localhost:${port}${h}`))
+    if (again.length > 3) fail('stored files were fetched again after the pause: ' + again.slice(0, 5).join())
+    await p.click('.rule-mobile')
+    await p.click('.rule-mb[data-mb="50"]')
+
+    // ---- 10. a failed fill is not tried again by itself, also after the worker was stopped; a tap tries again (by the rule)
+    await p.click('.keep-app-switch') // off
+    await waitFor(async () => (await shells()).length === 0, 'the caches to go', 30000)
+    state.cut = /\/models\/yunet_full\.onnx$/
+    await p.click('.keep-app-switch') // on
+    await p.waitForSelector('.keep-error', { timeout: 60000 })
+    console.log('failed fill:', (await p.textContent('.keep-error')).trim())
+    state.cut = null
+    // The worker is stopped (unregistered: a new one reads what the old one kept in Cache Storage).
+    await p.evaluate(async () => { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister() })
+    const m4 = state.hits.length
+    await p.reload()
+    await hero()
+    await waitFor(() => p.evaluate(() => !!navigator.serviceWorker.controller), 'a worker in charge again', 30000)
+    await p.waitForTimeout(4000)
+    await openModels()
+    await p.waitForSelector('.keep-error', { timeout: 20000 })
+    if (await p.$('.keep-paused')) fail('a failed fill shows as paused after a restart')
+    const retried = state.hits.slice(m4).filter((h) => /\/models\//.test(h))
+    if (retried.length) fail('a failed fill was tried again by itself after a restart: ' + retried.join())
+    await p.click('.keep-retry')
+    await p.waitForSelector('.keep-done', { timeout: 120000 })
     console.log('OK')
   } catch (e) {
     console.log(logs.slice(-25).join('\n'))
