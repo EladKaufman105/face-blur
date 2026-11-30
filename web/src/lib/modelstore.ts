@@ -5,6 +5,7 @@
 // delete), and the runtime and sounds are the site's own files: none of those are listed or deleted here.
 // A deleted model downloads again the next time subtitles need it (Transformers.js puts it back in the cache).
 import { busyRepos, forgetModel, markDeleting, whenModelUnused } from './speech'
+import { forgetAcceptance } from './modeldl'
 
 export const MODEL_CACHE = 'transformers-cache'
 const HUB = /(^|\.)huggingface\.co$/
@@ -76,7 +77,7 @@ export async function deleteStoredModel(repo: string): Promise<'deleted' | 'busy
       }
       return 'deleted' as const
     })
-    if (r === 'deleted') forgetModel(repo)
+    if (r === 'deleted') { forgetModel(repo); forgetAcceptance(repo) }
     return r
   } finally {
     markDeleting(repo, false)

@@ -72,6 +72,8 @@ case "${1:?shard}" in
     # The mask check warns on under 3% of small edits that keep the bleeped word hidden.
     node tests/warnrate.cjs   # 1
     node tests/watchdog.cjs   # 1
+    # The network rule for downloads (the app's NetworkPolicy.decide): mobile data asks or waits over the limit, Wi-Fi only, Download now; an unknown size is over any limit and is not printed as a size (pure, no browser).
+    node tests/netrule.cjs   # 1
     # Cutting and masking share one alignment of tokens to words (seeded random cuts, bleeps and text edits).
     node tests/cutfuzz.cjs   # 1
     # The alert strip's rule for what is not a privacy gate: it never takes any of a gate in view out of view (pure, no browser).
@@ -81,7 +83,7 @@ case "${1:?shard}" in
     # The keyboard's height (--kb) and which screens let it resize the layout viewport: a phone yes, a tablet no (its layout follows the viewport's height and orientation).
     node tests/keyboard.cjs   # 1
     ;;
-  1) # about 274 s
+  1) # about 445 s (274 + offline.cjs ~170)
     # Face detection with YuNet: RetinaFace + YuNet at 960 px (in the detector workers, and as one detector with YuNet in its own worker) finds no fewer faces than the old web detector (RetinaFace alone, 640 px) on the same frames of the stress clip and the classroom.
     t detect.cjs "$U" $R/detect 1.5 $S/stress_cuts.mp4 $S/classroom.mp4   # 73
     # Templates (a built-in look applied, edited and restored, copied and deleted) and two videos
@@ -103,8 +105,10 @@ case "${1:?shard}" in
     t parityexport.cjs "$U" $S/walk.mp4 $R/parityexport   # ~40
     # The home screen, settings and templates as the app's: Hebrew first, the four quick tools (Remove background opens the picture tab), the Licences row, a restore that asks, the template editor's export lists and watermark switch.
     t parityhome.cjs "$U" $S/walk.mp4 $R/parityhome   # ~12
-    # Settings > Models, as the app's: the speech models in the browser (Cache Storage "transformers-cache", seeded with fake files of known sizes) listed with their sizes, one deleted after a question, Delete all, the empty state, Escape closing only the sheet; he and en, phone and desktop. No model downloads.
+    # Settings > Models, as the app's: the speech models in the browser (Cache Storage "transformers-cache", seeded with fake files of known sizes) among the packs, with their states and sizes, one deleted after a question, Delete all, Escape closing only the sheet; he and en, phone and desktop. No model downloads.
     t modelstore.cjs "$U" $R/modelstore   # ~6
+    # The web app offline, only when asked ("Keep the app for offline"): nothing is cached before; on mobile data the question with the size, Wait for Wi-Fi, Download now fills the core only; then the test's own server is stopped and the page reloads from the cache (still isolated), finds faces, a model in the browser needs no request, one that isn't says so; a deploy (a changed copy of the build): online the page is the new build, its fill copies unchanged files, a file that never arrives keeps it incomplete, offline the older complete cache serves the older build whole (its page's chunk too), then the older cache goes. Uses web/dist directly (not the server on 4173) and the isolated page.
+    t offline.cjs dist $S/walk.mp4 $S/speech_two.mp4 $R/offline   # ~170 (measured locally)
     ;;
   2) # about 340 s
     # The editor's panels on a phone (390 px), as the app's, part 1: each group one compact panel of a bounded height with its tools as chips, the video in view, nothing sideways, no empty "more options" (he and en, four phone sizes); no detection; jobs that outlive a group switch.
@@ -140,7 +144,7 @@ case "${1:?shard}" in
     # The phone editor's tool sheet, the alert strip at its cap: three alerts (a failed voice change, the people background's block, the reduced-detection notice; privacy first) with the keyboard up at 26 and 40 px text, 360x560 (he, en) and 360x640: no row squashed, the strip scrolls as a whole, its first row whole at scroll 0.
     t sheet.cjs "$U" $S/speech_two.mp4 $R/sheetcap cap   # ~220 (70 + 60 + 50 + 40: the cap screens, the alerts that come in at a scrolled strip, the selected subtitle's bar, the pills that move into the strip)
     ;;
-  4) # about 320 s (FULL=1: more)
+  4) # about 330 s (FULL=1: more; with modeldl.cjs ~10)
     # The picture: a green screen, a 9:16 frame, a steadied camera, the people's background (on 6 s of their video; FULL=1: all of it).
     t picture.cjs "$U" $S/green_screen.mp4 $S/classroom.mp4 $S/walk.mp4 $S/speech_two.mp4 $R/picture   # ~60
     # The ready screen: the video first, the blur's settings, "blur and save" without the editor.
@@ -153,6 +157,8 @@ case "${1:?shard}" in
     t softgpu.cjs "http://localhost:4173/?coi=0" $S/walk.mp4 $R/softgpu   # ~25
     # A subtitles job shows life at once (no model: a stub for the Hub): the model is asked for at the start, beside the sound's reading, and the sound's percent shows with the model's phase.
     t subsstart.cjs "$U" $S/speech_two.mp4 $R/subsstart strict   # 8
+    # Settings > Models downloads, as the app's: every pack (Hebrew subtitles, the Whisper sizes) with its state, Download through the pipeline a subtitles job opens (the Hub is a local route with small fake files) filling "transformers-cache" under Transformers.js's own keys, progress, On device, Cancel, mobile data asking first, Wi-Fi only, "Download all for offline" with the storage kept or not, no connection.
+    t modeldl.cjs "$U" $R/modeldl   # ~10
     ;;
   5) # about 320 s
     # A subtitle edited so a bleeped word may show: the alert, the mark on the timeline, the export asking first; a deleted subtitle's bleeps listed.

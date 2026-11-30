@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { copyFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { writeShell } from './scripts/shell-list.mjs'
 
 const web = dirname(fileURLToPath(import.meta.url))
 
@@ -66,10 +67,31 @@ function sharedGen(): Plugin {
   }
 }
 
+/**
+ * The app shell for offline use (public/sw.js): at the end of a build, the list of the built files (with sizes, hashes and groups, see
+ * scripts/shell-list.mjs) and a version made from them are written into dist/sw.js. The worker only keeps them when the person turns
+ * "Keep the app for offline" on.
+ */
+function shell(): Plugin {
+  let outDir = 'dist'
+  let build = false
+  return {
+    name: 'onit-shell',
+    configResolved(c) { outDir = resolve(web, c.build.outDir); build = c.command === 'build' },
+    closeBundle: {
+      order: 'post',
+      handler() {
+        if (!build) return
+        writeShell(outDir, readFileSync(join(web, 'public', 'sw.js'), 'utf8'))
+      },
+    },
+  }
+}
+
 // Served from GitHub Pages under /face-blur/ (relative base works anywhere).
 export default defineConfig({
   base: './',
-  plugins: [sharedGen(), preact(), ...(channel === 'beta' ? [beta()] : [])],
+  plugins: [sharedGen(), preact(), ...(channel === 'beta' ? [beta()] : []), shell()],
   define: {
     // The build's number on GitHub Actions (shown in the footer), "dev" locally.
     __BUILD__: JSON.stringify(process.env.GITHUB_RUN_NUMBER ?? 'dev'),

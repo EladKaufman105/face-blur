@@ -20,7 +20,11 @@ export type SubsRequest = {
   /** WebAssembly threads (the page asks for more than one only when it is cross-origin isolated). */
   threads: number
 }
+/** Settings > Models: only load the model (its files come into the browser's cache), then let it go. */
+export type PreloadRequest = { preload: true; repo: string; revision: string | null; device: 'webgpu' | 'wasm'; encDtype: Dtype; dtype: Dtype; threads: number }
 export type SubsMessage =
+  /** Preload only: the model's files are all in the browser. */
+  | { type: 'preloaded' }
   /** Still working (no news): resets the page's watchdog for [from] (the sound's reading, or the model; default the model). */
   | { type: 'tick'; from?: 'audio' | 'model' }
   /** Reading the sound out of the video (it runs beside the model's download and load): how far (0..1; 1 = done); `only`: nothing else is going on, the model is ready and this is what is waited for. */
@@ -38,12 +42,18 @@ const RATE = 16000
 const MAX_NEW = 440
 const post = (m: SubsMessage) => (self as unknown as Worker).postMessage(m)
 
-self.onmessage = async (e: MessageEvent<SubsRequest>) => {
+self.onmessage = async (e: MessageEvent<SubsRequest | PreloadRequest>) => {
   try {
-    await run(e.data)
+    if ('preload' in e.data) await preload(e.data)
+    else await run(e.data)
   } catch (err) {
-    post({ type: 'error', code: isMemoryError(err) ? 'memory' : 'failed', message: String((err as Error)?.message ?? err) })
+    post({ type: 'error', code: isMemoryError(err) ? 'memory' : offlineMiss(err) ? 'offline' : 'failed', message: String((err as Error)?.message ?? err) })
   }
+}
+
+/** Offline, and a file of the model is not in the browser: the model was never (fully) downloaded. */
+function offlineMiss(err: unknown): boolean {
+  return navigator.onLine === false && /could not locate file|not found locally|failed to fetch|network|load failed/i.test(String((err as Error)?.message ?? err))
 }
 
 /** The longest sound read (three hours of 16 kHz mono: about 690 MB). */
@@ -131,6 +141,67 @@ function silent(x: Float32Array, from: number, to: number): boolean {
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
+/**
+ * Offline, a request to the Hub is answered "not found" on the spot (a 404 that never leaves the device): a file of the model that is
+ * in the browser's cache is read from the cache and never asks (Transformers.js looks in the cache first, its Range "metadata"
+ * requests included), while a file that isn't there (an optional one the repo doesn't have; or a model that was never downloaded)
+ * is simply missing, instead of a request that fails or waits. (Turning `env.allowRemoteModels` off would do the same, but with
+ * local models off too Transformers.js refuses to load anything at all.)
+ */
+const realFetch = env.fetch
+function offlineFetch(input: any, init?: any) {
+  const href = String(input?.url ?? input)
+  if (navigator.onLine === false && href.startsWith(String(env.remoteHost))) return Promise.resolve(new Response(null, { status: 404, statusText: 'offline' }))
+  return realFetch(input, init)
+}
+
+/**
+ * Transformers.js's settings for a job: the runtime's own files, the threads, the pinned commit, and the network (see offlineFetch).
+ */
+function configure(revision: string | null, device: 'webgpu' | 'wasm', threads: number): any {
+  env.allowLocalModels = false
+  env.fetch = offlineFetch
+  const wasm: any = (env.backends as any).onnx?.wasm
+  if (wasm) {
+    wasm.wasmPaths = { mjs: new URL(ortMjsUrl, self.location.href).href, wasm: new URL(ortWasmUrl, self.location.href).href }
+    // Threads are for the CPU's path, and only in an isolated page (else the runtime would say it can't).
+    wasm.numThreads = device === 'wasm' && self.crossOriginIsolated ? Math.max(1, threads) : 1
+  }
+  // Every request of the model (its metadata too) goes to the pinned commit: Transformers.js reads the
+  // revision into the URL of some requests only, and its metadata requests ignore it, so the commit goes
+  // into the path template itself (a fully cached model then needs no request to the Hub at all).
+  env.remotePathTemplate = revision ? `{model}/resolve/${revision}/` : '{model}/resolve/{revision}/'
+  return wasm
+}
+
+/** The same pipeline a job opens, so the files it reads are the files that come into the cache. */
+function openAsr(repo: string, device: 'webgpu' | 'wasm', encDtype: Dtype, dtype: Dtype, progress_callback: (p: any) => void) {
+  return pipeline('automatic-speech-recognition', repo, {
+    device,
+    // `model` too: Transformers.js 4.3.2's file listing for the download total (get_model_files -> selectDtype)
+    // looks the encoder's dtype up by its session key `model`, not `encoder_model` (a bug of the library), and
+    // without it falls back to the device's default (wasm: q8, encoder_model_quantized.onnx). That file is
+    // never loaded and may not exist (ivrit.ai's repo has only q4): one uncacheable request to the Hub per load.
+    // The sessions themselves read `encoder_model` and ignore `model`.
+    dtype: { model: encDtype, encoder_model: encDtype, decoder_model_merged: dtype },
+    progress_callback,
+  })
+}
+
+/** Settings > Models: load the model once (downloading and caching what it needs), report the download, release it. */
+async function preload({ repo, revision, device, encDtype, dtype, threads }: PreloadRequest) {
+  configure(revision, device, threads)
+  post({ type: 'load' })
+  let lastPost = 0
+  const asr: any = await openAsr(repo, device, encDtype, dtype, (p: any) => {
+    const now = Date.now()
+    if (p.status === 'progress_total') { lastPost = now; post({ type: 'download', progress: p.progress / 100, loaded: p.loaded, total: p.total }) }
+    else if (now - lastPost > 500) { lastPost = now; post({ type: 'tick' }) }
+  })
+  await Promise.race([asr.dispose?.(), sleep(1000)]).catch(() => {})
+  post({ type: 'preloaded' })
+}
+
 /** The model kept from the last job (the page keeps this worker for a while): the next job with the same model skips loading it. */
 let loaded: { key: string; asr: any } | null = null
 
@@ -153,17 +224,7 @@ async function run({ file, language, repo, revision, device, encDtype, dtype, th
     return null
   })
 
-  env.allowLocalModels = false
-  const wasm: any = (env.backends as any).onnx?.wasm
-  if (wasm) {
-    wasm.wasmPaths = { mjs: new URL(ortMjsUrl, self.location.href).href, wasm: new URL(ortWasmUrl, self.location.href).href }
-    // Threads are for the CPU's path, and only in an isolated page (else the runtime would say it can't).
-    wasm.numThreads = device === 'wasm' && self.crossOriginIsolated ? Math.max(1, threads) : 1
-  }
-  // Every request of the model (its metadata too) goes to the pinned commit: Transformers.js reads the
-  // revision into the URL of some requests only, and its metadata requests ignore it, so the commit goes
-  // into the path template itself (a fully cached model then needs no request to the Hub at all).
-  env.remotePathTemplate = revision ? `{model}/resolve/${revision}/` : '{model}/resolve/{revision}/'
+  const wasm = configure(revision, device, threads)
   const key = `${repo}|${revision ?? ''}|${device}|${encDtype}|${dtype}|${wasm?.numThreads}`
   // Phase: loading (or starting to download). The files' bytes come as 'download'; when they are all
   // here the sessions are created, which has no percent: 'load' says so.
@@ -181,15 +242,7 @@ async function run({ file, language, repo, revision, device, encDtype, dtype, th
   let loadTimer = 0
   let asr: any = loaded?.key === key ? loaded.asr : null
   if (!asr && loaded) { const old = loaded.asr; loaded = null; await Promise.race([old.dispose?.(), sleep(1000)]).catch(() => {}) }
-  if (!asr) try { asr = await pipeline('automatic-speech-recognition', repo, {
-    device,
-    // `model` too: Transformers.js 4.3.2's file listing for the download total (get_model_files -> selectDtype)
-    // looks the encoder's dtype up by its session key `model`, not `encoder_model` (a bug of the library), and
-    // without it falls back to the device's default (wasm: q8, encoder_model_quantized.onnx). That file is
-    // never loaded and may not exist (ivrit.ai's repo has only q4): one uncacheable request to the Hub per load.
-    // The sessions themselves read `encoder_model` and ignore `model`.
-    dtype: { model: encDtype, encoder_model: encDtype, decoder_model_merged: dtype },
-    progress_callback: (p: any) => {
+  if (!asr) try { asr = await openAsr(repo, device, encDtype, dtype, (p: any) => {
       const now = Date.now()
       if (p.status === 'progress_total') {
         const n = ++news
@@ -207,12 +260,12 @@ async function run({ file, language, repo, revision, device, encDtype, dtype, th
         lastPost = now
         post({ type: 'tick' })
       }
-    },
-  }) } catch (e) {
+    }) } catch (e) {
     clearTimeout(loadTimer)
     // Threads that would not start (not a download that failed): the page tries once more with one.
     const message = String((e as Error)?.message ?? e)
     if (isMemoryError(e)) return post({ type: 'error', code: 'memory', message })
+    if (offlineMiss(e)) return post({ type: 'error', code: 'offline', message })
     if ((wasm?.numThreads ?? 1) > 1 && !/could not locate file|failed to fetch|network|load failed|https?:\/\/|\b(40\d|50\d)\b/i.test(message)) {
       return post({ type: 'error', code: 'threads', message })
     }
