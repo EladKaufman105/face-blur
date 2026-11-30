@@ -57,7 +57,7 @@ class PeopleEditTest {
         m.togglePersonOff(key)
         assertTrue(m.tracks.filter { it.id in listOf(1, 2, 4) }.all { it.off })
         assertFalse(m.track(3)!!.off)
-        assertEquals(0, m.renderTracks().count { it.id in listOf(1, 2, 4) })
+        assertEquals(1, m.renderTracks().size)
         m.togglePersonOff(key)
         assertEquals(4, m.renderTracks().size)
         // One stretch off by hand: the person is not counted as blurred, and the next tap turns every stretch on (never fewer blurs).
