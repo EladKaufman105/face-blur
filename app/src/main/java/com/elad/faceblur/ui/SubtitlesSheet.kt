@@ -141,11 +141,17 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
     }
     // "Use the Hebrew model" was tapped: it is chosen as soon as it is installed (the current model runs till then).
     val hebrewNow = models?.isReady(SpeechModel.HEBREW) == true
-    LaunchedEffect(hebrewNow, prefs.speechChoice) {
-        if (hebrewNow && choice == SpeechModel.MULTILINGUAL && prefs.speechChoice == SpeechModel.HEBREW.name) choice = SpeechModel.HEBREW
-    }
     // The spoken language for the multilingual model: "auto" detects it, the others force it (as on the web).
     var speechPick by remember { mutableStateOf(SubLanguages.AUTO) }
+    // In memory only: the remembered choice is never written by the wish. The switch counts only while the speech resolves to Hebrew.
+    val hebrewSwitch = downloads.hebrewSwitch
+    var seenSwitch by remember { mutableStateOf(hebrewSwitch) }
+    LaunchedEffect(hebrewSwitch, hebrewNow) {
+        if (hebrewSwitch != seenSwitch && hebrewNow) {
+            seenSwitch = hebrewSwitch
+            if (choice == SpeechModel.MULTILINGUAL && HebrewOffer.resolvesToHebrew(speechPick, com.elad.faceblur.i18n.I18n.lang == com.elad.faceblur.i18n.Lang.HE)) choice = SpeechModel.HEBREW
+        }
+    }
     // The pick is remembered for the next time; the multilingual one only while the speech is not Hebrew.
     fun pickModel(m: SpeechModel) {
         choice = m
@@ -578,7 +584,8 @@ internal fun HebrewOfferCard(visible: Boolean, models: com.elad.faceblur.subs.Mo
     val id = com.elad.faceblur.models.PackId.SPEECH_HE
     val st = downloads.store.statuses[id] ?: return
     val job = st.job
-    val hebrewReady = models?.isReady(SpeechModel.HEBREW) == true
+    // Progress shows only for this card's own wish (a download started from Settings is shown there); a failure always shows.
+    val mine = job != null && (downloads.hebrewWishOn || job is Job.Failed)
     val show = visible && HebrewOffer.shouldShow(
         HebrewOffer.State(
             hebrewSpeech = true,
@@ -598,7 +605,7 @@ internal fun HebrewOfferCard(visible: Boolean, models: com.elad.faceblur.subs.Mo
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(t("מודל העברית מדויק הרבה יותר בעברית"), style = MaterialTheme.typography.titleSmall)
-            if (job == null) {
+            if (!mine) {
                 Text(
                     t("לכתוביות בעברית מומלץ מודל העברית של ivrit.ai. הוא מדויק הרבה יותר מהמודל הרב-לשוני."),
                     style = MaterialTheme.typography.bodySmall,

@@ -363,9 +363,9 @@ const SIZES = [[320, 568], [360, 640], [390, 844]]
           return { tsheet, limit, create: [c.top, c.bottom], chips: [l.top, l.bottom], card: o ? [o.top, o.bottom] : null, sideways: document.documentElement.scrollWidth > innerWidth, useHeight: o ? rect('.hebrew-offer-use').height : 0, useClass: o ? document.querySelector('.hebrew-offer-use').className : '' }
         })
         const r = await measure()
-        // The title is one line (it is cut with an ellipsis, never wrapped), and nothing moves after the card has shown.
-        const one = await p.evaluate(() => { const e = document.querySelector('.hebrew-offer-title'); return e.getBoundingClientRect().height < 30 && getComputedStyle(e).whiteSpace === 'nowrap' })
-        if (!one) fail(`the card's title wraps at ${size} sheet=${sheet}`)
+        // The title may wrap but the buttons stay inside the screen, and nothing moves after the card has shown.
+        const one = await p.evaluate(() => { const e = document.querySelector('.hebrew-offer-title'); const b = document.querySelector('.hebrew-offer-btns').getBoundingClientRect(); const t = e.getBoundingClientRect(); return t.width > 0 && b.right <= innerWidth + 1 && b.left >= -1 })
+        if (!one) fail(`the card's title or buttons do not fit at ${size} sheet=${sheet}`)
         await p.waitForTimeout(1200)
         const later = await measure()
         if (JSON.stringify([r.create, r.chips, r.card]) !== JSON.stringify([later.create, later.chips, later.card])) fail(`something moved after the card showed at ${size} sheet=${sheet}: ` + JSON.stringify([r, later]))

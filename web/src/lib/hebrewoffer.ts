@@ -5,7 +5,7 @@
 // the same (app/.../subs/HebrewOffer.kt).
 import { effect, signal } from '@preact/signals'
 import { storageKey } from './channel'
-import { cancel, jobs, question, refreshReady, request, type Job } from './modeldl'
+import { cancel, consentAsk, jobs, question, refreshReady, request, type Job } from './modeldl'
 import { ivritOnDevice, packPlan, setHebrewModel } from './speech'
 
 export const SNOOZE_DAYS = 14
@@ -74,7 +74,8 @@ export function giveUpHebrew() {
 let seenWork = false
 effect(() => {
   const j = jobs.value.ivrit
-  const asking = !!question.value?.keys.includes('ivrit')
+  // The terms question (consent) counts too: closing it with Cancel ends the wish.
+  const asking = !!question.value?.keys.includes('ivrit') || !!consentAsk.value?.want.includes('ivrit')
   if (!wantHebrew.value) { seenWork = false; return }
   if (ivritOnDevice.value) {
     wantHebrew.value = false

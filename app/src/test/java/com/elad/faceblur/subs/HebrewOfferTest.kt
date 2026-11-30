@@ -113,11 +113,14 @@ class HebrewOfferTest {
     }
 
     @Test
-    fun theWishChoosesTheHebrewModelOnlyWhenItIsInstalled() {
+    fun theWishNeverWritesTheRememberedChoice() {
         val w = HebrewOffer.Wish(false, "MULTILINGUAL").start()
-        // Tapping "Use" changes nothing yet: the multilingual model stays the choice meanwhile.
         assertEquals(HebrewOffer.Wish(true, "MULTILINGUAL"), w)
-        assertEquals(HebrewOffer.Wish(false, "HEBREW"), w.installed())
+        // Installed: the wish ends and a remembered Multilingual stays remembered.
+        assertEquals(HebrewOffer.Wish(false, "MULTILINGUAL"), w.installed())
+        // Remembered Multilingual still opens Multilingual for other languages, and Hebrew for Hebrew speech.
+        assertEquals(SpeechModel.MULTILINGUAL, HebrewOffer.defaultModel(true, true, SpeechModel.MULTILINGUAL, hebrewSpeech = false))
+        assertEquals(SpeechModel.HEBREW, HebrewOffer.defaultModel(true, true, SpeechModel.MULTILINGUAL, hebrewSpeech = true))
     }
 
     @Test
@@ -133,6 +136,7 @@ class HebrewOfferTest {
     @Test
     fun tryAgainAfterAFailureIsTheSameWish() {
         val w = HebrewOffer.Wish(false, "MULTILINGUAL").start().ended().start()
-        assertEquals(HebrewOffer.Wish(false, "HEBREW"), w.installed())
+        assertEquals(HebrewOffer.Wish(true, "MULTILINGUAL"), w)
+        assertEquals(HebrewOffer.Wish(false, "MULTILINGUAL"), w.installed())
     }
 }

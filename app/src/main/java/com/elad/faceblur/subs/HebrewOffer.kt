@@ -44,13 +44,13 @@ object HebrewOffer {
     /**
      * The card's "Use the Hebrew model" wish and the remembered choice, as one state (pure; [ModelDownloads] applies it).
      * [wish]: "Use" was tapped and its download has not ended. [choice]: the remembered model ("HEBREW", "MULTILINGUAL", null).
-     * The choice changes only when the model is installed: a cancel, a failure or a dismissed mobile-data question end the wish
-     * and leave the choice as it was, so a later install (from Settings) never switches the model under the person.
+     * The wish never changes the remembered choice: an install, a cancel, a failure or a dismissed mobile-data question just end it
+     * (the panel switches to the Hebrew model in memory when the wish is fulfilled, for Hebrew speech only).
      */
     data class Wish(val wish: Boolean, val choice: String?) {
         fun start() = copy(wish = true)
         fun ended() = copy(wish = false)
-        fun installed() = if (wish) Wish(false, SpeechModel.HEBREW.name) else this
+        fun installed() = copy(wish = false)
     }
 
     /** Whether a pick of [m] is remembered: the multilingual model only while the speech is not Hebrew (Hebrew always opens on the Hebrew model once it is there). */

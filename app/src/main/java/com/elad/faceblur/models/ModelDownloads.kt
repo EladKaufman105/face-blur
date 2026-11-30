@@ -96,6 +96,14 @@ class ModelDownloads private constructor(context: Context) {
      */
     @Volatile private var hebrewWish = false
 
+    /** In memory: counts the installs that fulfilled a wish; the subtitles panel switches to the Hebrew model (for this visit only) when it changes. */
+    var hebrewSwitch by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
+
+    /** Whether the wish is on (the card shows its progress only then). */
+    val hebrewWishOn: Boolean get() = hebrewWish
+
+    @Synchronized
     private fun applyWish(f: (com.elad.faceblur.subs.HebrewOffer.Wish) -> com.elad.faceblur.subs.HebrewOffer.Wish) {
         val before = com.elad.faceblur.subs.HebrewOffer.Wish(hebrewWish, prefs.speechChoice)
         val after = f(before)
@@ -110,7 +118,11 @@ class ModelDownloads private constructor(context: Context) {
     fun endHebrewWish() = applyWish { it.ended() }
 
     /** The Hebrew model is installed: it becomes the choice if the wish is on. */
-    fun hebrewInstalled() = applyWish { it.installed() }
+    fun hebrewInstalled() {
+        val was = hebrewWish
+        applyWish { it.installed() }
+        if (was) hebrewSwitch++
+    }
     init { prefs.clearOldWish() }
     private val downloader = Downloader()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -228,7 +240,7 @@ class ModelDownloads private constructor(context: Context) {
         val d = NetworkPolicy.decide(prefs.rule, net, bytes, mobileOk = false, asking = true)
         if (d == NetDecision.ASK) {
             // A pending question about the Hebrew model is replaced: its wish ends (a new tap on "Use" starts it again).
-            if (question?.packs?.contains(PackId.SPEECH_HE) == true) endHebrewWish()
+            if (question?.packs?.contains(PackId.SPEECH_HE) == true && !want.contains(PackId.SPEECH_HE)) endHebrewWish()
             question = MeteredQuestion(want, bytes, withTranslation)
             return d
         }
@@ -321,7 +333,7 @@ class ModelDownloads private constructor(context: Context) {
             // Installed and current (done while paused, or by another way): nothing to wait for.
             for (id in queue.ids) if (store.status(id).installed == Installed.READY) {
                 queue.dropReady(id)
-                if (id == PackId.SPEECH_HE) endHebrewWish()
+                if (id == PackId.SPEECH_HE && queue.active != id) hebrewInstalled()
                 if (queue.active != id) store.setJob(id, null)
             }
             val plan = queue.plan(prefs.rule, net) { bytesLeft(it) }

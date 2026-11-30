@@ -164,11 +164,14 @@ export function request(keys: ModelKey[], opts: { shell?: boolean } = {}): Decis
 export function acceptConsent(): Decision {
   const a = consentAsk.value
   if (!a) return 'start'
-  consentAsk.value = null
-  const all = accepted()
-  for (const k of a.need) all[k] = PACK_TERMS[k].version
-  try { localStorage.setItem(ACCEPT_KEY(), JSON.stringify(all)) } catch {}
-  return request(a.want, { shell: a.shell })
+  // One step: a watcher (the Hebrew offer) never sees the consent gone and no job or question yet.
+  return batch(() => {
+    consentAsk.value = null
+    const all = accepted()
+    for (const k of a.need) all[k] = PACK_TERMS[k].version
+    try { localStorage.setItem(ACCEPT_KEY(), JSON.stringify(all)) } catch {}
+    return request(a.want, { shell: a.shell })
+  })
 }
 /** The consent was cancelled: nothing is queued and nothing is recorded. */
 export const declineConsent = () => { consentAsk.value = null }

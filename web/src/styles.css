@@ -1301,7 +1301,7 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .hebrew-offer-more summary { cursor: pointer; }
 .hebrew-offer .actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }
 .hebrew-offer-memory, .hebrew-offer-slow { color: var(--primary); }
-.hebrew-offer-title { flex: 1 1 7rem; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hebrew-offer-title { flex: 1 1 7rem; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .hebrew-offer-use { white-space: nowrap; }
 .hebrew-offer-sum { white-space: nowrap; flex: none; }
-.hebrew-offer-btns { display: flex; align-items: center; gap: var(--space-2); flex: none; margin-inline-start: auto; }
+.hebrew-offer-btns { display: flex; align-items: center; gap: var(--space-2); flex: none; flex-wrap: wrap; justify-content: flex-end; max-width: 100%; margin-inline-start: auto; }
