@@ -5,7 +5,7 @@
 // the same (app/.../subs/HebrewOffer.kt).
 import { effect, signal } from '@preact/signals'
 import { storageKey } from './channel'
-import { cancel, jobs, question, request, type Job } from './modeldl'
+import { cancel, jobs, question, refreshReady, request, type Job } from './modeldl'
 import { ivritOnDevice, packPlan, setHebrewModel } from './speech'
 
 export const SNOOZE_DAYS = 14
@@ -49,6 +49,10 @@ export function clearSnooze() {
   try { localStorage.removeItem(KEY()) } catch {}
 }
 
+/** The browser's models were read once (the card then renders at once, with no wait that would move what is under it). */
+export const readyKnown = signal(false)
+if (typeof window !== 'undefined') void refreshReady().then(() => { readyKnown.value = true }, () => { readyKnown.value = true })
+
 /** The Hebrew pack's download, as the card shows it. */
 export const hebrewJob = (): Job | undefined => jobs.value.ivrit
 /** The Hebrew model's download size in bytes: what the pack downloads on this device (its files at the pinned commit, as the Hub lists them). */
@@ -57,7 +61,8 @@ export const hebrewBytes = () => packPlan('ivrit').bytes
 /** "Use the Hebrew model" was tapped: it is chosen (for Hebrew only) as soon as it is on the device. */
 export const wantHebrew = signal(false)
 export function useHebrewModel() {
-  // The request first: a retry after a failure must not see the old failed job as the end of this try.
+  // A failed job (a retry) goes first, so the old failure is never taken for the end of this try; then the request (it may ask about mobile data).
+  if (jobs.value.ivrit?.kind === 'failed') cancel('ivrit')
   request(['ivrit'])
   wantHebrew.value = true
 }
@@ -78,8 +83,9 @@ effect(() => {
     setHebrewModel(true)
     return
   }
+  // Asking, or a job that is not a failed one, is work in hand (the question comes before the job and the old failure may still be there).
+  if (asking || (j && j.kind !== 'failed')) { seenWork = true; return }
   if (j?.kind === 'failed') { wantHebrew.value = false; seenWork = false; return }
-  if (j || asking) { seenWork = true; return }
   // It was queued or asked about and now is neither (cancelled here or in Settings > Models, or the mobile-data question dismissed):
   // the wish ends, so a later download from Settings does not switch the model by itself.
   if (seenWork) { wantHebrew.value = false; seenWork = false }

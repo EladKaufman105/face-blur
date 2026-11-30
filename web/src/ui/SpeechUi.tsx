@@ -4,7 +4,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { t } from '../i18n'
 import { failText } from './Models'
 import { modelSize } from '../lib/modelstore'
-import { giveUpHebrew, hebrewBytes, showOffer, snoozedUntil, snoozeOffer, useHebrewModel, wantHebrew } from '../lib/hebrewoffer'
+import { giveUpHebrew, hebrewBytes, showOffer, snoozedUntil, snoozeOffer, readyKnown, useHebrewModel, wantHebrew } from '../lib/hebrewoffer'
 import { jobs, readyPacks, refreshReady, question } from '../lib/modeldl'
 import { answerSpeechAsk, packPlan, setHebrewModel, device, gpuFailed, hebrew, spokenLanguage, mbOf, planCached, planFor, modelsVersion, probeDevice, qualityChoice, setQuality, speechAsk, defaultQuality, type Quality, type SpeechPlan, type SpeechStatus } from '../lib/speech'
 
@@ -34,7 +34,7 @@ export function QualityChoice({ cls, language = null }: { cls?: string; language
   // it needs a lot of memory, so "better quality" there stays the small multilingual model.
   const hebrewChoice = d.weak && hebrew(spokenLanguage(language))
   if (hebrewChoice) options.push(['hebrew', 'מודל עברית'])
-  const sizes = options.map(([q]) => planFor(q, d, gpuFailed.value, spokenLanguage(language)))
+  const sizes = options.map(([q]) => planFor(q, d, gpuFailed.value, spokenLanguage(language), false))
   const [have, setHave] = useState<boolean[]>([false, false, false])
   // The Hebrew model (large-v3-turbo) on a phone or another weak device, or on the CPU with one thread (a page
   // without threads, no big graphics processor): minutes for each 30 s of speech.
@@ -141,8 +141,8 @@ export function SpeechAsk() {
 export function HebrewOfferCard() {
   const l = spokenLanguage(null)
   const { plan } = useSpeechPlan()
-  const [checked, setChecked] = useState(false)
-  useEffect(() => { void refreshReady().then(() => setChecked(true)) }, [modelsVersion.value])
+  // The browser's models are read once at the start (lib/hebrewoffer.ts) and kept by the downloads, so the card renders at once; a model deleted is read again.
+  useEffect(() => { void refreshReady() }, [modelsVersion.value])
   const j = jobs.value.ivrit
   const mine = wantHebrew.value
   const base = {
@@ -150,8 +150,7 @@ export function HebrewOfferCard() {
     // The card's own download only: one from Settings > Models (or its failure) does not bring back a snoozed card.
     inProgress: !!j && mine, snoozedUntil: snoozedUntil.value, now: Date.now(),
   }
-  // Until the browser's models are read the space is kept, so "Create subtitles" and what is under the card do not jump.
-  if (!checked) return showOffer({ ...base, downloaded: false }) ? <div class="hebrew-offer-slot" aria-hidden="true" /> : null
+  if (!readyKnown.value) return null
   if (!showOffer({ ...base, downloaded: readyPacks.value.includes('ivrit') })) return null
   const d = device.value
   const hp = packPlan('ivrit', d)
@@ -164,7 +163,7 @@ export function HebrewOfferCard() {
       {!running && j?.kind !== 'failed' && (
         <>
           <div class="hebrew-offer-row">
-            <strong class="grow hebrew-offer-title">{t('מודל עברית מדויק יותר · %s', size)}</strong>
+            <strong class="grow hebrew-offer-title">{t('מודל עברית מדויק · %s', size)}</strong>
             <button class="btn tonal small-btn hebrew-offer-use" aria-label={t('השתמש במודל העברית')} onClick={useHebrewModel}>{t('השתמש')}</button>
             <button class="btn ghost small-btn hebrew-offer-later" onClick={() => snoozeOffer()}>{t('לא עכשיו')}</button>
           </div>
@@ -187,7 +186,7 @@ export function HebrewOfferCard() {
           <div class={'progress' + (det ? '' : ' indet')} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={det ? Math.floor((j.loaded / j.total) * 100) : undefined}>
             <div style={det ? { width: `${Math.max(2, Math.min(100, (j.loaded / j.total) * 100))}%` } : undefined} />
           </div>
-          <p class="small muted" style="margin:0">{t('אפשר ליצור כתוביות כבר עכשיו עם המודל הנוכחי. כשההורדה תסתיים, מודל העברית ישמש בעברית.')}</p>
+          {mine && <p class="small muted" style="margin:0">{t('אפשר ליצור כתוביות כבר עכשיו עם המודל הנוכחי. כשההורדה תסתיים, מודל העברית ישמש בעברית.')}</p>}
           <div class="actions"><button class="btn tonal small-btn hebrew-offer-cancel" onClick={giveUpHebrew}>{t('ביטול')}</button></div>
         </>
       )}

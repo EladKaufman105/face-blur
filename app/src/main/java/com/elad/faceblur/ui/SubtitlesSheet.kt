@@ -578,6 +578,17 @@ internal fun HebrewOfferCard(visible: Boolean, models: com.elad.faceblur.subs.Mo
     val id = com.elad.faceblur.models.PackId.SPEECH_HE
     val st = downloads.store.statuses[id] ?: return
     val job = st.job
+    // The card's download ended without the model (cancelled): "Use" is forgotten, so a later install (from Settings) does not switch the model under the person.
+    var hadJob by remember { mutableStateOf(false) }
+    val hebrewReady = models?.isReady(SpeechModel.HEBREW) == true
+    LaunchedEffect(job != null, hebrewReady) {
+        if (job != null) {
+            hadJob = true
+        } else if (hadJob) {
+            hadJob = false
+            if (!hebrewReady && downloads.prefs.speechChoice == SpeechModel.HEBREW.name) downloads.prefs.speechChoice = null
+        }
+    }
     val show = visible && HebrewOffer.shouldShow(
         HebrewOffer.State(
             hebrewSpeech = true,

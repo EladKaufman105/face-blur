@@ -140,6 +140,8 @@ const readHeb = (): boolean => { try { return localStorage.getItem(storageKey('s
  * It is read only when the language is Hebrew, so fast / better quality for the other languages stay as they were.
  */
 export const hebrewModelChoice = signal<boolean>(readHeb())
+// Another tab took or dropped the Hebrew model: this one follows.
+try { addEventListener('storage', (e: Event) => { const se = e as StorageEvent; if (se.key === storageKey('subs.hebrewModel')) hebrewModelChoice.value = se.newValue === '1' }) } catch {}
 export function setHebrewModel(on: boolean) {
   hebrewModelChoice.value = on
   try { if (on) localStorage.setItem(storageKey('subs.hebrewModel'), '1'); else localStorage.removeItem(storageKey('subs.hebrewModel')) } catch {}
@@ -193,9 +195,10 @@ function modelFor(q: Quality, d: Device, language: string | null): ModelKey {
 export const gpuFailed = signal(false)
 
 /** The plan for [quality] on [d]: the model, the processor, the file kinds and what they weigh. */
-export function planFor(choice: Quality, d: Device, forceCpu = gpuFailed.value, language: string | null = spokenLanguage(null)): SpeechPlan {
+export function planFor(choice: Quality, d: Device, forceCpu = gpuFailed.value, language: string | null = spokenLanguage(null), useHebrewFlag = true): SpeechPlan {
   // The Hebrew model taken from the offer: Hebrew only (a weak device shows it as its named choice, a computer as "better quality").
-  if (hebrewModelChoice.value && hebrew(language)) {
+  // [useHebrewFlag] false: the plan of [choice] itself (the quality chips' own sizes), not the one the flag overrides it with.
+  if (useHebrewFlag && hebrewModelChoice.value && hebrew(language) && !forcedModel()) {
     const q: Quality = d.weak ? 'hebrew' : 'better'
     return planForModel(q, 'ivrit', d, forceCpu, false)
   }

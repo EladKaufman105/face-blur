@@ -56,8 +56,8 @@ const SIZES = [[320, 568], [360, 640], [390, 844]]
   fs.mkdirSync(out, { recursive: true })
   const b = await chromium.launch()
   const logs = []
-  const newCtx = async (en, size = [390, 844], metered = false) => {
-    const ctx = await b.newContext({ viewport: { width: size[0], height: size[1] }, locale: en ? 'en-US' : 'he-IL', hasTouch: true, isMobile: true })
+  const newCtx = async (en, size = [390, 844], metered = false, desktop = false) => {
+    const ctx = await b.newContext({ viewport: { width: size[0], height: size[1] }, locale: en ? 'en-US' : 'he-IL', hasTouch: !desktop, isMobile: !desktop })
     // Mobile data: a download of this size asks first (Chrome on Android tells; the rule's default asks above a size).
     if (metered) await ctx.addInitScript(() => { Object.defineProperty(navigator, 'connection', { get: () => ({ type: 'cellular', saveData: false, addEventListener() {}, removeEventListener() {} }) }) })
     const state = { seen: [], gate: null, fail: false }
@@ -170,7 +170,7 @@ const SIZES = [[320, 568], [360, 640], [390, 844]]
       await p.screenshot({ path: `${out}/2_downloading.png` })
       await p.click('.hebrew-offer-cancel')
       await p.waitForSelector('.hebrew-offer-use', { timeout: 10000 })
-      if (await store(p, '.subs.quality') === 'hebrew') fail('chosen after Cancel')
+      if (await store(p, '.subs.hebrewModel')) fail('chosen after Cancel')
       state.gate.open()
       state.gate = null
       // Again, to the end: the card goes, the Hebrew model is chosen.
@@ -196,6 +196,15 @@ const SIZES = [[320, 568], [360, 640], [390, 844]]
       if (await store(p, '.subs.quality')) fail('choosing Arabic stored a quality')
       await chip(p, 'עברית').click()
       await p.waitForFunction(() => document.querySelector('.speech-note')?.textContent.includes('ivrit.ai'), null, { timeout: 10000 })
+      // The quality chips show their own plans while the Hebrew model is chosen: real sizes, and "on the device" only for the Hebrew model's (the only one cached).
+      await p.evaluate(() => document.querySelectorAll('details.subs-more, details.sub-fine').forEach((d) => { d.open = true }))
+      await p.waitForTimeout(1000)
+      const chips = await p.evaluate(() => [...document.querySelectorAll('.speech-quality .chip')].map((c) => [c.dataset.q, c.textContent.trim()]))
+      console.log('chips with the flag on:', JSON.stringify(chips))
+      for (const [q, text] of chips) {
+        if (q === 'hebrew') { if (!text.includes('במכשיר')) fail('the Hebrew chip does not say it is on the device: ' + text) }
+        else if (text.includes('במכשיר') || text.includes(`${IVRIT_MB} MB`) || !/\d+ MB/.test(text)) fail(`the ${q} chip shows the Hebrew model's plan: ` + text)
+      }
       // The default without a stored choice: it is the Hebrew model once downloaded; the person can switch back in the quality choice.
       await p.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.endsWith('.subs.quality') || k.endsWith('.subs.hebrewModel')) localStorage.removeItem(k) })
       await p.reload()
@@ -272,10 +281,46 @@ const SIZES = [[320, 568], [360, 640], [390, 844]]
       const f = await p.evaluate(() => ({ text: document.querySelector('.hebrew-offer-fail').textContent, create: !document.querySelector('.subs-create').disabled }))
       console.log('failed:', JSON.stringify(f))
       if (!f.text.includes('ממשיכים עם המודל הנוכחי') || !f.create) fail('failure: ' + JSON.stringify(f))
-      if (await store(p, '.subs.quality') === 'hebrew') fail('chosen after a failure')
+      if (await store(p, '.subs.hebrewModel')) fail('chosen after a failure')
       await p.screenshot({ path: `${out}/4_failed.png` })
       await p.click('.hebrew-offer-later')
       if (!(await gone(p, 500))) fail('"Not now" after a failure left the card')
+      await ctx.close()
+    }
+
+    // ---------------------------------------------------------------- mobile data, a failure, then Try again: the question again, and the Hebrew model is chosen when it is done
+    {
+      const { ctx, state } = await newCtx(false, [390, 844], true)
+      await ctx.addInitScript(() => { try { localStorage.setItem('onit.models.rule', JSON.stringify({ wifiOnly: false, askOverMb: 0 })) } catch {} })
+      state.fail = true
+      const p = await open(ctx)
+      await p.waitForSelector('.hebrew-offer')
+      await p.click('.hebrew-offer-use')
+      await p.waitForSelector('.model-question', { timeout: 10000 })
+      await p.click('.model-now')
+      await p.waitForSelector('.hebrew-offer-fail', { timeout: 30000 })
+      state.fail = false
+      await p.click('.hebrew-offer-retry')
+      await p.waitForSelector('.model-question', { timeout: 5000 })
+      await p.click('.model-now')
+      await p.waitForFunction(() => !document.querySelector('.hebrew-offer'), null, { timeout: 60000 })
+      await p.waitForFunction(() => Object.entries(localStorage).some(([k, v]) => k.endsWith('.subs.hebrewModel') && v === '1'), null, { timeout: 10000 })
+      console.log('retry on mobile data: chosen')
+      await ctx.close()
+    }
+
+    // ---------------------------------------------------------------- a computer (1280 x 800): the card, one line, and nothing moves after it shows
+    {
+      const { ctx } = await newCtx(false, [1280, 800], false, true)
+      const p = await open(ctx)
+      if (await p.waitForSelector('.hebrew-offer', { timeout: 8000 }).then(() => true, () => false)) {
+        const pos = () => p.evaluate(() => { const r = (s) => document.querySelector(s)?.getBoundingClientRect().top ?? null; return [r('.subs-create'), r('.speech-note'), r('.hebrew-offer')] })
+        const a = await pos()
+        await p.waitForTimeout(1500)
+        const c = await pos()
+        console.log('desktop positions', JSON.stringify(a), JSON.stringify(c))
+        if (JSON.stringify(a) !== JSON.stringify(c)) fail('something moved after the card showed on a computer: ' + JSON.stringify([a, c]))
+      } else console.log('no card on this computer (the Hebrew model is its default here)')
       await ctx.close()
     }
 
@@ -300,6 +345,12 @@ const SIZES = [[320, 568], [360, 640], [390, 844]]
           return { tsheet, limit, create: [c.top, c.bottom], chips: [l.top, l.bottom], card: o ? [o.top, o.bottom] : null, sideways: document.documentElement.scrollWidth > innerWidth, useHeight: o ? rect('.hebrew-offer-use').height : 0, useClass: o ? document.querySelector('.hebrew-offer-use').className : '' }
         })
         const r = await measure()
+        // The title is one line (it is cut with an ellipsis, never wrapped), and nothing moves after the card has shown.
+        const one = await p.evaluate(() => { const e = document.querySelector('.hebrew-offer-title'); return e.getBoundingClientRect().height < 30 && getComputedStyle(e).whiteSpace === 'nowrap' })
+        if (!one) fail(`the card's title wraps at ${size} sheet=${sheet}`)
+        await p.waitForTimeout(1200)
+        const later = await measure()
+        if (JSON.stringify([r.create, r.chips, r.card]) !== JSON.stringify([later.create, later.chips, later.card])) fail(`something moved after the card showed at ${size} sheet=${sheet}: ` + JSON.stringify([r, later]))
         console.log(`first screen ${size.join('x')} sheet=${sheet}:`, JSON.stringify(r))
         if (sheet === 1 || size[0] !== 360) await p.screenshot({ path: `${out}/size_${size.join('x')}_sheet${sheet}.png` })
         // The same screen with no card (English, "Automatic" is English there): Create and the chips are where they are with it, so the card pushes nothing off the first screen.
@@ -335,7 +386,7 @@ const SIZES = [[320, 568], [360, 640], [390, 844]]
       await p.waitForSelector('.hebrew-offer')
       const text = await p.textContent('.hebrew-offer')
       console.log('en card:', text)
-      for (const s of ['More accurate Hebrew model', 'Use', 'Not now', 'much more accurate', `${IVRIT_MB} MB`, 'Wi-Fi', 'offline']) if (!text.includes(s)) fail('English card lacks ' + s)
+      for (const s of ['Accurate Hebrew model', 'Use', 'Not now', 'much more accurate', `${IVRIT_MB} MB`, 'Wi-Fi', 'offline']) if (!text.includes(s)) fail('English card lacks ' + s)
       await chip(p, 'Arabic').click()
       if ((await autoText(p)).trim() !== 'Automatic (English)') fail('English auto label after Arabic: ' + (await autoText(p)))
       await ctx.close()

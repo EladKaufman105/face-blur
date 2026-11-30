@@ -1296,9 +1296,9 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 
 /* The offer of the Hebrew model above "Create subtitles". */
 .hebrew-offer { margin-top: 14px; display: grid; gap: 8px; padding: var(--space-3) var(--space-4); border: 1px solid var(--outline); border-radius: var(--radius-card); background: var(--surface-2); }
-.hebrew-offer-slot { min-height: 52px; margin-top: 14px; }
 .hebrew-offer-row { display: flex; align-items: center; gap: var(--space-2); }
 .hebrew-offer-row .btn { flex: none; }
 .hebrew-offer-more summary { cursor: pointer; }
 .hebrew-offer .actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }
 .hebrew-offer-memory, .hebrew-offer-slow { color: var(--primary); }
+.hebrew-offer-title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
