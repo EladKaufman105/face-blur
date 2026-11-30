@@ -11,6 +11,7 @@ import {
   acceptConsent, answer, cancel, cancelShell, canTellMetered, consentAsk, declineConsent, dismissQuestion, dismissToast, downloadNow, groupsNow, jobs, keepStorage, net, online, packLabel, PACK_TERMS, retryShell, shellOffer, shellOfferLater, shellOfferNow, shellOfferWifi,
   persisted, question, readPersisted, readyPacks, refreshReady, request, RULE_CHOICES_MB, rule, setKeepApp, shellDownloadNow, shellNeedBytes, shellWaiting, toast, updateRule, type Fail, type Job, type Rule,
 } from '../lib/modeldl'
+import { sizeKnown } from '../lib/netrule'
 import { extraGroups, ivritChoice, keepApp, offlineSupported, refreshShell, rememberGroups, rememberIvrit, shell, watchShell } from '../lib/offline'
 import { loadEntries, type LicenceEntry } from '../lib/licences'
 import { BackIcon, CheckIcon, CloseIcon, DeleteIcon, InfoIcon } from './icons'
@@ -69,6 +70,7 @@ addEnglish({
   'אין מספיק זיכרון בדפדפן כדי לסיים את ההורדה. אפשר לנסות שוב.': 'The browser has not enough memory to finish the download. You can try again.',
   // The question before mobile data, the rule, the licence consent (the app's).
   'להוריד בחבילת הגלישה?': 'Download on mobile data?',
+  'הגודל עוד לא ידוע. ברשת סלולרית זה עלול לעלות כסף.': 'The size isn\'t known yet. On mobile data it may cost you.',
   'ההורדה היא %s. ברשת סלולרית זה עלול לעלות כסף.': 'This is %s. On mobile data it may cost you.',
   'חכה ל-Wi-Fi': 'Wait for Wi-Fi',
   'הורדות ברשת סלולרית': 'Downloads on mobile data',
@@ -236,7 +238,7 @@ export function ModelDialogs() {
       <div class="sheet model-question" role="dialog" aria-modal="true" aria-label={t('להוריד בחבילת הגלישה?')}>
         <h3 class="sheet-title">{t('להוריד בחבילת הגלישה?')}</h3>
         <div class="sheet-body">
-          <p style="margin:0">{t('ההורדה היא %s. ברשת סלולרית זה עלול לעלות כסף.', ltr(modelSize(q.bytes)))}</p>
+          <p class="model-question-text" style="margin:0">{sizeKnown(q.bytes) ? t('ההורדה היא %s. ברשת סלולרית זה עלול לעלות כסף.', ltr(modelSize(q.bytes))) : t('הגודל עוד לא ידוע. ברשת סלולרית זה עלול לעלות כסף.')}</p>
           {q.shell && <p class="small muted" style="margin:0">{t('בגודל הזה גם האפליקציה עצמה, כדי שתעבוד בלי חיבור.')}</p>}
         </div>
         <div class="actions">

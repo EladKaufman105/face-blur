@@ -16,25 +16,9 @@ import type { PreloadRequest, SubsMessage } from '../workers/subs.worker'
 
 // ------------------------------------------------------------------ the network rule (the app's NetworkRule / NetworkPolicy)
 
-/** The network now: none, a metered one (mobile data, or the browser's "save data"), or an unmetered one (Wi-Fi; also what a browser that can't tell is taken for). */
-export type Net = 'none' | 'metered' | 'unmetered'
-/** What to do with a download, now. */
-export type Decision = 'start' | 'ask' | 'wait-wifi' | 'wait-net'
-export type Rule = { wifiOnly: boolean; askOverMb: number }
-/** The sizes the person picks from (0: always ask on mobile data), as the app's. */
-export const RULE_CHOICES_MB = [0, 25, 50, 100, 250]
-export const DEFAULT_RULE: Rule = { wifiOnly: false, askOverMb: 50 }
-
-/** The app's NetworkPolicy.decide, as it is. */
-export function decide(rule: Rule, net: Net, bytes: number, o: { mobileOk?: boolean; asking?: boolean; wifiWait?: boolean } = {}): Decision {
-  if (net === 'none') return 'wait-net'
-  if (net === 'unmetered') return 'start'
-  if (o.mobileOk) return 'start'
-  if (o.wifiWait) return 'wait-wifi'
-  if (rule.wifiOnly) return 'wait-wifi'
-  if (bytes <= rule.askOverMb * 1e6 && rule.askOverMb > 0) return 'start'
-  return o.asking ? 'ask' : 'wait-wifi'
-}
+export { decide, DEFAULT_RULE, RULE_CHOICES_MB, sizeKnown } from './netrule'
+export type { Decision, Net, Rule } from './netrule'
+import { decide, DEFAULT_RULE, RULE_CHOICES_MB, type Decision, type Net, type Rule } from './netrule'
 
 function netNow(): Net {
   if (typeof navigator === 'undefined' || navigator.onLine === false) return 'none'
