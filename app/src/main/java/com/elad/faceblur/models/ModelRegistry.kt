@@ -8,6 +8,7 @@ enum class PackId(val key: String) {
     SELFIE("selfie"),
     PEOPLE("people"),
     SPEAKERS("speakers"),
+    IDENTITY("identity"),
     SPEECH_HE("speech-he"),
     SPEECH_ANY("speech-any"),
     ;

@@ -1372,7 +1372,13 @@ class EditModel(
         if (undoable) snapshot()
         val of = HashMap<Int, Int>()
         for (t in tracks) of[t.id] = t.id
-        for (g in groups) for (id in g) of[id] = g[0]
+        for (g in groups) {
+            // The blurs may have been moved since the groups were found: a group whose blurs now share a frame is two people.
+            val ts = g.mapNotNull { id -> tracks.firstOrNull { it.id == id } }
+            val clash = ts.indices.any { i -> (i + 1 until ts.size).any { j -> ts[i].start <= ts[j].end && ts[j].start <= ts[i].end } }
+            if (ts.size < 2 || clash) continue
+            for (t in ts) of[t.id] = ts[0].id
+        }
         for (t in tracks) t.person = of.getValue(t.id)
         changed()
     }
