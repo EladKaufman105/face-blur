@@ -163,8 +163,8 @@ export function HebrewOfferCard() {
       {!running && j?.kind !== 'failed' && (
         <>
           <div class="hebrew-offer-row">
-            <strong class="grow hebrew-offer-title">{t('מודל עברית מדויק · %s', size)}</strong>
-            <button class="btn tonal small-btn hebrew-offer-use" aria-label={t('השתמש במודל העברית')} onClick={useHebrewModel}>{t('השתמש')}</button>
+            <strong class="grow hebrew-offer-title">{t('מודל עברית מדויק')}</strong>
+            <button class="btn tonal small-btn hebrew-offer-use" aria-label={t('השתמש במודל העברית') + ' · ' + modelSize(hebrewBytes())} onClick={useHebrewModel}>{t('השתמש')} · <bdi class="hebrew-offer-sum" dir="ltr">{modelSize(hebrewBytes())}</bdi></button>
             <button class="btn ghost small-btn hebrew-offer-later" onClick={() => snoozeOffer()}>{t('לא עכשיו')}</button>
           </div>
           <details class="hebrew-offer-more">

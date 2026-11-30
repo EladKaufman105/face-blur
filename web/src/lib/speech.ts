@@ -141,7 +141,7 @@ const readHeb = (): boolean => { try { return localStorage.getItem(storageKey('s
  */
 export const hebrewModelChoice = signal<boolean>(readHeb())
 // Another tab took or dropped the Hebrew model: this one follows.
-try { addEventListener('storage', (e: Event) => { const se = e as StorageEvent; if (se.key === storageKey('subs.hebrewModel')) hebrewModelChoice.value = se.newValue === '1' }) } catch {}
+try { addEventListener('storage', (e: Event) => { const se = e as StorageEvent; if (se.key === null) hebrewModelChoice.value = readHeb(); else if (se.key === storageKey('subs.hebrewModel')) hebrewModelChoice.value = se.newValue === '1' }) } catch {}
 export function setHebrewModel(on: boolean) {
   hebrewModelChoice.value = on
   try { if (on) localStorage.setItem(storageKey('subs.hebrewModel'), '1'); else localStorage.removeItem(storageKey('subs.hebrewModel')) } catch {}

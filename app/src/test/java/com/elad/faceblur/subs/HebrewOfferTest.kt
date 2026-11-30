@@ -111,4 +111,22 @@ class HebrewOfferTest {
         val choice = HebrewOffer.defaultModel(hebrewReady = true, multilingualReady = true, remembered = null)
         assertFalse(HebrewOffer.shouldShow(state(ready = true, selected = choice == SpeechModel.HEBREW)))
     }
+
+    @Test
+    fun theWishChoosesTheHebrewModelOnlyWhenItIsInstalled() {
+        val w = HebrewOffer.Wish(false, "MULTILINGUAL").start()
+        // Tapping "Use" changes nothing yet: the multilingual model stays the choice meanwhile.
+        assertEquals(HebrewOffer.Wish(true, "MULTILINGUAL"), w)
+        assertEquals(HebrewOffer.Wish(false, "HEBREW"), w.installed())
+    }
+
+    @Test
+    fun aCancelAFailureOrADismissedQuestionEndsTheWishAndKeepsTheChoice() {
+        val ended = HebrewOffer.Wish(false, "MULTILINGUAL").start().ended()
+        assertEquals(HebrewOffer.Wish(false, "MULTILINGUAL"), ended)
+        // A later install (from Settings) does not switch the model.
+        assertEquals(ended, ended.installed())
+        // Never chose before: still nothing chosen.
+        assertEquals(HebrewOffer.Wish(false, null), HebrewOffer.Wish(false, null).start().ended().installed())
+    }
 }

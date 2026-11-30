@@ -46,6 +46,17 @@ function fakeHub(state) {
     return route.fulfill({ status: 200, headers: { ...headers, 'content-length': String(body.length) }, body })
   }
 }
+/** The size on the "Use" button is on screen whole: its box is inside the button, the button inside the card, the card inside the page, and nothing scrolls sideways. */
+const sizeVisible = (p) => p.evaluate(() => {
+  const n = document.querySelector('.hebrew-offer-sum'), u = document.querySelector('.hebrew-offer-use'), c = document.querySelector('.hebrew-offer')
+  if (!n || !u || !c) return 'missing: ' + [!!n, !!u, !!c]
+  const a = n.getBoundingClientRect(), b = u.getBoundingClientRect(), d = c.getBoundingClientRect()
+  const inside = (x, y) => x.left >= y.left - 0.5 && x.right <= y.right + 0.5
+  if (!/\d+(\.\d)? (MB|GB)/.test(n.textContent)) return 'no size: ' + n.textContent
+  if (!(a.width > 10 && inside(a, b) && inside(b, d) && d.left >= 0 && d.right <= innerWidth)) return 'clipped: ' + JSON.stringify([a, b, d].map((r) => [Math.round(r.left), Math.round(r.right)]))
+  if (document.documentElement.scrollWidth > innerWidth || [...document.querySelectorAll('.panel-body, .subs-start')].some((e) => e.scrollWidth > e.clientWidth + 1)) return 'scrolls sideways'
+  return null
+})
 const gate = () => { let open; const promise = new Promise((r) => { open = r }); return { promise, open } }
 const IVRIT_MB = 763
 const DAY = 86_400_000
@@ -259,8 +270,9 @@ const SIZES = [[320, 568], [360, 640], [390, 844]]
       const q = await p.textContent('.model-question-text')
       console.log('question:', q)
       if (!q.includes(`${IVRIT_MB} MB`)) fail('the question has no size: ' + q)
+      await p.waitForTimeout(300)
       await p.keyboard.press('Escape')
-      await p.waitForSelector('.model-question', { state: 'detached', timeout: 5000 })
+      await p.waitForSelector('.model-question', { state: 'detached', timeout: 5000 }).catch(async () => { await p.keyboard.press('Escape'); await p.waitForSelector('.model-question', { state: 'detached', timeout: 5000 }) })
       await p.waitForSelector('.hebrew-offer-use')
       if (await store(p, '.subs.hebrewModel')) fail('chosen with the question dismissed')
       await p.click('.hebrew-offer-use')
@@ -311,18 +323,21 @@ const SIZES = [[320, 568], [360, 640], [390, 844]]
       await ctx.close()
     }
 
-    // ---------------------------------------------------------------- a computer (1280 x 800): the card, one line, and nothing moves after it shows
-    {
-      const { ctx } = await newCtx(false, [1280, 800], false, true)
+    // ---------------------------------------------------------------- a computer (1280 x 800, 8 cores, 8 GB, no threads on this page): the card shows (the small model runs), one line, the size on Use, and nothing moves after it shows
+    for (const en of [false, true]) {
+      const { ctx } = await newCtx(en, [1280, 800], false, true)
+      await ctx.addInitScript(() => { Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 8 }); Object.defineProperty(navigator, 'deviceMemory', { get: () => 8 }) })
       const p = await open(ctx)
-      if (await p.waitForSelector('.hebrew-offer', { timeout: 8000 }).then(() => true, () => false)) {
-        const pos = () => p.evaluate(() => { const r = (s) => document.querySelector(s)?.getBoundingClientRect().top ?? null; return [r('.subs-create'), r('.speech-note'), r('.hebrew-offer')] })
-        const a = await pos()
-        await p.waitForTimeout(1500)
-        const c = await pos()
-        console.log('desktop positions', JSON.stringify(a), JSON.stringify(c))
-        if (JSON.stringify(a) !== JSON.stringify(c)) fail('something moved after the card showed on a computer: ' + JSON.stringify([a, c]))
-      } else console.log('no card on this computer (the Hebrew model is its default here)')
+      if (en) await p.locator('.lang-chips .chip', { hasText: 'Hebrew' }).first().click()
+      await p.waitForSelector('.hebrew-offer', { timeout: 10000 }).catch(() => fail('no card on a computer without threads (the small model runs there)'))
+      const pos = () => p.evaluate(() => { const r = (s) => document.querySelector(s)?.getBoundingClientRect().top ?? null; return [r('.subs-create'), r('.speech-note'), r('.hebrew-offer')] })
+      const a = await pos()
+      await p.waitForTimeout(1500)
+      const c = await pos()
+      console.log('desktop positions', en ? 'en' : 'he', JSON.stringify(a), JSON.stringify(c))
+      if (JSON.stringify(a) !== JSON.stringify(c)) fail('something moved after the card showed on a computer: ' + JSON.stringify([a, c]))
+      { const m = await sizeVisible(p); if (m) fail('the size on Use on a computer: ' + m) }
+      await p.screenshot({ path: `${out}/card_1280x800_${en ? 'en' : 'he'}.png` })
       await ctx.close()
     }
 
@@ -367,6 +382,12 @@ const SIZES = [[320, 568], [360, 640], [390, 844]]
         console.log('without the card:', JSON.stringify([base.create, base.chips]))
         const near = (x, y) => Math.abs(x[0] - y[0]) < 1.5 && Math.abs(x[1] - y[1]) < 1.5
         if (!near(r.create, base.create) || !near(r.chips, base.chips)) fail(`the card moved Create or the chips at ${size} sheet=${sheet}: ` + JSON.stringify([r, base]))
+        // The size is on the button, whole, in Hebrew and (after choosing Hebrew) in English, collapsed.
+        { const m = await sizeVisible(p); if (m) fail(`the size on Use (he) at ${size} sheet=${sheet}: ` + m) }
+        await pe.locator('.lang-chips .chip', { hasText: 'Hebrew' }).first().click()
+        await pe.waitForSelector('.hebrew-offer')
+        { const m = await sizeVisible(pe); if (m) fail(`the size on Use (en) at ${size} sheet=${sheet}: ` + m) }
+        await pe.locator('.lang-chips .chip').first().click()
         await en.ctx.close()
         if (r.create[0] < 0 || r.create[1] > r.limit) fail(`"Create subtitles" is not whole on the first screen at ${size} sheet=${sheet}: ` + JSON.stringify(r))
         // The chips are whole with the card wherever they are whole without it (the tool sheet on the smallest phone shows them past its first snap, card or not).

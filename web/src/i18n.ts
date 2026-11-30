@@ -178,7 +178,7 @@ const EN: Record<string, string> = {
   'בחרו אם להוריד ברשת סלולרית.': 'Choose whether to download on mobile data.',
   'השתמש במודל העברית': 'Use the Hebrew model',
   'לא עכשיו': 'Not now',
-  'מודל עברית מדויק · %s': 'Accurate Hebrew model · %s',
+  'מודל עברית מדויק': 'Accurate Hebrew model',
   'השתמש': 'Use',
   'פרטים': 'Details',
   'מוריד את מודל העברית…': 'Downloading the Hebrew model…',

@@ -52,6 +52,27 @@ class ModelPrefs(context: Context) {
         get() = sp.getString("speech_choice", null)
         set(v) { sp.edit().apply { if (v == null) remove("speech_choice") else putString("speech_choice", v) }.apply() }
 
+    /** The card's "Use the Hebrew model" wish (see [com.elad.faceblur.subs.HebrewOffer.Wish]). */
+    private var wish: Boolean
+        get() = sp.getBoolean("hebrew_wish", false)
+        set(v) { sp.edit().putBoolean("hebrew_wish", v).apply() }
+
+    private fun applyWish(f: (com.elad.faceblur.subs.HebrewOffer.Wish) -> com.elad.faceblur.subs.HebrewOffer.Wish) {
+        val before = com.elad.faceblur.subs.HebrewOffer.Wish(wish, speechChoice)
+        val after = f(before)
+        if (after.wish != before.wish) wish = after.wish
+        if (after.choice != before.choice) speechChoice = after.choice
+    }
+
+    /** "Use the Hebrew model" was tapped. */
+    fun startHebrewWish() = applyWish { it.start() }
+
+    /** The download ended without the model (cancelled, failed, the mobile-data question dismissed). */
+    fun endHebrewWish() = applyWish { it.ended() }
+
+    /** The Hebrew model is installed: it becomes the choice if the wish is on. */
+    fun hebrewInstalled() = applyWish { it.installed() }
+
     /** "Not now" on the Hebrew model's offer hides it until this time (ms since 1970; 0: never said). */
     var hebrewOfferUntil by mutableStateOf(sp.getLong("hebrew_offer_until", 0L))
         private set
@@ -240,6 +261,7 @@ class ModelDownloads private constructor(context: Context) {
 
     /** The question closed without an answer: nothing is queued. */
     fun dismissQuestion() {
+        if (question?.packs?.contains(PackId.SPEECH_HE) == true) prefs.endHebrewWish()
         question = null
     }
 
@@ -260,6 +282,7 @@ class ModelDownloads private constructor(context: Context) {
 
     /** Stops a download (its partial file is kept, to resume later) or takes it off the queue. */
     fun cancel(id: PackId) {
+        if (id == PackId.SPEECH_HE) prefs.endHebrewWish()
         val job: kotlinx.coroutines.Job?
         synchronized(lock) {
             job = if (queue.cancel(id)) activeJob.also { activeJob = null } else null
@@ -330,12 +353,14 @@ class ModelDownloads private constructor(context: Context) {
             var failed = false
             try {
                 download(id)
+                if (id == PackId.SPEECH_HE) prefs.hebrewInstalled()
                 justReady = id
             } catch (e: CancellationException) {
                 // Cancelled by the user or paused by the network (then it waits in the queue).
             } catch (e: Exception) {
                 Log.w("ONIT", "model ${id.key} not downloaded", e)
                 failed = true
+                if (id == PackId.SPEECH_HE) prefs.endHebrewWish()
                 store.setJob(id, Job.Failed(reasonOf(e)))
             } finally {
                 synchronized(lock) {
