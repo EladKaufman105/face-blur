@@ -17,6 +17,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
@@ -549,6 +550,27 @@ fun AppSettingsSheet(prefs: AppPrefs, onDismiss: () -> Unit, onTemplates: (() ->
                 if (onTemplates == null && onRemembered == null) HorizontalDivider()
                 Box(Modifier.testTag(Tags.MODELS_SETTINGS)) {
                     ActionRow(AppIcons.Download, t("מודלים"), t("מה במכשיר, הורדה ומחיקה, והורדות בסלולרי"), onClick = onModels)
+                }
+            }
+            // The new phone editor (EditorSheet.kt): on by default in ONIT Beta; takes effect the next time an editor opens. A tablet has its
+            // side panel and never the sheet: no switch there.
+            if (!isWide()) {
+                val sheetContext = androidx.compose.ui.platform.LocalContext.current
+                var sheetOn by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(SheetFlag.enabled(sheetContext)) }
+                HorizontalDivider()
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .toggleable(sheetOn, role = androidx.compose.ui.semantics.Role.Switch) { sheetOn = it; SheetFlag.set(sheetContext, it) }
+                        .testTag(Tags.SHEET_SWITCH),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(t("עורך חדש לטלפון"), style = MaterialTheme.typography.titleSmall)
+                        Text(t("לוח כלים שמשנה גודל: הסרטון והציר תמיד בתצוגה, בלי חפיפות"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    androidx.compose.material3.Switch(checked = sheetOn, onCheckedChange = null)
                 }
             }
             // The models', libraries' and fonts' licences (LicencesUi.kt).

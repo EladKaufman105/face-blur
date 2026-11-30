@@ -12,7 +12,8 @@ import { NO_WATERMARK } from './lib/watermark'
 import { DEFAULT_SUB_STYLE } from './lib/subtitles'
 import { DEFAULT_EXPORT, type ExportOptions } from './lib/exportopts'
 import { ASPECT_RATIO, cropFraction, reframePath } from './lib/camera'
-import { loadWatermark } from './ui/EditorTabs'
+import { loadWatermark, SwitchRow } from './ui/EditorTabs'
+import { setSheetFlag, sheetFlag } from './lib/sheet'
 import { CheckFaces, NoFaces, Ready } from './ui/Ready'
 import { NORMAL_DETECT, type DetectChoice } from './ui/DetectControls'
 import { isLowConfidence } from './lib/lowconf'
@@ -300,6 +301,12 @@ function Header() {
   )
 }
 
+/** The phone editor's new layout (the tool sheet): on in the beta, off in the release; this turns it off or on (from the next video opened). */
+function SheetSwitch() {
+  const [on, setOn] = useState(sheetFlag)
+  return <SwitchRow cls="sheet-switch" title={t('עורך חדש בטלפון')} text={t('לוח כלים שמשנה את גודלו, ועל המסך תמיד הסרטון וציר הזמן. כבו כדי לחזור לעורך הקודם. נכנס לתוקף כשפותחים סרטון.')} on={on} onChange={(v) => { setSheetFlag(v); setOn(v) }} />
+}
+
 /** Language, light / dark mode and the color palette, as the app's settings. */
 function Settings({ onClose }: { onClose: () => void }) {
   // The licences open over the settings, as in the app.
@@ -342,6 +349,7 @@ function Settings({ onClose }: { onClose: () => void }) {
               </button>
             ))}
           </div>
+          <SheetSwitch />
           <RememberedChoicesRow />
           <ModelsRow />
           <TemplatesManager />

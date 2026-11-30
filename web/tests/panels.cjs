@@ -76,7 +76,7 @@ const checkTimeline = async (p, label, { minTl = 149 } = {}) => {
   if (m.sideways) fail(label + ': the page scrolls sideways')
   if (m.scrollH > m.clientH + 0.5) fail(`${label}: the page scrolls (${m.scrollH} > ${m.clientH})`)
   if (m.tabsBottom > m.clientH + 0.5) fail(`${label}: the bar of groups is off the screen`)
-  if (m.screenH < m.vh * 0.3 - 1) fail(`${label}: the video is ${Math.round(m.screenH)} px of ${m.vh}`)
+  if (!m.tsheet && m.screenH < m.vh * 0.3 - 1) fail(`${label}: the video is ${Math.round(m.screenH)} px of ${m.vh}`)
   if (m.tlH < minTl) fail(`${label}: the timeline is ${Math.round(m.tlH)} px`)
   if (m.screenBottom > m.tlTop + 1 || m.tlBottom > m.tabsTop + 1) fail(label + ': the timeline overlaps its neighbours')
   if (m.lanes < 3) fail(label + ': the timeline has no lanes')
@@ -87,7 +87,7 @@ const checkShort = async (p, label, panel) => {
   const m = await p.evaluate(() => {
     const r = (s) => { const e = document.querySelector(s); if (!e) return null; const k = e.getBoundingClientRect(); return { top: k.top, bottom: k.bottom, left: k.left, right: k.right, h: k.height } }
     const pn = r('.panel:not([hidden])')
-    return { vw: innerWidth, vh: innerHeight, clientH: document.documentElement.clientHeight, scrollH: document.documentElement.scrollHeight, sideways: document.documentElement.scrollWidth > innerWidth, bar: r('.player > .top-row'), screen: r('.screen'), transport: r('.transport'), tl: r('.tl'), panel: pn, tabs: r('.tabs'), bodyH: r('.panel:not([hidden]) .panel-body')?.h ?? 0, ctx: r('.ctx-bar'), closeHit: (() => { const c = document.querySelector('.panel:not([hidden]) .panel-close'); if (!c) return null; const k = c.getBoundingClientRect(); const at = document.elementFromPoint(k.left + k.width / 2, k.top + k.height / 2); return !!at && c.contains(at) })(), close: r('.panel:not([hidden]) .panel-close'), head: r('.panel:not([hidden]) .panel-head'), chips: [...document.querySelectorAll('.panel:not([hidden]) .panel-head [data-sub]')].map((e) => { const k = e.getBoundingClientRect(); return { top: k.top, bottom: k.bottom, left: k.left, right: k.right } }) }
+    return { tsheet: !!document.querySelector('.editor.tsheet'), vw: innerWidth, vh: innerHeight, clientH: document.documentElement.clientHeight, scrollH: document.documentElement.scrollHeight, sideways: document.documentElement.scrollWidth > innerWidth, bar: r('.player > .top-row'), screen: r('.screen'), transport: r('.transport'), tl: r('.tl'), panel: pn, tabs: r('.tabs'), bodyH: r('.panel:not([hidden]) .panel-body')?.h ?? 0, ctx: r('.ctx-bar'), closeHit: (() => { const c = document.querySelector('.panel:not([hidden]) .panel-close'); if (!c) return null; const k = c.getBoundingClientRect(); const at = document.elementFromPoint(k.left + k.width / 2, k.top + k.height / 2); return !!at && c.contains(at) })(), close: r('.panel:not([hidden]) .panel-close'), head: r('.panel:not([hidden]) .panel-head'), chips: [...document.querySelectorAll('.panel:not([hidden]) .panel-head [data-sub]')].map((e) => { const k = e.getBoundingClientRect(); return { top: k.top, bottom: k.bottom, left: k.left, right: k.right } }) }
   })
   console.log(label, JSON.stringify({ video: Math.round(m.screen.h), panel: m.panel && Math.round(m.panel.h), tl: m.tl && Math.round(m.tl.h) }))
   const e = 1.5
@@ -148,7 +148,7 @@ const mkCheck = (p) => async (label) => {
     const small = [...document.querySelectorAll('.panel:not([hidden]) button, .panel:not([hidden]) label.btn, .tabs button, .top-row button, .transport button')].filter((e) => { const k = e.getBoundingClientRect(); return k.width > 0 && k.height > 0 && k.height < 43.5 && !e.closest('.preset') && !e.matches('.face, .swatch, .speaker-dot, .time-btn') }).map((e) => e.className + ':' + Math.round(e.getBoundingClientRect().height))
       return {
         sideways: document.documentElement.scrollWidth > innerWidth, vh: innerHeight, alert: !!document.querySelector('.side > .sound-error, .side > .tpl-run'), clientH: document.documentElement.clientHeight, scrollH: document.documentElement.scrollHeight, tabsBottom: tabs?.bottom,
-        scrub: !!document.querySelector('.panel > .mini-scrubber'), panelH: panel?.height, bodyH: body?.height, tlShown: !!document.querySelector('.tl') && getComputedStyle(document.querySelector('.tl')).visibility !== 'hidden' && getComputedStyle(document.querySelector('.tl')).display !== 'none', ctx: !!document.querySelector('.ctx-bar'), panelTop2: panel?.top, tabsTop: tabs?.top, screenTop: screen?.top, screenBottom: screen?.bottom, screenH: screen?.height,
+        tsheet: !!document.querySelector('.editor.tsheet'), scrub: !!document.querySelector('.panel > .mini-scrubber'), panelH: panel?.height, bodyH: body?.height, tlShown: !!document.querySelector('.tl') && getComputedStyle(document.querySelector('.tl')).visibility !== 'hidden' && getComputedStyle(document.querySelector('.tl')).display !== 'none', ctx: !!document.querySelector('.ctx-bar'), panelTop2: panel?.top, tabsTop: tabs?.top, screenTop: screen?.top, screenBottom: screen?.bottom, screenH: screen?.height,
         bodyEmpty: !bodyEl || bodyEl.children.length === 0 || !(bodyEl.innerText.trim() || [...bodyEl.querySelectorAll('input, canvas, img, button')].some((e) => e.offsetParent !== null)),
         moreOptions: [...document.querySelectorAll('.subs-more')].map((d) => d.querySelector('.subs-more-body')?.children.length ?? 0),
         topRow, chipRows, playerBottom: lastBottom, panelTop: panel?.top, tablist: [...document.querySelectorAll('.panel [role=tablist]')].every((t) => t.getAttribute('aria-label')), tabs: [...document.querySelectorAll('.panel [role=tab]')].every((t) => t.getAttribute('aria-controls') === 'panel-body' && (t.tabIndex === 0) === (t.getAttribute('aria-selected') === 'true')), tabpanel: document.querySelector('.panel-body')?.getAttribute('role'), small, panelOver: bodyEl ? [...bodyEl.querySelectorAll('*')].some((e) => { if (e.closest('.chips, .faces, .swatches, .preset-row, .scroll-row, .word-chips, .tl-scroll')) return false; const k = e.getBoundingClientRect(); const bb = bodyEl.getBoundingClientRect(); return k.width > 0 && (k.right > bb.right + 1 || k.left < bb.left - 1) }) : false,
@@ -160,14 +160,16 @@ const mkCheck = (p) => async (label) => {
   if (m.playerBottom > m.panelTop + 1) fail(`${label}: the panel covers the timeline: ${m.playerBottom} > ${m.panelTop}`)
     if (m.tabpanel !== 'tabpanel' || !m.tablist || !m.tabs) fail(`${label}: tabs are not marked up as tabs: ${JSON.stringify([m.tabpanel, m.tablist, m.tabs])}`)
     if (m.sideways) fail(label + ': the page scrolls sideways')
-    if (m.panelH > m.vh * 0.5) fail(`${label}: the panel is ${m.panelH} px of ${m.vh}`)
+    if (!m.tsheet && m.panelH > m.vh * 0.5) fail(`${label}: the panel is ${m.panelH} px of ${m.vh}`)
     // The panel takes the timeline's place: the timeline is hidden, and the panel's body has room for a tool.
-    if (m.tlShown) fail(label + ': the timeline shows with a panel open')
+    // (With the tool sheet the timeline stays in view, in its compact density: web/tests/sheet.cjs checks that layout.)
+    if (!m.tsheet && m.tlShown) fail(label + ': the timeline shows with a panel open')
     // The thin scrubber (30 px) over the panel's body takes its share of the same slot (24 px, its gap and the rounding of the shorter phones).
     const wantBody = (m.alert ? 100 : m.ctx ? (m.vh >= 740 ? 140 : 100) : m.vh >= 740 ? 215 : 170) - (m.scrub ? 36 : 0)
-    if (m.bodyH < wantBody) fail(`${label}: the panel body is ${Math.round(m.bodyH)} px (wanted ${wantBody}) at ${m.vh}`)
-    if (!m.alert && !m.ctx && m.screenH < m.vh * 0.3 - 1) fail(`${label}: the video is ${Math.round(m.screenH)} px of ${m.vh}`)
-    if (m.screenTop < 0 || m.screenBottom > m.tabsTop || m.screenH < (m.alert || m.ctx ? 40 : 90)) fail(`${label}: the video is not in view: ${JSON.stringify(m)}`)
+    if (!m.tsheet && m.bodyH < wantBody) fail(`${label}: the panel body is ${Math.round(m.bodyH)} px (wanted ${wantBody}) at ${m.vh}`)
+    // (With the tool sheet the video's minimum is max(140, 20% of the height); web/tests/sheet.cjs checks it.)
+    if (!m.tsheet && !m.alert && !m.ctx && m.screenH < m.vh * 0.3 - 1) fail(`${label}: the video is ${Math.round(m.screenH)} px of ${m.vh}`)
+    if (!m.tsheet && (m.screenTop < 0 || m.screenBottom > m.tabsTop || m.screenH < (m.alert || m.ctx ? 40 : 90))) fail(`${label}: the video is not in view: ${JSON.stringify(m)}`)
     if (m.bodyEmpty) fail(label + ': the panel is empty')
     if (m.moreOptions.some((n) => n === 0)) fail(label + ': "more options" is empty')
     if (m.tabsBottom > m.clientH + 0.5 || m.scrollH > m.clientH + 0.5) fail(`${label}: the bar of groups is off the screen: ${JSON.stringify([m.tabsBottom, m.scrollH, m.clientH])}`)
@@ -247,7 +249,8 @@ const mkCheck = (p) => async (label) => {
         }
         await grp(p, 'faces')
         const room = await p.evaluate(() => ({ bottom: document.querySelector('.tabs').getBoundingClientRect().bottom, vh: document.documentElement.clientHeight }))
-        if (room.bottom < room.vh - 8) fail('the editor does not fit the screen: ' + JSON.stringify(room))
+        // (With the tool sheet the groups are the top of the sheet, not the bottom of the screen.)
+        if (!(await p.$('.editor.tsheet')) && room.bottom < room.vh - 8) fail('the editor does not fit the screen: ' + JSON.stringify(room))
       }
       await sweep()
       // The arrow keys move between tools, and do not also step the video.

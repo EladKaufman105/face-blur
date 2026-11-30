@@ -205,7 +205,7 @@ internal fun GroupBar(
 
 /** A group: its icon in its color over its name; a dot when it's changing the video. */
 @Composable
-private fun GroupButton(g: ToolGroup, on: Boolean, current: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+internal fun GroupButton(g: ToolGroup, on: Boolean, current: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val tint = g.tint
     val alpha = if (enabled) 1f else 0.38f
     val pill by animateColorAsState(if (current) tint.copy(alpha = 0.2f) else Color.Transparent, tween(Motion.STATE), label = "group")
@@ -371,7 +371,7 @@ internal fun EditorMessages(ctrl: EditorController, modifier: Modifier = Modifie
         ctrl.notice?.let { msg ->
             LaunchedEffect(msg) {
                 // A message with technical details stays long enough to be read (or captured).
-                delay(if ('\n' in msg) 12000 else 4000)
+                delay(noticeMillis(msg))
                 if (ctrl.notice == msg) ctrl.notice = null
             }
         }

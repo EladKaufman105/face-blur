@@ -11,6 +11,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.platform.app.InstrumentationRegistry
 import com.elad.faceblur.audio.AudioEdit
 import com.elad.faceblur.audio.VoiceFx
@@ -65,6 +66,10 @@ class ProjectsVoiceTest {
     @org.junit.Before
     fun seedModels() = com.elad.faceblur.models.ModelSeed.install()
 
+
+    /** The tests that run the new phone editor turn its flag on (off in a non-beta build by default): back off for the others. */
+    @org.junit.After
+    fun sheetFlagOff() = com.elad.faceblur.ui.SheetFlag.set(InstrumentationRegistry.getInstrumentation().targetContext, false)
 
     @get:Rule
     val rule = createComposeRule()
@@ -125,6 +130,8 @@ class ProjectsVoiceTest {
             session.model.setSentences(times.mapIndexed { i, (a, b) -> NewCue(a, b, "", lines[i % 3], "en", null) })
         }
         val style = SubPresets.all.first { it.name == "טיקטוק" }.style
+        // The new phone editor: the speakers' list is a page of the tool sheet.
+        com.elad.faceblur.ui.SheetFlag.set(ctx, true)
         rule.setContent {
             EditorTheme {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -146,6 +153,7 @@ class ProjectsVoiceTest {
         rule.runOnIdle { ctrl.listEditor = true }
         rule.waitForIdle()
         Thread.sleep(1200)
+        rule.onNodeWithTag("sheet.sheet").assertExists()
         shot("10_speakers_list.png")
         rule.runOnIdle {
             ctrl.listEditor = false
