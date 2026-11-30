@@ -3,7 +3,7 @@
 // each step the web used before (a box filter: it lets everything between the new Nyquist and the old one fold back into the
 // speech band as noise). The pass band ends at 0.875 of the new Nyquist (7 kHz of 8) and the stop band (about -60 dB) starts at 1.0
 // (8 kHz). Streaming: the sound comes in chunks and nothing but the last few hundred samples is kept. Pure (no DOM), so
-// tests/subguard.cjs runs this file in Node as it is.
+// tests/resample.cjs runs this file in Node as it is.
 
 /** The stop band's depth, in dB (the Kaiser window's shape follows from it). */
 const ATTEN = 60

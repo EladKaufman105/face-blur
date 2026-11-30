@@ -4,7 +4,7 @@
 //  - at rest (scrolled to the top) every lane of the timeline is whole inside its window or wholly out of it (below: scrolled to);
 //  - at least 2 lanes of faces (all of them if fewer) are whole at peek, on the subtitles' lane too;
 //  - the video keeps its real minimum (max(140, 20% of the stage), less what the strip and the sheet's peek leave); where the timeline gives way to the compact one (a short phone), its lane is whole too;
-//  - a lane of sounds is checked as well, and 320x568 too.
+//  - a lane of sounds is checked as well, and 320x568 too: from 360x640 up the timeline is full with at least 2 whole lanes of faces; only 320x568 may give way to compact.
 // Run: node tests/sheetrows.cjs <url> <classroom video> <out dir>
 const { chromium } = require('playwright')
 require('./langpatch.cjs')
@@ -58,7 +58,7 @@ const url = pageUrl + (pageUrl.includes('?') ? '&' : '?') + 'detect=yunet:0,side
           const last = Math.max(...m.lanes.filter((l) => l.whole).map((l) => l.bottom))
           const sr = await p.evaluate(() => document.querySelector('.player > .tl .tl-scroll').getBoundingClientRect().bottom)
           if (sr - last > 20) fail(`${tag} ${what}: ${Math.round(sr - last)} px of empty room under the last lane`)
-        } else if (m.cls !== 'tl-compact') fail(`${tag} ${what}: the timeline is ${m.cls} at peek`)
+        } else if (w >= 360 || m.cls !== 'tl-compact') fail(`${tag} ${what}: the timeline is ${m.cls} at peek (full is required from 360 px wide; compact only at 320x568)`)
         console.log(tag, what, JSON.stringify({ cls: m.cls, tl: Math.round(m.tl), lanes: m.lanes.length, faces: faces.length, wholeFaces: faces.filter((l) => l.whole).length, video: Math.round(m.video), vmin: Math.round(vmin) }))
       }
       await check('faces', false, false)
