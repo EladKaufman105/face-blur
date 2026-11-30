@@ -87,14 +87,16 @@ internal val SampleBlocks = listOf("ככה ייראו הכתוביות", "This i
  * size and position. Changes show on the video above right away.
  */
 @Composable
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 fun SubtitleStylePanel(style: SubtitleStyle, onChange: (SubtitleStyle) -> Unit, onDone: () -> Unit) {
     var tab by remember { mutableIntStateOf(0) }
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
             PanelHeader(t("עיצוב כתוביות"), Feature.SUBTITLES.color, onDone)
             val tabs = listOf(t("סגנונות"), t("גופן"), t("צבע"), t("אפקט"), t("גודל ומיקום"))
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+            // The tabs wrap (no sideways scroller inside the sheet's page).
+            androidx.compose.foundation.layout.FlowRow(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 tabs.forEachIndexed { i, label ->

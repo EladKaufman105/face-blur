@@ -4,7 +4,7 @@ import { t, duration, lang } from '../i18n'
 import { BlurRenderer, ellipseFor, type Ellipse } from '../lib/renderer'
 import { frameAt, loadLook, saveLook, trackBox, type Analysis, type BlurMode, type Look, type Track } from '../lib/types'
 import type { ExportJob } from './Exporting'
-import { AddIcon, BackIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, CutIcon, EyeOffIcon, FaceIcon, TuneIcon, VisibleIcon, PictureIcon, MarkIcon, SafeAreaIcon, SettingsIcon, TemplateIcon, PauseIcon, PlayIcon, RedoIcon, SaveIcon, SoundIcon, SubtitlesIcon, UndoIcon } from './icons'
+import { AddIcon, BackIcon, ChevronDownIcon, ChevronUpIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, CutIcon, EyeOffIcon, FaceIcon, TuneIcon, VisibleIcon, PictureIcon, MarkIcon, SafeAreaIcon, SettingsIcon, TemplateIcon, PauseIcon, PlayIcon, RedoIcon, SaveIcon, SoundIcon, SubtitlesIcon, UndoIcon } from './icons'
 import { FRAME, Timeline } from './Timeline'
 import { BlurBar } from './BlurBar'
 import { CueBar, CueSidePanel } from './CueBar'
@@ -34,7 +34,7 @@ import { cleanupOn, type Cleanup } from '../lib/cleanup'
 import { loadExportOptions, saveExportOptions } from '../lib/exportopts'
 import { Analyzing } from './Analyzing'
 import { ChipTabs, PANEL_ID, STYLE_PARTS, subsOf, useNarrow, useTablet, useWideScreen } from './panels'
-import { mendedSpan, bleepRanges, cutCues, dropCutWords, cueAt, cueRoom, cueWi, maskCue, maskWarning, mergeCues, migrateCues, orphansOf, retimeCue, shownText, splitCueAtTime, trVisible, type Cue, type SubStyle, type Word } from '../lib/subtitles'
+import { mendedSpan, bleepRanges, cutCues, dropCutWords, cueAt, cueRoom, cueWi, maskCue, maskWarning, mergeCues, migrateCues, orphansOf, retimeCue, setWordCuts, shownText, splitCueAtTime, trVisible, type Cue, type SubStyle, type Word } from '../lib/subtitles'
 import { DEFAULT_SUB_STYLE, loadSubFont, normalizeStyle } from '../lib/substyle'
 import { cueWordTimes, drawCue } from '../lib/subrender'
 import { getFont } from '../lib/projects'
@@ -46,12 +46,14 @@ import { Aborted, findFaces, findPauses, transcribe } from '../lib/templaterun'
 import { translateCues, translateNote } from '../lib/translate'
 import { releaseSpeechForExport } from '../lib/speech'
 import { SaveTemplate } from './SaveTemplate'
-import { DetectionNotice } from './DetectionNotice'
+import { DetectionNotice, FastNotice, SelfieNotice } from './DetectionNotice'
+import { AlertStrip, type AlertItem } from './AlertStrip'
 import { RerunAsk, RerunSheet } from './RerunSheet'
 import type { DetectChoice } from './DetectControls'
 import { modeOf } from '../lib/sensitivity'
 import { mergeFlags, mergeRerun, resample, RERUN_KEY, sameFrames, type RerunMode } from '../lib/rerun'
 import { getChoice, rememberChoice } from '../lib/choices'
+import { SHEET, SNAP_NAME, alertMax, densityFor, keepSnap, keptSnap, keyboardLayout, nearest, sheetFlag, sheetLayout, snapHeight, snapsOf, tlHeight, type Density, type SheetLayout, type SheetSnap } from '../lib/sheet'
 
 type Props = {
   file: File
@@ -196,7 +198,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   // On a phone the timeline and a group's panel share one place (as in the app): the timeline shows, and a group opens its panel in its place (a tool picked from the home screen opens its panel).
   // On a tablet a panel is always open beside the video (until its X); on a phone it opens in the timeline's place.
   const tabletNow = useTablet()
-  const [panelOpen, setPanelOpen] = useState(initTab !== undefined || tabletNow)
+  const [panelOpenState, setPanelOpenState] = useState(initTab !== undefined || tabletNow)
   /** Speech, speakers or translation is running in the subtitles tab: it stays mounted (hidden) when another group is open, so the job goes on. */
   const [subsBusy, setSubsBusy] = useState(false)
   /** The subtitles tab was opened once: from then on it stays mounted (hidden when another group is open), so a job, its notice or its error is never lost. */
@@ -214,6 +216,24 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const narrow = phone || tablet
   /** The wide screen's compact top row (the site header gives way to the brand and settings in it). */
   const compact = wideScreen && !narrow
+  // The phone's pinned stage and resizing tool sheet (lib/sheet.ts): on in the beta, off in the release, a switch in Settings.
+  const sheetOn = useMemo(sheetFlag, [])
+  const sheet = sheetOn && phone && !tablet
+  const edRef = useRef<HTMLElement>(null)
+  const alertRef = useRef<HTMLDivElement>(null)
+  const layoutRef = useRef<SheetLayout | null>(null)
+  const [sheetSnap, setSheetSnap] = useState<SheetSnap>(initTab !== undefined ? keptSnap(null) : 'peek')
+  const [availH, setAvailH] = useState(0)
+  const [alertH, setAlertH] = useState(0)
+  const [ctxH, setCtxH] = useState(0)
+  const [dragH, setDragH] = useState<number | null>(null)
+  const [kbUp, setKbUp] = useState(false)
+  /** On a phone with the sheet the panel is open when the sheet is not at peek; elsewhere it is its own state. */
+  const panelOpen = sheet ? sheetSnap !== 'peek' : panelOpenState
+  const setPanelOpen = (open: boolean) => {
+    if (sheet) setSheetSnap(open ? (sheetSnap === 'peek' ? keptSnap(layoutRef.current) : sheetSnap) : 'peek')
+    else setPanelOpenState(open)
+  }
   const [subTab, setSubTab] = useState<Record<string, string>>({})
   const [styleTab, setStyleTab] = useState('looks')
   const bodyRef = useRef<HTMLDivElement>(null)
@@ -247,6 +267,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const [mark, setMark] = useState<Watermark>(() => (saved?.mark ? normalizeWatermark(saved.mark) : tpl ? normalizeWatermark(tpl.watermark) : loadWatermark()))
   const logo = useRef<HTMLImageElement | null>(null)
   const scheduler = useMemo(() => new SfxScheduler(), [])
+  // Words cut out of the video are not "heard" (the masking warns for a respelling of a bleeped word only when the word is not said as is).
+  setWordCuts(words, cutMap)
   const orphans = useMemo(() => orphansOf(cues, bleeped), [cues, bleeped])
   const anRef = useRef(an)
   const state = useRef({ off, look, mediaTime: 0, sfx, mark, cues, subStyle, words, bleeped, orphans, voiceBuf: null as AudioBuffer | null, tracks, selected, cuts, cutMap, fps: an.fps, times, steadied, crop, framePath, masks: null as PeopleMasks | null, background, safeOn: false, safeMirror: false, safePill: true, blurView: true })
@@ -1322,11 +1344,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const warnCache = useRef<{ key: unknown[]; byCue: WeakMap<Cue, boolean> }>({ key: [], byCue: new WeakMap() })
   const maskWarned = useMemo(() => {
     if (subStyle.maskBleeped === false) return []
-    const key = [words, bleeped, orphans.join(',')]
+    const key = [words, bleeped, orphans.join(','), cutMap]
     if (key.some((k, i) => k !== warnCache.current.key[i])) warnCache.current = { key, byCue: new WeakMap() }
     const by = warnCache.current.byCue
     return cues.filter((c) => { let w = by.get(c); if (w === undefined) { w = maskWarning(c, words, bleeped, orphans); by.set(c, w) } return w })
-  }, [cues, words, bleeped, orphans, subStyle.maskBleeped])
+  }, [cues, words, bleeped, orphans, cutMap, subStyle.maskBleeped])
   /** The selected subtitle's bar and properties (a tablet with its panel open shows the properties there, as the app's). */
   const cueProps = selCue && !selTrack ? {
     cue: selCue,
@@ -1574,6 +1596,226 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
 
     </>
   )
+  // ---- The phone's tool sheet (lib/sheet.ts). The stage (top bar, video, transport, timeline, alert strip) is pinned; the sheet under it has
+  // three snaps (peek, half, full) set by a drag on its header or by its buttons; the video takes what is left. Nothing overlaps.
+  const peopleBlocked = background.fill !== 'none' && background.key === 'person' && (!picture?.masks || picBusy?.what === 'people')
+  /** With the keyboard up the video is at its small minimum: the detection pills move from it into the strip. */
+  const pillsInStrip = sheet && kbUp && (!!an.reduced || !!an.fast || !!an.selfie)
+  // (The pills that moved into the strip just now are not arrivals; one that comes while they are there is.)
+  const pillsWere = useRef(false)
+  const pillsMoved = pillsInStrip && !pillsWere.current
+  useEffect(() => { pillsWere.current = pillsInStrip })
+  const alertItems: AlertItem[] = !sheet ? [] : [
+    // Privacy and gates first (the mask warning, lost bleeps, a failed sound step, the people block, then the detection reminders), then progress and other notices.
+    ...(maskWarned.length > 0 ? [{
+      id: 'mask-warn',
+      strong: true,
+      line: t('מילה מצופצפת עלולה להיראות בכתוביות'),
+      body: (
+        <>
+          <p class="small" style="margin:0">{maskWarned.length === 1 ? t('בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.') : t('ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותן: תקן את הטקסט, או צפצף את המילה שוב.', maskWarned.length)}</p>
+          <div class="row"><button class="btn tonal small-btn mask-warn-go" onClick={() => { const c = [...maskWarned].sort((a, b) => a.start - b.start)[0]; selectCue(c.id); seek(c.start + 0.01) }}>{t('עבור לכתובית')}</button></div>
+        </>
+      ),
+    }] : []),
+    ...(lostBleeps > 0 ? [{
+      id: 'lost-bleeps',
+      strong: true,
+      line: lostBleeps === 1 ? t('מילה מצופצפת אחת אבדה') : t('%d מילים מצופצפות אבדו', lostBleeps),
+      body: (
+        <>
+          <p class="small" style="margin:0">{lostBleeps === 1 ? t('מילה מצופצפת אחת לא נמצאה בכתוביות החדשות, ולכן היא לא מצופצפת. בטל את הפעולה או צפצף אותה שוב.') : t('%d מילים מצופצפות לא נמצאו בכתוביות החדשות, ולכן הן לא מצופצפות. בטל את הפעולה או צפצף אותן שוב.', lostBleeps)}</p>
+          <div class="row"><button class="btn ghost small-btn" onClick={() => setLost(null)}>{t('הבנתי')}</button></div>
+        </>
+      ),
+    }] : []),
+    ...(soundFail ? [{
+      id: 'sound-error',
+      strong: true,
+      line: soundFail.hard ? t('שינוי הקול נכשל: אי אפשר לייצא') : t('עיבוד הסאונד נכשל'),
+      body: (
+        <>
+          <p class="small" style="margin:0">{soundFail.hard ? t('שינוי הקול נכשל, ולכן אי אפשר לייצא (כדי שהקול המקורי לא יישמר בטעות)') : t('עיבוד הסאונד נכשל. הסרטון ייוצא עם הסאונד המקורי')}</p>
+          <div class="row" style="gap:8px;flex-wrap:wrap">
+            <button class="btn tonal sound-retry" onClick={retrySound}>{t('נסה שוב')}</button>
+            {soundFail.hard && <button class="btn ghost sound-drop" onClick={voice !== 'none' ? dropVoice : dropBleeps}>{voice !== 'none' ? t('הסר את שינוי הקול') : t('הסר את הצפצופים')}</button>}
+            {!soundFail.hard && <button class="btn ghost" onClick={() => setSoundFail(null)}>{t('הבנתי')}</button>}
+          </div>
+        </>
+      ),
+    }] : []),
+    ...(peopleBlocked ? [{
+      id: 'people-block',
+      strong: true,
+      line: t('הרקע של האנשים לא מוכן: אי אפשר לייצא'),
+      body: <p class="small" style="margin:0">{t('הרקע של האנשים עדיין לא מוכן: קודם מזהים את האנשים בלשונית הרקע, או מכבים את הרקע.')}</p>,
+    }] : []),
+    ...(pillsInStrip && an.reduced ? [{ id: 'detect-reduced', quiet: pillsMoved, line: t('הזיהוי הופחת במכשיר הזה; כדאי לבדוק את הפנים.'), body: <p class="small" style="margin:0">{t('הזיהוי הופחת במכשיר הזה; כדאי לבדוק את הפנים.')}</p> }] : []),
+    ...(pillsInStrip && an.fast ? [{ id: 'detect-fast', quiet: pillsMoved, line: t('זיהוי מהיר: בקהל כדאי לבדוק'), body: <FastNotice /> }] : []),
+    ...(pillsInStrip && an.selfie ? [{ id: 'detect-selfie', quiet: pillsMoved, line: t('סלפי: פנים רחוקות עלולות לא להיטשטש'), body: <SelfieNotice /> }] : []),
+    ...(tplRun && (tplBusy || tplRun.notes.length > 0) ? [{
+      id: 'tpl-run',
+      line: tplBusy ? t('מחיל את התבנית…') : t('שלב בתבנית לא הושלם'),
+      body: (
+        <>
+          {tplBusy && (
+            <>
+              <div class="small muted tpl-step">{tplRun.step ?? (voiceBusy ? t('מעבד את הסאונד') : picBusy ? (picBusy.what === 'people' ? t('מזהה אנשים… %d%', Math.round(picBusy.progress * 100)) : t('מודד את תנועת המצלמה… %d%', Math.round(picBusy.progress * 100))) : '')}</div>
+              <div class={'progress' + (tplRun.step !== null && tplRun.indet ? ' indet' : '')}><div style={tplRun.step !== null && tplRun.indet ? undefined : { width: `${Math.max(3, Math.round((tplRun.step !== null ? tplRun.progress : picBusy ? picBusy.progress : 0.5) * 100))}%` }} /></div>
+              {tplRun.step !== null && <button class="btn tonal tpl-cancel" onClick={cancelTpl}>{t('ביטול')}</button>}
+            </>
+          )}
+          {tplRun.notes.map((n) => <p class="small tpl-note" style="margin:0;color:var(--primary)">{n}</p>)}
+          {!tplBusy && <div class="row"><button class="btn ghost small-btn" onClick={() => setTplRun(null)}>{t('סגור')}</button></div>}
+        </>
+      ),
+    }] : []),
+  ]
+  const hasAlert = alertItems.length > 0
+  const alertKey = alertItems.map((a) => a.id).join()
+  // What the stage's other parts take (with the gap above each): the alert strip, and a selected blur's bar under the timeline.
+  useEffect(() => {
+    const ed = edRef.current
+    if (!sheet || !ed || typeof ResizeObserver === 'undefined') { setAvailH(0); return }
+    const ro = new ResizeObserver(() => {
+      const pad = parseFloat(getComputedStyle(ed).paddingBottom) || 0
+      setAvailH(ed.clientHeight - pad)
+      const a = alertRef.current
+      setAlertH(a ? a.offsetHeight : 0)
+      const c = ed.querySelector('.player > .ctx-bar') as HTMLElement | null
+      setCtxH(c ? c.offsetHeight : 0)
+    })
+    ro.observe(ed)
+    for (const el of [alertRef.current, ed.querySelector('.player > .ctx-bar'), ed.querySelector('.player')]) if (el) ro.observe(el)
+    return () => ro.disconnect()
+  }, [sheet, detecting, hidden, alertKey, !!selTrack, !!cueProps, kbUp])
+  // The panel is open when the sheet is (a tool opened from elsewhere opens the sheet at the snap kept for the session).
+  useEffect(() => { if (sheet && sheetSnap !== 'peek') keepSnap(sheetSnap) }, [sheet, sheetSnap])
+  // The keyboard: a text field in the sheet has the focus (lib/keyboard.ts sets the viewport's mode and `--kb` on the page: where the layout
+  // viewport shrinks with the keyboard the editor's height is what the arithmetic counts; where it does not, `--kb` is taken off it by the padding).
+  useEffect(() => {
+    if (!sheet) return
+    const isText = (el: Element | null) => !!el && !!el.closest('.side') && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && /^(text|search|number|email|url|tel|password)$/.test((el as HTMLInputElement).type)) || (el as HTMLElement).isContentEditable)
+    // A real on-screen keyboard (not only a focused field: a hardware keyboard takes none of the room): `--kb` says so (Safari), or the layout
+    // viewport shrank by one (Chrome on Android: 80 px is a browser bar, not a keyboard).
+    let baseH = innerHeight
+    let baseW = innerWidth
+    const real = () => {
+      if (innerWidth !== baseW) { baseW = innerWidth; baseH = innerHeight }
+      baseH = Math.max(baseH, innerHeight)
+      const kb = parseFloat(document.documentElement.style.getPropertyValue('--kb')) || 0
+      return kb > 0 || baseH - innerHeight >= 80
+    }
+    const on = () => {
+      const f = document.activeElement
+      const up = isText(f) && real()
+      setKbUp(up)
+      // The focused field scrolls into view in the sheet's one scroller (after the layout has settled).
+      if (up) setTimeout(() => { if (document.activeElement === f) (f as HTMLElement).scrollIntoView({ block: 'nearest', behavior: 'instant' as ScrollBehavior }) }, 260)
+    }
+    const off = () => setTimeout(on, 0)
+    const later = () => setTimeout(on, 30)
+    addEventListener('focusin', on)
+    addEventListener('focusout', off)
+    addEventListener('resize', later)
+    window.visualViewport?.addEventListener('resize', later)
+    return () => { removeEventListener('focusin', on); removeEventListener('focusout', off); removeEventListener('resize', later); window.visualViewport?.removeEventListener('resize', later) }
+  }, [sheet])
+  const extraH = (hasAlert ? alertH + SHEET.gap : 0) + (ctxH > 0 ? ctxH + SHEET.gap : 0)
+  const layout = sheet && availH > 0 ? sheetLayout(availH, extraH) : null
+  layoutRef.current = layout
+  const kbMode = !!layout && kbUp
+  const kbLayout = kbMode ? keyboardLayout(availH, extraH) : null
+  const snapNow: SheetSnap = !layout ? 'peek' : layout.half === null && sheetSnap === 'half' ? 'full' : sheetSnap
+  const clampH = (h: number) => (layout ? Math.max(layout.peek, Math.min(layout.full, h)) : h)
+  const sheetH = !layout ? 0 : kbLayout ? kbLayout.sheet : dragH !== null ? clampH(dragH) : snapHeight(layout, snapNow)
+  const density: Density = kbMode ? 'mini' : layout ? (dragH !== null ? densityFor(layout, availH, sheetH, nearest(layout, dragH)) : densityFor(layout, availH, sheetH, snapNow)) : 'full'
+  const tlH = kbLayout ? kbLayout.timeline : layout ? tlHeight(layout, density) : SHEET.tlFull
+  // (The video's minimum gives way where the strip and the rest leave no more: it is never forced past what the stage has.)
+  const videoMinNow = kbLayout ? kbLayout.videoMin : layout ? Math.min(layout.videoMin, Math.max(0, availH - layout.fixed - sheetH - tlH)) : 140
+  const topNow = kbLayout ? kbLayout.top : SHEET.top
+  const alertMaxNow = Math.round(alertMax(availH, kbMode, ctxH))
+  // The sheet's height changed while a field has the focus (the mask warning came up, a strip grew): the field is kept in view.
+  useEffect(() => {
+    if (!sheet || !kbMode) return
+    const f = document.activeElement
+    if (!f || !f.closest('.side') || !(f.tagName === 'TEXTAREA' || f.tagName === 'INPUT' || (f as HTMLElement).isContentEditable)) return
+    const id = setTimeout(() => { if (document.activeElement === f) (f as HTMLElement).scrollIntoView({ block: 'nearest', behavior: 'instant' as ScrollBehavior }) }, 260)
+    return () => clearTimeout(id)
+  }, [sheet, kbMode, Math.round(sheetH)])
+  const snapList = layout ? snapsOf(layout) : []
+  /** A snap the person chose: kept for the session when a tool is open. */
+  const snapTo = (s: SheetSnap) => { setDragH(null); setSheetSnap(s); keepSnap(s) }
+  const stepSnap = (d: 1 | -1) => { const i = snapList.indexOf(snapNow); const n = snapList[Math.max(0, Math.min(snapList.length - 1, i + d))]; if (n) snapTo(n) }
+  const grip = useRef<{ id: number; x0: number; y0: number; h0: number; moved: boolean; pts: [number, number][] } | null>(null)
+  const gripped = useRef(false)
+  const gripDown = (e: PointerEvent) => {
+    if (!layout || kbMode || e.button > 0) return
+    const el = e.currentTarget as HTMLElement
+    grip.current = { id: e.pointerId, x0: e.clientX, y0: e.clientY, h0: sheetH, moved: false, pts: [[e.timeStamp, e.clientY]] }
+    // The move and the release are heard on the window: a mouse that leaves the handle in one step is still dragging it (a finger is held by the page already).
+    const move = (ev: PointerEvent) => gripMove(ev, el)
+    const up = (ev: PointerEvent) => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); gripUp(ev) }
+    addEventListener('pointermove', move)
+    addEventListener('pointerup', up)
+    addEventListener('pointercancel', up)
+  }
+  const gripMove = (e: PointerEvent, el: HTMLElement) => {
+    const g = grip.current
+    if (!g || g.id !== e.pointerId || !layout) return
+    if (!g.moved) {
+      // A drag starts after 8 px of vertical movement (a tap on a group is still a tap).
+      if (Math.abs(e.clientY - g.y0) < 8 || Math.abs(e.clientY - g.y0) < Math.abs(e.clientX - g.x0)) return
+      g.moved = true
+      g.y0 = e.clientY
+      try { el.setPointerCapture(e.pointerId) } catch {}
+    }
+    g.pts.push([e.timeStamp, e.clientY])
+    while (g.pts.length > 2 && e.timeStamp - g.pts[0][0] > 100) g.pts.shift()
+    setDragH(clampH(g.h0 - (e.clientY - g.y0)))
+  }
+  const gripUp = (e: PointerEvent) => {
+    const g = grip.current
+    grip.current = null
+    if (!g || !g.moved || !layout) return
+    gripped.current = true
+    setTimeout(() => { gripped.current = false }, 0)
+    // Where the sheet would stop if it went on at the speed it was let go with (up is positive, px per ms, 180 ms ahead).
+    const a = g.pts[0]
+    const b = g.pts[g.pts.length - 1]
+    const v = b[0] > a[0] ? (a[1] - b[1]) / (b[0] - a[0]) : 0
+    const h = clampH(g.h0 - (e.clientY - g.y0) + v * 180)
+    snapTo(nearest(layout, h))
+  }
+  const sheetHandle = sheet && (
+    <div class="ts-handle" onPointerDown={gripDown} onClickCapture={(e) => { if (gripped.current) { e.stopPropagation(); e.preventDefault() } }}>
+      <button
+        class="ts-grip"
+        aria-label={`${t('גודל לוח הכלים')}: ${t(SNAP_NAME[snapNow])}`}
+        onClick={() => snapTo(snapNow === 'peek' ? keptSnap(layout) : 'peek')}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowUp') { e.preventDefault(); stepSnap(1) }
+          else if (e.key === 'ArrowDown') { e.preventDefault(); stepSnap(-1) }
+          else if (e.key === 'Home') { e.preventDefault(); snapTo('peek') }
+          else if (e.key === 'End') { e.preventDefault(); snapTo('full') }
+        }}
+      ><span class="ts-bar" /></button>
+      {!kbMode && (
+        <div class="ts-size">
+          <button class="ts-smaller" aria-label={t('הקטן')} title={t('הקטן')} disabled={snapNow === 'peek'} onClick={() => stepSnap(-1)}><ChevronDownIcon size={22} /></button>
+          <button class="ts-bigger" aria-label={t('הגדל')} title={t('הגדל')} disabled={snapNow === 'full'} onClick={() => stepSnap(1)}><ChevronUpIcon size={22} /></button>
+        </div>
+      )}
+    </div>
+  )
+  /** A tap on the mini timeline moves the sheet to half, or to full on a short screen (the timeline still scrubs: a tap is a press that did not move). */
+  const miniTap = () => {
+    if (!sheet || density !== 'mini' || kbMode || !layout) return
+    // A tap goes to half, or to full where there is no half (as the app).
+    const to: SheetSnap = layout.half !== null ? 'half' : 'full'
+    if (snapNow !== to) snapTo(to)
+  }
+
   return (
     <>
     {detecting && (
@@ -1612,7 +1854,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         }}
       />
     )}
-    <main class={'editor' + (narrow && !detecting && !hidden ? ' narrow' : '') + (tablet && !detecting && !hidden ? ' tablet' : '') + (phone && panelOpen ? ' panel-open' : '') + (tablet && panelOpen ? ' panel-shown' : '') + (compact && !detecting && !hidden ? ' compact-top' : '')} style={detecting || hidden ? 'display:none' : ''}>
+    <main ref={edRef} data-tool={tab} class={'editor' + (narrow && !detecting && !hidden ? ' narrow' : '') + (sheet && !detecting && !hidden ? ' tsheet ts-' + snapNow + ' tl-' + density + (kbMode ? ' ts-kb' : '') + (dragH !== null ? ' ts-drag' : '') + (hasAlert ? ' ts-alert' : '') + (topNow <= 0 ? ' ts-notop' : '') + (tlH <= 0 ? ' ts-notl' : '') : '') + (tablet && !detecting && !hidden ? ' tablet' : '') + (phone && !sheet && panelOpen ? ' panel-open' : '') + (tablet && panelOpen ? ' panel-shown' : '') + (compact && !detecting && !hidden ? ' compact-top' : '')} style={detecting || hidden ? 'display:none' : sheet && layout ? ({ '--sheet-h': `${sheetH}px`, '--tl-h': `${tlH}px`, '--video-min': `${Math.round(videoMinNow)}px`, '--top-h': `${Math.round(topNow)}px`, '--alert-max': `${alertMaxNow}px` } as any) : undefined}>
       {tablet && groupBar}
       <div class="player">
         <div class={'row top-row' + (BETA ? ' beta' : '') + (safeAvailable && tracks.length > 0 ? ' many' : '')}>
@@ -1636,7 +1878,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             <canvas ref={rings} class="layer" width={W} height={H} />
             <canvas ref={overlay} class="layer" width={W} height={H} />
             {safeAvailable && <SafeZoneBar open={safeOn} platform={safePlatform} frameWidth={frameW} mirrored={safeMirror} onPick={choosePlatform} onMirror={setSafeMirror} />}
-            {(an.reduced || an.fast || an.selfie) && narrow && <DetectionNotice overlay reduced={!!an.reduced} fast={!!an.fast} selfie={!!an.selfie} />}
+            {(an.reduced || an.fast || an.selfie) && narrow && !pillsInStrip && <DetectionNotice overlay reduced={!!an.reduced} fast={!!an.fast} selfie={!!an.selfie} />}
           </div>
           <video ref={video} src={url} playsInline preload="auto" />
           {adding && <div class="screen-hint">{t('הקש על הסרטון במקום שצריך לטשטש')}</div>}
@@ -1722,6 +1964,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           bleeps={bleepMarks}
           speakerColor={(sp) => speakerColor(subStyle.color, sp, subStyle.speakerColors)}
           onScrub={(at) => { const v = video.current; if (v) v.currentTime = at }}
+          onTap={sheet ? miniTap : undefined}
           onScrubStart={() => video.current?.pause()}
           selectedTrack={selected}
           onSelectTrack={(id) => { setSelected(id === selected ? null : id); setSelectedSfx(null); setSelectedCue(null) }}
@@ -1741,8 +1984,10 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         {cueProps && <CueBar {...cueProps} open={cueOpen && !sideCue} noEdit={sideCue} />}
       </div>
 
+      {sheet && hasAlert && <AlertStrip items={alertItems} innerRef={alertRef} kb={kbMode} />}
       <aside class="side">
-        {tplRun && (tplBusy || tplRun.notes.length > 0) && (
+        {sheetHandle}
+        {!sheet && tplRun && (tplBusy || tplRun.notes.length > 0) && (
           <section class="card tpl-run" role="status">
             <div class="row">
               <strong class="grow">{tplBusy ? t('מחיל את התבנית…') : t('שלב בתבנית לא הושלם')}</strong>
@@ -1758,12 +2003,12 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             {tplRun.notes.map((n) => <p class="small tpl-note" style="margin:0;color:var(--primary)">{n}</p>)}
           </section>
         )}
-        {!tablet && groupBar}
+        {!tablet && (sheet ? <div class="ts-groups" onPointerDown={gripDown} onClickCapture={(e) => { if (gripped.current) { e.stopPropagation(); e.preventDefault() } }}>{groupBar}</div> : groupBar)}
         {/* One tree on every screen size (a phone turned past 600 px keeps a running job): the phone's panel, or on a wide screen a wrapper that is not there to the layout. */}
           {sideCue && <CueSidePanel {...cueProps!} />}
           <div hidden={(narrow && !panelOpen) || sideCue} class={narrow ? 'panel' + (tab === 'subs' && part === 'style' ? ' has-inner' : '') : 'panel-flat'} data-g={tab} style={{ '--g': groupColor } as any}>
             {/* A phone's panel takes the timeline's place: this thin scrubber stays over it (as the app's MiniScrubber), so moving through the video never means closing the panel. */}
-            {phone && !tablet && panelOpen && (
+            {phone && !tablet && !sheet && panelOpen && (
               <input
                 type="range"
                 class="mini-scrubber"
@@ -1781,7 +2026,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
               {!narrow ? null : subList.length > 0
                 ? <ChipTabs items={subList} value={part} onPick={(id) => setSubTab({ ...subTab, [tab]: id })} label={t(groupName)} />
                 : <h2 class="panel-title">{t(groupName)}</h2>}
-              {narrow && <button class="icon-btn panel-close" onClick={closePanel} aria-label={t('סגור')} title={t('סגור')}><CloseIcon size={22} /></button>}
+              {narrow && (sheet
+                ? <button class="btn tonal small-btn panel-done panel-close" onClick={closePanel}>{t('סיום')}</button>
+                : <button class="icon-btn panel-close" onClick={closePanel} aria-label={t('סגור')} title={t('סגור')}><CloseIcon size={22} /></button>)}
             </div>
             {narrow && tab === 'subs' && part === 'style' && <ChipTabs items={STYLE_PARTS} value={styleTab} onPick={setStyleTab} cls="inner" label={t('עיצוב כתוביות')} />}
             <div class="panel-body" ref={bodyRef} id={PANEL_ID} role={narrow ? 'tabpanel' : undefined} aria-labelledby={narrow && subList.length > 0 ? `tab-${tab === 'subs' && part === 'style' ? 'inner' : 'tool'}-${tab === 'subs' && part === 'style' ? styleTab : part}` : undefined} aria-label={narrow && subList.length === 0 ? t(groupName) : undefined}>{panelBody}</div>
@@ -1799,19 +2046,19 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             <dt><kbd>Esc</kbd></dt><dd>{t('ביטול הבחירה')}</dd>
           </dl>
         </details>
-        {lostBleeps > 0 && (
+        {!sheet && lostBleeps > 0 && (
           <div class="lost-bleeps card confirm" role="alert">
             <p class="small" style="margin:0">{lostBleeps === 1 ? t('מילה מצופצפת אחת לא נמצאה בכתוביות החדשות, ולכן היא לא מצופצפת. בטל את הפעולה או צפצף אותה שוב.') : t('%d מילים מצופצפות לא נמצאו בכתוביות החדשות, ולכן הן לא מצופצפות. בטל את הפעולה או צפצף אותן שוב.', lostBleeps)}</p>
             <div class="row"><button class="btn ghost small-btn" onClick={() => setLost(null)}>{t('הבנתי')}</button></div>
           </div>
         )}
-        {maskWarned.length > 0 && (
+        {!sheet && maskWarned.length > 0 && (
           <div class="mask-warn card confirm" role="alert">
             <p class="small" style="margin:0">{maskWarned.length === 1 ? t('בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.') : t('ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותן: תקן את הטקסט, או צפצף את המילה שוב.', maskWarned.length)}</p>
             <div class="row"><button class="btn tonal small-btn mask-warn-go" onClick={() => { const c = [...maskWarned].sort((a, b) => a.start - b.start)[0]; selectCue(c.id); seek(c.start + 0.01) }}>{t('עבור לכתובית')}</button></div>
           </div>
         )}
-        {soundFail && (
+        {!sheet && soundFail && (
           <div class="sound-error card" role="alert" data-hard={soundFail.hard ? '1' : '0'}>
             <p class="small" style="margin:0">{soundFail.hard ? t('שינוי הקול נכשל, ולכן אי אפשר לייצא (כדי שהקול המקורי לא יישמר בטעות)') : t('עיבוד הסאונד נכשל. הסרטון ייוצא עם הסאונד המקורי')}</p>
             <div class="row" style="gap:8px;flex-wrap:wrap">
@@ -1866,7 +2113,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           if (background.fill !== 'none' && background.key === 'person' && (!picture?.masks || picBusy?.what === 'people')) { setExportOpen(false); setNotice(t('הרקע של האנשים עדיין לא מוכן: קודם מזהים את האנשים בלשונית הרקע, או מכבים את הרקע.')); return }
           setExportOpen(false)
           saveExportOptions(exportOpts)
-          onExport({ file, times, tracks: enabled, look, width: W, height: H, sfx, watermark: mark, cues: exportedCues(), subStyle, voice: voiceAudio ? { rate: voiceAudio.rate, data: voiceAudio.data } : null, anonymize: voice !== 'none' || bleeped.size > 0, showsBleeps: subStyle.maskBleeped === false && bleeped.size > 0, cuts, words, options: exportOpts, picture: { background: background.fill !== 'none' ? background : null, masks: background.key === 'person' && background.fill !== 'none' ? picture?.masks ?? null : null, steady: steadied, path: framePath } })
+          onExport({ file, times, tracks: enabled, look, width: W, height: H, sfx, watermark: mark, cues: exportedCues(), subStyle, voice: voiceAudio ? { rate: voiceAudio.rate, data: voiceAudio.data } : null, anonymize: voice !== 'none' || bleeped.size > 0, showsBleeps: subStyle.maskBleeped === false && bleeped.size > 0, maskWarned: maskWarned.length, cuts, words, options: exportOpts, picture: { background: background.fill !== 'none' ? background : null, masks: background.key === 'person' && background.fill !== 'none' ? picture?.masks ?? null : null, steady: steadied, path: framePath } })
         }}
       />
     )}

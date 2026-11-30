@@ -159,6 +159,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -226,6 +227,8 @@ fun EditorScreen(
     subStyle: SubtitleStyle = SubtitleStyle(),
     onSubStyleChange: (SubtitleStyle) -> Unit = {},
     onSaveTemplate: (() -> Unit)? = null,
+    /** The export writes the automatic .srt files (a project's own export options do; a plain editor export forces them off, see [ExportOptions.forEditorExport]). */
+    srtSaved: Boolean = true,
 ) {
     var exportSheet by remember { mutableStateOf(false) }
     // A phone: the selected clip's properties in the timeline's place (the tablet has them beside).
@@ -354,19 +357,18 @@ fun EditorScreen(
     }
     // One video for both layouts (see EditorVideoArea).
     val videoArea = remember(ctrl) {
-        movableContentOf { modifier: Modifier, ex: ExportOptions, st: SubtitleStyle, messages: Boolean ->
-            EditorVideoArea(ctrl, ex, st, modifier, messages)
+        movableContentOf { modifier: Modifier, ex: ExportOptions, st: SubtitleStyle, panelOpen: Boolean ->
+            EditorVideoArea(ctrl, ex, st, modifier, panelOpen)
         }
     }
-    // The timeline (with the messages and, on a phone, the selected clip's bar over its bottom
-    // edge), what belongs to the selected clip, and the groups of tools.
+    // The timeline (with, on a phone, the selected clip's bar over its bottom edge; the messages are on the video and the
+    // privacy notices in the alert strip under it, never here), what belongs to the selected clip, and the groups of tools.
     val timelineArea: @Composable (Boolean, Dp?) -> Unit = { bar, fill ->
-        Box(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().testTag(Tags.TIMELINE)) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Timeline(ctrl, busy, subStyle, thumbs, zoom, fill, bottomInset = if (bar && selecting) ContextBarRoom else 0.dp)
             }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                EditorMessages(ctrl)
                 if (bar) {
                     AnimatedVisibility(
                         visible = selecting,
@@ -419,6 +421,8 @@ fun EditorScreen(
     }
     val wide = isWide()
     SideEffect { ctrl.sidePanels = wide }
+    // The new phone editor (see SheetFlag): ONIT Beta has it on, the release off, Settings has a switch.
+    val sheetOn = !wide && SheetFlag.enabled(LocalContext.current)
 
     // A Surface gives text and icons the theme's light-on-dark content color.
     Surface(color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground, modifier = Modifier.fillMaxSize()) {
@@ -462,6 +466,7 @@ fun EditorScreen(
                         Row(Modifier.weight(1f)) {
                             Column(Modifier.width(videoW).fillMaxHeight()) {
                                 videoArea(Modifier.weight(1f), export, subStyle, false)
+                                EditorAlertStrip(ctrl)
                             }
                             Column(Modifier.weight(1f).fillMaxHeight()) {
                                 if (!hidden) {
@@ -482,6 +487,7 @@ fun EditorScreen(
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         topBar()
                         videoArea(Modifier.weight(1f), export, subStyle, false)
+                        EditorAlertStrip(ctrl)
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { Transport(ctrl, busy, zoom) }
                         timelineArea(false, null)
                     }
@@ -495,6 +501,81 @@ fun EditorScreen(
                 }
             }
         }
+    } else if (sheetOn) {
+    // The pinned stage and the resizing tool sheet (EditorSheet.kt). The panels' content is the same as the tablet's, in the sheet's body (it
+    // fills the height it is given and scrolls by itself).
+    // TODO(sheet): the selected clip's bar in the header, the subtitle editor as a sheet page, a Speakers tab, bleep words under Sound.
+    val sheet = rememberSheetState()
+    // The root pads for the keyboard (safeDrawing, which holds the ime): nothing in the sheet pads for it again.
+    val keyboard = imeVisible()
+    // The panel and the snap say the same thing: closed is peek, an open panel is half or full (the one kept for the session).
+    val showsProps = propsOpen && selecting
+    // The group the sheet reopens with from peek: the last one that was open (Privacy to begin with).
+    var lastGroup by rememberSaveable { mutableStateOf(ToolGroup.PRIVACY) }
+    LaunchedEffect(ctrl.panel) { ctrl.panel?.let { lastGroup = groupOf(it) } }
+    LaunchedEffect(ctrl.panel, showsProps) {
+        if (ctrl.panel == null && !showsProps) sheet.snap = SheetSnap.PEEK
+        else if (sheet.snap == SheetSnap.PEEK) sheet.snap = sheet.openSnap(null)
+    }
+    LaunchedEffect(sheet.snap) {
+        if (sheet.snap == SheetSnap.PEEK) {
+            propsOpen = false
+            ctrl.closePanel()
+        } else if (ctrl.panel == null && !showsProps) openGroup(lastGroup)
+    }
+    val groupsOn = ToolGroup.entries.filter { groupOn(it, ctrl, export, watermarkOn) }.toSet()
+    val lane = when (ctrl.panel) {
+        EditorPanel.SUBTITLES, EditorPanel.LIST, EditorPanel.STYLE -> TlLane.SUBS
+        EditorPanel.VOICE -> TlLane.SOUND
+        else -> TlLane.BLUR
+    }
+    val tlFull = (SheetSpec.TL_FULL + (if (ctrl.model.cues.isNotEmpty()) 28f else 0f) + (if (ctrl.model.sfx.isNotEmpty()) 23f else 0f)).dp
+    CompositionLocalProvider(LocalSheetEditor provides true) {
+    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+        PhoneSheetLayout(
+            state = sheet,
+            keyboard = keyboard,
+            topBar = topBar,
+            video = { m -> videoArea(m, export, subStyle, false) },
+            transport = { CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { Transport(ctrl, busy, zoom) } },
+            timeline = { dens, _ ->
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Timeline(
+                        ctrl, busy, subStyle, thumbs, zoom, dens = dens, openLane = lane,
+                        onTap = { if (!keyboard) { if (ctrl.panel == null && !showsProps) openGroup(lastGroup); sheet.set(SheetSnap.HALF) } },
+                    )
+                }
+            },
+            stageExtra = {
+                AnimatedVisibility(
+                    visible = selecting,
+                    enter = fadeIn(tween(Motion.STATE)),
+                    exit = fadeOut(tween(Motion.CONTENT)),
+                ) { ContextBar(ctrl, busy, onProperties = { propsOpen = true }, modifier = Modifier.padding(horizontal = Space.S, vertical = Space.XS)) }
+            },
+            tlFull = tlFull,
+            alert = { EditorAlertStrip(ctrl, sheet = true) },
+            groups = {
+                val open = if (sheet.snap == SheetSnap.PEEK) null else ctrl.panel?.let { groupOf(it) }
+                SheetGroupRow(open, groupsOn, enabled = !busy) { g ->
+                    if (open == g) sheet.set(SheetSnap.PEEK) else openGroup(g)
+                }
+            },
+            body = {
+                CompositionLocalProvider(
+                    LocalSidePanel provides true,
+                    LocalSheetPanel provides true,
+                    LocalPanelHide provides { propsOpen = false; sheet.set(SheetSnap.PEEK) },
+                ) {
+                    val p: Any? = if (showsProps) PROPS else ctrl.panel
+                    Column(Modifier.fillMaxSize()) {
+                        if (p is EditorPanel) panelArea(p) else if (p != null) PropertiesPanel(ctrl, busy, subStyle)
+                    }
+                }
+            },
+        )
+    }
+    }
     } else {
     Column(
         Modifier
@@ -504,6 +585,8 @@ fun EditorScreen(
         topBar()
         val phoneShows: Any? = if (propsOpen && selecting) PROPS else ctrl.panel
         videoArea(Modifier.weight(1f), export, subStyle, phoneShows != null)
+        // The privacy notices: full width under the video, above the timeline (never in the video's own, maybe narrow, frame).
+        EditorAlertStrip(ctrl)
 
         // Video controls and timelines run left to right even in a Hebrew UI.
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { Transport(ctrl, busy, zoom) }
@@ -551,24 +634,28 @@ fun EditorScreen(
             audioOnly = audioOnly,
             onAudioOnly = onAudioOnly,
             noBlur = ctrl.model.blursOn == 0,
+            maskWarn = ctrl.maskWarned.size,
+            srtLeftOut = if (srtSaved) ctrl.srtLeftOut else 0,
         )
     }
 }
 
 
 /**
- * The video with its overlays and the messages over it. Moved, not rebuilt, when the layout
+ * The video with its overlays and the messages over it: the messages and the progress of background work at its foot (the privacy
+ * notices are in the alert strip under it). Moved, not rebuilt, when the layout
  * changes (a phone turned on its side): the player and its surface keep going.
  */
 @Composable
-private fun EditorVideoArea(ctrl: EditorController, export: ExportOptions, subStyle: SubtitleStyle, modifier: Modifier, messages: Boolean) {
-    // The platform chooser's pill gives way with a panel open in the timeline's place (the video is small then; [messages] says a
+private fun EditorVideoArea(ctrl: EditorController, export: ExportOptions, subStyle: SubtitleStyle, modifier: Modifier, panelOpen: Boolean) {
+    // The platform chooser's pill gives way with a panel open in the timeline's place (the video is small then; [panelOpen] says a
     // phone has one open) and on a screen this short (a phone on its side): the zone itself stays on, for the platform chosen last.
-    val chooser = !messages && LocalConfiguration.current.screenHeightDp >= 480
+    val chooser = !panelOpen && LocalConfiguration.current.screenHeightDp >= 480
     Box(modifier.fillMaxWidth().background(Color.Black), contentAlignment = Alignment.Center) {
         VideoWithOverlay(ctrl, export.subs, subStyle, export.aspect, export.watermark, chooser = chooser)
-        // With a panel in the timeline's place (a phone), the messages go at the video's foot.
-        if (messages) EditorMessages(ctrl, Modifier.align(Alignment.BottomCenter))
+        // Never over the timeline: the messages and progress pills at the foot. With the tool sheet they are the alert strip's cards instead
+        // (one place, no copy on the video).
+        if (!LocalSheetEditor.current) EditorMessages(ctrl, Modifier.align(Alignment.BottomCenter).testTag(Tags.EDITOR_MESSAGES))
     }
 }
 
@@ -673,7 +760,7 @@ private fun VideoWithOverlay(
             if (SystemClock.uptimeMillis() - sync.lastFrameReportMs > 300) ctrl.onFrameShown(at)
         }
     }
-    Box(Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = true)) {
+    BoxWithConstraints(Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = true)) {
         AndroidView(
             factory = { ctx ->
                 (LayoutInflater.from(ctx).inflate(R.layout.editor_player, null) as PlayerView).also { it.player = player }
@@ -1232,22 +1319,29 @@ private fun Timeline(
     fillHeight: Dp? = null,
     /** Room at the bottom taken by something over it (the selected clip's bar). */
     bottomInset: Dp = 0.dp,
+    /** The phone sheet's densities: the full timeline, the compact one (ruler, filmstrip, the open tool's lane) or the mini one (filmstrip with marks). */
+    dens: TlDensity = TlDensity.FULL,
+    openLane: TlLane = TlLane.BLUR,
+    /** A tap on the timeline that selected nothing (the mini timeline: it moves the sheet to half). */
+    onTap: (() -> Unit)? = null,
 ) {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-    val stripPx = with(density) { STRIP.toPx() }
+    val mini = dens == TlDensity.MINI
+    val stripPx = with(density) { (if (mini) 40.dp else STRIP).toPx() }
 
     val pxPerSec = zoom.pxPerSec
     val rowScroll = remember { mutableFloatStateOf(0f) }
     val flingJob = remember { arrayOfNulls<Job>(1) }
 
-    val rulerH = with(density) { 16.dp.toPx() }
-    val stripTop = rulerH + with(density) { 2.dp.toPx() }
+    val rulerH = with(density) { (if (mini) 0.dp else 16.dp).toPx() }
+    val stripTop = if (mini) with(density) { 4.dp.toPx() } else rulerH + with(density) { 2.dp.toPx() }
     @Suppress("UNUSED_VARIABLE") val vers = ctrl.version
-    val hasSubs = ctrl.model.cues.isNotEmpty()
+    // Which lanes there are: all of them in the full timeline, the open tool's in the compact one, none in the mini one.
+    val hasSubs = ctrl.model.cues.isNotEmpty() && (dens == TlDensity.FULL || (dens == TlDensity.COMPACT && (openLane == TlLane.SUBS || openLane == TlLane.SOUND)))
     val subsTop = if (hasSubs) stripTop + stripPx + with(density) { 6.dp.toPx() } else -1f
     val subsH = with(density) { 22.dp.toPx() }
-    val hasSfx = ctrl.model.sfx.isNotEmpty()
+    val hasSfx = ctrl.model.sfx.isNotEmpty() && (dens == TlDensity.FULL || (dens == TlDensity.COMPACT && (openLane == TlLane.SFX || openLane == TlLane.SOUND)))
     val sfxH = with(density) { 18.dp.toPx() }
     val sfxTop = if (hasSfx) (if (hasSubs) subsTop + subsH else stripTop + stripPx) + with(density) { 5.dp.toPx() } else -1f
     val rowsTop = (if (hasSfx) sfxTop + sfxH else if (hasSubs) subsTop + subsH else stripTop + stripPx) + with(density) { 8.dp.toPx() }
@@ -1259,10 +1353,16 @@ private fun Timeline(
     val inset = with(density) { bottomInset.toPx() }
     // Four rows of blurs, or as many as fit the room it's given (a tablet with the panel closed).
     val room = fillHeight?.let { with(density) { it.toPx() } }
-    val visibleRows = if (room == null) 4 else max(4, ((room - rowsTop - with(density) { 60.dp.toPx() }) / rowPitch).toInt())
-    val heightDp = with(density) { (rowsTop + visibleRows * rowPitch).toDp() } + 4.dp
+    val showRows = dens == TlDensity.FULL || (dens == TlDensity.COMPACT && openLane == TlLane.BLUR)
+    val visibleRows = if (dens != TlDensity.FULL) (if (showRows) 1 else 0) else if (room == null) 4 else max(4, ((room - rowsTop - with(density) { 60.dp.toPx() }) / rowPitch).toInt())
+    val heightDp = when (dens) {
+        TlDensity.FULL -> with(density) { (rowsTop + visibleRows * rowPitch).toDp() } + 4.dp
+        TlDensity.COMPACT -> SheetSpec.TL_COMPACT.dp
+        TlDensity.MINI -> SheetSpec.TL_MINI.dp
+    }
 
-    val rows = remember(ctrl.version) { packRows(ctrl.model.tracks) }
+    val allRows = remember(ctrl.version) { packRows(ctrl.model.tracks) }
+    val rows = if (showRows) allRows else emptyList()
     // Rows under the selected clip's bar can be scrolled up past it.
     val maxScroll = max(0f, rows.size * rowPitch - max(rowPitch, visibleRows * rowPitch - inset))
     if (rowScroll.floatValue > maxScroll) rowScroll.floatValue = maxScroll
@@ -1315,8 +1415,8 @@ private fun Timeline(
             .height(heightDp)
             // Nothing drawn past the timeline's edges (the rows run on beyond the screen).
             .clipToBounds()
-            .pointerInput(ctrl, rows, busy, maxScroll, hasSubs, hasSfx) {
-                if (!busy) timelineGestures(ctrl, geo, pxPerSec, rowScroll, maxScroll, scope, flingJob)
+            .pointerInput(ctrl, rows, busy, maxScroll, hasSubs, hasSfx, mini) {
+                if (!busy) timelineGestures(ctrl, geo, pxPerSec, rowScroll, maxScroll, scope, flingJob, if (mini) onTap else null)
             },
     ) {
         widthPx.floatValue = size.width
@@ -1333,7 +1433,7 @@ private fun Timeline(
         val steps = floatArrayOf(0.5f, 1f, 2f, 5f, 10f, 30f, 60f)
         val major = steps.firstOrNull { it * g.pxPerSec >= 64.dp.toPx() } ?: 120f
         var s = max(0f, floor(g.usAt(0f) / 1e6f / major) * major)
-        while (s * 1e6f <= durUs && g.x((s * 1e6f).toLong()) <= size.width + 40f) {
+        while (!mini && s * 1e6f <= durUs && g.x((s * 1e6f).toLong()) <= size.width + 40f) {
             val x = g.x((s * 1e6f).toLong())
             drawLine(colors.outline, Offset(x, rulerH - 5.dp.toPx()), Offset(x, rulerH), 1.dp.toPx())
             val half = g.x(((s + major / 2) * 1e6f).toLong())
@@ -1358,6 +1458,30 @@ private fun Timeline(
                     )
                 }
                 k++
+            }
+        }
+
+        // The mini timeline: thin marks over the bottom of the filmstrip (blurs, subtitles, sounds).
+        if (mini) {
+            val mark = 3.dp.toPx()
+            val y0 = stripTop + stripPx - mark - 1.dp.toPx()
+            for (t in ctrl.model.tracks) {
+                val x0 = g.clipX0(t)
+                val x1 = max(g.clipX1(t), x0 + 2.dp.toPx())
+                if (x1 < 0 || x0 > size.width) continue
+                drawRect((if (t.manual) ManualClip else BlurClip).copy(alpha = if (t.off) 0.3f else 1f), Offset(x0, y0), Size(x1 - x0, mark))
+            }
+            for (c in ctrl.model.cues) {
+                val x0 = g.cueX0(c)
+                val x1 = max(g.cueX1(c), x0 + 2.dp.toPx())
+                if (x1 < 0 || x0 > size.width) continue
+                drawRect(SubsClip, Offset(x0, y0 - mark - 1.dp.toPx()), Size(x1 - x0, mark))
+            }
+            for (c in ctrl.model.sfx) {
+                val x0 = g.sfxX0(c)
+                val x1 = max(g.sfxX1(c), x0 + 2.dp.toPx())
+                if (x1 < 0 || x0 > size.width) continue
+                drawRect(SfxClipColor, Offset(x0, y0 - 2 * (mark + 1.dp.toPx())), Size(x1 - x0, mark))
             }
         }
 
@@ -1461,7 +1585,7 @@ private fun Timeline(
                     }
                 }
             }
-            if (rows.isEmpty() && !ctrl.session.subtitlesOnly) {
+            if (rows.isEmpty() && showRows && !ctrl.session.subtitlesOnly) {
                 textPaint.color = colors.onSurfaceVariant.toArgb()
                 textPaint.textSize = 12.dp.toPx()
                 val msg = t("אין טשטושים")
@@ -1542,6 +1666,8 @@ private suspend fun PointerInputScope.timelineGestures(
     maxScroll: Float,
     scope: CoroutineScope,
     flingJob: Array<Job?>,
+    /** The mini timeline's tap: it opens the sheet (it selects nothing there). */
+    onTap: (() -> Unit)? = null,
 ) {
     val minZoom = 8.dp.toPx()
     val maxZoom = 900.dp.toPx()
@@ -1612,7 +1738,7 @@ private suspend fun PointerInputScope.timelineGestures(
             if (mode != 0) ev.changes.forEach { if (it.positionChanged()) it.consume() }
         }
         when (mode) {
-            0 -> {
+            0 -> if (onTap != null) onTap() else {
                 val sfxHit = g0.sfxAt(down.position)
                 val cue = if (sfxHit == null) g0.cueAt(down.position) else null
                 val hit = if (cue == null && sfxHit == null) g0.clipAt(down.position) else null
@@ -1857,6 +1983,8 @@ private val SafeChooserHeight: Dp = 34.dp
 private val SafeChooserMaxWidth: Dp = 122.dp
 /** The room the mirror switch takes beside the pill: its 32 dp and the gap, plus a little air at the video's edge. */
 private val SafeMirrorSlot: Dp = 44.dp
+/** The mirror switch's height (when it stacks under the pill). */
+private val SafeMirrorHeight: Dp = 32.dp
 
 /** The chooser's visible segments and the gap between them. */
 private val SegmentHeight: Dp = 30.dp

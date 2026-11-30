@@ -25,6 +25,23 @@ export function setLang(l: Lang) {
 const EN: Record<string, string> = {
   // Offline: a job that needs a model that isn't in the browser.
   'צריך מודל שלא הורד. התחברו לאינטרנט או הורידו אותו קודם בהגדרות › מודלים.': 'This needs a model that isn\'t downloaded. Connect to the internet or download it in Settings → Models first.',
+  // The phone editor's tool sheet and its alert strip.
+  'מילה מצופצפת אחת אבדה': 'One bleeped word was lost',
+  '%d מילים מצופצפות אבדו': '%d bleeped words were lost',
+  'מילה מצופצפת עלולה להיראות בכתוביות': 'A bleeped word may show in the subtitles',
+  'שינוי הקול נכשל: אי אפשר לייצא': 'Voice change failed: export is blocked',
+  'עיבוד הסאונד נכשל': 'Sound processing failed',
+  'הרקע של האנשים לא מוכן: אי אפשר לייצא': "The people background isn't ready: export is blocked",
+  'עורך חדש בטלפון': 'New phone editor',
+  'לוח כלים שמשנה את גודלו, ועל המסך תמיד הסרטון וציר הזמן. כבו כדי לחזור לעורך הקודם. נכנס לתוקף כשפותחים סרטון.': 'A tool panel that changes size, with the video and the timeline always on screen. Turn it off to go back to the previous editor. Takes effect when a video is opened.',
+  'זיהוי מהיר: בקהל כדאי לבדוק': 'Fast detection: check crowds',
+  'סלפי: פנים רחוקות עלולות לא להיטשטש': 'Selfie: far faces may stay sharp',
+  'הגדל': 'Bigger',
+  'הקטן': 'Smaller',
+  'גודל לוח הכלים': 'Tool panel size',
+  'מכווץ': 'Collapsed',
+  'חצי': 'Half',
+  'מלא': 'Full',
   // The analysis stats panel.
   'זיהוי': 'Detect',
   'המתנה': 'Wait',
@@ -182,6 +199,9 @@ const EN: Record<string, string> = {
   'מזהה דיבור…': 'Recognizing speech…',
   'שמור כתוביות (SRT)': 'Save subtitles (SRT)',
   'לשמור SRT בלי הסתרה?': 'Save the SRT without hiding?',
+  'לשמור SRT שאולי חושף מילה מצופצפת?': 'Save an SRT that may show a bleeped word?',
+  'בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות גם בקובץ ה-SRT. בדוק אותה לפני ששומרים. אל תפרסם את הקובץ.': 'In 1 subtitle a word that may be the bleeped word is shown, so it may be visible in the SRT file too. Check it before saving. Do not publish the file.',
+  'ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות גם בקובץ ה-SRT. בדוק אותן לפני ששומרים. אל תפרסם את הקובץ.': 'In %d subtitles a word that may be the bleeped word is shown, so it may be visible in the SRT file too. Check them before saving. Do not publish the file.',
   'שמור כתוביות (SRT, בלי הסתרה)': 'Save subtitles (SRT, not hidden)',
   'ההסתרה כבויה: הקובץ יכלול את המילים המצופצפות כפי שהן': 'Hiding is off: the file will show the bleeped words as they are',
   'שמור גם קובץ כתוביות SRT': 'Also save an SRT subtitles file',

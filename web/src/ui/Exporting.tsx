@@ -86,6 +86,8 @@ export function Exporting({ job, onBack, onNew, onEdit }: { job: ExportJob; onBa
   }, [job])
   useEffect(() => () => { if (srt) URL.revokeObjectURL(srt) }, [srt])
   const [srtAsk, setSrtAsk] = useState(false)
+  /** Subtitles that may show a bleeped word when the video was exported (its export asked, and the file asks too). */
+  const maskWarnedN = job.showsBleeps ? 0 : job.maskWarned ?? 0
   const canShare = !!file && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })
 
   if (error) {
@@ -153,14 +155,14 @@ export function Exporting({ job, onBack, onNew, onEdit }: { job: ExportJob; onBa
           <button class="btn tonal" onClick={() => navigator.share({ files: [file!], title: name }).catch(() => {})}><ShareIcon /> {t('שתף')}</button>
         )}
       </div>
-      {srt && !job.showsBleeps && <a class="btn tonal srt-link" href={srt} download={base + '.srt'} style="text-decoration:none"><SubtitlesIcon /> {t('שמור כתוביות (SRT)')}</a>}
-      {/* Hiding the bleeped words is off: the file would show them, so it asks first (as the subtitles panel). */}
-      {srt && job.showsBleeps && (
+      {srt && !job.showsBleeps && !maskWarnedN && <a class="btn tonal srt-link" href={srt} download={base + '.srt'} style="text-decoration:none"><SubtitlesIcon /> {t('שמור כתוביות (SRT)')}</a>}
+      {/* Hiding the bleeped words is off, or a subtitle may show one: the file would show it, so it asks first (as the subtitles panel). */}
+      {srt && (job.showsBleeps || maskWarnedN > 0) && (
         <>
-          <button class="btn tonal srt-link srt-shows" onClick={() => setSrtAsk(true)} title={t('ההסתרה כבויה: הקובץ יכלול את המילים המצופצפות כפי שהן')}><SubtitlesIcon /> {t('שמור כתוביות (SRT, בלי הסתרה)')}</button>
+          <button class="btn tonal srt-link srt-shows" onClick={() => setSrtAsk(true)} title={job.showsBleeps ? t('ההסתרה כבויה: הקובץ יכלול את המילים המצופצפות כפי שהן') : t('הקובץ כמו בייצוא: המילים המצופצפות מוסתרות')}><SubtitlesIcon /> {job.showsBleeps ? t('שמור כתוביות (SRT, בלי הסתרה)') : t('שמור כתוביות (SRT)')}</button>
           {srtAsk && (
-            <div class="confirm srt-ask" role="alertdialog" aria-label={t('לשמור SRT בלי הסתרה?')}>
-              <span class="small">{t('קובץ ה-SRT יכלול את המילים המצופצפות כפי שהן. אל תפרסם אותו.')}</span>
+            <div class="confirm srt-ask" role="alertdialog" aria-label={job.showsBleeps ? t('לשמור SRT בלי הסתרה?') : t('לשמור SRT שאולי חושף מילה מצופצפת?')}>
+              <span class="small">{job.showsBleeps ? t('קובץ ה-SRT יכלול את המילים המצופצפות כפי שהן. אל תפרסם אותו.') : maskWarnedN === 1 ? t('בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות גם בקובץ ה-SRT. בדוק אותה לפני ששומרים. אל תפרסם את הקובץ.') : t('ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות גם בקובץ ה-SRT. בדוק אותן לפני ששומרים. אל תפרסם את הקובץ.', maskWarnedN)}</span>
               <div class="row">
                 <a class="btn small-btn danger-btn srt-ask-yes" href={srt} download={base + '.srt'} style="text-decoration:none" onClick={() => setSrtAsk(false)}>{t('שמור')}</a>
                 <button class="btn ghost small-btn srt-ask-no" onClick={() => setSrtAsk(false)}>{t('ביטול')}</button>

@@ -85,10 +85,10 @@ private fun SfxTab(ctrl: EditorController) {
     var category by rememberSaveable { mutableStateOf(SfxCategory.TRANSITIONS) }
     val sounds = if (category == SfxCategory.MINE) mine else SfxLibrary.builtins.filter { it.category == category }
     Column(Modifier.fillMaxWidth().then(panelBody(less = MinTouch))) {
-        Row(
+        // The categories wrap (no sideways scroller inside the sheet's page).
+        FlowRow(
             Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {

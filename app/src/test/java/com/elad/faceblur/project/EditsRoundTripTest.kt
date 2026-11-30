@@ -5,6 +5,7 @@ import com.elad.faceblur.edit.Cue
 import com.elad.faceblur.edit.EditState
 import com.elad.faceblur.edit.EditTrack
 import com.elad.faceblur.edit.TimedWord
+import com.elad.faceblur.subs.SpokenWord
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.TreeMap
@@ -155,6 +156,54 @@ class EditsRoundTripTest {
         assertEquals(2, back.cues.size)
         assertEquals(1, back.bleeps.size)
         assertEquals(listOf(900L, 1400L, 1750L), back.cues[0].words!!.map { it.rawStartMs })
+    }
+
+    /** Two subtitles over three recognized words, the second one's own list left unset (an imported one). */
+    private fun wordsState(): EditState {
+        val ws = listOf(
+            SpokenWord("a", TimedWord(0, 400)),
+            SpokenWord("SECRET", TimedWord(1000, 1300, 900, 1250, 950, 1300, 700, 1400, true)),
+            SpokenWord("c", TimedWord(2000, 2400)),
+        )
+        val c1 = Cue(1, 0, 2500, "a SECRET c", "", 1, "he").also { it.wi = listOf(0, 1, 2) }
+        val c2 = Cue(2, 3000, 3500, "d", "")
+        return EditState(listOf(track(1, false)), listOf(c1, c2), listOf(longArrayOf(700, 1400)), 10, 5, emptyList(), emptyList(), ws)
+    }
+
+    @Test
+    fun theRecordingsWordsAndEachSubtitlesPlacesAreSavedAndReadBack() {
+        val f = File(tmp.root, "edits.bin")
+        ProjectStore.writeEdits(f, wordsState())
+        val back = ProjectStore.readEdits(f)
+        assertEquals(listOf("a", "SECRET", "c"), back.words!!.map { it.text })
+        val t = back.words!![1].t
+        assertEquals(listOf(1000L, 1300L, 900L, 1250L, 950L, 1300L, 700L, 1400L), listOf(t.startMs, t.endMs, t.rawStartMs, t.rawEndMs, t.fwdStartMs, t.fwdEndMs, t.dtwStartMs, t.dtwEndMs))
+        assertTrue(t.dtwTrusted)
+        assertEquals(listOf(0, 1, 2), back.cues[0].wi)
+        assertEquals(null, back.cues[1].wi)
+    }
+
+    @Test
+    fun aFileWithoutTheWordsSectionReadsWithNone() {
+        val f = File(tmp.root, "edits.bin")
+        ProjectStore.writeEdits(f, state(false))
+        val back = ProjectStore.readEdits(f)
+        assertEquals(null, back.words)
+        assertEquals(null, back.cues[0].wi)
+    }
+
+    @Test
+    fun aWordsSectionThatEndsEarlyReadsWithNoneAndTheProjectStillLoads() {
+        val f = File(tmp.root, "edits.bin")
+        ProjectStore.writeEdits(f, wordsState())
+        val raw = GZIPInputStream(f.inputStream()).use { it.readBytes() }
+        val out = ByteArrayOutputStream()
+        GZIPOutputStream(out).use { it.write(raw.copyOf(raw.size - 12)) }
+        f.writeBytes(out.toByteArray())
+        val back = ProjectStore.readEdits(f)
+        assertEquals(2, back.cues.size)
+        assertEquals(null, back.words)
+        assertEquals(null, back.cues[0].wi)
     }
 
     private companion object {

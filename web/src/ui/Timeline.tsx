@@ -38,6 +38,8 @@ type Props = {
   speakerColor?: (speaker: number) => string
   onScrub: (t: number) => void
   onScrubStart: () => void
+  /** A press that did not move (the mini timeline's tap moves the tool sheet). */
+  onTap?: () => void
   selectedTrack: number | null
   onSelectTrack: (id: number) => void
   /** Dragging a blur's end: one undo step per drag. */
@@ -58,6 +60,7 @@ const MAX_PPS = 600
 export const FRAME = 1 / 30
 
 export function Timeline(p: Props) {
+  const tap = useRef<{ x: number; y: number; at: number } | null>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const [viewW, setViewW] = useState(600)
   const [pps, setPps] = useState(0)
@@ -189,7 +192,7 @@ export function Timeline(p: Props) {
   const x = (sec: number) => pad + sec * pps
 
   return (
-    <div class="tl" dir="ltr">
+    <div class="tl" dir="ltr" onPointerDown={(e) => { tap.current = { x: e.clientX, y: e.clientY, at: e.timeStamp } }} onPointerUp={(e) => { const d = tap.current; tap.current = null; if (d && p.onTap && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6 && e.timeStamp - d.at < 400) p.onTap() }}>
       <div
         class="tl-scroll"
         ref={scroller}

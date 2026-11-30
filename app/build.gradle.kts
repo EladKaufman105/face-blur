@@ -93,6 +93,18 @@ android {
         getByName("main") { assets.srcDir("../shared/assets") }
     }
 
+    testOptions {
+        unitTests {
+            // The tool sheet demo's screenshots (src/test .../EditorSheetShotsTest.kt): Robolectric draws the composables on the JVM, Roborazzi saves the
+            // PNGs to app/build/sheet-shots (CI uploads them). Nothing here changes the app.
+            isIncludeAndroidResources = true
+            all {
+                it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+                it.systemProperty("roborazzi.test.record", "true")
+            }
+        }
+    }
+
     lint {
         checkReleaseBuilds = false
         abortOnError = false
@@ -155,6 +167,13 @@ dependencies {
     // Unit tests (JVM): the real org.json, since the Android stubs return nothing.
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+    // Screenshots on the JVM (the tool sheet demo): Robolectric + Roborazzi + Compose's test rule.
+    testImplementation(platform("androidx.compose:compose-bom:2025.05.00"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("androidx.test.ext:junit:1.2.1")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.43.0")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.43.0")
 
     androidTestImplementation(platform("androidx.compose:compose-bom:2025.05.00"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
@@ -163,4 +182,9 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("junit:junit:4.13.2")
+}
+
+// The fuzz of the subtitle masking runs longer in the weekly and manual full builds (ALIGN_FUZZ_RUNS): a cached result of a short run must not stand in for it.
+tasks.withType<Test>().configureEach {
+    inputs.property("alignFuzzRuns", providers.environmentVariable("ALIGN_FUZZ_RUNS").orElse(""))
 }

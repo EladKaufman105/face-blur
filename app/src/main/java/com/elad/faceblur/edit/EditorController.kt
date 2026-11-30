@@ -1367,7 +1367,7 @@ class EditorController(
 
     /** Bleeps spoken word [i] of subtitle [id] or puts it back. */
     fun toggleBleep(id: Int, i: Int) {
-        val was = model.cue(id)?.let { i in model.bleepedWords(it) } == true
+        val was = model.cue(id)?.let { i in model.soundBleepedWords(it) } == true
         val on = model.toggleBleep(id, i)
         sync()
         // Tapped off, but a neighbour's bleep covers the word: it stays bleeped.
@@ -1389,14 +1389,39 @@ class EditorController(
         list.minOfOrNull { it.startMs }?.let { first -> seek(frameAt(cueRelUs(first + 10))) }
     }
 
+    /**
+     * Subtitles that may show a bleeped word (their text was edited, or recognized again, so that it is in none of their words; see
+     * [EditModel.maskWarned]), while hiding bleeped words is on. Read in a composition (it follows [version]).
+     */
+    val maskWarned: List<Cue> get() {
+        @Suppress("UNUSED_VARIABLE") val v = version
+        return if (audio.maskWords) model.maskWarned() else emptyList()
+    }
+
+    /** Selects the first subtitle that may show a bleeped word and goes to it. */
+    fun goToMaskWarned() {
+        val c = maskWarned.minByOrNull { it.startMs } ?: return
+        selectCue(c.id)
+        seek(frameAt(cueRelUs(c.startMs + 10)))
+    }
+
     /** Words bleeped in all subtitles. */
-    val bleepedCount get() = model.cues.sumOf { model.bleepedWords(it).size }
+    val bleepedCount get() = model.cues.sumOf { model.soundBleepedWords(it).size }
+
+    /** Words hidden in the subtitles (by time, or by the text of a bleeped word). */
+    val hiddenCount get() = model.cues.sumOf { model.bleepedWords(it).size }
 
     /** The .srt files the export would save now (the same text, hidden words and times), one per language. */
     fun srtFiles(): List<com.elad.faceblur.subs.Srt.SrtFile> = com.elad.faceblur.subs.Srt.files(model.srtCues(audio.maskWords))
 
+    /** How many subtitles the automatic .srt files (saved by the export) leave out because they may show a bleeped word. */
+    val srtLeftOut: Int get() {
+        @Suppress("UNUSED_VARIABLE") val v = version
+        return model.automaticSrtLeftOut()
+    }
+
     /** Bleeped words would be in the .srt files as they are: hiding them in the subtitles is switched off. */
-    val srtShowsBleeps get() = !audio.maskWords && bleepedCount > 0
+    val srtShowsBleeps get() = !audio.maskWords && hiddenCount > 0
 
     /** What the .srt files saved now are named by: the video's name. */
     val srtBaseName get() = session.info.name
@@ -1528,8 +1553,9 @@ class EditorController(
     fun changeSplit(rule: SplitRule) {
         split = rule
         if (model.cues.isEmpty()) return
-        model.regroup(rule)
+        val kept = model.regroup(rule)
         sync()
+        if (kept > 0) notice = if (kept == 1) t("משפט אחד לא פוצל כדי שמילה מצופצפת תישאר מוסתרת") else t("%d משפטים לא פוצלו כדי שמילה מצופצפת תישאר מוסתרת").format(kept)
     }
 
     /** Picks what subtitles are translated into (null: English, or Hebrew for English speech). */
@@ -1572,7 +1598,7 @@ class EditorController(
         val id = selectedCueId ?: return
         val r = model.splitCueAtTime(id, nowMs)
         if (r < 0) {
-            notice = t("אפשר לפצל רק כתובית עם יותר ממילה אחת")
+            notice = t("אי אפשר לפצל כאן: הכתובית קצרה מדי, יש בה מילה אחת, או שמילה מוסתרת לא תישאר מוסתרת")
             return
         }
         sync()
@@ -1581,12 +1607,12 @@ class EditorController(
 
     /** Splits so spoken word [k] starts a new subtitle. */
     fun splitCueAtWord(id: Int, k: Int) {
-        if (model.splitCueAtWord(id, k) >= 0) sync()
+        if (model.splitCueAtWord(id, k) >= 0) sync() else notice = t("אי אפשר לפצל כאן: הכתובית קצרה מדי, יש בה מילה אחת, או שמילה מוסתרת לא תישאר מוסתרת")
     }
 
     /** Splits at the cursor in the spoken text (-1: in the middle). */
     fun splitCueAtCaret(id: Int, offset: Int) {
-        if (model.splitCueAtChar(id, offset) >= 0) sync() else notice = t("אפשר לפצל רק כתובית עם יותר ממילה אחת")
+        if (model.splitCueAtChar(id, offset) >= 0) sync() else notice = t("אי אפשר לפצל כאן: הכתובית קצרה מדי, יש בה מילה אחת, או שמילה מוסתרת לא תישאר מוסתרת")
     }
 
     /** Find and replace in every subtitle; returns how many were replaced. */

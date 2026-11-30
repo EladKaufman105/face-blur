@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { storageKey } from '../lib/channel'
 import { lastLogo, readLogo, saveLogo } from '../lib/logostore'
 import { t, duration } from '../i18n'
@@ -425,7 +425,7 @@ export function SubtitlesTab({ srtCues, onLost, onAttention, onBusy, hidden, par
   const caret = useRef(new Map<number, number>())
   const sorted = [...cues].sort((a, b) => a.start - b.start)
   // Bleeped words that no subtitle has any more (its subtitle was deleted): they stay bleeped in the sound until removed.
-  const orphans = [...bleeped].filter((k) => !cues.some((c) => cueWi(c).includes(k)))
+  const orphans = useMemo(() => orphansOf(cues, bleeped), [cues, bleeped])
   const speakers = cues.reduce((m, c) => Math.max(m, c.speaker ?? 0), 0)
   const replaceAll = () => {
     let n = 0
@@ -537,7 +537,7 @@ export function SubtitlesTab({ srtCues, onLost, onAttention, onBusy, hidden, par
   const set = (patch: Partial<SubStyle>) => onStyle({ ...styleNow.current, ...patch })
   const edit = (id: number, patch: Partial<Cue>) => onCues(cues.map((c) => (c.id === id ? { ...c, ...patch } : c)))
   // The file has every word as typed: with bleeped words it asks first.
-  const [srtAsk, setSrtAsk] = useState<false | 'edit' | 'shown'>(false)
+  const [srtAsk, setSrtAsk] = useState<false | 'edit' | 'shown' | 'mask'>(false)
   const saveSrt = (list: Cue[]) => {
     setSrtAsk(false)
     const a = document.createElement('a')
@@ -549,7 +549,9 @@ export function SubtitlesTab({ srtCues, onLost, onAttention, onBusy, hidden, par
   /** The main action: the file as the export has it, the bleeped words hidden. */
   /** Hiding the bleeped words is off: the file shows them, so it asks first (as the app's srtShowsBleeps). */
   const srtShowsBleeps = style.maskBleeped === false && bleeped.size > 0
-  const srtMasked = () => (srtShowsBleeps ? setSrtAsk('shown') : saveSrt(srtCues()))
+  /** Subtitles that may show a bleeped word (edited so that it is in none of their words): the file asks first, as the export sheet does. */
+  const maskWarnedN = style.maskBleeped !== false ? cues.filter((c) => maskWarning(c, words, bleeped, orphans)).length : 0
+  const srtMasked = () => (maskWarnedN > 0 ? setSrtAsk('mask') : srtShowsBleeps ? setSrtAsk('shown') : saveSrt(srtCues()))
   /** For editing: every word as typed (asks first when words are bleeped). */
   const srt = () => saveSrt(cues)
   const busy = run !== null && run.stage !== 'error'
@@ -609,10 +611,10 @@ export function SubtitlesTab({ srtCues, onLost, onAttention, onBusy, hidden, par
         {bleeped.size > 0 && !srtShowsBleeps && <button class="btn ghost small-btn srt-download" onClick={() => setSrtAsk('edit')} title={t('הקובץ כולל את כל המילים, בלי הסתרה: לעריכה')}>{t('הורד SRT')} <span class="small muted">{t('(בלי הסתרה, לעריכה)')}</span></button>}
       </div>
     {srtAsk && (
-      <div class="confirm srt-ask" role="alertdialog" aria-label={t('לשמור SRT בלי הסתרה?')}>
-        <span class="small">{t('קובץ ה-SRT יכלול את המילים המצופצפות כפי שהן. אל תפרסם אותו.')}</span>
+      <div class="confirm srt-ask" role="alertdialog" aria-label={srtAsk === 'mask' ? t('לשמור SRT שאולי חושף מילה מצופצפת?') : t('לשמור SRT בלי הסתרה?')}>
+        <span class="small">{srtAsk === 'mask' ? (maskWarnedN === 1 ? t('בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות גם בקובץ ה-SRT. בדוק אותה לפני ששומרים. אל תפרסם את הקובץ.') : t('ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות גם בקובץ ה-SRT. בדוק אותן לפני ששומרים. אל תפרסם את הקובץ.', maskWarnedN)) : t('קובץ ה-SRT יכלול את המילים המצופצפות כפי שהן. אל תפרסם אותו.')}</span>
         <div class="row">
-          <button class="btn small-btn danger-btn srt-ask-yes" onClick={srtAsk === 'shown' ? () => saveSrt(srtCues()) : srt}>{t('שמור')}</button>
+          <button class="btn small-btn danger-btn srt-ask-yes" onClick={srtAsk === 'shown' || srtAsk === 'mask' ? () => saveSrt(srtCues()) : srt}>{t('שמור')}</button>
           <button class="btn ghost small-btn srt-ask-no" onClick={() => setSrtAsk(false)}>{t('ביטול')}</button>
         </div>
       </div>

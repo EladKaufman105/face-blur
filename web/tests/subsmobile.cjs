@@ -39,10 +39,11 @@ const SRT = `1\n00:00:00,500 --> 00:00:02,500\nשלום לכולם ברוכים 
     const first = await p.evaluate(() => {
       const r = document.querySelector('.subs-create').getBoundingClientRect()
       const e = document.querySelector('.tabs').getBoundingClientRect()
-      return { top: r.top, bottom: r.bottom, h: r.height, barTop: e.top, vh: innerHeight, sideways: document.documentElement.scrollWidth > innerWidth }
+      return { top: r.top, bottom: r.bottom, h: r.height, barTop: e.top, vh: innerHeight, tsheet: !!document.querySelector('.editor.tsheet'), sideways: document.documentElement.scrollWidth > innerWidth }
     })
     console.log('first screen:', JSON.stringify(first))
-    if (first.top < 0 || first.bottom > first.barTop || first.h < 44) fail('"create subtitles" is not whole on the first screen: ' + JSON.stringify(first))
+    // With the tool sheet the action is a page of the sheet, under the groups: whole on the screen is what counts.
+    if (first.top < 0 || first.bottom > (first.tsheet ? first.vh : first.barTop) || first.h < 44) fail('"create subtitles" is not whole on the first screen: ' + JSON.stringify(first))
     if (first.sideways) fail('the page scrolls sideways')
     await p.screenshot({ path: `${out}/1_start.png` })
 
@@ -126,7 +127,8 @@ const SRT = `1\n00:00:00,500 --> 00:00:02,500\nשלום לכולם ברוכים 
       const c = document.querySelector('.clip.open .cue-text').getBoundingClientRect()
       const body = document.querySelector('.panel-body').getBoundingClientRect()
       const e = document.querySelector('.tabs').getBoundingClientRect()
-      return { top: c.top, bottom: c.bottom, bodyTop: body.top, bodyBottom: body.bottom, barTop: e.top }
+      // (With the tool sheet the groups are above the body, not under it.)
+      return { top: c.top, bottom: c.bottom, bodyTop: body.top, bodyBottom: body.bottom, barTop: document.querySelector('.editor.tsheet') ? innerHeight : e.top }
     })
     if (room.bottom > room.barTop + 1 || room.bottom > room.bodyBottom + 1 || room.top < room.bodyTop - 1) fail('the edited subtitle is out of sight or under the bar of groups: ' + JSON.stringify(room))
     await p.screenshot({ path: `${out}/4_edit.png` })

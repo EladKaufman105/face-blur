@@ -230,10 +230,12 @@ private fun PositionGrid(selected: WatermarkPosition, onPick: (WatermarkPosition
 }
 
 /** The subtitle fonts in a row, each written in itself. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun FontRow(selected: SubFont, onPick: (SubFont) -> Unit) {
     val renderer = SubtitleRenderer.get(LocalContext.current)
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    // The fonts wrap (no sideways scroller inside the sheet's page).
+    androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (f in SubFont.entries) {
             val family = remember(f) { FontFamily(renderer.typeface(f)) }
             val sel = f == selected

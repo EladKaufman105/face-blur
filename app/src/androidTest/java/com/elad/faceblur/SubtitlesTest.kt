@@ -65,6 +65,10 @@ class SubtitlesTest {
     fun seedModels() = com.elad.faceblur.models.ModelSeed.install()
 
 
+    /** The tests that run the new phone editor turn its flag on (off in a non-beta build by default): back off for the others. */
+    @org.junit.After
+    fun sheetFlagOff() = com.elad.faceblur.ui.SheetFlag.set(InstrumentationRegistry.getInstrumentation().targetContext, false)
+
     @get:Rule
     val rule = createComposeRule()
 
@@ -72,6 +76,8 @@ class SubtitlesTest {
     fun transcribeEditAndBurn() {
         val inst = InstrumentationRegistry.getInstrumentation()
         val ctx = inst.targetContext
+        // The new phone editor: the subtitle panels are pages of the tool sheet.
+        com.elad.faceblur.ui.SheetFlag.set(ctx, true)
         val assets = inst.context.assets
         val outDir = File(ctx.getExternalFilesDir(null), "subs").apply { mkdirs() } // not cleared: other tests here write too
         val log = StringBuilder()
@@ -203,6 +209,7 @@ class SubtitlesTest {
         Thread.sleep(1000)
         shot(outDir, "4b_list_editor.png")
         // "Save SRT now" is in the list's header, with the files the export would save.
+        rule.onNodeWithTag("sheet.sheet").assertExists()
         rule.onNodeWithTag(Tags.SRT_SAVE).assertExists()
         if (rule.runOnIdle { ctrl.srtFiles() }.isEmpty()) fail("no srt to save now")
         rule.runOnIdle { ctrl.changeSplit(SplitRule(chars = 15)) }

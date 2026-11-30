@@ -266,7 +266,7 @@ private fun CueRow(ctrl: EditorController, c: Cue, current: Boolean, translated:
 @Composable
 fun BleepWords(ctrl: EditorController, c: Cue, rtl: Boolean, modifier: Modifier = Modifier) {
     val words = Subtitles.words(c.srcText)
-    val bleeped = ctrl.model.bleepedWords(c)
+    val bleeped = ctrl.model.soundBleepedWords(c)
     CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
         FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             words.forEachIndexed { i, w ->

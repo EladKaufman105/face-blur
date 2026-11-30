@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# The web app's tests. Usage: ci/web-tests.sh <unit|1-8|subs>.
+# The web app's tests. Usage: ci/web-tests.sh <unit|1-10|subs>.
 #   unit  the pure tests (no browser, no server, no media; a few seconds): run them first, so a failure shows fast.
-#   1-8   the Chromium tests, in shards that take about the same time each (seconds measured on CI, in brackets;
-#         [~n] estimated from a local run). They need the built web/dist served at http://localhost:4173
+#   1-10  the Chromium tests, in shards that take about the same time each. A shard's own header gives its job time in seconds (set-up
+#         included) as measured on CI run 46289665733, or as estimated after a rebalance; the number after each test is the test's own
+#         seconds (measured on CI, [~n] estimated from a local run). They need the built web/dist served at http://localhost:4173
 #         (vite preview) and the test-media clips in /tmp/samples.
 #   subs  the subtitles (Whisper and ivrit.ai's models, downloaded): its own job.
 # FULL=1 (the weekly and manual runs) adds the longer variants: picture.cjs on the people's whole video, and
@@ -12,6 +13,10 @@ set -euo pipefail
 cd "$(dirname "$0")/../web"
 # ?coi=0: the service worker doesn't isolate the page (no reload on the first visit): the same pages as before it was added. coi.cjs and the subs job test the isolated page.
 U="http://localhost:4173/?backend=wasm&coi=0"
+# The phone editor's tool sheet: off on this (the release) channel by default, so every test below runs the old phone editor unless it says
+# otherwise. U0 pins the old one (the tests of its geometry); U1 turns the tool sheet on (the flows that must work in both). sheet.cjs tests the sheet.
+U0="$U&sheet=0"
+U1="$U&sheet=1"
 S=/tmp/samples
 R=/tmp/web-results
 FULL="${FULL:-0}"
@@ -69,8 +74,14 @@ case "${1:?shard}" in
     node tests/watchdog.cjs   # 1
     # Cutting and masking share one alignment of tokens to words (seeded random cuts, bleeps and text edits).
     node tests/cutfuzz.cjs   # 1
+    # The alert strip's rule for what is not a privacy gate: it never takes any of a gate in view out of view (pure, no browser).
+    node tests/stripscroll.cjs   # 1
+    # Masking an edited subtitle: the shared vectors (shared/vectors/subs/align.json), which the app's AlignVectorsTest runs too (pure, no browser).
+    node tests/alignvec.cjs   # 1
+    # The keyboard's height (--kb) and which screens let it resize the layout viewport: a phone yes, a tablet no (its layout follows the viewport's height and orientation).
+    node tests/keyboard.cjs   # 1
     ;;
-  1) # about 190 s
+  1) # about 445 s (274 + offline.cjs ~170)
     # Face detection with YuNet: RetinaFace + YuNet at 960 px (in the detector workers, and as one detector with YuNet in its own worker) finds no fewer faces than the old web detector (RetinaFace alone, 640 px) on the same frames of the stress clip and the classroom.
     t detect.cjs "$U" $R/detect 1.5 $S/stress_cuts.mp4 $S/classroom.mp4   # 73
     # Templates (a built-in look applied, edited and restored, copied and deleted) and two videos
@@ -94,10 +105,12 @@ case "${1:?shard}" in
     t parityhome.cjs "$U" $S/walk.mp4 $R/parityhome   # ~12
     # Settings > Models, as the app's: the speech models in the browser (Cache Storage "transformers-cache", seeded with fake files of known sizes) among the packs, with their states and sizes, one deleted after a question, Delete all, Escape closing only the sheet; he and en, phone and desktop. No model downloads.
     t modelstore.cjs "$U" $R/modelstore   # ~6
+    # The web app offline, only when asked ("Keep the app for offline"): nothing is cached before; on mobile data the question with the size, Wait for Wi-Fi, Download now fills the core only; then the test's own server is stopped and the page reloads from the cache (still isolated), finds faces, a model in the browser needs no request, one that isn't says so; a deploy (a changed copy of the build): online the page is the new build, its fill copies unchanged files, a file that never arrives keeps it incomplete, offline the older complete cache serves the older build whole (its page's chunk too), then the older cache goes. Uses web/dist directly (not the server on 4173) and the isolated page.
+    t offline.cjs dist $S/walk.mp4 $S/speech_two.mp4 $R/offline   # ~170 (measured locally)
     ;;
-  2) # about 240 s (189 + fasthybrid.cjs ~50)
+  2) # about 340 s
     # The editor's panels on a phone (390 px), as the app's, part 1: each group one compact panel of a bounded height with its tools as chips, the video in view, nothing sideways, no empty "more options" (he and en, four phone sizes); no detection; jobs that outlive a group switch.
-    t panels.cjs "$U" $S/speech_two.mp4 $R/panels1 $S/classroom.mp4 1   # ~65
+    t panels.cjs "$U0" $S/speech_two.mp4 $R/panels1 $S/classroom.mp4 1   # ~65
     # Detection that ran lighter than the app's is never silent: the notice in the editor, on a phone, on the "no faces" screen (he and en), none after a full run; "blur and save straight" stopping at the check screen.
     t reduced.cjs "$U" $S/walk.mp4 $R/reduced   # 63
     # Fast detection, the hybrid, on the crowded classroom clip: YuNet's stream really runs (its counter is above 0) and the hybrid finds at least as many face tracks as the old Fast (the fused pass alone) on the same clip; a stream pinned under its target says reduced.
@@ -115,19 +128,21 @@ case "${1:?shard}" in
       t e2e.cjs "$U" $S/walk.mp4 $R/tablet tablet   # 34
     fi
     ;;
-  3) # about 198 s
+  3) # about 455 s (236 + the alert strip at its cap, ~70, + the new-alert screens ~60, the subtitle's bar ~50 and the pills in the strip ~40: estimated)
     # The editor's panels on a phone, part 2: many face tracks and a failed sound step on the smallest phone; the phone's states at four sizes and on short screens (he and en); a wide screen's "more options".
-    t panels.cjs "$U" $S/speech_two.mp4 $R/panels2 $S/classroom.mp4 2   # ~63
+    t panels.cjs "$U0" $S/speech_two.mp4 $R/panels2 $S/classroom.mp4 2   # ~63
     # A deep voice on a clip with speech.
     (export VOICE=1; t e2e.cjs "$U" $S/speech_two.mp4 $R/voice)   # 58
     # The editor as the app's, part two: effect cards that play (still with less motion), font cards each in its font, a group's tool chips on one row (360-412 px, he and en), the tablet layouts (upright under 840 px: one column; the rail of groups and the panel beside the video).
     t parity.cjs "$U" $S/speech_two.mp4 $R/parity ../app/src/main/assets/fonts/heebo.ttf   # 54
     # Subtitles on a phone (390 px): the one button on the first screen, the looks as drawn cards, one tap applies one, a subtitle edited where it is, 44 px targets. No model.
-    t subsmobile.cjs "$U" $S/speech_two.mp4 $R/subsmobile   # 10
+    t subsmobile.cjs "$U0" $S/speech_two.mp4 $R/subsmobile   # 10
     # Where it was filmed and on what phone don't go out with the export.
     t privacy.cjs "$U" $S/speech_two.mp4 $R/privacy   # 13
+    # The phone editor's tool sheet, the alert strip at its cap: three alerts (a failed voice change, the people background's block, the reduced-detection notice; privacy first) with the keyboard up at 26 and 40 px text, 360x560 (he, en) and 360x640: no row squashed, the strip scrolls as a whole, its first row whole at scroll 0.
+    t sheet.cjs "$U" $S/speech_two.mp4 $R/sheetcap cap   # ~220 (70 + 60 + 50 + 40: the cap screens, the alerts that come in at a scrolled strip, the selected subtitle's bar, the pills that move into the strip)
     ;;
-  4) # about 187 s (FULL=1: about 250 s)
+  4) # about 330 s (FULL=1: more; with modeldl.cjs ~10)
     # The picture: a green screen, a 9:16 frame, a steadied camera, the people's background (on 6 s of their video; FULL=1: all of it).
     t picture.cjs "$U" $S/green_screen.mp4 $S/classroom.mp4 $S/walk.mp4 $S/speech_two.mp4 $R/picture   # ~60
     # The ready screen: the video first, the blur's settings, "blur and save" without the editor.
@@ -140,8 +155,10 @@ case "${1:?shard}" in
     t softgpu.cjs "http://localhost:4173/?coi=0" $S/walk.mp4 $R/softgpu   # ~25
     # A subtitles job shows life at once (no model: a stub for the Hub): the model is asked for at the start, beside the sound's reading, and the sound's percent shows with the model's phase.
     t subsstart.cjs "$U" $S/speech_two.mp4 $R/subsstart strict   # 8
+    # Settings > Models downloads, as the app's: every pack (Hebrew subtitles, the Whisper sizes) with its state, Download through the pipeline a subtitles job opens (the Hub is a local route with small fake files) filling "transformers-cache" under Transformers.js's own keys, progress, On device, Cancel, mobile data asking first, Wi-Fi only, "Download all for offline" with the storage kept or not, no connection.
+    t modeldl.cjs "$U" $R/modeldl   # ~10
     ;;
-  5) # about 210 s
+  5) # about 320 s
     # A subtitle edited so a bleeped word may show: the alert, the mark on the timeline, the export asking first; a deleted subtitle's bleeps listed.
     t maskwarn.cjs "$U" $S/speech_two.mp4 $R/maskwarn   # 37
     # SRT is no switch in the export sheet: "Save subtitles (SRT)" in the subtitles panel writes the masked file; the unmasked one (for editing) asks first.
@@ -149,12 +166,14 @@ case "${1:?shard}" in
     # The landing page (/home/): it loads whole, its parts work, its links lead to the editor.
     t home.cjs "http://localhost:4173/" $R/home   # 32
     # The watermark's logo kept between visits and a template's logo shown; the template editor asking before it drops changes, and "Edit" for the chosen template (ready screen, batch); the safe zone's switch, chooser and mock (9:16 only, never in the export); the thin scrubber over a phone's panel; the low-confidence rule.
-    t parity2.cjs "$U" $S/speech_two.mp4 $S/stress_cuts.mp4 $R/parity2   # 30
+    t parity2.cjs "$U0" $S/speech_two.mp4 $S/stress_cuts.mp4 $R/parity2   # 30
     # Playback over cuts close together (one a frame apart, one to the end of the video): the clock keeps moving, no jumping again and again.
     t cutskip.cjs "$U" $S/speech_two.mp4 $R/cutskip   # 30
     # Face detection on the CPU path, the editor, the export: desktop and a phone.
     t e2e.cjs "$U" $S/walk.mp4 $R/desktop   # 28
     t e2e.cjs "$U" $S/walk.mp4 $R/phone phone   # 28
+    # The same flow with the tool sheet on (its Done is a panel close too).
+    t e2e.cjs "$U1" $S/walk.mp4 $R/phonesheet phone   # 28
     if [ "$FULL" = 1 ]; then
       # Editing on a phone.
       t edit.cjs "$U" $S/speech_two.mp4 $R/editp phone   # 18
@@ -164,7 +183,7 @@ case "${1:?shard}" in
     # copy, the report of an error nothing caught.
     t parity3.cjs "$U" $S/speech_two.mp4 $R/parity3   # 25
     ;;
-  6) # about 210 s
+  6) # about 513 s
     # The sound's cleanup, MP3 (from the editor and the home screen), a lower size and frame rate.
     t sound.cjs "$U" $S/speech_two.mp4 $S/speech_en.mp4 $S/classroom60.mp4 $R/sound   # 28
     # No faces found: wider detection offered, a blur by hand in the editor.
@@ -186,10 +205,11 @@ case "${1:?shard}" in
     # Subtitles on the timeline, as the app's: a tap selects, the bar's Start / End here, split, merge, delete and text, the edges dragged, all undone; bleeps follow their words. Desktop and a phone.
     t cues.cjs "$U" $S/speech_two.mp4 $R/cues   # 13
     t cues.cjs "$U" $S/speech_two.mp4 $R/cuesp phone   # 13
+    t cues.cjs "$U1" $S/speech_two.mp4 $R/cuespsheet phone   # 13
     # A template's translation (no model, a stubbed translator): the editor's switch and the video's four choices, the switch on the ready screen, translated in "save straight away" and in the editor it opens; a browser with none: a note, the subtitles kept.
     t tpltranslate.cjs "$U" $S/speech_two.mp4 $R/tpltranslate   # 22
     ;;
-  7) # about 220 s
+  7) # about 444 s (229 + the alert strip, part 2, ~170; it took 570 s as one part with the reduced-notice screens)
     # Which frames get a detection, measured in the browser: a clip re-timed to 20, 24, 25 (WebM), 30 and 31 fps at the full rate (15 a second or the app's cadence), no notice; a tune under the need measured short.
     t gate.cjs "$U" $S/walk.mp4 $R/gate   # ~70 (110 measured locally)
     # Fast detection and the sensitivity: the ready screen's modes, fast's warning and the slider; a fast run measured near 5 a second
@@ -201,14 +221,24 @@ case "${1:?shard}" in
     # clip; "blur and save straight" stopping at the check screen; the mode kept in a template (older versions read normal); a sensitivity
     # finding extra detections and no fewer faces (classroom).
     t selfie.cjs "$U" $S/headpose.mp4 $S/portrait_rot90.mp4 $S/classroom.mp4 $R/selfie   # ~60 (measured locally)
+    # The phone editor's tool sheet, the alert strip, part 2: the same at 360x560 (he and en).
+    t sheet.cjs "$U" $S/speech_two.mp4 $R/sheetalerts2 alerts2   # ~170
     ;;
-  8) # about 220 s
+  8) # about 410 s (255 + the alert strip, part 3, ~170)
     # Run detection again: the sheet, the question (Add / Replace, Remember my choice), Add and Replace each one undo step, no question once remembered, Settings > Remembered choices (Clear, Clear all, the empty state, in English), Stop leaving the blurs as they were, a Fast run's notice kept by Add.
     t rerun.cjs "$U" $S/walk.mp4 $R/rerun   # ~150
-    # Settings > Models downloads, as the app's: every pack (Hebrew subtitles, the Whisper sizes) with its state, Download through the pipeline a subtitles job opens (the Hub is a local route with small fake files) filling "transformers-cache" under Transformers.js's own keys, progress, On device, Cancel, mobile data asking first, Wi-Fi only, "Download all for offline" with the storage kept or not, no connection.
-    t modeldl.cjs "$U" $R/modeldl   # ~10
-    # The web app offline, only when asked ("Keep the app for offline"): nothing is cached before; on mobile data the question with the size, Wait for Wi-Fi, Download now fills the core only; then the test's own server is stopped and the page reloads from the cache (still isolated), finds faces, a model in the browser needs no request, one that isn't says so; a deploy (a changed copy of the build): online the page is the new build, its fill copies unchanged files, a file that never arrives keeps it incomplete, offline the older complete cache serves the older build whole (its page's chunk too), then the older cache goes. Uses web/dist directly (not the server on 4173) and the isolated page.
-    t offline.cjs dist $S/walk.mp4 $S/speech_two.mp4 $R/offline   # ~45
+    # Privacy pins on a phone (360x640, 390x844, 412x915; he and en): the export sheet's warning, gates and button in its footer and inside the screen, the editor's alert cards never pushing the video, panel or groups off it, the detection notices on the video and not over the timeline.
+    t pins.cjs "$U" $S/walk.mp4 $R/pins   # ~100
+    # The phone editor's tool sheet, the alert strip, part 3: the same at 360x560 with the reduced-detection notice (he and en).
+    t sheet.cjs "$U" $S/speech_two.mp4 $R/sheetalerts3 alerts3   # ~170
+    ;;
+  9) # about 320 s (sheet.cjs as a whole took 1072 s on CI: its parts are in shards 9, 10, 7, 8 and 3)
+    # The phone editor's tool sheet (the flag on), the snaps: the pinned stage and the three snaps at 390x844, 360x740, 360x640 and 412x915, in he and en; the box checks, the handle, a drag, the keyboard.
+    t sheet.cjs "$U" $S/speech_two.mp4 $R/sheet snaps   # ~215 (shard 9 took 317 s of job time)
+    ;;
+  10) # about 380 s (shard 10 took 564 s of job time with all five screens)
+    # The phone editor's tool sheet, the alert strip, part 1: a failed voice change (and the reduced-detection notice) at 390x844 and 360x640, in he and en: one line each, between the timeline and the sheet at every snap, a tap opens one, and with the keyboard up the strip, the video's minimum, the 56 px of the sheet and the focused field.
+    t sheet.cjs "$U" $S/speech_two.mp4 $R/sheetalerts alerts   # ~280
     ;;
   subs) # Whisper's model downloads from Hugging Face: its own job, only when subtitle code changes. The small one (whisper-base, 77 MB on the CPU) is forced: the phone path, and quick. The page is isolated here (threads), as on the site.
     t subs.cjs "http://localhost:4173/?backend=wasm&subsmodel=base" $S/speech_en.mp4 $R/subs   # 60
