@@ -269,6 +269,8 @@ internal class ContextAction(
  * its settings (times, size, volume, text), in the timeline's place.
  */
 internal fun contextActions(ctrl: EditorController, busy: Boolean, onProperties: () -> Unit): Pair<Feature, List<ContextAction>>? {
+    // A cut the user tapped on the timeline: bring it back (undoable), or close the bar (the check mark).
+    if (ctrl.cutBarOpen) return Feature.FACES to listOf(ContextAction(t("החזר"), EditorIcons.Undo, !busy) { ctrl.restoreCutBar() })
     val props = ContextAction(t("מאפיינים"), AppIcons.Tune, !busy) { ctrl.pauser(); onProperties() }
     ctrl.selectedSfx?.let {
         return Feature.SOUND to listOf(
@@ -363,8 +365,6 @@ internal fun EditorMessages(ctrl: EditorController, modifier: Modifier = Modifie
     ) {
         if (ctrl.addMode) {
             Banner(t("הקש על הפנים שצריך לטשטש"), action = t("ביטול")) { ctrl.addMode = false }
-        } else if (!ctrl.playing && ctrl.cutHere != null) {
-            Banner(t("הקטע הזה נחתך מהסרטון"), action = t("החזר")) { ctrl.restoreCutHere() }
         } else if (ctrl.model.tracks.isEmpty() && !ctrl.session.subtitlesOnly && ctrl.notice == null && ctrl.panel == null) {
             Banner(t("לא זוהו פנים"), action = t("הוסף טשטוש")) { ctrl.pauser(); ctrl.addMode = true }
         }

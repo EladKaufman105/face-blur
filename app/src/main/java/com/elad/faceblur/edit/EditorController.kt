@@ -116,6 +116,9 @@ class EditorController(
         private set
     var addMode by mutableStateOf(false)
     var playing by mutableStateOf(false)
+
+    /** The full-screen preview is open (the editor's video moved to fill the screen, the exported picture without editing marks). */
+    var fullPreview by mutableStateOf(false)
     var trackingProgress by mutableStateOf<Float?>(null)
         private set
     var notice by mutableStateOf<String?>(null)
@@ -575,6 +578,7 @@ class EditorController(
     }
 
     fun deselect() {
+        cutBarMs = null
         selectedId = null
         selectedCueId = null
         selectedSfxId = null
@@ -986,6 +990,27 @@ class EditorController(
 
     fun restoreCutHere() {
         if (model.restoreCutAt(nowMs)) sync()
+    }
+
+    /**
+     * The cut stretch (its start, ms) the user tapped on the timeline: its bar offers to bring it back. Only a tap opens it: the playhead
+     * passing over a cut (scrubbing, playing) shows nothing, so the video never changes size then. Cleared by [deselect], by playing, and by a tap elsewhere.
+     */
+    var cutBarMs by mutableStateOf<Long?>(null)
+
+    /** Whether the bar's cut is still there (an undo or a restore elsewhere can remove it). */
+    val cutBarOpen get() = cutBarMs?.let { model.removed.containsKey(it) } == true
+
+    fun showCutBar(startMs: Long) {
+        deselect()
+        cutBarMs = startMs
+    }
+
+    /** Brings the bar's cut back (one undo step) and closes the bar. */
+    fun restoreCutBar() {
+        val ms = cutBarMs ?: return
+        cutBarMs = null
+        if (model.restoreCutStartingAt(ms)) sync()
     }
 
     fun clearCuts() {

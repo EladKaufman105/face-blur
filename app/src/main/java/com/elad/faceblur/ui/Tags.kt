@@ -102,6 +102,18 @@ object Tags {
     const val STATS_COPY = "progress.statsCopy"
     const val EXPORT_STATS_PANEL = "progress.exportStats"
 
+    /** The displayed video's rect (the player and every overlay on it live inside it). */
+    const val VIDEO_FRAME = "video.frame"
+
+    /** The full-screen preview: its button on the transport, the screen, its controls and their parts. */
+    const val FULL_OPEN = "full.open"
+    const val FULL_SCREEN = "full.screen"
+    const val FULL_CONTROLS = "full.controls"
+    const val FULL_EXIT = "full.exit"
+    const val FULL_PLAY = "full.play"
+    const val FULL_SEEK = "full.seek"
+    const val FULL_TIME = "full.time"
+
     /** A group of tools in the editor's bar. */
     fun group(name: String) = "group." + name.lowercase()
 

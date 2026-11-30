@@ -328,6 +328,77 @@ class EditorScreenTest {
 
 
     /** Probes the first sample clip (a copy in the cache). */
+    /**
+     * Owner's test of 2.1.0-beta.46: passing over a cut offered "bring it back" and the video changed size. Now nothing shows while scrubbing (the video's
+     * rect never changes), the cut's bar opens only from [EditorController.showCutBar] (what a tap on the cut does), brings it back, undoably; and the
+     * full-screen preview opens over the editor at the same time, with its controls, and closes again.
+     */
+    @Test
+    fun cutBarOnlyFromATapAndFullScreenPreview() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val ctx = inst.targetContext
+        com.elad.faceblur.ui.SheetFlag.set(ctx, true)
+        val info = probeSample()
+        val settings = Settings(BlurMode.BLUR, 0.6f, 1.6f, false)
+        val analysis = runBlocking(Dispatchers.Main) { FaceBlurProcessor(ctx).analyze(info, settings) {} }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        val ctrl = EditorController(EditSession(info, settings, analysis, 0), scope)
+        rule.setContent {
+            EditorTheme { EditorScreen(ctrl, onClose = {}, onExport = {}) }
+        }
+        rule.waitForIdle()
+        Thread.sleep(3000)
+        val n = ctrl.frameCount
+        rule.runOnIdle { ctrl.seek(n / 4); ctrl.startCutHere(); ctrl.seek(n / 2); ctrl.endCutHere() }
+        rule.waitForIdle()
+        if (ctrl.model.removed.isEmpty()) fail("the cut was not made")
+        val before = rule.onNodeWithTag(Tags.VIDEO_FRAME).getBoundsInRoot()
+        // Scrubbing into, through and out of the cut: no prompt, and the video's rect does not change.
+        for (f in listOf(n / 4, n * 3 / 8, n / 2 - 1, n * 3 / 4)) {
+            rule.runOnIdle { ctrl.seek(f) }
+            rule.waitForIdle()
+            Thread.sleep(300)
+            if (ctrl.cutBarMs != null) fail("the cut's bar opened without a tap (frame $f)")
+            rule.onNodeWithText("הקטע הזה נחתך מהסרטון").assertDoesNotExist()
+            val now = rule.onNodeWithTag(Tags.VIDEO_FRAME).getBoundsInRoot()
+            if (now != before) fail("the video's rect changed while scrubbing ($before -> $now)")
+        }
+        // A tap on the cut: its bar (the check mark closes it), bring it back, undo.
+        val start = ctrl.model.removed.firstKey()
+        rule.runOnIdle { ctrl.showCutBar(start) }
+        rule.waitForIdle()
+        rule.onNodeWithTag(Tags.DESELECT).assertIsDisplayed()
+        rule.onNodeWithTag(Tags.DESELECT).performClick()
+        rule.waitForIdle()
+        if (ctrl.cutBarMs != null) fail("the check mark did not close the cut's bar")
+        rule.runOnIdle { ctrl.showCutBar(start) }
+        rule.runOnIdle { ctrl.restoreCutBar() }
+        rule.waitForIdle()
+        if (ctrl.model.removed.isNotEmpty()) fail("the cut was not brought back")
+        rule.runOnIdle { ctrl.undo() }
+        rule.waitForIdle()
+        if (ctrl.model.removed.isEmpty()) fail("undo did not bring the cut back")
+        // The full-screen preview.
+        val frame = rule.runOnIdle { ctrl.frame }
+        rule.onNodeWithTag(Tags.FULL_OPEN).performClick()
+        rule.waitForIdle()
+        Thread.sleep(800)
+        rule.onNodeWithTag(Tags.FULL_SCREEN).assertIsDisplayed()
+        rule.onNodeWithTag(Tags.FULL_EXIT).assertIsDisplayed()
+        rule.onNodeWithTag(Tags.FULL_PLAY).assertIsDisplayed()
+        rule.onNodeWithTag(Tags.FULL_SEEK).assertIsDisplayed()
+        rule.onNodeWithTag(Tags.FULL_OPEN).assertDoesNotExist()
+        if (rule.runOnIdle { ctrl.frame } != frame) fail("the preview did not open at the same time")
+        rule.onNodeWithTag(Tags.FULL_EXIT).performClick()
+        rule.waitForIdle()
+        Thread.sleep(500)
+        if (ctrl.fullPreview) fail("the exit button did not close the preview")
+        rule.onNodeWithTag(Tags.FULL_SCREEN).assertDoesNotExist()
+        rule.onNodeWithTag(Tags.VIDEO_FRAME).assertIsDisplayed()
+        if (rule.runOnIdle { ctrl.frame } != frame) fail("the editor did not come back at the same time")
+        scope.cancel()
+    }
+
     private fun probeSample(): VideoInfo {
         val inst = InstrumentationRegistry.getInstrumentation()
         val ctx = inst.targetContext
@@ -1164,7 +1235,7 @@ class EditorScreenTest {
         if (range().value() != 0f) fail("a progress tick moved the strip (${range().value()})")
         if (!whole("alert.mask")) fail("a progress tick pushed the mask warning out of view")
         // A prompt comes in beside the mask warning: it does not push it out of view.
-        rule.runOnIdle { alerts = alerts + alert("alert.cut", "הקטע הזה נחתך מהסרטון") }
+        rule.runOnIdle { alerts = alerts + alert("alert.add", "הקש על הפנים שצריך לטשטש") }
         settle()
         if (!whole("alert.mask")) fail("a prompt pushed the mask warning out of view")
         // A gate comes in during a drag, then a progress alert: the gate is brought into view when the finger lifts.
@@ -1250,7 +1321,7 @@ class EditorScreenTest {
         val maskFull = rule.onNodeWithTag("alert.mask", useUnmergedTree = true).fetchSemanticsNode().size.height.toFloat()
         val before = visibleInStrip("alert.mask")
         if (before >= maskFull - 1f) fail("the mask warning is whole in a strip at its floor: the case is not made")
-        rule.runOnIdle { alerts = alerts + alert("alert.cut", "הקטע הזה נחתך מהסרטון") }
+        rule.runOnIdle { alerts = alerts + alert("alert.add", "הקש על הפנים שצריך לטשטש") }
         rule.waitForIdle(); Thread.sleep(800); rule.waitForIdle()
         val after = visibleInStrip("alert.mask")
         if (after < before - 1f) fail("a prompt took the mask warning further out of view ($before -> $after px)")

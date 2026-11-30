@@ -990,6 +990,15 @@ class EditModel(
         return true
     }
 
+    /** Puts back the cut stretch that starts at [startMs] (one undo step); false when there is none. */
+    fun restoreCutStartingAt(startMs: Long): Boolean {
+        if (!removed.containsKey(startMs)) return false
+        snapshot()
+        removed.remove(startMs)
+        changed()
+        return true
+    }
+
     /** Puts back everything cut (one undo step). */
     fun clearCuts() {
         if (removed.isEmpty()) return
