@@ -1649,7 +1649,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     // One line for all that apply (reduced, fast, selfie): it opens to each one's text. Not a line each: they would take the video's room.
     ...(pillsInStrip ? [{
       id: an.reduced ? 'detect-reduced' : an.fast ? 'detect-fast' : 'detect-selfie',
-      line: an.reduced ? t('הזיהוי הופחת במכשיר הזה; כדאי לבדוק את הפנים.') : an.fast ? t('זיהוי מהיר: בקהל כדאי לבדוק') : t('סלפי: פנים רחוקות עלולות לא להיטשטש'),
+      // The first caveat's line, and how many more there are behind it: "+1", "+2" (the body has all of them).
+      line: (an.reduced ? t('הזיהוי הופחת במכשיר הזה; כדאי לבדוק את הפנים.') : an.fast ? t('זיהוי מהיר: בקהל כדאי לבדוק') : t('סלפי: פנים רחוקות עלולות לא להיטשטש')) + (((an.reduced ? 1 : 0) + (an.fast ? 1 : 0) + (an.selfie ? 1 : 0)) > 1 ? ` +${(an.reduced ? 1 : 0) + (an.fast ? 1 : 0) + (an.selfie ? 1 : 0) - 1}` : ''),
       body: <DetectionNotice reduced={!!an.reduced} fast={!!an.fast} selfie={!!an.selfie} />,
     }] : []),
     ...(tplRun && (tplBusy || tplRun.notes.length > 0) ? [{

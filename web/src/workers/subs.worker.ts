@@ -8,7 +8,7 @@ import { pipeline, env } from '@huggingface/transformers'
 import type { Word } from '../lib/subtitles'
 import { isMemoryError } from '../lib/memerr'
 import { Resampler } from '../lib/resample'
-import { guardWords, QUIET } from '../lib/subguard'
+import { guardWords, norm, planWindow, QUIET, QUIET_DB } from '../lib/subguard'
 import type { Dtype } from '../lib/speech'
 // The runtime's own files, served by this site (not a CDN): the threads' workers start from the
 // same file, the page's isolation (COEP) has nothing to allow, and it works offline once cached.
@@ -241,6 +241,8 @@ async function run({ file, language, repo, revision, device, encDtype, dtype, th
     // The bar only moves forward (a restarted window would take it back a little).
     let shown = 0
     const progress = (v: number) => { shown = Math.max(shown, v); post({ type: 'transcribe', progress: shown, win }) }
+    // Restarts at a loop's start in a row (at most 3), and whether this window began at a restart.
+    let loopRestarts = 0, fromRestart = false
     for (let from = 0; from < x.length;) {
       const to = cutPoint(x, from)
       win = { i: Math.min(windows, Math.floor(from / (30 * RATE)) + 1), n: windows }
@@ -258,8 +260,10 @@ async function run({ file, language, repo, revision, device, encDtype, dtype, th
           put(v: bigint[][]) {
             tokens++
             if (counting) stat.tokens++
-            if (tokens === 1) tFirst = performance.now()
-            tLast = performance.now()
+            if (counting) {
+              if (tokens === 1) tFirst = performance.now()
+              tLast = performance.now()
+            }
             const row = v?.[0]
             const tok = Number(row?.[row.length - 1])
             if (tok >= tsBegin) at = Math.min(winSec, (tok - tsBegin) * 0.02)
@@ -287,54 +291,63 @@ async function run({ file, language, repo, revision, device, encDtype, dtype, th
         })
         const wordsOf = (o: any): { timestamp: [number | null, number | null]; text: string }[] => (o.chunks ?? []).filter((c: { timestamp: [number | null, number | null] }) => c.timestamp[0] != null)
         const asWords = (cs: { timestamp: [number | null, number | null]; text: string }[]): Word[] => cs.map((c) => ({ start: c.timestamp[0] as number, end: c.timestamp[1] ?? (c.timestamp[0] as number) + 0.3, text: c.text }))
+        // Quiet: the mean square of the sound under the words is under the floor, and 25 dB under the window's loud frames (the 90th percentile of its 100 ms frames).
+        let quietUnder = -1
         const quiet = (a: number, b: number) => {
+          if (quietUnder < 0) {
+            const fr: number[] = []
+            for (let s = from; s + RATE / 10 <= to; s += RATE / 10) { let e = 0; for (let k = s; k < s + RATE / 10; k++) e += x[k] * x[k]; fr.push(e / (RATE / 10)) }
+            fr.sort((u, v) => u - v)
+            quietUnder = Math.max(QUIET, (fr[Math.floor(fr.length * 0.9)] ?? 0) * Math.pow(10, -QUIET_DB / 10))
+          }
           const i = from + Math.max(0, Math.floor(a * RATE)), j = Math.min(to, from + Math.max(Math.floor(b * RATE), Math.floor(a * RATE) + RATE / 10))
           let e = 0
           for (let k = i; k < j; k++) e += x[k] * x[k]
-          return e / Math.max(1, j - i) < QUIET
+          return e / Math.max(1, j - i) < quietUnder
         }
+        const isCapped = (n: number, cs: unknown[]) => n >= MAX_NEW - 2 && cs.length > 1
         let chunks = wordsOf(await decode({}))
-        let used = tokens
-        let g = guardWords(asWords(chunks), winSec, quiet)
-        // A window that is a loop (a word or a phrase said over and over: what Whisper does where it is unsure) or faster than speech: once more with a
-        // gentle penalty on repeats (the recognizer's own remedy, as whisper.cpp's fallback), and the second is taken only if it is itself fine and
-        // keeps at least as many words after the guard (lib/subguard.ts). No no-repeat n-gram rule: Hebrew takes about 3 tokens a word, and it garbles real speech.
-        if (g.verdict === 'loop' || g.verdict === 'fast') {
+        const tEnd1 = performance.now()
+        let capped = isCapped(tokens, chunks)
+        let plan = planWindow(asWords(chunks), winSec, { capped, isQuiet: quiet }, loopRestarts)
+        // A window that is a loop (a word or a phrase said over and over, proven by the cap, the sound or the timing: what Whisper does where it is unsure): once more with a
+        // gentle penalty on repeats (the recognizer's own remedy, as whisper.cpp's fallback), and the second is taken only if it is itself fine and keeps at least as many words
+        // (lib/subguard.ts). No no-repeat n-gram rule: Hebrew takes about 3 tokens a word, and it garbles real speech. A window that is only too fast is not decoded again (it can not win).
+        if (plan.verdict === 'loop') {
           try {
             tokens = 0
             counting = false
             const second = wordsOf(await decode({ repetition_penalty: 1.1 }))
-            const g2 = guardWords(asWords(second), winSec, quiet)
-            if (g2.verdict === 'ok' && g2.words.length >= g.words.length) { chunks = second; g = g2; used = tokens }
+            const cap2 = isCapped(tokens, second)
+            const plan2 = planWindow(asWords(second), winSec, { capped: cap2, isQuiet: quiet }, loopRestarts)
+            if (plan2.verdict === 'ok' && guardWords(asWords(second), winSec, { capped: cap2, isQuiet: quiet }).words.length >= guardWords(asWords(chunks), winSec, { capped, isQuiet: quiet }).words.length) { chunks = second; plan = plan2; capped = cap2 }
           } catch { /* the first decode stands */ }
         }
-        const tEnd = performance.now()
-        if (tFirst) { stat.first += tFirst - tStart; stat.decode += tLast - tFirst; stat.after += tEnd - tLast } else stat.first += tEnd - tStart
+        if (tFirst) { stat.first += tFirst - tStart; stat.decode += tLast - tFirst; stat.after += tEnd1 - tLast } else stat.first += tEnd1 - tStart
         const offset = from / RATE
-        // The cap was hit: the output stopped mid-word, so its last word is cut off (and has no end).
-        const capped = used >= MAX_NEW - 2 && chunks.length > 1
-        // Restart where the cut-off word starts, or, for a window that ended in a loop, where the loop began (what is after it was never heard).
-        // Real speech filled the budget (fast speech fills it in no less than about 15 s; a loop on music or noise fills it early), or the
-        // loop began after speech of its own. Each restart moves on by at least 3 s (a third of a window for the cut-off word), so no speech is skipped.
-        const loopStart = capped && g.verdict === 'loop' && g.words.length >= 3 ? g.cutAt : -1
-        const cutStart = loopStart >= 0 ? loopStart : capped ? (chunks[chunks.length - 1].timestamp[0] as number) : 0
-        const restart = capped && (loopStart >= 3 || (loopStart < 0 && cutStart >= Math.min(10, winSec / 3))) && cutStart < winSec - 1
-        // The window's words, guarded: those before the loop when it restarts there, without the cut-off word when it restarts at that word.
-        const kept = loopStart >= 0 ? g.words.filter((w) => w.start < loopStart) : restart ? guardWords(asWords(chunks.slice(0, -1)), winSec, quiet).words : g.words
+        const kept = plan.keep.slice()
+        // A window that starts where the last one was cut: its first word may be the last one kept (the restart begins a little before the cut).
+        if (fromRestart && words.length > 0 && kept.length > 0) {
+          const prev = words[words.length - 1]
+          if (norm(kept[0].text) === norm(prev.text) && offset + kept[0].start < prev.end + 0.3) kept.shift()
+        }
         for (const w of kept) {
           words.push({ start: offset + w.start, end: offset + w.end, text: w.text })
         }
-        if (restart) {
-          // The next window starts at the cut-off word (a little before: these times can be late),
-          // which is recognized again in full.
-          const next = from + Math.floor(Math.max(cutStart - 0.15, 0.25) * RATE)
+        if (plan.restartAt !== null) {
+          // The next window starts there (the cut-off word, or where the loop began), which is recognized again in full.
+          const next = from + Math.floor(plan.restartAt * RATE)
           if (next > from && next < to) {
+            if (plan.atLoop) loopRestarts++
+            fromRestart = true
             from = next
             progress(Math.min(1, from / x.length))
             continue
           }
         }
       }
+      loopRestarts = 0
+      fromRestart = false
       from = to
       progress(Math.min(1, from / x.length))
     }

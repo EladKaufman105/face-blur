@@ -49,8 +49,8 @@ export class Resampler {
     this.r = inRate / outRate
     const low = Math.min(inRate, outRate)
     // The cutoff, in cycles per input sample, and the kernel's half width for the transition band at this input rate (Kaiser's estimate of the length).
-    const fc = (0.5 * low * (1 - TRANS / 2)) / inRate
-    const delta = (TRANS * low) / 2 / inRate
+    const fc = (0.5 * low * (1 - TRANS)) / inRate
+    const delta = (TRANS * low) / inRate
     this.hw = Math.max(4, Math.ceil((ATTEN - 7.95) / (14.36 * delta) / 2))
     this.taps = 2 * this.hw
     const g = gcd(inRate, outRate)
