@@ -51,6 +51,8 @@ import com.elad.faceblur.edit.EditorController
 import com.elad.faceblur.edit.SubLang
 import com.elad.faceblur.i18n.t
 import com.elad.faceblur.pipeline.ExportOptions
+import com.elad.faceblur.models.ModelDownloads
+import com.elad.faceblur.subs.HebrewOffer
 import com.elad.faceblur.subs.SpeechModel
 import com.elad.faceblur.subs.SubLanguages
 import com.elad.faceblur.subs.SubtitleEngine
@@ -59,6 +61,8 @@ import com.elad.faceblur.edit.Speakers
 import androidx.compose.foundation.border
 import androidx.compose.material3.FilterChip
 import androidx.compose.ui.graphics.Color
+import com.elad.faceblur.models.Job
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import kotlin.math.roundToInt
@@ -121,14 +125,24 @@ internal fun HiddenTranslationNote(ctrl: EditorController, c: com.elad.faceblur.
 @Composable
 fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange: (ExportOptions) -> Unit) {
     val models = ctrl.models
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val downloads = remember { ModelDownloads.get(ctx) }
+    val prefs = downloads.prefs
+    // The model the panel starts on: the Hebrew one once it is on the device (unless the user switched to the multilingual one).
     var choice by remember {
         mutableStateOf(
-            if (models != null && models.isReady(SpeechModel.MULTILINGUAL) && !models.isReady(SpeechModel.HEBREW)) {
-                SpeechModel.MULTILINGUAL
-            } else {
-                SpeechModel.HEBREW
-            },
+            HebrewOffer.defaultModel(
+                models?.isReady(SpeechModel.HEBREW) == true,
+                models?.isReady(SpeechModel.MULTILINGUAL) == true,
+                runCatching { prefs.speechChoice?.let { SpeechModel.valueOf(it) } }.getOrNull(),
+            ),
         )
+    }
+    val pickModel = { m: SpeechModel -> choice = m; prefs.speechChoice = m.name }
+    // "Use the Hebrew model" was tapped: it is chosen as soon as it is installed (the current model runs till then).
+    val hebrewNow = models?.isReady(SpeechModel.HEBREW) == true
+    LaunchedEffect(hebrewNow) {
+        if (hebrewNow && choice == SpeechModel.MULTILINGUAL && prefs.speechChoice == SpeechModel.HEBREW.name) choice = SpeechModel.HEBREW
     }
     // The spoken language for the multilingual model: "auto" detects it, the others force it (as on the web).
     var speechPick by remember { mutableStateOf(SubLanguages.AUTO) }
@@ -230,7 +244,7 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                             Segments(
                                 listOf(SpeechModel.HEBREW to t("עברית (ivrit.ai)"), SpeechModel.MULTILINGUAL to t("רב-לשוני")),
                                 choice,
-                            ) { if (!busy) choice = it }
+                            ) { if (!busy) pickModel(it) }
                             Text(
                                 when (choice) {
                                     SpeechModel.HEBREW -> t("מותאם לעברית ומבין גם אנגלית.")
@@ -271,6 +285,13 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                         }
                         if (ctrl.translateOnCreate) TranslateToPicker(ctrl, !busy)
                         if (prog == null) {
+                            HebrewOfferCard(
+                                visible = choice == SpeechModel.MULTILINGUAL &&
+                                    HebrewOffer.resolvesToHebrew(speechPick, com.elad.faceblur.i18n.I18n.lang == com.elad.faceblur.i18n.Lang.HE),
+                                models = models,
+                                downloads = downloads,
+                                onUse = { prefs.speechChoice = SpeechModel.HEBREW.name },
+                            )
                             Button(
                                 onClick = { ctrl.makeSubtitles(choice, speechPick) },
                                 enabled = models.isReady(choice),
@@ -538,4 +559,72 @@ fun CueEditorDialog(ctrl: EditorController, style: SubtitleStyle = SubtitleStyle
         },
         dismissButton = { TextButton(onClick = dismiss) { Text(t("ביטול")) } },
     )
+}
+
+/**
+ * The offer of the Hebrew model above "Create subtitles" (see [HebrewOffer]): why, the size from the model registry, Wi-Fi,
+ * on the device and offline; "Use the Hebrew model" downloads it through the model downloads (the network rule, progress,
+ * Cancel, the failure texts of [ModelCard]) and [onUse] makes it the choice once it is installed. A failed download says why;
+ * the multilingual model stays and "Create subtitles" is never blocked.
+ */
+@Composable
+internal fun HebrewOfferCard(visible: Boolean, models: com.elad.faceblur.subs.ModelManager?, downloads: ModelDownloads, onUse: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val id = com.elad.faceblur.models.PackId.SPEECH_HE
+    val st = downloads.store.statuses[id] ?: return
+    val job = st.job
+    val show = visible && HebrewOffer.shouldShow(
+        HebrewOffer.State(
+            hebrewSpeech = true,
+            hebrewReady = models?.isReady(SpeechModel.HEBREW) == true,
+            hebrewSelected = false,
+            hebrewAvailable = models?.isAvailable(SpeechModel.HEBREW) == true,
+            inProgress = job != null,
+            snoozedUntil = downloads.prefs.hebrewOfferUntil,
+            now = System.currentTimeMillis(),
+        ),
+    )
+    if (!show) return
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        modifier = Modifier.fillMaxWidth().testTag(Tags.HEBREW_OFFER),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(t("מודל העברית מדויק הרבה יותר בעברית"), style = MaterialTheme.typography.titleSmall)
+            if (job == null) {
+                Text(
+                    t("לכתוביות בעברית מומלץ מודל העברית של ivrit.ai. הוא מדויק הרבה יותר מהמודל הרב-לשוני."),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
+                    t("הורדה חד-פעמית של %s. מומלץ להוריד ב-Wi-Fi. המודל נשמר במכשיר ורץ בלי חיבור לאינטרנט.").format(modelSize(st.pack.bytes)),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Button(
+                        onClick = { onUse(); requestPacks(ctx, downloads, listOf(id)) },
+                        modifier = Modifier.testTag(Tags.HEBREW_OFFER_USE),
+                    ) { Text(t("השתמש במודל העברית")) }
+                    TextButton(
+                        onClick = { downloads.prefs.setHebrewOfferUntil(HebrewOffer.snoozeEnd(System.currentTimeMillis())) },
+                        modifier = Modifier.testTag(Tags.HEBREW_OFFER_LATER),
+                    ) { Text(t("לא עכשיו")) }
+                }
+            } else {
+                // Progress, Cancel, waiting for Wi-Fi and the failure with its reason and retry: the model card's own.
+                ModelCard(id)
+                Text(
+                    if (job is Job.Failed) t("ממשיכים עם המודל הרב-לשוני.") else t("אפשר ליצור כתוביות כבר עכשיו עם המודל הרב-לשוני. כשההורדה תסתיים, מודל העברית ישמש בעברית."),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                if (job is Job.Failed) {
+                    TextButton(onClick = {
+                        downloads.cancel(id)
+                        downloads.prefs.setHebrewOfferUntil(HebrewOffer.snoozeEnd(System.currentTimeMillis()))
+                    }) { Text(t("לא עכשיו")) }
+                }
+            }
+        }
+    }
 }

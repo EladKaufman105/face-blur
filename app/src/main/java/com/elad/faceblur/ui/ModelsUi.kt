@@ -164,7 +164,7 @@ private fun rememberDownloads(): ModelDownloads {
  * Asks for packs (and translation's, with [translation]) from a tap, by the user's network rule
  * (it may ask first); tells the user when it waits for a connection.
  */
-private fun requestPacks(ctx: android.content.Context, d: ModelDownloads, ids: List<PackId>, translation: Boolean = false) {
+internal fun requestPacks(ctx: android.content.Context, d: ModelDownloads, ids: List<PackId>, translation: Boolean = false) {
     if (d.request(ids, translation) == NetDecision.WAIT_NETWORK) {
         Toast.makeText(ctx, t("אין חיבור. ההורדה תתחיל כשתהיה רשת."), Toast.LENGTH_LONG).show()
     }
@@ -594,6 +594,8 @@ internal fun ModelsSettingsSheet(onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val d = rememberDownloads()
     LaunchedEffect(Unit) { TranslationPacks.refresh() }
+    // Looking at the models here shows the Hebrew model's offer again ("Not now" ended).
+    LaunchedEffect(Unit) { d.prefs.setHebrewOfferUntil(0L) }
     val statuses = d.store.statuses
     var deleting by remember { mutableStateOf<PackId?>(null) }
     var licenceOf by remember { mutableStateOf<PackId?>(null) }

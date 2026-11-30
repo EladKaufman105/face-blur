@@ -47,6 +47,20 @@ class ModelPrefs(context: Context) {
         sp.edit().putBoolean("intro_seen", true).apply()
     }
 
+    /** The speech model the user chose last ("HEBREW" or "MULTILINGUAL"; null: never chose). */
+    var speechChoice: String?
+        get() = sp.getString("speech_choice", null)
+        set(v) { sp.edit().apply { if (v == null) remove("speech_choice") else putString("speech_choice", v) }.apply() }
+
+    /** "Not now" on the Hebrew model's offer hides it until this time (ms since 1970; 0: never said). */
+    var hebrewOfferUntil by mutableStateOf(sp.getLong("hebrew_offer_until", 0L))
+        private set
+
+    fun setHebrewOfferUntil(t: Long) {
+        hebrewOfferUntil = t
+        sp.edit().apply { if (t == 0L) remove("hebrew_offer_until") else putLong("hebrew_offer_until", t) }.apply()
+    }
+
     fun markNotificationsAsked() {
         sp.edit().putBoolean("notifications_asked", true).apply()
     }

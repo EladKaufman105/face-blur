@@ -952,6 +952,8 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
   /* The one primary button first (the panel is short), the language it listens for under it. */
   .panel-body .subs-start { display: flex; flex-direction: column; }
   .panel-body .subs-start .subs-create { order: -1; margin: 0 0 10px !important; }
+  /* The Hebrew model's offer, when it shows, comes before it: the offer is read before "Create subtitles" is pressed. */
+  .panel-body .subs-start .hebrew-offer { order: -2; margin: 0 0 10px; }
 }
 
 /* A tablet, as the app's wide layout: a rail of groups at the start, the video with its transport and
@@ -1295,5 +1297,5 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .editor.tsheet .speech-progress > .speech-cancel { grid-column: 2; min-height: 36px; padding-inline: 14px; }
 
 /* The offer of the Hebrew model above "Create subtitles". */
-.hebrew-offer { padding: var(--space-3) var(--space-4); border: 1px solid var(--outline); border-radius: var(--radius-card); background: var(--surface-2); }
+.hebrew-offer { margin-top: 14px; display: grid; gap: 8px; padding: var(--space-3) var(--space-4); border: 1px solid var(--outline); border-radius: var(--radius-card); background: var(--surface-2); }
 .hebrew-offer .actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }

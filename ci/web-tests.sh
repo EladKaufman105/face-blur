@@ -161,6 +161,8 @@ case "${1:?shard}" in
     t subsstart.cjs "$U" $S/speech_two.mp4 $R/subsstart strict   # 8
     # Settings > Models downloads, as the app's: every pack (Hebrew subtitles, the Whisper sizes) with its state, Download through the pipeline a subtitles job opens (the Hub is a local route with small fake files) filling "transformers-cache" under Transformers.js's own keys, progress, On device, Cancel, mobile data asking first, Wi-Fi only, "Download all for offline" with the storage kept or not, no connection.
     t modeldl.cjs "$U" $R/modeldl   # ~10
+    # The Hebrew model's offer in Subtitles > Create, on a phone (390 x 844, Hebrew; the Hub is a local route with small fake files): the card (why, the pack's size, Wi-Fi, on the device, offline) when the speech is Hebrew, chosen or "Automatic" in the Hebrew app; "Not now" hides it for 14 days (or until Settings > Models opens); Use downloads with progress and Cancel, then chooses it and keeps it as Hebrew's default; a failed download says why and keeps the current model; the Automatic chip names the app's language whatever chip was tapped last; English.
+    t hebmodel.cjs "$U" $S/speech_two.mp4 $R/hebmodel   # ~60
     ;;
   5) # about 320 s
     # A subtitle edited so a bleeped word may show: the alert, the mark on the timeline, the export asking first; a deleted subtitle's bleeps listed.

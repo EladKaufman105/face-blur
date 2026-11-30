@@ -152,7 +152,7 @@ export function HebrewOfferCard() {
   const running = j && j.kind !== 'failed'
   const det = j?.kind === 'downloading' && j.total > 0
   return (
-    <div class="hebrew-offer" role="group" aria-label={t('מודל העברית')} style="margin-top:14px;display:grid;gap:8px">
+    <div class="hebrew-offer" role="group" aria-label={t('מודל העברית')}>
       <strong>{t('מודל העברית מדויק הרבה יותר בעברית')}</strong>
       {!j && (
         <>

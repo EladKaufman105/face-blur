@@ -2,6 +2,14 @@ package com.elad.faceblur.i18n
 
 /** English UI text, keyed by the Hebrew original (see [t]). */
 internal val English: Map<String, String> = mapOf(
+    // The offer of the Hebrew model above "Create subtitles" (the web has the same, in its own table).
+    "מודל העברית מדויק הרבה יותר בעברית" to "The Hebrew model is much more accurate for Hebrew",
+    "לכתוביות בעברית מומלץ מודל העברית של ivrit.ai. הוא מדויק הרבה יותר מהמודל הרב-לשוני." to "For Hebrew subtitles we recommend ivrit.ai's Hebrew model. It is much more accurate than the multilingual model.",
+    "הורדה חד-פעמית של %s. מומלץ להוריד ב-Wi-Fi. המודל נשמר במכשיר ורץ בלי חיבור לאינטרנט." to "One-time download of %s. Wi-Fi is recommended. The model is stored on the device and runs offline.",
+    "השתמש במודל העברית" to "Use the Hebrew model",
+    "לא עכשיו" to "Not now",
+    "ממשיכים עם המודל הרב-לשוני." to "Continuing with the multilingual model.",
+    "אפשר ליצור כתוביות כבר עכשיו עם המודל הרב-לשוני. כשההורדה תסתיים, מודל העברית ישמש בעברית." to "You can create subtitles now with the multilingual model. When the download finishes, the Hebrew model is used for Hebrew.",
     "לא ניתן לפתוח את הסרטון" to "Can't open the video",
     "העיבוד נכשל (%s): %s" to "Processing failed (%s): %s",
     "כדי לפצל, הזז את הסמן לתוך טווח הטשטוש" to "To split, move the playhead inside the blur",

@@ -1,0 +1,251 @@
+// The offer of the Hebrew model (ivrit.ai) in Subtitles > Create, on a phone (390 x 844, Hebrew): when the speech is Hebrew
+// (chosen, or "Automatic" in the Hebrew app) and the phone's small model is what would run, a card above "Create subtitles" says
+// the Hebrew model is much more accurate, its size (what the pack downloads), Wi-Fi, on the device and offline, with "Use the
+// Hebrew model" and "Not now". "Not now" hides it and is remembered (14 days, or until Settings > Models is opened); the model
+// is downloaded through the Settings > Models pack download (the Hub is a local route with small fake files: the real 763 MB
+// are never fetched), with progress and Cancel, then chosen, and the default for Hebrew afterwards; a failed download says why
+// and keeps the current model, with "Create subtitles" still there. The "Automatic" chip names the app's language, whatever
+// language chip was tapped last. English: the same card in English, and no card for "Automatic".
+// Run: node tests/hebmodel.cjs <url> <video> <out dir>
+const { chromium } = require('playwright')
+const fs = require('fs')
+const [, , url, video, out] = process.argv
+
+const SIZE = 600_000
+const CONFIG = JSON.stringify({ model_type: 'whisper', architectures: ['WhisperForConditionalGeneration'], d_model: 8, vocab_size: 10, num_mel_bins: 80, encoder_layers: 1, decoder_layers: 1, encoder_attention_heads: 1, decoder_attention_heads: 1 })
+const TOKENIZER = JSON.stringify({ version: '1.0', truncation: null, padding: null, added_tokens: [], normalizer: null, pre_tokenizer: null, post_processor: null, decoder: null, model: { type: 'BPE', vocab: { a: 0 }, merges: [] } })
+const PREPROC = JSON.stringify({ feature_extractor_type: 'WhisperFeatureExtractor', feature_size: 80, sampling_rate: 16000, hop_length: 160, n_fft: 400, chunk_length: 30, n_samples: 480000, nb_max_frames: 3000, padding_side: 'right', padding_value: 0, return_attention_mask: false, processor_class: 'WhisperProcessor' })
+const fail = (m) => { throw new Error(m) }
+
+/** The fake Hub: the config and tokenizer files, two 600 KB "ONNX" files; [gate] holds the decoder back (so a download is seen part way). */
+function fakeHub(state) {
+  return async (route) => {
+    try { await handle(route) } catch (e) { /* the page went away or the request was cut: nothing to answer */ }
+  }
+  async function handle(route) {
+    const req = route.request()
+    const u = new URL(req.url())
+    const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-expose-headers': '*' }
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors })
+    const m = u.pathname.match(/^\/([^/]+\/[^/]+)\/resolve\/([^/]+)\/(.+)$/)
+    state.seen.push(`${req.method()}${req.headers().range ? ' range' : ''} ${u.pathname}`)
+    if (!m) return route.fulfill({ status: 404, headers: cors })
+    // state.fail: the Hub does not give the Hebrew model's files (a 404, as when its repo is closed).
+    if (state.fail && m[1].startsWith('instush/')) return route.fulfill({ status: 404, headers: cors })
+    const file = m[3]
+    let body
+    if (file === 'config.json') body = Buffer.from(CONFIG)
+    else if (file === 'tokenizer.json') body = Buffer.from(TOKENIZER)
+    else if (file === 'preprocessor_config.json') body = Buffer.from(PREPROC)
+    else if (file === 'tokenizer_config.json') body = Buffer.from('{}')
+    else if (/^onnx\/.*\.onnx$/.test(file)) body = Buffer.alloc(SIZE, 7)
+    else return route.fulfill({ status: 404, headers: cors })
+    if (state.gate && /decoder_model/.test(file) && !req.headers().range) await state.gate.promise
+    const headers = { ...cors, 'content-type': 'application/octet-stream' }
+    if (req.headers().range) return route.fulfill({ status: 206, headers: { ...headers, 'content-range': `bytes 0-0/${body.length}`, 'content-length': '1' }, body: body.subarray(0, 1) })
+    return route.fulfill({ status: 200, headers: { ...headers, 'content-length': String(body.length) }, body })
+  }
+}
+const gate = () => { let open; const promise = new Promise((r) => { open = r }); return { promise, open } }
+const IVRIT_MB = 763
+const DAY = 86_400_000
+
+;(async () => {
+  fs.mkdirSync(out, { recursive: true })
+  const b = await chromium.launch()
+  const logs = []
+  const newCtx = async (en) => {
+    const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, locale: en ? 'en-US' : 'he-IL', hasTouch: true, isMobile: true })
+    const state = { seen: [], gate: null, fail: false }
+    await ctx.route(/huggingface\.co|\.hf\.co/, fakeHub(state))
+    if (en) await ctx.addInitScript(() => { try { if (!localStorage.getItem('onit.lang')) localStorage.setItem('onit.lang', 'en') } catch {} })
+    return { ctx, state }
+  }
+  const open = async (ctx) => {
+    const p = await ctx.newPage()
+    p.on('console', (m) => logs.push(`[${m.type()}] ${m.text()}`))
+    p.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`))
+    await p.goto(url)
+    await p.waitForTimeout(800)
+    await edit(p)
+    return p
+  }
+  const edit = async (p) => {
+    const chooser = p.waitForEvent('filechooser')
+    await p.click('.tool >> nth=0')
+    await (await chooser).setFiles(video)
+    await p.waitForSelector('.editor .tabs', { timeout: 60000 })
+    await p.waitForSelector('.subs-create')
+  }
+  const card = (p) => p.$('.hebrew-offer')
+  const gone = async (p, ms = 1500) => { await p.waitForTimeout(ms); return !(await card(p)) }
+  const chip = (p, label) => p.locator('.lang-chips .chip', { hasText: label }).first()
+  const autoText = (p) => p.locator('.lang-chips .chip').first().textContent()
+  const store = (p, suffix) => p.evaluate((s) => Object.entries(localStorage).find(([k]) => k.endsWith(s))?.[1] ?? null, suffix)
+  try {
+    // ---------------------------------------------------------------- Hebrew, a phone: the card, the language chips, the auto label
+    {
+      const { ctx } = await newCtx(false)
+      const p = await open(ctx)
+      await p.waitForSelector('.hebrew-offer', { timeout: 15000 })
+      const info = await p.evaluate(() => {
+        const c = document.querySelector('.hebrew-offer').getBoundingClientRect()
+        const b = document.querySelector('.subs-create').getBoundingClientRect()
+        return { text: document.querySelector('.hebrew-offer').textContent, above: c.bottom <= b.top + 1, sideways: document.documentElement.scrollWidth > innerWidth, use: !!document.querySelector('.hebrew-offer-use'), later: !!document.querySelector('.hebrew-offer-later') }
+      })
+      console.log('card:', JSON.stringify(info))
+      if (!info.use || !info.later) fail('the two buttons: ' + JSON.stringify(info))
+      if (!info.above) fail('the card is not above "Create subtitles"')
+      if (info.sideways) fail('the page scrolls sideways')
+      if (!info.text.includes('מדויק הרבה יותר')) fail('no "much more accurate"')
+      if (!info.text.includes(`${IVRIT_MB} MB`)) fail('the size is not the pack\'s ' + IVRIT_MB + ' MB: ' + info.text)
+      if (!info.text.includes('Wi-Fi') || !info.text.includes('נשמר במכשיר') || !info.text.includes('בלי חיבור')) fail('Wi-Fi / on the device / offline: ' + info.text)
+      await p.screenshot({ path: `${out}/1_card.png` })
+      // The Automatic chip names the app's language (Hebrew here), whichever language was tapped last.
+      if ((await autoText(p)).trim() !== 'אוטומטי (עברית)') fail('auto label: ' + (await autoText(p)))
+      await chip(p, 'ערבית').click()
+      if (!(await gone(p, 600))) fail('the card shows for Arabic')
+      if ((await autoText(p)).trim() !== 'אוטומטי (עברית)') fail('auto label after Arabic: ' + (await autoText(p)))
+      await chip(p, 'אנגלית').click()
+      if ((await autoText(p)).trim() !== 'אוטומטי (עברית)') fail('auto label after English: ' + (await autoText(p)))
+      if (!(await gone(p, 400))) fail('the card shows for English')
+      await chip(p, 'עברית').click()
+      await p.waitForSelector('.hebrew-offer', { timeout: 5000 })
+      await chip(p, 'ערבית').click()
+      await chip(p, 'אוטומטי').click()
+      await p.waitForSelector('.hebrew-offer', { timeout: 5000 })
+      console.log('auto in the Hebrew app shows the card')
+      // Persian: no card, and the label is still the app's language.
+      await chip(p, 'פרסית').click()
+      if (!(await gone(p, 400))) fail('the card shows for Persian')
+      if ((await autoText(p)).trim() !== 'אוטומטי (עברית)') fail('auto label after Persian')
+      await chip(p, 'אוטומטי').click()
+      await p.waitForSelector('.hebrew-offer')
+
+      // "Not now": hidden, kept for 14 days; a reload and a new editor still hide it.
+      const t0 = Date.now()
+      await p.click('.hebrew-offer-later')
+      if (!(await gone(p, 500))) fail('"Not now" did not hide the card')
+      const until = Number(await store(p, '.subs.hebOfferUntil'))
+      console.log('snoozed until', until - t0, 'ms from now')
+      if (!(until > t0 + 14 * DAY - 60000 && until < Date.now() + 14 * DAY + 60000)) fail('the snooze is not 14 days: ' + until)
+      await p.reload()
+      await p.waitForTimeout(800)
+      await edit(p)
+      if (!(await gone(p, 1500))) fail('the card came back after a reload while snoozed')
+      // Expired: the card is back.
+      await p.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.endsWith('.subs.hebOfferUntil')) localStorage.setItem(k, String(Date.now() - 1000)) })
+      await p.reload()
+      await p.waitForTimeout(800)
+      await edit(p)
+      await p.waitForSelector('.hebrew-offer', { timeout: 15000 })
+      console.log('back after the snooze ended')
+      // Settings > Models opened: the snooze ends at once.
+      await p.click('.hebrew-offer-later')
+      await p.reload()
+      await p.waitForTimeout(800)
+      await p.click('.settings-btn')
+      await p.waitForSelector('.settings-sheet')
+      await p.click('.models-row')
+      await p.waitForSelector('.models-sheet .model-item')
+      if (await store(p, '.subs.hebOfferUntil')) fail('opening Settings > Models did not end the snooze')
+      console.log('Settings > Models ends the snooze')
+      await ctx.close()
+    }
+
+    // ---------------------------------------------------------------- the download: progress, Cancel, then chosen and the default
+    {
+      const { ctx, state } = await newCtx(false)
+      const p = await open(ctx)
+      await p.waitForSelector('.hebrew-offer')
+      // Cancel part way: the offer is back, the model is not chosen.
+      state.gate = gate()
+      await p.click('.hebrew-offer-use')
+      await p.waitForSelector('.hebrew-offer-cancel', { timeout: 20000 })
+      await p.waitForFunction(() => /\d+ MB \/ \d+ MB/.test(document.querySelector('.hebrew-offer-bytes')?.textContent ?? '') || /%/.test(document.querySelector('.hebrew-offer')?.textContent ?? ''), null, { timeout: 20000 }).catch(() => {})
+      const part = await p.evaluate(() => ({ state: document.querySelector('.hebrew-offer-state')?.textContent, bar: !!document.querySelector('.hebrew-offer .progress'), create: !document.querySelector('.subs-create')?.disabled, bytes: document.querySelector('.hebrew-offer-bytes')?.textContent ?? null }))
+      console.log('downloading:', JSON.stringify(part))
+      if (!part.bar || !part.create) fail('progress / create while downloading: ' + JSON.stringify(part))
+      await p.screenshot({ path: `${out}/2_downloading.png` })
+      await p.click('.hebrew-offer-cancel')
+      await p.waitForSelector('.hebrew-offer-use', { timeout: 10000 })
+      if (await store(p, '.subs.quality') === 'hebrew') fail('chosen after Cancel')
+      state.gate.open()
+      state.gate = null
+      // Again, to the end: the card goes, the Hebrew model is chosen.
+      await p.click('.hebrew-offer-use')
+      await p.waitForFunction(() => !document.querySelector('.hebrew-offer'), null, { timeout: 60000 })
+      await p.waitForFunction(() => Object.entries(localStorage).some(([k, v]) => k.endsWith('.subs.quality') && v === 'hebrew'), null, { timeout: 10000 })
+      const ks = await p.evaluate(async () => (await (await caches.open('transformers-cache')).keys()).map((r) => r.url))
+      if (!ks.some((k) => k.includes('instush/ivrit-whisper-large-v3-turbo-timestamped-onnx') && k.includes('encoder_model_q4.onnx'))) fail('the Settings > Models cache has no ivrit file: ' + ks.join())
+      console.log('downloaded and chosen')
+      await p.screenshot({ path: `${out}/3_chosen.png` })
+      // Later: no card, and the Hebrew model is what runs for Hebrew (the note names it).
+      await p.reload()
+      await p.waitForTimeout(800)
+      await edit(p)
+      await p.waitForSelector('.speech-note', { state: 'attached' })
+      if (!(await gone(p, 800))) fail('the card shows with the model on the device')
+      if (!(await p.textContent('.speech-note')).includes('ivrit.ai')) fail('the note does not name the Hebrew model: ' + await p.textContent('.speech-note'))
+      // The default without a stored choice: it is the Hebrew model once downloaded; the person can switch back in the quality choice.
+      await p.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.endsWith('.subs.quality')) localStorage.removeItem(k) })
+      await p.reload()
+      await p.waitForTimeout(800)
+      await edit(p)
+      await p.waitForSelector('.speech-note', { state: 'attached' })
+      await p.waitForFunction(() => document.querySelector('.speech-note')?.textContent.includes('ivrit.ai'), null, { timeout: 10000 })
+      await p.evaluate(() => document.querySelectorAll('details.subs-more, details.sub-fine').forEach((d) => { d.open = true }))
+      const fast = p.locator('.speech-quality .chip[data-q=fast]').first()
+      if (await fast.count()) {
+        await fast.click()
+        await p.waitForFunction(() => !document.querySelector('.speech-note')?.textContent.includes('ivrit.ai'), null, { timeout: 10000 })
+        console.log('switched back to the small model in the quality choice')
+      }
+      await ctx.close()
+    }
+
+    // ---------------------------------------------------------------- a failed download: why, the current model stays, "Create subtitles" is there
+    {
+      const { ctx, state } = await newCtx(false)
+      state.fail = true
+      const p = await open(ctx)
+      await p.waitForSelector('.hebrew-offer')
+      await p.click('.hebrew-offer-use')
+      await p.waitForSelector('.hebrew-offer-fail', { timeout: 30000 })
+      const f = await p.evaluate(() => ({ text: document.querySelector('.hebrew-offer-fail').textContent, create: !document.querySelector('.subs-create').disabled }))
+      console.log('failed:', JSON.stringify(f))
+      if (!f.text.includes('ממשיכים עם המודל הנוכחי') || !f.create) fail('failure: ' + JSON.stringify(f))
+      if (await store(p, '.subs.quality') === 'hebrew') fail('chosen after a failure')
+      await p.screenshot({ path: `${out}/4_failed.png` })
+      await p.click('.hebrew-offer-later')
+      if (!(await gone(p, 500))) fail('"Not now" after a failure left the card')
+      await ctx.close()
+    }
+
+    // ---------------------------------------------------------------- English: the card in English, and "Automatic" (English) has none
+    {
+      const { ctx } = await newCtx(true)
+      const p = await open(ctx)
+      await p.waitForSelector('.lang-chips')
+      if ((await autoText(p)).trim() !== 'Automatic (English)') fail('English auto label: ' + (await autoText(p)))
+      if (!(await gone(p, 800))) fail('the card shows for "Automatic" in the English app')
+      await chip(p, 'Hebrew').click()
+      await p.waitForSelector('.hebrew-offer')
+      const text = await p.textContent('.hebrew-offer')
+      console.log('en card:', text)
+      for (const s of ['Use the Hebrew model', 'Not now', 'much more accurate', `${IVRIT_MB} MB`, 'Wi-Fi', 'offline']) if (!text.includes(s)) fail('English card lacks ' + s)
+      await chip(p, 'Arabic').click()
+      if ((await autoText(p)).trim() !== 'Automatic (English)') fail('English auto label after Arabic: ' + (await autoText(p)))
+      await ctx.close()
+    }
+    const errs = logs.filter((l) => l.startsWith('[pageerror]'))
+    if (errs.length) fail('page errors: ' + errs.join(' | '))
+    console.log('OK')
+  } catch (e) {
+    fs.writeFileSync(`${out}/log.txt`, logs.join('\n'))
+    console.error('FAIL', e.stack || e)
+    process.exitCode = 1
+  } finally {
+    await b.close()
+  }
+})()

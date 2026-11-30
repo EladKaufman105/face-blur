@@ -34,6 +34,8 @@ const SRT = `1\n00:00:00,500 --> 00:00:02,500\nשלום לכולם ברוכים 
     await (await chooser).setFiles(video)
     await p.waitForSelector('.editor .tabs', { timeout: 60000 })
     await p.waitForSelector('.subs-create')
+    // The Hebrew model's offer (Hebrew app, the small model) comes before the button; it has its own test (hebmodel.cjs): "Not now" puts the button first.
+    if (await p.$('.hebrew-offer-later')) await p.click('.hebrew-offer-later')
 
     // ---- the first screen: the primary action is there, whole, above the export bar; nothing scrolls sideways.
     const first = await p.evaluate(() => {
