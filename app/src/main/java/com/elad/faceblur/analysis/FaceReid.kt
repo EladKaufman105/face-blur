@@ -14,7 +14,7 @@ import kotlin.math.sqrt
  *  2. Tracks are grouped by the cosine of their mean embeddings, never when they share a frame.
  *  3. A group is only a label on the tracks ([com.elad.faceblur.edit.EditTrack.person]): no track gains or loses a frame, so a
  *     person's blur covers exactly what its tracks covered before. Nothing is un-blurred by a grouping.
- * The same rules and numbers as the web app's lib/reid.ts (shared/detect/reid.json, shared/vectors/reid/*.json: the web's
+ * The same rules and numbers as the web app's lib/reid.ts (shared/detect/reid.json, shared/vectors/reid/ (cluster.json and align.json): the web's
  * tests/reid.cjs and this file's FaceReidTest read the same vectors). The arithmetic is in doubles, in the same order.
  */
 object FaceReid {
