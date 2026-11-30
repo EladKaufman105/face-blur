@@ -4,16 +4,17 @@ import { t, duration, lang } from '../i18n'
 import { BlurRenderer, ellipseFor, type Ellipse } from '../lib/renderer'
 import { frameAt, loadLook, saveLook, trackBox, type Analysis, type BlurMode, type Look, type Track } from '../lib/types'
 import type { ExportJob } from './Exporting'
-import { AddIcon, BackIcon, ChevronDownIcon, ChevronUpIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, CutIcon, EyeOffIcon, FaceIcon, TuneIcon, VisibleIcon, PictureIcon, MarkIcon, SafeAreaIcon, SettingsIcon, TemplateIcon, PauseIcon, PlayIcon, RedoIcon, SaveIcon, SoundIcon, SubtitlesIcon, UndoIcon } from './icons'
+import { AddIcon, BackIcon, ChevronDownIcon, ChevronUpIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, CutIcon, FullscreenIcon, FullscreenExitIcon, EyeOffIcon, FaceIcon, TuneIcon, VisibleIcon, PictureIcon, MarkIcon, SafeAreaIcon, SettingsIcon, TemplateIcon, PauseIcon, PlayIcon, RedoIcon, SaveIcon, SoundIcon, SubtitlesIcon, UndoIcon } from './icons'
 import { FRAME, Timeline, packFaceRows } from './Timeline'
 import { BlurBar } from './BlurBar'
+import { CutBar } from './CutBar'
 import { CueBar, CueSidePanel } from './CueBar'
 import { SafeZoneBar, SAFE_PILL_RESERVED } from './SafeZoneBar'
 import { EditorBrand } from './EditorBrand'
 import { appliesTo, easeOut, GLIDE_MS, mixZone, zoneOf, type Platform, type Zone } from '../lib/safezone'
 import { drawSafeZone } from '../lib/safezonemock'
 import { CutTab, wordSpan } from './CutTab'
-import { addCuts, CutMap, cutAt, cutTotal, skipTarget, uncut, type Range } from '../lib/cutmap'
+import { addCuts, CutMap, cutTotal, skipTarget, uncut, type Range } from '../lib/cutmap'
 import { isFiller } from '../lib/silence'
 import { applyFollow, boxNear, MAX_SCALE, MIN_SCALE, newTrack, nextTrackId, retime, setEnd, setStart, shift, split, type Box } from '../lib/tracks'
 import type { FollowMessage, FollowRequest } from '../workers/follow.worker'
@@ -183,6 +184,27 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     return () => ro.disconnect()
   }, [])
   const frameW = viewW * crop[0]
+  // The full-screen preview: the video fills the screen as it will be exported (blurs, subtitles, cuts skipped), with no handles or outlines.
+  const [full, setFull] = useState(false)
+  const [chromeOn, setChromeOn] = useState(true)
+  const screenBox = useRef<HTMLDivElement>(null)
+  const exitNative = () => { try { if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}) } catch {} }
+  const openFull = () => {
+    setChromeOn(true)
+    setFull(true)
+    // The Fullscreen API where there is one; the CSS fixed layout (.screen.fs) is the same picture where there is not.
+    try { void screenBox.current?.requestFullscreen?.()?.catch?.(() => {}) } catch {}
+  }
+  const closeFull = () => { setFull(false); exitNative() }
+  // The controls hide 2.5 s after the last touch while playing (paused, they stay).
+  const idleTimer = useRef(0)
+  const poke = () => { setChromeOn(true); clearTimeout(idleTimer.current); idleTimer.current = window.setTimeout(() => setChromeOn(false), 2500) }
+  useEffect(() => {
+    if (!full) return
+    const onFs = () => { if (!document.fullscreenElement) setFull(false) }
+    document.addEventListener('fullscreenchange', onFs)
+    return () => document.removeEventListener('fullscreenchange', onFs)
+  }, [full])
   useEffect(() => () => URL.revokeObjectURL(url), [url])
   const video = useRef<HTMLVideoElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -271,7 +293,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   setWordCuts(words, cutMap)
   const orphans = useMemo(() => orphansOf(cues, bleeped), [cues, bleeped])
   const anRef = useRef(an)
-  const state = useRef({ off, look, mediaTime: 0, sfx, mark, cues, subStyle, words, bleeped, orphans, voiceBuf: null as AudioBuffer | null, tracks, selected, cuts, cutMap, fps: an.fps, times, steadied, crop, framePath, masks: null as PeopleMasks | null, background, safeOn: false, safeMirror: false, safePill: true, blurView: true })
+  const state = useRef({ off, look, mediaTime: 0, sfx, mark, cues, subStyle, words, bleeped, orphans, voiceBuf: null as AudioBuffer | null, tracks, selected, cuts, cutMap, fps: an.fps, times, steadied, crop, framePath, masks: null as PeopleMasks | null, background, safeOn: false, safeMirror: false, safePill: true, blurView: true, full: false })
   // (The drawing runs in callbacks made once: it reads the frame times from here, as they can
   // arrive later, from a search for faces or a first blur by hand.)
   state.current.times = times
@@ -285,6 +307,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   // The pill is only there while it is shown (not behind an open phone panel, not on a short screen): the mock's top makes room for it then.
   state.current.safePill = !(phone && panelOpen)
   state.current.blurView = blurView
+  state.current.full = full
   state.current.tracks = tracks
   anRef.current = an
   state.current.selected = selected
@@ -356,7 +379,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       r.setMask(masks.w, masks.h, k >= 0 ? maskAt(masks, k) : null, maskKey(masks, k))
     } else r.setMask(1, 1, null, null)
     r.setBackgroundImage(bg.fill === 'image' ? bgImage.current : null, bg.image)
-    r.draw(v, W, H, state.current.blurView ? facesAt(i, false) : [], state.current.look)
+    r.draw(v, W, H, state.current.blurView || state.current.full ? facesAt(i, false) : [], state.current.look)
     // The steadied picture (and the blurs' rings with it): moved and enlarged, as exported.
     const st = state.current.steadied
     const k = st ? Math.min(i, st.sx.length - 1) : 0
@@ -432,9 +455,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         tc.fillStyle = 'rgba(0,0,0,0.6)'
         tc.fillRect(0, 0, W, H)
         tc.clearRect(fx, fy, fw, fh)
-        tc.strokeStyle = 'rgba(255,255,255,0.9)'
-        tc.lineWidth = Math.max(2, W / 500)
-        tc.strokeRect(fx, fy, fw, fh)
+        if (!state.current.full) {
+          tc.strokeStyle = 'rgba(255,255,255,0.9)'
+          tc.lineWidth = Math.max(2, W / 500)
+          tc.strokeRect(fx, fy, fw, fh)
+        }
       }
       tc.save()
       tc.translate(fx, fy)
@@ -450,7 +475,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       }
       tc.restore()
       // The safe zone's mock of a platform's screens, over everything and only here (never in the export).
-      if (state.current.safeOn && fw >= 2 && fh >= 2) drawSafeZone(tc, safe.current.platform, zoneNow(), fx, fy, fw, fh, state.current.safePill && !matchMedia('(max-height: 479px)').matches ? Math.max(0, SAFE_PILL_RESERVED * (W / (viewBox.current?.clientWidth || W)) - fy) : 0, state.current.safeMirror)
+      if (state.current.safeOn && !state.current.full && fw >= 2 && fh >= 2) drawSafeZone(tc, safe.current.platform, zoneNow(), fx, fy, fw, fh, state.current.safePill && !matchMedia('(max-height: 479px)').matches ? Math.max(0, SAFE_PILL_RESERVED * (W / (viewBox.current?.clientWidth || W)) - fy) : 0, state.current.safeMirror)
     }
   }
 
@@ -539,7 +564,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   // Redraw the paused frame when the look, the faces or the watermark change.
   useEffect(() => {
     if (video.current?.paused) draw()
-  }, [off, look, mark, cues, subStyle, tracks, selected, background, picture, steadied, framePath, crop, bleeped, words, safeOn, safeMirror, safeAvailable, blurView, phone, panelOpen])
+  }, [off, look, mark, cues, subStyle, tracks, selected, background, picture, steadied, framePath, crop, bleeped, words, safeOn, safeMirror, safeAvailable, blurView, phone, panelOpen, full, viewW])
 
   // The background's picture, loaded once for the preview.
   useEffect(() => {
@@ -1251,7 +1276,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       const el = e.target as HTMLElement | null
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return
       if (hidden || detecting) return
-      if (e.key === 'Escape') { setAdding(false); setSelected(null); setSelectedSfx(null); setSelectedCue(null); setCutStart(null); return }
+      if (e.key === 'Escape' && full) { closeFull(); return }
+      if (e.key === 'Escape') { setCutSel(null); setAdding(false); setSelected(null); setSelectedSfx(null); setSelectedCue(null); setCutStart(null); return }
       const v = video.current
       if (!v) return
       const k = e.key
@@ -1278,7 +1304,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [hidden, detecting, selectedSfx, selected, selectedCue, cues, bleeped, following, tracks, dur, an])
+  }, [hidden, detecting, selectedSfx, selected, selectedCue, cues, bleeped, following, tracks, dur, an, full])
 
   // ---------------------------------------------------------------- the selected subtitle
 
@@ -1321,8 +1347,21 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
 
   const enabled = tracks.filter((tr) => !off.has(tr.id))
   const setMode = (mode: BlurMode) => setLook({ ...look, mode })
-  /** The cut the paused playhead is in (as the app says, with a way to bring it back). */
-  const cutHere = cutAt(cuts, time)
+  /** The cut stretch the user tapped on the timeline: its bar (as the selected clip's) offers to bring it back. Passing over a cut shows nothing. */
+  const [cutSel, setCutSel] = useState<Range | null>(null)
+  const cutBar = cutSel && cuts.some((c) => c[0] === cutSel[0] && c[1] === cutSel[1]) ? cutSel : null
+  useEffect(() => {
+    if (!cutSel) return
+    // A tap anywhere but on the cut or its bar closes the bar.
+    const away = (e: PointerEvent) => { if (!(e.target as Element | null)?.closest?.('.cut-bar, .tl-cut')) setCutSel(null) }
+    document.addEventListener('pointerdown', away, true)
+    return () => document.removeEventListener('pointerdown', away, true)
+  }, [cutSel])
+  useEffect(() => { if (playing) setCutSel(null) }, [playing])
+  useEffect(() => {
+    if (full && playing) poke()
+    return () => clearTimeout(idleTimer.current)
+  }, [full, playing])
   /** One frame back (-1) or forward (1), paused. */
   const stepFrame = (dir: number) => {
     const v = video.current
@@ -1874,22 +1913,26 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         {an.reduced && !narrow && <DetectionNotice />}
         {an.fast && !narrow && <DetectionNotice fast />}
         {an.selfie && !narrow && <DetectionNotice selfie />}
-        <div class={'screen' + (adding ? ' adding' : '') + (selected !== null ? ' sel' : '')} onPointerDown={onScreenDown} onPointerMove={onScreenMove} onPointerUp={onScreenUp} onPointerCancel={(e) => { press.current = null; touches.current.delete(e.pointerId); if (touches.current.size < 2) pinch.current = null }}>
+        <div ref={screenBox} class={'screen' + (adding ? ' adding' : '') + (selected !== null ? ' sel' : '') + (full ? ' fs' : '')} onPointerDown={full ? undefined : onScreenDown} onPointerMove={full ? undefined : onScreenMove} onPointerUp={full ? undefined : onScreenUp} onPointerCancel={full ? undefined : (e) => { press.current = null; touches.current.delete(e.pointerId); if (touches.current.size < 2) pinch.current = null }}>
           <div class="view" ref={viewBox} style={{ aspectRatio: `${W} / ${H}`, width: `min(100%, calc(var(--screen-h) * ${(W / H).toFixed(4)}))` }}>
             <canvas ref={canvas} width={W} height={H} />
-            <canvas ref={rings} class="layer" width={W} height={H} />
+            <canvas ref={rings} class="layer rings" width={W} height={H} />
             <canvas ref={overlay} class="layer" width={W} height={H} />
-            {safeAvailable && <SafeZoneBar open={safeOn} platform={safePlatform} frameWidth={frameW} mirrored={safeMirror} onPick={choosePlatform} onMirror={setSafeMirror} />}
-            {(an.reduced || an.fast || an.selfie) && narrow && !pillsInStrip && <DetectionNotice overlay reduced={!!an.reduced} fast={!!an.fast} selfie={!!an.selfie} />}
+            {safeAvailable && !full && <SafeZoneBar open={safeOn} platform={safePlatform} frameWidth={frameW} mirrored={safeMirror} onPick={choosePlatform} onMirror={setSafeMirror} />}
+            {(an.reduced || an.fast || an.selfie) && narrow && !pillsInStrip && !full && <DetectionNotice overlay reduced={!!an.reduced} fast={!!an.fast} selfie={!!an.selfie} />}
           </div>
           <video ref={video} src={url} playsInline preload="auto" />
-          {adding && <div class="screen-hint">{t('הקש על הסרטון במקום שצריך לטשטש')}</div>}
-          {!adding && !playing && cutHere && (
-            <div class="banner cut-here" onPointerDown={(e) => e.stopPropagation()}>
-              <span>{t('הקטע הזה נחתך מהסרטון')}</span>
-              <button class="btn ghost small-btn" onClick={() => setCutsH(uncut(cuts, cutHere[0], cutHere[1]))}>{t('החזר')}</button>
+          {full && (
+            <div class={'fs-chrome' + (chromeOn || !playing ? '' : ' idle')} onPointerMove={poke} onClick={poke}>
+              <button class="icon-btn fs-exit" onClick={(e) => { e.stopPropagation(); closeFull() }} aria-label={t('צא ממסך מלא')} title={t('צא ממסך מלא') + ' (Esc)'}><FullscreenExitIcon size={24} /></button>
+              <div class="fs-bar" dir="ltr" onClick={(e) => e.stopPropagation()} onPointerDown={poke}>
+                <button class="round fs-play" onClick={playPause} aria-label={playing ? t('השהה') : t('נגן')}>{playing ? <PauseIcon size={24} /> : <PlayIcon size={24} />}</button>
+                <input class="fs-seek" type="range" min={0} max={dur || 1} step={0.01} value={Math.min(time, dur || 1)} aria-label={t('מיקום בסרטון')} onInput={(e) => { const v = video.current; if (v) v.currentTime = Number((e.currentTarget as HTMLInputElement).value) }} />
+                <span class="time fs-time">{duration(time)} / {duration(dur)}</span>
+              </div>
             </div>
           )}
+          {adding && <div class="screen-hint">{t('הקש על הסרטון במקום שצריך לטשטש')}</div>}
           {notice && <div class="toast" role="status">{notice}</div>}
           {rerunProgress !== null && (
             <div class="rerun-progress" role="status" onPointerDown={(e) => e.stopPropagation()}>
@@ -1912,6 +1955,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           </div>
           <span class="time">{duration(time)} / {duration(dur)}</span>
           <div class="grow" />
+          <button class="icon-btn fs-open" onClick={openFull} aria-label={t('מסך מלא')} title={t('מסך מלא')}><FullscreenIcon size={24} /></button>
           {selectedClip && (
             <div class="sel-sfx">
               <strong>{sfxName(selectedClip.sound)}</strong>
@@ -1922,7 +1966,13 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             </div>
           )}
         </div>
-        {selTrack && (
+        {cutBar && (
+          <CutBar
+            onRestore={() => { setCutsH(uncut(cuts, cutBar[0], cutBar[1])); setCutSel(null) }}
+            onClose={() => setCutSel(null)}
+          />
+        )}
+        {selTrack && !cutBar && (
           <BlurBar
             track={selTrack}
             label={selTrack.manual ? t('טשטוש %d', selTrack.id + 1) : t('פנים %d', selTrack.id + 1)}
@@ -1977,6 +2027,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             seek(times[i] ?? at)
           }}
           cuts={cuts}
+          selectedCut={cutBar}
+          onSelectCut={(r) => { setSelected(null); setSelectedSfx(null); setSelectedCue(null); setCutSel(r) }}
           cutStart={cutStart}
           onSelectSfx={(id) => { setSelectedSfx(id); if (id !== null) { setSelected(null); setSelectedCue(null) } }}
           onMoveSfx={(id, at) => updateSfx(id, { at })}

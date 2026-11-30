@@ -46,6 +46,9 @@ type Props = {
   onTrimStart: () => void
   onTrim: (id: number, start: boolean, at: number) => void
   cuts: Range[]
+  /** A tap on a cut stretch selects it (its bar offers to bring it back); the selected one is outlined. */
+  selectedCut?: Range | null
+  onSelectCut?: (r: Range) => void
   /** Where a cut by hand starts, while one is being marked. */
   cutStart: number | null
   onSelectSfx: (id: number | null) => void
@@ -195,7 +198,7 @@ export function Timeline(p: Props) {
   const x = (sec: number) => pad + sec * pps
 
   return (
-    <div class="tl" dir="ltr" onPointerDown={(e) => { tap.current = { x: e.clientX, y: e.clientY, at: e.timeStamp } }} onPointerUp={(e) => { const d = tap.current; tap.current = null; if (d && p.onTap && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6 && e.timeStamp - d.at < 400) p.onTap() }}>
+    <div class="tl" dir="ltr" onPointerDown={(e) => { tap.current = { x: e.clientX, y: e.clientY, at: e.timeStamp } }} onPointerUp={(e) => { const d = tap.current; tap.current = null; if (d && p.onTap && !(e.target as Element).closest?.('.tl-cut.hit') && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6 && e.timeStamp - d.at < 400) p.onTap() }}>
       <div
         class="tl-scroll"
         ref={scroller}
@@ -265,7 +268,12 @@ export function Timeline(p: Props) {
             </div>
           ))}
           {p.cuts.map(([a, b]) => (
-            <div class="tl-cut" style={{ left: `${x(a)}px`, width: `${Math.max(2, (b - a) * pps)}px` }} />
+            <div
+              class={'tl-cut' + (p.onSelectCut ? ' hit' : '') + (p.selectedCut && p.selectedCut[0] === a && p.selectedCut[1] === b ? ' sel' : '')}
+              data-a={a}
+              style={{ left: `${x(a)}px`, width: `${Math.max(2, (b - a) * pps)}px` }}
+              onClick={p.onSelectCut ? (e) => { e.stopPropagation(); p.onSelectCut!([a, b]) } : undefined}
+            />
           ))}
           {p.cutStart !== null && (
             <div class="tl-cut pending" style={{ left: `${x(Math.min(p.cutStart, p.time))}px`, width: `${Math.max(2, Math.abs(p.time - p.cutStart) * pps)}px` }} />

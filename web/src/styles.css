@@ -478,6 +478,8 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .tl-handle.end { right: -8px; }
 .tl-handle::after { content: ''; position: absolute; left: 6px; top: 6px; bottom: 6px; width: 2px; border-radius: 1px; background: #3a2a00; }
 .tl-cut { position: absolute; top: 18px; bottom: 0; pointer-events: none; z-index: 1; background: repeating-linear-gradient(135deg, rgb(0 0 0 / 0.6) 0 6px, rgb(0 0 0 / 0.38) 6px 12px); box-shadow: inset 2px 0 #e5484d, inset -2px 0 #e5484d; }
+.tl-cut.hit { pointer-events: auto; cursor: pointer; min-width: 12px; }
+.tl-cut.sel { box-shadow: inset 2px 0 #fff, inset -2px 0 #fff, inset 0 0 0 2px #e5484d; }
 .tl-cut.pending { background: rgb(229 72 77 / 0.28); }
 .screen.adding { cursor: crosshair; outline: 3px dashed var(--amber); outline-offset: -3px; }
 .screen-hint { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); background: rgb(0 0 0 / 0.7); color: #fff; border-radius: 999px; padding: 6px 14px; font: var(--text-label); pointer-events: none; white-space: nowrap; }
@@ -1305,3 +1307,17 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .hebrew-offer-use { white-space: nowrap; }
 .hebrew-offer-sum { white-space: nowrap; flex: none; }
 .hebrew-offer-btns { display: flex; align-items: center; gap: var(--space-2); flex: none; flex-wrap: wrap; justify-content: flex-end; max-width: 100%; margin-inline-start: auto; }
+
+/* The full-screen preview: the video's own screen, fixed over the page (the Fullscreen API puts it in the top layer; this is the same picture where there is none). No outlines, no safe zone, no handles. */
+.editor .player > .screen.fs, .screen:fullscreen { position: fixed; inset: 0; width: 100vw; height: 100dvh; max-height: none; min-height: 0; margin: 0; border-radius: 0; background: #000; z-index: 3000; touch-action: none; container-type: size; --screen-h: 100cqh !important; }
+.screen.fs > :not(.view):not(video):not(.fs-chrome) { display: none !important; }
+.screen.fs .view .rings { display: none; }
+.fs-chrome { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; justify-content: space-between; transition: opacity 0.2s; background: linear-gradient(rgb(0 0 0 / 0.55), transparent 22%, transparent 70%, rgb(0 0 0 / 0.65)); color: #fff; padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); }
+.fs-chrome.idle { opacity: 0; }
+.fs-chrome.idle .fs-bar, .fs-chrome.idle .fs-exit { pointer-events: none; }
+.fs-exit { align-self: flex-start; color: #fff; width: 48px; height: 48px; }
+.fs-bar { display: flex; align-items: center; gap: 12px; }
+.fs-bar .fs-seek { flex: 1; min-width: 0; accent-color: var(--coral); }
+.fs-bar .time { color: #fff; min-width: 92px; font-variant-numeric: tabular-nums; font-size: 14px; }
+.fs-bar .round { width: 48px; height: 48px; }
+.fs-open { flex: none; }
