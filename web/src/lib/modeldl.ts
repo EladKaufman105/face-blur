@@ -379,7 +379,9 @@ export const groupsNow = () => wantedGroups(device.value.gpu?.f16 === true)
 /** The bytes keeping the app still takes now: only the files that have to be fetched (not stored yet, not an unchanged file of the last complete cache); 0 when this browser can't keep it. */
 export function shellNeedBytes(): number {
   const s = shell.value
-  if (!s || !s.supported) return 0
+  // Not known yet: unknown is not "nothing to fetch" (the rule then asks or waits on mobile data instead of starting).
+  if (!s) return Number.POSITIVE_INFINITY
+  if (!s.supported) return 0
   return ['core', ...groupsNow()].reduce((n, g) => n + (s.need?.[g] ?? 0), 0)
 }
 

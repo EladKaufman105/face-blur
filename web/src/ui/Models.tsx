@@ -398,7 +398,7 @@ function ModelsSheet({ onClose }: { onClose: () => void }) {
   const withIvrit = ivritChoice.value ?? !d.weak
   const need = offlineModels(d, withIvrit)
   const needMissing = need.filter((k) => !ready.includes(k) && (!js[k] || js[k]!.kind === 'failed'))
-  const shellBytes = shellNeedBytes()
+  const shellBytes = Number.isFinite(shellNeedBytes()) ? shellNeedBytes() : 0
   const needBytes = needMissing.reduce((n, k) => n + planOf(k).bytes, 0) + shellBytes
   const s = shell.value
   const shellReadyNow = !!s && s.supported && keepApp.value && s.current === 'complete' && groupsNow().every((g) => s.groups.includes(g))

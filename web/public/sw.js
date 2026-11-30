@@ -197,7 +197,7 @@ async function doFill(groups, g) {
     if ([...wanted].every((x) => x === 'core' || have.has(x))) return
   }
   const todo = [...ENTRIES].filter(([, f]) => wanted.has(f.g))
-  const state = { done: 0, total: todo.reduce((n, [, f]) => n + f.s, 0), stop: false, paused: false, error: null, stored: 0 }
+  const state = { done: 0, total: todo.reduce((n, [, f]) => n + f.s, 0), stop: false, paused: false, error: null, stored: 0, ctls: new Set() }
   run = state
   const t0 = Date.now()
   // The older complete builds' files with their hashes: what did not change is copied.
@@ -225,6 +225,7 @@ async function doFill(groups, g) {
         if (stopped()) break
         // A file is given what is left of this slice: one that can't finish in it is not restarted for ever (see below).
         const ctl = new AbortController()
+        state.ctls.add(ctl) // (a pause or a stop aborts what is being fetched)
         let late = false
         const timer = setTimeout(() => { late = true; ctl.abort() }, Math.max(1000, SLICE_MS - (Date.now() - t0)))
         const job = (async () => {
@@ -234,12 +235,14 @@ async function doFill(groups, g) {
         })()
         pending.set(u, job.catch(() => {}))
         try { await job } catch (e) {
+          // Paused or stopped while this file came in: not a failure; the file stays missing and is fetched again when the fill goes on.
+          if (!late && (state.paused || stopped())) break
           if (!late) throw e
           // Out of time in the middle of a file. If nothing else was stored in this slice, this file alone does not fit one: say so and stop trying
           // (the whole file would start again every time); otherwise the next slice tries it again.
           if (state.stored === 0) state.error = 'slow'; else state.paused = true
           break
-        } finally { clearTimeout(timer); pending.delete(u) }
+        } finally { clearTimeout(timer); state.ctls.delete(ctl); pending.delete(u) }
         state.stored++
         state.done += f.s
       } catch (e) { fail(e) }
@@ -273,26 +276,32 @@ function startFill(groups) {
   if (filling) { queued = w; return filling }
   const g = ++gen
   queued = null
-  filling = setWant(w).then(() => setFailed(null)).then(() => (g === gen ? doFill(w.groups, g) : undefined)).catch((e) => setFailed(e && e.name === 'QuotaExceededError' ? 'space' : 'network')).finally(() => {
+  const me = setWant(w).then(() => setFailed(null)).then(() => (g === gen ? doFill(w.groups, g) : undefined)).catch((e) => setFailed(e && e.name === 'QuotaExceededError' ? 'space' : 'network')).finally(() => {
+    // ("off" may have taken the place of this one: it starts the queued fill itself, after its own work.)
+    if (filling !== me) return
     filling = null
     if (run && g === gen) run = null
     const q = queued
     queued = null
     if (q) startFill(q.groups)
   })
-  return filling
+  filling = me
+  return me
 }
 
 /** Pauses the running fill: the files it stored stay (Stop and "off" delete them); the page starts it again when the rule allows. */
 function pauseFill() {
-  if (run) run.paused = true
+  if (!run) return
+  run.paused = true
+  // The files on their way are cut off now, not finished over a connection the rule no longer allows.
+  for (const c of run.ctls) c.abort()
 }
 
 /** Stops a fill that is running or about to start (and whatever it has stored). */
 function stopFill() {
   gen++
   queued = null
-  if (run) run.stop = true
+  if (run) { run.stop = true; for (const c of run.ctls) c.abort() }
 }
 
 /** What the page shows: the choice, the state of this build's cache, an older complete one, the fill's progress and error, the sizes, and what still has to be fetched. */
@@ -349,15 +358,26 @@ self.addEventListener('message', (e) => {
     stopFill()
     e.waitUntil(status().then(reply))
   } else if (d.type === 'off') {
-    e.waitUntil((async () => {
-      stopFill()
+    // "Off" is a job of its own in the line of fills: a fill asked for right after it (queued) starts only when its deletion is done.
+    const prev = filling
+    stopFill()
+    const job = (async () => {
+      try { await prev } catch {}
       await loaded
       await setWant(false)
       for (const name of await caches.keys()) if (BUILD.test(name)) await caches.delete(name)
       forget()
       await setFailed(null)
-      reply(await status())
-    })())
+    })()
+    const me = job.catch(() => {}).finally(() => {
+      if (filling !== me) return
+      filling = null
+      const q = queued
+      queued = null
+      if (q) startFill(q.groups)
+    })
+    filling = me
+    e.waitUntil(me.then(status).then(reply))
   } else if (d.type === 'cleanup') e.waitUntil(cleanup().catch(() => {}))
 })
 

@@ -31,11 +31,13 @@ function makeServer(state) {
     if (state.cut && state.cut.test(p)) return req.socket.destroy()
     // [state.delay]: { re, ms }: the first byte of the paths it matches comes late (a slow link).
     const late = state.delay && state.delay.re.test(p) ? state.delay.ms : 0
-    setTimeout(() => fs.readFile(path.join(p === '/sw.js' && state.swFrom ? state.swFrom : state.root, p), (e, b) => {
+    // (A request cut off by the browser while it waits is noted: nothing may complete after a pause.)
+    res.on('close', () => { if (!res.writableFinished) state.aborted.push(p) })
+    setTimeout(() => { if (res.destroyed) return; fs.readFile(path.join(p === '/sw.js' && state.swFrom ? state.swFrom : state.root, p), (e, b) => {
       if (e) { res.writeHead(404); return res.end('not found') }
       res.writeHead(200, { 'content-type': MIME[path.extname(p)] || 'application/octet-stream', 'content-length': b.length, 'cache-control': 'no-cache' })
       res.end(b)
-    }), late)
+    }) }, late)
   })
   server.on('connection', (s) => { sockets.add(s); s.on('close', () => sockets.delete(s)) })
   return {
@@ -73,7 +75,7 @@ async function makeNext(from, to) {
 ;(async () => {
   fs.mkdirSync(out, { recursive: true })
   const next = path.join(out, 'next-build')
-  const state = { root: dist, hits: [], cut: null, swFrom: null, delay: null }
+  const state = { root: dist, hits: [], cut: null, swFrom: null, delay: null, aborted: [] }
   const srv = makeServer(state)
   const port = await srv.start()
   const url = `http://localhost:${port}/?backend=wasm`
@@ -377,21 +379,27 @@ async function makeNext(from, to) {
     // ---- 9. the connection changes under a running fill: it pauses (now mobile data, which asks every time), its files stay, and it goes on over Wi-Fi
     await p.click('.rule-mobile')
     await p.click('.rule-mb[data-mb="0"]') // (mobile data: asks every time; over Wi-Fi it just goes)
-    state.delay = { re: /ort-wasm.*\.wasm$/, ms: 45000 } // (a big file arrives very late: the fill is still running when the connection changes, and still has it to fetch when the page loads again)
+    state.delay = { re: /ort-wasm.*\.wasm$|\/models\/retinaface_fp32\.onnx$/, ms: 45000 } // (the two big files arrive very late: the fill is still running, both fetches on their way, when the connection changes)
+    state.aborted.length = 0
     state.hits.length = 0
     await p.click('.keep-app-switch') // on, over Wi-Fi: it starts
     await waitFor(async () => (await shells()).some((c) => c.keys.length > 15), 'some files stored', 60000)
+    await waitFor(() => state.hits.some((h) => /ort-wasm.*\.wasm$/.test(h)) && state.hits.some((h) => /retinaface_fp32\.onnx$/.test(h)), 'both big files asked for', 60000)
     await p.evaluate(() => window.__setConn('cellular'))
     await p.waitForSelector('.keep-now', { timeout: 15000 })
     console.log('connection to mobile data: the sheet says', (await p.textContent('.keep-state')).trim())
     await p.waitForTimeout(3000)
     const mark = state.hits.length
     await p.waitForTimeout(3000)
+    // Both fetches that were on their way are cut off (nothing completes over mobile data), and it is a pause, not a failure.
+    if (!state.aborted.some((h) => /ort-wasm.*\.wasm$/.test(h)) || !state.aborted.some((h) => /retinaface_fp32\.onnx$/.test(h))) fail('the fetches on their way were not cut off by the pause: ' + state.aborted.join())
+    if (await p.$('.keep-error')) fail('a pause shows as a failure')
     cs = await shells()
     const paused = cs[0]
     console.log('paused:', JSON.stringify(cs.map((c) => [c.name.slice(-12), c.keys.length, c.done])))
     if (cs.length !== 1 || paused.done || paused.keys.length < 15) fail('the paused fill did not keep its files: ' + JSON.stringify(cs.map((c) => [c.keys.length, c.done])))
     if (state.hits.length !== mark) fail('the fill went on over mobile data (Wi-Fi only)')
+    if (paused.keys.some((k) => /ort-wasm.*\.wasm$|retinaface_fp32\.onnx$/.test(k))) fail('a file that was on its way finished over mobile data')
     const storedBefore = new Set(paused.keys)
     // On mobile data with the rule "ask every time": a load never puts the question over the page; the Models sheet offers it, and "Later" is remembered.
     await p.evaluate(() => { sessionStorage.removeItem('onit.offline.later'); localStorage.removeItem('onit.offline.later') })
