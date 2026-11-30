@@ -1,0 +1,149 @@
+// Face re-identification's pure parts: the grouping of tracks by their face embeddings (the shared vectors, which the app's
+// FaceReidTest reads too), the rule that two tracks sharing a frame are never one person, the invariant that grouping never changes
+// what a blur covers (every frame of every track stays, boxes untouched), the alignment onto SFace's template, the choice of crops,
+// and splitting and merging people by hand. Pure: no browser.
+// Run: node tests/reid.cjs
+const path = require('path')
+const fs = require('fs')
+const { execFileSync } = require('child_process')
+const vec = (n) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'shared', 'vectors', 'reid', n + '.json'), 'utf8'))
+const script = `
+const R = await import('./src/lib/reid.ts')
+const G = await import('./src/gen/reid.ts')
+const fs = await import('fs')
+const fail = (m) => { console.log(JSON.stringify({ fail: m })); process.exit(0) }
+const near = (a, b, e = 1e-9) => Math.abs(a - b) <= e
+const cluster = ${JSON.stringify(vec('cluster'))}
+const align = ${JSON.stringify(vec('align'))}
+
+// ---- the shared constants are the ones the vectors were made with
+if (cluster.merge !== G.REID_MERGE || cluster.link !== G.REID_LINK || cluster.minSamples !== G.REID_MIN_SAMPLES) fail('the vectors and shared/detect/reid.json differ')
+if (G.REID_SIZE !== 112 || G.REID_DIM !== 128 || R.TEMPLATE.length !== 10) fail('the model input constants')
+
+// ---- the grouping, case by case
+for (const c of cluster.cases) {
+  const got = R.groupTracks(c.items)
+  if (JSON.stringify(got) !== JSON.stringify(c.groups)) fail('cluster "' + c.name + '": ' + JSON.stringify(got) + ' not ' + JSON.stringify(c.groups))
+}
+
+// ---- no two tracks that share a frame are ever in one group; every group is pairwise alike; on random embeddings
+{
+  let seed = 12345
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff)
+  let groupsSeen = 0
+  for (let round = 0; round < 300; round++) {
+    const n = 2 + Math.floor(rnd() * 14)
+    const dirs = Array.from({ length: 1 + Math.floor(rnd() * 4) }, () => Array.from({ length: 6 }, () => rnd() - 0.5))
+    const items = []
+    for (let i = 0; i < n; i++) {
+      const first = Math.floor(rnd() * 200), len = 5 + Math.floor(rnd() * 60)
+      const d = dirs[Math.floor(rnd() * dirs.length)]
+      const k = Math.floor(rnd() * 4)
+      items.push({ id: i * 3 + 1, first, last: first + len, samples: Array.from({ length: k }, () => d.map((x) => x + (rnd() - 0.5) * 0.4)) })
+    }
+    const groups = R.groupTracks(items)
+    const by = new Map(items.map((t) => [t.id, t]))
+    const seen = new Set()
+    for (const g of groups) {
+      groupsSeen++
+      for (const id of g) { if (seen.has(id)) fail('a track is in two groups'); seen.add(id); if (by.get(id).samples.length < G.REID_MIN_SAMPLES) fail('a track with too few crops was grouped') }
+      for (let a = 0; a < g.length; a++) for (let b = a + 1; b < g.length; b++) {
+        const x = by.get(g[a]), y = by.get(g[b])
+        if (R.overlaps(x.first, x.last, y.first, y.last)) fail('round ' + round + ': two tracks that share a frame were grouped')
+        const s = R.cosine(R.trackEmbedding(x.samples), R.trackEmbedding(y.samples))
+        if (s < G.REID_LINK - 1e-12) fail('a pair in a group is under the link line: ' + s)
+      }
+    }
+  }
+  if (groupsSeen < 20) fail('the random test grouped almost nothing: ' + groupsSeen)
+}
+
+// ---- grouping only labels: coverage never shrinks
+const box = (cx) => [cx, 0.5, 0.1, 0.12]
+const mk = (id, first, len, cx = 0.5) => ({ id, first, boxes: Float32Array.from(Array.from({ length: len }, (_, k) => box(cx + k * 0.001)).flat()), best: first })
+const last = (t) => t.first + t.boxes.length / 4 - 1
+const covered = (ts) => { const s = new Set(); for (const t of ts) for (let f = t.first; f <= last(t); f++) s.add(f); return s }
+{
+  const tracks = [mk(0, 0, 50), mk(1, 60, 30), mk(2, 40, 50, 0.2), mk(3, 120, 20)]
+  const before = tracks.map((t) => ({ first: t.first, boxes: Array.from(t.boxes), best: t.best, id: t.id }))
+  const out = R.assignPeople(tracks, [[0, 1, 3]])
+  if (out.length !== tracks.length) fail('assignPeople changed the number of tracks')
+  out.forEach((t, i) => {
+    if (t.id !== before[i].id || t.first !== before[i].first || t.best !== before[i].best || JSON.stringify(Array.from(t.boxes)) !== JSON.stringify(before[i].boxes)) fail('assignPeople changed track ' + t.id)
+  })
+  const a = covered(tracks), b = covered(out)
+  if (a.size !== b.size || [...a].some((f) => !b.has(f))) fail('coverage changed')
+  const people = R.peopleOf(out)
+  if (people.length !== 2) fail('people ' + people.length)
+  if (people[0].tracks.map((t) => t.id).join() !== '0,1,3' || people[1].tracks.map((t) => t.id).join() !== '2') fail('people tracks ' + JSON.stringify(people.map((p) => p.tracks.map((t) => t.id))))
+  if (people[0].first !== 0 || people[0].last !== 139) fail('a person spans its tracks: ' + people[0].first + '..' + people[0].last)
+  // a track with no person (a blur by hand, an old project) is a person of its own
+  const plain = R.peopleOf(tracks)
+  if (plain.length !== 4) fail('tracks without a person are not four people')
+
+  // by hand: join, refuse when on screen together, split out, unmerge. Each only relabels.
+  const solo = R.assignPeople(tracks, [])
+  const j = R.mergePeople(solo, 0, 1)
+  if (!j || R.peopleOf(j).length !== 3) fail('merge by hand')
+  if (R.mergePeople(solo, 0, 2) !== null) fail('merged two people on screen together')
+  if (R.mergePeople(solo, 0, 0) !== null) fail('merged a person with itself')
+  if (R.mergePeople(solo, 0, 99) !== null) fail('merged with nobody')
+  const j2 = R.mergePeople(j, R.personOf(j[0]), 3)
+  if (!j2 || R.peopleOf(j2).length !== 2) fail('merge a third in')
+  const s1 = R.splitOut(j2, [1])
+  if (!s1 || R.peopleOf(s1).length !== 3) fail('split one segment out: ' + (s1 && R.peopleOf(s1).length))
+  if (R.splitOut(solo, [0]) !== null) fail('split out of a person with no company')
+  if (R.splitOut(j2, [0, 1, 3]) !== null) fail('split out the whole person is no split')
+  const u = R.unmerge(j2, R.personOf(j2[0]))
+  if (R.peopleOf(u).length !== 4) fail('unmerge ' + R.peopleOf(u).length)
+  for (const r of [j, j2, s1, u]) {
+    const c = covered(r); if (c.size !== a.size || [...a].some((f) => !c.has(f))) fail('a hand edit changed the coverage')
+    r.forEach((t, i) => { if (t.boxes !== tracks[i].boxes || t.first !== tracks[i].first) fail('a hand edit changed a track') })
+    const keys = new Set(R.peopleOf(r).map((p) => p.key)); if (keys.size !== R.peopleOf(r).length) fail('two people share a key')
+  }
+  // people never share a key with a track that was in another (new key from nextPerson)
+  if (R.nextPerson(j2) <= Math.max(...j2.map((t) => Math.max(t.id, t.person ?? 0)))) fail('nextPerson')
+}
+
+// ---- alignment: the least-squares similarity onto the template; the vectors come from numpy
+for (const c of align.cases) {
+  const m = R.alignTransform(c.kps)
+  m.forEach((v, i) => { if (!near(v, c.m[i], 1e-7)) fail('align ' + i + ': ' + v + ' vs ' + c.m[i]) })
+  if (!near(R.yawOf(c.kps), c.yaw, 1e-9)) fail('yaw')
+  // the landmarks land on the template (the last case is the template itself: the identity)
+  const [a, b, cc, d, e, f] = m
+  let err = 0
+  for (let i = 0; i < 5; i++) {
+    const x = a * c.kps[2 * i] + cc * c.kps[2 * i + 1] + e, y = b * c.kps[2 * i] + d * c.kps[2 * i + 1] + f
+    err = Math.max(err, Math.hypot(x - R.TEMPLATE[2 * i], y - R.TEMPLATE[2 * i + 1]))
+  }
+  if (err > 3) fail('the landmarks land ' + err.toFixed(1) + ' px from the template')
+}
+{
+  const m = R.alignTransform(R.TEMPLATE)
+  if (!near(m[0], 1, 1e-9) || !near(m[1], 0, 1e-9) || !near(m[4], 0, 1e-7) || !near(m[5], 0, 1e-7)) fail('the template maps to itself')
+  if (R.usable(0.9, 100, [0, 0, 10, 0, 5, 5, 0, 10, 10, 10]) !== true) fail('a frontal face is usable')
+  if (R.usable(0.9, 100, [0, 0, 10, 0, 10.5, 5, 0, 10, 10, 10]) !== false) fail('a profile is skipped')
+  if (R.usable(0.5, 100, null) !== false || R.usable(0.9, 10, null) !== false) fail('a weak or tiny face is skipped')
+}
+
+// ---- the crops: evenly spread over real detections of the track's own face, never the interpolated frames
+{
+  const t = mk(0, 10, 100)
+  const dets = new Map()
+  for (let f = 10; f < 110; f += 2) dets.set(f, [{ cx: 0.5 + (f - 10) * 0.001, cy: 0.5, w: 0.1, h: 0.12, score: 0.9, verify: 0 }, { cx: 0.1, cy: 0.1, w: 0.1, h: 0.1, score: 0.95, verify: 0 }])
+  const s = R.pickSamples(t, dets, 1000)
+  if (s.length !== G.REID_SAMPLES) fail('samples ' + s.length)
+  if (s.some((x) => x.frame % 2 !== 0 || x.frame < 10 || x.frame > 109)) fail('a sample is not a detected frame')
+  if (s.some((x) => Math.abs(x.box[0] - 0.1) < 0.01)) fail('a sample is another face')
+  if (s[0].frame !== 10 || s[s.length - 1].frame !== 108) fail('the samples do not span the track: ' + s.map((x) => x.frame))
+  if (R.pickSamples(t, dets, 100).length !== 0) fail('a 10 px face was sampled')
+  const weak = new Map([[20, [{ cx: 0.51, cy: 0.5, w: 0.1, h: 0.12, score: 0.5, verify: 0 }]]])
+  if (R.pickSamples(t, weak, 1000).length !== 0) fail('a weak detection was sampled')
+  if (R.pickSamples(mk(0, 200, 10), dets, 1000).length !== 0) fail('frames outside the track')
+}
+console.log(JSON.stringify({ ok: true }))
+`
+const r = JSON.parse(execFileSync(process.execPath, ['--experimental-strip-types', '--no-warnings', '--input-type=module', '-e', script], { cwd: path.join(__dirname, '..') }).toString().trim().split('\n').pop())
+if (!r.ok) { console.error('FAIL', r.fail); process.exit(1) }
+console.log('reid: ok')

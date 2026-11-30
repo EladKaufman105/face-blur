@@ -26,6 +26,8 @@ export interface Track {
   scale?: number
   /** An automatic blur the user changed (its start or end, a split, moved or followed again): "Run detection again" with Replace keeps it (lib/rerun.ts). */
   edited?: boolean
+  /** The person this face is: tracks with the same value are one person seen in several stretches (lib/reid.ts). Unset: its own person. Only a label: it never changes the frames a blur covers. */
+  person?: number
 }
 
 export interface Analysis {

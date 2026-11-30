@@ -56,6 +56,8 @@ case "${1:?shard}" in
     node tests/fusion.cjs   # 1
     # Fast detection, the hybrid (YuNet at the frame's full size 15 a second + the fused pass 2.5 a second): the strides (ceil(fps / rate)), reduced when the target is missed, the stream's pace, its scoring, the merge of the two streams and the tracks they make (pure, no browser).
     node tests/hybrid.cjs   # 1
+    # Face re-identification's pure parts: tracks that are one person grouped by their face embeddings (the vectors the app's FaceReidTest reads too), never when they share a frame, every group pairwise alike, grouping only relabels (no track loses a frame, the blur's coverage never shrinks), the alignment onto SFace's template, the choice of crops, splitting and merging people by hand (pure, no browser).
+    node tests/reid.cjs   # 1
     # Selfie detection's pure parts: BlazeFace's anchors, decoding, weighted NMS and letterbox against MediaPipe's own results (the Android app's BlazeFaceTest checks the same fixture), the sensitivity's threshold (0.5 at 0 exactly, 0.3 at 1), the choice of mode (pure, no browser).
     node tests/blazeface.cjs   # 1
     # The remembered choices (what may be remembered, the settings list) and the merge of a second detection into the blurs ("Run detection again": Add never fewer, Replace keeps manual and edited blurs, the flags never weaker with Add) (pure, no browser).

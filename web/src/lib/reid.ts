@@ -1,0 +1,242 @@
+// Face re-identification, the pure parts (docs/face-reid.md): which tracks are one person.
+//  1. After tracking, a few face crops of each track are embedded (lib/reid-embed.ts: SFace, on the device).
+//  2. Tracks are grouped by the cosine of their mean embeddings, never when they share a frame.
+//  3. The group is only a label on the tracks (`Track.person`): no track gains or loses a frame, so
+//     a person's blur covers exactly what its tracks covered before. Nothing is un-blurred by a grouping.
+// The same rules and numbers as the app's analysis/FaceReid.kt (shared/detect/reid.json,
+// shared/vectors/reid/*.json: tests/reid.cjs and the app's FaceReidTest read the same vectors).
+// With the extensions: tests/reid.cjs runs this file in Node as it is.
+import type { Det, Track } from './types'
+import {
+  REID_LINK, REID_MERGE, REID_MIN_FACE_PX, REID_MIN_SAMPLES, REID_MIN_SCORE, REID_SAMPLES, REID_YAW_MAX,
+  REID_TPL_X0, REID_TPL_Y0, REID_TPL_X1, REID_TPL_Y1, REID_TPL_X2, REID_TPL_Y2, REID_TPL_X3, REID_TPL_Y3, REID_TPL_X4, REID_TPL_Y4,
+} from '../gen/reid.ts'
+
+/** The last frame of [t] (as types.ts trackLast, which a Node test can't import: it reads the browser's storage). */
+const trackLast = (t: Track): number => t.first + t.boxes.length / 4 - 1
+
+/** SFace's template: where the five landmarks (right eye, left eye, nose, right and left mouth corner) go in the 112 x 112 crop. */
+export const TEMPLATE: readonly number[] = [REID_TPL_X0, REID_TPL_Y0, REID_TPL_X1, REID_TPL_Y1, REID_TPL_X2, REID_TPL_Y2, REID_TPL_X3, REID_TPL_Y3, REID_TPL_X4, REID_TPL_Y4]
+
+/**
+ * The similarity transform (scale, rotation, shift; no reflection) that takes [kps] (5 points, x y x y ...) onto [TEMPLATE] in the
+ * least-squares sense, as [a, b, c, d, e, f] for a canvas (x' = a x + c y + e, y' = b x + d y + f). Equal to OpenCV's
+ * FaceRecognizerSF.alignCrop (mean pixel difference 0.0001 on a test face).
+ */
+export function alignTransform(kps: ArrayLike<number>, dst: ArrayLike<number> = TEMPLATE): [number, number, number, number, number, number] {
+  const n = 5
+  let msx = 0, msy = 0, mdx = 0, mdy = 0
+  for (let i = 0; i < n; i++) { msx += kps[2 * i]; msy += kps[2 * i + 1]; mdx += dst[2 * i]; mdy += dst[2 * i + 1] }
+  msx /= n; msy /= n; mdx /= n; mdy /= n
+  let re = 0, im = 0, norm = 0
+  for (let i = 0; i < n; i++) {
+    const sx = kps[2 * i] - msx, sy = kps[2 * i + 1] - msy, dx = dst[2 * i] - mdx, dy = dst[2 * i + 1] - mdy
+    re += sx * dx + sy * dy
+    im += sx * dy - sy * dx
+    norm += sx * sx + sy * sy
+  }
+  const ar = re / norm, ai = im / norm
+  return [ar, ai, -ai, ar, mdx - (ar * msx - ai * msy), mdy - (ai * msx + ar * msy)]
+}
+
+/** How far the nose is from the middle of the eyes, in eye distances: 0 facing the camera, from about 0.5 a profile. */
+export function yawOf(kps: ArrayLike<number>): number {
+  const ied = Math.hypot(kps[2] - kps[0], kps[3] - kps[1])
+  return Math.abs(kps[4] - (kps[0] + kps[2]) / 2) / Math.max(ied, 1e-6)
+}
+
+/** A face the crops may come from: sure, big enough, facing the camera. */
+export function usable(score: number, widthPx: number, kps: ArrayLike<number> | null): boolean {
+  return score >= REID_MIN_SCORE && widthPx >= REID_MIN_FACE_PX && (kps === null || yawOf(kps) <= REID_YAW_MAX)
+}
+
+const iouBox = (a: ArrayLike<number>, b: ArrayLike<number>): number => {
+  const iw = Math.min(a[0] + a[2] / 2, b[0] + b[2] / 2) - Math.max(a[0] - a[2] / 2, b[0] - b[2] / 2)
+  const ih = Math.min(a[1] + a[3] / 2, b[1] + b[3] / 2) - Math.max(a[1] - a[3] / 2, b[1] - b[3] / 2)
+  if (iw <= 0 || ih <= 0) return 0
+  const inter = iw * ih
+  return inter / (a[2] * a[3] + b[2] * b[3] - inter)
+}
+
+/** A frame to take a crop from and the face's box there (cx, cy, w, h as fractions of the frame). */
+export interface Sample { frame: number; box: [number, number, number, number] }
+
+/**
+ * The frames to embed [t] from: at most [REID_SAMPLES], spread evenly over the frames where a detection of the track's face (a box
+ * overlapping the track's by more than half, [REID_MIN_SCORE] sure, [REID_MIN_FACE_PX] wide in a frame [frameW] px wide) was made;
+ * the interpolated and held frames have no detection, so they are never sampled. Frames in time order.
+ */
+export function pickSamples(t: Track, dets: ReadonlyMap<number, Det[]>, frameW: number, max = REID_SAMPLES): Sample[] {
+  const found: Sample[] = []
+  const last = trackLast(t)
+  for (const [frame, ds] of [...dets.entries()].sort((a, b) => a[0] - b[0])) {
+    if (frame < t.first || frame > last) continue
+    const k = (frame - t.first) * 4
+    const tb = [t.boxes[k], t.boxes[k + 1], t.boxes[k + 2], t.boxes[k + 3]]
+    let best: Det | null = null, bi = 0.5
+    for (const d of ds) {
+      const v = iouBox([d.cx, d.cy, d.w, d.h], tb)
+      if (v > bi) { bi = v; best = d }
+    }
+    if (best && best.score >= REID_MIN_SCORE && best.w * frameW >= REID_MIN_FACE_PX) found.push({ frame, box: [best.cx, best.cy, best.w, best.h] })
+  }
+  if (found.length <= max) return found
+  const out: Sample[] = []
+  for (let i = 0; i < max; i++) out.push(found[Math.round((i * (found.length - 1)) / (max - 1))])
+  return out
+}
+
+/** The track's embedding: the normalized mean of its normalized crop embeddings (null: fewer than [REID_MIN_SAMPLES], or no direction). */
+export function trackEmbedding(samples: ArrayLike<number>[], minSamples = REID_MIN_SAMPLES): Float64Array | null {
+  if (samples.length < minSamples || samples.length === 0) return null
+  const dim = samples[0].length
+  const mean = new Float64Array(dim)
+  for (const s of samples) {
+    let n = 0
+    for (let i = 0; i < dim; i++) n += s[i] * s[i]
+    n = Math.sqrt(n)
+    if (!(n > 0)) continue
+    for (let i = 0; i < dim; i++) mean[i] += s[i] / n
+  }
+  let n = 0
+  for (let i = 0; i < dim; i++) n += mean[i] * mean[i]
+  n = Math.sqrt(n)
+  if (!(n > 1e-9)) return null
+  for (let i = 0; i < dim; i++) mean[i] /= n
+  return mean
+}
+
+export function cosine(a: ArrayLike<number>, b: ArrayLike<number>): number {
+  let s = 0
+  for (let i = 0; i < a.length; i++) s += a[i] * b[i]
+  return s
+}
+
+/** What the grouping needs of a track: its frames and the embeddings of its crops. */
+export interface ReidItem { id: number; first: number; last: number; samples: ArrayLike<number>[] }
+
+/** Two frame ranges [a0, a1] and [b0, b1] (inclusive) share a frame: both faces are on screen together, so they are two people. */
+export const overlaps = (a0: number, a1: number, b0: number, b1: number): boolean => !(a1 < b0 || b1 < a0)
+
+/**
+ * The tracks that are one person, as lists of track ids (only groups of two or more; each in time order, the groups in order of their
+ * first track's start). Average-linkage clustering of the tracks' mean embeddings, joining the closest two groups while
+ *  - their average cosine is at least [merge];
+ *  - every pair of tracks across them is at least [link] alike (no chain of look-alikes);
+ *  - no track of one shares a frame with a track of the other (two faces on screen together are never one person).
+ * A track with fewer than [minSamples] crops is never grouped. Deterministic: the same embeddings give the same groups on every
+ * platform (the arithmetic is double, in the same order as the app's FaceReid.groupTracks).
+ */
+export function groupTracks(items: ReidItem[], merge = REID_MERGE, link = REID_LINK, minSamples = REID_MIN_SAMPLES): number[][] {
+  const order = [...items].sort((a, b) => a.first - b.first || a.id - b.id)
+  const emb: (Float64Array | null)[] = order.map((it) => trackEmbedding(it.samples, minSamples))
+  const idx: number[] = []
+  emb.forEach((e, i) => { if (e) idx.push(i) })
+  const n = idx.length
+  const sim: number[][] = idx.map((i) => idx.map((j) => cosine(emb[i]!, emb[j]!)))
+  const clash: boolean[][] = idx.map((i) => idx.map((j) => overlaps(order[i].first, order[i].last, order[j].first, order[j].last)))
+  let clusters: number[][] = idx.map((_, k) => [k])
+  for (;;) {
+    let bi = -1, bj = -1, bs = -Infinity
+    for (let x = 0; x < clusters.length; x++) {
+      for (let y = x + 1; y < clusters.length; y++) {
+        let sum = 0, ok = true
+        for (const p of clusters[x]) {
+          for (const q of clusters[y]) {
+            if (clash[p][q] || sim[p][q] < link) { ok = false; break }
+            sum += sim[p][q]
+          }
+          if (!ok) break
+        }
+        if (!ok) continue
+        const avg = sum / (clusters[x].length * clusters[y].length)
+        if (avg >= merge && avg > bs) { bs = avg; bi = x; bj = y }
+      }
+    }
+    if (bi < 0) break
+    clusters[bi] = [...clusters[bi], ...clusters[bj]].sort((a, b) => a - b)
+    clusters = clusters.filter((_, k) => k !== bj)
+  }
+  return clusters.filter((c) => c.length > 1).map((c) => c.map((k) => order[idx[k]].id)).sort((a, b) => a[0] - b[0])
+}
+
+// ---- People: tracks that share `Track.person`
+
+/** A track's person: its `person`, or (a blur by hand, an old project) one of its own that no assigned person can equal. */
+export const personOf = (t: Track): number => t.person ?? -(t.id + 1)
+
+export interface Person {
+  /** The key tracks share (`personOf`). */
+  key: number
+  /** Its tracks, in time order. */
+  tracks: Track[]
+  first: number
+  last: number
+}
+
+/** The people, in order of their first frame. A person with one track is one blur, as before. */
+export function peopleOf(tracks: readonly Track[]): Person[] {
+  const by = new Map<number, Track[]>()
+  for (const t of tracks) {
+    const k = personOf(t)
+    const l = by.get(k)
+    if (l) l.push(t)
+    else by.set(k, [t])
+  }
+  const out: Person[] = []
+  for (const [key, ts] of by) {
+    ts.sort((a, b) => a.first - b.first || a.id - b.id)
+    out.push({ key, tracks: ts, first: ts[0].first, last: Math.max(...ts.map(trackLast)) })
+  }
+  return out.sort((a, b) => a.first - b.first || a.tracks[0].id - b.tracks[0].id)
+}
+
+/** [tracks] with the people [groups] (lists of track ids) set: each group shares the person of its first track; the others have their own. */
+export function assignPeople(tracks: readonly Track[], groups: readonly (readonly number[])[]): Track[] {
+  const of = new Map<number, number>()
+  for (const t of tracks) of.set(t.id, t.id)
+  for (const g of groups) for (const id of g) of.set(id, g[0])
+  return tracks.map((t) => ({ ...t, person: of.get(t.id)! }))
+}
+
+/** A person key no track has. */
+export function nextPerson(tracks: readonly Track[]): number {
+  return tracks.reduce((m, t) => Math.max(m, t.id, t.person ?? 0), -1) + 1
+}
+
+/** Whether two sets of tracks share a frame (people that are on screen together are two). */
+export function sameTime(a: readonly Track[], b: readonly Track[]): boolean {
+  return a.some((x) => b.some((y) => overlaps(x.first, trackLast(x), y.first, trackLast(y))))
+}
+
+/**
+ * Person [b] joined into person [a] by hand: every track of [b] takes [a]'s person (a real key, never a track's own one). Null if they
+ * were on screen together (two people), or either has no track. Only labels change.
+ */
+export function mergePeople(tracks: readonly Track[], a: number, b: number): Track[] | null {
+  if (a === b) return null
+  const pa = tracks.filter((t) => personOf(t) === a), pb = tracks.filter((t) => personOf(t) === b)
+  if (!pa.length || !pb.length || sameTime(pa, pb)) return null
+  const key = a >= 0 ? a : b >= 0 ? b : nextPerson(tracks)
+  return tracks.map((t) => (personOf(t) === a || personOf(t) === b ? { ...t, person: key } : t))
+}
+
+/** The tracks [ids] taken out of their person into a new one together (a wrongly grouped face). Null if none of them has company. */
+export function splitOut(tracks: readonly Track[], ids: readonly number[]): Track[] | null {
+  const want = new Set(ids)
+  const key = nextPerson(tracks)
+  const inGroup = tracks.some((t) => want.has(t.id) && tracks.some((o) => !want.has(o.id) && personOf(o) === personOf(t)))
+  if (!inGroup) return null
+  return tracks.map((t) => (want.has(t.id) ? { ...t, person: key } : t))
+}
+
+/** Every track of [person] on its own (the whole group was wrong): the first keeps the key, the others get new ones. */
+export function unmerge(tracks: readonly Track[], person: number): Track[] {
+  let key = nextPerson(tracks)
+  let kept = false
+  return tracks.map((t) => {
+    if (personOf(t) !== person) return t
+    if (!kept) { kept = true; return t }
+    return { ...t, person: key++ }
+  })
+}
