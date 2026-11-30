@@ -46,6 +46,9 @@ mode_of() {
   out=$(env GITHUB_REF="$ref" GITHUB_EVENT_NAME="$event" "$@" bash "$PM" 2> "$TMP/err") || out="mode=(exit $?)"
   mode=$(printf '%s\n' "$out" | sed -n 's/^mode=//p')
   if [ "$mode" = "$want" ]; then ok "plan-mode, $what: $mode"; else bad "plan-mode, $what: $mode, wanted $want ($(tr '\n' ' ' < "$TMP/err"))"; fi
+  # stdout goes straight into $GITHUB_OUTPUT: a line that isn't key=value fails the whole plan job
+  # ("Invalid format", run 46385487791: release-guard's own "is in no beta yet").
+  if grep -qvE '^[A-Za-z_][A-Za-z0-9_]*=' <<< "$out" && [ "$mode" != "(exit $?)" ]; then bad "plan-mode, $what: stdout has a line that isn't key=value: $(grep -vE '^[A-Za-z_][A-Za-z0-9_]*=' <<< "$out" | head -n 1)"; else ok "plan-mode, $what: stdout is only key=value lines"; fi
   LAST_OUT=$out
 }
 has() { if grep -qxF -- "$2" <<< "$1"; then ok "plan-mode: $2"; else bad "plan-mode: no $2 in: $1"; fi; }
