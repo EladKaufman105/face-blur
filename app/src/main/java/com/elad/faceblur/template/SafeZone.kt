@@ -39,9 +39,9 @@ data class SafeZone(val top: Float, val bottom: Float, val left: Float, val righ
          *    and below y=840 the right side holds its 180 px button column, so 300 px in all (https://ads.tiktok.com/help/article/video-ads-specifications?lang=en;
          *    measured in https://www.manypixels.co/blog/social-media-design/tiktok-ad-specs and https://adkit.so/tools/safe-zones/tiktok).
          *    A long caption (the anchor templates) takes the bottom up to 1014 px.
-         *  - Instagram Reels 269 (14%) / 672 (35%) / 65 (6%) / 65 (6%): Meta's Reels safe-zone guidance
+         *  - Instagram Reels 269 (14%) / 672 (35%) / 65 (6%) / 227 (21%): Meta's Reels safe-zone guidance (14% top, 35% bottom, 6% at the edges)
          *    (https://www.facebook.com/business/ads-guide/update/video/facebook-facebook-reels, as quoted in https://billo.app/blog/meta-ads-safe-zones
-         *    and https://www.hopperhq.com/blog/instagram-reel-size/). Its action rail, lower right, is wider than 6%: Meta asks 40% clear at the bottom there.
+         *    and https://www.hopperhq.com/blog/instagram-reel-size/). Its engagement rail (like, comment, share, audio) at the right is wider than the 6% edge: it is read as the rightmost 21% (about 230 px), with 40% clear at the bottom on that side (https://www.hopperhq.com/blog/instagram-reel-size/, the author's reading of Meta's diagram; Meta's own text gives no width), so the right margin is 21%. Stories use the same 14% at the top and at least 20% at the bottom (https://adsuploader.com/blog/meta-ads-safe-zones).
          *  - YouTube Shorts 288 / 672 / 48 / 192: Google's universal vertical safe zone, the rectangle x48..888, y288..1248
          *    (https://services.google.com/fh/files/misc/universalsafezones-youtube.pdf; read in https://adkit.so/tools/safe-zones/youtube
          *    and https://www.tella.com/help/editing/social-safe-zones.md).

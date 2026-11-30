@@ -14,7 +14,7 @@ import { canTranslate, guessLang, LANG_NAMES, translateAll } from '../lib/transl
 import { MAX_SPEAKERS } from '../lib/speakers'
 import { SpeakerDot, SpeakersCard } from './Speakers'
 import { VOICES, type VoiceFx } from '../lib/voice'
-import { currentPlan, grantSpeech, offlineModelText, langChoice, mbOf, probeDevice, setLangChoice, SpeechAborted, transcribeFile, type SpeechStatus } from '../lib/speech'
+import { autoLabel, currentPlan, grantSpeech, offlineModelText, langChoice, mbOf, probeDevice, setLangChoice, SpeechAborted, transcribeFile, type SpeechStatus } from '../lib/speech'
 import { QualityChoice, SpeechProgress, useSpeechPlan } from './SpeechUi'
 import { online } from '../lib/modeldl'
 import type { Cleanup } from '../lib/cleanup'
@@ -699,7 +699,7 @@ export function SubtitlesTab({ srtCues, onLost, onAttention, onBusy, hidden, par
               <p class="small muted" style="margin:0 0 8px">{t('שפת הדיבור')}</p>
               <div class="chips scroll-row lang-chips">
                 {LANGUAGES.map(([code, label]) => (
-                  <button class={'chip' + (lang === code ? ' on' : '')} onClick={() => setLang(code)}>{t(label)}</button>
+                  <button class={'chip' + (lang === code ? ' on' : '')} onClick={() => setLang(code)}>{code === null ? autoLabel(t) : t(label)}</button>
                 ))}
               </div>
               {bleeped.size > 0 && (

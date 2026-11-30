@@ -55,8 +55,35 @@ class EditorSheetMathTest {
         val l = sheetLayout(640f, 0f)
         assertEquals(TlDensity.MINI, l.density(l.full, SheetSnap.FULL))
         // A tall alert strip takes room: the peek's full timeline gives way to a smaller one.
-        val tall = sheetLayout(640f, 120f)
+        val tall = sheetLayout(640f, 160f)
         assertTrue(tall.density(tall.peek, SheetSnap.PEEK) != TlDensity.FULL)
+    }
+
+    @Test
+    fun theFullTimelineIsOnlyAsTallAsItsRowsNeed() {
+        // The ruler, the filmstrip and one row of blurs: 106 dp; a second row, 138; never more than the cap, however many rows there are.
+        assertEquals(106f, SheetSpec.timelineFull(false, false, 1), eps)
+        assertEquals(106f, SheetSpec.timelineFull(false, false, 0), eps)
+        assertEquals(138f, SheetSpec.timelineFull(false, false, 2), eps)
+        assertEquals(138f, SheetSpec.timelineFull(false, false, 9), eps)
+        // The subtitles' lane and the sounds' lane add theirs; the rows give way to the cap before the lanes do, but two rows of blurs always show whole
+        // (so with both lanes the timeline passes the cap by a row), and a row is never cut in half: the height is always the lanes plus whole rows.
+        assertEquals(166f, SheetSpec.timelineFull(true, false, 3), eps)
+        assertEquals(189f, SheetSpec.timelineFull(true, true, 3), eps)
+        assertEquals(2, SheetSpec.timelineRows(true, true, 5))
+        assertEquals(1, SheetSpec.timelineRows(true, true, 1))
+        for (subs in listOf(false, true)) for (sfx in listOf(false, true)) for (rows in 0..8) {
+            val tl = SheetSpec.timelineFull(subs, sfx, rows)
+            val shown = SheetSpec.timelineRows(subs, sfx, rows)
+            assertTrue("subs=$subs sfx=$sfx rows=$rows: $tl", tl >= 106f && (tl <= SheetSpec.TL_FULL || shown == 2))
+            assertTrue("two rows whole where there are two: $shown", shown >= minOf(rows, 2))
+        }
+        // At the peek on a 360 x 800 phone the video takes what the shorter timeline leaves: more than it did with the fixed 202 dp one.
+        val l = sheetLayout(752f, 0f, SheetSpec.timelineFull(false, false, 1))
+        val video = 752f - SheetSpec.TOP - SheetSpec.TRANSPORT - l.timeline(TlDensity.FULL) - l.peek
+        assertEquals(106f, l.timeline(TlDensity.FULL), eps)
+        assertTrue("video $video", video > 752f * 0.5f)
+        assertTrue(video > 752f - SheetSpec.TOP - SheetSpec.TRANSPORT - 202f - SheetSpec.PEEK + 90f)
     }
 
     @Test

@@ -59,6 +59,20 @@ const MAX_PPS = 600
 /** A frame's length on the timeline (a blur's last frame shows until then). */
 export const FRAME = 1 / 30
 
+/** The faces' lanes: tracks in rows so that overlapping ones don't hide each other (at most 6 rows). Also what the sheet sizes the timeline by. */
+export function packFaceRows(tracks: Track[], times: ArrayLike<number>): { track: Track; a: number; b: number }[][] {
+  const rows: { track: Track; a: number; b: number }[][] = []
+  for (const tr of [...tracks].sort((x, y) => x.first - y.first)) {
+    const a = times[tr.first] ?? 0
+    const last = trackLast(tr)
+    const b = (times[last] ?? a) + FRAME
+    const row = rows.find((r) => r[r.length - 1].b + 0.05 < a)
+    if (row) row.push({ track: tr, a, b })
+    else rows.push([{ track: tr, a, b }])
+  }
+  return rows.slice(0, 6)
+}
+
 export function Timeline(p: Props) {
   const tap = useRef<{ x: number; y: number; at: number } | null>(null)
   const scroller = useRef<HTMLDivElement>(null)
@@ -169,18 +183,7 @@ export function Timeline(p: Props) {
   }
 
   // Faces in rows, so overlapping ones don't hide each other.
-  const faceRows = useMemo(() => {
-    const rows: { track: Track; a: number; b: number }[][] = []
-    for (const tr of [...p.tracks].sort((x, y) => x.first - y.first)) {
-      const a = p.times[tr.first] ?? 0
-      const last = trackLast(tr)
-      const b = (p.times[last] ?? a) + FRAME
-      const row = rows.find((r) => r[r.length - 1].b + 0.05 < a)
-      if (row) row.push({ track: tr, a, b })
-      else rows.push([{ track: tr, a, b }])
-    }
-    return rows.slice(0, 6)
-  }, [p.tracks, p.times])
+  const faceRows = useMemo(() => packFaceRows(p.tracks, p.times), [p.tracks, p.times])
 
   // Ruler marks at least 70 px apart.
   const tick = [0.5, 1, 2, 5, 10, 15, 30, 60, 120].find((s) => s * pps >= 70) ?? 300

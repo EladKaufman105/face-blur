@@ -83,7 +83,7 @@ function png(w, h, [r, g, b, a]) {
     if (!u.vertical || u.landscape || u.square || u.fourFive) fail('the safe zone applies to the wrong export frames')
     if (!u.shot916 || u.shot45 || u.shotTall || !u.shotEdge || u.shotNo) fail('the safe zone applies to the wrong shot frames')
     if (Math.abs(u.tiktok.top - 240 / 1920) > 1e-6 || Math.abs(u.tiktok.bottom - 660 / 1920) > 1e-6 || Math.abs(u.tiktok.left - 120 / 1080) > 1e-6 || Math.abs(u.tiktok.right - 300 / 1080) > 1e-6
-      || Math.abs(u.reels.top - 0.14) > 1e-6 || Math.abs(u.reels.bottom - 0.35) > 1e-6 || Math.abs(u.reels.left - 0.06) > 1e-6 || Math.abs(u.reels.right - 0.06) > 1e-6
+      || Math.abs(u.reels.top - 0.14) > 1e-6 || Math.abs(u.reels.bottom - 0.35) > 1e-6 || Math.abs(u.reels.left - 0.06) > 1e-6 || Math.abs(u.reels.right - 0.21) > 1e-6
       || Math.abs(u.shorts.top - 288 / 1920) > 1e-6 || Math.abs(u.shorts.bottom - 672 / 1920) > 1e-6 || Math.abs(u.shorts.left - 48 / 1080) > 1e-6 || Math.abs(u.shorts.right - 192 / 1080) > 1e-6) fail('the zones are not the verified numbers (docs/parity.md, shared/catalog/safezones.json): ' + JSON.stringify([u.tiktok, u.reels, u.shorts]))
 
     // ---- the watermark's logo is kept between visits

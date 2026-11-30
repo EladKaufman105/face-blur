@@ -5,7 +5,7 @@ import { BlurRenderer, ellipseFor, type Ellipse } from '../lib/renderer'
 import { frameAt, loadLook, saveLook, trackBox, type Analysis, type BlurMode, type Look, type Track } from '../lib/types'
 import type { ExportJob } from './Exporting'
 import { AddIcon, BackIcon, ChevronDownIcon, ChevronUpIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, CutIcon, EyeOffIcon, FaceIcon, TuneIcon, VisibleIcon, PictureIcon, MarkIcon, SafeAreaIcon, SettingsIcon, TemplateIcon, PauseIcon, PlayIcon, RedoIcon, SaveIcon, SoundIcon, SubtitlesIcon, UndoIcon } from './icons'
-import { FRAME, Timeline } from './Timeline'
+import { FRAME, Timeline, packFaceRows } from './Timeline'
 import { BlurBar } from './BlurBar'
 import { CueBar, CueSidePanel } from './CueBar'
 import { SafeZoneBar, SAFE_PILL_RESERVED } from './SafeZoneBar'
@@ -46,14 +46,14 @@ import { Aborted, findFaces, findPauses, transcribe } from '../lib/templaterun'
 import { translateCues, translateNote } from '../lib/translate'
 import { releaseSpeechForExport } from '../lib/speech'
 import { SaveTemplate } from './SaveTemplate'
-import { DetectionNotice, FastNotice, SelfieNotice } from './DetectionNotice'
+import { DetectionNotice } from './DetectionNotice'
 import { AlertStrip, type AlertItem } from './AlertStrip'
 import { RerunAsk, RerunSheet } from './RerunSheet'
 import type { DetectChoice } from './DetectControls'
 import { modeOf } from '../lib/sensitivity'
 import { mergeFlags, mergeRerun, resample, RERUN_KEY, sameFrames, type RerunMode } from '../lib/rerun'
 import { getChoice, rememberChoice } from '../lib/choices'
-import { SHEET, SNAP_NAME, alertMax, densityFor, keepSnap, keptSnap, keyboardLayout, nearest, sheetFlag, sheetLayout, snapHeight, snapsOf, tlHeight, type Density, type SheetLayout, type SheetSnap } from '../lib/sheet'
+import { SHEET, SNAP_NAME, timelineFull, alertMax, densityFor, keepSnap, keptSnap, keyboardLayout, nearest, sheetFlag, sheetLayout, snapHeight, snapsOf, tlHeight, type Density, type SheetLayout, type SheetSnap } from '../lib/sheet'
 
 type Props = {
   file: File
@@ -1599,12 +1599,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   // ---- The phone's tool sheet (lib/sheet.ts). The stage (top bar, video, transport, timeline, alert strip) is pinned; the sheet under it has
   // three snaps (peek, half, full) set by a drag on its header or by its buttons; the video takes what is left. Nothing overlaps.
   const peopleBlocked = background.fill !== 'none' && background.key === 'person' && (!picture?.masks || picBusy?.what === 'people')
-  /** With the keyboard up the video is at its small minimum: the detection pills move from it into the strip. */
-  const pillsInStrip = sheet && kbUp && (!!an.reduced || !!an.fast || !!an.selfie)
-  // (The pills that moved into the strip just now are not arrivals; one that comes while they are there is.)
-  const pillsWere = useRef(false)
-  const pillsMoved = pillsInStrip && !pillsWere.current
-  useEffect(() => { pillsWere.current = pillsInStrip })
+  /** With the sheet the detection notices (reduced, fast, selfie) are lines of the alert strip, never a box over the video: they stay reachable and never cover the picture. */
+  const pillsInStrip = sheet && (!!an.reduced || !!an.fast || !!an.selfie)
   const alertItems: AlertItem[] = !sheet ? [] : [
     // Privacy and gates first (the mask warning, lost bleeps, a failed sound step, the people block, then the detection reminders), then progress and other notices.
     ...(maskWarned.length > 0 ? [{
@@ -1650,9 +1646,13 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       line: t('הרקע של האנשים לא מוכן: אי אפשר לייצא'),
       body: <p class="small" style="margin:0">{t('הרקע של האנשים עדיין לא מוכן: קודם מזהים את האנשים בלשונית הרקע, או מכבים את הרקע.')}</p>,
     }] : []),
-    ...(pillsInStrip && an.reduced ? [{ id: 'detect-reduced', quiet: pillsMoved, line: t('הזיהוי הופחת במכשיר הזה; כדאי לבדוק את הפנים.'), body: <p class="small" style="margin:0">{t('הזיהוי הופחת במכשיר הזה; כדאי לבדוק את הפנים.')}</p> }] : []),
-    ...(pillsInStrip && an.fast ? [{ id: 'detect-fast', quiet: pillsMoved, line: t('זיהוי מהיר: בקהל כדאי לבדוק'), body: <FastNotice /> }] : []),
-    ...(pillsInStrip && an.selfie ? [{ id: 'detect-selfie', quiet: pillsMoved, line: t('סלפי: פנים רחוקות עלולות לא להיטשטש'), body: <SelfieNotice /> }] : []),
+    // One line for all that apply (reduced, fast, selfie): it opens to each one's text. Not a line each: they would take the video's room.
+    ...(pillsInStrip ? [{
+      id: an.reduced ? 'detect-reduced' : an.fast ? 'detect-fast' : 'detect-selfie',
+      // The first caveat's line, and how many more there are behind it (the plus isolated left-to-right with LRI / PDI, so a right-to-left line does not move it): "+1", "+2" (the body has all of them).
+      line: (an.reduced ? t('הזיהוי הופחת במכשיר הזה; כדאי לבדוק את הפנים.') : an.fast ? t('זיהוי מהיר: בקהל כדאי לבדוק') : t('סלפי: פנים רחוקות עלולות לא להיטשטש')) + (((an.reduced ? 1 : 0) + (an.fast ? 1 : 0) + (an.selfie ? 1 : 0)) > 1 ? ` \u2066+${(an.reduced ? 1 : 0) + (an.fast ? 1 : 0) + (an.selfie ? 1 : 0) - 1}\u2069` : ''),
+      body: <DetectionNotice reduced={!!an.reduced} fast={!!an.fast} selfie={!!an.selfie} />,
+    }] : []),
     ...(tplRun && (tplBusy || tplRun.notes.length > 0) ? [{
       id: 'tpl-run',
       line: tplBusy ? t('מחיל את התבנית…') : t('שלב בתבנית לא הושלם'),
@@ -1722,7 +1722,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     return () => { removeEventListener('focusin', on); removeEventListener('focusout', off); removeEventListener('resize', later); window.visualViewport?.removeEventListener('resize', later) }
   }, [sheet])
   const extraH = (hasAlert ? alertH + SHEET.gap : 0) + (ctxH > 0 ? ctxH + SHEET.gap : 0)
-  const layout = sheet && availH > 0 ? sheetLayout(availH, extraH) : null
+  const faceRowCount = useMemo(() => packFaceRows(tracks, times).length, [tracks, times])
+  const tlFullH = timelineFull(cues.length > 0, sfx.length > 0, faceRowCount)
+  const layout = sheet && availH > 0 ? sheetLayout(availH, extraH, tlFullH) : null
   layoutRef.current = layout
   const kbMode = !!layout && kbUp
   const kbLayout = kbMode ? keyboardLayout(availH, extraH) : null
@@ -1730,7 +1732,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const clampH = (h: number) => (layout ? Math.max(layout.peek, Math.min(layout.full, h)) : h)
   const sheetH = !layout ? 0 : kbLayout ? kbLayout.sheet : dragH !== null ? clampH(dragH) : snapHeight(layout, snapNow)
   const density: Density = kbMode ? 'mini' : layout ? (dragH !== null ? densityFor(layout, availH, sheetH, nearest(layout, dragH)) : densityFor(layout, availH, sheetH, snapNow)) : 'full'
-  const tlH = kbLayout ? kbLayout.timeline : layout ? tlHeight(layout, density) : SHEET.tlFull
+  const tlH = kbLayout ? kbLayout.timeline : layout ? tlHeight(layout, density) : tlFullH
   // (The video's minimum gives way where the strip and the rest leave no more: it is never forced past what the stage has.)
   const videoMinNow = kbLayout ? kbLayout.videoMin : layout ? Math.min(layout.videoMin, Math.max(0, availH - layout.fixed - sheetH - tlH)) : 140
   const topNow = kbLayout ? kbLayout.top : SHEET.top
@@ -1854,7 +1856,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         }}
       />
     )}
-    <main ref={edRef} data-tool={tab} class={'editor' + (narrow && !detecting && !hidden ? ' narrow' : '') + (sheet && !detecting && !hidden ? ' tsheet ts-' + snapNow + ' tl-' + density + (kbMode ? ' ts-kb' : '') + (dragH !== null ? ' ts-drag' : '') + (hasAlert ? ' ts-alert' : '') + (topNow <= 0 ? ' ts-notop' : '') + (tlH <= 0 ? ' ts-notl' : '') : '') + (tablet && !detecting && !hidden ? ' tablet' : '') + (phone && !sheet && panelOpen ? ' panel-open' : '') + (tablet && panelOpen ? ' panel-shown' : '') + (compact && !detecting && !hidden ? ' compact-top' : '')} style={detecting || hidden ? 'display:none' : sheet && layout ? ({ '--sheet-h': `${sheetH}px`, '--tl-h': `${tlH}px`, '--video-min': `${Math.round(videoMinNow)}px`, '--top-h': `${Math.round(topNow)}px`, '--alert-max': `${alertMaxNow}px` } as any) : undefined}>
+    <main ref={edRef} data-tool={tab} data-tl-full={sheet ? Math.round(tlFullH) : undefined} class={'editor' + (narrow && !detecting && !hidden ? ' narrow' : '') + (sheet && !detecting && !hidden ? ' tsheet ts-' + snapNow + ' tl-' + density + (kbMode ? ' ts-kb' : '') + (dragH !== null ? ' ts-drag' : '') + (hasAlert ? ' ts-alert' : '') + (topNow <= 0 ? ' ts-notop' : '') + (tlH <= 0 ? ' ts-notl' : '') : '') + (tablet && !detecting && !hidden ? ' tablet' : '') + (phone && !sheet && panelOpen ? ' panel-open' : '') + (tablet && panelOpen ? ' panel-shown' : '') + (compact && !detecting && !hidden ? ' compact-top' : '')} style={detecting || hidden ? 'display:none' : sheet && layout ? ({ '--sheet-h': `${sheetH}px`, '--tl-h': `${tlH}px`, '--video-min': `${Math.round(videoMinNow)}px`, '--top-h': `${Math.round(topNow)}px`, '--alert-max': `${alertMaxNow}px` } as any) : undefined}>
       {tablet && groupBar}
       <div class="player">
         <div class={'row top-row' + (BETA ? ' beta' : '') + (safeAvailable && tracks.length > 0 ? ' many' : '')}>

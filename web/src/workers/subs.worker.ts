@@ -7,6 +7,7 @@ import { ALL_FORMATS, AudioSampleSink, BlobSource, Input } from 'mediabunny'
 import { pipeline, env } from '@huggingface/transformers'
 import type { Word } from '../lib/subtitles'
 import { isMemoryError } from '../lib/memerr'
+import { Resampler } from '../lib/resample'
 import type { Dtype } from '../lib/speech'
 // The runtime's own files, served by this site (not a CDN): the threads' workers start from the
 // same file, the page's isolation (COEP) has nothing to allow, and it works offline once cached.
@@ -81,40 +82,39 @@ async function audio16k(file: File, onProgress: (p: number) => void): Promise<Fl
   if (dur * RATE > MAX_SAMPLES) throw new TooLong()
   let buf = alloc(Math.min(dur > 0 ? Math.ceil(dur * RATE) + RATE : RATE * 60, MAX_SAMPLES))
   let n = 0
-  let ratio = 1
-  let acc = 0, accN = 0, pos = 0
+  const append = (x: Float32Array) => {
+    if (n + x.length > buf.length) {
+      if (n + x.length > MAX_SAMPLES) throw new TooLong()
+      const bigger = alloc(Math.min(Math.max(Math.ceil(buf.length * 1.5), n + x.length), MAX_SAMPLES)); bigger.set(buf.subarray(0, n)); buf = bigger
+    }
+    buf.set(x, n)
+    n += x.length
+  }
+  // Mono, then a Kaiser-windowed-sinc low-pass down to 16 kHz (lib/resample.ts; the plain average of the samples in each step that this was
+  // let the band above 8 kHz fold into the speech: about 15 dB against a reference resampler on full-band noise; now about 40 dB on speech-band noise, and -62 dB from 8.1 kHz).
+  let rs: Resampler | null = null
   for await (const sample of new AudioSampleSink(track).samples()) {
     if (++seen % 50 === 0) post({ type: 'tick', from: 'audio' })
     if (dur > 0) {
       const now = Date.now()
       if (now - lastP > 150) { lastP = now; onProgress(Math.max(0, Math.min(0.99, sample.timestamp / dur))) }
     }
-    ratio = sample.sampleRate / RATE
     const ch = sample.numberOfChannels, len = sample.numberOfFrames
-    const planes: Float32Array[] = []
+    const mono = new Float32Array(len)
+    const plane = new Float32Array(len)
     for (let c = 0; c < ch; c++) {
-      const p = new Float32Array(len)
-      sample.copyTo(p, { planeIndex: c, format: 'f32-planar' })
-      planes.push(p)
+      sample.copyTo(plane, { planeIndex: c, format: 'f32-planar' })
+      for (let i = 0; i < len; i++) mono[i] += plane[i] / ch
     }
+    const rate = sample.sampleRate
     sample.close()
-    // Mono, then the average over each output sample's span (a box filter against aliasing).
-    for (let i = 0; i < len; i++) {
-      let v = 0
-      for (const p of planes) v += p[i]
-      acc += v / ch
-      accN++
-      pos++
-      if (pos >= ratio) {
-        if (n === buf.length) {
-          if (n >= MAX_SAMPLES) throw new TooLong()
-          const bigger = alloc(Math.min(Math.ceil(buf.length * 1.5), MAX_SAMPLES)); bigger.set(buf); buf = bigger
-        }
-        buf[n++] = acc / accN
-        acc = 0; accN = 0; pos -= ratio
-      }
+    if (!rs || rs.inRate !== rate) {
+      if (rs) append(rs.end())
+      rs = new Resampler(rate, RATE)
     }
+    append(rs.push(mono))
   }
+  if (rs) append(rs.end())
   return buf.subarray(0, n)
 }
 

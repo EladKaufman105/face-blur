@@ -529,7 +529,9 @@ fun EditorScreen(
         EditorPanel.VOICE -> TlLane.SOUND
         else -> TlLane.BLUR
     }
-    val tlFull = (SheetSpec.TL_FULL + (if (ctrl.model.cues.isNotEmpty()) 28f else 0f) + (if (ctrl.model.sfx.isNotEmpty()) 23f else 0f)).dp
+    // The full timeline is as tall as its rows need (the video takes the rest), at most SheetSpec.TL_FULL.
+    val blurRows = remember(ctrl.version) { packRows(ctrl.model.tracks).size }
+    val tlFull = SheetSpec.timelineFull(ctrl.model.cues.isNotEmpty(), ctrl.model.sfx.isNotEmpty(), blurRows).dp
     CompositionLocalProvider(LocalSheetEditor provides true) {
     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
         PhoneSheetLayout(
@@ -541,7 +543,7 @@ fun EditorScreen(
             timeline = { dens, _ ->
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Timeline(
-                        ctrl, busy, subStyle, thumbs, zoom, dens = dens, openLane = lane,
+                        ctrl, busy, subStyle, thumbs, zoom, dens = dens, openLane = lane, fitRows = true,
                         onTap = { if (!keyboard) { if (ctrl.panel == null && !showsProps) openGroup(lastGroup); sheet.set(SheetSnap.HALF) } },
                     )
                 }
@@ -1324,6 +1326,8 @@ private fun Timeline(
     openLane: TlLane = TlLane.BLUR,
     /** A tap on the timeline that selected nothing (the mini timeline: it moves the sheet to half). */
     onTap: (() -> Unit)? = null,
+    /** The phone sheet's full timeline: as many rows of blurs as there are (one or two), so it is only as tall as its rows need ([SheetSpec.timelineFull]). */
+    fitRows: Boolean = false,
 ) {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -1354,14 +1358,14 @@ private fun Timeline(
     // Four rows of blurs, or as many as fit the room it's given (a tablet with the panel closed).
     val room = fillHeight?.let { with(density) { it.toPx() } }
     val showRows = dens == TlDensity.FULL || (dens == TlDensity.COMPACT && openLane == TlLane.BLUR)
-    val visibleRows = if (dens != TlDensity.FULL) (if (showRows) 1 else 0) else if (room == null) 4 else max(4, ((room - rowsTop - with(density) { 60.dp.toPx() }) / rowPitch).toInt())
+    val allRows = remember(ctrl.version) { packRows(ctrl.model.tracks) }
+    val visibleRows = if (dens != TlDensity.FULL) (if (showRows) 1 else 0) else if (fitRows) SheetSpec.timelineRows(hasSubs, hasSfx, allRows.size) else if (room == null) 4 else max(4, ((room - rowsTop - with(density) { 60.dp.toPx() }) / rowPitch).toInt())
     val heightDp = when (dens) {
         TlDensity.FULL -> with(density) { (rowsTop + visibleRows * rowPitch).toDp() } + 4.dp
         TlDensity.COMPACT -> SheetSpec.TL_COMPACT.dp
         TlDensity.MINI -> SheetSpec.TL_MINI.dp
     }
 
-    val allRows = remember(ctrl.version) { packRows(ctrl.model.tracks) }
     val rows = if (showRows) allRows else emptyList()
     // Rows under the selected clip's bar can be scrolled up past it.
     val maxScroll = max(0f, rows.size * rowPitch - max(rowPitch, visibleRows * rowPitch - inset))
