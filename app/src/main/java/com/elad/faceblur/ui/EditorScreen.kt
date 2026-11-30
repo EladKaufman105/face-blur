@@ -14,6 +14,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animate
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.animation.AnimatedContent
@@ -980,7 +981,8 @@ private fun Overlay(ctrl: EditorController, subs: SubLang, style: SubtitleStyle,
     val subHit = remember { SubtitleHit() }
     // The safe zone's margins glide to a newly chosen platform's (read while drawing).
     val safeZone = glidingSafeZone(ctrl.safePlatform)
-    Canvas(modifier.pointerInput(ctrl) { videoGestures(ctrl, subHit) }) {
+    // Everything here is drawn in the video's own rect and clipped to it (see [VideoRectCanvas]).
+    VideoRectCanvas(modifier.pointerInput(ctrl) { videoGestures(ctrl, subHit) }) {
         @Suppress("UNUSED_VARIABLE") val v = ctrl.version
         val live = ctrl.previewOn && ctrl.previewAvailable
         // Subtitles as they'll be burned in (faded when they won't be; a sample while styling).
@@ -1048,33 +1050,45 @@ private fun Overlay(ctrl: EditorController, subs: SubLang, style: SubtitleStyle,
             // The mock's own top row starts below the chooser's pill, which floats over the video's top.
             drawSafeZone(ctrl.safePlatform, safeZone(), Offset(fl, ft), Size(fw, fh), reserved = if (pill) ((SafeChooserTop + SafeChooserHeight).toPx() - ft).coerceAtLeast(0f) else 0f, mirrored = ctrl.safeMirrored)
         }
-        if (live && ctrl.playing) return@Canvas
+        if (live && ctrl.playing) return@VideoRectCanvas
         val shapes = ctrl.model.shapesAt(ctrl.shownFrame, ctrl.padding)
-        label.textSize = 13.dp.toPx()
-        val selectedId = ctrl.selectedId
-        for (s in shapes.sortedBy { it.id == selectedId }) {
-            val sel = s.id == selectedId
-            val tl = Offset((s.cx - s.rx) * size.width, (s.cy - s.ry) * size.height)
-            val sz = Size(2 * s.rx * size.width, 2 * s.ry * size.height)
-            val c = when {
-                sel -> Brand.Coral
-                s.manual -> ManualOutline
-                else -> Color.White
-            }
-            if (live) {
-                // The real blur is visible: just mark the blurs, the selected one clearly.
-                drawOval(c.copy(alpha = if (sel) 1f else 0.55f), tl, sz, style = Stroke(width = if (sel) 2.5.dp.toPx() else 1.dp.toPx()))
-            } else {
-                drawOval(c.copy(alpha = if (sel) 0.30f else 0.16f), tl, sz)
-                drawOval(c, tl, sz, style = Stroke(width = if (sel) 3.dp.toPx() else 1.5.dp.toPx()))
-            }
-            if (sel || !live) {
-                val text = s.id.toString()
-                val tw = label.measureText(text)
-                drawContext.canvas.nativeCanvas.drawText(
-                    text, tl.x + sz.width / 2 - tw / 2, (tl.y - 5.dp.toPx()).coerceAtLeast(label.textSize), label,
-                )
-            }
+        drawBlurShapes(shapes, ctrl.selectedId, live, label)
+    }
+}
+
+/**
+ * The canvas of every overlay on the video (blur shapes, selection outlines, safe zones, subtitles). Its bounds are the displayed
+ * video's rect, and it clips to them: a blur that sits partly or wholly beyond the frame (a face at the edge, a held or steadied
+ * blur) is cut at the frame's edge and never reaches the black bars around a portrait video.
+ */
+@Composable
+internal fun VideoRectCanvas(modifier: Modifier, onDraw: DrawScope.() -> Unit) = Canvas(modifier.clipToBounds(), onDraw)
+
+/** The blur shapes (normalized to the canvas, which is the video's rect) with their outlines and numbers; the selected one last. */
+internal fun DrawScope.drawBlurShapes(shapes: List<com.elad.faceblur.edit.EditShape>, selectedId: Int?, live: Boolean, label: Paint) {
+    label.textSize = 13.dp.toPx()
+    for (s in shapes.sortedBy { it.id == selectedId }) {
+        val sel = s.id == selectedId
+        val tl = Offset((s.cx - s.rx) * size.width, (s.cy - s.ry) * size.height)
+        val sz = Size(2 * s.rx * size.width, 2 * s.ry * size.height)
+        val c = when {
+            sel -> Brand.Coral
+            s.manual -> ManualOutline
+            else -> Color.White
+        }
+        if (live) {
+            // The real blur is visible: just mark the blurs, the selected one clearly.
+            drawOval(c.copy(alpha = if (sel) 1f else 0.55f), tl, sz, style = Stroke(width = if (sel) 2.5.dp.toPx() else 1.dp.toPx()))
+        } else {
+            drawOval(c.copy(alpha = if (sel) 0.30f else 0.16f), tl, sz)
+            drawOval(c, tl, sz, style = Stroke(width = if (sel) 3.dp.toPx() else 1.5.dp.toPx()))
+        }
+        if (sel || !live) {
+            val text = s.id.toString()
+            val tw = label.measureText(text)
+            drawContext.canvas.nativeCanvas.drawText(
+                text, tl.x + sz.width / 2 - tw / 2, (tl.y - 5.dp.toPx()).coerceAtLeast(label.textSize), label,
+            )
         }
     }
 }
