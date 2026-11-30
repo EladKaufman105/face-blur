@@ -164,7 +164,7 @@ private fun rememberDownloads(): ModelDownloads {
  * Asks for packs (and translation's, with [translation]) from a tap, by the user's network rule
  * (it may ask first); tells the user when it waits for a connection.
  */
-private fun requestPacks(ctx: android.content.Context, d: ModelDownloads, ids: List<PackId>, translation: Boolean = false) {
+internal fun requestPacks(ctx: android.content.Context, d: ModelDownloads, ids: List<PackId>, translation: Boolean = false) {
     if (d.request(ids, translation) == NetDecision.WAIT_NETWORK) {
         Toast.makeText(ctx, t("אין חיבור. ההורדה תתחיל כשתהיה רשת."), Toast.LENGTH_LONG).show()
     }
@@ -223,7 +223,7 @@ private fun JobBar(s: PackStatus) {
  * installed and current (or, with [showReady], a short "ready" line).
  */
 @Composable
-internal fun ModelCard(id: PackId, modifier: Modifier = Modifier, showReady: Boolean = false) {
+internal fun ModelCard(id: PackId, modifier: Modifier = Modifier, showReady: Boolean = false, onRetry: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     val d = rememberDownloads()
     val s = d.store.statuses[id] ?: return
@@ -301,7 +301,7 @@ internal fun ModelCard(id: PackId, modifier: Modifier = Modifier, showReady: Boo
                 else -> if (s.installed != Installed.PENDING) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.M)) {
                         Button(
-                            onClick = { requestPacks(ctx, d, listOf(id)) },
+                            onClick = { if (j is Job.Failed) onRetry?.invoke(); requestPacks(ctx, d, listOf(id)) },
                             enabled = !offline,
                             modifier = Modifier.testTag(Tags.modelDownload(id)),
                         ) {
@@ -594,6 +594,8 @@ internal fun ModelsSettingsSheet(onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val d = rememberDownloads()
     LaunchedEffect(Unit) { TranslationPacks.refresh() }
+    // Looking at the models here shows the Hebrew model's offer again ("Not now" ended).
+    LaunchedEffect(Unit) { d.prefs.snoozeHebrewOfferUntil(0L) }
     val statuses = d.store.statuses
     var deleting by remember { mutableStateOf<PackId?>(null) }
     var licenceOf by remember { mutableStateOf<PackId?>(null) }

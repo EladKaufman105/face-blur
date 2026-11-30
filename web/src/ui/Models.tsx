@@ -3,7 +3,7 @@
 // network / failed with Try again / on device / in use), Download, Delete after a question and its licence; "Download all for
 // offline"; the storage totals; the rule for mobile data; "Ready offline" once the app and the packs for subtitles are kept;
 // Delete all. A model a job is using is not deleted. The downloads are lib/modeldl.ts's (the pipeline a subtitles job opens).
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useState } from 'preact/hooks'
 import { addEnglish, t } from '../i18n'
 import { deleteAllStoredModels, deleteStoredModel, listStoredModels, modelSize, siteStorage, type StoredModel } from '../lib/modelstore'
 import { busyRepos, device, MODELS, modelName, modelsVersion, offlineModels, packPlan, PACK_MODELS, type ModelKey } from '../lib/speech'
@@ -12,6 +12,7 @@ import {
   persisted, question, readPersisted, readyPacks, refreshReady, request, RULE_CHOICES_MB, rule, setKeepApp, shellDownloadNow, shellNeedBytes, shellWaiting, toast, updateRule, type Fail, type Job, type Rule,
 } from '../lib/modeldl'
 import { sizeKnown } from '../lib/netrule'
+import { clearSnooze } from '../lib/hebrewoffer'
 import { extraGroups, ivritChoice, keepApp, offlineSupported, refreshShell, rememberGroups, rememberIvrit, shell, watchShell } from '../lib/offline'
 import { loadEntries, type LicenceEntry } from '../lib/licences'
 import { BackIcon, CheckIcon, CloseIcon, DeleteIcon, InfoIcon } from './icons'
@@ -142,7 +143,7 @@ function nameOf(repo: string) {
   return { title: n?.label ?? repo, desc: n ? t(n.hebrew ? 'כתוביות בעברית' : 'כתוביות בכל שפה') : '' }
 }
 
-const failText = (r: Fail) => t(r === 'space' ? 'אין מספיק מקום פנוי במכשיר.' : r === 'server' ? 'השרת לא מסר את הקובץ. נסה שוב מאוחר יותר.' : r === 'memory' ? 'אין מספיק זיכרון בדפדפן כדי לסיים את ההורדה. אפשר לנסות שוב.' : 'החיבור נקטע. אפשר לנסות שוב, וההורדה תמשיך מאיפה שעצרה.')
+export const failText = (r: Fail) => t(r === 'space' ? 'אין מספיק מקום פנוי במכשיר.' : r === 'server' ? 'השרת לא מסר את הקובץ. נסה שוב מאוחר יותר.' : r === 'memory' ? 'אין מספיק זיכרון בדפדפן כדי לסיים את ההורדה. אפשר לנסות שוב.' : 'החיבור נקטע. אפשר לנסות שוב, וההורדה תמשיך מאיפה שעצרה.')
 
 /** The chip of a pack, as the app's ModelChip: its job, else whether it is on the device. */
 function chipText(j: Job | undefined, ready: boolean, used: boolean): string {
@@ -203,7 +204,7 @@ export function ModelDialogs() {
     if (!c) return
     loadEntries().then((es) => setLicences(Object.fromEntries(c.need.map((k) => [k, es.find((e) => e.id === (k === 'ivrit' ? 'web-ivrit' : 'web-whisper'))]))), () => {})
   }, [c?.need.join()])
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!q && !c) return
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); if (c) declineConsent(); else dismissQuestion() } }
     addEventListener('keydown', key, true)
@@ -383,6 +384,8 @@ function ModelsSheet({ onClose }: { onClose: () => void }) {
   // A job starting or ending, or a model downloaded or deleted elsewhere, changes what can be deleted and what is there.
   const busy = busyRepos.value
   useEffect(() => { refresh() }, [modelsVersion.value, busy.join('|')])
+  // Looking at the models here shows the Hebrew model's offer again ("Not now" ended).
+  useEffect(() => { clearSnooze() }, [])
   useEffect(() => { void readPersisted(); void refreshShell().then((s) => { if (s?.current === 'filling') watchShell() }) }, [])
   const d = device.value
   const ready = readyPacks.value

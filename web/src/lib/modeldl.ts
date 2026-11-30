@@ -7,10 +7,10 @@
 // `preload`), so Transformers.js fetches, and puts into Cache Storage "transformers-cache" under its own keys, exactly the files a
 // later run reads, with no network. The pipeline is released as soon as the files are there. Cancel ends that worker (the files
 // already complete stay in the cache and are not fetched again by the next try).
-import { signal } from '@preact/signals'
+import { batch, effect, signal } from '@preact/signals'
 import { storageKey } from './channel'
 import { t } from '../i18n'
-import { busyRepos, device, markBusy, MODELS, modelsVersion, packPlan, PACK_MODELS, planCached, preloading, type ModelKey } from './speech'
+import { busyRepos, device, ivritOnDevice, markBusy, MODELS, modelsVersion, packPlan, PACK_MODELS, planCached, preloading, type ModelKey } from './speech'
 import { dropShell, keepApp, offlineSupported, pauseShell, rememberKeep, setPauseHandler, shell, startShell, stopShell, wantedGroups } from './offline'
 import type { PreloadRequest, SubsMessage } from '../workers/subs.worker'
 
@@ -62,6 +62,8 @@ export type Job =
 export const jobs = signal<Partial<Record<ModelKey, Job>>>({})
 /** The packs whose files are all in the browser. */
 export const readyPacks = signal<ModelKey[]>([])
+// The Hebrew model being on the device makes it the default for Hebrew (lib/speech.ts defaultQuality).
+effect(() => { ivritOnDevice.value = readyPacks.value.includes('ivrit') })
 
 const setJob = (k: ModelKey, j: Job | null) => {
   const next = { ...jobs.value }
@@ -162,11 +164,14 @@ export function request(keys: ModelKey[], opts: { shell?: boolean } = {}): Decis
 export function acceptConsent(): Decision {
   const a = consentAsk.value
   if (!a) return 'start'
-  consentAsk.value = null
-  const all = accepted()
-  for (const k of a.need) all[k] = PACK_TERMS[k].version
-  try { localStorage.setItem(ACCEPT_KEY(), JSON.stringify(all)) } catch {}
-  return request(a.want, { shell: a.shell })
+  // One step: a watcher (the Hebrew offer) never sees the consent gone and no job or question yet.
+  return batch(() => {
+    consentAsk.value = null
+    const all = accepted()
+    for (const k of a.need) all[k] = PACK_TERMS[k].version
+    try { localStorage.setItem(ACCEPT_KEY(), JSON.stringify(all)) } catch {}
+    return request(a.want, { shell: a.shell })
+  })
 }
 /** The consent was cancelled: nothing is queued and nothing is recorded. */
 export const declineConsent = () => { consentAsk.value = null }
@@ -175,8 +180,11 @@ export const declineConsent = () => { consentAsk.value = null }
 export function answer(downloadNow: boolean) {
   const q = question.value
   if (!q) return
-  question.value = null
-  enqueue(q.keys, !downloadNow, downloadNow)
+  // One step: a watcher of the question and the jobs (the Hebrew offer) never sees the question gone and no job yet.
+  batch(() => {
+    question.value = null
+    enqueue(q.keys, !downloadNow, downloadNow)
+  })
   if (q.shell) {
     if (downloadNow) { shellMobileOk = true; shellStart('start') } else { shellWifiWait = true; shellWaiting.value = { wifi: true } }
   }
@@ -249,8 +257,9 @@ function begin(k: ModelKey) {
       const q = queue.indexOf(k)
       if (q >= 0) queue.splice(q, 1)
       mobileOk.delete(k); wifiWait.delete(k)
-      setJob(k, null)
+      // Ready before the job goes: a watcher of the two (the Hebrew offer) never sees the job end with the model not there.
       readyPacks.value = [...new Set([...readyPacks.value, k])]
+      setJob(k, null)
       modelsVersion.value++
       say(t('המודל מוכן: %s', packLabel(k)))
     },

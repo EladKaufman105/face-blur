@@ -47,6 +47,27 @@ class ModelPrefs(context: Context) {
         sp.edit().putBoolean("intro_seen", true).apply()
     }
 
+    /** The speech model the user chose last ("HEBREW" or "MULTILINGUAL"; null: never chose). Compose state: the panel follows it. */
+    var speechChoice by mutableStateOf(sp.getString("speech_choice", null))
+        private set
+
+    fun chooseSpeech(v: String?) {
+        speechChoice = v
+        sp.edit().apply { if (v == null) remove("speech_choice") else putString("speech_choice", v) }.apply()
+    }
+
+    /** An earlier build kept the wish here; it is in memory now. */
+    fun clearOldWish() { sp.edit().remove("hebrew_wish").apply() }
+
+    /** "Not now" on the Hebrew model's offer hides it until this time (ms since 1970; 0: never said). */
+    var hebrewOfferUntil by mutableStateOf(sp.getLong("hebrew_offer_until", 0L))
+        private set
+
+    fun snoozeHebrewOfferUntil(t: Long) {
+        hebrewOfferUntil = t
+        sp.edit().apply { if (t == 0L) remove("hebrew_offer_until") else putLong("hebrew_offer_until", t) }.apply()
+    }
+
     fun markNotificationsAsked() {
         sp.edit().putBoolean("notifications_asked", true).apply()
     }
@@ -68,6 +89,41 @@ class ModelDownloads private constructor(context: Context) {
     private val app = context.applicationContext
     val store = ModelStore.get(app)
     val prefs = ModelPrefs(app)
+
+    /**
+     * The card's "Use the Hebrew model" wish (see [com.elad.faceblur.subs.HebrewOffer.Wish]), in memory: it lives as long as the queue and the question it
+     * belongs to (a process that dies loses all three), so a stale wish never switches the model on a later install from Settings.
+     */
+    @Volatile private var hebrewWish = false
+
+    /** In memory: counts the installs that fulfilled a wish; the subtitles panel switches to the Hebrew model (for this visit only) when it changes. */
+    var hebrewSwitch by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
+
+    /** Whether the wish is on (the card shows its progress only then). */
+    val hebrewWishOn: Boolean get() = hebrewWish
+
+    @Synchronized
+    private fun applyWish(f: (com.elad.faceblur.subs.HebrewOffer.Wish) -> com.elad.faceblur.subs.HebrewOffer.Wish) {
+        val before = com.elad.faceblur.subs.HebrewOffer.Wish(hebrewWish, prefs.speechChoice)
+        val after = f(before)
+        hebrewWish = after.wish
+        if (after.choice != before.choice) prefs.chooseSpeech(after.choice)
+    }
+
+    /** "Use the Hebrew model" was tapped (the card, or its Try again). */
+    fun startHebrewWish() = applyWish { it.start() }
+
+    /** The download ended without the model (cancelled, failed, the question dismissed or replaced, the consent declined). */
+    fun endHebrewWish() = applyWish { it.ended() }
+
+    /** The Hebrew model is installed: it becomes the choice if the wish is on. */
+    fun hebrewInstalled() {
+        val was = hebrewWish
+        applyWish { it.installed() }
+        if (was) hebrewSwitch++
+    }
+    init { prefs.clearOldWish() }
     private val downloader = Downloader()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Any()
@@ -183,6 +239,8 @@ class ModelDownloads private constructor(context: Context) {
         val bytes = want.sumOf { bytesLeft(it) } + (if (withTranslation) TranslationPacks.APPROX_BYTES else 0L)
         val d = NetworkPolicy.decide(prefs.rule, net, bytes, mobileOk = false, asking = true)
         if (d == NetDecision.ASK) {
+            // A pending question about the Hebrew model is replaced: its wish ends (a new tap on "Use" starts it again).
+            if (question?.packs?.contains(PackId.SPEECH_HE) == true && !want.contains(PackId.SPEECH_HE)) endHebrewWish()
             question = MeteredQuestion(want, bytes, withTranslation)
             return d
         }
@@ -210,6 +268,7 @@ class ModelDownloads private constructor(context: Context) {
 
     /** The consent was cancelled: nothing is queued and nothing is recorded. */
     fun declineConsent() {
+        if (consentAsk?.ids?.contains(PackId.SPEECH_HE) == true) endHebrewWish()
         consentAsk = null
     }
 
@@ -226,6 +285,7 @@ class ModelDownloads private constructor(context: Context) {
 
     /** The question closed without an answer: nothing is queued. */
     fun dismissQuestion() {
+        if (question?.packs?.contains(PackId.SPEECH_HE) == true) endHebrewWish()
         question = null
     }
 
@@ -246,6 +306,7 @@ class ModelDownloads private constructor(context: Context) {
 
     /** Stops a download (its partial file is kept, to resume later) or takes it off the queue. */
     fun cancel(id: PackId) {
+        if (id == PackId.SPEECH_HE) endHebrewWish()
         val job: kotlinx.coroutines.Job?
         synchronized(lock) {
             job = if (queue.cancel(id)) activeJob.also { activeJob = null } else null
@@ -272,6 +333,7 @@ class ModelDownloads private constructor(context: Context) {
             // Installed and current (done while paused, or by another way): nothing to wait for.
             for (id in queue.ids) if (store.status(id).installed == Installed.READY) {
                 queue.dropReady(id)
+                if (id == PackId.SPEECH_HE && queue.active != id) hebrewInstalled()
                 if (queue.active != id) store.setJob(id, null)
             }
             val plan = queue.plan(prefs.rule, net) { bytesLeft(it) }
@@ -316,12 +378,14 @@ class ModelDownloads private constructor(context: Context) {
             var failed = false
             try {
                 download(id)
+                if (id == PackId.SPEECH_HE) hebrewInstalled()
                 justReady = id
             } catch (e: CancellationException) {
                 // Cancelled by the user or paused by the network (then it waits in the queue).
             } catch (e: Exception) {
                 Log.w("ONIT", "model ${id.key} not downloaded", e)
                 failed = true
+                if (id == PackId.SPEECH_HE) endHebrewWish()
                 store.setJob(id, Job.Failed(reasonOf(e)))
             } finally {
                 synchronized(lock) {

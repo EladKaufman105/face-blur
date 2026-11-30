@@ -134,7 +134,25 @@ export function setQuality(q: Quality) {
 /** Test flags (the address): subsmodel=base|small|large forces the model, subswatch=N the watchdog's seconds, backend=wasm|webgpu the processor. */
 const param = (name: string) => new URLSearchParams(location.search).get(name)
 
+const readHeb = (): boolean => { try { return localStorage.getItem(storageKey('subs.hebrewModel')) === '1' } catch { return false } }
+/**
+ * "Use the Hebrew model" (the offer in Subtitles > Create) was taken: Hebrew speech runs on ivrit.ai's model, on any device.
+ * It is read only when the language is Hebrew, so fast / better quality for the other languages stay as they were.
+ */
+export const hebrewModelChoice = signal<boolean>(readHeb())
+// Another tab took or dropped the Hebrew model: this one follows.
+try { addEventListener('storage', (e: Event) => { const se = e as StorageEvent; if (se.key === null) hebrewModelChoice.value = readHeb(); else if (se.key === storageKey('subs.hebrewModel')) hebrewModelChoice.value = se.newValue === '1' }) } catch {}
+export function setHebrewModel(on: boolean) {
+  hebrewModelChoice.value = on
+  try { if (on) localStorage.setItem(storageKey('subs.hebrewModel'), '1'); else localStorage.removeItem(storageKey('subs.hebrewModel')) } catch {}
+}
+
+/** The Hebrew model (ivrit.ai) is in the browser (set by lib/modeldl.ts from the packs it finds there). */
+export const ivritOnDevice = signal(false)
+
 export function defaultQuality(d: Device, language: string | null = null): Quality {
+  // Once the Hebrew model is on the device it is the default for Hebrew (a phone too: the person got it on purpose).
+  if (hebrew(language ?? spokenLanguage(null)) && ivritOnDevice.value) return d.weak ? 'hebrew' : 'better'
   // The Hebrew model is the default only where it runs well: a page with threads (cross-origin isolated) or a big graphics processor.
   if (!d.weak && hebrew(language ?? spokenLanguage(null)) && (self.crossOriginIsolated || d.gpu?.big)) return 'better'
   return !d.weak && d.gpu?.big ? 'better' : 'fast'
@@ -177,7 +195,13 @@ function modelFor(q: Quality, d: Device, language: string | null): ModelKey {
 export const gpuFailed = signal(false)
 
 /** The plan for [quality] on [d]: the model, the processor, the file kinds and what they weigh. */
-export function planFor(choice: Quality, d: Device, forceCpu = gpuFailed.value, language: string | null = spokenLanguage(null)): SpeechPlan {
+export function planFor(choice: Quality, d: Device, forceCpu = gpuFailed.value, language: string | null = spokenLanguage(null), useHebrewFlag = true): SpeechPlan {
+  // The Hebrew model taken from the offer: Hebrew only (a weak device shows it as its named choice, a computer as "better quality").
+  // [useHebrewFlag] false: the plan of [choice] itself (the quality chips' own sizes), not the one the flag overrides it with.
+  if (useHebrewFlag && hebrewModelChoice.value && hebrew(language) && !forcedModel()) {
+    const q: Quality = d.weak ? 'hebrew' : 'better'
+    return planForModel(q, 'ivrit', d, forceCpu, false)
+  }
   const quality = effectiveQuality(choice, d, language)
   return planForModel(quality, modelFor(quality, d, language), d, forceCpu, false)
 }
@@ -306,6 +330,8 @@ export function modelName(repo: string): { label: string; hebrew: boolean } | nu
 export function forgetModel(repo: string) {
   if (warm?.key.startsWith(`${repo}|`)) dropWarm()
   for (const k of [...granted]) if (k.startsWith(`${repo}|`)) granted.delete(k)
+  // The Hebrew model is gone: the offer's choice goes with it (the offer comes back).
+  if (repo === MODELS.ivrit.repo && hebrewModelChoice.value) setHebrewModel(false)
   modelsVersion.value++
 }
 
@@ -463,22 +489,25 @@ export function setLangChoice(code: string | null) {
 }
 
 /**
- * The language Whisper is told. Transformers.js 4.3.2 has no language detection (a missing
- * language decodes as English), so "automatic" is the language the person chose last, else the
- * app's own (Hebrew in the Hebrew app).
+ * The language a job runs in: [language] if given, else the chip chosen (langChoice). Transformers.js 4.3.2 has no
+ * language detection (a missing language decodes as English), so "Automatic" (no chip chosen) is the app's own language
+ * (Hebrew in the Hebrew app, else English): see [appLanguage].
  */
 export function spokenLanguage(language: string | null): string {
   if (language) return language
   if (langChoice.value) return langChoice.value
   // The app's language as the person set it (not the phone's: many Hebrew speakers keep it in English).
-  return lang.value === 'he' ? 'hebrew' : 'english'
+  return appLanguage()
 }
 
-/** The automatic choice's chip: what it resolves to (the language last chosen, else the app's) is in its name, so it is plain which language is decoded. */
+/** The automatic choice's chip: the language it resolves to (the app's) is in its name, so it is plain which language is decoded. */
 export function autoLabel(t: (s: string) => string): string {
   const names: Record<string, string> = { hebrew: 'עברית', arabic: 'ערבית', english: 'אנגלית', persian: 'פרסית' }
-  return `${t('אוטומטי')} (${t(names[spokenLanguage(null)] ?? 'אנגלית')})`
+  return `${t('אוטומטי')} (${t(names[appLanguage()] ?? 'אנגלית')})`
 }
+
+/** What "Automatic" decodes: the app's language (Hebrew in the Hebrew app, else English), never the chip tapped last. */
+export const appLanguage = (): string => (lang.value === 'he' ? 'hebrew' : 'english')
 
 /**
  * A worker that finished a job keeps its loaded model for a while: the next video (a batch, a second
