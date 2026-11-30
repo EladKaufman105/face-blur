@@ -94,6 +94,7 @@ class OverlayTracksStageTest {
     }
 
     private fun bounds(tag: String) = rule.onNodeWithTag(tag).getBoundsInRoot()
+    private fun stageH() = bounds("stage").let { it.bottom.value - it.top.value }
 
     /** The overlay is the video's rect, and that rect is inside the stage, centred. */
     private fun assertTracks(what: String) {
@@ -105,7 +106,7 @@ class OverlayTracksStageTest {
             near(o.left.value, v.left.value) && near(o.top.value, v.top.value) && near(o.right.value, v.right.value) && near(o.bottom.value, v.bottom.value))
         assertTrue("$what: the video's rect is not inside the stage", v.left.value >= s.left.value - 0.6f && v.right.value <= s.right.value + 0.6f && v.top.value >= s.top.value - 0.6f && v.bottom.value <= s.bottom.value + 0.6f)
         assertTrue("$what: the video is not centred", near((v.left.value + v.right.value) / 2, (s.left.value + s.right.value) / 2) && near((v.top.value + v.bottom.value) / 2, (s.top.value + s.bottom.value) / 2))
-        assertTrue("$what: the video is not 9:16 (${v.width.value} x ${v.height.value})", kotlin.math.abs(v.width.value / v.height.value - 9f / 16f) < 0.01f)
+        assertTrue("$what: the video is not 9:16 (${v.right.value - v.left.value} x ${v.bottom.value - v.top.value})", kotlin.math.abs((v.right.value - v.left.value) / (v.bottom.value - v.top.value) - 9f / 16f) < 0.01f)
     }
 
     /** Nothing but the stage's green outside the video's rect, and the shapes drawn inside it (all in pixels). */
@@ -139,12 +140,12 @@ class OverlayTracksStageTest {
     private fun watch(what: String, frames: Int = 40, change: () -> Unit) {
         rule.mainClock.autoAdvance = false
         val heights = HashSet<Int>()
-        heights += (bounds("stage").height.value * 10).toInt()
+        heights += (stageH() * 10).toInt()
         change()
         repeat(frames) {
             rule.mainClock.advanceTimeByFrame()
             assertTracks("$what, frame $it")
-            heights += (bounds("stage").height.value * 10).toInt()
+            heights += (stageH() * 10).toInt()
         }
         rule.mainClock.autoAdvance = true
         rule.waitForIdle()
@@ -154,14 +155,14 @@ class OverlayTracksStageTest {
     @Test fun overlayFollowsTheVideoRectWhileTheStageChangesSize() {
         rule.setContent { Harness() }
         settle("start", "after-1-start")
-        val h0 = bounds("stage").height.value
+        val h0 = stageH()
         // An alert strip comes in (the stage shrinks), and goes (it grows back).
         watch("alert in") { alert = true }
         settle("alert shown", "after-2-alert-strip")
-        assertTrue("the stage did not shrink for the alert", bounds("stage").height.value < h0 - 1f)
+        assertTrue("the stage did not shrink for the alert", stageH() < h0 - 1f)
         watch("alert out") { alert = false }
         settle("alert gone", "after-3-alert-gone")
-        assertEquals("the stage is not back to its height", h0, bounds("stage").height.value, 0.6f)
+        assertEquals("the stage is not back to its height", h0, stageH(), 0.6f)
         // The selected clip's bar (it takes its own room under the timeline).
         watch("bar in") { bar = true }
         settle("bar shown", "after-4-clip-bar")
