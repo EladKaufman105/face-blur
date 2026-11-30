@@ -607,7 +607,7 @@ internal fun HebrewOfferCard(visible: Boolean, models: com.elad.faceblur.subs.Mo
                         modifier = Modifier.testTag(Tags.HEBREW_OFFER_USE),
                     ) { Text(t("השתמש במודל העברית")) }
                     TextButton(
-                        onClick = { downloads.prefs.setHebrewOfferUntil(HebrewOffer.snoozeEnd(System.currentTimeMillis())) },
+                        onClick = { downloads.prefs.snoozeHebrewOfferUntil(HebrewOffer.snoozeEnd(System.currentTimeMillis())) },
                         modifier = Modifier.testTag(Tags.HEBREW_OFFER_LATER),
                     ) { Text(t("לא עכשיו")) }
                 }
@@ -621,7 +621,7 @@ internal fun HebrewOfferCard(visible: Boolean, models: com.elad.faceblur.subs.Mo
                 if (job is Job.Failed) {
                     TextButton(onClick = {
                         downloads.cancel(id)
-                        downloads.prefs.setHebrewOfferUntil(HebrewOffer.snoozeEnd(System.currentTimeMillis()))
+                        downloads.prefs.snoozeHebrewOfferUntil(HebrewOffer.snoozeEnd(System.currentTimeMillis()))
                     }) { Text(t("לא עכשיו")) }
                 }
             }

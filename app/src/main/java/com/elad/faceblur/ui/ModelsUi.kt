@@ -595,7 +595,7 @@ internal fun ModelsSettingsSheet(onDismiss: () -> Unit) {
     val d = rememberDownloads()
     LaunchedEffect(Unit) { TranslationPacks.refresh() }
     // Looking at the models here shows the Hebrew model's offer again ("Not now" ended).
-    LaunchedEffect(Unit) { d.prefs.setHebrewOfferUntil(0L) }
+    LaunchedEffect(Unit) { d.prefs.snoozeHebrewOfferUntil(0L) }
     val statuses = d.store.statuses
     var deleting by remember { mutableStateOf<PackId?>(null) }
     var licenceOf by remember { mutableStateOf<PackId?>(null) }
