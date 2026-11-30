@@ -60,7 +60,7 @@ async function open(b, vp, locale, extra, o = {}) {
 const measure = (p) => p.evaluate(() => {
   const r = (s) => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, h: b.height, left: b.left, right: b.right, w: b.width } }
   const ed = document.querySelector('.editor')
-  return { vh: innerHeight, vw: innerWidth, editorH: ed.clientHeight, cls: ed.className, video: r('.player > .screen'), transport: r('.player > .transport'), tl: r('.player > .tl'), player: r('.player'), alert: r('.alert-strip'), sheet: r('.editor > .side'), groups: r('.ts-groups .tabs'), handle: r('.ts-handle'), grip: r('.ts-grip'), smaller: r('.ts-smaller'), bigger: r('.ts-bigger'), ctx: r('.player > .ctx-bar'), scrollW: document.documentElement.scrollWidth, scrollH: document.documentElement.scrollHeight, clientH: document.documentElement.clientHeight }
+  return { vh: innerHeight, vw: innerWidth, editorH: ed.clientHeight, tlFull: Number(ed.dataset.tlFull) || 150, cls: ed.className, video: r('.player > .screen'), transport: r('.player > .transport'), tl: r('.player > .tl'), player: r('.player'), alert: r('.alert-strip'), sheet: r('.editor > .side'), groups: r('.ts-groups .tabs'), handle: r('.ts-handle'), grip: r('.ts-grip'), smaller: r('.ts-smaller'), bigger: r('.ts-bigger'), ctx: r('.player > .ctx-bar'), scrollW: document.documentElement.scrollWidth, scrollH: document.documentElement.scrollHeight, clientH: document.documentElement.clientHeight }
 })
 const settle = (p) => p.waitForTimeout(600)
 const snapOf = (m) => (m.cls.match(/ts-(peek|half|full)/) || [])[1]
@@ -101,8 +101,8 @@ function check(label, m, snap, { alert = false } = {}) {
   const want = want0 === 'peek' ? L.peek : want0 === 'half' ? L.half : L.full
   if (Math.abs(m.sheet.h - want) > E) fail(`${label}: the sheet is ${m.sheet.h} px, expected ${want.toFixed(1)}`)
   // The timeline's density: the snap's, or the next one down when the video would be under its minimum.
-  // (The full and the compact timelines are as tall as their rows need, at most 150 and 98: the arithmetic counts the most.)
-  const TL = { full: 150, compact: 98, mini: L.miniH }
+  // (The full and the compact timelines are as tall as their rows need, at most the editor's data-tl-full (lib/sheet.ts timelineFull) and 98: the arithmetic counts the most.)
+  const TL = { full: m.tlFull, compact: 98, mini: L.miniH }
   const order = want0 === 'peek' ? ['full', 'compact', 'mini'] : want0 === 'half' ? ['compact', 'mini'] : ['mini']
   const wantD = order.find((d) => H - L.fixed - m.sheet.h - TL[d] >= vmin - 1) || 'mini' // (a pixel of rounding: the half is made to leave the video exactly its minimum)
   if (densityOf(m) !== wantD) fail(`${label}: the timeline is ${densityOf(m)}, expected ${wantD}`)
