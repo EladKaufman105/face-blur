@@ -91,7 +91,8 @@ function kbLayoutOf(H, extra) {
 }
 function check(label, m, snap, { alert = false } = {}) {
   const H = m.editorH
-  const extra = (alert ? m.alert.h + 4 : 0) + (m.ctx ? m.ctx.h + 4 : 0)
+  // (The reduced-detection line is in the strip from the start now, so a strip is there whenever the page has one.)
+  const extra = (m.alert ? m.alert.h + 4 : 0) + (m.ctx ? m.ctx.h + 4 : 0)
   const L = layoutOf(H, extra)
   // (A half the layout has not room for is the full one, as on a short screen.)
   const want0 = snap === 'half' && L.half === null ? 'full' : snap
@@ -100,11 +101,12 @@ function check(label, m, snap, { alert = false } = {}) {
   const want = want0 === 'peek' ? L.peek : want0 === 'half' ? L.half : L.full
   if (Math.abs(m.sheet.h - want) > E) fail(`${label}: the sheet is ${m.sheet.h} px, expected ${want.toFixed(1)}`)
   // The timeline's density: the snap's, or the next one down when the video would be under its minimum.
-  const TL = { full: 190, compact: 98, mini: L.miniH }
+  // (The full and the compact timelines are as tall as their rows need, at most 150 and 98: the arithmetic counts the most.)
+  const TL = { full: 150, compact: 98, mini: L.miniH }
   const order = want0 === 'peek' ? ['full', 'compact', 'mini'] : want0 === 'half' ? ['compact', 'mini'] : ['mini']
   const wantD = order.find((d) => H - L.fixed - m.sheet.h - TL[d] >= vmin - 1) || 'mini' // (a pixel of rounding: the half is made to leave the video exactly its minimum)
   if (densityOf(m) !== wantD) fail(`${label}: the timeline is ${densityOf(m)}, expected ${wantD}`)
-  if (Math.abs(m.tl.h - TL[wantD]) > E) fail(`${label}: the timeline is ${m.tl.h} px, expected ${TL[wantD]}`)
+  if (wantD === 'mini' ? Math.abs(m.tl.h - TL[wantD]) > E : m.tl.h > TL[wantD] + E || m.tl.h < 60) fail(`${label}: the timeline is ${m.tl.h} px, expected ${wantD === 'mini' ? TL[wantD] : '60 to ' + TL[wantD]}`)
   if (m.tl.bottom > m.sheet.top + 0.5) fail(`${label}: the timeline reaches the sheet (${m.tl.bottom} > ${m.sheet.top})`)
   // The strip is whole, between the timeline and the sheet: nothing covers it.
   if (m.alert && (m.alert.top < Math.min(m.tl.bottom, m.player.bottom) - 0.5 || m.alert.bottom > m.sheet.top + 0.5)) fail(`${label}: the alert strip is not between the timeline and the sheet`)

@@ -80,6 +80,8 @@ case "${1:?shard}" in
     node tests/alignvec.cjs   # 1
     # The keyboard's height (--kb) and which screens let it resize the layout viewport: a phone yes, a tablet no (its layout follows the viewport's height and orientation).
     node tests/keyboard.cjs   # 1
+    # The subtitle guards (a loop of a word or a phrase cut, a stuck window and the stock lines made up for silence dropped, normal sentences untouched) and the sound's resampler (a windowed sinc: tones in the band keep their level, tones above 8 kHz vanish, chunks equal the whole) (pure, no browser).
+    node tests/subguard.cjs   # 1
     ;;
   1) # about 274 s
     # Face detection with YuNet: RetinaFace + YuNet at 960 px (in the detector workers, and as one detector with YuNet in its own worker) finds no fewer faces than the old web detector (RetinaFace alone, 640 px) on the same frames of the stress clip and the classroom.
@@ -178,6 +180,8 @@ case "${1:?shard}" in
     # the selected subtitle's properties, the blur view (blur / outlines), the export's size estimate, a failed export's details to
     # copy, the report of an error nothing caught.
     t parity3.cjs "$U" $S/speech_two.mp4 $R/parity3   # 25
+    # The phone editor, round 2 (the owner's test of the beta), at 320x568 to 430x932 in Hebrew: no page scroll, the top bar's buttons whole, one side gutter, the video taking the free room when only the timeline shows, the reduced-detection notice a line of the alert strip and not a box on the video, the safe zone's overlay the video's own rectangle in a wider stage.
+    t sheet2.cjs "$U" $S/stress_cuts.mp4 $R/sheet2   # ~150
     ;;
   6) # about 513 s
     # The sound's cleanup, MP3 (from the editor and the home screen), a lower size and frame rate.

@@ -19,6 +19,9 @@ const G = {
 
 /** The most the caption gives way to the button column (as a fraction of the width). The column itself is centred in the zone's right margin. */
 const RAIL_MAX = 0.19
+/** The buttons' size and the caption's text size, as fractions of the frame's width: those of the platforms' own screens (a button about 75 px, a caption about 42 px at 1080 wide), so the preview is as big as the real thing. */
+const ICON = 0.07
+const TEXT = 0.04
 
 const paths = new Map<string, Path2D>()
 const path = (d: string) => { let p = paths.get(d); if (!p) { p = new Path2D(d); paths.set(d, p) } return p }
@@ -102,8 +105,10 @@ export function drawSafeZone(c: C, platform: Platform, zone: Zone, x: number, y:
   const dp = Math.max(1, w / 360)
   const topH = h * zone.top, botH = h * zone.bottom
   const leftW = w * zone.left, rightW = w * zone.right
-  // The button column is centred in the platform's right margin (mirrored: the left one, the canvas is flipped), and its caption stops short of it.
-  const colX = w - rightW / 2
+  // The icons are as big as the real ones (about 7% of the frame's width: 75 px of 1080); the column is centred in the platform's right margin
+  // (mirrored: the left one, the canvas is flipped) but never closer to the edge than its icons need, and the caption stops short of it.
+  const icon = w * ICON
+  const colX = w - Math.max(rightW / 2, icon * 0.8)
   const railW = Math.min(rightW, w * RAIL_MAX)
   c.save()
   c.beginPath(); c.rect(x, y, w, h); c.clip()
@@ -137,7 +142,6 @@ export function drawSafeZone(c: C, platform: Platform, zone: Zone, x: number, y:
   }
 
   // Right: the column of buttons, ending with the sound disc / thumbnail low in the bottom zone.
-  const icon = Math.min(w * 0.07, Math.max(w * 0.045, rightW * 0.5))
   const cx = colX
   const step = icon * 2.05
   const last = h - botH * 0.52
@@ -188,7 +192,7 @@ export function drawSafeZone(c: C, platform: Platform, zone: Zone, x: number, y:
 
   // Bottom: account, caption (two lines), sound line, then the progress bar.
   const x0 = Math.max(leftW * 0.5, w * 0.03)
-  const textSize = w * 0.036
+  const textSize = w * TEXT
   const lineH = botH * 0.14
   const progH = Math.max(2 * dp, h * 0.0035)
   const soundY = h - botH * 0.3

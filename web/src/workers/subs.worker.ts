@@ -7,6 +7,8 @@ import { ALL_FORMATS, AudioSampleSink, BlobSource, Input } from 'mediabunny'
 import { pipeline, env } from '@huggingface/transformers'
 import type { Word } from '../lib/subtitles'
 import { isMemoryError } from '../lib/memerr'
+import { Resampler } from '../lib/resample'
+import { guardWords, judge } from '../lib/subguard'
 import type { Dtype } from '../lib/speech'
 // The runtime's own files, served by this site (not a CDN): the threads' workers start from the
 // same file, the page's isolation (COEP) has nothing to allow, and it works offline once cached.
@@ -71,40 +73,39 @@ async function audio16k(file: File, onProgress: (p: number) => void): Promise<Fl
   if (dur * RATE > MAX_SAMPLES) throw new TooLong()
   let buf = alloc(Math.min(dur > 0 ? Math.ceil(dur * RATE) + RATE : RATE * 60, MAX_SAMPLES))
   let n = 0
-  let ratio = 1
-  let acc = 0, accN = 0, pos = 0
+  const append = (x: Float32Array) => {
+    if (n + x.length > buf.length) {
+      if (n + x.length > MAX_SAMPLES) throw new TooLong()
+      const bigger = alloc(Math.min(Math.max(Math.ceil(buf.length * 1.5), n + x.length), MAX_SAMPLES)); bigger.set(buf.subarray(0, n)); buf = bigger
+    }
+    buf.set(x, n)
+    n += x.length
+  }
+  // Mono, then a windowed-sinc low-pass down to 16 kHz (lib/resample.ts; the plain average of the samples in each step that this was
+  // let the band above 8 kHz fold into the speech: 14 dB of error against a reference resampler on a 44.1 kHz recording, 68 dB now).
+  let rs: Resampler | null = null
   for await (const sample of new AudioSampleSink(track).samples()) {
     if (++seen % 50 === 0) post({ type: 'tick', from: 'audio' })
     if (dur > 0) {
       const now = Date.now()
       if (now - lastP > 150) { lastP = now; onProgress(Math.max(0, Math.min(0.99, sample.timestamp / dur))) }
     }
-    ratio = sample.sampleRate / RATE
     const ch = sample.numberOfChannels, len = sample.numberOfFrames
-    const planes: Float32Array[] = []
+    const mono = new Float32Array(len)
+    const plane = new Float32Array(len)
     for (let c = 0; c < ch; c++) {
-      const p = new Float32Array(len)
-      sample.copyTo(p, { planeIndex: c, format: 'f32-planar' })
-      planes.push(p)
+      sample.copyTo(plane, { planeIndex: c, format: 'f32-planar' })
+      for (let i = 0; i < len; i++) mono[i] += plane[i] / ch
     }
+    const rate = sample.sampleRate
     sample.close()
-    // Mono, then the average over each output sample's span (a box filter against aliasing).
-    for (let i = 0; i < len; i++) {
-      let v = 0
-      for (const p of planes) v += p[i]
-      acc += v / ch
-      accN++
-      pos++
-      if (pos >= ratio) {
-        if (n === buf.length) {
-          if (n >= MAX_SAMPLES) throw new TooLong()
-          const bigger = alloc(Math.min(Math.ceil(buf.length * 1.5), MAX_SAMPLES)); bigger.set(buf); buf = bigger
-        }
-        buf[n++] = acc / accN
-        acc = 0; accN = 0; pos -= ratio
-      }
+    if (!rs || rs.inRate !== rate) {
+      if (rs) append(rs.end())
+      rs = new Resampler(rate, RATE)
     }
+    append(rs.push(mono))
   }
+  if (rs) append(rs.end())
   return buf.subarray(0, n)
 }
 
@@ -270,7 +271,7 @@ async function run({ file, language, repo, revision, device, encDtype, dtype, th
         }
         // The encoder is one long call with no messages: say so first, so the page's watchdog counts from here.
         post({ type: 'tick' })
-        const out = await asr(x.subarray(from, to), {
+        const decode = (extra: Record<string, unknown>) => asr(x.subarray(from, to), {
           return_timestamps: 'word',
           task: 'transcribe',
           ...(language ? { language } : {}),
@@ -280,11 +281,25 @@ async function run({ file, language, repo, revision, device, encDtype, dtype, th
           // The whole budget (a 3-token prompt, at most 448): Hebrew, Arabic and Persian need many
           // tokens a second in fast speech, and a smaller cap cuts the end of the window off.
           max_new_tokens: MAX_NEW,
+          ...extra,
         })
+        const wordsOf = (o: any): { timestamp: [number | null, number | null]; text: string }[] => (o.chunks ?? []).filter((c: { timestamp: [number | null, number | null] }) => c.timestamp[0] != null)
+        const asWords = (cs: { timestamp: [number | null, number | null]; text: string }[]): Word[] => cs.map((c) => ({ start: c.timestamp[0] as number, end: c.timestamp[1] ?? (c.timestamp[0] as number) + 0.3, text: c.text }))
+        let out = await decode({})
+        let chunks = wordsOf(out)
+        // A window that is a loop (a word or a phrase said over and over: what Whisper does where it is unsure) or faster than speech: once more with the repeats penalized
+        // (the recognizer's own remedy, as whisper.cpp's temperature fallback), and the better of the two is kept (lib/subguard.ts). Transformers.js has no thresholds of its own.
+        if (judge(asWords(chunks), winSec) === 'loop' || judge(asWords(chunks), winSec) === 'fast') {
+          try {
+            tokens = 0
+            const again = await decode({ repetition_penalty: 1.3, no_repeat_ngram_size: 3 })
+            const second = wordsOf(again)
+            if (judge(asWords(second), winSec) === 'ok' || second.length < chunks.length) { out = again; chunks = second }
+          } catch { /* the first decode stands */ }
+        }
         const tEnd = performance.now()
         if (tFirst) { stat.first += tFirst - tStart; stat.decode += tLast - tFirst; stat.after += tEnd - tLast } else stat.first += tEnd - tStart
         const offset = from / RATE
-        const chunks = (out.chunks ?? []).filter((c: { timestamp: [number | null, number | null] }) => c.timestamp[0] != null)
         // The cap was hit: the output stopped mid-word, so its last word is cut off (and has no end).
         const capped = tokens >= MAX_NEW - 2 && chunks.length > 1
         const cutStart = capped ? (chunks[chunks.length - 1].timestamp[0] as number) : 0
@@ -292,10 +307,9 @@ async function run({ file, language, repo, revision, device, encDtype, dtype, th
         // about 15 s; a loop on music or noise fills it early). Each restart moves on by a third of a
         // window at least, so the work is at most about 3 times, and no speech is skipped.
         const restart = capped && cutStart >= Math.min(10, winSec / 3) && cutStart < winSec - 1
-        for (const c of restart ? chunks.slice(0, -1) : chunks) {
-          const [a, b] = c.timestamp as [number, number | null]
-          const e = b ?? (a as number) + 0.3
-          words.push({ start: offset + (a as number), end: offset + e, text: c.text })
+        // The window's words, guarded: loops cut, a stuck window or a stock line made up for silence dropped.
+        for (const w of guardWords(asWords(restart ? chunks.slice(0, -1) : chunks), winSec).words) {
+          words.push({ start: offset + w.start, end: offset + w.end, text: w.text })
         }
         if (restart) {
           // The next window starts at the cut-off word (a little before: these times can be late),

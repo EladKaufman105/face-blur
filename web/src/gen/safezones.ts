@@ -7,11 +7,11 @@ export const TIKTOK_BOTTOM = 0.34375 // 660 / 1920
 export const TIKTOK_LEFT = 0.1111111111111111 // 120 / 1080
 export const TIKTOK_RIGHT = 0.2777777777777778 // 300 / 1080
 
-// Reels: 14% top, 35% bottom, 6% at the sides.
+// Reels: 14% top, 35% bottom, 6% left; right 21% (Meta's guardrail is 6% at each edge, and its engagement rail of like, comment, share and audio, which sits at the right, reads as about 21% of the width).
 export const REELS_TOP = 0.14
 export const REELS_BOTTOM = 0.35
 export const REELS_LEFT = 0.06
-export const REELS_RIGHT = 0.06
+export const REELS_RIGHT = 0.21
 
 // Shorts: top 288 px (15%), bottom 672 px (35%), left 48 px, right 192 px.
 export const SHORTS_TOP = 0.15 // 288 / 1920

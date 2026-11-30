@@ -69,6 +69,9 @@ private object Mock {
 
 /** The most the caption gives way to the button column (as a fraction of the width). The column itself is centred in the zone's right margin. */
 private const val RAIL_MAX = 0.19f
+/** The buttons' size and the caption's text size, as fractions of the frame's width: those of the platforms' own screens (a button about 75 px, a caption about 42 px at 1080 wide). */
+private const val ICON = 0.07f
+private const val TEXT = 0.04f
 
 private val INK = Color.White.copy(alpha = 0.92f)
 private val SOFT = Color.White.copy(alpha = 0.55f)
@@ -166,7 +169,9 @@ internal fun DrawScope.drawSafeZone(platform: Platform, zone: SafeZone, origin: 
     val leftW = w * zone.left
     val rightW = w * zone.right
     // The button column is centred in the platform's right margin (mirrored: the left one, the canvas is flipped), and its caption stops short of it.
-    val colX = w - rightW / 2f
+    // The icons are as big as the real ones (about 7% of the frame's width); the column never sits closer to the edge than its icons need.
+    val icon = w * ICON
+    val colX = w - maxOf(rightW / 2f, icon * 0.8f)
     val railW = minOf(rightW, w * RAIL_MAX)
     Mock.flipped = mirrored
     withTransform({
@@ -202,7 +207,6 @@ internal fun DrawScope.drawSafeZone(platform: Platform, zone: SafeZone, origin: 
         }
 
         // Right: the column of buttons, ending with the sound disc / thumbnail low in the bottom zone.
-        val icon = (rightW * 0.5f).coerceIn(w * 0.045f, w * 0.07f)
         val cx = colX
         val step = icon * 2.05f
         val last = h - botH * 0.52f
@@ -249,7 +253,7 @@ internal fun DrawScope.drawSafeZone(platform: Platform, zone: SafeZone, origin: 
 
         // Bottom: account, caption (two lines), sound line, then the progress bar.
         val x0 = maxOf(leftW * 0.5f, w * 0.03f)
-        val textSize = w * 0.036f
+        val textSize = w * TEXT
         val lineH = botH * 0.14f
         val progH = maxOf(2.dp.toPx(), h * 0.0035f)
         val soundY = h - botH * 0.30f

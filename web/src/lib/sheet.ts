@@ -42,7 +42,8 @@ export const SHEET = {
   handle: 44,
   groups: 60,
   peek: 104,
-  tlFull: 190,
+  /** The most the full timeline takes: it is as tall as its rows need (the ruler, the filmstrip, a lane each for the faces, the subtitles and the sounds), at most this. */
+  tlFull: 150,
   tlCompact: 98,
   tlMini: 48,
   /** Below this height (after the keyboard) there is no half snap. */

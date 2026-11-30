@@ -1252,3 +1252,30 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .editor.tsheet.ts-kb .panel-head { display: none; }
 /* Where the layout viewport does not shrink with the keyboard (Safari), --kb (from visualViewport) is taken off the editor's room. */
 .editor.tsheet { padding-bottom: var(--kb, 0px); }
+
+/* ---- Phone editor, round 2 (owner's test of the beta): one fixed page, one gutter, a top bar that fits, a timeline as tall as its tracks need. ---- */
+/* The editor fills the window and nothing scrolls the page, sideways or up and down (the sheet's body and the timeline scroll on their own). */
+html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+.app:has(.editor.narrow.tsheet) { overflow: hidden; width: 100%; max-width: 100vw; }
+/* One gutter (the app's 8 px padding) for the top bar, the video, the transport, the timeline, the strip and the sheet: every one is as wide as the stage, none has a margin or a padding of its own. */
+.editor.narrow.tsheet > * , .editor.narrow.tsheet .player > * { margin-inline: 0; }
+.editor.narrow.tsheet .player > .top-row, .editor.narrow.tsheet .player > .transport { padding-inline: 0; width: 100%; }
+/* The top bar: every icon shares what the bar has (up to 44 px each, at least 34), so the Export button is never cut off at a phone's edge:
+   7 icon buttons and the 44 px Export button (the BETA mark takes 44 more). Export keeps its label only where there is room (the container queries above). */
+.editor.narrow.tsheet .top-row { --bar-res: 52px; }
+.editor.narrow.tsheet .top-row.beta { --bar-res: 96px; }
+.editor.narrow.tsheet .top-row .icon-btn, .editor.narrow.tsheet .top-row .edit-tools .icon-btn { width: clamp(34px, calc((100cqw - var(--bar-res)) / 7), 44px); height: 44px; flex: 0 1 auto; min-width: 0; }
+.editor.narrow.tsheet .top-row .export-bar, .editor.narrow.tsheet .top-row .edit-tools { min-width: 0; flex: 0 1 auto; }
+@container (max-width: 420px) { .editor.narrow.tsheet .top-row.beta .beta-mini { display: none; } .editor.narrow.tsheet .top-row.beta { --bar-res: 52px; } }
+/* The full and the compact timelines are as tall as their rows need (the ruler, the filmstrip, a lane for each of the faces, the subtitles and the sounds), at most --tl-h: the video takes the rest. */
+.editor.tsheet.tl-full .player > .tl, .editor.tsheet.tl-compact .player > .tl { flex: 0 1 auto; height: auto; max-height: var(--tl-h, 150px); display: flex; flex-direction: column; }
+.editor.tsheet.tl-full:not(.ts-drag) .player > .tl, .editor.tsheet.tl-compact:not(.ts-drag) .player > .tl { transition: none; }
+.editor.tsheet.tl-full .tl-scroll, .editor.tsheet.tl-compact .tl-scroll { flex: 0 1 auto; }
+/* The subtitles' create page in the sheet: no second "Subtitles" heading (the group and its tabs say it), a smaller button, the progress with Cancel beside its bar. */
+.editor.tsheet .subs-start > .section-title { display: none; }
+.editor.tsheet .panel-body .subs-start .subs-create { min-height: 48px; font-size: 16px; margin: 0 0 6px !important; }
+.editor.tsheet .subs-start .caption, .editor.tsheet .subs-start > p.small { margin-block: 0 4px; }
+.editor.tsheet .speech-progress { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 10px !important; }
+.editor.tsheet .speech-progress > .row, .editor.tsheet .speech-progress > span { grid-column: 1 / -1; }
+.editor.tsheet .speech-progress > .progress { grid-column: 1; }
+.editor.tsheet .speech-progress > .speech-cancel { grid-column: 2; min-height: 36px; padding-inline: 14px; }

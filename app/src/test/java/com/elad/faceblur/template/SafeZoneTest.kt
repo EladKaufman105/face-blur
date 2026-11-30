@@ -20,6 +20,7 @@ class SafeZoneTest {
         assertEquals(0.14f, reels.top, 1e-6f)
         assertEquals(0.35f, reels.bottom, 1e-6f)
         assertEquals(0.06f, reels.left, 1e-6f)
+        assertEquals(0.21f, reels.right, 1e-6f)
         assertEquals(288f / 1920f, shorts.top, 1e-6f)
         assertEquals(672f / 1920f, shorts.bottom, 1e-6f)
         assertEquals(192f / 1080f, shorts.right, 1e-6f)
@@ -28,7 +29,7 @@ class SafeZoneTest {
     @Test
     fun tiktokAndReelsDifferMateriallyAtTheSides() {
         assertTrue(tiktok.left - reels.left > 0.04f)
-        assertTrue(tiktok.right - reels.right > 0.08f)
+        assertTrue(tiktok.right - reels.right > 0.05f)
     }
 
     @Test

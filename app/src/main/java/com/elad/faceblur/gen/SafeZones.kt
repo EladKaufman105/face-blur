@@ -9,11 +9,11 @@ object SafeZones {
     const val TIKTOK_LEFT = 120f / 1080f
     const val TIKTOK_RIGHT = 300f / 1080f
 
-    // Reels: 14% top, 35% bottom, 6% at the sides.
+    // Reels: 14% top, 35% bottom, 6% left; right 21% (Meta's guardrail is 6% at each edge, and its engagement rail of like, comment, share and audio, which sits at the right, reads as about 21% of the width).
     const val REELS_TOP = 0.14f
     const val REELS_BOTTOM = 0.35f
     const val REELS_LEFT = 0.06f
-    const val REELS_RIGHT = 0.06f
+    const val REELS_RIGHT = 0.21f
 
     // Shorts: top 288 px (15%), bottom 672 px (35%), left 48 px, right 192 px.
     const val SHORTS_TOP = 288f / 1920f

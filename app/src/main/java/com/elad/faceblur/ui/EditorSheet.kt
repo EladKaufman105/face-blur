@@ -92,8 +92,22 @@ internal object SheetSpec {
     const val HANDLE = 44f
     const val GROUPS = 60f
     const val PEEK = 104f
-    /** The full timeline's height when it has no subtitle or sound lane (with them it is taller: see [timelineFullHeight]). */
-    const val TL_FULL = 202f
+    /**
+     * The most the full timeline takes (the peek's): it is only as tall as its rows need ([timelineFull]: the ruler, the filmstrip, a lane for the subtitles and
+     * one for the sounds where there are any, and one or two rows of blurs), so the video gets the rest. Also what the math assumes where it does not know the rows.
+     */
+    const val TL_FULL = 160f
+    /** The full timeline's parts: the ruler and the filmstrip with their gaps, the subtitles' lane (22 and its gap 6), the sounds' lane (18 and 5), a blur row (28 and 4), the room at the foot of the rows (8) and the end (4). */
+    private const val TL_HEAD = 16f + 2f + 44f
+    private const val TL_SUBS_LANE = 28f
+    private const val TL_SFX_LANE = 23f
+    private const val TL_ROW = 32f
+    private const val TL_PAD = 8f + 4f
+    private fun timelineFixed(hasSubs: Boolean, hasSfx: Boolean) = TL_HEAD + (if (hasSubs) TL_SUBS_LANE else 0f) + (if (hasSfx) TL_SFX_LANE else 0f) + TL_PAD
+    /** How many rows of blurs the full timeline shows: as many as there are (at least one), as many as fit under [TL_FULL] (the rest scroll). */
+    fun timelineRows(hasSubs: Boolean, hasSfx: Boolean, rows: Int): Int = rows.coerceIn(1, max(1, ((TL_FULL - timelineFixed(hasSubs, hasSfx)) / TL_ROW).toInt()))
+    /** The full timeline's height for what it holds: the subtitles' lane, the sounds' lane and [rows] rows of blurs. */
+    fun timelineFull(hasSubs: Boolean, hasSfx: Boolean, rows: Int): Float = timelineFixed(hasSubs, hasSfx) + timelineRows(hasSubs, hasSfx, rows) * TL_ROW
     const val TL_COMPACT = 98f
     const val TL_MINI = 48f
     /** Under this height (after the keyboard) there is no half snap. */
