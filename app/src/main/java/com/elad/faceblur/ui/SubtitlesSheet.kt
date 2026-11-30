@@ -141,7 +141,7 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
     }
     // "Use the Hebrew model" was tapped: it is chosen as soon as it is installed (the current model runs till then).
     val hebrewNow = models?.isReady(SpeechModel.HEBREW) == true
-    LaunchedEffect(hebrewNow) {
+    LaunchedEffect(hebrewNow, prefs.speechChoice) {
         if (hebrewNow && choice == SpeechModel.MULTILINGUAL && prefs.speechChoice == SpeechModel.HEBREW.name) choice = SpeechModel.HEBREW
     }
     // The spoken language for the multilingual model: "auto" detects it, the others force it (as on the web).
@@ -149,7 +149,7 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
     // The pick is remembered for the next time; the multilingual one only while the speech is not Hebrew.
     fun pickModel(m: SpeechModel) {
         choice = m
-        if (HebrewOffer.rememberable(m, HebrewOffer.resolvesToHebrew(speechPick, com.elad.faceblur.i18n.I18n.lang == com.elad.faceblur.i18n.Lang.HE))) prefs.speechChoice = m.name
+        if (HebrewOffer.rememberable(m, HebrewOffer.resolvesToHebrew(speechPick, com.elad.faceblur.i18n.I18n.lang == com.elad.faceblur.i18n.Lang.HE))) prefs.chooseSpeech(m.name)
     }
     // With subtitles already made, creating them again folds away.
     var createOpen by remember { mutableStateOf(ctrl.model.cues.isEmpty()) }
@@ -295,7 +295,7 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                                     HebrewOffer.resolvesToHebrew(speechPick, com.elad.faceblur.i18n.I18n.lang == com.elad.faceblur.i18n.Lang.HE),
                                 models = models,
                                 downloads = downloads,
-                                onUse = { downloads.prefs.startHebrewWish() },
+                                onUse = { downloads.startHebrewWish() },
                             )
                             Button(
                                 onClick = { ctrl.makeSubtitles(choice, speechPick) },
@@ -619,7 +619,8 @@ internal fun HebrewOfferCard(visible: Boolean, models: com.elad.faceblur.subs.Mo
                 }
             } else {
                 // Progress, Cancel, waiting for Wi-Fi and the failure with its reason and retry: the model card's own.
-                ModelCard(id)
+                // Try again after a failure is the same wish as "Use".
+                ModelCard(id, onRetry = onUse)
                 Text(
                     if (job is Job.Failed) t("ממשיכים עם המודל הרב-לשוני.") else t("אפשר ליצור כתוביות כבר עכשיו עם המודל הרב-לשוני. כשההורדה תסתיים, מודל העברית ישמש בעברית."),
                     style = MaterialTheme.typography.bodySmall,

@@ -52,8 +52,10 @@ const sizeVisible = (p) => p.evaluate(() => {
   if (!n || !u || !c) return 'missing: ' + [!!n, !!u, !!c]
   const a = n.getBoundingClientRect(), b = u.getBoundingClientRect(), d = c.getBoundingClientRect()
   const inside = (x, y) => x.left >= y.left - 0.5 && x.right <= y.right + 0.5
-  if (!/\d+(\.\d)? (MB|GB)/.test(n.textContent)) return 'no size: ' + n.textContent
+  if (!/\d+(\.\d+)? (MB|GB)/.test(n.textContent)) return 'no size: ' + n.textContent
   if (!(a.width > 10 && inside(a, b) && inside(b, d) && d.left >= 0 && d.right <= innerWidth)) return 'clipped: ' + JSON.stringify([a, b, d].map((r) => [Math.round(r.left), Math.round(r.right)]))
+  const l = document.querySelector('.hebrew-offer-later')
+  if (l && Math.abs((l.getBoundingClientRect().top + l.getBoundingClientRect().bottom) / 2 - (b.top + b.bottom) / 2) > 6) return 'the two buttons are not together'
   if (document.documentElement.scrollWidth > innerWidth || [...document.querySelectorAll('.panel-body, .subs-start')].some((e) => e.scrollWidth > e.clientWidth + 1)) return 'scrolls sideways'
   return null
 })
@@ -270,9 +272,8 @@ const SIZES = [[320, 568], [360, 640], [390, 844]]
       const q = await p.textContent('.model-question-text')
       console.log('question:', q)
       if (!q.includes(`${IVRIT_MB} MB`)) fail('the question has no size: ' + q)
-      await p.waitForTimeout(300)
       await p.keyboard.press('Escape')
-      await p.waitForSelector('.model-question', { state: 'detached', timeout: 5000 }).catch(async () => { await p.keyboard.press('Escape'); await p.waitForSelector('.model-question', { state: 'detached', timeout: 5000 }) })
+      await p.waitForSelector('.model-question', { state: 'detached', timeout: 5000 })
       await p.waitForSelector('.hebrew-offer-use')
       if (await store(p, '.subs.hebrewModel')) fail('chosen with the question dismissed')
       await p.click('.hebrew-offer-use')
@@ -326,7 +327,7 @@ const SIZES = [[320, 568], [360, 640], [390, 844]]
     // ---------------------------------------------------------------- a computer (1280 x 800, 8 cores, 8 GB, no threads on this page): the card shows (the small model runs), one line, the size on Use, and nothing moves after it shows
     for (const en of [false, true]) {
       const { ctx } = await newCtx(en, [1280, 800], false, true)
-      await ctx.addInitScript(() => { Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 8 }); Object.defineProperty(navigator, 'deviceMemory', { get: () => 8 }) })
+      await ctx.addInitScript(() => { Object.defineProperty(navigator, 'gpu', { get: () => undefined }); Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 8 }); Object.defineProperty(navigator, 'deviceMemory', { get: () => 8 }) })
       const p = await open(ctx)
       if (en) await p.locator('.lang-chips .chip', { hasText: 'Hebrew' }).first().click()
       await p.waitForSelector('.hebrew-offer', { timeout: 10000 }).catch(() => fail('no card on a computer without threads (the small model runs there)'))

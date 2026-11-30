@@ -1304,3 +1304,4 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .hebrew-offer-title { flex: 1 1 7rem; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hebrew-offer-use { white-space: nowrap; }
 .hebrew-offer-sum { white-space: nowrap; flex: none; }
+.hebrew-offer-btns { display: flex; align-items: center; gap: var(--space-2); flex: none; margin-inline-start: auto; }

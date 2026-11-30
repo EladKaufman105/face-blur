@@ -129,4 +129,10 @@ class HebrewOfferTest {
         // Never chose before: still nothing chosen.
         assertEquals(HebrewOffer.Wish(false, null), HebrewOffer.Wish(false, null).start().ended().installed())
     }
+
+    @Test
+    fun tryAgainAfterAFailureIsTheSameWish() {
+        val w = HebrewOffer.Wish(false, "MULTILINGUAL").start().ended().start()
+        assertEquals(HebrewOffer.Wish(false, "HEBREW"), w.installed())
+    }
 }

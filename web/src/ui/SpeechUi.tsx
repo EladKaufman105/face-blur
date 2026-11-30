@@ -164,8 +164,10 @@ export function HebrewOfferCard() {
         <>
           <div class="hebrew-offer-row">
             <strong class="grow hebrew-offer-title">{t('מודל עברית מדויק')}</strong>
+            <span class="hebrew-offer-btns">
             <button class="btn tonal small-btn hebrew-offer-use" aria-label={t('השתמש במודל העברית') + ' · ' + modelSize(hebrewBytes())} onClick={useHebrewModel}>{t('השתמש')} · <bdi class="hebrew-offer-sum" dir="ltr">{modelSize(hebrewBytes())}</bdi></button>
             <button class="btn ghost small-btn hebrew-offer-later" onClick={() => snoozeOffer()}>{t('לא עכשיו')}</button>
+            </span>
           </div>
           <details class="hebrew-offer-more">
             <summary class="small muted">{t('פרטים')}</summary>

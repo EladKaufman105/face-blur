@@ -223,7 +223,7 @@ private fun JobBar(s: PackStatus) {
  * installed and current (or, with [showReady], a short "ready" line).
  */
 @Composable
-internal fun ModelCard(id: PackId, modifier: Modifier = Modifier, showReady: Boolean = false) {
+internal fun ModelCard(id: PackId, modifier: Modifier = Modifier, showReady: Boolean = false, onRetry: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     val d = rememberDownloads()
     val s = d.store.statuses[id] ?: return
@@ -301,7 +301,7 @@ internal fun ModelCard(id: PackId, modifier: Modifier = Modifier, showReady: Boo
                 else -> if (s.installed != Installed.PENDING) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.M)) {
                         Button(
-                            onClick = { requestPacks(ctx, d, listOf(id)) },
+                            onClick = { if (j is Job.Failed) onRetry?.invoke(); requestPacks(ctx, d, listOf(id)) },
                             enabled = !offline,
                             modifier = Modifier.testTag(Tags.modelDownload(id)),
                         ) {

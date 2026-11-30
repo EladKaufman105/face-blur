@@ -3,7 +3,7 @@
 // network / failed with Try again / on device / in use), Download, Delete after a question and its licence; "Download all for
 // offline"; the storage totals; the rule for mobile data; "Ready offline" once the app and the packs for subtitles are kept;
 // Delete all. A model a job is using is not deleted. The downloads are lib/modeldl.ts's (the pipeline a subtitles job opens).
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useState } from 'preact/hooks'
 import { addEnglish, t } from '../i18n'
 import { deleteAllStoredModels, deleteStoredModel, listStoredModels, modelSize, siteStorage, type StoredModel } from '../lib/modelstore'
 import { busyRepos, device, MODELS, modelName, modelsVersion, offlineModels, packPlan, PACK_MODELS, type ModelKey } from '../lib/speech'
@@ -204,7 +204,7 @@ export function ModelDialogs() {
     if (!c) return
     loadEntries().then((es) => setLicences(Object.fromEntries(c.need.map((k) => [k, es.find((e) => e.id === (k === 'ivrit' ? 'web-ivrit' : 'web-whisper'))]))), () => {})
   }, [c?.need.join()])
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!q && !c) return
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); if (c) declineConsent(); else dismissQuestion() } }
     addEventListener('keydown', key, true)
