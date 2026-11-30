@@ -134,7 +134,12 @@ export function setQuality(q: Quality) {
 /** Test flags (the address): subsmodel=base|small|large forces the model, subswatch=N the watchdog's seconds, backend=wasm|webgpu the processor. */
 const param = (name: string) => new URLSearchParams(location.search).get(name)
 
+/** The Hebrew model (ivrit.ai) is in the browser (set by lib/modeldl.ts from the packs it finds there). */
+export const ivritOnDevice = signal(false)
+
 export function defaultQuality(d: Device, language: string | null = null): Quality {
+  // Once the Hebrew model is on the device it is the default for Hebrew (a phone too: the person got it on purpose).
+  if (hebrew(language ?? spokenLanguage(null)) && ivritOnDevice.value) return d.weak ? 'hebrew' : 'better'
   // The Hebrew model is the default only where it runs well: a page with threads (cross-origin isolated) or a big graphics processor.
   if (!d.weak && hebrew(language ?? spokenLanguage(null)) && (self.crossOriginIsolated || d.gpu?.big)) return 'better'
   return !d.weak && d.gpu?.big ? 'better' : 'fast'
@@ -471,14 +476,17 @@ export function spokenLanguage(language: string | null): string {
   if (language) return language
   if (langChoice.value) return langChoice.value
   // The app's language as the person set it (not the phone's: many Hebrew speakers keep it in English).
-  return lang.value === 'he' ? 'hebrew' : 'english'
+  return appLanguage()
 }
 
-/** The automatic choice's chip: what it resolves to (the language last chosen, else the app's) is in its name, so it is plain which language is decoded. */
+/** The automatic choice's chip: the language it resolves to (the app's) is in its name, so it is plain which language is decoded. */
 export function autoLabel(t: (s: string) => string): string {
   const names: Record<string, string> = { hebrew: 'עברית', arabic: 'ערבית', english: 'אנגלית', persian: 'פרסית' }
-  return `${t('אוטומטי')} (${t(names[spokenLanguage(null)] ?? 'אנגלית')})`
+  return `${t('אוטומטי')} (${t(names[appLanguage()] ?? 'אנגלית')})`
 }
+
+/** What "Automatic" decodes: the app's language (Hebrew in the Hebrew app, else English), never the chip tapped last. */
+export const appLanguage = (): string => (lang.value === 'he' ? 'hebrew' : 'english')
 
 /**
  * A worker that finished a job keeps its loaded model for a while: the next video (a batch, a second

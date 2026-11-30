@@ -7,10 +7,10 @@
 // `preload`), so Transformers.js fetches, and puts into Cache Storage "transformers-cache" under its own keys, exactly the files a
 // later run reads, with no network. The pipeline is released as soon as the files are there. Cancel ends that worker (the files
 // already complete stay in the cache and are not fetched again by the next try).
-import { signal } from '@preact/signals'
+import { effect, signal } from '@preact/signals'
 import { storageKey } from './channel'
 import { t } from '../i18n'
-import { busyRepos, device, markBusy, MODELS, modelsVersion, packPlan, PACK_MODELS, planCached, preloading, type ModelKey } from './speech'
+import { busyRepos, device, ivritOnDevice, markBusy, MODELS, modelsVersion, packPlan, PACK_MODELS, planCached, preloading, type ModelKey } from './speech'
 import { dropShell, keepApp, offlineSupported, pauseShell, rememberKeep, setPauseHandler, shell, startShell, stopShell, wantedGroups } from './offline'
 import type { PreloadRequest, SubsMessage } from '../workers/subs.worker'
 
@@ -62,6 +62,8 @@ export type Job =
 export const jobs = signal<Partial<Record<ModelKey, Job>>>({})
 /** The packs whose files are all in the browser. */
 export const readyPacks = signal<ModelKey[]>([])
+// The Hebrew model being on the device makes it the default for Hebrew (lib/speech.ts defaultQuality).
+effect(() => { ivritOnDevice.value = readyPacks.value.includes('ivrit') })
 
 const setJob = (k: ModelKey, j: Job | null) => {
   const next = { ...jobs.value }

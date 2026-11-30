@@ -15,7 +15,7 @@ import { MAX_SPEAKERS } from '../lib/speakers'
 import { SpeakerDot, SpeakersCard } from './Speakers'
 import { VOICES, type VoiceFx } from '../lib/voice'
 import { autoLabel, currentPlan, grantSpeech, offlineModelText, langChoice, mbOf, probeDevice, setLangChoice, SpeechAborted, transcribeFile, type SpeechStatus } from '../lib/speech'
-import { QualityChoice, SpeechProgress, useSpeechPlan } from './SpeechUi'
+import { HebrewOfferCard, QualityChoice, SpeechProgress, useSpeechPlan } from './SpeechUi'
 import { online } from '../lib/modeldl'
 import type { Cleanup } from '../lib/cleanup'
 
@@ -708,6 +708,7 @@ export function SubtitlesTab({ srtCues, onLost, onAttention, onBusy, hidden, par
                   <button class="btn ghost" onClick={() => onBleeped(new Set())}>{t('נקה')}</button>
                 </p>
               )}
+              <HebrewOfferCard />
               <button class="btn primary subs-create" style="width:100%;margin-top:14px" onClick={start}>{t('צור כתוביות')}</button>
               <SpeechNote />
             </>

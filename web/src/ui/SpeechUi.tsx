@@ -2,6 +2,10 @@
 // before anything downloads), the progress of a job, and the question before a template downloads.
 import { useEffect, useState } from 'preact/hooks'
 import { t } from '../i18n'
+import { failText } from './Models'
+import { modelSize } from '../lib/modelstore'
+import { giveUpHebrew, hebrewBytes, showOffer, snoozedUntil, snoozeOffer, useHebrewModel } from '../lib/hebrewoffer'
+import { jobs, readyPacks, refreshReady, question } from '../lib/modeldl'
 import { answerSpeechAsk, device, gpuFailed, hebrew, spokenLanguage, mbOf, planCached, planFor, modelsVersion, probeDevice, qualityChoice, setQuality, speechAsk, defaultQuality, type Quality, type SpeechPlan, type SpeechStatus } from '../lib/speech'
 
 /** The plan now (the device's graphics processor is asked once, then the plan may change), and whether its files are already here. */
@@ -123,6 +127,66 @@ export function SpeechAsk() {
           <button class="btn ghost speech-skip" onClick={() => answerSpeechAsk(null)}>{t('בלי כתוביות')}</button>
         </div>
       </div>
+    </div>
+  )
+}
+
+/**
+ * The offer of the Hebrew model above "Create subtitles": shown when the speech is Hebrew and the model that would run is not
+ * the Hebrew one (and it is not on the device). It says why, the size (what the pack really downloads), Wi-Fi and that it runs
+ * offline; "Use the Hebrew model" downloads it (progress, Cancel) and chooses it. A failed download says why and the current
+ * model stays: creating subtitles is never blocked.
+ */
+export function HebrewOfferCard() {
+  const l = spokenLanguage(null)
+  const { plan } = useSpeechPlan()
+  const [checked, setChecked] = useState(false)
+  useEffect(() => { void refreshReady().then(() => setChecked(true)) }, [modelsVersion.value])
+  const j = jobs.value.ivrit
+  const show = checked && showOffer({
+    hebrew: hebrew(l), downloaded: readyPacks.value.includes('ivrit'), selected: plan.model === 'ivrit',
+    inProgress: !!j, snoozedUntil: snoozedUntil.value, now: Date.now(),
+  })
+  if (!show) return null
+  const size = `⁦${modelSize(hebrewBytes())}⁩`
+  const running = j && j.kind !== 'failed'
+  const det = j?.kind === 'downloading' && j.total > 0
+  return (
+    <div class="hebrew-offer" role="group" aria-label={t('מודל העברית')} style="margin-top:14px;display:grid;gap:8px">
+      <strong>{t('מודל העברית מדויק הרבה יותר בעברית')}</strong>
+      {!j && (
+        <>
+          <p class="small" style="margin:0">{t('לכתוביות בעברית מומלץ מודל העברית של ivrit.ai. הוא מדויק הרבה יותר מהמודל הקטן שרץ עכשיו.')}</p>
+          <p class="small muted hebrew-offer-size" style="margin:0">{t('הורדה חד-פעמית של %s. מומלץ להוריד ב-Wi-Fi. המודל נשמר במכשיר ורץ בלי חיבור לאינטרנט.', size)}</p>
+          {question.value?.keys.includes('ivrit') && <p class="small muted" style="margin:0">{t('בחרו אם להוריד ברשת סלולרית.')}</p>}
+          <div class="actions">
+            <button class="btn primary hebrew-offer-use" onClick={useHebrewModel}>{t('השתמש במודל העברית')}</button>
+            <button class="btn ghost hebrew-offer-later" onClick={() => snoozeOffer()}>{t('לא עכשיו')}</button>
+          </div>
+        </>
+      )}
+      {running && (
+        <>
+          <div class="row">
+            <span class="grow hebrew-offer-state">{j.kind === 'waiting' ? (j.wifi ? t('ממתין ל-Wi-Fi') : t('ממתין לרשת')) : j.kind === 'checking' ? t('בודק את המודל…') : t('מוריד את מודל העברית…')}</span>
+            {j.kind === 'downloading' && j.total > 0 && <span class="muted small hebrew-offer-bytes" dir="ltr">{modelSize(j.loaded)} / {modelSize(j.total)}</span>}
+          </div>
+          <div class={'progress' + (det ? '' : ' indet')} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={det ? Math.floor((j.loaded / j.total) * 100) : undefined}>
+            <div style={det ? { width: `${Math.max(2, Math.min(100, (j.loaded / j.total) * 100))}%` } : undefined} />
+          </div>
+          <p class="small muted" style="margin:0">{t('אפשר ליצור כתוביות כבר עכשיו עם המודל הנוכחי. כשההורדה תסתיים, מודל העברית ישמש בעברית.')}</p>
+          <div class="actions"><button class="btn tonal hebrew-offer-cancel" onClick={giveUpHebrew}>{t('ביטול')}</button></div>
+        </>
+      )}
+      {j?.kind === 'failed' && (
+        <>
+          <p class="small hebrew-offer-fail" role="alert" style="margin:0;color:var(--danger-text)">{failText(j.reason)} {t('ממשיכים עם המודל הנוכחי.')}</p>
+          <div class="actions">
+            <button class="btn tonal hebrew-offer-retry" onClick={useHebrewModel}>{t('נסה שוב')}</button>
+            <button class="btn ghost hebrew-offer-later" onClick={() => { giveUpHebrew(); snoozeOffer() }}>{t('לא עכשיו')}</button>
+          </div>
+        </>
+      )}
     </div>
   )
 }
