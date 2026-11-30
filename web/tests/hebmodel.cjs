@@ -60,6 +60,8 @@ const SIZES = [[320, 568], [360, 640], [390, 844]]
     const ctx = await b.newContext({ viewport: { width: size[0], height: size[1] }, locale: en ? 'en-US' : 'he-IL', hasTouch: !desktop, isMobile: !desktop })
     // Mobile data: a download of this size asks first (Chrome on Android tells; the rule's default asks above a size).
     if (metered) await ctx.addInitScript(() => { Object.defineProperty(navigator, 'connection', { get: () => ({ type: 'cellular', saveData: false, addEventListener() {}, removeEventListener() {} }) }) })
+    // A phone is a weak device whatever machine runs the test (2 cores, 4 GB): the quality chips and the plans are then the phone's.
+    if (!desktop) await ctx.addInitScript(() => { Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 2 }); Object.defineProperty(navigator, 'deviceMemory', { get: () => 4 }) })
     const state = { seen: [], gate: null, fail: false }
     await ctx.route(/huggingface\.co|\.hf\.co/, fakeHub(state))
     if (en) await ctx.addInitScript(() => { try { if (!localStorage.getItem('onit.lang')) localStorage.setItem('onit.lang', 'en') } catch {} })
@@ -93,7 +95,7 @@ const SIZES = [[320, 568], [360, 640], [390, 844]]
       const p = await open(ctx)
       await p.waitForSelector('.hebrew-offer', { timeout: 15000 })
       const info = await p.evaluate(() => {
-        return { text: document.querySelector('.hebrew-offer').textContent, sideways: document.documentElement.scrollWidth > innerWidth, use: !!document.querySelector('.hebrew-offer-use'), later: !!document.querySelector('.hebrew-offer-later') }
+        return { text: document.querySelector('.hebrew-offer').textContent, sideways: document.documentElement.scrollWidth > innerWidth || [...document.querySelectorAll('.panel-body, .subs-start')].some((e) => e.scrollWidth > e.clientWidth + 1), use: !!document.querySelector('.hebrew-offer-use'), later: !!document.querySelector('.hebrew-offer-later') }
       })
       console.log('card:', JSON.stringify(info))
       if (!info.use || !info.later) fail('the two buttons: ' + JSON.stringify(info))
