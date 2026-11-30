@@ -15,10 +15,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -112,7 +110,10 @@ class OverlayTracksStageTest {
     /** Nothing but the stage's green outside the video's rect, and the shapes drawn inside it (all in pixels). */
     private fun assertPixels(what: String) {
         val stageNode = rule.onNodeWithTag("stage")
-        val bmp = stageNode.captureToImage().asAndroidBitmap()
+        // (Roborazzi's capture, read back: Compose's captureToImage times out under Robolectric's native graphics.)
+        val png = File(out, "pixels-stage.png")
+        stageNode.captureRoboImage(png.path)
+        val bmp = android.graphics.BitmapFactory.decodeFile(png.path)
         val v = rule.onNodeWithTag(Tags.VIDEO_FRAME).fetchSemanticsNode().boundsInRoot
         val s = stageNode.fetchSemanticsNode().boundsInRoot
         var outside = 0

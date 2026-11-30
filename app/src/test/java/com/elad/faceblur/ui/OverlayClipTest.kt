@@ -11,12 +11,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.elad.faceblur.edit.EditShape
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -70,7 +68,9 @@ class OverlayClipTest {
         stage(aspect, clipped = true, selected = 7)
         rule.onRoot().captureRoboImage(File(out, "after-$name.png").path)
         val stageNode = rule.onNodeWithTag("stage")
-        val bmp = stageNode.captureToImage().asAndroidBitmap()
+        val png = File(out, "pixels-$name.png")
+        stageNode.captureRoboImage(png.path)
+        val bmp = android.graphics.BitmapFactory.decodeFile(png.path)
         val v = rule.onNodeWithTag("video").fetchSemanticsNode().boundsInRoot
         val s = stageNode.fetchSemanticsNode().boundsInRoot
         var outside = 0
@@ -93,7 +93,9 @@ class OverlayClipTest {
     @Test fun theOldUnclippedCanvasLeaksIntoTheBars() {
         stage(9f / 16f, clipped = false, selected = 7)
         rule.onRoot().captureRoboImage(File(out, "before-portrait-9x16.png").path)
-        val bmp = rule.onNodeWithTag("stage").captureToImage().asAndroidBitmap()
+        val png = File(out, "pixels-old.png")
+        rule.onNodeWithTag("stage").captureRoboImage(png.path)
+        val bmp = android.graphics.BitmapFactory.decodeFile(png.path)
         val v = rule.onNodeWithTag("video").fetchSemanticsNode().boundsInRoot
         val s = rule.onNodeWithTag("stage").fetchSemanticsNode().boundsInRoot
         var leaked = 0
