@@ -242,6 +242,7 @@ fun EditorScreen(
             ctrl.addMode -> ctrl.addMode = false
             ctrl.splitPanel -> ctrl.splitPanel = false
             propsOpen -> propsOpen = false
+            ctrl.cutBarOpen -> ctrl.deselect()
             ctrl.panel != null -> ctrl.closePanel()
             ctrl.selectedId != null || ctrl.selectedCueId != null || ctrl.selectedSfxId != null -> ctrl.deselect()
             else -> onClose()
