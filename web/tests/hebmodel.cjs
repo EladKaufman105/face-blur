@@ -49,13 +49,17 @@ function fakeHub(state) {
 const gate = () => { let open; const promise = new Promise((r) => { open = r }); return { promise, open } }
 const IVRIT_MB = 763
 const DAY = 86_400_000
+// The phone sizes the first screen is held at (Create and the language chips stay whole with the card showing), and both editors.
+const SIZES = [[320, 568], [360, 640], [390, 844]]
 
 ;(async () => {
   fs.mkdirSync(out, { recursive: true })
   const b = await chromium.launch()
   const logs = []
-  const newCtx = async (en) => {
-    const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, locale: en ? 'en-US' : 'he-IL', hasTouch: true, isMobile: true })
+  const newCtx = async (en, size = [390, 844], metered = false) => {
+    const ctx = await b.newContext({ viewport: { width: size[0], height: size[1] }, locale: en ? 'en-US' : 'he-IL', hasTouch: true, isMobile: true })
+    // Mobile data: a download of this size asks first (Chrome on Android tells; the rule's default asks above a size).
+    if (metered) await ctx.addInitScript(() => { Object.defineProperty(navigator, 'connection', { get: () => ({ type: 'cellular', saveData: false, addEventListener() {}, removeEventListener() {} }) }) })
     const state = { seen: [], gate: null, fail: false }
     await ctx.route(/huggingface\.co|\.hf\.co/, fakeHub(state))
     if (en) await ctx.addInitScript(() => { try { if (!localStorage.getItem('onit.lang')) localStorage.setItem('onit.lang', 'en') } catch {} })
@@ -89,13 +93,10 @@ const DAY = 86_400_000
       const p = await open(ctx)
       await p.waitForSelector('.hebrew-offer', { timeout: 15000 })
       const info = await p.evaluate(() => {
-        const c = document.querySelector('.hebrew-offer').getBoundingClientRect()
-        const b = document.querySelector('.subs-create').getBoundingClientRect()
-        return { text: document.querySelector('.hebrew-offer').textContent, above: c.bottom <= b.top + 1, sideways: document.documentElement.scrollWidth > innerWidth, use: !!document.querySelector('.hebrew-offer-use'), later: !!document.querySelector('.hebrew-offer-later') }
+        return { text: document.querySelector('.hebrew-offer').textContent, sideways: document.documentElement.scrollWidth > innerWidth, use: !!document.querySelector('.hebrew-offer-use'), later: !!document.querySelector('.hebrew-offer-later') }
       })
       console.log('card:', JSON.stringify(info))
       if (!info.use || !info.later) fail('the two buttons: ' + JSON.stringify(info))
-      if (!info.above) fail('the card is not above "Create subtitles"')
       if (info.sideways) fail('the page scrolls sideways')
       if (!info.text.includes('מדויק הרבה יותר')) fail('no "much more accurate"')
       if (!info.text.includes(`${IVRIT_MB} MB`)) fail('the size is not the pack\'s ' + IVRIT_MB + ' MB: ' + info.text)
@@ -175,7 +176,9 @@ const DAY = 86_400_000
       // Again, to the end: the card goes, the Hebrew model is chosen.
       await p.click('.hebrew-offer-use')
       await p.waitForFunction(() => !document.querySelector('.hebrew-offer'), null, { timeout: 60000 })
-      await p.waitForFunction(() => Object.entries(localStorage).some(([k, v]) => k.endsWith('.subs.quality') && v === 'hebrew'), null, { timeout: 10000 })
+      await p.waitForFunction(() => Object.entries(localStorage).some(([k, v]) => k.endsWith('.subs.hebrewModel') && v === '1'), null, { timeout: 10000 })
+      // Fast / better quality are not touched: only Hebrew runs on the Hebrew model.
+      if (await store(p, '.subs.quality')) fail('the quality choice was changed: ' + await store(p, '.subs.quality'))
       const ks = await p.evaluate(async () => (await (await caches.open('transformers-cache')).keys()).map((r) => r.url))
       if (!ks.some((k) => k.includes('instush/ivrit-whisper-large-v3-turbo-timestamped-onnx') && k.includes('encoder_model_q4.onnx'))) fail('the Settings > Models cache has no ivrit file: ' + ks.join())
       console.log('downloaded and chosen')
@@ -187,8 +190,14 @@ const DAY = 86_400_000
       await p.waitForSelector('.speech-note', { state: 'attached' })
       if (!(await gone(p, 800))) fail('the card shows with the model on the device')
       if (!(await p.textContent('.speech-note')).includes('ivrit.ai')) fail('the note does not name the Hebrew model: ' + await p.textContent('.speech-note'))
+      // Another language is not on the Hebrew model: the phone's small one, as before.
+      await chip(p, 'ערבית').click()
+      await p.waitForFunction(() => !document.querySelector('.speech-note')?.textContent.includes('ivrit.ai'), null, { timeout: 10000 })
+      if (await store(p, '.subs.quality')) fail('choosing Arabic stored a quality')
+      await chip(p, 'עברית').click()
+      await p.waitForFunction(() => document.querySelector('.speech-note')?.textContent.includes('ivrit.ai'), null, { timeout: 10000 })
       // The default without a stored choice: it is the Hebrew model once downloaded; the person can switch back in the quality choice.
-      await p.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.endsWith('.subs.quality')) localStorage.removeItem(k) })
+      await p.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.endsWith('.subs.quality') || k.endsWith('.subs.hebrewModel')) localStorage.removeItem(k) })
       await p.reload()
       await p.waitForTimeout(800)
       await edit(p)
@@ -196,11 +205,59 @@ const DAY = 86_400_000
       await p.waitForFunction(() => document.querySelector('.speech-note')?.textContent.includes('ivrit.ai'), null, { timeout: 10000 })
       await p.evaluate(() => document.querySelectorAll('details.subs-more, details.sub-fine').forEach((d) => { d.open = true }))
       const fast = p.locator('.speech-quality .chip[data-q=fast]').first()
-      if (await fast.count()) {
-        await fast.click()
-        await p.waitForFunction(() => !document.querySelector('.speech-note')?.textContent.includes('ivrit.ai'), null, { timeout: 10000 })
-        console.log('switched back to the small model in the quality choice')
-      }
+      if ((await fast.count()) !== 1) fail('no "fast" chip in the quality choice')
+      await fast.click()
+      await p.waitForFunction(() => !document.querySelector('.speech-note')?.textContent.includes('ivrit.ai'), null, { timeout: 10000 })
+      console.log('switched back to the small model in the quality choice')
+      await ctx.close()
+    }
+
+    // ---------------------------------------------------------------- Settings > Models: a cancel there ends the wish; a later download there does not switch the model
+    {
+      const { ctx, state } = await newCtx(false)
+      const p = await open(ctx)
+      await p.waitForSelector('.hebrew-offer')
+      state.gate = gate()
+      await p.click('.hebrew-offer-use')
+      await p.waitForSelector('.hebrew-offer-cancel', { timeout: 20000 })
+      await p.click('.settings-open')
+      await p.waitForSelector('.settings-sheet')
+      await p.click('.models-row')
+      const row = '.model-item[data-repo="instush/ivrit-whisper-large-v3-turbo-timestamped-onnx"]'
+      await p.waitForSelector(`${row} .model-cancel`, { timeout: 20000 })
+      await p.click(`${row} .model-cancel`)
+      await p.waitForSelector(`${row}[data-state=missing]`, { timeout: 10000 })
+      state.gate.open()
+      state.gate = null
+      await p.click(`${row} .model-download`)
+      await p.waitForSelector(`${row}[data-state=ready]`, { timeout: 60000 })
+      await p.waitForTimeout(500)
+      if (await store(p, '.subs.hebrewModel')) fail('a download from Settings switched the model after the card\'s was cancelled there')
+      console.log('a cancel in Settings ended the wish')
+      await ctx.close()
+    }
+
+    // ---------------------------------------------------------------- mobile data: the question first; dismissed, nothing is chosen; answered "now", the model downloads and is chosen
+    {
+      const { ctx } = await newCtx(false, [390, 844], true)
+      await ctx.addInitScript(() => { try { localStorage.setItem('onit.models.rule', JSON.stringify({ wifiOnly: false, askOverMb: 0 })) } catch {} })
+      const p = await open(ctx)
+      await p.waitForSelector('.hebrew-offer')
+      await p.click('.hebrew-offer-use')
+      await p.waitForSelector('.model-question', { timeout: 10000 })
+      const q = await p.textContent('.model-question-text')
+      console.log('question:', q)
+      if (!q.includes(`${IVRIT_MB} MB`)) fail('the question has no size: ' + q)
+      await p.keyboard.press('Escape')
+      await p.waitForSelector('.model-question', { state: 'detached', timeout: 5000 })
+      await p.waitForSelector('.hebrew-offer-use')
+      if (await store(p, '.subs.hebrewModel')) fail('chosen with the question dismissed')
+      await p.click('.hebrew-offer-use')
+      await p.waitForSelector('.model-question')
+      await p.click('.model-now')
+      await p.waitForFunction(() => !document.querySelector('.hebrew-offer'), null, { timeout: 60000 })
+      await p.waitForFunction(() => Object.entries(localStorage).some(([k, v]) => k.endsWith('.subs.hebrewModel') && v === '1'), null, { timeout: 10000 })
+      console.log('mobile data: dismissed then allowed')
       await ctx.close()
     }
 
@@ -222,6 +279,51 @@ const DAY = 86_400_000
       await ctx.close()
     }
 
+    // ---------------------------------------------------------------- the first screen with the card showing: "Create subtitles" and the language chips whole, at three phone sizes, in both phone editors
+    for (const sheet of [0, 1]) {
+      for (const size of SIZES) {
+        const { ctx } = await newCtx(false, size)
+        const p = await ctx.newPage()
+        p.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`))
+        await p.goto(url + `&sheet=${sheet}`)
+        await p.waitForTimeout(800)
+        await edit(p)
+        await p.waitForSelector('.hebrew-offer', { timeout: 15000 })
+        // The sheet settles at its first snap (it moves in, and the video is laid out) before it is measured.
+        await p.waitForTimeout(1800)
+        const measure = (pg = p) => pg.evaluate(() => {
+          const rect = (s) => { const e = document.querySelector(s); return e ? e.getBoundingClientRect() : null }
+          const bar = rect('.tabs')
+          const tsheet = !!document.querySelector('.editor.tsheet')
+          const limit = tsheet ? innerHeight : bar.top
+          const c = rect('.subs-create'), l = rect('.lang-chips'), o = rect('.hebrew-offer')
+          return { tsheet, limit, create: [c.top, c.bottom], chips: [l.top, l.bottom], card: o ? [o.top, o.bottom] : null, sideways: document.documentElement.scrollWidth > innerWidth, useHeight: o ? rect('.hebrew-offer-use').height : 0, useClass: o ? document.querySelector('.hebrew-offer-use').className : '' }
+        })
+        const r = await measure()
+        console.log(`first screen ${size.join('x')} sheet=${sheet}:`, JSON.stringify(r))
+        if (sheet === 1 || size[0] !== 360) await p.screenshot({ path: `${out}/size_${size.join('x')}_sheet${sheet}.png` })
+        // The same screen with no card (English, "Automatic" is English there): Create and the chips are where they are with it, so the card pushes nothing off the first screen.
+        const en = await newCtx(true, size)
+        const pe = await en.ctx.newPage()
+        await pe.goto(url + `&sheet=${sheet}`)
+        await pe.waitForTimeout(800)
+        await edit(pe)
+        await pe.waitForTimeout(1800)
+        if (await pe.$('.hebrew-offer')) fail('a card in the English app with Automatic')
+        const base = await measure(pe)
+        console.log('without the card:', JSON.stringify([base.create, base.chips]))
+        const near = (x, y) => Math.abs(x[0] - y[0]) < 1.5 && Math.abs(x[1] - y[1]) < 1.5
+        if (!near(r.create, base.create) || !near(r.chips, base.chips)) fail(`the card moved Create or the chips at ${size} sheet=${sheet}: ` + JSON.stringify([r, base]))
+        await en.ctx.close()
+        if (r.create[0] < 0 || r.create[1] > r.limit) fail(`"Create subtitles" is not whole on the first screen at ${size} sheet=${sheet}: ` + JSON.stringify(r))
+        // The chips are whole with the card wherever they are whole without it (the tool sheet on the smallest phone shows them past its first snap, card or not).
+        if (base.chips[0] >= 0 && base.chips[1] <= base.limit && (r.chips[0] < 0 || r.chips[1] > r.limit)) fail(`the card pushed the language chips off the first screen at ${size} sheet=${sheet}: ` + JSON.stringify([r, base]))
+        if (r.sideways) fail(`sideways scroll at ${size}`)
+        if (/primary/.test(r.useClass)) fail('"Use" is a primary button')
+        await ctx.close()
+      }
+    }
+
     // ---------------------------------------------------------------- English: the card in English, and "Automatic" (English) has none
     {
       const { ctx } = await newCtx(true)
@@ -233,7 +335,7 @@ const DAY = 86_400_000
       await p.waitForSelector('.hebrew-offer')
       const text = await p.textContent('.hebrew-offer')
       console.log('en card:', text)
-      for (const s of ['Use the Hebrew model', 'Not now', 'much more accurate', `${IVRIT_MB} MB`, 'Wi-Fi', 'offline']) if (!text.includes(s)) fail('English card lacks ' + s)
+      for (const s of ['More accurate Hebrew model', 'Use', 'Not now', 'much more accurate', `${IVRIT_MB} MB`, 'Wi-Fi', 'offline']) if (!text.includes(s)) fail('English card lacks ' + s)
       await chip(p, 'Arabic').click()
       if ((await autoText(p)).trim() !== 'Automatic (English)') fail('English auto label after Arabic: ' + (await autoText(p)))
       await ctx.close()

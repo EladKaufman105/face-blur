@@ -135,10 +135,10 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                 models?.isReady(SpeechModel.HEBREW) == true,
                 models?.isReady(SpeechModel.MULTILINGUAL) == true,
                 runCatching { prefs.speechChoice?.let { SpeechModel.valueOf(it) } }.getOrNull(),
+                hebrewSpeech = HebrewOffer.resolvesToHebrew(SubLanguages.AUTO, com.elad.faceblur.i18n.I18n.lang == com.elad.faceblur.i18n.Lang.HE),
             ),
         )
     }
-    val pickModel = { m: SpeechModel -> choice = m; prefs.speechChoice = m.name }
     // "Use the Hebrew model" was tapped: it is chosen as soon as it is installed (the current model runs till then).
     val hebrewNow = models?.isReady(SpeechModel.HEBREW) == true
     LaunchedEffect(hebrewNow) {
@@ -146,6 +146,11 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
     }
     // The spoken language for the multilingual model: "auto" detects it, the others force it (as on the web).
     var speechPick by remember { mutableStateOf(SubLanguages.AUTO) }
+    // The pick is remembered for the next time; the multilingual one only while the speech is not Hebrew.
+    fun pickModel(m: SpeechModel) {
+        choice = m
+        if (HebrewOffer.rememberable(m, HebrewOffer.resolvesToHebrew(speechPick, com.elad.faceblur.i18n.I18n.lang == com.elad.faceblur.i18n.Lang.HE))) prefs.speechChoice = m.name
+    }
     // With subtitles already made, creating them again folds away.
     var createOpen by remember { mutableStateOf(ctrl.model.cues.isEmpty()) }
     val saveSrt = rememberSrtSave(ctrl)

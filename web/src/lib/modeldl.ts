@@ -7,7 +7,7 @@
 // `preload`), so Transformers.js fetches, and puts into Cache Storage "transformers-cache" under its own keys, exactly the files a
 // later run reads, with no network. The pipeline is released as soon as the files are there. Cancel ends that worker (the files
 // already complete stay in the cache and are not fetched again by the next try).
-import { effect, signal } from '@preact/signals'
+import { batch, effect, signal } from '@preact/signals'
 import { storageKey } from './channel'
 import { t } from '../i18n'
 import { busyRepos, device, ivritOnDevice, markBusy, MODELS, modelsVersion, packPlan, PACK_MODELS, planCached, preloading, type ModelKey } from './speech'
@@ -177,8 +177,11 @@ export const declineConsent = () => { consentAsk.value = null }
 export function answer(downloadNow: boolean) {
   const q = question.value
   if (!q) return
-  question.value = null
-  enqueue(q.keys, !downloadNow, downloadNow)
+  // One step: a watcher of the question and the jobs (the Hebrew offer) never sees the question gone and no job yet.
+  batch(() => {
+    question.value = null
+    enqueue(q.keys, !downloadNow, downloadNow)
+  })
   if (q.shell) {
     if (downloadNow) { shellMobileOk = true; shellStart('start') } else { shellWifiWait = true; shellWaiting.value = { wifi: true } }
   }
@@ -251,8 +254,9 @@ function begin(k: ModelKey) {
       const q = queue.indexOf(k)
       if (q >= 0) queue.splice(q, 1)
       mobileOk.delete(k); wifiWait.delete(k)
-      setJob(k, null)
+      // Ready before the job goes: a watcher of the two (the Hebrew offer) never sees the job end with the model not there.
       readyPacks.value = [...new Set([...readyPacks.value, k])]
+      setJob(k, null)
       modelsVersion.value++
       say(t('המודל מוכן: %s', packLabel(k)))
     },

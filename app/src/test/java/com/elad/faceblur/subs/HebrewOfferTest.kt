@@ -77,8 +77,23 @@ class HebrewOfferTest {
     }
 
     @Test
-    fun theUserCanSwitchBackToTheMultilingualModel() {
-        assertEquals(SpeechModel.MULTILINGUAL, HebrewOffer.defaultModel(true, true, SpeechModel.MULTILINGUAL))
+    fun theUserCanSwitchBackToTheMultilingualModelForOtherLanguages() {
+        assertEquals(SpeechModel.MULTILINGUAL, HebrewOffer.defaultModel(true, true, SpeechModel.MULTILINGUAL, hebrewSpeech = false))
+    }
+
+    @Test
+    fun hebrewSpeechOpensOnTheHebrewModelAgainWhateverWasRemembered() {
+        assertEquals(SpeechModel.HEBREW, HebrewOffer.defaultModel(true, true, SpeechModel.MULTILINGUAL, hebrewSpeech = true))
+        // Not downloaded yet: the multilingual one still runs.
+        assertEquals(SpeechModel.MULTILINGUAL, HebrewOffer.defaultModel(false, true, SpeechModel.MULTILINGUAL, hebrewSpeech = true))
+    }
+
+    @Test
+    fun theMultilingualPickIsRememberedForOtherLanguagesOnly() {
+        assertTrue(HebrewOffer.rememberable(SpeechModel.HEBREW, hebrewSpeech = true))
+        assertTrue(HebrewOffer.rememberable(SpeechModel.HEBREW, hebrewSpeech = false))
+        assertTrue(HebrewOffer.rememberable(SpeechModel.MULTILINGUAL, hebrewSpeech = false))
+        assertFalse(HebrewOffer.rememberable(SpeechModel.MULTILINGUAL, hebrewSpeech = true))
     }
 
     @Test

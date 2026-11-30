@@ -41,17 +41,21 @@ object HebrewOffer {
         return s.inProgress || s.snoozedUntil <= s.now
     }
 
+    /** Whether a pick of [m] is remembered: the multilingual model only while the speech is not Hebrew (Hebrew always opens on the Hebrew model once it is there). */
+    fun rememberable(m: SpeechModel, hebrewSpeech: Boolean): Boolean = m == SpeechModel.HEBREW || !hebrewSpeech
+
     /** When a "Not now" said at [now] ends. */
     fun snoozeEnd(now: Long): Long = now + SNOOZE_DAYS * DAY_MS
 
     /**
-     * The model the panel starts on. [remembered] is the user's last choice (null: never chose). The Hebrew
-     * model is the default as soon as it is on the device, unless the user chose the multilingual one; a
-     * choice whose model is not on the device falls back to the other one that is, and with neither the
-     * Hebrew one (its card downloads it).
+     * The model the panel starts on. [remembered] is the user's last choice (null: never chose); the
+     * multilingual one is remembered for the other languages only ([rememberable]), so for Hebrew speech
+     * ([hebrewSpeech]: Hebrew, or automatic in the Hebrew app) the Hebrew model is the default as soon as it
+     * is on the device. A choice whose model is not on the device falls back to the other one that is, and
+     * with neither the Hebrew one (its card downloads it).
      */
-    fun defaultModel(hebrewReady: Boolean, multilingualReady: Boolean, remembered: SpeechModel?): SpeechModel = when {
-        remembered == SpeechModel.MULTILINGUAL && multilingualReady -> SpeechModel.MULTILINGUAL
+    fun defaultModel(hebrewReady: Boolean, multilingualReady: Boolean, remembered: SpeechModel?, hebrewSpeech: Boolean = false): SpeechModel = when {
+        remembered == SpeechModel.MULTILINGUAL && multilingualReady && !hebrewSpeech -> SpeechModel.MULTILINGUAL
         hebrewReady -> SpeechModel.HEBREW
         multilingualReady -> SpeechModel.MULTILINGUAL
         else -> SpeechModel.HEBREW
