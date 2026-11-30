@@ -132,7 +132,6 @@ export function groupTracks(items: ReidItem[], merge = REID_MERGE, link = REID_L
   const emb: (Float64Array | null)[] = order.map((it) => trackEmbedding(it.samples, minSamples))
   const idx: number[] = []
   emb.forEach((e, i) => { if (e) idx.push(i) })
-  const n = idx.length
   const sim: number[][] = idx.map((i) => idx.map((j) => cosine(emb[i]!, emb[j]!)))
   const clash: boolean[][] = idx.map((i) => idx.map((j) => overlaps(order[i].first, order[i].last, order[j].first, order[j].last)))
   let clusters: number[][] = idx.map((_, k) => [k])
