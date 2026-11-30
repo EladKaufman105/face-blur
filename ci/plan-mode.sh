@@ -12,6 +12,13 @@
 # commit is in a beta already, and when promote-check plan refuses (see there).
 set -euo pipefail
 
+# stdout is $GITHUB_OUTPUT: only key=value lines may go there (anything else is "Invalid format" and
+# fails the whole plan job: run 46385487791, where release-guard's own "is in no beta yet" line got
+# in). Everything else any script prints goes to stderr, the log. Output is written with `out`.
+exec 3>&1 1>&2
+out() { printf '%s\n' "$@" >&3; }
+KEY='^[A-Za-z_][A-Za-z0-9_]*='
+
 HERE="$(cd "$(dirname "$0")" && pwd)"
 TEST_ONLY=${TEST_ONLY:-false}
 PIPELINE_ONLY=false
@@ -30,14 +37,20 @@ if [ "$TEST_ONLY" != true ] && [ "${GITHUB_REF:-}" = refs/heads/develop ]; then
   fi
 fi
 if [ "$TEST_ONLY" = true ]; then
-  echo "mode=test"; echo "version=0.0.0-dev"; echo 'kinds=["dev"]'; echo "e2e_full=true"
+  out "mode=test" "version=0.0.0-dev" 'kinds=["dev"]' "e2e_full=true"
 else
-  echo "e2e_full=false"
+  out "e2e_full=false"
   case "${GITHUB_REF:-}" in
-    refs/heads/main) bash "$HERE/promote-check.sh" plan HEAD; echo 'kinds=["release"]' ;;
+    refs/heads/main)
+      # Its key=value lines are the output; anything else it prints is for the log. A refusal
+      # (non-zero) stops here with its exit code.
+      PLAN=$(bash "$HERE/promote-check.sh" plan HEAD)
+      grep -E "$KEY" <<< "$PLAN" >&3 || true
+      grep -vE "$KEY" <<< "$PLAN" >&2 || true
+      out 'kinds=["release"]' ;;
     refs/heads/develop)
-      if [ "$PIPELINE_ONLY" = true ]; then echo "mode=pipeline"; echo "prev_beta=$PREV"; else echo "mode=full"; fi
-      echo "version=$V"; echo 'kinds=["beta","rc"]' ;;
-    *) echo "mode=full"; echo "version=0.0.0-dev"; echo 'kinds=["dev"]' ;;
+      if [ "$PIPELINE_ONLY" = true ]; then out "mode=pipeline" "prev_beta=$PREV"; else out "mode=full"; fi
+      out "version=$V" 'kinds=["beta","rc"]' ;;
+    *) out "mode=full" "version=0.0.0-dev" 'kinds=["dev"]' ;;
   esac
 fi
