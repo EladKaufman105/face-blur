@@ -174,6 +174,7 @@ import androidx.media3.ui.PlayerView
 import com.elad.faceblur.R
 import com.elad.faceblur.edit.Cue
 import com.elad.faceblur.edit.EditModel
+import com.elad.faceblur.edit.EditPerson
 import com.elad.faceblur.edit.EditTrack
 import com.elad.faceblur.edit.EditorController
 import com.elad.faceblur.edit.EditorPanel
@@ -530,7 +531,7 @@ fun EditorScreen(
         else -> TlLane.BLUR
     }
     // The full timeline is as tall as its rows need (the video takes the rest), at most SheetSpec.TL_FULL.
-    val blurRows = remember(ctrl.version) { packRows(ctrl.model.tracks).size }
+    val blurRows = remember(ctrl.version) { packRows(ctrl.model.people()).size }
     val tlFull = SheetSpec.timelineFull(ctrl.model.cues.isNotEmpty(), ctrl.model.sfx.isNotEmpty(), blurRows).dp
     CompositionLocalProvider(LocalSheetEditor provides true) {
     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
@@ -1204,11 +1205,21 @@ private fun Transport(ctrl: EditorController, busy: Boolean, zoom: TimelineZoom)
 
 // ---------------------------------------------------------------------- timeline
 
-/** Greedy packing of blurs into rows so clips never overlap. */
-private fun packRows(tracks: List<EditTrack>): List<List<EditTrack>> {
+/**
+ * Greedy packing of blurs into rows so clips never overlap. A person seen in several stretches has a row of its own with all of them
+ * (one row per person); the blurs of people seen once share rows as before.
+ */
+private fun packRows(people: List<EditPerson>): List<List<EditTrack>> {
     val rows = ArrayList<ArrayList<EditTrack>>()
+    // The last frame of a shared row; a person's own row is never joined.
     val ends = ArrayList<Int>()
-    for (t in tracks.sortedWith(compareBy({ it.start }, { it.id }))) {
+    for (p in people) {
+        if (p.tracks.size > 1) {
+            rows += ArrayList(p.tracks)
+            ends += Int.MAX_VALUE
+            continue
+        }
+        val t = p.tracks.single()
         val r = ends.indexOfFirst { it < t.start - 2 }
         if (r < 0) {
             rows += arrayListOf(t)
@@ -1358,7 +1369,7 @@ private fun Timeline(
     // Four rows of blurs, or as many as fit the room it's given (a tablet with the panel closed).
     val room = fillHeight?.let { with(density) { it.toPx() } }
     val showRows = dens == TlDensity.FULL || (dens == TlDensity.COMPACT && openLane == TlLane.BLUR)
-    val allRows = remember(ctrl.version) { packRows(ctrl.model.tracks) }
+    val allRows = remember(ctrl.version) { packRows(ctrl.model.people()) }
     val visibleRows = if (dens != TlDensity.FULL) (if (showRows) 1 else 0) else if (fitRows) SheetSpec.timelineRows(hasSubs, hasSfx, allRows.size) else if (room == null) 4 else max(4, ((room - rowsTop - with(density) { 60.dp.toPx() }) / rowPitch).toInt())
     val heightDp = when (dens) {
         TlDensity.FULL -> with(density) { (rowsTop + visibleRows * rowPitch).toDp() } + 4.dp
