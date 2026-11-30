@@ -27,7 +27,7 @@ export type AnalyzeMessage =
   | { type: 'error'; code: string; message: string }
   | { type: 'log'; message: string }
 
-export type Tune = { yunet?: boolean; side?: number; rate?: number; /** Fast detection's YuNet stream pinned to this many a second (no pacing); under the target it is reduced. */ ynrate?: number; /** false: Fast detection without its YuNet stream, as Fast was before the hybrid (the fused pass at 5 a second): the baseline of the hybrid's test. */ stream?: boolean; /** As if the device were too slow: the reduced mode from the start (the notice, the flag, the lower thresholds). */ reduced?: boolean }
+export type Tune = { yunet?: boolean; side?: number; rate?: number; /** Fast detection's YuNet stream pinned to this many a second (no pacing); under the target it is reduced. */ ynrate?: number; /** false: Fast detection without its YuNet stream, as Fast was before the hybrid (the fused pass at 5 a second): the baseline of the hybrid's test. */ stream?: boolean; /** false: the faces are not grouped into people (the test of grouping compares the blurs with and without it). */ reid?: boolean; /** As if the device were too slow: the reduced mode from the start (the notice, the flag, the lower thresholds). */ reduced?: boolean }
 
 /** The measures for a log line: "D 15.0/s (window min 14.6, need 12.0, 30 windows, 0 short), G 2 frames 0.083 s, cuts 3 (0 missed), S 960 px, YuNet on". */
 const coverageText = (c: Coverage, side: number, yunet: boolean) =>
@@ -508,7 +508,7 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   // fine pass that ran, YuNet).
   log(`result detections ${dets.size}, faces ${faces50}, tracks ${tracks.length}, reduced ${reduced}, yunet ${allStats().yunetFaces}; ${coverageText(cover, ranSide(), yunetOn)}; mode ${mode}, sensitivity ${sensitivity}, extra ${[...extraDets.values()].reduce((a, e) => a + e.length, 0)}`)
 
-  tracks = await groupPeople(video, tracks, dets, times, width, height, base)
+  if (tune?.reid !== false) tracks = await groupPeople(video, tracks, dets, times, width, height, base)
   const thumbs = await makeThumbs(video, tracks, times, width, height)
   const msg: AnalyzeMessage = { type: 'done', times: Float64Array.from(times), width, height, fps, tracks, cuts: cutList, lowConfidence: lowConfidenceTracks(tracks, dets), reduced, fast, selfie: false, sensitive: mode === 'extended', sensitivity, thumbs, backend: backendNow(), ms: performance.now() - t0 }
   post(msg, [msg.times.buffer, ...tracks.map((t) => t.boxes.buffer), ...thumbs.filter((b): b is ImageBitmap => !!b)])

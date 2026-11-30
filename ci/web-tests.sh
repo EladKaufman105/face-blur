@@ -166,7 +166,9 @@ case "${1:?shard}" in
     # The Hebrew model's offer in Subtitles > Create, on a phone (390 x 844, Hebrew; the Hub is a local route with small fake files): the card (why, the pack's size, Wi-Fi, on the device, offline) when the speech is Hebrew, chosen or "Automatic" in the Hebrew app; "Not now" hides it for 14 days (or until Settings > Models opens); Use downloads with progress and Cancel, then chooses it and keeps it as Hebrew's default; a failed download says why and keeps the current model; the Automatic chip names the app's language whatever chip was tapped last; English.
     t hebmodel.cjs "$U" $S/speech_two.mp4 $R/hebmodel   # ~60
     ;;
-  5) # about 320 s
+  5) # about 380 s (320 + reidbrowser.cjs ~60: estimated)
+    # Face re-identification in the real pipeline (detection, tracking, SFace on the device) on test-media clips: stress_cuts (two men and a woman seen again after cuts) has its stretches grouped into fewer people with the blurs exactly the same as with the grouping off (coverage never shrinks), a person's stretches in one lane row and never overlapping, its tile turning all of them off and on, separate and merge by hand with undo, two people on screen together refused; classroom (four people on screen together) groups nobody.
+    t reidbrowser.cjs "$U" $R/reid $S/stress_cuts.mp4 $S/classroom.mp4   # ~60
     # A subtitle edited so a bleeped word may show: the alert, the mark on the timeline, the export asking first; a deleted subtitle's bleeps listed.
     t maskwarn.cjs "$U" $S/speech_two.mp4 $R/maskwarn   # 37
     # SRT is no switch in the export sheet: "Save subtitles (SRT)" in the subtitles panel writes the masked file; the unmasked one (for editing) asks first.

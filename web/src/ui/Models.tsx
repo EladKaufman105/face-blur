@@ -312,7 +312,7 @@ function KeepApp() {
   const complete = s.current === 'complete' && want.every((g) => s.groups.includes(g))
   const pct = s.total > 0 ? Math.min(99, Math.floor((s.done / s.total) * 100)) : 0
   const core = s.sizes.core ?? 0
-  const optional: [string, string][] = [['people', t('הסרת רקע')], ['speakers', t('זיהוי דוברים')], ['selfie', t('מצב סלפי')]]
+  const optional: [string, string][] = [['people', t('הסרת רקע')], ['speakers', t('זיהוי דוברים')], ['selfie', t('מצב סלפי')], ['identity', t('איחוד פנים של אותו אדם')]]
   return (
     <div class="keep-app">
       <label class="row keep-switch" style="gap:10px;align-items:center">

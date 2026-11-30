@@ -34,14 +34,14 @@ function touchPrimary(): boolean {
   }
 }
 
-/** For tests, on localhost only: ?detect=yunet:0,side:640,rate:5 pins detection (no YuNet, a 640 px fine pass, 5 detections a second), with no pacing; reduced:1 starts it in the reduced mode; ynrate:5 pins Fast detection's YuNet stream to 5 a second; stream:0 runs Fast without it (the old Fast). Any weaker pin marks the video reduced. */
+/** For tests, on localhost only: ?detect=yunet:0,side:640,rate:5 pins detection (no YuNet, a 640 px fine pass, 5 detections a second), with no pacing; reduced:1 starts it in the reduced mode; ynrate:5 pins Fast detection's YuNet stream to 5 a second; stream:0 runs Fast without it (the old Fast); reid:0 leaves the faces ungrouped. Any weaker pin marks the video reduced. */
 function tuneFromUrl(): Tune | undefined {
   // Only on this computer (the tests' server): on the site it would weaken detection with a link.
   if (location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') return undefined
   const q = new URLSearchParams(location.search).get('detect')
   if (!q) return undefined
   const kv = Object.fromEntries(q.split(',').map((p) => p.split(':')))
-  return { yunet: kv.yunet !== '0', ...(Number(kv.side) ? { side: Number(kv.side) } : {}), ...(Number(kv.rate) ? { rate: Number(kv.rate) } : {}), ...(Number(kv.ynrate) ? { ynrate: Number(kv.ynrate) } : {}), ...(kv.stream === '0' ? { stream: false } : {}), ...(kv.reduced === '1' ? { reduced: true } : {}) }
+  return { yunet: kv.yunet !== '0', ...(Number(kv.side) ? { side: Number(kv.side) } : {}), ...(Number(kv.rate) ? { rate: Number(kv.rate) } : {}), ...(Number(kv.ynrate) ? { ynrate: Number(kv.ynrate) } : {}), ...(kv.stream === '0' ? { stream: false } : {}), ...(kv.reid === '0' ? { reid: false } : {}), ...(kv.reduced === '1' ? { reduced: true } : {}) }
 }
 
 export function Analyzing({ file, sensitive, fast, selfie, sensitivity, twoSteps, onDone, onError, onCancel }: Props) {

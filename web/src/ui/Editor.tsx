@@ -6,6 +6,7 @@ import { frameAt, loadLook, saveLook, trackBox, type Analysis, type BlurMode, ty
 import type { ExportJob } from './Exporting'
 import { AddIcon, BackIcon, ChevronDownIcon, ChevronUpIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, CutIcon, EyeOffIcon, FaceIcon, TuneIcon, VisibleIcon, PictureIcon, MarkIcon, SafeAreaIcon, SettingsIcon, TemplateIcon, PauseIcon, PlayIcon, RedoIcon, SaveIcon, SoundIcon, SubtitlesIcon, UndoIcon } from './icons'
 import { FRAME, Timeline, packFaceRows } from './Timeline'
+import { mergePeople, peopleOf, personOf, splitOut, unmerge, type Person } from '../lib/reid'
 import { BlurBar } from './BlurBar'
 import { CueBar, CueSidePanel } from './CueBar'
 import { SafeZoneBar, SAFE_PILL_RESERVED } from './SafeZoneBar'
@@ -1319,7 +1320,48 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const bleepMarks = useMemo(() => bleepRanges(words, bleeped), [words, bleeped])
   const cueSpeakers = cues.reduce((m, c) => Math.max(m, c.speaker ?? 0), 0)
 
+  // The people: tracks of one face seen in several stretches share `Track.person` (lib/reid.ts). A blur turned on or off here is one per
+  // person; every stretch keeps its own state, so a person with some stretches off is shown as partly blurred (never counted as blurred).
+  const people = useMemo(() => peopleOf(tracks), [tracks])
+  const personNo = useMemo(() => new Map(people.flatMap((p, k) => p.tracks.map((tr): [number, number] => [tr.id, k + 1]))), [people])
+  const blurredAll = (p: Person) => p.tracks.every((tr) => !off.has(tr.id))
   const enabled = tracks.filter((tr) => !off.has(tr.id))
+  const peopleBlurred = people.filter(blurredAll)
+  const [mergeMode, setMergeMode] = useState(false)
+  const [mergePick, setMergePick] = useState<number[]>([])
+  /** A tap on a person's face: all its stretches off if they are all on, else all on. */
+  const togglePerson = (p: Person) => {
+    const on = blurredAll(p)
+    setOffH((s) => {
+      const n = new Set(s)
+      for (const tr of p.tracks) { if (on) n.add(tr.id); else n.delete(tr.id) }
+      return n
+    })
+  }
+  /** Two people joined by hand (refused when they are on screen together). One undo step. */
+  const pickToMerge = (p: Person) => {
+    const next = mergePick.includes(p.key) ? mergePick.filter((k) => k !== p.key) : [...mergePick, p.key]
+    if (next.length < 2) { setMergePick(next); return }
+    const r = mergePeople(tracks, next[0], next[1])
+    setMergePick([])
+    if (!r) { setNotice(t('שני אלה מופיעים יחד בסרטון, אז הם לא אותו אדם')); return }
+    setTracksH(r)
+    setMergeMode(false)
+    setNotice(t('מוזגו לאדם אחד. אפשר לבטל.'))
+  }
+  /** The selected stretch taken out of its person (a wrong merge), or all of a person's stretches apart. */
+  const separateSel = () => {
+    if (!selTrack) return
+    const r = splitOut(tracks, [selTrack.id])
+    if (!r) return
+    setTracksH(r)
+    setNotice(t('הקטע הופרד. אפשר לבטל.'))
+  }
+  const separateAll = (p: Person) => {
+    setTracksH(unmerge(tracks, p.key))
+    setMergePick([])
+    setNotice(t('הקטעים הופרדו. אפשר לבטל.'))
+  }
   const setMode = (mode: BlurMode) => setLook({ ...look, mode })
   /** The cut the paused playhead is in (as the app says, with a way to bring it back). */
   const cutHere = cutAt(cuts, time)
@@ -1473,24 +1515,34 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         {tab === 'faces' && (analyzed || tracks.length > 0) && (
           <>
         {S('list') && <section class="card">
-          <h3 class="section-title keep">{t('טשטוש פנים')} <span class="small muted" style="font-weight:500;margin-inline-start:auto">{t('%d מתוך %d מטושטשות', enabled.length, tracks.length)}</span></h3>
+          <h3 class="section-title keep">{t('טשטוש פנים')} <span class="small muted" style="font-weight:500;margin-inline-start:auto">{t('%d מתוך %d מטושטשות', peopleBlurred.length, people.length)}</span></h3>
           {tracks.length === 0 ? (
             <p class="muted small" style="margin:0">{t('לא נמצאו פנים בסרטון.')}</p>
           ) : (
             <>
               <div class="faces">
-                {tracks.map((tr, k) => (
-                  <button class={'face' + (off.has(tr.id) ? ' off' : '') + (tr.id === selected ? ' sel' : '')} onClick={() => toggle(tr.id)} aria-pressed={!off.has(tr.id)} title={tr.manual ? t('טשטוש %d', tr.id + 1) : t('פנים %d', k + 1)}>
-                    {thumbOf.get(tr.id) ? <img src={thumbOf.get(tr.id)!} alt={t('פנים %d', k + 1)} /> : <div class="ph" />}
-                    <span class="badge">{off.has(tr.id) ? '–' : '✓'}</span>
-                    <span class="lbl">{off.has(tr.id) ? t('גלוי') : tr.manual ? t('ידני') : t('מטושטש')}</span>
-                  </button>
-                ))}
+                {people.map((p, k) => {
+                  const tr = p.tracks.find((x) => thumbOf.get(x.id)) ?? p.tracks[0]
+                  const allOn = blurredAll(p), allOff = p.tracks.every((x) => off.has(x.id))
+                  const sel = p.tracks.some((x) => x.id === selected)
+                  const picked = mergePick.includes(p.key)
+                  return (
+                    <button class={'face' + (allOff ? ' off' : '') + (!allOn && !allOff ? ' part' : '') + (sel ? ' sel' : '') + (picked ? ' picked' : '') + (p.tracks.length > 1 ? ' multi' : '')} data-person={p.key} data-segments={p.tracks.length} onClick={() => (mergeMode ? pickToMerge(p) : togglePerson(p))} aria-pressed={mergeMode ? picked : allOn} title={p.tracks.length > 1 ? t('אותו אדם ב-%d קטעים', p.tracks.length) : tr.manual ? t('טשטוש %d', tr.id + 1) : t('פנים %d', k + 1)}>
+                      {thumbOf.get(tr.id) ? <img src={thumbOf.get(tr.id)!} alt={t('פנים %d', k + 1)} /> : <div class="ph" />}
+                      <span class="badge">{allOff ? '–' : allOn ? '✓' : '~'}</span>
+                      {p.tracks.length > 1 && <span class="segs">×{p.tracks.length}</span>}
+                      <span class="lbl">{allOff ? t('גלוי') : tr.manual ? t('ידני') : t('מטושטש')}</span>
+                    </button>
+                  )
+                })}
               </div>
+              {mergeMode && <p class="small muted merge-hint" style="margin:12px 0 0">{t('בחר שני אנשים שהם אותו אדם')}</p>}
               <p class="small muted" style="margin:12px 0 8px">{t('הקש על פנים כדי לבטל או להחזיר את הטשטוש שלהן. הקש על טשטוש בסרטון או בציר הזמן כדי לערוך אותו, וגרור אותו בסרטון כדי להזיז.')}</p>
               <div class="actions">
                 <button class="btn tonal" onClick={() => setOffH(new Set())}>{t('הכל')}</button>
                 <button class="btn tonal" onClick={() => setOffH(new Set(tracks.map((x) => x.id)))}>{t('אף אחד')}</button>
+                {people.length > 1 && <button class={'btn tonal merge-people' + (mergeMode ? ' on' : '')} aria-pressed={mergeMode} onClick={() => { setMergeMode(!mergeMode); setMergePick([]) }}>{t('מזג')}</button>}
+                {mergeMode && mergePick.length === 1 && people.find((p) => p.key === mergePick[0])!.tracks.length > 1 && <button class="btn tonal separate-all" onClick={() => separateAll(people.find((p) => p.key === mergePick[0])!)}>{t('הפרד הכל')}</button>}
               </div>
             </>
           )}
@@ -1925,7 +1977,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         {selTrack && (
           <BlurBar
             track={selTrack}
-            label={selTrack.manual ? t('טשטוש %d', selTrack.id + 1) : t('פנים %d', selTrack.id + 1)}
+            label={selTrack.manual ? t('טשטוש %d', selTrack.id + 1) : t('פנים %d', personNo.get(selTrack.id) ?? selTrack.id + 1)}
+            segments={people.find((p) => p.key === personOf(selTrack))?.tracks.length ?? 1}
+            onSeparate={separateSel}
             off={off.has(selTrack.id)}
             following={following?.id === selTrack.id ? following.progress : null}
             onToggle={() => toggle(selTrack.id)}
