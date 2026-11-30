@@ -172,8 +172,8 @@ export function HebrewOfferCard() {
             <summary class="small muted">{t('פרטים')}</summary>
             <p class="small" style="margin:6px 0 0"><strong>{t('מודל העברית מדויק הרבה יותר בעברית')}</strong> {t('לכתוביות בעברית מומלץ מודל העברית של ivrit.ai. הוא מדויק הרבה יותר מהמודל הקטן שרץ עכשיו.')}</p>
             <p class="small muted hebrew-offer-size" style="margin:4px 0 0">{t('הורדה חד-פעמית של %s. מומלץ להוריד ב-Wi-Fi. המודל נשמר במכשיר ורץ בלי חיבור לאינטרנט.', size)}</p>
-            {d.weak && <p class="small speech-memory" style="margin:4px 0 0;color:var(--primary)">{t('מודל העברית (ivrit.ai) גדול וצריך הרבה זיכרון. אם הדף נסגר או נתקע, בחרו "מהיר".')}</p>}
-            {slow && <p class="small speech-slow" style="margin:4px 0 0;color:var(--primary)">{t('במכשיר הזה מודל העברית איטי: כמה דקות לכל חצי דקה של דיבור. "מהיר" מסיים הרבה יותר מהר.')}</p>}
+            {d.weak && <p class="small hebrew-offer-memory" style="margin:4px 0 0">{t('מודל העברית (ivrit.ai) גדול וצריך הרבה זיכרון. אם הדף נסגר או נתקע, בחרו "מהיר".')}</p>}
+            {slow && <p class="small hebrew-offer-slow" style="margin:4px 0 0">{t('במכשיר הזה מודל העברית איטי: כמה דקות לכל חצי דקה של דיבור. "מהיר" מסיים הרבה יותר מהר.')}</p>}
           </details>
           {question.value?.keys.includes('ivrit') && <p class="small muted" style="margin:0">{t('בחרו אם להוריד ברשת סלולרית.')}</p>}
         </>

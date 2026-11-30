@@ -1301,3 +1301,4 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .hebrew-offer-row .btn { flex: none; }
 .hebrew-offer-more summary { cursor: pointer; }
 .hebrew-offer .actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.hebrew-offer-memory, .hebrew-offer-slow { color: var(--primary); }
