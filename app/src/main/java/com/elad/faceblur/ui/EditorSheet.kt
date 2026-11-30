@@ -104,8 +104,8 @@ internal object SheetSpec {
     private const val TL_ROW = 32f
     private const val TL_PAD = 8f + 4f
     private fun timelineFixed(hasSubs: Boolean, hasSfx: Boolean) = TL_HEAD + (if (hasSubs) TL_SUBS_LANE else 0f) + (if (hasSfx) TL_SFX_LANE else 0f) + TL_PAD
-    /** How many rows of blurs the full timeline shows: as many as there are (at least one), as many as fit under [TL_FULL] (the rest scroll). */
-    fun timelineRows(hasSubs: Boolean, hasSfx: Boolean, rows: Int): Int = rows.coerceIn(1, max(1, ((TL_FULL - timelineFixed(hasSubs, hasSfx)) / TL_ROW).toInt()))
+    /** How many rows of blurs the full timeline shows: as many as there are (at least one), as many as fit whole under [TL_FULL] (the rest scroll), and never fewer than 2 where there are 2 (so the cap can be passed by up to a row). */
+    fun timelineRows(hasSubs: Boolean, hasSfx: Boolean, rows: Int): Int = rows.coerceIn(1, max(2, ((TL_FULL - timelineFixed(hasSubs, hasSfx)) / TL_ROW).toInt()))
     /** The full timeline's height for what it holds: the subtitles' lane, the sounds' lane and [rows] rows of blurs. */
     fun timelineFull(hasSubs: Boolean, hasSfx: Boolean, rows: Int): Float = timelineFixed(hasSubs, hasSfx) + timelineRows(hasSubs, hasSfx, rows) * TL_ROW
     const val TL_COMPACT = 98f

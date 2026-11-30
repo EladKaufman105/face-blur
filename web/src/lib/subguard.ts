@@ -11,19 +11,32 @@ export function norm(s: string): string {
     .replace(/ך/g, 'כ').replace(/ם/g, 'מ').replace(/ן/g, 'נ').replace(/ף/g, 'פ').replace(/ץ/g, 'צ')
 }
 
-/** Said at most this many times in a row (a real "כן כן כן" is three; more is the recognizer stuck). */
+/** Said at most this many times in a row (a real "כן כן כן" is three; four or more is the recognizer stuck). */
 export const MAX_RUN = 3
-/** A phrase of 2 to 8 words said at most this many times in a row. */
-export const MAX_PHRASE = 2
+/** A phrase of 2 to 8 words said at most this many times in a row (a chant or a chorus is repeated four times, a loop goes on). */
+export const MAX_PHRASE = 4
 /** Faster than this many words a second over a long window is not speech. */
 export const MAX_RATE = 7.5
+/** Under this mean square (about -50 dBFS) the sound under a line is too quiet to be speech: only there is a stock line dropped. */
+export const QUIET = 1e-5
+
+export type Collapsed = {
+  words: Word[]
+  /** How many of the kept words are copies kept of a loop (the first copies of what was cut): not real speech by themselves. */
+  loopKept: number
+  /** The start of the first copy of the first loop (where the loop begins), or -1 when nothing was cut. */
+  cutAt: number
+}
 
 /**
  * The words with loops cut: a word repeated more than [MAX_RUN] times in a row keeps [MAX_RUN], a phrase of 2 to 8 words repeated
  * more than [MAX_PHRASE] times in a row keeps [MAX_PHRASE] copies. The first copies keep their own times.
  */
-export function collapseLoops(words: Word[]): Word[] {
+export function collapseInfo(words: Word[]): Collapsed {
   let w = words.slice()
+  // Parallel to w: true for the copies kept of a loop.
+  let mark: boolean[] = words.map(() => false)
+  let cutAt = -1
   const key = (x: Word) => norm(x.text)
   // Phrases first (a word run is a phrase of one), the longest first, until nothing changes.
   for (let changed = true, rounds = 0; changed && rounds < 8; rounds++) {
@@ -42,32 +55,44 @@ export function collapseLoops(words: Word[]): Word[] {
           reps++
         }
         if (reps > max) {
+          const first = w[i].start
+          cutAt = cutAt < 0 ? first : Math.min(cutAt, first)
+          for (let j = i; j < i + max * n; j++) mark[j] = true
+          mark = [...mark.slice(0, i + max * n), ...mark.slice(i + reps * n)]
           w = [...w.slice(0, i + max * n), ...w.slice(i + reps * n)]
           changed = true
         }
       }
     }
   }
-  return w
+  return { words: w, loopKept: mark.filter(Boolean).length, cutAt }
 }
+
+export const collapseLoops = (words: Word[]): Word[] => collapseInfo(words).words
 
 export type Verdict = 'ok' | 'loop' | 'fast' | 'stock'
 
-/** Lines Whisper writes for sound with no speech (the end of a video, music, silence), by language. Whole-window matches only. */
+/**
+ * Lines Whisper writes for sound with no speech (the end of a video, music, silence), by language. Each is anchored at both ends (the
+ * whole window is the line) and a credit needs its credit ("by X"), so a sentence that only begins like one is speech. Even a match is
+ * dropped only where the sound is quiet ([guardWords]'s isQuiet): the text alone never decides.
+ */
 const STOCK: RegExp[] = [
-  /^(תרגום )?(וכתוביות|כתוביות)( ב?תרגום)?( על ידי| ע["״']י| של)? ?.{0,40}$/,
-  /^(כתוביות|תרגום) (על ידי|ע["״']י) .{0,40}$/,
-  /^תודה (רבה )?(על )?(ה)?צפייה$/,
+  /^(תרגום )?(וכתוביות|כתוביות) (על ידי|ע["״']י) [^,]{1,40}$/,
+  /^תרגום וכתוביות על ידי הקהילה של amara\.org$/,
+  /^כתוביות על ידי הקהילה של amara\.org$/,
+  /^תודה רבה על הצפייה$/,
+  /^תודה על הצפייה$/,
   /^תודה שצפיתם$/,
-  /^לא לשכוח (ל)?(עשות )?(לייק|להירשם)/,
-  /^thanks? (you )?for watching[.!]?$/,
+  /^לא לשכוח לעשות לייק ולהירשם לערוץ$/,
+  /^thanks? for watching[.!]?$/,
   /^thank you for watching[.!]?$/,
-  /^subtitles? by .{0,60}$/,
+  /^subtitles by [^,]{1,60}$/,
   /^(subtitles|captions) (made )?by the amara\.org community$/,
   /^please subscribe[.!]?$/,
-  /^ترجمة .{0,40}$/,
+  /^ترجمة نانسي قنقر$/,
   /^اشتركوا في القناة$/,
-  /^شكرا لمشاهدتكم[.!]?$/,
+  /^شكرا لمشاهدتكم$/,
 ]
 
 /**
@@ -78,8 +103,8 @@ const STOCK: RegExp[] = [
 export function judge(words: Word[], winSec: number): Verdict {
   const toks = words.map((x) => norm(x.text)).filter((x) => x !== '')
   if (toks.length === 0) return 'ok'
-  const joined = words.map((x) => x.text.trim()).join(' ').replace(/\s+/g, ' ').trim().toLowerCase()
-  if (STOCK.some((r) => r.test(joined) || r.test(joined.replace(/[.!?,]+$/, '')))) return 'stock'
+  const joined = words.map((x) => x.text.trim()).join(' ').replace(/\s+/g, ' ').replace(/^[.…!?,\s]+|[.…!?,\s]+$/g, '').toLowerCase()
+  if (STOCK.some((r) => r.test(joined))) return 'stock'
   const kept = collapseLoops(words).filter((x) => norm(x.text) !== '').length
   if (toks.length >= 8 && kept / toks.length < 0.6) return 'loop'
   // Few different words in many: a loop with small variations (a stuck recognizer rarely repeats to the letter).
@@ -88,17 +113,22 @@ export function judge(words: Word[], winSec: number): Verdict {
   return 'ok'
 }
 
-/** The words to keep from a window the recognizer gave: loops cut, a stock line or a stuck / impossible window dropped whole. */
-export function guardWords(words: Word[], winSec: number): { words: Word[]; verdict: Verdict } {
+/**
+ * The words to keep from a window the recognizer gave. A rule above all: speech that was there is never dropped for a guess.
+ *  - loops are cut and what is around them kept (a window of 33 real words and a loop at its end keeps the 33);
+ *  - a window that is only a loop (under 3 words of its own after the cut) is dropped, whatever its length;
+ *  - a window faster than speech keeps its words (cut of loops); the page's retry and the verdict say it is doubtful;
+ *  - a stock line is dropped only if [isQuiet] says the sound under it (from its first word's start to its last word's end) is quiet;
+ *    without it, or on any sound, it stays.
+ * [cutAt]: where the loop began (seconds into the window), -1 when nothing was cut.
+ */
+export function guardWords(words: Word[], winSec: number, isQuiet?: (start: number, end: number) => boolean): { words: Word[]; verdict: Verdict; cutAt: number } {
   const v = judge(words, winSec)
-  if (v === 'stock') return { words: [], verdict: v }
-  const cut = collapseLoops(words)
-  // A window that is mostly a loop even after the cut, or faster than speech, is not trusted.
-  if (v === 'loop' || v === 'fast') {
-    const toks = words.filter((x) => norm(x.text) !== '').length
-    const left = cut.filter((x) => norm(x.text) !== '').length
-    // Under a third of it survives the cut: the window was the loop. (A loop in the middle of real speech leaves most of it.)
-    if (v === 'fast' || left < 3 || left / toks < 0.34 || judge(cut, winSec) !== 'ok') return { words: [], verdict: v }
+  if (v === 'stock' && isQuiet && words.length > 0 && isQuiet(words[0].start, words[words.length - 1].end)) return { words: [], verdict: v, cutAt: -1 }
+  const c = collapseInfo(words)
+  if (v === 'loop') {
+    const own = c.words.filter((x) => norm(x.text) !== '').length - c.loopKept
+    if (own < 3 || judge(c.words, winSec) === 'loop') return { words: [], verdict: v, cutAt: 0 }
   }
-  return { words: cut, verdict: v }
+  return { words: c.words, verdict: v, cutAt: c.cutAt }
 }

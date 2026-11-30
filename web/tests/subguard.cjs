@@ -1,5 +1,5 @@
 // The subtitle guards (lib/subguard.ts) and the resampler (lib/resample.ts): pure, no browser (run in Node as they are).
-//  - loops are cut (a word more than 3 times in a row, a phrase of 2 to 8 words more than twice), real repeats are kept;
+//  - loops are cut (a word more than 3 times in a row, a phrase of 2 to 8 words more than four times), real repeats are kept;
 //  - a stuck window and the stock lines Whisper makes up for silence are dropped, a normal Hebrew / English / Arabic sentence never is;
 //  - the owner's 15 s Hebrew clip (a phone's small model's output) is cleaned of its repetition;
 //  - the resampler: tones inside the band keep their level, tones above the new Nyquist vanish, chunks give the same samples as the whole.
@@ -17,13 +17,15 @@ if (!process.features.typescript) { const r = require('child_process').spawnSync
   const eq = (name, got, want) => { if (got !== want) fail(`${name}: "${got}" != "${want}"`) }
   eq('a run of one word', T(G.collapseLoops(W('נאמצת נאמצת נאמצת נאמצת נאמצת נאמצת'))), 'נאמצת נאמצת נאמצת')
   eq('three of a word are real speech', T(G.collapseLoops(W('כן כן כן בסדר'))), 'כן כן כן בסדר')
-  eq('a phrase of 3 words 6 times', T(G.collapseLoops(W('שלום לכולם היום שלום לכולם היום שלום לכולם היום שלום לכולם היום שלום לכולם היום שלום לכולם היום'))), 'שלום לכולם היום שלום לכולם היום')
+  eq('a phrase of 3 words 6 times', T(G.collapseLoops(W('שלום לכולם היום שלום לכולם היום שלום לכולם היום שלום לכולם היום שלום לכולם היום שלום לכולם היום'))), 'שלום לכולם היום שלום לכולם היום שלום לכולם היום שלום לכולם היום')
+  const chorus = 'we will we will rock you we will we will rock you we will we will rock you we will we will rock you'
+  eq('a chant four times is real', T(G.collapseLoops(W(chorus))), chorus)
   eq('twice is kept', T(G.collapseLoops(W('אני בא אני בא ואז הלכתי'))), 'אני בא אני בא ואז הלכתי')
   eq('final letters and punctuation compare equal', T(G.collapseLoops(W('תודה, תודה. תודה! תודה תודה'))), 'תודה, תודה. תודה!')
   eq('a loop in the middle keeps what is around it', T(G.collapseLoops(W('אמרתי לו ככה ככה ככה ככה ככה והוא הלך'))), 'אמרתי לו ככה ככה ככה והוא הלך')
   // times stay those of the first copies
-  const c = G.collapseLoops(W('א ב א ב א ב א ב', 1))
-  if (c.length !== 4 || c[3].start !== 3) fail('the kept copies keep their own times: ' + JSON.stringify(c))
+  const c = G.collapseLoops(W('א ב א ב א ב א ב א ב א ב', 1))
+  if (c.length !== 8 || c[7].start !== 7) fail('the kept copies keep their own times: ' + JSON.stringify(c))
 
   // --- windows
   const verdict = (s, sec, step) => G.judge(W(s, step), sec)
@@ -32,14 +34,50 @@ if (!process.features.typescript) { const r = require('child_process').spawnSync
   eq('Arabic is ok', verdict('مرحبا بكم في هذا الفيديو اليوم سنتحدث عن موضوع مهم جدا للجميع', 12, 1), 'ok')
   eq('a stuck window', verdict('תודה רבה תודה רבה תודה רבה תודה רבה תודה רבה תודה רבה תודה רבה תודה רבה', 30, 3), 'loop')
   eq('a stock line', verdict('כתוביות על ידי צוות', 30, 1), 'stock')
+  eq('a credit needs its credit', verdict('כתוביות זה דבר חשוב לסרטונים', 8, 1), 'ok')
+  eq('subtitles in a sentence', verdict('subtitles by default are on in this app', 8, 1), 'stock')
   eq('thanks for watching', verdict('Thanks for watching!', 30, 1), 'stock')
   eq('thanks for watching inside a sentence is speech', verdict('Thanks for watching my friend, let us go and eat now', 10, 1), 'ok')
   eq('too fast to be speech', verdict(Array.from({ length: 80 }, (_, i) => 'מילה' + i).join(' '), 10, 0.1), 'fast')
   eq('empty is ok', G.judge([], 30), 'ok')
-  const g = G.guardWords(W('תודה רבה תודה רבה תודה רבה תודה רבה תודה רבה תודה רבה תודה רבה תודה רבה'), 30)
+  const g = G.guardWords(W('תודה רבה תודה רבה תודה רבה תודה רבה תודה רבה תודה רבה תודה רבה תודה רבה'), 30, () => true)
   if (g.words.length !== 0) fail('a stuck window is dropped: ' + T(g.words))
   const g2 = G.guardWords(W('נתתי לו את הספר ואז הוא אמר תודה תודה תודה תודה תודה תודה ואז הלכתי הביתה'), 30)
   if (!T(g2.words).includes('נתתי לו את הספר') || T(g2.words).split('תודה').length - 1 > 3) fail('a loop inside speech is cut, the speech kept: ' + JSON.stringify(g2))
+
+  // --- the round-1 review's repros: a guard never drops real speech
+  const real = 'שלום לכולם היום אני רוצה לספר לכם על הטיול שעשינו בצפון עם המשפחה היה ממש כיף ראינו נוף מדהים ואכלנו ארוחה טובה במסעדה קטנה ליד הכנרת ואחר כך חזרנו הביתה מאוחר בלילה'.split(' ')
+  for (const [n, loopWords, reps] of [[33, 'תודה', 100], [33, 'אני לא יודע', 40], [20, 'תודה', 60], [33, 'וזהו', 150], [33, 'אז אז', 60]]) {
+    const ws = []
+    for (let i = 0; i < n; i++) ws.push({ text: ' ' + real[i % real.length], start: i * 0.45, end: i * 0.45 + 0.4 })
+    for (let r = 0; r < reps; r++) for (const w of loopWords.split(' ')) ws.push({ text: ' ' + w, start: Math.min(29.9, 15 + ws.length * 0.01), end: Math.min(29.9, 15 + ws.length * 0.01 + 0.01) })
+    const o = G.guardWords(ws, 30)
+    if (o.words.length < n || T(o.words.slice(0, n)) !== T(ws.slice(0, n))) fail(`real ${n} + "${loopWords}" x${reps}: the real speech was lost (${o.words.length} kept)`)
+    if (o.words.length > n + 12) fail(`real ${n} + "${loopWords}" x${reps}: the loop stayed (${o.words.length} kept)`)
+    if (!(o.cutAt >= 0)) fail('the loop start is told')
+  }
+  const pure = G.guardWords(W('תודה '.repeat(100), 0.3), 30)
+  if (pure.words.length !== 0) fail('a window that is only a loop is dropped: ' + pure.words.length)
+  // A stock line goes only where the sound is quiet; the sentences that begin like one are speech everywhere.
+  for (const [s, sec] of [
+    ['לא לשכוח לעשות לייק ולהירשם לערוץ, ועכשיו בואו נעבור לנושא של היום: איך מכינים שקשוקה טובה בבית עם עגבניות טריות ופלפל חריף', 30],
+    ['כתוביות זה דבר חשוב לסרטונים', 8], ['כתוביות בעברית עוזרות לאנשים לראות את הסרטון בלי קול', 8],
+    ['ترجمة القرآن الكريم إلى اللغة العبرية مشروع كبير', 8], ['תרגום וכתוביות של הסרט הזה', 8], ['subtitles are on by default', 8],
+    ['תודה שצפיתם', 3], ['Thank you for watching', 4], ['תודה רבה על הצפייה', 4],
+  ]) {
+    const ws = W(s, sec / s.split(' ').length)
+    if (G.guardWords(ws, sec).words.length !== ws.length) fail('text alone dropped real speech: ' + s)
+    if (G.guardWords(ws, sec, () => false).words.length !== ws.length) fail('a loud window lost: ' + s)
+  }
+  for (const s of ['ترجمة نانسي قنقر', 'Subtitles by the Amara.org community', 'כתוביות על ידי הקהילה של Amara.org', 'תודה שצפיתם', 'Thanks for watching!']) {
+    const ws = W(s, 1)
+    if (G.guardWords(ws, 8, () => true).words.length !== 0) fail('a stock line over silence is kept: ' + s)
+    if (G.guardWords(ws, 8, () => false).words.length !== ws.length) fail('a stock line over sound is dropped: ' + s)
+  }
+  // fast: kept, the verdict says so
+  const fastWs = W(Array.from({ length: 240 }, (_, i) => 'מילה' + i).join(' '), 0.125)
+  const fg = G.guardWords(fastWs, 30)
+  if (fg.verdict !== 'fast' || fg.words.length !== 240) fail('a fast window keeps its words: ' + fg.words.length)
 
   // --- the owner's clip: a phone's small model on 15 s of Hebrew (the text he reported), with the repetition such a model adds
   // His text as he wrote it has no loop: near-gibberish that is not repeated to the letter is the model's limit, and no guard may rewrite it.

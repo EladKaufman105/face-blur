@@ -8,7 +8,7 @@ import { pipeline, env } from '@huggingface/transformers'
 import type { Word } from '../lib/subtitles'
 import { isMemoryError } from '../lib/memerr'
 import { Resampler } from '../lib/resample'
-import { guardWords, judge } from '../lib/subguard'
+import { guardWords, QUIET } from '../lib/subguard'
 import type { Dtype } from '../lib/speech'
 // The runtime's own files, served by this site (not a CDN): the threads' workers start from the
 // same file, the page's isolation (COEP) has nothing to allow, and it works offline once cached.
@@ -81,8 +81,8 @@ async function audio16k(file: File, onProgress: (p: number) => void): Promise<Fl
     buf.set(x, n)
     n += x.length
   }
-  // Mono, then a windowed-sinc low-pass down to 16 kHz (lib/resample.ts; the plain average of the samples in each step that this was
-  // let the band above 8 kHz fold into the speech: 14 dB of error against a reference resampler on a 44.1 kHz recording, 68 dB now).
+  // Mono, then a Kaiser-windowed-sinc low-pass down to 16 kHz (lib/resample.ts; the plain average of the samples in each step that this was
+  // let the band above 8 kHz fold into the speech: about 15 dB against a reference resampler on full-band noise; now about 40 dB on speech-band noise, and -64 dB from 8.1 kHz).
   let rs: Resampler | null = null
   for await (const sample of new AudioSampleSink(track).samples()) {
     if (++seen % 50 === 0) post({ type: 'tick', from: 'audio' })
@@ -249,13 +249,15 @@ async function run({ file, language, repo, revision, device, encDtype, dtype, th
       const base = from / x.length, span = (to - from) / x.length
       if (!silent(x, from, to)) {
         let at = 0, sent = 0, tokens = 0
+        // The retry's tokens are not counted in the stats (they are not the window's own).
+        let counting = true
         let tFirst = 0, tLast = 0
         const tStart = performance.now()
         // One token at a time through here: a sign of life, and (from the timestamps) how far it is.
         const streamer = {
           put(v: bigint[][]) {
             tokens++
-            stat.tokens++
+            if (counting) stat.tokens++
             if (tokens === 1) tFirst = performance.now()
             tLast = performance.now()
             const row = v?.[0]
@@ -285,30 +287,41 @@ async function run({ file, language, repo, revision, device, encDtype, dtype, th
         })
         const wordsOf = (o: any): { timestamp: [number | null, number | null]; text: string }[] => (o.chunks ?? []).filter((c: { timestamp: [number | null, number | null] }) => c.timestamp[0] != null)
         const asWords = (cs: { timestamp: [number | null, number | null]; text: string }[]): Word[] => cs.map((c) => ({ start: c.timestamp[0] as number, end: c.timestamp[1] ?? (c.timestamp[0] as number) + 0.3, text: c.text }))
-        let out = await decode({})
-        let chunks = wordsOf(out)
-        // A window that is a loop (a word or a phrase said over and over: what Whisper does where it is unsure) or faster than speech: once more with the repeats penalized
-        // (the recognizer's own remedy, as whisper.cpp's temperature fallback), and the better of the two is kept (lib/subguard.ts). Transformers.js has no thresholds of its own.
-        if (judge(asWords(chunks), winSec) === 'loop' || judge(asWords(chunks), winSec) === 'fast') {
+        const quiet = (a: number, b: number) => {
+          const i = from + Math.max(0, Math.floor(a * RATE)), j = Math.min(to, from + Math.max(Math.floor(b * RATE), Math.floor(a * RATE) + RATE / 10))
+          let e = 0
+          for (let k = i; k < j; k++) e += x[k] * x[k]
+          return e / Math.max(1, j - i) < QUIET
+        }
+        let chunks = wordsOf(await decode({}))
+        let used = tokens
+        let g = guardWords(asWords(chunks), winSec, quiet)
+        // A window that is a loop (a word or a phrase said over and over: what Whisper does where it is unsure) or faster than speech: once more with a
+        // gentle penalty on repeats (the recognizer's own remedy, as whisper.cpp's fallback), and the second is taken only if it is itself fine and
+        // keeps at least as many words after the guard (lib/subguard.ts). No no-repeat n-gram rule: Hebrew takes about 3 tokens a word, and it garbles real speech.
+        if (g.verdict === 'loop' || g.verdict === 'fast') {
           try {
             tokens = 0
-            const again = await decode({ repetition_penalty: 1.3, no_repeat_ngram_size: 3 })
-            const second = wordsOf(again)
-            if (judge(asWords(second), winSec) === 'ok' || second.length < chunks.length) { out = again; chunks = second }
+            counting = false
+            const second = wordsOf(await decode({ repetition_penalty: 1.1 }))
+            const g2 = guardWords(asWords(second), winSec, quiet)
+            if (g2.verdict === 'ok' && g2.words.length >= g.words.length) { chunks = second; g = g2; used = tokens }
           } catch { /* the first decode stands */ }
         }
         const tEnd = performance.now()
         if (tFirst) { stat.first += tFirst - tStart; stat.decode += tLast - tFirst; stat.after += tEnd - tLast } else stat.first += tEnd - tStart
         const offset = from / RATE
         // The cap was hit: the output stopped mid-word, so its last word is cut off (and has no end).
-        const capped = tokens >= MAX_NEW - 2 && chunks.length > 1
-        const cutStart = capped ? (chunks[chunks.length - 1].timestamp[0] as number) : 0
-        // Restart there only when real speech filled the budget (fast speech fills it in no less than
-        // about 15 s; a loop on music or noise fills it early). Each restart moves on by a third of a
-        // window at least, so the work is at most about 3 times, and no speech is skipped.
-        const restart = capped && cutStart >= Math.min(10, winSec / 3) && cutStart < winSec - 1
-        // The window's words, guarded: loops cut, a stuck window or a stock line made up for silence dropped.
-        for (const w of guardWords(asWords(restart ? chunks.slice(0, -1) : chunks), winSec).words) {
+        const capped = used >= MAX_NEW - 2 && chunks.length > 1
+        // Restart where the cut-off word starts, or, for a window that ended in a loop, where the loop began (what is after it was never heard).
+        // Real speech filled the budget (fast speech fills it in no less than about 15 s; a loop on music or noise fills it early), or the
+        // loop began after speech of its own. Each restart moves on by at least 3 s (a third of a window for the cut-off word), so no speech is skipped.
+        const loopStart = capped && g.verdict === 'loop' && g.words.length >= 3 ? g.cutAt : -1
+        const cutStart = loopStart >= 0 ? loopStart : capped ? (chunks[chunks.length - 1].timestamp[0] as number) : 0
+        const restart = capped && (loopStart >= 3 || (loopStart < 0 && cutStart >= Math.min(10, winSec / 3))) && cutStart < winSec - 1
+        // The window's words, guarded: those before the loop when it restarts there, without the cut-off word when it restarts at that word.
+        const kept = loopStart >= 0 ? g.words.filter((w) => w.start < loopStart) : restart ? guardWords(asWords(chunks.slice(0, -1)), winSec, quiet).words : g.words
+        for (const w of kept) {
           words.push({ start: offset + w.start, end: offset + w.end, text: w.text })
         }
         if (restart) {

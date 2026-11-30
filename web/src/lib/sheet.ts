@@ -42,7 +42,7 @@ export const SHEET = {
   handle: 44,
   groups: 60,
   peek: 104,
-  /** The most the full timeline takes: it is as tall as its rows need (the ruler, the filmstrip, a lane each for the faces, the subtitles and the sounds), at most this. */
+  /** The most the full timeline takes by default: it is as tall as its rows need ([timelineFull]: the ruler, the filmstrip, a lane each for the subtitles and the sounds, a row for each face lane), and it is cut only between rows. */
   tlFull: 150,
   tlCompact: 98,
   tlMini: 48,
@@ -59,10 +59,19 @@ export const SHEET = {
   videoKb: (H: number) => Math.min(120, Math.max(72, 0.22 * H)),
 }
 
+/** The full timeline's parts (px): the frame, ruler and filmstrip with no lane; a lane for the subtitles; one for the sounds; one row of faces. As the app's `SheetSpec.TL_*` (`timelineFull`). */
+const TLP = { base: 76, subs: 30, sfx: 30, row: 16 }
+const tlFixed = (hasSubs: boolean, hasSfx: boolean) => TLP.base + (hasSubs ? TLP.subs : 0) + (hasSfx ? TLP.sfx : 0)
+/** How many rows of faces the full timeline shows whole: as many as there are, as many as fit under [SHEET.tlFull] (the rest scroll), and never fewer than 2 (where there are 2). */
+export const timelineRows = (hasSubs: boolean, hasSfx: boolean, rows: number): number =>
+  Math.min(rows, Math.max(2, Math.floor((SHEET.tlFull - tlFixed(hasSubs, hasSfx)) / TLP.row)))
+/** The full timeline's height for these lanes: whole rows only, so no row is ever cut in half. */
+export const timelineFull = (hasSubs: boolean, hasSfx: boolean, rows: number): number => tlFixed(hasSubs, hasSfx) + timelineRows(hasSubs, hasSfx, rows) * TLP.row
+
 export const TL_H: Record<Density, number> = { full: SHEET.tlFull, compact: SHEET.tlCompact, mini: SHEET.tlMini }
 
 /** A density's height in a layout: the mini one is smaller when the strip and the video's minimum leave no more room. */
-export const tlHeight = (l: SheetLayout, d: Density): number => (d === 'mini' ? l.miniH : TL_H[d])
+export const tlHeight = (l: SheetLayout, d: Density): number => (d === 'mini' ? l.miniH : d === 'full' ? l.tlFull : TL_H[d])
 
 export interface SheetLayout {
   /** The sheet's height at each snap (half is null on a short screen, or where it would be the same as peek or full). */
@@ -74,6 +83,8 @@ export interface SheetLayout {
   fixed: number
   /** The mini timeline's height: SHEET.tlMini, or less when nothing more is left (the timeline gives way last). */
   miniH: number
+  /** The full timeline's height here ([timelineFull]). */
+  tlFull: number
 }
 
 /**
@@ -82,7 +93,7 @@ export interface SheetLayout {
  * The strip and the sheet's peek (the groups row) win, then the video's minimum. What is left is for the sheet and the timeline: the sheet gives way first (its full snap is
  * what is left, down to its peek), then the timeline (the mini one shrinks to what remains, down to nothing).
  */
-export function sheetLayout(H: number, extra: number): SheetLayout {
+export function sheetLayout(H: number, extra: number, tlFull: number = SHEET.tlFull): SheetLayout {
   // The top bar, the video, the transport, the timeline and the sheet: four gaps.
   const fixed = SHEET.top + SHEET.transport + SHEET.gap * 4 + extra
   // The groups row (the peek) comes before the video's minimum: the video gives way to it, so an opened alert or a capped strip never takes the sheet under its peek.
@@ -102,7 +113,7 @@ export function sheetLayout(H: number, extra: number): SheetLayout {
   const wanted = Math.min(380, Math.max(260, 0.42 * H))
   const halfRoom = room - SHEET.tlCompact
   const half = H < SHEET.shortH ? null : Math.round(Math.min(wanted, halfRoom))
-  return { peek, half: half !== null && half > peek + 24 && half < full - 24 ? half : null, full, videoMin: vmin, fixed, miniH }
+  return { peek, half: half !== null && half > peek + 24 && half < full - 24 ? half : null, full, videoMin: vmin, fixed, miniH, tlFull }
 }
 
 /**

@@ -446,6 +446,12 @@ export function spokenLanguage(language: string | null): string {
   return lang.value === 'he' ? 'hebrew' : 'english'
 }
 
+/** The automatic choice's chip: what it resolves to (the language last chosen, else the app's) is in its name, so it is plain which language is decoded. */
+export function autoLabel(t: (s: string) => string): string {
+  const names: Record<string, string> = { hebrew: 'עברית', arabic: 'ערבית', english: 'אנגלית', persian: 'פרסית' }
+  return `${t('אוטומטי')} (${t(names[spokenLanguage(null)] ?? 'אנגלית')})`
+}
+
 /**
  * A worker that finished a job keeps its loaded model for a while: the next video (a batch, a second
  * try, another language) starts at once instead of loading the model again. It holds memory only

@@ -66,12 +66,17 @@ class EditorSheetMathTest {
         assertEquals(106f, SheetSpec.timelineFull(false, false, 0), eps)
         assertEquals(138f, SheetSpec.timelineFull(false, false, 2), eps)
         assertEquals(138f, SheetSpec.timelineFull(false, false, 9), eps)
-        // The subtitles' lane and the sounds' lane add theirs, and the rows give way to the cap before the lanes do.
-        assertEquals(134f, SheetSpec.timelineFull(true, false, 3), eps)
-        assertEquals(157f, SheetSpec.timelineFull(true, true, 3), eps)
+        // The subtitles' lane and the sounds' lane add theirs; the rows give way to the cap before the lanes do, but two rows of blurs always show whole
+        // (so with both lanes the timeline passes the cap by a row), and a row is never cut in half: the height is always the lanes plus whole rows.
+        assertEquals(166f, SheetSpec.timelineFull(true, false, 3), eps)
+        assertEquals(189f, SheetSpec.timelineFull(true, true, 3), eps)
+        assertEquals(2, SheetSpec.timelineRows(true, true, 5))
+        assertEquals(1, SheetSpec.timelineRows(true, true, 1))
         for (subs in listOf(false, true)) for (sfx in listOf(false, true)) for (rows in 0..8) {
             val tl = SheetSpec.timelineFull(subs, sfx, rows)
-            assertTrue("subs=$subs sfx=$sfx rows=$rows: $tl", tl in 106f..SheetSpec.TL_FULL)
+            val shown = SheetSpec.timelineRows(subs, sfx, rows)
+            assertTrue("subs=$subs sfx=$sfx rows=$rows: $tl", tl >= 106f && (tl <= SheetSpec.TL_FULL || shown == 2))
+            assertTrue("two rows whole where there are two: $shown", shown >= minOf(rows, 2))
         }
         // At the peek on a 360 x 800 phone the video takes what the shorter timeline leaves: more than it did with the fixed 202 dp one.
         val l = sheetLayout(752f, 0f, SheetSpec.timelineFull(false, false, 1))

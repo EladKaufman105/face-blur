@@ -182,6 +182,7 @@ case "${1:?shard}" in
     t parity3.cjs "$U" $S/speech_two.mp4 $R/parity3   # 25
     # The phone editor, round 2 (the owner's test of the beta), at 320x568 to 430x932 in Hebrew: no page scroll, the top bar's buttons whole, one side gutter, the video taking the free room when only the timeline shows, the reduced-detection notice a line of the alert strip and not a box on the video, the safe zone's overlay the video's own rectangle in a wider stage.
     t sheet2.cjs "$U" $S/stress_cuts.mp4 $R/sheet2   # ~150
+    t sheetrows.cjs "$U" $S/classroom.mp4 $R/sheetrows   # ~60: the full timeline with several lanes of faces and subtitles shows whole lanes
     ;;
   6) # about 513 s
     # The sound's cleanup, MP3 (from the editor and the home screen), a lower size and frame rate.
