@@ -796,6 +796,8 @@ class EditorController(
                 }
             } catch (e: SubtitleEngine.NoAudioException) {
                 notice = t("אין קול בסרטון")
+            } catch (e: com.elad.faceblur.subs.AudioDecoder.TooLongException) {
+                notice = t("הסרטון ארוך מדי ליצירת כתוביות במכשיר הזה")
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: com.elad.faceblur.models.ModelMissing) {
@@ -955,7 +957,12 @@ class EditorController(
         loudnessBusy = true
         scope.launch {
             try {
-                val (pcm, ch) = withContext(Dispatchers.IO) { mono16k(ctx) to channelCount(ctx) }
+                val (pcm, ch) = try {
+                    withContext(Dispatchers.IO) { mono16k(ctx) to channelCount(ctx) }
+                } catch (e: com.elad.faceblur.subs.AudioDecoder.TooLongException) {
+                    notice = t("הסרטון ארוך מדי לעיבוד הקול במכשיר הזה")
+                    return@launch
+                }
                 val lufs = pcm?.let { com.elad.faceblur.audio.Loudness.measure(it, com.elad.faceblur.subs.AudioDecoder.RATE, ch) }
                 if (lufs == null) {
                     notice = t("לא נמצא דיבור למדידה")
@@ -1106,7 +1113,12 @@ class EditorController(
         cutBusy = true
         scope.launch {
             try {
-                val pcm = withContext(Dispatchers.IO) { mono16k(ctx) }
+                val pcm = try {
+                    withContext(Dispatchers.IO) { mono16k(ctx) }
+                } catch (e: com.elad.faceblur.subs.AudioDecoder.TooLongException) {
+                    notice = t("הסרטון ארוך מדי לעיבוד הקול במכשיר הזה")
+                    return@launch
+                }
                 if (pcm == null) {
                     notice = t("אין סאונד בסרטון")
                     return@launch
@@ -1888,6 +1900,8 @@ class EditorController(
                 throw e
             } catch (e: SubtitleEngine.NoAudioException) {
                 notice = t("אין קול בסרטון")
+            } catch (e: com.elad.faceblur.subs.AudioDecoder.TooLongException) {
+                notice = t("הסרטון ארוך מדי לזיהוי דוברים במכשיר הזה")
             } catch (e: com.elad.faceblur.models.ModelMissing) {
                 notice = t("כדי למצוא דוברים צריך את מודל הקולות")
             } catch (e: Exception) {

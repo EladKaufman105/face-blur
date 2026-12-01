@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <new>
 #include <string>
 #include <vector>
 #include "whisper.h"
@@ -173,7 +174,12 @@ Java_com_elad_faceblur_subs_WhisperNative_transcribe(
     wp.abort_callback_user_data = c;
 
     jsize n = env->GetArrayLength(pcm);
-    std::vector<float> samples(n);
+    std::vector<float> samples;
+    try {
+        samples.resize(n);
+    } catch (const std::bad_alloc &) {
+        return -3;  // not enough memory for the copy: the caller says the video is too long
+    }
     env->GetFloatArrayRegion(pcm, 0, n, samples.data());
 
     int r = whisper_full(c->w, wp, samples.data(), (int) samples.size());
