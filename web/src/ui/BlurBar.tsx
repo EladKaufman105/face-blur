@@ -7,6 +7,9 @@ type Props = {
   track: Track
   label: string
   off: boolean
+  /** How many stretches the selected blur's person has (more than one: it can be separated from the others). */
+  segments?: number
+  onSeparate?: () => void
   /** Following it, how far (0..1); null when not. */
   following: number | null
   onToggle: () => void
@@ -49,6 +52,7 @@ export function BlurBar(p: Props) {
       <div class="ctx-acts">
         {act(p.off ? t('טשטש') : t('הצג'), p.off ? FaceIcon : VisibleIcon, p.onToggle, 'blur-toggle')}
         {act(t('פצל'), CutIcon, p.onSplit, 'blur-split')}
+        {(p.segments ?? 1) > 1 && p.onSeparate && act(t('הפרד'), FaceIcon, p.onSeparate, 'blur-separate')}
         {act(t('התחלה כאן'), StartHereIcon, p.onStart, 'blur-start')}
         {act(t('סוף כאן'), EndHereIcon, p.onEnd, 'blur-end')}
         {act(t('עקוב אחורה'), RewindIcon, () => p.onFollow(-1), 'blur-back')}

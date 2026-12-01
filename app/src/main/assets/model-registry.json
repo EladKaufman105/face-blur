@@ -48,6 +48,18 @@
       ]
     },
     {
+      "id": "identity",
+      "feature": "grouping the faces of one person",
+      "version": 1,
+      "compat": 1,
+      "recommended": false,
+      "licenceVersion": 1,
+      "files": [
+        { "name": "face_recognition_sface_2021dec.onnx", "size": 38696353, "sha256": "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79", "url": "https://raw.githubusercontent.com/EladKaufman105/face-blur/3e7b079bd76f2b40c33cfa717cc279039544ac0b/face_recognition_sface_2021dec.onnx",
+          "title": "SFace (OpenCV Zoo)", "licence": "Apache-2.0", "copyright": "Copyright (C) 2021 Shenzhen Institute of Artificial Intelligence and Robotics for Society", "source": "https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface", "licenceFile": "licences/Apache-2.0.txt", "requiresAcceptance": false, "note": "MobileFaceNet trained with the SFace loss (https://arxiv.org/abs/2205.12010); the OpenCV Zoo's file, unchanged." }
+      ]
+    },
+    {
       "id": "selfie",
       "feature": "selfie detection mode (one close face)",
       "version": 1,

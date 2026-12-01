@@ -25,6 +25,7 @@ export const WEB_MODEL_FILES = new Set([
   'human_segmentation_pphumanseg_2023mar.onnx',
   'speaker-wespeaker-r34lm-fp16.onnx',
   'blaze_face_full_range.tflite',
+  'face_recognition_sface_2021dec.onnx',
 ])
 
 type RegistryFile = { name: string; title?: string; licence?: string; copyright?: string; source?: string; licenceFile?: string; note?: string; unverified?: string }

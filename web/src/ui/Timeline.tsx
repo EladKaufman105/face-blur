@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { t, duration as clock } from '../i18n'
 import { sfxName, type SfxClip } from '../lib/sfx'
 import { trackLast, type Track } from '../lib/types'
+import { peopleOf } from '../lib/reid'
 import type { Cue } from '../lib/subtitles'
 import type { Range } from '../lib/cutmap'
 import type { ThumbsMessage, ThumbsRequest } from '../workers/thumbs.worker'
@@ -62,18 +63,44 @@ const MAX_PPS = 600
 /** A frame's length on the timeline (a blur's last frame shows until then). */
 export const FRAME = 1 / 30
 
-/** The faces' lanes: tracks in rows so that overlapping ones don't hide each other (at most 6 rows). Also what the sheet sizes the timeline by. */
-export function packFaceRows(tracks: Track[], times: ArrayLike<number>): { track: Track; a: number; b: number }[][] {
-  const rows: { track: Track; a: number; b: number }[][] = []
-  for (const tr of [...tracks].sort((x, y) => x.first - y.first)) {
+/** A stretch of a blur on the lanes: its track, its times (s), and its person's number (1.., by first appearance; stretches of one person share it). */
+export type FaceBlockInfo = { track: Track; a: number; b: number; no: number; multi: boolean }
+
+/**
+ * The faces' lanes: first fit over the people in order of their first frame, a person's stretches all in one row when they fit there (the
+ * same face grouped by lib/reid.ts, so a row is one person where it can be), any block filling the gaps of the rows; overlapping ones
+ * never share a row, so they don't hide each other (at most 6 rows are shown). If that would hide more blurs than packing the blurs one by
+ * one (as before people), that packing is used. Also what the sheet sizes the timeline by.
+ */
+export function packFaceRows(tracks: Track[], times: ArrayLike<number>): FaceBlockInfo[][] {
+  const people = peopleOf(tracks)
+  const info = (tr: Track, no: number, multi: boolean): FaceBlockInfo => {
     const a = times[tr.first] ?? 0
-    const last = trackLast(tr)
-    const b = (times[last] ?? a) + FRAME
-    const row = rows.find((r) => r[r.length - 1].b + 0.05 < a)
-    if (row) row.push({ track: tr, a, b })
-    else rows.push([{ track: tr, a, b }])
+    return { track: tr, a, b: (times[trackLast(tr)] ?? a) + FRAME, no, multi }
   }
-  return rows.slice(0, 6)
+  const fits = (row: FaceBlockInfo[], bs: FaceBlockInfo[]) => bs.every((n) => row.every((o) => o.b + 0.05 < n.a || n.b + 0.05 < o.a))
+  const rows: FaceBlockInfo[][] = []
+  const place = (bs: FaceBlockInfo[]) => {
+    const row = rows.find((r) => fits(r, bs))
+    if (row) row.push(...bs)
+    else rows.push([...bs])
+  }
+  people.forEach((p, k) => {
+    const bs = p.tracks.map((tr) => info(tr, k + 1, p.tracks.length > 1))
+    if (bs.length > 1 && !rows.some((r) => fits(r, bs))) {
+      // No row holds them all: each stretch goes where it fits (and the rest in a new row), greedily.
+      for (const b of bs) place([b])
+    } else place(bs)
+  })
+  // The blurs one by one, as before people: the most that can be shown in the same rows.
+  const flat: FaceBlockInfo[][] = []
+  for (const bs of people.flatMap((p, k) => p.tracks.map((tr) => info(tr, k + 1, p.tracks.length > 1))).sort((x, y) => x.a - y.a)) {
+    const row = flat.find((r) => r[r.length - 1].b + 0.05 < bs.a)
+    if (row) row.push(bs)
+    else flat.push([bs])
+  }
+  const hidden = (rs: FaceBlockInfo[][]) => rs.slice(6).reduce((n, r) => n + r.length, 0)
+  return (hidden(rows) > hidden(flat) ? flat : rows).slice(0, 6).map((r) => [...r].sort((x, y) => x.a - y.a))
 }
 
 export function Timeline(p: Props) {
@@ -268,9 +295,13 @@ export function Timeline(p: Props) {
           )}
           {faceRows.map((row) => (
             <div class="tl-lane tl-faces">
-              {row.map(({ track, a, b }) => (
+              {row.map(({ track, a, b, no, multi }, i) => (
+                <>
+                {multi && i > 0 && row[i - 1].no === no && <div class="tl-link" style={{ left: `${x(row[i - 1].b)}px`, width: `${Math.max(0, (a - row[i - 1].b) * pps)}px` }} />}
                 <FaceBlock
                   track={track}
+                  no={no}
+                  multi={multi}
                   left={x(a)}
                   width={Math.max(6, (b - a) * pps)}
                   a={a}
@@ -282,6 +313,7 @@ export function Timeline(p: Props) {
                   onTrimStart={p.onTrimStart}
                   onTrim={(start, at) => p.onTrim(track.id, start, clamp(at, 0, dur))}
                 />
+                </>
               ))}
             </div>
           ))}
@@ -311,7 +343,7 @@ export function Timeline(p: Props) {
  * A blur on the timeline: tap to select it; the selected one has handles at its ends, dragged to
  * set where it starts and ends.
  */
-function FaceBlock(p: { track: Track; left: number; width: number; a: number; b: number; pps: number; off: boolean; selected: boolean; onSelect: () => void; onTrimStart: () => void; onTrim: (start: boolean, at: number) => void }) {
+function FaceBlock(p: { track: Track; no: number; multi: boolean; left: number; width: number; a: number; b: number; pps: number; off: boolean; selected: boolean; onSelect: () => void; onTrimStart: () => void; onTrim: (start: boolean, at: number) => void }) {
   const drag = useRef<{ x: number; at: number; start: boolean } | null>(null)
   const handle = (start: boolean) => ({
     onPointerDown: (e: PointerEvent) => {
@@ -329,7 +361,7 @@ function FaceBlock(p: { track: Track; left: number; width: number; a: number; b:
     onPointerUp: () => { drag.current = null },
     onPointerCancel: () => { drag.current = null },
   })
-  const cls = 'tl-face' + (p.off ? ' off' : '') + (p.track.manual ? ' manual' : '') + (p.selected ? ' on' : '')
+  const cls = 'tl-face' + (p.off ? ' off' : '') + (p.track.manual ? ' manual' : '') + (p.selected ? ' on' : '') + (p.multi ? ' multi' : '')
   return (
     <div
       class={cls}
@@ -337,13 +369,14 @@ function FaceBlock(p: { track: Track; left: number; width: number; a: number; b:
       tabIndex={0}
       aria-pressed={p.selected}
       data-a={p.a.toFixed(3)}
+      data-person={p.no}
       data-b={p.b.toFixed(3)}
       style={{ left: `${p.left}px`, width: `${p.width}px` }}
       onClick={p.onSelect}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); p.onSelect() } }}
       title={p.off ? t('גלוי') : t('מטושטש')}
     >
-      #{p.track.id + 1}
+      #{p.no}
       {p.selected && (
         <>
           <span class="tl-handle start" aria-label={t('התחלה')} {...handle(true)} />

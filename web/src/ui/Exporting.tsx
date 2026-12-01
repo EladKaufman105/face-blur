@@ -1,3 +1,4 @@
+import { peopleOf } from '../lib/reid'
 import '../lib/exportparity-en'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { t, duration } from '../i18n'
@@ -143,7 +144,7 @@ export function Exporting({ job, onBack, onNew, onEdit }: { job: ExportJob; onBa
         <div class="face-icon"><CheckIcon /></div>
         <div class="grow">
           <strong style="font-size:20px">{mp3 ? t('קובץ ה-MP3 מוכן') : t('הסרטון מוכן')}</strong>
-          <div class="small muted">{name} · {(result.blob.size / 1e6).toFixed(1)} MB{!mp3 && <span class="face-count"> · {job.tracks.length === 1 ? t('פנים אחת') : t('%d פנים', job.tracks.length)}</span>}</div>
+          <div class="small muted">{name} · {(result.blob.size / 1e6).toFixed(1)} MB{!mp3 && <span class="face-count"> · {peopleOf(job.tracks).length === 1 ? t('פנים אחת') : t('%d פנים', peopleOf(job.tracks).length)}</span>}</div>
         </div>
       </div>
       {!mp3 && hdr && <p class="small hdr-done-note" role="note" style="margin:0;color:var(--primary);font-weight:600">{t('הסרטון המקורי הוא HDR, ויוצא ב-SDR (צבעים רגילים): הצבעים עלולים להיראות אחרת.')}</p>}

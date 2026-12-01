@@ -84,6 +84,23 @@ if (!existsSync(speaker)) {
     console.warn('No speaker model (speaker detection will say so):', e.message)
   }
 }
+// The face-grouping model (SFace, OpenCV Zoo, Apache-2.0): the Zoo's file as the Android app downloads it (the same pinned URL
+// and SHA-256, read from the app's model-registry.json), unchanged: float32 is what both run. Fetched by the page only when
+// faces are grouped (lib/reid-run.ts); a build without it (no network) just doesn't group.
+const sface = join(pub, 'models', 'sface.onnx')
+if (!existsSync(sface)) {
+  try {
+    const registry = JSON.parse(readFileSync(join(assets, 'model-registry.json'), 'utf8'))
+    const entry = registry.packs.flatMap((p) => p.files).find((f) => f.name === 'face_recognition_sface_2021dec.onnx')
+    if (!entry?.url || !entry?.sha256) throw new Error('model-registry.json has no SFace model with a URL and a SHA-256')
+    execFileSync('curl', ['-sSfL', '--retry', '3', '-o', sface, entry.url])
+    const sha = createHash('sha256').update(readFileSync(sface)).digest('hex')
+    if (sha !== entry.sha256) throw new Error(`the SFace model's SHA-256 is ${sha}, not ${entry.sha256} as in model-registry.json`)
+  } catch (e) {
+    rmSync(sface, { force: true })
+    console.warn('No face-grouping model (faces will not be grouped):', e.message)
+  }
+}
 // The people model (PP-HumanSeg), for background removal: float32 throughout.
 const people = join(pub, 'models', 'people.onnx')
 const peopleSrc = join(models, 'human_segmentation_pphumanseg_2023mar.onnx')

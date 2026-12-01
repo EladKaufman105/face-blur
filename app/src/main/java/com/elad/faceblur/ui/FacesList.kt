@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -96,24 +97,40 @@ internal fun FacesList(ctrl: EditorController) {
         val uri = ctrl.session.info.uri
         value = withContext(Dispatchers.IO) { FaceThumbs.load(context, uri, specs, isActive = { isActive }) }
     }
+    val people = ctrl.model.people()
+    val grouped = people.size < tracks.size
+    var editing by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var picked by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(listOf<Int>()) }
+    val peopleProgress = ctrl.peopleProgress
     Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
         Text(
-            t("%d מתוך %d מטושטשות").format(ctrl.model.blursOn, tracks.size),
+            if (grouped) t("%d מתוך %d אנשים מטושטשים").format(ctrl.model.peopleOn, people.size)
+            else t("%d מתוך %d מטושטשות").format(ctrl.model.blursOn, tracks.size),
             style = MaterialTheme.typography.titleSmall,
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.S), verticalArrangement = Arrangement.spacedBy(Space.S)) {
-            tracks.forEachIndexed { k, tr ->
+            people.forEachIndexed { k, p ->
+                val tr = p.tracks.first()
+                val many = p.tracks.size
                 FaceTile(
                     picture = pictures[tr.id],
-                    label = if (tr.manual) t("טשטוש %d").format(tr.id) else t("פנים %d").format(k + 1),
-                    off = tr.off,
-                    manual = tr.manual,
-                    onToggle = { ctrl.toggleBlurOff(tr.id) },
+                    label = if (many > 1) t("אדם %d").format(k + 1) + " \u2066×" + many + "\u2069"
+                    else if (tr.manual) t("טשטוש %d").format(tr.id) else t("פנים %d").format(k + 1),
+                    off = p.allOff,
+                    manual = many == 1 && tr.manual,
+                    partly = !p.allOn && !p.allOff,
+                    many = many,
+                    picked = editing && p.key in picked,
+                    onToggle = {
+                        if (editing) picked = if (p.key in picked) picked - p.key else (picked + p.key).takeLast(2)
+                        else if (many == 1) ctrl.toggleBlurOff(tr.id) else ctrl.togglePersonOff(p.key)
+                    },
                 )
             }
         }
         Text(
-            t("הקש על פנים כדי לבטל או להחזיר את הטשטוש שלהן."),
+            if (editing) t("בחר שני אנשים שהם אותו אדם, או אדם אחד כדי להפריד אותו.")
+            else t("הקש על פנים כדי לבטל או להחזיר את הטשטוש שלהן."),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -121,19 +138,45 @@ internal fun FacesList(ctrl: EditorController) {
             FilledTonalButton(onClick = { ctrl.setAllBlursOff(false) }, modifier = Modifier.testTag(Tags.FACE_ALL)) { Text(t("הכל")) }
             FilledTonalButton(onClick = { ctrl.setAllBlursOff(true) }, modifier = Modifier.testTag(Tags.FACE_NONE)) { Text(t("אף אחד")) }
         }
+        if (!ctrl.session.subtitlesOnly && tracks.size > 1) {
+            if (peopleProgress != null) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S)) {
+                    CircularProgressIndicator(progress = { peopleProgress }, modifier = Modifier.size(20.dp), strokeWidth = 3.dp)
+                    Text(t("משווה פנים… %d%%").format((peopleProgress * 100).toInt()), style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = ctrl::cancelGroupFaces) { Text(t("עצור")) }
+                }
+            } else {
+                if (!ctrl.identityReady) ModelCard(com.elad.faceblur.models.PackId.IDENTITY)
+                FilledTonalButton(onClick = ctrl::groupFaces, enabled = ctrl.identityReady, modifier = Modifier.fillMaxWidth()) { Text(t("אחד פנים של אותו אדם")) }
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.S)) {
+                    FilledTonalButton(onClick = { editing = !editing; picked = emptyList() }) { Text(if (editing) t("סיום") else t("מזג והפרד ידנית")) }
+                    if (editing) {
+                        FilledTonalButton(
+                            onClick = { if (ctrl.mergePeople(picked[0], picked[1])) picked = emptyList() },
+                            enabled = picked.size == 2,
+                        ) { Text(t("מזג")) }
+                        val one = picked.singleOrNull()?.let { k -> people.firstOrNull { it.key == k } }
+                        FilledTonalButton(
+                            onClick = { one?.let { ctrl.unmergePerson(it.key) }; picked = emptyList() },
+                            enabled = one != null && one.tracks.size > 1,
+                        ) { Text(t("הפרד")) }
+                    }
+                }
+            }
+        }
         if (!ctrl.session.subtitlesOnly) RerunAction(ctrl)
     }
 }
 
 @Composable
-private fun FaceTile(picture: Bitmap?, label: String, off: Boolean, manual: Boolean, onToggle: () -> Unit) {
-    val state = if (off) t("גלוי") else t("מטושטש")
+private fun FaceTile(picture: Bitmap?, label: String, off: Boolean, manual: Boolean, partly: Boolean, many: Int, picked: Boolean, onToggle: () -> Unit) {
+    val state = if (off) t("גלוי") else if (partly) t("חלקי") else t("מטושטש")
     Box(
         Modifier
             .size(72.dp)
             .clip(RoundedCornerShape(Radius.Control))
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            .border(2.dp, if (off) MaterialTheme.colorScheme.outlineVariant else MaterialTheme.colorScheme.primary, RoundedCornerShape(Radius.Control))
+            .border(if (picked) 4.dp else 2.dp, if (picked) MaterialTheme.colorScheme.tertiary else if (off) MaterialTheme.colorScheme.outlineVariant else MaterialTheme.colorScheme.primary, RoundedCornerShape(Radius.Control))
             .toggleable(value = !off, role = Role.Checkbox, onValueChange = { onToggle() })
             .semantics { contentDescription = label; stateDescription = state }
             .testTag(Tags.FACE_TILE),
@@ -142,7 +185,7 @@ private fun FaceTile(picture: Bitmap?, label: String, off: Boolean, manual: Bool
             Image(picture.asImageBitmap(), null, Modifier.fillMaxSize().alpha(if (off) 0.4f else 1f), contentScale = ContentScale.Crop)
         }
         Text(
-            if (off) t("גלוי") else if (manual) t("ידני") else t("מטושטש"),
+            if (off) t("גלוי") else if (partly) t("חלקי") else if (many > 1) "\u2066×$many\u2069" else if (manual) t("ידני") else t("מטושטש"),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier

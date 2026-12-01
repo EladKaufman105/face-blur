@@ -37,6 +37,11 @@ ONIT's own licence is not covered here.
   - Modified: exported by sherpa-onnx, input fixed to 1 x 300 x 80, weights stored as float16, for OpenCV.
   - Not fully verified: WeSpeaker's docs say the VoxCeleb models follow CC BY 4.0, but name no copyright holder; the holder line is a description, not a quoted notice.
 
+### Pack `identity` (grouping the faces of one person)
+
+- **SFace (OpenCV Zoo)** (`face_recognition_sface_2021dec.onnx`): Apache-2.0. Copyright (C) 2021 Shenzhen Institute of Artificial Intelligence and Robotics for Society. Source: <https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface>.
+  - MobileFaceNet trained with the SFace loss (https://arxiv.org/abs/2205.12010); the OpenCV Zoo's file, unchanged.
+
 ### Pack `selfie` (selfie detection mode (one close face))
 
 - **BlazeFace full range (MediaPipe)** (`blaze_face_full_range.tflite`): Apache-2.0. Copyright Google LLC. Source: <https://storage.googleapis.com/mediapipe-assets/MediaPipe%20BlazeFace%20Model%20Card%20(Full%20Range).pdf>.
