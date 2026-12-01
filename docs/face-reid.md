@@ -34,6 +34,16 @@ Every threshold from 0.36 to 0.70 gives the same groups and 0 wrong merges: othe
 
 Cost, in the browser test (headless Chromium, WebAssembly, one thread; stress_cuts, 11 tracks, 64 crops): about 8 s in all, of which SFace about 3.5 s (55 ms a crop) and YuNet on the crops about 0.36 s. Phone estimate: OpenCV's DNN on a recent phone core runs SFace in about 15 to 30 ms a crop, so a clip with 10 tracks takes about 2 to 4 s plus the frame decoding; a long clip is bounded by the 48-track, 6-crops limit (at most 288 crops, under 10 s).
 
+## Web and app give the same groups only when the embeddings match
+
+The grouping arithmetic is the same on both platforms (shared constants, shared vectors, double precision in the same order), but a decision is only as equal as its inputs: the crops come from decoded frames and the embeddings from SFace run by onnxruntime-web on the web and by OpenCV's DNN in the app. Two runtimes, two decoders and two resamplers give embeddings that agree to about 1e-3 in cosine, not bit for bit, so a pair very close to 0.60 (or 0.50) can join on one platform and not on the other. The shared vectors pin the clustering, not the model; the model's agreement (cosine 0.9999999 between OpenCV and onnxruntime on the same crop) was measured on one machine.
+
+## Consent and what is downloaded
+
+- App: the `identity` pack is opt-in, downloaded from its card like the speaker model (the app never downloads it silently). Pressing "Group faces of the same person" again keeps what exists: people made before and by hand stay, pairs separated by hand (this session) are never joined again, and the run's groups are added on top. One undo step.
+- Web: the 38.7 MB model is never fetched unasked. The button "Group faces of the same person" says the size; one tap is the yes (remembered in this browser, `onit.identity`), and from then on a detection groups by itself. Template and batch detections never group.
+- Safety net on both: a person never holds two blurs that share a frame (a trim, a load, a re-run or a hand edit that would do it takes the person apart), and a new detection's people are keyed above every old key, so a new face never joins an old person.
+
 ## Limits
 
 - Tracks that overlap in time are never merged, so a duplicate track of the same face on the same frames stays two blurs (it must: two faces on screen together are two people).

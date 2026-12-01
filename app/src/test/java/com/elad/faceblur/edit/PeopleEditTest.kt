@@ -136,4 +136,44 @@ class PeopleEditTest {
         assertEquals(2, m.people().size)
         assertEquals(4, m.people()[0].tracks.size)
     }
+
+    @Test
+    fun aSecondGroupingKeepsHandEditsAndSeparatedPairs() {
+        val m = model()
+        m.setPeople(listOf(listOf(1, 2, 4)))
+        // By hand: 4 is not the same person as the others.
+        assertTrue(m.separate(listOf(4)))
+        val before = coverage(m)
+        // The run finds 1, 2 and 4 again, and now also 3 with nobody (it is on screen with 1 and 2).
+        assertFalse(m.addPeople(listOf(listOf(1, 2, 4), listOf(1, 3))))
+        assertEquals(listOf(1, 2), m.people().first { it.tracks.any { t -> t.id == 1 } }.tracks.map { it.id })
+        assertEquals(listOf(4), m.people().first { it.tracks.any { t -> t.id == 4 } }.tracks.map { it.id })
+        assertEquals(before, coverage(m))
+        // A whole person taken apart stays apart too.
+        assertTrue(m.unmerge(m.track(1)!!.personKey))
+        assertFalse(m.addPeople(listOf(listOf(1, 2))))
+        assertEquals(4, m.people().size)
+    }
+
+    @Test
+    fun aFreshGroupingJoinsWhatItFindsAsOneUndoStep() {
+        val m = model()
+        assertTrue(m.addPeople(listOf(listOf(1, 2, 4))))
+        assertEquals(2, m.people().size)
+        assertTrue(m.undo())
+        assertEquals(4, m.people().size)
+        assertFalse(m.addPeople(emptyList()))
+    }
+
+    @Test
+    fun aPersonNeverHoldsTwoBlursOnScreenTogether() {
+        val m = model()
+        m.setPeople(listOf(listOf(1, 2)))
+        // Trimming blur 2 back over blur 1's frames would put one person twice on screen: the person falls apart.
+        m.track(2)!!.start = 10
+        m.toggleOff(4)
+        val p = m.people().first { it.tracks.any { t -> t.id == 1 } }
+        assertEquals(listOf(1), p.tracks.map { it.id })
+        assertEquals(4, m.people().size)
+    }
 }

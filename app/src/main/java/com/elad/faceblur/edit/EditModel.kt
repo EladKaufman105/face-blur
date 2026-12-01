@@ -524,6 +524,7 @@ class EditModel(
     }
 
     private fun changed() {
+        splitClashingPeople()
         version++
         ctxVersion = -1
     }
@@ -1360,6 +1361,63 @@ class EditModel(
 
     private fun sameTime(a: List<EditTrack>, b: List<EditTrack>) = a.any { x -> b.any { y -> !(x.end < y.start || y.end < x.start) } }
 
+    /**
+     * The safety net: a person never holds two blurs on screen together (a trim, a load or a regrouping could leave that), as one tap on
+     * it would turn both off or on. Its blurs are dealt, in time order, into the fewest lanes that never overlap: the first lane keeps the
+     * person, every other lane becomes a person of its own. Only labels change.
+     */
+    private fun splitClashingPeople() {
+        val groups = tracks.filter { it.person >= 0 }.groupBy { it.person }.values.filter { it.size > 1 }
+        var fresh = -1
+        for (g in groups) {
+            val sorted = g.sortedWith(compareBy<EditTrack> { it.start }.thenBy { it.id })
+            val lanes = ArrayList<ArrayList<EditTrack>>()
+            val ends = ArrayList<Int>()
+            for (t in sorted) {
+                val r = ends.indexOfFirst { it < t.start }
+                if (r < 0) { lanes += arrayListOf(t); ends += t.end } else { lanes[r] += t; ends[r] = t.end }
+            }
+            if (lanes.size < 2) continue
+            if (fresh < 0) fresh = nextPersonKey()
+            for (i in 1 until lanes.size) { val key = fresh++; for (t in lanes[i]) t.person = key }
+        }
+    }
+
+    /** Pairs of blurs (by id) the person separated by hand: a later grouping never joins them again. */
+    private val apart = HashSet<Long>()
+    private fun pair(a: Int, b: Int): Long = (min(a, b).toLong() shl 32) or max(a, b).toLong()
+
+    /**
+     * The groups found by a grouping run on a model that may already have people: joins what the run found, never two blurs on screen
+     * together and never a pair separated by hand (those stay apart); every person already made, by the first run or by hand, stays.
+     * One undo step; false (and no step) when nothing joins.
+     */
+    fun addPeople(groups: List<List<Int>>): Boolean {
+        val lab = HashMap<Int, Int>()
+        for (t in tracks) lab[t.id] = t.personKey
+        var fresh = nextPersonKey()
+        var any = false
+        for (g in groups) {
+            val ts = g.mapNotNull { id -> track(id) }
+            for (i in 1 until ts.size) {
+                val ka = lab.getValue(ts[0].id)
+                val kb = lab.getValue(ts[i].id)
+                if (ka == kb) continue
+                val pa = tracks.filter { lab[it.id] == ka }
+                val pb = tracks.filter { lab[it.id] == kb }
+                if (sameTime(pa, pb) || pa.any { x -> pb.any { y -> pair(x.id, y.id) in apart } }) continue
+                val key = if (ka >= 0) ka else if (kb >= 0) kb else fresh++
+                for (t in pa + pb) lab[t.id] = key
+                any = true
+            }
+        }
+        if (!any) return false
+        snapshot()
+        for (t in tracks) t.person = lab.getValue(t.id).let { if (it >= 0) it else EditTrack.NO_PERSON }
+        changed()
+        return true
+    }
+
     private fun nextPersonKey() = (tracks.maxOfOrNull { max(it.id, it.person) } ?: 0) + 1
 
     /**
@@ -1405,6 +1463,7 @@ class EditModel(
         val hasCompany = tracks.any { t -> t.id in want && tracks.any { o -> o.id !in want && o.personKey == t.personKey } }
         if (!hasCompany) return false
         snapshot()
+        for (t in tracks) if (t.id in want) for (o in tracks) if (o.id !in want && o.personKey == t.personKey) apart += pair(t.id, o.id)
         val key = nextPersonKey()
         for (t in tracks) if (t.id in want) t.person = key
         changed()
@@ -1416,6 +1475,7 @@ class EditModel(
         val mine = tracks.filter { it.personKey == key }.sortedWith(compareBy<EditTrack> { it.start }.thenBy { it.id })
         if (mine.size < 2) return false
         snapshot()
+        for (x in mine) for (y in mine) if (x.id < y.id) apart += pair(x.id, y.id)
         var next = nextPersonKey()
         for (t in mine.drop(1)) t.person = next++
         changed()

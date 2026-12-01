@@ -1681,16 +1681,18 @@ class EditorController(
                 val sface = files.second ?: throw com.elad.faceblur.models.ModelMissing(com.elad.faceblur.models.PackId.IDENTITY)
                 val before = model.people().size
                 val rot = session.info.rotation
-                val frameW = if (rot == 90 || rot == 270) session.info.height else session.info.width
+                val upW = if (rot == 90 || rot == 270) session.info.height else session.info.width
+                val upH = if (rot == 90 || rot == 270) session.info.width else session.info.height
                 // Read here, on the main thread: the edit may change while the crops are taken.
-                val plan = com.elad.faceblur.analysis.FaceEmbedder.plan(model, frameW)
+                val plan = com.elad.faceblur.analysis.FaceEmbedder.plan(model, upW, upH)
                 val groups = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     com.elad.faceblur.analysis.FaceEmbedder.group(ctx, session.info.uri, plan, yunet, sface, { peopleJob?.isActive == true }) { p ->
                         main.post { if (peopleProgress != null) peopleProgress = p }
                     }
                 }
-                // The blurs may have been edited meanwhile: only blurs still there are grouped, and never two on screen together.
-                model.setPeople(groups, undoable = true)
+                // Hand edits stay: people already made are kept, and pairs separated by hand are never joined again. The blurs may have been
+                // edited meanwhile: only blurs still there are joined, and never two on screen together.
+                model.addPeople(groups)
                 sync()
                 val after = model.people().size
                 notice = if (after < before) t("%d פנים אוחדו ל-%d אנשים").format(before, after) else t("לא נמצאו פנים של אותו אדם")

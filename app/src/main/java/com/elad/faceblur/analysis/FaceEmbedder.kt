@@ -19,6 +19,8 @@ import org.opencv.objdetect.FaceDetectorYN
 import java.io.Closeable
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
@@ -27,8 +29,8 @@ import kotlin.math.sqrt
  * The grouping is [FaceReid].
  */
 class FaceEmbedder(yunetPath: String, sfacePath: String) : Closeable {
-    private val sface: Net = Dnn.readNetFromONNX(sfacePath)
-    private val yunet: FaceDetectorYN = FaceDetectorYN.create(yunetPath, "", Size(CROP.toDouble(), CROP.toDouble()), ReidConst.REID_LANDMARK_SCORE, DetectConst.YUNET_NMS, 50)
+    private var sface: Net? = Dnn.readNetFromONNX(sfacePath)
+    private var yunet: FaceDetectorYN? = FaceDetectorYN.create(yunetPath, "", Size(CROP.toDouble(), CROP.toDouble()), ReidConst.REID_LANDMARK_SCORE, DetectConst.YUNET_NMS, 50)
     private val faces = Mat()
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
 
@@ -77,7 +79,7 @@ class FaceEmbedder(yunetPath: String, sfacePath: String) : Closeable {
         var best = -1
         var bd = Double.MAX_VALUE
         try {
-            yunet.detect(mat, faces)
+            yunet!!.detect(mat, faces)
             val n = if (faces.empty()) 0 else faces.rows()
             for (r in 0 until n) {
                 faces.get(r, 0, row)
@@ -109,8 +111,9 @@ class FaceEmbedder(yunetPath: String, sfacePath: String) : Closeable {
         // SFace takes RGB 0..255, no mean, no scale.
         val blob = Dnn.blobFromImage(img, 1.0, Size(size.toDouble(), size.toDouble()), org.opencv.core.Scalar(0.0, 0.0, 0.0), true, false)
         img.release()
-        sface.setInput(blob)
-        val out = sface.forward()
+        val net = sface!!
+        net.setInput(blob)
+        val out = net.forward()
         blob.release()
         val v = FloatArray(ReidConst.REID_DIM)
         if (out.total() != ReidConst.REID_DIM.toLong()) { out.release(); return null }
@@ -126,10 +129,13 @@ class FaceEmbedder(yunetPath: String, sfacePath: String) : Closeable {
 
     override fun close() {
         faces.release()
+        // The nets are released with their last reference (OpenCV's Java classes free their native side when collected).
+        sface = null
+        yunet = null
     }
 
     /** What the embedding step needs of the edit, read on the main thread: the crops to take and the blurs they are of. */
-    class Plan(val items: List<FaceReid.Item>, val jobs: List<Job>, val times: LongArray) {
+    class Plan(val items: List<FaceReid.Item>, val jobs: List<Job>, val times: LongArray, val frameW: Int, val frameH: Int) {
         /** One crop to take: blur [id], video frame [frame], the face at [box]. */
         class Job(val id: Int, val frame: Int, val box: Box)
     }
@@ -138,17 +144,34 @@ class FaceEmbedder(yunetPath: String, sfacePath: String) : Closeable {
         /** The crop YuNet finds the landmarks in, in pixels (a multiple of 32). */
         const val CROP = 160
 
+        /** The long side of the frames the crops are taken from, in pixels (the web's too). */
+        const val SIDE = 1280
+
         /**
          * The crops to take for the longest [FaceReid.MAX_TRACKS] blurs of [model] ([frameW]: the upright video's width in pixels), in
          * time order so one pass over the video takes them all. Cheap; call it where the model may be read.
          */
-        fun plan(model: EditModel, frameW: Int): Plan {
+        fun plan(model: EditModel, videoW: Int, videoH: Int): Plan {
+            // The crops come from frames of at most [SIDE] px on the long side (as on the web), and the 24 px minimum face is measured there.
+            val scale = min(1.0, SIDE.toDouble() / max(videoW, videoH))
+            val frameW = max(1, (videoW * scale).roundToInt())
+            val frameH = max(1, (videoH * scale).roundToInt())
             val tracks = model.tracks.sortedByDescending { it.end - it.start }.take(FaceReid.MAX_TRACKS)
             val jobs = ArrayList<Plan.Job>()
             for (t in tracks) for (s in FaceReid.pickSamples(t.start, t.end, { f -> model.rawBox(t, f) }, model.dets, frameW)) jobs += Plan.Job(t.id, s.frame, s.box)
             jobs.sortBy { it.frame }
             val items = tracks.map { t -> FaceReid.Item(t.id, t.start, t.end, emptyList()) }
-            return Plan(items, jobs, model.times.copyOf())
+            return Plan(items, jobs, model.times.copyOf(), frameW, frameH)
+        }
+
+        /** [b] at most [SIDE] px on its long side (the picture keeps its shape; the one given back is [b] itself when it is small enough). */
+        private fun down(b: Bitmap): Bitmap {
+            val long = max(b.width, b.height)
+            if (long <= SIDE) return b
+            val k = SIDE.toDouble() / long
+            val out = Bitmap.createScaledBitmap(b, max(1, (b.width * k).roundToInt()), max(1, (b.height * k).roundToInt()), true)
+            if (out !== b) b.recycle()
+            return out
         }
 
         /**
@@ -170,20 +193,23 @@ class FaceEmbedder(yunetPath: String, sfacePath: String) : Closeable {
                 mmr.setDataSource(context, uri)
                 val byTrack = HashMap<Int, MutableList<DoubleArray>>()
                 FaceEmbedder(yunetPath, sfacePath).use { emb ->
-                    for ((i, job) in plan.jobs.withIndex()) {
-                        if (!isActive()) return emptyList()
-                        val us = plan.times.getOrNull(job.frame)?.coerceAtLeast(0L)
-                        if (us != null) {
-                            val bmp = mmr.getFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST)
-                            if (bmp != null) {
-                                try {
-                                    emb.embed(bmp, job.box)?.let { byTrack.getOrPut(job.id) { ArrayList() } += it }
-                                } finally {
-                                    bmp.recycle()
-                                }
+                    // The jobs are in frame order: a frame with several faces is decoded once.
+                    var bmp: Bitmap? = null
+                    var bmpFrame = -1
+                    try {
+                        for ((i, job) in plan.jobs.withIndex()) {
+                            if (!isActive()) return emptyList()
+                            if (job.frame != bmpFrame) {
+                                bmp?.recycle()
+                                bmpFrame = job.frame
+                                val us = plan.times.getOrNull(job.frame)?.coerceAtLeast(0L)
+                                bmp = if (us == null) null else mmr.getFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST)?.let { down(it) }
                             }
+                            bmp?.let { b -> emb.embed(b, job.box)?.let { byTrack.getOrPut(job.id) { ArrayList() } += it } }
+                            progress((i + 1f) / plan.jobs.size)
                         }
-                        progress((i + 1f) / plan.jobs.size)
+                    } finally {
+                        bmp?.recycle()
                     }
                     android.util.Log.i("ONIT", "reid ${plan.items.size} tracks, crops ${emb.embedded}/${emb.tried}")
                 }
