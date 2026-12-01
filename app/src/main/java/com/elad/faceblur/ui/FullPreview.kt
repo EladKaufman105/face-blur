@@ -17,8 +17,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -97,13 +98,22 @@ internal fun FullPreview(ctrl: EditorController, video: @Composable (Modifier) -
         video(Modifier.fillMaxSize())
         // A tap on the picture only shows or hides the controls (no blur is selected or added, nothing plays).
         Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { shown = !shown; touches++ } })
+        // A notice (a failed effect, a message with its time) is seen here too: the strip under the editor is covered.
+        ctrl.notice?.let { msg ->
+            Surface(
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                color = Color(0xE6202233),
+                contentColor = Color.White,
+                modifier = Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 56.dp, start = 16.dp, end = 16.dp).testTag(Tags.FULL_NOTICE),
+            ) { Text(msg.lineSequence().first(), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) }
+        }
         FullPreviewControls(
             visible = shown || !ctrl.playing,
             playing = ctrl.playing,
             fraction = ctrl.frame.toFloat() / last,
-            timeText = timecode(ctrl.timeOf(ctrl.frame)) + " / " + timecode(ctrl.timeOf(ctrl.frameCount - 1)),
+            timeText = timecode(ctrl.exportedUs(ctrl.frame)) + " / " + timecode(ctrl.exportedTotalUs()),
             onPlayPause = { touches++; ctrl.playToggler() },
-            onSeek = { touches++; ctrl.seek((it * last).roundToInt()) },
+            onSeek = { touches++; ctrl.seekKept((it * last).roundToInt()) },
             onExit = { ctrl.fullPreview = false },
         )
     }
@@ -124,13 +134,13 @@ internal fun FullPreviewControls(
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         AnimatedVisibility(visible, modifier.fillMaxSize(), enter = fadeIn(tween(Motion.STATE)), exit = fadeOut(tween(Motion.CONTENT))) {
             Box(Modifier.fillMaxSize().testTag(Tags.FULL_CONTROLS)) {
-                Box(Modifier.fillMaxWidth().align(Alignment.TopCenter).background(Brush.verticalGradient(listOf(Color(0x99000000), Color.Transparent))).statusBarsPadding().padding(8.dp)) {
+                Box(Modifier.fillMaxWidth().align(Alignment.TopCenter).background(Brush.verticalGradient(listOf(Color(0x99000000), Color.Transparent))).windowInsetsPadding(WindowInsets.safeDrawing).padding(8.dp)) {
                     IconButton(onClick = onExit, modifier = Modifier.align(Alignment.CenterStart).testTag(Tags.FULL_EXIT), colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White)) {
                         Icon(Icons.Filled.Close, t("צא ממסך מלא"))
                     }
                 }
                 Row(
-                    Modifier.fillMaxWidth().align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xB3000000)))).navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
+                    Modifier.fillMaxWidth().align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xB3000000)))).windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Surface(

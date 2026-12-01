@@ -543,6 +543,7 @@ internal val English: Map<String, String> = mapOf(
     "חתוך את כל המשפט" to "Cut the whole sentence",
     "מאפיינים" to "Properties",
     "מסך מלא" to "Full screen",
+    "תצוגת הטשטוש לא נתמכת כאן" to "Blur preview is not supported here",
     "צא ממסך מלא" to "Exit full screen",
     "החזר" to "Bring back",
     "ייצוב" to "Stabilize",

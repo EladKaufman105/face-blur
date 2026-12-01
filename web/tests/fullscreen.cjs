@@ -91,6 +91,7 @@ async function run(b, name, view, sheet, noApi) {
   if (Math.abs(t2 - 0.5) > 0.3) fail(`${name}: the seek bar did not seek (${t2})`)
   await seek(p, 1.3)
   // Exit by Esc: back in the editor, at the same time, the screen is the stage again.
+  await p.focus('.fs-seek')
   await p.keyboard.press('Escape')
   await p.waitForFunction(() => !document.querySelector('.screen.fs'), null, { timeout: 3000 })
   await p.waitForTimeout(400)

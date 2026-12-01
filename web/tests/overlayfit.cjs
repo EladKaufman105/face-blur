@@ -1,9 +1,9 @@
 // The blur outlines and every overlay follow the displayed video's rectangle when the stage changes size (owner's test of 2.1.0-beta.46: the outlines stayed at the
 // old size and place when the video area shrank). Phone tool sheet, 390x844, a 9:16 clip pillarboxed in the stage: while the sheet opens and closes, a blur is
 // selected (its bar takes room) and the safe zone is on, every animation frame, the three layers (the frame, the outlines, the subtitles / safe zone) must be exactly
-// the video's rectangle (`.view`), and that rectangle inside the stage (`.screen`), centred, at the clip's proportions. Then the pixels: with the stage's
-// background and the picture made loud, nothing is drawn by the layers outside the rectangle. The redraw after a size change is checked too: the safe zone's
-// top row reserve (it depends on the on-screen width) is the same as in a fresh draw at that size.
+// the video's rectangle (`.view`), that rectangle inside the stage (`.screen`), centred, at the clip's proportions. Then, with the stage and picture made loud,
+// the layers' boxes are checked not to reach beyond the rectangle and the rectangle to clip (overflow hidden). (The pixels of the canvases are not read here, and the
+// safe zone's width-dependent redraw is not asserted: it is one dependency in the redraw's effect.)
 // Run: node tests/overlayfit.cjs <url> <9:16 video> <out dir>
 const { chromium } = require('playwright')
 require('./langpatch.cjs')

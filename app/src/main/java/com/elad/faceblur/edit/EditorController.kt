@@ -118,7 +118,16 @@ class EditorController(
     var playing by mutableStateOf(false)
 
     /** The full-screen preview is open (the editor's video moved to fill the screen, the exported picture without editing marks). */
-    var fullPreview by mutableStateOf(false)
+    var fullPreview: Boolean
+        get() = fullState
+        set(v) {
+            fullState = v
+            // The preview is the export: the live blur is on in it whatever the eye says (the eye comes back on leaving).
+            preview?.enabled = previewOn || v
+            cutBarMs = null
+            if (!playing) refresher()
+        }
+    private var fullState by mutableStateOf(false)
     var trackingProgress by mutableStateOf<Float?>(null)
         private set
     var notice by mutableStateOf<String?>(null)
@@ -263,7 +272,7 @@ class EditorController(
     var preview: PreviewSource? = null
         set(value) {
             field = value
-            value?.enabled = previewOn
+            value?.enabled = previewOn || fullPreview
             rebuildPreview()
         }
 
@@ -278,6 +287,8 @@ class EditorController(
         if (selectedId != null && model.track(selectedId!!) == null) selectedId = null
         if (selectedCueId != null && model.cue(selectedCueId!!) == null) selectedCueId = null
         if (selectedSfxId != null && model.sfxClip(selectedSfxId!!) == null) selectedSfxId = null
+        // The cut's bar goes when its cut does (an undo, a redo, a restore).
+        if (cutBarMs != null && !model.removed.containsKey(cutBarMs!!)) cutBarMs = null
         schedulePreview()
     }
 
@@ -316,7 +327,7 @@ class EditorController(
 
     fun togglePreview() {
         previewOn = !previewOn
-        preview?.enabled = previewOn
+        preview?.enabled = previewOn || fullPreview
         if (!playing) refresher()
     }
 
@@ -463,11 +474,12 @@ class EditorController(
 
     fun select(id: Int?) {
         selectedId = id
-        if (id != null) selectedCueId = null
+        if (id != null) { selectedCueId = null; cutBarMs = null }
     }
 
     /** Select a blur and, if the playhead isn't on it, jump to its first frame. */
     fun focus(id: Int) {
+        cutBarMs = null
         selectedId = id
         selectedCueId = null
         selectedSfxId = null
@@ -600,6 +612,7 @@ class EditorController(
     fun selectCue(id: Int?) {
         selectedCueId = id
         if (id != null) {
+            cutBarMs = null
             selectedId = null
             selectedSfxId = null
         }
@@ -998,6 +1011,25 @@ class EditorController(
      */
     var cutBarMs by mutableStateOf<Long?>(null)
 
+    /** A seek of the full-screen preview: a frame inside a cut goes to the first kept frame after it (the export has no such frame). */
+    fun seekKept(f: Int) {
+        val c = f.coerceIn(0, frameCount - 1)
+        if (!frameCut(c)) { seek(c); return }
+        val to = keptFrameAfter(CutSkip.skipEndMs(model.removed, msAtRelUs(timeOf(c))))
+        seek(if (to >= frameCount) lastKeptFrame() else to)
+    }
+
+    /** Where frame [f] is in the exported video (µs): its time less the cuts before it. */
+    fun exportedUs(f: Int): Long {
+        val ms = msAtRelUs(timeOf(f))
+        var cut = 0L
+        for ((a, b) in model.removed) if (ms > a) cut += (minOf(ms, b) - a)
+        return (timeOf(f) - cut * 1000).coerceAtLeast(0L)
+    }
+
+    /** The exported video's length (µs). */
+    fun exportedTotalUs(): Long = (timeOf(frameCount - 1) - cutTotalMs * 1000).coerceAtLeast(0L)
+
     /** Whether the bar's cut is still there (an undo or a restore elsewhere can remove it). */
     val cutBarOpen get() = cutBarMs?.let { model.removed.containsKey(it) } == true
 
@@ -1350,6 +1382,7 @@ class EditorController(
     fun selectSfx(id: Int?) {
         selectedSfxId = id
         if (id != null) {
+            cutBarMs = null
             selectedId = null
             selectedCueId = null
         }
@@ -1771,6 +1804,7 @@ class EditorController(
             Box(x, y + 0.06f * h, w, h)
         }
         val id = model.add(frame, box.cx, box.cy, box.w, box.h)
+        cutBarMs = null
         selectedId = id
         sync()
         track(id, 0, fresh = true)

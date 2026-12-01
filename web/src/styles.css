@@ -1310,7 +1310,8 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 
 /* The full-screen preview: the video's own screen, fixed over the page (the Fullscreen API puts it in the top layer; this is the same picture where there is none). No outlines, no safe zone, no handles. */
 .editor .player > .screen.fs, .screen:fullscreen { position: fixed; inset: 0; width: 100vw; height: 100dvh; max-height: none; min-height: 0; margin: 0; border-radius: 0; background: #000; z-index: 3000; touch-action: none; container-type: size; --screen-h: 100cqh !important; }
-.screen.fs > :not(.view):not(video):not(.fs-chrome) { display: none !important; }
+.screen.fs > :not(.view):not(video):not(.fs-chrome):not(.toast) { display: none !important; }
+.screen.fs > .toast { z-index: 6; }
 .screen.fs .view .rings { display: none; }
 .fs-chrome { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; justify-content: space-between; transition: opacity 0.2s; background: linear-gradient(rgb(0 0 0 / 0.55), transparent 22%, transparent 70%, rgb(0 0 0 / 0.65)); color: #fff; padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); }
 .fs-chrome.idle { opacity: 0; }

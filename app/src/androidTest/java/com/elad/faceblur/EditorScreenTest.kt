@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import androidx.compose.runtime.getValue
@@ -327,7 +328,6 @@ class EditorScreenTest {
     }
 
 
-    /** Probes the first sample clip (a copy in the cache). */
     /**
      * Owner's test of 2.1.0-beta.46: passing over a cut offered "bring it back" and the video changed size. Now nothing shows while scrubbing (the video's
      * rect never changes), the cut's bar opens only from [EditorController.showCutBar] (what a tap on the cut does), brings it back, undoably; and the
@@ -363,6 +363,28 @@ class EditorScreenTest {
             val now = rule.onNodeWithTag(Tags.VIDEO_FRAME).getBoundsInRoot()
             if (now != before) fail("the video's rect changed while scrubbing ($before -> $now)")
         }
+        // A real tap on the timeline with the playhead in the cut (the strip, at the centre: the playhead) opens the cut's bar.
+        rule.runOnIdle { ctrl.seek(n * 3 / 8) }
+        rule.waitForIdle()
+        rule.onNodeWithTag("sheet.timeline").performTouchInput { click(Offset(width / 2f, 30.dp.toPx())) }
+        rule.waitForIdle()
+        if (!ctrl.cutBarOpen) fail("a tap on the cut in the timeline did not open its bar")
+        // Selecting a blur on the video replaces the cut's bar with the blur's own.
+        val blurId = ctrl.model.tracks.firstOrNull()?.id
+        if (blurId != null) {
+            rule.runOnIdle { ctrl.select(blurId) }
+            rule.waitForIdle()
+            if (ctrl.cutBarOpen) fail("the cut's bar stayed after a blur was selected")
+            rule.onNodeWithTag(Tags.DESELECT).assertIsDisplayed()
+            rule.runOnIdle { ctrl.deselect() }
+        }
+        // A cut that goes (an undo, a redo) takes its bar with it.
+        val start0 = ctrl.model.removed.firstKey()
+        rule.runOnIdle { ctrl.showCutBar(start0); ctrl.clearCuts() }
+        rule.waitForIdle()
+        if (ctrl.cutBarMs != null) fail("the cut's bar stayed after its cut was gone")
+        rule.runOnIdle { ctrl.undo() }
+        rule.waitForIdle()
         // A tap on the cut: its bar (the check mark closes it), bring it back, undo.
         val start = ctrl.model.removed.firstKey()
         rule.runOnIdle { ctrl.showCutBar(start) }
@@ -378,7 +400,12 @@ class EditorScreenTest {
         rule.runOnIdle { ctrl.undo() }
         rule.waitForIdle()
         if (ctrl.model.removed.isEmpty()) fail("undo did not bring the cut back")
-        // The full-screen preview.
+        // The full-screen preview: the same player plays on across it, and the blur is on in it whatever the eye says.
+        rule.runOnIdle { ctrl.seek(0) }
+        rule.waitForIdle()
+        val player0 = ctrl.preview
+        val epoch0 = ctrl.playerEpoch
+        rule.runOnIdle { ctrl.previewOn = false; ctrl.preview?.enabled = false }
         val frame = rule.runOnIdle { ctrl.frame }
         rule.onNodeWithTag(Tags.FULL_OPEN).performClick()
         rule.waitForIdle()
@@ -388,17 +415,32 @@ class EditorScreenTest {
         rule.onNodeWithTag(Tags.FULL_PLAY).assertIsDisplayed()
         rule.onNodeWithTag(Tags.FULL_SEEK).assertIsDisplayed()
         rule.onNodeWithTag(Tags.FULL_OPEN).assertDoesNotExist()
-        if (rule.runOnIdle { ctrl.frame } != frame) fail("the preview did not open at the same time")
+        if (ctrl.preview?.enabled != true) fail("the blur is off in the full-screen preview (the eye is off)")
+        // Playing inside the preview moves the editor's own clock (the same player). (While playing the UI is never idle: talk to it directly.)
+        inst.runOnMainSync { ctrl.playToggler() }
+        Thread.sleep(1000)
+        var fB = 0
+        inst.runOnMainSync { fB = ctrl.frame; ctrl.playToggler() }
+        if (fB <= frame) fail("the video did not play in the preview ($frame -> $fB)")
+        Thread.sleep(300)
         rule.onNodeWithTag(Tags.FULL_EXIT).performClick()
         rule.waitForIdle()
         Thread.sleep(500)
         if (ctrl.fullPreview) fail("the exit button did not close the preview")
+        if (ctrl.preview?.enabled != false) fail("the eye's own setting (off) did not come back on leaving the preview")
+        if (ctrl.preview !== player0 || ctrl.playerEpoch != epoch0) fail("the player was made again by the preview")
+        var fC = 0
+        inst.runOnMainSync { fC = ctrl.frame; ctrl.playToggler() }
+        Thread.sleep(800)
+        var fD = 0
+        inst.runOnMainSync { fD = ctrl.frame; ctrl.pauser() }
+        if (fD <= fC) fail("the video did not play on after the preview closed ($fC -> $fD)")
         rule.onNodeWithTag(Tags.FULL_SCREEN).assertDoesNotExist()
         rule.onNodeWithTag(Tags.VIDEO_FRAME).assertIsDisplayed()
-        if (rule.runOnIdle { ctrl.frame } != frame) fail("the editor did not come back at the same time")
         scope.cancel()
     }
 
+    /** Probes the first sample clip (a copy in the cache). */
     private fun probeSample(): VideoInfo {
         val inst = InstrumentationRegistry.getInstrumentation()
         val ctx = inst.targetContext

@@ -113,6 +113,7 @@ object Tags {
     const val FULL_PLAY = "full.play"
     const val FULL_SEEK = "full.seek"
     const val FULL_TIME = "full.time"
+    const val FULL_NOTICE = "full.notice"
 
     /** A group of tools in the editor's bar. */
     fun group(name: String) = "group." + name.lowercase()

@@ -188,12 +188,12 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const [full, setFull] = useState(false)
   const [chromeOn, setChromeOn] = useState(true)
   const screenBox = useRef<HTMLDivElement>(null)
-  const exitNative = () => { try { if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}) } catch {} }
+  const exitNative = () => { try { const d = document as any; if (d.fullscreenElement) void d.exitFullscreen().catch(() => {}); else if (d.webkitFullscreenElement) d.webkitExitFullscreen?.() } catch {} }
   const openFull = () => {
     setChromeOn(true)
     setFull(true)
     // The Fullscreen API where there is one; the CSS fixed layout (.screen.fs) is the same picture where there is not.
-    try { void screenBox.current?.requestFullscreen?.()?.catch?.(() => {}) } catch {}
+    try { const el = screenBox.current as any; const r = el?.requestFullscreen ? el.requestFullscreen() : el?.webkitRequestFullscreen?.(); r?.catch?.(() => {}) } catch {}
   }
   const closeFull = () => { setFull(false); exitNative() }
   // The controls hide 2.5 s after the last touch while playing (paused, they stay).
@@ -201,9 +201,13 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const poke = () => { setChromeOn(true); clearTimeout(idleTimer.current); idleTimer.current = window.setTimeout(() => setChromeOn(false), 2500) }
   useEffect(() => {
     if (!full) return
-    const onFs = () => { if (!document.fullscreenElement) setFull(false) }
+    const onFs = () => { const d = document as any; if (!d.fullscreenElement && !d.webkitFullscreenElement) setFull(false) }
+    // Esc leaves the CSS fallback too, whatever has the focus (the seek bar) and whatever the editor is doing.
+    const onEsc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); closeFull() } }
     document.addEventListener('fullscreenchange', onFs)
-    return () => document.removeEventListener('fullscreenchange', onFs)
+    document.addEventListener('webkitfullscreenchange', onFs)
+    window.addEventListener('keydown', onEsc, true)
+    return () => { document.removeEventListener('fullscreenchange', onFs); document.removeEventListener('webkitfullscreenchange', onFs); window.removeEventListener('keydown', onEsc, true) }
   }, [full])
   useEffect(() => () => URL.revokeObjectURL(url), [url])
   const video = useRef<HTMLVideoElement>(null)

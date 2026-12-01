@@ -70,6 +70,24 @@ async function run(b, name, view, sheet) {
   if (!(await p.$('.cut-bar .cut-bar-close'))) fail(`${name}: no close button on the cut bar`)
   await p.waitForTimeout(500)
   await p.screenshot({ path: `${out}/${name}-2-cut-bar.png` })
+  // A blur's clip that lies under the cut wins a tap there (the cut's bar opens on the filmstrip, empty lanes and the cut's edge).
+  await p.click('.cut-bar-close'); await p.waitForTimeout(200)
+  const over = await p.evaluate(() => {
+    const c = document.querySelector('.tl-cut').getBoundingClientRect()
+    for (const f of document.querySelectorAll('.tl-face')) {
+      const b = f.getBoundingClientRect()
+      const l = Math.max(b.left, c.left + 14), r = Math.min(b.right, c.right - 14)
+      if (r - l > 6 && b.height > 4) return [(l + r) / 2, (b.top + b.bottom) / 2]
+    }
+    return null
+  })
+  if (over) {
+    await p.mouse.click(over[0], over[1]); await p.waitForTimeout(300)
+    if (await p.$('.cut-bar')) fail(`${name}: a tap on a blur's clip under the cut opened the cut's bar`)
+    if (!(await p.$('.blur-bar, .ctx-bar'))) fail(`${name}: a tap on a blur's clip under the cut selected nothing`)
+    await p.keyboard.press('Escape'); await p.waitForTimeout(300)
+  }
+  await p.click('.tl-cut'); await p.waitForSelector('.cut-bar')
   // Tapping elsewhere dismisses it (the video, then the timeline's ruler).
   await p.mouse.click(view.width / 2, 40 + (await rect(p, '.player > .screen')).t)
   await p.waitForTimeout(300)

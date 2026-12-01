@@ -1004,6 +1004,7 @@ private class PlayerSync(
 private fun Overlay(ctrl: EditorController, subs: SubLang, style: SubtitleStyle, aspect: ExportAspect, watermark: Watermark, modifier: Modifier, pill: Boolean = false, full: Boolean = false) {
     val context = LocalContext.current
     val renderer = SubtitleRenderer.get(context)
+    val previewUnsupported = t("תצוגת הטשטוש לא נתמכת כאן")
     // The watermark as it will be burned in, drawn once per size.
     val wmCache = remember { arrayOfNulls<Any>(2) }
     val label = remember {
@@ -1024,12 +1025,13 @@ private fun Overlay(ctrl: EditorController, subs: SubLang, style: SubtitleStyle,
         // Subtitles as they'll be burned in (faded when they won't be; a sample while styling).
         val nowMs = ctrl.nowMs
         val cue = ctrl.model.cueAt(nowMs)
+        // (The full-screen preview is the export: subtitles that will not be exported are not shown, nor the style panel's sample.)
         val faded = subs == SubLang.NONE
         val lang = if (faded) SubLang.BOTH else subs
         val hide = if (cue != null && ctrl.audio.maskWords) ctrl.model.bleepedWords(cue) else emptySet()
         // A translation that may carry a bleeped word stays hidden (as in the export).
         val trShown = cue == null || ctrl.model.translationShown(cue, ctrl.audio.maskWords)
-        val blocks = cue?.blocks(lang, hide, trShown) ?: if (ctrl.stylePanel) {
+        val blocks = if (full && faded) emptyList() else cue?.blocks(lang, hide, trShown) ?: if (ctrl.stylePanel && !full) {
             when (lang) {
                 SubLang.ORIGINAL -> SampleBlocks.take(1)
                 SubLang.TRANSLATED -> SampleBlocks.drop(1)
@@ -1051,7 +1053,7 @@ private fun Overlay(ctrl: EditorController, subs: SubLang, style: SubtitleStyle,
             drawRect(dim, Offset(fl + fw, 0f), Size(size.width - fl - fw, size.height))
             drawRect(dim, Offset(fl, 0f), Size(fw, ft))
             drawRect(dim, Offset(fl, ft + fh), Size(fw, size.height - ft - fh))
-            drawRect(Color.White.copy(alpha = 0.8f), Offset(fl, ft), Size(fw, fh), style = Stroke(1.5.dp.toPx()))
+            if (!full) drawRect(Color.White.copy(alpha = 0.8f), Offset(fl, ft), Size(fw, fh), style = Stroke(1.5.dp.toPx()))
         }
         if (watermark.enabled(context) && fw >= 2f && fh >= 2f) {
             val key = listOf(watermark, fw.toInt(), fh.toInt())
@@ -1087,7 +1089,18 @@ private fun Overlay(ctrl: EditorController, subs: SubLang, style: SubtitleStyle,
             drawSafeZone(ctrl.safePlatform, safeZone(), Offset(fl, ft), Size(fw, fh), reserved = if (pill) ((SafeChooserTop + SafeChooserHeight).toPx() - ft).coerceAtLeast(0f) else 0f, mirrored = ctrl.safeMirrored)
         }
         // The full-screen preview is the exported picture: no outlines, numbers or selection.
-        if (full || (live && ctrl.playing)) return@VideoRectCanvas
+        if (full) {
+            // Where the live blur cannot be shown on this device, the blurs are solid shapes (the export blurs them), and it says so.
+            if (!ctrl.previewAvailable) {
+                for (sh in ctrl.model.shapesAt(ctrl.shownFrame, ctrl.padding)) {
+                    drawOval(Color(0xFF3A3A3A), Offset((sh.cx - sh.rx) * size.width, (sh.cy - sh.ry) * size.height), Size(2 * sh.rx * size.width, 2 * sh.ry * size.height))
+                }
+                label.textSize = 12.dp.toPx()
+                drawContext.canvas.nativeCanvas.drawText(previewUnsupported, 8.dp.toPx(), 56.dp.toPx(), label)
+            }
+            return@VideoRectCanvas
+        }
+        if (live && ctrl.playing) return@VideoRectCanvas
         val shapes = ctrl.model.shapesAt(ctrl.shownFrame, ctrl.padding)
         drawBlurShapes(shapes, ctrl.selectedId, live, label)
     }
@@ -1294,6 +1307,17 @@ private class TimelineGeo(
     val cutTop: Float = 0f,
 ) {
     val cx = width / 2
+
+    /** The start (ms) of a cut stretch whose edge (a handle's width) is under [p]: the cut's bar opens there even over a clip. */
+    fun cutEdgeAt(p: Offset): Long? {
+        if (p.y < cutTop) return null
+        for ((a, b) in ctrl.model.removed) {
+            val x0 = x(ctrl.cueRelUs(a))
+            val x1 = max(x(ctrl.cueRelUs(b)), x0 + grab)
+            if (abs(p.x - x0) <= handleW / 2 || abs(p.x - x1) <= handleW / 2) return a
+        }
+        return null
+    }
 
     /** The start (ms) of the cut stretch under [p] (the shade over every lane, at least a finger's width), if any. */
     fun cutAt(p: Offset): Long? {
@@ -1808,14 +1832,16 @@ private suspend fun PointerInputScope.timelineGestures(
             if (mode != 0) ev.changes.forEach { if (it.positionChanged()) it.consume() }
         }
         when (mode) {
-            0 -> if (g0.cutAt(down.position) != null) {
-                // A tap on a cut stretch (the shade is over every lane): its bar offers to bring it back.
-                ctrl.showCutBar(g0.cutAt(down.position)!!)
-            } else if (onTap != null) onTap() else {
+            0 -> {
+                // What is under the finger wins: a sound, a subtitle or a blur's clip, also inside a cut. The cut's bar opens on the filmstrip, an
+                // empty lane, or at a cut's edge.
                 val sfxHit = g0.sfxAt(down.position)
                 val cue = if (sfxHit == null) g0.cueAt(down.position) else null
                 val hit = if (cue == null && sfxHit == null) g0.clipAt(down.position) else null
+                val cutKey = if (sfxHit == null && cue == null && hit == null) g0.cutAt(down.position) else g0.cutEdgeAt(down.position)
                 when {
+                    cutKey != null -> ctrl.showCutBar(cutKey)
+                    onTap != null -> onTap()
                     sfxHit != null -> ctrl.selectSfx(sfxHit.id)
                     cue != null -> ctrl.focusCue(cue.id)
                     hit != null -> ctrl.focus(hit.id)
