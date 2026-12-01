@@ -114,7 +114,7 @@ internal fun FacesList(ctrl: EditorController) {
                 val many = p.tracks.size
                 FaceTile(
                     picture = pictures[tr.id],
-                    label = if (many > 1) t("אדם %d").format(k + 1) + " ×" + many
+                    label = if (many > 1) t("אדם %d").format(k + 1) + " \u2066×" + many + "\u2069"
                     else if (tr.manual) t("טשטוש %d").format(tr.id) else t("פנים %d").format(k + 1),
                     off = p.allOff,
                     manual = many == 1 && tr.manual,
@@ -185,7 +185,7 @@ private fun FaceTile(picture: Bitmap?, label: String, off: Boolean, manual: Bool
             Image(picture.asImageBitmap(), null, Modifier.fillMaxSize().alpha(if (off) 0.4f else 1f), contentScale = ContentScale.Crop)
         }
         Text(
-            if (off) t("גלוי") else if (partly) t("חלקי") else if (many > 1) "×$many" else if (manual) t("ידני") else t("מטושטש"),
+            if (off) t("גלוי") else if (partly) t("חלקי") else if (many > 1) "\u2066×$many\u2069" else if (manual) t("ידני") else t("מטושטש"),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier
