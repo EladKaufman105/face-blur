@@ -113,6 +113,7 @@ object SubtitleEngine {
                 code
             }
             if (r == 1 || !isActive) throw kotlinx.coroutines.CancellationException()
+            if (r == -3) throw AudioDecoder.TooLongException()
             if (r != 0) error("transcription failed ($r)")
             if (audioSec > 3f) onSpeed((SystemClock.elapsedRealtime() - t0) / 1000f / audioSec)
             detected = WhisperNative.language(h).ifEmpty { lang }

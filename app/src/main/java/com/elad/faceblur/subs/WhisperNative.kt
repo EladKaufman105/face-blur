@@ -15,7 +15,7 @@ object WhisperNative {
     external fun free(handle: Long)
     external fun cancel(handle: Long)
 
-    /** @return 0 ok, 1 cancelled, < 0 error. */
+    /** @return 0 ok, 1 cancelled, -3 out of memory, < 0 error. */
     external fun transcribe(
         handle: Long,
         pcm: FloatArray,
