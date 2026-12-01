@@ -151,6 +151,19 @@ async function exported(b, name, view, burnOff) {
   if (Math.abs(tb - 10.0) > 0.1) fail(`${name}: the editor's time is ${tb} after the preview (it was 10.0 in the cut)`)
   await p.evaluate(() => document.querySelector('.fs-open').scrollIntoView())
   await p.click('.fs-open'); await p.waitForSelector('.screen.fs .fs-chrome'); await p.waitForTimeout(700)
+  // Leaving by the browser's own way out of the native full screen (its Esc or Back) gives the time back too, once.
+  if (await p.evaluate(() => !!document.fullscreenElement)) {
+    await p.click('.fs-exit'); await p.waitForFunction(() => !document.querySelector('.screen.fs'), null, { timeout: 3000 }); await p.waitForTimeout(300)
+    await p.evaluate(() => document.querySelector('.fs-open').scrollIntoView())
+    await p.click('.fs-open'); await p.waitForSelector('.screen.fs .fs-chrome'); await p.waitForTimeout(700)
+    if (await p.evaluate(() => !!document.fullscreenElement)) {
+      await p.evaluate(() => document.exitFullscreen()); await p.waitForFunction(() => !document.querySelector('.screen.fs'), null, { timeout: 3000 }); await p.waitForTimeout(400)
+      const tn = await p.evaluate(() => document.querySelector('video').currentTime)
+      if (Math.abs(tn - 10.0) > 0.1) fail(`${name}: the editor's time is ${tn} after the browser left the full screen (it was 10.0 in the cut)`)
+      await p.evaluate(() => document.querySelector('.fs-open').scrollIntoView())
+      await p.click('.fs-open'); await p.waitForSelector('.screen.fs .fs-chrome'); await p.waitForTimeout(700)
+    }
+  }
   // The label is exported time: its total is the video less the cut.
   const label = await p.textContent('.fs-time')
   const secs = (m) => { const [a, b2] = m.trim().split(':').map(Number); return a * 60 + b2 }
@@ -166,6 +179,18 @@ async function exported(b, name, view, burnOff) {
   await p.waitForTimeout(500)
   const t2 = await p.evaluate(() => document.querySelector('video').currentTime)
   if (t2 < dur - 1.5 || t2 > dur + 0.01) fail(`${name}: the seek bar's end went to ${t2} (the video is ${dur} s)`)
+  // A cut to the end of the video (its end is the last frame's time, which stays: the exact tail rule, a cut to the very end, is in cutsnap.cjs):
+  // the bar's end is a kept time, never inside the cut.
+  await seek(p, dur - 1.0)
+  await p.evaluate(() => document.querySelector('.fs-exit').click()); await p.waitForFunction(() => !document.querySelector('.screen.fs'), null, { timeout: 3000 })
+  await p.click('.tabs button[data-g=edit]'); await p.waitForTimeout(600)
+  await p.click('.cut-start'); await seek(p, dur); await p.click('.cut-end'); await p.waitForTimeout(400)
+  await p.evaluate(() => document.querySelector('.fs-open').scrollIntoView())
+  await p.click('.fs-open'); await p.waitForSelector('.screen.fs .fs-chrome'); await p.waitForTimeout(600)
+  await p.evaluate(() => { const r = document.querySelector('.fs-seek'); r.value = r.max; r.dispatchEvent(new Event('input', { bubbles: true })) })
+  await p.waitForTimeout(500)
+  const t4 = await p.evaluate(() => document.querySelector('video').currentTime)
+  if (t4 > dur - 1.0 + 0.01 && t4 < dur - 0.06) fail(`${name}: with a cut to the end the bar's end went to ${t4}, inside the cut (it starts at ${dur - 1.0})`)
   // The subtitle (9.0 to 11.4 s) is drawn in the preview only when it is burned in.
   await p.evaluate(() => { const v = document.querySelector('video'); v.currentTime = 9.2 }); await p.waitForTimeout(800)
   const ink = await p.evaluate(() => [...document.querySelectorAll('.screen.fs .view canvas')].reduce((n, c) => { try { const g = c.getContext('2d'); if (!g) return n; const d = g.getImageData(0, 0, c.width, c.height).data; let k = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) k++; return n + k } catch { return n } }, 0))

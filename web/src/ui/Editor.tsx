@@ -204,19 +204,21 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     // The Fullscreen API where there is one; the CSS fixed layout (.screen.fs) is the same picture where there is not.
     try { const el = screenBox.current as any; const r = el?.requestFullscreen ? el.requestFullscreen() : el?.webkitRequestFullscreen?.(); r?.catch?.(() => {}) } catch {}
   }
-  const closeFull = () => {
+  // Leaving (by the button, Esc, or the browser's own exit from the native full screen): the editor's time comes back if the preview only
+  // snapped out of a cut and nothing moved it. The snap is taken once, so a second way out finds nothing to restore.
+  const leaveFull = () => {
     const v = video.current, sn = fullSnap.current
     fullSnap.current = null
     if (v && sn && v.paused && Math.abs(v.currentTime - sn.to) < 0.02) v.currentTime = sn.from
     setFull(false)
-    exitNative()
   }
+  const closeFull = () => { leaveFull(); exitNative() }
   // The controls hide 2.5 s after the last touch while playing (paused, they stay).
   const idleTimer = useRef(0)
   const poke = () => { setChromeOn(true); clearTimeout(idleTimer.current); idleTimer.current = window.setTimeout(() => setChromeOn(false), 2500) }
   useEffect(() => {
     if (!full) return
-    const onFs = () => { const d = document as any; if (!d.fullscreenElement && !d.webkitFullscreenElement) setFull(false) }
+    const onFs = () => { const d = document as any; if (!d.fullscreenElement && !d.webkitFullscreenElement) leaveFull() }
     // Esc leaves the CSS fallback too, whatever has the focus (the seek bar) and whatever the editor is doing.
     const onEsc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); closeFull() } }
     document.addEventListener('fullscreenchange', onFs)

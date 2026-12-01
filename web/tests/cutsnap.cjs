@@ -27,4 +27,10 @@ for (let t = 0; t < 10; t += 0.05) {
 ok(near(cm.src(2, 10, step), 3), 'the exported time at a cut goes to the kept time after it')
 ok(near(cm.src(0, 10, step), 0), 'zero is zero')
 ok(near(new CutMap([]).src(4.2, 10, step), 4.2), 'no cuts: identity')
+// A cut to the end: the end of the exported timeline (and anything past it) is the last kept time, never inside the cut.
+ok(near(tail.src(tail.out(10), 10, step), 8 - step), 'the exported end with a tail cut is the last kept time')
+ok(near(tail.src(8, 10, step), 8 - step), 'the exported time at the tail cut is the last kept time')
+ok(near(tail.src(5, 10, step), 5), 'before a tail cut: the same time')
+const two = new CutMap([[2, 3], [8, 10]])
+ok(near(two.src(two.out(10), 10, step), 8 - step) && !two.isCut(two.src(7, 10, step)), 'a middle cut and a tail cut')
 console.log('cutsnap ok')

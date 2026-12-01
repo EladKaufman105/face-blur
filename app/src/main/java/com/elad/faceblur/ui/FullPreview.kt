@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.WindowInsets
@@ -41,6 +42,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -108,12 +110,12 @@ internal fun FullPreview(ctrl: EditorController, video: @Composable (Modifier) -
             ) { Text(msg.lineSequence().first(), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) }
         }
         // Where the live blur failed on this device the blurs are solid shapes: said once, top right (the notice of the failure says it too, then this waits).
-        if (ctrl.effectsLevel >= 2 && ctrl.model.tracks.isNotEmpty() && ctrl.notice?.contains(unsupported) != true) {
+        if (ctrl.effectsLevel >= 2 && ctrl.model.tracks.isNotEmpty() && !(ctrl.notice != null && ctrl.noticeIsEffectFailure)) {
             Text(
                 unsupported,
                 color = Color.White,
                 style = MaterialTheme.typography.labelMedium,
-                modifier = Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 20.dp, end = 16.dp, start = 64.dp).testTag(Tags.FULL_UNSUPPORTED),
+                modifier = Modifier.align(AbsoluteAlignment.TopRight).windowInsetsPadding(WindowInsets.safeDrawing).absolutePadding(left = 64.dp, right = 16.dp, top = 20.dp).testTag(Tags.FULL_UNSUPPORTED),
             )
         }
         FullPreviewControls(

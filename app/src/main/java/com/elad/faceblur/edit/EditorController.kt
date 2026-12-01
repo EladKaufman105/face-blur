@@ -147,7 +147,22 @@ class EditorController(
     private var fullSnapTo = -1
     var trackingProgress by mutableStateOf<Float?>(null)
         private set
-    var notice by mutableStateOf<String?>(null)
+    private var noticeState by mutableStateOf<String?>(null)
+    /** The notice is the one posted when the live blur's effect failed for good (level 2): the full-screen preview says the same itself, so it does not repeat it. */
+    var noticeIsEffectFailure by mutableStateOf(false)
+        private set
+    var notice: String?
+        get() = noticeState
+        set(v) {
+            noticeState = v
+            noticeIsEffectFailure = false
+        }
+
+    /** Posts the notice of an effect that failed for good. */
+    fun postEffectFailure(msg: String) {
+        notice = msg
+        noticeIsEffectFailure = true
+    }
     /** Frame shown while dragging a clip's edge (the playhead itself stays put). */
     var peekFrame by mutableStateOf<Int?>(null)
         private set

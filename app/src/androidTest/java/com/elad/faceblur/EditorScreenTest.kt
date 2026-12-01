@@ -461,7 +461,12 @@ class EditorScreenTest {
         rule.onNodeWithTag(Tags.FULL_OPEN).performClick()
         rule.waitForIdle()
         Thread.sleep(500)
-        if (ctrl.model.tracks.isNotEmpty()) rule.onNodeWithTag(Tags.FULL_UNSUPPORTED).assertIsDisplayed()
+        if (ctrl.model.tracks.isEmpty()) fail("the sample has no faces, so the fallback's note cannot be checked")
+        rule.onNodeWithTag(Tags.FULL_UNSUPPORTED).assertIsDisplayed()
+        // The note does not sit over the exit button.
+        val note = rule.onNodeWithTag(Tags.FULL_UNSUPPORTED).getBoundsInRoot()
+        val exit = rule.onNodeWithTag(Tags.FULL_EXIT).getBoundsInRoot()
+        if (note.left < exit.right && note.right > exit.left && note.top < exit.bottom && note.bottom > exit.top) fail("the unsupported note overlaps the exit button ($note vs $exit)")
         rule.onNodeWithTag(Tags.FULL_EXIT).performClick()
         rule.waitForIdle()
         scope.cancel()

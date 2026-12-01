@@ -993,7 +993,7 @@ private class PlayerSync(
             1 -> {
                 ctrl.effectsLevel = 2
                 ctrl.previewAvailable = false
-                ctrl.notice = t("תצוגת הטשטוש לא נתמכת כאן. מוצגות מסגרות בלבד.") + "\n" + detail
+                ctrl.postEffectFailure(t("תצוגת הטשטוש לא נתמכת כאן. הטשטוש מסומן במסגרות, ובמסך מלא בצורות מלאות.") + "\n" + detail)
             }
             else -> ctrl.notice = t("לא הצלחתי להציג את הסרטון") + "\n" + detail
         }
