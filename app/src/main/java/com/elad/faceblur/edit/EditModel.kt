@@ -227,6 +227,8 @@ class EditState(
     val removed: List<LongArray> = emptyList(),
     /** The recording's words (see [EditModel.words]); null: a project saved before they were kept (they are made from its subtitles). */
     val words: List<SpokenWord>? = null,
+    /** Pairs of blurs (ids) the person separated by hand: a later grouping never joins them again. */
+    val apart: List<IntArray> = emptyList(),
 )
 
 /** Which subtitle text to show / burn in: as spoken, its translation, both, or none. */
@@ -277,7 +279,7 @@ class EditModel(
     private var nextSfxId = 1
     /** Stretches cut out of the video: start ms -> end ms (see [CutMap]). */
     val removed = TreeMap<Long, Long>()
-    private class Snap(val tracks: List<EditTrack>, val cues: List<Cue>, val bleeps: Map<Long, Long>, val sfx: List<SfxClip>, val removed: Map<Long, Long>, var detection: RerunMerge.Detection?, val words: List<SpokenWord>)
+    private class Snap(val tracks: List<EditTrack>, val cues: List<Cue>, val bleeps: Map<Long, Long>, val sfx: List<SfxClip>, val removed: Map<Long, Long>, var detection: RerunMerge.Detection?, val words: List<SpokenWord>, val apart: Set<Long> = emptySet())
     private val undo = ArrayDeque<Snap>()
     /** Undone changes, to redo (cleared by any new change). */
     private val redo = ArrayDeque<Snap>()
@@ -480,7 +482,7 @@ class EditModel(
      */
     var detection: RerunMerge.Detection? = null
 
-    private fun current() = Snap(tracks.map { it.copy() }, cues.map { it.copy() }, TreeMap(bleeps), sfx.map { it.copy() }, TreeMap(removed), detection, words.toList())
+    private fun current() = Snap(tracks.map { it.copy() }, cues.map { it.copy() }, TreeMap(bleeps), sfx.map { it.copy() }, TreeMap(removed), detection, words.toList(), apart.toSet())
 
     private fun snapshot() {
         undo.addLast(current())
@@ -493,6 +495,7 @@ class EditModel(
         tracks.map { it.copy() }, cues.map { it.copy() },
         bleeps.map { (a, b) -> longArrayOf(a, b) }, nextId, nextCueId, sfx.map { it.copy() },
         removed.map { (a, b) -> longArrayOf(a, b) }, words.toList(),
+        apart.map { intArrayOf((it shr 32).toInt(), it.toInt()) },
     )
 
     /** Puts back a saved state (no undo history). */
@@ -518,11 +521,17 @@ class EditModel(
         nextSfxId = (sfx.maxOfOrNull { it.id } ?: 0) + 1
         removed.clear()
         for (r in st.removed) if (r.size == 2 && r[1] > r[0]) removed[r[0]] = r[1]
+        apart.clear()
+        for (p in st.apart) if (p.size == 2) apart += pair(p[0], p[1])
         undo.clear()
         redo.clear()
         changed()
     }
 
+    /**
+     * Called after every edit, so a drag that trims a blur over its person's other stretch splits the person at once (the drag's own
+     * frames are the model's too: nothing is left for a later save to find). Only labels change, never what a blur covers.
+     */
     private fun changed() {
         splitClashingPeople()
         version++
@@ -599,6 +608,8 @@ class EditModel(
         removed.clear()
         removed.putAll(u.removed)
         if (u.detection != null) detection = u.detection
+        apart.clear()
+        apart += u.apart
         changed()
     }
 

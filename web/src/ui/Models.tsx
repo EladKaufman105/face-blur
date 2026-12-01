@@ -5,6 +5,7 @@
 // Delete all. A model a job is using is not deleted. The downloads are lib/modeldl.ts's (the pipeline a subtitles job opens).
 import { useEffect, useLayoutEffect, useState } from 'preact/hooks'
 import { addEnglish, t } from '../i18n'
+import { IDENTITY_BYTES, identityChoice, setIdentityChoice } from '../lib/identity'
 import { deleteAllStoredModels, deleteStoredModel, listStoredModels, modelSize, siteStorage, type StoredModel } from '../lib/modelstore'
 import { busyRepos, device, MODELS, modelName, modelsVersion, offlineModels, packPlan, PACK_MODELS, type ModelKey } from '../lib/speech'
 import {
@@ -301,6 +302,20 @@ function ModelRow(p: {
   )
 }
 
+/**
+ * Grouping the faces of one person (the face model, fetched once, only when this is on): on is the yes to its download, with the size
+ * shown; off is no (nothing is fetched, the detection groups nothing; the faces tab can still ask).
+ */
+function IdentitySwitch() {
+  const [on, setOn] = useState(identityChoice() === 'on')
+  return (
+    <label class="row identity-switch" style="gap:10px;align-items:center">
+      <input type="checkbox" class="identity-switch-box" checked={on} onChange={(e) => { const v = (e.target as HTMLInputElement).checked; setIdentityChoice(v ? 'on' : 'off'); setOn(v) }} />
+      <span class="grow"><strong>{t('איחוד פנים של אותו אדם')}</strong> <bdi dir="ltr" class="small muted">· {modelSize(IDENTITY_BYTES)}</bdi><span class="small muted" style="display:block">{t('מודל להורדה חד-פעמית. ההשוואה נעשית על המכשיר.')}</span></span>
+    </label>
+  )
+}
+
 /** "Keep the app for offline": the switch, its size and state, and the optional models of features kept with it. */
 function KeepApp() {
   const s = shell.value
@@ -478,6 +493,7 @@ function ModelsSheet({ onClose }: { onClose: () => void }) {
                   ? <span class="small muted models-shell-pending">{t('האפליקציה עוד לא נשמרה לשימוש בלי חיבור. אפשר להפעיל את "שמור את האפליקציה לשימוש בלי חיבור".')}</span>
                   : <span class="small muted models-need-more">{t('כדי לעבוד בלי חיבור צריך עוד להוריד את המודלים שמסומנים למעלה. ההורדה ממשיכה כל עוד הדף פתוח.')}</span>}
               <KeepApp />
+              <IdentitySwitch />
             </div>
             <NetworkRuleControl />
             {list === null ? null : GROUPS.map((g) => (

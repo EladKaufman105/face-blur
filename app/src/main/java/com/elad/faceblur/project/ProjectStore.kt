@@ -87,6 +87,7 @@ object ProjectStore {
 
     /** The second trailer section, after the first: the DTW bleep stretch of each word (see [TimedWord.dtwStartMs]). */
     private const val PEOPLE_MAGIC = 0x50504c31
+    private const val APART_MAGIC = 0x41505431
     private const val DTW_MAGIC = 0x44545731
     /** Starts the recording's words and each subtitle's own word places (the section after the DTW stretches). */
     private const val WORDS_MAGIC = 0x57445331
@@ -494,6 +495,10 @@ object ProjectStore {
             o.writeInt(PEOPLE_MAGIC)
             o.writeInt(people.size)
             for (t in people) { o.writeInt(t.id); o.writeInt(t.person) }
+            // Pairs of blurs separated by hand (never joined again by a later grouping), after the people.
+            o.writeInt(APART_MAGIC)
+            o.writeInt(e.apart.size)
+            for (a in e.apart) { o.writeInt(a[0]); o.writeInt(a[1]) }
         }
     }
 
@@ -589,8 +594,13 @@ object ProjectStore {
             repeat(i.readInt()) { val id = i.readInt(); of[id] = i.readInt() }
             for (t in tracks) t.person = of[t.id] ?: EditTrack.NO_PERSON
         }
+        var apart: List<IntArray> = emptyList()
+        if (words != null) runCatching {
+            if (i.readInt() != APART_MAGIC) return@runCatching
+            apart = List(i.readInt()) { intArrayOf(i.readInt(), i.readInt()) }
+        }
         // (A file that ends inside the section has no words: every subtitle takes its own again from its word times.)
         if (words == null) for (c in cues) c.wi = null
-        EditState(tracks, cues, bleeps, nextId, nextCueId, sfx, removed, words)
+        EditState(tracks, cues, bleeps, nextId, nextCueId, sfx, removed, words, apart)
     }
 }

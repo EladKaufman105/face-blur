@@ -1311,3 +1311,7 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .hebrew-offer-use { white-space: nowrap; }
 .hebrew-offer-sum { white-space: nowrap; flex: none; }
 .hebrew-offer-btns { display: flex; align-items: center; gap: var(--space-2); flex: none; flex-wrap: wrap; justify-content: flex-end; max-width: 100%; margin-inline-start: auto; }
+
+/* "Group faces of the same person": its own full-width row, the label and (small, under it) the download size. */
+.group-people { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 100%; margin-top: 8px; min-height: 44px; padding: 8px 14px; white-space: normal; text-align: center; height: auto; }
+.group-people .gp-size { font-size: 12px; opacity: .75; font-weight: 400; }

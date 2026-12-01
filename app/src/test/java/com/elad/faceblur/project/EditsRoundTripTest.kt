@@ -230,4 +230,16 @@ class EditsRoundTripTest {
         ProjectStore.writeEdits(f, EditState(st.tracks, st.cues, st.bleeps, st.nextId, st.nextCueId, emptyList(), st.removed, null))
         assertEquals(listOf(-1, -1, -1), ProjectStore.readEdits(f).tracks.map { it.person })
     }
+
+    @Test
+    fun pairsSeparatedByHandAreSavedAndReadBack() {
+        val f = File(tmp.root, "edits.bin")
+        val st = state(false, false, false)
+        ProjectStore.writeEdits(f, EditState(st.tracks, st.cues, st.bleeps, st.nextId, st.nextCueId, emptyList(), st.removed, emptyList(), listOf(intArrayOf(1, 3), intArrayOf(2, 3))))
+        val back = ProjectStore.readEdits(f)
+        assertEquals(listOf(listOf(1, 3), listOf(2, 3)), back.apart.map { it.toList() })
+        // A project without words has neither people nor pairs.
+        ProjectStore.writeEdits(f, EditState(st.tracks, st.cues, st.bleeps, st.nextId, st.nextCueId, emptyList(), st.removed, null, listOf(intArrayOf(1, 3))))
+        assertTrue(ProjectStore.readEdits(f).apart.isEmpty())
+    }
 }

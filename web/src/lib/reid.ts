@@ -288,3 +288,48 @@ export function unmerge(tracksIn: readonly Track[], person: number): Track[] {
     return { ...t, person: key++ }
   })
 }
+
+/**
+ * Whether a crop of the detection's plan still belongs to [t]: the track covers that frame and its box there is the face the crop was
+ * taken of (overlap of at least a half). A plan is made at detection time; a blur deleted since, a new one that took its id, a split or a
+ * re-follow must never lend or inherit crops.
+ */
+export function keepPick(t: { first: number; boxes: ArrayLike<number> }, frame: number, box: readonly number[]): boolean {
+  const k = frame - t.first
+  if (k < 0 || (k + 1) * 4 > t.boxes.length) return false
+  const b = [t.boxes[k * 4], t.boxes[k * 4 + 1], t.boxes[k * 4 + 2], t.boxes[k * 4 + 3]]
+  const iw = Math.min(b[0] + b[2] / 2, box[0] + box[2] / 2) - Math.max(b[0] - b[2] / 2, box[0] - box[2] / 2)
+  const ih = Math.min(b[1] + b[3] / 2, box[1] + box[3] / 2) - Math.max(b[1] - b[3] / 2, box[1] - box[3] / 2)
+  if (iw <= 0 || ih <= 0) return false
+  const inter = iw * ih
+  return inter / (b[2] * b[3] + box[2] * box[3] - inter) >= 0.5
+}
+
+/**
+ * [groups] (lists of track ids, found among the tracks) applied to [tracks] that may have people already (a first grouping, hand merges,
+ * a re-run's new blurs): only blurs with no person yet are labelled, an existing person is never changed, never joined to another, and
+ * never given a blur that shares a frame with one of its own. A group with one person already adds its free blurs to it; a group with none
+ * (or with several) makes one new person of its free blurs that never share a frame. Only labels change.
+ */
+export function addPeopleTo(tracks: readonly Track[], groups: readonly (readonly number[])[]): Track[] {
+  const label = new Map<number, number>()
+  let fresh = nextPerson(tracks)
+  const live = (id: number) => (label.has(id) ? label.get(id)! : tracks.find((t) => t.id === id)?.person)
+  const members = (key: number) => tracks.filter((t) => live(t.id) === key)
+  const clash = (t: Track, others: readonly Track[]) => others.some((o) => overlaps(t.first, trackLast(t), o.first, trackLast(o)))
+  for (const g of groups) {
+    const ts = g.map((id) => tracks.find((t) => t.id === id)).filter((t): t is Track => !!t && !t.manual)
+    const free = ts.filter((t) => live(t.id) === undefined)
+    if (!free.length) continue
+    const keys = [...new Set(ts.map((t) => live(t.id)).filter((k): k is number => k !== undefined))]
+    let key = keys.length === 1 ? keys[0] : undefined
+    const placed: Track[] = key === undefined ? [] : members(key)
+    for (const t of [...free].sort((a, b) => a.first - b.first || a.id - b.id)) {
+      if (clash(t, placed)) continue
+      if (key === undefined) { if (placed.length === 0) { placed.push(t); continue } key = fresh++; for (const p of placed) label.set(p.id, key) }
+      label.set(t.id, key)
+      placed.push(t)
+    }
+  }
+  return tracks.map((t) => (label.has(t.id) ? { ...t, person: label.get(t.id)! } : t))
+}

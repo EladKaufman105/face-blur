@@ -176,4 +176,24 @@ class PeopleEditTest {
         assertEquals(listOf(1), p.tracks.map { it.id })
         assertEquals(4, m.people().size)
     }
+
+    @Test
+    fun separatedPairsSurviveUndoAndSaving() {
+        val m = model()
+        m.setPeople(listOf(listOf(1, 2, 4)))
+        assertTrue(m.separate(listOf(4)))
+        // Saved and put back into a new model: still never joined.
+        val m2 = model()
+        m2.restore(m.exportState())
+        assertFalse(m2.addPeople(listOf(listOf(1, 4))))
+        // Undoing the separation also forgets that it was done by hand: the pair may be joined again.
+        assertTrue(m.undo())
+        assertEquals(2, m.people().size)
+        assertTrue(m.separate(listOf(4)))
+        assertTrue(m.undo())
+        assertTrue(m.addPeople(listOf(listOf(3, 1))).not())
+        assertTrue(m.unmerge(m.track(1)!!.personKey))
+        assertTrue(m.undo())
+        assertEquals(2, m.people().size)
+    }
 }

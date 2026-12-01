@@ -65,10 +65,10 @@ function nearestIsOff(same: Track[], off: ReadonlySet<number>, a: number, b: num
  * blurs, one per run of frames; a run is turned off only if the nearest matching blur in time is. New blurs get ids above every old id,
  * so an undo that brings back an old one never clashes.
  */
-export function mergeRerun(existing: Track[], off: ReadonlySet<number>, found: Track[], mode: RerunMode): Merged {
+export function mergeRerun(existing: Track[], off: ReadonlySet<number>, found: Track[], mode: RerunMode, firstId = 0): Merged {
   const keep = mode === 'add' ? existing : existing.filter((t) => isEdited(t, off))
   const removed = existing.filter((t) => !keep.includes(t))
-  let id = existing.reduce((m, t) => Math.max(m, t.id), -1) + 1
+  let id = Math.max(existing.reduce((m, t) => Math.max(m, t.id), -1) + 1, firstId)
   const added: Track[] = []
   const from = new Map<number, number>()
   const newOff = new Set<number>()

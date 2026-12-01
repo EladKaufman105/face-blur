@@ -6,7 +6,7 @@ import { frameAt, loadLook, saveLook, trackBox, type Analysis, type BlurMode, ty
 import type { ExportJob } from './Exporting'
 import { AddIcon, BackIcon, ChevronDownIcon, ChevronUpIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, CutIcon, EyeOffIcon, FaceIcon, TuneIcon, VisibleIcon, PictureIcon, MarkIcon, SafeAreaIcon, SettingsIcon, TemplateIcon, PauseIcon, PlayIcon, RedoIcon, SaveIcon, SoundIcon, SubtitlesIcon, UndoIcon } from './icons'
 import { FRAME, Timeline, packFaceRows } from './Timeline'
-import { assignPeople, mergePeople, nextPerson, peopleOf, rekeyPeople, splitOut, unmerge, type Person } from '../lib/reid'
+import { addPeopleTo, mergePeople, nextPerson, peopleOf, rekeyPeople, splitOut, unmerge, type Person } from '../lib/reid'
 import { modelSize } from '../lib/modelstore'
 import { IDENTITY_BYTES, identityChoice, setIdentityChoice } from '../lib/identity'
 import type { ReidMessage, ReidRequest } from '../workers/reid.worker'
@@ -114,6 +114,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   // Opened from a tool on the home screen, faces aren't found yet; they can be, from here.
   const [an, setAn] = useState(saved?.analysis ?? analysis)
   const [tracks, setTracks] = useState<Track[]>(saved?.tracks ?? analysis.tracks)
+  // Blur ids are never reused in a project (as the app's): the highest id there has been, so a blur added after one was deleted gets a new id
+  // and can never inherit what the deleted one had (its crops for grouping, a person).
+  const idMark = useRef(0)
+  idMark.current = Math.max(idMark.current, nextTrackId(tracks), ...(saved?.analysis?.reidPlan ?? analysis.reidPlan ?? []).map((p) => p.id + 1))
+  const freshId = (ts: Track[]) => { const id = Math.max(nextTrackId(ts), idMark.current); idMark.current = id + 1; return id }
   const [thumbOf, setThumbOf] = useState<Map<number, string | null>>(() => new Map(saved?.thumbs ?? analysis.tracks.map((tr, k): [number, string | null] => [tr.id, thumbs0[k] ?? null])))
   const [detecting, setDetecting] = useState(false)
   const [detectInfo, setDetectInfo] = useState(saved?.detectInfo ?? info)
@@ -958,9 +963,12 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     const fresh = res.analysis
     const same = sameFrames(old.times, fresh.times)
     const cur = same ? state.current.tracks : state.current.tracks.map((tr) => resample(tr, old.times, fresh.times))
-    const m = mergeRerun(cur, state.current.off, fresh.tracks, mode)
+    const m = mergeRerun(cur, state.current.off, fresh.tracks, mode, idMark.current)
+    for (const tr of m.added) idMark.current = Math.max(idMark.current, tr.id + 1)
+    // The crops for grouping: the earlier plan's, and the new run's for the blurs it added (under their new ids).
+    const plan = [...(same ? old.reidPlan ?? [] : []), ...(fresh.reidPlan ?? []).flatMap((pk) => m.added.filter((tr) => m.from.get(tr.id) === pk.id).map((tr) => ({ ...pk, id: tr.id })))]
     const flags = mergeFlags(old, fresh, mode)
-    const nextAn: Analysis = same ? { ...old, ...flags } : { ...fresh, ...flags }
+    const nextAn: Analysis = { ...(same ? old : fresh), ...flags, reidPlan: plan.length ? plan : undefined }
     const info = t('זמן עיבוד: %s', duration(res.ms / 1000)) + ' · ' + t('הזיהוי רץ על %s', res.backend === 'webgpu' ? t('המעבד הגרפי') : t('המעבד'))
     if (m.added.length === 0 && m.removed.length === 0) {
       // Nothing changes in the blurs (no undo step); the flags still follow, so a weaker run never hides a notice.
@@ -1117,7 +1125,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       const h = Math.min(0.6, NEW_BLUR * 1.25 * W / H)
       box = [fx, fy + 0.06 * h, NEW_BLUR, h]
     }
-    const tr = newTrack(nextTrackId(state.current.tracks), i, box)
+    const tr = newTrack(freshId(state.current.tracks), i, box)
     setTracksH((ts) => [...ts, tr])
     setThumbOf((m) => new Map(m).set(tr.id, grabThumb(box!)))
     setSelected(tr.id)
@@ -1134,7 +1142,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   }
   const splitSel = () => {
     if (!selTrack) return
-    const id = nextTrackId(tracks)
+    const id = freshId(tracks)
     const parts = split(selTrack, frameNow(), id)
     if (!parts) { setNotice(t('כדי לפצל, הזז את הסמן לתוך טווח הטשטוש')); return }
     setTracksH((ts) => ts.flatMap((x) => (x.id === selTrack.id ? parts : [x])))
@@ -1336,7 +1344,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   // Grouping the faces of one person, asked for after the detection (the face model is 38.7 MB: the button says so, and one tap is the yes).
   const [grouping, setGrouping] = useState<number | null>(null)
   const groupAbort = useRef<Worker | null>(null)
-  const canGroup = !!an.reidPlan?.length && tracks.length > 1 && tracks.filter((x) => !x.manual).every((x) => x.person === undefined)
+  // Blurs with no person yet (a detection run without grouping, a re-run's new ones) can be grouped, against the people there are.
+  const canGroup = !!an.reidPlan?.length && tracks.filter((x) => !x.manual).length > 1 && tracks.some((x) => !x.manual && x.person === undefined)
   const groupNow = () => {
     if (grouping !== null || !an.reidPlan) return
     setIdentityChoice('on')
@@ -1348,21 +1357,17 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     w.onmessage = (e: MessageEvent<ReidMessage>) => {
       const m = e.data
       if (m.type === 'progress') { setGrouping(Math.min(99, Math.floor((m.done / Math.max(1, m.total)) * 100))); return }
-      if (m.type === 'error') { done(); setNotice(t('איחוד הפנים נכשל: %s', m.message)); return }
+      if (m.type === 'error') { done(); setNotice(t('איחוד הפנים נכשל. אפשר לנסות שוב.')); return }
       done()
       const ids = new Set(state.current.tracks.map((x) => x.id))
       const groups = m.groups.filter((g) => g.every((id) => ids.has(id)))
       if (!groups.length) { setNotice(t('לא נמצאו פנים של אותו אדם')); return }
-      setTracksH((prev) => {
-        // Only the blurs with no person yet are labelled (a hand merge stays), in keys above every key there is.
-        const free = prev.filter((x) => x.person === undefined)
-        const labelled = new Map(rekeyPeople(assignPeople(free, groups), nextPerson(prev)).map((x) => [x.id, x]))
-        return prev.map((x) => labelled.get(x.id) ?? x)
-      })
+      // Only blurs with no person yet are labelled (people made before and by hand stay), never one that shares a frame with its person's.
+      setTracksH((prev) => addPeopleTo(prev, groups))
       setNotice(t('פנים אוחדו לאנשים. אפשר לבטל.'))
     }
-    w.onerror = () => { done(); setNotice(t('איחוד הפנים נכשל: %s', 'worker')) }
-    const req: ReidRequest = { file, tracks: state.current.tracks.map((x) => ({ id: x.id, first: x.first, last: trackLast(x) })), plan: an.reidPlan, times: an.times, width: an.width, height: an.height, base: new URL('.', document.baseURI).href }
+    w.onerror = () => { done(); setNotice(t('איחוד הפנים נכשל. אפשר לנסות שוב.')) }
+    const req: ReidRequest = { file, tracks: state.current.tracks.filter((x) => !x.manual).map((x) => ({ id: x.id, first: x.first, last: trackLast(x), boxes: x.boxes })), plan: an.reidPlan, times: an.times, width: an.width, height: an.height, base: new URL('.', document.baseURI).href }
     w.postMessage(req)
   }
   useEffect(() => () => groupAbort.current?.terminate(), [])
@@ -1578,10 +1583,15 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
               <div class="actions">
                 <button class="btn tonal" onClick={() => setOffH(new Set())}>{t('הכל')}</button>
                 <button class="btn tonal" onClick={() => setOffH(new Set(tracks.map((x) => x.id)))}>{t('אף אחד')}</button>
-                {canGroup && <button class="btn tonal group-people" disabled={grouping !== null} onClick={groupNow}>{grouping !== null ? t('משווה פנים… %d%%', grouping) : identityChoice() === 'on' ? t('אחד פנים של אותו אדם') : t('אחד פנים של אותו אדם (הורדה חד-פעמית, %s)', `\u2066${modelSize(IDENTITY_BYTES)}\u2069`)}</button>}
                 {people.length > 1 && <button class={'btn tonal merge-people' + (mergeMode ? ' on' : '')} aria-pressed={mergeMode} onClick={() => { setMergeMode(!mergeMode); setMergePick([]) }}>{t('מזג')}</button>}
                 {mergeMode && mergePick.length === 1 && people.find((p) => p.key === mergePick[0])!.tracks.length > 1 && <button class="btn tonal separate-all" onClick={() => separateAll(people.find((p) => p.key === mergePick[0])!)}>{t('הפרד הכל')}</button>}
               </div>
+              {canGroup && (
+                <button class="btn tonal group-people" disabled={grouping !== null} onClick={groupNow}>
+                  <span class="gp-main">{grouping !== null ? t('משווה פנים… %d%%', grouping) : t('אחד פנים של אותו אדם')}</span>
+                  {grouping === null && identityChoice() !== 'on' && <small class="gp-size">{t('הורדה חד-פעמית, %s', `\u2066${modelSize(IDENTITY_BYTES)}\u2069`)}</small>}
+                </button>
+              )}
             </>
           )}
           {analyzed && <button class="btn tonal rerun-open" disabled={!!following || rerunProgress !== null} onClick={() => { video.current?.pause(); setSelected(null); setRerunSheet(true) }}>{t('זהה פנים שוב')}</button>}
@@ -1918,7 +1928,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         onError={() => setDetecting(false)}
         onDone={(a, th, ms, backend) => {
           // Blurs added by hand stay, on the new frame times.
-          let id = nextTrackId(a.tracks)
+          let id = Math.max(nextTrackId(a.tracks), idMark.current)
           const kept0 = tracks.filter((tr) => tr.manual).map((tr) => ({ old: tr.id, tr: { ...retime(tr, times, (x) => frameAt(a.times, x)), id: id++ } }))
           // Their people (hand-merged blurs) are re-keyed above the new run's keys, so a hand blur never joins a new person.
           const rekeyed = rekeyPeople(kept0.map((k) => k.tr), nextPerson([...a.tracks, ...kept0.map((k) => k.tr)]))

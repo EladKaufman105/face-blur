@@ -195,6 +195,38 @@ for (const c of align.cases) {
   const re = M.mergeRerun(g, new Set(), [], 'add')
   if (cover(re.tracks) !== c0) fail('an empty re-run changed the tracks')
 }
+
+// ---- round 2: a crop plan made at detection time never lends crops to a track it was not made of (ids deleted and reused, a split, Start here)
+{
+  const bx = (cx) => [cx, 0.5, 0.1, 0.12]
+  const trk = (id, first, len, cx, manual) => ({ id, first, manual, boxes: Float32Array.from(Array.from({ length: len }, () => bx(cx)).flat()), best: first })
+  const plan = [{ id: 3, frame: 400, box: bx(0.2) }, { id: 3, frame: 450, box: bx(0.2) }, { id: 3, frame: 499, box: bx(0.2) }]
+  const kept = (t) => plan.filter((p) => p.id === t.id && R.keepPick(t, p.frame, p.box)).length
+  if (kept(trk(3, 400, 100, 0.2)) !== 3) fail('the track the plan was made of lost its crops')
+  // Alice's second appearance (id 3, the highest id) is deleted, then a hand blur on a passer-by takes id 3 at other frames: no crops.
+  if (kept(trk(3, 600, 51, 0.7, true)) !== 0) fail('a reused id inherited crops (other frames)')
+  // ...or even on the same frames but at another face.
+  if (kept(trk(3, 400, 100, 0.7)) !== 0) fail('a reused id inherited crops (another face)')
+  // A split: the new half has a new id (no crops), the first half keeps only the crops it still covers.
+  const first = trk(3, 400, 50, 0.2)
+  if (kept(first) !== 1) fail('the first half of a split keeps ' + kept(first))
+  if (plan.filter((p) => p.id === 4).length !== 0) fail('plan ids')
+  // Start here (trimmed to start at 440): the crops before it go. Re-followed elsewhere: all go.
+  if (kept(trk(3, 440, 60, 0.2)) !== 2) fail('a trimmed track keeps ' + kept(trk(3, 440, 60, 0.2)))
+  if (kept(trk(3, 400, 100, 0.25)) !== 0) fail('a re-followed track kept crops')
+  // Grouping later: only blurs with no person yet are labelled, an existing person never changes, nothing joins a person it shares a frame with.
+  const mkb = (id, first, len, cx, person) => ({ ...trk(id, first, len, cx), person })
+  const base = [mkb(0, 0, 40, 0.2, 0), mkb(1, 60, 40, 0.2, 1), mkb(2, 0, 100, 0.8, 2), mkb(5, 120, 10, 0.2, undefined), mkb(6, 10, 10, 0.5, undefined), mkb(7, 130, 10, 0.5, undefined)]
+  const out = R.addPeopleTo(base, [[0, 5], [2, 6], [6, 7], [0, 1], [2, 5]])
+  const per = Object.fromEntries(out.map((t) => [t.id, t.person]))
+  if (per[0] !== 0 || per[1] !== 1 || per[2] !== 2) fail('addPeopleTo changed an existing person: ' + JSON.stringify(per))
+  if (per[5] !== 0) fail('a free blur did not join its person: ' + JSON.stringify(per))
+  if (per[6] === 2 || per[6] === 0) fail('a blur on screen with its person joined it: ' + JSON.stringify(per))
+  if (per[6] === undefined || per[6] !== per[7]) fail('free blurs of a new person were not joined: ' + JSON.stringify(per))
+  if (R.peopleOf(out).some((p) => p.tracks.some((a, i) => p.tracks.some((b, j) => i < j && R.overlaps(a.first, a.first + a.boxes.length / 4 - 1, b.first, b.first + b.boxes.length / 4 - 1))))) fail('addPeopleTo left two faces on screen together in one person')
+  if (JSON.stringify(out.map((t) => [t.id, t.first, Array.from(t.boxes)])) !== JSON.stringify(base.map((t) => [t.id, t.first, Array.from(t.boxes)]))) fail('addPeopleTo changed the tracks')
+  if (R.addPeopleTo([{ ...trk(8, 0, 10, 0.2, true), person: undefined }, mkb(9, 20, 10, 0.2, undefined)], [[8, 9]]).some((t) => t.person !== undefined)) fail('a hand blur was grouped')
+}
 console.log(JSON.stringify({ ok: true }))
 `
 const r = JSON.parse(execFileSync(process.execPath, ['--experimental-strip-types', '--no-warnings', '--input-type=module', '-e', script], { cwd: path.join(__dirname, '..') }).toString().trim().split('\n').pop())
