@@ -196,4 +196,40 @@ class PeopleEditTest {
         assertTrue(m.undo())
         assertEquals(2, m.people().size)
     }
+
+    @Test
+    fun aRunNeverJoinsTwoPeopleAlreadyMade() {
+        val two = model()
+        // Make a second real person from blurs 4 and 3 (3 is on screen with 1 and 2, so it stays apart from them).
+        two.setPeople(listOf(listOf(1, 2), listOf(4, 3)))
+        val before = two.people().map { p -> p.tracks.map { it.id } }
+        assertFalse(two.addPeople(listOf(listOf(1, 4))))
+        assertEquals(before, two.people().map { p -> p.tracks.map { it.id } })
+    }
+
+    @Test
+    fun aPlanLeavesOutBlursDrawnByHand() {
+        val m = model()
+        val hand = m.add(5, 0.3f, 0.3f, 0.1f, 0.1f)
+        val plan = com.elad.faceblur.analysis.FaceEmbedder.plan(m, 640, 360)
+        assertFalse(plan.items.any { it.id == hand })
+        assertTrue(plan.prints.keys.none { it == hand })
+        assertEquals(4, plan.items.size)
+    }
+
+    @Test
+    fun aBlurEditedWhileARunWentOnHasAnotherFingerprint() {
+        val m = model()
+        val was = (1..4).associateWith { m.fingerprint(it) }
+        m.setEnd(2, 45)
+        m.moveBy(4, 70, 0.05f, 0f)
+        m.delete(1)
+        assertEquals(was[3], m.fingerprint(3))
+        assertTrue(m.fingerprint(2) != was[2])
+        assertTrue(m.fingerprint(4) != was[4])
+        assertEquals(null, m.fingerprint(1))
+        // Turning a blur off is not an edit of what it covers.
+        m.track(3)!!.off = true
+        assertEquals(was[3], m.fingerprint(3))
+    }
 }

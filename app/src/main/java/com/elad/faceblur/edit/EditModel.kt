@@ -1408,17 +1408,24 @@ class EditModel(
         for (t in tracks) lab[t.id] = t.personKey
         var fresh = nextPersonKey()
         var any = false
+        fun members(key: Int) = tracks.filter { lab[it.id] == key }
         for (g in groups) {
-            val ts = g.mapNotNull { id -> track(id) }
-            for (i in 1 until ts.size) {
-                val ka = lab.getValue(ts[0].id)
-                val kb = lab.getValue(ts[i].id)
-                if (ka == kb) continue
-                val pa = tracks.filter { lab[it.id] == ka }
-                val pb = tracks.filter { lab[it.id] == kb }
-                if (sameTime(pa, pb) || pa.any { x -> pb.any { y -> pair(x.id, y.id) in apart } }) continue
-                val key = if (ka >= 0) ka else if (kb >= 0) kb else fresh++
-                for (t in pa + pb) lab[t.id] = key
+            val ts = g.mapNotNull { id -> track(id) }.filter { !it.manual }
+            // Only blurs that are a person of their own join (as on the web); two people already made are never joined by a run.
+            val free = ts.filter { members(lab.getValue(it.id)).size == 1 }
+            if (free.isEmpty()) continue
+            val multi = ts.map { lab.getValue(it.id) }.filter { members(it).size > 1 }.distinct()
+            var target: Int? = if (multi.size == 1) multi[0] else null
+            val placed = ArrayList<EditTrack>(if (target != null) members(target) else emptyList())
+            for (t in free.sortedWith(compareBy<EditTrack> { it.start }.thenBy { it.id })) {
+                if (sameTime(listOf(t), placed) || placed.any { pair(t.id, it.id) in apart }) continue
+                if (target == null) {
+                    if (placed.isEmpty()) { placed += t; continue }
+                    target = fresh++
+                    for (p in placed) lab[p.id] = target
+                }
+                lab[t.id] = target
+                placed += t
                 any = true
             }
         }
@@ -1427,6 +1434,20 @@ class EditModel(
         for (t in tracks) t.person = lab.getValue(t.id).let { if (it >= 0) it else EditTrack.NO_PERSON }
         changed()
         return true
+    }
+
+    /**
+     * What a blur is, in one number: its frames, size and boxes. A grouping run is applied only to blurs whose number is what it was when
+     * the run began (a blur moved, split, trimmed, followed again or deleted meanwhile is not labelled from crops of what it was). Null: no such blur.
+     */
+    fun fingerprint(id: Int): Long? {
+        val t = track(id) ?: return null
+        var h = 1125899906842597L
+        fun mix(v: Long) { h = 31 * h + v }
+        mix(t.start.toLong()); mix(t.end.toLong()); mix(t.scale.toRawBits().toLong())
+        for ((f, b) in t.path) { mix(f.toLong()); mix(b.cx.toRawBits().toLong()); mix(b.cy.toRawBits().toLong()); mix(b.w.toRawBits().toLong()); mix(b.h.toRawBits().toLong()); mix(b.angle.toRawBits().toLong()) }
+        for ((f, v) in t.keys) { mix(f.toLong()); for (x in v) mix(x.toRawBits().toLong()) }
+        return h
     }
 
     private fun nextPersonKey() = (tracks.maxOfOrNull { max(it.id, it.person) } ?: 0) + 1

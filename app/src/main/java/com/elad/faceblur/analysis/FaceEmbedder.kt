@@ -135,7 +135,7 @@ class FaceEmbedder(yunetPath: String, sfacePath: String) : Closeable {
     }
 
     /** What the embedding step needs of the edit, read on the main thread: the crops to take and the blurs they are of. */
-    class Plan(val items: List<FaceReid.Item>, val jobs: List<Job>, val times: LongArray, val frameW: Int, val frameH: Int) {
+    class Plan(val items: List<FaceReid.Item>, val jobs: List<Job>, val times: LongArray, val frameW: Int, val frameH: Int, val prints: Map<Int, Long?> = emptyMap()) {
         /** One crop to take: blur [id], video frame [frame], the face at [box]. */
         class Job(val id: Int, val frame: Int, val box: Box)
     }
@@ -156,12 +156,13 @@ class FaceEmbedder(yunetPath: String, sfacePath: String) : Closeable {
             val scale = min(1.0, SIDE.toDouble() / max(videoW, videoH))
             val frameW = max(1, (videoW * scale).roundToInt())
             val frameH = max(1, (videoH * scale).roundToInt())
-            val tracks = model.tracks.sortedByDescending { it.end - it.start }.take(FaceReid.MAX_TRACKS)
+            // Blurs drawn by hand have no detection behind them: never planned.
+            val tracks = model.tracks.filter { !it.manual }.sortedByDescending { it.end - it.start }.take(FaceReid.MAX_TRACKS)
             val jobs = ArrayList<Plan.Job>()
             for (t in tracks) for (s in FaceReid.pickSamples(t.start, t.end, { f -> model.rawBox(t, f) }, model.dets, frameW)) jobs += Plan.Job(t.id, s.frame, s.box)
             jobs.sortBy { it.frame }
             val items = tracks.map { t -> FaceReid.Item(t.id, t.start, t.end, emptyList()) }
-            return Plan(items, jobs, model.times.copyOf(), frameW, frameH)
+            return Plan(items, jobs, model.times.copyOf(), frameW, frameH, tracks.associate { it.id to model.fingerprint(it.id) })
         }
 
         /** [b] at most [SIDE] px on its long side (the picture keeps its shape; the one given back is [b] itself when it is small enough). */

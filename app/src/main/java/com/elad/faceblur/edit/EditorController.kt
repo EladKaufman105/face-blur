@@ -1692,7 +1692,9 @@ class EditorController(
                 }
                 // Hand edits stay: people already made are kept, and pairs separated by hand are never joined again. The blurs may have been
                 // edited meanwhile: only blurs still there are joined, and never two on screen together.
-                model.addPeople(groups)
+                // Only blurs exactly as they were when the run began, and the rest of a group when some of it was edited or deleted.
+                val unchanged = groups.map { g -> g.filter { id -> plan.prints[id] != null && model.fingerprint(id) == plan.prints[id] } }.filter { it.size > 1 }
+                model.addPeople(unchanged)
                 sync()
                 val after = model.people().size
                 notice = if (after < before) t("%d פנים אוחדו ל-%d אנשים").format(before, after) else t("לא נמצאו פנים של אותו אדם")
