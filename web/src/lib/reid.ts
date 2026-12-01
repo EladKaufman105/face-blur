@@ -333,3 +333,13 @@ export function addPeopleTo(tracks: readonly Track[], groups: readonly (readonly
   }
   return tracks.map((t) => (label.has(t.id) ? { ...t, person: label.get(t.id)! } : t))
 }
+
+/**
+ * [groups] (found from blurs as they were when the grouping was sent: [sent], by id) reduced to the blurs that are still exactly that: the
+ * same boxes (a split, a trim, a new follow or a move makes new ones) and the same first frame. A deleted or changed blur drops out of its
+ * group and the rest of the group stays; a group left with under two blurs goes.
+ */
+export function unchangedGroups(groups: readonly (readonly number[])[], sent: ReadonlyMap<number, { boxes: unknown; first: number }>, now: ReadonlyMap<number, { boxes: unknown; first: number }>): number[][] {
+  const same = (id: number) => { const a = sent.get(id), b = now.get(id); return !!a && !!b && a.boxes === b.boxes && a.first === b.first }
+  return groups.map((g) => g.filter(same)).filter((g) => g.length > 1)
+}

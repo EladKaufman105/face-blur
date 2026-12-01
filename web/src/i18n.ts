@@ -356,6 +356,7 @@ const EN: Record<string, string> = {
   'מודל להורדה חד-פעמית. ההשוואה נעשית על המכשיר.': 'A one-time model download. The comparison runs on the device.',
   'הורדה חד-פעמית, %s': 'One-time download, %s',
   'איחוד הפנים נכשל. אפשר לנסות שוב.': 'Grouping the faces failed. You can try again.',
+  'איחוד הפנים מחכה ל-Wi-Fi: הכלל שלך מאפשר להוריד מודלים רק ב-Wi-Fi.': 'Grouping the faces is waiting for Wi-Fi: your rule allows models to download only on Wi-Fi.',
   'מזג': 'Merge',
   'הפרד': 'Separate',
   'הפרד הכל': 'Separate all',

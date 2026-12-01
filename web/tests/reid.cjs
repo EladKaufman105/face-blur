@@ -227,6 +227,26 @@ for (const c of align.cases) {
   if (JSON.stringify(out.map((t) => [t.id, t.first, Array.from(t.boxes)])) !== JSON.stringify(base.map((t) => [t.id, t.first, Array.from(t.boxes)]))) fail('addPeopleTo changed the tracks')
   if (R.addPeopleTo([{ ...trk(8, 0, 10, 0.2, true), person: undefined }, mkb(9, 20, 10, 0.2, undefined)], [[8, 9]]).some((t) => t.person !== undefined)) fail('a hand blur was grouped')
 }
+
+// ---- round 3: ids are never reused (a deleted blur's id can linger in the off list of a reopened project), and a grouping answer only labels blurs as they were sent
+{
+  const I = await import('./src/lib/ids.ts')
+  const tr = (id) => ({ id })
+  // A shown (off) hand blur 12 was deleted; the project is saved and reopened: no blur 12, no crops of it, but off still lists it.
+  const tracks = [tr(0), tr(1), tr(2)]
+  const mark = I.idMarkOf(tracks, [{ id: 1 }], [12])
+  if (mark !== 13) fail('idMark ignores the off list: ' + mark)
+  const id = I.freshTrackId(tracks, 0, new Set([3, 4]))
+  if (id !== 5) fail('a fresh id is in the off list: ' + id)
+  if (I.freshTrackId(tracks, mark, new Set([12])) !== 13) fail('fresh id after reload ' + I.freshTrackId(tracks, mark, new Set([12])))
+  if (I.freshTrackId(tracks, 0, new Set()) !== 3) fail('fresh id plain')
+  // Blurs edited while the grouping ran are not labelled; the rest of their group is.
+  const A = new Float32Array(8), B = new Float32Array(8), C = new Float32Array(8), D = new Float32Array(8)
+  const sent = new Map([[0, { boxes: A, first: 0 }], [1, { boxes: B, first: 50 }], [2, { boxes: C, first: 100 }], [3, { boxes: D, first: 150 }]])
+  const now = new Map([[0, { boxes: A, first: 0 }], [1, { boxes: new Float32Array(8), first: 50 }] /* re-followed or split: new boxes */, [2, { boxes: C, first: 101 }] /* trimmed: start moved */, [3, { boxes: D, first: 150 }]])
+  const g = R.unchangedGroups([[0, 1, 3], [1, 2], [0, 9]], sent, now)
+  if (JSON.stringify(g) !== '[[0,3]]') fail('unchangedGroups ' + JSON.stringify(g))
+}
 console.log(JSON.stringify({ ok: true }))
 `
 const r = JSON.parse(execFileSync(process.execPath, ['--experimental-strip-types', '--no-warnings', '--input-type=module', '-e', script], { cwd: path.join(__dirname, '..') }).toString().trim().split('\n').pop())

@@ -8,7 +8,7 @@ import { AnalysisStatsPanel, type VideoFacts } from './AnalysisStatsPanel'
 import type { AnalysisStats } from '../lib/analysis-stats'
 import { releaseSpeechForExport } from '../lib/speech'
 import { canKeepAwake, useWakeLock } from '../lib/wakelock'
-import { identityChoice } from '../lib/identity'
+import { identityChoice, mayFetchIdentity } from '../lib/identity'
 
 type Props = {
   file: File
@@ -121,7 +121,7 @@ export function Analyzing({ file, sensitive, fast, selfie, sensitivity, twoSteps
       onError(t('משהו השתבש בעיבוד. נסה שוב; אם זה חוזר, העתק את הפרטים הטכניים ושלח אותם.'), technical('face detection worker', e.message || 'error'))
     }
     const forced = new URLSearchParams(location.search).get('backend')
-    const req: AnalyzeRequest = { file, sensitive, fast, selfie, sensitivity, base: new URL('.', document.baseURI).href, touch: touchPrimary(), backend: forced === 'wasm' || forced === 'webgpu' ? forced : undefined, workers: Number(new URLSearchParams(location.search).get('workers')) || undefined, tune: tuneFromUrl(), reid: identityChoice() === 'on' }
+    const req: AnalyzeRequest = { file, sensitive, fast, selfie, sensitivity, base: new URL('.', document.baseURI).href, touch: touchPrimary(), backend: forced === 'wasm' || forced === 'webgpu' ? forced : undefined, workers: Number(new URLSearchParams(location.search).get('workers')) || undefined, tune: tuneFromUrl(), reid: identityChoice() === 'on' && mayFetchIdentity(false) }
     worker.postMessage(req)
     workerRef.current = worker
     return () => { workerRef.current = null; worker.terminate() }

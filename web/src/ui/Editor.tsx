@@ -6,9 +6,9 @@ import { frameAt, loadLook, saveLook, trackBox, type Analysis, type BlurMode, ty
 import type { ExportJob } from './Exporting'
 import { AddIcon, BackIcon, ChevronDownIcon, ChevronUpIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, CutIcon, EyeOffIcon, FaceIcon, TuneIcon, VisibleIcon, PictureIcon, MarkIcon, SafeAreaIcon, SettingsIcon, TemplateIcon, PauseIcon, PlayIcon, RedoIcon, SaveIcon, SoundIcon, SubtitlesIcon, UndoIcon } from './icons'
 import { FRAME, Timeline, packFaceRows } from './Timeline'
-import { addPeopleTo, mergePeople, nextPerson, peopleOf, rekeyPeople, splitOut, unmerge, type Person } from '../lib/reid'
+import { addPeopleTo, unchangedGroups, mergePeople, nextPerson, peopleOf, rekeyPeople, splitOut, unmerge, type Person } from '../lib/reid'
 import { modelSize } from '../lib/modelstore'
-import { IDENTITY_BYTES, identityChoice, setIdentityChoice } from '../lib/identity'
+import { IDENTITY_BYTES, identityChoice, mayFetchIdentity, setIdentityChoice } from '../lib/identity'
 import type { ReidMessage, ReidRequest } from '../workers/reid.worker'
 import { trackLast } from '../lib/types'
 import { BlurBar } from './BlurBar'
@@ -20,6 +20,7 @@ import { drawSafeZone } from '../lib/safezonemock'
 import { CutTab, wordSpan } from './CutTab'
 import { addCuts, CutMap, cutAt, cutTotal, skipTarget, uncut, type Range } from '../lib/cutmap'
 import { isFiller } from '../lib/silence'
+import { freshTrackId, idMarkOf } from '../lib/ids'
 import { applyFollow, boxNear, MAX_SCALE, MIN_SCALE, newTrack, nextTrackId, retime, setEnd, setStart, shift, split, type Box } from '../lib/tracks'
 import type { FollowMessage, FollowRequest } from '../workers/follow.worker'
 import { SfxScheduler, type SfxClip } from '../lib/sfx'
@@ -117,8 +118,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   // Blur ids are never reused in a project (as the app's): the highest id there has been, so a blur added after one was deleted gets a new id
   // and can never inherit what the deleted one had (its crops for grouping, a person).
   const idMark = useRef(0)
-  idMark.current = Math.max(idMark.current, nextTrackId(tracks), ...(saved?.analysis?.reidPlan ?? analysis.reidPlan ?? []).map((p) => p.id + 1))
-  const freshId = (ts: Track[]) => { const id = Math.max(nextTrackId(ts), idMark.current); idMark.current = id + 1; return id }
+  idMark.current = Math.max(idMark.current, idMarkOf(tracks, saved?.analysis?.reidPlan ?? analysis.reidPlan ?? [], saved?.off ?? []))
+  const freshId = (ts: Track[]) => { const id = freshTrackId(ts, idMark.current, state.current.off); idMark.current = id + 1; return id }
   const [thumbOf, setThumbOf] = useState<Map<number, string | null>>(() => new Map(saved?.thumbs ?? analysis.tracks.map((tr, k): [number, string | null] => [tr.id, thumbs0[k] ?? null])))
   const [detecting, setDetecting] = useState(false)
   const [detectInfo, setDetectInfo] = useState(saved?.detectInfo ?? info)
@@ -1152,7 +1153,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   }
   const deleteSel = () => {
     if (!selTrack) return
+    // One undo step: the blur goes, and so does its place in the off list (a later blur must never be born turned off).
     setTracksH((ts) => ts.filter((x) => x.id !== selTrack.id))
+    setOff((s) => { if (!s.has(selTrack.id)) return s; const n = new Set(s); n.delete(selTrack.id); return n })
     setSelected(null)
   }
 
@@ -1348,6 +1351,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const canGroup = !!an.reidPlan?.length && tracks.filter((x) => !x.manual).length > 1 && tracks.some((x) => !x.manual && x.person === undefined)
   const groupNow = () => {
     if (grouping !== null || !an.reidPlan) return
+    if (!mayFetchIdentity(true)) { setNotice(t('איחוד הפנים מחכה ל-Wi-Fi: הכלל שלך מאפשר להוריד מודלים רק ב-Wi-Fi.')); return }
     setIdentityChoice('on')
     video.current?.pause()
     const w = new Worker(new URL('../workers/reid.worker.ts', import.meta.url), { type: 'module' })
@@ -1359,15 +1363,19 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       if (m.type === 'progress') { setGrouping(Math.min(99, Math.floor((m.done / Math.max(1, m.total)) * 100))); return }
       if (m.type === 'error') { done(); setNotice(t('איחוד הפנים נכשל. אפשר לנסות שוב.')); return }
       done()
-      const ids = new Set(state.current.tracks.map((x) => x.id))
-      const groups = m.groups.filter((g) => g.every((id) => ids.has(id)))
+      const now = new Map(state.current.tracks.map((x) => [x.id, x]))
+      const groups = unchangedGroups(m.groups, sent, now)
       if (!groups.length) { setNotice(t('לא נמצאו פנים של אותו אדם')); return }
       // Only blurs with no person yet are labelled (people made before and by hand stay), never one that shares a frame with its person's.
       setTracksH((prev) => addPeopleTo(prev, groups))
       setNotice(t('פנים אוחדו לאנשים. אפשר לבטל.'))
     }
     w.onerror = () => { done(); setNotice(t('איחוד הפנים נכשל. אפשר לנסות שוב.')) }
-    const req: ReidRequest = { file, tracks: state.current.tracks.filter((x) => !x.manual).map((x) => ({ id: x.id, first: x.first, last: trackLast(x), boxes: x.boxes })), plan: an.reidPlan, times: an.times, width: an.width, height: an.height, base: new URL('.', document.baseURI).href }
+    // What was sent, to be checked against the blurs as they are when the answer comes: a blur edited meanwhile (split, trimmed, followed
+    // again, deleted) is not labelled from crops of what it was.
+    const sentTracks = state.current.tracks.filter((x) => !x.manual)
+    const sent = new Map(sentTracks.map((x) => [x.id, { boxes: x.boxes, first: x.first }]))
+    const req: ReidRequest = { file, tracks: sentTracks.map((x) => ({ id: x.id, first: x.first, last: trackLast(x), boxes: x.boxes })), plan: an.reidPlan, times: an.times, width: an.width, height: an.height, base: new URL('.', document.baseURI).href }
     w.postMessage(req)
   }
   useEffect(() => () => groupAbort.current?.terminate(), [])
