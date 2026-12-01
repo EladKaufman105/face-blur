@@ -17,7 +17,10 @@ export function RotateGate() {
     const rest = [...document.body.children].filter((e) => e.id !== 'rotate-root' && e.tagName !== 'SCRIPT') as HTMLElement[]
     const was = rest.map((e) => e.inert)
     rest.forEach((e) => { e.inert = true })
-    return () => rest.forEach((e, i) => { e.inert = was[i] })
+    // A hardware keyboard must not act on the editor under the screen (Space, J K L, the arrows, Delete...).
+    const stop = (e: KeyboardEvent) => { e.stopImmediatePropagation(); e.preventDefault() }
+    window.addEventListener('keydown', stop, true)
+    return () => { window.removeEventListener('keydown', stop, true); rest.forEach((e, i) => { e.inert = was[i] }) }
   }, [on])
   if (!on) return null
   return (

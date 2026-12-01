@@ -1,6 +1,6 @@
 // A phone is upright only: held sideways (short side under 500, coarse pointer) outside the full-screen preview it shows the "turn your phone"
 // screen over everything, with playback paused and nothing unmounted; turned back, the editor is as it was. Full screen in landscape shows
-// none; a tablet (1024x768) and a desktop never show it. The manifest says portrait.
+// none; a tablet (1024x768) and a desktop never show it. The manifest has no orientation.
 // Run: node tests/portrait.cjs <url> <video> <out dir>
 const { chromium } = require('playwright')
 require('./langpatch.cjs')
@@ -17,6 +17,7 @@ async function open(b, view, touch, noApi) {
   await ctx.route(/huggingface\.co|\.hf\.co/, (r) => r.abort())
   // (Resizing a window that is in the native full screen is refused in headless Chromium: the preview here is the CSS one, which the page treats the same.)
   if (noApi) await ctx.addInitScript(() => { try { Element.prototype.requestFullscreen = undefined; Element.prototype.webkitRequestFullscreen = undefined } catch {} })
+  await ctx.addInitScript(() => { window.__lock = []; try { ScreenOrientation.prototype.lock = function (m) { window.__lock.push(m); return Promise.resolve() } } catch {} })
   const p = await ctx.newPage()
   await p.goto(q('&sheet=0'))
   await p.waitForTimeout(800)
@@ -78,6 +79,12 @@ async function toEditor(p) {
       if (Math.abs(g.w - 740) > 1 || Math.abs(g.h - 360) > 1) fail(`the screen does not fill the window ${JSON.stringify(g)}`)
       if (!(await p.evaluate(() => document.querySelector('video').paused))) fail('playback was not paused under the screen')
       if (!(await p.$('.editor'))) fail('the editor unmounted under the screen')
+      // Keys do nothing under the screen: L (play), Space and the arrows.
+      const k0 = await p.evaluate(() => document.querySelector('video').currentTime)
+      for (const k of ['l', ' ', 'ArrowRight', 'ArrowRight', 'k']) await p.keyboard.press(k)
+      await p.waitForTimeout(400)
+      const k1 = await p.evaluate(() => ({ paused: document.querySelector('video').paused, t: document.querySelector('video').currentTime }))
+      if (!k1.paused || Math.abs(k1.t - k0) > 0.01) fail(`keys acted on the editor under the screen ${JSON.stringify({ k0, ...k1 })}`)
       await p.screenshot({ path: `${out}/phone-landscape-editor.png` })
       // Turned back: gone, the editor as it was (same node, same time, still paused).
       const t1 = await p.evaluate(() => document.querySelector('video').currentTime)
@@ -164,10 +171,21 @@ async function toEditor(p) {
       await p.waitForTimeout(400)
       const fs = await p.evaluate(async () => { try { await document.querySelector('.result video').requestFullscreen(); return !!document.fullscreenElement } catch { return false } })
       if (!fs) fail('the result video did not go native full screen')
+      await p.waitForTimeout(300)
+      if (!(await p.evaluate(() => window.__lock)).includes('any')) fail('the result video\'s native full screen did not let the phone turn')
+      // The page is shown again (from another app) inside that full screen: no lock back to portrait.
+      await p.evaluate(() => { window.__lock.length = 0; Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => window.__vis || 'visible' }); window.__vis = 'hidden'; document.dispatchEvent(new Event('visibilitychange')); window.__vis = 'visible'; document.dispatchEvent(new Event('visibilitychange')) })
+      await p.waitForTimeout(200)
+      if ((await p.evaluate(() => window.__lock)).includes('portrait')) fail('visibilitychange locked portrait inside the result video\'s native full screen')
       await turn(p, c, 844, 390, true)
       if (await gate(p)) fail('the screen shows over the result video in native full screen')
       if (await p.evaluate(() => document.querySelector('.result video').paused)) fail('the result video was paused in its native full screen')
       await p.screenshot({ path: `${out}/result-fullscreen-landscape.png` })
+      // Out of that full screen: upright again.
+      await p.evaluate(() => { window.__lock.length = 0; return document.exitFullscreen() })
+      await p.waitForTimeout(300)
+      const lk = await p.evaluate(() => window.__lock)
+      if (lk[lk.length - 1] !== 'portrait') fail(`no lock('portrait') after the result video's full screen (${lk})`)
       await p.context().close()
     }
     console.log('portrait: ok')

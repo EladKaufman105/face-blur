@@ -1,7 +1,7 @@
 import { signal } from '@preact/signals'
 
 // A phone is upright only (as the app is), except in the full-screen preview.
-// - The manifest says "orientation": "portrait" (an installed web app stays upright on Android).
+// - The manifest has no "orientation" (a tablet stays free to turn); an installed web app on a phone is locked upright by the page (below).
 // - The full-screen preview asks the browser to let the phone turn (screen.orientation.lock('any')), and to go back to portrait on leaving.
 // - Everywhere else a phone held sideways gets the "turn your phone" screen (RotateGate in ui/RotateGate.tsx), over everything: nothing unmounts.
 // Plain browser tabs and iOS reject the lock calls, so every call is in try/catch.
@@ -53,8 +53,16 @@ export function watchOrientation() {
   for (const e of ['webkitbeginfullscreen', 'webkitendfullscreen']) document.addEventListener(e, update, true)
   try { (screen as any).orientation?.addEventListener?.('change', update) } catch {}
   // Back in the page (from another app or the lock screen) with the preview closed: upright again.
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !fullOpen.value) backToPortrait() })
-  // An installed web app on a phone stays upright (the manifest has no "orientation", so a tablet is free to turn).
+  // (Not while a native full screen is open: the result video's must keep turning.)
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !fullOpen.value && !nativeFull()) backToPortrait() })
+  // A phone in a native full screen (the preview's, or the result video's in the installed app) may turn; out of it, with the preview closed, upright again.
+  const fsLock = () => {
+    if (!isPhone()) return
+    if (nativeFull()) { try { void (screen as any).orientation?.lock?.('any')?.catch?.(() => {}) } catch {} }
+    else if (!fullOpen.value) backToPortrait()
+  }
+  for (const e of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(e, fsLock)
+  // An installed web app on a phone stays upright (a tablet is free to turn: the manifest has no "orientation").
   try { if (matchMedia('(display-mode: standalone)').matches) backToPortrait() } catch {}
 }
 
