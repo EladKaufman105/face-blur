@@ -57,7 +57,6 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.elad.faceblur.MainActivity
 import com.elad.faceblur.edit.EditorController
 import com.elad.faceblur.i18n.t
-import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 /**
@@ -93,7 +92,8 @@ internal fun FullPreview(ctrl: EditorController, video: @Composable (Modifier) -
             shown = false
         }
     }
-    val last = (ctrl.frameCount - 1).coerceAtLeast(1)
+    val total = ctrl.exportedTotalUs().coerceAtLeast(1L)
+    val unsupported = t("תצוגת הטשטוש לא נתמכת כאן")
     Box(Modifier.fillMaxSize().background(Color.Black).testTag(Tags.FULL_SCREEN)) {
         video(Modifier.fillMaxSize())
         // A tap on the picture only shows or hides the controls (no blur is selected or added, nothing plays).
@@ -107,13 +107,22 @@ internal fun FullPreview(ctrl: EditorController, video: @Composable (Modifier) -
                 modifier = Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 56.dp, start = 16.dp, end = 16.dp).testTag(Tags.FULL_NOTICE),
             ) { Text(msg.lineSequence().first(), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) }
         }
+        // Where the live blur failed on this device the blurs are solid shapes: said once, top right (the notice of the failure says it too, then this waits).
+        if (ctrl.effectsLevel >= 2 && ctrl.model.tracks.isNotEmpty() && ctrl.notice?.contains(unsupported) != true) {
+            Text(
+                unsupported,
+                color = Color.White,
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 20.dp, end = 16.dp, start = 64.dp).testTag(Tags.FULL_UNSUPPORTED),
+            )
+        }
         FullPreviewControls(
             visible = shown || !ctrl.playing,
             playing = ctrl.playing,
-            fraction = ctrl.frame.toFloat() / last,
-            timeText = timecode(ctrl.exportedUs(ctrl.frame)) + " / " + timecode(ctrl.exportedTotalUs()),
+            fraction = ctrl.exportedUs(ctrl.frame).toFloat() / total,
+            timeText = timecode(ctrl.exportedUs(ctrl.frame)) + " / " + timecode(total),
             onPlayPause = { touches++; ctrl.playToggler() },
-            onSeek = { touches++; ctrl.seekKept((it * last).roundToInt()) },
+            onSeek = { touches++; ctrl.seekExportedUs((it.toDouble() * total).toLong()) },
             onExit = { ctrl.fullPreview = false },
         )
     }

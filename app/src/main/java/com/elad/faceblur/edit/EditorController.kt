@@ -121,13 +121,30 @@ class EditorController(
     var fullPreview: Boolean
         get() = fullState
         set(v) {
+            if (v == fullState) return
             fullState = v
+            if (v) {
+                // Opening inside a cut: the preview is the export, which has no such time (it shows the first kept time after it).
+                fullSnapFrom = null
+                if (frameCut(frame)) {
+                    fullSnapFrom = frame
+                    seekKept(frame)
+                    fullSnapTo = frame
+                }
+            } else {
+                // Leaving: the editor gets its own time back if the preview only snapped to kept time and nothing moved it since.
+                val from = fullSnapFrom
+                fullSnapFrom = null
+                if (from != null && frame == fullSnapTo && !playing) seek(from)
+            }
             // The preview is the export: the live blur is on in it whatever the eye says (the eye comes back on leaving).
             preview?.enabled = previewOn || v
             cutBarMs = null
             if (!playing) refresher()
         }
     private var fullState by mutableStateOf(false)
+    private var fullSnapFrom: Int? = null
+    private var fullSnapTo = -1
     var trackingProgress by mutableStateOf<Float?>(null)
         private set
     var notice by mutableStateOf<String?>(null)
@@ -1028,7 +1045,21 @@ class EditorController(
     }
 
     /** The exported video's length (µs). */
-    fun exportedTotalUs(): Long = (timeOf(frameCount - 1) - cutTotalMs * 1000).coerceAtLeast(0L)
+    fun exportedTotalUs(): Long = maxOf(session.info.durationMs * 1000 - cutTotalMs * 1000, exportedUs(frameCount - 1))
+
+    /** Seeks to the exported video's time [us] (the first frame at or after it; a time that falls in a cut goes on to the kept time after it). */
+    fun seekExportedUs(us: Long) {
+        var lo = 0
+        var hi = frameCount - 1
+        while (lo < hi) {
+            val mid = (lo + hi) / 2
+            if (exportedUs(mid) >= us) hi = mid else lo = mid + 1
+        }
+        seekKept(lo)
+    }
+
+    /** Whether the live blur is what the player shows (not outlines or solid shapes): it is available and its effect did not fail here. */
+    val liveBlur get() = liveBlurRunning(previewAvailable, effectsLevel)
 
     /** Whether the bar's cut is still there (an undo or a restore elsewhere can remove it). */
     val cutBarOpen get() = cutBarMs?.let { model.removed.containsKey(it) } == true
@@ -1222,7 +1253,7 @@ class EditorController(
                     masksReady = false
                 }
                 bgState = BackgroundState(background, session.masks, session.analysis.times)
-                previewAvailable = true
+                previewAvailable = effectsLevel < 2
                 frame = 0
                 selectedId = null
                 sync()
@@ -1873,3 +1904,6 @@ class EditorController(
 
 /** The editor's tool panels (see [EditorController.panel]). */
 enum class EditorPanel { BLUR, SUBTITLES, LIST, STYLE, VOICE, BACKGROUND, WATERMARK, CUT, STABILIZE, FRAME }
+
+/** Whether the live blur is what the player shows: available, and its GPU effect has not failed here (effects level 2 is the plain video). */
+internal fun liveBlurRunning(previewAvailable: Boolean, effectsLevel: Int) = previewAvailable && effectsLevel < 2

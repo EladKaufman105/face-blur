@@ -424,10 +424,13 @@ class EditorScreenTest {
         inst.runOnMainSync { fB = ctrl.frame; ctrl.playToggler() }
         if (fB <= frame) fail("the video did not play in the preview ($frame -> $fB)")
         Thread.sleep(300)
+        var fBefore = 0
+        inst.runOnMainSync { fBefore = ctrl.frame }
         rule.onNodeWithTag(Tags.FULL_EXIT).performClick()
         rule.waitForIdle()
         Thread.sleep(500)
         if (ctrl.fullPreview) fail("the exit button did not close the preview")
+        if (ctrl.frame != fBefore) fail("the editor is not at the time the preview left off (${ctrl.frame} vs $fBefore)")
         if (ctrl.preview?.enabled != false) fail("the eye's own setting (off) did not come back on leaving the preview")
         if (ctrl.preview !== player0 || ctrl.playerEpoch != epoch0) fail("the player was made again by the preview")
         var fC = 0
@@ -438,6 +441,29 @@ class EditorScreenTest {
         if (fD <= fC) fail("the video did not play on after the preview closed ($fC -> $fD)")
         rule.onNodeWithTag(Tags.FULL_SCREEN).assertDoesNotExist()
         rule.onNodeWithTag(Tags.VIDEO_FRAME).assertIsDisplayed()
+        // Opening with the playhead inside a cut: the preview shows the first kept time after it, and the editor gets its own time back on leaving.
+        val inCut = n * 3 / 8
+        rule.runOnIdle { ctrl.seek(inCut) }
+        rule.waitForIdle()
+        rule.onNodeWithTag(Tags.FULL_OPEN).performClick()
+        rule.waitForIdle()
+        Thread.sleep(500)
+        if (ctrl.model.cutAt(ctrl.msAtRelUs(ctrl.timeOf(ctrl.frame))) != null) fail("the preview opened on a time that is cut (frame ${ctrl.frame})")
+        rule.onNodeWithTag(Tags.FULL_EXIT).performClick()
+        rule.waitForIdle()
+        Thread.sleep(300)
+        if (ctrl.frame != inCut) fail("the editor's time was not given back after the preview snapped out of the cut (${ctrl.frame} vs $inCut)")
+        // Where the live blur's effect failed on this device (the plain video), the preview shows solid shapes and says so.
+        rule.runOnIdle { ctrl.seek(0); ctrl.effectsLevel = 2 }
+        rule.waitForIdle()
+        Thread.sleep(1500)
+        if (ctrl.liveBlur) fail("the live blur counts as running after its effect failed")
+        rule.onNodeWithTag(Tags.FULL_OPEN).performClick()
+        rule.waitForIdle()
+        Thread.sleep(500)
+        if (ctrl.model.tracks.isNotEmpty()) rule.onNodeWithTag(Tags.FULL_UNSUPPORTED).assertIsDisplayed()
+        rule.onNodeWithTag(Tags.FULL_EXIT).performClick()
+        rule.waitForIdle()
         scope.cancel()
     }
 

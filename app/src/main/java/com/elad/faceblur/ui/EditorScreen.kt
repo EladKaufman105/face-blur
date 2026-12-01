@@ -1004,7 +1004,6 @@ private class PlayerSync(
 private fun Overlay(ctrl: EditorController, subs: SubLang, style: SubtitleStyle, aspect: ExportAspect, watermark: Watermark, modifier: Modifier, pill: Boolean = false, full: Boolean = false) {
     val context = LocalContext.current
     val renderer = SubtitleRenderer.get(context)
-    val previewUnsupported = t("תצוגת הטשטוש לא נתמכת כאן")
     // The watermark as it will be burned in, drawn once per size.
     val wmCache = remember { arrayOfNulls<Any>(2) }
     val label = remember {
@@ -1021,7 +1020,7 @@ private fun Overlay(ctrl: EditorController, subs: SubLang, style: SubtitleStyle,
     // Everything here is drawn in the video's own rect and clipped to it (see [VideoRectCanvas]).
     VideoRectCanvas(modifier.pointerInput(ctrl, full) { if (!full) videoGestures(ctrl, subHit) }) {
         @Suppress("UNUSED_VARIABLE") val v = ctrl.version
-        val live = ctrl.previewOn && ctrl.previewAvailable
+        val live = ctrl.previewOn && ctrl.liveBlur
         // Subtitles as they'll be burned in (faded when they won't be; a sample while styling).
         val nowMs = ctrl.nowMs
         val cue = ctrl.model.cueAt(nowMs)
@@ -1055,6 +1054,8 @@ private fun Overlay(ctrl: EditorController, subs: SubLang, style: SubtitleStyle,
             drawRect(dim, Offset(fl, ft + fh), Size(fw, size.height - ft - fh))
             if (!full) drawRect(Color.White.copy(alpha = 0.8f), Offset(fl, ft), Size(fw, fh), style = Stroke(1.5.dp.toPx()))
         }
+        // Full screen where the live blur cannot be shown here: the blurs are solid shapes (the export blurs them), under the watermark and subtitles.
+        if (full && !ctrl.liveBlur) drawSolidBlurShapes(ctrl.model.shapesAt(ctrl.shownFrame, ctrl.padding))
         if (watermark.enabled(context) && fw >= 2f && fh >= 2f) {
             val key = listOf(watermark, fw.toInt(), fh.toInt())
             if (wmCache[0] != key) {
@@ -1089,17 +1090,7 @@ private fun Overlay(ctrl: EditorController, subs: SubLang, style: SubtitleStyle,
             drawSafeZone(ctrl.safePlatform, safeZone(), Offset(fl, ft), Size(fw, fh), reserved = if (pill) ((SafeChooserTop + SafeChooserHeight).toPx() - ft).coerceAtLeast(0f) else 0f, mirrored = ctrl.safeMirrored)
         }
         // The full-screen preview is the exported picture: no outlines, numbers or selection.
-        if (full) {
-            // Where the live blur cannot be shown on this device, the blurs are solid shapes (the export blurs them), and it says so.
-            if (!ctrl.previewAvailable) {
-                for (sh in ctrl.model.shapesAt(ctrl.shownFrame, ctrl.padding)) {
-                    drawOval(Color(0xFF3A3A3A), Offset((sh.cx - sh.rx) * size.width, (sh.cy - sh.ry) * size.height), Size(2 * sh.rx * size.width, 2 * sh.ry * size.height))
-                }
-                label.textSize = 12.dp.toPx()
-                drawContext.canvas.nativeCanvas.drawText(previewUnsupported, 8.dp.toPx(), 56.dp.toPx(), label)
-            }
-            return@VideoRectCanvas
-        }
+        if (full) return@VideoRectCanvas
         if (live && ctrl.playing) return@VideoRectCanvas
         val shapes = ctrl.model.shapesAt(ctrl.shownFrame, ctrl.padding)
         drawBlurShapes(shapes, ctrl.selectedId, live, label)
@@ -1113,6 +1104,13 @@ private fun Overlay(ctrl: EditorController, subs: SubLang, style: SubtitleStyle,
  */
 @Composable
 internal fun VideoRectCanvas(modifier: Modifier, onDraw: DrawScope.() -> Unit) = Canvas(modifier.clipToBounds(), onDraw)
+
+/** The blurs as solid shapes (the full-screen preview where the live blur cannot be shown: the export blurs them). */
+internal fun DrawScope.drawSolidBlurShapes(shapes: List<com.elad.faceblur.edit.EditShape>) {
+    for (sh in shapes) drawOval(SolidBlur, Offset((sh.cx - sh.rx) * size.width, (sh.cy - sh.ry) * size.height), Size(2 * sh.rx * size.width, 2 * sh.ry * size.height))
+}
+
+internal val SolidBlur = Color(0xFF3A3A3A)
 
 /** The blur shapes (normalized to the canvas, which is the video's rect) with their outlines and numbers; the selected one last. */
 internal fun DrawScope.drawBlurShapes(shapes: List<com.elad.faceblur.edit.EditShape>, selectedId: Int?, live: Boolean, label: Paint) {
@@ -1142,6 +1140,14 @@ internal fun DrawScope.drawBlurShapes(shapes: List<com.elad.faceblur.edit.EditSh
         }
     }
 }
+
+/**
+ * The cut whose bar a tap on the timeline opens, or null (the tap goes to what is under the finger). A sound, a subtitle or a blur's clip
+ * under the finger wins inside a cut; the bar then opens only at the cut's edge ([edge]). On the filmstrip or an empty lane, anywhere in
+ * the cut ([anywhere]).
+ */
+internal fun cutBarKey(soundUnder: Boolean, cueUnder: Boolean, clipUnder: Boolean, anywhere: () -> Long?, edge: () -> Long?): Long? =
+    if (soundUnder || cueUnder || clipUnder) edge() else anywhere()
 
 /** Where the subtitle on the video was drawn, so tapping it opens it for editing. */
 private class SubtitleHit {
@@ -1838,7 +1844,7 @@ private suspend fun PointerInputScope.timelineGestures(
                 val sfxHit = g0.sfxAt(down.position)
                 val cue = if (sfxHit == null) g0.cueAt(down.position) else null
                 val hit = if (cue == null && sfxHit == null) g0.clipAt(down.position) else null
-                val cutKey = if (sfxHit == null && cue == null && hit == null) g0.cutAt(down.position) else g0.cutEdgeAt(down.position)
+                val cutKey = cutBarKey(sfxHit != null, cue != null, hit != null, { g0.cutAt(down.position) }, { g0.cutEdgeAt(down.position) })
                 when {
                     cutKey != null -> ctrl.showCutBar(cutKey)
                     onTap != null -> onTap()
