@@ -62,10 +62,10 @@ For every PR into `develop`, and for hotfix PRs into `main`:
 
 1. Wait for green checks.
 2. Start a reviewer with a fresh context (Opus, high effort). Give it the PR's goal and the diff or branch name, not your conclusions.
-3. The reviewer tags each finding `blocking` (bug, crash, data loss, security or privacy issue, broken build or CI, broken release or versioning) or `nit`.
+3. The reviewer tags each finding `blocking` (bug, crash, data loss, security or privacy issue, broken build or CI, broken release or versioning) or `nit`. A privacy issue is always blocking.
 4. Fix each blocking finding, or reject it and say why. The next round judges the rejection.
 5. Run at most 3 rounds. Only rounds with blocking findings count.
-6. List nits in a PR comment. Fixing them is optional.
+6. Add nits to `docs/followups.md`. Fixing them is optional and done in dedicated cleanup PRs that delete the lines.
 7. After round 3, if blocking findings remain, do not merge. Convert the PR to draft, add the label `needs-human`, and comment with each unresolved finding and both views.
 8. When green with no blocking findings, squash merge into `develop`. Exception: a `hotfix-back/*` PR (hotfix merge-back) uses a merge commit.
 

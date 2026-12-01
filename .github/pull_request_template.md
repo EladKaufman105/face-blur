@@ -15,7 +15,7 @@ What changes, and why.
 - [ ] Branched from `develop` (from `main` for a hotfix)
 - [ ] PR checks green
 - [ ] Review rounds used: _/3. Blocking findings resolved.
-- [ ] Nits listed in a comment
+- [ ] Nits added to `docs/followups.md`
 
 ## Parity
 
