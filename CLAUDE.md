@@ -41,16 +41,16 @@ ONIT is an Android video editor (blurs faces, subtitles, voice) with a browser v
 
 1. Wait for the checks to be green.
 2. Spawn a reviewer sub-agent: model Opus, effort high, fresh context. Give it the PR's goal and the diff (or the branch name). Do not give it your reasoning or conclusions.
-3. The reviewer tags each finding `blocking` or `nit`. Blocking means a bug, crash, data loss, security or privacy issue, broken build or CI, or broken release or versioning.
+3. The reviewer tags each finding `blocking` or `nit`. A finding is blocking only when it is a real bug, crash, data loss, security or privacy issue, broken build or CI, or broken release or versioning. Everything else is a nit.
 4. Fix each blocking finding, or reject it with a stated reason. The next round judges the rejection.
 5. Run at most 3 rounds. Only rounds with blocking findings count.
-6. List nits in a PR comment. Fixing them is optional.
+6. Add nits to `docs/followups.md`.
 7. If blocking findings remain after round 3, do not merge:
    - Convert the PR to draft.
    - Add the label `needs-human`.
    - Post a PR comment listing each unresolved finding with the reviewer's view and your view.
    - Tell the user.
-8. If checks are green and no blocking findings remain, you may merge into `develop` yourself. Use squash merge, except a `hotfix-back/*` PR (hotfix merge-back): merge commit.
+8. When a round has no blocking findings and checks are green, merge; do not fix nits first. Move them into `docs/followups.md` in the same PR (or in a follow-up PR into `develop`). Deferred items are fixed in dedicated cleanup PRs, which also delete the fixed lines from the file. You may merge into `develop` yourself. Use squash merge, except a `hotfix-back/*` PR (hotfix merge-back): merge commit.
 
 ## Parity
 
