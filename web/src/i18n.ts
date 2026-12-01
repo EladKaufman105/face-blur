@@ -23,6 +23,8 @@ export function setLang(l: Lang) {
 }
 
 const EN: Record<string, string> = {
+  // The "turn your phone" screen (a phone held sideways outside the full-screen preview).
+  'סובב את הטלפון לאורך כדי לערוך': 'Rotate your phone to portrait to edit',
   // Offline: a job that needs a model that isn't in the browser.
   'צריך מודל שלא הורד. התחברו לאינטרנט או הורידו אותו קודם בהגדרות › מודלים.': 'This needs a model that isn\'t downloaded. Connect to the internet or download it in Settings → Models first.',
   // The phone editor's tool sheet and its alert strip.

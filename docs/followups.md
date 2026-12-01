@@ -29,7 +29,6 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## Editor & sheet layout
 
-- The web phone held sideways keeps today's page, because the portrait stack has no room at 360 px of height. [web] (from #73) — needs the owner's decision, then a side-by-side layout, before release.
 - At 320x568 with the keyboard up and a 40 px font, the focused field is 4 px taller than the sheet's 56 px floor. [web] (from #75) — raise the floor by 4 px there, or shrink the field's padding.
 
 ## Alert strip

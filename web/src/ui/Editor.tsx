@@ -60,6 +60,7 @@ import type { DetectChoice } from './DetectControls'
 import { modeOf } from '../lib/sensitivity'
 import { mergeFlags, mergeRerun, resample, RERUN_KEY, sameFrames, type RerunMode } from '../lib/rerun'
 import { getChoice, rememberChoice } from '../lib/choices'
+import { allowRotate, backToPortrait, fullOpen } from '../lib/orient'
 import { SHEET, SNAP_NAME, timelineFull, alertMax, densityFor, keepSnap, keptSnap, keyboardLayout, nearest, sheetFlag, sheetLayout, snapHeight, snapsOf, tlHeight, type Density, type SheetLayout, type SheetSnap } from '../lib/sheet'
 
 type Props = {
@@ -213,7 +214,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       v.currentTime = to
     }
     // The Fullscreen API where there is one; the CSS fixed layout (.screen.fs) is the same picture where there is not.
-    try { const el = screenBox.current as any; const r = el?.requestFullscreen ? el.requestFullscreen() : el?.webkitRequestFullscreen?.(); r?.catch?.(() => {}) } catch {}
+    try { const el = screenBox.current as any; const r = el?.requestFullscreen ? el.requestFullscreen() : el?.webkitRequestFullscreen?.(); r?.then?.(allowRotate)?.catch?.(() => {}) } catch {}
   }
   // Leaving (by the button, Esc, or the browser's own exit from the native full screen): the editor's time comes back if the preview only
   // snapped out of a cut and nothing moved it. The snap is taken once, so a second way out finds nothing to restore.
@@ -236,6 +237,13 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     document.addEventListener('webkitfullscreenchange', onFs)
     window.addEventListener('keydown', onEsc, true)
     return () => { document.removeEventListener('fullscreenchange', onFs); document.removeEventListener('webkitfullscreenchange', onFs); window.removeEventListener('keydown', onEsc, true) }
+  }, [full])
+  // A phone may turn in the full-screen preview (the lock needs the native full screen where the browser has one: asked after it opens), and goes back upright on leaving.
+  useEffect(() => {
+    if (!full) return
+    fullOpen.value = true
+    allowRotate()
+    return () => { fullOpen.value = false; backToPortrait() }
   }, [full])
   useEffect(() => () => URL.revokeObjectURL(url), [url])
   const video = useRef<HTMLVideoElement>(null)
