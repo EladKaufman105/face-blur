@@ -6,7 +6,7 @@ import { frameAt, loadLook, saveLook, trackBox, type Analysis, type BlurMode, ty
 import type { ExportJob } from './Exporting'
 import { AddIcon, BackIcon, ChevronDownIcon, ChevronUpIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, CutIcon, EyeOffIcon, FaceIcon, TuneIcon, VisibleIcon, PictureIcon, MarkIcon, SafeAreaIcon, SettingsIcon, TemplateIcon, PauseIcon, PlayIcon, RedoIcon, SaveIcon, SoundIcon, SubtitlesIcon, UndoIcon } from './icons'
 import { FRAME, Timeline, packFaceRows } from './Timeline'
-import { mergePeople, peopleOf, personOf, splitOut, unmerge, type Person } from '../lib/reid'
+import { mergePeople, nextPerson, peopleOf, rekeyPeople, splitOut, unmerge, type Person } from '../lib/reid'
 import { BlurBar } from './BlurBar'
 import { CueBar, CueSidePanel } from './CueBar'
 import { SafeZoneBar, SAFE_PILL_RESERVED } from './SafeZoneBar'
@@ -1881,7 +1881,10 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         onDone={(a, th, ms, backend) => {
           // Blurs added by hand stay, on the new frame times.
           let id = nextTrackId(a.tracks)
-          const kept = tracks.filter((tr) => tr.manual).map((tr) => ({ old: tr.id, tr: { ...retime(tr, times, (x) => frameAt(a.times, x)), id: id++ } }))
+          const kept0 = tracks.filter((tr) => tr.manual).map((tr) => ({ old: tr.id, tr: { ...retime(tr, times, (x) => frameAt(a.times, x)), id: id++ } }))
+          // Their people (hand-merged blurs) are re-keyed above the new run's keys, so a hand blur never joins a new person.
+          const rekeyed = rekeyPeople(kept0.map((k) => k.tr), nextPerson([...a.tracks, ...kept0.map((k) => k.tr)]))
+          const kept = kept0.map((k, i) => ({ old: k.old, tr: rekeyed[i] }))
           setAn(a)
           setTracks([...a.tracks, ...kept.map((k) => k.tr)])
           setThumbOf(new Map([...a.tracks.map((tr, k): [number, string | null] => [tr.id, th[k] ?? null]), ...kept.map((k): [number, string | null] => [k.tr.id, thumbOf.get(k.old) ?? null])]))
@@ -1978,7 +1981,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           <BlurBar
             track={selTrack}
             label={selTrack.manual ? t('טשטוש %d', selTrack.id + 1) : t('פנים %d', personNo.get(selTrack.id) ?? selTrack.id + 1)}
-            segments={people.find((p) => p.key === personOf(selTrack))?.tracks.length ?? 1}
+            segments={people.find((p) => p.tracks.some((tr) => tr.id === selTrack.id))?.tracks.length ?? 1}
             onSeparate={separateSel}
             off={off.has(selTrack.id)}
             following={following?.id === selTrack.id ? following.progress : null}

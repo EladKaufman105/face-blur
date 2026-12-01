@@ -142,6 +142,59 @@ for (const c of align.cases) {
   if (R.pickSamples(t, weak, 1000).length !== 0) fail('a weak detection was sampled')
   if (R.pickSamples(mk(0, 200, 10), dets, 1000).length !== 0) fail('frames outside the track')
 }
+
+// ---- B1: a new run's people never join an old person (re-run, first detection after hand blurs), and no person ever holds two faces on screen together
+{
+  const M = await import('./src/lib/rerun.ts')
+  const box = (cx) => [cx, 0.5, 0.1, 0.12]
+  const mkb = (id, first, len, cx) => ({ id, first, boxes: Float32Array.from(Array.from({ length: len }, () => box(cx)).flat()), best: first })
+  const cover = (ts) => JSON.stringify([...ts].map((t) => [t.id, t.first, Array.from(t.boxes)]).sort((a, b) => a[0] - b[0]))
+  const noClash = (ts) => R.peopleOf(ts).every((p) => !p.tracks.some((a, i) => p.tracks.some((b, j) => i < j && R.overlaps(a.first, a.first + a.boxes.length / 4 - 1, b.first, b.first + b.boxes.length / 4 - 1))))
+  const old = R.assignPeople([mkb(0, 0, 100, 0.2), mkb(1, 0, 100, 0.8)], [])
+  const fresh = R.assignPeople([mkb(0, 0, 100, 0.5)], [])
+  for (const mode of ['add', 'replace']) {
+    const m = M.mergeRerun(old, new Set(), fresh, mode)
+    if (!noClash(m.tracks)) fail('a re-run (' + mode + ') put two faces on screen together in one person')
+    const people = R.peopleOf(m.tracks)
+    const alice = people.find((p) => p.tracks.some((t) => t.id === 0))
+    if (alice && alice.tracks.length !== 1) fail('Alice gained a track after a ' + mode + ' re-run')
+    if (mode === 'add' && people.length !== 3) fail('people after Add ' + people.length)
+    if (mode === 'add' && cover(m.tracks.filter((t) => t.id < 2)) !== cover(old)) fail('Add changed an old track')
+  }
+  // A fresh run that grouped two stretches of one face keeps them as one person, above every old key.
+  const old2 = R.assignPeople([mkb(0, 0, 100, 0.2)], [])
+  const fresh2 = R.assignPeople([mkb(0, 0, 40, 0.5), mkb(1, 60, 40, 0.5)], [[0, 1]])
+  const m2 = M.mergeRerun(old2, new Set(), fresh2, 'add')
+  const p2 = R.peopleOf(m2.tracks)
+  if (p2.length !== 2 || !p2.some((p) => p.tracks.length === 2)) fail('the fresh grouping was lost or merged into an old person: ' + JSON.stringify(p2.map((p) => p.tracks.map((t) => t.id))))
+  // First detection after hand blurs: hand blurs re-keyed above the new run's keys.
+  const hand = R.mergePeople([{ ...mkb(5, 0, 10, 0.3), manual: true }, { ...mkb(6, 50, 10, 0.3), manual: true }], -6, -7)
+  const newRun = R.assignPeople([mkb(0, 0, 100, 0.7), mkb(1, 0, 100, 0.2)], [])
+  const rk = R.rekeyPeople(hand.map((t, i) => ({ ...t, id: 2 + i })), R.nextPerson(newRun.concat(hand.map((t, i) => ({ ...t, id: 2 + i })))))
+  const all = [...newRun, ...rk]
+  if (!noClash(all) || R.peopleOf(all).length !== 3) fail('hand blurs joined a new person: ' + R.peopleOf(all).length)
+  // The safety net: a person that somehow holds two simultaneous faces is split, and a toggle on a person touches only its own tracks.
+  const bad = [{ ...mkb(0, 0, 100, 0.2), person: 7 }, { ...mkb(1, 0, 100, 0.8), person: 7 }, { ...mkb(2, 200, 10, 0.2), person: 7 }, mkb(3, 0, 50, 0.5)]
+  const ps = R.peopleOf(bad)
+  if (!noClash(bad)) fail('the safety net left two faces in one person')
+  if (ps.length !== 3) fail('people after the safety net ' + ps.length)
+  const total = ps.flatMap((p) => p.tracks.map((t) => t.id)).sort().join()
+  if (total !== '0,1,2,3') fail('a track was lost or doubled by the safety net: ' + total)
+  const off = new Set()
+  for (const t of ps.find((p) => p.tracks.some((x) => x.id === 1)).tracks) off.add(t.id)
+  if (off.has(0) || off.has(3)) fail('a toggle on one person turned off another')
+  const mp = R.mergePeople(bad, ps[0].key, ps[1].key)
+  if (mp && !noClash(mp)) fail('a hand merge put two simultaneous faces together')
+  // The coverage invariant: every operation keeps every track, its frames and boxes, so the set that is exported never changes.
+  const base = [mkb(0, 0, 40, 0.2), mkb(1, 60, 40, 0.2), mkb(2, 0, 100, 0.8), mkb(3, 120, 10, 0.2)]
+  const c0 = cover(base)
+  const g = R.assignPeople(base, [[0, 1]])
+  const ops = { grouped: g, merged: R.mergePeople(g, 0, 3), split: R.splitOut(g, [1]), unmerged: R.unmerge(g, 0), normalized: Array.from(R.normalizePeople(bad)) }
+  for (const [k, v] of Object.entries(ops)) { if (v && k !== 'normalized' && cover(v) !== c0) fail('the tracks changed by ' + k) }
+  if (cover(ops.normalized) !== cover(bad)) fail('the tracks changed by the safety net')
+  const re = M.mergeRerun(g, new Set(), [], 'add')
+  if (cover(re.tracks) !== c0) fail('an empty re-run changed the tracks')
+}
 console.log(JSON.stringify({ ok: true }))
 `
 const r = JSON.parse(execFileSync(process.execPath, ['--experimental-strip-types', '--no-warnings', '--input-type=module', '-e', script], { cwd: path.join(__dirname, '..') }).toString().trim().split('\n').pop())

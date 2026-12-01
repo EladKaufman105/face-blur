@@ -173,8 +173,44 @@ export interface Person {
   last: number
 }
 
+/**
+ * The tracks with every person that has two tracks on screen together taken apart (a safety net: grouping, a re-run or a hand edit must
+ * never leave two simultaneous faces as one person, whose one tap would un-blur both). The tracks of such a person are dealt, in time
+ * order, into the fewest lanes that never overlap; the first lane keeps the person, each other lane becomes a person of its own (a new
+ * key). The same array when nothing needs it; only labels ever change.
+ */
+export function normalizePeople(tracks: readonly Track[]): readonly Track[] {
+  const by = new Map<number, Track[]>()
+  for (const t of tracks) {
+    const k = personOf(t)
+    const l = by.get(k)
+    if (l) l.push(t)
+    else by.set(k, [t])
+  }
+  let fresh = -1
+  let out: Map<number, number> | null = null
+  for (const [, ts] of by) {
+    if (ts.length < 2) continue
+    const sorted = [...ts].sort((a, b) => a.first - b.first || a.id - b.id)
+    const lanes: Track[][] = []
+    const ends: number[] = []
+    for (const t of sorted) {
+      const r = ends.findIndex((e) => e < t.first)
+      if (r < 0) { lanes.push([t]); ends.push(trackLast(t)) } else { lanes[r].push(t); ends[r] = trackLast(t) }
+    }
+    if (lanes.length < 2) continue
+    if (fresh < 0) fresh = nextPerson(tracks)
+    out ??= new Map()
+    for (let i = 1; i < lanes.length; i++) { const key = fresh++; for (const t of lanes[i]) out.set(t.id, key) }
+  }
+  if (!out) return tracks
+  const m = out
+  return tracks.map((t) => (m.has(t.id) ? { ...t, person: m.get(t.id)! } : t))
+}
+
 /** The people, in order of their first frame. A person with one track is one blur, as before. */
-export function peopleOf(tracks: readonly Track[]): Person[] {
+export function peopleOf(tracksIn: readonly Track[]): Person[] {
+  const tracks = normalizePeople(tracksIn)
   const by = new Map<number, Track[]>()
   for (const t of tracks) {
     const k = personOf(t)
@@ -198,6 +234,16 @@ export function assignPeople(tracks: readonly Track[], groups: readonly (readonl
   return tracks.map((t) => ({ ...t, person: of.get(t.id)! }))
 }
 
+/** [tracks] (a run's own, its people keyed by its own ids) re-keyed to start at [base], so no key equals one of the tracks they join. */
+export function rekeyPeople(tracks: readonly Track[], base: number): Track[] {
+  const m = new Map<number, number>()
+  return tracks.map((t) => {
+    if (t.person === undefined) return t
+    if (!m.has(t.person)) m.set(t.person, base + m.size)
+    return { ...t, person: m.get(t.person)! }
+  })
+}
+
 /** A person key no track has. */
 export function nextPerson(tracks: readonly Track[]): number {
   return tracks.reduce((m, t) => Math.max(m, t.id, t.person ?? 0), -1) + 1
@@ -212,7 +258,8 @@ export function sameTime(a: readonly Track[], b: readonly Track[]): boolean {
  * Person [b] joined into person [a] by hand: every track of [b] takes [a]'s person (a real key, never a track's own one). Null if they
  * were on screen together (two people), or either has no track. Only labels change.
  */
-export function mergePeople(tracks: readonly Track[], a: number, b: number): Track[] | null {
+export function mergePeople(tracksIn: readonly Track[], a: number, b: number): Track[] | null {
+  const tracks = normalizePeople(tracksIn)
   if (a === b) return null
   const pa = tracks.filter((t) => personOf(t) === a), pb = tracks.filter((t) => personOf(t) === b)
   if (!pa.length || !pb.length || sameTime(pa, pb)) return null
@@ -221,7 +268,8 @@ export function mergePeople(tracks: readonly Track[], a: number, b: number): Tra
 }
 
 /** The tracks [ids] taken out of their person into a new one together (a wrongly grouped face). Null if none of them has company. */
-export function splitOut(tracks: readonly Track[], ids: readonly number[]): Track[] | null {
+export function splitOut(tracksIn: readonly Track[], ids: readonly number[]): Track[] | null {
+  const tracks = normalizePeople(tracksIn)
   const want = new Set(ids)
   const key = nextPerson(tracks)
   const inGroup = tracks.some((t) => want.has(t.id) && tracks.some((o) => !want.has(o.id) && personOf(o) === personOf(t)))
@@ -230,7 +278,8 @@ export function splitOut(tracks: readonly Track[], ids: readonly number[]): Trac
 }
 
 /** Every track of [person] on its own (the whole group was wrong): the first keeps the key, the others get new ones. */
-export function unmerge(tracks: readonly Track[], person: number): Track[] {
+export function unmerge(tracksIn: readonly Track[], person: number): Track[] {
+  const tracks = normalizePeople(tracksIn)
   let key = nextPerson(tracks)
   let kept = false
   return tracks.map((t) => {

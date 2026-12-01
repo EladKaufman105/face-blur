@@ -10,6 +10,7 @@
 import type { Analysis, Det, Track } from './types'
 import { SAME_FACE_IOU, sameFace } from './sensitivity.ts'
 import { iou } from './fusion.ts'
+import { nextPerson } from './reid.ts'
 
 export type RerunMode = 'add' | 'replace'
 
@@ -71,11 +72,19 @@ export function mergeRerun(existing: Track[], off: ReadonlySet<number>, found: T
   const added: Track[] = []
   const from = new Map<number, number>()
   const newOff = new Set<number>()
+  // The fresh run's people are keyed by its own track ids: re-keyed above every key the kept blurs have, so a new face never joins an old person.
+  const base = nextPerson(keep)
+  const keys = new Map<number, number>()
+  const personFor = (f: Track): number | undefined => {
+    if (f.person === undefined) return undefined
+    if (!keys.has(f.person)) keys.set(f.person, base + keys.size)
+    return keys.get(f.person)
+  }
   for (const f of found) {
     // (The boxes a blur shows, its size as set: as the app compares them.)
     const same = keep.filter((k) => sameFace(shownTrack(k), f))
     if (same.length === 0) {
-      const tr = { ...f, id: id++ }
+      const tr = { ...f, id: id++, person: personFor(f) }
       added.push(tr)
       from.set(tr.id, f.id)
       continue
@@ -84,7 +93,7 @@ export function mergeRerun(existing: Track[], off: ReadonlySet<number>, found: T
     const flush = () => {
       if (!run.length) return
       const first = run[0], n = run.length
-      const tr: Track = { ...f, id: id++, first, boxes: f.boxes.slice((first - f.first) * 4, (first - f.first + n) * 4), best: Math.min(first + n - 1, Math.max(first, f.best)) }
+      const tr: Track = { ...f, id: id++, person: personFor(f), first, boxes: f.boxes.slice((first - f.first) * 4, (first - f.first + n) * 4), best: Math.min(first + n - 1, Math.max(first, f.best)) }
       added.push(tr)
       from.set(tr.id, f.id)
       if (runOff) newOff.add(tr.id)
