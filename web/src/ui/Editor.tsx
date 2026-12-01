@@ -189,13 +189,28 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const [chromeOn, setChromeOn] = useState(true)
   const screenBox = useRef<HTMLDivElement>(null)
   const exitNative = () => { try { const d = document as any; if (d.fullscreenElement) void d.exitFullscreen().catch(() => {}); else if (d.webkitFullscreenElement) d.webkitExitFullscreen?.() } catch {} }
+  // Opening with the playhead in a cut: the preview is the export, which has no such time, so it shows the first kept time after it; the editor gets its time back on leaving (if nothing moved it since).
+  const fullSnap = useRef<{ from: number; to: number } | null>(null)
   const openFull = () => {
     setChromeOn(true)
     setFull(true)
+    fullSnap.current = null
+    const v = video.current
+    if (v && !cutMap.empty && cutMap.isCut(v.currentTime)) {
+      const to = cutMap.snapKept(v.currentTime, v.duration, 1 / (an.fps > 0 ? Math.min(an.fps, 240) : 30))
+      fullSnap.current = { from: v.currentTime, to }
+      v.currentTime = to
+    }
     // The Fullscreen API where there is one; the CSS fixed layout (.screen.fs) is the same picture where there is not.
     try { const el = screenBox.current as any; const r = el?.requestFullscreen ? el.requestFullscreen() : el?.webkitRequestFullscreen?.(); r?.catch?.(() => {}) } catch {}
   }
-  const closeFull = () => { setFull(false); exitNative() }
+  const closeFull = () => {
+    const v = video.current, sn = fullSnap.current
+    fullSnap.current = null
+    if (v && sn && v.paused && Math.abs(v.currentTime - sn.to) < 0.02) v.currentTime = sn.from
+    setFull(false)
+    exitNative()
+  }
   // The controls hide 2.5 s after the last touch while playing (paused, they stay).
   const idleTimer = useRef(0)
   const poke = () => { setChromeOn(true); clearTimeout(idleTimer.current); idleTimer.current = window.setTimeout(() => setChromeOn(false), 2500) }
@@ -297,7 +312,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   setWordCuts(words, cutMap)
   const orphans = useMemo(() => orphansOf(cues, bleeped), [cues, bleeped])
   const anRef = useRef(an)
-  const state = useRef({ off, look, mediaTime: 0, sfx, mark, cues, subStyle, words, bleeped, orphans, voiceBuf: null as AudioBuffer | null, tracks, selected, cuts, cutMap, fps: an.fps, times, steadied, crop, framePath, masks: null as PeopleMasks | null, background, safeOn: false, safeMirror: false, safePill: true, blurView: true, full: false })
+  const state = useRef({ off, look, mediaTime: 0, sfx, mark, cues, subStyle, words, bleeped, orphans, voiceBuf: null as AudioBuffer | null, tracks, selected, cuts, cutMap, fps: an.fps, times, steadied, crop, framePath, masks: null as PeopleMasks | null, background, safeOn: false, safeMirror: false, safePill: true, blurView: true, full: false, burn: true })
   // (The drawing runs in callbacks made once: it reads the frame times from here, as they can
   // arrive later, from a search for faces or a first blur by hand.)
   state.current.times = times
@@ -312,6 +327,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   state.current.safePill = !(phone && panelOpen)
   state.current.blurView = blurView
   state.current.full = full
+  state.current.burn = exportOpts.burn !== false
   state.current.tracks = tracks
   anRef.current = an
   state.current.selected = selected
@@ -470,7 +486,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       const m = state.current.mark
       if (watermarkOn(m)) drawWatermark(tc, m, fw, fh, m.image ? logo.current : null)
       const cue = cueAt(state.current.cues, state.current.mediaTime)
-      if (cue) {
+      // (The full-screen preview is the export: with the subtitles not burned in, none is shown.)
+      if (cue && (state.current.burn || !state.current.full)) {
         const st = state.current.subStyle
         const text = state.current.subStyle.maskBleeped === false ? cue.text : maskCue(cue, state.current.words, state.current.bleeped, state.current.orphans)
         const blocks = shownText(cue, text, st.show, st.maskBleeped !== false).split('\n')
@@ -568,7 +585,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   // Redraw the paused frame when the look, the faces or the watermark change.
   useEffect(() => {
     if (video.current?.paused) draw()
-  }, [off, look, mark, cues, subStyle, tracks, selected, background, picture, steadied, framePath, crop, bleeped, words, safeOn, safeMirror, safeAvailable, blurView, phone, panelOpen, full, viewW])
+  }, [off, look, mark, cues, subStyle, tracks, selected, background, picture, steadied, framePath, crop, bleeped, words, safeOn, safeMirror, safeAvailable, blurView, phone, panelOpen, full, viewW, exportOpts.burn])
 
   // The background's picture, loaded once for the preview.
   useEffect(() => {
@@ -1931,8 +1948,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
               <button class="icon-btn fs-exit" onClick={(e) => { e.stopPropagation(); closeFull() }} aria-label={t('צא ממסך מלא')} title={t('צא ממסך מלא') + ' (Esc)'}><FullscreenExitIcon size={24} /></button>
               <div class="fs-bar" dir="ltr" onClick={(e) => e.stopPropagation()} onPointerDown={poke}>
                 <button class="round fs-play" onClick={playPause} aria-label={playing ? t('השהה') : t('נגן')}>{playing ? <PauseIcon size={24} /> : <PlayIcon size={24} />}</button>
-                <input class="fs-seek" type="range" min={0} max={dur || 1} step={0.01} value={Math.min(time, dur || 1)} aria-label={t('מיקום בסרטון')} onInput={(e) => { const v = video.current; if (v) v.currentTime = Number((e.currentTarget as HTMLInputElement).value) }} />
-                <span class="time fs-time">{duration(time)} / {duration(dur)}</span>
+                <input class="fs-seek" type="range" min={0} max={cutMap.out(dur) || 1} step={0.01} value={Math.min(cutMap.out(time), cutMap.out(dur) || 1)} aria-label={t('מיקום בסרטון')} onInput={(e) => { const v = video.current; if (v) v.currentTime = cutMap.src(Number((e.currentTarget as HTMLInputElement).value), v.duration, 1 / (an.fps > 0 ? Math.min(an.fps, 240) : 30)) }} />
+                <span class="time fs-time">{duration(cutMap.out(time))} / {duration(cutMap.out(dur))}</span>
               </div>
             </div>
           )}

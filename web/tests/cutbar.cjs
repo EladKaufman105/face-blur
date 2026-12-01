@@ -34,12 +34,13 @@ async function run(b, name, view, sheet) {
   const errs = []
   p.on('pageerror', (e) => errs.push(e.message))
   await p.click('.tabs button[data-g=edit]'); await p.waitForTimeout(600)
-  await seek(p, 1); await p.click('.cut-start')
-  await seek(p, 2.5); await p.click('.cut-end')
+  // The cut lies over the faces of stress_cuts (9.33 to 11.0 s), so a tap on a blur's clip under it is tested for real.
+  await seek(p, 9.5); await p.click('.cut-start')
+  await seek(p, 10.8); await p.click('.cut-end')
   await p.waitForTimeout(400)
   if (!(await p.$('.tl-cut'))) fail(`${name}: no cut on the timeline`)
   const total = Number(await p.getAttribute('.cut', 'data-total'))
-  if (Math.abs(total - 1.5) > 0.2) fail(`${name}: the cut is ${total} s`)
+  if (Math.abs(total - 1.3) > 0.2) fail(`${name}: the cut is ${total} s`)
   // The sheet stays where it is (its edit panel open): what the video's size is now is what it must stay.
   const screen0 = await rect(p, '.player > .screen')
   // Scrubbing into the cut, out of it, and into it again: nothing about it shows, and the video does not move.
@@ -51,18 +52,18 @@ async function run(b, name, view, sheet) {
     const now = await rect(p, '.player > .screen')
     if (!same(now, screen0)) fail(`${name} ${what}: the video changed size ${JSON.stringify(screen0)} -> ${JSON.stringify(now)}`)
   }
-  for (const t of [0.5, 1.2, 1.8, 2.4, 3, 1.5, 0.2]) { await seek(p, t); await gone(`paused at ${t}`) }
+  for (const t of [9.0, 9.7, 10.2, 10.9, 11.3, 10.0, 8.5]) { await seek(p, t); await gone(`paused at ${t}`) }
   // Playing across it, sampled every 60 ms.
-  await seek(p, 0.4)
+  await seek(p, 8.9)
   await p.evaluate(() => { const v = document.querySelector('video'); window.__r = []; window.__t = setInterval(() => { const b = document.querySelector('.player > .screen').getBoundingClientRect(); window.__r.push([b.left, b.top, b.width, b.height, !!document.querySelector('.cut-bar, .cut-here')]) }, 60); v.play() })
-  await p.waitForFunction(() => document.querySelector('video').currentTime > 3.2 || document.querySelector('video').paused, null, { timeout: 30000 })
+  await p.waitForFunction(() => document.querySelector('video').currentTime > 11.3 || document.querySelector('video').paused, null, { timeout: 30000 })
   const rs = await p.evaluate(() => { clearInterval(window.__t); document.querySelector('video').pause(); return window.__r })
   if (rs.length < 5) fail(`${name}: only ${rs.length} samples while playing`)
   for (const r of rs) {
     if (Math.abs(r[2] - screen0.w) > 0.6 || Math.abs(r[3] - screen0.h) > 0.6 || Math.abs(r[0] - screen0.l) > 0.6 || Math.abs(r[1] - screen0.t) > 0.6) fail(`${name}: the video changed size while playing ${JSON.stringify(r)}`)
     if (r[4]) fail(`${name}: the cut prompt showed while playing`)
   }
-  await seek(p, 2)
+  await seek(p, 10)
   await p.screenshot({ path: `${out}/${name}-1-scrubbed-inside-the-cut.png` })
   // A tap on the cut on the timeline: its bar, with Bring back and a close.
   await p.click('.tl-cut')
@@ -72,16 +73,20 @@ async function run(b, name, view, sheet) {
   await p.screenshot({ path: `${out}/${name}-2-cut-bar.png` })
   // A blur's clip that lies under the cut wins a tap there (the cut's bar opens on the filmstrip, empty lanes and the cut's edge).
   await p.click('.cut-bar-close'); await p.waitForTimeout(200)
+  // (The phone's sheet shows the lanes only when it is raised.)
+  for (let i = 0; i < 2 && sheet; i++) { const bt = await p.$('.ts-bigger:not([disabled])'); if (!bt) break; await bt.click(); await p.waitForTimeout(600) }
+  await p.waitForSelector('.tl-cut', { timeout: 3000 })
   const over = await p.evaluate(() => {
     const c = document.querySelector('.tl-cut').getBoundingClientRect()
     for (const f of document.querySelectorAll('.tl-face')) {
       const b = f.getBoundingClientRect()
       const l = Math.max(b.left, c.left + 14), r = Math.min(b.right, c.right - 14)
-      if (r - l > 6 && b.height > 4) return [(l + r) / 2, (b.top + b.bottom) / 2]
+      if (r - l > 6 && b.height > 2) return [(l + r) / 2, (b.top + b.bottom) / 2]
     }
     return null
   })
-  if (over) {
+  if (!over) fail(`${name}: no blur clip lies under the cut (the test needs one) ${JSON.stringify(await p.evaluate(() => ({ cut: [...document.querySelectorAll('.tl-cut')].map((e) => { const b = e.getBoundingClientRect(); return [b.left, b.right, b.top, b.bottom].map(Math.round) }), faces: [...document.querySelectorAll('.tl-face')].map((e) => { const b = e.getBoundingClientRect(); return [b.left, b.right, b.top, b.bottom].map(Math.round) }) })))}`)
+  {
     await p.mouse.click(over[0], over[1]); await p.waitForTimeout(300)
     if (await p.$('.cut-bar')) fail(`${name}: a tap on a blur's clip under the cut opened the cut's bar`)
     if (!(await p.$('.blur-bar, .ctx-bar'))) fail(`${name}: a tap on a blur's clip under the cut selected nothing`)

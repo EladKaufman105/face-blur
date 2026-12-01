@@ -76,6 +76,7 @@ case "${1:?shard}" in
     node tests/netrule.cjs   # 1
     # Cutting and masking share one alignment of tokens to words (seeded random cuts, bleeps and text edits).
     node tests/cutfuzz.cjs   # 1
+    node tests/cutsnap.cjs
     # The alert strip's rule for what is not a privacy gate: it never takes any of a gate in view out of view (pure, no browser).
     node tests/stripscroll.cjs   # 1
     # Masking an edited subtitle: the shared vectors (shared/vectors/subs/align.json), which the app's AlignVectorsTest runs too (pure, no browser).

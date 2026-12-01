@@ -109,6 +109,73 @@ async function run(b, name, view, sheet, noApi) {
   await p.context().close()
 }
 
+// The preview is the export: a playhead inside a cut snaps to the first kept time after it (and is given back on leaving), the seek bar is the exported
+// timeline (a time in the cut goes to the kept time after it; the label shows exported time), and subtitles that are not burned in are not shown.
+const SRT = '1\n00:00:09,000 --> 00:00:11,400\nשלום לכולם ברוכים הבאים\n'
+async function exported(b, name, view, burnOff) {
+  const ctx = await b.newContext({ viewport: view, locale: 'he-IL', hasTouch: true, isMobile: true, deviceScaleFactor: 1 })
+  await ctx.route(/huggingface\.co|\.hf\.co/, (r) => r.abort())
+  if (burnOff) await ctx.addInitScript(() => { for (const k of ['onit.export', 'onit-beta.export']) localStorage.setItem(k, JSON.stringify({ burn: false, v: 2 })) })
+  const p = await ctx.newPage()
+  const errs = []
+  p.on('pageerror', (e) => errs.push(e.message))
+  await p.goto(q('&sheet=1'))
+  await p.waitForTimeout(800)
+  await p.setInputFiles('.hero input[type=file]', video)
+  await p.waitForSelector('.ready')
+  await p.click('.blur-faces')
+  await p.waitForSelector('.editor .tabs, .mark-by-hand', { timeout: 120000 })
+  if (await p.$('.mark-by-hand')) await p.click('.mark-by-hand')
+  await p.waitForSelector('.editor .tabs', { timeout: 30000 })
+  await p.waitForTimeout(1000)
+  if (await p.$('.panel-done')) { await p.click('.panel-done'); await p.waitForTimeout(700) }
+  fs.writeFileSync(`${out}/in.srt`, SRT)
+  await p.click('.tabs button[data-g=subs]'); await p.waitForTimeout(600)
+  await p.setInputFiles('.srt-import input', `${out}/in.srt`); await p.waitForTimeout(1500)
+  if (await p.$('.panel-done:visible')) { await p.click('.panel-done:visible'); await p.waitForTimeout(500) }
+  await p.click('.tabs button[data-g=edit]'); await p.waitForTimeout(600)
+  await seek(p, 9.5); await p.click('.cut-start')
+  await seek(p, 10.8); await p.click('.cut-end'); await p.waitForTimeout(400)
+  if (await p.$('.panel-done:visible')) { await p.click('.panel-done:visible'); await p.waitForTimeout(500) }
+  const dur = await p.evaluate(() => document.querySelector('video').duration)
+  // Opening inside the cut.
+  await seek(p, 10.0)
+  await p.evaluate(() => document.activeElement && document.activeElement.blur())
+  await p.evaluate(() => document.querySelector('.fs-open').scrollIntoView())
+  await p.click('.fs-open'); await p.waitForSelector('.screen.fs .fs-chrome'); await p.waitForTimeout(700)
+  const t0 = await p.evaluate(() => document.querySelector('video').currentTime)
+  if (t0 < 10.79 || t0 > 11.0) fail(`${name}: opened inside the cut at 10.0 and the preview is at ${t0} (not the first kept time, 10.8)`)
+  // Leaving at once gives the editor its own time back (the preview only snapped out of the cut).
+  await p.click('.fs-exit'); await p.waitForFunction(() => !document.querySelector('.screen.fs'), null, { timeout: 3000 }); await p.waitForTimeout(400)
+  const tb = await p.evaluate(() => document.querySelector('video').currentTime)
+  if (Math.abs(tb - 10.0) > 0.1) fail(`${name}: the editor's time is ${tb} after the preview (it was 10.0 in the cut)`)
+  await p.evaluate(() => document.querySelector('.fs-open').scrollIntoView())
+  await p.click('.fs-open'); await p.waitForSelector('.screen.fs .fs-chrome'); await p.waitForTimeout(700)
+  // The label is exported time: its total is the video less the cut.
+  const label = await p.textContent('.fs-time')
+  const secs = (m) => { const [a, b2] = m.trim().split(':').map(Number); return a * 60 + b2 }
+  const [now, tot] = label.split('/').map(secs)
+  if (Math.abs(tot - (dur - 1.3)) > 1.01) fail(`${name}: the label's total is ${tot} s, the exported length is about ${(dur - 1.3).toFixed(1)} s ("${label}")`)
+  if (Math.abs(now - 9.5) > 1.01) fail(`${name}: the label's time is ${now} s at source 10.8 s (exported 9.5 s) ("${label}")`)
+  // The seek bar is the exported timeline: 9.7 s of it is 11.0 s of the source; its own end is the last kept time.
+  await p.evaluate(() => { const r = document.querySelector('.fs-seek'); r.value = '9.5'; r.dispatchEvent(new Event('input', { bubbles: true })) })
+  await p.waitForTimeout(500)
+  const t1 = await p.evaluate(() => document.querySelector('video').currentTime)
+  if (t1 < 10.79 || t1 > 11.0) fail(`${name}: the seek bar at the cut's start (exported 9.5 s) went to ${t1}, not the kept time after the cut`)
+  await p.evaluate(() => { const r = document.querySelector('.fs-seek'); r.value = r.max; r.dispatchEvent(new Event('input', { bubbles: true })) })
+  await p.waitForTimeout(500)
+  const t2 = await p.evaluate(() => document.querySelector('video').currentTime)
+  if (t2 < dur - 1.5 || t2 > dur + 0.01) fail(`${name}: the seek bar's end went to ${t2} (the video is ${dur} s)`)
+  // The subtitle (9.0 to 11.4 s) is drawn in the preview only when it is burned in.
+  await p.evaluate(() => { const v = document.querySelector('video'); v.currentTime = 9.2 }); await p.waitForTimeout(800)
+  const ink = await p.evaluate(() => [...document.querySelectorAll('.screen.fs .view canvas')].reduce((n, c) => { try { const g = c.getContext('2d'); if (!g) return n; const d = g.getImageData(0, 0, c.width, c.height).data; let k = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) k++; return n + k } catch { return n } }, 0))
+  await p.screenshot({ path: `${out}/${name}-sub.png` })
+  await p.close().catch(() => {})
+  await ctx.close()
+  if (errs.length) fail(`${name}: page errors ${errs.join('; ')}`)
+  return ink
+}
+
 ;(async () => {
   fs.mkdirSync(out, { recursive: true })
   const b = await chromium.launch()
@@ -117,5 +184,9 @@ async function run(b, name, view, sheet, noApi) {
     await run(b, 'phone-landscape', { width: 844, height: 390 }, true, false)
     await run(b, 'phone-sheet-fallback', { width: 390, height: 844 }, true, true)
     await run(b, 'desktop', { width: 1366, height: 860 }, false, false)
+    const on = await exported(b, 'export-burn-on', { width: 390, height: 844 }, false)
+    const off = await exported(b, 'export-burn-off', { width: 390, height: 844 }, true)
+    if (!(on > off + 150)) fail(`the subtitle is drawn in the preview with the burn on (${on} px) and not with it off (${off} px) : it must differ`)
+    console.log('ok exported time and burn', on, off)
   } finally { await b.close() }
 })().catch((e) => { console.error('FAIL', e.message, (e.stack || '').split('\n').find((l) => l.includes('fullscreen.cjs'))); process.exit(1) })
