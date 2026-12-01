@@ -36,7 +36,6 @@ const GROUPS = ['faces', 'edit', 'picture', 'subs', 'sound', 'mark']
 async function keyboardUp(p, vp, kb) {
   const c = await p.context().newCDPSession(p)
   await c.send('Emulation.setDeviceMetricsOverride', { width: vp.width, height: vp.height - kb, deviceScaleFactor: 2, mobile: true, screenWidth: vp.width, screenHeight: vp.height, screenOrientation: { type: 'portraitPrimary', angle: 0 } })
-  await c.detach()
 }
 async function open(b, vp, locale, extra, o = {}) {
   const ctx = await b.newContext({ viewport: vp, locale, hasTouch: true, isMobile: true, deviceScaleFactor: 2, reducedMotion: o.reduced ? 'reduce' : 'no-preference' })
@@ -234,7 +233,7 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
       const fb = await p.$eval('.panel-body textarea.cue-text', (e) => { const r = e.getBoundingClientRect(), s = e.closest('.panel-body').getBoundingClientRect(), h = e.closest('.side').getBoundingClientRect(); return [r.top - s.top, r.bottom - s.bottom, r.top - h.top, r.bottom - h.bottom] })
       if (fb[0] < -1 || fb[1] > 1 || fb[2] < -1 || fb[3] > 1) fail(tag + ': the focused field is not inside the sheet: ' + fb)
       console.log(tag + ' keyboard', JSON.stringify({ sheet: Math.round(m.sheet.h), video: Math.round(m.video.h), min: Math.round(kmin) }))
-      await p.setViewportSize(vp); await p.evaluate(() => document.activeElement && document.activeElement.blur()); await settle(p)
+      await keyboardUp(p, vp, 0); await p.evaluate(() => document.activeElement && document.activeElement.blur()); await settle(p)
       m = await measure(p)
       if (m.cls.includes('ts-kb')) fail(tag + ': the keyboard mode stays on after the field loses the focus')
       if (snapOf(m) !== before) fail(`${tag}: the snap is not back after the keyboard (${snapOf(m)}, was ${before})`)
