@@ -13,6 +13,11 @@ export function RotateGate() {
   useEffect(() => {
     if (!on) return
     document.querySelectorAll('video, audio').forEach((m) => { try { (m as HTMLMediaElement).pause() } catch {} })
+    // The rest of the page can't be reached (by touch, keyboard or screen reader) while the screen shows.
+    const rest = [...document.body.children].filter((e) => e.id !== 'rotate-root' && e.tagName !== 'SCRIPT') as HTMLElement[]
+    const was = rest.map((e) => e.inert)
+    rest.forEach((e) => { e.inert = true })
+    return () => rest.forEach((e, i) => { e.inert = was[i] })
   }, [on])
   if (!on) return null
   return (

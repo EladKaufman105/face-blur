@@ -1,4 +1,5 @@
 import { render } from 'preact'
+import { RotateGate } from './ui/RotateGate'
 import { App } from './app'
 import { lang, setLang } from './i18n'
 import { applyPalette, applyTheme, palette, theme } from './theme'
@@ -32,6 +33,11 @@ startServiceWorker().catch(() => false).then((reloading) => {
     applyTheme(theme.value)
     applyPalette(palette.value)
     render(<App />, document.getElementById('app')!)
+    // The "turn your phone" screen is its own root beside the app (so the app can be made inert under it).
+    const gate = document.createElement('div')
+    gate.id = 'rotate-root'
+    document.body.appendChild(gate)
+    render(<RotateGate />, gate)
     // Only when the person chose "Keep the app for offline": this build's files are kept too (the worker keeps nothing otherwise).
     // (Also when a newer version of the worker takes over while the page is open: its build's files are then kept too.)
     announceBuild()

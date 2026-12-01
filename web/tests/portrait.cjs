@@ -10,6 +10,8 @@ const fail = (m) => { throw new Error(m) }
 const q = (extra) => pageUrl + (pageUrl.includes('?') ? '&' : '?') + 'detect=yunet:0,side:320,rate:2,reduced:1' + extra
 const gate = (p) => p.evaluate(() => { const e = document.querySelector('.rotate-gate'); if (!e) return null; const b = e.getBoundingClientRect(); return { w: b.width, h: b.height, text: e.textContent } })
 
+const cdp = (p, m) => p.context().newCDPSession(p).then((c) => c.send('Emulation.setDeviceMetricsOverride', { deviceScaleFactor: 2, ...m }).then(() => c))
+const turn = async (p, c, w, h, landscape) => { await c.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true, screenWidth: w, screenHeight: h, screenOrientation: { type: landscape ? 'landscapePrimary' : 'portraitPrimary', angle: landscape ? 90 : 0 } }); await p.evaluate(() => dispatchEvent(new Event('resize'))); await p.waitForTimeout(500) }
 async function open(b, view, touch, noApi) {
   const ctx = await b.newContext({ viewport: view, locale: 'he-IL', hasTouch: touch, isMobile: touch, deviceScaleFactor: 2 })
   await ctx.route(/huggingface\.co|\.hf\.co/, (r) => r.abort())
@@ -35,11 +37,11 @@ async function toEditor(p) {
   fs.mkdirSync(out, { recursive: true })
   const b = await chromium.launch()
   try {
-    // The manifest: upright (the beta's is the same file with its own name).
+    // The manifest has no orientation (a tablet stays free to turn; an installed phone is locked by the page).
     {
       const p = await open(b, { width: 390, height: 844 }, true)
       const m = await p.evaluate(() => fetch(document.querySelector('link[rel=manifest]').href).then((r) => r.json()))
-      if (m.orientation !== 'portrait') fail(`manifest orientation is ${m.orientation}`)
+      if (m.orientation) fail(`the manifest locks the orientation (${m.orientation}): a tablet must stay free; the page locks a phone`)
       // The home screen on a phone held sideways: the screen covers it too.
       await p.setViewportSize({ width: 740, height: 360 })
       await p.waitForTimeout(400)
@@ -111,6 +113,61 @@ async function toEditor(p) {
       const p = await open(b, view, touch)
       if (await gate(p)) fail(`${name}: the screen shows`)
       await p.screenshot({ path: `${out}/${name}.png` })
+      await p.context().close()
+    }
+    // A tablet / foldable / touch desktop in a narrow window: the SCREEN is big, so never (Split View, Slide Over, a snapped window).
+    for (const [name, vp, scr, mobile] of [['ipad-slideover', { width: 375, height: 768 }, { screenWidth: 1024, screenHeight: 768 }, true], ['android-tablet-third', { width: 420, height: 800 }, { screenWidth: 1280, screenHeight: 800 }, true], ['fold-inner-split', { width: 420, height: 701 }, { screenWidth: 841, screenHeight: 701 }, true], ['touch-desktop-snap', { width: 683, height: 384 }, { screenWidth: 1366, screenHeight: 768 }, false]]) {
+      const p = await open(b, vp, true)
+      await cdp(p, { ...vp, mobile, ...scr, screenOrientation: { type: 'landscapePrimary', angle: 90 } })
+      await p.evaluate(() => dispatchEvent(new Event('resize')))
+      await p.waitForTimeout(400)
+      if (await gate(p)) fail(`${name}: the screen shows`)
+      if (name === 'ipad-slideover') await p.screenshot({ path: `${out}/tablet-split-view.png` })
+      await p.context().close()
+    }
+
+    // The older fallback: no screen.orientation, only window.orientation (and the page's shape for it).
+    {
+      const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, locale: 'he-IL', hasTouch: true, isMobile: true, deviceScaleFactor: 2 })
+      await ctx.addInitScript(() => { Object.defineProperty(screen, 'orientation', { get: () => undefined }); Object.defineProperty(window, 'orientation', { get: () => (innerWidth > innerHeight ? 90 : 0) }) })
+      const p = await ctx.newPage()
+      await p.goto(q('&sheet=0'))
+      await p.waitForTimeout(800)
+      if (await gate(p)) fail('window.orientation: the screen shows upright')
+      await p.setViewportSize({ width: 740, height: 360 })
+      await p.waitForTimeout(400)
+      if (!(await gate(p))) fail('window.orientation: no screen sideways')
+      await p.setViewportSize({ width: 390, height: 844 })
+      await p.waitForTimeout(400)
+      if (await gate(p)) fail('window.orientation: the screen stays')
+      await ctx.close()
+    }
+
+    // The export screen sits under the screen (the export goes on, the page is inert), and the result video's own native full screen, turning to landscape: no screen, no pause.
+    {
+      const p = await open(b, { width: 390, height: 844 }, true)
+      const c = await cdp(p, { width: 390, height: 844, mobile: true, screenWidth: 390, screenHeight: 844, screenOrientation: { type: 'portraitPrimary', angle: 0 } })
+      await toEditor(p)
+      await p.click('.export-bar .btn.primary'); await p.waitForSelector('.export-sheet')
+      await p.click('.export-go')
+      await p.waitForSelector('main .progress', { timeout: 60000 })
+      await turn(p, c, 844, 390, true)
+      if (!(await gate(p))) fail('no screen over the export')
+      if (!(await p.evaluate(() => document.getElementById('app').inert))) fail('the page is not inert under the screen')
+      await p.screenshot({ path: `${out}/export-under-screen.png` })
+      await p.waitForSelector('.result video, .card.error', { timeout: 600000 })
+      if (await p.$('.card.error')) fail('the export failed under the screen')
+      await turn(p, c, 390, 844, false)
+      if (await gate(p)) fail('the screen stays after the export')
+      if (await p.evaluate(() => document.getElementById('app').inert)) fail('the page stays inert')
+      await p.evaluate(async () => { const v = document.querySelector('.result video'); v.muted = true; await v.play() })
+      await p.waitForTimeout(400)
+      const fs = await p.evaluate(async () => { try { await document.querySelector('.result video').requestFullscreen(); return !!document.fullscreenElement } catch { return false } })
+      if (!fs) fail('the result video did not go native full screen')
+      await turn(p, c, 844, 390, true)
+      if (await gate(p)) fail('the screen shows over the result video in native full screen')
+      if (await p.evaluate(() => document.querySelector('.result video').paused)) fail('the result video was paused in its native full screen')
+      await p.screenshot({ path: `${out}/result-fullscreen-landscape.png` })
       await p.context().close()
     }
     console.log('portrait: ok')

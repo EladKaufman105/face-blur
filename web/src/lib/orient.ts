@@ -21,12 +21,24 @@ const sideways = (): boolean => {
   return window.innerWidth > window.innerHeight
 }
 
-export const measure = (): boolean => {
+/** The device is a phone: the short side of its SCREEN (not the window: a tablet in Split View or Slide Over, an unfolded foldable in split and a snapped touch desktop have narrow windows) under 500 CSS px, and a coarse pointer. */
+export const isPhone = (): boolean => {
   try {
-    const short = Math.min(window.innerWidth, window.innerHeight, screen.width || 1e4, screen.height || 1e4)
-    return matchMedia('(pointer: coarse)').matches && short < 500 && sideways()
+    const short = screen.width && screen.height ? Math.min(screen.width, screen.height) : Math.min(window.innerWidth, window.innerHeight)
+    return matchMedia('(any-pointer: coarse)').matches && short < 500
   } catch { return false }
 }
+
+/** Any native full screen is open (the preview's own, the result video's, iOS's video player): the browser turns the phone itself there. */
+export const nativeFull = (): boolean => {
+  try {
+    const d = document as any
+    if (d.fullscreenElement || d.webkitFullscreenElement) return true
+    return [...document.querySelectorAll('video')].some((v: any) => v.webkitDisplayingFullscreen)
+  } catch { return false }
+}
+
+export const measure = (): boolean => isPhone() && sideways() && !nativeFull()
 
 let started = false
 export function watchOrientation() {
@@ -36,14 +48,24 @@ export function watchOrientation() {
   update()
   addEventListener('resize', update)
   addEventListener('orientationchange', update)
+  for (const e of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(e, update)
+  // iOS's video player: the events don't bubble, so they are caught on the way down.
+  for (const e of ['webkitbeginfullscreen', 'webkitendfullscreen']) document.addEventListener(e, update, true)
   try { (screen as any).orientation?.addEventListener?.('change', update) } catch {}
+  // Back in the page (from another app or the lock screen) with the preview closed: upright again.
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !fullOpen.value) backToPortrait() })
+  // An installed web app on a phone stays upright (the manifest has no "orientation", so a tablet is free to turn).
+  try { if (matchMedia('(display-mode: standalone)').matches) backToPortrait() } catch {}
 }
 
 /** In the full-screen preview: the phone may turn. */
 export function allowRotate() {
+  if (!fullOpen.value || !isPhone()) return
   try { void (screen as any).orientation?.lock?.('any')?.catch?.(() => {}) } catch {}
 }
 /** Out of it: upright again (a browser that can't lock ignores this; the page's own screen then shows when it is sideways). */
 export function backToPortrait() {
+  // (Only a phone: a tablet stays free to turn.)
+  if (!isPhone()) return
   try { void (screen as any).orientation?.lock?.('portrait')?.catch?.(() => {}) } catch {}
 }
