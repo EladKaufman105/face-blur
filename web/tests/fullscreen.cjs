@@ -10,10 +10,22 @@ const fail = (m) => { throw new Error(m) }
 const q = (extra) => pageUrl + (pageUrl.includes('?') ? '&' : '?') + 'detect=yunet:0,side:320,rate:2,reduced:1' + extra
 const rect = (p, sel) => p.evaluate((s) => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, w: b.width, h: b.height, r: b.right, b: b.bottom } }, sel)
 
+// Turn the phone: the window (CSS preview) or, inside the native full screen where a window can't be resized, the device's metrics (as Chrome Android does).
+async function rot(p, w, h, native) {
+  if (!native) { await p.setViewportSize({ width: w, height: h }); return }
+  p._c = p._c || await p.context().newCDPSession(p)
+  await p._c.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true, screenWidth: w, screenHeight: h, screenOrientation: { type: w > h ? 'landscapePrimary' : 'portraitPrimary', angle: w > h ? 90 : 0 } })
+  await p.evaluate(() => dispatchEvent(new Event('resize')))
+}
+const locks = (p) => p.evaluate(() => window.__lock.slice())
 async function open(b, view, sheet, noApi) {
-  const ctx = await b.newContext({ viewport: view, locale: 'he-IL', hasTouch: sheet, isMobile: sheet, deviceScaleFactor: 2 })
+  // A phone is upright only outside the full-screen preview (the "turn your phone" screen covers a sideways one): a landscape phone opens upright and turns inside the preview.
+  const start = sheet && view.width > view.height && view.height < 500 ? { width: view.height, height: view.width } : view
+  const ctx = await b.newContext({ viewport: start, locale: 'he-IL', hasTouch: sheet, isMobile: sheet, deviceScaleFactor: 2 })
   await ctx.route(/huggingface\.co|\.hf\.co/, (r) => r.abort())
   if (noApi) await ctx.addInitScript(() => { try { Element.prototype.requestFullscreen = undefined; Element.prototype.webkitRequestFullscreen = undefined } catch {} })
+  // The orientation lock is recorded (a plain tab refuses it).
+  await ctx.addInitScript(() => { window.__lock = []; try { ScreenOrientation.prototype.lock = function (m) { window.__lock.push(m); return Promise.resolve() } } catch {} })
   const p = await ctx.newPage()
   await p.goto(q(sheet ? '&sheet=1' : '&sheet=0'))
   await p.waitForTimeout(800)
@@ -39,6 +51,9 @@ async function run(b, name, view, sheet, noApi) {
   if (!(await p.$('.transport .fs-open'))) fail(`${name}: no full-screen button on the stage`)
   await p.click('.transport .fs-open')
   await p.waitForSelector('.screen.fs .fs-chrome', { timeout: 3000 })
+  const turned = p.viewportSize().width !== view.width
+  if (turned) await rot(p, view.width, view.height, !noApi)
+  if (sheet) { await p.waitForTimeout(300); const l = await locks(p); if (!l.includes('any')) fail(`${name}: the preview did not let the phone turn (lock calls ${l})`) }
   await p.waitForTimeout(500)
   const api = await p.evaluate(() => !!document.fullscreenElement)
   if (noApi && api) fail(`${name}: the API was used though it is gone`)
@@ -95,6 +110,9 @@ async function run(b, name, view, sheet, noApi) {
   await p.keyboard.press('Escape')
   await p.waitForFunction(() => !document.querySelector('.screen.fs'), null, { timeout: 3000 })
   await p.waitForTimeout(400)
+  // (A phone turned in the preview shows the "turn your phone" screen after it: turn it back.)
+  if (sheet) { const l = await locks(p); if (l[l.length - 1] !== 'portrait') fail(`${name}: Esc did not lock portrait again (${l})`) }
+  if (turned) { await rot(p, view.height, view.width, !noApi); await p.waitForTimeout(400) }
   if (await p.evaluate(() => !!document.fullscreenElement)) fail(`${name}: still in the native full screen after Esc`)
   const t3 = await p.evaluate(() => document.querySelector('video').currentTime)
   if (Math.abs(t3 - 1.3) > 0.1) fail(`${name}: the time is ${t3} after leaving`)
@@ -102,10 +120,45 @@ async function run(b, name, view, sheet, noApi) {
   if (back.w >= view.width + 1 && back.h >= view.height + 1) fail(`${name}: the stage is still the whole window`)
   // And by the button.
   await p.click('.transport .fs-open'); await p.waitForSelector('.screen.fs .fs-exit')
+  await p.evaluate(() => { window.__lock.length = 0 })
   await p.click('.fs-exit'); await p.waitForFunction(() => !document.querySelector('.screen.fs'), null, { timeout: 3000 })
+  await p.waitForTimeout(200)
+  if (sheet) { const l = await locks(p); if (l[l.length - 1] !== 'portrait') fail(`${name}: the button did not lock portrait again (${l})`) }
+  // And by the browser's own exit from the native full screen.
+  if (sheet && !noApi) {
+    await p.click('.transport .fs-open'); await p.waitForSelector('.screen.fs .fs-exit'); await p.waitForTimeout(300)
+    await p.evaluate(() => { window.__lock.length = 0 })
+    await p.evaluate(() => document.exitFullscreen())
+    await p.waitForFunction(() => !document.querySelector('.screen.fs'), null, { timeout: 3000 })
+    await p.waitForTimeout(200)
+    const l = await locks(p); if (l[l.length - 1] !== 'portrait') fail(`${name}: the native exit did not lock portrait again (${l})`)
+  }
   await p.screenshot({ path: `${out}/${name}-3-back-in-the-editor.png` })
   if (errs.length) fail(`${name}: page errors ${errs.join('; ')}`)
   console.log('ok', name, noApi ? '(CSS fallback)' : api ? '(Fullscreen API)' : '(API refused, CSS layout)')
+  await p.context().close()
+}
+
+// The native full screen with the phone turning inside it (the device's metrics, as a window can't be resized there): no "turn your phone" screen, the lock
+// asked to be free on opening and back to portrait on the native exit.
+async function nativeTurn(b) {
+  const name = 'phone-native-turn'
+  const p = await open(b, { width: 390, height: 844 }, true, false)
+  await p.click('.transport .fs-open')
+  await p.waitForSelector('.screen.fs .fs-chrome', { timeout: 3000 })
+  await p.waitForTimeout(500)
+  if (!(await p.evaluate(() => !!document.fullscreenElement))) fail(`${name}: no native full screen`)
+  await rot(p, 844, 390, true)
+  await p.waitForTimeout(500)
+  if (await p.evaluate(() => !!document.querySelector('.rotate-gate'))) fail(`${name}: the screen shows in the native full screen`)
+  const l = await locks(p); if (!l.includes('any')) fail(`${name}: no lock('any') (${l})`)
+  await p.screenshot({ path: `${out}/${name}-1-fullscreen.png` })
+  await p.evaluate(() => { window.__lock.length = 0 })
+  await p.evaluate(() => document.exitFullscreen())
+  await p.waitForFunction(() => !document.querySelector('.screen.fs'), null, { timeout: 3000 })
+  await p.waitForTimeout(300)
+  const m = await locks(p); if (m[m.length - 1] !== 'portrait') fail(`${name}: the native exit did not lock portrait again (${m})`)
+  console.log('ok', name)
   await p.context().close()
 }
 
@@ -206,7 +259,8 @@ async function exported(b, name, view, burnOff) {
   const b = await chromium.launch()
   try {
     await run(b, 'phone-sheet', { width: 390, height: 844 }, true, false)
-    await run(b, 'phone-landscape', { width: 844, height: 390 }, true, false)
+    await run(b, 'phone-landscape', { width: 844, height: 390 }, true, true)
+    await nativeTurn(b)
     await run(b, 'phone-sheet-fallback', { width: 390, height: 844 }, true, true)
     await run(b, 'desktop', { width: 1366, height: 860 }, false, false)
     const on = await exported(b, 'export-burn-on', { width: 390, height: 844 }, false)

@@ -202,6 +202,8 @@ case "${1:?shard}" in
     t overlayfit.cjs "$U" $S/stress_cuts.mp4 $R/overlayfit
     # The full-screen preview: fills the screen, no editing chrome, controls that hide, back at the same time; with the Fullscreen API and without (~60).
     t fullscreen.cjs "$U" $S/stress_cuts.mp4 $R/fullscreen
+    # A phone is upright only: the manifest has no orientation (an installed phone is locked by the page); a phone held sideways (740x360, coarse pointer) outside the full-screen preview sees the "turn your phone" screen (home and editor), playback paused, nothing unmounted; turned back, the editor is as it was; full screen in landscape shows none; a tablet and a desktop never see it (~40).
+    t portrait.cjs "$U" $S/walk.mp4 $R/portrait
     ;;
   6) # about 513 s
     # The sound's cleanup, MP3 (from the editor and the home screen), a lower size and frame rate.

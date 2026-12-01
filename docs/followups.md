@@ -29,7 +29,6 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## Editor & sheet layout
 
-- The web phone held sideways keeps today's page, because the portrait stack has no room at 360 px of height. [web] (from #73) — needs the owner's decision, then a side-by-side layout, before release.
 - At 320x568 with the keyboard up and a 40 px font, the focused field is 4 px taller than the sheet's 56 px floor. [web] (from #75) — raise the floor by 4 px there, or shrink the field's padding.
 
 ## Alert strip
@@ -76,6 +75,9 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## Web-only
 
+- Focus is lost and not restored when the "turn your phone" screen shows or hides. [web] (from #82) — remember `document.activeElement` and focus it again.
+- Toasts are hidden and time out while the "turn your phone" screen shows. [web] (from #82) — pause their timers while it shows.
+- A touch laptop with high display scaling can count as a phone (screen short side under 500 CSS px, coarse any-pointer). [web] (from #82) — also require `(hover: none)`.
 - The web `.model-toast` is fixed-position and sits outside `.screen` (older than #80); check that it shows in full-screen preview. [web] (from #80) — render it inside the full-screen container, or confirm with a test.
 
 ## App-only
@@ -84,6 +86,7 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## CI & tests
 
+- In `portrait.cjs` a screenshot resets the CDP metrics, so the export-under-the-screen checks do not test what they claim; `fullscreen.cjs` no longer runs the landscape geometry checks in the native full screen (headless ignores the window size there). [web] (from #82) — take the screenshots after the checks, or re-apply the metrics; find another way to cover the native landscape geometry.
 - The Android unit-test job sometimes hangs in Gradle for 40 minutes. [app] (from #79) — find the hanging task, and set a shorter timeout and a retry in `pr.yml`.
 - The `face-model` data branch is not yet in the branch-deletion ruleset. [both] (from #79) — owner action: add it to the ruleset.
 - The new instrumented test does not assert that the drag hit a running bring (`sheetStripKeepsAGateThatIsNotWholeInViewAndLetsTheFingerWin`). [app] (from #73) — assert the pending bring before the swipe.

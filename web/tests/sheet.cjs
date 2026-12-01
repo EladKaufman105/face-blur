@@ -32,6 +32,11 @@ const SRT = '1\n00:00:00,500 --> 00:00:02,500\nשלום לכולם ברוכים 
 const E = 2.5
 const GROUPS = ['faces', 'edit', 'picture', 'subs', 'sound', 'mark']
 
+// The on-screen keyboard: the window shrinks as Android's resizes-content does, but the screen stays upright (a phone with its keyboard up is not "sideways", see src/lib/orient.ts).
+async function keyboardUp(p, vp, kb) {
+  const c = await p.context().newCDPSession(p)
+  await c.send('Emulation.setDeviceMetricsOverride', { width: vp.width, height: vp.height - kb, deviceScaleFactor: 2, mobile: true, screenWidth: vp.width, screenHeight: vp.height, screenOrientation: { type: 'portraitPrimary', angle: 0 } })
+}
 async function open(b, vp, locale, extra, o = {}) {
   const ctx = await b.newContext({ viewport: vp, locale, hasTouch: true, isMobile: true, deviceScaleFactor: 2, reducedMotion: o.reduced ? 'reduce' : 'no-preference' })
   await ctx.route(/huggingface\.co|\.hf\.co/, (r) => r.abort())
@@ -212,7 +217,7 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
       const before = snapOf(await measure(p))
       await ta.focus()
       const kb = Math.round(vp.height * 0.36)
-      await p.setViewportSize({ width: vp.width, height: vp.height - kb }); await p.waitForTimeout(900)
+      await keyboardUp(p, vp, kb); await p.waitForTimeout(900)
       m = await measure(p)
       if (!m.cls.includes('ts-kb')) fail(tag + ': the keyboard mode is not on')
       if (m.groups && m.groups.h > 0) fail(tag + ': the groups show with the keyboard up')
@@ -228,7 +233,7 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
       const fb = await p.$eval('.panel-body textarea.cue-text', (e) => { const r = e.getBoundingClientRect(), s = e.closest('.panel-body').getBoundingClientRect(), h = e.closest('.side').getBoundingClientRect(); return [r.top - s.top, r.bottom - s.bottom, r.top - h.top, r.bottom - h.bottom] })
       if (fb[0] < -1 || fb[1] > 1 || fb[2] < -1 || fb[3] > 1) fail(tag + ': the focused field is not inside the sheet: ' + fb)
       console.log(tag + ' keyboard', JSON.stringify({ sheet: Math.round(m.sheet.h), video: Math.round(m.video.h), min: Math.round(kmin) }))
-      await p.setViewportSize(vp); await p.evaluate(() => document.activeElement && document.activeElement.blur()); await settle(p)
+      await keyboardUp(p, vp, 0); await p.evaluate(() => document.activeElement && document.activeElement.blur()); await settle(p)
       m = await measure(p)
       if (m.cls.includes('ts-kb')) fail(tag + ': the keyboard mode stays on after the field loses the focus')
       if (snapOf(m) !== before) fail(`${tag}: the snap is not back after the keyboard (${snapOf(m)}, was ${before})`)
@@ -295,7 +300,7 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
       await p.click('.panel-head [data-sub=list]'); await p.waitForTimeout(300)
       await (await p.$('.panel-body textarea.cue-text')).focus()
       const kbpx = vp.height >= 800 ? Math.round(vp.height * 0.36) : 300
-      await p.setViewportSize({ width: vp.width, height: vp.height - kbpx }); await p.waitForTimeout(1200)
+      await keyboardUp(p, vp, kbpx); await p.waitForTimeout(1200)
       m = await measure(p)
       if (!m.alert || m.alert.h < 20) fail(tag + ': no alert strip with the keyboard up')
       if (reduced && (await p.$$('.alert-row')).length < 2) fail(tag + ': the reduced-detection notice is not in the strip with the keyboard up')
@@ -336,7 +341,7 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
       await p.setInputFiles('.srt-import input', `${out}/in.srt`); await p.waitForTimeout(800)
       await p.click('.panel-head [data-sub=list]'); await p.waitForTimeout(300)
       await (await p.$('.panel-body textarea.cue-text')).focus()
-      await p.setViewportSize({ width: vp.width, height: vp.height - 300 }); await p.waitForTimeout(1200)
+      await keyboardUp(p, vp, 300); await p.waitForTimeout(1200)
       // Privacy first: the failed sound step, the people block, then the detection reminder.
       const ids = await p.$$eval('.alert-row', (e) => e.map((x) => x.className.split(' ')[1]))
       const order = ['sound-error', 'people-block', 'detect-reduced'].map((i) => ids.indexOf(i))
@@ -396,7 +401,7 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
       await p.click('.tabs button[data-g=subs]'); await settle(p)
       await p.click('.panel-head [data-sub=list]'); await p.waitForTimeout(300)
       await (await p.$('.panel-body textarea.cue-text')).focus()
-      await p.setViewportSize({ width: vp.width, height: vp.height - 300 }); await p.waitForTimeout(1200)
+      await keyboardUp(p, vp, 300); await p.waitForTimeout(1200)
       await p.addStyleTag({ content: '.alert-line{font-size:40px !important;line-height:1.3 !important}' }); await p.waitForTimeout(900)
       const strip = () => p.evaluate(() => {
         const s = document.querySelector('.editor > .alert-strip'), sr = s.getBoundingClientRect()
@@ -470,7 +475,7 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
       await p.click('.panel-head [data-sub=list]'); await p.waitForTimeout(300)
       await p.addStyleTag({ content: '.alert-line{font-size:26px !important;line-height:1.3 !important}' }); await p.waitForTimeout(600)
       await (await p.$('.panel-body textarea.cue-text')).focus()
-      await p.setViewportSize({ width: vp.width, height: vp.height - 300 }); await p.waitForTimeout(1500)
+      await keyboardUp(p, vp, 300); await p.waitForTimeout(1500)
       const r = await p.evaluate(() => {
         const s = document.querySelector('.editor > .alert-strip'), sr = s.getBoundingClientRect()
         const rows = [...s.querySelectorAll('.alert-row')].map((x) => { const l = x.querySelector('.alert-line').getBoundingClientRect(); return { id: x.className.split(' ')[1], whole: l.top >= sr.top - 0.5 && l.bottom <= sr.bottom + 0.5 } })
