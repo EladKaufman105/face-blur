@@ -56,6 +56,8 @@ case "${1:?shard}" in
     node tests/fusion.cjs   # 1
     # Fast detection, the hybrid (YuNet at the frame's full size 15 a second + the fused pass 2.5 a second): the strides (ceil(fps / rate)), reduced when the target is missed, the stream's pace, its scoring, the merge of the two streams and the tracks they make (pure, no browser).
     node tests/hybrid.cjs   # 1
+    # Face re-identification's pure parts: tracks that are one person grouped by their face embeddings (the vectors the app's FaceReidTest reads too), never when they share a frame, every group pairwise alike, grouping only relabels (no track loses a frame, the blur's coverage never shrinks), the alignment onto SFace's template, the choice of crops, splitting and merging people by hand (pure, no browser).
+    node tests/reid.cjs   # 1
     # Selfie detection's pure parts: BlazeFace's anchors, decoding, weighted NMS and letterbox against MediaPipe's own results (the Android app's BlazeFaceTest checks the same fixture), the sensitivity's threshold (0.5 at 0 exactly, 0.3 at 1), the choice of mode (pure, no browser).
     node tests/blazeface.cjs   # 1
     # The remembered choices (what may be remembered, the settings list) and the merge of a second detection into the blurs ("Run detection again": Add never fewer, Replace keeps manual and edited blurs, the flags never weaker with Add) (pure, no browser).
@@ -164,7 +166,9 @@ case "${1:?shard}" in
     # The Hebrew model's offer in Subtitles > Create, on a phone (390 x 844, Hebrew; the Hub is a local route with small fake files): the card (why, the pack's size, Wi-Fi, on the device, offline) when the speech is Hebrew, chosen or "Automatic" in the Hebrew app; "Not now" hides it for 14 days (or until Settings > Models opens); Use downloads with progress and Cancel, then chooses it and keeps it as Hebrew's default; a failed download says why and keeps the current model; the Automatic chip names the app's language whatever chip was tapped last; English.
     t hebmodel.cjs "$U" $S/speech_two.mp4 $R/hebmodel   # ~60
     ;;
-  5) # about 320 s
+  5) # about 380 s (320 + reidbrowser.cjs ~60: estimated)
+    # Face re-identification in the real pipeline (detection, tracking, SFace on the device) on test-media clips: stress_cuts (two men and a woman seen again after cuts) has its stretches grouped into fewer people with the blurs exactly the same as with the grouping off (coverage never shrinks), a person's stretches in one lane row and never overlapping, its tile turning all of them off and on, separate and merge by hand with undo, two people on screen together refused; classroom (four people on screen together) groups nobody.
+    t reidbrowser.cjs "$U" $R/reid $S/stress_cuts.mp4 $S/classroom.mp4   # ~60
     # A subtitle edited so a bleeped word may show: the alert, the mark on the timeline, the export asking first; a deleted subtitle's bleeps listed.
     t maskwarn.cjs "$U" $S/speech_two.mp4 $R/maskwarn   # 37
     # SRT is no switch in the export sheet: "Save subtitles (SRT)" in the subtitles panel writes the masked file; the unmasked one (for editing) asks first.

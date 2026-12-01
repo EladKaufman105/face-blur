@@ -198,7 +198,7 @@ class EditsRoundTripTest {
         ProjectStore.writeEdits(f, wordsState())
         val raw = GZIPInputStream(f.inputStream()).use { it.readBytes() }
         val out = ByteArrayOutputStream()
-        GZIPOutputStream(out).use { it.write(raw.copyOf(raw.size - 12)) }
+        GZIPOutputStream(out).use { it.write(raw.copyOf(raw.size - 20)) }
         f.writeBytes(out.toByteArray())
         val back = ProjectStore.readEdits(f)
         assertEquals(2, back.cues.size)
@@ -212,5 +212,35 @@ class EditsRoundTripTest {
 
         /** The mended-words trailer of a project with no mended word: its marker (4 bytes) and a count of 0 (4 bytes). */
         const val MENDED_TRAILER_EMPTY = 8
+        // (The people trailer and the separated pairs trailer, 8 bytes each when empty, come after it: the test cuts them and 4 bytes of this one.)
+    }
+
+    @Test
+    fun peopleAreSavedAndReadBack() {
+        val f = File(tmp.root, "edits.bin")
+        val st = state(false, false, false)
+        // (the words list, even an empty one, is what the section of people follows)
+        val withPeople = EditState(st.tracks, st.cues, st.bleeps, st.nextId, st.nextCueId, emptyList(), st.removed, emptyList())
+        withPeople.tracks[0].person = 1
+        withPeople.tracks[2].person = 1
+        ProjectStore.writeEdits(f, withPeople)
+        val back = ProjectStore.readEdits(f)
+        assertEquals(listOf(1, -1, 1), back.tracks.map { it.person })
+        assertEquals(listOf(1, -3, 1), back.tracks.map { it.personKey })
+        // A project saved without words has no section of people: every blur is its own.
+        ProjectStore.writeEdits(f, EditState(st.tracks, st.cues, st.bleeps, st.nextId, st.nextCueId, emptyList(), st.removed, null))
+        assertEquals(listOf(-1, -1, -1), ProjectStore.readEdits(f).tracks.map { it.person })
+    }
+
+    @Test
+    fun pairsSeparatedByHandAreSavedAndReadBack() {
+        val f = File(tmp.root, "edits.bin")
+        val st = state(false, false, false)
+        ProjectStore.writeEdits(f, EditState(st.tracks, st.cues, st.bleeps, st.nextId, st.nextCueId, emptyList(), st.removed, emptyList(), listOf(intArrayOf(1, 3), intArrayOf(2, 3))))
+        val back = ProjectStore.readEdits(f)
+        assertEquals(listOf(listOf(1, 3), listOf(2, 3)), back.apart.map { it.toList() })
+        // A project without words has neither people nor pairs.
+        ProjectStore.writeEdits(f, EditState(st.tracks, st.cues, st.bleeps, st.nextId, st.nextCueId, emptyList(), st.removed, null, listOf(intArrayOf(1, 3))))
+        assertTrue(ProjectStore.readEdits(f).apart.isEmpty())
     }
 }

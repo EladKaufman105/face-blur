@@ -6,12 +6,12 @@
 //
 // Groups: `core` is what the editor needs to blur faces on any device; the others are asked for: `fp16` (RetinaFace in half precision,
 // for a graphics processor that has it; the CPU path and the fallback use the float32 file, which is core), and the models of features
-// that are turned on one by one: `people` (background removal), `speakers` (a colour per speaker), `selfie` (selfie mode).
+// that are turned on one by one: `people` (background removal), `speakers` (a colour per speaker), `selfie` (selfie mode), `identity` (grouping the faces of one person).
 import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-const GROUPS = { 'models/retinaface_fp16.onnx': 'fp16', 'models/people.onnx': 'people', 'models/speaker.onnx': 'speakers', 'models/blazeface_full_range.onnx': 'selfie' }
+const GROUPS = { 'models/retinaface_fp16.onnx': 'fp16', 'models/people.onnx': 'people', 'models/speaker.onnx': 'speakers', 'models/blazeface_full_range.onnx': 'selfie', 'models/sface.onnx': 'identity' }
 const walk = (dir, base = '') => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name), `${base}${e.name}/`) : [`${base}${e.name}`]))
 
 const META = /(<meta name="onit-shell" content=")[0-9a-f]*(")/

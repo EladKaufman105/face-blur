@@ -167,6 +167,14 @@ def gen_detect():
     return {"kotlin": {"DetectConst.kt": kt}, "ts": {"detect.ts": ts}}
 
 
+def gen_reid():
+    rel = "shared/detect/reid.json"
+    d = load(rel)
+    keys_exactly(rel, d, ["about", "consts"])
+    kt, ts = emit_consts(rel, check_text(rel, "about", d["about"]), "ReidConst", const_list(rel, d["consts"]))
+    return {"kotlin": {"ReidConst.kt": kt}, "ts": {"reid.ts": ts}}
+
+
 def gen_bleep():
     rel = "shared/audio/bleep.json"
     d = load(rel)
@@ -268,7 +276,7 @@ def gen_choices():
     return {"kotlin": {"RememberedKeys.kt": "".join(kt)}, "ts": {"choices.ts": "".join(ts)}}
 
 
-GENERATORS = [gen_detect, gen_bleep, gen_safezones, gen_choices]
+GENERATORS = [gen_detect, gen_reid, gen_bleep, gen_safezones, gen_choices]
 
 
 def main():

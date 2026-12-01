@@ -1643,6 +1643,102 @@ class EditorController(
         segmentJob?.cancel()
     }
 
+    // ------------------------------------------------------------------ the same person
+
+    /** Progress 0..1 while the faces are compared to find the blurs of one person. */
+    var peopleProgress by mutableStateOf<Float?>(null)
+        private set
+    private var peopleJob: Job? = null
+
+    /** The comparison model is installed (reads the screens' state). */
+    val identityReady: Boolean
+        get() = appContext?.let { com.elad.faceblur.models.ModelStore.get(it).statuses[com.elad.faceblur.models.PackId.IDENTITY]?.usable } == true
+
+    /**
+     * Finds the blurs that are one person (on the device: a few crops of each face are compared) and labels them, so the list and the
+     * timeline show one person once. Only labels: no blur gains or loses a frame. Not an undo step.
+     */
+    fun groupFaces() {
+        val ctx = appContext ?: return
+        if (peopleJob?.isActive == true || model.tracks.size < 2) return
+        if (!identityReady) {
+            notice = t("כדי לאחד פנים של אותו אדם צריך את מודל ההשוואה")
+            return
+        }
+        pauser()
+        val store = com.elad.faceblur.models.ModelStore.get(ctx)
+        peopleJob = scope.launch {
+            peopleProgress = 0f
+            var heldFaces = false
+            var heldId = false
+            try {
+                val files = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val f = store.acquire(com.elad.faceblur.models.PackId.FACES).also { heldFaces = true }
+                    val i = store.acquire(com.elad.faceblur.models.PackId.IDENTITY).also { heldId = true }
+                    (f[com.elad.faceblur.analysis.FaceDetector.YUNET_MODEL]?.path to i["face_recognition_sface_2021dec.onnx"]?.path)
+                }
+                val yunet = files.first ?: throw com.elad.faceblur.models.ModelMissing(com.elad.faceblur.models.PackId.FACES)
+                val sface = files.second ?: throw com.elad.faceblur.models.ModelMissing(com.elad.faceblur.models.PackId.IDENTITY)
+                val before = model.people().size
+                val rot = session.info.rotation
+                val upW = if (rot == 90 || rot == 270) session.info.height else session.info.width
+                val upH = if (rot == 90 || rot == 270) session.info.width else session.info.height
+                // Read here, on the main thread: the edit may change while the crops are taken.
+                val plan = com.elad.faceblur.analysis.FaceEmbedder.plan(model, upW, upH)
+                val groups = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    com.elad.faceblur.analysis.FaceEmbedder.group(ctx, session.info.uri, plan, yunet, sface, { peopleJob?.isActive == true }) { p ->
+                        main.post { if (peopleProgress != null) peopleProgress = p }
+                    }
+                }
+                // Hand edits stay: people already made are kept, and pairs separated by hand are never joined again. The blurs may have been
+                // edited meanwhile: only blurs still there are joined, and never two on screen together.
+                // Only blurs exactly as they were when the run began, and the rest of a group when some of it was edited or deleted.
+                val unchanged = groups.map { g -> g.filter { id -> plan.prints[id] != null && model.fingerprint(id) == plan.prints[id] } }.filter { it.size > 1 }
+                model.addPeople(unchanged)
+                sync()
+                val after = model.people().size
+                notice = if (after < before) t("%d פנים אוחדו ל-%d אנשים").format(before, after) else t("לא נמצאו פנים של אותו אדם")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: com.elad.faceblur.models.ModelMissing) {
+                notice = t("כדי לאחד פנים של אותו אדם צריך את מודל ההשוואה")
+            } catch (e: Throwable) {
+                android.util.Log.w("ONIT", "grouping faces failed", e)
+                notice = t("איחוד הפנים נכשל: %s").format(e.message ?: e.javaClass.simpleName)
+            } finally {
+                if (heldFaces) store.release(com.elad.faceblur.models.PackId.FACES)
+                if (heldId) store.release(com.elad.faceblur.models.PackId.IDENTITY)
+                peopleProgress = null
+            }
+        }
+    }
+
+    fun cancelGroupFaces() {
+        peopleJob?.cancel()
+    }
+
+    /** Turns a person's blurs (every stretch) off, or back on (one undo step). */
+    fun togglePersonOff(key: Int) {
+        model.togglePersonOff(key)
+        sync()
+    }
+
+    /** Joins two people by hand (one undo step); false, with a notice, when they are on screen together. */
+    fun mergePeople(a: Int, b: Int): Boolean {
+        val ok = model.mergePeople(a, b)
+        notice = if (ok) t("מוזגו לאדם אחד. אפשר לבטל.") else t("שני אלה מופיעים יחד בסרטון, אז הם לא אותו אדם")
+        sync()
+        return ok
+    }
+
+    /** Splits a person back into the blurs it was made of (one undo step). */
+    fun unmergePerson(key: Int) {
+        if (model.unmerge(key)) {
+            notice = t("הקטעים הופרדו. אפשר לבטל.")
+            sync()
+        }
+    }
+
     // ------------------------------------------------------------------ who speaks
 
     /** Speaker detection progress 0..1 while it runs. */

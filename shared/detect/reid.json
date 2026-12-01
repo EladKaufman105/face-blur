@@ -1,0 +1,32 @@
+{
+  "about": "Face re-identification's constants that the app and the web app share (docs/face-reid.md): after tracking, tracks of the same person are grouped into one person. SFace (OpenCV Zoo, Apache-2.0) embeds a few aligned face crops per track; tracks are grouped by the cosine of their mean embeddings, only when they never share a frame. Grouping never changes a track's frames, so no blur is ever lost to it. Privacy-critical: a wrong group lets one tap turn off the blur of two people, so every threshold here errs toward not grouping.",
+  "consts": [
+    { "section": "The grouping (web lib/reid.ts, app analysis/FaceReid.kt, shared/vectors/reid/cluster.json)." },
+    { "name": "REID_MERGE", "type": "float", "value": 0.60, "doc": "Two groups of tracks join only when the average cosine between their tracks' mean embeddings is at least this (SFace's own same-person line is 0.363; measured: other people reach 0.43 at most, the same person in other shots 0.73 and up)." },
+    { "name": "REID_LINK", "type": "float", "value": 0.50, "doc": "...and every pair of tracks across the two groups is at least this alike (no chain of look-alikes: A like B and B like C does not make A like C)." },
+    { "name": "REID_MIN_SAMPLES", "type": "int", "value": 2, "doc": "A track with fewer usable face crops than this is never grouped (one crop is a guess)." },
+    { "name": "REID_MAX_TRACKS", "type": "int", "value": 48, "doc": "The most tracks embedded (the longest first); the rest stay alone. Bounds the time on a crowd." },
+
+    { "section": "Which crops are embedded (web lib/reid-embed.ts, app analysis/FaceEmbedder.kt)." },
+    { "name": "REID_SAMPLES", "type": "int", "value": 6, "doc": "Crops embedded per track at most, spread over its detected frames." },
+    { "name": "REID_MIN_SCORE", "type": "float", "value": 0.60, "doc": "The detection a crop comes from needs this score." },
+    { "name": "REID_MIN_FACE_PX", "type": "int", "value": 24, "doc": "The face's width in the decoded frame, at least (a smaller face has no features to tell)." },
+    { "name": "REID_YAW_MAX", "type": "float", "value": 0.45, "doc": "A turned face is skipped: the nose's offset from the middle of the eyes, in eye distances, at most this (a profile matches nothing)." },
+    { "name": "REID_CROP_PAD", "type": "float", "value": 0.5, "doc": "The crop YuNet finds the landmarks in: the face box plus this share of its size on every side." },
+    { "name": "REID_LANDMARK_SCORE", "type": "float", "value": 0.5, "doc": "YuNet's score for the face in that crop, at least." },
+
+    { "section": "SFace's input: a 112 x 112 RGB crop (0..255, no mean) aligned so that the five landmarks (right eye, left eye, nose, right and left mouth corner, as YuNet gives them) land on the template below; its output is 128 numbers." },
+    { "name": "REID_SIZE", "type": "int", "value": 112, "doc": "The aligned crop's side." },
+    { "name": "REID_DIM", "type": "int", "value": 128, "doc": "The embedding's length." },
+    { "name": "REID_TPL_X0", "type": "float", "value": 38.2946 },
+    { "name": "REID_TPL_Y0", "type": "float", "value": 51.6963 },
+    { "name": "REID_TPL_X1", "type": "float", "value": 73.5318 },
+    { "name": "REID_TPL_Y1", "type": "float", "value": 51.5014 },
+    { "name": "REID_TPL_X2", "type": "float", "value": 56.0252 },
+    { "name": "REID_TPL_Y2", "type": "float", "value": 71.7366 },
+    { "name": "REID_TPL_X3", "type": "float", "value": 41.5493 },
+    { "name": "REID_TPL_Y3", "type": "float", "value": 92.3655 },
+    { "name": "REID_TPL_X4", "type": "float", "value": 70.7299 },
+    { "name": "REID_TPL_Y4", "type": "float", "value": 92.2041 }
+  ]
+}

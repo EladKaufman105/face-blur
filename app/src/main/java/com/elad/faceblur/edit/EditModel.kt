@@ -35,12 +35,33 @@ class EditTrack(
     var off: Boolean = false,
     /** The user changed this automatic blur (moved, resized, followed again, start or end, split): "Run detection again" never takes it away. */
     var edited: Boolean = false,
+    /**
+     * The person this blur is: blurs with the same value are one face seen in several stretches (see [com.elad.faceblur.analysis.FaceReid]);
+     * -1: its own person. Only a label: it never changes the frames a blur covers.
+     */
+    var person: Int = NO_PERSON,
 ) {
     fun copy() = EditTrack(
         id, manual, TreeMap(path), start, end, scale,
         TreeMap<Int, FloatArray>().also { m -> keys.forEach { (k, v) -> m[k] = v.copyOf() } },
-        off, edited,
+        off, edited, person,
     )
+
+    /** The key the blurs of one person share: [person], or (a blur by hand, an old project) one of its own that no assigned person can equal. */
+    val personKey: Int get() = if (person >= 0) person else -(id + 1)
+
+    companion object {
+        const val NO_PERSON = -1
+    }
+}
+
+/** One person in the editor: its blurs (stretches), in time order, and the frames from the first to the last. */
+class EditPerson(val key: Int, val tracks: List<EditTrack>) {
+    val first: Int get() = tracks.first().start
+    val last: Int get() = tracks.maxOf { it.end }
+    /** Every stretch is blurred. */
+    val allOn: Boolean get() = tracks.all { !it.off }
+    val allOff: Boolean get() = tracks.all { it.off }
 }
 
 /**
@@ -206,6 +227,8 @@ class EditState(
     val removed: List<LongArray> = emptyList(),
     /** The recording's words (see [EditModel.words]); null: a project saved before they were kept (they are made from its subtitles). */
     val words: List<SpokenWord>? = null,
+    /** Pairs of blurs (ids) the person separated by hand: a later grouping never joins them again. */
+    val apart: List<IntArray> = emptyList(),
 )
 
 /** Which subtitle text to show / burn in: as spoken, its translation, both, or none. */
@@ -256,7 +279,7 @@ class EditModel(
     private var nextSfxId = 1
     /** Stretches cut out of the video: start ms -> end ms (see [CutMap]). */
     val removed = TreeMap<Long, Long>()
-    private class Snap(val tracks: List<EditTrack>, val cues: List<Cue>, val bleeps: Map<Long, Long>, val sfx: List<SfxClip>, val removed: Map<Long, Long>, var detection: RerunMerge.Detection?, val words: List<SpokenWord>)
+    private class Snap(val tracks: List<EditTrack>, val cues: List<Cue>, val bleeps: Map<Long, Long>, val sfx: List<SfxClip>, val removed: Map<Long, Long>, var detection: RerunMerge.Detection?, val words: List<SpokenWord>, val apart: Set<Long> = emptySet())
     private val undo = ArrayDeque<Snap>()
     /** Undone changes, to redo (cleared by any new change). */
     private val redo = ArrayDeque<Snap>()
@@ -459,7 +482,7 @@ class EditModel(
      */
     var detection: RerunMerge.Detection? = null
 
-    private fun current() = Snap(tracks.map { it.copy() }, cues.map { it.copy() }, TreeMap(bleeps), sfx.map { it.copy() }, TreeMap(removed), detection, words.toList())
+    private fun current() = Snap(tracks.map { it.copy() }, cues.map { it.copy() }, TreeMap(bleeps), sfx.map { it.copy() }, TreeMap(removed), detection, words.toList(), apart.toSet())
 
     private fun snapshot() {
         undo.addLast(current())
@@ -472,6 +495,7 @@ class EditModel(
         tracks.map { it.copy() }, cues.map { it.copy() },
         bleeps.map { (a, b) -> longArrayOf(a, b) }, nextId, nextCueId, sfx.map { it.copy() },
         removed.map { (a, b) -> longArrayOf(a, b) }, words.toList(),
+        apart.map { intArrayOf((it shr 32).toInt(), it.toInt()) },
     )
 
     /** Puts back a saved state (no undo history). */
@@ -497,12 +521,19 @@ class EditModel(
         nextSfxId = (sfx.maxOfOrNull { it.id } ?: 0) + 1
         removed.clear()
         for (r in st.removed) if (r.size == 2 && r[1] > r[0]) removed[r[0]] = r[1]
+        apart.clear()
+        for (p in st.apart) if (p.size == 2) apart += pair(p[0], p[1])
         undo.clear()
         redo.clear()
         changed()
     }
 
+    /**
+     * Called after every edit, so a drag that trims a blur over its person's other stretch splits the person at once (the drag's own
+     * frames are the model's too: nothing is left for a later save to find). Only labels change, never what a blur covers.
+     */
     private fun changed() {
+        splitClashingPeople()
         version++
         ctxVersion = -1
     }
@@ -577,6 +608,8 @@ class EditModel(
         removed.clear()
         removed.putAll(u.removed)
         if (u.detection != null) detection = u.detection
+        apart.clear()
+        apart += u.apart
         changed()
     }
 
@@ -1296,7 +1329,7 @@ class EditModel(
         val t = track(id) ?: return null
         if (frame <= t.start || frame > t.end) return null
         snapshot()
-        val b = t.copy().let { EditTrack(nextId++, it.manual, it.path, frame, it.end, it.scale, it.keys, it.off, true) }
+        val b = t.copy().let { EditTrack(nextId++, it.manual, it.path, frame, it.end, it.scale, it.keys, it.off, true, it.person) }
         t.end = frame - 1
         t.edited = true
         tracks.add(tracks.indexOf(t) + 1, b)
@@ -1322,6 +1355,174 @@ class EditModel(
 
     /** How many blurs are on (not turned off). */
     val blursOn get() = tracks.count { !it.off }
+
+    // ------------------------------------------------------------------ people (one face seen in several stretches)
+
+    /**
+     * The people, in order of their first frame: the blurs that share [EditTrack.person]. A blur with none is a person of its own. Only
+     * labels: turning a person off turns each of its blurs off, so what is blurred is always what the blurs cover.
+     */
+    fun people(): List<EditPerson> =
+        tracks.groupBy { it.personKey }
+            .map { (k, ts) -> EditPerson(k, ts.sortedWith(compareBy<EditTrack> { it.start }.thenBy { it.id })) }
+            .sortedWith(compareBy<EditPerson> { it.first }.thenBy { it.tracks.first().id })
+
+    /** How many people are blurred (every stretch on): the count the faces list shows. */
+    val peopleOn get() = people().count { it.allOn }
+
+    private fun sameTime(a: List<EditTrack>, b: List<EditTrack>) = a.any { x -> b.any { y -> !(x.end < y.start || y.end < x.start) } }
+
+    /**
+     * The safety net: a person never holds two blurs on screen together (a trim, a load or a regrouping could leave that), as one tap on
+     * it would turn both off or on. Its blurs are dealt, in time order, into the fewest lanes that never overlap: the first lane keeps the
+     * person, every other lane becomes a person of its own. Only labels change.
+     */
+    private fun splitClashingPeople() {
+        val groups = tracks.filter { it.person >= 0 }.groupBy { it.person }.values.filter { it.size > 1 }
+        var fresh = -1
+        for (g in groups) {
+            val sorted = g.sortedWith(compareBy<EditTrack> { it.start }.thenBy { it.id })
+            val lanes = ArrayList<ArrayList<EditTrack>>()
+            val ends = ArrayList<Int>()
+            for (t in sorted) {
+                val r = ends.indexOfFirst { it < t.start }
+                if (r < 0) { lanes += arrayListOf(t); ends += t.end } else { lanes[r] += t; ends[r] = t.end }
+            }
+            if (lanes.size < 2) continue
+            if (fresh < 0) fresh = nextPersonKey()
+            for (i in 1 until lanes.size) { val key = fresh++; for (t in lanes[i]) t.person = key }
+        }
+    }
+
+    /** Pairs of blurs (by id) the person separated by hand: a later grouping never joins them again. */
+    private val apart = HashSet<Long>()
+    private fun pair(a: Int, b: Int): Long = (min(a, b).toLong() shl 32) or max(a, b).toLong()
+
+    /**
+     * The groups found by a grouping run on a model that may already have people: joins what the run found, never two blurs on screen
+     * together and never a pair separated by hand (those stay apart); every person already made, by the first run or by hand, stays.
+     * One undo step; false (and no step) when nothing joins.
+     */
+    fun addPeople(groups: List<List<Int>>): Boolean {
+        val lab = HashMap<Int, Int>()
+        for (t in tracks) lab[t.id] = t.personKey
+        var fresh = nextPersonKey()
+        var any = false
+        fun members(key: Int) = tracks.filter { lab[it.id] == key }
+        for (g in groups) {
+            val ts = g.mapNotNull { id -> track(id) }.filter { !it.manual }
+            // Only blurs that are a person of their own join (as on the web); two people already made are never joined by a run.
+            val free = ts.filter { members(lab.getValue(it.id)).size == 1 }
+            if (free.isEmpty()) continue
+            val multi = ts.map { lab.getValue(it.id) }.filter { members(it).size > 1 }.distinct()
+            var target: Int? = if (multi.size == 1) multi[0] else null
+            val placed = ArrayList<EditTrack>(if (target != null) members(target) else emptyList())
+            for (t in free.sortedWith(compareBy<EditTrack> { it.start }.thenBy { it.id })) {
+                if (sameTime(listOf(t), placed) || placed.any { pair(t.id, it.id) in apart }) continue
+                if (target == null) {
+                    if (placed.isEmpty()) { placed += t; continue }
+                    target = fresh++
+                    for (p in placed) lab[p.id] = target
+                }
+                lab[t.id] = target
+                placed += t
+                any = true
+            }
+        }
+        if (!any) return false
+        snapshot()
+        for (t in tracks) t.person = lab.getValue(t.id).let { if (it >= 0) it else EditTrack.NO_PERSON }
+        changed()
+        return true
+    }
+
+    /**
+     * What a blur is, in one number: its frames, size and boxes. A grouping run is applied only to blurs whose number is what it was when
+     * the run began (a blur moved, split, trimmed, followed again or deleted meanwhile is not labelled from crops of what it was). Null: no such blur.
+     */
+    fun fingerprint(id: Int): Long? {
+        val t = track(id) ?: return null
+        var h = 1125899906842597L
+        fun mix(v: Long) { h = 31 * h + v }
+        mix(t.start.toLong()); mix(t.end.toLong()); mix(t.scale.toRawBits().toLong())
+        for ((f, b) in t.path) { mix(f.toLong()); mix(b.cx.toRawBits().toLong()); mix(b.cy.toRawBits().toLong()); mix(b.w.toRawBits().toLong()); mix(b.h.toRawBits().toLong()); mix(b.angle.toRawBits().toLong()) }
+        for ((f, v) in t.keys) { mix(f.toLong()); for (x in v) mix(x.toRawBits().toLong()) }
+        return h
+    }
+
+    private fun nextPersonKey() = (tracks.maxOfOrNull { max(it.id, it.person) } ?: 0) + 1
+
+    /**
+     * The people found by [com.elad.faceblur.analysis.FaceReid.groupTracks]: each group (blur ids) shares the person of its first blur, the
+     * other blurs keep their own. [undoable] false for the grouping done as the faces come in (it is part of how they were found);
+     * true for one the person asked for. Only labels change.
+     */
+    fun setPeople(groups: List<List<Int>>, undoable: Boolean = false) {
+        if (groups.isEmpty() && tracks.none { it.person >= 0 }) return
+        if (undoable) snapshot()
+        val of = HashMap<Int, Int>()
+        for (t in tracks) of[t.id] = t.id
+        for (g in groups) {
+            // The blurs may have been moved since the groups were found: a group whose blurs now share a frame is two people.
+            val ts = g.mapNotNull { id -> tracks.firstOrNull { it.id == id } }
+            val clash = ts.indices.any { i -> (i + 1 until ts.size).any { j -> ts[i].start <= ts[j].end && ts[j].start <= ts[i].end } }
+            if (ts.size < 2 || clash) continue
+            for (t in ts) of[t.id] = ts[0].id
+        }
+        for (t in tracks) t.person = of.getValue(t.id)
+        changed()
+    }
+
+    /**
+     * Person [b] joined into person [a] by hand (one undo step): every blur of [b] takes [a]'s person. False, and nothing changes, if they
+     * were on screen together (two people) or either has no blur.
+     */
+    fun mergePeople(a: Int, b: Int): Boolean {
+        if (a == b) return false
+        val pa = tracks.filter { it.personKey == a }
+        val pb = tracks.filter { it.personKey == b }
+        if (pa.isEmpty() || pb.isEmpty() || sameTime(pa, pb)) return false
+        snapshot()
+        val key = if (a >= 0) a else if (b >= 0) b else nextPersonKey()
+        for (t in pa + pb) t.person = key
+        changed()
+        return true
+    }
+
+    /** The blurs [ids] taken out of their person into a new one together (a wrongly grouped face; one undo step). False if none has company. */
+    fun separate(ids: List<Int>): Boolean {
+        val want = ids.toSet()
+        val hasCompany = tracks.any { t -> t.id in want && tracks.any { o -> o.id !in want && o.personKey == t.personKey } }
+        if (!hasCompany) return false
+        snapshot()
+        for (t in tracks) if (t.id in want) for (o in tracks) if (o.id !in want && o.personKey == t.personKey) apart += pair(t.id, o.id)
+        val key = nextPersonKey()
+        for (t in tracks) if (t.id in want) t.person = key
+        changed()
+        return true
+    }
+
+    /** Every blur of person [key] on its own (the whole group was wrong; one undo step): the first keeps the key, the others get new ones. */
+    fun unmerge(key: Int): Boolean {
+        val mine = tracks.filter { it.personKey == key }.sortedWith(compareBy<EditTrack> { it.start }.thenBy { it.id })
+        if (mine.size < 2) return false
+        snapshot()
+        for (x in mine) for (y in mine) if (x.id < y.id) apart += pair(x.id, y.id)
+        var next = nextPersonKey()
+        for (t in mine.drop(1)) t.person = next++
+        changed()
+        return true
+    }
+
+    /** Turns a person's blurs off if they are all on, else all on (one undo step). */
+    fun togglePersonOff(key: Int) {
+        val mine = tracks.filter { it.personKey == key }
+        if (mine.isEmpty()) return
+        snapshot()
+        val off = mine.all { !it.off }
+        for (t in mine) t.off = off
+        changed()
+    }
 
     /** Turns one blur off or back on (one undo step). */
     fun toggleOff(id: Int) {

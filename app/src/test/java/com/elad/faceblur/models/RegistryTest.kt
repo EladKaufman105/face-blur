@@ -92,6 +92,21 @@ class RegistryTest {
         for (id in listOf(PackId.FACES, PackId.PEOPLE, PackId.SPEAKERS, PackId.SPEECH_HE)) assertTrue(r[id].files.all { it.pinned })
     }
 
+    /** Grouping the faces of one person: SFace (OpenCV Zoo, Apache-2.0), one optional file, pinned by commit and SHA-256. */
+    @Test
+    fun identityPackIsOneOptionalPinnedFile() {
+        val p = shipped()[PackId.IDENTITY]
+        assertNull(p.pending)
+        assertFalse(p.unpinned)
+        assertFalse(p.recommended)
+        val f = p.files.single()
+        assertEquals("face_recognition_sface_2021dec.onnx", f.name)
+        assertEquals(38_696_353L, f.size)
+        assertEquals("0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79", f.sha256)
+        assertTrue(f.pinned)
+        assertEquals("Apache-2.0", f.licence.licence)
+    }
+
     /** Selfie mode's pack: one small optional file (MediaPipe's BlazeFace full range), pinned by version and SHA-256. */
     @Test
     fun selfiePackIsOneOptionalPinnedFile() {
@@ -241,7 +256,7 @@ class RegistryTest {
             else assertTrue("${e.id}: no text and no reason", e.info.unverified.isNotBlank())
         }
         // Models: the registry's, grouped, then the screen adds ML Kit's.
-        assertEquals(setOf("faces-0", "faces-1", "people-0", "people-1", "speakers-0", "selfie-0", "speech-he-0", "speech-any-0"), LicenceCatalog.models(shipped()).map { it.id }.toSet())
+        assertEquals(setOf("faces-0", "faces-1", "people-0", "people-1", "speakers-0", "identity-0", "selfie-0", "speech-he-0", "speech-any-0"), LicenceCatalog.models(shipped()).map { it.id }.toSet())
         assertTrue(list.any { it.id == "mlkit" && it.kind == "model" })
     }
 }
