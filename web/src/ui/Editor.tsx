@@ -6,7 +6,11 @@ import { frameAt, loadLook, saveLook, trackBox, type Analysis, type BlurMode, ty
 import type { ExportJob } from './Exporting'
 import { AddIcon, BackIcon, ChevronDownIcon, ChevronUpIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, CutIcon, EyeOffIcon, FaceIcon, TuneIcon, VisibleIcon, PictureIcon, MarkIcon, SafeAreaIcon, SettingsIcon, TemplateIcon, PauseIcon, PlayIcon, RedoIcon, SaveIcon, SoundIcon, SubtitlesIcon, UndoIcon } from './icons'
 import { FRAME, Timeline, packFaceRows } from './Timeline'
-import { mergePeople, nextPerson, peopleOf, rekeyPeople, splitOut, unmerge, type Person } from '../lib/reid'
+import { assignPeople, mergePeople, nextPerson, peopleOf, rekeyPeople, splitOut, unmerge, type Person } from '../lib/reid'
+import { modelSize } from '../lib/modelstore'
+import { IDENTITY_BYTES, identityChoice, setIdentityChoice } from '../lib/identity'
+import type { ReidMessage, ReidRequest } from '../workers/reid.worker'
+import { trackLast } from '../lib/types'
 import { BlurBar } from './BlurBar'
 import { CueBar, CueSidePanel } from './CueBar'
 import { SafeZoneBar, SAFE_PILL_RESERVED } from './SafeZoneBar'
@@ -1329,6 +1333,39 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const peopleBlurred = people.filter(blurredAll)
   const [mergeMode, setMergeMode] = useState(false)
   const [mergePick, setMergePick] = useState<number[]>([])
+  // Grouping the faces of one person, asked for after the detection (the face model is 38.7 MB: the button says so, and one tap is the yes).
+  const [grouping, setGrouping] = useState<number | null>(null)
+  const groupAbort = useRef<Worker | null>(null)
+  const canGroup = !!an.reidPlan?.length && tracks.length > 1 && tracks.filter((x) => !x.manual).every((x) => x.person === undefined)
+  const groupNow = () => {
+    if (grouping !== null || !an.reidPlan) return
+    setIdentityChoice('on')
+    video.current?.pause()
+    const w = new Worker(new URL('../workers/reid.worker.ts', import.meta.url), { type: 'module' })
+    groupAbort.current = w
+    setGrouping(0)
+    const done = () => { w.terminate(); if (groupAbort.current === w) groupAbort.current = null; setGrouping(null) }
+    w.onmessage = (e: MessageEvent<ReidMessage>) => {
+      const m = e.data
+      if (m.type === 'progress') { setGrouping(Math.min(99, Math.floor((m.done / Math.max(1, m.total)) * 100))); return }
+      if (m.type === 'error') { done(); setNotice(t('איחוד הפנים נכשל: %s', m.message)); return }
+      done()
+      const ids = new Set(state.current.tracks.map((x) => x.id))
+      const groups = m.groups.filter((g) => g.every((id) => ids.has(id)))
+      if (!groups.length) { setNotice(t('לא נמצאו פנים של אותו אדם')); return }
+      setTracksH((prev) => {
+        // Only the blurs with no person yet are labelled (a hand merge stays), in keys above every key there is.
+        const free = prev.filter((x) => x.person === undefined)
+        const labelled = new Map(rekeyPeople(assignPeople(free, groups), nextPerson(prev)).map((x) => [x.id, x]))
+        return prev.map((x) => labelled.get(x.id) ?? x)
+      })
+      setNotice(t('פנים אוחדו לאנשים. אפשר לבטל.'))
+    }
+    w.onerror = () => { done(); setNotice(t('איחוד הפנים נכשל: %s', 'worker')) }
+    const req: ReidRequest = { file, tracks: state.current.tracks.map((x) => ({ id: x.id, first: x.first, last: trackLast(x) })), plan: an.reidPlan, times: an.times, width: an.width, height: an.height, base: new URL('.', document.baseURI).href }
+    w.postMessage(req)
+  }
+  useEffect(() => () => groupAbort.current?.terminate(), [])
   /** A tap on a person's face: all its stretches off if they are all on, else all on. */
   const togglePerson = (p: Person) => {
     const on = blurredAll(p)
@@ -1530,7 +1567,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
                     <button class={'face' + (allOff ? ' off' : '') + (!allOn && !allOff ? ' part' : '') + (sel ? ' sel' : '') + (picked ? ' picked' : '') + (p.tracks.length > 1 ? ' multi' : '')} data-person={p.key} data-segments={p.tracks.length} onClick={() => (mergeMode ? pickToMerge(p) : togglePerson(p))} aria-pressed={mergeMode ? picked : allOn} title={p.tracks.length > 1 ? t('אותו אדם ב-%d קטעים', p.tracks.length) : tr.manual ? t('טשטוש %d', tr.id + 1) : t('פנים %d', k + 1)}>
                       {thumbOf.get(tr.id) ? <img src={thumbOf.get(tr.id)!} alt={t('פנים %d', k + 1)} /> : <div class="ph" />}
                       <span class="badge">{allOff ? '–' : allOn ? '✓' : '~'}</span>
-                      {p.tracks.length > 1 && <span class="segs">×{p.tracks.length}</span>}
+                      {p.tracks.length > 1 && <bdi dir="ltr" class="segs">×{p.tracks.length}</bdi>}
                       <span class="lbl">{allOff ? t('גלוי') : tr.manual ? t('ידני') : t('מטושטש')}</span>
                     </button>
                   )
@@ -1541,6 +1578,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
               <div class="actions">
                 <button class="btn tonal" onClick={() => setOffH(new Set())}>{t('הכל')}</button>
                 <button class="btn tonal" onClick={() => setOffH(new Set(tracks.map((x) => x.id)))}>{t('אף אחד')}</button>
+                {canGroup && <button class="btn tonal group-people" disabled={grouping !== null} onClick={groupNow}>{grouping !== null ? t('משווה פנים… %d%%', grouping) : identityChoice() === 'on' ? t('אחד פנים של אותו אדם') : t('אחד פנים של אותו אדם (הורדה חד-פעמית, %s)', `\u2066${modelSize(IDENTITY_BYTES)}\u2069`)}</button>}
                 {people.length > 1 && <button class={'btn tonal merge-people' + (mergeMode ? ' on' : '')} aria-pressed={mergeMode} onClick={() => { setMergeMode(!mergeMode); setMergePick([]) }}>{t('מזג')}</button>}
                 {mergeMode && mergePick.length === 1 && people.find((p) => p.key === mergePick[0])!.tracks.length > 1 && <button class="btn tonal separate-all" onClick={() => separateAll(people.find((p) => p.key === mergePick[0])!)}>{t('הפרד הכל')}</button>}
               </div>

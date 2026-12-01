@@ -8,6 +8,7 @@ import { AnalysisStatsPanel, type VideoFacts } from './AnalysisStatsPanel'
 import type { AnalysisStats } from '../lib/analysis-stats'
 import { releaseSpeechForExport } from '../lib/speech'
 import { canKeepAwake, useWakeLock } from '../lib/wakelock'
+import { identityChoice } from '../lib/identity'
 
 type Props = {
   file: File
@@ -49,6 +50,8 @@ export function Analyzing({ file, sensitive, fast, selfie, sensitivity, twoSteps
   const [progress, setProgress] = useState({ done: 0, total: 1, faces: 0 })
   const [ready, setReady] = useState(false)
   const [backend, setBackend] = useState('')
+  // Set while the faces are being compared to find the same person (the detection is done): its percent.
+  const [grouping, setGrouping] = useState<number | null>(null)
   const [stats, setStats] = useState<AnalysisStats | null>(null)
   const [video, setVideo] = useState<VideoFacts | null>(null)
   // Tap the percentage to open the stats panel (where the time goes) (?debug shows it from the start).
@@ -104,8 +107,10 @@ export function Analyzing({ file, sensitive, fast, selfie, sensitivity, twoSteps
           b.close()
           return c.toDataURL('image/jpeg', 0.85)
         })
-        onDone({ times: m.times, width: m.width, height: m.height, fps: m.fps, tracks: m.tracks, cuts: m.cuts, lowConfidence: m.lowConfidence, reduced: m.reduced, fast: m.fast, selfie: m.selfie, sensitive: m.sensitive, sensitivity: m.sensitivity }, thumbs, m.ms, m.backend)
+        onDone({ times: m.times, width: m.width, height: m.height, fps: m.fps, tracks: m.tracks, cuts: m.cuts, lowConfidence: m.lowConfidence, reduced: m.reduced, fast: m.fast, selfie: m.selfie, sensitive: m.sensitive, sensitivity: m.sensitivity, reidPlan: m.reidPlan }, thumbs, m.ms, m.backend)
         worker.terminate()
+      } else if (m.type === 'reid') {
+        setGrouping(Math.min(99, Math.floor((m.done / Math.max(1, m.total)) * 100)))
       } else if (m.type === 'error') {
         worker.terminate()
         onError(m.code === 'codec' ? t('הדפדפן לא מצליח לפענח את הסרטון הזה (%s). נסה Chrome או Safari מעודכנים.', m.message.replace("can't decode ", '')) : t('לא ניתן לפתוח את הסרטון') + ` (${m.message})`, technical('face detection', m.message, m.code))
@@ -116,7 +121,7 @@ export function Analyzing({ file, sensitive, fast, selfie, sensitivity, twoSteps
       onError(t('משהו השתבש בעיבוד. נסה שוב; אם זה חוזר, העתק את הפרטים הטכניים ושלח אותם.'), technical('face detection worker', e.message || 'error'))
     }
     const forced = new URLSearchParams(location.search).get('backend')
-    const req: AnalyzeRequest = { file, sensitive, fast, selfie, sensitivity, base: new URL('.', document.baseURI).href, touch: touchPrimary(), backend: forced === 'wasm' || forced === 'webgpu' ? forced : undefined, workers: Number(new URLSearchParams(location.search).get('workers')) || undefined, tune: tuneFromUrl() }
+    const req: AnalyzeRequest = { file, sensitive, fast, selfie, sensitivity, base: new URL('.', document.baseURI).href, touch: touchPrimary(), backend: forced === 'wasm' || forced === 'webgpu' ? forced : undefined, workers: Number(new URLSearchParams(location.search).get('workers')) || undefined, tune: tuneFromUrl(), reid: identityChoice() === 'on' }
     worker.postMessage(req)
     workerRef.current = worker
     return () => { workerRef.current = null; worker.terminate() }
@@ -138,12 +143,12 @@ export function Analyzing({ file, sensitive, fast, selfie, sensitivity, twoSteps
         <div class="row">
           <div class="face-icon"><FaceIcon /></div>
           <div class="grow">
-            <strong>{ready ? (twoSteps ? t('שלב 1 מתוך 2 · מזהה פנים') : t('מזהה פנים')) : t('מכין את המודל…')}</strong>
+            <strong>{grouping !== null ? t('משווה פנים… %d%%', grouping) : ready ? (twoSteps ? t('שלב 1 מתוך 2 · מזהה פנים') : t('מזהה פנים')) : t('מכין את המודל…')}</strong>
             <div class="small muted">{[ready ? t('עברו %s', duration(elapsed)) : '', left !== null ? t('נותרו כ-%s', duration(left)) : '', backend ? (backend === 'webgpu' ? t('על המעבד הגרפי') : t('על המעבד')) : ''].filter(Boolean).join(' · ') || '\u00a0'}</div>
           </div>
-          <button type="button" class="big-num stats-toggle" aria-expanded={debug} onClick={() => setDebug((d) => !d)}>{ready ? pct : 0}%</button>
+          <button type="button" class="big-num stats-toggle" aria-expanded={debug} onClick={() => setDebug((d) => !d)}>{grouping ?? (ready ? pct : 0)}%</button>
         </div>
-        <div class="progress" style="margin:14px 0 12px"><div style={{ width: `${ready ? pct : 2}%` }} /></div>
+        <div class="progress" style="margin:14px 0 12px"><div style={{ width: `${grouping ?? (ready ? pct : 2)}%` }} /></div>
         {backend === 'wasm' && <p class="small" style="margin:0 0 10px;color:var(--primary)">{t('הדפדפן הזה לא נותן גישה למעבד הגרפי (WebGPU), אז הזיהוי איטי. ב-Chrome או Safari מעודכנים זה מהיר הרבה יותר.')}</p>}
         <AnalysisStatsPanel open={debug && !!stats} stats={stats} video={video} percent={pct} elapsed={() => (performance.now() - started.current) / 1000} />
         <div class="row">

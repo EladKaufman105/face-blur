@@ -51,6 +51,8 @@ export interface Analysis {
   sensitive?: boolean
   /** The sensitivity it ran at (0..1, lib/sensitivity.ts). */
   sensitivity?: number
+  /** The crops the faces can be grouped into people from, later (lib/reid-run.ts planOf): kept so grouping can be asked for after the detection. */
+  reidPlan?: { id: number; frame: number; box: [number, number, number, number] }[]
 }
 
 export type BlurMode = 'blur' | 'pixelate' | 'solid'
