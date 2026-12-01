@@ -198,7 +198,7 @@ class EditsRoundTripTest {
         ProjectStore.writeEdits(f, wordsState())
         val raw = GZIPInputStream(f.inputStream()).use { it.readBytes() }
         val out = ByteArrayOutputStream()
-        GZIPOutputStream(out).use { it.write(raw.copyOf(raw.size - 12)) }
+        GZIPOutputStream(out).use { it.write(raw.copyOf(raw.size - 20)) }
         f.writeBytes(out.toByteArray())
         val back = ProjectStore.readEdits(f)
         assertEquals(2, back.cues.size)
@@ -212,6 +212,7 @@ class EditsRoundTripTest {
 
         /** The mended-words trailer of a project with no mended word: its marker (4 bytes) and a count of 0 (4 bytes). */
         const val MENDED_TRAILER_EMPTY = 8
+        // (The people trailer and the separated pairs trailer, 8 bytes each when empty, come after it: the test cuts them and 4 bytes of this one.)
     }
 
     @Test
