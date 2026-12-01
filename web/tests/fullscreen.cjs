@@ -11,7 +11,9 @@ const q = (extra) => pageUrl + (pageUrl.includes('?') ? '&' : '?') + 'detect=yun
 const rect = (p, sel) => p.evaluate((s) => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, w: b.width, h: b.height, r: b.right, b: b.bottom } }, sel)
 
 async function open(b, view, sheet, noApi) {
-  const ctx = await b.newContext({ viewport: view, locale: 'he-IL', hasTouch: sheet, isMobile: sheet, deviceScaleFactor: 2 })
+  // A phone is upright only outside the full-screen preview (the "turn your phone" screen covers a sideways one): a landscape phone opens upright and turns inside the preview.
+  const start = sheet && view.width > view.height && view.height < 500 ? { width: view.height, height: view.width } : view
+  const ctx = await b.newContext({ viewport: start, locale: 'he-IL', hasTouch: sheet, isMobile: sheet, deviceScaleFactor: 2 })
   await ctx.route(/huggingface\.co|\.hf\.co/, (r) => r.abort())
   if (noApi) await ctx.addInitScript(() => { try { Element.prototype.requestFullscreen = undefined; Element.prototype.webkitRequestFullscreen = undefined } catch {} })
   const p = await ctx.newPage()
@@ -39,6 +41,8 @@ async function run(b, name, view, sheet, noApi) {
   if (!(await p.$('.transport .fs-open'))) fail(`${name}: no full-screen button on the stage`)
   await p.click('.transport .fs-open')
   await p.waitForSelector('.screen.fs .fs-chrome', { timeout: 3000 })
+  const turned = p.viewportSize().width !== view.width
+  if (turned) await p.setViewportSize(view)
   await p.waitForTimeout(500)
   const api = await p.evaluate(() => !!document.fullscreenElement)
   if (noApi && api) fail(`${name}: the API was used though it is gone`)
@@ -95,6 +99,8 @@ async function run(b, name, view, sheet, noApi) {
   await p.keyboard.press('Escape')
   await p.waitForFunction(() => !document.querySelector('.screen.fs'), null, { timeout: 3000 })
   await p.waitForTimeout(400)
+  // (A phone turned in the preview shows the "turn your phone" screen after it: turn it back.)
+  if (turned) { await p.setViewportSize({ width: view.height, height: view.width }); await p.waitForTimeout(400) }
   if (await p.evaluate(() => !!document.fullscreenElement)) fail(`${name}: still in the native full screen after Esc`)
   const t3 = await p.evaluate(() => document.querySelector('video').currentTime)
   if (Math.abs(t3 - 1.3) > 0.1) fail(`${name}: the time is ${t3} after leaving`)
@@ -206,7 +212,7 @@ async function exported(b, name, view, burnOff) {
   const b = await chromium.launch()
   try {
     await run(b, 'phone-sheet', { width: 390, height: 844 }, true, false)
-    await run(b, 'phone-landscape', { width: 844, height: 390 }, true, false)
+    await run(b, 'phone-landscape', { width: 844, height: 390 }, true, true)
     await run(b, 'phone-sheet-fallback', { width: 390, height: 844 }, true, true)
     await run(b, 'desktop', { width: 1366, height: 860 }, false, false)
     const on = await exported(b, 'export-burn-on', { width: 390, height: 844 }, false)
