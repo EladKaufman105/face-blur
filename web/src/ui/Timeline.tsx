@@ -47,6 +47,9 @@ type Props = {
   onTrimStart: () => void
   onTrim: (id: number, start: boolean, at: number) => void
   cuts: Range[]
+  /** A tap on a cut stretch selects it (its bar offers to bring it back); the selected one is outlined. */
+  selectedCut?: Range | null
+  onSelectCut?: (r: Range) => void
   /** Where a cut by hand starts, while one is being marked. */
   cutStart: number | null
   onSelectSfx: (id: number | null) => void
@@ -209,6 +212,24 @@ export function Timeline(p: Props) {
     zoom(e.deltaY < 0 ? 1.15 : 1 / 1.15)
   }
 
+  // A tap on a cut stretch: a clip, subtitle or sound under the finger wins (it gets the tap, as if the cut were not over it); the cut's bar opens on the
+  // filmstrip, an empty lane, or within a few px of the cut's edge.
+  const cutTap = (e: MouseEvent, a: number, b: number) => {
+    const el = e.currentTarget as HTMLElement
+    const r = el.getBoundingClientRect()
+    const edge = Math.min(Math.abs(e.clientX - r.left), Math.abs(e.clientX - r.right)) <= 8
+    const under = edge ? undefined : document.elementsFromPoint(e.clientX, e.clientY).find((n) => n !== el && n.closest('.tl-face, .tl-cue, .tl-sound'))
+    const target = under?.closest('.tl-face, .tl-cue, .tl-sound') as HTMLElement | null | undefined
+    if (target) {
+      const init = { bubbles: true, cancelable: true, clientX: e.clientX, clientY: e.clientY, pointerId: 1, isPrimary: true, pointerType: 'mouse', button: 0 }
+      target.dispatchEvent(new PointerEvent('pointerdown', init))
+      target.dispatchEvent(new PointerEvent('pointerup', init))
+      target.click()
+      return
+    }
+    p.onSelectCut?.([a, b])
+  }
+
   // Faces in rows, so overlapping ones don't hide each other.
   const faceRows = useMemo(() => packFaceRows(p.tracks, p.times), [p.tracks, p.times])
 
@@ -222,7 +243,7 @@ export function Timeline(p: Props) {
   const x = (sec: number) => pad + sec * pps
 
   return (
-    <div class="tl" dir="ltr" onPointerDown={(e) => { tap.current = { x: e.clientX, y: e.clientY, at: e.timeStamp } }} onPointerUp={(e) => { const d = tap.current; tap.current = null; if (d && p.onTap && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6 && e.timeStamp - d.at < 400) p.onTap() }}>
+    <div class="tl" dir="ltr" onPointerDown={(e) => { tap.current = { x: e.clientX, y: e.clientY, at: e.timeStamp } }} onPointerUp={(e) => { const d = tap.current; tap.current = null; if (d && p.onTap && !(e.target as Element).closest?.('.tl-cut.hit') && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6 && e.timeStamp - d.at < 400) p.onTap() }}>
       <div
         class="tl-scroll"
         ref={scroller}
@@ -297,7 +318,12 @@ export function Timeline(p: Props) {
             </div>
           ))}
           {p.cuts.map(([a, b]) => (
-            <div class="tl-cut" style={{ left: `${x(a)}px`, width: `${Math.max(2, (b - a) * pps)}px` }} />
+            <div
+              class={'tl-cut' + (p.onSelectCut ? ' hit' : '') + (p.selectedCut && p.selectedCut[0] === a && p.selectedCut[1] === b ? ' sel' : '')}
+              data-a={a}
+              style={{ left: `${x(a)}px`, width: `${Math.max(2, (b - a) * pps)}px` }}
+              onClick={p.onSelectCut ? (e) => { e.stopPropagation(); cutTap(e, a, b) } : undefined}
+            />
           ))}
           {p.cutStart !== null && (
             <div class="tl-cut pending" style={{ left: `${x(Math.min(p.cutStart, p.time))}px`, width: `${Math.max(2, Math.abs(p.time - p.cutStart) * pps)}px` }} />

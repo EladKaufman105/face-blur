@@ -281,8 +281,6 @@ private fun sheetAlerts(ctrl: EditorController): List<StripAlert> {
         StripAlert(tag, headline, action = label, onAction = act, actionInline = true, ident = if (tag in PROGRESS_TAGS) tag else null)
     if (ctrl.addMode) {
         items += inline("alert.add", t("הקש על הפנים שצריך לטשטש"), t("ביטול")) { ctrl.addMode = false }
-    } else if (!ctrl.playing && ctrl.cutHere != null) {
-        items += inline("alert.cut", t("הקטע הזה נחתך מהסרטון"), t("החזר")) { ctrl.restoreCutHere() }
     } else if (ctrl.model.tracks.isEmpty() && !ctrl.session.subtitlesOnly && ctrl.notice == null && ctrl.panel == null) {
         items += inline("alert.nofaces", t("לא זוהו פנים"), t("הוסף טשטוש")) { ctrl.pauser(); ctrl.addMode = true }
     }

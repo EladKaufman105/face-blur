@@ -78,6 +78,7 @@ case "${1:?shard}" in
     node tests/netrule.cjs   # 1
     # Cutting and masking share one alignment of tokens to words (seeded random cuts, bleeps and text edits).
     node tests/cutfuzz.cjs   # 1
+    node tests/cutsnap.cjs
     # The alert strip's rule for what is not a privacy gate: it never takes any of a gate in view out of view (pure, no browser).
     node tests/stripscroll.cjs   # 1
     # Masking an edited subtitle: the shared vectors (shared/vectors/subs/align.json), which the app's AlignVectorsTest runs too (pure, no browser).
@@ -195,6 +196,12 @@ case "${1:?shard}" in
     # The phone editor, round 2 (the owner's test of the beta), at 320x568 to 430x932 in Hebrew: no page scroll, the top bar's buttons whole, one side gutter, the video taking the free room when only the timeline shows, the reduced-detection notice a line of the alert strip and not a box on the video, the safe zone's overlay the video's own rectangle in a wider stage.
     t sheet2.cjs "$U" $S/stress_cuts.mp4 $R/sheet2   # ~150
     t sheetrows.cjs "$U" $S/classroom.mp4 $R/sheetrows   # ~60: the full timeline with several lanes of faces and subtitles shows whole lanes
+    # The cut stretch's restore bar appears only after a tap on the cut (never from the playhead passing over it, so the video never changes size), phone sheet and desktop (~40).
+    t cutbar.cjs "$U" $S/stress_cuts.mp4 $R/cutbar
+    # The overlays (blur outlines, safe zone, subtitles) are the video's rectangle on every animation frame while the stage changes size (~35).
+    t overlayfit.cjs "$U" $S/stress_cuts.mp4 $R/overlayfit
+    # The full-screen preview: fills the screen, no editing chrome, controls that hide, back at the same time; with the Fullscreen API and without (~60).
+    t fullscreen.cjs "$U" $S/stress_cuts.mp4 $R/fullscreen
     ;;
   6) # about 513 s
     # The sound's cleanup, MP3 (from the editor and the home screen), a lower size and frame rate.

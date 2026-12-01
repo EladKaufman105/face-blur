@@ -613,8 +613,10 @@ const EN: Record<string, string> = {
   'מילים': 'Words',
   'תווים': 'Characters',
   'עד %d': 'Up to %d',
-  'הקטע הזה נחתך מהסרטון': 'This part is cut from the video',
   'החזר': 'Bring back',
+  'קטע חתוך': 'Cut part',
+  'מסך מלא': 'Full screen',
+  'צא ממסך מלא': 'Exit full screen',
   // Settings
   'הגדרות': 'Settings',
   'שפה': 'Language',

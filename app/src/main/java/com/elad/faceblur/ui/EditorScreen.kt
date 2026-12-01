@@ -14,6 +14,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animate
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.animation.AnimatedContent
@@ -23,6 +24,7 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.foundation.layout.FlowRow
@@ -231,6 +233,8 @@ fun EditorScreen(
     /** The export writes the automatic .srt files (a project's own export options do; a plain editor export forces them off, see [ExportOptions.forEditorExport]). */
     srtSaved: Boolean = true,
 ) {
+    // (One box around the editor and its full-screen preview, which covers it.)
+    Box(Modifier.fillMaxSize()) {
     var exportSheet by remember { mutableStateOf(false) }
     // A phone: the selected clip's properties in the timeline's place (the tablet has them beside).
     var propsOpen by remember { mutableStateOf(false) }
@@ -239,6 +243,7 @@ fun EditorScreen(
             ctrl.addMode -> ctrl.addMode = false
             ctrl.splitPanel -> ctrl.splitPanel = false
             propsOpen -> propsOpen = false
+            ctrl.cutBarOpen -> ctrl.deselect()
             ctrl.panel != null -> ctrl.closePanel()
             ctrl.selectedId != null || ctrl.selectedCueId != null || ctrl.selectedSfxId != null -> ctrl.deselect()
             else -> onClose()
@@ -258,6 +263,10 @@ fun EditorScreen(
     // A tablet's side panel can be closed (the video gets the room); any tool opens it again.
     var hidden by rememberSaveable { mutableStateOf(false) }
     val selecting = ctrl.selected != null || ctrl.selectedCue != null || ctrl.selectedSfx != null
+    // The bar under the timeline (a selected clip's, or the cut the user tapped): the same place, so the layout is one thing.
+    val barShown = selecting || ctrl.cutBarOpen
+    // Playing leaves no cut's bar open (it only ever opens from a tap on the cut).
+    LaunchedEffect(ctrl.playing) { if (ctrl.playing) ctrl.cutBarMs = null }
     LaunchedEffect(selecting) { if (!selecting) propsOpen = false }
     val zoom = rememberTimelineZoom(ctrl)
     val watermarkOn = export.watermark.enabled(LocalContext.current)
@@ -358,8 +367,8 @@ fun EditorScreen(
     }
     // One video for both layouts (see EditorVideoArea).
     val videoArea = remember(ctrl) {
-        movableContentOf { modifier: Modifier, ex: ExportOptions, st: SubtitleStyle, panelOpen: Boolean ->
-            EditorVideoArea(ctrl, ex, st, modifier, panelOpen)
+        movableContentOf { modifier: Modifier, ex: ExportOptions, st: SubtitleStyle, use: VideoUse ->
+            EditorVideoArea(ctrl, ex, st, modifier, use)
         }
     }
     // The timeline (with, on a phone, the selected clip's bar over its bottom edge; the messages are on the video and the
@@ -367,12 +376,12 @@ fun EditorScreen(
     val timelineArea: @Composable (Boolean, Dp?) -> Unit = { bar, fill ->
         Box(Modifier.fillMaxWidth().testTag(Tags.TIMELINE)) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Timeline(ctrl, busy, subStyle, thumbs, zoom, fill, bottomInset = if (bar && selecting) ContextBarRoom else 0.dp)
+                Timeline(ctrl, busy, subStyle, thumbs, zoom, fill, bottomInset = if (bar && barShown) ContextBarRoom else 0.dp)
             }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (bar) {
                     AnimatedVisibility(
-                        visible = selecting,
+                        visible = barShown,
                         enter = slideInVertically(tween(Motion.STATE)) { it / 2 } + fadeIn(tween(Motion.STATE)),
                         exit = fadeOut(tween(Motion.CONTENT)),
                     ) { ContextBar(ctrl, busy, onProperties = { propsOpen = true }, modifier = Modifier.padding(start = Space.S, end = Space.S, bottom = Space.S)) }
@@ -466,7 +475,7 @@ fun EditorScreen(
                         topBar()
                         Row(Modifier.weight(1f)) {
                             Column(Modifier.width(videoW).fillMaxHeight()) {
-                                videoArea(Modifier.weight(1f), export, subStyle, false)
+                                if (!ctrl.fullPreview) videoArea(Modifier.weight(1f), export, subStyle, VideoUse.EDIT)
                                 EditorAlertStrip(ctrl)
                             }
                             Column(Modifier.weight(1f).fillMaxHeight()) {
@@ -487,7 +496,7 @@ fun EditorScreen(
                 } else {
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         topBar()
-                        videoArea(Modifier.weight(1f), export, subStyle, false)
+                        if (!ctrl.fullPreview) videoArea(Modifier.weight(1f), export, subStyle, VideoUse.EDIT)
                         EditorAlertStrip(ctrl)
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { Transport(ctrl, busy, zoom) }
                         timelineArea(false, null)
@@ -539,7 +548,7 @@ fun EditorScreen(
             state = sheet,
             keyboard = keyboard,
             topBar = topBar,
-            video = { m -> videoArea(m, export, subStyle, false) },
+            video = { m -> if (!ctrl.fullPreview) videoArea(m, export, subStyle, VideoUse.EDIT) },
             transport = { CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { Transport(ctrl, busy, zoom) } },
             timeline = { dens, _ ->
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -551,7 +560,7 @@ fun EditorScreen(
             },
             stageExtra = {
                 AnimatedVisibility(
-                    visible = selecting,
+                    visible = barShown,
                     enter = fadeIn(tween(Motion.STATE)),
                     exit = fadeOut(tween(Motion.CONTENT)),
                 ) { ContextBar(ctrl, busy, onProperties = { propsOpen = true }, modifier = Modifier.padding(horizontal = Space.S, vertical = Space.XS)) }
@@ -587,7 +596,7 @@ fun EditorScreen(
     ) {
         topBar()
         val phoneShows: Any? = if (propsOpen && selecting) PROPS else ctrl.panel
-        videoArea(Modifier.weight(1f), export, subStyle, phoneShows != null)
+        if (!ctrl.fullPreview) videoArea(Modifier.weight(1f), export, subStyle, if (phoneShows != null) VideoUse.EDIT_WITH_PANEL else VideoUse.EDIT)
         // The privacy notices: full width under the video, above the timeline (never in the video's own, maybe narrow, frame).
         EditorAlertStrip(ctrl)
 
@@ -641,8 +650,14 @@ fun EditorScreen(
             srtLeftOut = if (srtSaved) ctrl.srtLeftOut else 0,
         )
     }
+    // The full-screen preview: the same video, moved over the editor (it plays on, from the same time).
+    if (ctrl.fullPreview) FullPreview(ctrl) { m -> videoArea(m, export, subStyle, VideoUse.FULL) }
+    }
 }
 
+
+/** What the editor's one video is for now: the editor, the editor with a panel in the timeline's place (a phone), or the full-screen preview. */
+private enum class VideoUse { EDIT, EDIT_WITH_PANEL, FULL }
 
 /**
  * The video with its overlays and the messages over it: the messages and the progress of background work at its foot (the privacy
@@ -650,15 +665,24 @@ fun EditorScreen(
  * changes (a phone turned on its side): the player and its surface keep going.
  */
 @Composable
-private fun EditorVideoArea(ctrl: EditorController, export: ExportOptions, subStyle: SubtitleStyle, modifier: Modifier, panelOpen: Boolean) {
+private fun EditorVideoArea(ctrl: EditorController, export: ExportOptions, subStyle: SubtitleStyle, modifier: Modifier, use: VideoUse) {
+    val full = use == VideoUse.FULL
+    val panelOpen = use == VideoUse.EDIT_WITH_PANEL
     // The platform chooser's pill gives way with a panel open in the timeline's place (the video is small then; [panelOpen] says a
     // phone has one open) and on a screen this short (a phone on its side): the zone itself stays on, for the platform chosen last.
-    val chooser = !panelOpen && LocalConfiguration.current.screenHeightDp >= 480
+    val chooser = !full && !panelOpen && LocalConfiguration.current.screenHeightDp >= 480
     Box(modifier.fillMaxWidth().background(Color.Black), contentAlignment = Alignment.Center) {
-        VideoWithOverlay(ctrl, export.subs, subStyle, export.aspect, export.watermark, chooser = chooser)
+        VideoWithOverlay(ctrl, export.subs, subStyle, export.aspect, export.watermark, chooser = chooser, full = full)
         // Never over the timeline: the messages and progress pills at the foot. With the tool sheet they are the alert strip's cards instead
         // (one place, no copy on the video).
-        if (!LocalSheetEditor.current) EditorMessages(ctrl, Modifier.align(Alignment.BottomCenter).testTag(Tags.EDITOR_MESSAGES))
+        if (!full && !LocalSheetEditor.current) EditorMessages(ctrl, Modifier.align(Alignment.BottomCenter).testTag(Tags.EDITOR_MESSAGES))
+        // The full-screen preview's button, on the stage's corner (in the bars beside a portrait video, over a corner of a wide one).
+        if (!full) {
+            IconButton(
+                onClick = { ctrl.fullPreview = true },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).size(40.dp).clip(CircleShape).background(Color(0x73000000)).testTag(Tags.FULL_OPEN),
+            ) { Icon(EditorIcons.Fullscreen, t("מסך מלא"), tint = Color.White, modifier = Modifier.size(22.dp)) }
+        }
     }
 }
 
@@ -694,6 +718,17 @@ private fun BlurPanel(ctrl: EditorController, busy: Boolean, onDone: () -> Unit)
 
 // ---------------------------------------------------------------------- video + overlay
 
+/**
+ * The displayed video's rect: the biggest rectangle of the video's [aspect] that fits the room the stage gives it, measured again on every
+ * layout pass (so it follows the stage while that changes size, also during an animation), and clipped to itself. The player and every
+ * overlay on the video (blur outlines, handles, selection, subtitle guides, the safe zone) live inside it and are drawn from its size,
+ * never from the stage's or from a size remembered from an earlier pass.
+ */
+@Composable
+internal fun VideoFrame(aspect: Float, modifier: Modifier = Modifier, content: @Composable BoxWithConstraintsScope.() -> Unit) {
+    BoxWithConstraints(modifier.aspectRatio(aspect, matchHeightConstraintsFirst = true).clipToBounds().testTag(Tags.VIDEO_FRAME), content = content)
+}
+
 @Composable
 private fun VideoWithOverlay(
     ctrl: EditorController,
@@ -703,6 +738,8 @@ private fun VideoWithOverlay(
     watermark: Watermark = Watermark(),
     /** Whether the safe zone's platform chooser (a small pill over the video's top) may show, while the zone is on. */
     chooser: Boolean = false,
+    /** The full-screen preview: what is exported, with no outlines, no handles, no safe zone and no editing gestures. */
+    full: Boolean = false,
 ) {
     val context = LocalContext.current
     val analysis = ctrl.session.analysis
@@ -763,7 +800,7 @@ private fun VideoWithOverlay(
             if (SystemClock.uptimeMillis() - sync.lastFrameReportMs > 300) ctrl.onFrameShown(at)
         }
     }
-    BoxWithConstraints(Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = true)) {
+    VideoFrame(aspect) {
         AndroidView(
             factory = { ctx ->
                 (LayoutInflater.from(ctx).inflate(R.layout.editor_player, null) as PlayerView).also { it.player = player }
@@ -772,10 +809,10 @@ private fun VideoWithOverlay(
             update = { if (it.player !== player) it.player = player },
             modifier = Modifier.fillMaxSize(),
         )
-        Overlay(ctrl, subs, style, frameShape, watermark, Modifier.fillMaxSize(), pill = chooser && ctrl.safeZoneOn)
+        Overlay(ctrl, subs, style, frameShape, watermark, Modifier.fillMaxSize(), pill = chooser && ctrl.safeZoneOn, full = full)
         // The safe zone's platform chooser floats over the video's top (the video keeps its whole size); it is the video's own
         // overlay, so a dark glass pill with light icons whatever the theme. The zone stays on without it.
-        if (chooser && ctrl.safeZoneOn && SafeZone.appliesTo(frameShape, ctrl.session.info.displayWidth, ctrl.session.info.displayHeight)) {
+        if (!full && chooser && ctrl.safeZoneOn && SafeZone.appliesTo(frameShape, ctrl.session.info.displayWidth, ctrl.session.info.displayHeight)) {
             // The pill and the small mirror switch beside it are one group, centred; the pill gives up width before the switch
             // does (down to 84 dp), so the switch is always on the video, also on a narrow one.
             BoxWithConstraints(Modifier.align(Alignment.TopCenter).padding(top = SafeChooserTop).fillMaxWidth()) {
@@ -957,7 +994,7 @@ private class PlayerSync(
             1 -> {
                 ctrl.effectsLevel = 2
                 ctrl.previewAvailable = false
-                ctrl.notice = t("תצוגת הטשטוש לא נתמכת כאן. מוצגות מסגרות בלבד.") + "\n" + detail
+                ctrl.postEffectFailure(t("תצוגת הטשטוש לא נתמכת כאן. הטשטוש מסומן במסגרות, ובמסך מלא בצורות מלאות.") + "\n" + detail)
             }
             else -> ctrl.notice = t("לא הצלחתי להציג את הסרטון") + "\n" + detail
         }
@@ -965,7 +1002,7 @@ private class PlayerSync(
 }
 
 @Composable
-private fun Overlay(ctrl: EditorController, subs: SubLang, style: SubtitleStyle, aspect: ExportAspect, watermark: Watermark, modifier: Modifier, pill: Boolean = false) {
+private fun Overlay(ctrl: EditorController, subs: SubLang, style: SubtitleStyle, aspect: ExportAspect, watermark: Watermark, modifier: Modifier, pill: Boolean = false, full: Boolean = false) {
     val context = LocalContext.current
     val renderer = SubtitleRenderer.get(context)
     // The watermark as it will be burned in, drawn once per size.
@@ -981,18 +1018,20 @@ private fun Overlay(ctrl: EditorController, subs: SubLang, style: SubtitleStyle,
     val subHit = remember { SubtitleHit() }
     // The safe zone's margins glide to a newly chosen platform's (read while drawing).
     val safeZone = glidingSafeZone(ctrl.safePlatform)
-    Canvas(modifier.pointerInput(ctrl) { videoGestures(ctrl, subHit) }) {
+    // Everything here is drawn in the video's own rect and clipped to it (see [VideoRectCanvas]).
+    VideoRectCanvas(modifier.pointerInput(ctrl, full) { if (!full) videoGestures(ctrl, subHit) }) {
         @Suppress("UNUSED_VARIABLE") val v = ctrl.version
-        val live = ctrl.previewOn && ctrl.previewAvailable
+        val live = ctrl.previewOn && ctrl.liveBlur
         // Subtitles as they'll be burned in (faded when they won't be; a sample while styling).
         val nowMs = ctrl.nowMs
         val cue = ctrl.model.cueAt(nowMs)
+        // (The full-screen preview is the export: subtitles that will not be exported are not shown, nor the style panel's sample.)
         val faded = subs == SubLang.NONE
         val lang = if (faded) SubLang.BOTH else subs
         val hide = if (cue != null && ctrl.audio.maskWords) ctrl.model.bleepedWords(cue) else emptySet()
         // A translation that may carry a bleeped word stays hidden (as in the export).
         val trShown = cue == null || ctrl.model.translationShown(cue, ctrl.audio.maskWords)
-        val blocks = cue?.blocks(lang, hide, trShown) ?: if (ctrl.stylePanel) {
+        val blocks = if (full && faded) emptyList() else cue?.blocks(lang, hide, trShown) ?: if (ctrl.stylePanel && !full) {
             when (lang) {
                 SubLang.ORIGINAL -> SampleBlocks.take(1)
                 SubLang.TRANSLATED -> SampleBlocks.drop(1)
@@ -1014,8 +1053,10 @@ private fun Overlay(ctrl: EditorController, subs: SubLang, style: SubtitleStyle,
             drawRect(dim, Offset(fl + fw, 0f), Size(size.width - fl - fw, size.height))
             drawRect(dim, Offset(fl, 0f), Size(fw, ft))
             drawRect(dim, Offset(fl, ft + fh), Size(fw, size.height - ft - fh))
-            drawRect(Color.White.copy(alpha = 0.8f), Offset(fl, ft), Size(fw, fh), style = Stroke(1.5.dp.toPx()))
+            if (!full) drawRect(Color.White.copy(alpha = 0.8f), Offset(fl, ft), Size(fw, fh), style = Stroke(1.5.dp.toPx()))
         }
+        // Full screen where the live blur cannot be shown here: the blurs are solid shapes (the export blurs them), under the watermark and subtitles.
+        if (full && !ctrl.liveBlur) drawSolidBlurShapes(ctrl.model.shapesAt(ctrl.shownFrame, ctrl.padding))
         if (watermark.enabled(context) && fw >= 2f && fh >= 2f) {
             val key = listOf(watermark, fw.toInt(), fh.toInt())
             if (wmCache[0] != key) {
@@ -1045,40 +1086,69 @@ private fun Overlay(ctrl: EditorController, subs: SubLang, style: SubtitleStyle,
             nc.restore()
             if (faded) nc.restore()
         }
-        if (ctrl.safeZoneOn && fw >= 2f && fh >= 2f && SafeZone.appliesTo(aspect, ctrl.session.info.displayWidth, ctrl.session.info.displayHeight)) {
+        if (!full && ctrl.safeZoneOn && fw >= 2f && fh >= 2f && SafeZone.appliesTo(aspect, ctrl.session.info.displayWidth, ctrl.session.info.displayHeight)) {
             // The mock's own top row starts below the chooser's pill, which floats over the video's top.
             drawSafeZone(ctrl.safePlatform, safeZone(), Offset(fl, ft), Size(fw, fh), reserved = if (pill) ((SafeChooserTop + SafeChooserHeight).toPx() - ft).coerceAtLeast(0f) else 0f, mirrored = ctrl.safeMirrored)
         }
-        if (live && ctrl.playing) return@Canvas
+        // The full-screen preview is the exported picture: no outlines, numbers or selection.
+        if (full) return@VideoRectCanvas
+        if (live && ctrl.playing) return@VideoRectCanvas
         val shapes = ctrl.model.shapesAt(ctrl.shownFrame, ctrl.padding)
-        label.textSize = 13.dp.toPx()
-        val selectedId = ctrl.selectedId
-        for (s in shapes.sortedBy { it.id == selectedId }) {
-            val sel = s.id == selectedId
-            val tl = Offset((s.cx - s.rx) * size.width, (s.cy - s.ry) * size.height)
-            val sz = Size(2 * s.rx * size.width, 2 * s.ry * size.height)
-            val c = when {
-                sel -> Brand.Coral
-                s.manual -> ManualOutline
-                else -> Color.White
-            }
-            if (live) {
-                // The real blur is visible: just mark the blurs, the selected one clearly.
-                drawOval(c.copy(alpha = if (sel) 1f else 0.55f), tl, sz, style = Stroke(width = if (sel) 2.5.dp.toPx() else 1.dp.toPx()))
-            } else {
-                drawOval(c.copy(alpha = if (sel) 0.30f else 0.16f), tl, sz)
-                drawOval(c, tl, sz, style = Stroke(width = if (sel) 3.dp.toPx() else 1.5.dp.toPx()))
-            }
-            if (sel || !live) {
-                val text = s.id.toString()
-                val tw = label.measureText(text)
-                drawContext.canvas.nativeCanvas.drawText(
-                    text, tl.x + sz.width / 2 - tw / 2, (tl.y - 5.dp.toPx()).coerceAtLeast(label.textSize), label,
-                )
-            }
+        drawBlurShapes(shapes, ctrl.selectedId, live, label)
+    }
+}
+
+/**
+ * The canvas of every overlay on the video (blur shapes, selection outlines, safe zones, subtitles). Its bounds are the displayed
+ * video's rect, and it clips to them: a blur that sits partly or wholly beyond the frame (a face at the edge, a held or steadied
+ * blur) is cut at the frame's edge and never reaches the black bars around a portrait video.
+ */
+@Composable
+internal fun VideoRectCanvas(modifier: Modifier, onDraw: DrawScope.() -> Unit) = Canvas(modifier.clipToBounds(), onDraw)
+
+/** The blurs as solid shapes (the full-screen preview where the live blur cannot be shown: the export blurs them). */
+internal fun DrawScope.drawSolidBlurShapes(shapes: List<com.elad.faceblur.edit.EditShape>) {
+    for (sh in shapes) drawOval(SolidBlur, Offset((sh.cx - sh.rx) * size.width, (sh.cy - sh.ry) * size.height), Size(2 * sh.rx * size.width, 2 * sh.ry * size.height))
+}
+
+internal val SolidBlur = Color(0xFF3A3A3A)
+
+/** The blur shapes (normalized to the canvas, which is the video's rect) with their outlines and numbers; the selected one last. */
+internal fun DrawScope.drawBlurShapes(shapes: List<com.elad.faceblur.edit.EditShape>, selectedId: Int?, live: Boolean, label: Paint) {
+    label.textSize = 13.dp.toPx()
+    for (s in shapes.sortedBy { it.id == selectedId }) {
+        val sel = s.id == selectedId
+        val tl = Offset((s.cx - s.rx) * size.width, (s.cy - s.ry) * size.height)
+        val sz = Size(2 * s.rx * size.width, 2 * s.ry * size.height)
+        val c = when {
+            sel -> Brand.Coral
+            s.manual -> ManualOutline
+            else -> Color.White
+        }
+        if (live) {
+            // The real blur is visible: just mark the blurs, the selected one clearly.
+            drawOval(c.copy(alpha = if (sel) 1f else 0.55f), tl, sz, style = Stroke(width = if (sel) 2.5.dp.toPx() else 1.dp.toPx()))
+        } else {
+            drawOval(c.copy(alpha = if (sel) 0.30f else 0.16f), tl, sz)
+            drawOval(c, tl, sz, style = Stroke(width = if (sel) 3.dp.toPx() else 1.5.dp.toPx()))
+        }
+        if (sel || !live) {
+            val text = s.id.toString()
+            val tw = label.measureText(text)
+            drawContext.canvas.nativeCanvas.drawText(
+                text, tl.x + sz.width / 2 - tw / 2, (tl.y - 5.dp.toPx()).coerceAtLeast(label.textSize), label,
+            )
         }
     }
 }
+
+/**
+ * The cut whose bar a tap on the timeline opens, or null (the tap goes to what is under the finger). A sound, a subtitle or a blur's clip
+ * under the finger wins inside a cut; the bar then opens only at the cut's edge ([edge]). On the filmstrip or an empty lane, anywhere in
+ * the cut ([anywhere]).
+ */
+internal fun cutBarKey(soundUnder: Boolean, cueUnder: Boolean, clipUnder: Boolean, anywhere: () -> Long?, edge: () -> Long?): Long? =
+    if (soundUnder || cueUnder || clipUnder) edge() else anywhere()
 
 /** Where the subtitle on the video was drawn, so tapping it opens it for editing. */
 private class SubtitleHit {
@@ -1250,8 +1320,32 @@ private class TimelineGeo(
     val sfxH: Float = 0f,
     /** How wide a handle's grab area is (a finger's width), centered on the handle. */
     val grab: Float = handleW * 2,
+    /** Top of the cut stretches' shade (the filmstrip's top), for a tap on a cut. */
+    val cutTop: Float = 0f,
 ) {
     val cx = width / 2
+
+    /** The start (ms) of a cut stretch whose edge (a handle's width) is under [p]: the cut's bar opens there even over a clip. */
+    fun cutEdgeAt(p: Offset): Long? {
+        if (p.y < cutTop) return null
+        for ((a, b) in ctrl.model.removed) {
+            val x0 = x(ctrl.cueRelUs(a))
+            val x1 = max(x(ctrl.cueRelUs(b)), x0 + grab)
+            if (abs(p.x - x0) <= handleW / 2 || abs(p.x - x1) <= handleW / 2) return a
+        }
+        return null
+    }
+
+    /** The start (ms) of the cut stretch under [p] (the shade over every lane, at least a finger's width), if any. */
+    fun cutAt(p: Offset): Long? {
+        if (p.y < cutTop) return null
+        for ((a, b) in ctrl.model.removed) {
+            val x0 = x(ctrl.cueRelUs(a))
+            val x1 = max(x(ctrl.cueRelUs(b)), x0 + grab)
+            if (p.x in x0..x1) return a
+        }
+        return null
+    }
 
     /** Whether [x] is on the handle at a clip's start ([x0], drawn before it) or end ([x1], after it). */
     private fun onStartHandle(x: Float, x0: Float) = x in (x0 - handleW / 2 - grab / 2)..(x0 - handleW / 2 + grab / 2)
@@ -1415,7 +1509,7 @@ private fun Timeline(
         }
     }
     val geo: () -> TimelineGeo = {
-        TimelineGeo(ctrl, widthPx.floatValue, pxPerSec.floatValue, rows, rowsTop, rowPitch, rowH, rowScroll.floatValue, handleW, subsTop, subsH, sfxTop, sfxH, grab)
+        TimelineGeo(ctrl, widthPx.floatValue, pxPerSec.floatValue, rows, rowsTop, rowPitch, rowH, rowScroll.floatValue, handleW, subsTop, subsH, sfxTop, sfxH, grab, stripTop)
     }
     // What each lane holds, at its start: blurs, subtitles, sound effects.
     val laneIcons = listOf(
@@ -1437,7 +1531,7 @@ private fun Timeline(
         widthPx.floatValue = size.width
         @Suppress("UNUSED_VARIABLE") val tv = thumbs.version
         @Suppress("UNUSED_VARIABLE") val vv = ctrl.version
-        val g = TimelineGeo(ctrl, size.width, pxPerSec.floatValue, rows, rowsTop, rowPitch, rowH, rowScroll.floatValue, handleW, subsTop, subsH, sfxTop, sfxH, grab)
+        val g = TimelineGeo(ctrl, size.width, pxPerSec.floatValue, rows, rowsTop, rowPitch, rowH, rowScroll.floatValue, handleW, subsTop, subsH, sfxTop, sfxH, grab, stripTop)
         val durUs = ctrl.timeOf(ctrl.frameCount - 1) + ctrl.frameUs
         val vx0 = g.x(0)
         val vx1 = g.x(durUs)
@@ -1690,6 +1784,8 @@ private suspend fun PointerInputScope.timelineGestures(
         val down = awaitFirstDown(requireUnconsumed = false)
         flingJob[0]?.cancel()
         if (ctrl.playing) ctrl.pauser()
+        // Any touch on the timeline closes a cut's bar; a tap on a cut (below) opens it again.
+        if (ctrl.cutBarMs != null) ctrl.cutBarMs = null
         val g0 = geo()
         val cueHandle = g0.cueHandleAt(down.position)
         val handle = if (cueHandle == null) g0.handleAt(down.position) else null
@@ -1753,11 +1849,16 @@ private suspend fun PointerInputScope.timelineGestures(
             if (mode != 0) ev.changes.forEach { if (it.positionChanged()) it.consume() }
         }
         when (mode) {
-            0 -> if (onTap != null) onTap() else {
+            0 -> {
+                // What is under the finger wins: a sound, a subtitle or a blur's clip, also inside a cut. The cut's bar opens on the filmstrip, an
+                // empty lane, or at a cut's edge.
                 val sfxHit = g0.sfxAt(down.position)
                 val cue = if (sfxHit == null) g0.cueAt(down.position) else null
                 val hit = if (cue == null && sfxHit == null) g0.clipAt(down.position) else null
+                val cutKey = cutBarKey(sfxHit != null, cue != null, hit != null, { g0.cutAt(down.position) }, { g0.cutEdgeAt(down.position) })
                 when {
+                    cutKey != null -> ctrl.showCutBar(cutKey)
+                    onTap != null -> onTap()
                     sfxHit != null -> ctrl.selectSfx(sfxHit.id)
                     cue != null -> ctrl.focusCue(cue.id)
                     hit != null -> ctrl.focus(hit.id)
@@ -1824,6 +1925,7 @@ internal object EditorIcons {
         .build()
 
     val Pause = icon("pause", "M6 19h4V5H6v14zm8-14v14h4V5h-4z")
+    val Fullscreen = icon("fullscreen", "M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z")
     val ExportIcon = icon("ios_share", "M16 5l-1.42 1.42-1.59-1.59V16h-1.98V4.83L9.42 6.42 8 5l4-4 4 4zm4 5v11c0 1.1-.9 2-2 2H6c-1.11 0-2-.9-2-2V10c0-1.11.89-2 2-2h3v2H6v11h12V10h-3V8h3c1.1 0 2 .89 2 2z")
     val TextFormat = icon("text_format", "M5 17v2h14v-2H5zm4.5-4.2h5l.9 2.2h2.1L12.75 4h-1.5L6.5 15h2.1l.9-2.2zM12 5.98L13.87 11h-3.74L12 5.98z")
     val Subtitles = icon(

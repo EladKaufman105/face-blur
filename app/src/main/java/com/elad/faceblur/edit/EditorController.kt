@@ -116,9 +116,53 @@ class EditorController(
         private set
     var addMode by mutableStateOf(false)
     var playing by mutableStateOf(false)
+
+    /** The full-screen preview is open (the editor's video moved to fill the screen, the exported picture without editing marks). */
+    var fullPreview: Boolean
+        get() = fullState
+        set(v) {
+            if (v == fullState) return
+            fullState = v
+            if (v) {
+                // Opening inside a cut: the preview is the export, which has no such time (it shows the first kept time after it).
+                fullSnapFrom = null
+                if (frameCut(frame)) {
+                    fullSnapFrom = frame
+                    seekKept(frame)
+                    fullSnapTo = frame
+                }
+            } else {
+                // Leaving: the editor gets its own time back if the preview only snapped to kept time and nothing moved it since.
+                val from = fullSnapFrom
+                fullSnapFrom = null
+                if (from != null && frame == fullSnapTo && !playing) seek(from)
+            }
+            // The preview is the export: the live blur is on in it whatever the eye says (the eye comes back on leaving).
+            preview?.enabled = previewOn || v
+            cutBarMs = null
+            if (!playing) refresher()
+        }
+    private var fullState by mutableStateOf(false)
+    private var fullSnapFrom: Int? = null
+    private var fullSnapTo = -1
     var trackingProgress by mutableStateOf<Float?>(null)
         private set
-    var notice by mutableStateOf<String?>(null)
+    private var noticeState by mutableStateOf<String?>(null)
+    /** The notice is the one posted when the live blur's effect failed for good (level 2): the full-screen preview says the same itself, so it does not repeat it. */
+    var noticeIsEffectFailure by mutableStateOf(false)
+        private set
+    var notice: String?
+        get() = noticeState
+        set(v) {
+            noticeState = v
+            noticeIsEffectFailure = false
+        }
+
+    /** Posts the notice of an effect that failed for good. */
+    fun postEffectFailure(msg: String) {
+        notice = msg
+        noticeIsEffectFailure = true
+    }
     /** Frame shown while dragging a clip's edge (the playhead itself stays put). */
     var peekFrame by mutableStateOf<Int?>(null)
         private set
@@ -260,7 +304,7 @@ class EditorController(
     var preview: PreviewSource? = null
         set(value) {
             field = value
-            value?.enabled = previewOn
+            value?.enabled = previewOn || fullPreview
             rebuildPreview()
         }
 
@@ -275,6 +319,8 @@ class EditorController(
         if (selectedId != null && model.track(selectedId!!) == null) selectedId = null
         if (selectedCueId != null && model.cue(selectedCueId!!) == null) selectedCueId = null
         if (selectedSfxId != null && model.sfxClip(selectedSfxId!!) == null) selectedSfxId = null
+        // The cut's bar goes when its cut does (an undo, a redo, a restore).
+        if (cutBarMs != null && !model.removed.containsKey(cutBarMs!!)) cutBarMs = null
         schedulePreview()
     }
 
@@ -313,7 +359,7 @@ class EditorController(
 
     fun togglePreview() {
         previewOn = !previewOn
-        preview?.enabled = previewOn
+        preview?.enabled = previewOn || fullPreview
         if (!playing) refresher()
     }
 
@@ -460,11 +506,12 @@ class EditorController(
 
     fun select(id: Int?) {
         selectedId = id
-        if (id != null) selectedCueId = null
+        if (id != null) { selectedCueId = null; cutBarMs = null }
     }
 
     /** Select a blur and, if the playhead isn't on it, jump to its first frame. */
     fun focus(id: Int) {
+        cutBarMs = null
         selectedId = id
         selectedCueId = null
         selectedSfxId = null
@@ -575,6 +622,7 @@ class EditorController(
     }
 
     fun deselect() {
+        cutBarMs = null
         selectedId = null
         selectedCueId = null
         selectedSfxId = null
@@ -596,6 +644,7 @@ class EditorController(
     fun selectCue(id: Int?) {
         selectedCueId = id
         if (id != null) {
+            cutBarMs = null
             selectedId = null
             selectedSfxId = null
         }
@@ -988,6 +1037,60 @@ class EditorController(
         if (model.restoreCutAt(nowMs)) sync()
     }
 
+    /**
+     * The cut stretch (its start, ms) the user tapped on the timeline: its bar offers to bring it back. Only a tap opens it: the playhead
+     * passing over a cut (scrubbing, playing) shows nothing, so the video never changes size then. Cleared by [deselect], by playing, and by a tap elsewhere.
+     */
+    var cutBarMs by mutableStateOf<Long?>(null)
+
+    /** A seek of the full-screen preview: a frame inside a cut goes to the first kept frame after it (the export has no such frame). */
+    fun seekKept(f: Int) {
+        val c = f.coerceIn(0, frameCount - 1)
+        if (!frameCut(c)) { seek(c); return }
+        val to = keptFrameAfter(CutSkip.skipEndMs(model.removed, msAtRelUs(timeOf(c))))
+        seek(if (to >= frameCount) lastKeptFrame() else to)
+    }
+
+    /** Where frame [f] is in the exported video (µs): its time less the cuts before it. */
+    fun exportedUs(f: Int): Long {
+        val ms = msAtRelUs(timeOf(f))
+        var cut = 0L
+        for ((a, b) in model.removed) if (ms > a) cut += (minOf(ms, b) - a)
+        return (timeOf(f) - cut * 1000).coerceAtLeast(0L)
+    }
+
+    /** The exported video's length (µs). */
+    fun exportedTotalUs(): Long = maxOf(session.info.durationMs * 1000 - cutTotalMs * 1000, exportedUs(frameCount - 1))
+
+    /** Seeks to the exported video's time [us] (the first frame at or after it; a time that falls in a cut goes on to the kept time after it). */
+    fun seekExportedUs(us: Long) {
+        var lo = 0
+        var hi = frameCount - 1
+        while (lo < hi) {
+            val mid = (lo + hi) / 2
+            if (exportedUs(mid) >= us) hi = mid else lo = mid + 1
+        }
+        seekKept(lo)
+    }
+
+    /** Whether the live blur is what the player shows (not outlines or solid shapes): it is available and its effect did not fail here. */
+    val liveBlur get() = liveBlurRunning(previewAvailable, effectsLevel)
+
+    /** Whether the bar's cut is still there (an undo or a restore elsewhere can remove it). */
+    val cutBarOpen get() = cutBarMs?.let { model.removed.containsKey(it) } == true
+
+    fun showCutBar(startMs: Long) {
+        deselect()
+        cutBarMs = startMs
+    }
+
+    /** Brings the bar's cut back (one undo step) and closes the bar. */
+    fun restoreCutBar() {
+        val ms = cutBarMs ?: return
+        cutBarMs = null
+        if (model.restoreCutStartingAt(ms)) sync()
+    }
+
     fun clearCuts() {
         model.clearCuts()
         sync()
@@ -1165,7 +1268,7 @@ class EditorController(
                     masksReady = false
                 }
                 bgState = BackgroundState(background, session.masks, session.analysis.times)
-                previewAvailable = true
+                previewAvailable = effectsLevel < 2
                 frame = 0
                 selectedId = null
                 sync()
@@ -1325,6 +1428,7 @@ class EditorController(
     fun selectSfx(id: Int?) {
         selectedSfxId = id
         if (id != null) {
+            cutBarMs = null
             selectedId = null
             selectedCueId = null
         }
@@ -1842,6 +1946,7 @@ class EditorController(
             Box(x, y + 0.06f * h, w, h)
         }
         val id = model.add(frame, box.cx, box.cy, box.w, box.h)
+        cutBarMs = null
         selectedId = id
         sync()
         track(id, 0, fresh = true)
@@ -1910,3 +2015,6 @@ class EditorController(
 
 /** The editor's tool panels (see [EditorController.panel]). */
 enum class EditorPanel { BLUR, SUBTITLES, LIST, STYLE, VOICE, BACKGROUND, WATERMARK, CUT, STABILIZE, FRAME }
+
+/** Whether the live blur is what the player shows: available, and its GPU effect has not failed here (effects level 2 is the plain video). */
+internal fun liveBlurRunning(previewAvailable: Boolean, effectsLevel: Int) = previewAvailable && effectsLevel < 2

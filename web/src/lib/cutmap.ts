@@ -118,6 +118,29 @@ export class CutMap {
     return t - this.before[k] - (this.b[k] - this.a[k])
   }
 
+  /**
+   * The nearest kept time for [t]: [t] itself, or the first kept time after the cut it is in; where that cut runs to the end of the video
+   * ([duration]), the last kept time (a frame, [step], before the cut).
+   */
+  snapKept(t: number, duration: number, step: number): number {
+    const k = this.at(t)
+    if (k < 0 || t >= this.b[k]) return t
+    if (isFinite(duration) && this.b[k] >= duration - step / 2) return Math.max(0, this.a[k] - step)
+    return this.b[k]
+  }
+
+  /** The source time shown at the result's time [e] (the inverse of [out]; a result time at a cut goes on to the kept time after it). */
+  src(e: number, duration: number, step: number): number {
+    let t = e
+    for (let k = 0; k < this.a.length; k++) {
+      if (t < this.a[k]) continue
+      // A cut that runs to the end has nothing kept after it: the last kept time is a frame before it.
+      if (isFinite(duration) && this.b[k] >= duration - step / 2) return Math.max(0, this.a[k] - step)
+      t += this.b[k] - this.a[k]
+    }
+    return this.snapKept(Math.max(0, t), duration, step)
+  }
+
   /** How much of [s, e) is kept. */
   kept(s: number, e: number): number {
     let k = e - s
