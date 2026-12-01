@@ -405,7 +405,8 @@ class EditorScreenTest {
         rule.waitForIdle()
         val player0 = ctrl.preview
         val epoch0 = ctrl.playerEpoch
-        rule.runOnIdle { ctrl.previewOn = false; ctrl.preview?.enabled = false }
+        rule.runOnIdle { if (ctrl.previewOn) ctrl.togglePreview() }
+        rule.runOnIdle { if (ctrl.preview?.enabled != false) fail("eye off must disable the live blur outside full screen") }
         val frame = rule.runOnIdle { ctrl.frame }
         rule.onNodeWithTag(Tags.FULL_OPEN).performClick()
         rule.waitForIdle()
