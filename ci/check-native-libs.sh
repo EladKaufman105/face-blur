@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Checks that an arm64 APK holds ggml's CPU libraries (the kernels the app picks from at run time, app/src/main/cpp/CMakeLists.txt)
-# and that every native library in it is aligned for 16 KB pages:   ci/check-native-libs.sh <apk>
+# and that every native library in it is aligned for 16 KB pages:   ci/check-native-libs.sh <apk>...
 # Prints the size of each ggml / whisper library and of the APK.
 set -euo pipefail
-APK=${1:?apk}
+[ $# -ge 1 ] || { echo "usage: check-native-libs.sh <apk>..." >&2; exit 1; }
+if [ $# -gt 1 ]; then rc=0; for a in "$@"; do echo "$a"; bash "$0" "$a" || rc=1; done; exit $rc; fi
+APK=$1
 [ -f "$APK" ] || { echo "check-native-libs: no file $APK" >&2; exit 1; }
 LIBS=$(unzip -Z1 "$APK" 'lib/arm64-v8a/*.so')
 bad=0

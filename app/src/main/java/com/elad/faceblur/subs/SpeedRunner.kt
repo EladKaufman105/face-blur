@@ -62,8 +62,9 @@ object SpeedRunner {
      */
     fun run(file: File, pcm: FloatArray, lang: String, variants: List<SpeedVariant>, isActive: () -> Boolean, onRow: (SpeedRow) -> Unit) {
         var reference: List<RawWord>? = null
-        // The CPU kernels the app chose; a variant with none named of its own runs on these (the one before may have loaded others).
-        val chosen = WhisperNative.cpuVariant()
+        // The CPU kernels the app chose; a variant with none named of its own runs on these (the one before may have loaded others, and the
+        // first row is "today": the app's kernels, not whatever is loaded).
+        val chosen = WhisperNative.defaultCpuVariant()
         try {
             for (v in variants) {
                 if (!isActive()) return
@@ -102,7 +103,7 @@ object SpeedRunner {
                 }
             }
         } finally {
-            if (chosen != "none" && chosen != WhisperNative.cpuVariant()) WhisperNative.selectCpuVariant(chosen)
+            WhisperNative.restoreDefaultCpuVariant()
         }
     }
 

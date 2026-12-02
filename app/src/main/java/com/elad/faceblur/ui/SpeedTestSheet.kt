@@ -120,7 +120,7 @@ internal fun SpeedTestSheet(onDismiss: () -> Unit) {
                                         header = SpeedRunner.header(ctx, files, SpeedRunner.thermal(ctx), version)
                                         for ((i, v) in chosen.toList().withIndex()) {
                                             status = t("מריץ") + " " + (i + 1) + "/" + chosen.size + " " + v.fileName
-                                            SpeedRunner.run(models.file(v), pcm, v.model.language, SpeedVariant.list(cpus, normal, quick, if (SubtitleJobs.current?.running == true) emptyList() else WhisperNative.cpuVariants().toList(), SpeedVariant.coreGroups(SpeedRunner.coreFreqs()), WhisperNative.cpuVariant()), { me.isActive }) { row ->
+                                            SpeedRunner.run(models.file(v), pcm, v.model.language, SpeedVariant.list(cpus, normal, quick, if (SubtitleJobs.current?.running == true) emptyList() else WhisperNative.cpuVariants().toList(), SpeedVariant.coreGroups(SpeedRunner.coreFreqs()), WhisperNative.defaultCpuVariant()), { me.isActive }) { row ->
                                                 rows += row
                                                 report = SpeedReport.format(header, rows)
                                             }

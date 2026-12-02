@@ -29,6 +29,12 @@ object WhisperNative {
     /** The CPU kernels this phone can run (the library is there and loads, the phone has the features), best first. Empty on x86_64. */
     external fun cpuVariants(): Array<String>
 
+    /** The kernels the app chose (the best this phone can run), whatever the speed test has loaded. */
+    external fun defaultCpuVariant(): String
+
+    /** The speed test is done: the default kernels come back now, or when the last model is freed. */
+    external fun restoreDefaultCpuVariant()
+
     /** Loads the named CPU kernels for the models loaded from now on. Only with no model loaded. False: it could not (the default is back). For the speed test. */
     external fun selectCpuVariant(name: String): Boolean
 

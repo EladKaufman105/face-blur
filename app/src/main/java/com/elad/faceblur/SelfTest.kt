@@ -116,10 +116,16 @@ object SelfTest {
                 val h = WhisperNative.init(whisper.path)
                 require(h != 0L) { "whisper didn't load" }
                 var last = -1
-                val r = WhisperNative.transcribe(h, pcm, "en", 2, 1, null) { last = it }
-                val n = WhisperNative.segments(h)
-                val text = (0 until n).joinToString(" ") { String(WhisperNative.segmentText(h, it), Charsets.UTF_8) }
-                WhisperNative.free(h)
+                val r: Int
+                val n: Int
+                val text: String
+                try {
+                    r = WhisperNative.transcribe(h, pcm, "en", 2, 1, null) { last = it }
+                    n = WhisperNative.segments(h)
+                    text = (0 until n).joinToString(" ") { String(WhisperNative.segmentText(h, it), Charsets.UTF_8) }
+                } finally {
+                    WhisperNative.free(h)
+                }
                 line("whisper: result $r, $n segments, progress $last, \"${text.take(60)}\"")
                 require(r == 0) { "whisper failed" }
             }

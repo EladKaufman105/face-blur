@@ -111,6 +111,8 @@ std::mutex g_mu;
 bool g_ready = false;
 std::string g_dir;
 std::string g_current;  // the loaded variant's name, "" when none
+const Variant * g_default = nullptr;  // the kernels the app chose (the best this phone can run): what everything but the speed test uses
+bool g_restore_pending = false;       // the speed test left other kernels loaded while a model was alive: back to g_default when none is
 int g_live = 0;         // models loaded (or loading) now: while there are any, the kernels' library must stay mapped
 
 std::string dir_of_self() {
@@ -157,10 +159,17 @@ bool load_variant(const Variant & v) {
 
 bool load_default() {
     for (const Variant & v : kVariants) {
-        if (v.by_default && load_variant(v)) return true;
+        if (v.by_default && load_variant(v)) { if (!g_default) g_default = &v; return true; }
     }
     LOG("no ggml CPU variant could be loaded");
     return false;
+}
+
+// With g_mu held: the default kernels back, when the speed test asked for that and no model is alive now.
+void restore_if_pending() {
+    if (!g_restore_pending || g_live > 0) return;
+    g_restore_pending = false;
+    if (g_default && g_current != g_default->name && !load_variant(*g_default)) load_default();
 }
 
 void ensure_backends() {
@@ -182,6 +191,8 @@ static jlong init_with(JNIEnv * env, jstring path, int mode) {
     {
         // Counted before the model loads, so the speed test cannot swap the kernels (unmap their library) under it.
         std::lock_guard<std::mutex> lock(g_mu);
+        // A new model never starts on the speed test's kernels.
+        restore_if_pending();
         if (g_current.empty()) { LOG("no CPU kernels loaded: no model"); return 0; }
         g_live++;
     }
@@ -219,7 +230,7 @@ static jlong init_with(JNIEnv * env, jstring path, int mode) {
     c->w = w;
     c->dtw = dtw_on;
     c->flash = cp.flash_attn;
-    LOG("model loaded (dtw preset %d, on %d, flash %d): %s", (int) preset, (int) dtw_on, (int) cp.flash_attn, whisper_print_system_info());
+    LOG("model loaded (dtw preset %d, on %d, flash %d)", (int) preset, (int) dtw_on, (int) cp.flash_attn);
     return reinterpret_cast<jlong>(c);
 }
 
@@ -256,6 +267,9 @@ JNIEXPORT jstring JNICALL
 Java_com_elad_faceblur_subs_WhisperNative_systemInfo(JNIEnv * env, jobject) {
 #ifdef ONIT_CPU_VARIANTS
     ensure_backends();
+#endif
+#ifdef ONIT_CPU_VARIANTS
+    std::lock_guard<std::mutex> lock(g_mu);  // not while the kernels are being swapped
 #endif
     return env->NewStringUTF(whisper_print_system_info());
 }
@@ -312,6 +326,29 @@ Java_com_elad_faceblur_subs_WhisperNative_selectCpuVariant(JNIEnv * env, jobject
     return JNI_FALSE;
 }
 
+/** The speed test is done: the kernels the app chose are back now, or as soon as the last model is freed (a run it left behind may still hold the others). */
+JNIEXPORT void JNICALL
+Java_com_elad_faceblur_subs_WhisperNative_restoreDefaultCpuVariant(JNIEnv *, jobject) {
+#ifdef ONIT_CPU_VARIANTS
+    ensure_backends();
+    std::lock_guard<std::mutex> lock(g_mu);
+    g_restore_pending = true;
+    restore_if_pending();
+#endif
+}
+
+/** The kernels the app chose, whatever is loaded now ("none" / "built in" as [cpuVariant]). */
+JNIEXPORT jstring JNICALL
+Java_com_elad_faceblur_subs_WhisperNative_defaultCpuVariant(JNIEnv * env, jobject) {
+#ifdef ONIT_CPU_VARIANTS
+    ensure_backends();
+    std::lock_guard<std::mutex> lock(g_mu);
+    return env->NewStringUTF(g_default ? g_default->name : "none");
+#else
+    return env->NewStringUTF("built in");
+#endif
+}
+
 JNIEXPORT void JNICALL
 Java_com_elad_faceblur_subs_WhisperNative_free(JNIEnv *, jobject, jlong h) {
     Ctx * c = of(h);
@@ -321,6 +358,7 @@ Java_com_elad_faceblur_subs_WhisperNative_free(JNIEnv *, jobject, jlong h) {
 #ifdef ONIT_CPU_VARIANTS
     std::lock_guard<std::mutex> lock(g_mu);
     if (g_live > 0) g_live--;
+    restore_if_pending();
 #endif
 }
 
