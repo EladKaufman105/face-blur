@@ -103,28 +103,39 @@ New `subs/LongVideoPolicy.kt` (pure):
 
 ## 7. Speed (measured first, nothing lowers quality)
 
-A 23 minute Hebrew video on a OnePlus 15 (Snapdragon 8 Elite Gen 5): the estimate was about 25 minutes, and it matched the progress. So about 1.1x real time on a flagship; low-end phones will be slower, and the warning and the block in section 5 already handle that by their estimate. The cause is that the run is CPU only, with the model on the slow kernels, flash attention off for the word timing, and beam search.
+A 23 minute Hebrew video on a OnePlus 15 (Snapdragon 8 Elite Gen 5): the estimate was about 25 minutes and matched the progress. So about 1.1x real time on a flagship; low-end phones will be slower, and section 5's warning and block already follow the estimate. The cause: the run is CPU only, the model is on the slow kernels, flash attention is off for the word timing, and the search is a beam of 3.
 
-Rules: **no change that lowers the quality**, nothing that crashes an older phone (every faster path is chosen by a runtime feature check and falls back to today's path), and every option is measured on a phone before it becomes a default.
+Rules: **nothing that lowers the quality**; nothing that crashes an older phone (every faster path is chosen by a runtime feature check and falls back to today's); every option is measured on a phone before it becomes a default.
 
-**Phase 0: the speed test** (`SpeedTest`, hidden screen in Settings > About, opt-in). On a 60 s excerpt of a video the user picks (or the bundled test clip) it runs variants one after the other and writes a short text report the user can read, copy or share:
+**Decided**
+- **Voice-detection skipping: dropped** (it can miss quiet speech and songs).
+- **Word timing (DTW) stays on by default, as today.** Not on demand: re-aligning a word needs a new encoder pass over its 30 s window (about as slow as the main run, per window), so keeping the model loaded would not make bleeping quick. The speed test measures one cheap variant of it (a 10 s window with a reduced audio context: speed and agreement with the full DTW times). It becomes a feature only if that is fast and equal. Until then an optional "Faster, without precise bleep timing" switch (the plain word times; a bleep still works) is the only change, off by default.
+- **The user picks the model by speed and accuracy**, like the face detection's modes (section 8).
 
-- Variants: threads (4, 6, 8, the CPU's own count), flash attention on and off (with and without word timing), beam size 1 and 3, voice-activity skipping on and off, and the model files that are present.
-- Per variant: whisper.cpp's own timings (model load, mel, encode, decode), the total, the speed (seconds of work per second of sound), the peak memory, the word count, and **the agreement with the reference run** (share of words equal, and the median and 95th percentile of the time difference), computed on the phone so no text leaves it.
-- Report header: phone model, SoC, Android version, RAM, CPU feature flags (dotprod, i8mm, fp16), core layout, app version, model file name and size, thermal state before and after.
-- **Privacy**: the report has no video name, no transcript and no personal data; it is shown in full before anything is shared; "Copy" and "Share" are separate taps; nothing is sent by the app.
-- The logcat lines (`FaceBlurWhisper`) carry the same timings for a normal run, for a check with `adb logcat -s FaceBlurWhisper:I ONIT:I`.
+**Phase 0: the speed test** (a hidden developer screen, Settings > About; not a feature for users). On a 60 s excerpt of a video the user picks (or the bundled clip) it runs variants and writes a short report to read, copy or share:
 
-**Candidates, each behind the report's numbers:**
+- Variants: threads (4, 6, 8, the CPU's count), flash attention on/off (with and without word timing), beam 1 and 3, the single-window alignment above, and every speech model file that is present.
+- Per variant: whisper.cpp's timings (load, mel, encode, decode), total, speed (seconds of work per second of sound), peak memory, word count, and the agreement with the reference run (share of equal words; median and 95th percentile of the time difference), computed on the phone so no text leaves it.
+- Header: phone model, SoC, Android version, RAM, CPU feature flags (dotprod, i8mm, fp16), core layout, app version, model file names and sizes, thermal state before and after.
+- **Privacy**: no video name, no transcript, no personal data; shown in full before anything is shared; "Copy" and "Share" are separate taps; the app sends nothing.
+- The same timings go to logcat (`FaceBlurWhisper`) on a normal run: `adb logcat -s FaceBlurWhisper:I ONIT:I`.
+- A report from a low-end phone is needed before any default is set; the screen is built so a tester can run it in a minute.
 
-1. **Skip parts with no speech** (whisper.cpp's Silero voice detector, a model of about 1 MB, which costs well under 1% of the run). **Off by default**: it can miss quiet speech, whispering, speech under music and singing, and it must keep the times right for the bleeps. Offered as a switch in the warning card of a long video ("Skip parts without speech: faster. May miss quiet speech and songs"). Conservative settings (a low speech threshold, 1 s minimum silence, 250 ms padding). If you want subtitles for music or songs, leave it off, and nothing changes. Accepted as a default only if the report shows the same words and times on the user's own videos.
-2. **Precise word timing as a switch, not on demand.** Word timing is used for the bleep spans and for the silence cut's protection of words (not for the subtitles' own times, and not for the filler cut). The model stays loaded for the whole run, nothing is loaded later. A user who never bleeps or cuts silences can choose the faster run; a video made without it still bleeps, with the plain word times. Default: as today (precise).
-3. **CPU kernels chosen at run time.** More CPU instructions (i8mm on the newer chips) only through runtime detection of the CPU's features (ggml's dynamic CPU variants), never a build that needs them. Older phones keep today's library.
-4. **A faster quantization of the same model** (q8_0, and only if its repacked kernels beat q5_0 on the report): equal or better accuracy than q5_0 (it is closer to the original), bigger (about 870 MB against 574 MB), so offered only to a phone with enough RAM and storage, as a separate download. q4_0 is not considered (it loses accuracy). The model hosting is the owner's side.
-5. **Thread count** from the report (4, 6 or 8 on this chip), chosen by core layout.
-6. Greedy search, a smaller model, GPU and NPU: not now (quality, or too large a change).
+**Also measured, shipped only with the numbers**
+- **CPU kernels chosen at run time** (i8mm on the newer chips) through ggml's dynamic CPU variants; older phones keep today's library.
+- **Thread count** by core layout.
+- Greedy search, GPU and NPU: not now (quality, or too large a change).
 
-Low-end phones: chunks of 2 minutes (section 2), the estimate and block (section 5), no option that needs more memory, and every default is checked on the speed test's report from such a phone before it is set (this needs one more tester with a low-end phone: the report is built for that).
+## 8. Choosing the speech model
+
+Today there are two files, both 574 MB large-v3-turbo q5_0: the Hebrew fine-tune and the multilingual one, so the choice is language, not speed. The change: **model tiers**, like the face detection's Fast and Accurate.
+
+- In Subtitles > Create, next to the language chips: a row of models, each with its size and **the time it would take for this video** (`audio seconds x that model's learned speed`; a model never run yet uses a default from its size, marked "estimate"). The warning card of section 5 shows the chosen one.
+- Tiers (the registry is data, so each is a row, not code): **Fast** (a small model: speed first), **Standard** (today's turbo q5_0), **Accurate** (the same model at higher precision, q8_0: about 870 MB, equal or better accuracy, only offered on a phone with enough RAM and storage).
+- Per language: Hebrew uses the Hebrew fine-tune where one exists at that tier; otherwise the multilingual model of the tier, and the card says Hebrew is weaker there (a small multilingual model is clearly worse in Hebrew). The default stays Standard.
+- Download on demand like the other models (Settings > Models, the licence card, the Wi-Fi note). The Settings > Models list shows the tiers.
+- **Needs the owner** (the model files are on the data branches; Hugging Face is not reachable from the cloud sessions): which small and which q8_0 files to host, their licences (the licence metadata of #28), and whether a Hebrew-tuned small model exists (not known; if not, Fast is multilingual only). The code can be done with the registry rows added when the files are hosted.
+- The web has its own model choice (`W/lib/speech.ts`): `docs/parity.md` gets the row; the web is not changed here.
 
 ## Web
 
@@ -147,7 +158,7 @@ One branch, one PR (the user wants all of it in the next beta), commits in this 
 3. The readers: silences, loudness, bleep levels, speakers, editor and export handle (tests 1, 2).
 4. `SubtitleJournal` + `SubtitleJobs` + `SubtitleService` + resume UI (tests 1, 4).
 5. `LongVideoPolicy`, the warning card and the blocks, strings, docs (tests 1).
-6. `SpeedTest` and its report (phase 0, can ship in the first beta so the numbers come back early), then the options of section 7 that the numbers support.
+6. `SpeedTest` and its report (phase 0, can ship in the first beta so the numbers come back early), then the model tiers (section 8, the rows added when the files are hosted) and the options of section 7 that the numbers support.
 7. Whole-diff review, `ci/i18n_check.py`, the web measurement, the PR.
 
 ## Risks and what is not covered
