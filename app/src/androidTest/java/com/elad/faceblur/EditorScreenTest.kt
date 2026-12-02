@@ -1380,13 +1380,19 @@ class EditorScreenTest {
      * the tool's content with the sheet at rest (switching tools) moves nothing.
      */
     @Test
-    fun sheetOpensAndClosesInOneGlideAndSwitchingToolsMovesNothing() {
+    fun sheetOpensAndClosesInOneGlideAndSwitchingToolsMovesNothing() = sheetGlide(reduced = false)
+
+    /** With reduced motion (the CI emulator runs with animations off) the sheet changes in one jump, and the parts are still glued to each other. */
+    @Test
+    fun sheetWithReducedMotionJumpsOnceAndStaysGlued() = sheetGlide(reduced = true)
+
+    private fun sheetGlide(reduced: Boolean) {
         val d = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
         val state = com.elad.faceblur.ui.SheetState(com.elad.faceblur.ui.SheetSnap.PEEK)
         var tool by mutableStateOf("a")
         rule.setContent {
             EditorTheme {
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl, com.elad.faceblur.ui.LocalReducedMotion provides reduced) {
                     Box(Modifier.size(360.dp, 752.dp)) {
                         com.elad.faceblur.ui.PhoneSheetLayout(
                             state = state, keyboard = false,
@@ -1428,6 +1434,12 @@ class EditorScreenTest {
             if (way < 20f) fail("$label: the stage did not change size ($from -> $end)")
             var prev = from
             for ((i, f) in frames.withIndex()) {
+                if (reduced) {
+                    // One jump: every frame is already the settled one, and the parts are glued.
+                    if (Math.abs(f.gap1) > 1f || Math.abs(f.gap2) > 1f) fail("$label frame $i: the parts are apart (${f.gap1}, ${f.gap2})")
+                    if (Math.abs(f.videoH - end) > 1f) fail("$label frame $i: with reduced motion the stage is still moving (${f.videoH} -> $end)")
+                    continue
+                }
                 if (Math.abs(f.gap1) > 1f) fail("$label frame $i: the transport row is ${f.gap1} dp from the video's bottom (they move apart)")
                 if (Math.abs(f.gap2) > 1f) fail("$label frame $i: the timeline's bottom is ${f.gap2} dp from the sheet's top")
                 val step = f.videoH - prev
@@ -1437,7 +1449,7 @@ class EditorScreenTest {
                 prev = f.videoH
             }
             // Settled: the last frames are the same.
-            if (Math.abs(frames[frames.size - 1].videoH - frames[frames.size - 4].videoH) > 0.5f) fail("$label: the stage had not settled")
+            if (!reduced && Math.abs(frames[frames.size - 1].videoH - frames[frames.size - 4].videoH) > 0.5f) fail("$label: the stage had not settled")
         }
         rule.waitForIdle()
         val peekH = frame().videoH

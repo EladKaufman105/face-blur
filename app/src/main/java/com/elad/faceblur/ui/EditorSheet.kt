@@ -67,6 +67,8 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import com.elad.faceblur.i18n.t
 import kotlin.math.abs
 import kotlin.math.max
@@ -367,6 +369,10 @@ internal fun PhoneSheetLayout(
         val dens = if (kb != null) TlDensity.MINI else layout.snapAt(pos).let { layout.density(layout.height(it), it) }
         // The body is laid out at the height it is going to have, so it does not remeasure on every frame of the glide; the sheet reveals it.
         val bodyFinal = (if (kb != null) max(kb.sheet, sheetH) else max(layout.height(snapNow), sheetH) - SheetSpec.HANDLE - SheetSpec.GROUPS).coerceAtLeast(0f)
+        val closing = snapNow == SheetSnap.PEEK && dragging == null && (pos > 0.001f || keyboard)
+        // The panel that is going: its field gives up focus (and the keyboard goes), and it takes no touch.
+        val focus = androidx.compose.ui.platform.LocalFocusManager.current
+        androidx.compose.runtime.LaunchedEffect(closing) { if (closing) focus.clearFocus() }
         val topNow = kb?.top ?: SheetSpec.TOP
         // The video's minimum gives way where the strip and the rest leave no more: it is never forced past what the stage has.
         val videoMin = kb?.videoMin ?: min(layout.videoMin, max(0f, h - SheetSpec.TOP - SheetSpec.TRANSPORT - tlH - extraH.floatValue - sheetH))
@@ -446,13 +452,17 @@ internal fun PhoneSheetLayout(
                     // The body stays while the sheet glides down to peek (pos > 0), so closing is the reverse of opening.
                     if (snapNow != SheetSnap.PEEK || keyboard || pos > 0.001f) Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().testTag("sheet.body")) {
                         Box(
-                            Modifier.layout { m, c ->
+                            Modifier.then(
+                                if (closing) Modifier.pointerInput(Unit) {
+                                    awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } }
+                                } else Modifier,
+                            ).layout { m, c ->
                                 val hf = max(c.maxHeight, with(density) { bodyFinal.dp.roundToPx() })
                                 val p = m.measure(c.copy(minHeight = hf, maxHeight = hf))
                                 this.layout(c.maxWidth, c.maxHeight) { p.place(0, 0) }
                             },
                         ) {
-                            androidx.compose.runtime.CompositionLocalProvider(LocalSheetKeyboard provides keyboard) { body() }
+                            androidx.compose.runtime.CompositionLocalProvider(LocalSheetKeyboard provides keyboard, LocalSheetClosing provides closing) { body() }
                         }
                     }
                 }
@@ -461,9 +471,16 @@ internal fun PhoneSheetLayout(
     }
 }
 
+/** Tests set this to choose reduced motion (null: ask the system). */
+internal val LocalReducedMotion = androidx.compose.runtime.staticCompositionLocalOf<Boolean?> { null }
+
+/** True while the tool sheet glides down to peek (or sits at peek with the keyboard still up): the panel in it is the last one, only for the eye. */
+internal val LocalSheetClosing = androidx.compose.runtime.staticCompositionLocalOf { false }
+
 /** True when the system asks for no animation (the animator duration scale is 0). */
 @Composable
 internal fun reducedMotion(): Boolean {
+    LocalReducedMotion.current?.let { return it }
     val context = androidx.compose.ui.platform.LocalContext.current
     return remember(context) {
         runCatching { android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false)
