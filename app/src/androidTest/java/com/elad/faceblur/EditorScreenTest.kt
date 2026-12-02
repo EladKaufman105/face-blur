@@ -1437,7 +1437,11 @@ class EditorScreenTest {
                 if (reduced) {
                     // One jump: every frame is already the settled one, and the parts are glued.
                     if (Math.abs(f.gap1) > 1f || Math.abs(f.gap2) > 1f) fail("$label frame $i: the parts are apart (${f.gap1}, ${f.gap2})")
-                    if (Math.abs(f.videoH - end) > 1f) fail("$label frame $i: with reduced motion the stage is still moving (${f.videoH} -> $end)")
+                    // The first frame or two may still be the old size (the change is not composed yet); then it is the final one, at once.
+                    val atOld = Math.abs(f.videoH - from) <= 1f
+                    val atEnd = Math.abs(f.videoH - end) <= 1f
+                    if (atOld && i > 2) fail("$label frame $i: still at the old size")
+                    if (!atOld && !atEnd) fail("$label frame $i: with reduced motion the stage is between the two sizes (${f.videoH}, $from -> $end)")
                     continue
                 }
                 if (Math.abs(f.gap1) > 1f) fail("$label frame $i: the transport row is ${f.gap1} dp from the video's bottom (they move apart)")

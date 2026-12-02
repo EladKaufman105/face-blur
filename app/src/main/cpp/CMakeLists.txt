@@ -7,19 +7,30 @@ if (NOT EXISTS ${WHISPER_DIR}/include/whisper.h)
     message(FATAL_ERROR "whisper.cpp missing: run ci/fetch-whisper.sh")
 endif()
 
-# whisper.cpp + ggml, CPU only, static, built for the target (not the build machine).
-set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+# whisper.cpp + ggml, CPU only, built for the target (not the build machine).
 set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
 set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
 set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
 if (ANDROID_ABI STREQUAL "arm64-v8a")
-    # Every recent phone (vivo X300 Pro: ARMv9.2) has dot product and fp16 arithmetic.
-    set(GGML_CPU_ARM_ARCH "armv8.2-a+dotprod+fp16" CACHE STRING "" FORCE)
-elseif (ANDROID_ABI STREQUAL "x86_64")
-    # The x86_64 Android ABI includes SSE4.2 (only the CI emulator runs this).
-    set(GGML_SSE42 ON CACHE BOOL "" FORCE)
+    # Several builds of ggml's CPU kernels, one library each (libggml-cpu-android_armv8.0_1.so, ..._armv8.2_2, ..._armv8.6_1,
+    # ..._armv9.0_1), and whisper_jni.cpp loads the best one this phone can run (docs/specs/long-video.md, section 7). The
+    # armv8.2_2 one (dot product, fp16 arithmetic) is what the app was before; armv8.0_1 runs on any arm64 phone; armv8.6_1 adds
+    # i8mm; armv9.0_1 adds SVE2 (only the speed test picks it). The SME builds are made and left out of the APK (no kernel uses SME
+    # without KleidiAI). The model loader and the backends must be shared libraries for this.
+    set(BUILD_SHARED_LIBS ON CACHE BOOL "" FORCE)
+    set(GGML_BACKEND_DL ON CACHE BOOL "" FORCE)
+    set(GGML_CPU_ALL_VARIANTS ON CACHE BOOL "" FORCE)
+    # Android 15+ devices may use 16 KB pages: every library, the ggml ones too.
+    string(APPEND CMAKE_SHARED_LINKER_FLAGS " -Wl,-z,max-page-size=16384")
+    string(APPEND CMAKE_MODULE_LINKER_FLAGS " -Wl,-z,max-page-size=16384")
+else()
+    set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+    if (ANDROID_ABI STREQUAL "x86_64")
+        # The x86_64 Android ABI includes SSE4.2 (only the CI emulator runs this: one static CPU backend, the fallback path).
+        set(GGML_SSE42 ON CACHE BOOL "" FORCE)
+    endif()
 endif()
 # Speech recognition is unusable without optimization, so optimize debug builds too.
 add_compile_options(-O3)
@@ -28,8 +39,30 @@ if (CMAKE_BUILD_TYPE STREQUAL "Debug")
 endif()
 add_subdirectory(${WHISPER_DIR} whisper)
 
+if (ANDROID_ABI STREQUAL "arm64-v8a")
+    # An APK holds only files named lib<name>.so: no version suffix (libggml-base.so.0 would not be packaged or found).
+    foreach (t whisper ggml ggml-base)
+        set_target_properties(${t} PROPERTIES VERSION "" SOVERSION "")
+    endforeach()
+    # The CPU builds the app ships; the SME ones are built by ggml and left out (see above).
+    set(ONIT_CPU_VARIANTS android_armv8.0_1 android_armv8.2_2 android_armv8.6_1 android_armv9.0_1)
+    foreach (v ${ONIT_CPU_VARIANTS})
+        if (NOT TARGET ggml-cpu-${v})
+            message(FATAL_ERROR "ggml has no CPU variant ${v}: whisper.cpp changed, update ONIT_CPU_VARIANTS")
+        endif()
+        set_target_properties(ggml-cpu-${v} PROPERTIES VERSION "" SOVERSION "")
+        list(APPEND ONIT_CPU_TARGETS ggml-cpu-${v})
+    endforeach()
+endif()
+
 add_library(faceblur_whisper SHARED whisper_jni.cpp)
 target_link_libraries(faceblur_whisper PRIVATE whisper log)
+if (ANDROID_ABI STREQUAL "arm64-v8a")
+    # Loaded at run time (dlopen), so nothing links them: make sure they are built and packaged with the app.
+    add_dependencies(faceblur_whisper ${ONIT_CPU_TARGETS})
+    target_link_libraries(faceblur_whisper PRIVATE ggml ${CMAKE_DL_LIBS})
+    target_compile_definitions(faceblur_whisper PRIVATE ONIT_CPU_VARIANTS=1)
+endif()
 # 16 KB pages (Android 15+ devices may use them).
 target_link_options(faceblur_whisper PRIVATE "-Wl,-z,max-page-size=16384")
 
