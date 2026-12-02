@@ -3,6 +3,8 @@ package com.elad.faceblur.subs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import kotlin.math.abs
 import org.junit.Test
 
 /** Joining the words of the chunks: nothing lost at a cut, doubles only where nothing aligns, times moved by the window's start. */
@@ -169,9 +171,19 @@ class WordMergeTest {
         assertTrue(texts(r).contains("y"))
     }
 
-    /** No word either chunk heard is lost, over many seeds: times shifted up to 600 ms, jitter of 150 ms, stretched ends, misheard words, deletions. */
+    /**
+     * No word either chunk heard is lost, over many seeds: times shifted up to 600 ms, jitter of 150 ms, stretched ends, misheard words,
+     * deleted words. A word is lost when none of its copies (what the chunks heard of it) has a word of the same text within 300 ms in the result
+     * (a double is fine). With a vocabulary of unique words and with a small repeated one.
+     */
     @Test
-    fun noWordEitherChunkHeardIsLost_overManyRandomCuts() {
+    fun noWordEitherChunkHeardIsLost_overManyRandomCuts() = fuzz(listOf("a"), unique = true)
+
+    @Test
+    fun noWordIsLostWithRepeatedVocabulary() = fuzz(listOf("לא", "דני", "אמרתי", "כן"), unique = false)
+
+    private fun fuzz(vocab: List<String>, unique: Boolean) {
+        var lost = 0; var checked = 0
         class T(val s: Long, val e: Long, val text: String)
         for ((pdel, pvar) in listOf(0.0 to 0.0, 0.0 to 0.2, 0.05 to 0.0, 0.1 to 0.3)) {
             for (seed in 0 until 3000) {
@@ -180,32 +192,70 @@ class WordMergeTest {
                 var t = CUT - 9000
                 while (t < CUT + 9000) {
                     val d = longArrayOf(150, 250, 300, 400, 600)[r.nextInt(5)]
-                    truth += T(t, t + d, "w${truth.size}x")
+                    truth += T(t, t + d, if (unique) "w${truth.size}x" else vocab[r.nextInt(vocab.size)])
                     t += d + longArrayOf(0, 0, 50, 100, 300, 800, 1500)[r.nextInt(7)]
                 }
+                val copies = HashMap<Int, MutableList<RawWord>>()
                 fun view(lo: Long, hi: Long, shift: Long): List<RawWord> {
-                    val out = ArrayList<RawWord>()
-                    for (x in truth) {
+                    // Whisper's words come in the order they were said: the times are made monotone in the true order.
+                    val heard = ArrayList<Pair<Int, Array<Long>>>()
+                    for ((idx, x) in truth.withIndex()) {
                         if (r.nextDouble() < pdel) continue
                         val s2 = x.s + shift + r.nextInt(301) - 150
                         var e2 = x.e + shift + r.nextInt(301) - 150
                         if (r.nextDouble() < 0.2) e2 += 500 + r.nextInt(2501)
-                        e2 = maxOf(e2, s2)
+                        heard += idx to arrayOf(s2, maxOf(e2, s2))
+                    }
+                    val starts = heard.map { it.second[0] }.sorted()
+                    val out = ArrayList<RawWord>()
+                    for ((k, h) in heard.withIndex()) {
+                        val (idx, se) = h
+                        val s2 = starts[k]
                         if (s2 < lo || s2 >= hi) continue
-                        // A misheard word has another text (so it can't be told from a new word): it must not take another word's place.
-                        out += w(s2, e2, if (r.nextDouble() < pvar) "q${x.text}" else x.text)
+                        // A misheard word has another text: it can't be told from a new word.
+                        val word = w(s2, maxOf(se[1], s2), if (r.nextDouble() < pvar) "q${truth[idx].text}" else truth[idx].text)
+                        out += word
+                        copies.getOrPut(idx) { ArrayList() } += word
                     }
                     return out
                 }
                 val a = view(CUT - 20000, CUT + 4000, (r.nextInt(1201) - 600).toLong())
                 val b = view(CUT - 4000, CUT + 20000, (r.nextInt(1201) - 600).toLong())
-                val got = texts(two(a, b)).toSet()
-                // Every word either chunk heard in the overlap is in the result (a double is fine, a loss is not).
-                for (x in a + b) {
-                    val inOverlap = x.startMs in (CUT - WordMerge.LEAD_MS)..(CUT + WordMerge.TRAIL_MS)
-                    if (inOverlap) assertTrue("seed $seed pdel $pdel pvar $pvar: lost ${x.text}@${x.startMs}", x.text in got)
+                val res = two(a, b)
+                for ((idx, cs) in copies) {
+                    checked++
+                    val kept = cs.any { c -> res.any { o -> WordMerge.sameWord(o.text.removePrefix("q"), c.text.removePrefix("q")) && abs(o.startMs - c.startMs) <= 300 } }
+                    if (!kept) {
+                        lost++
+                        // Without noise (no word missing in one chunk, none misheard) nothing may be lost, repeated words or not.
+                        if (unique || (pdel == 0.0 && pvar == 0.0)) fail("seed $seed pdel $pdel pvar $pvar vocab ${vocab.size}: lost word $idx ${truth[idx].text}@${truth[idx].s}")
+                    }
                 }
             }
+            // With words missing in one chunk or misheard, a repeated word can be paired with a different spoken copy of itself at the very
+            // edge of a window: rare (about 1 word in 1000 with 10% of the words missing and 30% misheard, see docs/followups.md), bounded here.
+            assertTrue("pdel $pdel pvar $pvar: $lost of $checked words lost", lost <= checked / 500)
+            lost = 0; checked = 0
         }
+    }
+
+    // Round 4 review: repeated words must not pair two different spoken words (one copy would be lost).
+    @Test
+    fun aRepeatedNameIsPairedWithItsNearestCopy() {
+        val r = two(
+            listOf(w(CUT - 3900, CUT - 3700, "דני"), w(CUT - 2300, CUT - 2100, "דני")),
+            listOf(w(CUT - 2500, CUT - 2300, "דני")),
+        )
+        assertEquals(listOf(CUT - 3900, CUT - 2500), r.filter { it.startMs < CUT - 2400 }.map { it.startMs })
+    }
+
+    @Test
+    fun theMiddleOfThreeRepeatsIsNotLostWhenTheChunksDisagreeAroundIt() {
+        val r = two(
+            listOf(w(CUT - 1200, CUT - 1000, "אמרתי"), w(CUT - 200, CUT, "אמרתי"), w(CUT + 300, CUT + 500, "זה"), w(CUT + 700, CUT + 900, "שלום"), w(CUT + 1300, CUT + 1500, "כן")),
+            listOf(w(CUT - 1150, CUT - 950, "גם"), w(CUT - 250, CUT - 50, "אמרתי"), w(CUT + 200, CUT + 400, "אמרתי"), w(CUT + 500, CUT + 700, "השלום"), w(CUT + 1300, CUT + 1500, "כן")),
+        )
+        // Three spoken "אמרתי" are heard between the two chunks (two by each, one of them in common): at least three stay.
+        assertTrue(texts(r).count { it == "אמרתי" } >= 3)
     }
 }

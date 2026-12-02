@@ -53,19 +53,37 @@ object WordMerge {
         return short.length >= 2 && long.length - short.length in 1..2 && long.endsWith(short) && long.take(long.length - short.length).all { it in PREFIXES }
     }
 
-    /** The longest common subsequence of [a] and [b] by [sameWord] with starts within [MATCH_MS]: index pairs, in order. */
+    /** A pair whose time difference is further than this from the median difference of all pairs is not the same word: both copies stay. */
+    const val DT_SPREAD_MS = 400L
+
+    /**
+     * The alignment of [a] and [b] by [sameWord] with starts within [MATCH_MS]: index pairs, in order. Of the longest alignments the one with the
+     * smallest total time difference (so a repeated word pairs with its nearest copy), and then every pair whose time difference is more than
+     * [DT_SPREAD_MS] from the median of all pairs is dropped: two different spoken words of a repeated word are not one word.
+     */
     private fun align(a: List<RawWord>, b: List<RawWord>): List<Pair<Int, Int>> {
         val n = a.size; val m = b.size
         fun ok(i: Int, j: Int) = sameWord(a[i].text, b[j].text) && abs(a[i].startMs - b[j].startMs) <= MATCH_MS
-        val d = Array(n + 1) { IntArray(m + 1) }
-        for (i in n - 1 downTo 0) for (j in m - 1 downTo 0) d[i][j] = if (ok(i, j)) d[i + 1][j + 1] + 1 else maxOf(d[i + 1][j], d[i][j + 1])
+        fun gain(i: Int, j: Int) = BIG - abs(a[i].startMs - b[j].startMs)
+        val d = Array(n + 1) { LongArray(m + 1) }
+        for (i in n - 1 downTo 0) for (j in m - 1 downTo 0) {
+            var best = maxOf(d[i + 1][j], d[i][j + 1])
+            if (ok(i, j)) best = maxOf(best, d[i + 1][j + 1] + gain(i, j))
+            d[i][j] = best
+        }
         val out = ArrayList<Pair<Int, Int>>()
         var i = 0; var j = 0
         while (i < n && j < m) {
-            if (ok(i, j) && d[i][j] == d[i + 1][j + 1] + 1) { out += i to j; i++; j++ } else if (d[i + 1][j] >= d[i][j + 1]) i++ else j++
+            if (ok(i, j) && d[i][j] == d[i + 1][j + 1] + gain(i, j)) { out += i to j; i++; j++ } else if (d[i + 1][j] >= d[i][j + 1]) i++ else j++
         }
-        return out
+        if (out.isEmpty()) return out
+        val dts = out.map { (x, y) -> b[y].startMs - a[x].startMs }.sorted()
+        val med = if (dts.size % 2 == 1) dts[dts.size / 2] else (dts[dts.size / 2 - 1] + dts[dts.size / 2]) / 2
+        return out.filter { (x, y) -> abs((b[y].startMs - a[x].startMs) - med) <= DT_SPREAD_MS }
     }
+
+    /** Worth of one aligned pair: more than any total of time differences, so the number of pairs comes first. */
+    private const val BIG = 10_000_000L
 
     private fun idSet() = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<RawWord, Boolean>())
 
@@ -74,8 +92,8 @@ object WordMerge {
      * start) the words of both parts within [LEAD_MS] before it and [TRAIL_MS] after it are aligned by text. The aligned pairs split the
      * overlap into gaps. Before the aligned pair nearest the cut the earlier part is the main source (its copy of a pair, unless that
      * starts at or after the cut: then the later part's, so the order stays right), from it on the later part is. A gap keeps ALL its main
-     * source's words, and the other part's words of the gap too, except one that is the same word (same text, starts within
-     * [MATCH_MS]) as a kept one: a word only one part heard is never lost, a word both heard in different ways may be doubled.
+     * source's words and the other part's words of the gap too: a word only one part heard is never lost, a word both heard in different
+     * ways may be doubled.
      * Where nothing aligns, the earlier part's words after the cut and the later part's from [LEAD_MS] before it are all kept.
      */
     fun merge(rawParts: List<Part>): List<RawWord> {
@@ -108,7 +126,7 @@ object WordMerge {
                 val ag = ao.subList(pa + 1, na); val bg = bo.subList(pb + 1, nb)
                 val (prim, sec) = if (q <= jp) ag to bg else bg to ag
                 out += prim
-                out += sec.filter { w -> prim.none { p -> sameWord(w.text, p.text) && abs(w.startMs - p.startMs) <= MATCH_MS } }
+                out += sec
                 if (q < pairs.size) out += if (q < jp && ao[na].startMs < cut) ao[na] else bo[nb]
                 pa = na; pb = nb
             }
