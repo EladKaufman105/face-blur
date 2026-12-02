@@ -22,7 +22,6 @@ object SpeedRunner {
         h += "CPU features" to cpuFeatures()
         h += "Cores" to coreLayout()
         h += "ggml" to WhisperNative.systemInfo().trim()
-        h += "CPU variant" to WhisperNative.cpuVariant() + (WhisperNative.cpuVariants().takeIf { it.isNotEmpty() }?.let { " (this phone can run: ${it.joinToString(", ")})" } ?: "")
         h += "App" to appVersion
         h += "Models" to models.joinToString(", ") { "${it.name} ${it.length()} bytes" }
         h += "Thermal before" to thermalBefore
@@ -36,14 +35,11 @@ object SpeedRunner {
         return names.filter { it.key in f }.values.joinToString(" ").ifEmpty { "none of dotprod, i8mm, fp16, bf16, sve" }
     }
 
-    /** Each core's top frequency in kHz (those the phone tells). */
-    fun coreFreqs(): List<Long> = (0 until Runtime.getRuntime().availableProcessors()).mapNotNull {
-        runCatching { File("/sys/devices/system/cpu/cpu$it/cpufreq/cpuinfo_max_freq").readText().trim().toLong() }.getOrNull()
-    }
-
     /** "1 x 3.3 GHz, 5 x 3.0 GHz, 2 x 2.2 GHz": the cores by their top frequency. */
     private fun coreLayout(): String {
-        val freqs = coreFreqs()
+        val freqs = (0 until Runtime.getRuntime().availableProcessors()).mapNotNull {
+            runCatching { File("/sys/devices/system/cpu/cpu$it/cpufreq/cpuinfo_max_freq").readText().trim().toLong() }.getOrNull()
+        }
         if (freqs.isEmpty()) return "${Runtime.getRuntime().availableProcessors()} cores"
         return freqs.groupingBy { it }.eachCount().toSortedMap(reverseOrder()).entries.joinToString(", ") { "${it.value} x %.2f GHz".format(it.key / 1e6) }
     }
@@ -62,47 +58,37 @@ object SpeedRunner {
      */
     fun run(file: File, pcm: FloatArray, lang: String, variants: List<SpeedVariant>, isActive: () -> Boolean, onRow: (SpeedRow) -> Unit) {
         var reference: List<RawWord>? = null
-        // The CPU kernels the app chose; a variant with none named of its own runs on these (the one before may have loaded others).
-        val chosen = WhisperNative.cpuVariant()
-        try {
-            for (v in variants) {
-                if (!isActive()) return
-                val kernels = v.cpu ?: chosen
-                if (kernels != WhisperNative.cpuVariant() && !WhisperNative.selectCpuVariant(kernels)) {
-                    onRow(failed(file, v, "CPU kernels $kernels did not load")); continue
+        for (v in variants) {
+            if (!isActive()) return
+            val samples = pcm.copyOf(minOf(pcm.size, v.windowSec * AudioDecoder.RATE))
+            val t0 = SystemClock.elapsedRealtime()
+            var h = 0L
+            try {
+                h = if (v.mode == 0) WhisperNative.init(file.path) else WhisperNative.initMode(file.path, v.mode)
+                if (h == 0L) { onRow(failed(file, v, "model failed to load")); continue }
+                val loaded = SystemClock.elapsedRealtime()
+                WhisperNative.timings(h)
+                val code = WhisperNative.transcribeOpts(h, samples, lang, v.threads, 1, null, v.beam, v.audioCtx, null)
+                val done = SystemClock.elapsedRealtime()
+                if (code != 0) { onRow(failed(file, v, "transcribe returned $code")); continue }
+                val t = WhisperNative.timings(h)
+                val words = WhisperWords.collect(h, lang).words
+                val total = done - loaded
+                val sec = samples.size / AudioDecoder.RATE.toDouble()
+                val encode = t[1].toLong()
+                val decode = (t[2] + t[3] + t[4]).toLong()
+                val agree = if (reference == null) null else {
+                    // The reference's words of the same stretch (a shorter window compares with the first seconds).
+                    val limit = v.windowSec * 1000L
+                    SpeedAgreement.compare(reference!!.filter { it.startMs < limit }, words)
                 }
-                val samples = pcm.copyOf(minOf(pcm.size, v.windowSec * AudioDecoder.RATE))
-                val t0 = SystemClock.elapsedRealtime()
-                var h = 0L
-                try {
-                    h = if (v.mode == 0) WhisperNative.init(file.path) else WhisperNative.initMode(file.path, v.mode)
-                    if (h == 0L) { onRow(failed(file, v, "model failed to load")); continue }
-                    val loaded = SystemClock.elapsedRealtime()
-                    WhisperNative.timings(h)
-                    val code = WhisperNative.transcribeOpts(h, samples, lang, v.threads, 1, null, v.beam, v.audioCtx, null)
-                    val done = SystemClock.elapsedRealtime()
-                    if (code != 0) { onRow(failed(file, v, "transcribe returned $code")); continue }
-                    val t = WhisperNative.timings(h)
-                    val words = WhisperWords.collect(h, lang).words
-                    val total = done - loaded
-                    val sec = samples.size / AudioDecoder.RATE.toDouble()
-                    val encode = t[1].toLong()
-                    val decode = (t[2] + t[3] + t[4]).toLong()
-                    val agree = if (reference == null) null else {
-                        // The reference's words of the same stretch (a shorter window compares with the first seconds).
-                        val limit = v.windowSec * 1000L
-                        SpeedAgreement.compare(reference!!.filter { it.startMs < limit }, words)
-                    }
-                    if (reference == null) reference = words
-                    onRow(SpeedRow(file.name, v.label, loaded - t0, encode, decode, (total - encode - decode).coerceAtLeast(0), total, total / 1000.0 / sec, peakRssMb(), words.size, agree))
-                } catch (e: Throwable) {
-                    onRow(failed(file, v, e.javaClass.simpleName))
-                } finally {
-                    if (h != 0L) WhisperNative.free(h)
-                }
+                if (reference == null) reference = words
+                onRow(SpeedRow(file.name, v.label, loaded - t0, encode, decode, (total - encode - decode).coerceAtLeast(0), total, total / 1000.0 / sec, peakRssMb(), words.size, agree))
+            } catch (e: Throwable) {
+                onRow(failed(file, v, e.javaClass.simpleName))
+            } finally {
+                if (h != 0L) WhisperNative.free(h)
             }
-        } finally {
-            if (chosen != "none" && chosen != WhisperNative.cpuVariant()) WhisperNative.selectCpuVariant(chosen)
         }
     }
 
