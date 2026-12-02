@@ -45,6 +45,12 @@
             android:exported="false"
             android:foregroundServiceType="mediaProcessing|dataSync" />
 
+        <!-- Subtitles of a long video go on with the screen off, with a notification. -->
+        <service
+            android:name=".subs.SubtitleService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProcessing|dataSync" />
+
         <!-- Model downloads (only after a tap) go on in the background, with their progress. -->
         <service
             android:name=".models.ModelDownloadService"

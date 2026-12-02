@@ -45,11 +45,13 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 - The subtitle loop and stock-line hallucination guards were split out to the branch `feature/subs-guards` (no PR). [web] (from #75) — redo them and test them against real Whisper output.
 - `Resampler` hangs on a sample rate that is NaN or 0 or less. [web] (from #75) — reject such a rate in the constructor or in `audio16k`.
-- The whole 16 kHz track is still one array of 3.8 MB a minute (230 MB for an hour), and `AudioDecoder.fits` refuses a track that does not fit the heap; a longer video gets the "too long" message. [app] (from the subtitles OOM fix) — stream 30 s windows to Whisper (and decode again for the speakers) instead of holding the track, or hold it as 16-bit.
-- `whisper_jni.cpp` `transcribe` copies the whole sound into a native `std::vector` (another 230 MB native for an hour); only `bad_alloc` on that copy is caught now. [app] (from the subtitles OOM fix) — pass the array in windows, or use a direct buffer.
-- `Loudness.measure` K-weights the whole track into new full-size arrays (about 230 MB each for an hour). [app] (from the subtitles OOM fix) — filter and sum the blocks in one pass.
-- The editor keeps `pcm16k` (the decoded track) for its whole life once the bleeps, the loudness or the silence cut asked for it. [app] (from the subtitles OOM fix) — drop it after use, or keep only the levels they need.
-- `SpeakerDetector.detect` decodes the track a second time after the subtitles did. [app] (from the subtitles OOM fix) — share the decoded sound, or read only the spans it embeds.
+- `rebuildVoice` reads the `PcmFile` on the main thread and an `IOException` there can crash; a read failure fails the export instead of falling back; the envelope is read even for a single pass. [app] (from #85) — read off the main thread, catch the failure and fall back, read the envelope only for a chunked run.
+- A short video's input is not bit-identical to before: 16-bit rounding, the sample count and `durationMs` rounding differ a little. [app] (from #85) — keep if no test shows a visible change.
+- An `IOException` while opening the video shows "no sound". [app] (from #85) — say the video can't be read.
+- There is no free-space check when the track's duration is unknown. [app] (from #85) — check while writing, or estimate from the file size.
+- A chunk split after a memory failure can be about 57 s, while the comment says 60. [app] (from #85) — fix the comment or the number.
+- The spec says the sound file is memory-mapped, but the code uses positional reads. [app] (from #85) — update the spec.
+- `storageNotice` shows `needBytes * 3 / 2`; check that it is the intended number (the free space the decode asks for). [app] (from #85) — confirm and name it in the code.
 - `AudioDecoder.decode` drops up to 250 ms of sound past the track's stated duration (the codec's end padding) to avoid a second full-size copy. [app] (from the subtitles OOM fix) — keep it if a real case shows lost words at the very end.
 
 ## Speech models / Hebrew model
@@ -99,3 +101,44 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - The comment above `resample.cjs` in `ci/web-tests.sh` still describes the subtitle guards. [web] (from #75) — describe the resampler only.
 - No `sheet2.cjs` test for the merged "+N" line (reduced and fast notices together). [web] (from #75) — add the case.
 - No tests for a replaced mobile-data question, `pump()` calling `hebrewInstalled`, or the `hebrewSwitch` effect. [app] (from #77) — add JVM or instrumented tests.
+
+## Long video: found in review round 2, not fixed in the PR
+
+- `SubtitleJobs.start` can return a job that is already stopping; the caller sees a run that ends at once.
+- POST_NOTIFICATIONS is never asked for in the subtitles path. Ask it from the long-run card's Continue.
+- The service and its notification also run for short runs.
+- The `onSpeed` lambda keeps the closed editor in memory until the run ends.
+- A model that is only temporarily missing deletes the journal; it should keep it for a while.
+- Language edge cases on resume (auto language, language set after the start).
+- A run that failed in the background disappears without a message to the user.
+- Two projects of the same video share the sound file and the journal. If every foreground service type is refused, the app can crash with `ForegroundServiceDidNotStartInTimeException`.
+
+
+## Hebrew Fast tier: not evaluated
+
+- The Hebrew Fast evaluation (`.github/workflows/hebrew-fast-eval.yml`) could not run: `ivrit-ai/eval-d1` and `ivrit-ai/eval-whatsapp` are gated datasets on Hugging Face and need a token. Both sets read 0 clips, so nothing was measured and no Hebrew Fast tier is offered (the screen says a faster Hebrew model is not available yet).
+- To decide it: the owner adds an `HF_TOKEN` Actions secret (read access, accepted dataset terms) and passes it to the eval step; then run the workflow again. Candidates found: `imvladikon/whisper-medium-he` (Apache-2.0, has `ggml-hebrew.bin`), `itayinbar/Ozen-v1` (Apache-2.0, based on whisper-base). The rule stays: within 2 points of Standard on every set, redistributable licence, a ggml conversion that can be repeated from a pinned revision.
+
+## Long video: found in review round 3, not fixed in the PR
+
+- N1: `ensureSound` on a closed editor may delete a sound it did not decode, or the key of the run that is going.
+- N2: `whisper_jni.cpp` resets the cancel flag at the start of `transcribeOpts`, so a cancel that came before is lost.
+- N3: a MediaStore URI gives `modified = 0` in the sound's key (the key then changes only with the size).
+- N5: the 16-bit file rounds the samples of short videos (inaudible, noted in the PR).
+- N6: `SubtitleJobs.start` ignores a changed model or language of a run that is going, and drops a finished result nobody picked up.
+- N7: a batch run waits under the 1 hour `IDLE_TIMEOUT_MS`, which is too short for a 90 minute video.
+- N8: the `AudioDecoder.locks` map is never pruned.
+- N9: the language a resumed run detected can differ from the first run's.
+
+## Long video: found in review round 4, not fixed in the PR
+
+- N1: a stale "Stop" action of the notification stops the current run, which may be a different one. Put the job id in the intent.
+- N3: an unclaimed finished single-pass result is dropped when another run starts.
+- N4 (extends round 3's N2): `whisper_jni.cpp` resets the cancel flag at the start of `transcribeOpts`, so a cancel that came just before is lost.
+- N5: batch editors never call `markClosed`, so their sound keys stay held (`SoundCleanup.hold`) until the process ends.
+- N6: the export and a run's sound are not held during the sweeps.
+- N8: `ModelRegistry` should accept unpinned files only for the two legacy packs.
+- N9: an old stock-model install is never hashed again against the new pin.
+- N10: the 16-bit quantization (see N5 of round 3).
+- N11: `SpeedTestSheet` writes Compose state from `Dispatchers.Default`.
+- The chunk join can still lose a repeated word in a rare case: with a repeated vocabulary and words missing in one chunk or misheard, a word at the very edge of a window can be paired with another spoken copy of itself (about 1 word in 1000 in the random test with 10% missing and 30% misheard words; none without that noise).

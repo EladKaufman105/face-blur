@@ -28,6 +28,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         lockPhoneUpright()
+        applicationContext.let { app -> Thread { com.elad.faceblur.subs.SoundCleanup.sweepAtStart(app) }.start() }
         if (savedInstanceState == null) handleShare(intent)
         // CI's check of the shipped build: a video it copied into the app's own folder.
         intent?.getStringExtra("selftest")?.let { name ->
@@ -57,6 +58,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleShare(intent: Intent?) {
+        // The "subtitles ready" notification of a run that went on in the background opens its project.
+        intent?.getStringExtra(com.elad.faceblur.subs.SubtitleService.EXTRA_PROJECT)?.let { vm.openFromNotification(it) }
         if (intent?.action != Intent.ACTION_SEND) return
         val uri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) ?: return
         vm.load(uri)

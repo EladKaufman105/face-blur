@@ -420,6 +420,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (blockedByBatch()) return
         // Never a batch with face blur but no face model (it would fail on every video), or without a model it needs.
         if (batchSettings.neededPacks.any { !modelStore.isUsable(it) }) return
+        // A subtitle run of the user's going in the background: the batch does not start (it would make no subtitles, or wait for hours).
+        if (batchSettings.createSubs && com.elad.faceblur.subs.SubtitleJobs.current?.running == true) {
+            android.widget.Toast.makeText(getApplication(), t("כתוביות של סרטון אחר עדיין נוצרות ברקע. אפשר להתחיל את האצווה כשהן יסתיימו, או לעצור אותן."), android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
         val items = setup.videos.mapIndexed { i, v ->
             val thumb = v.thumbnail?.let { b ->
                 val k = 320f / maxOf(b.width, b.height, 1)
@@ -692,6 +697,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** The "subtitles ready" notification was tapped: its project opens, unless an editor is already open. */
+    fun openFromNotification(id: String) {
+        // A notification of a project that was deleted meanwhile opens nothing.
+        if (editor == null && ProjectStore.exists(getApplication(), id)) openProject(id)
+    }
+
     fun openProject(id: String) {
         if (state is UiState.Working || blockedByBatch()) return
         closeSession()
@@ -768,6 +779,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 runCatching { com.elad.faceblur.template.Platform.valueOf(z.optString("platform")) }.getOrNull()?.let { ctrl.restoreSafePlatform(it) }
             }
             editor = ctrl
+            ctrl.projectIdOf = { projectId }
+            ctrl.attachSubtitleJob()
             projectId = id
             startAutosave(ctrl)
             state = UiState.Editing(info, ctrl)
@@ -930,6 +943,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (info.durationMs > 0) prefs.analysisRatio = session.analysisMs.toFloat() / info.durationMs
                 val ctrl = EditorController(session, editorScope, getApplication(), models, prefs)
                 editor = ctrl
+                ctrl.projectIdOf = { projectId }
+                ctrl.attachSubtitleJob()
                 beginProject(ctrl)
                 val processing = tpl?.takeIf { it.hasProcessing }
                 if (review) {
@@ -983,6 +998,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     QuickTool.MP3, null -> Unit
                 }
                 editor = ctrl
+                ctrl.projectIdOf = { projectId }
+                ctrl.attachSubtitleJob()
                 beginProject(ctrl)
                 val processing = template?.takeIf { it.hasProcessing }
                 if (template != null && tool == null && save) {
@@ -1145,9 +1162,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         autosave?.cancel()
         autosave = null
         editor?.let { saveProject(it) }
+        // An editor with no project to come back to: its decoded sound (the original voice) is not kept.
+        editor?.markClosed()
+        if (projectId == null) editor?.let { e ->
+            val app = getApplication<Application>()
+            val u = e.session.info.uri
+            val key = e.soundKey
+            saver.execute { com.elad.faceblur.subs.SoundCleanup.forget(app, u, key) }
+        }
         projectId = null
         editor?.cancelTracking()
-        editor?.cancelSubtitles()
+        // A subtitle run goes on without the editor (its service keeps it alive); it is picked up when the video is opened again.
+        editor?.detachSubtitles()
         editor?.cancelMotion()
         editor?.session?.close()
         editor = null

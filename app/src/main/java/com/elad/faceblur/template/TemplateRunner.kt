@@ -31,14 +31,27 @@ object TemplateRunner {
                 notes += t("מודל זיהוי הדיבור לא מוכן, אז לא נוצרו כתוביות")
             } else {
                 ctrl.setTranslateTransient(s.translate)
-                ctrl.generateSubtitles(models.file(s.speechModel).absolutePath, s.language)
-                ctrl.awaitIdle()
-                if (ctrl.model.cues.isEmpty()) {
-                    notes += ctrl.notice ?: t("לא נמצא דיבור בסרטון")
+                // A subtitle run going in the background (the user's, of another video) is not ours to stop, or to wait for for hours:
+                // the batch refuses to start with it (MainViewModel.startBatch); if one started since, this video says so.
+                val other = com.elad.faceblur.subs.SubtitleJobs.current?.takeIf { it.running && it.coroutine?.isCancelled != true }
+                if (other != null) {
+                    notes += t("כתוביות של סרטון אחר עדיין נוצרות ברקע, ולכן לא נוצרו כתוביות לסרטון הזה.")
                 } else {
-                    if (!s.split.isSentence) ctrl.changeSplit(SplitRule(s.split.words, s.split.chars))
-                    // Not a failure: the template asked for it.
-                    if (s.export.subs == com.elad.faceblur.edit.SubLang.NONE) warnings += t("הכתוביות נוצרו, אבל לא ייצרבו בסרטון (ההגדרה: בלי כתוביות בסרטון)")
+                    try {
+                        ctrl.generateSubtitles(models.file(s.speechModel).absolutePath, s.language, background = false)
+                        ctrl.awaitIdle()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        // Skipped or cancelled: the run is this video's own, it stops with it.
+                        ctrl.cancelSubtitles()
+                        throw e
+                    }
+                    if (ctrl.model.cues.isEmpty()) {
+                        notes += ctrl.notice ?: t("לא נמצא דיבור בסרטון")
+                    } else {
+                        if (!s.split.isSentence) ctrl.changeSplit(SplitRule(s.split.words, s.split.chars))
+                        // Not a failure: the template asked for it.
+                        if (s.export.subs == com.elad.faceblur.edit.SubLang.NONE) warnings += t("הכתוביות נוצרו, אבל לא ייצרבו בסרטון (ההגדרה: בלי כתוביות בסרטון)")
+                    }
                 }
             }
         }

@@ -53,7 +53,10 @@ import com.elad.faceblur.i18n.t
 import com.elad.faceblur.pipeline.ExportOptions
 import com.elad.faceblur.models.ModelDownloads
 import com.elad.faceblur.subs.HebrewOffer
+import com.elad.faceblur.subs.LongVideoPolicy
 import com.elad.faceblur.subs.SpeechModel
+import com.elad.faceblur.subs.SpeechTier
+import com.elad.faceblur.subs.SpeechVariant
 import com.elad.faceblur.subs.SubLanguages
 import com.elad.faceblur.subs.SubtitleEngine
 import com.elad.faceblur.subs.SubtitleStyle
@@ -67,9 +70,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import kotlin.math.roundToInt
 
-internal fun subsStageText(stage: SubtitleEngine.Stage, p: Float): String = when (stage) {
+/** [chunks]: the part of a long video being recognized and the number of parts (null: one pass). */
+internal fun subsStageText(stage: SubtitleEngine.Stage, p: Float, chunks: Pair<Int, Int>? = null): String = when (stage) {
     SubtitleEngine.Stage.AUDIO -> t("מחלץ את הקול…")
-    SubtitleEngine.Stage.SPEECH -> t("מזהה דיבור… %d%%").format((p * 100).roundToInt())
+    SubtitleEngine.Stage.SPEECH -> t("מזהה דיבור… %d%%").format((p * 100).roundToInt()) +
+        (chunks?.takeIf { it.second > 1 }?.let { " · " + t("חלק %d מתוך %d").format((it.first + 1).coerceAtMost(it.second), it.second) } ?: "")
     SubtitleEngine.Stage.PACK -> t("מוריד חבילת תרגום (פעם אחת)…")
     SubtitleEngine.Stage.TRANSLATE -> t("מתרגם… %d%%").format((p * 100).roundToInt())
 }
@@ -157,6 +162,12 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
         choice = m
         if (HebrewOffer.rememberable(m, HebrewOffer.resolvesToHebrew(speechPick, com.elad.faceblur.i18n.I18n.lang == com.elad.faceblur.i18n.Lang.HE))) prefs.chooseSpeech(m.name)
     }
+    // How much speed against accuracy: the tiers that exist for the chosen model and that this phone can hold (section 8 of the spec).
+    var tier by remember { mutableStateOf(SpeechTier.STANDARD) }
+    val ramBytes = remember { runCatching { android.app.ActivityManager.MemoryInfo().also { (ctx.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(it) }.totalMem }.getOrDefault(0L) }
+    val freeBytes = remember(choice, tier) { runCatching { android.os.StatFs(ctx.filesDir.path).availableBytes }.getOrDefault(0L) }
+    val offered = models?.offered(choice, ramBytes, freeBytes).orEmpty()
+    val variant = SpeechVariant.of(choice, tier)?.takeIf { it in offered } ?: SpeechVariant.of(choice, SpeechTier.STANDARD)!!
     // With subtitles already made, creating them again folds away.
     var createOpen by remember { mutableStateOf(ctrl.model.cues.isEmpty()) }
     val saveSrt = rememberSrtSave(ctrl)
@@ -194,7 +205,7 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
             if (models != null && prog != null) {
                 Box(Modifier.padding(horizontal = 20.dp)) {
                     Progress(
-                        subsStageText(prog.first, prog.second),
+                        subsStageText(prog.first, prog.second, ctrl.subsChunks),
                         prog.first,
                         if (prog.first == SubtitleEngine.Stage.PACK) null else prog.second,
                     ) { ctrl.cancelSubtitles() }
@@ -203,6 +214,8 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
             ctrl.notice?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 20.dp))
             }
+            // A run the phone stopped: go on from where it got to.
+            if (models != null && prog == null) ctrl.resumeInfo?.let { Box(Modifier.padding(horizontal = 20.dp)) { ResumeCard(ctrl, it) } }
             // Or subtitles from a file.
             if (!busy) Box(Modifier.padding(horizontal = 20.dp)) { SrtImportButton(ctrl) }
 
@@ -268,7 +281,30 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                                 Caption(t("שפת הדיבור"))
                                 Chips(speechLanguageOptions(), speechPick) { if (!busy) speechPick = it }
                             }
-                            val ready = models.isReady(choice)
+                            if (offered.size > 1 || choice == SpeechModel.HEBREW) {
+                                Caption(t("דיוק ומהירות"))
+                                Chips(
+                                    offered.map { it.tier to tierName(it.tier) },
+                                    variant.tier,
+                                ) { if (!busy) tier = it }
+                                val secs = ctrl.session.info.durationMs / 1000
+                                val learned = models.learnedSpeed(variant)
+                                val est = LongVideoPolicy.minutes(LongVideoPolicy.estimateSec(secs, models.expectedSpeed(variant)))
+                                Text(
+                                    t("%s · כ-%d דק׳ לסרטון הזה%s").format(modelSize(models.bytes(variant)), est, if (learned == null) t(" (הערכה)") else ""),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                if (choice == SpeechModel.HEBREW) {
+                                    // No Hebrew model passed the test for a Fast tier (its WER must be within 2 points of Standard on every set).
+                                    Text(
+                                        t("מודל מהיר יותר לעברית עדיין לא זמין"),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            val ready = models.isReady(variant)
                             if (ready) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
@@ -277,11 +313,11 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                                         fontWeight = FontWeight.SemiBold,
                                         modifier = Modifier.weight(1f),
                                     )
-                                    if (!busy) TextButton(onClick = { models.delete(choice) }) { Text(t("מחק מודל")) }
+                                    if (!busy) TextButton(onClick = { models.delete(variant) }) { Text(t("מחק מודל")) }
                                 }
                             }
                             // Not on the phone: its "download to use" card (the download goes on by itself, by the network rule).
-                            ModelCard(choice.pack)
+                            ModelCard(variant.pack)
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
@@ -303,9 +339,10 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                                 downloads = downloads,
                                 onUse = { downloads.startHebrewWish() },
                             )
+                            ctrl.longWarn?.let { LongRunCard(ctrl, it) }
                             Button(
-                                onClick = { ctrl.makeSubtitles(choice, speechPick) },
-                                enabled = models.isReady(choice),
+                                onClick = { ctrl.makeSubtitles(choice, speechPick, variant.tier) },
+                                enabled = models.isReady(variant),
                                 modifier = Modifier.fillMaxWidth().height(50.dp),
                             ) {
                                 Text(
@@ -641,4 +678,64 @@ internal fun HebrewOfferCard(visible: Boolean, models: com.elad.faceblur.subs.Mo
             }
         }
     }
+}
+
+/**
+ * An interrupted subtitle run of this video (its journal is good): how far it got, "Continue" (the words already found are not
+ * found again) and "Start over". The card of [HebrewOfferCard]'s own look.
+ */
+@Composable
+internal fun ResumeCard(ctrl: EditorController, info: EditorController.ResumeInfo) {
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        modifier = Modifier.fillMaxWidth().testTag(Tags.SUBS_RESUME),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(t("יצירת הכתוביות הופסקה ב-%d%%").format(info.percent), style = MaterialTheme.typography.titleSmall)
+            Text(
+                t("אפשר להמשיך מאיפה שעצרנו. מה שכבר זוהה נשמר ולא יזוהה שוב."),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = { ctrl.continueSubtitles() }, modifier = Modifier.testTag(Tags.SUBS_RESUME_CONTINUE)) { Text(t("המשך")) }
+                TextButton(onClick = { ctrl.discardResume() }, modifier = Modifier.testTag(Tags.SUBS_RESUME_RESTART)) { Text(t("התחל מחדש")) }
+            }
+        }
+    }
+}
+
+/**
+ * Before a long subtitle run: the video's length, the estimate, and what to expect (it goes on in the background, with a
+ * notification). "Continue" starts it; "Not now" does not. The card of [HebrewOfferCard]'s own look.
+ */
+@Composable
+internal fun LongRunCard(ctrl: EditorController, w: com.elad.faceblur.subs.LongVideoPolicy.Verdict.Warn) {
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        modifier = Modifier.fillMaxWidth().testTag(Tags.SUBS_LONG_WARN),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                t("הסרטון באורך %s. היצירה תיקח כ-%s.").format(ctrl.durText(w.audioSec), ctrl.durText(w.estimateMin * 60L)),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Text(
+                t("היא ממשיכה ברקע, עם התראה. כדאי להשאיר את הטלפון בטעינה. אפשר לסגור את האפליקציה: היא ממשיכה, וחוזרת מאיפה שעצרה אם הטלפון עוצר אותה."),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = { ctrl.confirmLongRun() }, modifier = Modifier.testTag(Tags.SUBS_LONG_WARN_CONTINUE)) { Text(t("המשך")) }
+                TextButton(onClick = { ctrl.dismissLongRun() }, modifier = Modifier.testTag(Tags.SUBS_LONG_WARN_CANCEL)) { Text(t("לא עכשיו")) }
+            }
+        }
+    }
+}
+
+/** The tier's name in the picker. */
+private fun tierName(tier: SpeechTier): String = when (tier) {
+    SpeechTier.STANDARD -> t("רגיל")
+    SpeechTier.ACCURATE -> t("מדויק")
+    SpeechTier.FAST -> t("מהיר")
 }

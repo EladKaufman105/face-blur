@@ -112,4 +112,22 @@ class BleepLevelTest {
         val levels = BleepLevel.levels(x, rate, listOf(longArrayOf(500, 1000), longArrayOf(2000, 2500)))
         check(levels[1] > levels[0] * 3) { "one level for both: ${levels.toList()}" }
     }
+
+    @Test
+    fun theLevelsFromASoundFileEqualThoseFromTheArray() {
+        val x = speech(0.08f, 6).let { a -> FloatArray(a.size) { Math.round(a[it] * 32768f).coerceIn(-32768, 32767) / 32768f } }
+        val dir = java.nio.file.Files.createTempDirectory("bl").toFile()
+        try {
+            val w = com.elad.faceblur.subs.PcmFile.create(dir, "b")
+            w.write(x, x.size)
+            val f = w.finish()
+            val bleeps = listOf(longArrayOf(0, 200), longArrayOf(500, 1000), longArrayOf(2000, 2500), longArrayOf(5600, 5990), longArrayOf(5900, 9000), longArrayOf(9000, 9500))
+            val a = BleepLevel.levels(x, rate, bleeps, 1.5f)
+            val b = BleepLevel.levels(f, bleeps, 1.5f)
+            for (i in a.indices) check(a[i] == b[i]) { "bleep $i: ${a[i]} vs ${b[i]}" }
+            for (i in bleeps.indices) check(BleepLevel.speechRms(x, rate, bleeps[i][0], bleeps[i][1]) == BleepLevel.speechRms(f, bleeps[i][0], bleeps[i][1])) { "rms $i" }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

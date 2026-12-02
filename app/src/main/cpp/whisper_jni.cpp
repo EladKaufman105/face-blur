@@ -17,6 +17,7 @@ namespace {
 struct Ctx {
     whisper_context * w = nullptr;
     bool dtw = false;  // token-level DTW times are on (the model has an alignment-heads preset)
+    bool flash = false;  // flash attention is on
     std::atomic<bool> cancel{false};
 };
 
@@ -74,16 +75,15 @@ whisper_alignment_heads_preset dtw_preset(const char * path) {
 
 }  // namespace
 
-extern "C" {
-
-JNIEXPORT jlong JNICALL
-Java_com_elad_faceblur_subs_WhisperNative_init(JNIEnv * env, jobject, jstring path) {
+// mode: 0 = what the app always did (DTW when the model has a preset, flash attention otherwise); 1 = flash attention on, no DTW;
+// 2 = DTW on when the model has a preset, flash attention off. Only the speed test asks for 1 and 2 (the same choices, forced).
+static jlong init_with(JNIEnv * env, jstring path, int mode) {
     const char * p = env->GetStringUTFChars(path, nullptr);
     whisper_context_params cp = whisper_context_default_params();
     cp.use_gpu = false;
     // Token-level DTW times (the bleep span of a word is built from them) need flash attention off, which costs speed:
     // used only when the model's dims match a preset, else flash attention as before and the plain word times.
-    const whisper_alignment_heads_preset preset = dtw_preset(p);
+    const whisper_alignment_heads_preset preset = mode == 1 ? WHISPER_AHEADS_NONE : dtw_preset(p);
     const bool dtw = preset != WHISPER_AHEADS_NONE;
     // DTW is experimental in whisper.cpp (a failed WHISPER_ASSERT can abort the process).
     cp.flash_attn = !dtw;
@@ -104,8 +104,43 @@ Java_com_elad_faceblur_subs_WhisperNative_init(JNIEnv * env, jobject, jstring pa
     auto * c = new Ctx();
     c->w = w;
     c->dtw = dtw_on;
-    LOG("model loaded (dtw preset %d, on %d): %s", (int) preset, (int) dtw_on, whisper_print_system_info());
+    c->flash = cp.flash_attn;
+    LOG("model loaded (dtw preset %d, on %d, flash %d): %s", (int) preset, (int) dtw_on, (int) cp.flash_attn, whisper_print_system_info());
     return reinterpret_cast<jlong>(c);
+}
+
+extern "C" {
+
+JNIEXPORT jlong JNICALL
+Java_com_elad_faceblur_subs_WhisperNative_init(JNIEnv * env, jobject, jstring path) {
+    return init_with(env, path, 0);
+}
+
+/** For the speed test: mode 1 = flash attention on and no DTW, 2 = DTW on (when the model allows it) and flash attention off. */
+JNIEXPORT jlong JNICALL
+Java_com_elad_faceblur_subs_WhisperNative_initMode(JNIEnv * env, jobject, jstring path, jint mode) {
+    return init_with(env, path, mode == 1 ? 1 : 2);
+}
+
+/** whisper.cpp's own timings of the calls since the last reset, in ms: sample, encode, decode, batch decode, prompt. */
+JNIEXPORT jfloatArray JNICALL
+Java_com_elad_faceblur_subs_WhisperNative_timings(JNIEnv * env, jobject, jlong h) {
+    jfloatArray out = env->NewFloatArray(5);
+    Ctx * c = of(h);
+    if (!c || !out) return out;
+    whisper_timings * t = whisper_get_timings(c->w);
+    if (t) {
+        float v[5] = {t->sample_ms, t->encode_ms, t->decode_ms, t->batchd_ms, t->prompt_ms};
+        env->SetFloatArrayRegion(out, 0, 5, v);
+    }
+    whisper_reset_timings(c->w);
+    return out;
+}
+
+/** The CPU features whisper.cpp / ggml were built for and found (its system-info line). */
+JNIEXPORT jstring JNICALL
+Java_com_elad_faceblur_subs_WhisperNative_systemInfo(JNIEnv * env, jobject) {
+    return env->NewStringUTF(whisper_print_system_info());
 }
 
 JNIEXPORT void JNICALL
@@ -126,9 +161,22 @@ Java_com_elad_faceblur_subs_WhisperNative_cancel(JNIEnv *, jobject, jlong h) {
  * per segment (0 = whisper's own segments). Returns 0 on success, 1 if cancelled, <0 on error.
  */
 JNIEXPORT jint JNICALL
-Java_com_elad_faceblur_subs_WhisperNative_transcribe(
+Java_com_elad_faceblur_subs_WhisperNative_transcribeOpts(
         JNIEnv * env, jobject, jlong h, jfloatArray pcm, jstring lang, jint threads, jint maxLen,
+        jstring prompt, jint beam, jint audioCtx, jobject listener);
+
+JNIEXPORT jint JNICALL
+Java_com_elad_faceblur_subs_WhisperNative_transcribe(
+        JNIEnv * env, jobject self, jlong h, jfloatArray pcm, jstring lang, jint threads, jint maxLen,
         jstring prompt, jobject listener) {
+    return Java_com_elad_faceblur_subs_WhisperNative_transcribeOpts(env, self, h, pcm, lang, threads, maxLen, prompt, 3, 0, listener);
+}
+
+/** The same with the beam size (1 = greedy) and an audio context (0 = whisper's own; a smaller one for a window of under 30 s). For the speed test. */
+JNIEXPORT jint JNICALL
+Java_com_elad_faceblur_subs_WhisperNative_transcribeOpts(
+        JNIEnv * env, jobject, jlong h, jfloatArray pcm, jstring lang, jint threads, jint maxLen,
+        jstring prompt, jint beam, jint audioCtx, jobject listener) {
     Ctx * c = of(h);
     if (!c) return -1;
     c->cancel.store(false);
@@ -143,8 +191,9 @@ Java_com_elad_faceblur_subs_WhisperNative_transcribe(
         env->ReleaseStringUTFChars(prompt, s);
     }
 
-    whisper_full_params wp = whisper_full_default_params(WHISPER_SAMPLING_BEAM_SEARCH);
-    wp.beam_search.beam_size = 3;
+    whisper_full_params wp = whisper_full_default_params(beam > 1 ? WHISPER_SAMPLING_BEAM_SEARCH : WHISPER_SAMPLING_GREEDY);
+    if (beam > 1) wp.beam_search.beam_size = beam;
+    if (audioCtx > 0) wp.audio_ctx = audioCtx;
     wp.n_threads = threads;
     wp.language = language.c_str();
     wp.detect_language = false;

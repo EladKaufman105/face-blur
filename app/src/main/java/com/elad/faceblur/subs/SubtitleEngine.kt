@@ -60,6 +60,12 @@ object SubtitleEngine {
      * @param speed expected seconds of work per second of audio: recognition reports progress
      *   only per 30 s window, so in between, progress follows the clock.
      * @param onSpeed the measured speed, to expect next time.
+     * @param onSound the video's sound as a file, once it is decoded (the editor keeps it for the other tools).
+     * @param journal where each finished chunk of a long run is saved (null: nothing is saved); a run of one chunk saves nothing.
+     * @param resume with a [journal]: go on from a valid journal of this video (the chunks done are not run again); else start it afresh.
+     * @param onChunk before each chunk that runs: chunks done and chunks in all.
+     * @param onChunkSaved after a chunk is done (and saved): how many are done. For tests that stop a run in the middle.
+     * @param planner the plan of the chunks for a sound (tests make small chunks on short clips).
      */
     suspend fun run(
         context: Context,
@@ -69,65 +75,80 @@ object SubtitleEngine {
         translate: Boolean,
         speed: Float = 0.6f,
         onSpeed: (Float) -> Unit = {},
+        onSound: (PcmFile) -> Unit = {},
+        journal: SubtitleJournal? = null,
+        resume: Boolean = false,
+        onChunk: (done: Int, total: Int) -> Unit = { _, _ -> },
+        onChunkSaved: (done: Int) -> Unit = {},
+        planner: (PcmFile, Int) -> List<ChunkPlan.Chunk> = { s, c -> defaultPlan(s, c) },
         onProgress: (Stage, Float) -> Unit,
     ): SubResult = withContext(Dispatchers.Default) {
         val job = currentCoroutineContext().job
-        val pcm = AudioDecoder.decode(context, uri, { job.isActive }) { onProgress(Stage.AUDIO, it) }
+        val sound = AudioDecoder.decodeToFile(context, uri, { job.isActive }) { onProgress(Stage.AUDIO, it) }
             ?: throw NoAudioException()
+        onSound(sound)
         onProgress(Stage.SPEECH, 0f)
-        val audioSec = pcm.size / AudioDecoder.RATE.toFloat()
+        val audioSec = sound.seconds.toFloat()
         val t0 = SystemClock.elapsedRealtime()
-        val h = WhisperNative.init(modelPath)
-        if (h == 0L) error("model failed to load")
+        // The model loads when the first chunk needs it (a resumed run with every chunk saved never loads it).
+        var h = 0L
         val raw = ArrayList<Triple<Long, Long, String>>()
         // Each word's token-level DTW times, in step with [raw] (null: the model has no DTW, or the word no letter with a time).
         val dtw = ArrayList<DtwSpan.Word?>()
         var detected = lang
         try {
             val threads = Runtime.getRuntime().availableProcessors().let { min(6, max(2, it - 2)) }
-            val expectedMs = max(2000f, audioSec * speed * 1000f)
-            val reported = java.util.concurrent.atomic.AtomicInteger(0)
-            // The native call blocks this thread; sibling coroutines relay cancellation to it
-            // and move the progress along with the clock.
-            val done = AtomicBoolean(false)
-            val r = coroutineScope {
-                val watcher = launch {
-                    try {
-                        awaitCancellation()
-                    } finally {
-                        if (!done.get()) WhisperNative.cancel(h)
-                    }
+            val lowRam = (context.getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)?.isLowRamDevice == true
+            val chunkSec = ChunkPlan.chunkSec(lowRam, Runtime.getRuntime().maxMemory() shr 20)
+            var plan = planner(sound, chunkSec)
+            android.util.Log.i("ONIT", "subtitles: ${sound.durationMs / 1000} s of sound in ${plan.size} chunk(s) of ${chunkSec} s")
+            // The journal: only for a run of several chunks (a short video behaves as it always did).
+            val key = sound.file.nameWithoutExtension
+            val model = java.io.File(modelPath)
+            var saved: Map<Pair<Long, Long>, List<RawWord>> = emptyMap()
+            var locked = ""
+            var jf: SubtitleJournal.JobFile? = null
+            var savedCount = 0
+            if (journal != null && plan.size > 1) {
+                val old = if (resume) journal.read(key) else null
+                val ok = old != null && journal.verdict(old, SubtitleJournal.Now(key, true, model.name, model.length(), ChunkPlan.constants, lang = lang)) == SubtitleJournal.Verdict.OK
+                if (ok && old != null) {
+                    plan = old.plan; saved = journal.readChunks(key); locked = old.locked; jf = old
+                } else {
+                    jf = SubtitleJournal.JobFile(key, uri.toString(), model.name, model.length(), lang, sound.durationMs, ChunkPlan.constants, plan)
+                    journal.create(jf)
                 }
-                val ticker = launch {
-                    while (isActive) {
-                        val byClock = clockProgress((SystemClock.elapsedRealtime() - t0) / expectedMs)
-                        onProgress(Stage.SPEECH, max(reported.get() / 100f, byClock))
-                        delay(250)
-                    }
-                }
-                // max length 1 = one segment per word, each with its own time.
-                val code = WhisperNative.transcribe(h, pcm, lang, threads, 1, null) { p -> reported.set(p) }
-                done.set(true)
-                ticker.cancel()
-                watcher.cancel()
-                code
             }
-            if (r == 1 || !isActive) throw kotlinx.coroutines.CancellationException()
-            if (r == -3) throw AudioDecoder.TooLongException()
-            if (r != 0) error("transcription failed ($r)")
-            if (audioSec > 3f) onSpeed((SystemClock.elapsedRealtime() - t0) / 1000f / audioSec)
-            detected = WhisperNative.language(h).ifEmpty { lang }
-            val hasDtw = WhisperNative.hasDtw(h)
-            for (i in 0 until WhisperNative.segments(h)) {
-                val text = String(WhisperNative.segmentText(h, i), Charsets.UTF_8).trim()
-                if (text.isEmpty() || isNoise(text)) continue
-                raw += Triple(WhisperNative.segmentStart(h, i), WhisperNative.segmentEnd(h, i), text)
-                dtw += if (!hasDtw) null else DtwSpan.word(List(WhisperNative.tokenCount(h, i)) { k ->
-                    String(WhisperNative.tokenText(h, i, k), Charsets.UTF_8) to WhisperNative.tokenDtw(h, i, k)
-                })
+            val res = ChunkRunner.run(
+                sound, plan, lang, saved = saved, lockedLanguage = locked,
+                transcribe = { samples, l, onWin ->
+                    if (h == 0L) {
+                        h = WhisperNative.init(modelPath)
+                        if (h == 0L) error("model failed to load")
+                    }
+                    transcribeWindow(h, samples, l, threads, speed, onWin)
+                },
+                onChunkDone = { c, w ->
+                    if (journal != null && jf != null) journal.writeChunk(key, c, w)
+                    savedCount++
+                    // The sound is in use as long as chunks come: the sweeps (by age) leave it alone.
+                    sound.file.setLastModified(System.currentTimeMillis())
+                    onChunkSaved(saved.size + savedCount)
+                },
+                onPlan = { p -> jf?.let { j -> val n = SubtitleJournal.JobFile(j.key, j.uri, j.model, j.modelSize, j.lang, j.totalMs, j.constants, p, j.locked, j.createdAt); jf = n; journal?.update(n) } },
+                onLanguage = { l -> jf?.let { j -> val n = SubtitleJournal.JobFile(j.key, j.uri, j.model, j.modelSize, j.lang, j.totalMs, j.constants, j.plan, l, j.createdAt); jf = n; journal?.update(n) } },
+                onChunkStart = onChunk,
+                isActive = { job.isActive },
+                onProgress = { onProgress(Stage.SPEECH, it) },
+            )
+            if (audioSec > 3f && saved.isEmpty()) onSpeed((SystemClock.elapsedRealtime() - t0) / 1000f / audioSec)
+            detected = res.language.ifEmpty { lang }
+            for (w in res.words) {
+                raw += Triple(w.startMs, w.endMs, w.text)
+                dtw += w.dtw
             }
         } finally {
-            WhisperNative.free(h)
+            if (h != 0L) WhisperNative.free(h)
         }
         // whisper.cpp sometimes gives a word no length: mended before the words are grouped (a bleep over it would be empty).
         val byStart = raw.indices.sortedBy { raw[it].first }
@@ -175,6 +196,57 @@ object SubtitleEngine {
             false
         }
         SubResult(out, detected, ok)
+    }
+
+    /** The plan of the chunks for [sound]: one call up to [ChunkPlan.SINGLE_PASS_SEC], else cuts at quiet places. */
+    fun defaultPlan(sound: PcmFile, chunkSec: Int): List<ChunkPlan.Chunk> =
+        ChunkPlan.plan(sound.durationMs, if (sound.durationMs > ChunkPlan.SINGLE_PASS_SEC * 1000L) sound.envelope() else null, chunkSec)
+
+    /**
+     * One Whisper call on a window of samples, as the chunk loop wants it: the words (ms relative to the window, noise left out) and
+     * the language. The native call blocks this thread; sibling coroutines relay cancellation to it and move the progress along
+     * with the clock (recognition reports progress only per 30 s window).
+     */
+    private suspend fun transcribeWindow(
+        h: Long,
+        samples: FloatArray,
+        lang: String,
+        threads: Int,
+        speed: Float,
+        onWindowProgress: (Float) -> Unit,
+    ): WindowResult {
+        val winSec = samples.size / AudioDecoder.RATE.toFloat()
+        val t0 = SystemClock.elapsedRealtime()
+        val expectedMs = max(2000f, winSec * speed * 1000f)
+        val reported = java.util.concurrent.atomic.AtomicInteger(0)
+        val done = AtomicBoolean(false)
+        val code = coroutineScope {
+            val watcher = launch {
+                try {
+                    awaitCancellation()
+                } finally {
+                    if (!done.get()) WhisperNative.cancel(h)
+                }
+            }
+            val ticker = launch {
+                while (isActive) {
+                    val byClock = clockProgress((SystemClock.elapsedRealtime() - t0) / expectedMs)
+                    onWindowProgress(max(reported.get() / 100f, byClock))
+                    delay(250)
+                }
+            }
+            // max length 1 = one segment per word, each with its own time.
+            val r = WhisperNative.transcribe(h, samples, lang, threads, 1, null) { p -> reported.set(p) }
+            done.set(true)
+            ticker.cancel()
+            watcher.cancel()
+            if (!isActive) throw kotlinx.coroutines.CancellationException()
+            r
+        }
+        if (code == 1) throw kotlinx.coroutines.CancellationException()
+        if (code == -3) throw WindowOutOfMemory()
+        if (code != 0) error("transcription failed ($code)")
+        return WhisperWords.collect(h, lang)
     }
 
     /**
@@ -241,10 +313,6 @@ object SubtitleEngine {
             else -> script
         }
     }
-
-    /** Whisper's non-speech markers: [Music], (applause), ♪… */
-    private fun isNoise(t: String) =
-        (t.startsWith("[") && t.endsWith("]")) || (t.startsWith("(") && t.endsWith(")")) || t.all { !it.isLetterOrDigit() }
 
     class Sentence(val startMs: Long, val endMs: Long, val text: String, val words: List<TimedWord>)
 

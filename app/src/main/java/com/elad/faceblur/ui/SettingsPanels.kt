@@ -580,6 +580,22 @@ fun AppSettingsSheet(prefs: AppPrefs, onDismiss: () -> Unit, onTemplates: (() ->
                 ActionRow(AppIcons.Info, t("רישיונות קוד פתוח"), t("המודלים, הספריות והגופנים ש-ONIT בנוי מהם"), onClick = { licences = true })
             }
             if (licences) OpenSourceLicencesSheet { licences = false }
+            // The speed test (SpeedTestSheet.kt) is for developers: it opens when the version line is tapped seven times.
+            val aboutCtx = androidx.compose.ui.platform.LocalContext.current
+            var taps by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
+            var speedTest by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+            val versionName = androidx.compose.runtime.remember { runCatching { aboutCtx.packageManager.getPackageInfo(aboutCtx.packageName, 0).versionName }.getOrNull() ?: "" }
+            Text(
+                ltr("ONIT $versionName"),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clickable { if (++taps >= 7) { taps = 0; speedTest = true } }
+                    .padding(vertical = 14.dp),
+            )
+            if (speedTest) SpeedTestSheet { speedTest = false }
         }
     }
 }

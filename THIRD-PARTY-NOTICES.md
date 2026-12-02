@@ -56,8 +56,27 @@ ONIT's own licence is not covered here.
 
 ### Pack `speech-any` (subtitles in any language (multilingual Whisper))
 
-- **Whisper large-v3-turbo (multilingual)** (`ggml-large-v3-turbo-q5_0.bin`): MIT. Copyright (c) 2022 OpenAI. Source: <https://github.com/openai/whisper>.
-  - Converted to ggml and quantized to q5_0 by the whisper.cpp project (MIT, Copyright (c) 2023-2026 The ggml authors).
+- **Whisper large-v3-turbo (multilingual)** (`ggml-large-v3-turbo-q5_0.bin`): MIT. Copyright (c) 2022 OpenAI. Source: <https://huggingface.co/ggerganov/whisper.cpp>.
+  - Converted to ggml and quantized to q5_0 by the whisper.cpp project (MIT, Copyright (c) 2023-2026 The ggml authors). Pinned to commit 5359861c739e of ggerganov/whisper.cpp; size and SHA-256 from the models workflow (verify mode).
+  - Not fully verified: The model card of ggerganov/whisper.cpp says license: mit (read by the models workflow, run 46864852975); the copyright line is OpenAI's, from the openai/whisper repository, not quoted from the card.
+
+### Pack `speech-he-q8` (Hebrew subtitles, more accurate (ivrit.ai Whisper q8_0))
+
+- **ivrit.ai Whisper large-v3-turbo (Hebrew)** (`ggml-ivrit-large-v3-turbo-q8_0.bin`): Apache-2.0. Copyright ivrit.ai. Source: <https://huggingface.co/ivrit-ai/whisper-large-v3-turbo-ggml>.
+  - A Hebrew fine-tune of OpenAI Whisper large-v3-turbo (MIT, Copyright (c) 2022 OpenAI), converted to ggml by ivrit.ai and quantized to q8_0 with whisper.cpp v1.9.5 in CI (models workflow, from the f16 file of commit 2130c78e4a9c, sha256 c8090411113357097bfafc2b8e228ec1639fa7f5fe4ecb5d054ac0ccef8641b1).
+  - Not fully verified: Hugging Face could not be reached: Apache-2.0 is what the repository already stated, and ivrit.ai's sibling card (whisper-large-v3-turbo-ct2) says apache-2.0 in a search snippet. The ggml repo's own card was not read.
+
+### Pack `speech-any-q8` (subtitles in any language, more accurate (multilingual Whisper q8_0))
+
+- **Whisper large-v3-turbo (multilingual), q8_0** (`ggml-large-v3-turbo-q8_0.bin`): MIT. Copyright (c) 2022 OpenAI. Source: <https://huggingface.co/ggerganov/whisper.cpp>.
+  - Converted to ggml and quantized to q8_0 by the whisper.cpp project (MIT, Copyright (c) 2023-2026 The ggml authors). Pinned to commit 5359861c739e of ggerganov/whisper.cpp.
+  - Not fully verified: The model card of ggerganov/whisper.cpp says license: mit (read by the models workflow, run 46864852975); the copyright line is OpenAI's, from the openai/whisper repository, not quoted from the card.
+
+### Pack `speech-any-small` (subtitles in any language, faster (multilingual Whisper small q5_1))
+
+- **Whisper small (multilingual), q5_1** (`ggml-small-q5_1.bin`): MIT. Copyright (c) 2022 OpenAI. Source: <https://huggingface.co/ggerganov/whisper.cpp>.
+  - Converted to ggml and quantized to q5_1 by the whisper.cpp project (MIT, Copyright (c) 2023-2026 The ggml authors). Pinned to commit 5359861c739e of ggerganov/whisper.cpp.
+  - Not fully verified: The model card of ggerganov/whisper.cpp says license: mit (read by the models workflow, run 46864852975); the copyright line is OpenAI's, from the openai/whisper repository, not quoted from the card.
 
 ## Other models
 

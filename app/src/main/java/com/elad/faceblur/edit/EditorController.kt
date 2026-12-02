@@ -16,12 +16,17 @@ import com.elad.faceblur.analysis.DetectMode
 import com.elad.faceblur.pipeline.Settings
 import com.elad.faceblur.pipeline.VideoInfo
 import com.elad.faceblur.track.FaceTimeline
+import com.elad.faceblur.subs.LongVideoPolicy
 import com.elad.faceblur.subs.ModelManager
 import com.elad.faceblur.prefs.AppPrefs
 import com.elad.faceblur.subs.SpeechModel
+import com.elad.faceblur.subs.SpeechTier
+import com.elad.faceblur.subs.SpeechVariant
 import com.elad.faceblur.subs.SubLanguages
 import com.elad.faceblur.subs.SubtitleEngine
+import com.elad.faceblur.subs.PcmFile
 import com.elad.faceblur.subs.SpeakerDetector
+import com.elad.faceblur.subs.SubtitleJobs
 import com.elad.faceblur.audio.AudioEdit
 import com.elad.faceblur.audio.BleepLevel
 import com.elad.faceblur.audio.VoiceDsp
@@ -713,10 +718,67 @@ class EditorController(
      * card until then). [lang]: the spoken language the person picked for the multilingual model
      * ("he", "ar", "en", "fa"; null or "auto": detect it); the Hebrew model is always Hebrew.
      */
-    fun makeSubtitles(m: SpeechModel, lang: String? = null) {
+    fun makeSubtitles(m: SpeechModel, lang: String? = null, tier: SpeechTier = SpeechTier.STANDARD) {
         val mm = models ?: return
         if (subsJob?.isActive == true) return
-        if (mm.isReady(m)) generateSubtitles(m, lang)
+        val v = SpeechVariant.of(m, tier) ?: SpeechVariant.of(m, SpeechTier.STANDARD) ?: return
+        if (!mm.isReady(v)) return
+        val path = mm.file(v).absolutePath
+        val ctx = appContext ?: return generateSubtitles(m, lang, tier)
+        scope.launch {
+            val v = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { longVideoVerdict(ctx, path) }
+            when (v) {
+                is LongVideoPolicy.Verdict.Block -> notice = blockNotice(v)
+                is LongVideoPolicy.Verdict.Warn -> { longWarn = v; longWarnStart = { generateSubtitles(m, lang, tier) } }
+                else -> generateSubtitles(m, lang, tier)
+            }
+        }
+    }
+
+    /** A long run waiting for "Continue" (see [LongVideoPolicy]): the card shows it before Create. */
+    var longWarn by mutableStateOf<LongVideoPolicy.Verdict.Warn?>(null)
+        private set
+    private var longWarnStart: (() -> Unit)? = null
+
+    fun confirmLongRun() {
+        val go = longWarnStart
+        longWarn = null
+        longWarnStart = null
+        go?.invoke()
+    }
+
+    fun dismissLongRun() {
+        longWarn = null
+        longWarnStart = null
+    }
+
+    /** What the policy says about a subtitle run of this video with the model at [modelPath] (reads the disk: off the main thread). */
+    private fun longVideoVerdict(ctx: Context, modelPath: String): LongVideoPolicy.Verdict {
+        val audioSec = session.info.durationMs / 1000
+        // A sound already decoded needs no space.
+        val have = liveSound() != null || com.elad.faceblur.subs.AudioDecoder.cachedFile(ctx, session.info.uri) != null
+        val free = if (have) Long.MAX_VALUE else runCatching { com.elad.faceblur.subs.AudioDecoder.soundDir(ctx).also { it.mkdirs() }.usableSpace }.getOrDefault(Long.MAX_VALUE)
+        return LongVideoPolicy.check(audioSec, speedFor(modelPath), free)
+    }
+
+    /** "5 h 10 min", "3 h", "40 min" (rounded to the minute). */
+    fun durText(sec: Long): String {
+        val (h, m) = LongVideoPolicy.hm(sec)
+        return when {
+            h == 0 -> t("%d דק׳").format(m)
+            m == 0 -> t("%d ש׳").format(h)
+            else -> t("%d ש׳ ו-%d דק׳").format(h, m)
+        }
+    }
+
+    /** The message of a refused run: the reason, the limit and this video's own number. */
+    private fun blockNotice(b: LongVideoPolicy.Verdict.Block): String = when (b.reason) {
+        LongVideoPolicy.Reason.AUDIO_TOO_LONG ->
+            t("הסרטון הוא %s. המקסימום ליצירת כתוביות הוא כ-%s.").format(durText(b.audioSec), durText(b.limitSec))
+        LongVideoPolicy.Reason.ESTIMATE_TOO_LONG ->
+            t("הסרטון הוא %s. במכשיר הזה אפשר ליצור כתוביות לכ-%s לכל היותר.").format(durText(b.audioSec), durText(b.limitSec))
+        LongVideoPolicy.Reason.STORAGE ->
+            t("אין מספיק מקום פנוי באחסון לעיבוד הקול של הסרטון: צריך %d MB, פנוי %d MB").format(b.needBytes shr 20, b.freeBytes shr 20)
     }
 
     /** True while subtitles or speakers are being made (a model download goes on by itself). */
@@ -750,39 +812,95 @@ class EditorController(
         translateOnCreate = v
     }
 
-    /** Transcribes the video with [m] (downloaded) and fills the subtitles. */
-    fun generateSubtitles(m: SpeechModel, lang: String? = null) {
-        val path = models?.file(m)?.takeIf { models.isReady(m) }?.absolutePath ?: return
+    /** Transcribes the video with [m] (downloaded) at [tier] and fills the subtitles. */
+    fun generateSubtitles(m: SpeechModel, lang: String? = null, tier: SpeechTier = SpeechTier.STANDARD) {
+        val v = SpeechVariant.of(m, tier) ?: SpeechVariant.of(m, SpeechTier.STANDARD) ?: return
+        val path = models?.file(v)?.takeIf { models.isReady(v) }?.absolutePath ?: return
         generateSubtitles(path, if (m == SpeechModel.HEBREW) m.language else SubLanguages.speechCode(lang))
     }
 
-    fun generateSubtitles(modelPath: String, lang: String) {
+    /** Seconds of work per second of sound to expect with the model file at [path]: learned for it, else the Standard speed times its size factor. */
+    private fun speedFor(path: String): Float {
+        val mm = models ?: return 0.6f
+        return SpeechVariant.ofFile(java.io.File(path).name)?.let { mm.expectedSpeed(it) } ?: mm.speed(path)
+    }
+
+    fun generateSubtitles(modelPath: String, lang: String, resume: Boolean = false, background: Boolean = true) {
         val ctx = appContext ?: return
         if (playing) pauser()
+        // The limits hold for every start (the sheet, a resume, a template); the storage is checked by the sheet and by the decode itself. The warning is only the sheet's: it asks before it starts.
+        (LongVideoPolicy.check(session.info.durationMs / 1000, speedFor(modelPath)) as? LongVideoPolicy.Verdict.Block)?.let { notice = blockNotice(it); return }
         subsJob?.cancel()
+        resumeInfo = null
         subsProgress = SubtitleEngine.Stage.AUDIO to 0f
-        // A downloaded speech model is held while it runs (not deleted or switched under it).
-        val modelStore = com.elad.faceblur.models.ModelStore.get(ctx)
-        val pack = modelStore.registry.packOf(java.io.File(modelPath).name)?.id
-            ?.takeIf { java.io.File(modelPath).parentFile?.canonicalPath == modelStore.dir.canonicalPath }
+        // The run is the app's (SubtitleJobs, kept alive by a foreground service): closing or leaving the editor does not stop it.
+        val job = SubtitleJobs.start(
+            ctx,
+            SubtitleJobs.Request(
+                session.info.uri, modelPath, lang,
+                speed = speedFor(modelPath),
+                resume = resume,
+                onSpeed = { v -> models?.learnSpeed(modelPath, v) },
+                projectId = projectIdOf(),
+                background = background,
+            ),
+        )
+        if (job == null) {
+            subsProgress = null
+            notice = t("כתוביות של סרטון אחר עדיין נוצרות. אפשר לעצור אותן ולהתחיל כאן.")
+            return
+        }
+        watch(job)
+    }
+
+    /** The run this editor watches, if any. */
+    private var watched: SubtitleJobs.Job? = null
+
+    /** Goes on watching a subtitle run of this video that was started before this editor opened (or while it was closed), and looks for a journal to continue. Call once, when the editor opens. */
+    fun attachSubtitleJob() {
+        val job = SubtitleJobs.forVideo(session.info.uri)
+        // The run's sound is this video's (also when it ended while the editor was closed): the project saves its name, so deleting the project deletes it.
+        job?.key?.let { lastSoundKey = it }
+        if (job != null && job.status != SubtitleJobs.Status.STOPPED && job.status != SubtitleJobs.Status.FAILED) {
+            subsProgress = job.stage to job.progress
+            watch(job)
+        } else {
+            job?.let { SubtitleJobs.consume(it) }
+            refreshResume()
+        }
+    }
+
+    /** The project of this video, for the notification of a finished run to open (set by the screen that holds the project). */
+    var projectIdOf: () -> String? = { null }
+
+    /** Watches [job]: shows its progress; when it ends, sets the subtitles (or says why not). Its own coroutine, so it can be cancelled without stopping the run. */
+    private fun watch(job: SubtitleJobs.Job) {
+        val ctx = appContext ?: return
+        subsJob?.cancel()
+        watched = job
         subsJob = scope.launch {
-            var held = false
             try {
-                if (pack != null) {
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { modelStore.acquire(pack) }
-                    held = true
+                while (job.running) {
+                    job.key?.let { lastSoundKey = it }
+                    subsProgress = job.stage to job.progress
+                    subsChunks = if (job.chunks > 1) job.chunk to job.chunks else null
+                    kotlinx.coroutines.delay(200)
                 }
-                val r = SubtitleEngine.run(
-                    ctx, session.info.uri, modelPath, lang, translate = false,
-                    speed = models?.speed(modelPath) ?: 0.6f,
-                    onSpeed = { v -> models?.learnSpeed(modelPath, v) },
-                ) { st, p ->
-                    main.post { if (subsProgress != null) subsProgress = st to p }
+                job.key?.let { lastSoundKey = it }
+                job.error?.let { throw it }
+                if (job.status == SubtitleJobs.Status.STOPPED) {
+                    refreshResume()
+                    notice = t("העיבוד נעצר. אפשר להמשיך מאיפה שעצר.")
+                    return@launch
                 }
+                val r = job.result ?: return@launch
                 // Keep the transcription even if translating fails or is stopped.
                 model.setSentences(r.lines.map { NewCue(it.startMs, it.endMs, it.he, it.en, it.src, it.words) })
                 split = SplitRule()
                 sync()
+                // The subtitles are set: the run is done with, and so is its journal.
+                SubtitleJobs.consume(job)
+                job.key?.let { k -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { SubtitleJobs.journal(ctx).delete(k) } }
                 if (r.lines.isEmpty()) {
                     notice = t("לא נמצא דיבור בסרטון")
                     return@launch
@@ -798,6 +916,10 @@ class EditorController(
                 notice = t("אין קול בסרטון")
             } catch (e: com.elad.faceblur.subs.AudioDecoder.TooLongException) {
                 notice = t("הסרטון ארוך מדי ליצירת כתוביות במכשיר הזה")
+            } catch (e: com.elad.faceblur.subs.NotEnoughMemoryException) {
+                notice = t("אין מספיק זיכרון ליצירת כתוביות במכשיר הזה")
+            } catch (e: com.elad.faceblur.subs.AudioDecoder.NotEnoughStorageException) {
+                notice = storageNotice(e)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: com.elad.faceblur.models.ModelMissing) {
@@ -805,9 +927,67 @@ class EditorController(
             } catch (e: Exception) {
                 notice = t("יצירת הכתוביות נכשלה: %s").format(e.message ?: e.javaClass.simpleName)
             } finally {
-                if (held && pack != null) modelStore.release(pack)
+                if (job.status != SubtitleJobs.Status.RUNNING) SubtitleJobs.consume(job)
+                if (watched === job) watched = null
                 subsProgress = null
+                subsChunks = null
                 sync()
+            }
+        }
+    }
+
+    /** Chunks done and in all of the subtitle run being watched (null: a short video, one pass). */
+    var subsChunks by mutableStateOf<Pair<Int, Int>?>(null)
+        private set
+
+    /** An interrupted run of this video that can go on (see [refreshResume]). */
+    class ResumeInfo(val percent: Int, val model: SpeechVariant, val lang: String)
+
+    var resumeInfo by mutableStateOf<ResumeInfo?>(null)
+        private set
+
+    /**
+     * Looks for the journal of an interrupted run of this video that is still good: the same video (it opens, same key), the same
+     * model file, the same plan numbers. A journal that is not good is deleted (start over). Sets [resumeInfo].
+     */
+    fun refreshResume() {
+        val ctx = appContext ?: return
+        val mm = models ?: return
+        scope.launch {
+            val info = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    val journal = SubtitleJobs.journal(ctx)
+                    journal.sweep(keep = com.elad.faceblur.subs.SoundCleanup.inUse())
+                    val key = com.elad.faceblur.subs.AudioDecoder.fileKey(ctx, session.info.uri) ?: return@runCatching null
+                    val job = journal.read(key) ?: return@runCatching null
+                    val m = SpeechVariant.ofFile(job.model)
+                    val file = m?.let { mm.file(it) }?.takeIf { m != null && mm.isReady(m) }
+                    val opens = runCatching { ctx.contentResolver.openFileDescriptor(session.info.uri, "r")?.use { true } ?: false }.getOrDefault(false)
+                    val v = journal.verdict(job, com.elad.faceblur.subs.SubtitleJournal.Now(key, opens, file?.name, file?.length() ?: 0L, com.elad.faceblur.subs.ChunkPlan.constants))
+                    if (v != com.elad.faceblur.subs.SubtitleJournal.Verdict.OK || m == null) { journal.delete(key); return@runCatching null }
+                    val done = journal.readChunks(key)
+                    if (done.isEmpty()) { journal.delete(key); return@runCatching null }
+                    ResumeInfo(journal.percent(job, done), m, job.lang)
+                }.getOrNull()
+            }
+            if (subsProgress == null) resumeInfo = info
+        }
+    }
+
+    /** "Continue": goes on from the journal, with the model and language it was made with. */
+    fun continueSubtitles() {
+        val info = resumeInfo ?: return
+        val path = models?.file(info.model)?.takeIf { models.isReady(info.model) }?.absolutePath ?: return
+        generateSubtitles(path, info.lang, resume = true)
+    }
+
+    /** "Start over": the journal is deleted. */
+    fun discardResume() {
+        val ctx = appContext ?: return
+        resumeInfo = null
+        scope.launch {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.elad.faceblur.subs.AudioDecoder.fileKey(ctx, session.info.uri)?.let { SubtitleJobs.journal(ctx).delete(it) }
             }
         }
     }
@@ -908,14 +1088,14 @@ class EditorController(
         val cuts = model.removed.map { (x, y) -> longArrayOf(x, y) }
         // Each beep as loud as the speech it replaces: needs the sound decoded (once, kept; until then the fallback level).
         val needLevels = audio.tone && b.isNotEmpty()
-        val levels = if (needLevels) pcm16k?.let { BleepLevel.levels(it, com.elad.faceblur.subs.AudioDecoder.RATE, b, audio.gain) } else null
-        if (needLevels && levels == null && pcm16k == null && !levelsBusy && levelTries < 2 && ctx != null) {
+        val levels = if (needLevels) liveSound()?.let { BleepLevel.levels(it, b, audio.gain) } else null
+        if (needLevels && levels == null && liveSound() == null && !levelsBusy && levelTries < 2 && ctx != null) {
             // One decode at a time; a failure (a busy decoder) or a video with no sound counts as a try, and there are two.
             levelsBusy = true
             scope.launch {
                 val ok = try {
                     withContext(Dispatchers.IO) {
-                        runCatching { mono16k(ctx) }.onFailure { android.util.Log.w("ONIT", "bleep levels: decode failed", it) }.getOrNull() != null
+                        runCatching { ensureSound(ctx, { isActive }) }.onFailure { android.util.Log.w("ONIT", "bleep levels: decode failed", it) }.getOrNull() != null
                     }
                 } finally {
                     levelsBusy = false
@@ -957,13 +1137,14 @@ class EditorController(
         loudnessBusy = true
         scope.launch {
             try {
-                val (pcm, ch) = try {
-                    withContext(Dispatchers.IO) { mono16k(ctx) to channelCount(ctx) }
-                } catch (e: com.elad.faceblur.subs.AudioDecoder.TooLongException) {
-                    notice = t("הסרטון ארוך מדי לעיבוד הקול במכשיר הזה")
+                val (sound, ch) = try {
+                    withContext(Dispatchers.IO) { ensureSound(ctx, { isActive }) to channelCount(ctx) }
+                } catch (e: com.elad.faceblur.subs.AudioDecoder.NotEnoughStorageException) {
+                    notice = storageNotice(e)
                     return@launch
                 }
-                val lufs = pcm?.let { com.elad.faceblur.audio.Loudness.measure(it, com.elad.faceblur.subs.AudioDecoder.RATE, ch) }
+                // Read from the file in blocks and measured as a stream: no copy of the sound is held.
+                val lufs = sound?.let { withContext(Dispatchers.Default) { com.elad.faceblur.audio.Loudness.measure(it, ch) } }
                 if (lufs == null) {
                     notice = t("לא נמצא דיבור למדידה")
                 } else {
@@ -977,20 +1158,45 @@ class EditorController(
         }
     }
 
-    /** The video's sound, mono at 16 kHz, decoded once and kept (silences, loudness). */
-    @Volatile private var pcm16k: FloatArray? = null
+    /** The video's sound as a file (mono, 16 kHz): made once, by the subtitles or by the first tool that needs it, and shared (silences, loudness, bleep levels, speakers, the export). */
+    @Volatile private var soundFile: PcmFile? = null
     /** A decode for the beeps' levels is running (only one at a time). */
     private var levelsBusy = false
     /** How often that decode failed (a failed one gets one more try). */
     private var levelTries = 0
     /** The video's sound if it is already decoded here (an export reuses it). */
-    val decodedSound: FloatArray? get() = pcm16k
-    private fun mono16k(ctx: Context): FloatArray? {
-        pcm16k?.let { return it }
-        val x = com.elad.faceblur.subs.AudioDecoder.decode(ctx, session.info.uri, { true }) {}
-        pcm16k = x
+    val decodedSound: PcmFile? get() = liveSound()
+
+    /** The name of this video's decoded sound file in the cache (also its journal's name), once it is known: saved in the project so deleting the project deletes the sound. */
+    val soundKey: String? get() = soundFile?.file?.nameWithoutExtension ?: lastSoundKey
+    @Volatile private var lastSoundKey: String? = null
+
+    /** The editor was closed: its background decodes stop instead of writing a sound file nobody will delete. */
+    @Volatile var closed = false
+        private set
+
+    fun markClosed() {
+        closed = true
+        lastSoundKey?.let { com.elad.faceblur.subs.SoundCleanup.release(it) }
+    }
+
+    /** The held sound file if it is still on disk (the system may clear the cache meanwhile: then it is decoded again when needed). */
+    private fun liveSound(): PcmFile? = soundFile?.takeIf { it.alive() }.also { if (it == null) soundFile = null }
+
+    /** The sound file of the video: the one held, else the one in the cache, else decoded now (blocking; call it off the main thread). Null for a video with no sound. */
+    private fun ensureSound(ctx: Context, isActive: () -> Boolean = { !closed }, onProgress: (Float) -> Unit = {}): PcmFile? {
+        liveSound()?.let { return it }
+        val x = com.elad.faceblur.subs.AudioDecoder.decodeToFile(ctx, session.info.uri, { isActive() && !closed }, onProgress)
+        if (closed) { x?.let { com.elad.faceblur.subs.PcmFile.remove(it.file.parentFile!!, it.file.nameWithoutExtension) }; throw kotlinx.coroutines.CancellationException("editor closed") }
+        soundFile = x
+        lastSoundKey = x?.file?.nameWithoutExtension
+        lastSoundKey?.let { com.elad.faceblur.subs.SoundCleanup.hold(it) }
         return x
     }
+
+    /** The message for a sound that needs more free storage than the phone has. */
+    private fun storageNotice(e: com.elad.faceblur.subs.AudioDecoder.NotEnoughStorageException) =
+        t("אין מספיק מקום פנוי באחסון לעיבוד הקול של הסרטון: צריך %d MB, פנוי %d MB").format(e.needBytes * 3 / 2 shr 20, e.freeBytes shr 20)
 
     private fun channelCount(ctx: Context): Int = runCatching {
         val ex = android.media.MediaExtractor()
@@ -1113,13 +1319,13 @@ class EditorController(
         cutBusy = true
         scope.launch {
             try {
-                val pcm = try {
-                    withContext(Dispatchers.IO) { mono16k(ctx) }
-                } catch (e: com.elad.faceblur.subs.AudioDecoder.TooLongException) {
-                    notice = t("הסרטון ארוך מדי לעיבוד הקול במכשיר הזה")
+                val sound = try {
+                    withContext(Dispatchers.IO) { ensureSound(ctx, { isActive }) }
+                } catch (e: com.elad.faceblur.subs.AudioDecoder.NotEnoughStorageException) {
+                    notice = storageNotice(e)
                     return@launch
                 }
-                if (pcm == null) {
+                if (sound == null) {
                     notice = t("אין סאונד בסרטון")
                     return@launch
                 }
@@ -1128,7 +1334,7 @@ class EditorController(
                 }
                 // The decoded sound starts at media time 0, like the subtitles' times.
                 val ranges = withContext(Dispatchers.Default) {
-                    SilenceFinder.find(pcm, com.elad.faceblur.subs.AudioDecoder.RATE, minPauseMs, words)
+                    SilenceFinder.find(sound.envelope(), minPauseMs, words)
                 }
                 val n = model.addCuts(ranges)
                 sync()
@@ -1753,7 +1959,26 @@ class EditorController(
         sync()
     }
 
+    /** Stops the subtitle run (what it finished is kept in its journal, to continue), the speakers and the cutting out of people. */
     fun cancelSubtitles() {
+        // The run of this video, watched here or not (a batch skip or cancel must not leave one behind).
+        val w = watched ?: appContext?.let { SubtitleJobs.forVideo(session.info.uri) }
+        if (w != null && w.running) SubtitleJobs.stop(w) else subsJob?.cancel()
+        speakersJob?.cancel()
+        segmentJob?.cancel()
+    }
+
+    /** [cancelSubtitles], then waits (a little) for the run to be over, so a next one does not start while it is still unwinding. */
+    suspend fun cancelSubtitlesAndWait() {
+        val w = watched ?: appContext?.let { SubtitleJobs.forVideo(session.info.uri) }
+        cancelSubtitles()
+        if (w != null) kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { kotlinx.coroutines.withTimeoutOrNull(30_000) { w.coroutine?.join() } }
+    }
+
+    /** Leaves a subtitle run alone: this editor stops watching it (it goes on, kept alive by its service) and its other work stops. */
+    fun detachSubtitles() {
+        // A run made for a template or a batch (not in the background) is this editor's own: nobody else would stop it.
+        watched?.takeIf { it.running && !it.request.background }?.let { SubtitleJobs.stop(it) }
         subsJob?.cancel()
         speakersJob?.cancel()
         segmentJob?.cancel()
@@ -1887,7 +2112,11 @@ class EditorController(
                 } ?: throw com.elad.faceblur.models.ModelMissing(com.elad.faceblur.models.PackId.SPEAKERS)
                 val groups = model.cues.sortedBy { it.startMs }.groupBy { it.group }.values.toList()
                 val spans = groups.map { cs -> SpeakerDetector.Span(cs.minOf { it.startMs }, cs.maxOf { it.endMs }) }
-                val labels = SpeakerDetector.detect(ctx, session.info.uri, speakerModel.path, spans, count) { p ->
+                // The sound the subtitles already decoded (a file): nothing is decoded a second time.
+                val sound = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    ensureSound(ctx, { isActive }) { p -> main.post { if (speakersProgress != null) speakersProgress = p * 0.25f } }
+                } ?: throw SubtitleEngine.NoAudioException()
+                val labels = SpeakerDetector.detect(sound, speakerModel.path, spans, count) { p ->
                     main.post { if (speakersProgress != null) speakersProgress = p }
                 }
                 val map = HashMap<Int, Int>()
@@ -1900,8 +2129,8 @@ class EditorController(
                 throw e
             } catch (e: SubtitleEngine.NoAudioException) {
                 notice = t("אין קול בסרטון")
-            } catch (e: com.elad.faceblur.subs.AudioDecoder.TooLongException) {
-                notice = t("הסרטון ארוך מדי לזיהוי דוברים במכשיר הזה")
+            } catch (e: com.elad.faceblur.subs.AudioDecoder.NotEnoughStorageException) {
+                notice = storageNotice(e)
             } catch (e: com.elad.faceblur.models.ModelMissing) {
                 notice = t("כדי למצוא דוברים צריך את מודל הקולות")
             } catch (e: Exception) {

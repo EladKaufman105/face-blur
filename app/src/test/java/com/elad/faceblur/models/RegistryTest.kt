@@ -35,7 +35,9 @@ class RegistryTest {
             // MediaPipe's own versioned model files (a /float16/1/ path: a new version is a new path). The path alone isn't the pin:
             // the file's SHA-256 (and size) in the registry is, and every download and every use is checked against it.
             val mediapipe = Regex("^https://storage\\.googleapis\\.com/mediapipe-models/[a-z_]+/[a-z_]+/float(16|32)/[0-9]+/[A-Za-z0-9_.]+")
-            assertTrue("not pinned: ${f.url}", raw.matches(f.url) || release.matches(f.url) || mediapipe.matches(f.url))
+            // whisper.cpp's stock files on Hugging Face, at a commit (40 hex): the revision is the pin, the SHA-256 in the registry the check.
+            val hf = Regex("^https://huggingface\\.co/ggerganov/whisper\\.cpp/resolve/[0-9a-f]{40}/ggml-[A-Za-z0-9_.-]+\\.bin")
+            assertTrue("not pinned: ${f.url}", raw.matches(f.url) || release.matches(f.url) || mediapipe.matches(f.url) || hf.matches(f.url))
         }
     }
 
@@ -74,22 +76,39 @@ class RegistryTest {
         assertEquals("ggml-large-v3-turbo-q5_0.bin", r[PackId.SPEECH_ANY].files.single().name)
     }
 
-    /**
-     * Only the multilingual speech model is unpinned for now (until its mirror is published; see
-     * models.yml): from Hugging Face, checked by size as before the registry. Every other pack is
-     * SHA-256-pinned.
-     */
+    /** Every shipped file is pinned: the stock speech models to a commit of their source repository, the derived one to an immutable release. */
     @Test
-    fun onlyMultilingualSpeechIsUnpinned() {
+    fun noShippedPackIsUnpinned() {
         val r = shipped()
-        assertEquals(setOf(PackId.SPEECH_ANY), r.packs.filter { it.unpinned }.map { it.id }.toSet())
-        val f = r[PackId.SPEECH_ANY].files.single()
-        assertEquals("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin", f.url)
-        assertFalse(f.pinned)
-        assertEquals(10_000_000L, f.minSize)
-        assertEquals(574_000_000L, r[PackId.SPEECH_ANY].bytes)
-        assertNull(r[PackId.SPEECH_ANY].pending)
-        for (id in listOf(PackId.FACES, PackId.PEOPLE, PackId.SPEAKERS, PackId.SPEECH_HE)) assertTrue(r[id].files.all { it.pinned })
+        assertTrue(r.packs.none { it.unpinned })
+        val any = r[PackId.SPEECH_ANY].files.single()
+        assertEquals("https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin", any.url)
+        assertEquals(574_041_195L, any.size)
+        assertEquals("394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2", any.sha256)
+        assertTrue(r.packs.flatMap { it.files }.all { it.pinned })
+    }
+
+    /** The tiers: sizes and hashes come from the models workflow's logs (verify mode, and the q8_0 build), never made up. */
+    @Test
+    fun speechTiersAreRegistryRows() {
+        val r = shipped()
+        val he8 = r[PackId.SPEECH_HE_Q8].files.single()
+        assertEquals("ggml-ivrit-large-v3-turbo-q8_0.bin", he8.name)
+        assertEquals(874_188_075L, he8.size)
+        assertEquals("https://github.com/EladKaufman105/face-blur/releases/download/models-2/ggml-ivrit-large-v3-turbo-q8_0.bin", he8.url)
+        val any8 = r[PackId.SPEECH_ANY_Q8].files.single()
+        assertEquals(874_188_075L, any8.size)
+        assertTrue(any8.url.contains("/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/"))
+        val small = r[PackId.SPEECH_ANY_SMALL].files.single()
+        assertEquals("ggml-small-q5_1.bin", small.name)
+        assertEquals(190_085_487L, small.size)
+        // The enum's file names are the registry's.
+        for (v in com.elad.faceblur.subs.SpeechVariant.entries) {
+            assertEquals(v.fileName, r[v.pack].files.single().name)
+            assertEquals(v.approxBytes, r[v.pack].bytes)
+        }
+        // No Hebrew Fast tier: nothing passed the test.
+        assertNull(com.elad.faceblur.subs.SpeechVariant.of(com.elad.faceblur.subs.SpeechModel.HEBREW, com.elad.faceblur.subs.SpeechTier.FAST))
     }
 
     /** Grouping the faces of one person: SFace (OpenCV Zoo, Apache-2.0), one optional file, pinned by commit and SHA-256. */
@@ -256,7 +275,7 @@ class RegistryTest {
             else assertTrue("${e.id}: no text and no reason", e.info.unverified.isNotBlank())
         }
         // Models: the registry's, grouped, then the screen adds ML Kit's.
-        assertEquals(setOf("faces-0", "faces-1", "people-0", "people-1", "speakers-0", "identity-0", "selfie-0", "speech-he-0", "speech-any-0"), LicenceCatalog.models(shipped()).map { it.id }.toSet())
+        assertEquals(setOf("faces-0", "faces-1", "people-0", "people-1", "speakers-0", "identity-0", "selfie-0", "speech-he-0", "speech-any-0", "speech-he-q8-0", "speech-any-q8-0", "speech-any-small-0"), LicenceCatalog.models(shipped()).map { it.id }.toSet())
         assertTrue(list.any { it.id == "mlkit" && it.kind == "model" })
     }
 }
