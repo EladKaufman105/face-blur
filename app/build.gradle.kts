@@ -119,8 +119,6 @@ android {
             // The minimal OpenCV replaces the package's full library and the shared C++ runtime
             // only that one needed (the minimal one has it built in).
             if (minimalOpenCv) excludes += listOf("**/libopencv_java4.so", "**/libc++_shared.so")
-            // ggml builds a CPU library for SME too; no kernel uses SME without KleidiAI, so it stays out of the APK (app/src/main/cpp/CMakeLists.txt).
-            excludes += "**/libggml-cpu-android_armv9.2_*.so"
         }
         // The dex compressed too (about 7 -> 3 MB).
         dex { useLegacyPackaging = true }

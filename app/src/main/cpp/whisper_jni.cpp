@@ -9,12 +9,6 @@
 #include <string>
 #include <vector>
 #include "whisper.h"
-#ifdef ONIT_CPU_VARIANTS
-#include <dlfcn.h>
-#include <sys/auxv.h>
-#include <mutex>
-#include "ggml-backend.h"
-#endif
 
 #define LOG(...) __android_log_print(ANDROID_LOG_INFO, "FaceBlurWhisper", __VA_ARGS__)
 
@@ -81,104 +75,9 @@ whisper_alignment_heads_preset dtw_preset(const char * path) {
 
 }  // namespace
 
-#ifdef ONIT_CPU_VARIANTS
-// ---- CPU kernels chosen at run time (arm64) -------------------------------------------------------------------------------
-// ggml's CPU backend is built several times (see CMakeLists.txt), one library each, next to this one. The best one this phone can
-// run is loaded before the first model. Every step that fails (a file missing, a library that does not load, a phone without the
-// features) goes on to the next, down to the baseline (armv8.0_1, any arm64 phone); the phone's own hardware capabilities are read
-// first (getauxval), so a library built for features the phone lacks is never even opened.
-namespace {
-
-// The hardware capability bits (linux/hwcap.h, asm/hwcap.h): the NDK headers may not define them all.
-constexpr unsigned long kHwFphp = 1ul << 9, kHwAsimdhp = 1ul << 10, kHwAsimddp = 1ul << 20;
-constexpr unsigned long kHw2Sve2 = 1ul << 1, kHw2I8mm = 1ul << 13;
-
-struct Variant {
-    const char * name;  // libggml-cpu-<name>.so
-    bool dot, fp16, i8mm, sve2;
-    bool by_default;    // the default choice may be this one; the others only when the speed test asks for it
-};
-
-// Best first. armv9.0_1 (SVE2) is not a default until a phone's speed test shows it faster than armv8.6_1.
-const Variant kVariants[] = {
-    {"android_armv9.0_1", true, true, true, true, false},
-    {"android_armv8.6_1", true, true, true, false, true},
-    {"android_armv8.2_2", true, true, false, false, true},
-    {"android_armv8.0_1", false, false, false, false, true},
-};
-
-std::mutex g_mu;
-bool g_ready = false;
-std::string g_dir;
-std::string g_current;  // the loaded variant's name, "" when none
-
-std::string dir_of_self() {
-    Dl_info info;
-    if (dladdr(reinterpret_cast<void *>(&dir_of_self), &info) && info.dli_fname) {
-        std::string f = info.dli_fname;
-        auto k = f.rfind('/');
-        if (k != std::string::npos) return f.substr(0, k);
-    }
-    return "";
-}
-
-bool phone_can_run(const Variant & v) {
-    const unsigned long h1 = getauxval(AT_HWCAP), h2 = getauxval(AT_HWCAP2);
-    if (v.dot && !(h1 & kHwAsimddp)) return false;
-    if (v.fp16 && !((h1 & kHwFphp) && (h1 & kHwAsimdhp))) return false;
-    if (v.i8mm && !(h2 & kHw2I8mm)) return false;
-    if (v.sve2 && !(h2 & kHw2Sve2)) return false;
-    return true;
-}
-
-std::string path_of(const Variant & v) { return g_dir + "/libggml-cpu-" + v.name + ".so"; }
-
-// Whether the library is there, loads and says (ggml's own check of the phone's features, a second look after ours) that it can run.
-bool library_ok(const Variant & v) {
-    if (!phone_can_run(v)) return false;
-    void * h = dlopen(path_of(v).c_str(), RTLD_LAZY | RTLD_LOCAL);
-    if (!h) { LOG("cpu variant %s: not loadable: %s", v.name, dlerror()); return false; }
-    auto score = reinterpret_cast<int (*)()>(dlsym(h, "ggml_backend_score"));
-    const int s = score ? score() : 0;
-    dlclose(h);
-    return s > 0;
-}
-
-bool load_variant(const Variant & v) {
-    if (!library_ok(v)) return false;
-    if (ggml_backend_reg_t old = ggml_backend_reg_by_name("CPU")) ggml_backend_unload(old);
-    g_current.clear();
-    if (!ggml_backend_load(path_of(v).c_str())) { LOG("cpu variant %s: ggml could not load it", v.name); return false; }
-    g_current = v.name;
-    LOG("cpu variant: %s", v.name);
-    return true;
-}
-
-bool load_default() {
-    for (const Variant & v : kVariants) {
-        if (v.by_default && load_variant(v)) return true;
-    }
-    LOG("no ggml CPU variant could be loaded");
-    return false;
-}
-
-void ensure_backends() {
-    std::lock_guard<std::mutex> lock(g_mu);
-    if (g_ready) return;
-    g_ready = true;
-    g_dir = dir_of_self();
-    load_default();
-}
-
-}  // namespace
-#endif  // ONIT_CPU_VARIANTS
-
 // mode: 0 = what the app always did (DTW when the model has a preset, flash attention otherwise); 1 = flash attention on, no DTW;
 // 2 = DTW on when the model has a preset, flash attention off. Only the speed test asks for 1 and 2 (the same choices, forced).
 static jlong init_with(JNIEnv * env, jstring path, int mode) {
-#ifdef ONIT_CPU_VARIANTS
-    ensure_backends();
-#endif
     const char * p = env->GetStringUTFChars(path, nullptr);
     whisper_context_params cp = whisper_context_default_params();
     cp.use_gpu = false;
@@ -241,60 +140,7 @@ Java_com_elad_faceblur_subs_WhisperNative_timings(JNIEnv * env, jobject, jlong h
 /** The CPU features whisper.cpp / ggml were built for and found (its system-info line). */
 JNIEXPORT jstring JNICALL
 Java_com_elad_faceblur_subs_WhisperNative_systemInfo(JNIEnv * env, jobject) {
-#ifdef ONIT_CPU_VARIANTS
-    ensure_backends();
-#endif
     return env->NewStringUTF(whisper_print_system_info());
-}
-
-/** The CPU kernels in use: the variant's name ("android_armv8.6_1"), "none" when no variant could be loaded, "built in" on x86_64 (one static build). */
-JNIEXPORT jstring JNICALL
-Java_com_elad_faceblur_subs_WhisperNative_cpuVariant(JNIEnv * env, jobject) {
-#ifdef ONIT_CPU_VARIANTS
-    ensure_backends();
-    std::lock_guard<std::mutex> lock(g_mu);
-    return env->NewStringUTF(g_current.empty() ? "none" : g_current.c_str());
-#else
-    return env->NewStringUTF("built in");
-#endif
-}
-
-/** The variants this phone can run (library present and loadable, the phone's features enough), best first. Empty on x86_64. For the speed test. */
-JNIEXPORT jobjectArray JNICALL
-Java_com_elad_faceblur_subs_WhisperNative_cpuVariants(JNIEnv * env, jobject) {
-    std::vector<std::string> names;
-#ifdef ONIT_CPU_VARIANTS
-    ensure_backends();
-    std::lock_guard<std::mutex> lock(g_mu);
-    for (const Variant & v : kVariants) {
-        if (library_ok(v)) names.emplace_back(v.name);
-    }
-#endif
-    jclass str = env->FindClass("java/lang/String");
-    jobjectArray out = env->NewObjectArray(static_cast<jsize>(names.size()), str, nullptr);
-    for (size_t i = 0; i < names.size(); i++) env->SetObjectArrayElement(out, static_cast<jsize>(i), env->NewStringUTF(names[i].c_str()));
-    return out;
-}
-
-/** Loads the named variant for the next models (not while one is loaded: the speed test frees each first). False: it could not, the one in use stays or the default is back. */
-JNIEXPORT jboolean JNICALL
-Java_com_elad_faceblur_subs_WhisperNative_selectCpuVariant(JNIEnv * env, jobject, jstring name) {
-#ifdef ONIT_CPU_VARIANTS
-    ensure_backends();
-    const char * n = env->GetStringUTFChars(name, nullptr);
-    const std::string want = n ? n : "";
-    if (n) env->ReleaseStringUTFChars(name, n);
-    std::lock_guard<std::mutex> lock(g_mu);
-    if (want == g_current) return JNI_TRUE;
-    for (const Variant & v : kVariants) {
-        if (want == v.name) {
-            if (load_variant(v)) return JNI_TRUE;
-            if (g_current.empty()) load_default();
-            return JNI_FALSE;
-        }
-    }
-#endif
-    return JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL
