@@ -129,3 +129,16 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - N7: a batch run waits under the 1 hour `IDLE_TIMEOUT_MS`, which is too short for a 90 minute video.
 - N8: the `AudioDecoder.locks` map is never pruned.
 - N9: the language a resumed run detected can differ from the first run's.
+
+## Long video: found in review round 4, not fixed in the PR
+
+- N1: a stale "Stop" action of the notification stops the current run, which may be a different one. Put the job id in the intent.
+- N3: an unclaimed finished single-pass result is dropped when another run starts.
+- N4 (extends round 3's N2): `whisper_jni.cpp` resets the cancel flag at the start of `transcribeOpts`, so a cancel that came just before is lost.
+- N5: batch editors never call `markClosed`, so their sound keys stay held (`SoundCleanup.hold`) until the process ends.
+- N6: the export and a run's sound are not held during the sweeps.
+- N8: `ModelRegistry` should accept unpinned files only for the two legacy packs.
+- N9: an old stock-model install is never hashed again against the new pin.
+- N10: the 16-bit quantization (see N5 of round 3).
+- N11: `SpeedTestSheet` writes Compose state from `Dispatchers.Default`.
+- The chunk join can still lose a repeated word in a rare case: with a repeated vocabulary and words missing in one chunk or misheard, a word at the very edge of a window can be paired with another spoken copy of itself (about 1 word in 1000 in the random test with 10% missing and 30% misheard words; none without that noise).
