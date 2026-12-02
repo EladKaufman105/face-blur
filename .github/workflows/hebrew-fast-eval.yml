@@ -22,8 +22,6 @@ jobs:
     timeout-minutes: 300
     env:
       WHISPER_TAG: v1.9.5
-      # Read by datasets and huggingface_hub for the gated ivrit-ai evaluation sets. Never printed (GitHub masks it in the log).
-      HF_TOKEN: ${{ secrets.HF_TOKEN }}
     steps:
       - uses: actions/checkout@v5
 
@@ -85,9 +83,13 @@ jobs:
 
       - name: Evaluate
         shell: bash
+        env:
+          # Read by datasets for the gated ivrit-ai evaluation sets; only this step has it. Never printed (GitHub masks it in the log).
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          CLIPS: ${{ inputs.clips }}
         run: |
           args=(standard=models/standard.bin)
           [ -f models/Ozen-v1.bin ] && args+=(ozen=models/Ozen-v1.bin)
           [ -f models/whisper-medium-he.bin ] && args+=(medium-he=models/whisper-medium-he.bin)
           mkdir -p eval
-          python3 scripts/long-video/hebrew_fast_eval.py eval "${{ inputs.clips || 60 }}" wcpp/build/bin/whisper-cli "${args[@]}"
+          python3 scripts/long-video/hebrew_fast_eval.py eval "${CLIPS:-60}" wcpp/build/bin/whisper-cli "${args[@]}"
