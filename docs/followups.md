@@ -142,3 +142,13 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - N10: the 16-bit quantization (see N5 of round 3).
 - N11: `SpeedTestSheet` writes Compose state from `Dispatchers.Default`.
 - The chunk join can still lose a repeated word in a rare case: with a repeated vocabulary and words missing in one chunk or misheard, a word at the very edge of a window can be paired with another spoken copy of itself (about 1 word in 1000 in the random test with 10% missing and 30% misheard words; none without that noise).
+
+## Editor sheet glide (PR #86): found in review, not fixed in the PR
+
+- N2: the keyboard opening eases the timeline down over 280 ms and squeezes the alert strip briefly. Fix: use `kb.timeline` at once when `kb != null`.
+- N4: the stage jumps once when `layout.half` toggles at rest. Fix: `snapTo` the new layout's position for the current height first.
+- N5: the test's tool switch does not go through `openGroup` or `deselect`.
+- N6: `bodyFinal` precedence and comments (`EditorSheet.kt`, near line 369).
+- N7: the ContextBar expand/shrink clips its shadow, and `tlH` recomposes the timeline every frame.
+- N3: `clearFocus` when the sheet closes is window-wide: it also drops focus from a field outside the sheet.
+- N4: the reduced-motion sheet test allows the old size for the first 3 frames.
