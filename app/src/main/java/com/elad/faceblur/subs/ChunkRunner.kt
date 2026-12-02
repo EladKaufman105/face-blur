@@ -89,7 +89,7 @@ object ChunkRunner {
             if (!locked) {
                 // The first chunk with enough speech decides the language; before that, each one detects again.
                 if (result.language.isNotEmpty()) detected = result.language
-                if (mine.size >= MIN_WORDS_TO_LOCK && detected.isNotEmpty()) {
+                if (WordMerge.ownCount(mine, c.ownStartMs, c.ownEndMs) >= MIN_WORDS_TO_LOCK && detected.isNotEmpty()) {
                     locked = true
                     language = detected
                     onLanguage(detected)
@@ -101,7 +101,7 @@ object ChunkRunner {
             onChunkDone(c, mine)
             report(doneMs.toFloat() / max(1L, totalMs))
         }
-        val merged = WordMerge.merge(done.mapNotNull { words[it.ownStartMs] })
+        val merged = WordMerge.merge(done.mapNotNull { c -> words[c.ownStartMs]?.let { WordMerge.Part(c.ownStartMs, c.ownEndMs, it) } })
         return Result(merged, detected.ifEmpty { if (lang == "auto") "" else lang }, done)
     }
 

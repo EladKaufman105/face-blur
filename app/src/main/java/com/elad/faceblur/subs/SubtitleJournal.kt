@@ -176,7 +176,7 @@ class SubtitleJournal(val root: File) {
 
     companion object {
         const val JOB = "job.json"
-        const val VERSION = 1
+        const val VERSION = 2
         const val MAX_AGE_MS = 7L * 24 * 3600 * 1000
         const val MAX_BYTES = 50L * 1024 * 1024
 

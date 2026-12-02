@@ -130,10 +130,10 @@ class ChunkRunnerTest {
         ChunkRunner.run(sound, plan, "he", transcribe = fake::run, onChunkDone = { c, w -> saved += c to w })
         assertEquals(plan.size, saved.size)
         // Each chunk's saved words are its own stretch and the lead before it (the cut is reconciled when they are joined).
-        for ((c, w) in saved) assertTrue(w.all { it.startMs >= c.ownStartMs - WordMerge.LEAD_MS && it.startMs < c.ownEndMs })
+        for ((c, w) in saved) assertTrue(w.all { it.startMs >= c.ownStartMs - WordMerge.LEAD_MS && it.startMs < (if (c.ownEndMs == Long.MAX_VALUE) Long.MAX_VALUE else c.ownEndMs + WordMerge.TRAIL_MS) })
         assertTrue(saved.sumOf { it.second.size } >= truth.words.size)
         // Joined, every word is there once.
-        assertEquals(truth.words.size, WordMerge.merge(saved.map { it.second }).size)
+        assertEquals(truth.words.size, WordMerge.merge(saved.map { (c, w) -> WordMerge.Part(c.ownStartMs, c.ownEndMs, w) }).size)
     }
 
     @Test

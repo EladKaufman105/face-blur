@@ -12,55 +12,99 @@ class RawWord(val startMs: Long, val endMs: Long, val text: String, val dtw: Dtw
 }
 
 /**
- * Joining the chunks' words (docs/specs/long-video.md, section 2). Each chunk gives the words it owns plus [LEAD_MS] of words
- * before its own start, in ms of the whole sound. The two chunks at a cut can time the same word differently (whisper's times
- * drift by hundreds of ms and cuts sit in pauses), so ownership by start alone could lose a word or double it: the lists are
- * reconciled at each cut instead (see [merge]). Inside one chunk nothing is ever dropped, so a quick "לא לא" stays. The sentences are
- * made from the joined list afterwards ([SubtitleEngine.sentences]), so one can span a cut by itself.
+ * Joining the chunks' words (docs/specs/long-video.md, section 2). The two chunks at a cut hear the same words with different
+ * times (whisper's times drift by hundreds of ms and a cut sits in a pause), so ownership by start time alone could lose a word or
+ * double it. Instead each chunk keeps ALL the words of its window from [LEAD_MS] before its own start to [TRAIL_MS] after its own
+ * end (also in the journal), and the two lists are joined by aligning the words of the overlap by their text ([merge]). Inside one
+ * chunk nothing is ever dropped, so a quick "לא לא" stays. Where nothing aligns both copies are kept: a doubled word is acceptable,
+ * a lost one never is. The sentences are made from the joined list afterwards ([SubtitleEngine.sentences]).
  */
 object WordMerge {
-    /** A word equal to one of the last words before the cut and starting within this of it is a double made at the cut. */
-    const val DOUBLE_MS = 500L
+    /** The words kept before a chunk's own start and after its own end (the window reads 4 s of context each side). */
+    const val LEAD_MS = 4000L
+    const val TRAIL_MS = 4000L
 
-    /** The next chunk's words count from this much before the end of the last word already kept. */
-    const val CUT_BACK_MS = 150L
+    /** Two words of the overlap may match only if their starts are within this (a far pair of equal short words is not the same word). */
+    const val MATCH_MS = 2500L
 
-    /** Words this far before a chunk's own start are kept too, for the cut to be reconciled (the window reads 4 s of context). */
-    const val LEAD_MS = 2000L
+    /** One chunk's kept words: its own stretch [ownStartMs, ownEndMs) is the part the next chunks do not cover; the rest is overlap. */
+    class Part(val ownStartMs: Long, val ownEndMs: Long, val words: List<RawWord>)
 
-    /** How many of the last kept words a new chunk's first words are compared with. */
-    private const val TAIL = 8
+    /** The words of [window] (relative to it, shifted by [windowStartMs]) that a chunk keeps: from [LEAD_MS] before [ownStartMs] to [TRAIL_MS] after [ownEndMs]. */
+    fun owned(window: List<RawWord>, windowStartMs: Long, ownStartMs: Long, ownEndMs: Long): List<RawWord> {
+        val end = if (ownEndMs > Long.MAX_VALUE - TRAIL_MS) Long.MAX_VALUE else ownEndMs + TRAIL_MS
+        return window.map { it.shifted(windowStartMs) }.sortedBy { it.startMs }.filter { it.startMs >= ownStartMs - LEAD_MS && it.startMs < end }
+    }
 
-    /**
-     * The words of [window] (relative to it, shifted by [windowStartMs]) that start in [ownStartMs - leadMs, ownEndMs): the chunk's own
-     * words and the [leadMs] before them.
-     */
-    fun owned(window: List<RawWord>, windowStartMs: Long, ownStartMs: Long, ownEndMs: Long, leadMs: Long = LEAD_MS): List<RawWord> =
-        window.map { it.shifted(windowStartMs) }.filter { it.startMs >= ownStartMs - leadMs && it.startMs < ownEndMs }
+    /** How many of [words] start inside the chunk's own stretch. */
+    fun ownCount(words: List<RawWord>, ownStartMs: Long, ownEndMs: Long) = words.count { it.startMs >= ownStartMs && it.startMs < ownEndMs }
 
     /** Letters and digits only, lower case: "Hello," and "hello" are the same word. */
     fun norm(t: String) = t.filter { it.isLetterOrDigit() }.lowercase()
 
-    /**
-     * The chunks' [owned] lists in order, joined. Words of one chunk are all kept. A later chunk contributes only the words that start
-     * after the end of the last kept word, minus [CUT_BACK_MS] (the chunk before already gave what came earlier), and not a word
-     * equal (by [norm]) to one of the last kept words and starting within [DOUBLE_MS] of it (the same word timed differently).
-     */
-    fun merge(chunks: List<List<RawWord>>): List<RawWord> {
-        val out = ArrayList<RawWord>()
-        for (list in chunks) {
-            val words = list.sortedBy { it.startMs }
-            val from = out.lastOrNull()?.let { it.endMs - CUT_BACK_MS }
-            val tail = out.takeLast(TAIL)
-            for (w in words) {
-                if (from != null && w.startMs < from) continue
-                if (tail.isNotEmpty()) {
-                    val n = norm(w.text)
-                    if (n.isNotEmpty() && tail.any { norm(it.text) == n && abs(w.startMs - it.startMs) <= DOUBLE_MS }) continue
-                }
-                out += w
-            }
+    private val PREFIXES = setOf('ו', 'ה', 'ב', 'כ', 'ל', 'מ', 'ש')
+
+    /** The same word heard twice: equal text, or one has a Hebrew prefix letter or two more ("שלום" / "ושלום"). */
+    fun sameWord(a: String, b: String): Boolean {
+        val x = norm(a); val y = norm(b)
+        if (x.isEmpty() || y.isEmpty()) return false
+        if (x == y) return true
+        val (long, short) = if (x.length >= y.length) x to y else y to x
+        return short.length >= 2 && long.length - short.length in 1..2 && long.endsWith(short) && long.take(long.length - short.length).all { it in PREFIXES }
+    }
+
+    /** The longest common subsequence of [a] and [b] by [sameWord] with starts within [MATCH_MS]: index pairs, in order. */
+    private fun align(a: List<RawWord>, b: List<RawWord>): List<Pair<Int, Int>> {
+        val n = a.size; val m = b.size
+        fun ok(i: Int, j: Int) = sameWord(a[i].text, b[j].text) && abs(a[i].startMs - b[j].startMs) <= MATCH_MS
+        val d = Array(n + 1) { IntArray(m + 1) }
+        for (i in n - 1 downTo 0) for (j in m - 1 downTo 0) d[i][j] = if (ok(i, j)) d[i + 1][j + 1] + 1 else maxOf(d[i + 1][j], d[i][j + 1])
+        val out = ArrayList<Pair<Int, Int>>()
+        var i = 0; var j = 0
+        while (i < n && j < m) {
+            if (ok(i, j) && d[i][j] == d[i + 1][j + 1] + 1) { out += i to j; i++; j++ } else if (d[i + 1][j] >= d[i][j + 1]) i++ else j++
         }
         return out
+    }
+
+    /**
+     * The chunks' [Part]s in order, joined. The first gives the words that start in its own stretch. For each cut (the next part's own
+     * start) the words of both parts within [LEAD_MS] before it and [TRAIL_MS] after it are aligned by text; the join is at the aligned
+     * pair nearest the cut: the earlier part's words before it, the later part's from it on. Words of the later part before the join
+     * that nothing aligned and that start after the last kept word are kept (the earlier part did not hear them). Where nothing aligns,
+     * the earlier part's words after the cut and the later part's words from [LEAD_MS] before it are all kept.
+     */
+    fun merge(rawParts: List<Part>): List<RawWord> {
+        if (rawParts.isEmpty()) return emptyList()
+        val parts = rawParts.map { Part(it.ownStartMs, it.ownEndMs, it.words.sortedBy { w -> w.startMs }) }
+        val out = ArrayList<RawWord>()
+        val first = parts[0]
+        out += first.words.filter { it.startMs >= first.ownStartMs && it.startMs < first.ownEndMs }
+        for (k in 1 until parts.size) {
+            val a = parts[k - 1]; val b = parts[k]
+            val cut = b.ownStartMs
+            val ao = a.words.filter { it.startMs >= cut - LEAD_MS && it.startMs <= cut + TRAIL_MS }
+            val bo = b.words.filter { it.startMs >= cut - LEAD_MS && it.startMs <= cut + TRAIL_MS }
+            val pairs = align(ao, bo)
+            val bOwn = b.words.filter { it.startMs < b.ownEndMs }
+            if (pairs.isEmpty()) {
+                // Nothing to join on: keep both copies.
+                out += ao.filter { it.startMs >= cut }
+                out += bOwn.filter { it.startMs >= cut - LEAD_MS }
+                continue
+            }
+            val (ia, ib) = pairs.minByOrNull { (i, j) -> minOf(abs(ao[i].startMs - cut), abs(bo[j].startMs - cut)) }!!
+            // A's words from the join on are B's now.
+            val drop = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<RawWord, Boolean>())
+            for (i in ia until ao.size) drop += ao[i]
+            out.removeAll { it in drop }
+            val matchedB = pairs.map { bo[it.second] }.toCollection(java.util.Collections.newSetFromMap(java.util.IdentityHashMap<RawWord, Boolean>()))
+            val lastEnd = out.lastOrNull()?.endMs ?: Long.MIN_VALUE
+            for (j in 0 until ib) if (bo[j] !in matchedB && bo[j].startMs >= lastEnd && bo[j].startMs < b.ownEndMs) out += bo[j]
+            val fromJoin = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<RawWord, Boolean>())
+            for (j in ib until bo.size) fromJoin += bo[j]
+            out += bOwn.filter { it in fromJoin || it.startMs > cut + TRAIL_MS }
+        }
+        return out.sortedBy { it.startMs }
     }
 }

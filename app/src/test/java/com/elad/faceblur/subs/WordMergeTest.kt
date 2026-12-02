@@ -5,18 +5,31 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Joining the words of the chunks: nothing lost or doubled at a cut, times moved by the window's start. */
+/** Joining the words of the chunks: nothing lost at a cut, doubles only where nothing aligns, times moved by the window's start. */
 class WordMergeTest {
     private fun w(s: Long, e: Long, t: String, d: DtwSpan.Word? = null) = RawWord(s, e, t, d)
+    private val CUT = 300_000L
+
+    /** Two chunks with a cut at [CUT]: each gives what [WordMerge.owned] keeps of its window (absolute times, windowStart 0). */
+    private fun two(a: List<RawWord>, b: List<RawWord>): List<RawWord> = WordMerge.merge(
+        listOf(
+            WordMerge.Part(0, CUT, WordMerge.owned(a, 0, 0, CUT)),
+            WordMerge.Part(CUT, Long.MAX_VALUE, WordMerge.owned(b, 0, CUT, Long.MAX_VALUE)),
+        ),
+    )
+
+    private fun texts(l: List<RawWord>) = l.map { it.text }
 
     @Test
-    fun aWindowsWordsAreMovedByItsStartAndOnlyTheOwnedOnesStay() {
-        // Window read from 296 s; own 300..600 s. Words at window times 1 s (297 s, context), 5 s (301 s), 307 s (603 s, context).
+    fun aWindowsWordsAreMovedByItsStart() {
+        // Window read from 296 s; own 300..600 s. Words at window times 1 s (297 s), 5 s (301 s), 307 s (603 s).
         val win = listOf(w(1000, 1400, "a"), w(5000, 5400, "b"), w(307_000, 307_400, "c"))
         val got = WordMerge.owned(win, 296_000, 300_000, 600_000)
-        assertEquals(listOf("b"), got.map { it.text })
-        assertEquals(301_000, got[0].startMs)
-        assertEquals(301_400, got[0].endMs)
+        assertEquals(listOf("a", "b", "c"), texts(got)) // the lead and the trail are kept
+        assertEquals(301_000, got[1].startMs)
+        assertEquals(301_400, got[1].endMs)
+        // Far outside the lead and the trail: dropped.
+        assertEquals(0, WordMerge.owned(listOf(w(100_000, 100_300, "far")), 0, 300_000, 600_000).size)
     }
 
     @Test
@@ -31,75 +44,90 @@ class WordMergeTest {
     }
 
     @Test
-    fun aWordStartingExactlyAtACutIsOwnedByTheLaterChunkOnly() {
-        // Window A reads 0..304 s and owns ..300 s; window B reads 296.. and owns 300 s..: both see the word at 300 s.
-        val inA = listOf(w(300_000, 300_300, "cut"))
-        val inB = listOf(w(4_000, 4_300, "cut"))
-        val a = WordMerge.owned(inA, 0, 0, 300_000)
-        val b = WordMerge.owned(inB, 296_000, 300_000, Long.MAX_VALUE)
-        assertTrue(a.isEmpty())
-        assertEquals(1, b.size)
-        assertEquals(1, WordMerge.merge(listOf(a, b)).size)
+    fun theSameWordAtTheCutInBothChunksComesOutOnce() {
+        assertEquals(1, two(listOf(w(300_000, 300_300, "cut")), listOf(w(300_000, 300_300, "cut"))).size)
+        // A straddling word, each chunk with its own times.
+        assertEquals(1, two(listOf(w(299_800, 300_400, "straddle")), listOf(w(299_850, 300_450, "straddle"))).size)
     }
 
     @Test
-    fun aWordStraddlingACutComesOutOnce() {
-        val inA = listOf(w(299_800, 300_400, "straddle"))
-        val inB = listOf(w(3_800, 4_400, "straddle"))
-        val a = WordMerge.owned(inA, 0, 0, 300_000)
-        val b = WordMerge.owned(inB, 296_000, 300_000, Long.MAX_VALUE)
-        assertEquals(1, WordMerge.merge(listOf(a, b)).size)
+    fun scenario1_aWordAAndBDisagreeAboutIsNotLost() {
+        // A has P 299.5-300.0 and W 300.0-300.3 (W is not A's: it starts at the cut); B has W 299.8-300.1 (before the cut, so not B's by start).
+        val r = two(listOf(w(299_500, 300_000, "P"), w(300_000, 300_300, "W")), listOf(w(299_800, 300_100, "W")))
+        assertEquals(listOf("P", "W"), texts(r))
     }
 
     @Test
-    fun theTwoWindowsDisagreeLater_theWordIsInTheEarlierChunkOnly_andComesOutOnce() {
-        // A hears "cut" at 299.9 s (owned by A); B hears the same word at 300.4 s (drifted 500 ms later): one word.
-        val a = WordMerge.owned(listOf(w(299_900, 300_200, "cut")), 0, 0, 300_000)
-        val b = WordMerge.owned(listOf(w(4_400, 4_700, "cut")), 296_000, 300_000, Long.MAX_VALUE)
-        assertEquals(listOf(299_900L), WordMerge.merge(listOf(a, b)).map { it.startMs })
+    fun scenario2_aQuickRepeatAcrossTheCutKeepsBothWords() {
+        val r = two(listOf(w(299_700, 300_050, "לא"), w(300_050, 300_300, "לא")), listOf(w(299_700, 300_050, "לא"), w(300_050, 300_300, "לא")))
+        assertEquals(listOf("לא", "לא"), texts(r))
     }
 
     @Test
-    fun theTwoWindowsDisagreeEarlier_theWordIsInTheLaterChunkOnly_andComesOutOnce() {
-        // A hears the word at 300.2 s (not A's: starts at or after the cut), B hears it at 299.8 s (before the cut, so not B's by start):
-        // by start alone nobody owns it. B's lead gives it, once.
-        val a = WordMerge.owned(listOf(w(290_000, 290_300, "before"), w(300_200, 300_500, "cut")), 0, 0, 300_000)
-        val b = WordMerge.owned(listOf(w(3_800, 4_100, "cut"), w(6_000, 6_300, "after")), 296_000, 300_000, Long.MAX_VALUE)
-        assertEquals(listOf("before", "cut", "after"), WordMerge.merge(listOf(a, b)).map { it.text })
+    fun scenario3_aLongEndOnAsLastWordDoesNotSwallowTheNextChunksWords() {
+        // A's last owned word has an end stretched to the end of its window; B's words right after the cut must stay.
+        val a = listOf(w(299_000, 299_400, "x"), w(299_600, 304_000, "stretched"))
+        val b = listOf(w(299_600, 300_100, "stretched"), w(300_300, 300_600, "after1"), w(301_000, 301_300, "after2"))
+        assertEquals(listOf("x", "stretched", "after1", "after2"), texts(two(a, b)))
     }
 
     @Test
-    fun aWordInOneWindowOnlyIsNotLost() {
-        val a = WordMerge.owned(listOf(w(100_000, 100_300, "x")), 0, 0, 300_000)
-        val b = WordMerge.owned(listOf(w(3_900, 4_200, "y")), 296_000, 300_000, Long.MAX_VALUE) // 299.9 s, before the cut
-        assertEquals(listOf("x", "y"), WordMerge.merge(listOf(a, b)).map { it.text })
+    fun scenario4_aWordHeardWithAPrefixInOneChunkIsNotDoubled() {
+        val r = two(listOf(w(299_600, 300_100, "שלום")), listOf(w(299_600, 300_100, "ושלום")))
+        assertEquals(1, r.size)
+    }
+
+    @Test
+    fun scenario4b_aGapOverHalfASecondBetweenTheTimesDoesNotDoubleIt() {
+        val r = two(listOf(w(299_600, 300_100, "hello")), listOf(w(300_900, 301_300, "hello")))
+        assertEquals(1, r.size)
+    }
+
+    @Test
+    fun whenNothingAlignsBothCopiesAreKeptAndNothingIsLost() {
+        // The chunks heard different words at the cut: all of them stay.
+        val r = two(listOf(w(100_000, 100_300, "early"), w(300_100, 300_400, "alpha")), listOf(w(299_900, 300_200, "beta"), w(305_000, 305_300, "late")))
+        assertEquals(setOf("early", "alpha", "beta", "late"), texts(r).toSet())
+        assertEquals(texts(r).sortedBy { 0 }.size, r.size)
+        assertTrue(r.zipWithNext().all { (x, y) -> x.startMs <= y.startMs })
+    }
+
+    @Test
+    fun aWordOnlyOneWindowHeardIsNotLost() {
+        val a = listOf(w(100_000, 100_300, "x"))
+        val b = listOf(w(299_900, 300_200, "y")) // before the cut, only B heard it
+        assertEquals(listOf("x", "y"), texts(two(a, b)))
+        // Heard only by A, after the cut.
+        assertEquals(listOf("x", "z"), texts(two(listOf(w(100_000, 100_300, "x"), w(301_000, 301_300, "z")), emptyList())))
     }
 
     @Test
     fun aQuickRepeatInsideOneChunkOrASinglePassIsKept() {
-        // "לא לא": two words 250 ms each, back to back.
         val one = listOf(w(1000, 1250, "לא"), w(1250, 1500, "לא"))
-        assertEquals(2, WordMerge.merge(listOf(one)).size)
-        assertEquals(2, WordMerge.owned(one, 0, 0, Long.MAX_VALUE).let { WordMerge.merge(listOf(it)) }.size)
-        // And inside the second chunk, after the cut.
+        assertEquals(2, WordMerge.merge(listOf(WordMerge.Part(0, Long.MAX_VALUE, WordMerge.owned(one, 0, 0, Long.MAX_VALUE)))).size)
+        // Inside the second chunk, after the cut.
         val a = listOf(w(100, 400, "a"))
-        val b = listOf(w(5000, 5250, "לא"), w(5250, 5500, "לא"))
-        assertEquals(3, WordMerge.merge(listOf(a, b)).size)
+        val b = listOf(w(305_000, 305_250, "לא"), w(305_250, 305_500, "לא"))
+        assertEquals(3, two(a, b).size)
     }
 
     @Test
-    fun theChunksJoinInTimeOrder() {
-        val m = WordMerge.merge(listOf(listOf(w(10, 20, "a"), w(30, 40, "b")), listOf(w(50, 60, "c")), listOf(w(70, 80, "d"))))
-        assertEquals(listOf("a", "b", "c", "d"), m.map { it.text })
+    fun threeChunksJoinInOrderAndEveryWordIsThereOnce() {
+        val words = (0 until 120).map { w(it * 15_000L, it * 15_000L + 300, "w$it") }
+        fun win(from: Long, to: Long) = words.filter { it.startMs >= from - 4000 && it.startMs < to + 4000 }
+        val parts = listOf(
+            WordMerge.Part(0, 600_000, WordMerge.owned(win(0, 600_000), 0, 0, 600_000)),
+            WordMerge.Part(600_000, 1_200_000, WordMerge.owned(win(600_000, 1_200_000), 0, 600_000, 1_200_000)),
+            WordMerge.Part(1_200_000, Long.MAX_VALUE, WordMerge.owned(win(1_200_000, Long.MAX_VALUE - 5000), 0, 1_200_000, Long.MAX_VALUE)),
+        )
+        assertEquals(words.map { it.text }, texts(WordMerge.merge(parts)))
     }
 
     @Test
-    fun aDoubleAtACutIsDroppedButARealRepetitionIsKept() {
-        val m = WordMerge.merge(listOf(listOf(w(1000, 1300, "שלום")), listOf(w(1200, 1500, "שלום"))))
-        assertEquals(1, m.size)
-        // The same word 700 ms later is a real repetition.
-        assertEquals(2, WordMerge.merge(listOf(listOf(w(1000, 1300, "לא")), listOf(w(1700, 2000, "לא")))).size)
-        // Different words close together stay.
-        assertEquals(2, WordMerge.merge(listOf(listOf(w(1000, 1300, "a")), listOf(w(1200, 1500, "b")))).size)
+    fun sameWordKnowsHebrewPrefixes() {
+        assertTrue(WordMerge.sameWord("ושלום", "שלום"))
+        assertTrue(WordMerge.sameWord("Hello,", "hello"))
+        assertTrue(!WordMerge.sameWord("a", "ba"))
+        assertTrue(!WordMerge.sameWord("כלב", "חתול"))
     }
 }
