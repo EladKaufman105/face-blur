@@ -35,7 +35,9 @@ class RegistryTest {
             // MediaPipe's own versioned model files (a /float16/1/ path: a new version is a new path). The path alone isn't the pin:
             // the file's SHA-256 (and size) in the registry is, and every download and every use is checked against it.
             val mediapipe = Regex("^https://storage\\.googleapis\\.com/mediapipe-models/[a-z_]+/[a-z_]+/float(16|32)/[0-9]+/[A-Za-z0-9_.]+")
-            assertTrue("not pinned: ${f.url}", raw.matches(f.url) || release.matches(f.url) || mediapipe.matches(f.url))
+            // whisper.cpp's stock files on Hugging Face, at a commit (40 hex): the revision is the pin, the SHA-256 in the registry the check.
+            val hf = Regex("^https://huggingface\\.co/ggerganov/whisper\\.cpp/resolve/[0-9a-f]{40}/ggml-[A-Za-z0-9_.-]+\\.bin")
+            assertTrue("not pinned: ${f.url}", raw.matches(f.url) || release.matches(f.url) || mediapipe.matches(f.url) || hf.matches(f.url))
         }
     }
 
@@ -273,7 +275,7 @@ class RegistryTest {
             else assertTrue("${e.id}: no text and no reason", e.info.unverified.isNotBlank())
         }
         // Models: the registry's, grouped, then the screen adds ML Kit's.
-        assertEquals(setOf("faces-0", "faces-1", "people-0", "people-1", "speakers-0", "identity-0", "selfie-0", "speech-he-0", "speech-any-0"), LicenceCatalog.models(shipped()).map { it.id }.toSet())
+        assertEquals(setOf("faces-0", "faces-1", "people-0", "people-1", "speakers-0", "identity-0", "selfie-0", "speech-he-0", "speech-any-0", "speech-he-q8-0", "speech-any-q8-0", "speech-any-small-0"), LicenceCatalog.models(shipped()).map { it.id }.toSet())
         assertTrue(list.any { it.id == "mlkit" && it.kind == "model" })
     }
 }
