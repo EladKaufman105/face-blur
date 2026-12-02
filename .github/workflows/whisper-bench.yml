@@ -2,13 +2,9 @@ name: Whisper CPU kernels benchmark (ARM)
 
 # Builds whisper.cpp (the version ci/fetch-whisper.sh pins) four ways on an arm64 runner and times the same model on the same
 # 60 s of sound with each: the encode time is what the CPU kernels change. Same ggml code as the app, but a Linux build, so it
-# shows the direction, not the phone's numbers. It only writes a log and a summary. Run it by hand ("Run workflow"); the push
-# trigger below is only for the branch that added it.
+# shows the direction, not the phone's numbers. It only writes a log and a summary. Run it by hand ("Run workflow").
 on:
   workflow_dispatch:
-  push:
-    branches: [perf/whisper-cpu-variants]
-    paths: [.github/workflows/whisper-bench.yml]
 
 permissions:
   contents: read
