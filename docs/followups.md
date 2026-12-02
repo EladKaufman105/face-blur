@@ -66,6 +66,15 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - A Hebrew-model download done only from Settings makes ivrit the Hebrew default on the web; the docs do not say so. [web] (from #77) — document it in `docs/parity.md`.
 - At 280 px in Hebrew the card's buttons split onto two rows (below the tested minimum). [web] (from #77) — fix it, or state 320 px as the minimum.
 
+## CPU kernels (PR #87): not done in the PR
+
+- i8mm does nothing for the q5_0 model: ggml has no i8mm path for q5_0 (its i8mm kernels cover q4_0, q4_1, q8_0, q4_K, q6_K). On an arm64 CI runner (Neoverse, 4 threads, same ggml, 60 s, beam 3, DTW) encode per 30 s window was q5_0: 27.1 s baseline, 27.1 s i8mm, 27.4 s SVE2, 27.0 s with llamafile; q8_0: 11.3 s baseline, 10.3 s i8mm (-9%), 10.5 s SVE2, 11.1 s with llamafile. The q5_0 model is the slow one (2.4x the q8_0 encode). [app] (from #87) — read the next phone's speed-test report first; if the Standard Hebrew tier stays q5_0 and the speed matters, re-quantize the ivrit model to q8_0 (the Accurate tier already is) or q4_0, and re-measure.
+- The SVE2 library (`armv9.0_1`) is shipped but never a default: no gain on the CI runner (a bit slower). [app] (from #87) — if a phone's report ("CPU kernels android_armv9.0_1" row) is faster than `armv8.6_1` by more than noise, add it to the default order in `whisper_jni.cpp`; if not, drop it from `ONIT_CPU_VARIANTS` to save about 1 MB.
+- KleidiAI (`GGML_CPU_KLEIDIAI`, and the SME kernels with it) is not tried: it needs a network download at configure time (ARM's source archive), and SME is not on the CI runner. [app] (from #87) — try it in a branch when a phone with SME shows up in the speed test (the OnePlus CPH2747 has it).
+- ggml builds the two SME libraries and the build leaves them out of the APK (a minute of CI build time). [app] (from #87) — drop them with a small patch to the pinned whisper.cpp if the build time matters.
+- The default thread count (`min(6, max(2, cores-2))`, `SubtitleEngine.kt`) is unchanged; the next full speed-test report compares 4, 6, 8, all cores and the fastest cores only. [app] (from #87) — set it from that report.
+- The arm64 benchmark workflow `whisper-bench.yml` is a Linux build, not the NDK one: it shows the direction, not the phone's numbers. [app] (from #87) — the phone's speed-test report is the proof; remove the workflow when it is no longer needed.
+
 ## Face grouping (re-ID)
 
 - The app groups faces only when a button is pressed. [app] (from #79) — group by itself after tracking when the `identity` pack is there, as the web does.
