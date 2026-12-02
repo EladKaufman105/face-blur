@@ -93,6 +93,9 @@ class PcmFile private constructor(val file: File, val rate: Int, val frames: Lon
         }
     }
 
+    /** The file is still whole on disk (the system may clear the cache while the editor holds the handle). */
+    fun alive(): Boolean = file.length() == HEADER + frames * 2 && envFile.exists()
+
     fun delete() {
         file.delete()
         envFile.delete()

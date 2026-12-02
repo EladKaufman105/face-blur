@@ -19,6 +19,18 @@ class AudioAndCutMathTest {
 
     private fun note(s: String) = println(s)
 
+    /** The sound's 20 ms envelope as the app gets it: through a sound file. */
+    private fun envelopeOf(x: FloatArray): FloatArray {
+        val dir = java.nio.file.Files.createTempDirectory("env").toFile()
+        try {
+            val w = com.elad.faceblur.subs.PcmFile.create(dir, "e")
+            w.write(x, x.size)
+            return w.finish().envelope()
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     @Test
     fun audioAndCutMath() {
         // Cut map: 1-2 s and 5-5.5 s taken out.
@@ -38,12 +50,12 @@ class AudioAndCutMathTest {
         tone(0.0, 1.5); tone(2.7, 3.5); tone(3.8, 6.0)
         val rnd = java.util.Random(1)
         for (i in x.indices) x[i] += (rnd.nextGaussian() * 0.002).toFloat()
-        val pauses = SilenceFinder.find(x, rate, 700, emptyList())
+        val pauses = SilenceFinder.find(envelopeOf(x), 700, emptyList())
         note("silences: " + pauses.joinToString { "${it[0]}-${it[1]}" })
         check(pauses.size == 1) { "one long pause expected, got ${pauses.size}" }
         check(pauses[0][0] in 1550L..1750L && pauses[0][1] in 2450L..2650L) { "pause at ${pauses[0][0]}-${pauses[0][1]}" }
         // A word inside the pause is never cut.
-        val around = SilenceFinder.find(x, rate, 700, listOf(longArrayOf(2000, 2200)))
+        val around = SilenceFinder.find(envelopeOf(x), 700, listOf(longArrayOf(2000, 2200)))
         check(around.none { it[0] < 2200 && it[1] > 2000 }) { "cut through a word" }
         check(SilenceFinder.isFiller("אממ,") && SilenceFinder.isFiller("Um") && !SilenceFinder.isFiller("אמא")) { "fillers" }
 

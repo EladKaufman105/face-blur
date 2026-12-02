@@ -59,6 +59,13 @@ fun main(args: Array<String>) {
         var seen = 0L
         f.blocks(1 shl 16) { _, _, n -> seen += n }
         check(seen == f.frames) { "blocks saw $seen of ${f.frames}" }
+        // The readers of commit 3: loudness as a stream, the bleep levels from windows, the pause finder from the envelope.
+        val lufs = com.elad.faceblur.audio.Loudness.measure(f)
+        peak = maxOf(peak, used())
+        val bleeps = (0 until 200).map { longArrayOf(it * 50_000L, it * 50_000L + 600) }
+        val lv = com.elad.faceblur.audio.BleepLevel.levels(f, bleeps, 1f)
+        val pauses = com.elad.faceblur.edit.SilenceFinder.find(env, 700, emptyList())
+        println("loudness $lufs LUFS, ${lv.size} bleep levels, ${pauses.size} pauses")
         val end = used()
         peak = maxOf(peak, end)
         println("$chunks chunk windows read, ${seen} samples in blocks; heap at the end: $end MB; peak seen: $peak MB")

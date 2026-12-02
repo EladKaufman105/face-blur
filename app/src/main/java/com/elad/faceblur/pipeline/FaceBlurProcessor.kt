@@ -295,7 +295,7 @@ class FaceBlurProcessor(private val context: Context) {
     private fun wantsLevels(model: EditModel, audio: AudioEdit) = audio.tone && audio.voice != VoiceFx.MUTE && model.bleeps.isNotEmpty()
 
     /** The share of the progress bar the sound's decode takes when the export has to do it (the export's own progress follows it). */
-    private fun decodeShare(model: EditModel, audio: AudioEdit, sound: FloatArray?) = if (sound == null && wantsLevels(model, audio)) 0.05f else 0f
+    private fun decodeShare(model: EditModel, audio: AudioEdit, sound: com.elad.faceblur.subs.PcmFile?) = if (sound == null && wantsLevels(model, audio)) 0.05f else 0f
 
     /**
      * Each bleep's beep level from the speech it replaces (null: no beeps, or the sound could not be read: the fallback level,
@@ -304,19 +304,25 @@ class FaceBlurProcessor(private val context: Context) {
      */
     private suspend fun bleepLevels(
         info: VideoInfo, model: EditModel, audio: AudioEdit,
-        sound: FloatArray?, share: Float, onProgress: (Float) -> Unit,
+        sound: com.elad.faceblur.subs.PcmFile?, share: Float, onProgress: (Float) -> Unit,
     ): FloatArray? {
         if (!wantsLevels(model, audio)) return null
         val bleeps = model.bleeps.map { (a, b) -> longArrayOf(a, b) }
         val job = currentCoroutineContext()[Job]
+        // The sound is a file (cached after the editor's first decode): only each bleep's own window is read from it.
         val pcm = sound ?: withContext(Dispatchers.IO) {
-            runCatching {
-                com.elad.faceblur.subs.AudioDecoder.decode(context, info.uri, { job?.isActive != false }) { p -> onProgress(p * share) }
-            }.onFailure { android.util.Log.w("ONIT", "bleep levels: the sound could not be read, beeps use the fallback level", it) }.getOrNull()
+            try {
+                com.elad.faceblur.subs.AudioDecoder.decodeToFile(context, info.uri, { job?.isActive != false }) { p -> onProgress(p * share) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("ONIT", "bleep levels: the sound could not be read, beeps use the fallback level", e)
+                null
+            }
         }
         job?.ensureActive()
         if (pcm == null) return null
-        return BleepLevel.levels(pcm, com.elad.faceblur.subs.AudioDecoder.RATE, bleeps, audio.gain)
+        return withContext(Dispatchers.IO) { BleepLevel.levels(pcm, bleeps, audio.gain) }
     }
 
     private fun audioChain(model: EditModel, audio: AudioEdit, bleepLevels: FloatArray? = null): AudioChain {
@@ -344,7 +350,7 @@ class FaceBlurProcessor(private val context: Context) {
      */
     suspend fun renderAudio(
         info: VideoInfo, model: EditModel, audio: AudioEdit,
-        sound: FloatArray? = null, onProgress: (Float) -> Unit,
+        sound: com.elad.faceblur.subs.PcmFile? = null, onProgress: (Float) -> Unit,
     ): File {
         val share = decodeShare(model, audio, sound)
         val chain = audioChain(model, audio, bleepLevels(info, model, audio, sound, share, onProgress))
@@ -383,7 +389,7 @@ class FaceBlurProcessor(private val context: Context) {
         /** Counted while it runs, for the progress screen's stats panel. */
         counters: ExportCounters? = null,
         /** The video's sound (16 kHz mono) if the editor has it decoded (else the beeps' levels read it here). */
-        sound: FloatArray? = null,
+        sound: com.elad.faceblur.subs.PcmFile? = null,
         onProgress: (Float) -> Unit,
     ): Outcome.Saved {
         // No caller may save without a people background that is set: it would silently be left out.

@@ -60,6 +60,7 @@ object SubtitleEngine {
      * @param speed expected seconds of work per second of audio: recognition reports progress
      *   only per 30 s window, so in between, progress follows the clock.
      * @param onSpeed the measured speed, to expect next time.
+     * @param onSound the video's sound as a file, once it is decoded (the editor keeps it for the other tools).
      */
     suspend fun run(
         context: Context,
@@ -69,11 +70,13 @@ object SubtitleEngine {
         translate: Boolean,
         speed: Float = 0.6f,
         onSpeed: (Float) -> Unit = {},
+        onSound: (PcmFile) -> Unit = {},
         onProgress: (Stage, Float) -> Unit,
     ): SubResult = withContext(Dispatchers.Default) {
         val job = currentCoroutineContext().job
         val sound = AudioDecoder.decodeToFile(context, uri, { job.isActive }) { onProgress(Stage.AUDIO, it) }
             ?: throw NoAudioException()
+        onSound(sound)
         onProgress(Stage.SPEECH, 0f)
         val audioSec = sound.seconds.toFloat()
         val t0 = SystemClock.elapsedRealtime()
@@ -196,17 +199,7 @@ object SubtitleEngine {
         if (code == 1) throw kotlinx.coroutines.CancellationException()
         if (code == -3) throw WindowOutOfMemory()
         if (code != 0) error("transcription failed ($code)")
-        val hasDtw = WhisperNative.hasDtw(h)
-        val words = ArrayList<RawWord>()
-        for (i in 0 until WhisperNative.segments(h)) {
-            val text = String(WhisperNative.segmentText(h, i), Charsets.UTF_8).trim()
-            if (text.isEmpty() || isNoise(text)) continue
-            val d = if (!hasDtw) null else DtwSpan.word(List(WhisperNative.tokenCount(h, i)) { k ->
-                String(WhisperNative.tokenText(h, i, k), Charsets.UTF_8) to WhisperNative.tokenDtw(h, i, k)
-            })
-            words += RawWord(WhisperNative.segmentStart(h, i), WhisperNative.segmentEnd(h, i), text, d)
-        }
-        return WindowResult(words, WhisperNative.language(h).ifEmpty { lang })
+        return WhisperWords.collect(h, lang)
     }
 
     /**
@@ -273,10 +266,6 @@ object SubtitleEngine {
             else -> script
         }
     }
-
-    /** Whisper's non-speech markers: [Music], (applause), ♪… */
-    private fun isNoise(t: String) =
-        (t.startsWith("[") && t.endsWith("]")) || (t.startsWith("(") && t.endsWith(")")) || t.all { !it.isLetterOrDigit() }
 
     class Sentence(val startMs: Long, val endMs: Long, val text: String, val words: List<TimedWord>)
 

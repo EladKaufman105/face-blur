@@ -21,6 +21,7 @@ import com.elad.faceblur.prefs.AppPrefs
 import com.elad.faceblur.subs.SpeechModel
 import com.elad.faceblur.subs.SubLanguages
 import com.elad.faceblur.subs.SubtitleEngine
+import com.elad.faceblur.subs.PcmFile
 import com.elad.faceblur.subs.SpeakerDetector
 import com.elad.faceblur.audio.AudioEdit
 import com.elad.faceblur.audio.BleepLevel
@@ -776,6 +777,7 @@ class EditorController(
                     ctx, session.info.uri, modelPath, lang, translate = false,
                     speed = models?.speed(modelPath) ?: 0.6f,
                     onSpeed = { v -> models?.learnSpeed(modelPath, v) },
+                    onSound = { soundFile = it },
                 ) { st, p ->
                     main.post { if (subsProgress != null) subsProgress = st to p }
                 }
@@ -801,7 +803,7 @@ class EditorController(
             } catch (e: com.elad.faceblur.subs.NotEnoughMemoryException) {
                 notice = t("אין מספיק זיכרון ליצירת כתוביות במכשיר הזה")
             } catch (e: com.elad.faceblur.subs.AudioDecoder.NotEnoughStorageException) {
-                notice = t("אין מספיק מקום פנוי באחסון לעיבוד הקול של הסרטון: צריך %d MB, פנוי %d MB").format(e.needBytes * 3 / 2 shr 20, e.freeBytes shr 20)
+                notice = storageNotice(e)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: com.elad.faceblur.models.ModelMissing) {
@@ -912,14 +914,14 @@ class EditorController(
         val cuts = model.removed.map { (x, y) -> longArrayOf(x, y) }
         // Each beep as loud as the speech it replaces: needs the sound decoded (once, kept; until then the fallback level).
         val needLevels = audio.tone && b.isNotEmpty()
-        val levels = if (needLevels) pcm16k?.let { BleepLevel.levels(it, com.elad.faceblur.subs.AudioDecoder.RATE, b, audio.gain) } else null
-        if (needLevels && levels == null && pcm16k == null && !levelsBusy && levelTries < 2 && ctx != null) {
+        val levels = if (needLevels) liveSound()?.let { BleepLevel.levels(it, b, audio.gain) } else null
+        if (needLevels && levels == null && liveSound() == null && !levelsBusy && levelTries < 2 && ctx != null) {
             // One decode at a time; a failure (a busy decoder) or a video with no sound counts as a try, and there are two.
             levelsBusy = true
             scope.launch {
                 val ok = try {
                     withContext(Dispatchers.IO) {
-                        runCatching { mono16k(ctx) }.onFailure { android.util.Log.w("ONIT", "bleep levels: decode failed", it) }.getOrNull() != null
+                        runCatching { ensureSound(ctx) }.onFailure { android.util.Log.w("ONIT", "bleep levels: decode failed", it) }.getOrNull() != null
                     }
                 } finally {
                     levelsBusy = false
@@ -961,13 +963,14 @@ class EditorController(
         loudnessBusy = true
         scope.launch {
             try {
-                val (pcm, ch) = try {
-                    withContext(Dispatchers.IO) { mono16k(ctx) to channelCount(ctx) }
-                } catch (e: com.elad.faceblur.subs.AudioDecoder.TooLongException) {
-                    notice = t("הסרטון ארוך מדי לעיבוד הקול במכשיר הזה")
+                val (sound, ch) = try {
+                    withContext(Dispatchers.IO) { ensureSound(ctx) to channelCount(ctx) }
+                } catch (e: com.elad.faceblur.subs.AudioDecoder.NotEnoughStorageException) {
+                    notice = storageNotice(e)
                     return@launch
                 }
-                val lufs = pcm?.let { com.elad.faceblur.audio.Loudness.measure(it, com.elad.faceblur.subs.AudioDecoder.RATE, ch) }
+                // Read from the file in blocks and measured as a stream: no copy of the sound is held.
+                val lufs = sound?.let { withContext(Dispatchers.Default) { com.elad.faceblur.audio.Loudness.measure(it, ch) } }
                 if (lufs == null) {
                     notice = t("לא נמצא דיבור למדידה")
                 } else {
@@ -981,20 +984,29 @@ class EditorController(
         }
     }
 
-    /** The video's sound, mono at 16 kHz, decoded once and kept (silences, loudness). */
-    @Volatile private var pcm16k: FloatArray? = null
+    /** The video's sound as a file (mono, 16 kHz): made once, by the subtitles or by the first tool that needs it, and shared (silences, loudness, bleep levels, speakers, the export). */
+    @Volatile private var soundFile: PcmFile? = null
     /** A decode for the beeps' levels is running (only one at a time). */
     private var levelsBusy = false
     /** How often that decode failed (a failed one gets one more try). */
     private var levelTries = 0
     /** The video's sound if it is already decoded here (an export reuses it). */
-    val decodedSound: FloatArray? get() = pcm16k
-    private fun mono16k(ctx: Context): FloatArray? {
-        pcm16k?.let { return it }
-        val x = com.elad.faceblur.subs.AudioDecoder.decode(ctx, session.info.uri, { true }) {}
-        pcm16k = x
+    val decodedSound: PcmFile? get() = liveSound()
+
+    /** The held sound file if it is still on disk (the system may clear the cache meanwhile: then it is decoded again when needed). */
+    private fun liveSound(): PcmFile? = soundFile?.takeIf { it.alive() }.also { if (it == null) soundFile = null }
+
+    /** The sound file of the video: the one held, else the one in the cache, else decoded now (blocking; call it off the main thread). Null for a video with no sound. */
+    private fun ensureSound(ctx: Context, isActive: () -> Boolean = { true }, onProgress: (Float) -> Unit = {}): PcmFile? {
+        liveSound()?.let { return it }
+        val x = com.elad.faceblur.subs.AudioDecoder.decodeToFile(ctx, session.info.uri, isActive, onProgress)
+        soundFile = x
         return x
     }
+
+    /** The message for a sound that needs more free storage than the phone has. */
+    private fun storageNotice(e: com.elad.faceblur.subs.AudioDecoder.NotEnoughStorageException) =
+        t("אין מספיק מקום פנוי באחסון לעיבוד הקול של הסרטון: צריך %d MB, פנוי %d MB").format(e.needBytes * 3 / 2 shr 20, e.freeBytes shr 20)
 
     private fun channelCount(ctx: Context): Int = runCatching {
         val ex = android.media.MediaExtractor()
@@ -1117,13 +1129,13 @@ class EditorController(
         cutBusy = true
         scope.launch {
             try {
-                val pcm = try {
-                    withContext(Dispatchers.IO) { mono16k(ctx) }
-                } catch (e: com.elad.faceblur.subs.AudioDecoder.TooLongException) {
-                    notice = t("הסרטון ארוך מדי לעיבוד הקול במכשיר הזה")
+                val sound = try {
+                    withContext(Dispatchers.IO) { ensureSound(ctx) }
+                } catch (e: com.elad.faceblur.subs.AudioDecoder.NotEnoughStorageException) {
+                    notice = storageNotice(e)
                     return@launch
                 }
-                if (pcm == null) {
+                if (sound == null) {
                     notice = t("אין סאונד בסרטון")
                     return@launch
                 }
@@ -1132,7 +1144,7 @@ class EditorController(
                 }
                 // The decoded sound starts at media time 0, like the subtitles' times.
                 val ranges = withContext(Dispatchers.Default) {
-                    SilenceFinder.find(pcm, com.elad.faceblur.subs.AudioDecoder.RATE, minPauseMs, words)
+                    SilenceFinder.find(sound.envelope(), minPauseMs, words)
                 }
                 val n = model.addCuts(ranges)
                 sync()
@@ -1891,7 +1903,11 @@ class EditorController(
                 } ?: throw com.elad.faceblur.models.ModelMissing(com.elad.faceblur.models.PackId.SPEAKERS)
                 val groups = model.cues.sortedBy { it.startMs }.groupBy { it.group }.values.toList()
                 val spans = groups.map { cs -> SpeakerDetector.Span(cs.minOf { it.startMs }, cs.maxOf { it.endMs }) }
-                val labels = SpeakerDetector.detect(ctx, session.info.uri, speakerModel.path, spans, count) { p ->
+                // The sound the subtitles already decoded (a file): nothing is decoded a second time.
+                val sound = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    ensureSound(ctx, { isActive }) { p -> main.post { if (speakersProgress != null) speakersProgress = p * 0.25f } }
+                } ?: throw SubtitleEngine.NoAudioException()
+                val labels = SpeakerDetector.detect(sound, speakerModel.path, spans, count) { p ->
                     main.post { if (speakersProgress != null) speakersProgress = p }
                 }
                 val map = HashMap<Int, Int>()
@@ -1904,8 +1920,8 @@ class EditorController(
                 throw e
             } catch (e: SubtitleEngine.NoAudioException) {
                 notice = t("אין קול בסרטון")
-            } catch (e: com.elad.faceblur.subs.AudioDecoder.TooLongException) {
-                notice = t("הסרטון ארוך מדי לזיהוי דוברים במכשיר הזה")
+            } catch (e: com.elad.faceblur.subs.AudioDecoder.NotEnoughStorageException) {
+                notice = storageNotice(e)
             } catch (e: com.elad.faceblur.models.ModelMissing) {
                 notice = t("כדי למצוא דוברים צריך את מודל הקולות")
             } catch (e: Exception) {
