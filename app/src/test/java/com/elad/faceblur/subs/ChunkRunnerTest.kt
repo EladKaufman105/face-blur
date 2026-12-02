@@ -129,9 +129,11 @@ class ChunkRunnerTest {
         val saved = ArrayList<Pair<ChunkPlan.Chunk, List<RawWord>>>()
         ChunkRunner.run(sound, plan, "he", transcribe = fake::run, onChunkDone = { c, w -> saved += c to w })
         assertEquals(plan.size, saved.size)
-        assertEquals(truth.words.size, saved.sumOf { it.second.size })
-        // Each chunk's saved words start inside its own stretch.
-        for ((c, w) in saved) assertTrue(w.all { it.startMs >= c.ownStartMs && it.startMs < c.ownEndMs })
+        // Each chunk's saved words are its own stretch and the lead before it (the cut is reconciled when they are joined).
+        for ((c, w) in saved) assertTrue(w.all { it.startMs >= c.ownStartMs - WordMerge.LEAD_MS && it.startMs < c.ownEndMs })
+        assertTrue(saved.sumOf { it.second.size } >= truth.words.size)
+        // Joined, every word is there once.
+        assertEquals(truth.words.size, WordMerge.merge(saved.map { it.second }).size)
     }
 
     @Test
