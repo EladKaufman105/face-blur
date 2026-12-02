@@ -1491,7 +1491,8 @@ class EditorScreenTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         val ctrl = EditorController(EditSession(info, settings, analysis, 0), scope)
         rule.setContent {
-            EditorTheme { Box(Modifier.size(360.dp, 752.dp)) { EditorScreen(ctrl, onClose = {}, onExport = {}) } }
+            // (The CI emulator runs with animations off: the glide is asked for.)
+            EditorTheme { CompositionLocalProvider(com.elad.faceblur.ui.LocalReducedMotion provides false) { Box(Modifier.size(360.dp, 752.dp)) { EditorScreen(ctrl, onClose = {}, onExport = {}) } } }
         }
         rule.waitForIdle()
         Thread.sleep(2000)
