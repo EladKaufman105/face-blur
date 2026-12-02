@@ -101,3 +101,15 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - The comment above `resample.cjs` in `ci/web-tests.sh` still describes the subtitle guards. [web] (from #75) — describe the resampler only.
 - No `sheet2.cjs` test for the merged "+N" line (reduced and fast notices together). [web] (from #75) — add the case.
 - No tests for a replaced mobile-data question, `pump()` calling `hebrewInstalled`, or the `hebrewSwitch` effect. [app] (from #77) — add JVM or instrumented tests.
+
+## Long video: found in review round 2, not fixed in the PR
+
+- `SubtitleJobs.start` can return a job that is already stopping; the caller sees a run that ends at once.
+- POST_NOTIFICATIONS is never asked for in the subtitles path. Ask it from the long-run card's Continue.
+- The service and its notification also run for short runs.
+- The `onSpeed` lambda keeps the closed editor in memory until the run ends.
+- A model that is only temporarily missing deletes the journal; it should keep it for a while.
+- Language edge cases on resume (auto language, language set after the start).
+- A run that failed in the background disappears without a message to the user.
+- Two projects of the same video share the sound file and the journal. If every foreground service type is refused, the app can crash with `ForegroundServiceDidNotStartInTimeException`.
+
