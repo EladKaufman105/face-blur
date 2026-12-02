@@ -1,9 +1,13 @@
 package com.elad.faceblur.subs
 
+import android.content.Context
+import android.net.Uri
 import com.elad.faceblur.analysis.OpenCv
 import com.elad.faceblur.edit.Speakers
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import org.opencv.core.CvType
 import org.opencv.core.Mat
@@ -25,6 +29,24 @@ object SpeakerDetector {
 
     /** A stretch of speech (media time). */
     class Span(val startMs: Long, val endMs: Long)
+
+    /**
+     * The speaker (1..) of each span of the video [uri]: its sound is taken as a file (found in the cache when the subtitles made it,
+     * else decoded now, the first quarter of the progress) and only each span's window is read.
+     */
+    suspend fun detect(
+        context: Context,
+        uri: Uri,
+        modelPath: String,
+        spans: List<Span>,
+        count: Int?,
+        onProgress: (Float) -> Unit,
+    ): IntArray {
+        val job = currentCoroutineContext().job
+        val sound = withContext(Dispatchers.IO) { AudioDecoder.decodeToFile(context, uri, { job.isActive }) { onProgress(it * 0.25f) } }
+            ?: throw SubtitleEngine.NoAudioException()
+        return detect(sound, modelPath, spans, count, onProgress)
+    }
 
     /**
      * The speaker (1..) of each span.

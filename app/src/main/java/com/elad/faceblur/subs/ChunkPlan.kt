@@ -34,6 +34,9 @@ object ChunkPlan {
     /** Raised when the numbers above change: a journal made with another plan is not resumed. */
     const val VERSION = 1
 
+    /** The plan's numbers as one string: a journal made with other numbers is not resumed (the plan it holds would not be the one this version makes). */
+    val constants: String get() = "$VERSION|$SINGLE_PASS_SEC|$CHUNK_SEC|$OVERLAP_SEC|$SNAP_SEC|$MIN_TAIL_SEC|$MIN_CHUNK_SEC"
+
     private const val STEP_MS = PcmFile.STEP_MS
     private const val QUIET_STEPS = 10 // 200 ms
 
