@@ -53,7 +53,7 @@ fun main(a: Array<String>) {
         ChunkRunner.run(sound, plan, lang, transcribe = ::tr)
     }
     WhisperNative.free(h)
-    report(whole.words, chunked.words, plan)
+    report(whole.words, chunked.words, plan, System.getenv("WC_DUMP")?.let { File(it) })
     dir.deleteRecursively()
 }
 
@@ -69,40 +69,46 @@ private fun planCuts(s: PcmFile, chunkSec: Int): List<Long> {
 
 private fun norm(t: String) = t.filter { it.isLetterOrDigit() }.lowercase()
 
-private fun report(whole: List<RawWord>, chunked: List<RawWord>, plan: List<ChunkPlan.Chunk>) {
-    // Align the word texts (edit distance on normalized words).
-    val n = whole.size; val m = chunked.size
-    val d = Array(n + 1) { IntArray(m + 1) }
-    for (i in 0..n) d[i][0] = i
-    for (j in 0..m) d[0][j] = j
-    for (i in 1..n) for (j in 1..m) d[i][j] = minOf(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + if (norm(whole[i - 1].text) == norm(chunked[j - 1].text)) 0 else 1)
-    var i = n; var j = m
-    val pairs = ArrayList<Pair<RawWord, RawWord>>()
-    var onlyWhole = ArrayList<RawWord>(); var onlyChunked = ArrayList<RawWord>(); var differ = ArrayList<Pair<RawWord, RawWord>>()
-    while (i > 0 || j > 0) {
-        when {
-            i > 0 && j > 0 && d[i][j] == d[i - 1][j - 1] + (if (norm(whole[i - 1].text) == norm(chunked[j - 1].text)) 0 else 1) -> {
-                if (norm(whole[i - 1].text) == norm(chunked[j - 1].text)) pairs += whole[i - 1] to chunked[j - 1] else differ += whole[i - 1] to chunked[j - 1]
-                i--; j--
-            }
-            i > 0 && d[i][j] == d[i - 1][j] + 1 -> { onlyWhole += whole[i - 1]; i-- }
-            else -> { onlyChunked += chunked[j - 1]; j-- }
-        }
+/**
+ * Pairs each word of the whole run with the word of the chunked run that has the same text and the nearest start within [WINDOW_MS]
+ * (a one-to-one match, by time). The test clip repeats one sentence, so matching by text order alone can pair words of different
+ * repeats; time keeps the pairs honest. Writes both word lists to [dump] (if given) so the report can be made again without Whisper.
+ */
+private const val WINDOW_MS = 1500L
+
+private fun report(whole: List<RawWord>, chunked: List<RawWord>, plan: List<ChunkPlan.Chunk>, dump: File? = null) {
+    dump?.let { d ->
+        d.writeText(whole.joinToString("\n", prefix = "", postfix = "\n") { "W\t${it.startMs}\t${it.endMs}\t${it.text}" } +
+            chunked.joinToString("\n", postfix = "\n") { "C\t${it.startMs}\t${it.endMs}\t${it.text}" })
     }
+    val n = whole.size; val m = chunked.size
+    val taken = BooleanArray(m)
+    val pairs = ArrayList<Pair<RawWord, RawWord>>()
+    val onlyWhole = ArrayList<RawWord>()
+    for (w in whole) {
+        var best = -1; var bd = Long.MAX_VALUE
+        for (j in 0 until m) {
+            if (taken[j] || norm(chunked[j].text) != norm(w.text)) continue
+            val dd = abs(chunked[j].startMs - w.startMs)
+            if (dd <= WINDOW_MS && dd < bd) { bd = dd; best = j }
+        }
+        if (best >= 0) { taken[best] = true; pairs += w to chunked[best] } else onlyWhole += w
+    }
+    val onlyChunked = chunked.indices.filter { !taken[it] }.map { chunked[it] }
     val equal = pairs.size
     val textShare = 100.0 * equal / maxOf(1, maxOf(n, m))
     val diffs = pairs.map { abs(it.first.startMs - it.second.startMs) }.sorted()
     val ends = pairs.map { abs(it.first.endMs - it.second.endMs) }.sorted()
     fun q(l: List<Long>, p: Double) = if (l.isEmpty()) 0 else l[((l.size - 1) * p).toInt()]
-    println("words: whole $n, chunked $m; equal text $equal (${"%.2f".format(textShare)} %)")
-    println("start time difference of equal words: median ${q(diffs, 0.5)} ms, p95 ${q(diffs, 0.95)} ms, max ${diffs.lastOrNull() ?: 0} ms; end: median ${q(ends, 0.5)}, p95 ${q(ends, 0.95)}, max ${ends.lastOrNull() ?: 0}")
+    println("words: whole $n, chunked $m; same word within ${WINDOW_MS} ms: $equal (${"%.2f".format(textShare)} %)")
+    println("start time difference of matched words: median ${q(diffs, 0.5)} ms, p95 ${q(diffs, 0.95)} ms, max ${diffs.lastOrNull() ?: 0} ms; end: median ${q(ends, 0.5)}, p95 ${q(ends, 0.95)}, max ${ends.lastOrNull() ?: 0}")
+    println("within 100 ms: ${diffs.count { it <= 100 }} of $equal start times")
     val cuts = plan.drop(1).map { it.ownStartMs }
     fun nearCut(t: Long) = cuts.any { abs(it - t) <= 4000 }
     println("only in whole: ${onlyWhole.map { "${it.text}@${it.startMs}" }}")
     println("only in chunked: ${onlyChunked.map { "${it.text}@${it.startMs}" }}")
-    println("different text: ${differ.map { "${it.first.text}/${it.second.text}@${it.first.startMs}" }}")
-    println("differences within 4 s of a cut: ${(onlyWhole + onlyChunked).count { nearCut(it.startMs) } + differ.count { nearCut(it.first.startMs) }} of ${onlyWhole.size + onlyChunked.size + differ.size}")
-    val lost = onlyWhole.filter { nearCut(it.startMs) }
-    println(if (lost.isEmpty()) "no word of the whole run is missing at a cut" else "MISSING at a cut: ${lost.map { it.text }}")
-    println("RESULT text=${"%.2f".format(textShare)}% startP95=${q(diffs, 0.95)}ms startMax=${diffs.lastOrNull() ?: 0}ms")
+    println("not matched within 4 s of a cut: ${(onlyWhole + onlyChunked).count { nearCut(it.startMs) }} of ${onlyWhole.size + onlyChunked.size}; elsewhere: ${(onlyWhole + onlyChunked).count { !nearCut(it.startMs) }}")
+    val lostNear = onlyWhole.filter { nearCut(it.startMs) }
+    println("words of the whole run with no match near a cut: ${lostNear.map { it.text + "@" + it.startMs }}")
+    println("RESULT same=${"%.2f".format(textShare)}% startP95=${q(diffs, 0.95)}ms startMax=${diffs.lastOrNull() ?: 0}ms within100=${diffs.count { it <= 100 }}/$equal")
 }
