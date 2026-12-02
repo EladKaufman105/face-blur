@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Checks that an arm64 APK holds ggml's CPU libraries (the kernels the app picks from at run time, app/src/main/cpp/CMakeLists.txt)
+# and that every native library in it is aligned for 16 KB pages:   ci/check-native-libs.sh <apk>
+# Prints the size of each ggml / whisper library and of the APK.
+set -euo pipefail
+APK=${1:?apk}
+[ -f "$APK" ] || { echo "check-native-libs: no file $APK" >&2; exit 1; }
+LIBS=$(unzip -Z1 "$APK" 'lib/arm64-v8a/*.so')
+bad=0
+for want in libfaceblur_whisper.so libwhisper.so libggml.so libggml-base.so \
+    libggml-cpu-android_armv8.0_1.so libggml-cpu-android_armv8.2_2.so libggml-cpu-android_armv8.6_1.so libggml-cpu-android_armv9.0_1.so; do
+  if ! grep -qx "lib/arm64-v8a/$want" <<<"$LIBS"; then echo "check-native-libs: $want is not in the APK" >&2; bad=1; fi
+done
+if grep -q 'armv9.2' <<<"$LIBS"; then echo "check-native-libs: an SME library is in the APK" >&2; bad=1; fi
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+while IFS= read -r f; do
+  unzip -q -o -j "$APK" "$f" -d "$tmp"
+  b=$(basename "$f")
+  # Every LOAD segment's alignment must be a multiple of 0x4000.
+  al=$(readelf -lW "$tmp/$b" | awk '$1=="LOAD" {print $NF}' | sort -u)
+  for a in $al; do
+    if [ $((a % 16384)) -ne 0 ]; then echo "check-native-libs: $b is aligned to $a, not 16 KB" >&2; bad=1; fi
+  done
+  case "$b" in *ggml*|*whisper*) echo "  $b: $(stat -c %s "$tmp/$b") bytes" ;; esac
+done <<<"$LIBS"
+echo "  APK: $(stat -c %s "$APK") bytes"
+exit $bad
