@@ -66,6 +66,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import com.elad.faceblur.i18n.t
 import kotlin.math.abs
 import kotlin.math.max
@@ -154,6 +155,49 @@ internal class SheetLayout(
     fun nearest(h: Float): SheetSnap = snaps().minByOrNull { abs(height(it) - h) } ?: SheetSnap.PEEK
 
     fun clamp(h: Float): Float = max(peek, min(full, h))
+
+    /**
+     * The sheet's one position: 0 at peek, 1 at half, 2 at full (with no half, peek is 0 and full 2). The sheet's height, the timeline's
+     * height and with them the video's (what is left) are all read off this one number, so they move together and never apart.
+     */
+    fun position(s: SheetSnap): Float = when (s) {
+        SheetSnap.PEEK -> 0f
+        SheetSnap.HALF -> if (half == null) 2f else 1f
+        SheetSnap.FULL -> 2f
+    }
+
+    /** The snap whose position is nearest [pos]. */
+    fun snapAt(pos: Float): SheetSnap = snaps().minByOrNull { abs(position(it) - pos) } ?: SheetSnap.PEEK
+
+    /** [value] of each snap, joined by straight lines over the position. */
+    private fun along(pos: Float, value: (SheetSnap) -> Float): Float {
+        val s = snaps()
+        val p = pos.coerceIn(0f, 2f)
+        for (i in 1 until s.size) {
+            val a = position(s[i - 1])
+            val b = position(s[i])
+            if (p <= b) return value(s[i - 1]) + (value(s[i]) - value(s[i - 1])) * ((p - a) / (b - a))
+        }
+        return value(s.last())
+    }
+
+    /** The sheet's height at a position. */
+    fun heightAt(pos: Float): Float = along(pos) { height(it) }
+
+    /** The position of a sheet height (a finger dragging: the inverse of [heightAt]). */
+    fun positionOf(h: Float): Float {
+        val s = snaps()
+        val c = clamp(h)
+        for (i in 1 until s.size) {
+            val lo = height(s[i - 1])
+            val hi = height(s[i])
+            if (c <= hi) return if (hi - lo < 0.001f) position(s[i]) else position(s[i - 1]) + (position(s[i]) - position(s[i - 1])) * ((c - lo) / (hi - lo))
+        }
+        return position(s.last())
+    }
+
+    /** The timeline's height at a position: the density of each snap, joined by straight lines (so it glides with the sheet instead of stepping). */
+    fun timelineAt(pos: Float): Float = along(pos) { timeline(density(height(it), it)) }
 
     /**
      * The timeline's density at a snap: peek the full one, half the compact one, full the mini one. With the video left under its minimum
@@ -301,20 +345,28 @@ internal fun PhoneSheetLayout(
         val layout = sheetLayout(h, extraH.floatValue, tlFull.value)
         val snapNow = if (layout.half == null && state.snap == SheetSnap.HALF) SheetSnap.FULL else state.snap
         val kb = if (keyboard) keyboardLayout(h, extraH.floatValue) else null
-        val target = when {
-            kb != null -> kb.sheet
-            state.dragging != null -> layout.clamp(state.dragging!!)
-            else -> layout.height(snapNow)
-        }
         val reduced = reducedMotion()
+        // ONE animated number drives the whole stage: the sheet's position (0 peek, 1 half, 2 full). The sheet's height and the timeline's are
+        // read off it ([SheetLayout.heightAt], [SheetLayout.timelineAt]) and the video is what is left, so the three move together in one glide.
+        // (Before, the sheet's height was animated but the timeline's height stepped at once with its density, and the animation was retargeted
+        // whenever the alert strip's measured height changed; the video, the transport row and the sheet each moved on their own clock.)
+        // The target is the snap's position, which does not depend on the strip's height: a strip that comes in or goes does not restart it.
         // A drag follows the finger as it is; a snap glides (not at all with reduced motion).
-        val sheetH by animateFloatAsState(target, if (state.dragging != null || reduced) snap<Float>() else tween<Float>(Motion.PANEL), label = "sheet")
-        val dens = when {
-            kb != null -> TlDensity.MINI
-            state.dragging != null -> layout.density(target, layout.nearest(state.dragging!!))
-            else -> layout.density(target, snapNow)
-        }
-        val tlH = if (kb != null) kb.timeline else layout.timeline(dens)
+        val dragging = state.dragging
+        val posTarget = if (dragging != null) layout.positionOf(dragging) else layout.position(snapNow)
+        val pos by animateFloatAsState(posTarget, if (dragging != null || reduced) snap<Float>() else tween<Float>(Motion.PANEL), label = "sheetPos")
+        // The keyboard is one more number on the same path: 0 with the sheet's snap, 1 with the keyboard's layout (kept while it goes back out).
+        val kbHold = remember { arrayOfNulls<KeyboardLayout>(1) }
+        if (kb != null) kbHold[0] = kb
+        val kbRef = kb ?: kbHold[0]
+        val kbMix by animateFloatAsState(if (kb != null) 1f else 0f, if (reduced) snap<Float>() else tween<Float>(Motion.PANEL), label = "sheetKb")
+        val mix = if (kbRef == null) 0f else kbMix
+        val sheetH = lerp(layout.heightAt(pos), kbRef?.sheet ?: 0f, mix)
+        val tlH = lerp(layout.timelineAt(pos), kbRef?.timeline ?: 0f, mix)
+        // The timeline's content changes density halfway, where its height is halfway too (clipped to its box: no jump).
+        val dens = if (kb != null) TlDensity.MINI else layout.snapAt(pos).let { layout.density(layout.height(it), it) }
+        // The body is laid out at the height it is going to have, so it does not remeasure on every frame of the glide; the sheet reveals it.
+        val bodyFinal = (if (kb != null) max(kb.sheet, sheetH) else max(layout.height(snapNow), sheetH) - SheetSpec.HANDLE - SheetSpec.GROUPS).coerceAtLeast(0f)
         val topNow = kb?.top ?: SheetSpec.TOP
         // The video's minimum gives way where the strip and the rest leave no more: it is never forced past what the stage has.
         val videoMin = kb?.videoMin ?: min(layout.videoMin, max(0f, h - SheetSpec.TOP - SheetSpec.TRANSPORT - tlH - extraH.floatValue - sheetH))
@@ -391,8 +443,17 @@ internal fun PhoneSheetLayout(
                         if (!keyboard) HandleRow(state, layout, snapNow, keyboard)
                         if (!keyboard) Box(Modifier.fillMaxWidth().height(SheetSpec.GROUPS.dp).testTag("sheet.groups")) { groups() }
                     }
-                    if (snapNow != SheetSnap.PEEK || keyboard) Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().testTag("sheet.body")) {
-                        androidx.compose.runtime.CompositionLocalProvider(LocalSheetKeyboard provides keyboard) { body() }
+                    // The body stays while the sheet glides down to peek (pos > 0), so closing is the reverse of opening.
+                    if (snapNow != SheetSnap.PEEK || keyboard || pos > 0.001f) Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().testTag("sheet.body")) {
+                        Box(
+                            Modifier.layout { m, c ->
+                                val hf = max(c.maxHeight, with(density) { bodyFinal.dp.roundToPx() })
+                                val p = m.measure(c.copy(minHeight = hf, maxHeight = hf))
+                                this.layout(c.maxWidth, c.maxHeight) { p.place(0, 0) }
+                            },
+                        ) {
+                            androidx.compose.runtime.CompositionLocalProvider(LocalSheetKeyboard provides keyboard) { body() }
+                        }
                     }
                 }
             }

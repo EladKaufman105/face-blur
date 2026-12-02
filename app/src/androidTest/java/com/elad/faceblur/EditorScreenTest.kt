@@ -1374,6 +1374,93 @@ class EditorScreenTest {
     }
 
     /**
+     * Opening a tool's sheet is one glide: with the clock stepped by hand, a frame at a time, the video (the stage) only shrinks, the transport row
+     * stays glued to its bottom and the timeline's bottom to the sheet's top in every frame (they move together, never apart), no frame moves the
+     * stage by more than a fifth of the whole way (no step), it settles at the sheet's final size, and closing is the same in reverse. Changing
+     * the tool's content with the sheet at rest (switching tools) moves nothing.
+     */
+    @Test
+    fun sheetOpensAndClosesInOneGlideAndSwitchingToolsMovesNothing() {
+        val d = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
+        val state = com.elad.faceblur.ui.SheetState(com.elad.faceblur.ui.SheetSnap.PEEK)
+        var tool by mutableStateOf("a")
+        rule.setContent {
+            EditorTheme {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    Box(Modifier.size(360.dp, 752.dp)) {
+                        com.elad.faceblur.ui.PhoneSheetLayout(
+                            state = state, keyboard = false,
+                            topBar = { Box(Modifier.fillMaxWidth().height(56.dp)) },
+                            video = { m -> Box(m.background(androidx.compose.ui.graphics.Color.Black)) },
+                            transport = { Box(Modifier.fillMaxWidth().height(48.dp)) },
+                            timeline = { _, _ -> Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.DarkGray)) },
+                            alert = {},
+                            groups = { Box(Modifier.fillMaxSize()) },
+                            body = { androidx.compose.material3.Text(tool, Modifier.fillMaxSize()) },
+                        )
+                    }
+                }
+            }
+        }
+        // [top, bottom] in dp, unclipped.
+        fun span(tag: String): FloatArray {
+            val n = rule.onNodeWithTag(tag).fetchSemanticsNode()
+            val y = n.positionInRoot.y / d
+            return floatArrayOf(y, y + n.size.height / d)
+        }
+        class Frame(val videoH: Float, val gap1: Float, val gap2: Float)
+        fun frame(): Frame {
+            val v = span("sheet.video"); val tr = span("sheet.transport"); val tl = span("sheet.timeline"); val sh = span("sheet.sheet")
+            return Frame(v[1] - v[0], tr[0] - v[1], sh[0] - tl[1])
+        }
+        fun glide(to: com.elad.faceblur.ui.SheetSnap): List<Frame> {
+            rule.mainClock.autoAdvance = false
+            rule.runOnIdle { state.snap = to }
+            val frames = ArrayList<Frame>()
+            repeat(40) { rule.mainClock.advanceTimeByFrame(); frames += frame() }
+            rule.mainClock.autoAdvance = true
+            rule.waitForIdle()
+            return frames
+        }
+        fun checkGlide(label: String, from: Float, frames: List<Frame>, shrinks: Boolean) {
+            val end = frames.last().videoH
+            val way = Math.abs(end - from)
+            if (way < 20f) fail("$label: the stage did not change size ($from -> $end)")
+            var prev = from
+            for ((i, f) in frames.withIndex()) {
+                if (Math.abs(f.gap1) > 1f) fail("$label frame $i: the transport row is ${f.gap1} dp from the video's bottom (they move apart)")
+                if (Math.abs(f.gap2) > 1f) fail("$label frame $i: the timeline's bottom is ${f.gap2} dp from the sheet's top")
+                val step = f.videoH - prev
+                if (shrinks && step > 1f) fail("$label frame $i: the stage grew while it shrinks ($prev -> ${f.videoH})")
+                if (!shrinks && step < -1f) fail("$label frame $i: the stage shrank while it grows ($prev -> ${f.videoH})")
+                if (Math.abs(step) > way / 5f) fail("$label frame $i: the stage jumped by $step dp of $way")
+                prev = f.videoH
+            }
+            // Settled: the last frames are the same.
+            if (Math.abs(frames[frames.size - 1].videoH - frames[frames.size - 4].videoH) > 0.5f) fail("$label: the stage had not settled")
+        }
+        rule.waitForIdle()
+        val peekH = frame().videoH
+        val open = glide(com.elad.faceblur.ui.SheetSnap.HALF)
+        checkGlide("open", peekH, open, shrinks = true)
+        val half = open.last().videoH
+        // Switching tools: the content changes with the sheet at rest; the stage stays.
+        rule.mainClock.autoAdvance = false
+        rule.runOnIdle { tool = "b" }
+        repeat(10) {
+            rule.mainClock.advanceTimeByFrame()
+            if (Math.abs(frame().videoH - half) > 0.5f) fail("switching tools moved the stage ($half -> ${frame().videoH})")
+        }
+        rule.mainClock.autoAdvance = true
+        // On to full (a bigger sheet: one more glide), then all the way back.
+        val full = glide(com.elad.faceblur.ui.SheetSnap.FULL)
+        checkGlide("bigger", half, full, shrinks = true)
+        val close = glide(com.elad.faceblur.ui.SheetSnap.PEEK)
+        checkGlide("close", full.last().videoH, close, shrinks = false)
+        if (Math.abs(close.last().videoH - peekH) > 1f) fail("closing did not return to the peek's stage ($peekH -> ${close.last().videoH})")
+    }
+
+    /**
      * A gate that is not whole (the strip is at its 48 dp floor under a 200 dp bar, so the mask warning is cut) is not taken further out of view by a
      * prompt that comes in; and a scroll the finger took (it dragged during the bring) is the end of that arrival: an alert that then goes away
      * does not send the strip back to it.
