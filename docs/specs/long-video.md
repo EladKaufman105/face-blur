@@ -101,6 +101,31 @@ New `subs/LongVideoPolicy.kt` (pure):
 - `docs/parity.md`: update the "resampling" and subtitles-create rows; add rows for the long-video warning, the background run and the resume. The web column says what the web does (see below).
 - `docs/followups.md`: remove the six lines #83 added that this resolves (windows to Whisper, the native copy, `Loudness.measure`, `pcm16k`, the speakers' second decode); keep the 250 ms tail line.
 
+## 7. Speed (measured first, nothing lowers quality)
+
+A 23 minute Hebrew video on a OnePlus 15 (Snapdragon 8 Elite Gen 5): the estimate was about 25 minutes, and it matched the progress. So about 1.1x real time on a flagship; low-end phones will be slower, and the warning and the block in section 5 already handle that by their estimate. The cause is that the run is CPU only, with the model on the slow kernels, flash attention off for the word timing, and beam search.
+
+Rules: **no change that lowers the quality**, nothing that crashes an older phone (every faster path is chosen by a runtime feature check and falls back to today's path), and every option is measured on a phone before it becomes a default.
+
+**Phase 0: the speed test** (`SpeedTest`, hidden screen in Settings > About, opt-in). On a 60 s excerpt of a video the user picks (or the bundled test clip) it runs variants one after the other and writes a short text report the user can read, copy or share:
+
+- Variants: threads (4, 6, 8, the CPU's own count), flash attention on and off (with and without word timing), beam size 1 and 3, voice-activity skipping on and off, and the model files that are present.
+- Per variant: whisper.cpp's own timings (model load, mel, encode, decode), the total, the speed (seconds of work per second of sound), the peak memory, the word count, and **the agreement with the reference run** (share of words equal, and the median and 95th percentile of the time difference), computed on the phone so no text leaves it.
+- Report header: phone model, SoC, Android version, RAM, CPU feature flags (dotprod, i8mm, fp16), core layout, app version, model file name and size, thermal state before and after.
+- **Privacy**: the report has no video name, no transcript and no personal data; it is shown in full before anything is shared; "Copy" and "Share" are separate taps; nothing is sent by the app.
+- The logcat lines (`FaceBlurWhisper`) carry the same timings for a normal run, for a check with `adb logcat -s FaceBlurWhisper:I ONIT:I`.
+
+**Candidates, each behind the report's numbers:**
+
+1. **Skip parts with no speech** (whisper.cpp's Silero voice detector, a model of about 1 MB, which costs well under 1% of the run). **Off by default**: it can miss quiet speech, whispering, speech under music and singing, and it must keep the times right for the bleeps. Offered as a switch in the warning card of a long video ("Skip parts without speech: faster. May miss quiet speech and songs"). Conservative settings (a low speech threshold, 1 s minimum silence, 250 ms padding). If you want subtitles for music or songs, leave it off, and nothing changes. Accepted as a default only if the report shows the same words and times on the user's own videos.
+2. **Precise word timing as a switch, not on demand.** Word timing is used for the bleep spans and for the silence cut's protection of words (not for the subtitles' own times, and not for the filler cut). The model stays loaded for the whole run, nothing is loaded later. A user who never bleeps or cuts silences can choose the faster run; a video made without it still bleeps, with the plain word times. Default: as today (precise).
+3. **CPU kernels chosen at run time.** More CPU instructions (i8mm on the newer chips) only through runtime detection of the CPU's features (ggml's dynamic CPU variants), never a build that needs them. Older phones keep today's library.
+4. **A faster quantization of the same model** (q8_0, and only if its repacked kernels beat q5_0 on the report): equal or better accuracy than q5_0 (it is closer to the original), bigger (about 870 MB against 574 MB), so offered only to a phone with enough RAM and storage, as a separate download. q4_0 is not considered (it loses accuracy). The model hosting is the owner's side.
+5. **Thread count** from the report (4, 6 or 8 on this chip), chosen by core layout.
+6. Greedy search, a smaller model, GPU and NPU: not now (quality, or too large a change).
+
+Low-end phones: chunks of 2 minutes (section 2), the estimate and block (section 5), no option that needs more memory, and every default is checked on the speed test's report from such a phone before it is set (this needs one more tester with a low-end phone: the report is built for that).
+
 ## Web
 
 Not changed here. The web decodes the sound with the browser and runs Whisper in a worker, with its own limits (tab memory). First step after this plan is built: measure the web with a long clip (a 30 and a 90 minute file in the Chromium test) and write down what happens. A web chunking change is a separate task if it fails. `docs/parity.md` says "differs" until then.
@@ -122,7 +147,8 @@ One branch, one PR (the user wants all of it in the next beta), commits in this 
 3. The readers: silences, loudness, bleep levels, speakers, editor and export handle (tests 1, 2).
 4. `SubtitleJournal` + `SubtitleJobs` + `SubtitleService` + resume UI (tests 1, 4).
 5. `LongVideoPolicy`, the warning card and the blocks, strings, docs (tests 1).
-6. Whole-diff review, `ci/i18n_check.py`, the web measurement, the PR.
+6. `SpeedTest` and its report (phase 0, can ship in the first beta so the numbers come back early), then the options of section 7 that the numbers support.
+7. Whole-diff review, `ci/i18n_check.py`, the web measurement, the PR.
 
 ## Risks and what is not covered
 
