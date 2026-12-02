@@ -45,11 +45,6 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 - The subtitle loop and stock-line hallucination guards were split out to the branch `feature/subs-guards` (no PR). [web] (from #75) — redo them and test them against real Whisper output.
 - `Resampler` hangs on a sample rate that is NaN or 0 or less. [web] (from #75) — reject such a rate in the constructor or in `audio16k`.
-- The whole 16 kHz track is still one array of 3.8 MB a minute (230 MB for an hour), and `AudioDecoder.fits` refuses a track that does not fit the heap; a longer video gets the "too long" message. [app] (from the subtitles OOM fix) — stream 30 s windows to Whisper (and decode again for the speakers) instead of holding the track, or hold it as 16-bit.
-- `whisper_jni.cpp` `transcribe` copies the whole sound into a native `std::vector` (another 230 MB native for an hour); only `bad_alloc` on that copy is caught now. [app] (from the subtitles OOM fix) — pass the array in windows, or use a direct buffer.
-- `Loudness.measure` K-weights the whole track into new full-size arrays (about 230 MB each for an hour). [app] (from the subtitles OOM fix) — filter and sum the blocks in one pass.
-- The editor keeps `pcm16k` (the decoded track) for its whole life once the bleeps, the loudness or the silence cut asked for it. [app] (from the subtitles OOM fix) — drop it after use, or keep only the levels they need.
-- `SpeakerDetector.detect` decodes the track a second time after the subtitles did. [app] (from the subtitles OOM fix) — share the decoded sound, or read only the spans it embeds.
 - `AudioDecoder.decode` drops up to 250 ms of sound past the track's stated duration (the codec's end padding) to avoid a second full-size copy. [app] (from the subtitles OOM fix) — keep it if a real case shows lost words at the very end.
 
 ## Speech models / Hebrew model

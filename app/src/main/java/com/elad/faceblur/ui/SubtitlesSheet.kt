@@ -307,6 +307,7 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                                 downloads = downloads,
                                 onUse = { downloads.startHebrewWish() },
                             )
+                            ctrl.longWarn?.let { LongRunCard(ctrl, it) }
                             Button(
                                 onClick = { ctrl.makeSubtitles(choice, speechPick) },
                                 enabled = models.isReady(choice),
@@ -667,6 +668,34 @@ internal fun ResumeCard(ctrl: EditorController, info: EditorController.ResumeInf
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Button(onClick = { ctrl.continueSubtitles() }, modifier = Modifier.testTag(Tags.SUBS_RESUME_CONTINUE)) { Text(t("המשך")) }
                 TextButton(onClick = { ctrl.discardResume() }, modifier = Modifier.testTag(Tags.SUBS_RESUME_RESTART)) { Text(t("התחל מחדש")) }
+            }
+        }
+    }
+}
+
+/**
+ * Before a long subtitle run: the video's length, the estimate, and what to expect (it goes on in the background, with a
+ * notification). "Continue" starts it; "Not now" does not. The card of [HebrewOfferCard]'s own look.
+ */
+@Composable
+internal fun LongRunCard(ctrl: EditorController, w: com.elad.faceblur.subs.LongVideoPolicy.Verdict.Warn) {
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        modifier = Modifier.fillMaxWidth().testTag(Tags.SUBS_LONG_WARN),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                t("הסרטון באורך %s. היצירה תיקח כ-%s.").format(ctrl.durText(w.audioSec), ctrl.durText(w.estimateMin * 60L)),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Text(
+                t("היא ממשיכה ברקע, עם התראה. כדאי להשאיר את הטלפון בטעינה. אפשר לסגור את האפליקציה: היא ממשיכה, וחוזרת מאיפה שעצרה אם הטלפון עוצר אותה."),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = { ctrl.confirmLongRun() }, modifier = Modifier.testTag(Tags.SUBS_LONG_WARN_CONTINUE)) { Text(t("המשך")) }
+                TextButton(onClick = { ctrl.dismissLongRun() }, modifier = Modifier.testTag(Tags.SUBS_LONG_WARN_CANCEL)) { Text(t("לא עכשיו")) }
             }
         }
     }

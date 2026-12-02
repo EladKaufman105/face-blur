@@ -16,6 +16,7 @@ import com.elad.faceblur.analysis.DetectMode
 import com.elad.faceblur.pipeline.Settings
 import com.elad.faceblur.pipeline.VideoInfo
 import com.elad.faceblur.track.FaceTimeline
+import com.elad.faceblur.subs.LongVideoPolicy
 import com.elad.faceblur.subs.ModelManager
 import com.elad.faceblur.prefs.AppPrefs
 import com.elad.faceblur.subs.SpeechModel
@@ -718,7 +719,63 @@ class EditorController(
     fun makeSubtitles(m: SpeechModel, lang: String? = null) {
         val mm = models ?: return
         if (subsJob?.isActive == true) return
-        if (mm.isReady(m)) generateSubtitles(m, lang)
+        if (!mm.isReady(m)) return
+        val path = mm.file(m).absolutePath
+        val ctx = appContext ?: return generateSubtitles(m, lang)
+        scope.launch {
+            val v = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { longVideoVerdict(ctx, path) }
+            when (v) {
+                is LongVideoPolicy.Verdict.Block -> notice = blockNotice(v)
+                is LongVideoPolicy.Verdict.Warn -> { longWarn = v; longWarnStart = { generateSubtitles(m, lang) } }
+                else -> generateSubtitles(m, lang)
+            }
+        }
+    }
+
+    /** A long run waiting for "Continue" (see [LongVideoPolicy]): the card shows it before Create. */
+    var longWarn by mutableStateOf<LongVideoPolicy.Verdict.Warn?>(null)
+        private set
+    private var longWarnStart: (() -> Unit)? = null
+
+    fun confirmLongRun() {
+        val go = longWarnStart
+        longWarn = null
+        longWarnStart = null
+        go?.invoke()
+    }
+
+    fun dismissLongRun() {
+        longWarn = null
+        longWarnStart = null
+    }
+
+    /** What the policy says about a subtitle run of this video with the model at [modelPath] (reads the disk: off the main thread). */
+    private fun longVideoVerdict(ctx: Context, modelPath: String): LongVideoPolicy.Verdict {
+        val audioSec = session.info.durationMs / 1000
+        // A sound already decoded needs no space.
+        val have = liveSound() != null || com.elad.faceblur.subs.AudioDecoder.cachedFile(ctx, session.info.uri) != null
+        val free = if (have) Long.MAX_VALUE else runCatching { com.elad.faceblur.subs.AudioDecoder.soundDir(ctx).also { it.mkdirs() }.usableSpace }.getOrDefault(Long.MAX_VALUE)
+        return LongVideoPolicy.check(audioSec, models?.speed(modelPath) ?: 0.6f, free)
+    }
+
+    /** "5 h 10 min", "3 h", "40 min" (rounded to the minute). */
+    fun durText(sec: Long): String {
+        val (h, m) = LongVideoPolicy.hm(sec)
+        return when {
+            h == 0 -> t("%d דק׳").format(m)
+            m == 0 -> t("%d ש׳").format(h)
+            else -> t("%d ש׳ ו-%d דק׳").format(h, m)
+        }
+    }
+
+    /** The message of a refused run: the reason, the limit and this video's own number. */
+    private fun blockNotice(b: LongVideoPolicy.Verdict.Block): String = when (b.reason) {
+        LongVideoPolicy.Reason.AUDIO_TOO_LONG ->
+            t("הסרטון הוא %s. המקסימום ליצירת כתוביות הוא כ-%s.").format(durText(b.audioSec), durText(b.limitSec))
+        LongVideoPolicy.Reason.ESTIMATE_TOO_LONG ->
+            t("הסרטון הוא %s. במכשיר הזה אפשר ליצור כתוביות לכ-%s לכל היותר.").format(durText(b.audioSec), durText(b.limitSec))
+        LongVideoPolicy.Reason.STORAGE ->
+            t("אין מספיק מקום פנוי באחסון לעיבוד הקול של הסרטון: צריך %d MB, פנוי %d MB").format(b.needBytes shr 20, b.freeBytes shr 20)
     }
 
     /** True while subtitles or speakers are being made (a model download goes on by itself). */
@@ -761,6 +818,8 @@ class EditorController(
     fun generateSubtitles(modelPath: String, lang: String, resume: Boolean = false) {
         val ctx = appContext ?: return
         if (playing) pauser()
+        // The limits hold for every start (the sheet, a resume, a template); the storage is checked by the sheet and by the decode itself. The warning is only the sheet's: it asks before it starts.
+        (LongVideoPolicy.check(session.info.durationMs / 1000, models?.speed(modelPath) ?: 0.6f) as? LongVideoPolicy.Verdict.Block)?.let { notice = blockNotice(it); return }
         subsJob?.cancel()
         resumeInfo = null
         subsProgress = SubtitleEngine.Stage.AUDIO to 0f
