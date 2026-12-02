@@ -113,3 +113,8 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - A run that failed in the background disappears without a message to the user.
 - Two projects of the same video share the sound file and the journal. If every foreground service type is refused, the app can crash with `ForegroundServiceDidNotStartInTimeException`.
 
+
+## Hebrew Fast tier: not evaluated
+
+- The Hebrew Fast evaluation (`.github/workflows/hebrew-fast-eval.yml`) could not run: `ivrit-ai/eval-d1` and `ivrit-ai/eval-whatsapp` are gated datasets on Hugging Face and need a token. Both sets read 0 clips, so nothing was measured and no Hebrew Fast tier is offered (the screen says a faster Hebrew model is not available yet).
+- To decide it: the owner adds an `HF_TOKEN` Actions secret (read access, accepted dataset terms) and passes it to the eval step; then run the workflow again. Candidates found: `imvladikon/whisper-medium-he` (Apache-2.0, has `ggml-hebrew.bin`), `itayinbar/Ozen-v1` (Apache-2.0, based on whisper-base). The rule stays: within 2 points of Standard on every set, redistributable licence, a ggml conversion that can be repeated from a pinned revision.

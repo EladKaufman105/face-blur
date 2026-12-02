@@ -85,7 +85,7 @@ for s in SETS:
         for wav, ref in cs:
             a, b = wer(ref, transcribe(model, wav))
             e += a; w += b
-        results[(s, name)] = 100.0 * e / max(1, w)
+        results[(s, name)] = 100.0 * e / max(1, w) if w else None
         print(f"EVAL wer set={s} model={name} wer={results[(s, name)]:.2f} words={w}")
 
 std = "standard"
@@ -93,7 +93,12 @@ ok = {}
 for name in models:
     if name == std:
         continue
-    diffs = [results.get((s, name), 1e9) - results.get((s, std), 0) for s in SETS]
+    if any(results.get((s, n)) is None for s in SETS for n in (name, std)):
+        # A set that could not be read (the ivrit-ai sets are gated: they need HF_TOKEN) proves nothing: never a pass.
+        print(f"EVAL verdict model={name} NOT_EVALUATED (a set had no clips: gated dataset without HF_TOKEN) accepted=False")
+        ok[name] = False
+        continue
+    diffs = [results[(s, name)] - results[(s, std)] for s in SETS]
     ok[name] = all(d <= MARGIN for d in diffs)
     print(f"EVAL verdict model={name} diffs={['%.2f' % d for d in diffs]} within_{MARGIN}_points_on_every_set={ok[name]}")
-json.dump({f"{s}|{m}": v for (s, m), v in results.items()}, open(os.path.join(work, "results.json"), "w"))
+json.dump({f"{s}|{m}": v for (s, m), v in results.items() if v is not None}, open(os.path.join(work, "results.json"), "w"))
