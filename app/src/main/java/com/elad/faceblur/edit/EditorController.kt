@@ -859,6 +859,8 @@ class EditorController(
     /** Goes on watching a subtitle run of this video that was started before this editor opened (or while it was closed), and looks for a journal to continue. Call once, when the editor opens. */
     fun attachSubtitleJob() {
         val job = SubtitleJobs.forVideo(session.info.uri)
+        // The run's sound is this video's (also when it ended while the editor was closed): the project saves its name, so deleting the project deletes it.
+        job?.key?.let { lastSoundKey = it }
         if (job != null && job.status != SubtitleJobs.Status.STOPPED && job.status != SubtitleJobs.Status.FAILED) {
             subsProgress = job.stage to job.progress
             watch(job)
@@ -884,6 +886,7 @@ class EditorController(
                     subsChunks = if (job.chunks > 1) job.chunk to job.chunks else null
                     kotlinx.coroutines.delay(200)
                 }
+                job.key?.let { lastSoundKey = it }
                 job.error?.let { throw it }
                 if (job.status == SubtitleJobs.Status.STOPPED) {
                     refreshResume()
