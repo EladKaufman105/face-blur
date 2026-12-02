@@ -150,3 +150,5 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - N5: the test's tool switch does not go through `openGroup` or `deselect`.
 - N6: `bodyFinal` precedence and comments (`EditorSheet.kt`, near line 369).
 - N7: the ContextBar expand/shrink clips its shadow, and `tlH` recomposes the timeline every frame.
+- N3: `clearFocus` when the sheet closes is window-wide: it also drops focus from a field outside the sheet.
+- N4: the reduced-motion sheet test allows the old size for the first 3 frames.

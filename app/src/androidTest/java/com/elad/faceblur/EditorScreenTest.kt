@@ -1477,6 +1477,68 @@ class EditorScreenTest {
     }
 
     /**
+     * The tool sheet closing by a path that clears the panel first (the system Back: [EditorController.closePanel]) glides down still showing the
+     * panel (not an empty sheet), takes no touch while it does, and a drag up from peek afterwards shows no old panel.
+     */
+    @Test
+    fun closingSheetKeepsItsPanelTakesNoTouchAndADragUpShowsNone() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val ctx = inst.targetContext
+        com.elad.faceblur.ui.SheetFlag.set(ctx, true)
+        val info = probeSample()
+        val settings = Settings(BlurMode.BLUR, 0.6f, 1.6f, false)
+        val analysis = runBlocking(Dispatchers.Main) { FaceBlurProcessor(ctx).analyze(info, settings) {} }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        val ctrl = EditorController(EditSession(info, settings, analysis, 0), scope)
+        rule.setContent {
+            EditorTheme { Box(Modifier.size(360.dp, 752.dp)) { EditorScreen(ctrl, onClose = {}, onExport = {}) } }
+        }
+        rule.waitForIdle()
+        Thread.sleep(2000)
+        // How many different colors the sheet's body shows: an empty sheet is one.
+        fun colors(): Int {
+            val bmp = rule.onNodeWithTag("sheet.body").captureToImage().asAndroidBitmap()
+            val seen = HashSet<Int>()
+            for (y in 0 until bmp.height step 3) for (x in 0 until bmp.width step 3) seen += bmp.getPixel(x, y)
+            return seen.size
+        }
+        rule.onNodeWithTag(Tags.group("PRIVACY")).performClick()
+        rule.waitForIdle()
+        Thread.sleep(600)
+        if (ctrl.panel == null) fail("the panel did not open")
+        if (colors() < 6) fail("the open panel shows nothing (${colors()} colors)")
+        val add = rule.onNodeWithTag(Tags.ADD_BLUR).fetchSemanticsNode()
+        val body0 = rule.onNodeWithTag("sheet.body").fetchSemanticsNode()
+        val rel = add.boundsInRoot.center - body0.boundsInRoot.topLeft
+        // Close the way the system Back does: the panel goes first, the snap follows a frame later.
+        rule.mainClock.autoAdvance = false
+        rule.runOnIdle { ctrl.closePanel() }
+        for (k in 0 until 8) {
+            rule.mainClock.advanceTimeByFrame()
+            if (colors() < 6) fail("closing frame $k: the sheet glides down empty")
+        }
+        // A touch on where the panel's "Add blur" is does nothing while it closes.
+        rule.onNodeWithTag("sheet.body").performTouchInput { click(rel) }
+        rule.mainClock.advanceTimeByFrame()
+        if (ctrl.addMode) fail("a tap on the closing panel acted")
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        Thread.sleep(600)
+        // A drag up from peek: the sheet comes up with nothing in it (not the panel that was closed).
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag("sheet.sheet").performTouchInput {
+            down(Offset(width * 0.3f, 12.dp.toPx()))
+            moveBy(Offset(0f, -90.dp.toPx()))
+        }
+        repeat(4) { rule.mainClock.advanceTimeByFrame() }
+        val shown = colors()
+        rule.onNodeWithTag("sheet.sheet").performTouchInput { up() }
+        rule.mainClock.autoAdvance = true
+        scope.cancel()
+        if (shown > 2) fail("a drag up from peek shows an old panel ($shown colors)")
+    }
+
+    /**
      * A gate that is not whole (the strip is at its 48 dp floor under a 200 dp bar, so the mask warning is cut) is not taken further out of view by a
      * prompt that comes in; and a scroll the finger took (it dragged during the bring) is the end of that arrival: an alert that then goes away
      * does not send the strip back to it.

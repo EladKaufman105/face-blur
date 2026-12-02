@@ -57,6 +57,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -456,7 +457,7 @@ internal fun PhoneSheetLayout(
                                 if (closing) Modifier.pointerInput(Unit) {
                                     awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } }
                                 } else Modifier,
-                            ).layout { m, c ->
+                            ).then(if (closing) Modifier.clearAndSetSemantics { } else Modifier).layout { m, c ->
                                 val hf = max(c.maxHeight, with(density) { bodyFinal.dp.roundToPx() })
                                 val p = m.measure(c.copy(minHeight = hf, maxHeight = hf))
                                 this.layout(c.maxWidth, c.maxHeight) { p.place(0, 0) }

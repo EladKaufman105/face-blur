@@ -591,7 +591,8 @@ fun EditorScreen(
                     val now: Any? = if (showsProps) PROPS else ctrl.panel
                     // Closing: the panel is gone at once but the sheet glides down for a moment: it keeps showing the last one, not an empty sheet.
                     // The last panel is kept only while the sheet closes; at any other time (a drag up from peek, a closed sheet) there is none to show.
-                    if (now != null) lastBody[0] = now else if (!LocalSheetClosing.current) lastBody[0] = null
+                    // (The snap follows the panel by a frame, so in that frame the sheet is not "closing" yet: it is cleared only at peek.)
+                    if (now != null) lastBody[0] = now else if (!LocalSheetClosing.current && sheet.snap == SheetSnap.PEEK) lastBody[0] = null
                     val p = now ?: lastBody[0]
                     Column(Modifier.fillMaxSize()) {
                         if (p is EditorPanel) panelArea(p) else if (p != null) PropertiesPanel(ctrl, busy, subStyle)
