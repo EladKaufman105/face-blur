@@ -134,7 +134,7 @@ object AudioDecoder {
     private val locks = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.locks.ReentrantLock>()
 
     private fun decodeLocked(context: Context, uri: Uri, dir: java.io.File, key: String, isActive: () -> Boolean, onProgress: (Float) -> Unit): PcmFile? {
-        PcmFile.sweep(dir, key, SWEEP_AGE_MS, SWEEP_BYTES)
+        PcmFile.sweepKeeping(dir, SoundCleanup.inUse() + key, SWEEP_AGE_MS, SWEEP_BYTES)
         var writer: PcmFile.Writer? = null
         var result: PcmFile? = null
         try {

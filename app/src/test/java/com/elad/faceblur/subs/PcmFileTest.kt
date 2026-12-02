@@ -186,6 +186,18 @@ class PcmFileTest {
     }
 
     @Test
+    fun sweepKeepingLeavesEverySoundInUse_alsoOverTheSizeCap() {
+        for (k in listOf("run", "editor", "other")) write(tmp.root, k, tone(16_000))
+        val now = System.currentTimeMillis()
+        PcmFile.fileOf(tmp.root, "run").setLastModified(now - 3_000_000)
+        PcmFile.fileOf(tmp.root, "editor").setLastModified(now - 2_000_000)
+        PcmFile.sweepKeeping(tmp.root, setOf("run", "editor"), maxAgeMs = 60_000_000, maxBytes = 0, now = now)
+        assertTrue(PcmFile.fileOf(tmp.root, "run").exists())
+        assertTrue(PcmFile.fileOf(tmp.root, "editor").exists())
+        assertFalse(PcmFile.fileOf(tmp.root, "other").exists())
+    }
+
+    @Test
     fun twoWritersOfOneKeyNeverTouchEachOthersFile() {
         // One decode is half written when another opens, writes and finishes the same key: neither deletes the other's file.
         val slow = PcmFile.create(tmp.root, "same")

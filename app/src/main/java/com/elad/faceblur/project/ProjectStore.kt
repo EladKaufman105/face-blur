@@ -308,7 +308,7 @@ object ProjectStore {
         val uri = json?.let { runCatching { Uri.parse(it.getString("uri")) }.getOrNull() }
         // The video's decoded sound (its original voice) and subtitle journal go with the project, found by the key the project
         // saved (the video may be gone from the gallery); a run of it is stopped.
-        uri?.let { runCatching { com.elad.faceblur.subs.SoundCleanup.forget(context, it, json.optString("soundKey").takeIf { k -> k.isNotEmpty() }) } }
+        uri?.let { runCatching { com.elad.faceblur.subs.SoundCleanup.forget(context, it, json.optString("soundKey").takeIf { k -> k.isNotEmpty() }, id) } }
         d.deleteRecursively()
         countsRead.remove(id)
         uri?.let { releaseIfUnused(context, it) }

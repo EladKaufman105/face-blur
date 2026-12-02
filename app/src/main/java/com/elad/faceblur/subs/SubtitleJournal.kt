@@ -136,23 +136,27 @@ class SubtitleJournal(val root: File) {
         dir(key).deleteRecursively()
     }
 
-    /** Deletes every journal made for the video [uri] (a project of it was deleted), whether or not the video still opens. */
-    fun deleteByUri(uri: String) {
-        for (k in keys()) if (runCatching { read(k)?.uri == uri }.getOrDefault(false)) delete(k)
+    /** Deletes every journal made for the video [uri] (a project of it was deleted), whether or not the video still opens. Returns their keys (they are also the names of the sound files). */
+    fun deleteByUri(uri: String): List<String> {
+        val gone = ArrayList<String>()
+        for (k in keys()) if (runCatching { read(k)?.uri == uri }.getOrDefault(false)) { delete(k); gone += k }
+        return gone
     }
 
     /** All the journals' keys (folders with a job file). */
     fun keys(): List<String> = root.listFiles { f -> f.isDirectory && File(f, JOB).exists() }?.map { it.name } ?: emptyList()
 
     /** Deletes journals older than [maxAgeMs] and leftovers (temp files, folders without a job file), then the oldest while the rest is over [maxBytes]. */
-    fun sweep(now: Long = System.currentTimeMillis(), maxAgeMs: Long = MAX_AGE_MS, maxBytes: Long = MAX_BYTES, keep: String? = null) {
-        // [keep]: the journal of the run that is going now is left alone (its temp files are in use).
-        val dirs = root.listFiles { f -> f.isDirectory && f.name != keep } ?: return
+    fun sweep(now: Long = System.currentTimeMillis(), maxAgeMs: Long = MAX_AGE_MS, maxBytes: Long = MAX_BYTES, keep: Set<String> = emptySet()) {
+        // [keep]: the journals of the runs that are going now are left alone (their temp files are in use). A folder or temp file made in the last
+        // minutes is a run that is just starting: not a leftover.
+        val dirs = root.listFiles { f -> f.isDirectory && f.name !in keep } ?: return
         val live = ArrayList<Pair<File, Long>>()
         for (d in dirs) {
             val job = File(d, JOB)
-            if (!job.exists() || now - readCreated(d) > maxAgeMs) { d.deleteRecursively(); continue }
-            d.listFiles { f -> f.name.endsWith(".tmp") }?.forEach { it.delete() }
+            if (!job.exists()) { if (now - d.lastModified() > FRESH_MS) d.deleteRecursively(); continue }
+            if (now - readCreated(d) > maxAgeMs) { d.deleteRecursively(); continue }
+            d.listFiles { f -> f.name.endsWith(".tmp") && now - f.lastModified() > FRESH_MS }?.forEach { it.delete() }
             live += d to (d.walkTopDown().filter { it.isFile }.maxOfOrNull { it.lastModified() } ?: 0L)
         }
         var total = live.sumOf { (d, _) -> d.walkTopDown().filter { it.isFile }.sumOf { it.length() } }
@@ -181,6 +185,8 @@ class SubtitleJournal(val root: File) {
     }
 
     companion object {
+        /** Folders and temp files younger than this are a run that is starting, never leftovers. */
+        const val FRESH_MS = 5 * 60_000L
         const val JOB = "job.json"
         const val VERSION = 2
         const val MAX_AGE_MS = 7L * 24 * 3600 * 1000

@@ -271,11 +271,15 @@ class PcmFile private constructor(val file: File, val rate: Int, val frames: Lon
          * Deletes the sound files in [dir] other than [keep] that were not used for [maxAgeMs], and then the oldest until the rest
          * is under [maxBytes]. The system may clear the cache whenever it likes, so every user decodes again when a file is gone.
          */
-        fun sweep(dir: File, keep: String?, maxAgeMs: Long, maxBytes: Long, now: Long = System.currentTimeMillis()) {
+        fun sweep(dir: File, keep: String?, maxAgeMs: Long, maxBytes: Long, now: Long = System.currentTimeMillis()) =
+            sweepKeeping(dir, setOfNotNull(keep), maxAgeMs, maxBytes, now)
+
+        /** [sweep] that leaves every sound in [keep] alone (the ones in use: a running subtitle run's, the open editor's), also when the size cap is over. */
+        fun sweepKeeping(dir: File, keep: Set<String>, maxAgeMs: Long, maxBytes: Long, now: Long = System.currentTimeMillis()) {
             val files = dir.listFiles() ?: return
             // Temporary files: a running decode keeps writing (its time is fresh); the stale ones are a dead decode's.
             for (f in files) if (f.name.endsWith(".tmp") && now - f.lastModified() > TMP_STALE_MS) f.delete()
-            val all = files.filter { it.name.endsWith(".pcm") && it.nameWithoutExtension != keep }
+            val all = files.filter { it.name.endsWith(".pcm") && it.nameWithoutExtension !in keep }
             var total = 0L
             val live = ArrayList<File>()
             for (f in all) {

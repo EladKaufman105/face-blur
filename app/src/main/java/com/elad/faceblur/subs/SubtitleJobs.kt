@@ -149,8 +149,10 @@ object SubtitleJobs {
     /** Deletes what a run of a video nobody owns any more left: its sound file and its journal (also any other journal of that video). */
     private fun cleanup(app: Context, job: Job) {
         runCatching {
-            job.key?.let { PcmFile.remove(AudioDecoder.soundDir(app), it); journal(app).delete(it) }
-            journal(app).deleteByUri(job.request.uri.toString())
+            val dir = AudioDecoder.soundDir(app)
+            job.key?.let { PcmFile.remove(dir, it); journal(app).delete(it) }
+            // Any other journal of the video, and the sound of each (a project that never saved the sound's name).
+            for (k in journal(app).deleteByUri(job.request.uri.toString())) PcmFile.remove(dir, k)
         }
     }
 

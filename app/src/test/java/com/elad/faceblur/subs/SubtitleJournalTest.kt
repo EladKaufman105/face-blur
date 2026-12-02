@@ -153,7 +153,7 @@ class SubtitleJournalTest {
         File(journal.root, "orphan").mkdirs()
         File(journal.root, "orphan/chunk-1-2.json.tmp").writeText("x")
         File(journal.dir("fresh"), "chunk-0-5.json.tmp").writeText("torn")
-        journal.sweep(now)
+        journal.sweep(now + SubtitleJournal.FRESH_MS + 1000)   // the leftovers are a few minutes old
         assertEquals(listOf("fresh"), journal.keys())
         assertFalse(File(journal.dir("fresh"), "chunk-0-5.json.tmp").exists())
         assertFalse(File(journal.root, "orphan").exists())
@@ -192,7 +192,7 @@ class SubtitleJournalTest {
     fun deleteByUriRemovesOnlyThatVideosJournals() {
         val journal = j
         journal.create(job("a")); journal.create(job("b").let { SubtitleJournal.JobFile("b", "content://v/2", it.model, it.modelSize, it.lang, it.totalMs, it.constants, it.plan) }); journal.create(job("c"))
-        journal.deleteByUri("content://v/1")
+        assertEquals(setOf("a", "c"), journal.deleteByUri("content://v/1").toSet())
         assertEquals(setOf("b"), journal.keys().toSet())
     }
 
@@ -202,8 +202,24 @@ class SubtitleJournalTest {
         val old = System.currentTimeMillis() - 30L * 24 * 3600_000
         journal.create(job("live", createdAt = old)); journal.create(job("dead", createdAt = old))
         File(journal.dir("live"), "x.tmp").writeText("in use")
-        journal.sweep(keep = "live")
+        journal.sweep(keep = setOf("live"))
         assertEquals(setOf("live"), journal.keys().toSet())
         assertTrue(File(journal.dir("live"), "x.tmp").exists())
+    }
+
+    @Test
+    fun aFolderAndATempFileMadeJustNowAreNotLeftovers() {
+        val journal = j
+        val now = System.currentTimeMillis()
+        journal.root.mkdirs()
+        File(journal.root, "starting").mkdirs()                       // a run that has made its folder and not its job file yet
+        journal.create(job("run"))
+        File(journal.dir("run"), "chunk.tmp").writeText("being written")
+        journal.sweep(now)
+        assertTrue(File(journal.root, "starting").exists())
+        assertTrue(File(journal.dir("run"), "chunk.tmp").exists())
+        journal.sweep(now + SubtitleJournal.FRESH_MS + 1000)           // a while later they are leftovers
+        assertFalse(File(journal.root, "starting").exists())
+        assertFalse(File(journal.dir("run"), "chunk.tmp").exists())
     }
 }
