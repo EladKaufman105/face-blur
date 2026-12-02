@@ -73,6 +73,9 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - KleidiAI (`GGML_CPU_KLEIDIAI`, and the SME kernels with it) is not tried: it needs a network download at configure time (ARM's source archive), and SME is not on the CI runner. [app] (from #87) — try it in a branch when a phone with SME shows up in the speed test (the OnePlus CPH2747 has it).
 - ggml builds the two SME libraries and the build leaves them out of the APK (a minute of CI build time). [app] (from #87) — drop them with a small patch to the pinned whisper.cpp if the build time matters.
 - The default thread count (`min(6, max(2, cores-2))`, `SubtitleEngine.kt`) is unchanged; the next full speed-test report compares 4, 6, 8, all cores and the fastest cores only. [app] (from #87) — set it from that report.
+- The CMake sets `LIBRARY_OUTPUT_DIRECTORY` and clears the version on `whisper`, `ggml`, `ggml-base` and the variants; part of it may be redundant with what whisper.cpp already does. [app] (from #87) — drop the overrides one by one and check `ci/check-native-libs.sh` still passes.
+- The 8.6 and 9.0 libraries are chosen from dot product, fp16, i8mm and SVE2 bits only; the compiler may also use atomics (LSE) and `ldapr` (LRCPC) there. [app] (from #87) — also require `HWCAP_ATOMICS` and `HWCAP_LRCPC` in `phone_can_run` for them (every i8mm phone has both, so it is a safety margin).
+- `SpeedRunner.coreFreqs` counts only cores whose frequency file is readable, so an offline core can make the "fastest cores" counts too small. [app] (from #87) — read `cpu*/cpufreq` for the online cores and fall back to the cluster sizes of `related_cpus`.
 - The arm64 benchmark workflow `whisper-bench.yml` is a Linux build, not the NDK one: it shows the direction, not the phone's numbers. [app] (from #87) — the phone's speed-test report is the proof; remove the workflow when it is no longer needed.
 
 ## Face grouping (re-ID)

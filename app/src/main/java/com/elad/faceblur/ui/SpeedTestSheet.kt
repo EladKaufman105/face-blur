@@ -41,6 +41,7 @@ import com.elad.faceblur.subs.SpeedReport
 import com.elad.faceblur.subs.SpeedRow
 import com.elad.faceblur.subs.SpeedRunner
 import com.elad.faceblur.subs.SpeedVariant
+import com.elad.faceblur.subs.SubtitleJobs
 import com.elad.faceblur.subs.WhisperNative
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -119,7 +120,7 @@ internal fun SpeedTestSheet(onDismiss: () -> Unit) {
                                         header = SpeedRunner.header(ctx, files, SpeedRunner.thermal(ctx), version)
                                         for ((i, v) in chosen.toList().withIndex()) {
                                             status = t("מריץ") + " " + (i + 1) + "/" + chosen.size + " " + v.fileName
-                                            SpeedRunner.run(models.file(v), pcm, v.model.language, SpeedVariant.list(cpus, normal, quick, WhisperNative.cpuVariants().toList(), SpeedVariant.coreGroups(SpeedRunner.coreFreqs())), { me.isActive }) { row ->
+                                            SpeedRunner.run(models.file(v), pcm, v.model.language, SpeedVariant.list(cpus, normal, quick, if (SubtitleJobs.current?.running == true) emptyList() else WhisperNative.cpuVariants().toList(), SpeedVariant.coreGroups(SpeedRunner.coreFreqs()), WhisperNative.cpuVariant()), { me.isActive }) { row ->
                                                 rows += row
                                                 report = SpeedReport.format(header, rows)
                                             }

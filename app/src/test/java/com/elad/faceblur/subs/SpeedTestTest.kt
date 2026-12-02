@@ -68,6 +68,8 @@ class SpeedTestTest {
         assertNull("the first run is on the kernels the app chose", full[0].cpu)
         // A quick run compares only with what the app had before.
         assertEquals(listOf(SpeedVariant.CPU_BASELINE), SpeedVariant.list(8, 6, quick = true, cpuVariants = kernels).mapNotNull { it.cpu })
+        // The kernels in use are the first run, not a row of their own.
+        assertFalse(SpeedVariant.list(8, 6, quick = false, cpuVariants = kernels, inUse = "android_armv8.6_1").any { it.cpu == "android_armv8.6_1" })
         // No variants (x86_64): nothing added.
         assertTrue(SpeedVariant.list(8, 6, quick = false).none { it.cpu != null })
     }

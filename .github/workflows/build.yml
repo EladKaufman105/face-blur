@@ -33,6 +33,7 @@ on:
     # ci/promote-check.sh) are NOT listed: they run this workflow to test it, and make no beta.
     paths-ignore:
       - '.github/workflows/models.yml'
+      - '.github/workflows/whisper-bench.yml'
       - '.github/workflows/web.yml'
       - '.github/workflows/web-tests.yml'
       - '.github/actions/**'

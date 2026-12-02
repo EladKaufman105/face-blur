@@ -42,6 +42,7 @@ set -euo pipefail
 # checks it). A change only here makes no beta, and a release may differ from its beta only here.
 EXCLUDES=(
   '.github/workflows/models.yml'
+  '.github/workflows/whisper-bench.yml'
   '.github/workflows/web.yml'
   '.github/workflows/web-tests.yml'
   '.github/actions/**'

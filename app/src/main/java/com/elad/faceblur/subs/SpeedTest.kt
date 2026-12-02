@@ -61,15 +61,16 @@ class SpeedVariant(val label: String, val mode: Int, val threads: Int, val beam:
          * The variants of one model on a phone with [cpus] cores whose normal thread count is [normalThreads]. The first is the reference
          * (what a run does today). [quick] keeps four of them. [cpuVariants] are the CPU kernels this phone can run (the first run uses the
          * one the app chose, the others are run with the same settings, so the report shows what the kernels alone change); [coreGroups]
-         * are the "fastest cores only" thread counts ([coreGroups] of the frequencies).
+         * are the "fastest cores only" thread counts ([coreGroups] of the frequencies); [inUse] is the kernels the first run uses.
          */
-        fun list(cpus: Int, normalThreads: Int, quick: Boolean, cpuVariants: List<String> = emptyList(), groups: List<Int> = emptyList()): List<SpeedVariant> {
+        fun list(cpus: Int, normalThreads: Int, quick: Boolean, cpuVariants: List<String> = emptyList(), groups: List<Int> = emptyList(), inUse: String? = null): List<SpeedVariant> {
             val out = ArrayList<SpeedVariant>()
             out += SpeedVariant("today ($normalThreads threads, beam 3, word timing)", 2, normalThreads, 3)
             out += SpeedVariant("no word timing, flash attention", 1, normalThreads, 3)
             out += SpeedVariant("beam 1, word timing", 2, normalThreads, 1)
             // The same model and settings with other CPU kernels: a quick run only the baseline the app had before, a full run every one.
-            for (c in (if (quick) cpuVariants.filter { it == CPU_BASELINE } else cpuVariants)) {
+            // The kernels already in use are the first run: not repeated.
+            for (c in (if (quick) cpuVariants.filter { it == CPU_BASELINE } else cpuVariants).filter { it != inUse }) {
                 out += SpeedVariant("CPU kernels $c ($normalThreads threads, beam 3, word timing)", 2, normalThreads, 3, cpu = c)
             }
             if (!quick) {

@@ -11,7 +11,7 @@ for want in libfaceblur_whisper.so libwhisper.so libggml.so libggml-base.so \
     libggml-cpu-android_armv8.0_1.so libggml-cpu-android_armv8.2_2.so libggml-cpu-android_armv8.6_1.so libggml-cpu-android_armv9.0_1.so; do
   if ! grep -qx "lib/arm64-v8a/$want" <<<"$LIBS"; then echo "check-native-libs: $want is not in the APK" >&2; bad=1; fi
 done
-if grep -q -e 'armv9.2' -e 'armv8.2_1' <<<"$LIBS"; then echo "check-native-libs: a CPU library that should be left out is in the APK" >&2; bad=1; fi
+if grep -q -e 'armv9.2' -e 'armv8.2_1' -e 'libparakeet' <<<"$LIBS"; then echo "check-native-libs: a CPU library that should be left out is in the APK" >&2; bad=1; fi
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 while IFS= read -r f; do
   unzip -q -o -j "$APK" "$f" -d "$tmp"
@@ -20,6 +20,13 @@ while IFS= read -r f; do
   al=$(readelf -lW "$tmp/$b" | awk '$1=="LOAD" {print $NF}' | sort -u)
   for a in $al; do
     if [ $((a % 16384)) -ne 0 ]; then echo "check-native-libs: $b is aligned to $a, not 16 KB" >&2; bad=1; fi
+  done
+  # The whisper / ggml libraries: every library one needs must be in the APK or a system one.
+  case "$b" in *ggml*|*whisper*) ;; *) continue ;; esac
+  for need in $(readelf -dW "$tmp/$b" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'); do
+    case "$need" in libc.so|libm.so|libdl.so|liblog.so|libandroid.so) ;; *)
+      grep -qx "lib/arm64-v8a/$need" <<<"$LIBS" || { echo "check-native-libs: $b needs $need, which is not in the APK" >&2; bad=1; } ;;
+    esac
   done
   case "$b" in *ggml*|*whisper*) echo "  $b: $(stat -c %s "$tmp/$b") bytes" ;; esac
 done <<<"$LIBS"

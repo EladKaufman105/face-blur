@@ -111,6 +111,7 @@ std::mutex g_mu;
 bool g_ready = false;
 std::string g_dir;
 std::string g_current;  // the loaded variant's name, "" when none
+int g_live = 0;         // models loaded (or loading) now: while there are any, the kernels' library must stay mapped
 
 std::string dir_of_self() {
     Dl_info info;
@@ -178,6 +179,12 @@ void ensure_backends() {
 static jlong init_with(JNIEnv * env, jstring path, int mode) {
 #ifdef ONIT_CPU_VARIANTS
     ensure_backends();
+    {
+        // Counted before the model loads, so the speed test cannot swap the kernels (unmap their library) under it.
+        std::lock_guard<std::mutex> lock(g_mu);
+        if (g_current.empty()) { LOG("no CPU kernels loaded: no model"); return 0; }
+        g_live++;
+    }
 #endif
     const char * p = env->GetStringUTFChars(path, nullptr);
     whisper_context_params cp = whisper_context_default_params();
@@ -201,7 +208,13 @@ static jlong init_with(JNIEnv * env, jstring path, int mode) {
         LOG("DTW init failed, loaded without it: %s", w ? "ok" : "failed");
     }
     env->ReleaseStringUTFChars(path, p);
-    if (!w) return 0;
+    if (!w) {
+#ifdef ONIT_CPU_VARIANTS
+        std::lock_guard<std::mutex> lock(g_mu);
+        g_live--;
+#endif
+        return 0;
+    }
     auto * c = new Ctx();
     c->w = w;
     c->dtw = dtw_on;
@@ -276,7 +289,7 @@ Java_com_elad_faceblur_subs_WhisperNative_cpuVariants(JNIEnv * env, jobject) {
     return out;
 }
 
-/** Loads the named variant for the next models (not while one is loaded: the speed test frees each first). False: it could not, the one in use stays or the default is back. */
+/** Loads the named variant for the next models. False: it could not, or a model is loaded now (the kernels in use stay); the speed test frees each model first. */
 JNIEXPORT jboolean JNICALL
 Java_com_elad_faceblur_subs_WhisperNative_selectCpuVariant(JNIEnv * env, jobject, jstring name) {
 #ifdef ONIT_CPU_VARIANTS
@@ -286,6 +299,8 @@ Java_com_elad_faceblur_subs_WhisperNative_selectCpuVariant(JNIEnv * env, jobject
     if (n) env->ReleaseStringUTFChars(name, n);
     std::lock_guard<std::mutex> lock(g_mu);
     if (want == g_current) return JNI_TRUE;
+    // Swapping unmaps the library of the kernels in use: never while a model (or a run on one) is alive.
+    if (g_live > 0) { LOG("cpu variant %s: not loaded, a model is in use", want.c_str()); return JNI_FALSE; }
     for (const Variant & v : kVariants) {
         if (want == v.name) {
             if (load_variant(v)) return JNI_TRUE;
@@ -303,6 +318,10 @@ Java_com_elad_faceblur_subs_WhisperNative_free(JNIEnv *, jobject, jlong h) {
     if (!c) return;
     whisper_free(c->w);
     delete c;
+#ifdef ONIT_CPU_VARIANTS
+    std::lock_guard<std::mutex> lock(g_mu);
+    if (g_live > 0) g_live--;
+#endif
 }
 
 JNIEXPORT void JNICALL

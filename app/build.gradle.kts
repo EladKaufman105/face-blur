@@ -121,7 +121,7 @@ android {
             if (minimalOpenCv) excludes += listOf("**/libopencv_java4.so", "**/libc++_shared.so")
             // ggml builds more CPU libraries than the app uses (app/src/main/cpp/CMakeLists.txt): none for SME (no kernel uses it without
             // KleidiAI), none for dot product without fp16 arithmetic (no phone has that: the baseline below it is the fallback).
-            excludes += listOf("**/libggml-cpu-android_armv9.2_*.so", "**/libggml-cpu-android_armv8.2_1.so")
+            excludes += listOf("**/libggml-cpu-android_armv9.2_*.so", "**/libggml-cpu-android_armv8.2_1.so", "**/libparakeet.so")
         }
         // The dex compressed too (about 7 -> 3 MB).
         dex { useLegacyPackaging = true }

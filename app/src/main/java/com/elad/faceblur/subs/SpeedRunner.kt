@@ -69,7 +69,7 @@ object SpeedRunner {
                 if (!isActive()) return
                 val kernels = v.cpu ?: chosen
                 if (kernels != WhisperNative.cpuVariant() && !WhisperNative.selectCpuVariant(kernels)) {
-                    onRow(failed(file, v, "CPU kernels $kernels did not load")); continue
+                    onRow(failed(file, v, "CPU kernels skipped: a model is in use (or $kernels did not load)")); continue
                 }
                 val samples = pcm.copyOf(minOf(pcm.size, v.windowSec * AudioDecoder.RATE))
                 val t0 = SystemClock.elapsedRealtime()
