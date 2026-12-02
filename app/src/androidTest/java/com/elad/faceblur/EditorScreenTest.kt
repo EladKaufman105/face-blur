@@ -1374,6 +1374,172 @@ class EditorScreenTest {
     }
 
     /**
+     * Opening a tool's sheet is one glide: with the clock stepped by hand, a frame at a time, the video (the stage) only shrinks, the transport row
+     * stays glued to its bottom and the timeline's bottom to the sheet's top in every frame (they move together, never apart), no frame moves the
+     * stage by more than a fifth of the whole way (no step), it settles at the sheet's final size, and closing is the same in reverse. Changing
+     * the tool's content with the sheet at rest (switching tools) moves nothing.
+     */
+    @Test
+    fun sheetOpensAndClosesInOneGlideAndSwitchingToolsMovesNothing() = sheetGlide(reduced = false)
+
+    /** With reduced motion (the CI emulator runs with animations off) the sheet changes in one jump, and the parts are still glued to each other. */
+    @Test
+    fun sheetWithReducedMotionJumpsOnceAndStaysGlued() = sheetGlide(reduced = true)
+
+    private fun sheetGlide(reduced: Boolean) {
+        val d = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
+        val state = com.elad.faceblur.ui.SheetState(com.elad.faceblur.ui.SheetSnap.PEEK)
+        var tool by mutableStateOf("a")
+        rule.setContent {
+            EditorTheme {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl, com.elad.faceblur.ui.LocalReducedMotion provides reduced) {
+                    Box(Modifier.size(360.dp, 752.dp)) {
+                        com.elad.faceblur.ui.PhoneSheetLayout(
+                            state = state, keyboard = false,
+                            topBar = { Box(Modifier.fillMaxWidth().height(56.dp)) },
+                            video = { m -> Box(m.background(androidx.compose.ui.graphics.Color.Black)) },
+                            transport = { Box(Modifier.fillMaxWidth().height(48.dp)) },
+                            timeline = { _, _ -> Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.DarkGray)) },
+                            alert = {},
+                            groups = { Box(Modifier.fillMaxSize()) },
+                            body = { androidx.compose.material3.Text(tool, Modifier.fillMaxSize()) },
+                        )
+                    }
+                }
+            }
+        }
+        // [top, bottom] in dp, unclipped.
+        fun span(tag: String): FloatArray {
+            val n = rule.onNodeWithTag(tag).fetchSemanticsNode()
+            val y = n.positionInRoot.y / d
+            return floatArrayOf(y, y + n.size.height / d)
+        }
+        class Frame(val videoH: Float, val gap1: Float, val gap2: Float)
+        fun frame(): Frame {
+            val v = span("sheet.video"); val tr = span("sheet.transport"); val tl = span("sheet.timeline"); val sh = span("sheet.sheet")
+            return Frame(v[1] - v[0], tr[0] - v[1], sh[0] - tl[1])
+        }
+        fun glide(to: com.elad.faceblur.ui.SheetSnap): List<Frame> {
+            rule.mainClock.autoAdvance = false
+            rule.runOnIdle { state.snap = to }
+            val frames = ArrayList<Frame>()
+            repeat(40) { rule.mainClock.advanceTimeByFrame(); frames += frame() }
+            rule.mainClock.autoAdvance = true
+            rule.waitForIdle()
+            return frames
+        }
+        fun checkGlide(label: String, from: Float, frames: List<Frame>, shrinks: Boolean) {
+            val end = frames.last().videoH
+            val way = Math.abs(end - from)
+            if (way < 20f) fail("$label: the stage did not change size ($from -> $end)")
+            var prev = from
+            for ((i, f) in frames.withIndex()) {
+                if (reduced) {
+                    // One jump: every frame is already the settled one, and the parts are glued.
+                    if (Math.abs(f.gap1) > 1f || Math.abs(f.gap2) > 1f) fail("$label frame $i: the parts are apart (${f.gap1}, ${f.gap2})")
+                    // The first frame or two may still be the old size (the change is not composed yet); then it is the final one, at once.
+                    val atOld = Math.abs(f.videoH - from) <= 1f
+                    val atEnd = Math.abs(f.videoH - end) <= 1f
+                    if (atOld && i > 2) fail("$label frame $i: still at the old size")
+                    if (!atOld && !atEnd) fail("$label frame $i: with reduced motion the stage is between the two sizes (${f.videoH}, $from -> $end)")
+                    continue
+                }
+                if (Math.abs(f.gap1) > 1f) fail("$label frame $i: the transport row is ${f.gap1} dp from the video's bottom (they move apart)")
+                if (Math.abs(f.gap2) > 1f) fail("$label frame $i: the timeline's bottom is ${f.gap2} dp from the sheet's top")
+                val step = f.videoH - prev
+                if (shrinks && step > 1f) fail("$label frame $i: the stage grew while it shrinks ($prev -> ${f.videoH})")
+                if (!shrinks && step < -1f) fail("$label frame $i: the stage shrank while it grows ($prev -> ${f.videoH})")
+                if (Math.abs(step) > way / 5f) fail("$label frame $i: the stage jumped by $step dp of $way")
+                prev = f.videoH
+            }
+            // Settled: the last frames are the same.
+            if (!reduced && Math.abs(frames[frames.size - 1].videoH - frames[frames.size - 4].videoH) > 0.5f) fail("$label: the stage had not settled")
+        }
+        rule.waitForIdle()
+        val peekH = frame().videoH
+        val open = glide(com.elad.faceblur.ui.SheetSnap.HALF)
+        checkGlide("open", peekH, open, shrinks = true)
+        val half = open.last().videoH
+        // Switching tools: the content changes with the sheet at rest; the stage stays.
+        rule.mainClock.autoAdvance = false
+        rule.runOnIdle { tool = "b" }
+        repeat(10) {
+            rule.mainClock.advanceTimeByFrame()
+            if (Math.abs(frame().videoH - half) > 0.5f) fail("switching tools moved the stage ($half -> ${frame().videoH})")
+        }
+        rule.mainClock.autoAdvance = true
+        // On to full (a bigger sheet: one more glide), then all the way back.
+        val full = glide(com.elad.faceblur.ui.SheetSnap.FULL)
+        checkGlide("bigger", half, full, shrinks = true)
+        val close = glide(com.elad.faceblur.ui.SheetSnap.PEEK)
+        checkGlide("close", full.last().videoH, close, shrinks = false)
+        if (Math.abs(close.last().videoH - peekH) > 1f) fail("closing did not return to the peek's stage ($peekH -> ${close.last().videoH})")
+    }
+
+    /**
+     * The tool sheet closing by a path that clears the panel first (the system Back: [EditorController.closePanel]) glides down still showing the
+     * panel (not an empty sheet), takes no touch while it does, and a drag up from peek afterwards shows no old panel.
+     */
+    @Test
+    fun closingSheetKeepsItsPanelTakesNoTouchAndADragUpShowsNone() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val ctx = inst.targetContext
+        com.elad.faceblur.ui.SheetFlag.set(ctx, true)
+        val info = probeSample()
+        val settings = Settings(BlurMode.BLUR, 0.6f, 1.6f, false)
+        val analysis = runBlocking(Dispatchers.Main) { FaceBlurProcessor(ctx).analyze(info, settings) {} }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        val ctrl = EditorController(EditSession(info, settings, analysis, 0), scope)
+        rule.setContent {
+            // (The CI emulator runs with animations off: the glide is asked for.)
+            EditorTheme { CompositionLocalProvider(com.elad.faceblur.ui.LocalReducedMotion provides false) { Box(Modifier.size(360.dp, 752.dp)) { EditorScreen(ctrl, onClose = {}, onExport = {}) } } }
+        }
+        rule.waitForIdle()
+        Thread.sleep(2000)
+        // How many different colors the sheet's body shows: an empty sheet is one.
+        fun colors(): Int {
+            val bmp = rule.onNodeWithTag("sheet.body").captureToImage().asAndroidBitmap()
+            val seen = HashSet<Int>()
+            for (y in 0 until bmp.height step 3) for (x in 0 until bmp.width step 3) seen += bmp.getPixel(x, y)
+            return seen.size
+        }
+        rule.onNodeWithTag(Tags.group("PRIVACY")).performClick()
+        rule.waitForIdle()
+        Thread.sleep(600)
+        if (ctrl.panel == null) fail("the panel did not open")
+        if (colors() < 6) fail("the open panel shows nothing (${colors()} colors)")
+        val add = rule.onNodeWithTag(Tags.ADD_BLUR).fetchSemanticsNode()
+        val body0 = rule.onNodeWithTag("sheet.body").fetchSemanticsNode()
+        val rel = add.boundsInRoot.center - body0.boundsInRoot.topLeft
+        // Close the way the system Back does: the panel goes first, the snap follows a frame later.
+        rule.mainClock.autoAdvance = false
+        rule.runOnIdle { ctrl.closePanel() }
+        for (k in 0 until 8) {
+            rule.mainClock.advanceTimeByFrame()
+            if (colors() < 6) fail("closing frame $k: the sheet glides down empty")
+        }
+        // A touch on where the panel's "Add blur" is does nothing while it closes.
+        rule.onNodeWithTag("sheet.body").performTouchInput { click(rel) }
+        rule.mainClock.advanceTimeByFrame()
+        if (ctrl.addMode) fail("a tap on the closing panel acted")
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        Thread.sleep(600)
+        // A drag up from peek: the sheet comes up with nothing in it (not the panel that was closed).
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag("sheet.sheet").performTouchInput {
+            down(Offset(width * 0.3f, 12.dp.toPx()))
+            moveBy(Offset(0f, -90.dp.toPx()))
+        }
+        repeat(4) { rule.mainClock.advanceTimeByFrame() }
+        val shown = colors()
+        rule.onNodeWithTag("sheet.sheet").performTouchInput { up() }
+        rule.mainClock.autoAdvance = true
+        scope.cancel()
+        if (shown > 2) fail("a drag up from peek shows an old panel ($shown colors)")
+    }
+
+    /**
      * A gate that is not whole (the strip is at its 48 dp floor under a 200 dp bar, so the mask warning is cut) is not taken further out of view by a
      * prompt that comes in; and a scroll the finger took (it dragged during the bring) is the end of that arrival: an alert that then goes away
      * does not send the strip back to it.

@@ -19,6 +19,8 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.runtime.movableContentOf
@@ -533,6 +535,7 @@ fun EditorScreen(
             ctrl.closePanel()
         } else if (ctrl.panel == null && !showsProps) openGroup(lastGroup)
     }
+    val lastBody = remember { arrayOfNulls<Any>(1) }
     val groupsOn = ToolGroup.entries.filter { groupOn(it, ctrl, export, watermarkOn) }.toSet()
     val lane = when (ctrl.panel) {
         EditorPanel.SUBTITLES, EditorPanel.LIST, EditorPanel.STYLE -> TlLane.SUBS
@@ -559,10 +562,12 @@ fun EditorScreen(
                 }
             },
             stageExtra = {
+                // The bar's room grows and shrinks with it (not at once when its fade ends): the sheet's layout follows the strip and the bar, so a
+                // step in their height would step the stage.
                 AnimatedVisibility(
                     visible = barShown,
-                    enter = fadeIn(tween(Motion.STATE)),
-                    exit = fadeOut(tween(Motion.CONTENT)),
+                    enter = fadeIn(tween(Motion.STATE)) + expandVertically(tween(Motion.STATE)),
+                    exit = fadeOut(tween(Motion.CONTENT)) + shrinkVertically(tween(Motion.STATE)),
                 ) { ContextBar(ctrl, busy, onProperties = { propsOpen = true }, modifier = Modifier.padding(horizontal = Space.S, vertical = Space.XS)) }
             },
             tlFull = tlFull,
@@ -570,7 +575,11 @@ fun EditorScreen(
             groups = {
                 val open = if (sheet.snap == SheetSnap.PEEK) null else ctrl.panel?.let { groupOf(it) }
                 SheetGroupRow(open, groupsOn, enabled = !busy) { g ->
-                    if (open == g) sheet.set(SheetSnap.PEEK) else openGroup(g)
+                    if (open == g) sheet.set(SheetSnap.PEEK) else {
+                        openGroup(g)
+                        // The snap goes with the panel in the same frame (the effect above says it a frame late: the sheet would start from peek, one frame on).
+                        if (sheet.snap == SheetSnap.PEEK) sheet.snap = sheet.openSnap(null)
+                    }
                 }
             },
             body = {
@@ -579,7 +588,12 @@ fun EditorScreen(
                     LocalSheetPanel provides true,
                     LocalPanelHide provides { propsOpen = false; sheet.set(SheetSnap.PEEK) },
                 ) {
-                    val p: Any? = if (showsProps) PROPS else ctrl.panel
+                    val now: Any? = if (showsProps) PROPS else ctrl.panel
+                    // Closing: the panel is gone at once but the sheet glides down for a moment: it keeps showing the last one, not an empty sheet.
+                    // The last panel is kept only while the sheet closes; at any other time (a drag up from peek, a closed sheet) there is none to show.
+                    // (The snap follows the panel by a frame, so in that frame the sheet is not "closing" yet: it is cleared only at peek.)
+                    if (now != null) lastBody[0] = now else if (!LocalSheetClosing.current && sheet.snap == SheetSnap.PEEK) lastBody[0] = null
+                    val p = now ?: lastBody[0]
                     Column(Modifier.fillMaxSize()) {
                         if (p is EditorPanel) panelArea(p) else if (p != null) PropertiesPanel(ctrl, busy, subStyle)
                     }

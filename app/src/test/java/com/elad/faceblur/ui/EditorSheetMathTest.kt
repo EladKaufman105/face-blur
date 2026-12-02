@@ -145,4 +145,47 @@ class EditorSheetMathTest {
         s.set(SheetSnap.HALF)
         assertEquals(SheetSnap.FULL, s.openSnap(sheetLayout(560f, 0f)))
     }
+
+    @Test
+    fun theSheetAndTheTimelineAreReadOffOnePositionAndTheVideoShrinksOnlyAsItGrows() {
+        for (h in listOf(640f, 700f, 752f, 800f, 900f)) for (alert in listOf(0f, 56f, 100f)) {
+            val l = sheetLayout(h, alert)
+            // The snaps are the anchors.
+            for (s in l.snaps()) {
+                assertEquals(l.height(s), l.heightAt(l.position(s)), 0.01f)
+                assertEquals(l.timeline(l.density(l.height(s), s)), l.timelineAt(l.position(s)), 0.01f)
+                assertEquals(l.position(s), l.positionOf(l.height(s)), 0.01f)
+            }
+            // Peek to full in small steps: the sheet only grows, the timeline only shrinks, and the video (what is left) never grows back
+            // after it starts shrinking (one glide, no step and no jump of more than a few dp a step).
+            var prevSheet = l.heightAt(0f)
+            var prevTl = l.timelineAt(0f)
+            var prevVideo = h - SheetSpec.TOP - SheetSpec.TRANSPORT - prevTl - alert - prevSheet
+            var p = 0.02f
+            while (p <= 2f) {
+                val sh = l.heightAt(p)
+                val tl = l.timelineAt(p)
+                val video = h - SheetSpec.TOP - SheetSpec.TRANSPORT - tl - alert - sh
+                assertTrue("h=$h alert=$alert p=$p: the sheet shrank", sh >= prevSheet - 0.01f)
+                assertTrue("h=$h alert=$alert p=$p: the timeline grew", tl <= prevTl + 0.01f)
+                assertTrue("h=$h alert=$alert p=$p: the video jumped ($prevVideo -> $video)", kotlin.math.abs(video - prevVideo) < 12f)
+                prevSheet = sh; prevTl = tl; prevVideo = video
+                p += 0.02f
+            }
+        }
+    }
+
+    @Test
+    fun aDragHeightGoesToAPositionAndBack() {
+        val l = sheetLayout(752f, 0f)
+        for (h in listOf(104f, 150f, 220f, 316f, 380f, 444f)) assertEquals(h, l.heightAt(l.positionOf(h)), 0.5f)
+        // Past the ends it stops at them.
+        assertEquals(0f, l.positionOf(10f), 0.01f)
+        assertEquals(2f, l.positionOf(900f), 0.01f)
+        // No half snap (a short screen): peek 0, full 2, straight between.
+        val short = sheetLayout(560f, 0f)
+        assertNull(short.half)
+        assertEquals(2f, short.position(SheetSnap.HALF), 0.01f)
+        assertEquals((short.peek + short.full) / 2, short.heightAt(1f), 0.5f)
+    }
 }
