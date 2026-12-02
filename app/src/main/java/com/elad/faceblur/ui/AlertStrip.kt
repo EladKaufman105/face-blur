@@ -304,7 +304,7 @@ private fun sheetAlerts(ctrl: EditorController): List<StripAlert> {
         if (sp != null) {
             val determinate = sp.first != SubtitleEngine.Stage.PACK
             val left = if (determinate) etaText(eta.remainingMs(sp.first, sp.second)) else null
-            items += inline("alert.subs", subsStageText(sp.first, sp.second) + (left?.let { " · $it" } ?: ""), t("עצור"), ctrl::cancelSubtitles)
+            items += inline("alert.subs", subsStageText(sp.first, sp.second, ctrl.subsChunks) + (left?.let { " · $it" } ?: ""), t("עצור"), ctrl::cancelSubtitles)
         }
     }
     return items

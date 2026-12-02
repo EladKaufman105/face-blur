@@ -61,6 +61,11 @@ object SubtitleEngine {
      *   only per 30 s window, so in between, progress follows the clock.
      * @param onSpeed the measured speed, to expect next time.
      * @param onSound the video's sound as a file, once it is decoded (the editor keeps it for the other tools).
+     * @param journal where each finished chunk of a long run is saved (null: nothing is saved); a run of one chunk saves nothing.
+     * @param resume with a [journal]: go on from a valid journal of this video (the chunks done are not run again); else start it afresh.
+     * @param onChunk before each chunk that runs: chunks done and chunks in all.
+     * @param onChunkSaved after a chunk is done (and saved): how many are done. For tests that stop a run in the middle.
+     * @param planner the plan of the chunks for a sound (tests make small chunks on short clips).
      */
     suspend fun run(
         context: Context,
@@ -71,6 +76,11 @@ object SubtitleEngine {
         speed: Float = 0.6f,
         onSpeed: (Float) -> Unit = {},
         onSound: (PcmFile) -> Unit = {},
+        journal: SubtitleJournal? = null,
+        resume: Boolean = false,
+        onChunk: (done: Int, total: Int) -> Unit = { _, _ -> },
+        onChunkSaved: (done: Int) -> Unit = {},
+        planner: (PcmFile, Int) -> List<ChunkPlan.Chunk> = { s, c -> defaultPlan(s, c) },
         onProgress: (Stage, Float) -> Unit,
     ): SubResult = withContext(Dispatchers.Default) {
         val job = currentCoroutineContext().job
@@ -80,8 +90,8 @@ object SubtitleEngine {
         onProgress(Stage.SPEECH, 0f)
         val audioSec = sound.seconds.toFloat()
         val t0 = SystemClock.elapsedRealtime()
-        val h = WhisperNative.init(modelPath)
-        if (h == 0L) error("model failed to load")
+        // The model loads when the first chunk needs it (a resumed run with every chunk saved never loads it).
+        var h = 0L
         val raw = ArrayList<Triple<Long, Long, String>>()
         // Each word's token-level DTW times, in step with [raw] (null: the model has no DTW, or the word no letter with a time).
         val dtw = ArrayList<DtwSpan.Word?>()
@@ -90,22 +100,53 @@ object SubtitleEngine {
             val threads = Runtime.getRuntime().availableProcessors().let { min(6, max(2, it - 2)) }
             val lowRam = (context.getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)?.isLowRamDevice == true
             val chunkSec = ChunkPlan.chunkSec(lowRam, Runtime.getRuntime().maxMemory() shr 20)
-            val plan = ChunkPlan.plan(sound.durationMs, if (sound.durationMs > ChunkPlan.SINGLE_PASS_SEC * 1000L) sound.envelope() else null, chunkSec)
+            var plan = planner(sound, chunkSec)
             android.util.Log.i("ONIT", "subtitles: ${sound.durationMs / 1000} s of sound in ${plan.size} chunk(s) of ${chunkSec} s")
+            // The journal: only for a run of several chunks (a short video behaves as it always did).
+            val key = sound.file.nameWithoutExtension
+            val model = java.io.File(modelPath)
+            var saved: Map<Pair<Long, Long>, List<RawWord>> = emptyMap()
+            var locked = ""
+            var jf: SubtitleJournal.JobFile? = null
+            var savedCount = 0
+            if (journal != null && plan.size > 1) {
+                val old = if (resume) journal.read(key) else null
+                val ok = old != null && old.lang == lang && journal.verdict(old, SubtitleJournal.Now(key, true, model.name, model.length(), ChunkPlan.constants)) == SubtitleJournal.Verdict.OK
+                if (ok && old != null) {
+                    plan = old.plan; saved = journal.readChunks(key); locked = old.locked; jf = old
+                } else {
+                    jf = SubtitleJournal.JobFile(key, uri.toString(), model.name, model.length(), lang, sound.durationMs, ChunkPlan.constants, plan)
+                    journal.create(jf)
+                }
+            }
             val res = ChunkRunner.run(
-                sound, plan, lang,
-                transcribe = { samples, l, onWin -> transcribeWindow(h, samples, l, threads, speed, onWin) },
+                sound, plan, lang, saved = saved, lockedLanguage = locked,
+                transcribe = { samples, l, onWin ->
+                    if (h == 0L) {
+                        h = WhisperNative.init(modelPath)
+                        if (h == 0L) error("model failed to load")
+                    }
+                    transcribeWindow(h, samples, l, threads, speed, onWin)
+                },
+                onChunkDone = { c, w ->
+                    if (journal != null && jf != null) journal.writeChunk(key, c, w)
+                    savedCount++
+                    onChunkSaved(saved.size + savedCount)
+                },
+                onPlan = { p -> jf?.let { j -> val n = SubtitleJournal.JobFile(j.key, j.uri, j.model, j.modelSize, j.lang, j.totalMs, j.constants, p, j.locked, j.createdAt); jf = n; journal?.update(n) } },
+                onLanguage = { l -> jf?.let { j -> val n = SubtitleJournal.JobFile(j.key, j.uri, j.model, j.modelSize, j.lang, j.totalMs, j.constants, j.plan, l, j.createdAt); jf = n; journal?.update(n) } },
+                onChunkStart = onChunk,
                 isActive = { job.isActive },
                 onProgress = { onProgress(Stage.SPEECH, it) },
             )
-            if (audioSec > 3f) onSpeed((SystemClock.elapsedRealtime() - t0) / 1000f / audioSec)
+            if (audioSec > 3f && saved.isEmpty()) onSpeed((SystemClock.elapsedRealtime() - t0) / 1000f / audioSec)
             detected = res.language.ifEmpty { lang }
             for (w in res.words) {
                 raw += Triple(w.startMs, w.endMs, w.text)
                 dtw += w.dtw
             }
         } finally {
-            WhisperNative.free(h)
+            if (h != 0L) WhisperNative.free(h)
         }
         // whisper.cpp sometimes gives a word no length: mended before the words are grouped (a bleep over it would be empty).
         val byStart = raw.indices.sortedBy { raw[it].first }
@@ -154,6 +195,10 @@ object SubtitleEngine {
         }
         SubResult(out, detected, ok)
     }
+
+    /** The plan of the chunks for [sound]: one call up to [ChunkPlan.SINGLE_PASS_SEC], else cuts at quiet places. */
+    fun defaultPlan(sound: PcmFile, chunkSec: Int): List<ChunkPlan.Chunk> =
+        ChunkPlan.plan(sound.durationMs, if (sound.durationMs > ChunkPlan.SINGLE_PASS_SEC * 1000L) sound.envelope() else null, chunkSec)
 
     /**
      * One Whisper call on a window of samples, as the chunk loop wants it: the words (ms relative to the window, noise left out) and

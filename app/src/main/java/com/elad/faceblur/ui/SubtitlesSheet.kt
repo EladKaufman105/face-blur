@@ -67,9 +67,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import kotlin.math.roundToInt
 
-internal fun subsStageText(stage: SubtitleEngine.Stage, p: Float): String = when (stage) {
+/** [chunks]: the part of a long video being recognized and the number of parts (null: one pass). */
+internal fun subsStageText(stage: SubtitleEngine.Stage, p: Float, chunks: Pair<Int, Int>? = null): String = when (stage) {
     SubtitleEngine.Stage.AUDIO -> t("מחלץ את הקול…")
-    SubtitleEngine.Stage.SPEECH -> t("מזהה דיבור… %d%%").format((p * 100).roundToInt())
+    SubtitleEngine.Stage.SPEECH -> t("מזהה דיבור… %d%%").format((p * 100).roundToInt()) +
+        (chunks?.takeIf { it.second > 1 }?.let { " · " + t("חלק %d מתוך %d").format((it.first + 1).coerceAtMost(it.second), it.second) } ?: "")
     SubtitleEngine.Stage.PACK -> t("מוריד חבילת תרגום (פעם אחת)…")
     SubtitleEngine.Stage.TRANSLATE -> t("מתרגם… %d%%").format((p * 100).roundToInt())
 }
@@ -194,7 +196,7 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
             if (models != null && prog != null) {
                 Box(Modifier.padding(horizontal = 20.dp)) {
                     Progress(
-                        subsStageText(prog.first, prog.second),
+                        subsStageText(prog.first, prog.second, ctrl.subsChunks),
                         prog.first,
                         if (prog.first == SubtitleEngine.Stage.PACK) null else prog.second,
                     ) { ctrl.cancelSubtitles() }
@@ -203,6 +205,8 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
             ctrl.notice?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 20.dp))
             }
+            // A run the phone stopped: go on from where it got to.
+            if (models != null && prog == null) ctrl.resumeInfo?.let { Box(Modifier.padding(horizontal = 20.dp)) { ResumeCard(ctrl, it) } }
             // Or subtitles from a file.
             if (!busy) Box(Modifier.padding(horizontal = 20.dp)) { SrtImportButton(ctrl) }
 
@@ -638,6 +642,31 @@ internal fun HebrewOfferCard(visible: Boolean, models: com.elad.faceblur.subs.Mo
                         downloads.prefs.snoozeHebrewOfferUntil(HebrewOffer.snoozeEnd(System.currentTimeMillis()))
                     }) { Text(t("לא עכשיו")) }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * An interrupted subtitle run of this video (its journal is good): how far it got, "Continue" (the words already found are not
+ * found again) and "Start over". The card of [HebrewOfferCard]'s own look.
+ */
+@Composable
+internal fun ResumeCard(ctrl: EditorController, info: EditorController.ResumeInfo) {
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        modifier = Modifier.fillMaxWidth().testTag(Tags.SUBS_RESUME),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(t("יצירת הכתוביות הופסקה ב-%d%%").format(info.percent), style = MaterialTheme.typography.titleSmall)
+            Text(
+                t("אפשר להמשיך מאיפה שעצרנו. מה שכבר זוהה נשמר ולא יזוהה שוב."),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = { ctrl.continueSubtitles() }, modifier = Modifier.testTag(Tags.SUBS_RESUME_CONTINUE)) { Text(t("המשך")) }
+                TextButton(onClick = { ctrl.discardResume() }, modifier = Modifier.testTag(Tags.SUBS_RESUME_RESTART)) { Text(t("התחל מחדש")) }
             }
         }
     }

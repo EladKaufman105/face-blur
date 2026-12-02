@@ -413,7 +413,7 @@ internal fun EditorMessages(ctrl: EditorController, modifier: Modifier = Modifie
                 val determinate = sp.first != SubtitleEngine.Stage.PACK
                 val left = if (determinate) etaText(eta.remainingMs(sp.first, sp.second)) else null
                 ProgressPill(
-                    subsStageText(sp.first, sp.second) + (left?.let { " · $it" } ?: ""),
+                    subsStageText(sp.first, sp.second, ctrl.subsChunks) + (left?.let { " · $it" } ?: ""),
                     if (determinate) sp.second else null, ctrl::cancelSubtitles,
                 )
             }

@@ -57,6 +57,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleShare(intent: Intent?) {
+        // The "subtitles ready" notification of a run that went on in the background opens its project.
+        intent?.getStringExtra(com.elad.faceblur.subs.SubtitleService.EXTRA_PROJECT)?.let { vm.openFromNotification(it) }
         if (intent?.action != Intent.ACTION_SEND) return
         val uri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) ?: return
         vm.load(uri)

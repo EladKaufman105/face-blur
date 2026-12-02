@@ -31,6 +31,8 @@ object ChunkRunner {
      * @param onChunkDone called with each chunk that was just run and its owned words.
      * @param onPlan called when a failure changed the plan (the chunks that remain are replaced by the new list).
      * @param onProgress 0..1 of the whole sound.
+     * @param onChunkStart called before each chunk that will be run: how many chunks are done, and how many there are now.
+     * @param lockedLanguage the language a run before this one decided (a resumed run), "" if none.
      */
     suspend fun run(
         sound: PcmFile,
@@ -43,15 +45,18 @@ object ChunkRunner {
         isActive: () -> Boolean = { true },
         onProgress: (Float) -> Unit = {},
         onLanguage: (String) -> Unit = {},
+        onChunkStart: (done: Int, total: Int) -> Unit = { _, _ -> },
+        lockedLanguage: String = "",
     ): Result {
         val totalMs = sound.durationMs
         val env = sound.envelope()
         val queue = ArrayDeque(plan)
         val done = ArrayList<ChunkPlan.Chunk>()
         val words = LinkedHashMap<Long, List<RawWord>>()
-        var language = lang
-        var locked = lang != "auto"
-        var detected = if (lang == "auto") "" else lang
+        // A resumed run keeps the language the first run decided.
+        var language = lockedLanguage.ifEmpty { lang }
+        var locked = lang != "auto" || lockedLanguage.isNotEmpty()
+        var detected = if (lang == "auto") lockedLanguage else lang
         var doneMs = 0L
         val rate = sound.rate
         fun report(frac: Float) = onProgress((frac).coerceIn(0f, 1f))
@@ -68,6 +73,7 @@ object ChunkRunner {
                 report(doneMs.toFloat() / max(1L, totalMs))
                 continue
             }
+            onChunkStart(done.size, done.size + queue.size + 1)
             val a = c.readStartMs * rate / 1000
             val b = c.readEndMs * rate / 1000
             val use = if (locked) language else lang

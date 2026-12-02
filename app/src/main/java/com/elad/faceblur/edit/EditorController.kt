@@ -23,6 +23,7 @@ import com.elad.faceblur.subs.SubLanguages
 import com.elad.faceblur.subs.SubtitleEngine
 import com.elad.faceblur.subs.PcmFile
 import com.elad.faceblur.subs.SpeakerDetector
+import com.elad.faceblur.subs.SubtitleJobs
 import com.elad.faceblur.audio.AudioEdit
 import com.elad.faceblur.audio.BleepLevel
 import com.elad.faceblur.audio.VoiceDsp
@@ -757,34 +758,75 @@ class EditorController(
         generateSubtitles(path, if (m == SpeechModel.HEBREW) m.language else SubLanguages.speechCode(lang))
     }
 
-    fun generateSubtitles(modelPath: String, lang: String) {
+    fun generateSubtitles(modelPath: String, lang: String, resume: Boolean = false) {
         val ctx = appContext ?: return
         if (playing) pauser()
         subsJob?.cancel()
+        resumeInfo = null
         subsProgress = SubtitleEngine.Stage.AUDIO to 0f
-        // A downloaded speech model is held while it runs (not deleted or switched under it).
-        val modelStore = com.elad.faceblur.models.ModelStore.get(ctx)
-        val pack = modelStore.registry.packOf(java.io.File(modelPath).name)?.id
-            ?.takeIf { java.io.File(modelPath).parentFile?.canonicalPath == modelStore.dir.canonicalPath }
+        // The run is the app's (SubtitleJobs, kept alive by a foreground service): closing or leaving the editor does not stop it.
+        val job = SubtitleJobs.start(
+            ctx,
+            SubtitleJobs.Request(
+                session.info.uri, modelPath, lang,
+                speed = models?.speed(modelPath) ?: 0.6f,
+                resume = resume,
+                onSpeed = { v -> models?.learnSpeed(modelPath, v) },
+                projectId = projectIdOf(),
+            ),
+        )
+        if (job == null) {
+            subsProgress = null
+            notice = t("כתוביות של סרטון אחר עדיין נוצרות. אפשר לעצור אותן ולהתחיל כאן.")
+            return
+        }
+        watch(job)
+    }
+
+    /** The run this editor watches, if any. */
+    private var watched: SubtitleJobs.Job? = null
+
+    /** Goes on watching a subtitle run of this video that was started before this editor opened (or while it was closed), and looks for a journal to continue. Call once, when the editor opens. */
+    fun attachSubtitleJob() {
+        val job = SubtitleJobs.forVideo(session.info.uri)
+        if (job != null && job.status != SubtitleJobs.Status.STOPPED && job.status != SubtitleJobs.Status.FAILED) {
+            subsProgress = job.stage to job.progress
+            watch(job)
+        } else {
+            job?.let { SubtitleJobs.consume(it) }
+            refreshResume()
+        }
+    }
+
+    /** The project of this video, for the notification of a finished run to open (set by the screen that holds the project). */
+    var projectIdOf: () -> String? = { null }
+
+    /** Watches [job]: shows its progress; when it ends, sets the subtitles (or says why not). Its own coroutine, so it can be cancelled without stopping the run. */
+    private fun watch(job: SubtitleJobs.Job) {
+        val ctx = appContext ?: return
+        subsJob?.cancel()
+        watched = job
         subsJob = scope.launch {
-            var held = false
             try {
-                if (pack != null) {
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { modelStore.acquire(pack) }
-                    held = true
+                while (job.running) {
+                    subsProgress = job.stage to job.progress
+                    subsChunks = if (job.chunks > 1) job.chunk to job.chunks else null
+                    kotlinx.coroutines.delay(200)
                 }
-                val r = SubtitleEngine.run(
-                    ctx, session.info.uri, modelPath, lang, translate = false,
-                    speed = models?.speed(modelPath) ?: 0.6f,
-                    onSpeed = { v -> models?.learnSpeed(modelPath, v) },
-                    onSound = { soundFile = it },
-                ) { st, p ->
-                    main.post { if (subsProgress != null) subsProgress = st to p }
+                job.error?.let { throw it }
+                if (job.status == SubtitleJobs.Status.STOPPED) {
+                    refreshResume()
+                    notice = t("העיבוד נעצר. אפשר להמשיך מאיפה שעצר.")
+                    return@launch
                 }
+                val r = job.result ?: return@launch
                 // Keep the transcription even if translating fails or is stopped.
                 model.setSentences(r.lines.map { NewCue(it.startMs, it.endMs, it.he, it.en, it.src, it.words) })
                 split = SplitRule()
                 sync()
+                // The subtitles are set: the run is done with, and so is its journal.
+                SubtitleJobs.consume(job)
+                job.key?.let { k -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { SubtitleJobs.journal(ctx).delete(k) } }
                 if (r.lines.isEmpty()) {
                     notice = t("לא נמצא דיבור בסרטון")
                     return@launch
@@ -811,9 +853,67 @@ class EditorController(
             } catch (e: Exception) {
                 notice = t("יצירת הכתוביות נכשלה: %s").format(e.message ?: e.javaClass.simpleName)
             } finally {
-                if (held && pack != null) modelStore.release(pack)
+                if (job.status != SubtitleJobs.Status.RUNNING) SubtitleJobs.consume(job)
+                if (watched === job) watched = null
                 subsProgress = null
+                subsChunks = null
                 sync()
+            }
+        }
+    }
+
+    /** Chunks done and in all of the subtitle run being watched (null: a short video, one pass). */
+    var subsChunks by mutableStateOf<Pair<Int, Int>?>(null)
+        private set
+
+    /** An interrupted run of this video that can go on (see [refreshResume]). */
+    class ResumeInfo(val percent: Int, val model: SpeechModel, val lang: String)
+
+    var resumeInfo by mutableStateOf<ResumeInfo?>(null)
+        private set
+
+    /**
+     * Looks for the journal of an interrupted run of this video that is still good: the same video (it opens, same key), the same
+     * model file, the same plan numbers. A journal that is not good is deleted (start over). Sets [resumeInfo].
+     */
+    fun refreshResume() {
+        val ctx = appContext ?: return
+        val mm = models ?: return
+        scope.launch {
+            val info = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    val journal = SubtitleJobs.journal(ctx)
+                    journal.sweep()
+                    val key = com.elad.faceblur.subs.AudioDecoder.fileKey(ctx, session.info.uri) ?: return@runCatching null
+                    val job = journal.read(key) ?: return@runCatching null
+                    val m = SpeechModel.entries.firstOrNull { it.fileName == job.model }
+                    val file = m?.let { mm.file(it) }?.takeIf { m != null && mm.isReady(m) }
+                    val opens = runCatching { ctx.contentResolver.openFileDescriptor(session.info.uri, "r")?.use { true } ?: false }.getOrDefault(false)
+                    val v = journal.verdict(job, com.elad.faceblur.subs.SubtitleJournal.Now(key, opens, file?.name, file?.length() ?: 0L, com.elad.faceblur.subs.ChunkPlan.constants))
+                    if (v != com.elad.faceblur.subs.SubtitleJournal.Verdict.OK || m == null) { journal.delete(key); return@runCatching null }
+                    val done = journal.readChunks(key)
+                    if (done.isEmpty()) { journal.delete(key); return@runCatching null }
+                    ResumeInfo(journal.percent(job, done), m, job.lang)
+                }.getOrNull()
+            }
+            if (subsProgress == null) resumeInfo = info
+        }
+    }
+
+    /** "Continue": goes on from the journal, with the model and language it was made with. */
+    fun continueSubtitles() {
+        val info = resumeInfo ?: return
+        val path = models?.file(info.model)?.takeIf { models.isReady(info.model) }?.absolutePath ?: return
+        generateSubtitles(path, info.lang, resume = true)
+    }
+
+    /** "Start over": the journal is deleted. */
+    fun discardResume() {
+        val ctx = appContext ?: return
+        resumeInfo = null
+        scope.launch {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.elad.faceblur.subs.AudioDecoder.fileKey(ctx, session.info.uri)?.let { SubtitleJobs.journal(ctx).delete(it) }
             }
         }
     }
@@ -1769,7 +1869,16 @@ class EditorController(
         sync()
     }
 
+    /** Stops the subtitle run (what it finished is kept in its journal, to continue), the speakers and the cutting out of people. */
     fun cancelSubtitles() {
+        val w = watched
+        if (w != null && w.running) SubtitleJobs.stop(w) else subsJob?.cancel()
+        speakersJob?.cancel()
+        segmentJob?.cancel()
+    }
+
+    /** Leaves a subtitle run alone: this editor stops watching it (it goes on, kept alive by its service) and its other work stops. */
+    fun detachSubtitles() {
         subsJob?.cancel()
         speakersJob?.cancel()
         segmentJob?.cancel()

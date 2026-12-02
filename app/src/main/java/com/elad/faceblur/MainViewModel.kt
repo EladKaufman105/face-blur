@@ -692,6 +692,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** The "subtitles ready" notification was tapped: its project opens, unless an editor is already open. */
+    fun openFromNotification(id: String) {
+        if (editor == null) openProject(id)
+    }
+
     fun openProject(id: String) {
         if (state is UiState.Working || blockedByBatch()) return
         closeSession()
@@ -768,6 +773,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 runCatching { com.elad.faceblur.template.Platform.valueOf(z.optString("platform")) }.getOrNull()?.let { ctrl.restoreSafePlatform(it) }
             }
             editor = ctrl
+            ctrl.projectIdOf = { projectId }
+            ctrl.attachSubtitleJob()
             projectId = id
             startAutosave(ctrl)
             state = UiState.Editing(info, ctrl)
@@ -930,6 +937,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (info.durationMs > 0) prefs.analysisRatio = session.analysisMs.toFloat() / info.durationMs
                 val ctrl = EditorController(session, editorScope, getApplication(), models, prefs)
                 editor = ctrl
+                ctrl.projectIdOf = { projectId }
+                ctrl.attachSubtitleJob()
                 beginProject(ctrl)
                 val processing = tpl?.takeIf { it.hasProcessing }
                 if (review) {
@@ -983,6 +992,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     QuickTool.MP3, null -> Unit
                 }
                 editor = ctrl
+                ctrl.projectIdOf = { projectId }
+                ctrl.attachSubtitleJob()
                 beginProject(ctrl)
                 val processing = template?.takeIf { it.hasProcessing }
                 if (template != null && tool == null && save) {
@@ -1147,7 +1158,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         editor?.let { saveProject(it) }
         projectId = null
         editor?.cancelTracking()
-        editor?.cancelSubtitles()
+        // A subtitle run goes on without the editor (its service keeps it alive); it is picked up when the video is opened again.
+        editor?.detachSubtitles()
         editor?.cancelMotion()
         editor?.session?.close()
         editor = null
