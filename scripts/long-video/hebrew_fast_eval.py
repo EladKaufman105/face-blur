@@ -49,6 +49,10 @@ def clips(name):
             print("EVAL note", name, split, type(e).__name__, str(e)[:200])
     if ds is None:
         return []
+    # The audio is read as bytes and decoded with soundfile (the datasets audio decoder needs torchcodec).
+    from datasets import Audio
+    if "audio" in ds.column_names:
+        ds = ds.cast_column("audio", Audio(decode=False))
     cols = ds.column_names
     print("EVAL set", name, "columns", cols, "rows", len(ds))
     tcol = next((c for c in ("text", "transcript", "transcription", "sentence") if c in cols), None)
@@ -61,8 +65,10 @@ def clips(name):
         if a is None or tcol is None:
             continue
         path = os.path.join(work, f"{name.replace('/', '_')}_{i}.wav")
-        arr = np.asarray(a["array"], dtype="float32")
-        sr = a["sampling_rate"]
+        import io
+        arr, sr = sf.read(io.BytesIO(a["bytes"]) if a.get("bytes") else a["path"], dtype="float32")
+        if arr.ndim > 1:
+            arr = arr.mean(axis=1)
         if sr != 16000:
             import librosa
             arr = librosa.resample(arr, orig_sr=sr, target_sr=16000)
