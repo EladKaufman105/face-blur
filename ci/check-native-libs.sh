@@ -11,7 +11,7 @@ for want in libfaceblur_whisper.so libwhisper.so libggml.so libggml-base.so \
     libggml-cpu-android_armv8.0_1.so libggml-cpu-android_armv8.2_2.so libggml-cpu-android_armv8.6_1.so libggml-cpu-android_armv9.0_1.so; do
   if ! grep -qx "lib/arm64-v8a/$want" <<<"$LIBS"; then echo "check-native-libs: $want is not in the APK" >&2; bad=1; fi
 done
-if grep -q 'armv9.2' <<<"$LIBS"; then echo "check-native-libs: an SME library is in the APK" >&2; bad=1; fi
+if grep -q -e 'armv9.2' -e 'armv8.2_1' <<<"$LIBS"; then echo "check-native-libs: a CPU library that should be left out is in the APK" >&2; bad=1; fi
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 while IFS= read -r f; do
   unzip -q -o -j "$APK" "$f" -d "$tmp"
@@ -24,4 +24,7 @@ while IFS= read -r f; do
   case "$b" in *ggml*|*whisper*) echo "  $b: $(stat -c %s "$tmp/$b") bytes" ;; esac
 done <<<"$LIBS"
 echo "  APK: $(stat -c %s "$APK") bytes"
+# What the libraries take in the APK (compressed) and the native libraries in all.
+unzip -lv "$APK" 'lib/arm64-v8a/*.so' | awk '/\.so$/ {c+=$3; u+=$1; n++} END {printf "  %d native libraries: %d bytes in the APK (%d bytes unpacked)\n", n, c, u}'
+unzip -lv "$APK" 'lib/arm64-v8a/*ggml*' 'lib/arm64-v8a/*whisper*' | awk '/\.so$/ {c+=$3; u+=$1} END {printf "  whisper + ggml libraries: %d bytes in the APK (%d bytes unpacked)\n", c, u}'
 exit $bad
