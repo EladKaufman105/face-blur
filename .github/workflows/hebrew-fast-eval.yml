@@ -6,6 +6,10 @@ name: Hebrew fast model evaluation
 # on every set, with a licence that allows redistribution and a ggml conversion made here from a pinned revision. Manual only;
 # it publishes nothing and gates nothing.
 on:
+  # A new workflow can't be dispatched before it is on the default branch: a push of this file to the PR's branch runs it once.
+  push:
+    branches: [feature/long-video-subtitles]
+    paths: [.github/workflows/hebrew-fast-eval.yml, scripts/long-video/hebrew_fast_eval.py]
   workflow_dispatch:
     inputs:
       clips:
@@ -88,4 +92,4 @@ jobs:
           [ -f models/Ozen-v1.bin ] && args+=(ozen=models/Ozen-v1.bin)
           [ -f models/whisper-medium-he.bin ] && args+=(medium-he=models/whisper-medium-he.bin)
           mkdir -p eval
-          python3 scripts/long-video/hebrew_fast_eval.py eval "${{ inputs.clips }}" wcpp/build/bin/whisper-cli "${args[@]}"
+          python3 scripts/long-video/hebrew_fast_eval.py eval "${{ inputs.clips || 60 }}" wcpp/build/bin/whisper-cli "${args[@]}"
