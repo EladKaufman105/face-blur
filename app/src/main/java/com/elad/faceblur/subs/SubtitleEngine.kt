@@ -131,6 +131,8 @@ object SubtitleEngine {
                 onChunkDone = { c, w ->
                     if (journal != null && jf != null) journal.writeChunk(key, c, w)
                     savedCount++
+                    // The sound is in use as long as chunks come: the sweeps (by age) leave it alone.
+                    sound.file.setLastModified(System.currentTimeMillis())
                     onChunkSaved(saved.size + savedCount)
                 },
                 onPlan = { p -> jf?.let { j -> val n = SubtitleJournal.JobFile(j.key, j.uri, j.model, j.modelSize, j.lang, j.totalMs, j.constants, p, j.locked, j.createdAt); jf = n; journal?.update(n) } },

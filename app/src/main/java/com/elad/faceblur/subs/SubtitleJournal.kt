@@ -136,12 +136,18 @@ class SubtitleJournal(val root: File) {
         dir(key).deleteRecursively()
     }
 
+    /** Deletes every journal made for the video [uri] (a project of it was deleted), whether or not the video still opens. */
+    fun deleteByUri(uri: String) {
+        for (k in keys()) if (runCatching { read(k)?.uri == uri }.getOrDefault(false)) delete(k)
+    }
+
     /** All the journals' keys (folders with a job file). */
     fun keys(): List<String> = root.listFiles { f -> f.isDirectory && File(f, JOB).exists() }?.map { it.name } ?: emptyList()
 
     /** Deletes journals older than [maxAgeMs] and leftovers (temp files, folders without a job file), then the oldest while the rest is over [maxBytes]. */
-    fun sweep(now: Long = System.currentTimeMillis(), maxAgeMs: Long = MAX_AGE_MS, maxBytes: Long = MAX_BYTES) {
-        val dirs = root.listFiles { f -> f.isDirectory } ?: return
+    fun sweep(now: Long = System.currentTimeMillis(), maxAgeMs: Long = MAX_AGE_MS, maxBytes: Long = MAX_BYTES, keep: String? = null) {
+        // [keep]: the journal of the run that is going now is left alone (its temp files are in use).
+        val dirs = root.listFiles { f -> f.isDirectory && f.name != keep } ?: return
         val live = ArrayList<Pair<File, Long>>()
         for (d in dirs) {
             val job = File(d, JOB)

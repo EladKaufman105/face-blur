@@ -187,4 +187,23 @@ class SubtitleJournalTest {
         assertEquals(SubtitleJournal.Verdict.OK, j.verdict(job, now(job)))
         j.root.deleteRecursively()
     }
+
+    @Test
+    fun deleteByUriRemovesOnlyThatVideosJournals() {
+        val journal = j
+        journal.create(job("a")); journal.create(job("b").let { SubtitleJournal.JobFile("b", "content://v/2", it.model, it.modelSize, it.lang, it.totalMs, it.constants, it.plan) }); journal.create(job("c"))
+        journal.deleteByUri("content://v/1")
+        assertEquals(setOf("b"), journal.keys().toSet())
+    }
+
+    @Test
+    fun sweepLeavesTheJournalOfTheRunThatIsGoing() {
+        val journal = j
+        val old = System.currentTimeMillis() - 30L * 24 * 3600_000
+        journal.create(job("live", createdAt = old)); journal.create(job("dead", createdAt = old))
+        File(journal.dir("live"), "x.tmp").writeText("in use")
+        journal.sweep(keep = "live")
+        assertEquals(setOf("live"), journal.keys().toSet())
+        assertTrue(File(journal.dir("live"), "x.tmp").exists())
+    }
 }
