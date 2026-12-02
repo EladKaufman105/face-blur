@@ -772,12 +772,20 @@ class EditorController(
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { modelStore.acquire(pack) }
                     held = true
                 }
-                val r = SubtitleEngine.run(
+                suspend fun runEngine() = SubtitleEngine.run(
                     ctx, session.info.uri, modelPath, lang, translate = false,
                     speed = models?.speed(modelPath) ?: 0.6f,
                     onSpeed = { v -> models?.learnSpeed(modelPath, v) },
                 ) { st, p ->
                     main.post { if (subsProgress != null) subsProgress = st to p }
+                }
+                val r = try {
+                    runEngine()
+                } catch (e: com.elad.faceblur.subs.AudioDecoder.TooLongException) {
+                    // The editor's own copy of the sound (kept for the bleeps, the loudness and the silences) is only a cache: let it go and try once more.
+                    if (pcm16k == null) throw e
+                    pcm16k = null
+                    runEngine()
                 }
                 // Keep the transcription even if translating fails or is stopped.
                 model.setSentences(r.lines.map { NewCue(it.startMs, it.endMs, it.he, it.en, it.src, it.words) })

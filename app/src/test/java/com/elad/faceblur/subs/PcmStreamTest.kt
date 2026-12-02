@@ -179,11 +179,174 @@ class PcmStreamTest {
         for (i in whole.indices) assertEquals(whole[i], parts[i], 1e-6f)
     }
 
+    private val mb = 1L shl 20
+
+    /** What the app asks before it decodes [minutes] of sound to 16 kHz mono: the exact size of the one array it makes. */
+    private fun fits(minutes: Int, bytesEach: Int, heapMb: Long, usedMb: Long, garbageMb: Long = 0): Boolean {
+        var used = usedMb + garbageMb
+        return HeapCheck.canHold(minutes * 60L * 16_000 * bytesEach, heapMb * mb, { used * mb }, { used = usedMb })
+    }
+
     @Test
-    fun theMemoryCheckKeepsRoomForTheRestOfTheApp() {
-        val mb = 1L shl 20
-        // 512 MB heap with 100 MB in use: 40 minutes at 16 kHz (153 MB) fits, 90 minutes (345 MB) does not.
-        assertTrue(PcmSink.fits(40L * 60 * 16_000, 512 * mb, 100 * mb))
-        assertFalse(PcmSink.fits(90L * 60 * 16_000, 512 * mb, 100 * mb))
+    fun aThirtyMinuteVideoFitsA512MbHeapWith200MbUsedAsFloatsAndAsShorts() {
+        assertTrue(fits(30, 4, 512, 200))
+        assertTrue(fits(30, 2, 512, 200))
+        // The old rule (60% of the free heap, 4 bytes a sample) already refused 15 minutes in a 256 MB heap with 200 MB used.
+        assertTrue(fits(15, 2, 256, 150))
+    }
+
+    @Test
+    fun anHourFitsAsShortsWhereTheHeapHasRoom() {
+        assertTrue(fits(60, 2, 512, 300))
+        assertTrue(fits(60, 4, 512, 200))
+        assertFalse(fits(60, 4, 512, 300))
+        assertTrue(fits(60, 2, 256, 100))
+    }
+
+    @Test
+    fun garbageNotYetCollectedDoesNotRefuse() {
+        // 30 minutes as shorts (55 MB) in a 256 MB heap: 230 MB look used, but 150 MB of it is garbage.
+        assertTrue(fits(30, 2, 256, 80, garbageMb = 150))
+        // The same with no garbage to collect is a real refusal.
+        assertFalse(fits(30, 2, 256, 230))
+    }
+
+    @Test
+    fun theMemoryCheckCollectsOnlyWhenTheFirstLookSaysNo() {
+        var collected = 0
+        assertTrue(HeapCheck.canHold(10 * mb, 512 * mb, { 100 * mb }, { collected++ }))
+        assertEquals(0, collected)
+        assertFalse(HeapCheck.canHold(600 * mb, 512 * mb, { 100 * mb }, { collected++ }))
+        assertEquals(1, collected)
+    }
+
+    @Test
+    fun theNeedIsTheOutputsSizeWhateverTheTracksRateAndChannelsAre() {
+        // 30 minutes: 28.8 million samples, 55 MB as 16-bit and 110 MB as floats (a 48 kHz stereo track is not counted at its own size).
+        val frames = 30L * 60 * 16_000
+        assertEquals(57_600_000L, frames * 2)
+        assertEquals(115_200_000L, frames * 4)
+        assertEquals(230_400_000L, 60L * 60 * 16_000 * 4)
+    }
+
+    @Test
+    fun aBlockOfUnknownLengthIsAskedForBeforeItIsMade() {
+        val asked = ArrayList<Long>()
+        val sink = PcmSink(0, 0, guard = { asked += it; asked.size < 2 })
+        val chunk = FloatArray(PcmSink.BLOCK)
+        sink.add(chunk, chunk.size)
+        assertEquals(listOf(PcmSink.BLOCK * 4L), asked)
+        try {
+            sink.add(chunk, 1)
+            org.junit.Assert.fail("the second block was refused")
+        } catch (e: AudioDecoder.TooLongException) {
+            assertEquals(2, asked.size)
+        }
+        val s16 = ShortSink(0, 0, guard = { false })
+        try {
+            s16.add(chunk, 1)
+            org.junit.Assert.fail("the first block was refused")
+        } catch (e: AudioDecoder.TooLongException) {
+        }
+    }
+
+    @Test
+    fun theJoinOfBlocksIsAskedForToo() {
+        var allow = true
+        val sink = PcmSink(0, 0, guard = { allow })
+        sink.add(FloatArray(1000), 1000)
+        allow = false
+        try {
+            sink.finish()
+            org.junit.Assert.fail("the join was refused")
+        } catch (e: AudioDecoder.TooLongException) {
+        }
+    }
+
+    @Test
+    fun aShortSoundIsResampledIntoOneArrayOfItsOwnSizeWithNoSpill() {
+        val x = FloatArray(44_100) { (0.5 * sin(2 * PI * 440.0 * it / 44_100)).toFloat() }
+        val y = StreamResampler.resample(x, 44_100, 16_000)
+        // Compared with the unsized sink (blocks joined at the end): the same samples.
+        val ref = PcmSink(0, 0)
+        val rs = StreamResampler(44_100, 16_000)
+        val o = StreamResampler.Out { a, n -> ref.add(a, n) }
+        rs.push(x, x.size, o)
+        rs.end(o)
+        val z = ref.finish()
+        assertEquals(z.size, y.size)
+        for (i in z.indices) assertEquals(z[i], y[i], 0f)
+    }
+
+    /** A click at [atSec] in a mono 48 kHz track, run through the stream into [sink] in odd-sized pieces. */
+    private fun clickInto(sink: SampleSink, atSec: Double, seconds: Int) {
+        val rs = StreamResampler(inRate, outRate)
+        val out = StreamResampler.Out { a, n -> sink.add(a, n) }
+        val clickAt = Math.round(atSec * inRate)
+        val total = seconds.toLong() * inRate
+        var at = 0L
+        var size = 3000
+        while (at < total) {
+            val n = minOf(size.toLong(), total - at).toInt()
+            val b = FloatArray(n)
+            if (clickAt in at until at + n) b[(clickAt - at).toInt()] = 0.8f
+            rs.push(b, n, out)
+            at += n
+            size = size * 3 % 5000 + 1000
+        }
+        rs.end(out)
+    }
+
+    private fun peak(x: FloatArray): Int = x.indices.maxByOrNull { abs(x[it]) }!!
+    private fun peak(x: ShortArray): Int = x.indices.maxByOrNull { abs(x[it].toInt()) }!!
+
+    @Test
+    fun aClickIsAtTheSameSampleWhetherTheTrackIsKeptAsFloatsOrAsShorts() {
+        // 100 s, expected as the container states it; the click is at 61.234 s, as a bleep or a word start would be.
+        val seconds = 100
+        val expected = seconds * 16_000L
+        val f = PcmSink(expected, 0)
+        val s = ShortSink(expected, 0)
+        clickInto(f, 61.234, seconds)
+        clickInto(s, 61.234, seconds)
+        val fa = f.finish()
+        val sa = s.finish()
+        assertEquals(fa.size, sa.size)
+        assertEquals(peak(fa), peak(sa))
+        // The click lands where it should: 61.234 s at 16 kHz, within the filter's own delay of a sample.
+        assertTrue("peak ${peak(sa)}", abs(Math.round(61.234 * 16_000).toInt() - peak(sa)) <= 1)
+        // Every sample is the float one to within 16-bit rounding, and the sound has the same level.
+        var worst = 0f
+        val back = Pcm16(sa).floats()
+        for (i in fa.indices) worst = maxOf(worst, abs(fa[i] - back[i]))
+        assertTrue("worst $worst", worst <= 1f / 32768)
+    }
+
+    @Test
+    fun aShortSinkWithTheSizeOffByAPaddingKeepsTheTimes() {
+        // The container says 9.95 s but the codec made 10 s: the click at 3 s is still at sample 48000; the extra tail is dropped.
+        val expected = 10 * 16_000L - 800
+        val s = ShortSink(expected, 0)
+        clickInto(s, 3.0, 10)
+        val sa = s.finish()
+        assertEquals(expected.toInt(), sa.size)
+        assertTrue("peak ${peak(sa)}", abs(48_000 - peak(sa)) <= 1)
+    }
+
+    @Test
+    fun theShortsAreHalfTheFloatsAndKeepTheSamplesAtTheirIndexes() {
+        val seconds = 60 * 30
+        assertEquals(2, java.lang.Short.BYTES)
+        val s = ShortSink(seconds * 16_000L, 0)
+        assertEquals(seconds * 16_000, s.capacity)
+        assertEquals(seconds * 16_000L * 2, s.capacity * 2L)
+        val one = floatArrayOf(0.5f, -0.5f, 1.5f, -1.5f)
+        s.add(one, 4)
+        val d = s.finish()
+        assertEquals(16384, d[0].toInt())
+        assertEquals(-16384, d[1].toInt())
+        // Out of range is clamped, not wrapped.
+        assertEquals(32767, d[2].toInt())
+        assertEquals(-32768, d[3].toInt())
     }
 }

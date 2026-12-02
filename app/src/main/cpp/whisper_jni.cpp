@@ -1,6 +1,7 @@
 // JNI bridge to whisper.cpp for on-device subtitles (com.elad.faceblur.subs.WhisperNative).
 #include <jni.h>
 #include <android/log.h>
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
@@ -125,9 +126,8 @@ Java_com_elad_faceblur_subs_WhisperNative_cancel(JNIEnv *, jobject, jlong h) {
  * Transcribes 16 kHz mono PCM. @param lang "he", "en" or "auto". @param maxLen max characters
  * per segment (0 = whisper's own segments). Returns 0 on success, 1 if cancelled, <0 on error.
  */
-JNIEXPORT jint JNICALL
-Java_com_elad_faceblur_subs_WhisperNative_transcribe(
-        JNIEnv * env, jobject, jlong h, jfloatArray pcm, jstring lang, jint threads, jint maxLen,
+static jint transcribe_impl(
+        JNIEnv * env, jlong h, jarray pcm, bool is16, jstring lang, jint threads, jint maxLen,
         jstring prompt, jobject listener) {
     Ctx * c = of(h);
     if (!c) return -1;
@@ -180,11 +180,37 @@ Java_com_elad_faceblur_subs_WhisperNative_transcribe(
     } catch (const std::bad_alloc &) {
         return -3;  // not enough memory for the copy: the caller says the video is too long
     }
-    env->GetFloatArrayRegion(pcm, 0, n, samples.data());
+    if (is16) {
+        // 16-bit samples: read and widened in chunks, so no second full-size Java array and no full-size temporary.
+        const jsize CH = 1 << 16;
+        std::vector<jshort> tmp((size_t) std::min(CH, n > 0 ? n : 1));
+        for (jsize at = 0; at < n; at += CH) {
+            jsize m = std::min(CH, n - at);
+            env->GetShortArrayRegion(static_cast<jshortArray>(pcm), at, m, tmp.data());
+            for (jsize i = 0; i < m; i++) samples[at + i] = tmp[i] / 32768.0f;
+        }
+    } else {
+        env->GetFloatArrayRegion(static_cast<jfloatArray>(pcm), 0, n, samples.data());
+    }
 
     int r = whisper_full(c->w, wp, samples.data(), (int) samples.size());
     if (c->cancel.load()) return 1;
     return r == 0 ? 0 : -2;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_elad_faceblur_subs_WhisperNative_transcribe(
+        JNIEnv * env, jobject, jlong h, jfloatArray pcm, jstring lang, jint threads, jint maxLen,
+        jstring prompt, jobject listener) {
+    return transcribe_impl(env, h, pcm, false, lang, threads, maxLen, prompt, listener);
+}
+
+/** The same for a sound kept as 16-bit samples (the decoder's [Pcm16]): half the Java heap. */
+JNIEXPORT jint JNICALL
+Java_com_elad_faceblur_subs_WhisperNative_transcribe16(
+        JNIEnv * env, jobject, jlong h, jshortArray pcm, jstring lang, jint threads, jint maxLen,
+        jstring prompt, jobject listener) {
+    return transcribe_impl(env, h, pcm, true, lang, threads, maxLen, prompt, listener);
 }
 
 JNIEXPORT jint JNICALL

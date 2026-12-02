@@ -158,7 +158,8 @@ class StreamResampler(val inRate: Int, val outRate: Int) {
         /** All of [x] at [from] as one array at [to] (for short sounds and tests). */
         fun resample(x: FloatArray, from: Int, to: Int): FloatArray {
             if (from == to || x.isEmpty()) return x
-            val sink = PcmSink(0, 0)
+            // Sized from the input (the exact count is known for a whole short sound), so no second copy is made.
+            val sink = PcmSink(Math.round(x.size.toDouble() * to / from), 0, to, exactLength = true)
             val rs = StreamResampler(from, to)
             val o = Out { a, n -> sink.add(a, n) }
             rs.push(x, x.size, o)
@@ -168,17 +169,60 @@ class StreamResampler(val inRate: Int, val outRate: Int) {
     }
 }
 
+/** Where the decoder puts the mono samples it makes. */
+interface SampleSink {
+    /** [n] samples of [a] (valid only during the call). */
+    fun add(a: FloatArray, n: Int)
+
+    /** A limit was set and it is reached: no more is kept. */
+    val full: Boolean
+}
+
+/**
+ * Whether a block of memory can be allocated in the Java heap. The used memory the runtime reports counts garbage that was not yet
+ * collected, so a refusal is only given after a collection and a second look. Pure: the numbers and the collection are given, so
+ * it runs in the JVM unit tests.
+ */
+object HeapCheck {
+    /** Kept free beyond the block: the codec's buffers, the resampler and the rest of the app's allocations while it is held. */
+    const val HEADROOM = 16L shl 20
+
+    /**
+     * @param bytes the block to allocate (the exact need: the one array, nothing else is held at its size).
+     * @param used the bytes in use now (garbage included); read again after [collect].
+     * @param collect runs a garbage collection.
+     */
+    fun canHold(
+        bytes: Long,
+        maxMemory: Long = Runtime.getRuntime().maxMemory(),
+        used: () -> Long = { Runtime.getRuntime().let { it.totalMemory() - it.freeMemory() } },
+        collect: () -> Unit = { System.gc() },
+    ): Boolean {
+        if (bytes + HEADROOM <= maxMemory - used()) return true
+        collect()
+        return bytes + HEADROOM <= maxMemory - used()
+    }
+}
+
 /**
  * Collects mono samples into one array that is allocated once, for [expected] samples (the track's duration times the rate), so
  * it never doubles: the only full-size array is the result.
  *
- * - [expected] 0 (unknown duration): the samples go into 1M-sample blocks and are joined at the end (one extra copy).
+ * - [expected] 0 (unknown duration): the samples go into 1M-sample blocks and are joined at the end (one extra copy). Before each
+ *   block, and before the join, [guard] is asked whether the memory is there; if not, [AudioDecoder.TooLongException] is thrown.
  * - [limit] above 0: at most that many samples are kept; the rest is dropped (for a clip taken from a long file).
  * - Otherwise the result has exactly [expected] samples when the real count is within [TOLERANCE_MS] of it (a codec's padding):
  *   the missing tail stays silent, an extra tail is dropped. Beyond that, the extra is kept in blocks and the result is joined
  *   to the real length (one extra copy: rare, since the duration of a track is almost always right).
+ * - [exactLength]: the result is always as long as the samples given (a short sound whose size is only a close estimate).
  */
-class PcmSink(private val expected: Long, private val limit: Long, private val rate: Int = 16_000) {
+class PcmSink(
+    private val expected: Long,
+    private val limit: Long,
+    private val rate: Int = 16_000,
+    private val exactLength: Boolean = false,
+    private val guard: (bytes: Long) -> Boolean = { true },
+) : SampleSink {
     private val cap: Long = when {
         limit > 0 && expected > 0 -> minOf(limit, expected)
         limit > 0 -> limit
@@ -194,23 +238,26 @@ class PcmSink(private val expected: Long, private val limit: Long, private val r
     val count: Long get() = n.toLong() + spilled
 
     /** The limit is reached: no more is kept. */
-    val full: Boolean get() = limit > 0 && n.toLong() >= cap
+    override val full: Boolean get() = limit > 0 && n.toLong() >= cap
 
     /** The size of the one array held (its capacity), in samples. */
     val capacity: Int get() = main.size
 
-    fun add(a: FloatArray, len: Int) {
+    override fun add(a: FloatArray, n: Int) {
         var from = 0
-        var left = len
-        if (n < main.size) {
-            val c = minOf(left, main.size - n)
-            System.arraycopy(a, 0, main, n, c)
-            n += c; from += c; left -= c
+        var left = n
+        if (this.n < main.size) {
+            val c = minOf(left, main.size - this.n)
+            System.arraycopy(a, 0, main, this.n, c)
+            this.n += c; from += c; left -= c
         }
         if (left <= 0 || limit > 0) return
         val bl = blocks ?: ArrayList<FloatArray>().also { blocks = it }
         while (left > 0) {
-            if (bl.isEmpty() || blockFill == BLOCK) { bl += FloatArray(BLOCK); blockFill = 0 }
+            if (bl.isEmpty() || blockFill == BLOCK) {
+                if (!guard(BLOCK * 4L)) throw AudioDecoder.TooLongException()
+                bl += FloatArray(BLOCK); blockFill = 0
+            }
             val c = minOf(left, BLOCK - blockFill)
             System.arraycopy(a, from, bl.last(), blockFill, c)
             blockFill += c; from += c; left -= c; spilled += c
@@ -222,10 +269,12 @@ class PcmSink(private val expected: Long, private val limit: Long, private val r
         val bl = blocks
         if (limit > 0) return if (n == main.size) main else main.copyOf(n)
         if (bl == null || bl.isEmpty()) {
-            if (cap > 0 && (n == main.size || main.size - n <= tol)) return main
+            if (n == main.size) return main
+            if (!exactLength && cap > 0 && main.size - n <= tol) return main
             return main.copyOf(n)
         }
-        if (cap > 0 && spilled <= tol) { blocks = null; return main }
+        if (!exactLength && cap > 0 && spilled <= tol) { blocks = null; return main }
+        if (!guard((n + spilled) * 4)) throw AudioDecoder.TooLongException()
         val out = main.copyOf(Math.toIntExact(n + spilled))
         var at = n
         for ((i, b) in bl.withIndex()) {
@@ -237,11 +286,90 @@ class PcmSink(private val expected: Long, private val limit: Long, private val r
     }
 
     companion object {
-        /** Whether [frames] floats fit with room to spare: the result is held with the rest of the app, and one more copy can be made of it. */
-        fun fits(frames: Long, maxMemory: Long = Runtime.getRuntime().maxMemory(), used: Long = Runtime.getRuntime().let { it.totalMemory() - it.freeMemory() }): Boolean =
-            frames * 4 <= (maxMemory - used) * 6 / 10
-
         const val BLOCK = 1 shl 20
         const val TOLERANCE_MS = 250L
     }
+}
+
+/**
+ * The same as [PcmSink], but the samples are kept as 16-bit integers (2 bytes a sample, half of the floats: 1.9 MB a minute at
+ * 16 kHz, 115 MB for an hour). The sample at index i is the same one [PcmSink] would keep at i, so times do not move; only the
+ * value is rounded to 1/32768 (the decoder's own sound is 16-bit for most codecs, and Whisper does not hear it).
+ */
+class ShortSink(
+    private val expected: Long,
+    private val limit: Long,
+    private val rate: Int = 16_000,
+    private val guard: (bytes: Long) -> Boolean = { true },
+) : SampleSink {
+    private val cap: Long = when {
+        limit > 0 && expected > 0 -> minOf(limit, expected)
+        limit > 0 -> limit
+        else -> expected
+    }
+    private var main: ShortArray = if (cap > 0) ShortArray(Math.toIntExact(cap)) else ShortArray(0)
+    private var n = 0
+    private var blocks: ArrayList<ShortArray>? = null
+    private var blockFill = 0
+    private var spilled = 0L
+
+    val count: Long get() = n.toLong() + spilled
+    override val full: Boolean get() = limit > 0 && n.toLong() >= cap
+    val capacity: Int get() = main.size
+
+    override fun add(a: FloatArray, n: Int) {
+        var from = 0
+        var left = n
+        if (this.n < main.size) {
+            val c = minOf(left, main.size - this.n)
+            for (i in 0 until c) main[this.n + i] = toShort(a[i])
+            this.n += c; from += c; left -= c
+        }
+        if (left <= 0 || limit > 0) return
+        val bl = blocks ?: ArrayList<ShortArray>().also { blocks = it }
+        while (left > 0) {
+            if (bl.isEmpty() || blockFill == BLOCK) {
+                if (!guard(BLOCK * 2L)) throw AudioDecoder.TooLongException()
+                bl += ShortArray(BLOCK); blockFill = 0
+            }
+            val c = minOf(left, BLOCK - blockFill)
+            val b = bl.last()
+            for (i in 0 until c) b[blockFill + i] = toShort(a[from + i])
+            blockFill += c; from += c; left -= c; spilled += c
+        }
+    }
+
+    fun finish(): ShortArray {
+        val tol = rate * PcmSink.TOLERANCE_MS / 1000L
+        val bl = blocks
+        if (limit > 0) return if (n == main.size) main else main.copyOf(n)
+        if (bl == null || bl.isEmpty()) {
+            if (cap > 0 && (n == main.size || main.size - n <= tol)) return main
+            return main.copyOf(n)
+        }
+        if (cap > 0 && spilled <= tol) { blocks = null; return main }
+        if (!guard((n + spilled) * 2)) throw AudioDecoder.TooLongException()
+        val out = main.copyOf(Math.toIntExact(n + spilled))
+        var at = n
+        for ((i, b) in bl.withIndex()) {
+            val c = if (i == bl.size - 1) blockFill else BLOCK
+            System.arraycopy(b, 0, out, at, c); at += c
+        }
+        blocks = null
+        return out
+    }
+
+    companion object {
+        const val BLOCK = PcmSink.BLOCK
+
+        fun toShort(x: Float): Short = Math.round(x * 32768f).coerceIn(-32768, 32767).toShort()
+    }
+}
+
+/** A decoded 16 kHz mono track held as 16-bit samples: half the memory of floats. Index i is the sample at i / 16000 s. */
+class Pcm16(val data: ShortArray) {
+    val size: Int get() = data.size
+
+    /** The samples [from] until [to] as floats in -1..1 (a window: the only floats made of it). */
+    fun floats(from: Int = 0, to: Int = data.size): FloatArray = FloatArray(to - from) { data[from + it] / 32768f }
 }

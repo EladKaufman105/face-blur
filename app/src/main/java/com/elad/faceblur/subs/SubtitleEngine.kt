@@ -72,7 +72,7 @@ object SubtitleEngine {
         onProgress: (Stage, Float) -> Unit,
     ): SubResult = withContext(Dispatchers.Default) {
         val job = currentCoroutineContext().job
-        val pcm = AudioDecoder.decode(context, uri, { job.isActive }) { onProgress(Stage.AUDIO, it) }
+        val pcm = AudioDecoder.decode16(context, uri, { job.isActive }) { onProgress(Stage.AUDIO, it) }
             ?: throw NoAudioException()
         onProgress(Stage.SPEECH, 0f)
         val audioSec = pcm.size / AudioDecoder.RATE.toFloat()
@@ -106,7 +106,7 @@ object SubtitleEngine {
                     }
                 }
                 // max length 1 = one segment per word, each with its own time.
-                val code = WhisperNative.transcribe(h, pcm, lang, threads, 1, null) { p -> reported.set(p) }
+                val code = WhisperNative.transcribe16(h, pcm.data, lang, threads, 1, null) { p -> reported.set(p) }
                 done.set(true)
                 ticker.cancel()
                 watcher.cancel()

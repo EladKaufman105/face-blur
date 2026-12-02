@@ -376,7 +376,7 @@ internal fun EditorMessages(ctrl: EditorController, modifier: Modifier = Modifie
             }
         }
         AnimatedContent(
-            ctrl.notice,
+            stripNotice(ctrl.notice, ctrl.subsSheet),
             transitionSpec = { (fadeIn(tween(Motion.STATE)) + slideInVertically(tween(Motion.STATE)) { it / 2 }) togetherWith fadeOut(tween(Motion.CONTENT)) },
             label = "notice",
         ) { msg -> if (msg != null) Banner(msg) }

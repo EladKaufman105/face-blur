@@ -26,6 +26,17 @@ object WhisperNative {
         listener: Listener?,
     ): Int
 
+    /** As [transcribe] for a sound kept as 16-bit samples (widened to floats in the native copy, so the Java heap holds half). */
+    external fun transcribe16(
+        handle: Long,
+        pcm: ShortArray,
+        lang: String,
+        threads: Int,
+        maxLen: Int,
+        prompt: String?,
+        listener: Listener?,
+    ): Int
+
     external fun segments(handle: Long): Int
     external fun segmentStart(handle: Long, i: Int): Long
     external fun segmentEnd(handle: Long, i: Int): Long

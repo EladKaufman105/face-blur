@@ -13,8 +13,9 @@ import kotlin.math.max
  * Decodes a video's audio track to 16 kHz mono float PCM, as Whisper wants it.
  *
  * The decode is a stream: each decoded buffer is averaged to mono and resampled to [outRate] at once, and goes into one array that
- * was sized from the track's duration. So the memory is the result (3.8 MB a minute at 16 kHz, 230 MB for an hour) and a few
- * small buffers, and never the track at its own rate (48 kHz stereo is 11.5 MB a minute as floats, and the growing list doubled it).
+ * was sized from the track's duration. So the memory is the result and a few small buffers, and never the track at its own rate
+ * (48 kHz stereo is 11.5 MB a minute as floats, and the growing list doubled it). The result is 3.8 MB a minute as floats (230 MB
+ * for an hour) or 1.9 MB a minute as 16-bit ([decode16]: what the subtitles and the speakers use, 115 MB for an hour).
  */
 object AudioDecoder {
     const val RATE = 16_000
@@ -22,7 +23,8 @@ object AudioDecoder {
     /** The sound is too long to hold in memory on this device (or the device ran out while decoding it). */
     class TooLongException(cause: Throwable? = null) : Exception("audio too long for this device", cause)
 
-    fun fits(frames: Long): Boolean = PcmSink.fits(frames)
+    /** Whether [frames] samples of [bytesEach] bytes fit in the heap (after a garbage collection if the first look says no). */
+    fun fits(frames: Long, bytesEach: Int): Boolean = HeapCheck.canHold(frames * bytesEach)
 
     /**
      * @param maxSec keep only the first [maxSec] seconds of the sound (0: all of it), and stop decoding there.
@@ -30,13 +32,38 @@ object AudioDecoder {
      * @throws TooLongException if the result would not fit in memory.
      */
     fun decode(context: Context, uri: Uri, isActive: () -> Boolean, outRate: Int = RATE, maxSec: Double = 0.0, onProgress: (Float) -> Unit): FloatArray? =
-        decode({ it.setDataSource(context, uri, null) }, isActive, outRate, maxSec, onProgress)
+        decode({ it.setDataSource(context, uri, null) }, isActive, outRate, maxSec, onProgress,
+            { e, l -> PcmSink(e, l, outRate, guard = { b -> HeapCheck.canHold(b) }) }, 4, PcmSink::finish)
+
+    /** As [decode] at 16 kHz, kept as 16-bit samples (half the memory), for the subtitles and the speakers. */
+    fun decode16(context: Context, uri: Uri, isActive: () -> Boolean, onProgress: (Float) -> Unit): Pcm16? =
+        decode({ it.setDataSource(context, uri, null) }, isActive, RATE, 0.0, onProgress,
+            { e, l -> ShortSink(e, l, RATE, guard = { b -> HeapCheck.canHold(b) }) }, 2) { Pcm16(it.finish()) }
 
     /** A sound in the app's assets (stored uncompressed in the APK), mono at [outRate]. */
     fun decodeAsset(context: Context, path: String, outRate: Int): FloatArray? =
-        context.assets.openFd(path).use { fd -> decode({ it.setDataSource(fd) }, { true }, outRate, 0.0) {} }
+        context.assets.openFd(path).use { fd ->
+            decode({ it.setDataSource(fd) }, { true }, outRate, 0.0, {}, { e, l -> PcmSink(e, l, outRate) }, 4, PcmSink::finish)
+        }
 
-    private fun decode(source: (MediaExtractor) -> Unit, isActive: () -> Boolean, outRate: Int, maxSec: Double, onProgress: (Float) -> Unit): FloatArray? {
+    /** Runs [alloc] and, if the heap is out, collects garbage and tries once more (the first failure may be garbage not yet collected). */
+    private fun <S> allocRetry(alloc: () -> S): S = try {
+        alloc()
+    } catch (e: OutOfMemoryError) {
+        System.gc()
+        try { alloc() } catch (e2: OutOfMemoryError) { throw TooLongException(e2) }
+    }
+
+    private fun <S : SampleSink, R> decode(
+        source: (MediaExtractor) -> Unit,
+        isActive: () -> Boolean,
+        outRate: Int,
+        maxSec: Double,
+        onProgress: (Float) -> Unit,
+        newSink: (expected: Long, limit: Long) -> S,
+        bytesEach: Int,
+        finish: (S) -> R,
+    ): R? {
         val ex = MediaExtractor()
         try {
             source(ex)
@@ -48,15 +75,12 @@ object AudioDecoder {
             val durUs = if (fmt.containsKey(MediaFormat.KEY_DURATION)) fmt.getLong(MediaFormat.KEY_DURATION) else 0L
             val limit = (maxSec * outRate).toLong()
             val expected = if (durUs > 0) Math.round(durUs / 1_000_000.0 * outRate) else 0L
-            if (expected > 0 && limit == 0L && !fits(expected)) throw TooLongException()
+            // The need is exact (the one array of the result: mono at the out rate, whatever the track's own rate and channels are).
+            if (expected > 0 && limit == 0L && !fits(expected, bytesEach)) throw TooLongException()
             var rate = fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
             var channels = fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
             var floatPcm = false
-            val sink = try {
-                PcmSink(expected, limit, outRate)
-            } catch (e: OutOfMemoryError) {
-                throw TooLongException(e)
-            }
+            val sink = allocRetry { newSink(expected, limit) }
             var rs: StreamResampler? = null
             var mono = FloatArray(0)
             val toSink = StreamResampler.Out { a, n -> sink.add(a, n) }
@@ -133,7 +157,7 @@ object AudioDecoder {
                 codec.release()
             }
             if (!sink.full) rs?.end(toSink)
-            return sink.finish()
+            return finish(sink)
         } catch (e: OutOfMemoryError) {
             throw TooLongException(e)
         } finally {

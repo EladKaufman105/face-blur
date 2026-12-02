@@ -224,6 +224,12 @@ private fun AlertCard(a: StripAlert, short: Boolean, stripCap: Float?) {
     }
 }
 
+/**
+ * The notice that the strip (and the older floating banner) shows: none while the subtitles sheet is open, whose own line says it
+ * (`SubtitlesSheet`), so a message such as "the video is too long" is on the screen once. The notice still times out as always.
+ */
+internal fun stripNotice(notice: String?, subsSheetOpen: Boolean): String? = if (subsSheetOpen) null else notice
+
 /** How long a plain message stays: longer for a long one (it has to be read), 12 s with technical details. */
 internal fun noticeMillis(msg: String): Long = if ('\n' in msg) 12000L else (4000L + msg.length * 60L).coerceAtMost(10000L)
 
@@ -264,6 +270,7 @@ private fun sheetGateAlerts(ctrl: EditorController): List<StripAlert> {
             if (ctrl.notice == msg) ctrl.notice = null
         }
         // The first line is the headline, whole (it wraps); a message of several lines opens to all of them.
+        if (stripNotice(msg, ctrl.subsSheet) == null) return@let
         val first = msg.lineSequence().first()
         items += StripAlert("alert.notice", first, text = if (msg.length > first.length) msg else null, severe = '\n' in msg, gate = true)
     }

@@ -43,7 +43,7 @@ object SpeakerDetector {
         onProgress: (Float) -> Unit,
     ): IntArray = withContext(Dispatchers.Default) {
         val job = currentCoroutineContext().job
-        val pcm = AudioDecoder.decode(context, uri, { job.isActive }) { onProgress(it * 0.25f) }
+        val pcm = AudioDecoder.decode16(context, uri, { job.isActive }) { onProgress(it * 0.25f) }
             ?: throw SubtitleEngine.NoAudioException()
         ensureActive()
         OpenCv.ensureLoaded()
@@ -63,10 +63,10 @@ object SpeakerDetector {
     }
 
     /** The voice of [s]: normalized embeddings of 3 s windows over it, averaged. Null if too short. */
-    private fun embed(net: org.opencv.dnn.Net, input: Mat, pcm: FloatArray, s: Span): FloatArray? {
+    private fun embed(net: org.opencv.dnn.Net, input: Mat, pcm: Pcm16, s: Span): FloatArray? {
         val a = (s.startMs * SAMPLES_PER_MS).toInt().coerceIn(0, pcm.size)
         val b = (s.endMs * SAMPLES_PER_MS).toInt().coerceIn(a, pcm.size)
-        val f = Fbank.compute(pcm, a, b)
+        val f = Fbank.compute(pcm.floats(a, b))
         val bins = Fbank.BINS
         val n = f.size / bins
         if (n < MIN_FRAMES) return null
