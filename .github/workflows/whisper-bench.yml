@@ -34,7 +34,14 @@ jobs:
           curl -fsSL -o q8.bin "$base/models-2/ggml-ivrit-large-v3-turbo-q8_0.bin"
           echo "123a936e686b06d45b52dc1790251a1418841352ca94079ae643d57893ffc9a6  q8.bin" | sha256sum -c -
           # 60 s of speech: the 11 s public-domain sample of whisper.cpp, looped.
-          ffmpeg -loglevel error -stream_loop 6 -i "$GITHUB_WORKSPACE/app/src/main/cpp/whisper.cpp/samples/jfk.wav" -t 60 -ar 16000 -ac 1 a.wav
+          python3 - <<PY
+          import wave
+          w = wave.open("$GITHUB_WORKSPACE/app/src/main/cpp/whisper.cpp/samples/jfk.wav")
+          assert w.getframerate() == 16000 and w.getnchannels() == 1
+          d = w.readframes(w.getnframes())
+          o = wave.open("a.wav", "wb"); o.setnchannels(1); o.setsampwidth(w.getsampwidth()); o.setframerate(16000)
+          o.writeframes((d * 6)[: 60 * 16000 * w.getsampwidth()]); o.close()
+          PY
           ls -l
       - name: Build the four kernels
         run: |
