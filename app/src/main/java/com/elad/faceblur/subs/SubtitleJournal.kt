@@ -31,12 +31,14 @@ class SubtitleJournal(val root: File) {
     )
 
     /** Why a journal can't be resumed. */
-    enum class Verdict { OK, VIDEO_CHANGED, VIDEO_GONE, MODEL_CHANGED, PLAN_CHANGED, OLD }
+    enum class Verdict { OK, VIDEO_CHANGED, VIDEO_GONE, MODEL_CHANGED, PLAN_CHANGED, LANG_CHANGED, OLD }
 
     /** What is true now, to compare a journal with. */
     class Now(
         val key: String?, val uriOpens: Boolean, val modelName: String?, val modelSize: Long, val constants: String,
         val nowMs: Long = System.currentTimeMillis(),
+        /** The language of the run being asked for (null: not asking, as when the sheet only looks for a journal to offer). */
+        val lang: String? = null,
     )
 
     fun dir(key: String) = File(root, key)
@@ -126,6 +128,7 @@ class SubtitleJournal(val root: File) {
         now.key != job.key -> Verdict.VIDEO_CHANGED
         now.modelName != job.model || now.modelSize != job.modelSize -> Verdict.MODEL_CHANGED
         now.constants != job.constants -> Verdict.PLAN_CHANGED
+        now.lang != null && now.lang != job.lang -> Verdict.LANG_CHANGED
         else -> Verdict.OK
     }
 

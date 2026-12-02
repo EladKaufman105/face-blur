@@ -1156,6 +1156,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         autosave?.cancel()
         autosave = null
         editor?.let { saveProject(it) }
+        // An editor with no project to come back to: its decoded sound (the original voice) is not kept.
+        if (projectId == null) editor?.session?.info?.uri?.let { u ->
+            val app = getApplication<Application>()
+            saver.execute { com.elad.faceblur.subs.SoundCleanup.forget(app, u) }
+        }
         projectId = null
         editor?.cancelTracking()
         // A subtitle run goes on without the editor (its service keeps it alive); it is picked up when the video is opened again.

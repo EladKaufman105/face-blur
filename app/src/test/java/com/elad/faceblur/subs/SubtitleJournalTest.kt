@@ -104,8 +104,8 @@ class SubtitleJournalTest {
         assertEquals((p[0].ownMs + p[2].ownMs) * 100 / 1_000_000, journal.percent(journal.read("k1")!!, done).toLong())
     }
 
-    private fun now(job: SubtitleJournal.JobFile, key: String? = job.key, opens: Boolean = true, model: String? = job.model, size: Long = job.modelSize, constants: String = job.constants, at: Long = job.createdAt + 1000) =
-        SubtitleJournal.Now(key, opens, model, size, constants, at)
+    private fun now(job: SubtitleJournal.JobFile, key: String? = job.key, opens: Boolean = true, model: String? = job.model, size: Long = job.modelSize, constants: String = job.constants, at: Long = job.createdAt + 1000, lang: String? = null) =
+        SubtitleJournal.Now(key, opens, model, size, constants, at, lang)
 
     @Test
     fun aJournalResumesOnlyWhenEverythingIsTheSame() {
@@ -175,5 +175,16 @@ class SubtitleJournalTest {
         val one = journal.dir("b").walkTopDown().filter { it.isFile }.sumOf { it.length() }
         journal.sweep(now, maxBytes = one * 2 + 10)
         assertEquals(setOf("b", "c"), journal.keys().toSet())
+    }
+
+    @Test
+    fun aDifferentLanguageIsNotResumed() {
+        val j = SubtitleJournal(java.io.File(System.getProperty("java.io.tmpdir"), "jl-" + System.nanoTime()).also { it.mkdirs() })
+        val p = ChunkPlan.plan(1_000_000, null, 300)
+        val job = SubtitleJournal.JobFile("kl", "content://v", "m.bin", 100, "he", 1_000_000, ChunkPlan.constants, p)
+        assertEquals(SubtitleJournal.Verdict.OK, j.verdict(job, now(job, lang = "he")))
+        assertEquals(SubtitleJournal.Verdict.LANG_CHANGED, j.verdict(job, now(job, lang = "en")))
+        assertEquals(SubtitleJournal.Verdict.OK, j.verdict(job, now(job)))
+        j.root.deleteRecursively()
     }
 }

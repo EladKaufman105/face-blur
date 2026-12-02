@@ -111,7 +111,7 @@ object SubtitleEngine {
             var savedCount = 0
             if (journal != null && plan.size > 1) {
                 val old = if (resume) journal.read(key) else null
-                val ok = old != null && old.lang == lang && journal.verdict(old, SubtitleJournal.Now(key, true, model.name, model.length(), ChunkPlan.constants)) == SubtitleJournal.Verdict.OK
+                val ok = old != null && journal.verdict(old, SubtitleJournal.Now(key, true, model.name, model.length(), ChunkPlan.constants, lang = lang)) == SubtitleJournal.Verdict.OK
                 if (ok && old != null) {
                     plan = old.plan; saved = journal.readChunks(key); locked = old.locked; jf = old
                 } else {

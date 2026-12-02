@@ -303,6 +303,8 @@ object ProjectStore {
     fun delete(context: Context, id: String) {
         val d = dir(context, id)
         val uri = runCatching { Uri.parse(readJson(d).getString("uri")) }.getOrNull()
+        // The video's decoded sound (its original voice) and subtitle journal go with the project.
+        uri?.let { runCatching { com.elad.faceblur.subs.SoundCleanup.forget(context, it) } }
         d.deleteRecursively()
         countsRead.remove(id)
         uri?.let { releaseIfUnused(context, it) }

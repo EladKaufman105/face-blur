@@ -28,6 +28,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         lockPhoneUpright()
+        applicationContext.let { app -> Thread { com.elad.faceblur.subs.SoundCleanup.sweepAtStart(app) }.start() }
         if (savedInstanceState == null) handleShare(intent)
         // CI's check of the shipped build: a video it copied into the app's own folder.
         intent?.getStringExtra("selftest")?.let { name ->

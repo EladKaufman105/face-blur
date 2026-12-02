@@ -45,6 +45,13 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 - The subtitle loop and stock-line hallucination guards were split out to the branch `feature/subs-guards` (no PR). [web] (from #75) — redo them and test them against real Whisper output.
 - `Resampler` hangs on a sample rate that is NaN or 0 or less. [web] (from #75) — reject such a rate in the constructor or in `audio16k`.
+- `rebuildVoice` reads the `PcmFile` on the main thread and an `IOException` there can crash; a read failure fails the export instead of falling back; the envelope is read even for a single pass. [app] (from #85) — read off the main thread, catch the failure and fall back, read the envelope only for a chunked run.
+- A short video's input is not bit-identical to before: 16-bit rounding, the sample count and `durationMs` rounding differ a little. [app] (from #85) — keep if no test shows a visible change.
+- An `IOException` while opening the video shows "no sound". [app] (from #85) — say the video can't be read.
+- There is no free-space check when the track's duration is unknown. [app] (from #85) — check while writing, or estimate from the file size.
+- A chunk split after a memory failure can be about 57 s, while the comment says 60. [app] (from #85) — fix the comment or the number.
+- The spec says the sound file is memory-mapped, but the code uses positional reads. [app] (from #85) — update the spec.
+- `storageNotice` shows `needBytes * 3 / 2`; check that it is the intended number (the free space the decode asks for). [app] (from #85) — confirm and name it in the code.
 - `AudioDecoder.decode` drops up to 250 ms of sound past the track's stated duration (the codec's end padding) to avoid a second full-size copy. [app] (from the subtitles OOM fix) — keep it if a real case shows lost words at the very end.
 
 ## Speech models / Hebrew model
