@@ -128,16 +128,41 @@ Rules: **nothing that lowers the quality**; nothing that crashes an older phone 
 
 ## 8. Choosing the speech model
 
-Today there are two files, both 574 MB large-v3-turbo q5_0: the Hebrew fine-tune and the multilingual one, so the choice is language, not speed. The change: **model tiers**, like the face detection's Fast and Accurate.
+### Where models come from today (`app/src/main/assets/model-registry.json`)
 
-- In Subtitles > Create, next to the language chips: a row of models, each with its size and **the time it would take for this video** (`audio seconds x that model's learned speed`; a model never run yet uses a default from its size, marked "estimate"). The warning card of section 5 shows the chosen one.
-- Tiers (the registry is data, so each is a row, not code): **Fast** (a small model: speed first), **Standard** (today's turbo q5_0), **Accurate** (the same model at higher precision, q8_0: about 870 MB, equal or better accuracy, only offered on a phone with enough RAM and storage).
-- Per language: Hebrew uses the Hebrew fine-tune where one exists at that tier; otherwise the multilingual model of the tier, and the card says Hebrew is weaker there (a small multilingual model is clearly worse in Hebrew). The default stays Standard.
-- Download on demand like the other models (Settings > Models, the licence card, the Wi-Fi note). The Settings > Models list shows the tiers.
-- **No model is bundled.** The APK stays without models (as now). A tier is one row in `model-registry.json` (file name, exact size, sha256, URL), the app downloads it only when the user taps, checks the sha256, and shows the exact size from the registry (as "574 MB" today). A tier with no row is not shown.
-- **Where the files come from:** the manual `models.yml` workflow builds a model on a GitHub runner (Hugging Face is reachable there) and publishes it to a `models-N` release; its log prints the exact size and sha256, which go into the registry in a PR. So the exact sizes exist only after the file is built: the "about 870 MB" for q8_0 is arithmetic (parameters times bits), not a measurement. Steps: (1) extend `models.yml` with the new files (q8_0 of the ivrit.ai model with the same quantizer; the stock small multilingual model mirrored at a pinned revision), as a PR; (2) someone with write access runs it (Actions > Subtitle models > Run workflow); (3) the sizes and hashes go into the registry; (4) the picker shows them. A published file is never replaced (the workflow refuses), a new `models-N` tag is used.
-- **Needs the owner's decision:** which small model to host and its licence (the licence metadata of #28), and whether a Hebrew-tuned small model exists (not known; if not, Fast is multilingual only).
+- Face, people, speaker and identity packs: files in this repository at a pinned commit (`raw.githubusercontent.com/EladKaufman105/face-blur/<sha>/...`), exact size and sha256, checked on download. The selfie pack: Google's MediaPipe bucket.
+- `speech-he` (ivrit.ai turbo q5_0, 574 041 195 bytes): this repository's release `models-1`, exact size and sha256.
+- `speech-any` (stock multilingual turbo q5_0): **not pinned**. It downloads from Hugging Face `main` and is checked by a minimum size only (`unpinned`, `todo` in the registry). Pinning it (mirror it into `models-1` with `models.yml`, model: multilingual, a pinned revision) is **step 0** of this section, before any new model is added.
+- No model is in the APK. Downloads happen only after a tap, with the licence card and the sha256 check (`ModelStore`).
+
+### What to offer (researched; Hugging Face pages could not be opened from the cloud session, so items marked "unverified" come from search snippets and must be checked by the implementer)
+
+| Tier | Hebrew | Other languages | Size | Notes |
+|---|---|---|---|---|
+| **Standard** (default, today) | ivrit.ai large-v3-turbo q5_0 | stock large-v3-turbo q5_0 | 574 MB / about 574 MB (stock listed at 547 MiB) | already in the app |
+| **Accurate** | ivrit.ai large-v3-turbo **q8_0**, quantized in CI from the ivrit.ai f16 file with the same quantizer | stock large-v3-turbo **q8_0** (listed at 834 MiB in whisper.cpp's table; Apache-2.0 / MIT as the source) | about 835-875 MB (exact size after the build) | closer to the unquantized model than q5_0, so equal or better accuracy; more RAM and storage; offer only where they allow it |
+| **Fast** | **none for now** | stock **small** multilingual q5_1 (about 190 MB, MIT; the file is in `ggerganov/whisper.cpp`) | about 190 MB | see below |
+
+Why there is no Fast tier for Hebrew: ivrit.ai publishes ggml builds of the turbo, large-v3 and v2-d4 models only (no small or medium; unverified, from the organization's model list). Stock small is not usable in Hebrew: one third-party model card (Ozen-v1) reports word error rates of 29.9% / 39.6% / 37.4% for whisper-small against 5.5% / 6.1% / 8.1% for the ivrit.ai turbo on three Hebrew sets (unverified, the author's own harness). That would break the rule "no loss of quality". Candidates for a Hebrew Fast tier, none usable yet:
+
+- `itayinbar/Ozen-v1`: a 61M model distilled from the ivrit.ai turbo, base `openai/whisper-base`; the card says it closes much of the gap, not all of it. Licence, exact architecture and any ggml file: unverified.
+- `imvladikon/whisper-medium-he`: a third-party Hebrew medium with a `ggml-hebrew.bin`. Licence, quality and provenance: unverified.
+- **Acceptance rule for a Hebrew Fast model**: run it and the Standard model on the ivrit.ai evaluation sets (`ivrit-ai/eval-d1`, `eval-whatsapp`) with whisper.cpp; accept only if its WER is within 2 points absolute of Standard on each, its licence allows redistribution, and its ggml conversion is reproducible in `models.yml` from a pinned revision. Until then the Hebrew screen shows no Fast tier, and says why ("a faster model for Hebrew is not available yet").
+- Not now: Qualcomm AI Hub's precompiled Whisper large-v3-turbo for Snapdragon NPUs (aihub.qualcomm.com): a different runtime and licence, a research task of its own.
+
+### The picker
+
+- In Subtitles > Create, next to the language chips: the tiers that exist for the chosen language, each with its **exact size from the registry** and **the time it would take for this video** (`audio seconds x that model's learned speed`; a model never run uses a default from its size, marked "estimate"). The warning card of section 5 shows the chosen one.
+- The default stays Standard. A tier is not shown when it has no registry row, or when the phone can't hold it (RAM, storage).
+- Download on demand as the other models (Settings > Models lists the tiers, with the licence card and the Wi-Fi note).
 - The web has its own model choice (`W/lib/speech.ts`): `docs/parity.md` gets the row; the web is not changed here.
+
+### How a model file gets into the app (exact sizes exist only after the build)
+
+1. Extend `.github/workflows/models.yml` with the new files: q8_0 of the ivrit.ai model (the quantizer step it already has, another type), the stock small and large-v3-turbo q8_0 mirrored at a pinned Hugging Face revision. A PR.
+2. Someone with write access runs it (Actions > Subtitle models > Run workflow). Its log prints each file's exact size and sha256. A published file is never replaced (the workflow refuses); a new `models-N` tag is used.
+3. A PR adds the registry rows (name, size, sha256, URL, title, licence, copyright, source, note; the licence metadata of #28; `unverified` where a card could not be read).
+4. The picker shows the new tiers by itself.
 
 ## Web
 
@@ -172,3 +197,16 @@ One branch, one PR (the user wants all of it in the next beta), commits in this 
 - **Android's 6 hour limit** on the foreground types: handled by pausing and the journal.
 - **A video whose uri stops opening** after a kill (permission lost): the resume card says so and offers to pick the video again.
 - **Quality at a cut**: owned by the plan (4 s of context each side, cut in a quiet spot); proven on desktop (test 3), not on a phone.
+
+## Handover to the implementing agent
+
+**Decisions already made by the product owner**
+- One branch (`feature/long-video-subtitles`), one PR into `develop`, commits in the order above, all of it in the next beta.
+- A really long video may be refused (section 5); a long one that can be done warns first, with the estimate.
+- Quality is never lowered for speed. Voice-detection skipping is dropped. Word timing (DTW) stays on by default. The model is chosen by the user by speed and accuracy (section 8). No model is bundled.
+- A hidden speed test with a copy/share report (section 7); a report from a low-end phone is wanted.
+- Design and visual layout belong to Elad: the new cards (warning, resume, model picker) follow the editor's existing look; ask before inventing a new pattern.
+
+**Open for Elad**: whether to add a Hebrew Fast model (acceptance rule in section 8); who runs `models.yml`; the numbers in section 5 (they are constants and are tuned after the first phone reports).
+
+**Definition of done**: the unit tests, the flat-memory harness, the desktop whole-against-chunked comparison and the emulator tests of "Tests" pass; `python3 ci/i18n_check.py` is clean; `docs/parity.md` and `docs/followups.md` are updated; the PR template is filled in; the Opus review loop of `CLAUDE.md` has no blocking finding; the PR says what was verified on desktop and what only a phone can verify (Android code is compiled by CI here, speeds are estimates).
