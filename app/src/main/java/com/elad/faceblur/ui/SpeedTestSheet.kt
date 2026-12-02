@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.elad.faceblur.i18n.t
 import com.elad.faceblur.subs.AudioDecoder
 import com.elad.faceblur.subs.ModelManager
 import com.elad.faceblur.subs.SpeechVariant

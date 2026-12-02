@@ -41,9 +41,13 @@ fun main(a: Array<String>) {
         println("  window ${s.size / 16000.0} s: ${res.words.size} words in ${(System.currentTimeMillis() - t0) / 1000.0} s")
         return res
     }
-    val whole = kotlinx.coroutines.runBlocking {
+    // WC_WHOLE=<dump of an earlier run>: its whole-sound words (W lines) are reused, so only the chunked pass runs again (the whole pass is the slow one).
+    val wholeWords: List<RawWord> = System.getenv("WC_WHOLE")?.let { f ->
+        println("whole: reused from $f")
+        File(f).readLines().filter { it.startsWith("W\t") }.map { l -> l.split("\t").let { RawWord(it[1].toLong(), it[2].toLong(), it[3], null) } }
+    } ?: kotlinx.coroutines.runBlocking {
         println("whole:")
-        ChunkRunner.run(sound, listOf(ChunkPlan.Chunk(0, Long.MAX_VALUE, 0, sound.durationMs)), lang, transcribe = ::tr)
+        ChunkRunner.run(sound, listOf(ChunkPlan.Chunk(0, Long.MAX_VALUE, 0, sound.durationMs)), lang, transcribe = ::tr).words
     }
     val plan = ChunkPlan.plan(sound.durationMs.coerceAtLeast(ChunkPlan.SINGLE_PASS_SEC * 1000L + 1), sound.envelope(), chunkSec)
         .let { if (sound.durationMs <= ChunkPlan.SINGLE_PASS_SEC * 1000L) ChunkPlan.fromCuts(planCuts(sound, chunkSec), sound.durationMs) else it }
@@ -53,7 +57,7 @@ fun main(a: Array<String>) {
         ChunkRunner.run(sound, plan, lang, transcribe = ::tr)
     }
     WhisperNative.free(h)
-    report(whole.words, chunked.words, plan, System.getenv("WC_DUMP")?.let { File(it) })
+    report(wholeWords, chunked.words, plan, System.getenv("WC_DUMP")?.let { File(it) })
     dir.deleteRecursively()
 }
 
