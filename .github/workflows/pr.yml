@@ -178,6 +178,9 @@ jobs:
           set -o pipefail
           ./gradlew assembleDebug compileDebugAndroidTestKotlin testDebugUnitTest --configuration-cache --stacktrace --continue 2>&1 | tee /tmp/gradle.log
 
+      - name: The APK holds the CPU libraries
+        run: bash ci/check-native-libs.sh app/build/outputs/apk/debug/app-debug.apk
+
       # The errors as annotations, readable on the run page without signing in.
       - name: Build errors
         if: failure()

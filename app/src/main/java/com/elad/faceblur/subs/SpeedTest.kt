@@ -37,21 +37,47 @@ object SpeedAgreement {
     }
 }
 
-/** One thing to run: how the model is loaded ([mode]: 0 = as the app does, 1 = flash attention and no word timing, 2 = word timing on), threads, beam and the length of the sound. */
-class SpeedVariant(val label: String, val mode: Int, val threads: Int, val beam: Int, val windowSec: Int = 60, val audioCtx: Int = 0) {
+/**
+ * One thing to run: how the model is loaded ([mode]: 0 = as the app does, 1 = flash attention and no word timing, 2 = word timing on),
+ * threads, beam and the length of the sound. [cpu] is the CPU kernels' library to load for it (null: the one the app chose).
+ */
+class SpeedVariant(val label: String, val mode: Int, val threads: Int, val beam: Int, val windowSec: Int = 60, val audioCtx: Int = 0, val cpu: String? = null) {
     companion object {
+        /** The kernels the app ran before it had a choice: dot product and fp16 arithmetic, no i8mm. */
+        const val CPU_BASELINE = "android_armv8.2_2"
+
+        /**
+         * The thread counts that are "the fastest cores only", from the cores' top frequencies (kHz, one per core): the first group
+         * (1 x 3.3 GHz -> 1), the first two (1 + 5 -> 6), and so on, ending with all of them. Cores of one frequency are one group.
+         */
+        fun coreGroups(freqs: List<Long>): List<Int> {
+            val out = ArrayList<Int>()
+            var n = 0
+            for ((_, count) in freqs.groupingBy { it }.eachCount().toSortedMap(reverseOrder())) { n += count; out += n }
+            return out
+        }
+
         /**
          * The variants of one model on a phone with [cpus] cores whose normal thread count is [normalThreads]. The first is the reference
-         * (what a run does today). [quick] keeps four of them.
+         * (what a run does today). [quick] keeps four of them. [cpuVariants] are the CPU kernels this phone can run (the first run uses the
+         * one the app chose, the others are run with the same settings, so the report shows what the kernels alone change); [coreGroups]
+         * are the "fastest cores only" thread counts ([coreGroups] of the frequencies); [inUse] is the kernels the first run uses.
          */
-        fun list(cpus: Int, normalThreads: Int, quick: Boolean): List<SpeedVariant> {
+        fun list(cpus: Int, normalThreads: Int, quick: Boolean, cpuVariants: List<String> = emptyList(), groups: List<Int> = emptyList(), inUse: String? = null): List<SpeedVariant> {
             val out = ArrayList<SpeedVariant>()
             out += SpeedVariant("today ($normalThreads threads, beam 3, word timing)", 2, normalThreads, 3)
             out += SpeedVariant("no word timing, flash attention", 1, normalThreads, 3)
             out += SpeedVariant("beam 1, word timing", 2, normalThreads, 1)
+            // The same model and settings with other CPU kernels: a quick run only the baseline the app had before, a full run every one.
+            // The kernels already in use are the first run: not repeated.
+            for (c in (if (quick) cpuVariants.filter { it == CPU_BASELINE } else cpuVariants).filter { it != inUse }) {
+                out += SpeedVariant("CPU kernels $c ($normalThreads threads, beam 3, word timing)", 2, normalThreads, 3, cpu = c)
+            }
             if (!quick) {
-                for (t in listOf(4, 6, 8, cpus).distinct().filter { it in 1..cpus && it != normalThreads }) {
-                    out += SpeedVariant("$t threads, beam 3, word timing", 2, t, 3)
+                // 4, 6 and 8 threads, every core, and each "fastest cores only" count.
+                for (t in (listOf(4, 6, 8, cpus) + groups).distinct().sorted().filter { it in 1..cpus && it != normalThreads }) {
+                    val only = if (t in groups && t < cpus) ", the $t fastest cores only" else ""
+                    out += SpeedVariant("$t threads$only, beam 3, word timing", 2, t, 3)
                 }
                 out += SpeedVariant("beam 1, no word timing, flash attention", 1, normalThreads, 1)
                 // The cheap single-window alignment: 10 s with an audio context of a third of Whisper's 1500 frames.

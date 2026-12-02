@@ -2,6 +2,7 @@ package com.elad.faceblur.subs
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -37,6 +38,40 @@ class SpeedTestTest {
         assertTrue("quick is shorter", SpeedVariant.list(8, 6, quick = true).size < v.size)
         // Never more threads than cores.
         assertTrue(SpeedVariant.list(4, 2, false).all { it.threads <= 4 })
+    }
+
+    @Test
+    fun coreGroupsAreTheFastestCoresFirst() {
+        // OnePlus CPH2747: 2 x 4.61 GHz, 6 x 3.63 GHz.
+        val oneplus = List(2) { 4_610_000L } + List(6) { 3_630_000L }
+        assertEquals(listOf(2, 8), SpeedVariant.coreGroups(oneplus))
+        assertEquals(listOf(1, 6, 8), SpeedVariant.coreGroups(listOf(3_300_000L) + List(5) { 3_000_000L } + List(2) { 2_200_000L }))
+        assertEquals(emptyList<Int>(), SpeedVariant.coreGroups(emptyList()))
+    }
+
+    @Test
+    fun aFullRunComparesFourSixEightAndTheFastestCoresOnly() {
+        val v = SpeedVariant.list(8, 6, quick = false, groups = listOf(2, 8))
+        val threads = v.filter { it.windowSec == 60 && it.mode == 2 && it.beam == 3 && it.cpu == null }.map { it.threads }.toSet()
+        assertEquals(setOf(2, 4, 6, 8), threads)
+        assertTrue(v.any { it.threads == 2 && it.label.contains("the 2 fastest cores only") })
+        // All eight is every core, not "the fastest cores only".
+        assertTrue(v.none { it.label.contains("the 8 fastest") })
+    }
+
+    @Test
+    fun theCpuKernelsAreRunWithTheSameSettings() {
+        val kernels = listOf("android_armv8.6_1", SpeedVariant.CPU_BASELINE, "android_armv9.0_1")
+        val full = SpeedVariant.list(8, 6, quick = false, cpuVariants = kernels)
+        assertEquals(kernels.toSet(), full.mapNotNull { it.cpu }.toSet())
+        assertTrue(full.filter { it.cpu != null }.all { it.mode == 2 && it.threads == 6 && it.beam == 3 && it.windowSec == 60 })
+        assertNull("the first run is on the kernels the app chose", full[0].cpu)
+        // A quick run compares only with what the app had before.
+        assertEquals(listOf(SpeedVariant.CPU_BASELINE), SpeedVariant.list(8, 6, quick = true, cpuVariants = kernels).mapNotNull { it.cpu })
+        // The kernels in use are the first run, not a row of their own.
+        assertFalse(SpeedVariant.list(8, 6, quick = false, cpuVariants = kernels, inUse = "android_armv8.6_1").any { it.cpu == "android_armv8.6_1" })
+        // No variants (x86_64): nothing added.
+        assertTrue(SpeedVariant.list(8, 6, quick = false).none { it.cpu != null })
     }
 
     @Test

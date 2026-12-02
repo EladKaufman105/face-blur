@@ -33,6 +33,7 @@ on:
     # ci/promote-check.sh) are NOT listed: they run this workflow to test it, and make no beta.
     paths-ignore:
       - '.github/workflows/models.yml'
+      - '.github/workflows/whisper-bench.yml'
       - '.github/workflows/web.yml'
       - '.github/workflows/web-tests.yml'
       - '.github/actions/**'
@@ -331,6 +332,10 @@ jobs:
           chmod +x gradlew
           set -o pipefail
           ./gradlew assembleRelease ${LABS:+"$LABS"} "-PversionName=$APK_VERSION" --configuration-cache --stacktrace 2>&1 | tee build.log
+
+      - name: The APK holds the CPU libraries
+        shell: bash
+        run: bash ci/check-native-libs.sh app/build/outputs/apk/release/*.apk
 
       - name: ccache stats
         if: always()
