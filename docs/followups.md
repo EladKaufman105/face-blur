@@ -118,3 +118,14 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 - The Hebrew Fast evaluation (`.github/workflows/hebrew-fast-eval.yml`) could not run: `ivrit-ai/eval-d1` and `ivrit-ai/eval-whatsapp` are gated datasets on Hugging Face and need a token. Both sets read 0 clips, so nothing was measured and no Hebrew Fast tier is offered (the screen says a faster Hebrew model is not available yet).
 - To decide it: the owner adds an `HF_TOKEN` Actions secret (read access, accepted dataset terms) and passes it to the eval step; then run the workflow again. Candidates found: `imvladikon/whisper-medium-he` (Apache-2.0, has `ggml-hebrew.bin`), `itayinbar/Ozen-v1` (Apache-2.0, based on whisper-base). The rule stays: within 2 points of Standard on every set, redistributable licence, a ggml conversion that can be repeated from a pinned revision.
+
+## Long video: found in review round 3, not fixed in the PR
+
+- N1: `ensureSound` on a closed editor may delete a sound it did not decode, or the key of the run that is going.
+- N2: `whisper_jni.cpp` resets the cancel flag at the start of `transcribeOpts`, so a cancel that came before is lost.
+- N3: a MediaStore URI gives `modified = 0` in the sound's key (the key then changes only with the size).
+- N5: the 16-bit file rounds the samples of short videos (inaudible, noted in the PR).
+- N6: `SubtitleJobs.start` ignores a changed model or language of a run that is going, and drops a finished result nobody picked up.
+- N7: a batch run waits under the 1 hour `IDLE_TIMEOUT_MS`, which is too short for a 90 minute video.
+- N8: the `AudioDecoder.locks` map is never pruned.
+- N9: the language a resumed run detected can differ from the first run's.
