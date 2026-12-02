@@ -798,6 +798,10 @@ class EditorController(
                 notice = t("אין קול בסרטון")
             } catch (e: com.elad.faceblur.subs.AudioDecoder.TooLongException) {
                 notice = t("הסרטון ארוך מדי ליצירת כתוביות במכשיר הזה")
+            } catch (e: com.elad.faceblur.subs.NotEnoughMemoryException) {
+                notice = t("אין מספיק זיכרון ליצירת כתוביות במכשיר הזה")
+            } catch (e: com.elad.faceblur.subs.AudioDecoder.NotEnoughStorageException) {
+                notice = t("אין מספיק מקום פנוי באחסון לעיבוד הקול של הסרטון: צריך %d MB, פנוי %d MB").format(e.needBytes * 3 / 2 shr 20, e.freeBytes shr 20)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: com.elad.faceblur.models.ModelMissing) {

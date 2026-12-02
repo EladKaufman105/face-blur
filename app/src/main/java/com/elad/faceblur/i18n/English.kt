@@ -519,6 +519,8 @@ internal val English: Map<String, String> = mapOf(
     "העוצמה: %s ← %s" to "Loudness: %s → %s",
     "אין סאונד בסרטון" to "The video has no sound",
     "הסרטון ארוך מדי ליצירת כתוביות במכשיר הזה" to "The video is too long to create subtitles on this device",
+    "אין מספיק זיכרון ליצירת כתוביות במכשיר הזה" to "Not enough memory to create subtitles on this device",
+    "אין מספיק מקום פנוי באחסון לעיבוד הקול של הסרטון: צריך %d MB, פנוי %d MB" to "Not enough free storage to process the video's sound: %d MB needed, %d MB free",
     "הסרטון ארוך מדי לזיהוי דוברים במכשיר הזה" to "The video is too long to find speakers on this device",
     "הסרטון ארוך מדי לעיבוד הקול במכשיר הזה" to "The video is too long to process its sound on this device",
     "לא נמצאו שתיקות ארוכות" to "No long silences found",
