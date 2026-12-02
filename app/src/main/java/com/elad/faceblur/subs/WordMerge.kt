@@ -67,43 +67,53 @@ object WordMerge {
         return out
     }
 
+    private fun idSet() = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<RawWord, Boolean>())
+
     /**
      * The chunks' [Part]s in order, joined. The first gives the words that start in its own stretch. For each cut (the next part's own
-     * start) the words of both parts within [LEAD_MS] before it and [TRAIL_MS] after it are aligned by text; the join is at the aligned
-     * pair nearest the cut: the earlier part's words before it, the later part's from it on. Words of the later part before the join
-     * that nothing aligned and that start after the last kept word are kept (the earlier part did not hear them). Where nothing aligns,
-     * the earlier part's words after the cut and the later part's words from [LEAD_MS] before it are all kept.
+     * start) the words of both parts within [LEAD_MS] before it and [TRAIL_MS] after it are aligned by text. The aligned pairs split the
+     * overlap into gaps. Before the aligned pair nearest the cut the earlier part is the main source (its copy of a pair, unless that
+     * starts at or after the cut: then the later part's, so the order stays right), from it on the later part is. A gap keeps ALL its main
+     * source's words, and the other part's words of the gap too, except one that is the same word (same text, starts within
+     * [MATCH_MS]) as a kept one: a word only one part heard is never lost, a word both heard in different ways may be doubled.
+     * Where nothing aligns, the earlier part's words after the cut and the later part's from [LEAD_MS] before it are all kept.
      */
     fun merge(rawParts: List<Part>): List<RawWord> {
         if (rawParts.isEmpty()) return emptyList()
         val parts = rawParts.map { Part(it.ownStartMs, it.ownEndMs, it.words.sortedBy { w -> w.startMs }) }
-        val out = ArrayList<RawWord>()
+        var out = ArrayList<RawWord>()
         val first = parts[0]
         out += first.words.filter { it.startMs >= first.ownStartMs && it.startMs < first.ownEndMs }
         for (k in 1 until parts.size) {
             val a = parts[k - 1]; val b = parts[k]
             val cut = b.ownStartMs
             val ao = a.words.filter { it.startMs >= cut - LEAD_MS && it.startMs <= cut + TRAIL_MS }
-            val bo = b.words.filter { it.startMs >= cut - LEAD_MS && it.startMs <= cut + TRAIL_MS }
-            val pairs = align(ao, bo)
             val bOwn = b.words.filter { it.startMs < b.ownEndMs }
+            val bo = bOwn.filter { it.startMs >= cut - LEAD_MS && it.startMs <= cut + TRAIL_MS }
+            val pairs = align(ao, bo)
             if (pairs.isEmpty()) {
                 // Nothing to join on: keep both copies.
                 out += ao.filter { it.startMs >= cut }
                 out += bOwn.filter { it.startMs >= cut - LEAD_MS }
                 continue
             }
-            val (ia, ib) = pairs.minByOrNull { (i, j) -> minOf(abs(ao[i].startMs - cut), abs(bo[j].startMs - cut)) }!!
-            // A's words from the join on are B's now.
-            val drop = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<RawWord, Boolean>())
-            for (i in ia until ao.size) drop += ao[i]
-            out.removeAll { it in drop }
-            val matchedB = pairs.map { bo[it.second] }.toCollection(java.util.Collections.newSetFromMap(java.util.IdentityHashMap<RawWord, Boolean>()))
-            val lastEnd = out.lastOrNull()?.endMs ?: Long.MIN_VALUE
-            for (j in 0 until ib) if (bo[j] !in matchedB && bo[j].startMs >= lastEnd && bo[j].startMs < b.ownEndMs) out += bo[j]
-            val fromJoin = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<RawWord, Boolean>())
-            for (j in ib until bo.size) fromJoin += bo[j]
-            out += bOwn.filter { it in fromJoin || it.startMs > cut + TRAIL_MS }
+            val jp = pairs.indices.minByOrNull { q -> minOf(abs(ao[pairs[q].first].startMs - cut), abs(bo[pairs[q].second].startMs - cut)) }!!
+            // The earlier part's words of the overlap are replaced by the joined ones.
+            val inA = idSet().also { s -> ao.forEach { s += it } }
+            out = out.filterTo(ArrayList()) { it !in inA }
+            var pa = -1; var pb = -1
+            for (q in 0..pairs.size) {
+                val na = if (q < pairs.size) pairs[q].first else ao.size
+                val nb = if (q < pairs.size) pairs[q].second else bo.size
+                val ag = ao.subList(pa + 1, na); val bg = bo.subList(pb + 1, nb)
+                val (prim, sec) = if (q <= jp) ag to bg else bg to ag
+                out += prim
+                out += sec.filter { w -> prim.none { p -> sameWord(w.text, p.text) && abs(w.startMs - p.startMs) <= MATCH_MS } }
+                if (q < pairs.size) out += if (q < jp && ao[na].startMs < cut) ao[na] else bo[nb]
+                pa = na; pb = nb
+            }
+            val inB = idSet().also { s -> bo.forEach { s += it } }
+            out += bOwn.filter { it !in inB && it.startMs > cut + TRAIL_MS }
         }
         return out.sortedBy { it.startMs }
     }

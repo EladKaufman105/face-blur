@@ -130,4 +130,82 @@ class WordMergeTest {
         assertTrue(!WordMerge.sameWord("a", "ba"))
         assertTrue(!WordMerge.sameWord("כלב", "חתול"))
     }
+
+    // Round 3 review: a join pair whose earlier copy starts after the cut must not lose the pairs before it.
+    @Test
+    fun aMatchedPairBeforeTheJoinThatStartsAfterTheCutIsKept() {
+        val r = two(
+            listOf(w(299000, 299300, "a"), w(300100, 300400, "X"), w(300600, 300900, "Y")),
+            listOf(w(299000, 299300, "a"), w(299700, 300000, "X"), w(300050, 300400, "Y")),
+        )
+        assertEquals(listOf("a", "X", "Y"), texts(r))
+    }
+
+    @Test
+    fun aQuickRepeatAroundTheCutKeepsBoth() {
+        val r = two(
+            listOf(w(300100, 300300, "לא"), w(300400, 300600, "לא"), w(301000, 301200, "Y")),
+            listOf(w(299500, 299700, "לא"), w(299950, 300150, "לא"), w(300500, 300700, "Y")),
+        )
+        assertEquals(listOf("לא", "לא", "Y"), texts(r))
+    }
+
+    @Test
+    fun aWordOnlyTheLaterChunkHeardIsKeptWhenTheEarlierOnesEndIsStretched() {
+        val r = two(
+            listOf(w(297000, 300500, "שלום"), w(300600, 300900, "Z")),
+            listOf(w(297100, 297400, "שלום"), w(299000, 299300, "מה"), w(300700, 301000, "Z")),
+        )
+        assertTrue(texts(r).contains("מה"))
+        assertEquals(1, texts(r).count { it == "שלום" })
+    }
+
+    @Test
+    fun aWordOnlyTheLaterChunkHeardIsKeptWhenTheTimesAreShifted() {
+        val r = two(
+            listOf(w(299000, 299800, "x"), w(300200, 300500, "Z")),
+            listOf(w(298500, 298800, "x"), w(299400, 299700, "y"), w(299700, 300000, "Z")),
+        )
+        assertTrue(texts(r).contains("y"))
+    }
+
+    /** No word either chunk heard is lost, over many seeds: times shifted up to 600 ms, jitter of 150 ms, stretched ends, misheard words, deletions. */
+    @Test
+    fun noWordEitherChunkHeardIsLost_overManyRandomCuts() {
+        class T(val s: Long, val e: Long, val text: String)
+        for ((pdel, pvar) in listOf(0.0 to 0.0, 0.0 to 0.2, 0.05 to 0.0, 0.1 to 0.3)) {
+            for (seed in 0 until 3000) {
+                val r = java.util.Random(seed.toLong() * 31 + (pdel * 100).toLong())
+                val truth = ArrayList<T>()
+                var t = CUT - 9000
+                while (t < CUT + 9000) {
+                    val d = longArrayOf(150, 250, 300, 400, 600)[r.nextInt(5)]
+                    truth += T(t, t + d, "w${truth.size}x")
+                    t += d + longArrayOf(0, 0, 50, 100, 300, 800, 1500)[r.nextInt(7)]
+                }
+                fun view(lo: Long, hi: Long, shift: Long): List<RawWord> {
+                    val out = ArrayList<RawWord>()
+                    for (x in truth) {
+                        if (r.nextDouble() < pdel) continue
+                        val s2 = x.s + shift + r.nextInt(301) - 150
+                        var e2 = x.e + shift + r.nextInt(301) - 150
+                        if (r.nextDouble() < 0.2) e2 += 500 + r.nextInt(2501)
+                        e2 = maxOf(e2, s2)
+                        if (s2 < lo || s2 >= hi) continue
+                        // A misheard word has another text (so it can't be told from a new word): it must not take another word's place.
+                        out += w(s2, e2, if (r.nextDouble() < pvar) "q${x.text}" else x.text)
+                    }
+                    return out
+                }
+                val a = view(CUT - 20000, CUT + 4000, (r.nextInt(1201) - 600).toLong())
+                val b = view(CUT - 4000, CUT + 20000, (r.nextInt(1201) - 600).toLong())
+                val got = texts(two(a, b)).toSet()
+                // Every word either chunk heard in the overlap is in the result (a double is fine, a loss is not).
+                for (x in a + b) {
+                    val inOverlap = x.startMs in (CUT - WordMerge.LEAD_MS)..(CUT + WordMerge.TRAIL_MS)
+                    if (inOverlap) assertTrue("seed $seed pdel $pdel pvar $pvar: lost ${x.text}@${x.startMs}", x.text in got)
+                }
+            }
+        }
+    }
 }
