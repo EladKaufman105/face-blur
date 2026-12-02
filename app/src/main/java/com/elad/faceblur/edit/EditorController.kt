@@ -1172,7 +1172,10 @@ class EditorController(
     @Volatile var closed = false
         private set
 
-    fun markClosed() { closed = true }
+    fun markClosed() {
+        closed = true
+        lastSoundKey?.let { com.elad.faceblur.subs.SoundCleanup.release(it) }
+    }
 
     /** The held sound file if it is still on disk (the system may clear the cache meanwhile: then it is decoded again when needed). */
     private fun liveSound(): PcmFile? = soundFile?.takeIf { it.alive() }.also { if (it == null) soundFile = null }
@@ -1184,6 +1187,7 @@ class EditorController(
         if (closed) { x?.let { com.elad.faceblur.subs.PcmFile.remove(it.file.parentFile!!, it.file.nameWithoutExtension) }; throw kotlinx.coroutines.CancellationException("editor closed") }
         soundFile = x
         lastSoundKey = x?.file?.nameWithoutExtension
+        lastSoundKey?.let { com.elad.faceblur.subs.SoundCleanup.hold(it) }
         return x
     }
 
@@ -1961,8 +1965,17 @@ class EditorController(
         segmentJob?.cancel()
     }
 
+    /** [cancelSubtitles], then waits (a little) for the run to be over, so a next one does not start while it is still unwinding. */
+    suspend fun cancelSubtitlesAndWait() {
+        val w = watched ?: appContext?.let { SubtitleJobs.forVideo(session.info.uri) }
+        cancelSubtitles()
+        if (w != null) kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { kotlinx.coroutines.withTimeoutOrNull(30_000) { w.coroutine?.join() } }
+    }
+
     /** Leaves a subtitle run alone: this editor stops watching it (it goes on, kept alive by its service) and its other work stops. */
     fun detachSubtitles() {
+        // A run made for a template or a batch (not in the background) is this editor's own: nobody else would stop it.
+        watched?.takeIf { it.running && !it.request.background }?.let { SubtitleJobs.stop(it) }
         subsJob?.cancel()
         speakersJob?.cancel()
         segmentJob?.cancel()

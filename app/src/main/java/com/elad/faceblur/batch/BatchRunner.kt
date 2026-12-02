@@ -180,7 +180,7 @@ object BatchRunner {
             } else item.projectId = null
         } finally {
             item.endedAt = SystemClock.elapsedRealtime()
-            ctrl?.cancelSubtitles()
+            ctrl?.cancelSubtitlesAndWait()
             ctrl?.cancelMotion()
             session?.close()
             onChange()
