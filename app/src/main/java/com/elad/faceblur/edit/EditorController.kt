@@ -954,7 +954,7 @@ class EditorController(
             val info = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching {
                     val journal = SubtitleJobs.journal(ctx)
-                    journal.sweep(keep = SubtitleJobs.current?.takeIf { it.running }?.key)
+                    journal.sweep(keep = com.elad.faceblur.subs.SoundCleanup.inUse())
                     val key = com.elad.faceblur.subs.AudioDecoder.fileKey(ctx, session.info.uri) ?: return@runCatching null
                     val job = journal.read(key) ?: return@runCatching null
                     val m = SpeechVariant.ofFile(job.model)
