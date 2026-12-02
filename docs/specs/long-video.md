@@ -21,7 +21,7 @@ New `subs/PcmFile.kt` (pure Kotlin, JVM-testable).
 
 - `AudioDecoder.decodeToFile(context, uri, isActive, onProgress)`: the streaming decode of #83 (mono, `StreamResampler`) writes 16-bit little-endian samples at 16 kHz to `cacheDir/sound/<key>.pcm` through a small buffer. The decoder's own output is 16-bit, so nothing is lost. 115 MB an hour on disk, about 0 in the heap.
 - A header (magic, rate, frame count, `complete` flag) and a sidecar `<key>.env`: the **20 ms RMS envelope** (dB, as floats: 50 a second, 0.7 MB an hour) computed while writing.
-- Reads: `read(startSample, count): FloatArray` (memory-mapped, so the heap holds only the window), and `blocks(size) { ... }`.
+- Reads: `read(startSample, count): FloatArray` (positional reads from the file, not memory-mapped, so the heap holds only the window), and `blocks(size) { ... }`.
 - `key` = hash of (uri, size, modified time, track duration). A file without `complete`, or with a wrong frame count, is deleted and decoded again. The system may clear the cache at any time: every user decodes again if the file is gone.
 - The old `AudioDecoder.decode(): FloatArray` stays only for short sounds (sound effects import, assets). `fits` is removed from the subtitle path.
 - Disk check before decoding: free space (`StatFs`) must cover 1.5 x the file. If not: the "not enough storage" block (section 5).
