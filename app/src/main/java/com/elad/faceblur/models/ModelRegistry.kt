@@ -11,6 +11,9 @@ enum class PackId(val key: String) {
     IDENTITY("identity"),
     SPEECH_HE("speech-he"),
     SPEECH_ANY("speech-any"),
+    SPEECH_HE_Q8("speech-he-q8"),
+    SPEECH_ANY_Q8("speech-any-q8"),
+    SPEECH_ANY_SMALL("speech-any-small"),
     ;
 
     companion object {
@@ -152,7 +155,7 @@ class ModelRegistry(val packs: List<Pack>) {
                 val pending = o.optString("pending", "").takeIf { it.isNotBlank() }
                 val unpinned = o.optBoolean("unpinned", false)
                 // Only a speech model may come unpinned (checked by size): never what face blur, people or speakers run on.
-                require(!unpinned || id == PackId.SPEECH_HE || id == PackId.SPEECH_ANY) { "pack $key may not be unpinned" }
+                require(!unpinned || id == PackId.SPEECH_HE || id == PackId.SPEECH_ANY || id == PackId.SPEECH_HE_Q8 || id == PackId.SPEECH_ANY_Q8 || id == PackId.SPEECH_ANY_SMALL) { "pack $key may not be unpinned" }
                 val fa = o.getJSONArray("files")
                 val files = ArrayList<ModelFile>()
                 for (j in 0 until fa.length()) {

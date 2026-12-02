@@ -9,19 +9,6 @@ import com.elad.faceblur.models.PackId
 import java.io.File
 
 /**
- * A speech-recognition model the app can download (once) and then run fully on the device. Its
- * file, URL, size and checksum are in the model registry, under [pack].
- * @param approxBytes for the screens.
- */
-enum class SpeechModel(val fileName: String, val pack: PackId, val approxBytes: Long, val language: String) {
-    /** ivrit.ai's Hebrew fine-tune of Whisper large-v3-turbo (Apache-2.0), quantized to q5_0. */
-    HEBREW("ggml-ivrit-large-v3-turbo-q5_0.bin", PackId.SPEECH_HE, 574_000_000L, "he"),
-
-    /** OpenAI's Whisper large-v3-turbo (MIT), any language, q5_0. */
-    MULTILINGUAL("ggml-large-v3-turbo-q5_0.bin", PackId.SPEECH_ANY, 574_000_000L, "auto"),
-}
-
-/**
  * The speech and speaker models, as the subtitle screens see them: a thin layer over the model
  * store and its downloads ([ModelStore], [ModelDownloads]), plus the learned transcription speed.
  */
@@ -51,6 +38,34 @@ class ModelManager(context: Context) {
         get() = downloading?.let { (store.statuses[it.pack]?.job as? Job.Downloading)?.fraction } ?: 0f
 
     fun file(m: SpeechModel) = store.file(m.fileName)
+
+    fun file(v: SpeechVariant) = store.file(v.fileName)
+
+    fun delete(v: SpeechVariant) {
+        store.delete(v.pack)
+    }
+
+    fun isReady(v: SpeechVariant): Boolean = store.statuses[v.pack]?.usable == true
+
+    /** The registry has a downloadable row for it (the Fast tier of Hebrew has none). */
+    fun isAvailable(v: SpeechVariant): Boolean = store.registry.find(v.pack)?.let { it.pending == null } == true
+
+    /** The registry's exact size of the file (the screens' "874 MB"). */
+    fun bytes(v: SpeechVariant): Long = store.registry.find(v.pack)?.bytes ?: v.approxBytes
+
+    /** The learned speed of [v]'s file, or null if it has not run on this phone. */
+    fun learnedSpeed(v: SpeechVariant): Float? = sp.getFloat("speed_" + v.fileName, -1f).takeIf { it > 0f }
+
+    /** Seconds of work per second of sound to expect for [v]: its own learned speed, else the family's Standard speed times a size factor ([TierRules.estimateSec]). */
+    fun expectedSpeed(v: SpeechVariant): Float {
+        learnedSpeed(v)?.let { return it }
+        val std = SpeechVariant.of(v.model, SpeechTier.STANDARD) ?: v
+        return speed(store.file(std.fileName).path) * v.sizeFactor
+    }
+
+    /** The tiers of [model] to show on this phone: the ones with a registry row that the phone can hold (RAM, storage). */
+    fun offered(model: SpeechModel, totalRamBytes: Long, freeBytes: Long): List<SpeechVariant> =
+        SpeechVariant.entries.filter { it.model == model && isAvailable(it) && TierRules.canHold(it, totalRamBytes, freeBytes, isReady(it)) }
 
     /** Installed and checked (reads the screens' state: a composable that asks recomposes on a change). */
     fun isReady(m: SpeechModel): Boolean = store.statuses[m.pack]?.usable == true

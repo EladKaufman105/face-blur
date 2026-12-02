@@ -53,7 +53,10 @@ import com.elad.faceblur.i18n.t
 import com.elad.faceblur.pipeline.ExportOptions
 import com.elad.faceblur.models.ModelDownloads
 import com.elad.faceblur.subs.HebrewOffer
+import com.elad.faceblur.subs.LongVideoPolicy
 import com.elad.faceblur.subs.SpeechModel
+import com.elad.faceblur.subs.SpeechTier
+import com.elad.faceblur.subs.SpeechVariant
 import com.elad.faceblur.subs.SubLanguages
 import com.elad.faceblur.subs.SubtitleEngine
 import com.elad.faceblur.subs.SubtitleStyle
@@ -159,6 +162,12 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
         choice = m
         if (HebrewOffer.rememberable(m, HebrewOffer.resolvesToHebrew(speechPick, com.elad.faceblur.i18n.I18n.lang == com.elad.faceblur.i18n.Lang.HE))) prefs.chooseSpeech(m.name)
     }
+    // How much speed against accuracy: the tiers that exist for the chosen model and that this phone can hold (section 8 of the spec).
+    var tier by remember { mutableStateOf(SpeechTier.STANDARD) }
+    val ramBytes = remember { runCatching { android.app.ActivityManager.MemoryInfo().also { (ctx.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(it) }.totalMem }.getOrDefault(0L) }
+    val freeBytes = remember(choice, tier) { runCatching { android.os.StatFs(ctx.filesDir.path).availableBytes }.getOrDefault(0L) }
+    val offered = models?.offered(choice, ramBytes, freeBytes).orEmpty()
+    val variant = SpeechVariant.of(choice, tier)?.takeIf { it in offered } ?: SpeechVariant.of(choice, SpeechTier.STANDARD)!!
     // With subtitles already made, creating them again folds away.
     var createOpen by remember { mutableStateOf(ctrl.model.cues.isEmpty()) }
     val saveSrt = rememberSrtSave(ctrl)
@@ -272,7 +281,30 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                                 Caption(t("שפת הדיבור"))
                                 Chips(speechLanguageOptions(), speechPick) { if (!busy) speechPick = it }
                             }
-                            val ready = models.isReady(choice)
+                            if (offered.size > 1 || choice == SpeechModel.HEBREW) {
+                                Caption(t("דיוק ומהירות"))
+                                Chips(
+                                    offered.map { it.tier to tierName(it.tier) },
+                                    variant.tier,
+                                ) { if (!busy) tier = it }
+                                val secs = ctrl.session.info.durationMs / 1000
+                                val learned = models.learnedSpeed(variant)
+                                val est = LongVideoPolicy.minutes(LongVideoPolicy.estimateSec(secs, models.expectedSpeed(variant)))
+                                Text(
+                                    t("%s · כ-%d דק׳ לסרטון הזה%s").format(modelSize(models.bytes(variant)), est, if (learned == null) t(" (הערכה)") else ""),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                if (choice == SpeechModel.HEBREW) {
+                                    // No Hebrew model passed the test for a Fast tier (its WER must be within 2 points of Standard on every set).
+                                    Text(
+                                        t("מודל מהיר יותר לעברית עדיין לא זמין"),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            val ready = models.isReady(variant)
                             if (ready) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
@@ -281,11 +313,11 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                                         fontWeight = FontWeight.SemiBold,
                                         modifier = Modifier.weight(1f),
                                     )
-                                    if (!busy) TextButton(onClick = { models.delete(choice) }) { Text(t("מחק מודל")) }
+                                    if (!busy) TextButton(onClick = { models.delete(variant) }) { Text(t("מחק מודל")) }
                                 }
                             }
                             // Not on the phone: its "download to use" card (the download goes on by itself, by the network rule).
-                            ModelCard(choice.pack)
+                            ModelCard(variant.pack)
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
@@ -309,8 +341,8 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                             )
                             ctrl.longWarn?.let { LongRunCard(ctrl, it) }
                             Button(
-                                onClick = { ctrl.makeSubtitles(choice, speechPick) },
-                                enabled = models.isReady(choice),
+                                onClick = { ctrl.makeSubtitles(choice, speechPick, variant.tier) },
+                                enabled = models.isReady(variant),
                                 modifier = Modifier.fillMaxWidth().height(50.dp),
                             ) {
                                 Text(
@@ -699,4 +731,11 @@ internal fun LongRunCard(ctrl: EditorController, w: com.elad.faceblur.subs.LongV
             }
         }
     }
+}
+
+/** The tier's name in the picker. */
+private fun tierName(tier: SpeechTier): String = when (tier) {
+    SpeechTier.STANDARD -> t("רגיל")
+    SpeechTier.ACCURATE -> t("מדויק")
+    SpeechTier.FAST -> t("מהיר")
 }

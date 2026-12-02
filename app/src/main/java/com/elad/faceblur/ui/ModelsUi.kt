@@ -89,6 +89,9 @@ fun packName(id: PackId): String = when (id) {
     PackId.IDENTITY -> t("איחוד פנים של אותו אדם")
     PackId.SPEECH_HE -> t("כתוביות בעברית")
     PackId.SPEECH_ANY -> t("כתוביות בכל שפה")
+    PackId.SPEECH_HE_Q8 -> t("כתוביות בעברית, מדויק יותר")
+    PackId.SPEECH_ANY_Q8 -> t("כתוביות בכל שפה, מדויק יותר")
+    PackId.SPEECH_ANY_SMALL -> t("כתוביות בכל שפה, מהיר יותר")
 }
 
 /** What the pack is (the model in it). */
@@ -100,6 +103,9 @@ private fun packDesc(id: PackId): String = when (id) {
     PackId.IDENTITY -> t("SFace של OpenCV, משווה פנים על המכשיר")
     PackId.SPEECH_HE -> t("Whisper של ivrit.ai, כותב גם דיבור באנגלית")
     PackId.SPEECH_ANY -> t("Whisper רב-לשוני")
+    PackId.SPEECH_HE_Q8 -> t("Whisper של ivrit.ai בדיוק גבוה יותר: קובץ גדול יותר, קרוב יותר למודל המקורי")
+    PackId.SPEECH_ANY_Q8 -> t("Whisper רב-לשוני בדיוק גבוה יותר: קובץ גדול יותר, קרוב יותר למודל המקורי")
+    PackId.SPEECH_ANY_SMALL -> t("Whisper קטן רב-לשוני: מהיר וקטן, פחות מדויק")
 }
 
 /** What the pack makes possible. */
@@ -111,6 +117,8 @@ private fun packEnables(id: PackId): String = when (id) {
     PackId.IDENTITY -> t("מאפשר: טשטוש אחד לכל אדם, גם כשהוא יוצא ונכנס לפריים")
     PackId.SPEECH_HE -> t("מאפשר: תמלול על המכשיר")
     PackId.SPEECH_ANY -> t("מאפשר: תמלול בשפות נוספות")
+    PackId.SPEECH_HE_Q8, PackId.SPEECH_ANY_Q8 -> t("מאפשר: תמלול מדויק יותר")
+    PackId.SPEECH_ANY_SMALL -> t("מאפשר: תמלול מהיר יותר")
 }
 
 private fun packIcon(id: PackId): ImageVector = when (id) {
@@ -118,7 +126,7 @@ private fun packIcon(id: PackId): ImageVector = when (id) {
     PackId.PEOPLE -> AppIcons.Person
     PackId.SPEAKERS -> AppIcons.Voice
     PackId.IDENTITY -> AppIcons.Person
-    PackId.SPEECH_HE, PackId.SPEECH_ANY -> AppIcons.Subtitles
+    PackId.SPEECH_HE, PackId.SPEECH_ANY, PackId.SPEECH_HE_Q8, PackId.SPEECH_ANY_Q8, PackId.SPEECH_ANY_SMALL -> AppIcons.Subtitles
 }
 
 private fun needTitle(id: PackId): String = when (id) {
@@ -127,7 +135,7 @@ private fun needTitle(id: PackId): String = when (id) {
     PackId.PEOPLE -> t("כדי להסיר רקע צריך את מודל האנשים")
     PackId.SPEAKERS -> t("כדי למצוא דוברים צריך את מודל הקולות")
     PackId.IDENTITY -> t("כדי לאחד פנים של אותו אדם צריך את מודל ההשוואה")
-    PackId.SPEECH_HE, PackId.SPEECH_ANY -> t("כדי ליצור כתוביות צריך את מודל הדיבור")
+    PackId.SPEECH_HE, PackId.SPEECH_ANY, PackId.SPEECH_HE_Q8, PackId.SPEECH_ANY_Q8, PackId.SPEECH_ANY_SMALL -> t("כדי ליצור כתוביות צריך את מודל הדיבור")
 }
 
 private fun needBody(id: PackId): String = when (id) {
@@ -136,7 +144,7 @@ private fun needBody(id: PackId): String = when (id) {
     PackId.PEOPLE -> t("הורדה חד-פעמית. המודל מוצא את האנשים בכל פריים.")
     PackId.SPEAKERS -> t("הורדה חד-פעמית. כל דובר יקבל צבע משלו.")
     PackId.IDENTITY -> t("הורדה חד-פעמית, 39 MB. ההשוואה נעשית על המכשיר, ושום תמונה לא יוצאת ממנו.")
-    PackId.SPEECH_HE, PackId.SPEECH_ANY -> t("הורדה חד-פעמית, גדולה. מומלץ ב-Wi-Fi.")
+    PackId.SPEECH_HE, PackId.SPEECH_ANY, PackId.SPEECH_HE_Q8, PackId.SPEECH_ANY_Q8, PackId.SPEECH_ANY_SMALL -> t("הורדה חד-פעמית, גדולה. מומלץ ב-Wi-Fi.")
 }
 
 private fun failText(r: FailReason): String = when (r) {
@@ -158,7 +166,7 @@ internal fun modelSize(bytes: Long, approx: Boolean = false): String {
 }
 
 /** The packs in the order the screens list them. */
-private val ORDER = listOf(PackId.FACES, PackId.SELFIE, PackId.PEOPLE, PackId.SPEAKERS, PackId.IDENTITY, PackId.SPEECH_HE, PackId.SPEECH_ANY)
+private val ORDER = listOf(PackId.FACES, PackId.SELFIE, PackId.PEOPLE, PackId.SPEAKERS, PackId.IDENTITY, PackId.SPEECH_HE, PackId.SPEECH_HE_Q8, PackId.SPEECH_ANY, PackId.SPEECH_ANY_Q8, PackId.SPEECH_ANY_SMALL)
 
 @Composable
 private fun rememberDownloads(): ModelDownloads {

@@ -20,6 +20,8 @@ import com.elad.faceblur.subs.LongVideoPolicy
 import com.elad.faceblur.subs.ModelManager
 import com.elad.faceblur.prefs.AppPrefs
 import com.elad.faceblur.subs.SpeechModel
+import com.elad.faceblur.subs.SpeechTier
+import com.elad.faceblur.subs.SpeechVariant
 import com.elad.faceblur.subs.SubLanguages
 import com.elad.faceblur.subs.SubtitleEngine
 import com.elad.faceblur.subs.PcmFile
@@ -716,18 +718,19 @@ class EditorController(
      * card until then). [lang]: the spoken language the person picked for the multilingual model
      * ("he", "ar", "en", "fa"; null or "auto": detect it); the Hebrew model is always Hebrew.
      */
-    fun makeSubtitles(m: SpeechModel, lang: String? = null) {
+    fun makeSubtitles(m: SpeechModel, lang: String? = null, tier: SpeechTier = SpeechTier.STANDARD) {
         val mm = models ?: return
         if (subsJob?.isActive == true) return
-        if (!mm.isReady(m)) return
-        val path = mm.file(m).absolutePath
-        val ctx = appContext ?: return generateSubtitles(m, lang)
+        val v = SpeechVariant.of(m, tier) ?: SpeechVariant.of(m, SpeechTier.STANDARD) ?: return
+        if (!mm.isReady(v)) return
+        val path = mm.file(v).absolutePath
+        val ctx = appContext ?: return generateSubtitles(m, lang, tier)
         scope.launch {
             val v = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { longVideoVerdict(ctx, path) }
             when (v) {
                 is LongVideoPolicy.Verdict.Block -> notice = blockNotice(v)
-                is LongVideoPolicy.Verdict.Warn -> { longWarn = v; longWarnStart = { generateSubtitles(m, lang) } }
-                else -> generateSubtitles(m, lang)
+                is LongVideoPolicy.Verdict.Warn -> { longWarn = v; longWarnStart = { generateSubtitles(m, lang, tier) } }
+                else -> generateSubtitles(m, lang, tier)
             }
         }
     }
@@ -755,7 +758,7 @@ class EditorController(
         // A sound already decoded needs no space.
         val have = liveSound() != null || com.elad.faceblur.subs.AudioDecoder.cachedFile(ctx, session.info.uri) != null
         val free = if (have) Long.MAX_VALUE else runCatching { com.elad.faceblur.subs.AudioDecoder.soundDir(ctx).also { it.mkdirs() }.usableSpace }.getOrDefault(Long.MAX_VALUE)
-        return LongVideoPolicy.check(audioSec, models?.speed(modelPath) ?: 0.6f, free)
+        return LongVideoPolicy.check(audioSec, speedFor(modelPath), free)
     }
 
     /** "5 h 10 min", "3 h", "40 min" (rounded to the minute). */
@@ -809,17 +812,24 @@ class EditorController(
         translateOnCreate = v
     }
 
-    /** Transcribes the video with [m] (downloaded) and fills the subtitles. */
-    fun generateSubtitles(m: SpeechModel, lang: String? = null) {
-        val path = models?.file(m)?.takeIf { models.isReady(m) }?.absolutePath ?: return
+    /** Transcribes the video with [m] (downloaded) at [tier] and fills the subtitles. */
+    fun generateSubtitles(m: SpeechModel, lang: String? = null, tier: SpeechTier = SpeechTier.STANDARD) {
+        val v = SpeechVariant.of(m, tier) ?: SpeechVariant.of(m, SpeechTier.STANDARD) ?: return
+        val path = models?.file(v)?.takeIf { models.isReady(v) }?.absolutePath ?: return
         generateSubtitles(path, if (m == SpeechModel.HEBREW) m.language else SubLanguages.speechCode(lang))
+    }
+
+    /** Seconds of work per second of sound to expect with the model file at [path]: learned for it, else the Standard speed times its size factor. */
+    private fun speedFor(path: String): Float {
+        val mm = models ?: return 0.6f
+        return SpeechVariant.ofFile(java.io.File(path).name)?.let { mm.expectedSpeed(it) } ?: mm.speed(path)
     }
 
     fun generateSubtitles(modelPath: String, lang: String, resume: Boolean = false) {
         val ctx = appContext ?: return
         if (playing) pauser()
         // The limits hold for every start (the sheet, a resume, a template); the storage is checked by the sheet and by the decode itself. The warning is only the sheet's: it asks before it starts.
-        (LongVideoPolicy.check(session.info.durationMs / 1000, models?.speed(modelPath) ?: 0.6f) as? LongVideoPolicy.Verdict.Block)?.let { notice = blockNotice(it); return }
+        (LongVideoPolicy.check(session.info.durationMs / 1000, speedFor(modelPath)) as? LongVideoPolicy.Verdict.Block)?.let { notice = blockNotice(it); return }
         subsJob?.cancel()
         resumeInfo = null
         subsProgress = SubtitleEngine.Stage.AUDIO to 0f
@@ -828,7 +838,7 @@ class EditorController(
             ctx,
             SubtitleJobs.Request(
                 session.info.uri, modelPath, lang,
-                speed = models?.speed(modelPath) ?: 0.6f,
+                speed = speedFor(modelPath),
                 resume = resume,
                 onSpeed = { v -> models?.learnSpeed(modelPath, v) },
                 projectId = projectIdOf(),
@@ -926,7 +936,7 @@ class EditorController(
         private set
 
     /** An interrupted run of this video that can go on (see [refreshResume]). */
-    class ResumeInfo(val percent: Int, val model: SpeechModel, val lang: String)
+    class ResumeInfo(val percent: Int, val model: SpeechVariant, val lang: String)
 
     var resumeInfo by mutableStateOf<ResumeInfo?>(null)
         private set
@@ -945,7 +955,7 @@ class EditorController(
                     journal.sweep()
                     val key = com.elad.faceblur.subs.AudioDecoder.fileKey(ctx, session.info.uri) ?: return@runCatching null
                     val job = journal.read(key) ?: return@runCatching null
-                    val m = SpeechModel.entries.firstOrNull { it.fileName == job.model }
+                    val m = SpeechVariant.ofFile(job.model)
                     val file = m?.let { mm.file(it) }?.takeIf { m != null && mm.isReady(m) }
                     val opens = runCatching { ctx.contentResolver.openFileDescriptor(session.info.uri, "r")?.use { true } ?: false }.getOrDefault(false)
                     val v = journal.verdict(job, com.elad.faceblur.subs.SubtitleJournal.Now(key, opens, file?.name, file?.length() ?: 0L, com.elad.faceblur.subs.ChunkPlan.constants))

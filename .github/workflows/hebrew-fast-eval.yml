@@ -1,0 +1,91 @@
+name: Hebrew fast model evaluation
+
+# Docs/specs/long-video.md, section 8: is there a smaller Hebrew model close enough to the Standard one (ivrit.ai large-v3-turbo q5_0)
+# to be offered as a "Fast" tier? Runs whisper.cpp on ivrit.ai's evaluation sets (Hugging Face is reachable from the runner, not from a
+# cloud session) and prints the word error rate per set and each candidate's licence and provenance. Accept only if within 2 points
+# on every set, with a licence that allows redistribution and a ggml conversion made here from a pinned revision. Manual only;
+# it publishes nothing and gates nothing.
+on:
+  workflow_dispatch:
+    inputs:
+      clips:
+        description: Clips per evaluation set
+        type: string
+        default: '60'
+
+permissions:
+  contents: read
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      WHISPER_TAG: v1.9.5
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build whisper.cpp
+        shell: bash
+        run: |
+          git clone -q --depth 1 -b "$WHISPER_TAG" https://github.com/ggml-org/whisper.cpp wcpp
+          cmake -S wcpp -B wcpp/build -DCMAKE_BUILD_TYPE=Release -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF > /dev/null
+          cmake --build wcpp/build -j 4 --target whisper-cli whisper-quantize > /dev/null
+          ls wcpp/build/bin
+
+      - name: Candidates' licence and provenance
+        shell: bash
+        run: |
+          for r in ivrit-ai/whisper-large-v3-turbo-ggml itayinbar/Ozen-v1 imvladikon/whisper-medium-he; do
+            echo "== $r"
+            curl -sSfL "https://huggingface.co/api/models/$r" | python3 -c '
+          import json,sys
+          d=json.load(sys.stdin)
+          c=d.get("cardData") or {}
+          print("EVAL meta", d["id"], "sha", d["sha"], "license", c.get("license"), "base_model", c.get("base_model"), "tags", [t for t in d.get("tags",[]) if t.startswith(("license","base_model","dataset"))], "files", [s["rfilename"] for s in d.get("siblings",[])][:30])'
+          done
+
+      - name: Standard model (ivrit.ai turbo, q5_0 from its f16 ggml file)
+        shell: bash
+        run: |
+          mkdir -p models
+          SHA=$(curl -sSfL https://huggingface.co/api/models/ivrit-ai/whisper-large-v3-turbo-ggml | python3 -c 'import json,sys; print(json.load(sys.stdin)["sha"])')
+          echo "EVAL standard source ivrit-ai/whisper-large-v3-turbo-ggml@$SHA"
+          curl -sSfL --retry 3 -o models/std-f16.bin "https://huggingface.co/ivrit-ai/whisper-large-v3-turbo-ggml/resolve/$SHA/ggml-model.bin"
+          wcpp/build/bin/whisper-quantize models/std-f16.bin models/standard.bin q5_0 | tail -1
+          rm models/std-f16.bin
+
+      - name: Python tools
+        shell: bash
+        run: |
+          pip install --quiet datasets soundfile librosa numpy
+          pip install --quiet torch --index-url https://download.pytorch.org/whl/cpu
+          pip install --quiet transformers safetensors
+
+      - name: Convert the candidates to ggml from a pinned revision
+        shell: bash
+        continue-on-error: true
+        run: |
+          git clone -q --depth 1 https://github.com/openai/whisper openai-whisper
+          for r in itayinbar/Ozen-v1 imvladikon/whisper-medium-he; do
+            n=$(basename "$r")
+            SHA=$(curl -sSfL "https://huggingface.co/api/models/$r" | python3 -c 'import json,sys; print(json.load(sys.stdin)["sha"])')
+            echo "EVAL candidate $r pinned at $SHA"
+            python3 - "$r" "$SHA" "$n" <<'PY'
+          import sys
+          from huggingface_hub import snapshot_download
+          r, sha, n = sys.argv[1:]
+          snapshot_download(r, revision=sha, local_dir=f"hf-{n}", allow_patterns=["*.json","*.safetensors","*.bin","*.txt","*.model"], ignore_patterns=["ggml-*"])
+          PY
+            python3 wcpp/models/convert-h5-to-ggml.py "hf-$n" openai-whisper models/ && mv models/ggml-model.bin "models/$n.bin" || echo "EVAL convert failed $r"
+          done
+          ls -la models
+
+      - name: Evaluate
+        shell: bash
+        run: |
+          args=(standard=models/standard.bin)
+          [ -f models/Ozen-v1.bin ] && args+=(ozen=models/Ozen-v1.bin)
+          [ -f models/whisper-medium-he.bin ] && args+=(medium-he=models/whisper-medium-he.bin)
+          mkdir -p eval
+          python3 scripts/long-video/hebrew_fast_eval.py eval "${{ inputs.clips }}" wcpp/build/bin/whisper-cli "${args[@]}"

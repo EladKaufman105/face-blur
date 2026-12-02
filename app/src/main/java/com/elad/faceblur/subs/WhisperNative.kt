@@ -12,7 +12,15 @@ object WhisperNative {
     }
 
     external fun init(modelPath: String): Long
+    /** For the speed test: [mode] 1 = flash attention on and no word timing, 2 = word timing on (if the model allows) and flash attention off. */
+    external fun initMode(modelPath: String, mode: Int): Long
     external fun free(handle: Long)
+
+    /** whisper.cpp's timings since the last call, in ms: sample, encode, decode, batch decode, prompt. */
+    external fun timings(handle: Long): FloatArray
+
+    /** whisper.cpp's list of the CPU features it was built for and found. */
+    external fun systemInfo(): String
     external fun cancel(handle: Long)
 
     /** @return 0 ok, 1 cancelled, -3 out of memory, < 0 error. */
@@ -23,6 +31,19 @@ object WhisperNative {
         threads: Int,
         maxLen: Int,
         prompt: String?,
+        listener: Listener?,
+    ): Int
+
+    /** [transcribe] with the beam size (1 = greedy) and an audio context (0 = whisper's own). For the speed test. */
+    external fun transcribeOpts(
+        handle: Long,
+        pcm: FloatArray,
+        lang: String,
+        threads: Int,
+        maxLen: Int,
+        prompt: String?,
+        beam: Int,
+        audioCtx: Int,
         listener: Listener?,
     ): Int
 

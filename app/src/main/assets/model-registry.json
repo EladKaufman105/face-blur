@@ -89,12 +89,94 @@
       "version": 1,
       "compat": 1,
       "recommended": false,
-      "unpinned": true,
-      "todo": "Pin it: mirror the file into the models-1 release with .github/workflows/models.yml (model: multilingual, a pinned Hugging Face revision), then set url, size and sha256 from its log and drop unpinned/minSize/approxSize. Until then it downloads from Hugging Face main and is checked by size only, as before the registry.",
       "licenceVersion": 1,
       "files": [
-        { "name": "ggml-large-v3-turbo-q5_0.bin", "size": 0, "sha256": "", "minSize": 10000000, "approxSize": 574000000, "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin",
-          "title": "Whisper large-v3-turbo (multilingual)", "licence": "MIT", "copyright": "Copyright (c) 2022 OpenAI", "source": "https://github.com/openai/whisper", "licenceFile": "licences/MIT.txt", "requiresAcceptance": false, "note": "Converted to ggml and quantized to q5_0 by the whisper.cpp project (MIT, Copyright (c) 2023-2026 The ggml authors)." }
+        {
+          "name": "ggml-large-v3-turbo-q5_0.bin",
+          "size": 574041195,
+          "sha256": "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
+          "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin",
+          "title": "Whisper large-v3-turbo (multilingual)",
+          "licence": "MIT",
+          "copyright": "Copyright (c) 2022 OpenAI",
+          "source": "https://huggingface.co/ggerganov/whisper.cpp",
+          "licenceFile": "licences/MIT.txt",
+          "requiresAcceptance": false,
+          "note": "Converted to ggml and quantized to q5_0 by the whisper.cpp project (MIT, Copyright (c) 2023-2026 The ggml authors). Pinned to commit 5359861c739e of ggerganov/whisper.cpp; size and SHA-256 from the models workflow (verify mode).",
+          "unverified": "The model card of ggerganov/whisper.cpp says license: mit (read by the models workflow, run 46864852975); the copyright line is OpenAI's, from the openai/whisper repository, not quoted from the card."
+        }
+      ]
+    },
+    {
+      "id": "speech-he-q8",
+      "feature": "Hebrew subtitles, more accurate (ivrit.ai Whisper q8_0)",
+      "version": 1,
+      "compat": 1,
+      "recommended": false,
+      "licenceVersion": 1,
+      "files": [
+        {
+          "name": "ggml-ivrit-large-v3-turbo-q8_0.bin",
+          "size": 874188075,
+          "sha256": "123a936e686b06d45b52dc1790251a1418841352ca94079ae643d57893ffc9a6",
+          "url": "https://github.com/EladKaufman105/face-blur/releases/download/models-2/ggml-ivrit-large-v3-turbo-q8_0.bin",
+          "title": "ivrit.ai Whisper large-v3-turbo (Hebrew)",
+          "licence": "Apache-2.0",
+          "copyright": "Copyright ivrit.ai",
+          "source": "https://huggingface.co/ivrit-ai/whisper-large-v3-turbo-ggml",
+          "licenceFile": "licences/Apache-2.0.txt",
+          "requiresAcceptance": false,
+          "note": "A Hebrew fine-tune of OpenAI Whisper large-v3-turbo (MIT, Copyright (c) 2022 OpenAI), converted to ggml by ivrit.ai and quantized to q8_0 with whisper.cpp v1.9.5 in CI (models workflow, from the f16 file of commit 2130c78e4a9c, sha256 c8090411113357097bfafc2b8e228ec1639fa7f5fe4ecb5d054ac0ccef8641b1).",
+          "unverified": "Hugging Face could not be reached: Apache-2.0 is what the repository already stated, and ivrit.ai's sibling card (whisper-large-v3-turbo-ct2) says apache-2.0 in a search snippet. The ggml repo's own card was not read."
+        }
+      ]
+    },
+    {
+      "id": "speech-any-q8",
+      "feature": "subtitles in any language, more accurate (multilingual Whisper q8_0)",
+      "version": 1,
+      "compat": 1,
+      "recommended": false,
+      "licenceVersion": 1,
+      "files": [
+        {
+          "name": "ggml-large-v3-turbo-q8_0.bin",
+          "size": 874188075,
+          "sha256": "317eb69c11673c9de1e1f0d459b253999804ec71ac4c23c17ecf5fbe24e259a1",
+          "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q8_0.bin",
+          "title": "Whisper large-v3-turbo (multilingual), q8_0",
+          "licence": "MIT",
+          "copyright": "Copyright (c) 2022 OpenAI",
+          "source": "https://huggingface.co/ggerganov/whisper.cpp",
+          "licenceFile": "licences/MIT.txt",
+          "requiresAcceptance": false,
+          "note": "Converted to ggml and quantized to q8_0 by the whisper.cpp project (MIT, Copyright (c) 2023-2026 The ggml authors). Pinned to commit 5359861c739e of ggerganov/whisper.cpp.",
+          "unverified": "The model card of ggerganov/whisper.cpp says license: mit (read by the models workflow, run 46864852975); the copyright line is OpenAI's, from the openai/whisper repository, not quoted from the card."
+        }
+      ]
+    },
+    {
+      "id": "speech-any-small",
+      "feature": "subtitles in any language, faster (multilingual Whisper small q5_1)",
+      "version": 1,
+      "compat": 1,
+      "recommended": false,
+      "licenceVersion": 1,
+      "files": [
+        {
+          "name": "ggml-small-q5_1.bin",
+          "size": 190085487,
+          "sha256": "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb",
+          "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q5_1.bin",
+          "title": "Whisper small (multilingual), q5_1",
+          "licence": "MIT",
+          "copyright": "Copyright (c) 2022 OpenAI",
+          "source": "https://huggingface.co/ggerganov/whisper.cpp",
+          "licenceFile": "licences/MIT.txt",
+          "requiresAcceptance": false,
+          "note": "Converted to ggml and quantized to q5_1 by the whisper.cpp project (MIT, Copyright (c) 2023-2026 The ggml authors). Pinned to commit 5359861c739e of ggerganov/whisper.cpp.",
+          "unverified": "The model card of ggerganov/whisper.cpp says license: mit (read by the models workflow, run 46864852975); the copyright line is OpenAI's, from the openai/whisper repository, not quoted from the card."
+        }
       ]
     }
   ]
