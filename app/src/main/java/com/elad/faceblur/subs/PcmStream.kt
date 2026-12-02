@@ -168,6 +168,19 @@ class StreamResampler(val inRate: Int, val outRate: Int) {
     }
 }
 
+/** Where the decoder's mono samples at the output rate go: an array ([PcmSink]) or a file ([PcmFile.Writer] through [FileSink]). */
+interface SampleSink {
+    /** No more is wanted (a limit is reached). */
+    val full: Boolean
+    fun add(a: FloatArray, len: Int)
+}
+
+/** Sends the samples to a [PcmFile.Writer]. */
+class FileSink(private val w: PcmFile.Writer) : SampleSink {
+    override val full: Boolean get() = false
+    override fun add(a: FloatArray, len: Int) = w.write(a, len)
+}
+
 /**
  * Collects mono samples into one array that is allocated once, for [expected] samples (the track's duration times the rate), so
  * it never doubles: the only full-size array is the result.
@@ -178,7 +191,7 @@ class StreamResampler(val inRate: Int, val outRate: Int) {
  *   the missing tail stays silent, an extra tail is dropped. Beyond that, the extra is kept in blocks and the result is joined
  *   to the real length (one extra copy: rare, since the duration of a track is almost always right).
  */
-class PcmSink(private val expected: Long, private val limit: Long, private val rate: Int = 16_000) {
+class PcmSink(private val expected: Long, private val limit: Long, private val rate: Int = 16_000) : SampleSink {
     private val cap: Long = when {
         limit > 0 && expected > 0 -> minOf(limit, expected)
         limit > 0 -> limit
@@ -194,12 +207,12 @@ class PcmSink(private val expected: Long, private val limit: Long, private val r
     val count: Long get() = n.toLong() + spilled
 
     /** The limit is reached: no more is kept. */
-    val full: Boolean get() = limit > 0 && n.toLong() >= cap
+    override val full: Boolean get() = limit > 0 && n.toLong() >= cap
 
     /** The size of the one array held (its capacity), in samples. */
     val capacity: Int get() = main.size
 
-    fun add(a: FloatArray, len: Int) {
+    override fun add(a: FloatArray, len: Int) {
         var from = 0
         var left = len
         if (n < main.size) {
