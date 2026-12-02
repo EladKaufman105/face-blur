@@ -132,8 +132,15 @@ Rules: **nothing that lowers the quality**; nothing that crashes an older phone 
 
 - Face, people, speaker and identity packs: files in this repository at a pinned commit (`raw.githubusercontent.com/EladKaufman105/face-blur/<sha>/...`), exact size and sha256, checked on download. The selfie pack: Google's MediaPipe bucket.
 - `speech-he` (ivrit.ai turbo q5_0, 574 041 195 bytes): this repository's release `models-1`, exact size and sha256.
-- `speech-any` (stock multilingual turbo q5_0): **not pinned**. It downloads from Hugging Face `main` and is checked by a minimum size only (`unpinned`, `todo` in the registry). Pinning it (mirror it into `models-1` with `models.yml`, model: multilingual, a pinned revision) is **step 0** of this section, before any new model is added.
+- `speech-any` (stock multilingual turbo q5_0): **not pinned**. It downloads from Hugging Face `main` and is checked by a minimum size only (`unpinned`, `todo` in the registry). **Step 0** of this section: pin it where it is (see the source rule below), not mirror it.
 - No model is in the APK. Downloads happen only after a tap, with the licence card and the sha256 check (`ModelStore`).
+
+### Where a file is downloaded from (the rule)
+
+- **A file that exists at its source is downloaded from the source**, not from us: the registry URL is pinned to a commit (`https://huggingface.co/<repo>/resolve/<40-hex commit>/<file>`), with the exact size and sha256 recorded, so the file can't change under the app, and the licence card links the source. This covers the stock models in `ggerganov/whisper.cpp` (turbo q5_0 and q8_0, small q5_1). The downloader already opens any HTTPS URL and follows redirects (`Downloader.allowUrl`), so no code change is needed for Hugging Face's CDN hosts.
+- **A file we derive is hosted by us**, because no source file exists to download: the ivrit.ai q5_0 (already) and q8_0 (quantized in CI from ivrit.ai's f16 file). They stay in this repository's `models-N` releases (the 2 GB per file limit is not a problem at about 875 MB).
+- **Optional mirror**: a registry row may carry a second `mirror` URL (same sha256), tried if the first fails (a deleted or moved source repo). Small change in `ModelRegistry` (parse the field, validate https) and `Downloader` (try it on a failed or refused first URL; the sha256 check is the same). Not required for the first beta; add it if the work is small.
+- The web already downloads its Hebrew model from a Hugging Face repo directly (see `docs/parity.md`: the same source risk).
 
 ### What to offer (researched; Hugging Face pages could not be opened from the cloud session, so items marked "unverified" come from search snippets and must be checked by the implementer)
 
@@ -157,12 +164,13 @@ Why there is no Fast tier for Hebrew: ivrit.ai publishes ggml builds of the turb
 - Download on demand as the other models (Settings > Models lists the tiers, with the licence card and the Wi-Fi note).
 - The web has its own model choice (`W/lib/speech.ts`): `docs/parity.md` gets the row; the web is not changed here.
 
-### How a model file gets into the app (exact sizes exist only after the build)
+### How a model file gets into the app (exact sizes exist only after the file is checked or built)
 
-1. Extend `.github/workflows/models.yml` with the new files: q8_0 of the ivrit.ai model (the quantizer step it already has, another type), the stock small and large-v3-turbo q8_0 mirrored at a pinned Hugging Face revision. A PR.
-2. Someone with write access runs it (Actions > Subtitle models > Run workflow). Its log prints each file's exact size and sha256. A published file is never replaced (the workflow refuses); a new `models-N` tag is used.
-3. A PR adds the registry rows (name, size, sha256, URL, title, licence, copyright, source, note; the licence metadata of #28; `unverified` where a card could not be read).
-4. The picker shows the new tiers by itself.
+1. **Pin the stock files** (step 0, and Accurate/Fast stock files): add a `verify` mode to `models.yml` that downloads a file from the source at a given commit on a GitHub runner, prints its exact size and sha256, and publishes nothing. (Hugging Face is reachable from the runner, not from cloud sessions.)
+2. **Build the derived files**: extend `models.yml` with the q8_0 of the ivrit.ai model (the quantizer step it already has, another type), published to a new `models-N` release. A published file is never replaced (the workflow refuses).
+3. Someone with write access runs the workflow (Actions > Subtitle models > Run workflow); each log gives the exact size and sha256.
+4. A PR adds the registry rows (name, size, sha256, url, title, licence, copyright, source, note; the licence metadata of #28; `unverified` where a card could not be read). Never invent a size or hash.
+5. The picker shows the new tiers by itself.
 
 ## Web
 
