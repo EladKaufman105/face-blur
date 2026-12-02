@@ -102,7 +102,12 @@ class PcmFile private constructor(val file: File, val rate: Int, val frames: Lon
     }
 
     /** Writes a sound sample by sample into a new file; [finish] makes it a whole [PcmFile]. */
-    class Writer internal constructor(private val file: File, private val rate: Int) {
+    class Writer internal constructor(private val finalFile: File, private val rate: Int) {
+        // Written under temporary names that no other decode shares, and renamed to the final ones only when whole (see [finish]):
+        // another reader or decoder of the same key never sees, or deletes, a half-written file.
+        private val tag = java.util.UUID.randomUUID().toString().take(8)
+        private val file = File(finalFile.path + ".$tag.tmp")
+        private val envTmp = File(envOf(finalFile).path + ".$tag.tmp")
         private val raf = RandomAccessFile(file, "rw")
         private val ch = raf.channel
         private val bb = ByteBuffer.allocate(IO_SAMPLES * 2).order(ByteOrder.LITTLE_ENDIAN)
@@ -152,35 +157,40 @@ class PcmFile private constructor(val file: File, val rate: Int, val frames: Lon
             bb.clear()
         }
 
-        /** Seals the file: the envelope first, then the header with `complete` set. */
+        /** Seals the file: the envelope and the header with `complete` set are written, then both are renamed to their final names (envelope first). */
         fun finish(): PcmFile {
             try {
                 flushBuf()
                 val e = ByteBuffer.allocate(8 + envN * 4).order(ByteOrder.LITTLE_ENDIAN)
                 e.putInt(ENV_MAGIC).putInt(envN)
                 for (i in 0 until envN) e.putFloat(env[i])
-                val part = File(file.path + ".part")
-                part.writeBytes(e.array())
-                val envF = envOf(file)
-                envF.delete()
-                if (!part.renameTo(envF)) throw IOException("can't write the envelope")
+                envTmp.writeBytes(e.array())
                 ch.force(false)
                 ch.write(header(rate, written, true), 0)
                 ch.force(false)
+                close()
+                move(envTmp, envOf(finalFile))
+                move(file, finalFile)
             } catch (t: Throwable) {
                 abort()
                 throw t
             }
-            close()
-            return PcmFile(file, rate, written)
+            return PcmFile(finalFile, rate, written)
         }
 
-        /** Gives up: the file and its sidecar are deleted. */
+        private fun move(from: File, to: File) {
+            try {
+                java.nio.file.Files.move(from.toPath(), to.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            } catch (e: java.nio.file.AtomicMoveNotSupportedException) {
+                java.nio.file.Files.move(from.toPath(), to.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            }
+        }
+
+        /** Gives up: this writer's temporary files are deleted (a whole file of the same key that another decode made stays). */
         fun abort() {
             close()
             file.delete()
-            envOf(file).delete()
-            File(file.path + ".part").delete()
+            envTmp.delete()
         }
 
         private fun close() {
@@ -243,13 +253,14 @@ class PcmFile private constructor(val file: File, val rate: Int, val frames: Lon
             return ok
         }
 
-        /** Starts a new sound file for [key] in [dir] (made if needed), replacing a leftover one. */
+        /** Starts a new sound for [key] in [dir] (made if needed) under temporary names; [Writer.finish] makes it the file of [key]. */
         fun create(dir: File, key: String, rate: Int = RATE): Writer {
             dir.mkdirs()
-            val f = fileOf(dir, key)
-            envOf(f).delete()
-            return Writer(f, rate)
+            return Writer(fileOf(dir, key), rate)
         }
+
+        /** A temporary file that was not written to for this long is a dead decode's, and is swept; a fresh one is a decode that is running. */
+        const val TMP_STALE_MS = 30 * 60 * 1000L
 
         /** Bytes the file of [frames] samples takes on disk, and the free space it needs: 1.5 times that. */
         fun bytesFor(frames: Long): Long = HEADER + frames * 2 + 8 + frames / (RATE * STEP_MS / 1000) * 4
@@ -261,17 +272,27 @@ class PcmFile private constructor(val file: File, val rate: Int, val frames: Lon
          * is under [maxBytes]. The system may clear the cache whenever it likes, so every user decodes again when a file is gone.
          */
         fun sweep(dir: File, keep: String?, maxAgeMs: Long, maxBytes: Long, now: Long = System.currentTimeMillis()) {
-            val all = dir.listFiles { f -> f.name.endsWith(".pcm") || f.name.endsWith(".part") }?.filter { it.nameWithoutExtension != keep } ?: return
+            val files = dir.listFiles() ?: return
+            // Temporary files: a running decode keeps writing (its time is fresh); the stale ones are a dead decode's.
+            for (f in files) if (f.name.endsWith(".tmp") && now - f.lastModified() > TMP_STALE_MS) f.delete()
+            val all = files.filter { it.name.endsWith(".pcm") && it.nameWithoutExtension != keep }
             var total = 0L
             val live = ArrayList<File>()
             for (f in all) {
-                if (now - f.lastModified() > maxAgeMs || f.name.endsWith(".part")) { f.delete(); envOf(f).delete() } else { live += f; total += f.length() }
+                if (now - f.lastModified() > maxAgeMs) { f.delete(); envOf(f).delete() } else { live += f; total += f.length() }
             }
             for (f in live.sortedBy { it.lastModified() }) {
                 if (total <= maxBytes) break
                 total -= f.length()
                 f.delete(); envOf(f).delete()
             }
+        }
+
+        /** Deletes the sound of [key] and its envelope (the project it belonged to is gone: the unbleeped voice must not stay). */
+        fun remove(dir: File, key: String) {
+            val f = fileOf(dir, key)
+            f.delete()
+            envOf(f).delete()
         }
     }
 }

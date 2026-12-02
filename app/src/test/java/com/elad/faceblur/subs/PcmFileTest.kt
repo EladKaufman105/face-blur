@@ -184,4 +184,53 @@ class PcmFileTest {
         assertFalse(PcmFile.fileOf(tmp.root, "new").exists())
         assertTrue(PcmFile.fileOf(tmp.root, "keep").exists())
     }
+
+    @Test
+    fun twoWritersOfOneKeyNeverTouchEachOthersFile() {
+        // One decode is half written when another opens, writes and finishes the same key: neither deletes the other's file.
+        val slow = PcmFile.create(tmp.root, "same")
+        slow.write(tone(20_000), 20_000)
+        assertNull(PcmFile.open(tmp.root, "same")) // nothing whole yet, and the open must not touch the slow writer's file
+        val fast = PcmFile.create(tmp.root, "same")
+        fast.write(tone(30_000, 2), 30_000)
+        val done = fast.finish()
+        assertEquals(30_000L, done.frames)
+        slow.write(tone(20_000), 20_000) // still writing, not failed
+        val second = slow.finish() // replaces the whole file with its own whole file
+        assertEquals(40_000L, second.frames)
+        val got = PcmFile.open(tmp.root, "same")!!
+        assertEquals(40_000L, got.frames)
+        assertEquals(40_000, got.read(0, 100_000).size)
+        assertEquals(0, tmp.root.listFiles()!!.count { it.name.endsWith(".tmp") })
+    }
+
+    @Test
+    fun anAbortOfOneWriterLeavesTheWholeFileOfTheSameKey() {
+        write(tmp.root, "k2", tone(16_000))
+        val w = PcmFile.create(tmp.root, "k2")
+        w.write(tone(1000), 1000)
+        w.abort()
+        assertEquals(16_000L, PcmFile.open(tmp.root, "k2")!!.frames)
+    }
+
+    @Test
+    fun sweepSkipsFreshTemporaryFilesAndRemovesStaleOnes() {
+        val w = PcmFile.create(tmp.root, "run")
+        w.write(tone(10_000), 10_000)
+        val now = System.currentTimeMillis()
+        val tmps = tmp.root.listFiles()!!.filter { it.name.endsWith(".tmp") }
+        assertTrue(tmps.isNotEmpty())
+        PcmFile.sweep(tmp.root, null, maxAgeMs = 1, maxBytes = 0, now = now)
+        assertTrue("a running decode's file stays", tmps.all { it.exists() })
+        PcmFile.sweep(tmp.root, null, maxAgeMs = 1, maxBytes = 0, now = now + PcmFile.TMP_STALE_MS + 60_000)
+        assertTrue("a dead decode's file goes", tmps.none { it.exists() })
+        w.abort()
+    }
+
+    @Test
+    fun removeDeletesTheSoundAndItsEnvelope() {
+        write(tmp.root, "gone", tone(16_000))
+        PcmFile.remove(tmp.root, "gone")
+        assertEquals(0, tmp.root.listFiles()!!.size)
+    }
 }

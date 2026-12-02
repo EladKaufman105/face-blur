@@ -117,6 +117,23 @@ object AudioDecoder {
         val (size, mod) = stamp(context, uri)
         val key = PcmFile.keyOf(uri.toString(), size, mod, durUs)
         PcmFile.open(dir, key)?.let { onProgress(1f); return it }
+        // One decode of a key at a time in this process (the bleep levels, the subtitles and the service can ask together): the
+        // others wait, then find the finished file. Waiting still honours a stop.
+        val lock = locks.getOrPut(key) { java.util.concurrent.locks.ReentrantLock() }
+        while (!lock.tryLock(200, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+            if (!isActive()) throw kotlinx.coroutines.CancellationException("sound decode stopped")
+        }
+        try {
+            PcmFile.open(dir, key)?.let { onProgress(1f); return it }
+            return decodeLocked(context, uri, dir, key, isActive, onProgress)
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    private val locks = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.locks.ReentrantLock>()
+
+    private fun decodeLocked(context: Context, uri: Uri, dir: java.io.File, key: String, isActive: () -> Boolean, onProgress: (Float) -> Unit): PcmFile? {
         PcmFile.sweep(dir, key, SWEEP_AGE_MS, SWEEP_BYTES)
         var writer: PcmFile.Writer? = null
         var result: PcmFile? = null
@@ -149,8 +166,8 @@ object AudioDecoder {
     /** The free storage is under what the decoded sound needs (1.5 times its size): [needBytes] and [freeBytes] say how much. */
     class NotEnoughStorageException(val needBytes: Long, val freeBytes: Long) : Exception("not enough storage for the sound")
 
-    private const val SWEEP_AGE_MS = 2L * 24 * 3600 * 1000
-    private const val SWEEP_BYTES = 1_000_000_000L
+    private const val SWEEP_AGE_MS = 6 * 3600_000L
+    const val SWEEP_BYTES = 1_000_000_000L
 
     /**
      * The decode loop shared by the array and the file versions: [open] makes the [SampleSink] once the track is known (given the
