@@ -23,6 +23,15 @@ object WhisperNative {
     external fun systemInfo(): String
     external fun cancel(handle: Long)
 
+    /** The CPU kernels in use: ggml's variant ("android_armv8.6_1"), "none" when no library could be loaded, "built in" on x86_64. */
+    external fun cpuVariant(): String
+
+    /** The CPU kernels this phone can run (the library is there and loads, the phone has the features), best first. Empty on x86_64. */
+    external fun cpuVariants(): Array<String>
+
+    /** Loads the named CPU kernels for the models loaded from now on. Only with no model loaded. False: it could not (the default is back). For the speed test. */
+    external fun selectCpuVariant(name: String): Boolean
+
     /** @return 0 ok, 1 cancelled, -3 out of memory, < 0 error. */
     external fun transcribe(
         handle: Long,
