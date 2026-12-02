@@ -420,6 +420,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (blockedByBatch()) return
         // Never a batch with face blur but no face model (it would fail on every video), or without a model it needs.
         if (batchSettings.neededPacks.any { !modelStore.isUsable(it) }) return
+        // A subtitle run of the user's going in the background: the batch does not start (it would make no subtitles, or wait for hours).
+        if (batchSettings.createSubs && com.elad.faceblur.subs.SubtitleJobs.current?.running == true) {
+            android.widget.Toast.makeText(getApplication(), t("כתוביות של סרטון אחר עדיין נוצרות ברקע. אפשר להתחיל את האצווה כשהן יסתיימו, או לעצור אותן."), android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
         val items = setup.videos.mapIndexed { i, v ->
             val thumb = v.thumbnail?.let { b ->
                 val k = 320f / maxOf(b.width, b.height, 1)
@@ -694,7 +699,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The "subtitles ready" notification was tapped: its project opens, unless an editor is already open. */
     fun openFromNotification(id: String) {
-        if (editor == null) openProject(id)
+        // A notification of a project that was deleted meanwhile opens nothing.
+        if (editor == null && ProjectStore.exists(getApplication(), id)) openProject(id)
     }
 
     fun openProject(id: String) {
@@ -1157,9 +1163,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         autosave = null
         editor?.let { saveProject(it) }
         // An editor with no project to come back to: its decoded sound (the original voice) is not kept.
-        if (projectId == null) editor?.session?.info?.uri?.let { u ->
+        editor?.markClosed()
+        if (projectId == null) editor?.let { e ->
             val app = getApplication<Application>()
-            saver.execute { com.elad.faceblur.subs.SoundCleanup.forget(app, u) }
+            val u = e.session.info.uri
+            val key = e.soundKey
+            saver.execute { com.elad.faceblur.subs.SoundCleanup.forget(app, u, key) }
         }
         projectId = null
         editor?.cancelTracking()

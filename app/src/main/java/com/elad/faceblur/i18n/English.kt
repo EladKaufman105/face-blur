@@ -554,6 +554,8 @@ internal val English: Map<String, String> = mapOf(
     " (הערכה)" to " (estimate)",
     "מודל מהיר יותר לעברית עדיין לא זמין" to "A faster model for Hebrew is not available yet",
     "מדויק" to "Accurate",
+    "כתוביות של סרטון אחר עדיין נוצרות ברקע, ולכן לא נוצרו כתוביות לסרטון הזה." to "Subtitles for another video are still being made in the background, so none were made for this video.",
+    "כתוביות של סרטון אחר עדיין נוצרות ברקע. אפשר להתחיל את האצווה כשהן יסתיימו, או לעצור אותן." to "Subtitles for another video are still being made in the background. Start the batch when they finish, or stop them.",
     "הסרטון ארוך מדי ליצירת כתוביות במכשיר הזה" to "The video is too long to create subtitles on this device",
     "אין מספיק זיכרון ליצירת כתוביות במכשיר הזה" to "Not enough memory to create subtitles on this device",
     "אין מספיק מקום פנוי באחסון לעיבוד הקול של הסרטון: צריך %d MB, פנוי %d MB" to "Not enough free storage to process the video's sound: %d MB needed, %d MB free",

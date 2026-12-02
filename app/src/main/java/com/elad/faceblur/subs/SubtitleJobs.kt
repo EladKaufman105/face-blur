@@ -40,6 +40,8 @@ object SubtitleJobs {
         val planner: ((PcmFile, Int) -> List<ChunkPlan.Chunk>)? = null,
         /** Called after each chunk that is done (tests stop a run with it). */
         val onChunkSaved: (Int) -> Unit = {},
+        /** A run the user watches in the background: the service and its notification. A batch or template run is the batch's own (it has its notification) and sets false. */
+        val background: Boolean = true,
     )
 
     class Job internal constructor(val request: Request) {
@@ -56,6 +58,9 @@ object SubtitleJobs {
         var chunks by mutableIntStateOf(0)
             internal set
         var result: SubResult? = null
+            internal set
+        /** Set when nobody owns the run any more (its project was deleted, or its editor closed with no project): when it ends it deletes its sound and its journal. */
+        @Volatile var forget = false
             internal set
         var error: Throwable? = null
             internal set
@@ -88,11 +93,23 @@ object SubtitleJobs {
      */
     fun start(context: Context, request: Request): Job? {
         val app = context.applicationContext
-        current?.takeIf { it.running }?.let { return it.takeIf { j -> j.request.uri == request.uri } }
+        val cur = current?.takeIf { it.running }
+        if (cur != null && cur.request.uri == request.uri) return cur
+        // A run of another video that is going: one at a time. One that was told to stop is on its way out: the new run waits for it.
+        if (cur != null && cur.coroutine?.isCancelled != true) return null
         val job = Job(request)
         current = job
-        job.coroutine = scope.launch { run(app, job) }
-        runCatching { SubtitleService.start(app) }.onFailure { android.util.Log.w("ONIT", "subtitle service not started", it) }
+        job.coroutine = scope.launch {
+            try {
+                cur?.coroutine?.join()
+                run(app, job)
+            } finally {
+                // Stopped before it began (while waiting for the run it replaces): it is not running, and nobody is left to wait for it.
+                if (job.status == Status.RUNNING) job.status = Status.STOPPED
+                if (job.forget) cleanup(app, job)
+            }
+        }
+        if (request.background) runCatching { SubtitleService.start(app) }.onFailure { android.util.Log.w("ONIT", "subtitle service not started", it) }
         return job
     }
 
@@ -127,6 +144,21 @@ object SubtitleJobs {
         } finally {
             if (held && pack != null) store.release(pack)
         }
+    }
+
+    /** Deletes what a run of a video nobody owns any more left: its sound file and its journal (also any other journal of that video). */
+    private fun cleanup(app: Context, job: Job) {
+        runCatching {
+            job.key?.let { PcmFile.remove(AudioDecoder.soundDir(app), it); journal(app).delete(it) }
+            journal(app).deleteByUri(job.request.uri.toString())
+        }
+    }
+
+    /** Stops the run and has it delete its sound and journal when it ends (or deletes them now if it already ended). Safe from any thread. */
+    fun stopAndForget(context: Context, job: Job) {
+        job.forget = true
+        if (current === job) { /* kept until it ends: the editor, if any, stops watching */ }
+        if (job.running) job.coroutine?.cancel() else { consume(job); cleanup(context.applicationContext, job) }
     }
 
     /** Stops the run; what it finished stays in the journal, so it can be continued. */

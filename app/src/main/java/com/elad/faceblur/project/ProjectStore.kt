@@ -300,11 +300,15 @@ object ProjectStore {
             .filter { d -> runCatching { readJson(d).optString("batchId") == batchId }.getOrDefault(false) }
             .map { it.name }
 
+    fun exists(context: Context, id: String): Boolean = File(dir(context, id), "project.json").exists()
+
     fun delete(context: Context, id: String) {
         val d = dir(context, id)
-        val uri = runCatching { Uri.parse(readJson(d).getString("uri")) }.getOrNull()
-        // The video's decoded sound (its original voice) and subtitle journal go with the project.
-        uri?.let { runCatching { com.elad.faceblur.subs.SoundCleanup.forget(context, it) } }
+        val json = runCatching { readJson(d) }.getOrNull()
+        val uri = json?.let { runCatching { Uri.parse(it.getString("uri")) }.getOrNull() }
+        // The video's decoded sound (its original voice) and subtitle journal go with the project, found by the key the project
+        // saved (the video may be gone from the gallery); a run of it is stopped.
+        uri?.let { runCatching { com.elad.faceblur.subs.SoundCleanup.forget(context, it, json.optString("soundKey").takeIf { k -> k.isNotEmpty() }) } }
         d.deleteRecursively()
         countsRead.remove(id)
         uri?.let { releaseIfUnused(context, it) }

@@ -825,7 +825,7 @@ class EditorController(
         return SpeechVariant.ofFile(java.io.File(path).name)?.let { mm.expectedSpeed(it) } ?: mm.speed(path)
     }
 
-    fun generateSubtitles(modelPath: String, lang: String, resume: Boolean = false) {
+    fun generateSubtitles(modelPath: String, lang: String, resume: Boolean = false, background: Boolean = true) {
         val ctx = appContext ?: return
         if (playing) pauser()
         // The limits hold for every start (the sheet, a resume, a template); the storage is checked by the sheet and by the decode itself. The warning is only the sheet's: it asks before it starts.
@@ -842,6 +842,7 @@ class EditorController(
                 resume = resume,
                 onSpeed = { v -> models?.learnSpeed(modelPath, v) },
                 projectId = projectIdOf(),
+                background = background,
             ),
         )
         if (job == null) {
@@ -878,6 +879,7 @@ class EditorController(
         subsJob = scope.launch {
             try {
                 while (job.running) {
+                    job.key?.let { lastSoundKey = it }
                     subsProgress = job.stage to job.progress
                     subsChunks = if (job.chunks > 1) job.chunk to job.chunks else null
                     kotlinx.coroutines.delay(200)
@@ -952,7 +954,7 @@ class EditorController(
             val info = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching {
                     val journal = SubtitleJobs.journal(ctx)
-                    journal.sweep()
+                    journal.sweep(keep = SubtitleJobs.current?.takeIf { it.running }?.key)
                     val key = com.elad.faceblur.subs.AudioDecoder.fileKey(ctx, session.info.uri) ?: return@runCatching null
                     val job = journal.read(key) ?: return@runCatching null
                     val m = SpeechVariant.ofFile(job.model)
@@ -1090,7 +1092,7 @@ class EditorController(
             scope.launch {
                 val ok = try {
                     withContext(Dispatchers.IO) {
-                        runCatching { ensureSound(ctx) }.onFailure { android.util.Log.w("ONIT", "bleep levels: decode failed", it) }.getOrNull() != null
+                        runCatching { ensureSound(ctx, { isActive }) }.onFailure { android.util.Log.w("ONIT", "bleep levels: decode failed", it) }.getOrNull() != null
                     }
                 } finally {
                     levelsBusy = false
@@ -1133,7 +1135,7 @@ class EditorController(
         scope.launch {
             try {
                 val (sound, ch) = try {
-                    withContext(Dispatchers.IO) { ensureSound(ctx) to channelCount(ctx) }
+                    withContext(Dispatchers.IO) { ensureSound(ctx, { isActive }) to channelCount(ctx) }
                 } catch (e: com.elad.faceblur.subs.AudioDecoder.NotEnoughStorageException) {
                     notice = storageNotice(e)
                     return@launch
@@ -1162,14 +1164,26 @@ class EditorController(
     /** The video's sound if it is already decoded here (an export reuses it). */
     val decodedSound: PcmFile? get() = liveSound()
 
+    /** The name of this video's decoded sound file in the cache (also its journal's name), once it is known: saved in the project so deleting the project deletes the sound. */
+    val soundKey: String? get() = soundFile?.file?.nameWithoutExtension ?: lastSoundKey
+    @Volatile private var lastSoundKey: String? = null
+
+    /** The editor was closed: its background decodes stop instead of writing a sound file nobody will delete. */
+    @Volatile var closed = false
+        private set
+
+    fun markClosed() { closed = true }
+
     /** The held sound file if it is still on disk (the system may clear the cache meanwhile: then it is decoded again when needed). */
     private fun liveSound(): PcmFile? = soundFile?.takeIf { it.alive() }.also { if (it == null) soundFile = null }
 
     /** The sound file of the video: the one held, else the one in the cache, else decoded now (blocking; call it off the main thread). Null for a video with no sound. */
-    private fun ensureSound(ctx: Context, isActive: () -> Boolean = { true }, onProgress: (Float) -> Unit = {}): PcmFile? {
+    private fun ensureSound(ctx: Context, isActive: () -> Boolean = { !closed }, onProgress: (Float) -> Unit = {}): PcmFile? {
         liveSound()?.let { return it }
-        val x = com.elad.faceblur.subs.AudioDecoder.decodeToFile(ctx, session.info.uri, isActive, onProgress)
+        val x = com.elad.faceblur.subs.AudioDecoder.decodeToFile(ctx, session.info.uri, { isActive() && !closed }, onProgress)
+        if (closed) { x?.let { com.elad.faceblur.subs.PcmFile.remove(it.file.parentFile!!, it.file.nameWithoutExtension) }; throw kotlinx.coroutines.CancellationException("editor closed") }
         soundFile = x
+        lastSoundKey = x?.file?.nameWithoutExtension
         return x
     }
 
@@ -1299,7 +1313,7 @@ class EditorController(
         scope.launch {
             try {
                 val sound = try {
-                    withContext(Dispatchers.IO) { ensureSound(ctx) }
+                    withContext(Dispatchers.IO) { ensureSound(ctx, { isActive }) }
                 } catch (e: com.elad.faceblur.subs.AudioDecoder.NotEnoughStorageException) {
                     notice = storageNotice(e)
                     return@launch
@@ -1940,7 +1954,8 @@ class EditorController(
 
     /** Stops the subtitle run (what it finished is kept in its journal, to continue), the speakers and the cutting out of people. */
     fun cancelSubtitles() {
-        val w = watched
+        // The run of this video, watched here or not (a batch skip or cancel must not leave one behind).
+        val w = watched ?: appContext?.let { SubtitleJobs.forVideo(session.info.uri) }
         if (w != null && w.running) SubtitleJobs.stop(w) else subsJob?.cancel()
         speakersJob?.cancel()
         segmentJob?.cancel()

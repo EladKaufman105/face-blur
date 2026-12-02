@@ -34,6 +34,7 @@ class SubtitleService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var wake: PowerManager.WakeLock? = null
     private var watching = false
+    private var lastStartId = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -42,26 +43,36 @@ class SubtitleService : Service() {
             SubtitleJobs.current?.takeIf { it.running }?.let { SubtitleJobs.stop(it) }
             return START_NOT_STICKY
         }
-        val job = SubtitleJobs.current?.takeIf { it.running }
+        val job = SubtitleJobs.current?.takeIf { it.running && it.request.background }
         ensureChannel()
         if (job == null) {
             // Started by the system for a run that is gone (the process was restarted): nothing to do. The journal is there to continue from.
             startAsForeground(notification(null))
             stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            stopSelf(startId)
             return START_NOT_STICKY
         }
+        lastStartId = startId
         if (watching) return START_NOT_STICKY
         watching = true
         startAsForeground(notification(job))
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "onit:subtitles").apply { acquire(WAKE_LIMIT_MS) }
         scope.launch {
-            while (isActive && job.running) {
-                runCatching { getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(job)) }
-                delay(1000)
+            // One run after another while there are any (a run started as the last one ended is watched too).
+            var j: SubtitleJobs.Job? = job
+            while (j != null) {
+                while (isActive && j.running) {
+                    runCatching { getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(j)) }
+                    delay(1000)
+                }
+                finish(j, last = SubtitleJobs.current?.takeIf { it.running && it !== j } == null)
+                val ended = j
+                j = SubtitleJobs.current?.takeIf { it.running && it !== ended && it.request.background }
             }
-            finish(job)
+            watching = false
+            // Only if no newer start arrived meanwhile: that one starts this service's work again.
+            stopSelf(lastStartId)
         }
         return START_NOT_STICKY
     }
@@ -106,10 +117,13 @@ class SubtitleService : Service() {
         return false
     }
 
-    private fun finish(job: SubtitleJobs.Job) {
-        runCatching { wake?.takeIf { it.isHeld }?.release() }
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        if (!paused) {
+    private fun finish(job: SubtitleJobs.Job, last: Boolean) {
+        if (last) {
+            runCatching { wake?.takeIf { it.isHeld }?.release() }
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        }
+        // A run nobody owns any more (its project was deleted) says nothing: its notification would open a project that is gone.
+        if (!paused && !job.forget) {
             val nm = getSystemService(NotificationManager::class.java)
             val (title, text) = when (job.status) {
                 SubtitleJobs.Status.DONE -> t("הכתוביות מוכנות") to t("הקש כדי לפתוח את הפרויקט")
@@ -127,7 +141,6 @@ class SubtitleService : Service() {
                 .build()
             runCatching { nm.notify(DONE_ID, n) }
         }
-        stopSelf()
     }
 
     private fun notification(job: SubtitleJobs.Job?): Notification {
