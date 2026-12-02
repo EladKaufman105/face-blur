@@ -94,7 +94,8 @@ object SubtitleJobs {
     fun start(context: Context, request: Request): Job? {
         val app = context.applicationContext
         val cur = current?.takeIf { it.running }
-        if (cur != null && cur.request.uri == request.uri) return cur
+        // (a run that was told to stop is not returned: the new one waits for it below)
+        if (cur != null && cur.request.uri == request.uri && cur.coroutine?.isCancelled != true) return cur
         // A run of another video that is going: one at a time. One that was told to stop is on its way out: the new run waits for it.
         if (cur != null && cur.coroutine?.isCancelled != true) return null
         val job = Job(request)
