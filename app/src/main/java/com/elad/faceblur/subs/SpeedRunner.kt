@@ -88,15 +88,16 @@ object SpeedRunner {
                     val total = done - loaded
                     val sec = samples.size / AudioDecoder.RATE.toDouble()
                     // Totals from whisper's own lines; "rest" below is what is left (spectrogram, word times, joins).
-                    val encode = t?.encodeMs?.toLong() ?: 0L
-                    val decode = t?.decoderMs?.toLong() ?: 0L
+                    // -1: whisper's lines could not be read (the report says n/a).
+                    val encode = t?.encodeMs?.toLong() ?: -1L
+                    val decode = t?.decoderMs?.toLong() ?: -1L
                     val agree = if (reference == null) null else {
                         // The reference's words of the same stretch (a shorter window compares with the first seconds).
                         val limit = v.windowSec * 1000L
                         SpeedAgreement.compare(reference!!.filter { it.startMs < limit }, words)
                     }
                     if (reference == null) reference = words
-                    onRow(SpeedRow(file.name, v.label, loaded - t0, encode, decode, (total - encode - decode).coerceAtLeast(0), total, total / 1000.0 / sec, peakRssMb(), words.size, agree))
+                    onRow(SpeedRow(file.name, v.label, loaded - t0, encode, decode, if (t == null) -1L else (total - encode - decode).coerceAtLeast(0), total, total / 1000.0 / sec, peakRssMb(), words.size, agree))
                 } catch (e: Throwable) {
                     onRow(failed(file, v, e.javaClass.simpleName))
                 } finally {

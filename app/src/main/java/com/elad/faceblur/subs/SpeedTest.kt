@@ -135,6 +135,9 @@ class SpeedRow(
 )
 
 object SpeedReport {
+    /** Seconds with one decimal; a negative time is one that could not be read: "n/a". */
+    private fun sec(ms: Long): String = if (ms < 0) "n/a" else "%.1f".format(ms / 1000.0)
+
     /** The report text: the phone's header ([header] lines) then one block per row. No video name, no transcript. */
     fun format(header: List<Pair<String, String>>, rows: List<SpeedRow>): String {
         val sb = StringBuilder()
@@ -146,7 +149,7 @@ object SpeedReport {
             if (r.error != null) { sb.appendLine("${r.variant}: failed: ${r.error}"); continue }
             val a = r.agreement
             sb.append("${r.variant}: speed %.2f".format(r.speed))
-            sb.append(" | total %.1f s (load %.1f, encode %.1f, decode %.1f, rest %.1f)".format(r.totalMs / 1000.0, r.loadMs / 1000.0, r.encodeMs / 1000.0, r.decodeMs / 1000.0, r.otherMs / 1000.0))
+            sb.append(" | total %.1f s (load %.1f, encode %s, decode %s, rest %s)".format(r.totalMs / 1000.0, r.loadMs / 1000.0, sec(r.encodeMs), sec(r.decodeMs), sec(r.otherMs)))
             sb.append(" | peak RSS ${r.peakRssMb} MB | ${r.words} words")
             if (a != null) sb.append(" | same as reference %.1f%%, start diff median ${a.medianMs} ms, p95 ${a.p95Ms} ms".format(a.equalPct))
             sb.appendLine()

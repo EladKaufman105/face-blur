@@ -321,6 +321,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * there, the other one is used when it can do the job (see [fitSpeechModel]), instead of holding
      * "blur and save directly" back for a download.
      */
+    /** [TemplateSettings.neededPacks] with the speech pack of the tier this phone would run (only q8_0 installed: no Standard needed). */
+    private fun TemplateSettings.packsOnThisPhone() = neededPacksFor(models.runVariant(speechModel).pack)
+
     private fun TemplateSettings.fitted(): TemplateSettings = fitSpeechModel(this, models::isReady)
 
     /** Turns subtitle creation on or off for the batch being set up (the template had it the other way). */
@@ -389,7 +392,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The packs the batch needs and doesn't have (it doesn't start without them). */
-    val batchMissingPacks: List<com.elad.faceblur.models.PackId> get() = batchSettings.neededPacks.filter { !packReady(it) }
+    val batchMissingPacks: List<com.elad.faceblur.models.PackId> get() = batchSettings.packsOnThisPhone().filter { !packReady(it) }
 
     /**
      * The packs the next video needs and doesn't have: the faces unless the template has no face
@@ -397,7 +400,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     val missingPacks: List<com.elad.faceblur.models.PackId>
         // Selfie mode's pack follows the mode chosen on the screen (the template's choice may have been changed there).
-        get() = ((templateSettings?.neededPacks ?: listOf(com.elad.faceblur.models.PackId.FACES))
+        get() = ((templateSettings?.packsOnThisPhone() ?: listOf(com.elad.faceblur.models.PackId.FACES))
             .filter { it != com.elad.faceblur.models.PackId.SELFIE && !(selfieWanted && it == com.elad.faceblur.models.PackId.FACES) } +
             (if (selfieWanted) listOf(com.elad.faceblur.models.PackId.SELFIE) else emptyList())).filter { !packReady(it) }
 
@@ -419,7 +422,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val setup = state as? UiState.BatchSetup ?: return
         if (blockedByBatch()) return
         // Never a batch with face blur but no face model (it would fail on every video), or without a model it needs.
-        if (batchSettings.neededPacks.any { !modelStore.isUsable(it) }) return
+        if (batchSettings.packsOnThisPhone().any { !modelStore.isUsable(it) }) return
         // A subtitle run of the user's going in the background: the batch does not start (it would make no subtitles, or wait for hours).
         if (batchSettings.createSubs && com.elad.faceblur.subs.SubtitleJobs.current?.running == true) {
             android.widget.Toast.makeText(getApplication(), t("כתוביות של סרטון אחר עדיין נוצרות ברקע. אפשר להתחיל את האצווה כשהן יסתיימו, או לעצור אותן."), android.widget.Toast.LENGTH_LONG).show()

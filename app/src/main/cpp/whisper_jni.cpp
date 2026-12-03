@@ -37,11 +37,21 @@ struct Call {
 
 Ctx * of(jlong h) { return reinterpret_cast<Ctx *>(h); }
 
-// The timing text of WhisperNative.timingsLog: whisper's log is pointed here while it prints its timings.
-std::mutex g_timing_mu;
-std::string g_timing_text;
-void capture_timing_log(enum ggml_log_level, const char * text, void *) {
-    if (text) g_timing_text += text;
+// whisper.cpp's log goes through ONE callback, installed once (log_install). While a thread is inside timingsLog, t_capture points to its own
+// string and the lines it logs are appended there; any other line (this thread's other lines, every other thread's) goes to stderr as before.
+// Nothing global is swapped or shared, so a subtitle job logging during a speed test is safe.
+thread_local std::string * t_capture = nullptr;
+std::once_flag g_log_once;
+
+void log_callback(enum ggml_log_level level, const char * text, void *) {
+    if (!text) return;
+    if (t_capture) { t_capture->append(text); return; }
+    (void) level;
+    fputs(text, stderr);  // what whisper.cpp's default callback does
+}
+
+void log_install() {
+    std::call_once(g_log_once, [] { whisper_log_set(log_callback, nullptr); });
 }
 
 void on_progress(whisper_context *, whisper_state *, int progress, void * data) {
@@ -258,21 +268,17 @@ Java_com_elad_faceblur_subs_WhisperNative_initMode(JNIEnv * env, jobject, jstrin
 /**
  * whisper.cpp's timing lines of the calls since the last reset (the text of whisper_print_timings: totals and run counts), then the timings
  * are reset. whisper_get_timings is not used: it returns per-run averages (and the counts are private), so the totals could not be told.
- * The text is caught by pointing whisper's log at a buffer for the call; the log goes back to its default after.
+ * The text is caught by the log callback into this thread's own buffer for the call (see log_callback).
  */
 JNIEXPORT jstring JNICALL
 Java_com_elad_faceblur_subs_WhisperNative_timingsLog(JNIEnv * env, jobject, jlong h) {
     Ctx * c = of(h);
     if (!c) return env->NewStringUTF("");
+    log_install();
     std::string text;
-    {
-        std::lock_guard<std::mutex> lock(g_timing_mu);
-        g_timing_text.clear();
-        whisper_log_set(capture_timing_log, nullptr);
-        whisper_print_timings(c->w);
-        whisper_log_set(nullptr, nullptr);
-        text.swap(g_timing_text);
-    }
+    t_capture = &text;
+    whisper_print_timings(c->w);
+    t_capture = nullptr;
     whisper_reset_timings(c->w);
     return env->NewStringUTF(text.c_str());
 }

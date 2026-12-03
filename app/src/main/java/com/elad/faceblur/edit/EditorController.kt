@@ -718,12 +718,13 @@ class EditorController(
      * card until then). [lang]: the spoken language the person picked for the multilingual model
      * ("he", "ar", "en", "fa"; null or "auto": detect it); the Hebrew model is always Hebrew.
      */
-    fun makeSubtitles(m: SpeechModel, lang: String? = null, tier: SpeechTier = SpeechTier.STANDARD) {
+    fun makeSubtitles(m: SpeechModel, lang: String? = null, tier: SpeechTier = SpeechTier.STANDARD, fallback: SpeechVariant? = null) {
         val mm = models ?: return
         if (subsJob?.isActive == true) return
         val v = SpeechVariant.of(m, tier) ?: SpeechVariant.of(m, SpeechTier.STANDARD) ?: return
         if (!mm.isReady(v)) return
         val path = mm.file(v).absolutePath
+        loadFallback = fallback?.takeIf { it != v && mm.isReady(it) }?.let { fb -> { generateSubtitles(m, lang, fb.tier) } }
         val ctx = appContext ?: return generateSubtitles(m, lang, tier)
         scope.launch {
             val v = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { longVideoVerdict(ctx, path) }
@@ -740,6 +741,9 @@ class EditorController(
         private set
     private var longWarnStart: (() -> Unit)? = null
 
+    /** Set by [makeSubtitles] when the file it runs was only the default: what to run if that file fails to load (the Standard one, installed). */
+    private var loadFallback: (() -> Unit)? = null
+
     fun confirmLongRun() {
         val go = longWarnStart
         longWarn = null
@@ -748,6 +752,7 @@ class EditorController(
     }
 
     fun dismissLongRun() {
+        loadFallback = null
         longWarn = null
         longWarnStart = null
     }
@@ -924,9 +929,15 @@ class EditorController(
                 throw e
             } catch (e: com.elad.faceblur.models.ModelMissing) {
                 notice = t("כדי ליצור כתוביות צריך את מודל הדיבור")
+            } catch (e: SubtitleEngine.ModelLoadException) {
+                // The default Accurate file did not load (memory, a bad file): the installed Standard one does the job; the message only if nothing works.
+                val fb = loadFallback
+                if (fb != null) { loadFallback = null; scope.launch { fb() } }
+                else notice = t("יצירת הכתוביות נכשלה: %s").format(e.message ?: e.javaClass.simpleName)
             } catch (e: Exception) {
                 notice = t("יצירת הכתוביות נכשלה: %s").format(e.message ?: e.javaClass.simpleName)
             } finally {
+                loadFallback = null
                 if (job.status != SubtitleJobs.Status.RUNNING) SubtitleJobs.consume(job)
                 if (watched === job) watched = null
                 subsProgress = null

@@ -167,10 +167,11 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
     // How much speed against accuracy: the tiers that exist for the chosen model and that this phone can hold (section 8 of the spec).
     // The tier the user picked (remembered per model); with none, the default rule ([TierDefault]): Accurate for Hebrew on a phone with 6 GB or more.
     val tierPicks = remember { mutableStateMapOf<SpeechModel, SpeechTier>().also { m -> SpeechModel.entries.forEach { e -> prefs.speechTier(e)?.let { m[e] = it } } } }
-    val ramBytes = remember { com.elad.faceblur.subs.ModelManager.totalRamBytes(ctx) }
+    val ramBytes = remember(models) { models?.ramBytes ?: com.elad.faceblur.subs.ModelManager.totalRamBytes(ctx) }
+    val i8mm = remember(models) { models?.i8mm == true }
     val freeBytes = remember(choice, tierPicks[choice]) { runCatching { android.os.StatFs(ctx.filesDir.path).availableBytes }.getOrDefault(0L) }
     val offered = models?.offered(choice, ramBytes, freeBytes).orEmpty()
-    val pick = TierDefault.pick(choice, tierPicks[choice], ramBytes, offered) { models?.isReady(it) == true }
+    val pick = TierDefault.pick(choice, tierPicks[choice], ramBytes, i8mm, offered) { models?.isReady(it) == true }
     val variant = pick.variant
     // With subtitles already made, creating them again folds away.
     var createOpen by remember { mutableStateOf(ctrl.model.cues.isEmpty()) }
@@ -352,7 +353,11 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                             FasterModelOfferCard(pick.offerFaster, models, downloads)
                             ctrl.longWarn?.let { LongRunCard(ctrl, it) }
                             Button(
-                                onClick = { ctrl.makeSubtitles(choice, speechPick, variant.tier) },
+                                onClick = { ctrl.makeSubtitles(
+                                    choice, speechPick, variant.tier,
+                                    // A default Accurate that fails to load goes on with Standard (if it is installed); a picked one does not.
+                                    fallback = if (!pick.explicit && variant.tier == SpeechTier.ACCURATE) SpeechVariant.of(choice, SpeechTier.STANDARD)?.takeIf { models.isReady(it) } else null,
+                                ) },
                                 enabled = models.isReady(variant),
                                 modifier = Modifier.fillMaxWidth().height(50.dp),
                             ) {
@@ -629,7 +634,8 @@ fun CueEditorDialog(ctrl: EditorController, style: SubtitleStyle = SubtitleStyle
 @Composable
 internal fun HebrewOfferCard(visible: Boolean, models: com.elad.faceblur.subs.ModelManager?, downloads: ModelDownloads, onUse: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val id = com.elad.faceblur.models.PackId.SPEECH_HE
+    // What "use the Hebrew model" downloads: the default tier of this phone (not two downloads in a row).
+    val id = models?.downloadVariant(SpeechModel.HEBREW)?.pack ?: com.elad.faceblur.models.PackId.SPEECH_HE
     val st = downloads.store.statuses[id] ?: return
     val job = st.job
     // Progress shows only for this card's own wish (a download started from Settings is shown there); a failure always shows.

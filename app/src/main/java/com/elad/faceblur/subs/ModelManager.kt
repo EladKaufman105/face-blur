@@ -60,7 +60,7 @@ class ModelManager(context: Context) {
     fun expectedSpeed(v: SpeechVariant): Float {
         learnedSpeed(v)?.let { return it }
         val std = SpeechVariant.of(v.model, SpeechTier.STANDARD) ?: v
-        return speed(store.file(std.fileName).path) * v.sizeFactor
+        return speed(store.file(std.fileName).path) * TierRules.factor(v, i8mm)
     }
 
     /** The tiers of [model] to show on this phone: the ones with a registry row that the phone can hold (RAM, storage). */
@@ -72,12 +72,22 @@ class ModelManager(context: Context) {
      * Never downloads anything.
      */
     fun runVariant(model: SpeechModel): SpeechVariant =
-        TierDefault.forBatch(model, downloads.prefs.speechTier(model), totalRamBytes(appContext)) { isReady(it) }
+        TierDefault.forBatch(model, downloads.prefs.speechTier(model), ramBytes, i8mm) { isReady(it) }
 
     private val appContext = context.applicationContext
 
-    /** Installed and checked (reads the screens' state: a composable that asks recomposes on a change). */
-    fun isReady(m: SpeechModel): Boolean = store.statuses[m.pack]?.usable == true
+    /** The phone's RAM and whether the app's CPU kernels are the i8mm ones (the default tier depends on both). */
+    val ramBytes: Long by lazy { totalRamBytes(appContext) }
+    val i8mm: Boolean by lazy { runCatching { TierDefault.isI8mm(WhisperNative.defaultCpuVariant()) }.getOrDefault(false) }
+
+    /** The variant a download for [model] should fetch (the default tier when the phone can hold it): what "use the Hebrew model" downloads. */
+    fun downloadVariant(model: SpeechModel): SpeechVariant {
+        val free = runCatching { android.os.StatFs(appContext.filesDir.path).availableBytes }.getOrDefault(0L)
+        return TierDefault.toDownload(model, downloads.prefs.speechTier(model), ramBytes, i8mm) { isAvailable(it) && TierRules.canHold(it, ramBytes, free, isReady(it)) }
+    }
+
+    /** Installed and checked, in any tier (reads the screens' state: a composable that asks recomposes on a change). */
+    fun isReady(m: SpeechModel): Boolean = TierDefault.anyReady(m) { isReady(it) }
 
     /** Can be downloaded (not a model whose mirror isn't published yet). */
     fun isAvailable(m: SpeechModel): Boolean = store.registry[m.pack].pending == null

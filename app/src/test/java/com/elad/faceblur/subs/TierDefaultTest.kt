@@ -10,8 +10,8 @@ class TierDefaultTest {
     private val std = SpeechVariant.HE_STANDARD
     private val acc = SpeechVariant.HE_ACCURATE
 
-    private fun pick(ram: Long, installed: Set<SpeechVariant>, user: SpeechTier? = null, offered: List<SpeechVariant> = listOf(std, acc)) =
-        TierDefault.pick(he, user, ram, offered) { it in installed }
+    private fun pick(ram: Long, installed: Set<SpeechVariant>, user: SpeechTier? = null, offered: List<SpeechVariant> = listOf(std, acc), i8mm: Boolean = true) =
+        TierDefault.pick(he, user, ram, i8mm, offered) { it in installed }
 
     @Test
     fun withEnoughRamAndAccurateInstalledItIsTheDefault() {
@@ -37,15 +37,20 @@ class TierDefaultTest {
     }
 
     @Test
-    fun underSixGbStandardStaysTheDefaultAndNothingIsOffered() {
-        for (ram in listOf(4 * gb, 6 * gb - 1)) {
+    fun underFiveGibStandardStaysTheDefaultAndNothingIsOffered() {
+        val gib38 = (3.8 * gb).toLong()
+        val gib53 = (5.3 * gb).toLong()
+        // A phone sold as 6 GB reports about 5.3 GiB: Accurate. One sold as 4 GB reports about 3.8 GiB: Standard.
+        assertEquals(acc, pick(gib53, setOf(acc)).variant)
+        assertEquals(std, pick(gib38, setOf(std, acc)).variant)
+        for (ram in listOf(4 * gb, 5 * gb - 1)) {
             for (installed in listOf(emptySet(), setOf(std), setOf(std, acc))) {
                 val p = pick(ram, installed)
                 assertEquals(std, p.variant)
                 assertNull(p.offerFaster)
             }
         }
-        assertEquals(acc, pick(6 * gb, setOf(acc)).variant)
+        assertEquals(acc, pick(5 * gb, setOf(acc)).variant)
     }
 
     @Test
@@ -73,17 +78,70 @@ class TierDefaultTest {
 
     @Test
     fun theMultilingualModelKeepsStandardAsTheDefault() {
-        val p = TierDefault.pick(SpeechModel.MULTILINGUAL, null, 12 * gb, SpeechVariant.entries.toList()) { true }
+        val p = TierDefault.pick(SpeechModel.MULTILINGUAL, null, 12 * gb, true, SpeechVariant.entries.toList()) { true }
         assertEquals(SpeechVariant.ANY_STANDARD, p.variant)
     }
 
     @Test
     fun aBatchUsesTheDefaultOnlyWhenItIsInstalled() {
-        assertEquals(acc, TierDefault.forBatch(he, null, 8 * gb) { it == acc || it == std })
-        assertEquals(std, TierDefault.forBatch(he, null, 8 * gb) { it == std })
-        assertEquals(std, TierDefault.forBatch(he, null, 8 * gb) { false })
-        assertEquals(std, TierDefault.forBatch(he, null, 4 * gb) { true })
-        assertEquals(std, TierDefault.forBatch(he, SpeechTier.STANDARD, 8 * gb) { true })
-        assertEquals(acc, TierDefault.forBatch(he, SpeechTier.ACCURATE, 4 * gb) { true })
+        assertEquals(acc, TierDefault.forBatch(he, null, 8 * gb, true) { it == acc || it == std })
+        assertEquals(std, TierDefault.forBatch(he, null, 8 * gb, true) { it == std })
+        assertEquals(std, TierDefault.forBatch(he, null, 8 * gb, true) { false })
+        assertEquals(std, TierDefault.forBatch(he, null, 3 * gb, true) { true })
+        assertEquals(std, TierDefault.forBatch(he, SpeechTier.STANDARD, 8 * gb, true) { true })
+        assertEquals(acc, TierDefault.forBatch(he, SpeechTier.ACCURATE, 4 * gb, true) { true })
+    }
+
+    @Test
+    fun withoutTheI8mmKernelsStandardStaysTheDefault() {
+        val p = pick(8 * gb, setOf(std), i8mm = false)
+        assertEquals(std, p.variant)
+        assertNull(p.offerFaster)
+        assertEquals(std, pick(8 * gb, emptySet(), i8mm = false).variant)
+        assertEquals(acc, pick(8 * gb, setOf(acc), user = SpeechTier.ACCURATE, i8mm = false).variant)
+        assertEquals(true, TierDefault.isI8mm("android_armv8.6_1"))
+        assertEquals(true, TierDefault.isI8mm("android_armv9.0_1"))
+        assertEquals(false, TierDefault.isI8mm("android_armv8.2_2"))
+        assertEquals(false, TierDefault.isI8mm("none"))
+    }
+
+    @Test
+    fun aPickIsMarkedExplicitOnlyWhenTheUserMadeIt() {
+        assertEquals(false, pick(8 * gb, setOf(acc)).explicit)
+        assertEquals(true, pick(8 * gb, setOf(acc), user = SpeechTier.ACCURATE).explicit)
+    }
+
+    @Test
+    fun aModelIsOnThePhoneWhenAnyOfItsTiersIs() {
+        assertEquals(true, TierDefault.anyReady(he) { it == acc })
+        assertEquals(true, TierDefault.anyReady(he) { it == std })
+        assertEquals(false, TierDefault.anyReady(he) { false })
+        assertEquals(false, TierDefault.anyReady(he) { it.model == SpeechModel.MULTILINGUAL })
+    }
+
+    @Test
+    fun onlyAccurateInstalledABatchStartsWithHebrewAndNeedsNoStandard() {
+        val onlyAcc = { v: SpeechVariant -> v == acc }
+        val ready = { m: SpeechModel -> TierDefault.anyReady(m, onlyAcc) }
+        // The run uses the installed Accurate file; its pack is the only one asked for.
+        val run = TierDefault.forBatch(he, null, 8 * gb, true, onlyAcc)
+        assertEquals(acc, run)
+        // Even on a phone where Accurate is not the default (no i8mm) the only installed file is used, not a download of Standard.
+        assertEquals(acc, TierDefault.forBatch(he, null, 8 * gb, false, onlyAcc))
+        // The Hebrew template is kept (not swapped for the multilingual model), also when the multilingual one is installed.
+        val s = com.elad.faceblur.template.TemplateSettings(createSubs = true, speechModel = he, language = "he")
+        assertEquals(he, com.elad.faceblur.template.fitSpeechModel(s, ready).speechModel)
+        val both = { m: SpeechModel -> TierDefault.anyReady(m) { it == acc || it == SpeechVariant.ANY_STANDARD } }
+        assertEquals(he, com.elad.faceblur.template.fitSpeechModel(s, both).speechModel)
+        assertEquals(listOf(acc.pack), s.neededPacksFor(run.pack).filter { it == acc.pack || it == std.pack })
+        assertEquals(false, s.neededPacksFor(run.pack).contains(std.pack))
+    }
+
+    @Test
+    fun theDownloadIsTheDefaultTierWhenThePhoneCanHoldIt() {
+        assertEquals(acc, TierDefault.toDownload(he, null, 8 * gb, true) { true })
+        assertEquals(std, TierDefault.toDownload(he, null, 8 * gb, true) { it == std })
+        assertEquals(std, TierDefault.toDownload(he, null, 3 * gb, true) { true })
+        assertEquals(std, TierDefault.toDownload(he, null, 8 * gb, false) { true })
     }
 }

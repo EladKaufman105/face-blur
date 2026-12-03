@@ -123,4 +123,11 @@ class SpeedTestTest {
         assertEquals(10.0, t.encodeMs, 1e-9)
         assertEquals(0.0, t.decoderMs, 1e-9)
     }
+
+    @Test
+    fun aTimeThatCouldNotBeReadIsNotApplicableInTheReport() {
+        val text = SpeedReport.format(listOf("Phone" to "x"), listOf(SpeedRow("m.bin", "today", 1500, -1, -1, -1, 35_500, 0.59, 900, 120, null)))
+        assertTrue(text, text.contains("encode n/a, decode n/a, rest n/a"))
+        assertTrue(text, text.contains("total 35.5 s"))
+    }
 }

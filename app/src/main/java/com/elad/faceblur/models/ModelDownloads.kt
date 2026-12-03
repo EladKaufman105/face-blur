@@ -257,7 +257,7 @@ class ModelDownloads private constructor(context: Context) {
         val d = NetworkPolicy.decide(prefs.rule, net, bytes, mobileOk = false, asking = true)
         if (d == NetDecision.ASK) {
             // A pending question about the Hebrew model is replaced: its wish ends (a new tap on "Use" starts it again).
-            if (question?.packs?.contains(PackId.SPEECH_HE) == true && !want.contains(PackId.SPEECH_HE)) endHebrewWish()
+            if (question?.packs?.any { isHebrewPack(it) } == true && !want.any { isHebrewPack(it) }) endHebrewWish()
             question = MeteredQuestion(want, bytes, withTranslation)
             return d
         }
@@ -285,7 +285,7 @@ class ModelDownloads private constructor(context: Context) {
 
     /** The consent was cancelled: nothing is queued and nothing is recorded. */
     fun declineConsent() {
-        if (consentAsk?.ids?.contains(PackId.SPEECH_HE) == true) endHebrewWish()
+        if (consentAsk?.ids?.any { isHebrewPack(it) } == true) endHebrewWish()
         consentAsk = null
     }
 
@@ -302,7 +302,7 @@ class ModelDownloads private constructor(context: Context) {
 
     /** The question closed without an answer: nothing is queued. */
     fun dismissQuestion() {
-        if (question?.packs?.contains(PackId.SPEECH_HE) == true) endHebrewWish()
+        if (question?.packs?.any { isHebrewPack(it) } == true) endHebrewWish()
         question = null
     }
 
@@ -323,7 +323,7 @@ class ModelDownloads private constructor(context: Context) {
 
     /** Stops a download (its partial file is kept, to resume later) or takes it off the queue. */
     fun cancel(id: PackId) {
-        if (id == PackId.SPEECH_HE) endHebrewWish()
+        if (isHebrewPack(id)) endHebrewWish()
         val job: kotlinx.coroutines.Job?
         synchronized(lock) {
             job = if (queue.cancel(id)) activeJob.also { activeJob = null } else null
@@ -350,7 +350,7 @@ class ModelDownloads private constructor(context: Context) {
             // Installed and current (done while paused, or by another way): nothing to wait for.
             for (id in queue.ids) if (store.status(id).installed == Installed.READY) {
                 queue.dropReady(id)
-                if (id == PackId.SPEECH_HE && queue.active != id) hebrewInstalled()
+                if (isHebrewPack(id) && queue.active != id) hebrewInstalled()
                 if (queue.active != id) store.setJob(id, null)
             }
             val plan = queue.plan(prefs.rule, net) { bytesLeft(it) }
@@ -395,14 +395,14 @@ class ModelDownloads private constructor(context: Context) {
             var failed = false
             try {
                 download(id)
-                if (id == PackId.SPEECH_HE) hebrewInstalled()
+                if (isHebrewPack(id)) hebrewInstalled()
                 justReady = id
             } catch (e: CancellationException) {
                 // Cancelled by the user or paused by the network (then it waits in the queue).
             } catch (e: Exception) {
                 Log.w("ONIT", "model ${id.key} not downloaded", e)
                 failed = true
-                if (id == PackId.SPEECH_HE) endHebrewWish()
+                if (isHebrewPack(id)) endHebrewWish()
                 store.setJob(id, Job.Failed(reasonOf(e)))
             } finally {
                 synchronized(lock) {
@@ -483,3 +483,6 @@ class ModelDownloads private constructor(context: Context) {
         }
     }
 }
+
+/** The Hebrew speech packs: the "use the Hebrew model" wish follows whichever tier the card downloads (the default tier of the phone). */
+internal fun isHebrewPack(id: PackId): Boolean = id == PackId.SPEECH_HE || id == PackId.SPEECH_HE_Q8
