@@ -81,7 +81,7 @@ object TierRules {
  * [ACCURATE_DEFAULT_MIN_RAM_BYTES] of RAM or more and the i8mm kernels: there it is about twice as fast as the Standard (q5_0) and gives the same
  * words. Elsewhere, and for the multilingual model, Standard stays the default. A tier the user picked is always kept.
  *
- * The default never blocks a run: with Standard installed and Accurate not, the run uses Standard and Accurate is offered
+ * The default never blocks a run: with another tier installed and the default not, the run uses the installed one and Accurate is offered
  * ([Pick.offerFaster]); nothing is downloaded by the choice itself.
  */
 object TierDefault {
@@ -95,11 +95,8 @@ object TierDefault {
     fun defaultTier(model: SpeechModel, totalRamBytes: Long, i8mm: Boolean): SpeechTier =
         if (model == SpeechModel.HEBREW && i8mm && totalRamBytes >= ACCURATE_DEFAULT_MIN_RAM_BYTES) SpeechTier.ACCURATE else SpeechTier.STANDARD
 
-    /**
-     * [variant] runs; [offerFaster] is the variant to offer to download (the default is Accurate, only Standard is installed), else null.
-     * [explicit]: the user picked this tier (the run does not fall back to another if it fails to load).
-     */
-    class Pick(val variant: SpeechVariant, val offerFaster: SpeechVariant? = null, val explicit: Boolean = false)
+    /** [variant] runs; [offerFaster] is the variant to offer to download (the default is Accurate, only Standard is installed), else null. */
+    class Pick(val variant: SpeechVariant, val offerFaster: SpeechVariant? = null)
 
     private fun standard(model: SpeechModel) = SpeechVariant.of(model, SpeechTier.STANDARD)!!
 
@@ -111,16 +108,14 @@ object TierDefault {
      * the phone can hold ([ModelManager.offered]). [isReady]: installed and checked.
      */
     fun pick(model: SpeechModel, userTier: SpeechTier?, totalRamBytes: Long, i8mm: Boolean, offered: List<SpeechVariant>, isReady: (SpeechVariant) -> Boolean): Pick {
-        if (userTier != null) return Pick(SpeechVariant.of(model, userTier)?.takeIf { it in offered } ?: standard(model), explicit = true)
+        if (userTier != null) return Pick(SpeechVariant.of(model, userTier)?.takeIf { it in offered } ?: standard(model))
         val wanted = SpeechVariant.of(model, defaultTier(model, totalRamBytes, i8mm))?.takeIf { it in offered } ?: return Pick(standard(model))
-        val std = standard(model)
-        return when {
-            wanted == std || isReady(wanted) -> Pick(wanted)
-            // Accurate is the default but only Standard is on the phone: run on it now, offer the faster one.
-            isReady(std) -> Pick(std, offerFaster = wanted)
-            // Nothing installed: the default is the one to download.
-            else -> Pick(wanted)
-        }
+        if (isReady(wanted)) return Pick(wanted)
+        // The default is not on the phone but another offered tier is (the same rule as [forBatch]): run on it now; the faster one is offered if it is the default.
+        val installed = listOfNotNull(SpeechVariant.of(model, SpeechTier.STANDARD), SpeechVariant.of(model, SpeechTier.ACCURATE)).firstOrNull { it in offered && isReady(it) }
+        if (installed != null) return Pick(installed, offerFaster = wanted.takeIf { it.tier == SpeechTier.ACCURATE })
+        // Nothing installed: the default is the one to download.
+        return Pick(wanted)
     }
 
     /**
@@ -129,9 +124,11 @@ object TierDefault {
      */
     fun forBatch(model: SpeechModel, userTier: SpeechTier?, totalRamBytes: Long, i8mm: Boolean, isReady: (SpeechVariant) -> Boolean): SpeechVariant {
         val tier = userTier ?: defaultTier(model, totalRamBytes, i8mm)
-        SpeechVariant.of(model, tier)?.takeIf { isReady(it) }?.let { return it }
+        // An Accurate file is never run on a phone too small for it ([TierRules.canHold]), installed or not.
+        fun ok(v: SpeechVariant) = isReady(v) && TierRules.canHold(v, totalRamBytes, 0L, true)
+        SpeechVariant.of(model, tier)?.takeIf { ok(it) }?.let { return it }
         return listOfNotNull(SpeechVariant.of(model, SpeechTier.STANDARD), SpeechVariant.of(model, SpeechTier.ACCURATE))
-            .firstOrNull { isReady(it) } ?: standard(model)
+            .firstOrNull { ok(it) } ?: standard(model)
     }
 
     /** The variant a download should fetch for [model]: the default tier if the phone can hold it ([canHold]), else Standard. */

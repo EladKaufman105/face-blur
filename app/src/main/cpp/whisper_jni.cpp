@@ -37,11 +37,10 @@ struct Call {
 
 Ctx * of(jlong h) { return reinterpret_cast<Ctx *>(h); }
 
-// whisper.cpp's log goes through ONE callback, installed once (log_install). While a thread is inside timingsLog, t_capture points to its own
+// whisper.cpp's log goes through ONE callback, installed once when the library loads (JNI_OnLoad). While a thread is inside timingsLog, t_capture points to its own
 // string and the lines it logs are appended there; any other line (this thread's other lines, every other thread's) goes to stderr as before.
 // Nothing global is swapped or shared, so a subtitle job logging during a speed test is safe.
 thread_local std::string * t_capture = nullptr;
-std::once_flag g_log_once;
 
 void log_callback(enum ggml_log_level level, const char * text, void *) {
     if (!text) return;
@@ -50,9 +49,6 @@ void log_callback(enum ggml_log_level level, const char * text, void *) {
     fputs(text, stderr);  // what whisper.cpp's default callback does
 }
 
-void log_install() {
-    std::call_once(g_log_once, [] { whisper_log_set(log_callback, nullptr); });
-}
 
 void on_progress(whisper_context *, whisper_state *, int progress, void * data) {
     auto * call = static_cast<Call *>(data);
@@ -265,6 +261,12 @@ Java_com_elad_faceblur_subs_WhisperNative_initMode(JNIEnv * env, jobject, jstrin
     return init_with(env, path, mode == 1 ? 1 : 2);
 }
 
+/** The library is loaded: whisper's log goes to [log_callback] from now on (once, before any thread can log). */
+extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *, void *) {
+    whisper_log_set(log_callback, nullptr);
+    return JNI_VERSION_1_6;
+}
+
 /**
  * whisper.cpp's timing lines of the calls since the last reset (the text of whisper_print_timings: totals and run counts), then the timings
  * are reset. whisper_get_timings is not used: it returns per-run averages (and the counts are private), so the totals could not be told.
@@ -274,7 +276,6 @@ JNIEXPORT jstring JNICALL
 Java_com_elad_faceblur_subs_WhisperNative_timingsLog(JNIEnv * env, jobject, jlong h) {
     Ctx * c = of(h);
     if (!c) return env->NewStringUTF("");
-    log_install();
     std::string text;
     t_capture = &text;
     whisper_print_timings(c->w);

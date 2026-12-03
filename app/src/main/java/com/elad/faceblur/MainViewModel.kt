@@ -316,14 +316,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun TemplateSettings.withSubs(o: Boolean?) = if (o == null) this else copy(createSubs = o)
 
+    /** [TemplateSettings.neededPacks] with the speech pack of the tier this phone would run (only q8_0 installed: no Standard needed). */
+    private fun TemplateSettings.packsOnThisPhone() = neededPacksFor(models.runVariant(speechModel).pack)
+
     /**
      * With subtitles to create and the template's speech model not on the phone but the other one
      * there, the other one is used when it can do the job (see [fitSpeechModel]), instead of holding
      * "blur and save directly" back for a download.
      */
-    /** [TemplateSettings.neededPacks] with the speech pack of the tier this phone would run (only q8_0 installed: no Standard needed). */
-    private fun TemplateSettings.packsOnThisPhone() = neededPacksFor(models.runVariant(speechModel).pack)
-
     private fun TemplateSettings.fitted(): TemplateSettings = fitSpeechModel(this, models::isReady)
 
     /** Turns subtitle creation on or off for the batch being set up (the template had it the other way). */

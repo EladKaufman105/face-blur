@@ -89,7 +89,6 @@ class TierDefaultTest {
         assertEquals(std, TierDefault.forBatch(he, null, 8 * gb, true) { false })
         assertEquals(std, TierDefault.forBatch(he, null, 3 * gb, true) { true })
         assertEquals(std, TierDefault.forBatch(he, SpeechTier.STANDARD, 8 * gb, true) { true })
-        assertEquals(acc, TierDefault.forBatch(he, SpeechTier.ACCURATE, 4 * gb, true) { true })
     }
 
     @Test
@@ -106,9 +105,22 @@ class TierDefaultTest {
     }
 
     @Test
-    fun aPickIsMarkedExplicitOnlyWhenTheUserMadeIt() {
-        assertEquals(false, pick(8 * gb, setOf(acc)).explicit)
-        assertEquals(true, pick(8 * gb, setOf(acc), user = SpeechTier.ACCURATE).explicit)
+    fun theInstalledTierRunsWhenTheDefaultIsNotThere() {
+        // Standard is the default (no i8mm) but only Accurate is installed: Accurate runs, nothing is offered.
+        val a = pick(8 * gb, setOf(acc), i8mm = false)
+        assertEquals(acc, a.variant)
+        assertNull(a.offerFaster)
+        // Accurate is the default, only Standard is installed: Standard runs and Accurate is offered.
+        val b = pick(8 * gb, setOf(std))
+        assertEquals(std, b.variant)
+        assertEquals(acc, b.offerFaster)
+    }
+
+    @Test
+    fun aBatchNeverRunsAccurateOnAPhoneTooSmallForIt() {
+        assertEquals(std, TierDefault.forBatch(he, SpeechTier.ACCURATE, 4 * gb, true) { true })
+        assertEquals(std, TierDefault.forBatch(he, null, 4 * gb, true) { it == acc })
+        assertEquals(acc, TierDefault.forBatch(he, SpeechTier.ACCURATE, 8 * gb, true) { true })
     }
 
     @Test

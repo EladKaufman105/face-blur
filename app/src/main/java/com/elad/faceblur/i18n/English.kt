@@ -5,6 +5,7 @@ internal val English: Map<String, String> = mapOf(
     // The offer of the Hebrew model above "Create subtitles" (the web has the same, in its own table).
     "יש מודל עברית מהיר ומדויק יותר" to "A faster, more accurate Hebrew model is available",
     "מהיר ומדויק יותר, %s. הורדה חד-פעמית, מומלץ ב-Wi-Fi. אפשר גם להמשיך עכשיו עם המודל שכבר במכשיר." to "Faster and more accurate, %s. One-time download, best on Wi-Fi. You can also go on now with the model already on the phone.",
+    "אפשר לנסות את המודל הרגיל." to "You can try the standard model.",
     "הורד את המודל המהיר" to "Download the faster model",
     "ממשיכים עם המודל שכבר במכשיר." to "Going on with the model already on the phone.",
     "אפשר ליצור כתוביות כבר עכשיו עם המודל שכבר במכשיר. כשההורדה תסתיים, המודל המהיר ישמש." to "You can create subtitles now with the model already on the phone. When the download ends, the faster model is used.",

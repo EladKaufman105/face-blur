@@ -29,14 +29,6 @@ class ModelManager(context: Context) {
         sp.edit().putFloat(key, if (old <= 0f) measured else old * 0.4f + measured * 0.6f).apply()
     }
 
-    /** The speech model being downloaded (queued, downloading or checking), if any. */
-    val downloading: SpeechModel?
-        get() = SpeechModel.entries.firstOrNull { store.statuses[it.pack]?.busy == true }
-
-    /** Its progress 0..1. */
-    val progress: Float
-        get() = downloading?.let { (store.statuses[it.pack]?.job as? Job.Downloading)?.fraction } ?: 0f
-
     fun file(m: SpeechModel) = store.file(m.fileName)
 
     fun file(v: SpeechVariant) = store.file(v.fileName)
@@ -65,7 +57,7 @@ class ModelManager(context: Context) {
 
     /** The tiers of [model] to show on this phone: the ones with a registry row that the phone can hold (RAM, storage). */
     fun offered(model: SpeechModel, totalRamBytes: Long, freeBytes: Long): List<SpeechVariant> =
-        SpeechVariant.entries.filter { it.model == model && isAvailable(it) && TierRules.canHold(it, totalRamBytes, freeBytes, isReady(it)) }
+        SpeechVariant.entries.filter { it.model == model && isAvailable(it) && TierRules.canHold(it, totalRamBytes, freeBytes, isReady(it) || inProgress(it)) }
 
     /**
      * The installed file a template or batch run uses for [model]: the default tier of [TierDefault] if its file is installed, else Standard.
@@ -80,10 +72,21 @@ class ModelManager(context: Context) {
     val ramBytes: Long by lazy { totalRamBytes(appContext) }
     val i8mm: Boolean by lazy { runCatching { TierDefault.isI8mm(WhisperNative.defaultCpuVariant()) }.getOrDefault(false) }
 
+    /** [v]'s download has a job (queued, running, waiting, failed) or a `.part` file: its space is already being spent, so it still counts as holdable. */
+    fun inProgress(v: SpeechVariant): Boolean =
+        store.statuses[v.pack]?.job != null || java.io.File(store.file(v.fileName).path + ".part").exists()
+
+    init {
+        // The kernels' name needs the native library: loaded here, off the main thread, so the screens never wait for it.
+        kotlin.concurrent.thread(name = "onit-warm-kernels", isDaemon = true) { ramBytes; i8mm }
+    }
+
     /** The variant a download for [model] should fetch (the default tier when the phone can hold it): what "use the Hebrew model" downloads. */
     fun downloadVariant(model: SpeechModel): SpeechVariant {
+        // A download of one of its packs is going (or has a .part file): that one, whatever the free space says now (the .part file eats it).
+        SpeechVariant.entries.firstOrNull { it.model == model && inProgress(it) }?.let { return it }
         val free = runCatching { android.os.StatFs(appContext.filesDir.path).availableBytes }.getOrDefault(0L)
-        return TierDefault.toDownload(model, downloads.prefs.speechTier(model), ramBytes, i8mm) { isAvailable(it) && TierRules.canHold(it, ramBytes, free, isReady(it)) }
+        return TierDefault.toDownload(model, downloads.prefs.speechTier(model), ramBytes, i8mm) { isAvailable(it) && TierRules.canHold(it, ramBytes, free, isReady(it) || inProgress(it)) }
     }
 
     /** Installed and checked, in any tier (reads the screens' state: a composable that asks recomposes on a change). */
@@ -91,10 +94,6 @@ class ModelManager(context: Context) {
 
     /** Can be downloaded (not a model whose mirror isn't published yet). */
     fun isAvailable(m: SpeechModel): Boolean = store.registry[m.pack].pending == null
-
-    fun delete(m: SpeechModel) {
-        store.delete(m.pack)
-    }
 
     /** The voice model that tells speakers apart (WeSpeaker, ~13 MB). */
     val speakerFile: File get() = store.file(SPEAKER_FILE)
