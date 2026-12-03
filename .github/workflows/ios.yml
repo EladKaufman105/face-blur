@@ -1,0 +1,143 @@
+name: iOS app
+
+# The native iPhone/iPad app in ios/ (SwiftUI, XcodeGen project). Nothing of it goes into the APK or the
+# web app: build.yml ignores these paths (EXCLUDES in ci/promote-check.sh).
+#
+# test   the unit tests (tracker/fusion parity with the web, edits) and the end-to-end detection tests on
+#        clips of the test-media branch, cross-checked with Apple Vision, in the iOS simulator.
+# ipa    an unsigned Release build for devices, as the artifact "ONIT-ios-unsigned" (an .ipa to sign and
+#        install with a sideloading tool or Xcode). Nothing is published.
+on:
+  push:
+    paths:
+      - 'ios/**'
+      - 'models/retinaface_mv2.onnx'
+      - 'models/face_detection_yunet_2023mar.onnx'
+      - 'shared/detect/**'
+      - 'shared/vectors/tracker/**'
+      - 'app/src/main/assets/fonts/allo_hebrew.ttf'
+      - '.github/workflows/ios.yml'
+  pull_request:
+    branches: [develop]
+    paths:
+      - 'ios/**'
+      - 'models/retinaface_mv2.onnx'
+      - 'models/face_detection_yunet_2023mar.onnx'
+      - 'shared/detect/**'
+      - 'shared/vectors/tracker/**'
+      - 'app/src/main/assets/fonts/allo_hebrew.ttf'
+      - '.github/workflows/ios.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Shared constants are up to date
+        run: python3 ios/scripts/gen_shared.py --check
+      - name: Test clips (test-media branch)
+        run: |
+          git fetch --depth 1 origin test-media
+          mkdir -p ios/ONITTests/Media
+          git archive FETCH_HEAD classroom.mp4 walk.mp4 headpose.mp4 portrait_rot90.mp4 | tar -x -C ios/ONITTests/Media
+          ls -la ios/ONITTests/Media
+      - name: XcodeGen
+        run: |
+          brew install xcodegen
+          cd ios && xcodegen generate
+      - name: Pick a simulator
+        id: sim
+        run: |
+          xcodebuild -version
+          ID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          d = json.load(sys.stdin)["devices"]
+          best = None
+          for rt, devs in d.items():
+              if "iOS" not in rt:
+                  continue
+              for x in devs:
+                  if x["name"].startswith("iPhone"):
+                      key = (rt, x["name"])
+                      if best is None or key > best[0]:
+                          best = (key, x["udid"])
+          print(best[1] if best else "")
+          ')
+          echo "Simulator: $ID"
+          test -n "$ID"
+          echo "id=$ID" >> "$GITHUB_OUTPUT"
+      - name: Build and test
+        run: |
+          cd ios
+          rc=0
+          xcodebuild test -project ONIT.xcodeproj -scheme ONIT \
+            -destination "id=${{ steps.sim.outputs.id }}" \
+            -resultBundlePath ../ios-tests.xcresult \
+            CODE_SIGNING_ALLOWED=NO > ../ios-test.log 2>&1 || rc=$?
+          grep -E "error:|Test Case|Executed|\[ONIT\]|BUILD|TEST" ../ios-test.log || true
+          exit $rc
+      - name: Errors as annotations
+        if: failure()
+        run: |
+          grep -E "^/.*: error: " ios-test.log | sort -u | head -40 | sed -E 's#^'"$PWD"'/##; s#^([^:]+):([0-9]+):([0-9]+): error: (.*)$#::error file=\1,line=\2,col=\3::\4#' || true
+          grep -E "XCTAssert|failed \(" ios-test.log | head -40 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-test-log
+          path: |
+            ios-test.log
+          retention-days: 14
+
+  ipa:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: XcodeGen
+        run: |
+          brew install xcodegen
+          cd ios && xcodegen generate
+      - name: Release build for devices (unsigned)
+        run: |
+          cd ios
+          rc=0
+          xcodebuild build -project ONIT.xcodeproj -scheme ONIT -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath ../dd \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" > ../ios-ipa.log 2>&1 || rc=$?
+          grep -E "error:|BUILD" ../ios-ipa.log || true
+          exit $rc
+      - name: Package the .ipa
+        run: |
+          APP=$(find dd/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -1)
+          test -n "$APP"
+          mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          (cd out && zip -qry ONIT-unsigned.ipa Payload)
+          ls -la out/ONIT-unsigned.ipa
+          shasum -a 256 out/ONIT-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ONIT-ios-unsigned
+          path: out/ONIT-unsigned.ipa
+          retention-days: 30
+      - name: Errors as annotations
+        if: failure()
+        run: |
+          grep -E "^/.*: error: " ios-ipa.log | sort -u | head -40 | sed -E 's#^'"$PWD"'/##; s#^([^:]+):([0-9]+):([0-9]+): error: (.*)$#::error file=\1,line=\2,col=\3::\4#' || true
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ios-ipa-log
+          path: ios-ipa.log
+          retention-days: 14

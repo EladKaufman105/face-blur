@@ -118,6 +118,12 @@ CI computes SemVer from git tags in `ci/version.sh`. Nobody types version number
 - The NDK version is pinned in `app/build.gradle.kts` (the default NDK of GitHub's ubuntu-24.04 runner image), so a beta and its release compile with the same one. Change it on purpose.
 - After changing `ci/version.sh`, `ci/promote-check.sh` or `ci/verify-rc.sh`, run `bash ci/test_version.sh`.
 
+## iOS app
+
+- `ios/` is the native iPhone/iPad app (SwiftUI, XcodeGen `ios/project.yml`, ONNX Runtime). See `ios/README.md` and the iOS section of `docs/parity.md`.
+- Its workflow is `.github/workflows/ios.yml` (macOS runner): unit and end-to-end tests in the simulator, and an unsigned `.ipa` artifact. Nothing is published, and nothing of it goes into the APK (`ios/**` and `ios.yml` are in `EXCLUDES`).
+- Detection constants come from `shared/detect/detect.json` through `ios/scripts/gen_shared.py` (CI checks the generated file). The tracker and fusion tests compare with the web's output (`ios/scripts/make_fixtures.mjs`): after changing `web/src/lib/tracker.ts` or `fusion.ts`, regenerate the fixtures and port the change.
+
 ## Secrets
 
 - Never add new secrets to the repo. Use GitHub Actions secrets.
