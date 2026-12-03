@@ -90,6 +90,34 @@ class SpeedVariant(val label: String, val mode: Int, val threads: Int, val beam:
     }
 }
 
+/**
+ * whisper.cpp's own timings, read from the text of its `whisper_print_timings` (WhisperNative.timingsLog). Pure.
+ *
+ * `whisper_get_timings` is not used: it returns the average per run ("per run" = one token, one window), not the total, so a decode of
+ * thousands of tokens at 20 ms each read as "0.0 s". The printed lines carry the total and the run count: "decode time = 12345.67 ms / 380 runs".
+ */
+object WhisperTimings {
+    /** Totals in ms. */
+    class Totals(val sampleMs: Double, val encodeMs: Double, val decodeMs: Double, val batchdMs: Double, val promptMs: Double) {
+        /**
+         * The decoder's work: picking tokens (sample), the single-token steps (decode), the batched steps of a beam search (batchd) and the
+         * prompt. Everything else of a run (the spectrogram, the word times, the joins) is "rest".
+         */
+        val decoderMs: Double get() = sampleMs + decodeMs + batchdMs + promptMs
+    }
+
+    private val LINE = Regex("""(sample|encode|decode|batchd|prompt) time =\s*([0-9]+(?:\.[0-9]+)?) ms""")
+
+    /** The totals in [log], or null when it has no timing line at all (a phase missing counts as 0). */
+    fun parse(log: String): Totals? {
+        val found = HashMap<String, Double>()
+        for (m in LINE.findAll(log)) found[m.groupValues[1]] = m.groupValues[2].toDouble()
+        if (found.isEmpty()) return null
+        fun g(k: String) = found[k] ?: 0.0
+        return Totals(g("sample"), g("encode"), g("decode"), g("batchd"), g("prompt"))
+    }
+}
+
 /** What one variant did. [error] is set when it could not run (the others go on). Times in ms, [speed] = seconds of work per second of sound. */
 class SpeedRow(
     val model: String,

@@ -164,3 +164,10 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - N7: the ContextBar expand/shrink clips its shadow, and `tlH` recomposes the timeline every frame.
 - N3: `clearFocus` when the sheet closes is window-wide: it also drops focus from a field outside the sheet.
 - N4: the reduced-motion sheet test allows the old size for the first 3 frames.
+
+## Hebrew q8_0 as the default (perf/hebrew-q8-default)
+
+- 8 threads on an 8-core phone is ~6× slower (spin contention); keep 6; consider using big+mid cores only after more phones are measured.
+- The estimate's base speed for a phone that has not run Standard yet (`ModelManager.speed`, 0.6) is a guess: the OnePlus CPH2747 measured 1.18 for q5_0 and 0.56 for q8_0 (60 s of Hebrew, beam 3, word timing). Learned speeds replace it after the first run; revisit the guess when more phones are measured.
+- A batch or template whose Hebrew model pack is Standard still asks for the Standard download (`TemplateSettings.neededPacks`) even if only Accurate is installed; the run itself would use Accurate.
+- The 6 GB rule reads `totalMem`, which is about 5.5 GB on a phone sold as 6 GB: those phones keep Standard as the default (Accurate can still be picked there).

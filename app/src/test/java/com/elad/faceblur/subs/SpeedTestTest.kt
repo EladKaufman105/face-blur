@@ -89,4 +89,38 @@ class SpeedTestTest {
         assertTrue(text.contains("bad: failed: OutOfMemoryError"))
         assertFalse(text.contains("content://"))
     }
+
+    @Test
+    fun whisperTimingsAreReadAsTotalsNotAsPerRunAverages() {
+        val log = """
+            whisper_print_timings:     load time =  1234.00 ms
+            whisper_print_timings:     fallbacks =   0 p /   0 h
+            whisper_print_timings:      mel time =    50.00 ms
+            whisper_print_timings:   sample time =  1500.25 ms /  9000 runs (     0.17 ms per run)
+            whisper_print_timings:   encode time =  9300.50 ms /     2 runs (  4650.25 ms per run)
+            whisper_print_timings:   decode time =   400.00 ms /    20 runs (    20.00 ms per run)
+            whisper_print_timings:   batchd time = 11000.00 ms /   380 runs (    28.95 ms per run)
+            whisper_print_timings:   prompt time =   100.00 ms /     2 runs (    50.00 ms per run)
+            whisper_print_timings:    total time = 33900.00 ms
+        """.trimIndent()
+        val t = WhisperTimings.parse(log)!!
+        assertEquals(9300.5, t.encodeMs, 1e-9)
+        assertEquals(1500.25, t.sampleMs, 1e-9)
+        assertEquals(11000.0, t.batchdMs, 1e-9)
+        // The decoder's work is every decoder phase together; "total time" and "load time" are not part of it.
+        assertEquals(1500.25 + 400.0 + 11000.0 + 100.0, t.decoderMs, 1e-9)
+    }
+
+    @Test
+    fun aLogWithNoTimingLinesIsNull() {
+        assertNull(WhisperTimings.parse(""))
+        assertNull(WhisperTimings.parse("whisper_print_timings:     load time =  1234.00 ms"))
+    }
+
+    @Test
+    fun aMissingPhaseCountsAsZero() {
+        val t = WhisperTimings.parse("whisper_print_timings:   encode time =    10.00 ms /     1 runs (    10.00 ms per run)")!!
+        assertEquals(10.0, t.encodeMs, 1e-9)
+        assertEquals(0.0, t.decoderMs, 1e-9)
+    }
 }

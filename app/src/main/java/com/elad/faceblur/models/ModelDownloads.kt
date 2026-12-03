@@ -56,6 +56,23 @@ class ModelPrefs(context: Context) {
         sp.edit().apply { if (v == null) remove("speech_choice") else putString("speech_choice", v) }.apply()
     }
 
+    /** The tier the user picked for [m] in the subtitle panel (null: never picked, so the default rule decides: see [com.elad.faceblur.subs.TierDefault]). */
+    fun speechTier(m: com.elad.faceblur.subs.SpeechModel): com.elad.faceblur.subs.SpeechTier? =
+        runCatching { sp.getString("speech_tier_" + m.name, null)?.let { com.elad.faceblur.subs.SpeechTier.valueOf(it) } }.getOrNull()
+
+    fun chooseTier(m: com.elad.faceblur.subs.SpeechModel, t: com.elad.faceblur.subs.SpeechTier) {
+        sp.edit().putString("speech_tier_" + m.name, t.name).apply()
+    }
+
+    /** "Not now" on the faster model's offer hides it until this time (ms since 1970; 0: never said). */
+    var fasterOfferUntil by mutableStateOf(sp.getLong("faster_offer_until", 0L))
+        private set
+
+    fun snoozeFasterOfferUntil(t: Long) {
+        fasterOfferUntil = t
+        sp.edit().apply { if (t == 0L) remove("faster_offer_until") else putLong("faster_offer_until", t) }.apply()
+    }
+
     /** An earlier build kept the wish here; it is in memory now. */
     fun clearOldWish() { sp.edit().remove("hebrew_wish").apply() }
 

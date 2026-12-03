@@ -385,7 +385,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Learned speeds of this phone, for the time estimate. */
     fun batchSpeeds(): BatchMath.Speeds {
         val m = batchSettings.speechModel
-        return BatchMath.Speeds(prefs.analysisRatio, prefs.renderRatio, models.speed(models.file(m).path))
+        return BatchMath.Speeds(prefs.analysisRatio, prefs.renderRatio, models.expectedSpeed(models.runVariant(m)))
     }
 
     /** The packs the batch needs and doesn't have (it doesn't start without them). */

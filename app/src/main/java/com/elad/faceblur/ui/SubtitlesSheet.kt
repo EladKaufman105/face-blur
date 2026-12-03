@@ -40,6 +40,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -60,6 +61,7 @@ import com.elad.faceblur.subs.SpeechVariant
 import com.elad.faceblur.subs.SubLanguages
 import com.elad.faceblur.subs.SubtitleEngine
 import com.elad.faceblur.subs.SubtitleStyle
+import com.elad.faceblur.subs.TierDefault
 import com.elad.faceblur.edit.Speakers
 import androidx.compose.foundation.border
 import androidx.compose.material3.FilterChip
@@ -163,11 +165,13 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
         if (HebrewOffer.rememberable(m, HebrewOffer.resolvesToHebrew(speechPick, com.elad.faceblur.i18n.I18n.lang == com.elad.faceblur.i18n.Lang.HE))) prefs.chooseSpeech(m.name)
     }
     // How much speed against accuracy: the tiers that exist for the chosen model and that this phone can hold (section 8 of the spec).
-    var tier by remember { mutableStateOf(SpeechTier.STANDARD) }
-    val ramBytes = remember { runCatching { android.app.ActivityManager.MemoryInfo().also { (ctx.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(it) }.totalMem }.getOrDefault(0L) }
-    val freeBytes = remember(choice, tier) { runCatching { android.os.StatFs(ctx.filesDir.path).availableBytes }.getOrDefault(0L) }
+    // The tier the user picked (remembered per model); with none, the default rule ([TierDefault]): Accurate for Hebrew on a phone with 6 GB or more.
+    val tierPicks = remember { mutableStateMapOf<SpeechModel, SpeechTier>().also { m -> SpeechModel.entries.forEach { e -> prefs.speechTier(e)?.let { m[e] = it } } } }
+    val ramBytes = remember { com.elad.faceblur.subs.ModelManager.totalRamBytes(ctx) }
+    val freeBytes = remember(choice, tierPicks[choice]) { runCatching { android.os.StatFs(ctx.filesDir.path).availableBytes }.getOrDefault(0L) }
     val offered = models?.offered(choice, ramBytes, freeBytes).orEmpty()
-    val variant = SpeechVariant.of(choice, tier)?.takeIf { it in offered } ?: SpeechVariant.of(choice, SpeechTier.STANDARD)!!
+    val pick = TierDefault.pick(choice, tierPicks[choice], ramBytes, offered) { models?.isReady(it) == true }
+    val variant = pick.variant
     // With subtitles already made, creating them again folds away.
     var createOpen by remember { mutableStateOf(ctrl.model.cues.isEmpty()) }
     val saveSrt = rememberSrtSave(ctrl)
@@ -286,7 +290,12 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                                 Chips(
                                     offered.map { it.tier to tierName(it.tier) },
                                     variant.tier,
-                                ) { if (!busy) tier = it }
+                                ) {
+                                    if (!busy) {
+                                        tierPicks[choice] = it
+                                        prefs.chooseTier(choice, it)
+                                    }
+                                }
                                 val secs = ctrl.session.info.durationMs / 1000
                                 val learned = models.learnedSpeed(variant)
                                 val est = LongVideoPolicy.minutes(LongVideoPolicy.estimateSec(secs, models.expectedSpeed(variant)))
@@ -339,6 +348,8 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                                 downloads = downloads,
                                 onUse = { downloads.startHebrewWish() },
                             )
+                            // The default is the faster model but only the older one is on the phone: it runs now, the faster one is offered.
+                            FasterModelOfferCard(pick.offerFaster, models, downloads)
                             ctrl.longWarn?.let { LongRunCard(ctrl, it) }
                             Button(
                                 onClick = { ctrl.makeSubtitles(choice, speechPick, variant.tier) },
@@ -673,6 +684,61 @@ internal fun HebrewOfferCard(visible: Boolean, models: com.elad.faceblur.subs.Mo
                     TextButton(onClick = {
                         downloads.cancel(id)
                         downloads.prefs.snoozeHebrewOfferUntil(HebrewOffer.snoozeEnd(System.currentTimeMillis()))
+                    }) { Text(t("לא עכשיו")) }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The offer of the faster Hebrew model (Accurate, q8_0) above "Create subtitles", for a phone that has only the Standard one: "faster and
+ * more accurate", its size from the model registry, one-time download. Nothing is downloaded by itself and "Create subtitles" is never
+ * blocked: the installed model runs until the new one is there, and then it is the default. "Not now" hides the card for
+ * [HebrewOffer.SNOOZE_DAYS] days (a download in progress or a failure always shows). The look of [HebrewOfferCard].
+ */
+@Composable
+internal fun FasterModelOfferCard(offer: SpeechVariant?, models: com.elad.faceblur.subs.ModelManager?, downloads: ModelDownloads) {
+    if (offer == null) return
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val id = offer.pack
+    val st = downloads.store.statuses[id] ?: return
+    val job = st.job
+    val show = job != null || downloads.prefs.fasterOfferUntil <= System.currentTimeMillis()
+    if (!show) return
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        modifier = Modifier.fillMaxWidth().testTag(Tags.FASTER_OFFER),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(t("יש מודל עברית מהיר ומדויק יותר"), style = MaterialTheme.typography.titleSmall)
+            if (job == null) {
+                Text(
+                    t("מהיר ומדויק יותר, %s. הורדה חד-פעמית, מומלץ ב-Wi-Fi. אפשר גם להמשיך עכשיו עם המודל שכבר במכשיר.").format(modelSize(models?.bytes(offer) ?: st.pack.bytes)),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Button(
+                        onClick = { requestPacks(ctx, downloads, listOf(id)) },
+                        modifier = Modifier.testTag(Tags.FASTER_OFFER_USE),
+                    ) { Text(t("הורד את המודל המהיר")) }
+                    TextButton(
+                        onClick = { downloads.prefs.snoozeFasterOfferUntil(HebrewOffer.snoozeEnd(System.currentTimeMillis())) },
+                        modifier = Modifier.testTag(Tags.FASTER_OFFER_LATER),
+                    ) { Text(t("לא עכשיו")) }
+                }
+            } else {
+                // Progress, Cancel, waiting for Wi-Fi and the failure with its reason and retry: the model card's own.
+                ModelCard(id)
+                Text(
+                    if (job is Job.Failed) t("ממשיכים עם המודל שכבר במכשיר.") else t("אפשר ליצור כתוביות כבר עכשיו עם המודל שכבר במכשיר. כשההורדה תסתיים, המודל המהיר ישמש."),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                if (job is Job.Failed) {
+                    TextButton(onClick = {
+                        downloads.cancel(id)
+                        downloads.prefs.snoozeFasterOfferUntil(HebrewOffer.snoozeEnd(System.currentTimeMillis()))
                     }) { Text(t("לא עכשיו")) }
                 }
             }

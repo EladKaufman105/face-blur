@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 #include <new>
 #include <string>
 #include <vector>
@@ -35,6 +36,13 @@ struct Call {
 };
 
 Ctx * of(jlong h) { return reinterpret_cast<Ctx *>(h); }
+
+// The timing text of WhisperNative.timingsLog: whisper's log is pointed here while it prints its timings.
+std::mutex g_timing_mu;
+std::string g_timing_text;
+void capture_timing_log(enum ggml_log_level, const char * text, void *) {
+    if (text) g_timing_text += text;
+}
 
 void on_progress(whisper_context *, whisper_state *, int progress, void * data) {
     auto * call = static_cast<Call *>(data);
@@ -247,19 +255,26 @@ Java_com_elad_faceblur_subs_WhisperNative_initMode(JNIEnv * env, jobject, jstrin
     return init_with(env, path, mode == 1 ? 1 : 2);
 }
 
-/** whisper.cpp's own timings of the calls since the last reset, in ms: sample, encode, decode, batch decode, prompt. */
-JNIEXPORT jfloatArray JNICALL
-Java_com_elad_faceblur_subs_WhisperNative_timings(JNIEnv * env, jobject, jlong h) {
-    jfloatArray out = env->NewFloatArray(5);
+/**
+ * whisper.cpp's timing lines of the calls since the last reset (the text of whisper_print_timings: totals and run counts), then the timings
+ * are reset. whisper_get_timings is not used: it returns per-run averages (and the counts are private), so the totals could not be told.
+ * The text is caught by pointing whisper's log at a buffer for the call; the log goes back to its default after.
+ */
+JNIEXPORT jstring JNICALL
+Java_com_elad_faceblur_subs_WhisperNative_timingsLog(JNIEnv * env, jobject, jlong h) {
     Ctx * c = of(h);
-    if (!c || !out) return out;
-    whisper_timings * t = whisper_get_timings(c->w);
-    if (t) {
-        float v[5] = {t->sample_ms, t->encode_ms, t->decode_ms, t->batchd_ms, t->prompt_ms};
-        env->SetFloatArrayRegion(out, 0, 5, v);
+    if (!c) return env->NewStringUTF("");
+    std::string text;
+    {
+        std::lock_guard<std::mutex> lock(g_timing_mu);
+        g_timing_text.clear();
+        whisper_log_set(capture_timing_log, nullptr);
+        whisper_print_timings(c->w);
+        whisper_log_set(nullptr, nullptr);
+        text.swap(g_timing_text);
     }
     whisper_reset_timings(c->w);
-    return out;
+    return env->NewStringUTF(text.c_str());
 }
 
 /** The CPU features whisper.cpp / ggml were built for and found (its system-info line). */

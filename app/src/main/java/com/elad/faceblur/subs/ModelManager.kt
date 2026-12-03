@@ -67,6 +67,15 @@ class ModelManager(context: Context) {
     fun offered(model: SpeechModel, totalRamBytes: Long, freeBytes: Long): List<SpeechVariant> =
         SpeechVariant.entries.filter { it.model == model && isAvailable(it) && TierRules.canHold(it, totalRamBytes, freeBytes, isReady(it)) }
 
+    /**
+     * The installed file a template or batch run uses for [model]: the default tier of [TierDefault] if its file is installed, else Standard.
+     * Never downloads anything.
+     */
+    fun runVariant(model: SpeechModel): SpeechVariant =
+        TierDefault.forBatch(model, downloads.prefs.speechTier(model), totalRamBytes(appContext)) { isReady(it) }
+
+    private val appContext = context.applicationContext
+
     /** Installed and checked (reads the screens' state: a composable that asks recomposes on a change). */
     fun isReady(m: SpeechModel): Boolean = store.statuses[m.pack]?.usable == true
 
@@ -86,6 +95,12 @@ class ModelManager(context: Context) {
     fun requestSpeakerModel(): NetDecision = downloads.request(listOf(PackId.SPEAKERS))
 
     companion object {
+        /** The phone's RAM (ActivityManager.MemoryInfo.totalMem); 0 if it can't be read (then Standard stays the default). */
+        fun totalRamBytes(ctx: Context): Long = runCatching {
+            val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+            android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.totalMem
+        }.getOrDefault(0L)
+
         /** WeSpeaker ResNet34-LM (CC BY 4.0, attribution in the licences screen and THIRD-PARTY-NOTICES.md), made fit for OpenCV; see the repo's speaker-model branch. */
         const val SPEAKER_FILE = "speaker-wespeaker-r34lm-fp16.onnx"
     }
