@@ -10,6 +10,7 @@
 import { batch, effect, signal } from '@preact/signals'
 import { storageKey } from './channel'
 import { t } from '../i18n'
+import { gateShown } from './orient'
 import { busyRepos, device, ivritOnDevice, markBusy, MODELS, modelsVersion, packPlan, PACK_MODELS, planCached, preloading, type ModelKey } from './speech'
 import { dropShell, keepApp, offlineSupported, pauseShell, rememberKeep, setPauseHandler, shell, startShell, stopShell, wantedGroups } from './offline'
 import type { PreloadRequest, SubsMessage } from '../workers/subs.worker'
@@ -111,11 +112,17 @@ export const consentAsk = signal<{ need: ModelKey[]; want: ModelKey[]; shell?: b
 export const toast = signal<{ id: number; text: string } | null>(null)
 let toastId = 0
 let toastTimer = 0
+/** The toast leaves after a few seconds, counted from when it can be seen: not while the "turn your phone" screen covers it. */
+const armToast = () => {
+  clearTimeout(toastTimer)
+  toastTimer = window.setTimeout(() => { toastTimer = 0; if (!gateShown.peek()) toast.value = null }, 5000)
+}
 function say(text: string) {
   toast.value = { id: ++toastId, text }
-  clearTimeout(toastTimer)
-  toastTimer = window.setTimeout(() => { toast.value = null }, 5000)
+  armToast()
 }
+// The screen goes: a toast that waited under it gets its few seconds now.
+gateShown.subscribe((on) => { if (!on && toast.peek() && toastTimer === 0) armToast() })
 export const dismissToast = () => { toast.value = null }
 
 /** A pack's name as the sheet and the toasts write it. */

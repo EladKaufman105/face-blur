@@ -11,8 +11,6 @@ export type AlertItem = {
   body: ComponentChildren
   /** A failure or a privacy gate (a stronger color) rather than a notice. */
   strong?: boolean
-  /** Never brought into view when it comes in (a pill that only moved into the strip because the keyboard came up). */
-  quiet?: boolean
 }
 
 /**
@@ -28,8 +26,8 @@ export function AlertStrip({ items, innerRef, kb = false }: { items: AlertItem[]
   useEffect(() => { if (open !== null && !items.some((a) => a.id === open)) setOpen(null) }, [ids])
   // An alert that came in is brought into view: at the start when it is the first, else scrolled so that its top meets the strip's top where it is not
   // whole in view (a privacy alert behind the ones already there is never left below the fold). What came in is told by id and message (a failure that
-  // replaces its progress under the same id came in). A quiet one (a pill that moved into the strip) never moves the strip; one that is not a gate
-  // (a strong one) does not move it where a gate that is whole would not stay whole. Nothing moves when alerts only went away.
+  // replaces its progress under the same id came in). One that is not a gate
+  // does not move it where a gate that is whole would not stay whole. Nothing moves when alerts only went away.
   // Again a frame later: the strip's room (--alert-max) and the sheet settle after this render.
   const prev = useRef<string[]>([])
   // The arrival still to be brought into view (kept when the alerts change again before it was).
@@ -39,7 +37,7 @@ export function AlertStrip({ items, innerRef, kb = false }: { items: AlertItem[]
   useLayoutEffect(() => {
     const old = prev.current
     prev.current = keys
-    let i = items.findIndex((a, n) => !old.includes(keys[n]) && !a.quiet)
+    let i = items.findIndex((a, n) => !old.includes(keys[n]))
     if (i < 0 && pending.current !== null) i = keys.indexOf(pending.current)
     if (i < 0) { pending.current = null; return }
     pending.current = keys[i]

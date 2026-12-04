@@ -16,7 +16,7 @@ import { track } from '../lib/tracker'
 import { planOf, reidentify } from '../lib/reid-run'
 import { lowConfidenceTracks } from '../lib/lowconf'
 import { combineTracks, modeOf, quantize, selfieThreshold, thresholds, widen, type DetectMode } from '../lib/sensitivity'
-import { TILE_DECODE_SIDE } from '../lib/tiles'
+import { TILE_DECODE_SIDE, paceLowersDetection, tilePlan } from '../lib/tiles'
 import { BLAZEFACE_MODEL, BlazeFaceDetector } from '../lib/blazeface-detector'
 import type { Det, Track } from '../lib/types'
 
@@ -29,7 +29,7 @@ export type AnalyzeMessage =
   | { type: 'error'; code: string; message: string }
   | { type: 'log'; message: string }
 
-export type Tune = { yunet?: boolean; side?: number; rate?: number; /** Fast detection's YuNet stream pinned to this many a second (no pacing); under the target it is reduced. */ ynrate?: number; /** false: Fast detection without its YuNet stream, as Fast was before the hybrid (the fused pass at 5 a second): the baseline of the hybrid's test. */ stream?: boolean; /** false: the faces are not grouped into people (the test of grouping compares the blurs with and without it). */ reid?: boolean; /** As if the device were too slow: the reduced mode from the start (the notice, the flag, the lower thresholds). */ reduced?: boolean; /** The second decode (the tiles' frames) throws after this many frames: a test's hook. */ nativefail?: number; /** Logs every frame's final boxes (tests/smallfaces.cjs reads them). */ dump?: boolean; /** false: Extended detection without its tiles (the baseline of tests/smallfaces.cjs). */ tiles?: boolean }
+export type Tune = { yunet?: boolean; side?: number; rate?: number; /** Fast detection's YuNet stream pinned to this many a second (no pacing); under the target it is reduced. */ ynrate?: number; /** false: Fast detection without its YuNet stream, as Fast was before the hybrid (the fused pass at 5 a second): the baseline of the hybrid's test. */ stream?: boolean; /** false: the faces are not grouped into people (the test of grouping compares the blurs with and without it). */ reid?: boolean; /** As if the device were too slow: the reduced mode from the start (the notice, the flag, the lower thresholds). */ reduced?: boolean; /** The second decode (the tiles' frames) throws after this many frames: a test's hook. */ nativefail?: number; /** The second decode never answers after this many frames: a test's hook (the 5 s wait). */ nativehang?: number; /** Logs every frame's final boxes (tests/smallfaces.cjs reads them). */ dump?: boolean; /** false: Extended detection without its tiles (the baseline of tests/smallfaces.cjs). */ tiles?: boolean }
 
 /** The measures for a log line: "D 15.0/s (window min 14.6, need 12.0, 30 windows, 0 short), G 2 frames 0.083 s, cuts 3 (0 missed), S 960 px, YuNet on". */
 const coverageText = (c: Coverage, side: number, yunet: boolean) =>
@@ -262,8 +262,10 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   // (a test) has no tiles, and tiles:0 turns them off (it is not marked reduced: it is a test's baseline, the old Extended).
   const nside = Math.min(Math.max(width, height), TILE_DECODE_SIDE)
   const nw = Math.max(32, Math.round(width * nside / Math.max(width, height) / 32) * 32), nh = Math.max(32, Math.round(height * nside / Math.max(width, height) / 32) * 32)
-  if (tilingOn && Math.max(nw, nh) <= Math.max(iw, ih) && Math.max(iw, ih) <= fineSide * 1.05) { tilingOn = false; if (detector) detector.tiling = false } // no tiles to cut: the frame fits the fine pass
-  const nativeSink = tilingOn && Math.max(nw, nh) > Math.max(iw, ih) ? new CanvasSink(video, { width: nw, height: nh, fit: 'fill', poolSize: 3 }) : null
+  // The second decode only when the tiles will need it: a frame bigger than the main one, and a plan that cuts tiles from it at the fine pass's side now. A clip that fits the fine pass
+  // keeps the tiles on with no second decode: the plan decides each frame from the detector's side then (empty while the GPU runs it whole; if the GPU is left for the CPU's
+  // smaller side, the tiles are cut from the main frame).
+  const nativeSink = tilingOn && Math.max(nw, nh) > Math.max(iw, ih) && tilePlan(nw, nh, fineSide).length > 0 ? new CanvasSink(video, { width: nw, height: nh, fit: 'fill', poolSize: 3 }) : null
   // The second decode, pulled frame by frame beside the first. A failure or a hang of it (no answer in NATIVE_WAIT_MS) ends the tiles for the clip, said once: the default
   // detection goes on as it is. A frame of it is matched to the main frame by its time (behind: skipped, ahead: held for the next main frame).
   const NATIVE_WAIT_MS = 5000, NATIVE_FIRST_WAIT_MS = 15000
@@ -417,7 +419,12 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
       const startNow = gpuNow || leftSpeed || detector?.leftForSpeed ? GPU_SIDE : fast ? LOW_SIDE : CPU_SIDE
       const p = pace({ ...w, workers: pool?.size ?? 1, maxRate, side: fineSide, startSide: startNow, rate, gpu: gpuNow, frameSide, frameRate: frameRate.fps, nominal: nominalFps, sizeRate: fast ? fusedNow() : undefined })
       // The pace is exactly develop's (the tiles' time is kept out of it). Once it lowers anything, the tiles end for the rest of the clip (the device can't keep up).
-      if (tilingOn && (p.reduced || p.side < fineSide || p.rate < rate)) dropNative('the pace lowered detection')
+      if (tilingOn && paceLowersDetection(p, fineSide, rate)) {
+        // With a second decode running beside it (it and the tile passes share the cores) this window decides nothing but the tiles' end: the next one, without them, judges the default detection.
+        const shared = nativeFrames !== null
+        dropNative('the pace lowered detection')
+        if (shared) return
+      }
       rate = p.rate
       if (p.side !== fineSide) {
         // Fast detection on the CPU stays at its 640 (no step up to 960 that fastCpuSide takes back at once).
@@ -489,7 +496,15 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
       const gen = nativeSink.canvases() as unknown as AsyncGenerator<{ canvas: unknown; timestamp: number }, void, unknown>
       // A test's hook (?detect=nativefail:N): the second decode throws after N frames.
       let pulled = 0
-      nativeFrames = tune?.nativefail === undefined ? gen : (async function* () { for await (const f of gen) { if (pulled++ >= tune.nativefail!) throw new Error('nativefail (a test)'); yield f } })()
+      // And ?detect=nativehang:N: it never answers after N frames.
+      nativeFrames = tune?.nativefail === undefined && tune?.nativehang === undefined ? gen : (async function* () {
+        for await (const f of gen) {
+          if (tune?.nativefail !== undefined && pulled >= tune.nativefail) throw new Error('nativefail (a test)')
+          if (tune?.nativehang !== undefined && pulled >= tune.nativehang) await new Promise(() => {})
+          pulled++
+          yield f
+        }
+      })()
       nativePending = pullNative()
     }
     let next = frames.next()

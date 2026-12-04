@@ -69,6 +69,8 @@ async function toEditor(p) {
       await p.evaluate(() => document.querySelector('video').play())
       await p.waitForTimeout(500)
       if (await p.evaluate(() => document.querySelector('video').paused)) fail('the video did not play')
+      // The focus (a tab's button) is given back when the screen goes.
+      await p.evaluate(() => { const b = document.querySelector('.editor .tabs button'); b.focus(); b.setAttribute('data-was-focused', '1') })
       const before = await p.evaluate(() => ({ tab: document.querySelector('.editor .tabs')?.innerHTML.length, el: !!document.querySelector('.editor') }))
       await p.screenshot({ path: `${out}/phone-portrait.png` })
       // Sideways: the screen, playback paused, the editor still there.
@@ -91,6 +93,7 @@ async function toEditor(p) {
       await p.setViewportSize({ width: 390, height: 844 })
       await p.waitForTimeout(500)
       if (await gate(p)) fail('the screen stays after turning back')
+      if (!(await p.evaluate(() => document.activeElement?.getAttribute('data-was-focused') === '1'))) fail('the focus was not given back when the screen went')
       const after = await p.evaluate(() => ({ tab: document.querySelector('.editor .tabs')?.innerHTML.length, el: !!document.querySelector('.editor'), t: document.querySelector('video').currentTime }))
       if (after.tab !== before.tab || !after.el) fail('the editor changed across the turn')
       if (Math.abs(after.t - t1) > 0.05) fail('the time moved across the turn')

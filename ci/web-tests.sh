@@ -89,6 +89,10 @@ case "${1:?shard}" in
     node tests/resample.cjs   # 1
     # Extended detection's tiled fine pass for small, distant faces (the plan: every pixel in a tile at the frame's own size, none over 640 px, overlap on the seams; flat tiles; a tile's faces back in the frame, seam boxes dropped; the tiles only ever add detections, never change a default box) (pure, no browser).
     node tests/tiles.cjs   # 1
+    # The batch's time estimate by detection mode: Extended's tiles make its analysis several times slower, so each mode (Normal, Extended, Fast, Selfie) learns its own speed on this device (pure, no browser).
+    node tests/batchspeed.cjs   # 1
+    # Which device is a phone for the "turn your phone" screen: a short screen, a coarse pointer and a main pointer that can't hover; a touch laptop never (pure, no browser).
+    node tests/orient.cjs   # 1
     ;;
   1) # about 445 s (274 + offline.cjs ~170)
     # Face detection with YuNet: RetinaFace + YuNet at 960 px (in the detector workers, and as one detector with YuNet in its own worker) finds no fewer faces than the old web detector (RetinaFace alone, 640 px) on the same frames of the stress clip and the classroom.

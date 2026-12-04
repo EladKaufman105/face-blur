@@ -63,7 +63,10 @@ export class DetectorPool {
   async detect(canvas: OffscreenCanvas, id: number, done: (id: number, dets: Det[], t: { ms: number; rfMs: number; fineMs: number; extraMs?: number }, yunet: boolean, extras: Det[]) => void, side: number, reduced: boolean, sensitivity = 0, tiles = false, native?: OffscreenCanvas) {
     const frame = await createImageBitmap(canvas)
     // Extended: the frame at its own size, for the tiles, beside the one the default detection reads.
-    const big = tiles && native && native !== canvas ? await createImageBitmap(native) : null
+    // If that copy can't be made (memory) the frame goes without tiles; the default detection is untouched.
+    const wantBig = tiles && !!native && native !== canvas
+    const big = wantBig ? await createImageBitmap(native!).catch(() => null) : null
+    if (wantBig && !big) tiles = false
     const w = this.idle.pop()
     if (!w) {
       frame.close()

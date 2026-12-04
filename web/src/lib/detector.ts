@@ -12,7 +12,7 @@ import type { Det } from './types'
 import { CLEAR, RF_THRESHOLD, RF_THRESHOLD_REDUCED, YUNET_THRESHOLD, YUNET_THRESHOLD_REDUCED, fuse, iou, nmsIou } from './fusion'
 import { DET_THRESHOLD } from './tracker'
 import { MAX_EXTRA_CHECKS, POOL_RF, POOL_YUNET, POOL_YUNET_ONLY, SAME_FACE_IOU, extras, quantize, thresholds } from './sensitivity'
-import { MAX_TILE_CHECKS, isFlat, tileDets, tileExtras, tilePlan } from './tiles'
+import { MAX_TILE_CHECKS, isFlat, tileDets, tileExtras, tileHiddenWait, tilePlan } from './tiles'
 import { Yunet } from './yunet'
 // The values: shared/detect/detect.json, shared with the app (generated).
 import { COARSE_MIN_BOX, COARSE_SIDE, CPU_SIDE, FUSE_YUNET_ONLY, GPU_SIDE, LOW_SIDE, VERIFY_SIDE } from '../gen/detect'
@@ -320,7 +320,9 @@ export class FaceDetector {
     const more = this.sens > 0
     const ynThr = more ? Math.min(this.ynThr, POOL_YUNET) : this.ynThr
     const rfPool: Det[] | undefined = more ? [] : undefined
-    const ynJob = ynWorker ? createImageBitmap(src).then((b) => ynWorker.run(b, ynThr), () => null) : null
+    // [ynDoneAt]: when its answer came (the tiles hide that wait, see tileHiddenWait).
+    let ynDoneAt = 0
+    const ynJob = ynWorker ? createImageBitmap(src).then((b) => ynWorker.run(b, ynThr), () => null).then((r) => { ynDoneAt = performance.now(); return r }) : null
     const out: Det[] = []
     this.extraMs = 0
     // Below ~800 px the fine pass's biggest anchors (512 px) already cover the biggest faces.
@@ -360,8 +362,10 @@ export class FaceDetector {
         this.tileFailed = true
         tilePool = []
       }
-      st.tileMs += performance.now() - t
-      this.extraMs += performance.now() - t
+      const tileMs = performance.now() - t
+      st.tileMs += tileMs
+      // Extra work, except YuNet's wait the default detection has too (hidden in the tiles' time): the pace sees what it would without tiles. A sensitivity counts that wait as extra later.
+      this.extraMs += tileMs - (more ? 0 : Math.min(tileMs, tileHiddenWait(t, ynDoneAt)))
     }
     t = performance.now()
     const rf = nmsIou(out, 0.4)
@@ -429,6 +433,8 @@ export class FaceDetector {
     const fw = frame.width, fh = frame.height
     const plan = tilePlan(fw, fh, this.side)
     const out: Det[] = []
+    // This thread's YuNet (a pool's detector has no worker for it) is made before the first tile, not after the whole frame's pass: the first frame's tiles have it too.
+    if (plan.length > 0 && !this.ynWorker) await this.yunetLocal()
     for (const t of plan) {
       const real = { w: Math.min(t.w, fw - t.x), h: Math.min(t.h, fh - t.y) }
       if (!this.tileCanvas || this.tileCanvas.width !== t.w || this.tileCanvas.height !== t.h) this.tileCanvas = new OffscreenCanvas(t.w, t.h)

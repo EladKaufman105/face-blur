@@ -26,6 +26,7 @@ import { BatchQueue, BatchSetup } from './ui/Batch'
 import { TemplatesManager } from './ui/TemplateEditor'
 import { RememberedChoicesRow } from './ui/RememberedChoices'
 import { ModelDialogs, ModelsRow, ModelToast } from './ui/Models'
+import { fullOpen } from './lib/orient'
 import { type TemplateSettings } from './lib/template'
 import { loadTemplates } from './lib/templatestore'
 import { current as batchNow, running as batchRunning, startBatch, version as batchVersion, doneCount } from './lib/batch'
@@ -138,7 +139,7 @@ export function App() {
       <Header />
       <SpeechAsk />
       <ModelDialogs />
-      <ModelToast />
+      {!fullOpen.value && <ModelToast />}
       <CrashDialog />
       {screen.name === 'home' && !job && <Home onPick={pick} onTool={pickTool} onProject={openProject} onBatch={() => { if (supported()) setScreen({ name: 'batchSetup' }) }} onQueue={() => setScreen({ name: 'batch' })} error={screen.error} details={screen.details} />}
       {screen.name === 'batchSetup' && !job && <BatchSetup onBack={() => setScreen({ name: 'home' })} onStarted={() => setScreen({ name: 'batch' })} />}

@@ -1,4 +1,4 @@
-import { signal } from '@preact/signals'
+import { computed, signal } from '@preact/signals'
 
 // A phone is upright only (as the app is), except in the full-screen preview.
 // - The manifest has no "orientation" (a tablet stays free to turn); an installed web app on a phone is locked upright by the page (below).
@@ -12,6 +12,9 @@ export const fullOpen = signal(false)
 /** A phone (the short side under 500 CSS px, a coarse pointer) held sideways. A tablet or a computer is never one. */
 export const phoneSideways = signal(false)
 
+/** The "turn your phone" screen is showing (it covers every screen of the app: what it covers is paused, silent and out of reach). */
+export const gateShown = computed(() => phoneSideways.value && !fullOpen.value)
+
 const sideways = (): boolean => {
   // The device's orientation, not the page's shape: an on-screen keyboard shrinks the page's height, and an upright phone must not look sideways.
   const o = (screen as any).orientation?.type
@@ -21,11 +24,14 @@ const sideways = (): boolean => {
   return window.innerWidth > window.innerHeight
 }
 
-/** The device is a phone: the short side of its SCREEN (not the window: a tablet in Split View or Slide Over, an unfolded foldable in split and a snapped touch desktop have narrow windows) under 500 CSS px, and a coarse pointer. */
+/**
+ * The device is a phone: the short side of its SCREEN (not the window: a tablet in Split View or Slide Over, an unfolded foldable in split and a snapped touch desktop have narrow windows)
+ * under 500 CSS px, a coarse pointer, and a main pointer that can't hover (a touch laptop with high display scaling has a short screen and a touch screen, but its main pointer hovers).
+ */
 export const isPhone = (): boolean => {
   try {
     const short = screen.width && screen.height ? Math.min(screen.width, screen.height) : Math.min(window.innerWidth, window.innerHeight)
-    return matchMedia('(any-pointer: coarse)').matches && short < 500
+    return matchMedia('(any-pointer: coarse)').matches && matchMedia('(hover: none)').matches && short < 500
   } catch { return false }
 }
 
