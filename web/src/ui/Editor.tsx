@@ -676,7 +676,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         run(t('יוצר כתוביות'))
         try {
           ws = await transcribe(file, tpl.language, (st) => { const l = speechLine(st); setTplRun({ step: l.text, progress: l.progress ?? 0, indet: l.progress === null, notes: [...notes] }) }, ctl.signal)
-          const cs = wordsToCues(ws, tpl.split.words, tpl.split.chars)
+          const cs = wordsToCues(ws, tpl.split.words, tpl.split.chars, dur)
           reserveCueIds(cs)
           setWords(ws)
           setBleeped(new Set())
