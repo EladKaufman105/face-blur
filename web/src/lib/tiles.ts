@@ -15,7 +15,7 @@ export const TILE_OVERLAP = 0.15
 export const TILE_DECODE_SIDE = 1920
 /** The most tile faces a frame gets the crop re-check on (the likeliest first; the default's cap, MAX_EXTRA_CHECKS, is per batch of crops: a crowd has more). */
 export const MAX_TILE_CHECKS = 36
-/** A tile whose thumbnail's brightest and darkest luma are this close (0 to 255) is flat (letterbox bars, padding, a plain wall): no face in it. */
+/** A tile whose brightest and darkest luma are this close (0 to 255) is flat (letterbox bars, padding, a plain wall): no face in it. */
 export const FLAT_RANGE = 8
 
 /** A tile: its top left and size in the frame (px). [w] and [h] are multiples of 32 (the model's), a tile at an edge may reach past it (the canvas is black there). */
@@ -47,7 +47,7 @@ export function tilePlan(w: number, h: number, fine: number, side = TILE_SIDE, o
   return out
 }
 
-/** Whether a thumbnail's luma [lo]..[hi] (0 to 255) says the tile is flat. */
+/** Whether a tile's luma [lo]..[hi] (0 to 255) says the tile is flat (over all its pixels). */
 export const isFlat = (lo: number, hi: number) => hi - lo < FLAT_RANGE
 
 /**
@@ -67,14 +67,15 @@ export function tileDets(dets: Det[], t: Tile, real: { w: number; h: number }, f
 }
 
 /**
- * The tiles' faces that are extra: from [cut] up, and not a face the default detection has ([kept]) or an earlier extra ([seen]): the
- * same IoU rule as sensitivity.ts' extras. Tiles only add: [kept] is not changed.
+ * The tiles' faces that are extra: from [cut] up, and not a face the default detection has ([kept]) or an earlier extra ([seen]) that is as sure of it: an
+ * overlapping face (IoU over [same], as sensitivity.ts' extras) of a lower score doesn't hide a tile's stronger one (a weak 12 px detection from the shrunk frame must not
+ * keep out the same face found at its own size), which is added as an extra beside it. Tiles only add: [kept] and [seen] are not changed.
  */
 export const tileExtras = (kept: Det[], seen: Det[], found: Det[], cut: number, same: number): Det[] => {
   const out: Det[] = []
   for (const d of [...found].sort((a, b) => b.score - a.score)) {
     if (d.score < cut) continue
-    if (kept.some((k) => iou(k, d) > same) || seen.some((k) => iou(k, d) > same) || out.some((k) => iou(k, d) > same)) continue
+    if (kept.some((k) => k.score >= d.score && iou(k, d) > same) || seen.some((k) => k.score >= d.score && iou(k, d) > same) || out.some((k) => iou(k, d) > same)) continue
     out.push(d)
   }
   return out

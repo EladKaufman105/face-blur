@@ -3,7 +3,8 @@
 // decoded at 544 x 960 and the fine pass runs at 960 px, so a 24 px face is 12 px, under RetinaFace's smallest anchor (16 px) and YuNet sees it at 640 px at a third. Before the
 // tiled fine pass, Extended at the most sensitive found 1 of the 12 (measured on develop at a945c02); with it, 11. The tiles are cut from the frame at its own size (lib/tiles.ts).
 //  - Extended at 100% blurs at least 10 of the 12 (the bar is above today's 1; measured 11), at 0% at least 8 (measured 9), and no box of the run without tiles is lost or
-//    shrunk (every one has a box over it, IoU 0.9 or more, in every frame): the tiles only add. Few stray boxes: at most 4 more than the faces.
+//    shrunk (every one has the same box, to 0.002 of the frame, in every frame): the tiles only add. Few stray boxes: at most 4 more than the faces. The same on classroom.mp4
+//    (real faces, 1920 x 1080) at 0% and 100%: Extended's default boxes are equal with and without the tiles.
 //  - The stats line says the tiles ran (a count above 0 and their cost); the run without them (?detect=tiles:0) and the default detection have none.
 //  - The default detection is unchanged: its boxes on this frame and on the walk clip (6.5 to 8 s) are those the code before the tiles made (tests/smallfaces-normal.json, recorded on develop at
 //    a945c02, to 0.002 of the frame), the frames decoded at 544 x 960 as before.
@@ -28,17 +29,16 @@ function blurs(frame, l, W, H) {
     return ox * oy >= 0.6 * lw * lh && w * h <= 6 * lw * lh
   })
 }
-const iou = (p, q) => {
-  const ox = Math.max(0, Math.min(p[0] + p[2] / 2, q[0] + q[2] / 2) - Math.max(p[0] - p[2] / 2, q[0] - q[2] / 2))
-  const oy = Math.max(0, Math.min(p[1] + p[3] / 2, q[1] + q[3] / 2) - Math.max(p[1] - p[3] / 2, q[1] - q[3] / 2))
-  return (ox * oy) / (p[2] * p[3] + q[2] * q[3] - ox * oy)
-}
+/** The same box (cx, cy, w, h as fractions of the frame) to 0.002. */
+const same = (p, q) => p.every((v, i) => Math.abs(v - q[i]) <= 0.002)
 
 ;(async () => {
   fs.mkdirSync(out, { recursive: true })
   const fx = build(`${out}/fixture`, samples)
   const walk = `${out}/walk15.mp4`
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-ss', '6.5', '-i', path.join(samples, 'walk.mp4'), '-t', '1.5', '-an', '-c:v', 'libx264', '-crf', '16', '-pix_fmt', 'yuv420p', walk])
+  const cls = `${out}/classroom_short.mp4`
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-ss', '1', '-i', path.join(samples, 'classroom.mp4'), '-t', '0.27', '-an', '-c:v', 'libx264', '-crf', '14', '-pix_fmt', 'yuv420p', cls])
   const b = await chromium.launch()
   try {
     /** One analysis: the mode, the sensitivity, the page's ?detect= pin; the final boxes of every frame and the log's stats line. */
@@ -100,15 +100,16 @@ const iou = (p, q) => {
     console.log(`Extended 100%, no tiles: ${was} of ${fx.labels.length} small faces blurred (decoded ${before.iw}x${before.ih}, fine pass ${before.side} px, scale ${(before.iw / before.width).toFixed(2)}, ${(before.ms / 1000).toFixed(0)} s)`)
     if (was > BAR_MOST - 4) fail(`the fixture is too easy: ${was} of ${fx.labels.length} are blurred without the tiles`)
     const after = await run(fx.mp4, 'extended', 1)
-    if (after.tiles < 8) fail('the tiles did not run: ' + after.stats)
-    if (after.iw !== 1088 || after.ih !== 1920) fail(`with tiles the frames are decoded at ${after.iw}x${after.ih}, not their own size`)
+    if (after.tiles < after.frames.length * 6) fail(`the tiles ran ${after.tiles} times for ${after.frames.length} frames (8 tiles each, 6 at least): ` + after.stats)
+    // The default detection's frames are exactly develop's: decoded at 544 x 960, whatever the tiles read.
+    if (after.iw !== 544 || after.ih !== 960 || after.side !== 960) fail(`with tiles the default frames are decoded at ${after.iw}x${after.ih}, the fine pass at ${after.side}`)
     if (!/tiles \d+ \(\d+ ms a detection\)/.test(after.stats)) fail('the stats line does not report the tiles: ' + after.stats)
     const got = [f, last].map((i) => covered(after, i))
     console.log(`Extended 100%, tiles (${after.tiles} runs, ${after.stats.match(/tiles .*$/)[0]}): ${got.join(' / ')} of ${fx.labels.length} blurred in frames ${f} / ${last} (${(after.ms / 1000).toFixed(0)} s)`)
     if (got.some((c) => c < BAR_MOST)) fail(`Extended at 100% blurred ${got} of ${fx.labels.length} small faces, under ${BAR_MOST}`)
     if (after.frames[f].length > fx.labels.length + STRAYS) fail(`${after.frames[f].length} boxes for ${fx.labels.length} faces`)
     // The tiles only add: every box the run without them made is still there (the base pass sees the frame resampled from its own size, so a box may differ by a hair).
-    before.frames.forEach((bf, i) => bf.forEach((bx) => { if (!after.frames[i].some((ax) => iou(ax, bx) >= 0.9)) fail(`frame ${i}: a box of the run without tiles is gone or moved: ${bx}`) }))
+    before.frames.forEach((bf, i) => bf.forEach((bx) => { if (!after.frames[i].some((ax) => same(ax, bx))) fail(`frame ${i}: a box of the run without tiles is gone or moved: ${bx}`) }))
 
     // ---- Extended at 0%: the tiles' faces are added at the default thresholds
     const base0 = await run(fx.mp4, 'extended', 0, 'tiles:0')
@@ -116,8 +117,18 @@ const iou = (p, q) => {
     const c0 = [covered(base0, f), covered(at0, f), covered(at0, last)]
     console.log(`Extended 0%: ${c0[0]} without tiles, ${c0[1]} / ${c0[2]} with them`)
     if (c0[1] < BAR_DEFAULT || c0[2] < BAR_DEFAULT) fail(`Extended at 0% blurred ${c0.slice(1)} of ${fx.labels.length}, under ${BAR_DEFAULT}`)
-    base0.frames.forEach((bf, i) => bf.forEach((bx) => { if (!at0.frames[i].some((ax) => iou(ax, bx) >= 0.9)) fail(`0%, frame ${i}: a box of the run without tiles is gone or moved: ${bx}`) }))
-    if (at0.tiles < 8 || base0.tiles !== 0) fail('0%: the tiles ran ' + at0.tiles + ' / ' + base0.tiles)
+    base0.frames.forEach((bf, i) => bf.forEach((bx) => { if (!at0.frames[i].some((ax) => same(ax, bx))) fail(`0%, frame ${i}: a box of the run without tiles is gone or moved: ${bx}`) }))
+    if (at0.tiles < at0.frames.length * 6 || base0.tiles !== 0) fail('0%: the tiles ran ' + at0.tiles + ' / ' + base0.tiles)
+    // Real faces: Extended's default boxes on classroom.mp4 are the same with and without the tiles, at 0% and 100% (the tiles only add).
+    for (const sens of [0, 1]) {
+      const off = await run(cls, 'extended', sens, 'tiles:0'), on = await run(cls, 'extended', sens)
+      if (on.tiles === 0 || off.tiles !== 0) fail(`classroom ${sens}: the tiles ran ${on.tiles} / ${off.tiles}`)
+      if (on.iw !== off.iw || on.ih !== off.ih) fail(`classroom ${sens}: the default frames differ: ${on.iw}x${on.ih} vs ${off.iw}x${off.ih}`)
+      let n = 0
+      off.frames.forEach((bf, i) => bf.forEach((bx) => { n++; if (!on.frames[i].some((ax) => same(ax, bx))) fail(`classroom ${sens}%, frame ${i}: a default box is gone or moved with the tiles: ${bx}`) }))
+      if (n === 0) fail('classroom: no faces to compare')
+      console.log(`classroom, Extended ${sens * 100}%: the ${n} default boxes are the same with the tiles (${on.frames.reduce((a, f) => a + f.length, 0)} boxes in all)`)
+    }
     console.log(`smallfaces: ok (Extended 100%: ${was} -> ${got[0]} of ${fx.labels.length}; analysis ${(before.ms / 1000).toFixed(0)} s -> ${(after.ms / 1000).toFixed(0)} s for ${before.frames.length} frames)`)
     fs.writeFileSync(`${out}/smallfaces.json`, JSON.stringify({ labels: fx.labels.length, before: was, after: got, at0: c0, msBefore: before.ms, msAfter: after.ms, tiles: after.tiles, stats: after.stats }, null, 1))
   } finally {

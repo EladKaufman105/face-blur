@@ -570,7 +570,7 @@ const EN: Record<string, string> = {
   'גודל האזור סביב הפנים': 'Area around the face',
   'צמוד': 'Tight',
   'רחב': 'Wide',
-  'בודק כל פריים ומטשטש גם פנים שהמערכת פחות בטוחה בהן. מפספס פחות, אבל עלול לטשטש גם דברים מיותרים, ואיטי יותר.': 'Checks every frame and also blurs faces the system is less sure of. Misses less, but may blur unneeded things, and is slower.',
+  'בודק כל פריים ומטשטש גם פנים שהמערכת פחות בטוחה בהן. מפספס פחות, אבל עלול לטשטש גם דברים מיותרים, ואיטי יותר: בסרטון גדול הוא בודק כל פריים גם בחלקים כדי למצוא פנים קטנות ורחוקות, וזה לוקח כמה פעמים יותר זמן.': 'Checks every frame and also blurs faces the system is less sure of. Misses less, but may blur unneeded things, and is slower: on a big video it also checks every frame in pieces to find small, distant faces, which takes several times longer.',
   'טשטש ושמור': 'Blur and save',
   // Sharing to the installed app
   'אפשר גם לשתף סרטון מהגלריה ישירות לאפליקציה': 'You can also share a video from the gallery straight to the app',

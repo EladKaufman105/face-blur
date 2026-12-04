@@ -74,28 +74,47 @@ if (!T.isFlat(0, 0) || !T.isFlat(16, 20) || !T.isFlat(120, 127) || T.isFlat(0, 4
 
 // ---- the privacy floor: the tiles only add
 {
-  const kept = [det(0.3, 0.3, 0.1, 0.1, 0.9, 0.9), det(0.6, 0.6, 0.08, 0.08, 0.45, 0.1)]
+  const kept = [det(0.3, 0.3, 0.1, 0.1, 0.9, 0.9), det(0.6, 0.6, 0.08, 0.08, 0.45, 0.1), det(0.4, 0.9, 0.03, 0.03, 0.42)]
   const before = JSON.stringify(kept)
   const seen = [det(0.1, 0.1, 0.03, 0.03, 0.5)]
   const found = [
-    det(0.3, 0.3, 0.1, 0.1, 0.99),     // the same face as a default one, with a better score: not extra, and the default box stays as it is
-    det(0.31, 0.3, 0.09, 0.1, 0.8),    // overlaps it: not extra
-    det(0.1, 0.1, 0.03, 0.03, 0.95),   // the pool already has it: not extra
+    det(0.31, 0.3, 0.09, 0.1, 0.8),    // overlaps a default face that is surer of it (0.9): not extra
+    det(0.6, 0.6, 0.08, 0.08, 0.44),   // the same face as the 0.45 default one, a hair weaker: not extra
     det(0.8, 0.2, 0.02, 0.03, 0.6),    // a new small face
     det(0.805, 0.2, 0.02, 0.03, 0.5),  // the same new face again (two tiles): once
     det(0.2, 0.8, 0.02, 0.03, 0.35),   // under the cut
+    det(0.1, 0.1, 0.03, 0.03, 0.3),    // the pool has it, surer, and it is under the cut anyway
+    det(0.4, 0.9, 0.03, 0.03, 0.9),    // the same face as a weak default one (0.42): the tile's stronger detection is extra, beside it
+    det(0.1, 0.1, 0.03, 0.03, 0.95),   // the pool's weaker detection (0.5) of this face does not hide the tile's 0.95: extra
   ]
   const x = T.tileExtras(kept, seen, found, 0.4, S.SAME_FACE_IOU)
   if (JSON.stringify(kept) !== before) fail('the default detections were changed')
-  if (x.length !== 1 || x[0].cx !== 0.8 || x[0].score !== 0.6) fail('the extras: ' + JSON.stringify(x))
+  const key = (e) => e.cx + ',' + e.cy + ',' + e.score
+  const got = x.map(key).sort().join(' ')
+  const want = [det(0.4, 0.9, 0.03, 0.03, 0.9), det(0.1, 0.1, 0.03, 0.03, 0.95), det(0.8, 0.2, 0.02, 0.03, 0.6)].map(key).sort().join(' ')
+  if (got !== want) fail('the extras: ' + JSON.stringify(x))
+  // The bug: a default 0.42 box and the same face from a tile at 0.9: the tile's is an extra (the track needs its score), the default box stays as it is.
+  const weak = [det(0.5, 0.5, 0.03, 0.03, 0.42)]
+  const w = T.tileExtras(weak, [], [det(0.5, 0.5, 0.03, 0.03, 0.9)], 0.4, S.SAME_FACE_IOU)
+  if (w.length !== 1 || w[0].score !== 0.9 || weak.length !== 1 || weak[0].score !== 0.42) fail('a weak default box hides the tile strong one')
   // A lower cut (a higher sensitivity) keeps every extra a higher one has, and may add.
   const lo = T.tileExtras(kept, seen, found, 0.3, S.SAME_FACE_IOU)
   if (lo.length < x.length || !x.every((e) => lo.some((l) => l.cx === e.cx && l.cy === e.cy && l.w === e.w))) fail('a lower cut lost an extra')
-  // No extra overlaps a default face or another extra.
-  for (const e of lo) {
-    if (kept.some((k) => F.iou(k, e) > S.SAME_FACE_IOU)) fail('an extra overlaps a default face')
-    if (lo.some((o) => o !== e && F.iou(o, e) > S.SAME_FACE_IOU)) fail('two extras are one face')
+  // No two extras are one face.
+  for (const e of lo) if (lo.some((o) => o !== e && F.iou(o, e) > S.SAME_FACE_IOU)) fail('two extras are one face')
+}
+
+// ---- the tiles' time is extra work: it never changes the pace (the Pacer's windows are the same with it as without)
+{
+  const P = await import('./src/lib/pace.ts')
+  const plain = new P.Pacer(3), tiled = new P.Pacer(3)
+  let a = null, b = null
+  for (let i = 0; i < 12; i++) {
+    const ms = 900 + (i % 3) * 20, tile = 4000 + i * 50
+    a = plain.add({ ms, rfMs: 800, fineMs: 700 }) ?? a
+    b = tiled.add({ ms: ms + tile, rfMs: 800, fineMs: 700, extraMs: tile }) ?? b
   }
+  if (!a || JSON.stringify(a) !== JSON.stringify(b)) fail('the tile time changed the pace: ' + JSON.stringify([a, b]))
 }
 console.log(JSON.stringify({ ok: true }))
 `

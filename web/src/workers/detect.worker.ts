@@ -6,7 +6,7 @@ import type { Det } from '../lib/types'
 export type DetectRequest =
   | { type: 'init'; model: Uint8Array; yunet: Uint8Array | null }
   /** [side] and [reduced]: how detection runs now (see the analysis worker's pacing); [sensitivity]: lib/sensitivity.ts. */
-  | { type: 'frame'; id: number; frame: ImageBitmap; side: number; reduced: boolean; sensitivity?: number; /** Extended: the frame is also run in tiles (lib/tiles.ts). */ tiles?: boolean }
+  | { type: 'frame'; id: number; frame: ImageBitmap; side: number; reduced: boolean; sensitivity?: number; /** Extended: the frame is also run in tiles (lib/tiles.ts). */ tiles?: boolean; /** Extended: the frame at its own size, which only the tiles read. */ big?: ImageBitmap | null }
 export type DetectReply =
   | { type: 'ready'; precision: string; yunet: boolean }
   /** [ms]: the whole detection; [rfMs], [fineMs]: RetinaFace's passes, its fine pass (the pacing's inputs). */
@@ -16,6 +16,7 @@ export type DetectReply =
 const post = (m: DetectReply) => (self as unknown as Worker).postMessage(m)
 let detector: FaceDetector | null = null
 let canvas: OffscreenCanvas | null = null
+let bigCanvas: OffscreenCanvas | null = null
 
 self.onmessage = async (e: MessageEvent<DetectRequest>) => {
   const m = e.data
@@ -32,8 +33,15 @@ self.onmessage = async (e: MessageEvent<DetectRequest>) => {
       if (!canvas || canvas.width !== f.width || canvas.height !== f.height) canvas = new OffscreenCanvas(f.width, f.height)
       canvas.getContext('2d', { willReadFrequently: true })!.drawImage(f, 0, 0)
       f.close()
+      let native: OffscreenCanvas | undefined
+      if (m.big) {
+        if (!bigCanvas || bigCanvas.width !== m.big.width || bigCanvas.height !== m.big.height) bigCanvas = new OffscreenCanvas(m.big.width, m.big.height)
+        bigCanvas.getContext('2d', { willReadFrequently: true })!.drawImage(m.big, 0, 0)
+        m.big.close()
+        native = bigCanvas
+      }
       const t = performance.now()
-      const dets = await detector.detect(canvas)
+      const dets = await detector.detect(canvas, native)
       post({ type: 'dets', id: m.id, dets, ms: performance.now() - t, ...detector.last, stats: detector.stats, yunet: !detector.yunetMissing, extras: detector.lastExtras })
     }
   } catch (err) {

@@ -367,8 +367,12 @@ the far end of the street and near the top of the frame, sharp in the export in 
 and the sensitivity only lower thresholds, they never raise the resolution. Measured on a fixture of 12 such faces
 (`web/tests/smallfaces.json`), frames of 544 x 960, fine pass 960 px: 1 of the 12 blurred.
 
-Extended detection (any sensitivity) now also runs a frame bigger than the fine pass in tiles (`web/src/lib/tiles.ts`). The frames
-are decoded at their own size (1920 px at most; a 4K clip's tiles are at half its size), and the fine pass shrinks them as before.
+Extended detection (any sensitivity) now also runs a frame bigger than the fine pass in tiles (`web/src/lib/tiles.ts`). The
+default detection's frames are exactly as they always were (decoded at the fine pass's starting side, 960 px on the CPU; the fine pass,
+YuNet, the coarse pass, the GPU check, the crop re-check and the cut check read them); the tiles read a second decode of the same
+video at the frame's own size (1920 px at most; a 4K clip's tiles are at half its size), beside it, and nothing else reads that. A frame
+whose long side is at most 5% over the fine pass's side (1008 px at 960, 1344 at 1280) is run whole at its own size already: no tiles,
+and no second decode when the frame fits the starting side. This costs a second decoder (and its frames' memory) in Extended.
 The tiles are at most 640 px (YuNet's input, so both detectors see every face at the frame's own scale), 15% overlapping, so a
 face on a seam is whole in one of them (1080 x 1920: 2 x 4 tiles; 1920 x 1080: 4 x 2). A tile that is flat (letterbox bars,
 padding, a plain wall: the thumbnail's luma within 8 of 255) is skipped. RetinaFace and YuNet run on each tile and are fused as
@@ -377,7 +381,8 @@ next tile).
 
 The tiles only ever add. Their faces are extra detections, never merged into the default ones: the default detection's boxes
 are made exactly as before and kept whole, and a tile face that overlaps a default face (IoU over 0.3), or another extra, is not
-extra. Each extra is re-checked on a crop of the frame at its own size (the likeliest 36 first, in batches of 12), then goes
+extra unless the tile is surer of the face than that one (a weak 12 px detection from the shrunk frame doesn't hide the same face found at its
+own size: it is added beside it; the default box is not touched). Each extra is re-checked on a crop of the frame at its own size (the likeliest 36 first, in batches of 12), then goes
 through the same tracker thresholds as the sensitivity's extras (the cut of its sensitivity: 0.40 at 0%, down to 0.25 at 100%).
 At 0% the extras are the tiles' faces alone; they are added to the default tracks at the default thresholds (`combineTracks`). The
 tiles' time is extra work (`extraMs`): it is kept out of the pace, so a slow tile pass never lowers the fine pass's size or rate;
@@ -385,9 +390,8 @@ the analysis simply takes longer. It is counted in the stats (the "Tiles" cell o
 console line, `tiles:` in the copied report).
 
 Not in the default (Normal), Fast or Selfie modes, which run exactly as before (`web/tests/smallfaces.cjs` checks the default boxes against
-a recording made before the tiles). A pinned `?detect=side:` (a test) keeps the frames at that size and runs no tiles; `tiles:0`
-turns them off. In Extended the fine pass's own input is now the frame resampled from its own size, not decoded at 960 px: its boxes
-differ by under 1% (IoU 0.99 or more on the classroom clip), never lost.
+a recording made before the tiles). A pinned `?detect=side:` (a test) runs no tiles; `tiles:0` turns them off (it is not marked reduced: it is the old Extended, a test's baseline). Extended's default boxes are exactly develop's (`web/tests/smallfaces.cjs` compares them with and without the tiles, on the fixture and on
+classroom.mp4, at 0% and 100%).
 
 Tests: `web/tests/tiles.cjs` (pure: the plan, flat tiles, the mapping, "the tiles only add"), `web/tests/smallfaces.cjs` (the fixture:
 Extended at 100% blurs at least 10 of 12 where it blurred 1; at 0% at least 8; no box of the run without tiles lost or moved; the stats

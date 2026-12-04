@@ -58,11 +58,14 @@ export class DetectorPool {
   }
 
   /** Hands [frame] (copied here, so the canvas can be reused at once) to a free worker; call [free] first. */
-  async detect(canvas: OffscreenCanvas, id: number, done: (id: number, dets: Det[], t: { ms: number; rfMs: number; fineMs: number; extraMs?: number }, yunet: boolean, extras: Det[]) => void, side: number, reduced: boolean, sensitivity = 0, tiles = false) {
+  async detect(canvas: OffscreenCanvas, id: number, done: (id: number, dets: Det[], t: { ms: number; rfMs: number; fineMs: number; extraMs?: number }, yunet: boolean, extras: Det[]) => void, side: number, reduced: boolean, sensitivity = 0, tiles = false, native?: OffscreenCanvas) {
     const frame = await createImageBitmap(canvas)
+    // Extended: the frame at its own size, for the tiles, beside the one the default detection reads.
+    const big = native && native !== canvas ? await createImageBitmap(native) : null
     const w = this.idle.pop()
     if (!w) {
       frame.close()
+      big?.close()
       throw new Error(this.failed || FAILED)
     }
     this.running++
@@ -78,7 +81,7 @@ export class DetectorPool {
     }
     w.onerror = (e) => { e.preventDefault(); this.fail(e.message) }
     w.onmessageerror = () => this.fail(FAILED)
-    w.postMessage({ type: 'frame', id, frame, side, reduced, sensitivity, tiles }, [frame])
+    w.postMessage({ type: 'frame', id, frame, side, reduced, sensitivity, tiles, big }, big ? [frame, big] : [frame])
   }
 
   /** Resolves when every frame handed over has come back. */

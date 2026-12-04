@@ -190,10 +190,7 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   // on the GPU, 960 px on the CPU.
   // Fast detection: the frames' full size is the app's 1280 px (the YuNet stream runs on them as they are; the fused pass shrinks them to its own side).
   const startSide = tune?.side ?? (fast ? GPU_SIDE : detector?.side) ?? (cpuOnly || pool ? CPU_SIDE : GPU_SIDE)
-  // Extended detection also runs a frame bigger than the fine pass in tiles at its own size (lib/tiles.ts), so its frames are decoded at their own size (at most
-  // TILE_DECODE_SIDE); the fine pass shrinks them as before. A pinned side (a test) keeps the frames at that size, with no tiles.
-  const tiling = sensitive && !tune?.side && tune?.tiles !== false
-  const side = Math.min(Math.max(width, height), tiling ? Math.max(startSide, TILE_DECODE_SIDE) : startSide)
+  const side = Math.min(Math.max(width, height), startSide)
   const s = side / Math.max(width, height)
   const iw = Math.max(32, Math.round(width * s / 32) * 32)
   const ih = Math.max(32, Math.round(height * s / 32) * 32)
@@ -258,6 +255,13 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   const spent: number[] = []
 
   const sink = new CanvasSink(video, { width: iw, height: ih, fit: 'fill', poolSize: 3 })
+  // Extended detection also runs a frame bigger than the fine pass in tiles at its own size (lib/tiles.ts). The default detection's frames (above) stay exactly as they
+  // always were; the tiles read a second decode of the same video at the frame's own size (at most TILE_DECODE_SIDE), beside it, and nothing else does. A pinned side
+  // (a test) has no tiles, and tiles:0 turns them off (it is not marked reduced: it is a test's baseline, the old Extended).
+  const tiling = sensitive && !tune?.side && tune?.tiles !== false
+  const nside = Math.min(Math.max(width, height), TILE_DECODE_SIDE)
+  const nw = Math.max(32, Math.round(width * nside / Math.max(width, height) / 32) * 32), nh = Math.max(32, Math.round(height * nside / Math.max(width, height) / 32) * 32)
+  const nativeSink = tiling && Math.max(nw, nh) > Math.max(iw, ih) ? new CanvasSink(video, { width: nw, height: nh, fit: 'fill', poolSize: 3 }) : null
   const cuts = new CutDetector()
   const times: number[] = []
   const cutList: number[] = []
@@ -416,15 +420,24 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   // The stream's worker is closed whatever happens in the loop (a throw mid-way).
   try {
     const frames = sink.canvases()
+    const nativeFrames = nativeSink?.canvases() ?? null
     let next = frames.next()
+    let nextNative = nativeFrames?.next() ?? null
+    let lostNative = false
     while (true) {
       const tw = performance.now()
       const r = await next
+      const rn = nextNative ? await nextNative : null
       decodeWait += performance.now() - tw
       if (r.done) break
       next = frames.next()
+      nextNative = nativeFrames?.next() ?? null
       const wc = r.value
       const canvas = wc.canvas as OffscreenCanvas
+      // The frame at its own size: the same frame (same time) of the second decode; if it is missing, the frame has no tiles (said once).
+      const nativeOk = !!rn && !rn.done && Math.abs(rn.value.timestamp - wc.timestamp) < 1e-3
+      if (nativeSink && !nativeOk && !lostNative) { lostNative = true; log('no frame at its own size for the tiles at ' + wc.timestamp) }
+      const native = nativeOk ? (rn!.value as { canvas: unknown }).canvas as OffscreenCanvas : undefined
       const i = times.length
       times.push(wc.timestamp)
       const tc = performance.now()
@@ -450,11 +463,11 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
           const tp = performance.now()
           await pool.free()
           poolWait += performance.now() - tp
-          await pool.detect(canvas, i, (id, got, tm, ok, extra) => recordDets(id, got, tm, ok, extra), fineSide, lowThr, sensitivity, tiling)
+          await pool.detect(canvas, i, (id, got, tm, ok, extra) => recordDets(id, got, tm, ok, extra), fineSide, lowThr, sensitivity, tiling, native)
         } else {
           const td = performance.now()
           const checkBefore = detector!.stats.check
-          const got = await detector!.detect(canvas)
+          const got = await detector!.detect(canvas, native)
           recordDets(i, got, { ms: performance.now() - td, ...detector!.last, checkMs: detector!.stats.check - checkBefore }, true, detector!.lastExtras)
           // The GPU was left (slower than the CPU, or failed) on a device with cores to spare: the workers take over from the next frame.
           await speedGate()

@@ -87,7 +87,6 @@ export class FaceDetector {
   /** Extended detection: a frame bigger than the fine pass is also run in tiles at its own size (lib/tiles.ts); their faces are only ever extra detections. Off by default. */
   tiling = false
   private tileCanvas: OffscreenCanvas | null = null
-  private thumb = new OffscreenCanvas(16, 16)
   /** Why detection left the GPU, if it did. */
   fellBack: string | null = null
   /** Detection left a GPU that works because the CPU is faster (not a failure, a mismatch or a software adapter): the pace still judges it against the GPU's size, so the drop is flagged. */
@@ -306,7 +305,8 @@ export class FaceDetector {
    * meanwhile). Uncertain faces are then re-checked on a centered crop: clutter (knees, gloves,
    * walls) rarely survives that, real faces often do (the tracker uses it).
    */
-  async detect(frame: OffscreenCanvas): Promise<Det[]> {
+  /** [native]: Extended detection's frame at its own size (lib/tiles.ts), which only the tiles and their re-check read; [frame] is the frame as develop's detection always had it. */
+  async detect(frame: OffscreenCanvas, native: OffscreenCanvas = frame): Promise<Det[]> {
     const src = Math.max(frame.width, frame.height) > this.side * 1.05 ? this.resize(frame, this.side) : frame
     const st = this.stats
     st.detections++
@@ -351,7 +351,7 @@ export class FaceDetector {
     let tilePool: Det[] = []
     if (this.tiling) {
       t = performance.now()
-      tilePool = await this.tilePass(frame, more ? Math.min(this.thr, POOL_RF) : this.thr, ynThr, more ? POOL_YUNET_ONLY : FUSE_YUNET_ONLY)
+      tilePool = await this.tilePass(native, more ? Math.min(this.thr, POOL_RF) : this.thr, ynThr, more ? POOL_YUNET_ONLY : FUSE_YUNET_ONLY)
       st.tileMs += performance.now() - t
       this.extraMs += performance.now() - t
     }
@@ -390,16 +390,19 @@ export class FaceDetector {
       this.extraMs += performance.now() - te
     }
     // The tiles' faces that neither the default detection nor the pool has (they only add), re-checked on a crop of the frame at its own size.
+    let tileVerifyMs = 0
     if (tilePool.length > 0) {
       const tt = performance.now()
       const found = tileExtras(kept, this.lastExtras, tilePool, thresholds(this.sens).cut, SAME_FACE_IOU)
       const likely = [...found].sort((a, b) => b.score - a.score).slice(0, MAX_TILE_CHECKS)
-      for (let i = 0; i < likely.length; i += 12) await this.verify(frame, likely.slice(i, i + 12))
+      for (let i = 0; i < likely.length; i += 12) await this.verify(native, likely.slice(i, i + 12))
       this.lastExtras = [...this.lastExtras, ...found]
-      st.tileMs += performance.now() - tt
-      this.extraMs += performance.now() - tt
+      tileVerifyMs = performance.now() - tt
+      st.tileMs += tileVerifyMs
+      this.extraMs += tileVerifyMs
     }
-    st.verify += performance.now() - t
+    // The tiles' own re-check is counted as tile time, not twice.
+    st.verify += performance.now() - t - tileVerifyMs
     this.last.extraMs = this.extraMs
     this.last.cold = this.cold
     return kept
@@ -413,12 +416,15 @@ export class FaceDetector {
     const fw = frame.width, fh = frame.height
     const plan = tilePlan(fw, fh, this.side)
     const out: Det[] = []
-    const tctx = this.thumb.getContext('2d', { willReadFrequently: true })!
     for (const t of plan) {
       const real = { w: Math.min(t.w, fw - t.x), h: Math.min(t.h, fh - t.y) }
-      // A flat tile (letterbox bars, padding) has no face in it.
-      tctx.drawImage(frame, t.x, t.y, real.w, real.h, 0, 0, 16, 16)
-      const px = tctx.getImageData(0, 0, 16, 16).data
+      if (!this.tileCanvas || this.tileCanvas.width !== t.w || this.tileCanvas.height !== t.h) this.tileCanvas = new OffscreenCanvas(t.w, t.h)
+      const ctx = this.tileCanvas.getContext('2d', { willReadFrequently: true })!
+      ctx.fillStyle = '#000'
+      ctx.fillRect(0, 0, t.w, t.h)
+      ctx.drawImage(frame, t.x, t.y, real.w, real.h, 0, 0, real.w, real.h)
+      // A flat tile (letterbox bars, padding) has no face in it: its brightest and darkest luma over all its pixels are close.
+      const px = ctx.getImageData(0, 0, real.w, real.h).data
       let lo = 255, hi = 0
       for (let i = 0; i < px.length; i += 4) {
         const l = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]
@@ -426,11 +432,6 @@ export class FaceDetector {
         if (l > hi) hi = l
       }
       if (isFlat(lo, hi)) continue
-      if (!this.tileCanvas || this.tileCanvas.width !== t.w || this.tileCanvas.height !== t.h) this.tileCanvas = new OffscreenCanvas(t.w, t.h)
-      const ctx = this.tileCanvas.getContext('2d', { willReadFrequently: true })!
-      ctx.fillStyle = '#000'
-      ctx.fillRect(0, 0, t.w, t.h)
-      ctx.drawImage(frame, t.x, t.y, real.w, real.h, 0, 0, real.w, real.h)
       this.stats.tiles++
       const ynW = this.ynWorker
       const ynJob = ynW ? createImageBitmap(this.tileCanvas).then((b) => ynW.run(b, ynThreshold), () => null) : null
