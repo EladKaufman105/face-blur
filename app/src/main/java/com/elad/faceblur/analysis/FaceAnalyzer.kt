@@ -321,15 +321,20 @@ class FaceAnalyzer private constructor(
     val tiling: Boolean get() = tilesOn
 
     /**
-     * Whether the next frame also needs its twin at its own size ([nw] x [nh], see [Tiles.nativeSize]) for the tiles: Extended detection only, on a frame
+     * Whether the next frame also needs its twin at its own size ([nw] x [nh], see [Tiles.nativeSize]; the detection frame is [dw] x [dh]) for the tiles: Extended detection only, on a frame
      * that is detected, while the tiles are on, and when the fine pass would shrink that frame (else the tiles have nothing to add).
      */
     @Synchronized
-    fun wantsNative(nw: Int, nh: Int): Boolean =
-        tilesOn && detects(times.size) && Tiles.plan(nw, nh, fineSideNow()).isNotEmpty()
+    fun wantsNative(nw: Int, nh: Int, dw: Int, dh: Int): Boolean =
+        tilesOn && detects(times.size) && Tiles.plan(nw, nh, fineSideNow(dw, dh)).isNotEmpty()
 
-    /** The fine pass's long side now: the frame's own on the GPU, else the CPU's. */
-    private fun fineSideNow(): Int = gpu?.takeIf { it.active }?.let { maxSide } ?: cpuSide
+    /** The fine pass's long side for the detection frame [dw] x [dh]: as [RetinaFaceDetector.fineSide] (the GPU only on the shapes its models take), else the CPU's. */
+    private fun fineSideNow(dw: Int, dh: Int): Int {
+        val g = gpu
+        val iw = max(32, (dw / 32f).roundToInt() * 32)
+        val ih = max(32, (dh / 32f).roundToInt() * 32)
+        return if (g != null && g.active && g.supports(iw, ih)) max(dw, dh) else minOf(max(dw, dh), cpuSide)
+    }
 
     /** Ends the tiles for the rest of the pass (said once); the default detection goes on as it was. */
     fun stopTiles(why: String) {
@@ -427,7 +432,13 @@ class FaceAnalyzer private constructor(
             else if (want < extraSlots) slots.acquireUninterruptibly(extraSlots - want)
             extraSlots = want
             val waitFrom = SystemClock.elapsedRealtime()
-            slots.acquire()
+            try {
+                slots.acquire()
+            } catch (t: Throwable) {
+                own?.release()
+                frame.release()
+                throw t
+            }
             waited = SystemClock.elapsedRealtime() - waitFrom
             blockedMs += waited
             waitMsTotal += waited
@@ -562,8 +573,9 @@ class FaceAnalyzer private constructor(
         val gpuActive = g != null && g.active
         // Without a sensitivity's extra work: it never moves the pacing (see [DetectTuning.blockedWithoutExtras]).
         val waited = DetectTuning.blockedWithoutExtras(blockedMs, extraUsWindow.getAndSet(0) / 1000)
-        val (next, step) = DetectTuning.adapt(
+        val (next, step, tiles) = DetectTuning.adaptWithTiles(
             Pacing(detectEvery, cpuSide, lite),
+            tilesOn = tilesOn,
             blocked = waited > span / 3,
             relaxed = waited < span / 10,
             gpuActive = gpuActive,
@@ -589,8 +601,8 @@ class FaceAnalyzer private constructor(
             // Detection keeps up easily now (the GPU's check is over, say): back toward the usual pace.
             PaceStep.RELAX, PaceStep.NONE -> Unit
         }
-        // The pace is exactly as without the tiles (their time is kept out of it, see [FaceDetector.lastExtraUs]); once it lowers anything the tiles end for the pass.
-        if (step != PaceStep.NONE && step != PaceStep.RELAX) stopTiles("detection lowered ($step)")
+        // A window that would have lowered anything ended the tiles instead (see [DetectTuning.adaptWithTiles]): the next one measures the default alone.
+        if (!tiles) stopTiles("the device can't keep up")
         detectEvery = next.every
         cpuSide = next.cpuSide
         lite = next.lite

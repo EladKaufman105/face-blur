@@ -175,6 +175,8 @@ class SmallFacesTest {
 
                     // The default detection is the same with the tiles; and they only added extras: every one it had before is still there, first.
                     same(base, tiled, "default boxes at sensitivity $s")
+                    // And the detector is not left changed by the tiled run: the same call again gives the same boxes.
+                    same(base, det.detect(frame, sensitivity = s), "default boxes after a tiled run at sensitivity $s")
                     assertTrue("tiles removed an extra", tiledExtras.size >= baseExtras.size)
                     same(baseExtras, tiledExtras.take(baseExtras.size), "the extras before the tiles at sensitivity $s")
 

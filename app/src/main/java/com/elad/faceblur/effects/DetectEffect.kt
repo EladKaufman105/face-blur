@@ -138,11 +138,14 @@ private class DetectProgram(
         // Extended's tiles: the same input at its own size, after the frame above is read. Any failure ends the tiles, never the frame.
         var nat: ByteBuffer? = null
         if (nativeBroken) analyzer.stopTiles("the frame at its own size failed before")
-        if (full && nativeW > 0 && !nativeBroken && analyzer.wantsNative(nativeW, nativeH)) {
+        if (full && nativeW > 0 && !nativeBroken && analyzer.wantsNative(nativeW, nativeH, detW, detH)) {
             try {
                 nat = drawNative(inputTexId)
             } catch (t: Throwable) {
                 nativeBroken = true
+                // Clear the GL error flags the failure left (glGetError returns one at a time), so the next calls don't read them as theirs.
+                var n = 0
+                while (GLES20.glGetError() != GLES20.GL_NO_ERROR && n++ < 16) { /* drained */ }
                 analyzer.stopTiles("the frame at its own size failed: $t")
             }
         }

@@ -263,6 +263,30 @@ object DetectTuning {
     }
 
     /**
+     * [adapt] with Extended's tiles ([tilesOn]). The tiles' time is in the detection's own time (the wait of the frames), so the pace sees a
+     * device the tiles slow down. A window [adapt] would lower something in ends the tiles instead and changes nothing else (the same pacing,
+     * [PaceStep.NONE]); the next window then measures the default detection alone, exactly as without tiles, and lowers it if it must.
+     * Returns the next pacing, the step, and whether the tiles are still on.
+     */
+    fun adaptWithTiles(
+        p: Pacing,
+        tilesOn: Boolean,
+        blocked: Boolean,
+        relaxed: Boolean,
+        gpuActive: Boolean,
+        gpuSlow: Boolean,
+        mode: DetectMode,
+        baseEvery: Int,
+        maxEvery: Int,
+        lowSide: Int,
+        fineSide: Int,
+    ): Triple<Pacing, PaceStep, Boolean> {
+        val (next, step) = adapt(p, blocked, relaxed, gpuActive, gpuSlow, mode, baseEvery, maxEvery, lowSide, fineSide)
+        if (tilesOn && step != PaceStep.NONE && step != PaceStep.RELAX) return Triple(p, PaceStep.NONE, false)
+        return Triple(next, step, tilesOn)
+    }
+
+    /**
      * The frames' wait for a free detector in a window ([blockedMs]), less the time the detectors
      * spent on a sensitivity's extra work in it ([extraMs]: the pool's decoding and fusion, YuNet's
      * whole run, the extra detections' crops), at 0 at least. Adding work to the detectors delays

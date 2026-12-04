@@ -239,4 +239,54 @@ class TilesTest {
         assertFalse(run.summary().contains("stopped"))
         assertTrue(run.copy(tilesOn = false).summary().contains("stopped"))
     }
+
+    // ------------------------------------------------------------------ the pace and the tiles
+
+    private fun step(p: Pacing, tilesOn: Boolean, blocked: Boolean, gpu: Boolean = false) = DetectTuning.adaptWithTiles(
+        p, tilesOn, blocked = blocked, relaxed = !blocked, gpuActive = gpu, gpuSlow = false, mode = DetectMode.EXTENDED,
+        baseEvery = 1, maxEvery = 1, lowSide = 640, fineSide = 960,
+    )
+
+    @Test
+    fun aWindowThatWouldLowerTheDetectionEndsTheTilesInstead() {
+        val start = Pacing(1, 960, false)
+        // What develop does with this window (3 workers, the tiles make every detection several times longer: the frames wait): the CPU's side 640, lite.
+        val (dev, devStep) = DetectTuning.adapt(start, blocked = true, relaxed = false, gpuActive = false, gpuSlow = false, mode = DetectMode.EXTENDED, baseEvery = 1, maxEvery = 1, lowSide = 640, fineSide = 960)
+        assertEquals(PaceStep.SIDE, devStep)
+        // With the tiles on, the same window changes nothing but the tiles.
+        val (p1, s1, on1) = step(start, tilesOn = true, blocked = true)
+        assertEquals(start, p1)
+        assertEquals(PaceStep.NONE, s1)
+        assertFalse(on1)
+        // The next window (the default detection alone, as on develop) lowers it as develop does.
+        val (p2, s2, on2) = step(p1, tilesOn = on1, blocked = true)
+        assertEquals(dev, p2)
+        assertEquals(devStep, s2)
+        assertFalse(on2)
+    }
+
+    @Test
+    fun tilesNeverMoveAWindowThatKeepsUp() {
+        val start = Pacing(1, 960, false)
+        for (blocked in listOf(false)) {
+            val (p, s, on) = step(start, tilesOn = true, blocked = blocked)
+            val (dp, ds) = DetectTuning.adapt(start, blocked, !blocked, false, false, DetectMode.EXTENDED, 1, 1, 640, 960)
+            assertEquals(dp, p)
+            assertEquals(ds, s)
+            assertTrue(on)
+        }
+        // A tile time many times the default's, summed over the workers, is not taken out of the wait any more: extras are the sensitivity's only.
+        assertEquals(1500L, DetectTuning.blockedWithoutExtras(1500L, 0L))
+    }
+
+    @Test
+    fun aSlowGpuAlsoEndsTheTilesFirst() {
+        val start = Pacing(1, 960, false)
+        val (p, s, on) = DetectTuning.adaptWithTiles(start, true, blocked = true, relaxed = false, gpuActive = true, gpuSlow = true, mode = DetectMode.EXTENDED, baseEvery = 1, maxEvery = 1, lowSide = 640, fineSide = 960)
+        assertEquals(start, p)
+        assertEquals(PaceStep.NONE, s)
+        assertFalse(on)
+        val (_, s2, _) = DetectTuning.adaptWithTiles(p, false, blocked = true, relaxed = false, gpuActive = true, gpuSlow = true, mode = DetectMode.EXTENDED, baseEvery = 1, maxEvery = 1, lowSide = 640, fineSide = 960)
+        assertEquals(PaceStep.GPU_OFF, s2)
+    }
 }

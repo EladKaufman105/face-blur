@@ -71,7 +71,7 @@ class FaceDetector(retinaPath: String, private val yunetPath: String, gpu: GpuFa
      */
     var lastExtraUs = 0L
         private set
-    /** The last [detect] call's time on the tiles (the passes, their merge and crop re-check), in microseconds; 0 when they didn't run. Part of [lastExtraUs]. */
+    /** The last [detect] call's time on the tiles (the passes, their merge and crop re-check), in microseconds; 0 when they didn't run. Not part of [lastExtraUs]: the pace sees it as it is (see [DetectTuning.adaptWithTiles]). */
     var lastTileUs = 0L
         private set
     /** The tiles the last [detect] call ran the detectors on (flat ones are skipped). */
@@ -149,7 +149,7 @@ class FaceDetector(retinaPath: String, private val yunetPath: String, gpu: GpuFa
             }
         }
         lastExtraUs = if (rfPool == null) 0L else retina.lastPoolUs + lastYunetUs + (System.nanoTime() - e0) / 1000
-        // Extended's tiles: the frame's own size in pieces, after the default detection is done (it is never touched). Their time is extra work, kept out of the pace.
+        // Extended's tiles: the frame's own size in pieces, after the default detection is done (it is never touched). Their time is in the detection's own time: the pace sees it, and the first window that would lower anything ends the tiles instead.
         lastTileUs = 0L
         lastTiles = 0
         if (native != null && !lite && !tileFailed) {
@@ -162,7 +162,6 @@ class FaceDetector(retinaPath: String, private val yunetPath: String, gpu: GpuFa
                 tileFailed = true
             }
             lastTileUs = (System.nanoTime() - tt) / 1000
-            lastExtraUs += lastTileUs
         }
         lastCropUs = cropUs
         lastCrops = crops
@@ -341,6 +340,7 @@ class FaceDetector(retinaPath: String, private val yunetPath: String, gpu: GpuFa
         tileCanvas?.release()
         tileCanvas = null
         tileGray.release()
+        // FaceDetectorYN has no public release (OpenCV's Java class frees its native net in finalize): dropping the references is all there is, as for the other nets.
         tileNets.clear()
         yunet = null
         yunetPool = null
