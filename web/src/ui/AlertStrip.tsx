@@ -26,8 +26,8 @@ export function AlertStrip({ items, innerRef, kb = false }: { items: AlertItem[]
   useEffect(() => { if (open !== null && !items.some((a) => a.id === open)) setOpen(null) }, [ids])
   // An alert that came in is brought into view: at the start when it is the first, else scrolled so that its top meets the strip's top where it is not
   // whole in view (a privacy alert behind the ones already there is never left below the fold). What came in is told by id and message (a failure that
-  // replaces its progress under the same id came in). One that is not a gate
-  // does not move it where a gate that is whole would not stay whole. Nothing moves when alerts only went away.
+  // replaces its progress under the same id came in). One that is not a gate does not move the strip where a gate that is in view at all would end up
+  // less in view (whole or not: a move never takes any part of a gate out of view). Nothing moves when alerts only went away.
   // Again a frame later: the strip's room (--alert-max) and the sheet settle after this render.
   const prev = useRef<string[]>([])
   // The arrival still to be brought into view (kept when the alerts change again before it was).

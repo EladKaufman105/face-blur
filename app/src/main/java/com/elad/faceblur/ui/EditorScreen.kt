@@ -125,6 +125,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -536,6 +537,8 @@ fun EditorScreen(
         } else if (ctrl.panel == null && !showsProps) openGroup(lastGroup)
     }
     val lastBody = remember { arrayOfNulls<Any>(1) }
+    // Bumped when the sheet comes to rest at peek and the last panel is dropped: the body reads it, so it composes again without the panel.
+    var lastBodyTick by remember { mutableIntStateOf(0) }
     val groupsOn = ToolGroup.entries.filter { groupOn(it, ctrl, export, watermarkOn) }.toSet()
     val lane = when (ctrl.panel) {
         EditorPanel.SUBTITLES, EditorPanel.LIST, EditorPanel.STYLE -> TlLane.SUBS
@@ -571,6 +574,7 @@ fun EditorScreen(
                 ) { ContextBar(ctrl, busy, onProperties = { propsOpen = true }, modifier = Modifier.padding(horizontal = Space.S, vertical = Space.XS)) }
             },
             tlFull = tlFull,
+            onRestAtPeek = { lastBody[0] = null; lastBodyTick++ },
             alert = { EditorAlertStrip(ctrl, sheet = true) },
             groups = {
                 val open = if (sheet.snap == SheetSnap.PEEK) null else ctrl.panel?.let { groupOf(it) }
@@ -588,6 +592,7 @@ fun EditorScreen(
                     LocalSheetPanel provides true,
                     LocalPanelHide provides { propsOpen = false; sheet.set(SheetSnap.PEEK) },
                 ) {
+                    @Suppress("UNUSED_VARIABLE") val tick = lastBodyTick
                     val now: Any? = if (showsProps) PROPS else ctrl.panel
                     // Closing: the panel is gone at once but the sheet glides down for a moment: it keeps showing the last one, not an empty sheet.
                     // The last panel is kept only while the sheet closes; at any other time (a drag up from peek, a closed sheet) there is none to show.

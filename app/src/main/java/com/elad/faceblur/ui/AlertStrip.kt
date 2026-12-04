@@ -111,7 +111,7 @@ internal fun AlertStrip(alerts: List<StripAlert>, modifier: Modifier = Modifier)
     // An alert that comes in is brought into view, whole: at the start when it is the first, else scrolled so that its top meets the strip's top where
     // it is not whole in view. A privacy alert behind the ones already there is never left below the fold. Of what came in and what is still pending
     // a gate ranks first, then the place in the strip: a gate is never replaced by a lesser change. What is not a gate does not move the strip where a
-    // gate that is whole would not stay whole. Nothing moves when alerts only go away. A finger on the strip is waited for (a scroll in progress
+    // gate that is in view at all would end up less in view (a move never takes any part of a gate out of view). Nothing moves when alerts only go away. A finger on the strip is waited for (a scroll in progress
     // would cancel this one).
     LaunchedEffect(ids) {
         val old = before[0]
@@ -119,7 +119,7 @@ internal fun AlertStrip(alerts: List<StripAlert>, modifier: Modifier = Modifier)
         cards.keys.retainAll(ids.toSet())
         val news = alerts.indices.filter { ids[it] !in old }
         val pend = pending[0]?.let { ids.indexOf(it) }?.takeIf { it >= 0 }
-        val pick = (news + listOfNotNull(pend)).distinct().minWithOrNull(compareBy<Int>({ !alerts[it].gate }, { it }))
+        val pick = (news + listOfNotNull(pend)).distinct().minWithOrNull(compareBy<Int>({ !alerts[it].gate }, { it !in news }, { it }))
         if (pick == null) { pending[0] = null; return@LaunchedEffect }
         pending[0] = ids[pick]
         if (strip == null) { pending[0] = null; return@LaunchedEffect }
@@ -207,7 +207,7 @@ private fun AlertCard(a: StripAlert, short: Boolean, stripCap: Float?) {
                 Column(
                     Modifier
                         .layout { m, c ->
-                            var cap = if (c.hasBoundedHeight) (c.maxHeight * 0.1f).toInt().coerceAtLeast(minOf(c.maxHeight, 64.dp.roundToPx())) else if (stripCap != null) (stripCap * 0.4f).dp.roundToPx().coerceAtLeast(72.dp.roundToPx()) else 4000.dp.roundToPx()
+                            var cap = if (c.hasBoundedHeight) (c.maxHeight * 0.1f).toInt().coerceAtLeast(minOf(c.maxHeight, 64.dp.roundToPx())) else if (stripCap != null) (stripCap * 0.4f).dp.roundToPx() else 4000.dp.roundToPx()
                             if (short) cap = minOf(cap, 40.dp.roundToPx())
                             val p = m.measure(c.copy(maxHeight = cap))
                             layout(p.width, p.height) { p.place(0, 0) }
@@ -258,6 +258,10 @@ internal fun EditorAlertStrip(ctrl: EditorController, modifier: Modifier = Modif
 @Composable
 private fun sheetGateAlerts(ctrl: EditorController): List<StripAlert> {
     val items = mutableListOf<StripAlert>()
+    // The people background has no masks (yet): said for as long as the block holds, as the web's `people-block` (not for a few seconds after a try to export).
+    val peopleText = t("הרקע של האנשים עדיין לא מוכן: קודם מזהים את האנשים בלשונית הרקע, או מכבים את הרקע.")
+    val peopleBlocked = com.elad.faceblur.edit.MaskPolicy.exportBlocked(ctrl.background, ctrl.peopleMasksOk)
+    if (peopleBlocked) items += StripAlert("alert.peopleblock", t("הרקע של האנשים לא מוכן: אי אפשר לייצא"), text = peopleText, severe = true, gate = true)
     ctrl.notice?.let { msg ->
         LaunchedEffect(msg) {
             delay(noticeMillis(msg))
@@ -265,7 +269,8 @@ private fun sheetGateAlerts(ctrl: EditorController): List<StripAlert> {
         }
         // The first line is the headline, whole (it wraps); a message of several lines opens to all of them.
         val first = msg.lineSequence().first()
-        items += StripAlert("alert.notice", first, text = if (msg.length > first.length) msg else null, severe = '\n' in msg, gate = true)
+        // The block's own alert already says it (the notice from a try to export is the same text).
+        if (!(peopleBlocked && msg == peopleText)) items += StripAlert("alert.notice", first, text = if (msg.length > first.length) msg else null, severe = '\n' in msg, gate = true)
     }
     return items
 }

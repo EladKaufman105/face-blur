@@ -1452,7 +1452,8 @@ class EditModel(
     fun fingerprint(id: Int): Long? {
         val t = track(id) ?: return null
         var h = 1125899906842597L
-        fun mix(v: Long) { h = 31 * h + v }
+        // Not a linear hash (31 * h + v): a collision could not be made by hand. (xor, multiply, then fold the high bits down.)
+        fun mix(v: Long) { h = (h xor v) * 1099511628211L; h = h xor (h ushr 29) }
         mix(t.start.toLong()); mix(t.end.toLong()); mix(t.scale.toRawBits().toLong())
         for ((f, b) in t.path) { mix(f.toLong()); mix(b.cx.toRawBits().toLong()); mix(b.cy.toRawBits().toLong()); mix(b.w.toRawBits().toLong()); mix(b.h.toRawBits().toLong()); mix(b.angle.toRawBits().toLong()) }
         for ((f, v) in t.keys) { mix(f.toLong()); for (x in v) mix(x.toRawBits().toLong()) }

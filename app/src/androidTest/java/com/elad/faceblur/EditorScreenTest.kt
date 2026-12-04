@@ -1477,6 +1477,70 @@ class EditorScreenTest {
     }
 
     /**
+     * The people tiles in the privacy panel hold a privacy toggle (a person off un-blurs every stretch of it): a tap turns exactly that one
+     * off and back on; "merge by hand" joins two stretches into one person (one tile), and turning that person off un-blurs both stretches
+     * and nothing else; "separate" gives the stretches their own tiles again.
+     */
+    @Test
+    fun peopleTilesToggleMergeAndSeparate() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val info = probeSample()
+        val settings = Settings(BlurMode.BLUR, 0.6f, 1.6f, false)
+        val analysis = runBlocking(Dispatchers.Main) { FaceBlurProcessor(ctx).analyze(info, settings) {} }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        try {
+            val ctrl = EditorController(EditSession(info, settings, analysis, 0), scope)
+            // Two blurs of our own, one at each end of the clip (never on screen together), whatever the detector found.
+            val a = ctrl.model.add(0, 0.3f, 0.3f, 0.1f, 0.1f)
+            val b = ctrl.model.add(ctrl.frameCount - 1, 0.6f, 0.6f, 0.1f, 0.1f)
+            if (ctrl.model.track(a)!!.end >= ctrl.model.track(b)!!.start) fail("the sample is too short for two blurs apart")
+            rule.setContent {
+                EditorTheme {
+                    Box(Modifier.size(360.dp, 700.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) { com.elad.faceblur.ui.FacesList(ctrl) }
+                }
+            }
+            rule.waitForIdle()
+            fun tileOf(id: Int) = rule.onAllNodesWithTag(Tags.FACE_TILE)[ctrl.model.people().indexOfFirst { p -> p.tracks.any { it.id == id } }]
+            fun off(id: Int) = ctrl.model.track(id)!!.off
+            val others = ctrl.model.tracks.map { it.id }.filter { it != a && it != b }
+            val othersOff = others.associateWith { off(it) }
+            val people0 = ctrl.model.people().size
+            fun othersUntouched() { for (o in others) if (off(o) != othersOff[o]) fail("a tile changed blur $o, which nobody tapped") }
+
+            tileOf(a).performScrollTo().performClick(); rule.waitForIdle()
+            if (!off(a) || off(b)) fail("a tap on a tile must turn exactly its blur off (a=${off(a)}, b=${off(b)})")
+            othersUntouched()
+            tileOf(a).performScrollTo().performClick(); rule.waitForIdle()
+            if (off(a)) fail("a second tap must turn the blur back on")
+
+            // Merge by hand: pick both, merge.
+            rule.onNodeWithText(com.elad.faceblur.i18n.t("מזג והפרד ידנית")).performScrollTo().performClick(); rule.waitForIdle()
+            tileOf(a).performScrollTo().performClick(); rule.waitForIdle()
+            tileOf(b).performScrollTo().performClick(); rule.waitForIdle()
+            rule.onNodeWithText(com.elad.faceblur.i18n.t("מזג")).performScrollTo().performClick(); rule.waitForIdle()
+            if (ctrl.model.people().size != people0 - 1) fail("merge: ${ctrl.model.people().size} people, expected ${people0 - 1}")
+            if (ctrl.model.track(a)!!.personKey != ctrl.model.track(b)!!.personKey) fail("merge: the two stretches are not one person")
+            // Done editing, then the merged person's tile is a privacy toggle for both stretches.
+            rule.onNodeWithText(com.elad.faceblur.i18n.t("סיום")).performScrollTo().performClick(); rule.waitForIdle()
+            tileOf(a).performScrollTo().performClick(); rule.waitForIdle()
+            if (!off(a) || !off(b)) fail("turning the merged person off must un-blur both stretches (a=${off(a)}, b=${off(b)})")
+            othersUntouched()
+            tileOf(a).performScrollTo().performClick(); rule.waitForIdle()
+            if (off(a) || off(b)) fail("turning the merged person on must blur both stretches again")
+
+            // Separate: pick the merged person, separate.
+            rule.onNodeWithText(com.elad.faceblur.i18n.t("מזג והפרד ידנית")).performScrollTo().performClick(); rule.waitForIdle()
+            tileOf(a).performScrollTo().performClick(); rule.waitForIdle()
+            rule.onNodeWithText(com.elad.faceblur.i18n.t("הפרד")).performScrollTo().performClick(); rule.waitForIdle()
+            if (ctrl.model.people().size != people0) fail("separate: ${ctrl.model.people().size} people, expected $people0")
+            if (ctrl.model.track(a)!!.personKey == ctrl.model.track(b)!!.personKey) fail("separate: the stretches are still one person")
+            if (off(a) || off(b)) fail("separate must not un-blur anything")
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    /**
      * The tool sheet closing by a path that clears the panel first (the system Back: [EditorController.closePanel]) glides down still showing the
      * panel (not an empty sheet), takes no touch while it does, and a drag up from peek afterwards shows no old panel.
      */
@@ -1489,53 +1553,59 @@ class EditorScreenTest {
         val settings = Settings(BlurMode.BLUR, 0.6f, 1.6f, false)
         val analysis = runBlocking(Dispatchers.Main) { FaceBlurProcessor(ctx).analyze(info, settings) {} }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-        val ctrl = EditorController(EditSession(info, settings, analysis, 0), scope)
-        rule.setContent {
-            // (The CI emulator runs with animations off: the glide is asked for.)
-            EditorTheme { CompositionLocalProvider(com.elad.faceblur.ui.LocalReducedMotion provides false) { Box(Modifier.size(360.dp, 752.dp)) { EditorScreen(ctrl, onClose = {}, onExport = {}) } } }
-        }
-        rule.waitForIdle()
-        Thread.sleep(2000)
-        // How many different colors the sheet's body shows: an empty sheet is one.
-        fun colors(): Int {
-            val bmp = rule.onNodeWithTag("sheet.body").captureToImage().asAndroidBitmap()
-            val seen = HashSet<Int>()
-            for (y in 0 until bmp.height step 3) for (x in 0 until bmp.width step 3) seen += bmp.getPixel(x, y)
-            return seen.size
-        }
-        rule.onNodeWithTag(Tags.group("PRIVACY")).performClick()
-        rule.waitForIdle()
-        Thread.sleep(600)
-        if (ctrl.panel == null) fail("the panel did not open")
-        if (colors() < 6) fail("the open panel shows nothing (${colors()} colors)")
-        val add = rule.onNodeWithTag(Tags.ADD_BLUR).fetchSemanticsNode()
-        val body0 = rule.onNodeWithTag("sheet.body").fetchSemanticsNode()
-        val rel = add.boundsInRoot.center - body0.boundsInRoot.topLeft
-        // Close the way the system Back does: the panel goes first, the snap follows a frame later.
-        rule.mainClock.autoAdvance = false
-        rule.runOnIdle { ctrl.closePanel() }
-        for (k in 0 until 8) {
+        var shown = Int.MAX_VALUE
+        try {
+            val ctrl = EditorController(EditSession(info, settings, analysis, 0), scope)
+            rule.setContent {
+                // (The CI emulator runs with animations off: the glide is asked for.)
+                EditorTheme { CompositionLocalProvider(com.elad.faceblur.ui.LocalReducedMotion provides false) { Box(Modifier.size(360.dp, 752.dp)) { EditorScreen(ctrl, onClose = {}, onExport = {}) } } }
+            }
+            rule.waitForIdle()
+            Thread.sleep(2000)
+            // How many different colors the sheet's body shows: an empty sheet is one.
+            fun colors(): Int {
+                val bmp = rule.onNodeWithTag("sheet.body").captureToImage().asAndroidBitmap()
+                val seen = HashSet<Int>()
+                for (y in 0 until bmp.height step 3) for (x in 0 until bmp.width step 3) seen += bmp.getPixel(x, y)
+                return seen.size
+            }
+            rule.onNodeWithTag(Tags.group("PRIVACY")).performClick()
+            rule.waitForIdle()
+            Thread.sleep(600)
+            if (ctrl.panel == null) fail("the panel did not open")
+            if (colors() < 6) fail("the open panel shows nothing (${colors()} colors)")
+            val add = rule.onNodeWithTag(Tags.ADD_BLUR).fetchSemanticsNode()
+            val body0 = rule.onNodeWithTag("sheet.body").fetchSemanticsNode()
+            val rel = add.boundsInRoot.center - body0.boundsInRoot.topLeft
+            // Close the way the system Back does: the panel goes first, the snap follows a frame later.
+            rule.mainClock.autoAdvance = false
+            rule.runOnIdle { ctrl.closePanel() }
+            for (k in 0 until 8) {
+                rule.mainClock.advanceTimeByFrame()
+                if (colors() < 6) fail("closing frame $k: the sheet glides down empty")
+                // Once the snap has followed (a frame or two): the closing panel is only for the eye, its buttons are gone from the semantics.
+                if (k >= 3 && rule.onAllNodesWithTag(Tags.ADD_BLUR).fetchSemanticsNodes().isNotEmpty()) fail("closing frame $k: the closing panel is still in the semantics")
+            }
+            // A touch on where the panel's "Add blur" is does nothing while it closes.
+            rule.onNodeWithTag("sheet.body").performTouchInput { click(rel) }
             rule.mainClock.advanceTimeByFrame()
-            if (colors() < 6) fail("closing frame $k: the sheet glides down empty")
+            if (ctrl.addMode) fail("a tap on the closing panel acted")
+            rule.mainClock.autoAdvance = true
+            rule.waitForIdle()
+            Thread.sleep(600)
+            // A drag up from peek: the sheet comes up with nothing in it (not the panel that was closed).
+            rule.mainClock.autoAdvance = false
+            rule.onNodeWithTag("sheet.sheet").performTouchInput {
+                down(Offset(width * 0.3f, 12.dp.toPx()))
+                moveBy(Offset(0f, -90.dp.toPx()))
+            }
+            repeat(4) { rule.mainClock.advanceTimeByFrame() }
+            shown = colors()
+            rule.onNodeWithTag("sheet.sheet").performTouchInput { up() }
+            rule.mainClock.autoAdvance = true
+        } finally {
+            scope.cancel()
         }
-        // A touch on where the panel's "Add blur" is does nothing while it closes.
-        rule.onNodeWithTag("sheet.body").performTouchInput { click(rel) }
-        rule.mainClock.advanceTimeByFrame()
-        if (ctrl.addMode) fail("a tap on the closing panel acted")
-        rule.mainClock.autoAdvance = true
-        rule.waitForIdle()
-        Thread.sleep(600)
-        // A drag up from peek: the sheet comes up with nothing in it (not the panel that was closed).
-        rule.mainClock.autoAdvance = false
-        rule.onNodeWithTag("sheet.sheet").performTouchInput {
-            down(Offset(width * 0.3f, 12.dp.toPx()))
-            moveBy(Offset(0f, -90.dp.toPx()))
-        }
-        repeat(4) { rule.mainClock.advanceTimeByFrame() }
-        val shown = colors()
-        rule.onNodeWithTag("sheet.sheet").performTouchInput { up() }
-        rule.mainClock.autoAdvance = true
-        scope.cancel()
         if (shown > 2) fail("a drag up from peek shows an old panel ($shown colors)")
     }
 

@@ -2068,7 +2068,6 @@ class EditorController(
                 }
                 val yunet = files.first ?: throw com.elad.faceblur.models.ModelMissing(com.elad.faceblur.models.PackId.FACES)
                 val sface = files.second ?: throw com.elad.faceblur.models.ModelMissing(com.elad.faceblur.models.PackId.IDENTITY)
-                val before = model.people().size
                 val rot = session.info.rotation
                 val upW = if (rot == 90 || rot == 270) session.info.height else session.info.width
                 val upH = if (rot == 90 || rot == 270) session.info.width else session.info.height
@@ -2083,10 +2082,12 @@ class EditorController(
                 // edited meanwhile: only blurs still there are joined, and never two on screen together.
                 // Only blurs exactly as they were when the run began, and the rest of a group when some of it was edited or deleted.
                 val unchanged = groups.map { g -> g.filter { id -> plan.prints[id] != null && model.fingerprint(id) == plan.prints[id] } }.filter { it.size > 1 }
-                model.addPeople(unchanged)
+                // The count is taken at the moment of the join, and the notice goes by what addPeople says it did (blurs deleted meanwhile are no merge).
+                val before = model.people().size
+                val joined = model.addPeople(unchanged)
                 sync()
                 val after = model.people().size
-                notice = if (after < before) t("%d פנים אוחדו ל-%d אנשים").format(before, after) else t("לא נמצאו פנים של אותו אדם")
+                notice = if (joined && after < before) t("%d פנים אוחדו ל-%d אנשים").format(before, after) else t("לא נמצאו פנים של אותו אדם")
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: com.elad.faceblur.models.ModelMissing) {
