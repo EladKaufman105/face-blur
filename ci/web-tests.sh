@@ -52,6 +52,8 @@ case "${1:?shard}" in
   unit) # 3 s
     # Bleeped words never show in the subtitles: 5000 random sequences of split, merge, retime, delete, bleep, edit, translate and undo (pure, no browser).
     node tests/splitmask.cjs   # 2
+    # A subtitle stays on screen through the speech's short pauses (the app's CueHold), and the bleep spans never read a cue's times (pure, no browser).
+    node tests/cuehold.cjs   # 1
     # Face detection's pure parts: YuNet's decoding, the fusion with RetinaFace (the app's rules), the pace (1280 / 960 / 640 px, the full rate down to 8 a second), which frames get a detection and what that really covered (any frame rate, timestamps, VFR, cuts; never weaker in frames than before), the low-confidence flag, the old fast detection's 5 a second (what Fast goes back to without YuNet), the sensitivity (0 the default exactly; a higher one never covers less) (pure, no browser).
     node tests/fusion.cjs   # 1
     # Fast detection, the hybrid (YuNet at the frame's full size 15 a second + the fused pass 2.5 a second): the strides (ceil(fps / rate)), reduced when the target is missed, the stream's pace, its scoring, the merge of the two streams and the tracks they make (pure, no browser).
