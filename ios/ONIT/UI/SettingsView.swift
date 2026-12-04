@@ -40,6 +40,12 @@ struct SettingsView: View {
     }
 
     var body: some View {
+        content
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("settings-root")
+    }
+
+    private var content: some View {
         VStack(spacing: 0) {
             HStack {
                 Text(settings.t(.settings))

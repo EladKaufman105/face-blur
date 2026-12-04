@@ -54,6 +54,13 @@ final class AppSettings: ObservableObject {
             look = Look.default
         }
         L.current = lang
+        #if DEBUG
+        if let l = DemoLaunch.language {
+            language = l
+            L.current = l
+        }
+        if let t = DemoLaunch.theme { theme = t }
+        #endif
     }
 
     func t(_ key: K) -> String {

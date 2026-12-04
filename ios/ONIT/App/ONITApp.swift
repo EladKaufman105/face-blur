@@ -26,6 +26,7 @@ struct ONITApp: App {
 /// The navigation root: the home screen, and a project (analysis, then the editor) on top of it.
 struct RootView: View {
     @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var store: ProjectStore
     @State private var path: [ProjectRoute] = []
 
     var body: some View {
@@ -37,6 +38,11 @@ struct RootView: View {
                 .toolbar(.hidden, for: .navigationBar)
         }
         .background(Pal.bg.ignoresSafeArea())
+        #if DEBUG
+        .task {
+            if let route = await DemoLaunch.importDemo(into: store) { path.append(route) }
+        }
+        #endif
     }
 }
 

@@ -80,6 +80,21 @@ targets:
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/ONIT.app/ONIT
         BUNDLE_LOADER: $(TEST_HOST)
         GENERATE_INFOPLIST_FILE: YES
+  ONITUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: ONITUITests
+      - path: ONITTests/Media
+        type: folder
+        buildPhase: resources
+        optional: true
+    dependencies:
+      - target: ONIT
+    settings:
+      base:
+        TEST_TARGET_NAME: ONIT
+        GENERATE_INFOPLIST_FILE: YES
 schemes:
   ONIT:
     build:
@@ -89,3 +104,4 @@ schemes:
       gatherCoverageData: false
       targets:
         - ONITTests
+        - ONITUITests

@@ -141,6 +141,7 @@ struct HomeView: View {
                     .background(Pal.surface2, in: Circle())
             }
             .accessibilityLabel(settings.t(.settings))
+            .accessibilityIdentifier("home-settings")
         }
         .padding(.top, 8)
     }
@@ -160,6 +161,7 @@ struct HomeView: View {
                     .frame(maxWidth: .infinity, minHeight: 50)
                     .background(Pal.primary, in: Capsule())
             }
+            .accessibilityIdentifier("home-new-video")
             .padding(.top, 6)
             Button {
                 showFiles = true

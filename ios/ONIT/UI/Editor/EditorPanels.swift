@@ -68,6 +68,7 @@ struct FaceChip: View {
                     }
                 }
                 .frame(width: 58, height: 58)
+                .accessibilityIdentifier("face-chip-\(track.id)")
                 .clipShape(Circle())
                 .opacity(track.off ? 0.4 : 1)
                 .overlay(Circle().stroke(selected ? Pal.amber : Pal.outline, lineWidth: selected ? 3 : 1))
@@ -196,6 +197,7 @@ struct LookPanel: View {
                 }
             }
             .pickerStyle(.segmented)
+            .accessibilityIdentifier("look-mode")
 
             if model.look.mode != .solid {
                 labeledSlider(title: settings.t(.strength), value: Double(model.look.strength), range: 0...1) { v in
@@ -212,6 +214,8 @@ struct LookPanel: View {
         }
         .padding(14)
         .background(Pal.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("look-panel")
     }
 
     private func labeledSlider(title: String, value: Double, range: ClosedRange<Double>, onChange: @escaping (Double) -> Void) -> some View {

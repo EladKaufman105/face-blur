@@ -141,6 +141,8 @@ struct AnalyzeView: View {
         }
         .foregroundColor(Pal.text)
         .background(Pal.bg.ignoresSafeArea())
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("analyze-root")
         .toolbar(.hidden, for: .navigationBar)
         .task(id: attempt) {
             let url = store.videoURL(project)

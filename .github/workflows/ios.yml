@@ -92,7 +92,7 @@ jobs:
             -destination "id=${{ steps.sim.outputs.id }}" \
             -resultBundlePath ../ios-tests.xcresult \
             CODE_SIGNING_ALLOWED=NO > ../ios-test.log 2>&1 || rc=$?
-          grep -E "error:|Test Case|Executed|ONIT E2E|\[ONIT\]|BUILD|TEST" ../ios-test.log || true
+          grep -E "error:|Test Case|Executed|ONIT E2E|\[ONIT\]|ONITSHOT|BUILD|TEST" ../ios-test.log || true
           if [ $rc -ne 0 ]; then
             echo "::group::Failure details"
             grep -n -B2 -A6 -E "error:|: failed|fatal" ../ios-test.log | head -400 || true

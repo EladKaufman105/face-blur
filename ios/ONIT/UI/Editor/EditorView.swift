@@ -69,6 +69,8 @@ struct EditorView: View {
         }
         .foregroundColor(Pal.text)
         .background(Pal.bg.ignoresSafeArea())
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("editor-root")
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showExport) {
             ExportSheet(model: model)
@@ -105,6 +107,7 @@ struct EditorView: View {
                     .frame(width: 44, height: 44)
             }
             .accessibilityLabel(settings.t(.back))
+            .accessibilityIdentifier("editor-back")
             Text(project?.name ?? "")
                 .font(.allo(16, .semibold, relativeTo: .headline))
                 .lineLimit(1)
@@ -133,6 +136,7 @@ struct EditorView: View {
                     .background(Pal.primary, in: Capsule())
             }
             .padding(.leading, 4)
+            .accessibilityIdentifier("editor-export")
         }
         .padding(.horizontal, 8)
         .frame(height: 52)

@@ -25,6 +25,13 @@ struct ExportSheet: View {
     @State private var showShare = false
 
     var body: some View {
+        content
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("export-sheet")
+    }
+
+    @ViewBuilder
+    private var content: some View {
         VStack(spacing: 0) {
             HStack {
                 Text(settings.t(.exportTitle))

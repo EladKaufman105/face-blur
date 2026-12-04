@@ -58,6 +58,9 @@ final class ProjectStore: ObservableObject {
     init() {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         root = base.appendingPathComponent("Projects", isDirectory: true)
+        #if DEBUG
+        if DemoLaunch.reset { try? FileManager.default.removeItem(at: root) }
+        #endif
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         loadAll()
     }
