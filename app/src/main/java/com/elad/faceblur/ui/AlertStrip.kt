@@ -113,8 +113,8 @@ internal fun AlertStrip(alerts: List<StripAlert>, modifier: Modifier = Modifier)
     // An alert that comes in is brought into view, whole: at the start when it is the first, else scrolled so that its top meets the strip's top where
     // it is not whole in view. A privacy alert behind the ones already there is never left below the fold. Of what came in and what is still pending
     // a gate ranks first, a privacy gate (the mask warning, the people block) before a plain message, then what is new, then the place in the strip:
-    // a pending privacy gate is never replaced by another pick. What is not a privacy gate does not move the strip where a privacy gate that is in view
-    // at all would end up less in view (a move never takes any part of it out of view). Nothing moves when alerts only go away. A finger on the strip
+    // a pending privacy gate is never replaced by another pick. What is not a gate does not move the strip where a gate that is in view at all would
+    // end up less in view (a move never takes any part of a gate out of view). Nothing moves when alerts only go away. A finger on the strip
     // is waited for (a scroll in progress would cancel this one).
     LaunchedEffect(ids) {
         val old = before[0]
@@ -144,8 +144,8 @@ internal fun AlertStrip(alerts: List<StripAlert>, modifier: Modifier = Modifier)
                 val delta = (cur + want).coerceIn(0f, strip.state.maxValue.toFloat()) - cur
                 // What is not a gate does not move the strip where a gate that is in view at all would end up less in view (whole or not).
                 fun vis(t: Float, h: Float) = max(0f, min(t + h, vpH) - max(t, 0f))
-                val keepsGates = alerts[pick].privacy || alerts.indices.all { i ->
-                    if (!alerts[i].privacy) return@all true
+                val keepsGates = alerts[pick].gate || alerts.indices.all { i ->
+                    if (!alerts[i].gate) return@all true
                     val g = cards[ids[i]]?.takeIf { it.isAttached } ?: return@all true
                     val t0 = g.positionInRoot().y - vpTop
                     val h = g.size.height.toFloat()
