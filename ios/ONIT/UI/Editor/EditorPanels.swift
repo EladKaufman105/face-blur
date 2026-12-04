@@ -47,7 +47,7 @@ struct FaceChip: View {
     @EnvironmentObject private var settings: AppSettings
 
     private var label: String {
-        track.manual ? settings.t(.blurNumber, track.id) : settings.t(.faceNumber, track.id)
+        track.manual ? settings.t(.blurNumber, track.id + 1) : settings.t(.faceNumber, track.id + 1)
     }
 
     var body: some View {
@@ -110,7 +110,7 @@ struct SelectedTrackPanel: View {
         if let t = model.selected {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Text(t.manual ? settings.t(.blurNumber, t.id) : settings.t(.faceNumber, t.id))
+                    Text(t.manual ? settings.t(.blurNumber, t.id + 1) : settings.t(.faceNumber, t.id + 1))
                         .font(.allo(16, .semibold, relativeTo: .headline))
                     Spacer()
                     Button {

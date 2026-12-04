@@ -42,25 +42,27 @@ final class DetectorE2ETests: XCTestCase {
             XCTAssertGreaterThan(analysis.height, analysis.width, "portrait_rot90 must come out upright (portrait)")
         }
 
-        // Independent cross-check with Apple Vision, every 0.5 s.
+        // Independent cross-check with Apple Vision, every 0.25 s.
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
         generator.requestedTimeToleranceBefore = .zero
         generator.requestedTimeToleranceAfter = .zero
         let start = analysis.times.first ?? 0
-        var checked = 0, misses = 0
+        var checked = 0, misses = 0, visionAll = 0, samples = 0
         var t = 0.0
         while t <= videoSeconds {
-            defer { t += 0.5 }
+            defer { t += 0.25 }
             let request = CMTime(seconds: start + t, preferredTimescale: 600)
             var actual = CMTime.zero
             guard let image = try? generator.copyCGImage(at: request, actualTime: &actual) else { continue }
+            samples += 1
             let frame = analysis.frame(at: actual.seconds)
             let handler = VNImageRequestHandler(cgImage: image, options: [:])
             let faces = VNDetectFaceRectanglesRequest()
             try handler.perform([faces])
             for f in faces.results ?? [] {
-                if f.confidence < 0.9 || f.boundingBox.width < 0.03 { continue }
+                visionAll += 1
+                if f.confidence < 0.5 || f.boundingBox.width < 0.02 { continue }
                 checked += 1
                 // Vision's origin is the bottom left.
                 let px = Double(f.boundingBox.midX) * Double(analysis.width)
@@ -69,7 +71,7 @@ final class DetectorE2ETests: XCTestCase {
             }
         }
         let rate = took / videoSeconds
-        print("ONIT E2E \(name): \(analysis.width)x\(analysis.height), \(analysis.times.count) frames, tracks \(analysis.tracks.count), cuts \(analysis.cuts.count), low confidence \(analysis.lowConfidence); Vision faces checked \(checked), misses \(misses); analysis \(String(format: "%.2f", rate)) s per video second")
+        print("ONIT E2E \(name): \(analysis.width)x\(analysis.height), \(analysis.times.count) frames, tracks \(analysis.tracks.count), cuts \(analysis.cuts.count), low confidence \(analysis.lowConfidence); frames sampled \(samples), Vision faces \(visionAll), checked \(checked), misses \(misses); analysis \(String(format: "%.2f", rate)) s per video second")
         if checked > 0 {
             XCTAssertLessThanOrEqual(Double(misses), 0.1 * Double(checked), "\(name): \(misses) of \(checked) Vision faces are not under a blur")
         }

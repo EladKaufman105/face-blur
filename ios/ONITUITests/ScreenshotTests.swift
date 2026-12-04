@@ -31,7 +31,7 @@ final class ScreenshotTests: XCTestCase {
         sleep(1)
         shoot("\(prefix)-01-home-empty")
         let settingsButton = element(app, "home-settings")
-        if settingsButton.exists { settingsButton.tap() }
+        if settingsButton.exists { settingsButton.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
         _ = element(app, "settings-root").waitForExistence(timeout: 10)
         sleep(1)
         shoot("\(prefix)-02-settings")
@@ -55,7 +55,7 @@ final class ScreenshotTests: XCTestCase {
             let chip = app.descendants(matching: .any)
                 .matching(NSPredicate(format: "identifier BEGINSWITH 'face-chip-'")).firstMatch
             if chip.waitForExistence(timeout: 5) {
-                chip.tap()
+                chip.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
                 sleep(2)
             }
             shoot("\(prefix)-05-editor-face")
@@ -76,7 +76,7 @@ final class ScreenshotTests: XCTestCase {
         if exportButton.exists && !exportButton.isHittable {
             app.scrollViews.firstMatch.swipeDown()
         }
-        if exportButton.exists { exportButton.tap() }
+        if exportButton.exists { exportButton.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
         _ = element(app, "export-sheet").waitForExistence(timeout: 10)
         sleep(1)
         shoot("\(prefix)-07-export")
@@ -87,7 +87,7 @@ final class ScreenshotTests: XCTestCase {
             if sheet.exists { sheet.swipeDown() }
             sleep(1)
             let back = element(app, "editor-back")
-            if back.waitForExistence(timeout: 5) { back.tap() }
+            if back.waitForExistence(timeout: 5) { back.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
             _ = element(app, "home-new-video").waitForExistence(timeout: 10)
             sleep(2)
             shoot("\(prefix)-08-home-project")
