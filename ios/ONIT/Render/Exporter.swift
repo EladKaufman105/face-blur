@@ -107,7 +107,7 @@ final class ExportModel: ObservableObject {
         let leaks = await ExportModel.privacyViolations(in: out)
         if !leaks.isEmpty {
             try? FileManager.default.removeItem(at: out)
-            phase = .failed(L10n.t(.exportPrivacyFailed))
+            phase = .failed(L.t(.exportPrivacyFailed))
             return
         }
         progress = 1
