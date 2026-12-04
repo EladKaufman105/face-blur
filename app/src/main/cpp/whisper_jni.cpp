@@ -13,7 +13,6 @@
 #ifdef ONIT_CPU_VARIANTS
 #include <dlfcn.h>
 #include <sys/auxv.h>
-#include <mutex>
 #include "ggml-backend.h"
 #endif
 

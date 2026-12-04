@@ -123,13 +123,17 @@ object TierDefault {
      * wanted tier missing, any other installed tier of the model, Standard first; with none installed, Standard (the caller asks for its download).
      */
     fun forBatch(model: SpeechModel, userTier: SpeechTier?, totalRamBytes: Long, i8mm: Boolean, isReady: (SpeechVariant) -> Boolean): SpeechVariant {
-        val tier = userTier ?: defaultTier(model, totalRamBytes, i8mm)
+        // A Fast pick (the small multilingual model) is for the panel only: a template or a batch never runs on it by a remembered pick.
+        val tier = userTier?.takeIf { it != SpeechTier.FAST } ?: defaultTier(model, totalRamBytes, i8mm)
         // An Accurate file is never run on a phone too small for it ([TierRules.canHold]), installed or not.
         fun ok(v: SpeechVariant) = isReady(v) && TierRules.canHold(v, totalRamBytes, 0L, true)
         SpeechVariant.of(model, tier)?.takeIf { ok(it) }?.let { return it }
         return listOfNotNull(SpeechVariant.of(model, SpeechTier.STANDARD), SpeechVariant.of(model, SpeechTier.ACCURATE))
             .firstOrNull { ok(it) } ?: standard(model)
     }
+
+    /** The variant of [model] whose download is live ([hasJob]: queued, running, waiting, failed), if any: the card follows it. A leftover `.part` file is not a job. */
+    fun followLive(model: SpeechModel, hasJob: (SpeechVariant) -> Boolean): SpeechVariant? = SpeechVariant.entries.firstOrNull { it.model == model && hasJob(it) }
 
     /** The variant a download should fetch for [model]: the default tier if the phone can hold it ([canHold]), else Standard. */
     fun toDownload(model: SpeechModel, userTier: SpeechTier?, totalRamBytes: Long, i8mm: Boolean, canHold: (SpeechVariant) -> Boolean): SpeechVariant =

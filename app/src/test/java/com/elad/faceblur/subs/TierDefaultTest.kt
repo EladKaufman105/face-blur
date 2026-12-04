@@ -156,4 +156,19 @@ class TierDefaultTest {
         assertEquals(std, TierDefault.toDownload(he, null, 3 * gb, true) { true })
         assertEquals(std, TierDefault.toDownload(he, null, 8 * gb, false) { true })
     }
+
+    @Test
+    fun aFastPickNeverReachesATemplateOrABatch() {
+        assertEquals(SpeechVariant.ANY_STANDARD, TierDefault.forBatch(SpeechModel.MULTILINGUAL, SpeechTier.FAST, 8 * gb, true) { true })
+        assertEquals(SpeechVariant.ANY_STANDARD, TierDefault.forBatch(SpeechModel.MULTILINGUAL, SpeechTier.FAST, 8 * gb, true) { it == SpeechVariant.ANY_STANDARD })
+    }
+
+    @Test
+    fun theCardFollowsALiveDownloadAndNotALeftoverPartFile() {
+        // Only a live job counts: with none (a bare .part after a cancel) nothing is followed and the user's tier decides.
+        assertNull(TierDefault.followLive(he) { false })
+        assertEquals(std, TierDefault.followLive(he) { it == std })
+        assertEquals(acc, TierDefault.followLive(he) { it == acc })
+        assertNull(TierDefault.followLive(he) { it.model == SpeechModel.MULTILINGUAL })
+    }
 }

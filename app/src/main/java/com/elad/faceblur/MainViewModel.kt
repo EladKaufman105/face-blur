@@ -324,7 +324,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * there, the other one is used when it can do the job (see [fitSpeechModel]), instead of holding
      * "blur and save directly" back for a download.
      */
-    private fun TemplateSettings.fitted(): TemplateSettings = fitSpeechModel(this, models::isReady)
+    private fun TemplateSettings.fitted(): TemplateSettings = fitSpeechModel(this) { m -> models.isReady(models.runVariant(m)) }
 
     /** Turns subtitle creation on or off for the batch being set up (the template had it the other way). */
     fun setBatchSubtitles(on: Boolean) {

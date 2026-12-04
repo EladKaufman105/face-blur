@@ -53,7 +53,7 @@ object SubtitleEngine {
 
     class NoAudioException : Exception("no audio")
 
-    /** The model file did not load (the run can go on with another file of the same model). */
+    /** The model file did not load. The message says so; nothing switches to another model by itself. */
     class ModelLoadException : IllegalStateException("model failed to load")
 
     /**
