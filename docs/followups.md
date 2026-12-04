@@ -51,6 +51,7 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## Subtitles & masking
 
+- A cue made on the web starts at its first word's time, while the app starts it up to 0.6 s earlier when the sound already speaks (`CueHold.start`, the 20 ms envelope); the first word is often late after a pause. [web] (from the cue-hold PR) — pass the decoded sound's level envelope (as `findSilences` reads it) to `wordsToCues` and port `CueHold.start` (the same threshold: `quietBelow`), then set the `docs/parity.md` row to `same`.
 - The subtitle loop and stock-line hallucination guards were split out to the branch `feature/subs-guards` (no PR). [web] (from #75) — redo them and test them against real Whisper output.
 - `Resampler` hangs on a sample rate that is NaN or 0 or less. [web] (from #75) — reject such a rate in the constructor or in `audio16k`.
 - `rebuildVoice` reads the `PcmFile` on the main thread and an `IOException` there can crash; a read failure fails the export instead of falling back; the envelope is read even for a single pass. [app] (from #85) — read off the main thread, catch the failure and fall back, read the envelope only for a chunked run.

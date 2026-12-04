@@ -68,6 +68,23 @@ export const LANGUAGES: [string | null, string][] = [[null, 'אוטומטי'], [
 
 const PAUSE = 0.7
 const MAX_CHARS = 64
+
+/**
+ * How long a cue stays on screen (the app's `CueHold` in edit/CueHold.kt): whisper's word ends come early, so a cue that ends at its last word
+ * leaves the screen blank for 1.0 to 1.5 s where the speech pauses for 0.3 to 0.5 s. Display only: a bleep is made from the words' own
+ * times (`bleepSpan`), never from a cue's start or end.
+ */
+export const HOLD_JOIN_GAP = 1.0 // a next cue closer than this (s, from the last word) is waited for
+export const HOLD_TAIL = 0.5 // else the cue stays this long past its last word
+export const HOLD_MIN_SHOW = 0.8 // at least this long on screen (but not past the next cue)
+
+/** When a cue that starts at [start] and whose last word ends at [lastEnd] leaves the screen; [nextStart]: when the next cue starts (undefined: none). */
+export function holdEnd(start: number, lastEnd: number, nextStart?: number): number {
+  const held = nextStart !== undefined && nextStart - lastEnd < HOLD_JOIN_GAP ? nextStart : lastEnd + HOLD_TAIL
+  let e = Math.max(held, start + HOLD_MIN_SHOW)
+  if (nextStart !== undefined) e = Math.min(e, nextStart)
+  return Math.max(e, start + 0.2)
+}
 let nextCue = 1
 
 export function isNoise(t: string) {
@@ -126,9 +143,10 @@ export function wordsToCues(words: Word[], maxWords = 0, maxChars = 0): Cue[] {
   }
   return groups.map((g, i) => {
     const a = g[0].w.start
-    const nextStart = groups[i + 1]?.[0].w.start ?? Infinity
-    const b = Math.min(Math.max(g[g.length - 1].w.end, a + 0.8), nextStart)
-    return { id: nextCue++, start: a, end: Math.max(b, a + 0.2), text: g.map((x) => x.w.text.trim()).join(' '), wi: g.map((x) => x.i) }
+    const nextStart = groups[i + 1]?.[0].w.start
+    // The last word's end (the latest of the group's words): a cue stays until the next starts when they are close, else half a second past it.
+    const lastEnd = Math.max(...g.map((x) => x.w.end))
+    return { id: nextCue++, start: a, end: holdEnd(a, lastEnd, nextStart), text: g.map((x) => x.w.text.trim()).join(' '), wi: g.map((x) => x.i) }
   })
 }
 

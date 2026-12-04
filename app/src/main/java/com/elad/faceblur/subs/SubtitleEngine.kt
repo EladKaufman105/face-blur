@@ -3,6 +3,8 @@ package com.elad.faceblur.subs
 import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
+import com.elad.faceblur.edit.CueHold
+import com.elad.faceblur.edit.SilenceFinder
 import com.elad.faceblur.edit.Subtitles
 import com.elad.faceblur.edit.TimedWord
 import kotlinx.coroutines.Dispatchers
@@ -169,7 +171,7 @@ object SubtitleEngine {
         var withDtwN = 0
         var fellBack = 0
         // Each sentence's words keep the recognizer's times beside the mended ones (a bleep covers both).
-        val lines = sentences(mended).map { s0 ->
+        val lines = sentences(mended, speechEnvelope(sound)).map { s0 ->
             val s = Sentence(s0.startMs, s0.endMs, s0.text, s0.words.map { w -> given[k].let { g ->
                 val plain = TimedWord(w.startMs, w.endMs, g.first, g.second, min(w.startMs, fwd[k].first), max(w.endMs, fwd[k].second))
                 // A DTW span that disagrees with the recognizer's own word span is not trusted (see DtwSpan.checked).
@@ -319,11 +321,17 @@ object SubtitleEngine {
 
     class Sentence(val startMs: Long, val endMs: Long, val text: String, val words: List<TimedWord>)
 
+    /** The sound's 20 ms envelope for the cues' start times; null when it can't be read (the cues then start at their first word). */
+    private fun speechEnvelope(sound: PcmFile): FloatArray? = try { sound.envelope() } catch (e: Exception) { null }
+
     /**
      * Words -> sentences: a new one after . ? ! or a pause, or when it would grow past
-     * [MAX_CHARS]. Readable timing: at least 0.8 s on screen, no overlaps.
+     * [MAX_CHARS]. Readable timing: at least 0.8 s on screen, no overlaps, and no blank screen in the speech's short pauses:
+     * a sentence stays until the next starts when they are less than [CueHold.JOIN_GAP_MS] apart, else half a second past its
+     * last word ([CueHold]); with the sound's [envelope] one that starts late (the sound speaks before its first word) starts earlier,
+     * inside the pause. Only the sentences' times change: the words keep the times they were given.
      */
-    fun sentences(words: List<Triple<Long, Long, String>>): List<Sentence> {
+    fun sentences(words: List<Triple<Long, Long, String>>, envelope: FloatArray? = null): List<Sentence> {
         val sorted = words.sortedBy { it.first }
         val groups = ArrayList<List<Triple<Long, Long, String>>>()
         var cur = ArrayList<Triple<Long, Long, String>>()
@@ -341,12 +349,20 @@ object SubtitleEngine {
                 chars = 0
             }
         }
-        val out = ArrayList<Sentence>()
+        val thr = if (envelope != null && envelope.isNotEmpty()) SilenceFinder.quietBelow(envelope) else 0f
+        // Starts first (a start moves earlier only into the pause after the last word before), then ends against the next start.
+        val starts = LongArray(groups.size)
+        var prevEnd = 0L
         groups.forEachIndexed { i, g ->
             val a = g.first().first
-            val nextStart = groups.getOrNull(i + 1)?.first()?.first ?: Long.MAX_VALUE
-            val b = min(max(g.last().second, a + 800), nextStart)
-            out += Sentence(a, max(b, a + 200), g.joinToString(" ") { it.third }, g.map { TimedWord(it.first, it.second) })
+            starts[i] = if (envelope == null) a else CueHold.start(envelope, thr, a, prevEnd)
+            prevEnd = max(prevEnd, g.maxOf { it.second })
+        }
+        val out = ArrayList<Sentence>()
+        groups.forEachIndexed { i, g ->
+            val a = starts[i]
+            val b = CueHold.end(a, g.maxOf { it.second }, starts.getOrNull(i + 1))
+            out += Sentence(a, b, g.joinToString(" ") { it.third }, g.map { TimedWord(it.first, it.second) })
         }
         return out
     }

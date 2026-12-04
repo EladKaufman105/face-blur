@@ -11,9 +11,6 @@ import kotlin.math.roundToInt
 
 /** Splitting and joining subtitles (pure; used by [EditModel]). */
 object Subtitles {
-    /** Pause kept on screen after a chunk's last word before the next chunk starts. */
-    private const val HOLD_MS = 600L
-
     fun words(s: String): List<String> = s.split(WS_RUN).filter { it.isNotEmpty() }
 
     private val WS_RUN = Regex("[${com.elad.faceblur.subs.Align.WS}]+")
@@ -154,7 +151,8 @@ object Subtitles {
             val e = bounds[j + 1]
             val start = if (j == 0) c.startMs else timeAt(a)
             var end = if (j == k - 1) c.endMs else timeAt(e)
-            if (wt != null && j < k - 1) end = min(end, wt[e - 1].endMs + HOLD_MS)
+            // A piece stays until the next one starts when they are close, else half a second past its last word ([CueHold]); display only.
+            if (wt != null && j < k - 1) end = CueHold.end(start, wt[e - 1].endMs, timeAt(e))
             end = max(end, start + 100)
             val srcText = src.subList(a, e).joinToString(" ")
             val otherText = otherParts[j]

@@ -9,6 +9,15 @@ object SilenceFinder {
     /** Kept at each side of a cut pause: a breath, so the cut doesn't sound chopped. */
     private const val KEEP_MS = 140L
 
+    /** The level (dB) under which a 20 ms step of [db] is quiet: well under the speech level, judged from this video's own levels. */
+    fun quietBelow(db: FloatArray): Float {
+        val n = db.size
+        val sorted = db.copyOf().also { it.sort() }
+        val floor = sorted[(n * 0.10).toInt()]
+        val speech = sorted[min(n - 1, (n * 0.90).toInt())]
+        return max(floor + 6f, floor + (speech - floor) * 0.35f).coerceAtMost(speech - 6f)
+    }
+
     /**
      * Stretches to cut (ms): quiet runs longer than [minPauseMs], less [KEEP_MS] at each end,
      * never over a spoken [words] stretch. [db] is the sound's 20 ms RMS envelope in dB (one value per [STEP_MS], as
@@ -17,11 +26,7 @@ object SilenceFinder {
     fun find(db: FloatArray, minPauseMs: Long, words: List<LongArray>): List<LongArray> {
         val n = db.size
         if (n < 10) return emptyList()
-        // Quiet = well under the speech level, judged from this video's own levels.
-        val sorted = db.copyOf().also { it.sort() }
-        val floor = sorted[(n * 0.10).toInt()]
-        val speech = sorted[min(n - 1, (n * 0.90).toInt())]
-        val thr = max(floor + 6f, floor + (speech - floor) * 0.35f).coerceAtMost(speech - 6f)
+        val thr = quietBelow(db)
         // Smooth a little so a click doesn't split a pause.
         val quiet = BooleanArray(n) { i ->
             var q = 0
