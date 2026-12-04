@@ -365,7 +365,7 @@ object SubtitleEngine {
             val a = starts[i]
             val last = g.maxOf { it.second }
             val next = starts.getOrNull(i + 1)
-            var b = if (holdable[i]) CueHold.end(a, last, next, envelope, thr) else max(min(max(last, a + 800), next ?: Long.MAX_VALUE), a + 200)
+            var b = if (holdable[i]) CueHold.end(a, last, next, envelope, thr) else max(min(max(last, a + 800), next ?: Long.MAX_VALUE), if (next == null) a + 200 else a)
             // The last cue never outlasts the sound.
             if (durationMs != null && next == null) b = min(b, max(durationMs, a + 200))
             out += Sentence(a, b, g.joinToString(" ") { it.third }, g.map { TimedWord(it.first, it.second) })

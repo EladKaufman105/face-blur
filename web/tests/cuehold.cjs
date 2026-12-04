@@ -14,15 +14,16 @@ const near = (name, got, want) => { if (Math.abs(got - want) > 1e-9) fail(`${nam
 const W = (list) => list.map(([text, start, end]) => ({ text: ' ' + text, start, end }))
 
 // ---- the rule
-near('close next cue is waited for', holdEnd(2, 3, 3.4), 3.38)
-near('0.99 s is still close', holdEnd(2, 3, 3.99), 3.97)
+near('close next cue is waited for', holdEnd(2, 3, 3.4), 3.4)
+near('0.99 s is still close', holdEnd(2, 3, 3.99), 3.99)
 near('1 s is a real pause', holdEnd(2, 3, 4), 3.5)
 near('far next cue', holdEnd(2, 3, 9), 3.5)
 near('the last cue', holdEnd(2, 3, undefined), 3.5)
 near('a short cue stays 0.8 s', holdEnd(2, 2.1, undefined), 2.8)
-near('a short cue is not held over the next', holdEnd(2, 2.1, 2.5), 2.48)
-near('overlapping words end before the next starts', holdEnd(2, 3.2, 3), 2.98)
-near('the cap is last', holdEnd(2, 2.05, 2.1), 2.08)
+near('a short cue is not held over the next', holdEnd(2, 2.1, 2.5), 2.5)
+near('overlapping words end before the next starts', holdEnd(2, 3.2, 3), 3)
+near('the cap is last', holdEnd(2, 2.05, 2.1), 2.1)
+near('the last cue never outlasts the sound', wordsToCues(W([['a', 0, 1.9]]), 0, 0, 2).pop().end, 2)
 near('the cap is last, tiny cue', holdEnd(2, 2.05, 2.01), 2.01)
 
 // the cues as they were made before (the end at the last word, at least 0.8 s, never over the next)
@@ -49,9 +50,9 @@ const oldCues = (cues, ws) => cues.map((c, i) => {
 {
   const ws = W([['a', 0, 0.4], ['b', 0.9, 1.3], ['c', 1.8, 2.2], ['d', 2.7, 3.1]])
   const cues = wordsToCues(ws, 1)
-  near('part 0', cues[0].end, 0.88)
-  near('part 1', cues[1].end, 1.78)
-  near('part 2', cues[2].end, 2.68)
+  near('part 0', cues[0].end, 0.9)
+  near('part 1', cues[1].end, 1.8)
+  near('part 2', cues[2].end, 2.7)
   near('last part', cues[3].end, 3.6)
   const short = W([['a', 0, 0.1], ['b', 0.1, 0.2], ['c', 0.2, 0.3], ['d', 0.3, 0.4]])
   const sc = wordsToCues(short, 1)
@@ -69,11 +70,14 @@ const oldCues = (cues, ws) => cues.map((c, i) => {
     const b = new Set([0, 1, 2, 3, 4, 5, 6, 7].filter((k) => mask & (1 << k)))
     const both = (cues) => cues.map((c) => [maskCue(c, ws, b, orphansOf(cues, b)), maskWarning(c, ws, b, orphansOf(cues, b))])
     if (JSON.stringify(both(held)) !== JSON.stringify(both(old))) fail('masked text or warning differs for ' + [...b] + ': ' + JSON.stringify(both(held)) + ' vs ' + JSON.stringify(both(old)))
-    // a cue deleted (whose first word may be bleeped): the cue before it must not warn more than it did
+    // a cue deleted (whose first word may be bleeped): a cue held to the next one ends where it starts, so the cue before may take the deleted cue's first
+    // word for an orphan of its own: it may mask more or warn, never less (only stricter, never weaker)
     for (let d = 1; d < held.length; d++) {
       const rest = (cues) => cues.filter((_, i) => i !== d)
       const w2 = (cues) => rest(cues).map((c) => [maskCue(c, ws, b, orphansOf(rest(cues), b)), maskWarning(c, ws, b, orphansOf(rest(cues), b))])
-      if (JSON.stringify(w2(held)) !== JSON.stringify(w2(old))) fail(`after deleting cue ${d} (bleeped ${[...b]}): ${JSON.stringify(w2(held))} vs ${JSON.stringify(w2(old))}`)
+      const stars = (x) => (x.match(/\*{4}/g) ?? []).length
+      const h = w2(held), o = w2(old)
+      h.forEach(([m, wn], i) => { if (stars(m) < stars(o[i][0]) || (o[i][1] && !wn)) fail(`after deleting cue ${d} (bleeped ${[...b]}): held ${JSON.stringify(h)} is weaker than ${JSON.stringify(o)}`) })
     }
   }
   if (JSON.stringify(ws.map((w) => bleepSpan(w))) !== spans) fail('bleep spans changed')

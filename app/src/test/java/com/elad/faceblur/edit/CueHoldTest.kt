@@ -31,9 +31,9 @@ class CueHoldTest {
     @Test
     fun aCloseNextCueIsWaitedFor() {
         // The next cue starts 0.4 s after the last word: the screen is never blank in a pause that short.
-        assertEquals(3380L, CueHold.end(2000, 3000, 3400))
+        assertEquals(3400L, CueHold.end(2000, 3000, 3400))
         // 0.99 s: still closed.
-        assertEquals(3970L, CueHold.end(2000, 3000, 3990))
+        assertEquals(3990L, CueHold.end(2000, 3000, 3990))
     }
 
     @Test
@@ -53,15 +53,15 @@ class CueHoldTest {
         // One short word (100 ms) at the end: 0.8 s on screen.
         assertEquals(2800L, CueHold.end(2000, 2100, null))
         // The next cue comes after 0.5 s: not past it.
-        assertEquals(2480L, CueHold.end(2000, 2100, 2500))
+        assertEquals(2500L, CueHold.end(2000, 2100, 2500))
     }
 
     @Test
     fun cueEndsNeverPassTheNextStartWhenTheWordsOverlap() {
         // The next word starts before this one ends (overlapping times): it ends where the next starts (at least 200 ms).
-        assertEquals(2980L, CueHold.end(2000, 3200, 3000))
+        assertEquals(3000L, CueHold.end(2000, 3200, 3000))
         // A next start under 200 ms after: the cap is last, the cue does not keep a 200 ms floor over the next one.
-        assertEquals(2080L, CueHold.end(2000, 2050, 2100))
+        assertEquals(2100L, CueHold.end(2000, 2050, 2100))
         assertEquals(2010L, CueHold.end(2000, 2050, 2010))
     }
 
@@ -121,7 +121,7 @@ class CueHoldTest {
         assertEquals(1000L, CueHold.speechEnd(null, 0f, 1000, null))
         // The cue ends half a second past the speech, or at the next cue when that is close.
         assertEquals(2220L, CueHold.end(0, 1000, null, db, thr))
-        assertEquals(1980L, CueHold.end(0, 1000, 2000, db, thr))
+        assertEquals(2000L, CueHold.end(0, 1000, 2000, db, thr))
     }
 
     // ---- sentences: the owner's two examples, gaps before and after
@@ -144,13 +144,13 @@ class CueHoldTest {
         assertEquals(4, s.size)
         // Example 2: the cue starts at 3.5 and the one before stays until then: no blank.
         assertEquals(3500L, s[1].startMs)
-        assertEquals(3480L, s[0].endMs)
+        assertEquals(3500L, s[0].endMs)
         assertEquals(2900L, old[0]) // before: ended at 2.9, the next started at 4.0: a 1.1 s blank.
         // Example 1: "g" ends at 21.0 but the speech goes on to 21.7, then silence, speech again from 22.3 (the next word is given at 22.5):
         // the cue stays at least until the speech under it has ended, and (the next cue being 0.6 s after that) until the next starts.
         assertEquals(22300L, s[3].startMs)
         assertTrue(s[2].endMs >= 21700L)
-        assertEquals(22280L, s[2].endMs)
+        assertEquals(22300L, s[2].endMs)
         assertEquals(21000L, old[2]) // before: gone at 21.0, 1.5 s blank.
         // No overlap, ever.
         for (i in 0 until s.size - 1) assertTrue(s[i].endMs <= s[i + 1].startMs)
@@ -169,7 +169,7 @@ class CueHoldTest {
         val s = SubtitleEngine.sentences(ws)
         assertEquals(listOf(0L, 1000L), s.map { it.startMs })
         // 0.6 s after the last word: the next cue is close, so the first stays until it starts.
-        assertEquals(980L, s[0].endMs)
+        assertEquals(1000L, s[0].endMs)
         // The last cue: 0.8 s on screen at least (0.4 s word + 0.5 s = 0.9 s).
         assertEquals(1900L, s[1].endMs)
     }
@@ -210,7 +210,7 @@ class CueHoldTest {
         val c = cueOf(0L to 500L, 1100L to 1600L, 2000L to 2500L, 4000L to 4500L, text = "a b c d")
         val p = Subtitles.splitAt(c, intArrayOf(0, 1, 2, 3, 4), 1) { 0 }
         // a: next starts at 1100 (0.6 s after its end): until 1100. b: until 2000. c: next at 4000, 1.5 s after: 2500 + 500.
-        assertEquals(listOf(1080L, 1980L, 3000L), p.take(3).map { it.endMs })
+        assertEquals(listOf(1100L, 2000L, 3000L), p.take(3).map { it.endMs })
         // The last piece keeps the cue's end.
         assertEquals(c.endMs, p.last().endMs)
         assertEquals(c.startMs, p.first().startMs)
@@ -224,12 +224,12 @@ class CueHoldTest {
         val db = env(4000, 0L..800L, 1000L..2000L)
         val p = Subtitles.splitAt(c, intArrayOf(0, 1, 2), 1, null, db) { 0 }
         assertEquals(1000L, p[1].startMs)
-        assertEquals(980L, p[0].endMs)
+        assertEquals(1000L, p[0].endMs)
         assertEquals(0L, p[0].startMs)
         // Without the sound: as before, from the words' times.
         val q = Subtitles.splitAt(c, intArrayOf(0, 1, 2), 1) { 0 }
         assertEquals(1100L, q[1].startMs)
-        assertEquals(1080L, q[0].endMs)
+        assertEquals(1100L, q[0].endMs)
     }
 
     @Test
@@ -251,6 +251,90 @@ class CueHoldTest {
         // The sound ends at 2.0 s: the last cue (1.9 + 0.5 s) ends there.
         assertEquals(2000L, SubtitleEngine.sentences(ws, null, 2000).last().endMs)
         assertEquals(2400L, SubtitleEngine.sentences(ws, null, 9000).last().endMs)
+    }
+
+    @Test
+    fun emptyPiecesGoIntoTheNextOneAndPiecesNeverStartEarlier() {
+        val c = cueOf(0L to 500L, 600L to 900L, 1000L to 1500L, text = "a b c")
+        // Bounds 0,1,1,3: the middle piece has no word.
+        val p = Subtitles.splitAt(c, intArrayOf(0, 1, 1, 3), 1) { 0 }
+        assertEquals(listOf("a", "b c"), p.map { it.he })
+        // Words that overlap in time: the second starts before the first (800 -> 300): its piece starts no earlier than the one before.
+        val o = Cue(1, 0, 2000, "a b c", "", 1, "he", listOf(TimedWord(800, 1200), TimedWord(300, 1300), TimedWord(1400, 1800)))
+        val q = Subtitles.splitAt(o, intArrayOf(0, 1, 2, 3), 1) { 0 }
+        for (i in 0 until q.size - 1) assertTrue(q[i].startMs <= q[i + 1].startMs)
+        for (x in q) assertTrue(x.endMs >= x.startMs)
+        // The last piece ends where the cue ends, with no 100 ms floor over the next cue.
+        val d = Cue(1, 0, 150, "a b", "", 1, "he", listOf(TimedWord(0, 100), TimedWord(100, 150)))
+        val r = Subtitles.splitAt(d, intArrayOf(0, 1, 2), 1) { 0 }
+        assertEquals(150L, r.last().endMs)
+    }
+
+    @Test
+    fun aCueEdgeCanBeMovedOnACueShorterThan100ms() {
+        val m = model()
+        m.setSentences(listOf(NewCue(0, 80, "", "hi", "en", null)))
+        val id = m.cues[0].id
+        // No exception (the range was 0..-20), and the start stays at 0.
+        m.setCueEdge(id, true, 50)
+        assertEquals(0L, m.cue(id)!!.startMs)
+        m.setCueEdge(id, false, 10)
+        assertEquals(100L, m.cue(id)!!.endMs)
+    }
+
+    @Test
+    fun theSplitRegroupingWithTheSoundIsTheSameFromAThresholdGivenOrNot() {
+        val ws = listOf(TimedWord(0, 400), TimedWord(500, 900), TimedWord(2500, 2900), TimedWord(3000, 3400))
+        val db = env(5000, 0L..1000L, 2400L..3500L)
+        val thr = SilenceFinder.quietBelow(db)
+        fun cuesOf(giveThr: Boolean): List<Pair<Long, Long>> {
+            val m = model()
+            m.setSentences(listOf(NewCue(0, 3900, "a b c d", "", "he", ws)))
+            // The sync path: no sound, the words' times.
+            if (!giveThr) m.regroup(SplitRule(words = 1)) else m.regroup(SplitRule(words = 1), true, db, thr)
+            return m.cues.map { it.startMs to it.endMs }
+        }
+        val plain = cuesOf(false)
+        assertEquals(4, plain.size)
+        for (i in 0 until plain.size - 1) assertTrue(plain[i].second <= plain[i + 1].first)
+        val withSound = cuesOf(true)
+        assertEquals(4, withSound.size)
+        for (i in 0 until withSound.size - 1) assertTrue(withSound[i].second <= withSound[i + 1].first)
+        // The same as when regroup works the threshold out itself.
+        val m = model()
+        m.setSentences(listOf(NewCue(0, 3900, "a b c d", "", "he", ws)))
+        m.regroup(SplitRule(words = 1), true, db)
+        assertEquals(withSound, m.cues.map { it.startMs to it.endMs })
+    }
+
+    @Test
+    fun aSecondRegroupingCancelsTheFirst() {
+        kotlinx.coroutines.runBlocking {
+            val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default)
+            val job = LatestJob(scope)
+            val firstStarted = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val firstCancelled = kotlinx.coroutines.CompletableDeferred<Boolean>()
+            val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val done = java.util.Collections.synchronizedList(ArrayList<String>())
+            job.launch {
+                try { firstStarted.complete(Unit); release.await(); done += "first" } catch (e: kotlinx.coroutines.CancellationException) { firstCancelled.complete(true); throw e }
+            }
+            firstStarted.await()
+            assertTrue(job.active)
+            val secondDone = kotlinx.coroutines.CompletableDeferred<Unit>()
+            job.launch { done += "second"; secondDone.complete(Unit) }
+            assertTrue(firstCancelled.await())
+            secondDone.await()
+            release.complete(Unit)
+            assertEquals(listOf("second"), done.toList())
+            // cancel() stops a running one and it is no longer busy.
+            val third = kotlinx.coroutines.CompletableDeferred<Unit>()
+            job.launch { third.await() }
+            assertTrue(job.active)
+            job.cancel()
+            assertFalse(job.active)
+            scope.coroutineContext[kotlinx.coroutines.Job]!!.cancel()
+        }
     }
 
     // ---- hand-made and hand-edited cues keep their times

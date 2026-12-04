@@ -49,7 +49,11 @@ object TemplateRunner {
                     if (ctrl.model.cues.isEmpty()) {
                         notes += ctrl.notice ?: t("לא נמצא דיבור בסרטון")
                     } else {
-                        if (!s.split.isSentence) ctrl.changeSplit(SplitRule(s.split.words, s.split.chars))
+                        if (!s.split.isSentence) {
+                            ctrl.changeSplit(SplitRule(s.split.words, s.split.chars))
+                            // The regrouping waits for the sound's envelope off the main thread.
+                            ctrl.awaitIdle()
+                        }
                         // Not a failure: the template asked for it.
                         if (s.export.subs == com.elad.faceblur.edit.SubLang.NONE) warnings += t("הכתוביות נוצרו, אבל לא ייצרבו בסרטון (ההגדרה: בלי כתוביות בסרטון)")
                     }

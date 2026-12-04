@@ -77,16 +77,14 @@ const MAX_CHARS = 64
 export const HOLD_JOIN_GAP = 1.0 // a next cue closer than this (s, from the last word) is waited for
 export const HOLD_TAIL = 0.5 // else the cue stays this long past its last word
 export const HOLD_MIN_SHOW = 0.8 // at least this long on screen (but not past the next cue)
-export const HOLD_CUE_GAP = 0.02 // a cue held to the next one ends this long before it: no overlap, and a word at the next start is not taken for this cue's (analyse counts words up to 10 ms past a cue's end)
 
 /** When a cue that starts at [start] and whose last word ends at [lastEnd] leaves the screen; [nextStart]: when the next cue starts (undefined: none). */
 export function holdEnd(start: number, lastEnd: number, nextStart?: number): number {
   const held = nextStart !== undefined && nextStart - lastEnd < HOLD_JOIN_GAP ? nextStart : lastEnd + HOLD_TAIL
   const e = Math.max(held, start + HOLD_MIN_SHOW)
   if (nextStart === undefined) return Math.max(e, start + 0.2)
-  // The cap comes last: whatever the cue's floor, it never passes the next cue.
-  const cap = nextStart - HOLD_CUE_GAP > start ? nextStart - HOLD_CUE_GAP : nextStart
-  return Math.max(Math.min(e, cap), start)
+  // The cap comes last: whatever the cue's floor, it never passes the next cue (cues are half-open: touching ones do not overlap).
+  return Math.max(Math.min(e, nextStart), start)
 }
 let nextCue = 1
 
@@ -100,7 +98,7 @@ export function isNoise(t: string) {
  * would grow past 64 characters ([maxWords]: also after that many words, evenly). At least 0.8 s
  * on screen, no overlaps.
  */
-export function wordsToCues(words: Word[], maxWords = 0, maxChars = 0): Cue[] {
+export function wordsToCues(words: Word[], maxWords = 0, maxChars = 0, duration = 0): Cue[] {
   // Each word with its place in [words]: a subtitle keeps these.
   const sorted = words.map((w, i) => ({ w, i })).filter((x) => !isNoise(x.w.text)).sort((a, b) => a.w.start - b.w.start)
   const groups: { w: Word; i: number }[][] = []
@@ -149,7 +147,7 @@ export function wordsToCues(words: Word[], maxWords = 0, maxChars = 0): Cue[] {
     const nextStart = groups[i + 1]?.[0].w.start
     // The last word's end (the latest of the group's words): a cue stays until the next starts when they are close, else half a second past it.
     const lastEnd = Math.max(...g.map((x) => x.w.end))
-    return { id: nextCue++, start: a, end: holdEnd(a, lastEnd, nextStart), text: g.map((x) => x.w.text.trim()).join(' '), wi: g.map((x) => x.i) }
+    return { id: nextCue++, start: a, end: nextStart === undefined && duration > 0 ? Math.min(holdEnd(a, lastEnd, nextStart), Math.max(duration, a + 0.2)) : holdEnd(a, lastEnd, nextStart), text: g.map((x) => x.w.text.trim()).join(' '), wi: g.map((x) => x.i) }
   })
 }
 

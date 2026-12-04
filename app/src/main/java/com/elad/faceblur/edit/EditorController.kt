@@ -528,6 +528,7 @@ class EditorController(
 
     fun undo() {
         if (trackingProgress != null) return
+        splitJob.cancel()
         model.undo()
         model.detection?.let { applyDetection(it) }
         sync()
@@ -535,6 +536,7 @@ class EditorController(
 
     fun redo() {
         if (trackingProgress != null) return
+        splitJob.cancel()
         model.redo()
         model.detection?.let { applyDetection(it) }
         sync()
@@ -788,7 +790,7 @@ class EditorController(
      * Anything running in the background: subtitles, speakers, loudness, cuts, finding the
      * people, measuring the camera's motion.
      */
-    val busy get() = findFacesProgress != null || subsBusy || loudnessBusy || cutBusy || segmentProgress != null || stabilizeProgress != null
+    val busy get() = findFacesProgress != null || subsBusy || loudnessBusy || cutBusy || splitJob.active || segmentProgress != null || stabilizeProgress != null
 
     /** Suspends until the background work ([busy]) is done: for a template applied with no editor on screen. */
     suspend fun awaitIdle(timeoutMs: Long = IDLE_TIMEOUT_MS) {
@@ -895,6 +897,7 @@ class EditorController(
                 }
                 val r = job.result ?: return@launch
                 // Keep the transcription even if translating fails or is stopped.
+                splitJob.cancel()
                 model.setSentences(r.lines.map { NewCue(it.startMs, it.endMs, it.he, it.en, it.src, it.words) })
                 split = SplitRule()
                 sync()
@@ -1058,6 +1061,7 @@ class EditorController(
     /** Re-cuts the subtitles (from their whole sentences, so nothing is lost). */
     /** Puts back a saved project's choices (no edits recorded). */
     fun restore(rule: SplitRule, audio: AudioEdit, frame: Int, background: Background = Background(), stabilize: Int = 0) {
+        splitJob.cancel()
         split = rule
         this.audio = audio
         if (stabilize > 0) chooseStabilize(stabilize)
@@ -1184,6 +1188,7 @@ class EditorController(
 
     fun markClosed() {
         closed = true
+        splitJob.cancel()
         lastSoundKey?.let { com.elad.faceblur.subs.SoundCleanup.release(it) }
     }
 
@@ -1879,16 +1884,17 @@ class EditorController(
     /** Speakers in use (1..). */
     val speakersUsed get() = model.cues.map { it.speaker.coerceAtLeast(1) }.toSortedSet()
 
-    private var splitJob: Job? = null
+    /** The regrouping that waits for the sound's envelope (see [changeSplit]). */
+    private val splitJob = LatestJob(scope)
 
     fun changeSplit(rule: SplitRule) {
         split = rule
         if (model.cues.isEmpty()) return
-        splitJob?.cancel()
+        splitJob.cancel()
         val sound = liveSound()
         if (sound == null) { regroupWith(rule, null, null); return }
         // The envelope is read from a file and its speech level sorted: off the main thread, the regrouping on it (as the silence cut does).
-        splitJob = scope.launch {
+        splitJob.launch {
             val env = withContext(Dispatchers.IO) { try { sound.envelope() } catch (e: Exception) { null } }
             val thr = env?.takeIf { it.isNotEmpty() }?.let { withContext(Dispatchers.Default) { SilenceFinder.quietBelow(it) } }
             regroupWith(rule, env, thr)

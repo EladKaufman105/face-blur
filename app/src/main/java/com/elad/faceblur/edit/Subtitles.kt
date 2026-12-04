@@ -130,6 +130,8 @@ object Subtitles {
      * its text has ([Align.splitWi]; [recorded]: the recording's word list, which tells their texts).
      */
     fun splitAt(c: Cue, bounds: IntArray, group: Int, recorded: List<SpokenWord>? = null, envelope: FloatArray? = null, thr0: Float? = null, newId: () -> Int): List<Cue> {
+        // A piece with no word (two equal bounds) is not made: it goes into the next one.
+        val bounds = bounds.distinct().toIntArray()
         val src = words(c.srcText)
         val k = bounds.size - 1
         val wis = c.wi?.let { Align.splitWi(Align.tokensOf(c.srcText), it, recorded.orEmpty(), if (k <= 1) intArrayOf(0, src.size) else bounds) }
@@ -151,17 +153,21 @@ object Subtitles {
         // The latest word end before each word: a piece never starts before the words before it ended.
         val endsBefore = LongArray(src.size + 1).also { if (wt != null) for (i in src.indices) it[i + 1] = max(it[i], wt[i].endMs) }
         val out = ArrayList<Cue>()
+        var prevStart = c.startMs
         for (j in 0 until k) {
             val a = bounds[j]
             val e = bounds[j + 1]
             // With the sound's [envelope] (a regrouping of the recognized words, never a split by hand) a later piece starts where the speech does, inside the pause ([CueHold.start]).
-            val start = if (j == 0) c.startMs else if (env != null) CueHold.start(env, thr, timeAt(a), endsBefore[a]) else timeAt(a)
+            // A piece never starts before the one before it (words with overlapping times).
+            val start = max(prevStart, if (j == 0) c.startMs else if (env != null) CueHold.start(env, thr, timeAt(a), endsBefore[a]) else timeAt(a))
+            prevStart = start
             var end = if (j == k - 1) c.endMs else timeAt(e)
             // A piece stays until the next one starts when they are close, else half a second past its last word ([CueHold]); display only.
             val inner = wt != null && j < k - 1
             if (inner) end = CueHold.end(start, endsBefore[e], if (env != null) CueHold.start(env, thr, timeAt(e), endsBefore[e]) else timeAt(e), env, thr)
-            // The floor of 100 ms stays where nothing follows; an inner piece's end is capped last, so pieces never overlap.
-            if (!inner) end = max(end, start + 100)
+            // The floor of 100 ms stays for pieces with no recognized words; a piece with them ends at the cue's end (no floor: the next cue may start sooner),
+            // an inner one is capped by the next piece last, so pieces never overlap.
+            if (wt == null) end = max(end, start + 100) else if (!inner) end = max(end, start)
             val srcText = src.subList(a, e).joinToString(" ")
             val otherText = otherParts[j]
             val he = if (srcIsEnglish) otherText else srcText
