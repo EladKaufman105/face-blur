@@ -34,6 +34,9 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - N5: `ProjectStore` has a pending-save race, `try?` hides write failures, and a flush has no background task assertion. [ios] — compare identity (`pending[id] === work`) before clearing, report write errors, wrap the flush in `UIApplication.beginBackgroundTask`.
 - N6: `AppSettings.look` is never used (new projects start from `Look.default`). [ios] — start new projects from the saved look, or remove the setting.
 - N8: `ios.yml` runs twice on PR branches (push on every branch plus `pull_request`), and the screenshot base64 in the job log makes it large. [ios] — limit `push` to `develop`; remove the `ONITSHOT` grep once the UI is settled.
+- R2-1: the export's fail-closed metadata check knows only the `mdta`/common names, not QuickTime user data (`udta/©mak`, `©mod`, `©xyz`) or `com.android.manufacturer`; the test writes `mdta` items only and exports H.264 only. [ios] — add the user-data identifiers and "manufacturer", add `udta` items to the test clip, test HEVC too.
+- R2-2: the Vision cross-check allows 10% misses and counts a face covered when its center is inside e ≤ 1 (mask alpha ~0.42 there). [ios] — require 0 misses (or ≤ 1 per clip) and full coverage (e ≤ 0.79 at padding 1.6) for the whole Vision box.
+- R2-3: importing from Files copies the file on the main thread (`HomeView.importFromFiles`), freezing the UI for a big video. [ios] — copy inside the detached import task.
 
 ## Editor & sheet layout
 
