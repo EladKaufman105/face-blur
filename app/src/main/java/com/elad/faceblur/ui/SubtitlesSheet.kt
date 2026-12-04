@@ -347,6 +347,7 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                                     HebrewOffer.resolvesToHebrew(speechPick, com.elad.faceblur.i18n.I18n.lang == com.elad.faceblur.i18n.Lang.HE),
                                 models = models,
                                 downloads = downloads,
+                                hebrewTier = tierPicks[SpeechModel.HEBREW],
                                 onUse = { downloads.startHebrewWish() },
                             )
                             // The default is the faster model but only the older one is on the phone: it runs now, the faster one is offered.
@@ -628,15 +629,17 @@ fun CueEditorDialog(ctrl: EditorController, style: SubtitleStyle = SubtitleStyle
  * the multilingual model stays and "Create subtitles" is never blocked.
  */
 @Composable
-internal fun HebrewOfferCard(visible: Boolean, models: com.elad.faceblur.subs.ModelManager?, downloads: ModelDownloads, onUse: () -> Unit) {
+internal fun HebrewOfferCard(visible: Boolean, models: com.elad.faceblur.subs.ModelManager?, downloads: ModelDownloads, hebrewTier: SpeechTier?, onUse: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     // What "use the Hebrew model" downloads: the pack that already has a download (either tier), else the default tier of this phone, decided once
     // per showing off the main thread (the free space shrinks as the .part file grows, so it must not be asked again: the id would flip).
     val hebrewPacks = listOf(com.elad.faceblur.models.PackId.SPEECH_HE, com.elad.faceblur.models.PackId.SPEECH_HE_Q8)
     val running = hebrewPacks.firstOrNull { downloads.store.statuses[it]?.job != null }
     var decided by remember { mutableStateOf<com.elad.faceblur.models.PackId?>(null) }
-    LaunchedEffect(models) {
-        if (decided == null && models != null) decided = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { models.downloadVariant(SpeechModel.HEBREW).pack }
+    // Again when the user's Hebrew tier pick changes (the card stays composed while the chips are used): a Standard pick must not download Accurate.
+    LaunchedEffect(models, hebrewTier) {
+        decided = null
+        if (models != null) decided = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { models.downloadVariant(SpeechModel.HEBREW, hebrewTier).pack }
     }
     val id = running ?: decided ?: return
     val st = downloads.store.statuses[id] ?: return

@@ -84,11 +84,10 @@ class TierDefaultTest {
 
     @Test
     fun aBatchUsesTheDefaultOnlyWhenItIsInstalled() {
-        assertEquals(acc, TierDefault.forBatch(he, null, 8 * gb, true) { it == acc || it == std })
-        assertEquals(std, TierDefault.forBatch(he, null, 8 * gb, true) { it == std })
-        assertEquals(std, TierDefault.forBatch(he, null, 8 * gb, true) { false })
-        assertEquals(std, TierDefault.forBatch(he, null, 3 * gb, true) { true })
-        assertEquals(std, TierDefault.forBatch(he, SpeechTier.STANDARD, 8 * gb, true) { true })
+        assertEquals(acc, TierDefault.forBatch(he, 8 * gb, true) { it == acc || it == std })
+        assertEquals(std, TierDefault.forBatch(he, 8 * gb, true) { it == std })
+        assertEquals(std, TierDefault.forBatch(he, 8 * gb, true) { false })
+        assertEquals(std, TierDefault.forBatch(he, 3 * gb, true) { true })
     }
 
     @Test
@@ -118,9 +117,9 @@ class TierDefaultTest {
 
     @Test
     fun aBatchNeverRunsAccurateOnAPhoneTooSmallForIt() {
-        assertEquals(std, TierDefault.forBatch(he, SpeechTier.ACCURATE, 4 * gb, true) { true })
-        assertEquals(std, TierDefault.forBatch(he, null, 4 * gb, true) { it == acc })
-        assertEquals(acc, TierDefault.forBatch(he, SpeechTier.ACCURATE, 8 * gb, true) { true })
+        assertEquals(std, TierDefault.forBatch(he, 4 * gb, true) { true })
+        assertEquals(std, TierDefault.forBatch(he, 4 * gb, true) { it == acc })
+        assertEquals(acc, TierDefault.forBatch(he, 8 * gb, true) { true })
     }
 
     @Test
@@ -136,10 +135,10 @@ class TierDefaultTest {
         val onlyAcc = { v: SpeechVariant -> v == acc }
         val ready = { m: SpeechModel -> TierDefault.anyReady(m, onlyAcc) }
         // The run uses the installed Accurate file; its pack is the only one asked for.
-        val run = TierDefault.forBatch(he, null, 8 * gb, true, onlyAcc)
+        val run = TierDefault.forBatch(he, 8 * gb, true, onlyAcc)
         assertEquals(acc, run)
         // Even on a phone where Accurate is not the default (no i8mm) the only installed file is used, not a download of Standard.
-        assertEquals(acc, TierDefault.forBatch(he, null, 8 * gb, false, onlyAcc))
+        assertEquals(acc, TierDefault.forBatch(he, 8 * gb, false, onlyAcc))
         // The Hebrew template is kept (not swapped for the multilingual model), also when the multilingual one is installed.
         val s = com.elad.faceblur.template.TemplateSettings(createSubs = true, speechModel = he, language = "he")
         assertEquals(he, com.elad.faceblur.template.fitSpeechModel(s, ready).speechModel)
@@ -158,9 +157,18 @@ class TierDefaultTest {
     }
 
     @Test
-    fun aFastPickNeverReachesATemplateOrABatch() {
-        assertEquals(SpeechVariant.ANY_STANDARD, TierDefault.forBatch(SpeechModel.MULTILINGUAL, SpeechTier.FAST, 8 * gb, true) { true })
-        assertEquals(SpeechVariant.ANY_STANDARD, TierDefault.forBatch(SpeechModel.MULTILINGUAL, SpeechTier.FAST, 8 * gb, true) { it == SpeechVariant.ANY_STANDARD })
+    fun aTemplateOrABatchRunsTheDefaultRuleAndNeverASavedPick() {
+        // The multilingual model: Standard, whatever tier was picked in the panel (forBatch has no pick to read).
+        assertEquals(SpeechVariant.ANY_STANDARD, TierDefault.forBatch(SpeechModel.MULTILINGUAL, 8 * gb, true) { true })
+        assertEquals(SpeechVariant.ANY_STANDARD, TierDefault.forBatch(SpeechModel.MULTILINGUAL, 8 * gb, true) { it == SpeechVariant.ANY_STANDARD })
+        // Hebrew on a big i8mm phone: Accurate when installed, even if the panel's pick was Standard.
+        assertEquals(acc, TierDefault.forBatch(he, 8 * gb, true) { true })
+    }
+
+    @Test
+    fun aStandardPickDownloadsStandardAndTheDefaultDownloadsAccurate() {
+        assertEquals(std, TierDefault.toDownload(he, SpeechTier.STANDARD, 8 * gb, true) { true })
+        assertEquals(acc, TierDefault.toDownload(he, null, 8 * gb, true) { true })
     }
 
     @Test

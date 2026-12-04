@@ -60,11 +60,11 @@ class ModelManager(context: Context) {
         SpeechVariant.entries.filter { it.model == model && isAvailable(it) && TierRules.canHold(it, totalRamBytes, freeBytes, isReady(it) || inProgress(it)) }
 
     /**
-     * The installed file a template or batch run uses for [model]: the default tier of [TierDefault] if its file is installed, else Standard.
-     * Never downloads anything.
+     * The installed file a template or batch run uses for [model]: the default rule of [TierDefault] (the user's saved tier picks are for the panel only),
+     * then any other installed tier, else Standard. Never downloads anything.
      */
     fun runVariant(model: SpeechModel): SpeechVariant =
-        TierDefault.forBatch(model, downloads.prefs.speechTier(model), ramBytes, i8mm) { isReady(it) }
+        TierDefault.forBatch(model, ramBytes, i8mm) { isReady(it) }
 
     private val appContext = context.applicationContext
 
@@ -82,12 +82,12 @@ class ModelManager(context: Context) {
     }
 
     /** The variant a download for [model] should fetch (the default tier when the phone can hold it): what "use the Hebrew model" downloads. */
-    fun downloadVariant(model: SpeechModel): SpeechVariant {
+    fun downloadVariant(model: SpeechModel, userTier: SpeechTier? = downloads.prefs.speechTier(model)): SpeechVariant {
         // A download of one of its packs is live (queued, running, waiting, failed): that one, whatever the free space says now (the .part file eats it).
         // A bare .part file left after a cancel does not count: it must not override the user's tier ([TierRules.canHold] still sees it as holdable).
         TierDefault.followLive(model) { store.statuses[it.pack]?.job != null }?.let { return it }
         val free = runCatching { android.os.StatFs(appContext.filesDir.path).availableBytes }.getOrDefault(0L)
-        return TierDefault.toDownload(model, downloads.prefs.speechTier(model), ramBytes, i8mm) { isAvailable(it) && TierRules.canHold(it, ramBytes, free, isReady(it) || inProgress(it)) }
+        return TierDefault.toDownload(model, userTier, ramBytes, i8mm) { isAvailable(it) && TierRules.canHold(it, ramBytes, free, isReady(it) || inProgress(it)) }
     }
 
     /** Installed and checked, in any tier (reads the screens' state: a composable that asks recomposes on a change). */

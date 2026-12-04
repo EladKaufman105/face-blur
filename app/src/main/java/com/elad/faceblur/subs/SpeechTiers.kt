@@ -119,12 +119,12 @@ object TierDefault {
     }
 
     /**
-     * The file a template or a batch run uses: the same default, but only a file that is installed (a batch never downloads). With the
+     * The file a template or a batch run uses: the same default rule (never the user's saved pick), but only a file that is installed (a batch never downloads). With the
      * wanted tier missing, any other installed tier of the model, Standard first; with none installed, Standard (the caller asks for its download).
      */
-    fun forBatch(model: SpeechModel, userTier: SpeechTier?, totalRamBytes: Long, i8mm: Boolean, isReady: (SpeechVariant) -> Boolean): SpeechVariant {
-        // A Fast pick (the small multilingual model) is for the panel only: a template or a batch never runs on it by a remembered pick.
-        val tier = userTier?.takeIf { it != SpeechTier.FAST } ?: defaultTier(model, totalRamBytes, i8mm)
+    fun forBatch(model: SpeechModel, totalRamBytes: Long, i8mm: Boolean, isReady: (SpeechVariant) -> Boolean): SpeechVariant {
+        // No user pick here: a remembered tier is for the panel only, a template or a batch runs the default rule.
+        val tier = defaultTier(model, totalRamBytes, i8mm)
         // An Accurate file is never run on a phone too small for it ([TierRules.canHold]), installed or not.
         fun ok(v: SpeechVariant) = isReady(v) && TierRules.canHold(v, totalRamBytes, 0L, true)
         SpeechVariant.of(model, tier)?.takeIf { ok(it) }?.let { return it }

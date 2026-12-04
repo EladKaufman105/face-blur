@@ -566,7 +566,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The editor's current choices as settings (for "Save as template"). */
     fun settingsOf(ctrl: EditorController): TemplateSettings {
         val st = ctrl.session.settings
-        val model = if (models.isReady(SpeechModel.HEBREW) || !models.isReady(SpeechModel.MULTILINGUAL)) SpeechModel.HEBREW else SpeechModel.MULTILINGUAL
+        val model = if (models.isReady(models.runVariant(SpeechModel.HEBREW)) || !models.isReady(models.runVariant(SpeechModel.MULTILINGUAL))) SpeechModel.HEBREW else SpeechModel.MULTILINGUAL
         return TemplateSettings(
             blurOff = ctrl.session.subtitlesOnly,
             mode = st.mode, strength = st.strength, padding = st.padding, sensitive = st.sensitive, fast = st.fast, selfie = st.selfie, sensitivity = st.sensitivity,
