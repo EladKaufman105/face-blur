@@ -1257,7 +1257,7 @@ class EditorScreenTest {
     fun sheetStripRanksWhatComesIn() {
         val d = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
         fun alert(tag: String, text: String, gate: Boolean = false, ident: String? = null) =
-            com.elad.faceblur.ui.StripAlert(tag, text, severe = gate, gate = gate, ident = ident)
+            com.elad.faceblur.ui.StripAlert(tag, text, severe = gate, gate = gate, ident = ident, privacy = tag == "alert.mask")
         val mask = alert("alert.mask", "ייתכן שמילה מצופצפת תופיע בכתוביות", gate = true)
         val fast = alert("alert.fast", "זיהוי מהיר: בקהל כדאי לבדוק")
         val selfie = alert("alert.selfie", "סלפי: פנים רחוקות עלולות לא להיטשטש")
@@ -1631,7 +1631,7 @@ class EditorScreenTest {
      */
     @Test
     fun sheetStripKeepsAGateThatIsNotWholeInViewAndLetsTheFingerWin() {
-        fun alert(tag: String, text: String, gate: Boolean = false) = com.elad.faceblur.ui.StripAlert(tag, text, severe = gate, gate = gate)
+        fun alert(tag: String, text: String, gate: Boolean = false) = com.elad.faceblur.ui.StripAlert(tag, text, severe = gate, gate = gate, privacy = tag == "alert.mask")
         val mask = alert("alert.mask", "ייתכן שמילה מצופצפת תופיע בכתוביות", gate = true)
         val fast = alert("alert.fast", "זיהוי מהיר: בקהל כדאי לבדוק")
         val selfie = alert("alert.selfie", "סלפי: פנים רחוקות עלולות לא להיטשטש")
