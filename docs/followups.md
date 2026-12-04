@@ -15,14 +15,12 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - Extended detection on the app does not find small, distant faces (15 to 30 px in a 1080 x 1920 clip): its frames are 1280 px at most and the fine pass 960 px on the CPU, so a 24 px face is 12 px to RetinaFace; the web runs Extended's frames in tiles at their own size (the web PR "Web: Extended detection finds small, distant faces", `web/src/lib/tiles.ts`). Measured on the web: 1 of 12 labelled small faces blurred before, 11 now. [app] (from the small-faces PR) — port the tiled pass to `FaceAnalyzer` / `FaceDetector` for Extended only (a frame at its own size, up to 1920 px, beside the 1280 px one; tiles of at most 640 px with 15% overlap, RetinaFace and YuNet on each, fused; flat tiles skipped; the tiles' faces only extra detections, re-checked on a crop; `DetectConst` constants from `shared/detect/detect.json`), with a JVM test of the plan and of "tiles only add" (the vectors `web/tests/tiles.cjs` checks), then set the `docs/parity.md` row to `same`.
  - Extended's tiles re-check at most 36 faces a frame (`MAX_TILE_CHECKS`, in batches of 12), the likeliest first; in a crowd with more small faces the rest are kept by score alone. [web] (from the small-faces PR) — rotate which extras get the re-check from frame to frame, or raise the cap with the crowd's size.
 - Extended's second decode (the tiles' frames, 1920 px at most) times the CPU detector workers' copies of both frames is a lot of memory on a phone with 4 GB or less. [web] (from the small-faces PR, nit N-R2-4) — cap the workers, or use a smaller decode side for the tiles, when `deviceMemory` is 4 or less; measure on a phone.
-- The tiles' stop on a failing decode is tested (`nativefail:N`), but a decode that hangs is not: a `nativehang:N` hook (the second decode never answers after N frames) would test the 5 s wait. [web] (from the small-faces PR, nit N-R3-8) — add the hook and the assertion to `smallfaces.cjs`.
 - When the tiles stop for a slow device the video is not marked reduced and the user is told nothing but the log. [web] (from the small-faces PR, nit N-R3-1) — decide whether a notice is wanted.
 - A tile that fails on the GPU ends the tiles but the GPU session stays; the model's tile shapes after such an error are unchecked. [web] (from the small-faces PR, nit N-R3-6) — check on a WebGPU device.
 - The pairing of the second decode's frames with the main ones (by time) is tested only on a still clip and a short real one; a moving clip with variable frame times, and the GPU path, are not. [web] (from the small-faces PR, nit N-R2-8) — add a pairing test on a clip with variable frame times, and run it on a device with WebGPU.
 - The web's tiled Extended has not run on WebGPU (the test browser has no adapter): its tile shapes compile shaders, the second decoder's memory on a phone, and the GPU's tile faces vs the CPU's are unmeasured. [web] (from the small-faces PR, nits N4 and N9) — run Extended once on a device with WebGPU, and on a phone, before the next release: faces found, time, memory.
 - SFace has not yet run on a real phone (only compiled and unit-tested; the e2e does not run it). A false merge on the device would unblur a bystander when one person tile is turned off. [app] (from #79) — measure speed and cosine against the web on a device, and check no wrong merges.
 - The people tiles have no UI test, and they hold a privacy toggle (turning a person off un-blurs all its stretches). [app] (from #79) — add an instrumented test for tiles, toggle, merge and separate.
-- A blur id can be reused after a project is reopened, because `idMark` is not saved. It is safe today only because `idMarkOf` seeds from `off`; do not remove that. [web] (from #79) — save `idMark` in the project state.
 - The app's strip ranks a pending gate above a newer gate that arrives behind it, while the web prefers the new arrival. [app] (from #73) — order by `compareBy({ !gate }, { it !in news }, { it })`.
 - The web strip loses a pending gate if a minor alert arrives before the rAF; the gate stays in view but is no longer brought into view. [web] (from #73) — keep the pending gate across the rAF.
 - In the app, a finger during the bring animation ends the arrival, while a finger already scrolling is waited out. [app] (from #73) — unify the two cases, or document the difference in `docs/parity.md`.
@@ -44,10 +42,7 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - The app's opened-text "72 dp at least" floor is dead code: the short mode clamps the text to 40 dp, below one line at font 2.0. [app] (from #73) — remove the floor or the clamp, and fix the docs.
 - Comments in `AlertStrip.kt` and `AlertStrip.tsx` still describe the old "whole gate" rule. [both] (from #73) — rewrite them to the current rule: a move never takes any part of a gate out of view.
 - `docs/parity.md` still describes the old "whole gate" rule. [both] (from #73) — rewrite it to the same rule.
-- The `.tsx` comment calls a notice "not a gate (a strong one)". [web] (from #73) — say "not a gate" only.
-- `docs/parity.md:75` still says the fast / selfie / reduced notices are "one line each in the strip". [web] (from #75) — say they are one merged line ("+N").
 - With the keyboard down, the largest font and many alerts, the strip can take the whole video and timeline area (it does scroll). [both] (from #73) — needs the owner's decision: cap the strip's share of the stage.
-- `AlertItem.quiet` is never set, so it is dead code. [web] (from #75) — remove it and its check in `AlertStrip.tsx`.
 
 ## Subtitles & masking
 
@@ -110,11 +105,6 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## Web-only
 
-- Extended is several times slower on the CPU since the tiles (about 6x on a 5 s 1080p clip, measured on 2 cores), and a batch's time estimate and per-mode speed don't know it. [web] (from the small-faces PR, nit N3) — measure the batch's speed per mode (Normal, Extended, Fast) and use it for the estimate.
-- Focus is lost and not restored when the "turn your phone" screen shows or hides. [web] (from #82) — remember `document.activeElement` and focus it again.
-- Toasts are hidden and time out while the "turn your phone" screen shows. [web] (from #82) — pause their timers while it shows.
-- A touch laptop with high display scaling can count as a phone (screen short side under 500 CSS px, coarse any-pointer). [web] (from #82) — also require `(hover: none)`.
-- The web `.model-toast` is fixed-position and sits outside `.screen` (older than #80); check that it shows in full-screen preview. [web] (from #80) — render it inside the full-screen container, or confirm with a test.
 
 ## App-only
 

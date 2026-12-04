@@ -429,6 +429,8 @@ export class FaceDetector {
     const fw = frame.width, fh = frame.height
     const plan = tilePlan(fw, fh, this.side)
     const out: Det[] = []
+    // This thread's YuNet (a pool's detector has no worker for it) is made before the first tile, not after the whole frame's pass: the first frame's tiles have it too.
+    if (plan.length > 0 && !this.ynWorker) await this.yunetLocal()
     for (const t of plan) {
       const real = { w: Math.min(t.w, fw - t.x), h: Math.min(t.h, fh - t.y) }
       if (!this.tileCanvas || this.tileCanvas.width !== t.w || this.tileCanvas.height !== t.h) this.tileCanvas = new OffscreenCanvas(t.w, t.h)

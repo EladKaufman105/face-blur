@@ -132,6 +132,19 @@ if (!T.isFlat(0, 0) || !T.isFlat(16, 20) || !T.isFlat(120, 127) || T.isFlat(0, 4
   if (JSON.stringify(pa) !== JSON.stringify(pb)) fail('Extended paced differently: ' + JSON.stringify([pa, pb]))
   if (!(pa.side < 960 || pa.rate < 15)) fail('a slow device was not lowered: ' + JSON.stringify(pa))
 }
+// ---- the wiring of the pace and the tiles (the analysis worker uses these): a window the pace lowers anything on ends the tiles; one it leaves alone doesn't;
+// the default detection's wait for YuNet that the tiles hide stays in the pace's input.
+{
+  const P = await import('./src/lib/pace.ts')
+  const win = (ms) => ({ recentMs: ms, rfMs: ms * 0.8, fineMs: ms * 0.7, workers: 1, maxRate: 15, side: 960, startSide: 960, rate: 15, gpu: false, frameSide: 960, frameRate: 30, nominal: 30 })
+  const slow = P.pace(win(2800)), fast = P.pace(win(40))
+  if (!T.paceLowersDetection(slow, 960, 15)) fail('a slow device: the pace lowered nothing the tiles would stop for: ' + JSON.stringify(slow))
+  if (T.paceLowersDetection(fast, 960, 15)) fail('a device that keeps up stops the tiles: ' + JSON.stringify(fast))
+  if (!T.paceLowersDetection({ reduced: true, side: 960, rate: 15 }, 960, 15)) fail('a reduced video does not stop the tiles')
+  if (!T.paceLowersDetection({ reduced: false, side: 640, rate: 15 }, 960, 15) || !T.paceLowersDetection({ reduced: false, side: 960, rate: 8 }, 960, 15)) fail('a lower size or rate does not stop the tiles')
+}
+// the second decode starts only for a plan with tiles: a frame 5% over the GPU's 1280 fits it, not the CPU's 960 (the GPU left later: the tiles are cut from the main frame then)
+if (T.tilePlan(1344, 756, 1280).length !== 0 || T.tilePlan(1280, 720, 960).length === 0) fail('the plan at the GPU side and the CPU side')
 console.log(JSON.stringify({ ok: true }))
 `
 const r = JSON.parse(execFileSync(process.execPath, ['--experimental-strip-types', '--no-warnings', '--input-type=module', '-e', script], { cwd: path.join(__dirname, '..') }).toString().trim().split('\n').pop())

@@ -35,10 +35,19 @@ self.onmessage = async (e: MessageEvent<DetectRequest>) => {
       f.close()
       let native: OffscreenCanvas | undefined
       if (m.big) {
-        if (!bigCanvas || bigCanvas.width !== m.big.width || bigCanvas.height !== m.big.height) bigCanvas = new OffscreenCanvas(m.big.width, m.big.height)
-        bigCanvas.getContext('2d', { willReadFrequently: true })!.drawImage(m.big, 0, 0)
-        m.big.close()
-        native = bigCanvas
+        // A frame at its own size that can't be had (memory) is a frame without tiles; the default detection goes on.
+        try {
+          if (!bigCanvas || bigCanvas.width !== m.big.width || bigCanvas.height !== m.big.height) bigCanvas = new OffscreenCanvas(m.big.width, m.big.height)
+          bigCanvas.getContext('2d', { willReadFrequently: true })!.drawImage(m.big, 0, 0)
+          native = bigCanvas
+        } catch {
+          bigCanvas = null
+          detector.tiling = false
+          // A copy that can't be made once will likely fail again: the tiles stay off in this detector (as for a failed tile).
+          detector.tileFailed = true
+        } finally {
+          m.big.close()
+        }
       }
       const t = performance.now()
       const dets = await detector.detect(canvas, native)

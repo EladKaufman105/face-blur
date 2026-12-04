@@ -80,3 +80,6 @@ export const tileExtras = (kept: Det[], seen: Det[], found: Det[], cut: number, 
   }
   return out
 }
+
+/** Whether the pace's new settings are lighter than the current ones: the tiles then end for the clip (a device that can't keep up with the default detection can't afford them). */
+export const paceLowersDetection = (p: { reduced: boolean; side: number; rate: number }, side: number, rate: number) => p.reduced || p.side < side || p.rate < rate

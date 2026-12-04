@@ -91,6 +91,10 @@ case "${1:?shard}" in
     node tests/resample.cjs   # 1
     # Extended detection's tiled fine pass for small, distant faces (the plan: every pixel in a tile at the frame's own size, none over 640 px, overlap on the seams; flat tiles; a tile's faces back in the frame, seam boxes dropped; the tiles only ever add detections, never change a default box) (pure, no browser).
     node tests/tiles.cjs   # 1
+    # The batch's time estimate by detection mode: Extended's tiles make its analysis several times slower, so each mode (Normal, Extended, Fast, Selfie) learns its own speed on this device (pure, no browser).
+    node tests/batchspeed.cjs   # 1
+    # Which device is a phone for the "turn your phone" screen: a short screen, a coarse pointer and a main pointer that can't hover; a touch laptop never (pure, no browser).
+    node tests/orient.cjs   # 1
     ;;
   1) # about 445 s (274 + offline.cjs ~170)
     # Face detection with YuNet: RetinaFace + YuNet at 960 px (in the detector workers, and as one detector with YuNet in its own worker) finds no fewer faces than the old web detector (RetinaFace alone, 640 px) on the same frames of the stress clip and the classroom.
@@ -119,9 +123,9 @@ case "${1:?shard}" in
     # The web app offline, only when asked ("Keep the app for offline"): nothing is cached before; on mobile data the question with the size, Wait for Wi-Fi, Download now fills the core only; then the test's own server is stopped and the page reloads from the cache (still isolated), finds faces, a model in the browser needs no request, one that isn't says so; a deploy (a changed copy of the build): online the page is the new build, its fill copies unchanged files, a file that never arrives keeps it incomplete, offline the older complete cache serves the older build whole (its page's chunk too), then the older cache goes. Uses web/dist directly (not the server on 4173) and the isolated page.
     t offline.cjs dist $S/walk.mp4 $S/speech_two.mp4 $R/offline   # ~170 (measured locally)
     ;;
-  2) # about 340 s
+  2) # about 360 s
     # A blurred or pixelated face has no ring of the original background when a background effect is on (a green screen keyed out, the people's mask): the faces are drawn from the frame with its new background, as the app does; no background: the same pixels as before; the export's canvas the same. Synthetic frame, the renderer run directly (no clip, no server).
-    t ringbg.cjs $R/ringbg   # ~5
+    t ringbg.cjs $R/ringbg   # ~25
     # The editor's panels on a phone (390 px), as the app's, part 1: each group one compact panel of a bounded height with its tools as chips, the video in view, nothing sideways, no empty "more options" (he and en, four phone sizes); no detection; jobs that outlive a group switch.
     t panels.cjs "$U0" $S/speech_two.mp4 $R/panels1 $S/classroom.mp4 1   # ~65
     # Detection that ran lighter than the app's is never silent: the notice in the editor, on a phone, on the "no faces" screen (he and en), none after a full run; "blur and save straight" stopping at the check screen.

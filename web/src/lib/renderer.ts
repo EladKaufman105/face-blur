@@ -220,6 +220,8 @@ export class BlurRenderer {
   private offFbo: WebGLFramebuffer | null = null
   private offW = 0
   private offH = 0
+  /** The driver refused a framebuffer of the size [offW] x [offH]. */
+  private offBad = false
   /** What the faces are drawn from: the frame as shot, or the offscreen frame with the new background. */
   private faceSrc: WebGLTexture
 
@@ -255,37 +257,52 @@ export class BlurRenderer {
   /** Draws [source] (the whole frame, w x h) with [faces] hidden as [look] says. */
   draw(source: TexImageSource, w: number, h: number, faces: Ellipse[], look: Look) {
     const gl = this.gl
+    // An empty frame has nothing to draw (and no mip chain to allocate).
+    if (!(w >= 1) || !(h >= 1)) return
     if (this.canvas.width !== w || this.canvas.height !== h) {
       this.canvas.width = w
       this.canvas.height = h
     }
+    const bgOn = this.backgroundReady()
+    // The faces' blur and pixelation read mip levels; a solid cover reads nothing.
+    const needMips = faces.length > 0 && look.mode !== 'solid'
+    // With a background the faces read the offscreen frame with the new background, so the frame as shot is only sampled at its
+    // own size. The offscreen frame is made only when the faces read it (and the driver gave a complete framebuffer for it).
+    const useOff = bgOn && needMips && this.ensureOffscreen(w, h)
+    if (!bgOn) this.freeOffscreen()
+    const srcMips = needMips && !useOff
     gl.bindTexture(gl.TEXTURE_2D, this.src)
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source)
     this.srcW = w
     this.srcH = h
-    const needMips = faces.length > 0 && look.mode !== 'solid'
-    if (needMips) gl.generateMipmap(gl.TEXTURE_2D)
-    this.params(needMips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR, gl.LINEAR)
+    if (srcMips) gl.generateMipmap(gl.TEXTURE_2D)
+    this.params(srcMips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR, gl.LINEAR)
 
     gl.disable(gl.BLEND)
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     gl.viewport(0, 0, w, h)
     let from = this.src
-    if (this.backgroundReady()) {
+    if (useOff) {
       // The background pass into a texture of its own, then to the canvas: the faces take their pixels from it.
-      this.ensureOffscreen(w, h)
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.offFbo)
       gl.viewport(0, 0, w, h)
       this.drawBackground(w, h, true)
-      gl.activeTexture(gl.TEXTURE0)
-      gl.bindTexture(gl.TEXTURE_2D, this.offTex)
-      if (needMips) gl.generateMipmap(gl.TEXTURE_2D)
-      this.params(needMips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR, gl.LINEAR)
+      // Unbound before the mip chain is made (some mobile drivers read a bound attachment as a feedback loop).
       gl.bindFramebuffer(gl.FRAMEBUFFER, null)
       gl.viewport(0, 0, w, h)
+      gl.activeTexture(gl.TEXTURE0)
+      gl.bindTexture(gl.TEXTURE_2D, this.offTex)
+      gl.generateMipmap(gl.TEXTURE_2D)
+      this.params(gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR)
       from = this.offTex!
+    } else if (bgOn) {
+      // No face reads the new frame (none, or a solid cover): the background goes straight to the canvas.
+      this.drawBackground(w, h, false)
+      this.faceSrc = from
+      this.drawFaces(faces, look, w, h)
+      return
     }
     this.faceSrc = from
     this.use(this.copy)
@@ -294,6 +311,12 @@ export class BlurRenderer {
     gl.uniform1i(this.copy.u.uSrc, 0)
     this.drawQuad(this.copy)
 
+    this.drawFaces(faces, look, w, h)
+  }
+
+  /** The faces over the canvas, then the watermark. */
+  private drawFaces(faces: Ellipse[], look: Look, w: number, h: number) {
+    const gl = this.gl
     for (const f of faces) this.face(f, look)
     if (this.overlayTex) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null)
@@ -358,25 +381,53 @@ export class BlurRenderer {
     return true
   }
 
-  /** A frame-sized RGBA texture with all its mip levels (the faces' blur and pixelation read the small ones), and its framebuffer. */
-  private ensureOffscreen(w: number, h: number) {
+  /**
+   * A frame-sized RGBA texture with all its mip levels (the faces' blur and pixelation read the small ones), and its framebuffer.
+   * False when the driver does not give a complete framebuffer for it: the caller then draws the faces from the frame as shot
+   * (still blurred or pixelated; only the new background's colours are not in their surroundings). Tried once per size.
+   */
+  private ensureOffscreen(w: number, h: number): boolean {
     const gl = this.gl
-    if (this.offTex && this.offW === w && this.offH === h) return
-    if (this.offTex) gl.deleteTexture(this.offTex)
-    if (this.offFbo) gl.deleteFramebuffer(this.offFbo)
-    this.offTex = gl.createTexture()!
-    gl.activeTexture(gl.TEXTURE0)
-    gl.bindTexture(gl.TEXTURE_2D, this.offTex)
-    gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(w, h))) + 1, gl.RGBA8, w, h)
-    this.params(gl.LINEAR, gl.LINEAR)
-    this.offFbo = gl.createFramebuffer()!
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.offFbo)
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.offTex, 0)
+    if (this.offW === w && this.offH === h && (this.offTex || this.offBad)) return !this.offBad
+    this.freeOffscreen()
     this.offW = w
     this.offH = h
+    this.offBad = false
+    const tex = gl.createTexture()!
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, tex)
+    while (gl.getError() !== gl.NO_ERROR) { /* an old error is not this one's */ }
+    gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(w, h))) + 1, gl.RGBA8, w, h)
+    this.params(gl.LINEAR, gl.LINEAR)
+    const fbo = gl.createFramebuffer()!
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0)
+    const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE && gl.getError() === gl.NO_ERROR
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    if (!ok) {
+      gl.deleteFramebuffer(fbo)
+      gl.deleteTexture(tex)
+      this.offBad = true
+      return false
+    }
+    this.offTex = tex
+    this.offFbo = fbo
+    return true
   }
 
-  /** Draws the frame with its background changed (to the bound framebuffer; [flip]: into a texture). Call only when [backgroundReady]. */
+  /** Frees the offscreen frame (the background is off, or the size changed). */
+  private freeOffscreen() {
+    const gl = this.gl
+    if (this.offTex) gl.deleteTexture(this.offTex)
+    if (this.offFbo) gl.deleteFramebuffer(this.offFbo)
+    this.offTex = null
+    this.offFbo = null
+    this.offW = 0
+    this.offH = 0
+    this.offBad = false
+  }
+
+  /** Draws the frame with its background changed (to the bound framebuffer; [flip]: it is a texture, whose row 0 is the image's top, not the canvas). Call only when [backgroundReady]. */
   private drawBackground(w: number, h: number, flip: boolean) {
     const bg = this.bg!
     const gl = this.gl

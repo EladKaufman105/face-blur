@@ -14,6 +14,7 @@ import { cutCues, toSrt } from './subtitles'
 import { CutMap } from './cutmap'
 import { prepareTranslation } from './translate'
 import { isLowConfidence } from './lowconf'
+import { detModeOf, learnSpeeds, speedsFor, type DetMode, type Speeds } from './batchspeed'
 
 export const MAX_VIDEOS = 10
 
@@ -79,7 +80,7 @@ export const progressOf = (b: Batch) => (b.items.length ? b.items.reduce((s, i) 
 // ------------------------------------------------------------------ the time it takes
 
 /** Learned speeds of this device: analysis time per video time, render time per analysis time, speech recognition time per audio time. */
-export type Speeds = { analysis: number; render: number; subs: number }
+export type { Speeds, DetMode }
 const DEFAULT_SPEEDS: Speeds = { analysis: 1.2, render: 0.7, subs: 0.8 }
 
 export function loadSpeeds(): Speeds {
@@ -90,12 +91,8 @@ export function loadSpeeds(): Speeds {
   return DEFAULT_SPEEDS
 }
 
-function learn(patch: Partial<Speeds>) {
-  // Each new measure moves the learned one halfway (a video's own oddities don't take over).
-  const s = loadSpeeds()
-  const next = { ...s }
-  for (const k of Object.keys(patch) as (keyof Speeds)[]) if (patch[k]! > 0 && isFinite(patch[k]!)) next[k] = (s[k] + patch[k]!) / 2
-  try { localStorage.setItem(storageKey('speeds'), JSON.stringify(next)) } catch {}
+function learn(patch: Partial<Speeds>, mode: DetMode) {
+  try { localStorage.setItem(storageKey('speeds'), JSON.stringify(learnSpeeds(loadSpeeds(), patch, mode))) } catch {}
 }
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
@@ -103,9 +100,11 @@ const OVERHEAD_MS = 4000
 
 /** Estimated working time of one video of [ms], in ms. */
 export function videoMs(ms: number, s: TemplateSettings, sp: Speeds): number {
-  const analysis = ms * clamp(sp.analysis, 0.1, 20)
+  // The speeds of the detection mode the batch runs in (Extended's tiles are several times slower than Normal's).
+  const mine = speedsFor(sp, detModeOf(s))
+  const analysis = ms * clamp(mine.analysis, 0.1, 20)
   const first = s.blurOff ? ms * 0.02 : analysis
-  const render = (s.blurOff ? ms * 0.6 : analysis) * clamp(sp.render, 0.2, 5)
+  const render = (s.blurOff ? ms * 0.6 : analysis) * clamp(mine.render, 0.2, 5)
   let extra = 0
   if (s.createSubs) extra += ms * clamp(sp.subs, 0.05, 10)
   if (s.loud || s.denoise > 0 || s.enhance || s.voice !== 'none') extra += ms * 0.05
@@ -335,7 +334,7 @@ async function processOne(b: Batch, item: BatchItem) {
       analysis: !s.blurOff && item.duration > 0 ? analysisMs / (item.duration * 1000) : 0,
       render: !s.blurOff && analysisMs > 0 ? (spent.export ?? 0) / analysisMs : 0,
       subs: s.createSubs && p.cues.length > 0 && item.duration > 0 && !spent.download ? subsMs / (item.duration * 1000) : 0,
-    })
+    }, detModeOf(s))
   } catch (e) {
     if (e instanceof Aborted) {
       // Skipped or cancelled: the half-made project goes.

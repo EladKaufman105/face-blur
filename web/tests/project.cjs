@@ -123,6 +123,15 @@ const SRT = `1
     console.log('projects:', JSON.stringify(listed), '· pills:', JSON.stringify(pills))
     await p.screenshot({ path: `${out}/2_home.png` })
     if (listed.length !== 1 || !listed[0].includes('speech_two') || JSON.stringify(pills) !== JSON.stringify(['כתוביות בלבד · 3', 'חיתוך אחד'])) throw new Error('project list')
+    // The saved state keeps the highest blur id there has been (a blur id is not reused after the project is reopened).
+    const idMark = await p.evaluate(async () => {
+      const name = (await indexedDB.databases()).map((d) => d.name).find((n) => /projects/.test(n))
+      const db = await new Promise((res, rej) => { const r = indexedDB.open(name); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+      const all = await new Promise((res, rej) => { const q = db.transaction('state').objectStore('state').getAll(); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error) })
+      db.close()
+      return all.map((s) => s.idMark)
+    })
+    if (idMark.length !== 1 || !Number.isInteger(idMark[0]) || idMark[0] < 0) throw new Error('the saved project has no idMark: ' + JSON.stringify(idMark))
     await p.click('.project-open')
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
     await p.click('.tabs button[data-g=subs]')

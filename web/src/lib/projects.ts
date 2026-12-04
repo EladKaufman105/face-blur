@@ -67,6 +67,8 @@ export type ProjectState = {
   tracks: Track[]
   thumbs: [number, string | null][]
   off: number[]
+  /** The highest blur id the project has had, plus one (see lib/ids.ts), so an id is not reused after it is reopened. Missing in projects saved before it was kept: it is then read from what the project holds. */
+  idMark?: number
   look: Look
   cues: Cue[]
   words: Word[]
