@@ -313,7 +313,7 @@ The native iPhone/iPad app is a third platform, started in December 2026. It is 
 
 | Feature | iOS | Status | Note |
 |---|---|---|---|
-| Face blur: normal detection, tracker, blur / pixelate / solid, size and strength | yes | same | Web normal mode at 960 px on the CPU (ONNX Runtime) |
+| Face blur: normal detection, tracker, blur / pixelate / solid, size and strength | yes | same | Web normal mode at 960 px on the CPU (ONNX Runtime); the iOS app runs the same two models converted to Core ML (`ios/scripts/convert_models.py`, `ios/ENGINE.md`), not ONNX Runtime |
 | Fast, extended, selfie detection; sensitivity | no | gap-ios | |
 | Editor: faces on/off, start/end, split, size, blurs by hand, undo | yes | differs | No following of hand-placed blurs yet (they hold their box) |
 | Subtitles, voice, bleeps, speakers, sound effects, background, templates, batch, watermark, MP3 | no | gap-ios | |

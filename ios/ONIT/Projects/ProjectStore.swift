@@ -113,10 +113,21 @@ final class ProjectStore: ObservableObject {
     // MARK: Import
 
     /// Moves (or copies) a video into a new project and makes its thumbnail. The file at `url` is
-    /// consumed when it is in the temp folder.
+    /// consumed when it is in the temp folder. The file and AVFoundation work runs off the main
+    /// thread; `projects` is only changed here, on the main actor.
+    @MainActor
     func importVideo(from url: URL, name: String) async throws -> Project {
         let id = UUID()
         let dir = folder(id)
+        let project = try await Task.detached(priority: .userInitiated) { () -> Project in
+            try await ProjectStore.importFiles(id: id, dir: dir, from: url, name: name)
+        }.value
+        projects.insert(project, at: 0)
+        return project
+    }
+
+    /// The disk side of an import. Touches no store state.
+    private static func importFiles(id: UUID, dir: URL, from url: URL, name: String) async throws -> Project {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var ext = url.pathExtension.lowercased()
         if ext.isEmpty { ext = "mov" }
@@ -136,7 +147,6 @@ final class ProjectStore: ObservableObject {
                                   duration: info.duration, width: info.width, height: info.height,
                                   analysis: nil, look: Look.default, export: ExportPrefs())
             try ProjectStore.write(project, to: dir.appendingPathComponent("project.json"))
-            projects.insert(project, at: 0)
             return project
         } catch {
             try? FileManager.default.removeItem(at: dir)

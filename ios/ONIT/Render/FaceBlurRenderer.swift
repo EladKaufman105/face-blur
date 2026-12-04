@@ -96,9 +96,13 @@ enum FaceBlurRenderer {
             effect = CIImage(color: CIColor(red: 0.067, green: 0.067, blue: 0.067)).cropped(to: roi)
         }
 
-        // The soft elliptical mask: a circle gradient of radius r stretched to rx x ry.
-        let inner = (look.mode == .blur ? maskInner : hardInner) * r
+        // The soft elliptical mask. The web hides with 1 - smoothstep(inner, outer, e) (renderer.ts COMP_FS). Here the
+        // alpha falls linearly from full at inner + 0.2 * (outer - inner) to none at outer: at every e that covers at
+        // least as much as the web's curve (any start from 0.12 of the way does), so iOS is never weaker. Alpha
+        // only, so no colour management touches the mask.
+        let edge0 = (look.mode == .blur ? maskInner : hardInner) * r
         let outer = (look.mode == .blur ? maskOuter : hardOuter) * r
+        let inner = edge0 + 0.2 * (outer - edge0)
         let grad = CIFilter.radialGradient()
         grad.center = CGPoint(x: 0, y: 0)
         grad.radius0 = Float(inner)

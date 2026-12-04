@@ -84,9 +84,14 @@ final class AnalyzeModel: ObservableObject {
         do {
             let analyzer = try await AnalyzerProvider.shared.analyzer()
             let flag = cancelFlag
-            let result = try await analyzer.analyze(url: url, progress: { [weak self] p in
-                DispatchQueue.main.async { self?.apply(p) }
-            }, isCancelled: { flag.isSet })
+            // The flag is also set when the surrounding task is cancelled (the screen went away).
+            let result = try await withTaskCancellationHandler {
+                try await analyzer.analyze(url: url, progress: { [weak self] p in
+                    DispatchQueue.main.async { self?.apply(p) }
+                }, isCancelled: { flag.isSet })
+            } onCancel: {
+                flag.set(true)
+            }
             if flag.isSet { return nil }
             if result.times.isEmpty || result.width <= 0 || result.height <= 0 {
                 issue = .noFrames
@@ -144,10 +149,14 @@ struct AnalyzeView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("analyze-root")
         .toolbar(.hidden, for: .navigationBar)
+        .onDisappear { model.cancel() }
         .task(id: attempt) {
             let url = store.videoURL(project)
-            if let analysis = await model.run(url: url) {
-                store.update(project.id) { $0.analysis = analysis }
+            let result = await model.run(url: url)
+            // Left the screen meanwhile: never write over a project the user may have moved on with.
+            guard !Task.isCancelled else { return }
+            if let analysis = result {
+                store.update(project.id) { if $0.analysis == nil { $0.analysis = analysis } }
             } else if model.issue == nil {
                 // Cancelled.
                 close()

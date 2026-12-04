@@ -25,6 +25,7 @@ enum K: String, CaseIterable {
     case error
     case exportAction
     case exportFailed
+    case exportPrivacyFailed
     case exportSoundKept
     case exportTitle
     case exportWithoutBlurTitle
@@ -127,6 +128,7 @@ enum L {
         .error: ("שגיאה", "Error"),
         .exportAction: ("ייצא", "Export"),
         .exportFailed: ("הייצוא נכשל. אפשר לנסות שוב.", "The export failed. You can try again."),
+        .exportPrivacyFailed: ("לא הצלחנו להסיר מהסרטון את פרטי המיקום והמכשיר, ולכן הוא לא נשמר.", "The location and device details couldn't be removed from the video, so it wasn't saved."),
         .exportSoundKept: ("הסאונד נשמר.", "The sound is kept."),
         .exportTitle: ("ייצוא", "Export"),
         .exportWithoutBlurTitle: ("לייצא בלי טשטוש?", "Export without blur?"),

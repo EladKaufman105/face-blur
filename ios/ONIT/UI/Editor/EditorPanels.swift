@@ -206,7 +206,7 @@ struct LookPanel: View {
                     model.setLook(l)
                 }
             }
-            labeledSlider(title: settings.t(.areaAroundFace), value: Double(model.look.padding), range: 1.0...2.5) { v in
+            labeledSlider(title: settings.t(.areaAroundFace), value: Double(model.look.padding), range: 1.1...2.4) { v in
                 var l = model.look
                 l.padding = Float(v)
                 model.setLook(l)

@@ -27,6 +27,14 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - `docs/parity.md:130` gives the far-orphan warn rate as 0.3%; 0.4% was measured. [both] (from #74) — correct the number.
 - The Hebrew 40-word hand-made warn rate is 11.0% against a 12% budget, so every "widen the rule" item above has little room. [both] (from #74) — re-measure with `web/tests/warnrate.cjs` after each widening.
 
+## iOS app (`ios/`, from the feature/ios-app review)
+
+- N3: no end-to-end test of the render/export path. [ios] — export `portrait_rot90` at 720p and check with Vision that every face is blurred in the output.
+- N4: the app runs Core ML on `.cpuAndGPU`, but `convert_models.py --verify` checks the CPU only. [ios] — verify the GPU path too, or run the models on the CPU only.
+- N5: `ProjectStore` has a pending-save race, `try?` hides write failures, and a flush has no background task assertion. [ios] — compare identity (`pending[id] === work`) before clearing, report write errors, wrap the flush in `UIApplication.beginBackgroundTask`.
+- N6: `AppSettings.look` is never used (new projects start from `Look.default`). [ios] — start new projects from the saved look, or remove the setting.
+- N8: `ios.yml` runs twice on PR branches (push on every branch plus `pull_request`), and the screenshot base64 in the job log makes it large. [ios] — limit `push` to `develop`; remove the `ONITSHOT` grep once the UI is settled.
+
 ## Editor & sheet layout
 
 - At 320x568 with the keyboard up and a 40 px font, the focused field is 4 px taller than the sheet's 56 px floor. [web] (from #75) — raise the floor by 4 px there, or shrink the field's padding.
