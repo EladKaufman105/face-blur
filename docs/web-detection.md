@@ -375,9 +375,16 @@ whose long side is at most 5% over the fine pass's side (1008 px at 960, 1344 at
 and no second decode when the frame fits the starting side. This costs a second decoder (and its frames' memory) in Extended.
 The tiles are at most 640 px (YuNet's input, so both detectors see every face at the frame's own scale), 15% overlapping, so a
 face on a seam is whole in one of them (1080 x 1920: 2 x 4 tiles; 1920 x 1080: 4 x 2). A tile that is flat (letterbox bars,
-padding, a plain wall: the thumbnail's luma within 8 of 255) is skipped. RetinaFace and YuNet run on each tile and are fused as
+padding, a plain wall: the brightest and darkest luma over all its pixels, on a scale of 0 to 255, less than 8 apart) is skipped. RetinaFace and YuNet run on each tile and are fused as
 a whole frame's are (YuNet's worker runs beside RetinaFace). A box that touches a seam is dropped (half a face, or whole in the
 next tile).
+
+The tiles can never take the clip down. The second decode is pulled beside the main one and matched to it by time (a frame behind is skipped, one
+ahead is held for the next main frame); if it throws, ends early or gives no frame in 5 s, or a tile's model, YuNet's worker or the GPU fails
+on a tile, the tiles stop for the clip, said once in the log, the video is marked reduced (the notice), and the default detection goes on as it
+was (a tile never changes the default detector's YuNet, GPU or size). On a device that can't keep up the tiles are the first thing dropped
+(same notice) before the default detection's size or rate is lowered. `?detect=nativefail:N` (localhost only) makes the second decode throw after N
+frames: `web/tests/smallfaces.cjs` checks that the analysis finishes and that the default boxes are the same as without tiles.
 
 The tiles only ever add. Their faces are extra detections, never merged into the default ones: the default detection's boxes
 are made exactly as before and kept whole, and a tile face that overlaps a default face (IoU over 0.3), or another extra, is not

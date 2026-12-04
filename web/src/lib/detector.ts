@@ -84,6 +84,8 @@ export class FaceDetector {
   private probeLater = false
   /** Long side the fine pass runs at (lowered when the device is slow). */
   side: number
+  /** The tiles failed (a model or the GPU, YuNet's worker): Extended goes on without them for good, and the default detector's own state (YuNet, the GPU, the size) is untouched. */
+  tileFailed = false
   /** Extended detection: a frame bigger than the fine pass is also run in tiles at its own size (lib/tiles.ts); their faces are only ever extra detections. Off by default. */
   tiling = false
   private tileCanvas: OffscreenCanvas | null = null
@@ -349,9 +351,15 @@ export class FaceDetector {
     this.last.rfMs = fineMs + coarseMs
     // Extended: the frame's own size in tiles, while YuNet's worker is still busy (the time is extra work, kept out of the pace).
     let tilePool: Det[] = []
-    if (this.tiling) {
+    if (this.tiling && !this.tileFailed) {
       t = performance.now()
-      tilePool = await this.tilePass(native, more ? Math.min(this.thr, POOL_RF) : this.thr, ynThr, more ? POOL_YUNET_ONLY : FUSE_YUNET_ONLY)
+      try {
+        tilePool = await this.tilePass(native, more ? Math.min(this.thr, POOL_RF) : this.thr, ynThr, more ? POOL_YUNET_ONLY : FUSE_YUNET_ONLY)
+      } catch (e) {
+        console.warn('ONIT: tiles stopped', e)
+        this.tileFailed = true
+        tilePool = []
+      }
       st.tileMs += performance.now() - t
       this.extraMs += performance.now() - t
     }
@@ -423,22 +431,27 @@ export class FaceDetector {
       ctx.fillStyle = '#000'
       ctx.fillRect(0, 0, t.w, t.h)
       ctx.drawImage(frame, t.x, t.y, real.w, real.h, 0, 0, real.w, real.h)
-      // A flat tile (letterbox bars, padding) has no face in it: its brightest and darkest luma over all its pixels are close.
-      const px = ctx.getImageData(0, 0, real.w, real.h).data
+      // A flat tile (letterbox bars, padding) has no face in it: its brightest and darkest luma over all the pixels of the frame in it are close. The same pixels go to the model.
+      const px = ctx.getImageData(0, 0, t.w, t.h).data
       let lo = 255, hi = 0
-      for (let i = 0; i < px.length; i += 4) {
-        const l = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]
-        if (l < lo) lo = l
-        if (l > hi) hi = l
+      for (let y = 0; y < real.h; y++) {
+        for (let x = 0, i = y * t.w * 4; x < real.w; x++, i += 4) {
+          const l = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]
+          if (l < lo) lo = l
+          if (l > hi) hi = l
+        }
       }
       if (isFlat(lo, hi)) continue
       this.stats.tiles++
+      // YuNet: in its worker if it has one (a failed worker ends the tiles; this detector's worker is not touched), else this thread's if it has one (a failure ends the tiles);
+      // with no YuNet at all (the default detection is reduced for it) RetinaFace alone.
       const ynW = this.ynWorker
       const ynJob = ynW ? createImageBitmap(this.tileCanvas).then((b) => ynW.run(b, ynThreshold), () => null) : null
-      const rf = await this.run(this.tileCanvas, threshold, 0)
-      let yn = ynJob ? await ynJob : null
-      if (ynJob && !yn) this.ynWorker = null
-      yn ??= await this.yunet(this.tileCanvas, ynThreshold)
+      const rf = await this.run(this.tileCanvas, threshold, 0, undefined, undefined, px)
+      let yn: Det[] | null = []
+      if (ynJob) yn = await ynJob
+      else if (this.yn) yn = await this.yn.detect(this.tileCanvas, ynThreshold)
+      if (!yn) throw new Error('the YuNet worker failed on a tile')
       out.push(...tileDets(fuse(rf, yn, yunetOnly), t, real, fw, fh))
     }
     return out
@@ -546,14 +559,15 @@ export class FaceDetector {
    * [st] set: the time of each step is added to it (the fine pass; the coarse one is timed whole).
    * [pool] set: also gets the faces from the pool's lower threshold, decoded from the same run (a sensitivity above 0).
    */
-  private async run(c: OffscreenCanvas, threshold: number, minBox: number, st?: DetectStats, pool?: Det[]): Promise<Det[]> {
+  private async run(c: OffscreenCanvas, threshold: number, minBox: number, st?: DetectStats, pool?: Det[], tilePx?: Uint8ClampedArray): Promise<Det[]> {
     const w = c.width, h = c.height
     const t0 = performance.now()
-    const px = c.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, w, h).data
+    // A tile's pixels were read for its flat check already ([tilePx]); a tile's run never moves the default detection off the GPU (a failure ends the tiles, see tilePass).
+    const px = tilePx ?? c.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, w, h).data
     const input = new Float32Array(3 * w * h)
     fill(input, 0, px, w * h)
     const t1 = performance.now()
-    const [loc, conf] = await this.infer(input, [1, 3, h, w])
+    const [loc, conf] = tilePx ? await this.inferOn(this.gpu ?? await this.cpuSession(), input, [1, 3, h, w]) : await this.infer(input, [1, 3, h, w])
     const t2 = performance.now()
     const dets = this.decode(loc, conf, w, h, threshold, minBox)
     if (pool) {

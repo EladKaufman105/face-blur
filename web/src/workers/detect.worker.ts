@@ -10,7 +10,7 @@ export type DetectRequest =
 export type DetectReply =
   | { type: 'ready'; precision: string; yunet: boolean }
   /** [ms]: the whole detection; [rfMs], [fineMs]: RetinaFace's passes, its fine pass (the pacing's inputs). */
-  | { type: 'dets'; id: number; dets: Det[]; ms: number; rfMs: number; fineMs: number; /** A sensitivity's extra work, left out of the pace. */ extraMs?: number; stats: DetectStats; yunet: boolean; /** A sensitivity above 0: the extra faces. */ extras: Det[] }
+  | { type: 'dets'; id: number; dets: Det[]; ms: number; rfMs: number; fineMs: number; /** A sensitivity's extra work, left out of the pace. */ extraMs?: number; stats: DetectStats; yunet: boolean; /** A sensitivity above 0: the extra faces. */ extras: Det[]; /** Extended: the tiles failed in this detector (they stay off in it). */ tilesFailed?: boolean }
   | { type: 'error'; message: string }
 
 const post = (m: DetectReply) => (self as unknown as Worker).postMessage(m)
@@ -29,7 +29,7 @@ self.onmessage = async (e: MessageEvent<DetectRequest>) => {
       detector.side = m.side
       detector.setReduced(m.reduced)
       detector.setSensitivity(m.sensitivity ?? 0)
-      detector.tiling = m.tiles === true
+      detector.tiling = m.tiles === true && !detector.tileFailed
       if (!canvas || canvas.width !== f.width || canvas.height !== f.height) canvas = new OffscreenCanvas(f.width, f.height)
       canvas.getContext('2d', { willReadFrequently: true })!.drawImage(f, 0, 0)
       f.close()
@@ -42,7 +42,7 @@ self.onmessage = async (e: MessageEvent<DetectRequest>) => {
       }
       const t = performance.now()
       const dets = await detector.detect(canvas, native)
-      post({ type: 'dets', id: m.id, dets, ms: performance.now() - t, ...detector.last, stats: detector.stats, yunet: !detector.yunetMissing, extras: detector.lastExtras })
+      post({ type: 'dets', id: m.id, dets, ms: performance.now() - t, ...detector.last, stats: detector.stats, yunet: !detector.yunetMissing, extras: detector.lastExtras, tilesFailed: detector.tileFailed })
     }
   } catch (err) {
     post({ type: 'error', message: String((err as Error)?.message ?? err) })

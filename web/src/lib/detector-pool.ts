@@ -16,6 +16,8 @@ export class DetectorPool {
   private last = new Map<Worker, DetectStats>()
   private failed: string | null = null
   precision = 'fp32'
+  /** A detector's tiles failed (Extended): the analysis stops them for the clip. */
+  tilesFailed = false
   /** Every worker has YuNet. */
   yunet = true
 
@@ -73,6 +75,7 @@ export class DetectorPool {
       const m = e.data
       if (m.type === 'dets') {
         this.last.set(w, m.stats)
+        if (m.tilesFailed) this.tilesFailed = true
         done(m.id, m.dets, { ms: m.ms, rfMs: m.rfMs, fineMs: m.fineMs, extraMs: m.extraMs }, m.yunet, m.extras ?? [])
         this.idle.push(w)
         this.waiting.shift()?.()

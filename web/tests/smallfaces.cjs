@@ -119,6 +119,13 @@ const same = (p, q) => p.every((v, i) => Math.abs(v - q[i]) <= 0.002)
     if (c0[1] < BAR_DEFAULT || c0[2] < BAR_DEFAULT) fail(`Extended at 0% blurred ${c0.slice(1)} of ${fx.labels.length}, under ${BAR_DEFAULT}`)
     base0.frames.forEach((bf, i) => bf.forEach((bx) => { if (!at0.frames[i].some((ax) => same(ax, bx))) fail(`0%, frame ${i}: a box of the run without tiles is gone or moved: ${bx}`) }))
     if (at0.tiles < at0.frames.length * 6 || base0.tiles !== 0) fail('0%: the tiles ran ' + at0.tiles + ' / ' + base0.tiles)
+    // The second decode fails after 3 frames (?detect=nativefail:3): the analysis still finishes, with the tiles on the first frames only, and every default box is as in the run without tiles.
+    const failed = await run(fx.mp4, 'extended', 1, 'nativefail:3')
+    if (failed.frames.length !== before.frames.length) fail('nativefail: the analysis has ' + failed.frames.length + ' frames, not ' + before.frames.length)
+    if (failed.iw !== before.iw || failed.ih !== before.ih) fail('nativefail: the default frames changed')
+    before.frames.forEach((bf, i) => bf.forEach((bx) => { if (!failed.frames[i].some((ax) => same(ax, bx))) fail(`nativefail, frame ${i}: a default box is gone or moved: ${bx}`) }))
+    if (failed.tiles === 0 || failed.tiles >= after.tiles) fail(`nativefail: the tiles ran ${failed.tiles} times (${after.tiles} with a good second decode)`)
+    console.log(`nativefail:3: the analysis finishes (${failed.tiles} tile runs), the default boxes are the same`)
     // Real faces: Extended's default boxes on classroom.mp4 are the same with and without the tiles, at 0% and 100% (the tiles only add).
     for (const sens of [0, 1]) {
       const off = await run(cls, 'extended', sens, 'tiles:0'), on = await run(cls, 'extended', sens)
