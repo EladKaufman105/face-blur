@@ -44,6 +44,15 @@ jobs:
       - uses: actions/checkout@v4
       - name: Shared constants are up to date
         run: python3 ios/scripts/gen_shared.py --check
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: ios/scripts/requirements-models.txt
+      - name: Face models to Core ML, checked against ONNX Runtime
+        run: |
+          python -m pip install -q -r ios/scripts/requirements-models.txt
+          python ios/scripts/convert_models.py --verify
       - name: Test clips (test-media branch)
         run: |
           git fetch --depth 1 origin test-media
@@ -84,6 +93,12 @@ jobs:
             -resultBundlePath ../ios-tests.xcresult \
             CODE_SIGNING_ALLOWED=NO > ../ios-test.log 2>&1 || rc=$?
           grep -E "error:|Test Case|Executed|\[ONIT\]|BUILD|TEST" ../ios-test.log || true
+          if [ $rc -ne 0 ]; then
+            echo "::group::Failure details"
+            grep -n -B2 -A6 -E "error:|: failed|fatal" ../ios-test.log | head -400 || true
+            tail -60 ../ios-test.log
+            echo "::endgroup::"
+          fi
           exit $rc
       - name: Errors as annotations
         if: failure()
@@ -103,6 +118,15 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: ios/scripts/requirements-models.txt
+      - name: Face models to Core ML
+        run: |
+          python -m pip install -q -r ios/scripts/requirements-models.txt
+          python ios/scripts/convert_models.py
       - name: XcodeGen
         run: |
           brew install xcodegen
@@ -116,6 +140,10 @@ jobs:
             CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" > ../ios-ipa.log 2>&1 || rc=$?
           grep -E "error:|BUILD" ../ios-ipa.log || true
+          if [ $rc -ne 0 ]; then
+            grep -n -B2 -A6 -E "error:|fatal" ../ios-ipa.log | head -300 || true
+            tail -40 ../ios-ipa.log
+          fi
           exit $rc
       - name: Package the .ipa
         run: |

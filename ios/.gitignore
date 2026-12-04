@@ -3,3 +3,4 @@ build/
 DerivedData/
 ONIT/Info.plist
 ONITTests/Media/*.mp4
+ONIT/Models/

@@ -18,8 +18,8 @@ struct SettingsView: View {
                      holder: "Copyright (c) 2020 Shiqi Yu · github.com/opencv/opencv_zoo")
     ]
     private let libraries: [LicenceEntry] = [
-        LicenceEntry(id: "onnxruntime", name: "ONNX Runtime", licence: "MIT",
-                     holder: "Copyright (c) Microsoft Corporation · github.com/microsoft/onnxruntime")
+        LicenceEntry(id: "coreml", name: "Core ML (Apple)", licence: "Apple",
+                     holder: "The face models run with Apple's Core ML, part of iOS")
     ]
     private let fonts: [LicenceEntry] = [
         LicenceEntry(id: "allo", name: "Allo Hebrew", licence: "OFL-1.1",

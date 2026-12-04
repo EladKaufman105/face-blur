@@ -1,18 +1,18 @@
-// The ONNX Runtime face detector: port of web/src/lib/detector.ts FaceDetector (CPU path, normal
-// mode, sensitivity 0) and web/src/lib/yunet.ts Yunet. RetinaFace fine pass + coarse pass, YuNet at
-// 640, fusion, and the crop re-check ("verify") of uncertain faces.
+// The face detector: port of web/src/lib/detector.ts FaceDetector (CPU path, normal mode, sensitivity 0)
+// and web/src/lib/yunet.ts Yunet. RetinaFace fine pass + coarse pass, YuNet at 640, fusion, and the crop
+// re-check ("verify") of uncertain faces. The models are the web's (models/), converted to Core ML float32
+// by ios/scripts/convert_models.py (checked there against ONNX Runtime on the originals).
 import Foundation
 import Accelerate
-import onnxruntime_objc
+import CoreML
 
 final class FaceEngine {
     private static let steps: [Int] = [8, 16, 32]
     private static let minSizes: [[Double]] = [[16, 32], [64, 128], [256, 512]]
     private static let meanB: Float = 104, meanG: Float = 117, meanR: Float = 123
 
-    private let env: ORTEnv
-    private let retina: ORTSession
-    private let yunet: ORTSession
+    private let retina: MLModel
+    private let yunet: MLModel
 
     private var priorCache: [Int: [Float]] = [:]
     private var tensor: UnsafeMutablePointer<Float>
@@ -26,26 +26,23 @@ final class FaceEngine {
     private let ynThreshold = DetectConst.YUNET_THRESHOLD
 
     init() throws {
-        guard let rfURL = Bundle.main.url(forResource: "retinaface_mv2", withExtension: "onnx") else {
-            throw AnalyzeError.modelMissing("retinaface_mv2.onnx")
+        guard let rfURL = Bundle.main.url(forResource: "FaceRetina", withExtension: "mlmodelc") else {
+            throw AnalyzeError.modelMissing("FaceRetina")
         }
-        guard let ynURL = Bundle.main.url(forResource: "face_detection_yunet_2023mar", withExtension: "onnx") else {
-            throw AnalyzeError.modelMissing("face_detection_yunet_2023mar.onnx")
+        guard let ynURL = Bundle.main.url(forResource: "FaceYuNet", withExtension: "mlmodelc") else {
+            throw AnalyzeError.modelMissing("FaceYuNet")
         }
-        let e: ORTEnv
-        let r: ORTSession
-        let y: ORTSession
+        let r: MLModel
+        let y: MLModel
         do {
-            e = try ORTEnv(loggingLevel: ORTLoggingLevel.warning)
-            let options = try ORTSessionOptions()
-            try options.setIntraOpNumThreads(4)
-            try options.setGraphOptimizationLevel(ORTGraphOptimizationLevel.all)
-            r = try ORTSession(env: e, modelPath: rfURL.path, sessionOptions: options)
-            y = try ORTSession(env: e, modelPath: ynURL.path, sessionOptions: options)
+            let config = MLModelConfiguration()
+            // Float32 models: the CPU and the GPU keep float32 (the Neural Engine would run them in float16).
+            config.computeUnits = .cpuAndGPU
+            r = try MLModel(contentsOf: rfURL, configuration: config)
+            y = try MLModel(contentsOf: ynURL, configuration: config)
         } catch {
             throw AnalyzeError.readFailed("could not load the face models: \(error)")
         }
-        env = e
         retina = r
         yunet = y
         let capacity = 3 * 1024 * 1024
@@ -181,15 +178,14 @@ final class FaceEngine {
     }
 
     private func inferRetina(count: Int, height: Int, width: Int) throws -> ([Float], [Float]) {
+        precondition(height % 32 == 0 && width % 32 == 0, "RetinaFace needs sides that are multiples of 32")
         do {
-            let data = NSMutableData(bytesNoCopy: UnsafeMutableRawPointer(tensor), length: count * 4, freeWhenDone: false)
-            let shape: [NSNumber] = [NSNumber(value: 1), NSNumber(value: 3), NSNumber(value: height), NSNumber(value: width)]
-            let input = try ORTValue(tensorData: data, elementType: ORTTensorElementDataType.float, shape: shape)
-            let outputs = try retina.run(withInputs: ["input": input], outputNames: Set(["loc", "conf"]), runOptions: nil)
-            guard let locV = outputs["loc"], let confV = outputs["conf"] else {
+            let outputs = try FaceEngine.predict(retina, tensor, height: height, width: width)
+            guard let locV = outputs.featureValue(for: "loc")?.multiArrayValue,
+                  let confV = outputs.featureValue(for: "conf")?.multiArrayValue else {
                 throw AnalyzeError.readFailed("RetinaFace outputs missing")
             }
-            return (try FaceEngine.floats(locV), try FaceEngine.floats(confV))
+            return (FaceEngine.floats(locV), FaceEngine.floats(confV))
         } catch let e as AnalyzeError {
             throw e
         } catch {
@@ -197,11 +193,66 @@ final class FaceEngine {
         }
     }
 
-    private static func floats(_ v: ORTValue) throws -> [Float] {
-        let d = try v.tensorData()
-        let n = d.length / 4
-        let p = d.bytes.assumingMemoryBound(to: Float.self)
-        return Array(UnsafeBufferPointer(start: p, count: n))
+    /// Runs `model` on the planar float32 tensor at `data` (1 x 3 x height x width, not copied).
+    private static func predict(_ model: MLModel, _ data: UnsafeMutablePointer<Float>, height: Int, width: Int) throws -> MLFeatureProvider {
+        let shape: [NSNumber] = [1, 3, NSNumber(value: height), NSNumber(value: width)]
+        let strides: [NSNumber] = [NSNumber(value: 3 * height * width), NSNumber(value: height * width), NSNumber(value: width), 1]
+        let array = try MLMultiArray(dataPointer: UnsafeMutableRawPointer(data), shape: shape, dataType: .float32,
+                                     strides: strides, deallocator: nil)
+        let input = try MLDictionaryFeatureProvider(dictionary: ["input": MLFeatureValue(multiArray: array)])
+        return try model.prediction(from: input)
+    }
+
+    /// The elements of `a` in row-major order of its shape, whatever its strides or element type.
+    static func floats(_ a: MLMultiArray) -> [Float] {
+        let shape = a.shape.map { $0.intValue }
+        let strides = a.strides.map { $0.intValue }
+        let count = shape.reduce(1, *)
+        var out = [Float](repeating: 0, count: count)
+        if count == 0 { return out }
+        // Contiguous row-major strides?
+        var contiguous = true
+        var expect = 1
+        for d in stride(from: shape.count - 1, through: 0, by: -1) {
+            if shape[d] > 1 && strides[d] != expect { contiguous = false; break }
+            expect *= shape[d]
+        }
+        if a.dataType == .float32 {
+            let p = a.dataPointer.assumingMemoryBound(to: Float.self)
+            if contiguous {
+                out.withUnsafeMutableBufferPointer { dst in
+                    dst.baseAddress!.update(from: p, count: count)
+                }
+                return out
+            }
+            var idx = [Int](repeating: 0, count: shape.count)
+            for k in 0..<count {
+                var off = 0
+                for d in 0..<shape.count { off += idx[d] * strides[d] }
+                out[k] = p[off]
+                var d = shape.count - 1
+                while d >= 0 {
+                    idx[d] += 1
+                    if idx[d] < shape[d] { break }
+                    idx[d] = 0
+                    d -= 1
+                }
+            }
+            return out
+        }
+        // Other element types (not expected from these float32 models): one element at a time.
+        var idx = [Int](repeating: 0, count: shape.count)
+        for k in 0..<count {
+            out[k] = a[idx.map { NSNumber(value: $0) }].floatValue
+            var d = shape.count - 1
+            while d >= 0 {
+                idx[d] += 1
+                if idx[d] < shape[d] { break }
+                idx[d] = 0
+                d -= 1
+            }
+        }
+        return out
     }
 
     /// RetinaFace anchors, order: level, row, column, size (as detector.ts priors).
@@ -265,14 +316,11 @@ final class FaceEngine {
         fillPlanarBGR(yunetTensor, yunetImage, subtractMean: false)
         let names = ["cls_8", "cls_16", "cls_32", "obj_8", "obj_16", "obj_32", "bbox_8", "bbox_16", "bbox_32"]
         do {
-            let data = NSMutableData(bytesNoCopy: UnsafeMutableRawPointer(yunetTensor), length: 3 * S * S * 4, freeWhenDone: false)
-            let shape: [NSNumber] = [NSNumber(value: 1), NSNumber(value: 3), NSNumber(value: S), NSNumber(value: S)]
-            let input = try ORTValue(tensorData: data, elementType: ORTTensorElementDataType.float, shape: shape)
-            let outputs = try yunet.run(withInputs: ["input": input], outputNames: Set(names), runOptions: nil)
+            let outputs = try FaceEngine.predict(yunet, yunetTensor, height: S, width: S)
             var arrays: [String: [Float]] = [:]
             for n in names {
-                guard let v = outputs[n] else { throw AnalyzeError.readFailed("YuNet output \(n) missing") }
-                arrays[n] = try FaceEngine.floats(v)
+                guard let v = outputs.featureValue(for: n)?.multiArrayValue else { throw AnalyzeError.readFailed("YuNet output \(n) missing") }
+                arrays[n] = FaceEngine.floats(v)
             }
             let levels = Fusion.YunetLevels(
                 cls: [arrays["cls_8"]!, arrays["cls_16"]!, arrays["cls_32"]!],

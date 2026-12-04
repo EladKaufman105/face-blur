@@ -15,7 +15,7 @@ final class Analyzer: FaceAnalyzing {
     /// Analyse only the first seconds of the video (tests); nil: all of it.
     let maxSeconds: Double?
 
-    /// Loads both ONNX models (from the app bundle) once. Throws AnalyzeError.modelMissing.
+    /// Loads both face models (Core ML, from the app bundle) once. Throws AnalyzeError.modelMissing.
     init(maxSeconds: Double? = nil) throws {
         engine = try FaceEngine()
         self.maxSeconds = maxSeconds

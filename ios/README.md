@@ -13,13 +13,15 @@ You need a Mac with Xcode 16 (iOS 17.0 deployment target).
 
 ```sh
 brew install xcodegen
+python3 -m pip install -r ios/scripts/requirements-models.txt
+python3 ios/scripts/convert_models.py      # writes ios/ONIT/Models/*.mlpackage (from ../models)
 cd ios
 xcodegen
 open ONIT.xcodeproj
 ```
 
 `xcodegen` reads `project.yml` and writes `ONIT.xcodeproj` and `ONIT/Info.plist`; both are
-generated and git-ignored. The ONNX Runtime Swift package is fetched by Xcode on first build.
+generated and git-ignored, as are the Core ML models in `ONIT/Models/`. The app has no third-party packages.
 Set a development team in the target's Signing settings to run on a device.
 
 ## Layout
@@ -39,8 +41,10 @@ ios/
   ONITTests/             unit tests, Fixtures/ and Media/ (Media/*.mp4 is filled by CI)
 ```
 
-The models (`../models/*.onnx`) and the Allo Hebrew font (`../app/src/main/assets/fonts`)
-are bundled straight from their place in the repository.
+The face models are the web app's (`../models/retinaface_mv2.onnx`, `../models/face_detection_yunet_2023mar.onnx`),
+converted to Core ML float32 by `scripts/convert_models.py` (each step checked against ONNX Runtime; on a Mac,
+`--verify` also runs the Core ML models and compares them with ONNX Runtime on several input sizes; CI does).
+The Allo Hebrew font is bundled from `../app/src/main/assets/fonts`.
 
 ## How it works
 

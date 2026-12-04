@@ -22,7 +22,7 @@ Details that matter:
 - The math is done in Double like JavaScript; shared Float constants are converted with `decimalDouble` so 0.6 stays 0.6.
 - Frames are made upright with the track's `preferredTransform` (quarter turns, plus a mirror if the transform has one) before anything else; `Analysis.width/height` are the upright size.
 - Every frame's time goes into `Analysis.times` and every frame gets the cut detector; the face detector runs on the frames `DetectGate` picks (15 a second, or the app's cadence above that; every frame of a slower clip).
-- ONNX Runtime: CPU provider only, 4 intra-op threads. Models are looked up in `Bundle.main` (`retinaface_mv2.onnx`, `face_detection_yunet_2023mar.onnx`).
+- Core ML (float32, CPU and GPU, no Neural Engine): `FaceRetina.mlmodelc` and `FaceYuNet.mlmodelc` in `Bundle.main`, made from `models/` by `scripts/convert_models.py`. Microsoft's ONNX Runtime Swift package was removed from GitHub in November 2026, so the app has no ONNX Runtime; RetinaFace's two FPN upsamplings are made a constant x2 there (the same operation for sides that are multiples of 32, which every input is).
 
 ## Not ported yet
 
