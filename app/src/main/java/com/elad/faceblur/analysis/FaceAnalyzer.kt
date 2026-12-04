@@ -156,7 +156,15 @@ class FaceAnalyzer private constructor(
     private var rotation = 0
 
     private val rotated = Mat()
+    private val rotatedNative = Mat()
     private val small = Mat()
+
+    // Extended detection's tiles (see [Tiles]): wanted in that mode only, off for the rest of the pass when the device can't keep up or they fail.
+    // The default detection never reads their frame: what it finds is the same with or without them.
+    @Volatile private var tilesOn = mode == DetectMode.EXTENDED
+    private val tileUsTotal = AtomicLong()
+    private val tileFrames = AtomicInteger()
+    private val tileCount = AtomicInteger()
 
     // Where the time goes (see [snapshot]).
     private val detectMsTotal = AtomicLong()
@@ -244,6 +252,10 @@ class FaceAnalyzer private constructor(
             maxWorkers = WORKERS,
             mode = mode.name.lowercase(),
             sensitivity = sensitivity,
+            tiles = tileCount.get(),
+            tileFrames = tileFrames.get(),
+            tileUs = tileUsTotal.get(),
+            tilesOn = tilesOn,
         )
     }
 
@@ -283,6 +295,10 @@ class FaceAnalyzer private constructor(
         yunetUsTotal.set(0)
         cropUsTotal.set(0)
         cropsTotal.set(0)
+        tileUsTotal.set(0)
+        tileFrames.set(0)
+        tileCount.set(0)
+        tilesOn = mode == DetectMode.EXTENDED
         frameMsTotal = 0L
         waitMsTotal = 0L
     }
@@ -301,6 +317,28 @@ class FaceAnalyzer private constructor(
     @Synchronized
     fun wantsFull(): Boolean = detects(times.size)
 
+    /** Extended detection's tiles are wanted (and not stopped yet). */
+    val tiling: Boolean get() = tilesOn
+
+    /**
+     * Whether the next frame also needs its twin at its own size ([nw] x [nh], see [Tiles.nativeSize]) for the tiles: Extended detection only, on a frame
+     * that is detected, while the tiles are on, and when the fine pass would shrink that frame (else the tiles have nothing to add).
+     */
+    @Synchronized
+    fun wantsNative(nw: Int, nh: Int): Boolean =
+        tilesOn && detects(times.size) && Tiles.plan(nw, nh, fineSideNow()).isNotEmpty()
+
+    /** The fine pass's long side now: the frame's own on the GPU, else the CPU's. */
+    private fun fineSideNow(): Int = gpu?.takeIf { it.active }?.let { maxSide } ?: cpuSide
+
+    /** Ends the tiles for the rest of the pass (said once); the default detection goes on as it was. */
+    fun stopTiles(why: String) {
+        if (tilesOn) {
+            tilesOn = false
+            android.util.Log.i("ONIT", "tiles stopped: $why")
+        }
+    }
+
     /** Whether frame [idx] gets a detection: every [detectEvery]-th; in fast mode also the fused pass's frames. */
     private fun detects(idx: Int): Boolean = if (hybrid) DetectTuning.streamFrame(idx, detectEvery, fusedEvery) else idx % detectEvery == 0
 
@@ -308,9 +346,14 @@ class FaceAnalyzer private constructor(
      * @param full the frame is at [maxSide] (for detection); else at [motionSize] (motion only).
      * @param rotation clockwise degrees that make the frame upright (normally 0: the pipeline
      *   already hands effects display-oriented frames).
+     * @param native Extended detection's tiles: the same frame at its own size ([nativeW] x [nativeH], see [wantsNative]), or null (the frame
+     *   itself is what the tiles are cut from). Never read by anything but the tiles.
      */
     @Synchronized
-    fun onFrame(pixels: ByteBuffer, width: Int, height: Int, timeUs: Long, rotation: Int, full: Boolean = true) {
+    fun onFrame(
+        pixels: ByteBuffer, width: Int, height: Int, timeUs: Long, rotation: Int, full: Boolean = true,
+        native: ByteBuffer? = null, nativeW: Int = 0, nativeH: Int = 0,
+    ) {
         val t0 = SystemClock.elapsedRealtime()
         // The frame's own buffer, read in place (no copies).
         pixels.rewind()
@@ -354,6 +397,28 @@ class FaceAnalyzer private constructor(
             // The worker gets its own copy (native, once); the frame's buffer is reused.
             val frame = Mat()
             Imgproc.cvtColor(src, frame, Imgproc.COLOR_RGBA2BGR)
+            // Extended's tiles: the frame at its own size (a copy of its own), or the frame itself when that is as big. Any failure here ends the tiles only.
+            var nat: Mat? = null
+            if (tilesOn && native != null && nativeW > 0 && nativeH > 0) {
+                try {
+                    native.rewind()
+                    val nrgba = Mat(nativeH, nativeW, CvType.CV_8UC4, native)
+                    val nsrc = when (rotation) {
+                        90 -> { Core.rotate(nrgba, rotatedNative, Core.ROTATE_90_CLOCKWISE); rotatedNative }
+                        180 -> { Core.rotate(nrgba, rotatedNative, Core.ROTATE_180); rotatedNative }
+                        270 -> { Core.rotate(nrgba, rotatedNative, Core.ROTATE_90_COUNTERCLOCKWISE); rotatedNative }
+                        else -> nrgba
+                    }
+                    nat = Mat().also { Imgproc.cvtColor(nsrc, it, Imgproc.COLOR_RGBA2BGR) }
+                    nrgba.release()
+                } catch (t: Throwable) {
+                    nat?.release()
+                    nat = null
+                    stopTiles("no frame at its own size: $t")
+                }
+            }
+            val own: Mat? = nat
+            val tileFrame: Mat? = if (!tilesOn) null else own ?: frame
             val gen = generation
             // More frames in flight only while a trusted GPU takes the fine pass off the CPU.
             val g = gpu
@@ -402,7 +467,7 @@ class FaceAnalyzer private constructor(
                     } else if (gen == generation) {
                         val d0 = SystemClock.elapsedRealtime()
                         val det = detector()
-                        val fused = det.detect(frame, lite, known, cpuSide, maySkipCoarse, sensitivity)
+                        val fused = det.detect(frame, lite, known, cpuSide, maySkipCoarse, sensitivity, if (tilesOn) tileFrame else null)
                         // Fast mode: the YuNet stream runs on this frame too; the two merge (NMS 0.4, the fused pass's re-check kept).
                         val found = if (hybrid) DetectTuning.mergeStreams(fused, det.detectStream(frame)) else fused
                         detectMsTotal.addAndGet(SystemClock.elapsedRealtime() - d0)
@@ -414,6 +479,12 @@ class FaceAnalyzer private constructor(
                         cropUsTotal.addAndGet(det.lastCropUs)
                         cropsTotal.addAndGet(det.lastCrops)
                         extraUsWindow.addAndGet(det.lastExtraUs)
+                        if (det.lastTiles > 0) {
+                            tileUsTotal.addAndGet(det.lastTileUs)
+                            tileCount.addAndGet(det.lastTiles)
+                            tileFrames.incrementAndGet()
+                        }
+                        if (det.tileFailed) stopTiles("a tile failed")
                         if (gen == generation) {
                             if (det.lastExtras.isNotEmpty()) extraDets[idx] = det.lastExtras
                             dets[idx] = found
@@ -425,6 +496,7 @@ class FaceAnalyzer private constructor(
                 } catch (t: Throwable) {
                     failure.compareAndSet(null, t)
                 } finally {
+                    own?.release()
                     frame.release()
                     slots.release()
                 }
@@ -517,6 +589,8 @@ class FaceAnalyzer private constructor(
             // Detection keeps up easily now (the GPU's check is over, say): back toward the usual pace.
             PaceStep.RELAX, PaceStep.NONE -> Unit
         }
+        // The pace is exactly as without the tiles (their time is kept out of it, see [FaceDetector.lastExtraUs]); once it lowers anything the tiles end for the pass.
+        if (step != PaceStep.NONE && step != PaceStep.RELAX) stopTiles("detection lowered ($step)")
         detectEvery = next.every
         cpuSide = next.cpuSide
         lite = next.lite
@@ -555,21 +629,26 @@ class FaceAnalyzer private constructor(
         val aspect = if (uprightW > 0) uprightH.toFloat() / uprightW else 1f
         val cutList = cuts.filter { it in 1 until n }
         var tracks = OfflineTracker(measuredFps, aspect, sensitive).run(n, dets, motion, cutList)
+        // The tracks the default detections and the extras at [level] make together (the extras over that level's cut).
+        fun withExtras(level: Float): List<java.util.TreeMap<Int, Box>> {
+            val thr = DetectTuning.thresholds(level)
+            val all = HashMap<Int, List<Det>>(dets)
+            // Selfie mode's extras come from BlazeFace's fixed pool: each step takes those over its own threshold.
+            val minScore = if (selfie) DetectTuning.selfieThreshold(level) else thr.cut
+            for ((i, extra) in extraDets) {
+                val more = extra.filter { it.score >= minScore }
+                if (more.isNotEmpty()) all[i] = (all[i] ?: emptyList()) + more
+            }
+            return OfflineTracker(measuredFps, aspect, sensitive, thr).run(n, all, motion, cutList)
+        }
         if (sensitivity > 0f && extraDets.isNotEmpty()) {
             // A sensitivity above 0: the default tracks as they are, and step by step the faces
             // the lower thresholds add (see [DetectTuning.widen]).
             val gen = generation
-            tracks = DetectTuning.widen(tracks, sensitivity, cancelled = { gen != generation || Thread.currentThread().isInterrupted }) { level ->
-                val thr = DetectTuning.thresholds(level)
-                val all = HashMap<Int, List<Det>>(dets)
-                // Selfie mode's extras come from BlazeFace's fixed pool: each step takes those over its own threshold.
-                val minScore = if (selfie) DetectTuning.selfieThreshold(level) else thr.cut
-                for ((i, extra) in extraDets) {
-                    val more = extra.filter { it.score >= minScore }
-                    if (more.isNotEmpty()) all[i] = (all[i] ?: emptyList()) + more
-                }
-                OfflineTracker(measuredFps, aspect, sensitive, thr).run(n, all, motion, cutList)
-            }
+            tracks = DetectTuning.widen(tracks, sensitivity, cancelled = { gen != generation || Thread.currentThread().isInterrupted }) { level -> withExtras(level) }
+        } else if (sensitive && extraDets.isNotEmpty()) {
+            // Extended detection at sensitivity 0: the tiles' faces (the only extras there) are added at the default thresholds, to the default tracks as they are.
+            tracks = DetectTuning.combine(tracks, withExtras(0f))
         }
         val store = frames
         frames = null
@@ -610,6 +689,7 @@ class FaceAnalyzer private constructor(
         camera.close()
         cutDetector.close()
         rotated.release()
+        rotatedNative.release()
         small.release()
     }
 

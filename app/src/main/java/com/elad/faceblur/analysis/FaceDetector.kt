@@ -1,7 +1,10 @@
 package com.elad.faceblur.analysis
 
 import com.elad.faceblur.gen.DetectConst
+import org.opencv.core.CvType
 import org.opencv.core.Mat
+import org.opencv.core.Rect
+import org.opencv.core.Scalar
 import org.opencv.core.Size
 import org.opencv.imgproc.Imgproc
 import org.opencv.objdetect.FaceDetectorYN
@@ -34,6 +37,11 @@ class FaceDetector(retinaPath: String, private val yunetPath: String, gpu: GpuFa
     private val row = FloatArray(15)
     private val crop = Mat()
     private val yunetInput = Mat()
+    // Extended's tiles (see [Tiles]): the canvas a tile is cut onto, its gray copy for the flat check, YuNet's nets by tile size.
+    private var tileCanvas: Mat? = null
+    private val tileGray = Mat()
+    private var tileBytes = ByteArray(0)
+    private val tileNets = HashMap<Long, FaceDetectorYN>()
 
     // Where the last [detect] call spent its time, in microseconds (read by the same worker
     // thread right after the call).
@@ -63,6 +71,15 @@ class FaceDetector(retinaPath: String, private val yunetPath: String, gpu: GpuFa
      */
     var lastExtraUs = 0L
         private set
+    /** The last [detect] call's time on the tiles (the passes, their merge and crop re-check), in microseconds; 0 when they didn't run. Part of [lastExtraUs]. */
+    var lastTileUs = 0L
+        private set
+    /** The tiles the last [detect] call ran the detectors on (flat ones are skipped). */
+    var lastTiles = 0
+        private set
+    /** The tiles failed (a model, memory): they stay off for this detector, and the default detection is untouched. */
+    var tileFailed = false
+        private set
 
     /**
      * @param lite a slow device: no YuNet, and crops only for uncertain faces.
@@ -77,6 +94,10 @@ class FaceDetector(retinaPath: String, private val yunetPath: String, gpu: GpuFa
      *   YuNet runs once either way: above 0 from the pool's threshold, its default faces those
      *   over 0.4 of them (see [yunetDefault]).
      *
+     * @param native Extended detection's frame at its own size (up to [DetectConst.TILE_DECODE_SIDE] px, BGR), beside [bgr]: when the fine pass
+     *   shrinks it, it is also run in tiles ([Tiles]) and the faces only they find are left in [lastExtras]. [bgr] is the only input of the
+     *   default detection: what is returned is the same with or without [native]. A failure of the tiles ends them ([tileFailed]), never the frame.
+     *
      * Afterwards the time each part took is in the `last...` properties.
      */
     fun detect(
@@ -86,6 +107,7 @@ class FaceDetector(retinaPath: String, private val yunetPath: String, gpu: GpuFa
         cpuSide: Int = RetinaFaceDetector.CPU_FINE_SIDE,
         coarseMaySkip: Boolean = false,
         sensitivity: Float = 0f,
+        native: Mat? = null,
     ): List<Det> {
         val w = bgr.cols()
         val h = bgr.rows()
@@ -127,9 +149,97 @@ class FaceDetector(retinaPath: String, private val yunetPath: String, gpu: GpuFa
             }
         }
         lastExtraUs = if (rfPool == null) 0L else retina.lastPoolUs + lastYunetUs + (System.nanoTime() - e0) / 1000
+        // Extended's tiles: the frame's own size in pieces, after the default detection is done (it is never touched). Their time is extra work, kept out of the pace.
+        lastTileUs = 0L
+        lastTiles = 0
+        if (native != null && !lite && !tileFailed) {
+            val tt = System.nanoTime()
+            try {
+                val found = tileExtras(native, bgr, kept, lastExtras, more, DetectTuning.thresholds(sensitivity).cut, cpuSide)
+                lastExtras = lastExtras + found
+            } catch (t: Throwable) {
+                android.util.Log.w("ONIT", "tiles stopped: $t")
+                tileFailed = true
+            }
+            lastTileUs = (System.nanoTime() - tt) / 1000
+            lastExtraUs += lastTileUs
+        }
         lastCropUs = cropUs
         lastCrops = crops
         return kept
+    }
+
+    /**
+     * The faces only the tiles find ([Tiles.extras]) in [native], re-checked on a crop of it. Throws on any failure: the caller drops them all
+     * and ends the tiles; [kept] and [seen] are never changed. [frame] is the frame the default detection ran on (its fine pass decides the plan).
+     */
+    private fun tileExtras(native: Mat, frame: Mat, kept: List<Det>, seen: List<Det>, more: Boolean, cut: Float, cpuSide: Int): List<Det> {
+        val fw = native.cols()
+        val fh = native.rows()
+        val plan = Tiles.plan(fw, fh, retina.fineSide(frame.cols(), frame.rows(), cpuSide))
+        if (plan.isEmpty()) return emptyList()
+        // The tiles' candidates come from the pool's lower thresholds above sensitivity 0, as the default detection's pool does.
+        val rfThr = if (more) DetectTuning.POOL_RF else RF_THRESHOLD
+        val ynThr = if (more) DetectTuning.POOL_YUNET else YUNET_THRESHOLD
+        val ynOnly = if (more) DetectTuning.POOL_YUNET_ONLY else DetectConst.FUSE_YUNET_ONLY
+        val pool = ArrayList<Det>()
+        for (t in plan) {
+            val rw = minOf(t.w, fw - t.x)
+            val rh = minOf(t.h, fh - t.y)
+            val canvas = tileCanvas?.takeIf { it.cols() == t.w && it.rows() == t.h } ?: Mat(t.h, t.w, CvType.CV_8UC3, Scalar(0.0, 0.0, 0.0)).also {
+                tileCanvas?.release()
+                tileCanvas = it
+            }
+            // Black where the tile reaches past the frame (the canvas is a multiple of 32, as the model's input).
+            if (rw < t.w || rh < t.h) canvas.setTo(Scalar(0.0, 0.0, 0.0))
+            val src = native.submat(Rect(t.x, t.y, rw, rh))
+            val dst = canvas.submat(Rect(0, 0, rw, rh))
+            src.copyTo(dst)
+            // A flat tile (letterbox bars, padding, a plain wall) has no face: its brightest and darkest luma are close.
+            Imgproc.cvtColor(dst, tileGray, Imgproc.COLOR_BGR2GRAY)
+            src.release()
+            dst.release()
+            val n = rw * rh
+            if (tileBytes.size != n) tileBytes = ByteArray(n)
+            tileGray.get(0, 0, tileBytes)
+            var lo = 255
+            var hi = 0
+            for (i in 0 until n) {
+                val v = tileBytes[i].toInt() and 0xFF
+                if (v < lo) lo = v
+                if (v > hi) hi = v
+            }
+            if (Tiles.isFlat(lo.toDouble(), hi.toDouble())) continue
+            lastTiles++
+            val rf = retina.detectPlain(canvas, rfThr, judge = false)
+            val yn = runTileYunet(canvas, t.w, t.h, ynThr, more)
+            pool += Tiles.map(DetectTuning.fuse(rf, yn, ynOnly), t, rw, rh, fw, fh)
+        }
+        val found = Tiles.extras(kept, seen, pool, cut)
+        // Re-checked on a crop of the frame at its own size, the likeliest first; not the default detection's, so nothing is judged by it.
+        val checked = ArrayList<Det>(found.size)
+        for (d in found) checked += Det(d.box, d.score, d.verify)
+        for (d in Tiles.checks(checked)) d.verify = verify(native, d.box, judge = false)
+        return checked
+    }
+
+    /** YuNet on a tile at its own size ([w] x [h], at most 640 px: no scaling), from [threshold]; one net per tile size. */
+    private fun runTileYunet(tile: Mat, w: Int, h: Int, threshold: Float, more: Boolean): List<Det> {
+        val key = (w.toLong() shl 33) or (h.toLong() shl 1) or (if (more) 1L else 0L)
+        val net = tileNets.getOrPut(key) {
+            FaceDetectorYN.create(yunetPath, "", Size(w.toDouble(), h.toDouble()), threshold, DetectConst.YUNET_NMS, POOL_TOP_K)
+        }
+        net.detect(tile, faces)
+        val n = if (faces.empty()) 0 else faces.rows()
+        val out = ArrayList<Det>(n)
+        for (r in 0 until n) {
+            faces.get(r, 0, row)
+            val bw = row[2]
+            val bh = row[3]
+            if (bw <= 1f || bh <= 1f) continue
+            out += Det(Box((row[0] + bw / 2) / w, (row[1] + bh / 2) / h, bw / w, bh / h), row[14])
+        }
+        return out
     }
 
     /**
@@ -228,6 +338,10 @@ class FaceDetector(retinaPath: String, private val yunetPath: String, gpu: GpuFa
         faces.release()
         crop.release()
         yunetInput.release()
+        tileCanvas?.release()
+        tileCanvas = null
+        tileGray.release()
+        tileNets.clear()
         yunet = null
         yunetPool = null
         yunetStream = null
