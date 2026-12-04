@@ -104,6 +104,7 @@ namespace {
 
 // The hardware capability bits (linux/hwcap.h, asm/hwcap.h): the NDK headers may not define them all.
 constexpr unsigned long kHwFphp = 1ul << 9, kHwAsimdhp = 1ul << 10, kHwAsimddp = 1ul << 20;
+constexpr unsigned long kHwAtomics = 1ul << 8, kHwLrcpc = 1ul << 15;  // LSE atomics and ldapr: the compiler may use both from armv8.2 / 8.3 up
 constexpr unsigned long kHw2Sve2 = 1ul << 1, kHw2I8mm = 1ul << 13;
 
 struct Variant {
@@ -143,6 +144,8 @@ bool phone_can_run(const Variant & v) {
     if (v.dot && !(h1 & kHwAsimddp)) return false;
     if (v.fp16 && !((h1 & kHwFphp) && (h1 & kHwAsimdhp))) return false;
     if (v.i8mm && !(h2 & kHw2I8mm)) return false;
+    // The 8.6 and 9.0 builds may also use LSE atomics and ldapr: every i8mm phone has them, so this only guards against a phone that reports i8mm alone.
+    if (v.i8mm && !((h1 & kHwAtomics) && (h1 & kHwLrcpc))) return false;
     if (v.sve2 && !(h2 & kHw2Sve2)) return false;
     return true;
 }
@@ -236,6 +239,8 @@ static jlong init_with(JNIEnv * env, jstring path, int mode) {
 #ifdef ONIT_CPU_VARIANTS
         std::lock_guard<std::mutex> lock(g_mu);
         g_live--;
+        // The speed test may have left a restore waiting for this model to go: it is gone now.
+        restore_if_pending();
 #endif
         return 0;
     }
@@ -288,8 +293,6 @@ JNIEXPORT jstring JNICALL
 Java_com_elad_faceblur_subs_WhisperNative_systemInfo(JNIEnv * env, jobject) {
 #ifdef ONIT_CPU_VARIANTS
     ensure_backends();
-#endif
-#ifdef ONIT_CPU_VARIANTS
     std::lock_guard<std::mutex> lock(g_mu);  // not while the kernels are being swapped
 #endif
     return env->NewStringUTF(whisper_print_system_info());
@@ -333,12 +336,13 @@ Java_com_elad_faceblur_subs_WhisperNative_selectCpuVariant(JNIEnv * env, jobject
     const std::string want = n ? n : "";
     if (n) env->ReleaseStringUTFChars(name, n);
     std::lock_guard<std::mutex> lock(g_mu);
-    if (want == g_current) return JNI_TRUE;
+    // A new choice of the speed test replaces a restore that was waiting from the last one (it would swap the kernels back at the next model).
+    if (want == g_current) { g_restore_pending = false; return JNI_TRUE; }
     // Swapping unmaps the library of the kernels in use: never while a model (or a run on one) is alive.
     if (g_live > 0) { LOG("cpu variant %s: not loaded, a model is in use", want.c_str()); return JNI_FALSE; }
     for (const Variant & v : kVariants) {
         if (want == v.name) {
-            if (load_variant(v)) return JNI_TRUE;
+            if (load_variant(v)) { g_restore_pending = false; return JNI_TRUE; }
             if (g_current.empty()) load_default();
             return JNI_FALSE;
         }
@@ -411,7 +415,8 @@ Java_com_elad_faceblur_subs_WhisperNative_transcribeOpts(
         jstring prompt, jint beam, jint audioCtx, jobject listener) {
     Ctx * c = of(h);
     if (!c) return -1;
-    c->cancel.store(false);
+    // The flag is not reset here: a cancel that came before this call starts (the watcher can be quicker than the native call) must stop it.
+    // It is cleared when a call returns (below), so the next call on this context starts clean.
 
     const char * l = env->GetStringUTFChars(lang, nullptr);
     std::string language(l);
@@ -464,7 +469,7 @@ Java_com_elad_faceblur_subs_WhisperNative_transcribeOpts(
     env->GetFloatArrayRegion(pcm, 0, n, samples.data());
 
     int r = whisper_full(c->w, wp, samples.data(), (int) samples.size());
-    if (c->cancel.load()) return 1;
+    if (c->cancel.exchange(false)) return 1;
     return r == 0 ? 0 : -2;
 }
 

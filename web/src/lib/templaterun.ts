@@ -250,7 +250,7 @@ export async function processVideo(file: File, s: TemplateSettings, report: (pha
         else if (st.stage === 'recognize') within('subtitles', st.progress)
         else within('subtitles', 0, st.stage === 'load' ? t('טוען את המודל…') : st.stage === 'fallback' ? t('עובר למעבד…') : undefined)
       }, signal)
-      cues = wordsToCues(words, s.split.words, s.split.chars)
+      cues = wordsToCues(words, s.split.words, s.split.chars, analysis.times.length ? analysis.times[analysis.times.length - 1] : 0)
       if (cues.length === 0) notes.push(t('לא נמצא דיבור בסרטון'))
       else if (s.burn === 'NONE') notes.push(t('הכתוביות נוצרו, אבל לא ייצרבו בסרטון (ההגדרה: בלי כתוביות בסרטון)'))
     } catch (e) {

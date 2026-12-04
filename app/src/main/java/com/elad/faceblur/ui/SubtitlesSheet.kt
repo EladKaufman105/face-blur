@@ -624,9 +624,10 @@ fun CueEditorDialog(ctrl: EditorController, style: SubtitleStyle = SubtitleStyle
 
 /**
  * The offer of the Hebrew model above "Create subtitles" (see [HebrewOffer]): why, the size from the model registry, Wi-Fi,
- * on the device and offline; "Use the Hebrew model" downloads it through the model downloads (the network rule, progress,
- * Cancel, the failure texts of [ModelCard]) and [onUse] makes it the choice once it is installed. A failed download says why;
- * the multilingual model stays and "Create subtitles" is never blocked.
+ * on the device and offline; "Use the Hebrew model" downloads the pack of the tier the phone would run ([ModelManager.downloadVariant]:
+ * the tier the user picked, else the default; a download that is live, of either tier, is followed instead; a failed one of the other tier is not)
+ * through the model downloads (the network rule, progress, Cancel, the failure texts of [ModelCard]) and [onUse] makes it the choice once it is
+ * installed. A failed download says why; the multilingual model stays and "Create subtitles" is never blocked.
  */
 @Composable
 internal fun HebrewOfferCard(visible: Boolean, models: com.elad.faceblur.subs.ModelManager?, downloads: ModelDownloads, hebrewTier: SpeechTier?, onUse: () -> Unit) {
@@ -634,7 +635,7 @@ internal fun HebrewOfferCard(visible: Boolean, models: com.elad.faceblur.subs.Mo
     // What "use the Hebrew model" downloads: the pack that already has a download (either tier), else the default tier of this phone, decided once
     // per showing off the main thread (the free space shrinks as the .part file grows, so it must not be asked again: the id would flip).
     val hebrewPacks = listOf(com.elad.faceblur.models.PackId.SPEECH_HE, com.elad.faceblur.models.PackId.SPEECH_HE_Q8)
-    val running = hebrewPacks.firstOrNull { downloads.store.statuses[it]?.job != null }
+    val running = hebrewPacks.firstOrNull { downloads.store.statuses[it]?.live == true }
     var decided by remember { mutableStateOf<com.elad.faceblur.models.PackId?>(null) }
     // Again when the user's Hebrew tier pick changes (the card stays composed while the chips are used): a Standard pick must not download Accurate.
     LaunchedEffect(models, hebrewTier) {

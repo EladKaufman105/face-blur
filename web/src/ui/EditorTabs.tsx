@@ -384,7 +384,9 @@ function SpeechNote() {
 /** Bleeped words that the new subtitles had no word for, with the words and bleeps they were found for (a later change makes them stale). */
 export type LostBleeps = { n: number; words: Word[]; bleeped: Set<number> }
 
-export function SubtitlesTab({ srtCues, onLost, onAttention, onBusy, hidden, part, stylePart, onPart, file, cues, onCues, words, onReplace, bleeped, onBleeped, tone, onTone, style, onStyle, time, onSeek }: {
+export function SubtitlesTab({ srtCues, onLost, onAttention, onBusy, hidden, part, stylePart, onPart, file, cues, onCues, words, onReplace, bleeped, onBleeped, tone, onTone, style, onStyle, time, onSeek, videoLength }: {
+  /** The video's length (s), so the last subtitle never stays past it; 0 or left out: not known. */
+  videoLength?: number
   /** On a phone: the sub-tool shown ('make', 'list' or 'style'); on a wide screen all of them. */
   part?: 'make' | 'list' | 'bleep' | 'style'; stylePart?: string; onPart?: (p: 'list') => void
   /** [step]: a change of its own for undo (not merged with the typing around it). */
@@ -466,7 +468,7 @@ export function SubtitlesTab({ srtCues, onLost, onAttention, onBusy, hidden, par
   const regroup = (rule: { words: number; chars: number }) => {
     setSplit(rule)
     // The words stay the same, so the bleeped words stay bleeped.
-    onReplace(wordsToCues(words, rule.words, rule.chars), words, bleeped)
+    onReplace(wordsToCues(words, rule.words, rule.chars, videoLength), words, bleeped)
   }
   const lang = langChoice.value
   const setLang = setLangChoice
@@ -498,7 +500,7 @@ export function SubtitlesTab({ srtCues, onLost, onAttention, onBusy, hidden, par
       // What each old bleep covered: the word's mended time and the time the recognizer gave it (see bleepSpan).
       const mended = repairWordTimes(now.words)
       const old = [...now.bleeped].map((i) => mended[i]).filter((w): w is Word => !!w).map((w) => ({ ...w, ...bleepSpan(w) }))
-      const made = wordsToCues(r.words)
+      const made = wordsToCues(r.words, 0, 0, videoLength)
       // Nothing recognized (or only noise): the old words and their bleeps stay as they are.
       if (!made.length) { setRun(null); return }
       // Bleeped words carry over to the new words at the same time: they must share at least half of the

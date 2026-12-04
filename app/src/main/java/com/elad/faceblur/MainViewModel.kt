@@ -316,8 +316,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun TemplateSettings.withSubs(o: Boolean?) = if (o == null) this else copy(createSubs = o)
 
-    /** [TemplateSettings.neededPacks] with the speech pack of the tier this phone would run (only q8_0 installed: no Standard needed). */
-    private fun TemplateSettings.packsOnThisPhone() = neededPacksFor(models.runVariant(speechModel).pack)
+    /**
+     * [TemplateSettings.neededPacks] with the speech pack of the tier this phone would run (only q8_0 installed: no Standard needed). With no tier of the
+     * model installed, the pack a download would fetch (the phone's default tier), so an Accurate-default phone asks for Accurate, not Standard.
+     */
+    private fun TemplateSettings.packsOnThisPhone(): List<com.elad.faceblur.models.PackId> {
+        val run = models.runVariant(speechModel)
+        return neededPacksFor(if (models.isReady(run)) run.pack else models.downloadVariant(speechModel, null).pack)
+    }
 
     /**
      * With subtitles to create and the template's speech model not on the phone but the other one

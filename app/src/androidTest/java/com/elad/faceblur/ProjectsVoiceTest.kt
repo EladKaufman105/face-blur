@@ -148,6 +148,8 @@ class ProjectsVoiceTest {
         if (sp.take(3).distinct().size != 1 || sp.drop(3).distinct().size != 1 || sp[0] == sp[3]) fail("editor speakers $sp")
         // Words per subtitle keep each one's speaker.
         rule.runOnIdle { ctrl.changeSplit(SplitRule(words = 3)) }
+        // The regrouping may wait for the sound's envelope off the main thread: read the cues when it has landed.
+        waitFor(30_000, "regroup") { !ctrl.busy }
         val after = inst.onMain { session.model.cues.sortedBy { it.startMs }.map { (if (it.startMs < 11000) "A" else "B") to it.speaker } }
         if (after.groupBy { it.first }.any { (_, v) -> v.map { it.second }.distinct().size != 1 }) fail("speakers mixed after re-split: $after")
         rule.runOnIdle { ctrl.listEditor = true }

@@ -48,13 +48,13 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 - A cue held to the next one ends exactly where it starts (cues are half-open, no gap, so no blank frame), so `Align.analyse` (which counts words up to 10 ms past a cue's end) may take the next cue's first word for an orphan of the held cue when that next cue is deleted: the held cue may then mask more or warn, never less. [both] (from the cue-hold PR, N1) — if the extra warning bothers, narrow the end slack in `Align.kt` and `analyse` in `web/src/lib/subtitles.ts` together (the vectors in `shared/vectors/subs/align.json` pin both).
 - A split by hand (`splitCueAtWord`) and a manual edge move use the words' times only, without the envelope's earlier start and tail, so a hand-split cue can leave the screen early again. [app] (from the cue-hold PR, N2) — pass the decoded sound's envelope there too, if the owner wants it.
-- Two recognized words with the same start in single-word sentences make a cue of no length (the cap on the end is last, so it cannot overlap the next); it never shows. [both] (from the cue-hold PR, N4) — merge such a cue into the next one when the cues are made.
+- Two recognized words with the same start in single-word sentences make a cue of no length (the cap on the end is last, so it cannot overlap the next); it never shows. [both] (from the cue-hold PR, N4) — merge such a cue into the next one when the cues are made. (Both platforms and the shared vectors: left for a PR of its own.)
 - The envelope's speech level (`SilenceFinder.quietBelow`) is sorted again for each run (generation, a regrouping, a silence cut); an hour of sound is 180,000 steps. [app] (from the cue-hold PR, N5) — keep the level beside the envelope in `PcmFile`.
-- The tail and the earlier start are measured only on test data built from the owner's numbers, not on Whisper's own output from the clip (the model could not be downloaded where the work was done). [app] (from the cue-hold PR, N6) — run the 71 s clip on a device and compare the blank time between cues before and after.
-- The web clamps the last cue to the video's length only where the editor knows it (`wordsToCues(..., duration)` from the template run in `Editor.tsx`); the Subtitles tab's create and regroup, and `templaterun.ts`, do not pass it. [web] (from the cue-hold PR, N-h) — pass the video's duration in those three calls.
-- A cue made on the web starts at its first word's time and ends by the words only, while the app starts it up to 0.6 s earlier and keeps it up to 1.0 s past the last word while the sound speaks (`CueHold.start`, `CueHold.speechEnd`, the 20 ms envelope); the first word is often late after a pause. [web] (from the cue-hold PR) — pass the decoded sound's level envelope (as `findSilences` reads it) to `wordsToCues` and port `CueHold.start` and `speechEnd` (the same threshold: `quietBelow`), then set the `docs/parity.md` row to `same`.
+- The tail and the earlier start are measured only on test data built from the owner's numbers, not on Whisper's own output from the clip (the model could not be downloaded where the work was done). [app] (from the cue-hold PR, N6) — run the 71 s clip on a device and compare the blank time between cues before and after. Needs device.
+- A cue made on the web starts at its first word's time and ends by the words only, while the app starts it up to 0.6 s earlier and keeps it up to 1.0 s past the last word while the sound speaks (`CueHold.start`, `CueHold.speechEnd`, the 20 ms envelope); the first word is often late after a pause. [web] (from the cue-hold PR) — pass the decoded sound's level envelope (as `findSilences` reads it) to `wordsToCues` and port `CueHold.start` and `speechEnd` (the same threshold: `quietBelow`), then set the `docs/parity.md` row to `same`. Not done in the cleanup: the 16 kHz sound is decoded in the speech worker, the cues are made on the main thread, so it needs the worker to return the envelope and four call sites (and the regroup) to carry it.
+- After a subtitle next to a held one is deleted, the app's earlier start (`CueHold.start`) can drop a false-positive orphan warning that the old start gave; masking is unchanged. [app] (from the cue-hold PR, N6 of round 3) — give `Align.analyse` a lead-sized slack before a cue's `startMs` (both platforms' vectors pin it).
+- A regroup gives other cues when the sound was decoded than when it was not (the envelope moves starts and ends); typing or a translation spreads karaoke over the held span; a manual cue has fewer gaps, and a silence cut protects the hold. [app] (from the cue-hold PR, round 1 N2, N4, N5) — accept, or make the regroup not depend on the sound.
 - The subtitle loop and stock-line hallucination guards were split out to the branch `feature/subs-guards` (no PR). [web] (from #75) — redo them and test them against real Whisper output.
-- `Resampler` hangs on a sample rate that is NaN or 0 or less. [web] (from #75) — reject such a rate in the constructor or in `audio16k`.
 - `rebuildVoice` reads the `PcmFile` on the main thread and an `IOException` there can crash; a read failure fails the export instead of falling back; the envelope is read even for a single pass. [app] (from #85) — read off the main thread, catch the failure and fall back, read the envelope only for a chunked run.
 - A short video's input is not bit-identical to before: 16-bit rounding, the sample count and `durationMs` rounding differ a little. [app] (from #85) — keep if no test shows a visible change.
 - An `IOException` while opening the video shows "no sound". [app] (from #85) — say the video can't be read.
@@ -66,27 +66,19 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## Speech models / Hebrew model
 
-- In the English UI, once the Hebrew model is installed, "Automatic" opens on the Hebrew model (develop's rule: Hebrew is the default whenever it is ready). [app] (from #77) — in `defaultModel`, prefer MULTILINGUAL when `!hebrewSpeech && multilingualReady && remembered != HEBREW`.
-- The Hebrew-model card is not compact: it sits above Create and takes about 180 dp. [app] (from #77) — make it one row like the web's card, placed after Create.
-- `hebrewInstalled()` reads the wish outside the lock. [app] (from #77) — make the method `@Synchronized`.
-- `hebrewWishOn` is not Compose state, so the card can lag behind a download queued in Settings. [app] (from #77) — make the wish Compose state.
-- `docs/parity.md` says the Hebrew-model card sits above Create; on the web it sits after Create. [both] (from #77) — fix the row.
-- `docs/parity.md` still says a phone keeps the small model, and the card's title wrap is described wrongly. [both] (from #77) — update the row to the current behaviour.
-- The comments on `hebrewInstalled` and `HebrewOfferCard` are stale. [app] (from #77) — rewrite them.
-- A Hebrew-model download done only from Settings makes ivrit the Hebrew default on the web; the docs do not say so. [web] (from #77) — document it in `docs/parity.md`.
-- At 280 px in Hebrew the card's buttons split onto two rows (below the tested minimum). [web] (from #77) — fix it, or state 320 px as the minimum.
+- In the English UI, once the Hebrew model is installed, "Automatic" opens on the Hebrew model (develop's rule: Hebrew is the default whenever it is ready). [app] (from #77) — in `defaultModel`, prefer MULTILINGUAL when `!hebrewSpeech && multilingualReady && remembered != HEBREW`. Left: it changes which model English speech runs on for people who already have both, so it needs the owner's decision.
+- The Hebrew-model card is not compact: it sits above Create and takes about 180 dp. [app] (from #77) — make it one row like the web's card, placed after Create. Left: a layout change (design).
 
 ## CPU kernels (PR #87): not done in the PR
 
-- i8mm does nothing for the q5_0 model: ggml has no i8mm path for q5_0 (its i8mm kernels cover q4_0, q4_1, q8_0, q4_K, q6_K). On an arm64 CI runner (Neoverse, 4 threads, same ggml, 60 s, beam 3, DTW) encode per 30 s window was q5_0: 27.1 s baseline, 27.1 s i8mm, 27.4 s SVE2, 27.0 s with llamafile; q8_0: 11.3 s baseline, 10.3 s i8mm (-9%), 10.5 s SVE2, 11.1 s with llamafile. The q5_0 model is the slow one (2.4x the q8_0 encode). [app] (from #87) — read the next phone's speed-test report first; if the Standard Hebrew tier stays q5_0 and the speed matters, re-quantize the ivrit model to q8_0 (the Accurate tier already is) or q4_0, and re-measure.
-- The SVE2 library (`armv9.0_1`) is shipped but never a default: no gain on the CI runner (a bit slower). [app] (from #87) — if a phone's report ("CPU kernels android_armv9.0_1" row) is faster than `armv8.6_1` by more than noise, add it to the default order in `whisper_jni.cpp`; if not, drop it from `ONIT_CPU_VARIANTS` to save about 1 MB.
-- KleidiAI (`GGML_CPU_KLEIDIAI`, and the SME kernels with it) is not tried: it needs a network download at configure time (ARM's source archive), and SME is not on the CI runner. [app] (from #87) — try it in a branch when a phone with SME shows up in the speed test (the OnePlus CPH2747 has it).
-- ggml builds the two SME libraries and the build leaves them out of the APK (a minute of CI build time). [app] (from #87) — drop them with a small patch to the pinned whisper.cpp if the build time matters.
-- The default thread count (`min(6, max(2, cores-2))`, `SubtitleEngine.kt`) is unchanged; the next full speed-test report compares 4, 6, 8, all cores and the fastest cores only. [app] (from #87) — set it from that report.
-- The CMake sets `LIBRARY_OUTPUT_DIRECTORY` and clears the version on `whisper`, `ggml`, `ggml-base` and the variants; part of it may be redundant with what whisper.cpp already does. [app] (from #87) — drop the overrides one by one and check `ci/check-native-libs.sh` still passes.
-- The 8.6 and 9.0 libraries are chosen from dot product, fp16, i8mm and SVE2 bits only; the compiler may also use atomics (LSE) and `ldapr` (LRCPC) there. [app] (from #87) — also require `HWCAP_ATOMICS` and `HWCAP_LRCPC` in `phone_can_run` for them (every i8mm phone has both, so it is a safety margin).
-- `SpeedRunner.coreFreqs` counts only cores whose frequency file is readable, so an offline core can make the "fastest cores" counts too small. [app] (from #87) — read `cpu*/cpufreq` for the online cores and fall back to the cluster sizes of `related_cpus`.
+- i8mm does nothing for the q5_0 model: ggml has no i8mm path for q5_0 (its i8mm kernels cover q4_0, q4_1, q8_0, q4_K, q6_K). On an arm64 CI runner (Neoverse, 4 threads, same ggml, 60 s, beam 3, DTW) encode per 30 s window was q5_0: 27.1 s baseline, 27.1 s i8mm, 27.4 s SVE2, 27.0 s with llamafile; q8_0: 11.3 s baseline, 10.3 s i8mm (-9%), 10.5 s SVE2, 11.1 s with llamafile. The q5_0 model is the slow one (2.4x the q8_0 encode). [app] (from #87) — read the next phone's speed-test report first; if the Standard Hebrew tier stays q5_0 and the speed matters, re-quantize the ivrit model to q8_0 (the Accurate tier already is) or q4_0, and re-measure. Needs device.
+- The SVE2 library (`armv9.0_1`) is shipped but never a default: no gain on the CI runner (a bit slower). [app] (from #87) — if a phone's report ("CPU kernels android_armv9.0_1" row) is faster than `armv8.6_1` by more than noise, add it to the default order in `whisper_jni.cpp`; if not, drop it from `ONIT_CPU_VARIANTS` to save about 1 MB. Needs device.
+- KleidiAI (`GGML_CPU_KLEIDIAI`, and the SME kernels with it) is not tried: it needs a network download at configure time (ARM's source archive), and SME is not on the CI runner. [app] (from #87) — try it in a branch when a phone with SME shows up in the speed test (the OnePlus CPH2747 has it). Needs device.
+- ggml builds the two SME libraries and the build leaves them out of the APK (a minute of CI build time). [app] (from #87) — drop them with a small patch to the pinned whisper.cpp if the build time matters. Not done: a patch to the pinned whisper.cpp for a minute of CI time.
+- The default thread count (`min(6, max(2, cores-2))`, `SubtitleEngine.kt`) is unchanged; the next full speed-test report compares 4, 6, 8, all cores and the fastest cores only. [app] (from #87) — set it from that report. Needs device.
+- The CMake sets `LIBRARY_OUTPUT_DIRECTORY` and clears the version on `whisper`, `ggml`, `ggml-base` and the variants; part of it may be redundant with what whisper.cpp already does. [app] (from #87) — drop the overrides one by one and check `ci/check-native-libs.sh` still passes. Not done: it needs a native build per override to check; CI only.
 - The arm64 benchmark workflow `whisper-bench.yml` is a Linux build, not the NDK one: it shows the direction, not the phone's numbers. [app] (from #87) — the phone's speed-test report is the proof; remove the workflow when it is no longer needed.
+- A subtitle job started while a dismissed speed test is still running its row loads on the test's kernels for that job (speed only). [app] (from #87) — in mode-0 `init`, reload the default when `g_live == 0 && g_current != default` and give the speed test's own rows a way to opt out (they use mode 0 with chosen kernels); the speed test now fails a row whose kernels changed under it. Needs device.
 
 ## Face grouping (re-ID)
 
@@ -122,7 +114,6 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## Long video: found in review round 2, not fixed in the PR
 
-- `SubtitleJobs.start` can return a job that is already stopping; the caller sees a run that ends at once.
 - POST_NOTIFICATIONS is never asked for in the subtitles path. Ask it from the long-run card's Continue.
 - The service and its notification also run for short runs.
 - The `onSpeed` lambda keeps the closed editor in memory until the run ends.
@@ -134,25 +125,23 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## Hebrew Fast tier: not evaluated
 
+Frozen: the evaluation needs runners strong enough, so nothing here is to be done until they exist.
+
 - The Hebrew Fast evaluation (`.github/workflows/hebrew-fast-eval.yml`) could not run: `ivrit-ai/eval-d1` and `ivrit-ai/eval-whatsapp` are gated datasets on Hugging Face and need a token. Both sets read 0 clips, so nothing was measured and no Hebrew Fast tier is offered (the screen says a faster Hebrew model is not available yet).
 - To decide it: the owner adds an `HF_TOKEN` Actions secret (read access, accepted dataset terms) and passes it to the eval step; then run the workflow again. Candidates found: `imvladikon/whisper-medium-he` (Apache-2.0, has `ggml-hebrew.bin`), `itayinbar/Ozen-v1` (Apache-2.0, based on whisper-base). The rule stays: within 2 points of Standard on every set, redistributable licence, a ggml conversion that can be repeated from a pinned revision.
 
 ## Long video: found in review round 3, not fixed in the PR
 
 - N1: `ensureSound` on a closed editor may delete a sound it did not decode, or the key of the run that is going.
-- N2: `whisper_jni.cpp` resets the cancel flag at the start of `transcribeOpts`, so a cancel that came before is lost.
 - N3: a MediaStore URI gives `modified = 0` in the sound's key (the key then changes only with the size).
 - N5: the 16-bit file rounds the samples of short videos (inaudible, noted in the PR).
 - N6: `SubtitleJobs.start` ignores a changed model or language of a run that is going, and drops a finished result nobody picked up.
-- N7: a batch run waits under the 1 hour `IDLE_TIMEOUT_MS`, which is too short for a 90 minute video.
 - N8: the `AudioDecoder.locks` map is never pruned.
 - N9: the language a resumed run detected can differ from the first run's.
 
 ## Long video: found in review round 4, not fixed in the PR
 
-- N1: a stale "Stop" action of the notification stops the current run, which may be a different one. Put the job id in the intent.
 - N3: an unclaimed finished single-pass result is dropped when another run starts.
-- N4 (extends round 3's N2): `whisper_jni.cpp` resets the cancel flag at the start of `transcribeOpts`, so a cancel that came just before is lost.
 - N5: batch editors never call `markClosed`, so their sound keys stay held (`SoundCleanup.hold`) until the process ends.
 - N6: the export and a run's sound are not held during the sweeps.
 - N8: `ModelRegistry` should accept unpinned files only for the two legacy packs.
@@ -184,3 +173,5 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - N22: a wish's cancel is matched to the Hebrew packs by "no other Hebrew pack is live", not by the wish's own pack id (`ModelDownloads.cancel`); record the pack in the wish if two Hebrew downloads ever run at once.
 - N23: templates and batches ignore the tier saved in the panel and run the default rule (`TierDefault.forBatch`, `ModelManager.runVariant`); give templates their own tier choice if a Standard, Accurate or Fast run is wanted there.
 - N30: the Hebrew offer card decides the pack to download again when the Hebrew tier pick changes (`HebrewOfferCard`, `LaunchedEffect(models, hebrewTier)`); while it recomputes (off the main thread) the card is hidden for a moment. Not tested on a device.
+- N33: the pack text "faster on most newer phones" (`ModelsUi.kt` `packDesc`) shows on every phone. [app] (from #88) — show it only when the phone has the i8mm kernels (needs `ModelManager.i8mm` without waiting for the native library on the main thread).
+- N34: no Compose test that the Hebrew card decides again when the tier pick changes. [app] (from #88) — add an instrumented test (needs an emulator run).

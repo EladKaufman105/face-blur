@@ -132,7 +132,7 @@ object TierDefault {
             .firstOrNull { ok(it) } ?: standard(model)
     }
 
-    /** The variant of [model] whose download is live ([hasJob]: queued, running, waiting, failed), if any: the card follows it. A leftover `.part` file is not a job. */
+    /** The variant of [model] whose download is live ([hasJob]: queued, running, waiting; a failed one is not live), if any: the card follows it. A leftover `.part` file is not a job. */
     fun followLive(model: SpeechModel, hasJob: (SpeechVariant) -> Boolean): SpeechVariant? = SpeechVariant.entries.firstOrNull { it.model == model && hasJob(it) }
 
     /** The variant a download should fetch for [model]: the default tier if the phone can hold it ([canHold]), else Standard. */

@@ -83,9 +83,9 @@ class ModelManager(context: Context) {
 
     /** The variant a download for [model] should fetch (the default tier when the phone can hold it): what "use the Hebrew model" downloads. */
     fun downloadVariant(model: SpeechModel, userTier: SpeechTier? = downloads.prefs.speechTier(model)): SpeechVariant {
-        // A download of one of its packs is live (queued, running, waiting, failed): that one, whatever the free space says now (the .part file eats it).
-        // A bare .part file left after a cancel does not count: it must not override the user's tier ([TierRules.canHold] still sees it as holdable).
-        TierDefault.followLive(model) { store.statuses[it.pack]?.job != null }?.let { return it }
+        // A download of one of its packs is live (queued, running, waiting): that one, whatever the free space says now (the .part file eats it).
+        // A bare .part file left after a cancel, or a failed download of the other tier, does not count: it must not override the user's tier ([TierRules.canHold] still sees the .part as holdable).
+        TierDefault.followLive(model) { store.statuses[it.pack]?.live == true }?.let { return it }
         val free = runCatching { android.os.StatFs(appContext.filesDir.path).availableBytes }.getOrDefault(0L)
         return TierDefault.toDownload(model, userTier, ramBytes, i8mm) { isAvailable(it) && TierRules.canHold(it, ramBytes, free, isReady(it) || inProgress(it)) }
     }

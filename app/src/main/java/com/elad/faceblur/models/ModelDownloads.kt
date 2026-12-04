@@ -110,8 +110,9 @@ class ModelDownloads private constructor(context: Context) {
     /**
      * The card's "Use the Hebrew model" wish (see [com.elad.faceblur.subs.HebrewOffer.Wish]), in memory: it lives as long as the queue and the question it
      * belongs to (a process that dies loses all three), so a stale wish never switches the model on a later install from Settings.
+     * Compose state, so the card follows a wish started or ended from another screen (a download queued in Settings).
      */
-    @Volatile private var hebrewWish = false
+    private var hebrewWish by androidx.compose.runtime.mutableStateOf(false)
 
     /** In memory: counts the installs that fulfilled a wish; the subtitles panel switches to the Hebrew model (for this visit only) when it changes. */
     var hebrewSwitch by androidx.compose.runtime.mutableIntStateOf(0)
@@ -134,7 +135,8 @@ class ModelDownloads private constructor(context: Context) {
     /** The download ended without the model (cancelled, failed, the question dismissed or replaced, the consent declined). */
     fun endHebrewWish() = applyWish { it.ended() }
 
-    /** The Hebrew model is installed: it becomes the choice if the wish is on. */
+    /** A Hebrew pack is installed: if the wish is on, the model becomes the choice and [hebrewSwitch] counts it (one step, so the wish is read and ended together). */
+    @Synchronized
     fun hebrewInstalled() {
         val was = hebrewWish
         applyWish { it.installed() }
