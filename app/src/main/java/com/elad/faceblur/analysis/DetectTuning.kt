@@ -265,7 +265,7 @@ object DetectTuning {
     /**
      * [adapt] with Extended's tiles ([tilesOn]). The tiles' time is in the detection's own time (the wait of the frames), so the pace sees a
      * device the tiles slow down. A window [adapt] would lower something in ends the tiles instead and changes nothing else (the same pacing,
-     * [PaceStep.NONE]); the next window then measures the default detection alone, exactly as without tiles, and lowers it if it must.
+     * [PaceStep.NONE]); a window while the stopped tiles' runs finish is not judged ([tilesDraining]); the next window then measures the default detection alone, exactly as without tiles, and lowers it if it must.
      * Returns the next pacing, the step, and whether the tiles are still on.
      */
     fun adaptWithTiles(
@@ -280,9 +280,14 @@ object DetectTuning {
         maxEvery: Int,
         lowSide: Int,
         fineSide: Int,
+        tilesDraining: Boolean = false,
     ): Triple<Pacing, PaceStep, Boolean> {
+        // Tiled detections stopped but still running in the workers: this window's waits and the GPU's timings are theirs, not the default's. Nothing is decided.
+        if (tilesDraining) return Triple(p, PaceStep.NONE, tilesOn)
+        // The tiles end on ANY blocked window (Extended's rate can't step, and the CPU's side or a not slow GPU leave nothing else to lower): the next window
+        // measures the default detection alone, as on develop.
+        if (tilesOn && blocked) return Triple(p, PaceStep.NONE, false)
         val (next, step) = adapt(p, blocked, relaxed, gpuActive, gpuSlow, mode, baseEvery, maxEvery, lowSide, fineSide)
-        if (tilesOn && step != PaceStep.NONE && step != PaceStep.RELAX) return Triple(p, PaceStep.NONE, false)
         return Triple(next, step, tilesOn)
     }
 

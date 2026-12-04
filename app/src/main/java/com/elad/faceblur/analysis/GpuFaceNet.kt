@@ -106,6 +106,12 @@ class GpuFaceNet private constructor(private val models: Map<Pair<Int, Int>, Fil
     @Volatile var queueMs = 0f
         private set
 
+    /** Forgets the running averages ([inferMs], [queueMs]): the next frames' timings start them again (after a stretch that ran extra work through the GPU's lane, see [FaceAnalyzer]). */
+    fun resetTiming() {
+        inferMs = 0f
+        queueMs = 0f
+    }
+
     fun supports(w: Int, h: Int) = !off && (w to h) in models
 
     /**

@@ -165,6 +165,9 @@ class FaceAnalyzer private constructor(
     private val tileUsTotal = AtomicLong()
     private val tileFrames = AtomicInteger()
     private val tileCount = AtomicInteger()
+    // Detections handed to a worker with the tiles on and not finished: after the tiles stop, their waits and the GPU's timings are not the default's until these are done.
+    private val tiledInFlight = AtomicInteger()
+    @Volatile private var tileDrain = false
 
     // Where the time goes (see [snapshot]).
     private val detectMsTotal = AtomicLong()
@@ -299,6 +302,8 @@ class FaceAnalyzer private constructor(
         tileFrames.set(0)
         tileCount.set(0)
         tilesOn = mode == DetectMode.EXTENDED
+        tileDrain = false
+        tiledInFlight.set(0)
         frameMsTotal = 0L
         waitMsTotal = 0L
     }
@@ -340,6 +345,7 @@ class FaceAnalyzer private constructor(
     fun stopTiles(why: String) {
         if (tilesOn) {
             tilesOn = false
+            tileDrain = true
             android.util.Log.i("ONIT", "tiles stopped: $why")
         }
     }
@@ -424,6 +430,7 @@ class FaceAnalyzer private constructor(
             }
             val own: Mat? = nat
             val tileFrame: Mat? = if (!tilesOn) null else own ?: frame
+            val tiled = tileFrame != null
             val gen = generation
             // More frames in flight only while a trusted GPU takes the fine pass off the CPU.
             val g = gpu
@@ -449,6 +456,7 @@ class FaceAnalyzer private constructor(
             // biggest cost there) unless a big face is in view.
             val fusedFrame = !hybrid || idx % fusedEvery == 0
             val maySkipCoarse = g != null && g.active && !bigFace && (idx / (if (hybrid) fusedEvery else detectEvery)) % 2 == 1
+            if (tiled) tiledInFlight.incrementAndGet()
             pool.execute {
                 try {
                     if (gen == generation && selfie) {
@@ -509,6 +517,7 @@ class FaceAnalyzer private constructor(
                 } finally {
                     own?.release()
                     frame.release()
+                    if (tiled) tiledInFlight.decrementAndGet()
                     slots.release()
                 }
             }
@@ -561,6 +570,18 @@ class FaceAnalyzer private constructor(
      */
     private fun adapt(idx: Int) {
         val now = SystemClock.elapsedRealtime()
+        // The tiles stopped: until the tiled runs still in the workers are done, the waits are theirs. Nothing accumulates (the window starts over each time), and when the last
+        // one is done the GPU's timings (an average the tiles' contention raised) start over too, so the next window judges the default detection alone.
+        if (tileDrain) {
+            if (tiledInFlight.get() <= 0) {
+                tileDrain = false
+                gpu?.resetTiming()
+            }
+            windowStart = now
+            blockedMs = 0L
+            extraUsWindow.set(0)
+            return
+        }
         if (windowStart == 0L) {
             windowStart = now
             blockedMs = 0L

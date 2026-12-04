@@ -61,7 +61,7 @@ data class StatsSnapshot(
         if (noGpu != null && noGpu.isNotEmpty() && !onGpu) append(" · no GPU: ").append(noGpu)
         if (mode != "normal") append(" · ").append(mode).append(" detection")
         if (sensitivity > 0f) append(" · sensitivity ").append(kotlin.math.round(sensitivity * 100).toInt()).append('%')
-        // The tiles' cost: the tiles run, and their time per frame that had them .
+        // The tiles' cost: the tiles run, and their time per frame that had them.
         if (tiles > 0 && tileFrames > 0) append(" · tiles ").append(tiles).append(" (").append(tileUs / 1000 / tileFrames).append(" ms a frame)")
         if (mode == "extended" && !tilesOn && tiles > 0) append(", stopped")
     }

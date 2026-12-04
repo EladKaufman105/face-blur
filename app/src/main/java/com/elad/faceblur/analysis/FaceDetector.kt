@@ -1,6 +1,7 @@
 package com.elad.faceblur.analysis
 
 import com.elad.faceblur.gen.DetectConst
+import org.opencv.core.Core
 import org.opencv.core.CvType
 import org.opencv.core.Mat
 import org.opencv.core.Rect
@@ -40,7 +41,6 @@ class FaceDetector(retinaPath: String, private val yunetPath: String, gpu: GpuFa
     // Extended's tiles (see [Tiles]): the canvas a tile is cut onto, its gray copy for the flat check, YuNet's nets by tile size.
     private var tileCanvas: Mat? = null
     private val tileGray = Mat()
-    private var tileBytes = ByteArray(0)
     private val tileNets = HashMap<Long, FaceDetectorYN>()
 
     // Where the last [detect] call spent its time, in microseconds (read by the same worker
@@ -198,17 +198,8 @@ class FaceDetector(retinaPath: String, private val yunetPath: String, gpu: GpuFa
             Imgproc.cvtColor(dst, tileGray, Imgproc.COLOR_BGR2GRAY)
             src.release()
             dst.release()
-            val n = rw * rh
-            if (tileBytes.size != n) tileBytes = ByteArray(n)
-            tileGray.get(0, 0, tileBytes)
-            var lo = 255
-            var hi = 0
-            for (i in 0 until n) {
-                val v = tileBytes[i].toInt() and 0xFF
-                if (v < lo) lo = v
-                if (v > hi) hi = v
-            }
-            if (Tiles.isFlat(lo.toDouble(), hi.toDouble())) continue
+            val mm = Core.minMaxLoc(tileGray)
+            if (Tiles.isFlat(mm.minVal, mm.maxVal)) continue
             lastTiles++
             val rf = retina.detectPlain(canvas, rfThr, judge = false)
             val yn = runTileYunet(canvas, t.w, t.h, ynThr, more)

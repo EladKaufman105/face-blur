@@ -191,10 +191,9 @@ private class DetectProgram(
         smallFbo = 0
         smallTex = 0
         smallPixels = null
-        if (nativeFbo != 0) {
-            Gl.deleteFbo(nativeFbo)
-            Gl.deleteTexture(nativeTex)
-        }
+        // Each on its own: a drawNative that failed half way (a texture and no framebuffer) must not leak the texture.
+        if (nativeFbo != 0) Gl.deleteFbo(nativeFbo)
+        if (nativeTex != 0) Gl.deleteTexture(nativeTex)
         nativeFbo = 0
         nativeTex = 0
         nativePixels = null

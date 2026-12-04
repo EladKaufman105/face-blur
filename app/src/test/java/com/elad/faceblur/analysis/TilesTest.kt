@@ -267,16 +267,50 @@ class TilesTest {
 
     @Test
     fun tilesNeverMoveAWindowThatKeepsUp() {
-        val start = Pacing(1, 960, false)
-        for (blocked in listOf(false)) {
-            val (p, s, on) = step(start, tilesOn = true, blocked = blocked)
-            val (dp, ds) = DetectTuning.adapt(start, blocked, !blocked, false, false, DetectMode.EXTENDED, 1, 1, 640, 960)
-            assertEquals(dp, p)
+        // Not blocked (relaxed or in between): the window is develop's, whatever the tiles are doing, and they stay on.
+        for (p in listOf(Pacing(1, 960, false), Pacing(1, 640, true))) for (gpu in listOf(false, true)) {
+            val (np, s, on) = step(p, tilesOn = true, blocked = false, gpu = gpu)
+            val (dp, ds) = DetectTuning.adapt(p, false, true, gpu, false, DetectMode.EXTENDED, 1, 1, 640, 960)
+            assertEquals(dp, np)
             assertEquals(ds, s)
             assertTrue(on)
         }
         // A tile time many times the default's, summed over the workers, is not taken out of the wait any more: extras are the sensitivity's only.
         assertEquals(1500L, DetectTuning.blockedWithoutExtras(1500L, 0L))
+    }
+
+    @Test
+    fun aBlockedWindowEndsTheTilesWhateverElseCouldBeLowered() {
+        // A GPU that is not slow: develop's adapt has nothing to lower in Extended (its rate can't step), the tiles still end and nothing else changes.
+        val gpuP = Pacing(1, 960, false)
+        assertEquals(PaceStep.NONE, DetectTuning.adapt(gpuP, true, false, true, false, DetectMode.EXTENDED, 1, 1, 640, 960).second)
+        val (p1, s1, on1) = step(gpuP, tilesOn = true, blocked = true, gpu = true)
+        assertEquals(gpuP, p1)
+        assertEquals(PaceStep.NONE, s1)
+        assertFalse(on1)
+        // The CPU's side is already at its lowest: the same.
+        val low = Pacing(1, 640, true)
+        val (p2, s2, on2) = step(low, tilesOn = true, blocked = true)
+        assertEquals(low, p2)
+        assertEquals(PaceStep.NONE, s2)
+        assertFalse(on2)
+    }
+
+    @Test
+    fun theWindowsWhileTheStoppedTilesFinishAreNotJudged() {
+        val start = Pacing(1, 960, false)
+        // Tiles off, but tiled runs still in the workers: a blocked window (their waits) changes nothing, even a slow GPU (their contention).
+        for (gpuSlow in listOf(false, true)) {
+            val (p, s, on) = DetectTuning.adaptWithTiles(start, false, blocked = true, relaxed = false, gpuActive = true, gpuSlow = gpuSlow, mode = DetectMode.EXTENDED, baseEvery = 1, maxEvery = 1, lowSide = 640, fineSide = 960, tilesDraining = true)
+            assertEquals(start, p)
+            assertEquals(PaceStep.NONE, s)
+            assertFalse(on)
+        }
+        // Drained: the same window is develop's again.
+        val (dp, ds) = DetectTuning.adapt(start, true, false, false, false, DetectMode.EXTENDED, 1, 1, 640, 960)
+        val (p, s, _) = DetectTuning.adaptWithTiles(start, false, blocked = true, relaxed = false, gpuActive = false, gpuSlow = false, mode = DetectMode.EXTENDED, baseEvery = 1, maxEvery = 1, lowSide = 640, fineSide = 960, tilesDraining = false)
+        assertEquals(dp, p)
+        assertEquals(ds, s)
     }
 
     @Test
