@@ -1095,7 +1095,7 @@ class EditModel(
      * sentences), keeping the other language alongside. One undo step. Returns how many runs the regrouping would have changed but
      * left as they were, because the run warns or its pieces would hide less than it did or warn (see [keepsMask]); a run whose pieces equal it is not counted.
      */
-    fun regroup(rule: SplitRule, undoable: Boolean = true, envelope: FloatArray? = null): Int {
+    fun regroup(rule: SplitRule, undoable: Boolean = true, envelope: FloatArray? = null, thr: Float? = null): Int {
         if (cues.isEmpty()) return 0
         var kept = 0
         if (undoable) snapshot()
@@ -1109,7 +1109,7 @@ class EditModel(
                 var b = a + 1
                 while (b < cs.size && cs[b].speaker == cs[a].speaker) b++
                 val run = cs.subList(a, b)
-                val pieces = Subtitles.split(Subtitles.merge(run), rule, g, words, envelope) { nextCueId++ }
+                val pieces = Subtitles.split(Subtitles.merge(run), rule, g, words, envelope, thr) { nextCueId++ }
                 // A run that warns, or whose pieces would hide less than it did or warn, stays as it was (the words could not tell where they
                 // went). It is counted (for the notice) only when the regrouping would have changed it: pieces that equal the run leave nothing out.
                 if (keepsMask(run, pieces)) out += pieces else { out += run; if (differs(run, pieces)) kept++ }

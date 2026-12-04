@@ -1879,10 +1879,25 @@ class EditorController(
     /** Speakers in use (1..). */
     val speakersUsed get() = model.cues.map { it.speaker.coerceAtLeast(1) }.toSortedSet()
 
+    private var splitJob: Job? = null
+
     fun changeSplit(rule: SplitRule) {
         split = rule
         if (model.cues.isEmpty()) return
-        val kept = model.regroup(rule, envelope = try { liveSound()?.envelope() } catch (e: Exception) { null })
+        splitJob?.cancel()
+        val sound = liveSound()
+        if (sound == null) { regroupWith(rule, null, null); return }
+        // The envelope is read from a file and its speech level sorted: off the main thread, the regrouping on it (as the silence cut does).
+        splitJob = scope.launch {
+            val env = withContext(Dispatchers.IO) { try { sound.envelope() } catch (e: Exception) { null } }
+            val thr = env?.takeIf { it.isNotEmpty() }?.let { withContext(Dispatchers.Default) { SilenceFinder.quietBelow(it) } }
+            regroupWith(rule, env, thr)
+        }
+    }
+
+    private fun regroupWith(rule: SplitRule, env: FloatArray?, thr: Float?) {
+        if (model.cues.isEmpty()) return
+        val kept = model.regroup(rule, envelope = env, thr = thr)
         sync()
         if (kept > 0) notice = if (kept == 1) t("משפט אחד לא פוצל כדי שמילה מצופצפת תישאר מוסתרת") else t("%d משפטים לא פוצלו כדי שמילה מצופצפת תישאר מוסתרת").format(kept)
     }

@@ -171,7 +171,7 @@ object SubtitleEngine {
         var withDtwN = 0
         var fellBack = 0
         // Each sentence's words keep the recognizer's times beside the mended ones (a bleep covers both).
-        val lines = sentences(mended, speechEnvelope(sound)).map { s0 ->
+        val lines = sentences(mended, speechEnvelope(sound), sound.durationMs).map { s0 ->
             val s = Sentence(s0.startMs, s0.endMs, s0.text, s0.words.map { w -> given[k].let { g ->
                 val plain = TimedWord(w.startMs, w.endMs, g.first, g.second, min(w.startMs, fwd[k].first), max(w.endMs, fwd[k].second))
                 // A DTW span that disagrees with the recognizer's own word span is not trusted (see DtwSpan.checked).
@@ -331,7 +331,7 @@ object SubtitleEngine {
      * last word ([CueHold]); with the sound's [envelope] one that starts late (the sound speaks before its first word) starts earlier,
      * inside the pause, and one stays while the sound still speaks after its last word (up to [CueHold.TAIL_MAX_MS]). Only the sentences' times change: the words keep the times they were given.
      */
-    fun sentences(words: List<Triple<Long, Long, String>>, envelope: FloatArray? = null): List<Sentence> {
+    fun sentences(words: List<Triple<Long, Long, String>>, envelope: FloatArray? = null, durationMs: Long? = null): List<Sentence> {
         val sorted = words.sortedBy { it.first }
         val groups = ArrayList<List<Triple<Long, Long, String>>>()
         var cur = ArrayList<Triple<Long, Long, String>>()
@@ -351,17 +351,23 @@ object SubtitleEngine {
         }
         val thr = if (envelope != null && envelope.isNotEmpty()) SilenceFinder.quietBelow(envelope) else 0f
         // Starts first (a start moves earlier only into the pause after the last word before), then ends against the next start.
+        // A group whose words are not one word of the text each (a word with a space in it) keeps the old times: its words could not be told apart later.
+        val holdable = BooleanArray(groups.size) { i -> groups[i].all { Subtitles.words(it.third).size == 1 } }
         val starts = LongArray(groups.size)
         var prevEnd = 0L
         groups.forEachIndexed { i, g ->
             val a = g.first().first
-            starts[i] = if (envelope == null) a else CueHold.start(envelope, thr, a, prevEnd)
+            starts[i] = if (envelope == null || !holdable[i]) a else CueHold.start(envelope, thr, a, prevEnd)
             prevEnd = max(prevEnd, g.maxOf { it.second })
         }
         val out = ArrayList<Sentence>()
         groups.forEachIndexed { i, g ->
             val a = starts[i]
-            val b = CueHold.end(a, g.maxOf { it.second }, starts.getOrNull(i + 1), envelope, thr)
+            val last = g.maxOf { it.second }
+            val next = starts.getOrNull(i + 1)
+            var b = if (holdable[i]) CueHold.end(a, last, next, envelope, thr) else max(min(max(last, a + 800), next ?: Long.MAX_VALUE), a + 200)
+            // The last cue never outlasts the sound.
+            if (durationMs != null && next == null) b = min(b, max(durationMs, a + 200))
             out += Sentence(a, b, g.joinToString(" ") { it.third }, g.map { TimedWord(it.first, it.second) })
         }
         return out

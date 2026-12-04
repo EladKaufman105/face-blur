@@ -29,6 +29,9 @@ object CueHold {
     /** The most the sound's speech after the last word is followed (the recognizer's word ends come early, speech goes on under the cue): then [TAIL_MS] counts from where the speech ends. */
     const val TAIL_MAX_MS = 1000L
 
+    /** A cue held to the next one ends this much before it starts (one envelope step): the two never overlap, and a word that starts at the next cue's start is not taken for the first cue's by [com.elad.faceblur.subs.Align.analyse] (it counts words up to 10 ms past a cue's end). */
+    const val CUE_GAP_MS = 20L
+
     /** A lead shorter than this is not worth a change (two envelope steps are 40 ms). */
     const val LEAD_MIN_MS = 40L
 
@@ -59,13 +62,15 @@ object CueHold {
 
     /**
      * When a cue that starts at [start] and whose last word ends at [lastWordEnd] leaves the screen; [nextStart]: when the next cue starts
-     * (null: none). Never past [nextStart], at least [MIN_SHOW_MS] (but not past [nextStart] for that), at least 200 ms.
+     * (null: none). At least [MIN_SHOW_MS] (200 ms when there is no next cue to wait for); the cap comes last: never past [nextStart] less
+     * [CUE_GAP_MS] (just before [nextStart] when the cue is shorter than that), whatever the cue's floor, so cues never overlap.
      */
     fun end(start: Long, lastWordEnd: Long, nextStart: Long?): Long {
         val held = if (nextStart != null && nextStart - lastWordEnd < JOIN_GAP_MS) nextStart else lastWordEnd + TAIL_MS
-        var e = max(held, start + MIN_SHOW_MS)
-        if (nextStart != null) e = min(e, nextStart)
-        return max(e, start + 200)
+        val e = max(held, start + MIN_SHOW_MS)
+        if (nextStart == null) return max(e, start + 200)
+        val cap = if (nextStart - CUE_GAP_MS > start) nextStart - CUE_GAP_MS else nextStart
+        return max(min(e, cap), start)
     }
 
     /**

@@ -77,13 +77,16 @@ const MAX_CHARS = 64
 export const HOLD_JOIN_GAP = 1.0 // a next cue closer than this (s, from the last word) is waited for
 export const HOLD_TAIL = 0.5 // else the cue stays this long past its last word
 export const HOLD_MIN_SHOW = 0.8 // at least this long on screen (but not past the next cue)
+export const HOLD_CUE_GAP = 0.02 // a cue held to the next one ends this long before it: no overlap, and a word at the next start is not taken for this cue's (analyse counts words up to 10 ms past a cue's end)
 
 /** When a cue that starts at [start] and whose last word ends at [lastEnd] leaves the screen; [nextStart]: when the next cue starts (undefined: none). */
 export function holdEnd(start: number, lastEnd: number, nextStart?: number): number {
   const held = nextStart !== undefined && nextStart - lastEnd < HOLD_JOIN_GAP ? nextStart : lastEnd + HOLD_TAIL
-  let e = Math.max(held, start + HOLD_MIN_SHOW)
-  if (nextStart !== undefined) e = Math.min(e, nextStart)
-  return Math.max(e, start + 0.2)
+  const e = Math.max(held, start + HOLD_MIN_SHOW)
+  if (nextStart === undefined) return Math.max(e, start + 0.2)
+  // The cap comes last: whatever the cue's floor, it never passes the next cue.
+  const cap = nextStart - HOLD_CUE_GAP > start ? nextStart - HOLD_CUE_GAP : nextStart
+  return Math.max(Math.min(e, cap), start)
 }
 let nextCue = 1
 

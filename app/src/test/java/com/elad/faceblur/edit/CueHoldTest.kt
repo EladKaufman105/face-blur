@@ -31,9 +31,9 @@ class CueHoldTest {
     @Test
     fun aCloseNextCueIsWaitedFor() {
         // The next cue starts 0.4 s after the last word: the screen is never blank in a pause that short.
-        assertEquals(3400L, CueHold.end(2000, 3000, 3400))
+        assertEquals(3380L, CueHold.end(2000, 3000, 3400))
         // 0.99 s: still closed.
-        assertEquals(3990L, CueHold.end(2000, 3000, 3990))
+        assertEquals(3970L, CueHold.end(2000, 3000, 3990))
     }
 
     @Test
@@ -53,15 +53,16 @@ class CueHoldTest {
         // One short word (100 ms) at the end: 0.8 s on screen.
         assertEquals(2800L, CueHold.end(2000, 2100, null))
         // The next cue comes after 0.5 s: not past it.
-        assertEquals(2500L, CueHold.end(2000, 2100, 2500))
+        assertEquals(2480L, CueHold.end(2000, 2100, 2500))
     }
 
     @Test
     fun cueEndsNeverPassTheNextStartWhenTheWordsOverlap() {
         // The next word starts before this one ends (overlapping times): it ends where the next starts (at least 200 ms).
-        assertEquals(3000L, CueHold.end(2000, 3200, 3000))
-        // A next start under 200 ms after: the cue keeps its 200 ms (as before).
-        assertEquals(2200L, CueHold.end(2000, 2050, 2100))
+        assertEquals(2980L, CueHold.end(2000, 3200, 3000))
+        // A next start under 200 ms after: the cap is last, the cue does not keep a 200 ms floor over the next one.
+        assertEquals(2080L, CueHold.end(2000, 2050, 2100))
+        assertEquals(2010L, CueHold.end(2000, 2050, 2010))
     }
 
     // ---- start
@@ -120,7 +121,7 @@ class CueHoldTest {
         assertEquals(1000L, CueHold.speechEnd(null, 0f, 1000, null))
         // The cue ends half a second past the speech, or at the next cue when that is close.
         assertEquals(2220L, CueHold.end(0, 1000, null, db, thr))
-        assertEquals(2000L, CueHold.end(0, 1000, 2000, db, thr))
+        assertEquals(1980L, CueHold.end(0, 1000, 2000, db, thr))
     }
 
     // ---- sentences: the owner's two examples, gaps before and after
@@ -143,13 +144,13 @@ class CueHoldTest {
         assertEquals(4, s.size)
         // Example 2: the cue starts at 3.5 and the one before stays until then: no blank.
         assertEquals(3500L, s[1].startMs)
-        assertEquals(3500L, s[0].endMs)
+        assertEquals(3480L, s[0].endMs)
         assertEquals(2900L, old[0]) // before: ended at 2.9, the next started at 4.0: a 1.1 s blank.
         // Example 1: "g" ends at 21.0 but the speech goes on to 21.7, then silence, speech again from 22.3 (the next word is given at 22.5):
         // the cue stays at least until the speech under it has ended, and (the next cue being 0.6 s after that) until the next starts.
         assertEquals(22300L, s[3].startMs)
         assertTrue(s[2].endMs >= 21700L)
-        assertEquals(22300L, s[2].endMs)
+        assertEquals(22280L, s[2].endMs)
         assertEquals(21000L, old[2]) // before: gone at 21.0, 1.5 s blank.
         // No overlap, ever.
         for (i in 0 until s.size - 1) assertTrue(s[i].endMs <= s[i + 1].startMs)
@@ -168,7 +169,7 @@ class CueHoldTest {
         val s = SubtitleEngine.sentences(ws)
         assertEquals(listOf(0L, 1000L), s.map { it.startMs })
         // 0.6 s after the last word: the next cue is close, so the first stays until it starts.
-        assertEquals(1000L, s[0].endMs)
+        assertEquals(980L, s[0].endMs)
         // The last cue: 0.8 s on screen at least (0.4 s word + 0.5 s = 0.9 s).
         assertEquals(1900L, s[1].endMs)
     }
@@ -209,7 +210,7 @@ class CueHoldTest {
         val c = cueOf(0L to 500L, 1100L to 1600L, 2000L to 2500L, 4000L to 4500L, text = "a b c d")
         val p = Subtitles.splitAt(c, intArrayOf(0, 1, 2, 3, 4), 1) { 0 }
         // a: next starts at 1100 (0.6 s after its end): until 1100. b: until 2000. c: next at 4000, 1.5 s after: 2500 + 500.
-        assertEquals(listOf(1100L, 2000L, 3000L), p.take(3).map { it.endMs })
+        assertEquals(listOf(1080L, 1980L, 3000L), p.take(3).map { it.endMs })
         // The last piece keeps the cue's end.
         assertEquals(c.endMs, p.last().endMs)
         assertEquals(c.startMs, p.first().startMs)
@@ -223,12 +224,33 @@ class CueHoldTest {
         val db = env(4000, 0L..800L, 1000L..2000L)
         val p = Subtitles.splitAt(c, intArrayOf(0, 1, 2), 1, null, db) { 0 }
         assertEquals(1000L, p[1].startMs)
-        assertEquals(1000L, p[0].endMs)
+        assertEquals(980L, p[0].endMs)
         assertEquals(0L, p[0].startMs)
         // Without the sound: as before, from the words' times.
         val q = Subtitles.splitAt(c, intArrayOf(0, 1, 2), 1) { 0 }
         assertEquals(1100L, q[1].startMs)
-        assertEquals(1100L, q[0].endMs)
+        assertEquals(1080L, q[0].endMs)
+    }
+
+    @Test
+    fun oneWordPiecesOfShortWordsNeverOverlap() {
+        // One word per subtitle, words of 100 ms one after the other: each piece ends before the next starts.
+        val t = (0 until 6).map { it * 100L to it * 100L + 100L }.toTypedArray()
+        val c = Cue(1, 0, 600, "a b c d e f", "", 1, "he", t.map { TimedWord(it.first, it.second) })
+        val p = Subtitles.splitAt(c, intArrayOf(0, 1, 2, 3, 4, 5, 6), 1) { 0 }
+        for (i in 0 until p.size - 1) assertTrue("${p[i].endMs} > ${p[i + 1].startMs}", p[i].endMs <= p[i + 1].startMs)
+        for (x in p) assertTrue(x.endMs > x.startMs)
+        // With the sound too.
+        val q = Subtitles.splitAt(c, intArrayOf(0, 1, 2, 3, 4, 5, 6), 1, null, env(800, 0L..800L)) { 0 }
+        for (i in 0 until q.size - 1) assertTrue(q[i].endMs <= q[i + 1].startMs)
+    }
+
+    @Test
+    fun theLastCueNeverOutlastsTheSound() {
+        val ws = listOf(w(0, 400, "a."), w(1000, 1900, "b."))
+        // The sound ends at 2.0 s: the last cue (1.9 + 0.5 s) ends there.
+        assertEquals(2000L, SubtitleEngine.sentences(ws, null, 2000).last().endMs)
+        assertEquals(2400L, SubtitleEngine.sentences(ws, null, 9000).last().endMs)
     }
 
     // ---- hand-made and hand-edited cues keep their times
