@@ -358,6 +358,53 @@ the same on the JVM, with its adapt steps on simulated devices (each 5% step nev
 the one below, the extra work never tipping a device that keeps up), the extra re-checks nested,
 and YuNet's faces from the pool's threshold against OpenCV's NMS.
 
+## Small, distant faces in Extended: the tiled fine pass
+
+The fine pass runs at 960 px on the CPU (1280 on the GPU), and the analysis decodes its frames at the same size. A
+1080 x 1920 portrait clip is therefore seen at half its size on the CPU (a 24 px face is 12 px, under RetinaFace's smallest
+anchors of 16 and 32 px) and YuNet, at 640 px at most, sees it at a third. The crowd clip that showed it had 15 to 30 px faces at
+the far end of the street and near the top of the frame, sharp in the export in Extended at the most sensitive: the mode
+and the sensitivity only lower thresholds, they never raise the resolution. Measured on a fixture of 12 such faces
+(`web/tests/smallfaces.json`), frames of 544 x 960, fine pass 960 px: 1 of the 12 blurred.
+
+Extended detection (any sensitivity) now also runs a frame bigger than the fine pass in tiles (`web/src/lib/tiles.ts`). The
+default detection's frames are exactly as they always were (decoded at the fine pass's starting side, 960 px on the CPU; the fine pass,
+YuNet, the coarse pass, the GPU check, the crop re-check and the cut check read them); the tiles read a second decode of the same
+video at the frame's own size (1920 px at most; a 4K clip's tiles are at half its size), beside it, and nothing else reads that. A frame
+whose long side is at most 5% over the fine pass's side (1008 px at 960, 1344 at 1280) is run whole at its own size already: no tiles,
+and no second decode when the frame fits the starting side. This costs a second decoder (and its frames' memory) in Extended.
+The tiles are at most 640 px (YuNet's input, so both detectors see every face at the frame's own scale), 15% overlapping, so a
+face on a seam is whole in one of them (1080 x 1920: 2 x 4 tiles; 1920 x 1080: 4 x 2). A tile that is flat (letterbox bars,
+padding, a plain wall: the brightest and darkest luma over all its pixels, on a scale of 0 to 255, less than 8 apart) is skipped. RetinaFace and YuNet run on each tile and are fused as
+a whole frame's are (YuNet's worker runs beside RetinaFace). A box that touches a seam is dropped (half a face, or whole in the
+next tile).
+
+The tiles can never take the clip down. The second decode is pulled beside the main one and matched to it by time (a frame behind is skipped, one
+ahead is held for the next main frame); if it throws, ends early or gives no frame in 5 s, or a tile's model, YuNet's worker or the GPU fails
+on a tile, the tiles stop for the clip, said once in the log (the video is not marked reduced for that), and the default detection goes on as it
+was (a tile never changes the default detector's YuNet, GPU or size). The pace is exactly develop's, with or without a second decode (the tiles' time is
+kept out of it); as soon as it lowers the size or the rate, or marks the video reduced, the tiles stop for the rest of the clip (said once in the log). A clip
+that fits the fine pass has no tiles to cut and starts with them off. A hung decoder cannot be ended from the worker: it stays until the worker is terminated. `?detect=nativefail:N` (localhost only) makes the second decode throw after N
+frames: `web/tests/smallfaces.cjs` checks that the analysis finishes and that the default boxes are the same as without tiles.
+
+The tiles only ever add. Their faces are extra detections, never merged into the default ones: the default detection's boxes
+are made exactly as before and kept whole, and a tile face that overlaps a default face (IoU over 0.3), or another extra, is not
+extra unless the tile is surer of the face than that one (a weak 12 px detection from the shrunk frame doesn't hide the same face found at its
+own size: it is added beside it; the default box is not touched). Each extra is re-checked on a crop of the frame at its own size (the likeliest 36 first, in batches of 12), then goes
+through the same tracker thresholds as the sensitivity's extras (the cut of its sensitivity: 0.40 at 0%, down to 0.25 at 100%).
+At 0% the extras are the tiles' faces alone; they are added to the default tracks at the default thresholds (`combineTracks`). The
+tiles' time is extra work (`extraMs`): it is kept out of the pace, so a slow tile pass never lowers the fine pass's size or rate;
+the analysis simply takes longer. It is counted in the stats (the "Tiles" cell of the stats panel, `tiles N (x ms a detection)` in the
+console line, `tiles:` in the copied report).
+
+Not in the default (Normal), Fast or Selfie modes, which run exactly as before (`web/tests/smallfaces.cjs` checks the default boxes against
+a recording made before the tiles). A pinned `?detect=side:` (a test) runs no tiles; `tiles:0` turns them off (it is not marked reduced: it is the old Extended, a test's baseline). Extended's default boxes are exactly develop's (`web/tests/smallfaces.cjs` compares them with and without the tiles, on the fixture and on
+classroom.mp4, at 0% and 100%).
+
+Tests: `web/tests/tiles.cjs` (pure: the plan, flat tiles, the mapping, "the tiles only add"), `web/tests/smallfaces.cjs` (the fixture:
+Extended at 100% blurs at least 10 of 12 where it blurred 1; at 0% at least 8; no box of the run without tiles lost or moved; the stats
+line; the default detection's boxes unchanged).
+
 ## Offline
 
 Detection needs no network: the face, selfie, people and speaker models are files of the site, and the runtime (WebAssembly, workers) too. With "Keep the app for offline" on (Settings > Models; also set by "Download all for offline"), the service worker (`web/public/sw.js`) keeps the app's files, so a page loaded once opens with the network off and finds faces as usual. `web/tests/offline.cjs` checks it against its own server, which it stops: the page reloads from the cache and detects on `walk.mp4`.

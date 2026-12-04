@@ -87,6 +87,8 @@ case "${1:?shard}" in
     node tests/keyboard.cjs   # 1
     # The subtitle guards (a loop of a word or a phrase cut, a stuck window and the stock lines made up for silence dropped, normal sentences untouched) and the sound's resampler (a windowed sinc: tones in the band keep their level, tones above 8 kHz vanish, chunks equal the whole) (pure, no browser).
     node tests/resample.cjs   # 1
+    # Extended detection's tiled fine pass for small, distant faces (the plan: every pixel in a tile at the frame's own size, none over 640 px, overlap on the seams; flat tiles; a tile's faces back in the frame, seam boxes dropped; the tiles only ever add detections, never change a default box) (pure, no browser).
+    node tests/tiles.cjs   # 1
     ;;
   1) # about 445 s (274 + offline.cjs ~170)
     # Face detection with YuNet: RetinaFace + YuNet at 960 px (in the detector workers, and as one detector with YuNet in its own worker) finds no fewer faces than the old web detector (RetinaFace alone, 640 px) on the same frames of the stress clip and the classroom.
@@ -256,9 +258,11 @@ case "${1:?shard}" in
     # The phone editor's tool sheet, the alert strip, part 3: the same at 360x560 with the reduced-detection notice (he and en).
     t sheet.cjs "$U" $S/speech_two.mp4 $R/sheetalerts3 alerts3   # ~170
     ;;
-  9) # about 320 s (sheet.cjs as a whole took 1072 s on CI: its parts are in shards 9, 10, 7, 8 and 3)
+  9) # about 620 s (320 + smallfaces.cjs ~300, estimated; sheet.cjs as a whole took 1072 s on CI: its parts are in shards 9, 10, 7, 8 and 3)
     # The phone editor's tool sheet (the flag on), the snaps: the pinned stage and the three snaps at 390x844, 360x740, 360x640 and 412x915, in he and en; the box checks, the handle, a drag, the keyboard.
     t sheet.cjs "$U" $S/speech_two.mp4 $R/sheet snaps   # ~215 (shard 9 took 317 s of job time)
+    # Small, distant faces (15 to 30 px in a 1080 x 1920 frame, made from the test-media clips) in Extended detection on the CPU path: at 100% at least 10 of the 12 are blurred (1 without the tiled fine pass), at 0% at least 8, no box of the run without tiles lost or moved, the tiles in the stats line; the default detection's boxes the same as recorded before the tiles (tests/smallfaces-normal.json).
+    t smallfaces.cjs "$U" $S $R/smallfaces   # ~300 (estimated: 12 analyses on the CPU path)
     ;;
   10) # about 380 s (shard 10 took 564 s of job time with all five screens)
     # The phone editor's tool sheet, the alert strip, part 1: a failed voice change (and the reduced-detection notice) at 390x844 and 360x640, in he and en: one line each, between the timeline and the sheet at every snap, a tap opens one, and with the keyboard up the strip, the video's minimum, the 56 px of the sheet and the focused field.

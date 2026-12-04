@@ -15,7 +15,7 @@ declare const __BUILD__: string
 type CellId =
   | 'detect' | 'wait' | 'frame' | 'resolution' | 'sampling'
   | 'backend' | 'workers' | 'fine' | 'coarse' | 'gpu' | 'check' | 'crops' | 'decode' | 'cuts' | 'merge'
-  | 'measured' | 'gap' | 'strength' | 'mode'
+  | 'measured' | 'gap' | 'strength' | 'mode' | 'tiles'
 type Size = 'big' | 'mid' | 'detail'
 
 const MAIN: [Size, CellId[]][] = [
@@ -28,6 +28,7 @@ const DETAILS: [Size, CellId[]][] = [
   ['detail', ['workers', 'fine', 'coarse']],
   ['detail', ['gpu', 'check', 'crops']],
   ['detail', ['decode', 'cuts', 'merge']],
+  ['detail', ['tiles']],
 ]
 /** What selfie mode has none of (one detector, no coarse pass, no GPU, no crop re-check, no merge, no YuNet): its cells are left out. */
 const SELFIE_HIDDEN = new Set<CellId>(['coarse', 'gpu', 'check', 'crops', 'merge', 'strength'])
@@ -40,7 +41,7 @@ const label = (c: CellId): string => ({
   detect: t('זיהוי'), wait: t('המתנה'), frame: t('פריים'), resolution: t('רזולוציה'), sampling: t('דגימה'),
   backend: t('מנוע'), workers: t('גלאים'), fine: t('מעבר עדין'), coarse: t('מעבר גס'), gpu: t('זמן GPU'),
   check: t('בדיקת GPU'), crops: t('בדיקות חיתוך'), decode: t('המתנה לפענוח'), cuts: t('חיתוכי סצנה'), merge: t('מיזוג'),
-  measured: t('זיהויים בפועל'), gap: t('הפער הארוך'), strength: t('עוצמת הזיהוי'), mode: t('סוג הזיהוי'),
+  measured: t('זיהויים בפועל'), gap: t('הפער הארוך'), strength: t('עוצמת הזיהוי'), mode: t('סוג הזיהוי'), tiles: t('אריחים'),
 })[c]
 
 const info = (c: CellId): string => ({
@@ -63,6 +64,7 @@ const info = (c: CellId): string => ({
   gap: t('הרווח הארוך ביותר בין שני זיהויים באותה סצנה, בפריימים ובשניות.'),
   strength: t('הגודל הקטן ביותר שבו רץ המעבר המפורט, והאם YuNet רץ.'),
   mode: t('רגיל, מורחב (כל פריים), מהיר או סלפי, והרגישות שנבחרה.'),
+  tiles: t('בזיהוי מורחב, פריים גדול נבדק גם בחלקים בגודלו המקורי כדי למצוא פנים קטנות ורחוקות. כמה אריחים רצו, וכמה זמן זה לוקח בכל זיהוי.'),
 })[c]
 
 /** The cell's value as [number, unit] parts, left to right; [word] is a small text before or after. */
@@ -89,6 +91,7 @@ function value(c: CellId, a: AnalysisStats): { num: string; unit?: string; after
     case 'measured': return { num: fmt(l.measured.rate), unit: '/s', after: `${t('מינ׳')} ${l.measured.minWindow === null ? '—' : fmt(l.measured.minWindow)}` }
     case 'gap': return { num: String(l.measured.gapFrames), unit: t('פריימים'), after: `${l.measured.gapS.toFixed(2)} ${t('שנ׳')}` }
     case 'strength': return { num: String(l.measured.minSide), unit: 'px', after: l.measured.yunet ? 'YuNet' : t('בלי YuNet') }
+    case 'tiles': return l.tiles > 0 ? { num: String(l.tiles), after: `${fmt(l.tileMs / Math.max(1, l.partDetections))} ms` } : { num: '—' }
     case 'mode': {
       const name = l.mode === 'fast' ? t('מהיר') : l.mode === 'selfie' ? t('סלפי') : l.mode === 'extended' ? t('מורחב') : t('רגיל')
       const pct = Math.round((l.sensitivity ?? 0) * 100)
@@ -256,7 +259,7 @@ export function AnalysisStatsPanel({ open, stats, video, percent, elapsed }: { o
           <div class={`sfold${more ? ' open' : ''}`} inert={!more}>
             <div class="sfold-in">
               <div class="stats-details">
-                {a && DETAILS.map(([size, all]) => [size, a.latest.mode === 'selfie' ? all.filter((id) => !SELFIE_HIDDEN.has(id)) : all] as const).filter(([, ids]) => ids.length > 0).map(([size, ids]) => (
+                {a && DETAILS.map(([size, all]) => [size, (a.latest.mode === 'selfie' ? all.filter((id) => !SELFIE_HIDDEN.has(id)) : all).filter((id) => id !== 'tiles' || a.latest.tiles > 0)] as const).filter(([, ids]) => ids.length > 0).map(([size, ids]) => (
                   <div class={`stats-row ${size}`} key={ids[0]}>{ids.map((id) => <Tile key={id} id={id} size={size} a={a} onInfo={showInfo} />)}</div>
                 ))}
               </div>

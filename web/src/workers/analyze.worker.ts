@@ -15,7 +15,8 @@ import { CutDetector } from '../lib/cuts'
 import { track } from '../lib/tracker'
 import { planOf, reidentify } from '../lib/reid-run'
 import { lowConfidenceTracks } from '../lib/lowconf'
-import { modeOf, quantize, selfieThreshold, thresholds, widen, type DetectMode } from '../lib/sensitivity'
+import { combineTracks, modeOf, quantize, selfieThreshold, thresholds, widen, type DetectMode } from '../lib/sensitivity'
+import { TILE_DECODE_SIDE } from '../lib/tiles'
 import { BLAZEFACE_MODEL, BlazeFaceDetector } from '../lib/blazeface-detector'
 import type { Det, Track } from '../lib/types'
 
@@ -28,7 +29,7 @@ export type AnalyzeMessage =
   | { type: 'error'; code: string; message: string }
   | { type: 'log'; message: string }
 
-export type Tune = { yunet?: boolean; side?: number; rate?: number; /** Fast detection's YuNet stream pinned to this many a second (no pacing); under the target it is reduced. */ ynrate?: number; /** false: Fast detection without its YuNet stream, as Fast was before the hybrid (the fused pass at 5 a second): the baseline of the hybrid's test. */ stream?: boolean; /** false: the faces are not grouped into people (the test of grouping compares the blurs with and without it). */ reid?: boolean; /** As if the device were too slow: the reduced mode from the start (the notice, the flag, the lower thresholds). */ reduced?: boolean }
+export type Tune = { yunet?: boolean; side?: number; rate?: number; /** Fast detection's YuNet stream pinned to this many a second (no pacing); under the target it is reduced. */ ynrate?: number; /** false: Fast detection without its YuNet stream, as Fast was before the hybrid (the fused pass at 5 a second): the baseline of the hybrid's test. */ stream?: boolean; /** false: the faces are not grouped into people (the test of grouping compares the blurs with and without it). */ reid?: boolean; /** As if the device were too slow: the reduced mode from the start (the notice, the flag, the lower thresholds). */ reduced?: boolean; /** The second decode (the tiles' frames) throws after this many frames: a test's hook. */ nativefail?: number; /** Logs every frame's final boxes (tests/smallfaces.cjs reads them). */ dump?: boolean; /** false: Extended detection without its tiles (the baseline of tests/smallfaces.cjs). */ tiles?: boolean }
 
 /** The measures for a log line: "D 15.0/s (window min 14.6, need 12.0, 30 windows, 0 short), G 2 frames 0.083 s, cuts 3 (0 missed), S 960 px, YuNet on". */
 const coverageText = (c: Coverage, side: number, yunet: boolean) =>
@@ -176,6 +177,9 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   // Fast detection on the CPU: the fine pass at 640 px from the start (the app's LOW_SIDE), on frames decoded at 960 (crops see those).
   else if (fast && detector && detector.backend === 'wasm') detector.side = LOW_SIDE
   if (sensitivity > 0) detector?.setSensitivity(sensitivity)
+  // Extended detection's tiles (lib/tiles.ts): wanted unless a test pins the side or turns them off; dropped for the clip if the device can't keep up or they fail.
+  let tilingOn = sensitive && !tune?.side && tune?.tiles !== false
+  if (detector) detector.tiling = tilingOn
   const backendNow = () => detector?.backend ?? 'wasm'
   // Why detection isn't on the GPU, for the stats panel.
   const noGpu = () => detector?.fellBack ?? leftGpu ?? (backend === 'wasm' ? 'forced with ?backend=wasm' : !gpu ? 'no WebGPU in this browser' : 'no WebGPU adapter')
@@ -253,6 +257,74 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   const spent: number[] = []
 
   const sink = new CanvasSink(video, { width: iw, height: ih, fit: 'fill', poolSize: 3 })
+  // Extended detection also runs a frame bigger than the fine pass in tiles at its own size (lib/tiles.ts). The default detection's frames (above) stay exactly as they
+  // always were; the tiles read a second decode of the same video at the frame's own size (at most TILE_DECODE_SIDE), beside it, and nothing else does. A pinned side
+  // (a test) has no tiles, and tiles:0 turns them off (it is not marked reduced: it is a test's baseline, the old Extended).
+  const nside = Math.min(Math.max(width, height), TILE_DECODE_SIDE)
+  const nw = Math.max(32, Math.round(width * nside / Math.max(width, height) / 32) * 32), nh = Math.max(32, Math.round(height * nside / Math.max(width, height) / 32) * 32)
+  if (tilingOn && Math.max(nw, nh) <= Math.max(iw, ih) && Math.max(iw, ih) <= fineSide * 1.05) { tilingOn = false; if (detector) detector.tiling = false } // no tiles to cut: the frame fits the fine pass
+  const nativeSink = tilingOn && Math.max(nw, nh) > Math.max(iw, ih) ? new CanvasSink(video, { width: nw, height: nh, fit: 'fill', poolSize: 3 }) : null
+  // The second decode, pulled frame by frame beside the first. A failure or a hang of it (no answer in NATIVE_WAIT_MS) ends the tiles for the clip, said once: the default
+  // detection goes on as it is. A frame of it is matched to the main frame by its time (behind: skipped, ahead: held for the next main frame).
+  const NATIVE_WAIT_MS = 5000, NATIVE_FIRST_WAIT_MS = 15000
+  let nativeFrames: AsyncGenerator<{ canvas: unknown; timestamp: number }, void, unknown> | null = null
+  let nativePending: Promise<{ r?: IteratorResult<{ canvas: unknown; timestamp: number }, void>; e?: unknown }> | null = null
+  let nativeFirst = true
+  let nativeHeld: { canvas: unknown; timestamp: number } | null = null
+  // Ends the tiles for the rest of the clip (said once). It also works with no second decode (a clip that fits the fine pass): the tiles then ran on the frame itself.
+  // It does not lower the default detection: the pace judges that on its own windows, as on develop.
+  const dropNative = (why: string) => {
+    const f = nativeFrames
+    if (!tilingOn && !f) return
+    log(`tiles stopped: ${why}`)
+    nativeFrames = null
+    nativePending = null
+    nativeHeld = null
+    tilingOn = false
+    if (detector) detector.tiling = false
+    // Never waited for: a hung decoder may not answer, and it then stays until the worker is terminated (nothing here can end it). The late answer, if any, is dropped.
+    if (f) Promise.resolve(f.return(undefined)).catch(() => {})
+  }
+  // The pull's answer (or its error) as a value: the catch is attached here, so a late rejection is never unhandled.
+  type NativePull = { r?: IteratorResult<{ canvas: unknown; timestamp: number }, void>; e?: unknown }
+  const pullNative = (): Promise<NativePull> | null => {
+    const f = nativeFrames
+    if (!f) return null
+    return f.next().then((r): NativePull => ({ r }), (e): NativePull => ({ e }))
+  }
+  /** The main frame's twin at its own size (time [ts]), or undefined: no tiles for that frame. */
+  /** The second decode is ended (not waited for longer than a second: a hung decoder may not answer). */
+  const closeNative = async () => {
+    const f = nativeFrames
+    nativeFrames = null
+    nativePending = null
+    nativeHeld = null
+    if (f) await Promise.race([Promise.resolve(f.return(undefined)).catch(() => {}), new Promise((r) => setTimeout(r, 1000))])
+  }
+  const takeNative = async (ts: number): Promise<OffscreenCanvas | undefined> => {
+    for (;;) {
+      if (!nativeFrames || !tilingOn) return undefined
+      if (!nativeHeld) {
+        // The wait is timed from here (not from when the pull began: the detection in between is not the decoder's time); the first frame may take longer (the decoder starts).
+        const f = nativeFrames, ms = nativeFirst ? NATIVE_FIRST_WAIT_MS : NATIVE_WAIT_MS
+        let timer: ReturnType<typeof setTimeout> | undefined
+        const got = await Promise.race([nativePending, new Promise<null>((r) => { timer = setTimeout(() => r(null), ms) })])
+        clearTimeout(timer)
+        if (nativeFrames !== f) return undefined
+        if (!got) { dropNative(`no frame at its own size in ${ms} ms`); return undefined }
+        if (got.e !== undefined || !got.r) { dropNative(`the second decode failed: ${String((got.e as Error)?.message ?? got.e).slice(0, 120)}`); return undefined }
+        if (got.r.done) { dropNative('the second decode ended early'); return undefined }
+        nativeFirst = false
+        nativeHeld = got.r.value
+        nativePending = pullNative()
+      }
+      const h = nativeHeld
+      if (h.timestamp < ts - 1e-3) { nativeHeld = null; continue }
+      if (h.timestamp > ts + 1e-3) return undefined
+      nativeHeld = null
+      return h.canvas as OffscreenCanvas
+    }
+  }
   const cuts = new CutDetector()
   const times: number[] = []
   const cutList: number[] = []
@@ -344,6 +416,8 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
       const gpuNow = backendNow() === 'webgpu'
       const startNow = gpuNow || leftSpeed || detector?.leftForSpeed ? GPU_SIDE : fast ? LOW_SIDE : CPU_SIDE
       const p = pace({ ...w, workers: pool?.size ?? 1, maxRate, side: fineSide, startSide: startNow, rate, gpu: gpuNow, frameSide, frameRate: frameRate.fps, nominal: nominalFps, sizeRate: fast ? fusedNow() : undefined })
+      // The pace is exactly develop's (the tiles' time is kept out of it). Once it lowers anything, the tiles end for the rest of the clip (the device can't keep up).
+      if (tilingOn && (p.reduced || p.side < fineSide || p.rate < rate)) dropNative('the pace lowered detection')
       rate = p.rate
       if (p.side !== fineSide) {
         // Fast detection on the CPU stays at its 640 (no step up to 960 that fastCpuSide takes back at once).
@@ -399,7 +473,7 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
     const now = performance.now()
     return {
       atMs: now, frames: times.length, frameMs: Math.max(0, now - loopStart - decodeWait - poolWait), waitMs: poolWait, decodeWaitMs: decodeWait, cutMs,
-      detections: spent.length, detectMs, partDetections: d.detections, pre: d.pre, inf: d.inf, dec: d.dec, coarse: d.coarse, coarseRuns: d.coarseRuns, check: d.check, verify: d.verify, merge: d.nms,
+      detections: spent.length, detectMs, partDetections: d.detections, pre: d.pre, inf: d.inf, dec: d.dec, coarse: d.coarse, coarseRuns: d.coarseRuns, check: d.check, verify: d.verify, merge: d.nms, tiles: d.tiles, tileMs: d.tileMs,
       backend: backendNow(), precision: detector?.precision ?? precision, noGpu: backendNow() === 'wasm' ? noGpu() : null,
       side: fineSide, rate, workers: pool?.size ?? 1, cores,
       measured: { rate: cover.rate, minWindow: cover.minWindow, need: cover.need, gapFrames: cover.maxGapFrames, gapS: cover.maxGapS, minSide: ranSide(), yunet: yunetOn },
@@ -411,6 +485,13 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   // The stream's worker is closed whatever happens in the loop (a throw mid-way).
   try {
     const frames = sink.canvases()
+    if (nativeSink) {
+      const gen = nativeSink.canvases() as unknown as AsyncGenerator<{ canvas: unknown; timestamp: number }, void, unknown>
+      // A test's hook (?detect=nativefail:N): the second decode throws after N frames.
+      let pulled = 0
+      nativeFrames = tune?.nativefail === undefined ? gen : (async function* () { for await (const f of gen) { if (pulled++ >= tune.nativefail!) throw new Error('nativefail (a test)'); yield f } })()
+      nativePending = pullNative()
+    }
     let next = frames.next()
     while (true) {
       const tw = performance.now()
@@ -440,16 +521,19 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
       }
       if (take) {
         minSide = Math.min(minSide, runSide(pool ? fineSide : detector!.side, frameSide))
+        if (tilingOn && (pool?.tilesFailed || detector?.tileFailed)) dropNative('a tile failed'); // the default detection is untouched
+        // The frame at its own size, for the tiles (only for a frame that is detected).
+        const native = await takeNative(wc.timestamp)
         if (pool) {
           // Wait for a free detector (the decoder keeps going meanwhile), then pass the frame on.
           const tp = performance.now()
           await pool.free()
           poolWait += performance.now() - tp
-          await pool.detect(canvas, i, (id, got, tm, ok, extra) => recordDets(id, got, tm, ok, extra), fineSide, lowThr, sensitivity)
+          await pool.detect(canvas, i, (id, got, tm, ok, extra) => recordDets(id, got, tm, ok, extra), fineSide, lowThr, sensitivity, tilingOn, native)
         } else {
           const td = performance.now()
           const checkBefore = detector!.stats.check
-          const got = await detector!.detect(canvas)
+          const got = await detector!.detect(canvas, native)
           recordDets(i, got, { ms: performance.now() - td, ...detector!.last, checkMs: detector!.stats.check - checkBefore }, true, detector!.lastExtras)
           // The GPU was left (slower than the CPU, or failed) on a device with cores to spare: the workers take over from the next frame.
           await speedGate()
@@ -466,9 +550,11 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
     }
   } catch (err) {
     stream?.close()
+    await closeNative()
     throw err
   }
   try {
+    await closeNative()
     if (pool) await pool.drain()
     await stream?.drain()
   } finally {
@@ -493,17 +579,18 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   const fps = Math.min(240, Math.max(5, diffs.length ? 1 / diffs[diffs.length >> 1] : nominalFps))
   let tracks = track(n, dets, cutList, fps, height / width, sensitive)
   // A sensitivity above 0: the default tracks as they are, and step by step the faces the lower thresholds add (lib/sensitivity.ts).
-  if (sensitivity > 0 && extraDets.size > 0) {
-    tracks = widen(tracks, sensitivity, (level) => {
-      const thr = thresholds(level)
-      const all = new Map(dets)
-      for (const [i, extra] of extraDets) {
-        const more = extra.filter((d) => d.score >= thr.cut)
-        if (more.length) all.set(i, [...(all.get(i) ?? []), ...more])
-      }
-      return track(n, all, cutList, fps, height / width, sensitive, thr)
-    })
+  const withExtras = (level: number) => {
+    const thr = thresholds(level)
+    const all = new Map(dets)
+    for (const [i, extra] of extraDets) {
+      const more = extra.filter((d) => d.score >= thr.cut)
+      if (more.length) all.set(i, [...(all.get(i) ?? []), ...more])
+    }
+    return track(n, all, cutList, fps, height / width, sensitive, thr)
   }
+  if (sensitivity > 0 && extraDets.size > 0) tracks = widen(tracks, sensitivity, withExtras)
+  // Extended detection at sensitivity 0: the tiles' faces (the only extras there) are added at the default thresholds, to the default tracks as they are.
+  else if (sensitive && extraDets.size > 0) tracks = combineTracks(tracks, withExtras(0))
   // Fast detection's YuNet stream (a counter above 0 means YuNet really ran at the frame's full size): its runs, the faces in them, its stride, its size.
   if (fast) log(`stream runs ${stream?.runs ?? 0}, faces ${stream?.faces ?? 0}, stride ${streamPace.stride} of ${nominalFps.toFixed(1)} fps, size ${iw}x${ih}, ${streamOn ? 'on' : 'off'}`)
   // The result, and what detection really covered: D (detections a second within shots, and the
@@ -511,6 +598,8 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   // fine pass that ran, YuNet).
   log(`result detections ${dets.size}, faces ${faces50}, tracks ${tracks.length}, reduced ${reduced}, yunet ${allStats().yunetFaces}; ${coverageText(cover, ranSide(), yunetOn)}; mode ${mode}, sensitivity ${sensitivity}, extra ${[...extraDets.values()].reduce((a, e) => a + e.length, 0)}`)
 
+  // A test's tune: every frame's final boxes (cx, cy, w, h as fractions of the frame), and the size detection really ran at.
+  if (tune?.dump) log(`dump ${JSON.stringify({ width, height, iw, ih, side: ranSide(), frames: Array.from({ length: n }, (_, f) => tracks.filter((t) => f >= t.first && f < t.first + t.boxes.length / 4).map((t) => Array.from(t.boxes.subarray((f - t.first) * 4, (f - t.first) * 4 + 4)).map((v) => Math.round(v * 1e5) / 1e5))) })}`)
   const reidPlan = planOf(tracks, dets, width, height)
   if (wantReid) tracks = await groupPeople(video, tracks, dets, times, width, height, base)
   const thumbs = await makeThumbs(video, tracks, times, width, height)
@@ -611,7 +700,7 @@ async function analyzeSelfie(file: File, sensitivity: number, base: string, t0: 
     const n = detector.stats.detections
     return {
       atMs: now, frames: times.length, frameMs: Math.max(0, now - loopStart - decodeWait), waitMs: 0, decodeWaitMs: decodeWait, cutMs,
-      detections: n, detectMs, partDetections: n, pre: detector.stats.pre, inf: detector.stats.inf, dec: detector.stats.dec, coarse: 0, coarseRuns: 0, check: 0, verify: 0, merge: 0,
+      detections: n, detectMs, partDetections: n, pre: detector.stats.pre, inf: detector.stats.inf, dec: detector.stats.dec, coarse: 0, coarseRuns: 0, check: 0, verify: 0, merge: 0, tiles: 0, tileMs: 0,
       backend: 'wasm', precision: 'fp32', noGpu: SELFIE_NO_GPU,
       side: 192, rate: times.length / Math.max(1e-3, (times[times.length - 1] ?? 0) + 1e-3), workers: 1, cores: self.navigator?.hardwareConcurrency ?? 2,
       measured: { rate: times.length / Math.max(1e-3, (times[times.length - 1] ?? 0) + 1e-3), minWindow: null, need: 0, gapFrames: 0, gapS: 0, minSide: 192, yunet: false },
