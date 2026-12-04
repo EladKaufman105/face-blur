@@ -76,6 +76,15 @@ async function run(b, name, view, sheet, noApi) {
   if (shown.safe) fail(`${name}: the safe zone shows`)
   if (shown.others.length) fail(`${name}: editing chrome in the preview ${shown.others}`)
   for (const sel of ['.fs-exit', '.fs-play', '.fs-seek', '.fs-time']) if (!(await p.$(sel))) fail(`${name}: no ${sel}`)
+  // A model toast shows once, inside the preview (the page's own is not drawn then: it would be hidden behind the full-screen element).
+  if (await p.evaluate(() => !!window.__sayToast)) {
+    await p.evaluate(() => window.__sayToast('model toast test'))
+    await p.waitForSelector('.model-toast')
+    const n = await p.evaluate(() => ({ all: document.querySelectorAll('.model-toast').length, inside: document.querySelectorAll('.screen.fs .model-toast').length }))
+    if (n.all !== 1 || n.inside !== 1) fail(`${name}: the model toast shows ${n.all} times, ${n.inside} inside the preview`)
+    await p.click('.model-toast').catch(() => {})
+    await p.waitForFunction(() => !document.querySelector('.model-toast'))
+  }
   const label = await p.textContent('.fs-time')
   if (!/\d:\d\d.*\/.*\d:\d\d/.test(label)) fail(`${name}: the time says "${label}"`)
   await p.screenshot({ path: `${out}/${name}-1-fullscreen.png` })

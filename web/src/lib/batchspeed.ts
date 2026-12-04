@@ -7,16 +7,16 @@ export type ModeSpeed = { analysis: number; render: number }
 /** Learned speeds of this device: analysis time per video time, render time per analysis time, speech recognition time per audio time; and the first two for each mode that has run. */
 export type Speeds = { analysis: number; render: number; subs: number; byMode?: Partial<Record<DetMode, ModeSpeed>> }
 
+const ok = (v: number | undefined): v is number => typeof v === 'number' && v > 0 && Number.isFinite(v)
+
 /** The detection mode a batch runs in (as template.ts reads it: Extended wins over Fast, over Selfie). */
 export const detModeOf = (s: { sensitive: boolean; fast: boolean; selfie: boolean }): DetMode => (s.sensitive ? 'extended' : s.fast ? 'fast' : s.selfie ? 'selfie' : 'normal')
 
 /** The speeds to estimate a video of [mode] with: that mode's own once it has run on this device, else the general ones (all modes together, as before). */
 export function speedsFor(sp: Speeds, mode: DetMode): ModeSpeed {
   const m = sp.byMode?.[mode]
-  return { analysis: m?.analysis ?? sp.analysis, render: m?.render ?? sp.render }
+  return { analysis: ok(m?.analysis) ? m!.analysis : sp.analysis, render: ok(m?.render) ? m!.render : sp.render }
 }
-
-const ok = (v: number | undefined): v is number => typeof v === 'number' && v > 0 && isFinite(v)
 
 /**
  * The speeds after a video of [mode] was measured ([patch]; a field that is not a good number is left out). Each measure moves a learned value halfway (a video's own oddities

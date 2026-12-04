@@ -26,6 +26,7 @@ const same = B.learnSpeeds(sp, { analysis: 0, render: NaN, subs: 0 }, 'fast')
 if (JSON.stringify(same) !== JSON.stringify(sp)) fail('a measure that is not a number changed the speeds: ' + JSON.stringify(same))
 // Speeds saved before the modes were kept (no byMode) still read.
 if (B.speedsFor({ analysis: 2, render: 1, subs: 1 }, 'extended').analysis !== 2) fail('old speeds')
+if (B.speedsFor({ ...base, byMode: { extended: { analysis: NaN, render: -1 } } }, 'extended').analysis !== 1.2) fail('a bad saved mode speed is used')
 console.log(JSON.stringify({ ok: true }))
 `
 const r = JSON.parse(execFileSync(process.execPath, ['--experimental-strip-types', '--no-warnings', '--input-type=module', '-e', script], { cwd: path.join(__dirname, '..') }).toString().trim().split('\n').pop())

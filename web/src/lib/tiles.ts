@@ -81,12 +81,5 @@ export const tileExtras = (kept: Det[], seen: Det[], found: Det[], cut: number, 
   return out
 }
 
-/**
- * How much of the tiles' time [tileStart] to the pass's end the default detection would have spent anyway: its wait for YuNet's worker on the whole frame
- * ([ynDoneAt]: when that answer came, 0 if it had not), which the tiles now hide. The rest of the tiles' time is extra work, kept out of the pace; this part stays in it,
- * so the pace's inputs are the ones of a run without tiles.
- */
-export const tileHiddenWait = (tileStart: number, ynDoneAt: number) => (ynDoneAt > tileStart ? ynDoneAt - tileStart : 0)
-
 /** Whether the pace's new settings are lighter than the current ones: the tiles then end for the clip (a device that can't keep up with the default detection can't afford them). */
 export const paceLowersDetection = (p: { reduced: boolean; side: number; rate: number }, side: number, rate: number) => p.reduced || p.side < side || p.rate < rate

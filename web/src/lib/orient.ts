@@ -26,12 +26,12 @@ const sideways = (): boolean => {
 
 /**
  * The device is a phone: the short side of its SCREEN (not the window: a tablet in Split View or Slide Over, an unfolded foldable in split and a snapped touch desktop have narrow windows)
- * under 500 CSS px, a coarse pointer, and a main pointer that can't hover (a touch laptop with high display scaling has a short screen and a touch screen, but its main pointer hovers).
+ * under 500 CSS px, a coarse pointer, and a main pointer that is coarse or can't hover (a touch laptop with high display scaling has a short screen and a touch screen, but its main pointer hovers).
  */
 export const isPhone = (): boolean => {
   try {
     const short = screen.width && screen.height ? Math.min(screen.width, screen.height) : Math.min(window.innerWidth, window.innerHeight)
-    return matchMedia('(any-pointer: coarse)').matches && matchMedia('(hover: none)').matches && short < 500
+    return matchMedia('(any-pointer: coarse)').matches && (matchMedia('(pointer: coarse)').matches || matchMedia('(hover: none)').matches) && short < 500
   } catch { return false }
 }
 

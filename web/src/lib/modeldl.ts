@@ -121,6 +121,8 @@ function say(text: string) {
   toast.value = { id: ++toastId, text }
   armToast()
 }
+// A test's hook (localhost only): shows a toast.
+try { if (location.hostname === 'localhost') (window as any).__sayToast = say } catch {}
 // The screen goes: a toast that waited under it gets its few seconds now.
 gateShown.subscribe((on) => { if (!on && toast.peek() && toastTimer === 0) armToast() })
 export const dismissToast = () => { toast.value = null }

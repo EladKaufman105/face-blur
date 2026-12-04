@@ -43,7 +43,9 @@ const GOLDEN = path.join(__dirname, 'ringbg-golden.json')
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       const face = inEll(x, y, FACE.cx, FACE.cy, FACE.rx, FACE.ry)
       const eye = [-14, 14].some((dx) => inEll(x, y, FACE.cx + dx, FACE.cy - 12, 5, 3))
-      const c = eye ? [40, 30, 30] : face ? [224, 172, 140] : [0, 200, 0]
+      // A 5 x 5 blue marker off centre (top left, off the golden's grid): a background drawn upside down or mirrored moves it.
+      const mark = x >= 16 && x < 21 && y >= 16 && y < 21
+      const c = mark ? [0, 0, 255] : eye ? [40, 30, 30] : face ? [224, 172, 140] : [0, 200, 0]
       img.data.set([...c, 255], (y * W + x) * 4)
       mask[y * W + x] = face ? 255 : 0
     }
@@ -145,6 +147,12 @@ const GOLDEN = path.join(__dirname, 'ringbg-golden.json')
     // The picture behind is the same purple here, and the offscreen path: the corner and the ring.
     if (!near(at(im, 5, 5), [128, 0, 160], 4)) fail(`image-blur: the corner is not the picture (${at(im, 5, 5)})`)
     if (ringGreen(im) >= 20) fail('image-blur: a green ring')
+  }
+  // 0b. The marker stays where it is in the keyed-out (green screen) outputs, on every path (offscreen, direct): never flipped or mirrored.
+  for (const n of ['green-blur', 'green-pixelate', 'green-solid', 'green-nofaces', 'image-blur', 'export-green-blur']) {
+    const m = at(by[n], 18, 18), flipped = at(by[n], 18, H - 1 - 18), mirrored = at(by[n], W - 1 - 18, 18)
+    if (!(m[2] > 200 && m[0] < 60 && m[1] < 60)) fail(`${n}: the marker is not at its place (${m})`)
+    if (flipped[2] > 200 || mirrored[2] > 200) fail(`${n}: the marker is also where a flipped or mirrored picture would put it`)
   }
   // 1. No green ring (the limit of the brief: under 20; it is 0 here).
   for (const n of ['green-blur', 'green-pixelate', 'person-blur', 'person-pixelate', 'green-blur-again']) {

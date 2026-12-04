@@ -60,7 +60,7 @@ import type { DetectChoice } from './DetectControls'
 import { modeOf } from '../lib/sensitivity'
 import { mergeFlags, mergeRerun, resample, RERUN_KEY, sameFrames, type RerunMode } from '../lib/rerun'
 import { getChoice, rememberChoice } from '../lib/choices'
-import { allowRotate, backToPortrait, fullOpen } from '../lib/orient'
+import { allowRotate, backToPortrait, fullOpen, gateShown } from '../lib/orient'
 import { ModelToast } from './Models'
 import { SHEET, SNAP_NAME, timelineFull, alertMax, densityFor, keepSnap, keptSnap, keyboardLayout, nearest, sheetFlag, sheetLayout, snapHeight, snapsOf, tlHeight, type Density, type SheetLayout, type SheetSnap } from '../lib/sheet'
 
@@ -121,7 +121,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   // Blur ids are never reused in a project (as the app's): the highest id there has been, so a blur added after one was deleted gets a new id
   // and can never inherit what the deleted one had (its crops for grouping, a person).
   const idMark = useRef(0)
-  idMark.current = Math.max(idMark.current, saved?.idMark ?? 0, idMarkOf(tracks, saved?.analysis?.reidPlan ?? analysis.reidPlan ?? [], saved?.off ?? []))
+  idMark.current = Math.max(idMark.current, Number.isFinite(saved?.idMark) ? saved!.idMark! : 0, idMarkOf(tracks, saved?.analysis?.reidPlan ?? analysis.reidPlan ?? [], saved?.off ?? []))
   const freshId = (ts: Track[]) => { const id = freshTrackId(ts, idMark.current, state.current.off); idMark.current = id + 1; return id }
   const [thumbOf, setThumbOf] = useState<Map<number, string | null>>(() => new Map(saved?.thumbs ?? analysis.tracks.map((tr, k): [number, string | null] => [tr.id, thumbs0[k] ?? null])))
   const [detecting, setDetecting] = useState(false)
@@ -144,10 +144,10 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const rerunAbort = useRef<AbortController | null>(null)
   useEffect(() => () => rerunAbort.current?.abort(), [])
   useEffect(() => {
-    if (!rerunToast) return
+    if (!rerunToast || gateShown.value) return
     const id = setTimeout(() => setRerunToast(null), 6000)
     return () => clearTimeout(id)
-  }, [rerunToast])
+  }, [rerunToast, gateShown.value])
   // The sound's cleanup: noise, a clearer voice, the networks' loudness (measured once).
   const [denoise, setDenoise] = useState(saved?.denoise ?? tpl?.denoise ?? 0)
   const [enhance, setEnhance] = useState(saved?.enhance ?? tpl?.enhance ?? false)
@@ -785,10 +785,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
 
   // A short message over the video (what a tool did, or why it couldn't).
   useEffect(() => {
-    if (!notice) return
+    // Not counted while the "turn your phone" screen covers it.
+    if (!notice || gateShown.value) return
     const id = setTimeout(() => setNotice(null), 4500)
     return () => clearTimeout(id)
-  }, [notice])
+  }, [notice, gateShown.value])
 
   useEffect(() => {
     try { localStorage.setItem(storageKey('substyle'), JSON.stringify(subStyle)) } catch {}
@@ -2078,7 +2079,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           {adding && <div class="screen-hint">{t('הקש על הסרטון במקום שצריך לטשטש')}</div>}
           {notice && <div class="toast" role="status">{notice}</div>}
           {/* The app's toast (a model ready or failed) over the full-screen preview too: the page's own is outside the full-screen element. */}
-          {full && <ModelToast />}
+          {fullOpen.value && <ModelToast />}
           {rerunProgress !== null && (
             <div class="rerun-progress" role="status" onPointerDown={(e) => e.stopPropagation()}>
               <div class="row"><b>{t('מזהה פנים…')}</b><span class="small muted">{Math.min(99, Math.floor(rerunProgress * 100))}%</span><button class="btn ghost small-btn rerun-stop" onClick={stopRerun}>{t('עצור')}</button></div>

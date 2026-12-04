@@ -43,6 +43,8 @@ self.onmessage = async (e: MessageEvent<DetectRequest>) => {
         } catch {
           bigCanvas = null
           detector.tiling = false
+          // A copy that can't be made once will likely fail again: the tiles stay off in this detector (as for a failed tile).
+          detector.tileFailed = true
         } finally {
           m.big.close()
         }

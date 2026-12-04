@@ -396,6 +396,7 @@ export class BlurRenderer {
     const tex = gl.createTexture()!
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, tex)
+    while (gl.getError() !== gl.NO_ERROR) { /* an old error is not this one's */ }
     gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(w, h))) + 1, gl.RGBA8, w, h)
     this.params(gl.LINEAR, gl.LINEAR)
     const fbo = gl.createFramebuffer()!

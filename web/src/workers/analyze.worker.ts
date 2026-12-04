@@ -420,10 +420,11 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
       const p = pace({ ...w, workers: pool?.size ?? 1, maxRate, side: fineSide, startSide: startNow, rate, gpu: gpuNow, frameSide, frameRate: frameRate.fps, nominal: nominalFps, sizeRate: fast ? fusedNow() : undefined })
       // The pace is exactly develop's (the tiles' time is kept out of it). Once it lowers anything, the tiles end for the rest of the clip (the device can't keep up).
       if (tilingOn && paceLowersDetection(p, fineSide, rate)) {
-        // With a second decode running beside it (it and the tile passes share the cores) this window decides nothing but the tiles' end: the next one, without them, judges the default detection.
-        const shared = nativeFrames !== null
+        // A window in which tiles may have run (they and the second decode share the cores, and their time is not all kept out of the pace) decides nothing but their end; the next window, without them,
+        // judges the default detection. Only when the size and the rate are at their floor already is there nothing left to lower: the reduced mode applies at once.
         dropNative('the pace lowered detection')
-        if (shared) return
+        if (p.reduced && p.side >= fineSide && p.rate >= rate) reduce(`${recent.toFixed(0)} ms a detection (RetinaFace ${rfMs.toFixed(0)}): ${runSide(fineSide, frameSide)} px, ${rate.toFixed(1)}/s`)
+        return
       }
       rate = p.rate
       if (p.side !== fineSide) {

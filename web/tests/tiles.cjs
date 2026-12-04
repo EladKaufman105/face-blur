@@ -143,7 +143,6 @@ if (!T.isFlat(0, 0) || !T.isFlat(16, 20) || !T.isFlat(120, 127) || T.isFlat(0, 4
   if (!T.paceLowersDetection({ reduced: true, side: 960, rate: 15 }, 960, 15)) fail('a reduced video does not stop the tiles')
   if (!T.paceLowersDetection({ reduced: false, side: 640, rate: 15 }, 960, 15) || !T.paceLowersDetection({ reduced: false, side: 960, rate: 8 }, 960, 15)) fail('a lower size or rate does not stop the tiles')
 }
-if (T.tileHiddenWait(100, 0) !== 0 || T.tileHiddenWait(100, 90) !== 0 || T.tileHiddenWait(100, 160) !== 60) fail('the YuNet wait the tiles hide')
 // the second decode starts only for a plan with tiles: a frame 5% over the GPU's 1280 fits it, not the CPU's 960 (the GPU left later: the tiles are cut from the main frame then)
 if (T.tilePlan(1344, 756, 1280).length !== 0 || T.tilePlan(1280, 720, 960).length === 0) fail('the plan at the GPU side and the CPU side')
 console.log(JSON.stringify({ ok: true }))
