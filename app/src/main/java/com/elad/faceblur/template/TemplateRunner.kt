@@ -27,7 +27,7 @@ object TemplateRunner {
         // Subtitles first: filler words and silences read their word times.
         if (s.createSubs) {
             val models = ctrl.models
-            if (models == null || !models.isReady(s.speechModel)) {
+            if (models == null || !models.isReady(models.runVariant(s.speechModel))) {
                 notes += t("מודל זיהוי הדיבור לא מוכן, אז לא נוצרו כתוביות")
             } else {
                 ctrl.setTranslateTransient(s.translate)
@@ -38,7 +38,8 @@ object TemplateRunner {
                     notes += t("כתוביות של סרטון אחר עדיין נוצרות ברקע, ולכן לא נוצרו כתוביות לסרטון הזה.")
                 } else {
                     try {
-                        ctrl.generateSubtitles(models.file(s.speechModel).absolutePath, s.language, background = false)
+                        // The default tier, only if its file is installed (a template or a batch never downloads).
+                        ctrl.generateSubtitles(models.file(models.runVariant(s.speechModel)).absolutePath, s.language, background = false)
                         ctrl.awaitIdle()
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         // Skipped or cancelled: the run is this video's own, it stops with it.

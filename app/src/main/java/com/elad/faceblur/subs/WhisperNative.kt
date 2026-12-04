@@ -16,8 +16,11 @@ object WhisperNative {
     external fun initMode(modelPath: String, mode: Int): Long
     external fun free(handle: Long)
 
-    /** whisper.cpp's timings since the last call, in ms: sample, encode, decode, batch decode, prompt. */
-    external fun timings(handle: Long): FloatArray
+    /**
+     * whisper.cpp's timing lines since the last call (and the timings are reset), as it prints them: "decode time = 12345.67 ms / 380 runs (...)".
+     * Read it with [WhisperTimings.parse]. (`whisper_get_timings` gives per-run averages, not totals.)
+     */
+    external fun timingsLog(handle: Long): String
 
     /** whisper.cpp's list of the CPU features it was built for and found. */
     external fun systemInfo(): String

@@ -53,6 +53,9 @@ object SubtitleEngine {
 
     class NoAudioException : Exception("no audio")
 
+    /** The model file did not load. The message says so; nothing switches to another model by itself. */
+    class ModelLoadException : IllegalStateException("model failed to load")
+
     /**
      * @param lang language of the speech for the model ("he", "ar", "fa", "en" or "auto"). A language
      *   that is not auto is forced: no detection.
@@ -124,7 +127,7 @@ object SubtitleEngine {
                 transcribe = { samples, l, onWin ->
                     if (h == 0L) {
                         h = WhisperNative.init(modelPath)
-                        if (h == 0L) error("model failed to load")
+                        if (h == 0L) throw ModelLoadException()
                     }
                     transcribeWindow(h, samples, l, threads, speed, onWin)
                 },

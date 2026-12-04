@@ -924,6 +924,13 @@ class EditorController(
                 throw e
             } catch (e: com.elad.faceblur.models.ModelMissing) {
                 notice = t("כדי ליצור כתוביות צריך את מודל הדיבור")
+            } catch (e: SubtitleEngine.ModelLoadException) {
+                // The model file did not load. Never another model by itself (a run in another language must not change model): if it was the
+                // Hebrew Accurate one and the Standard one is installed, the message says so and the user decides.
+                val failed = SpeechVariant.ofFile(java.io.File(job.request.modelPath).name)
+                val std = SpeechVariant.HE_STANDARD
+                notice = t("יצירת הכתוביות נכשלה: %s").format(e.message ?: e.javaClass.simpleName) +
+                    if (failed == SpeechVariant.HE_ACCURATE && models?.isReady(std) == true) " " + t("אפשר לנסות את המודל הרגיל.") else ""
             } catch (e: Exception) {
                 notice = t("יצירת הכתוביות נכשלה: %s").format(e.message ?: e.javaClass.simpleName)
             } finally {

@@ -164,3 +164,17 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - N7: the ContextBar expand/shrink clips its shadow, and `tlH` recomposes the timeline every frame.
 - N3: `clearFocus` when the sheet closes is window-wide: it also drops focus from a field outside the sheet.
 - N4: the reduced-motion sheet test allows the old size for the first 3 frames.
+
+## Hebrew q8_0 as the default (perf/hebrew-q8-default)
+
+- 8 threads on an 8-core phone is ~6× slower (spin contention); keep 6; consider using big+mid cores only after more phones are measured.
+- The estimate's base speed for a phone that has not run Standard yet (`ModelManager.speed`, 0.6) is a guess: the OnePlus CPH2747 measured 1.18 for q5_0 and 0.56 for q8_0 (60 s of Hebrew, beam 3, word timing). Learned speeds replace it after the first run; revisit the guess when more phones are measured.
+- The default needs 5 GiB of `totalMem` (a phone sold as 6 GB reports about 5.3 to 5.8 GiB; one sold as 4 GB about 3.8) and the i8mm CPU kernels (`armv8.6` or `armv9`); the 0.48 time factor is used only there, elsewhere the old 1.3 (q8_0 reads more bytes). Both rules rest on one measured phone: recheck them when more phones are measured.
+- N5: a saved Accurate pick whose file is not installed keeps "Create subtitles" disabled (the download card shows). Make Standard more obvious there, for example a "use the installed model" button.
+- N7: no e2e covers the default rule or the offer card: the emulator has 4 GB of RAM, so Standard stays the default. Add a `totalRamBytes` test hook (and one for the i8mm check) so an instrumented test can run the 8 GB path.
+- N3: a model that fails to load is never replaced by another one by itself. The message is the existing one, and for Hebrew Accurate with Standard installed it adds "try the standard model" (`EditorController`, `ModelLoadException`). Not tried on a device.
+- The Hebrew offer card and the faster-model card download the default tier's pack (`ModelManager.downloadVariant`), decided once per showing; a pack with a download or a `.part` file is followed instead, and counts as holdable in `TierRules.canHold` callers (`ModelManager.inProgress`).
+- N21: the 5 GiB offer threshold (`TierRules.ACCURATE_MIN_RAM_MB` = 5120) is lower than the old 5500 MB: the Accurate chip now also shows on non-i8mm phones between 5120 and 5500 MB, where it is slower than Standard (not the default, only a pick).
+- N22: a wish's cancel is matched to the Hebrew packs by "no other Hebrew pack is live", not by the wish's own pack id (`ModelDownloads.cancel`); record the pack in the wish if two Hebrew downloads ever run at once.
+- N23: templates and batches ignore the tier saved in the panel and run the default rule (`TierDefault.forBatch`, `ModelManager.runVariant`); give templates their own tier choice if a Standard, Accurate or Fast run is wanted there.
+- N30: the Hebrew offer card decides the pack to download again when the Hebrew tier pick changes (`HebrewOfferCard`, `LaunchedEffect(models, hebrewTier)`); while it recomputes (off the main thread) the card is hidden for a moment. Not tested on a device.

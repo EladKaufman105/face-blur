@@ -79,23 +79,25 @@ object SpeedRunner {
                     h = if (v.mode == 0) WhisperNative.init(file.path) else WhisperNative.initMode(file.path, v.mode)
                     if (h == 0L) { onRow(failed(file, v, "model failed to load")); continue }
                     val loaded = SystemClock.elapsedRealtime()
-                    WhisperNative.timings(h)
+                    WhisperNative.timingsLog(h)
                     val code = WhisperNative.transcribeOpts(h, samples, lang, v.threads, 1, null, v.beam, v.audioCtx, null)
                     val done = SystemClock.elapsedRealtime()
                     if (code != 0) { onRow(failed(file, v, "transcribe returned $code")); continue }
-                    val t = WhisperNative.timings(h)
+                    val t = WhisperTimings.parse(WhisperNative.timingsLog(h))
                     val words = WhisperWords.collect(h, lang).words
                     val total = done - loaded
                     val sec = samples.size / AudioDecoder.RATE.toDouble()
-                    val encode = t[1].toLong()
-                    val decode = (t[2] + t[3] + t[4]).toLong()
+                    // Totals from whisper's own lines; "rest" below is what is left (spectrogram, word times, joins).
+                    // -1: whisper's lines could not be read (the report says n/a).
+                    val encode = t?.encodeMs?.toLong() ?: -1L
+                    val decode = t?.decoderMs?.toLong() ?: -1L
                     val agree = if (reference == null) null else {
                         // The reference's words of the same stretch (a shorter window compares with the first seconds).
                         val limit = v.windowSec * 1000L
                         SpeedAgreement.compare(reference!!.filter { it.startMs < limit }, words)
                     }
                     if (reference == null) reference = words
-                    onRow(SpeedRow(file.name, v.label, loaded - t0, encode, decode, (total - encode - decode).coerceAtLeast(0), total, total / 1000.0 / sec, peakRssMb(), words.size, agree))
+                    onRow(SpeedRow(file.name, v.label, loaded - t0, encode, decode, if (t == null) -1L else (total - encode - decode).coerceAtLeast(0), total, total / 1000.0 / sec, peakRssMb(), words.size, agree))
                 } catch (e: Throwable) {
                     onRow(failed(file, v, e.javaClass.simpleName))
                 } finally {

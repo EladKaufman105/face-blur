@@ -103,7 +103,7 @@ private fun packDesc(id: PackId): String = when (id) {
     PackId.IDENTITY -> t("SFace של OpenCV, משווה פנים על המכשיר")
     PackId.SPEECH_HE -> t("Whisper של ivrit.ai, כותב גם דיבור באנגלית")
     PackId.SPEECH_ANY -> t("Whisper רב-לשוני")
-    PackId.SPEECH_HE_Q8 -> t("Whisper של ivrit.ai בדיוק גבוה יותר: קובץ גדול יותר, קרוב יותר למודל המקורי")
+    PackId.SPEECH_HE_Q8 -> t("Whisper של ivrit.ai בדיוק גבוה יותר: קובץ גדול יותר, מהיר יותר ברוב הטלפונים החדשים")
     PackId.SPEECH_ANY_Q8 -> t("Whisper רב-לשוני בדיוק גבוה יותר: קובץ גדול יותר, קרוב יותר למודל המקורי")
     PackId.SPEECH_ANY_SMALL -> t("Whisper קטן רב-לשוני: מהיר וקטן, פחות מדויק")
 }
