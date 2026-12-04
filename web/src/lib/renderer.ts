@@ -121,6 +121,7 @@ uniform float uTol;
 uniform vec2 uRadius;
 uniform vec4 uBgMap;
 uniform vec2 uMaskTexel;
+uniform float uFlipY; // 1: drawn into a texture, whose row 0 must be the image's top
 out vec4 o;
 vec3 srcAt(vec2 uv) { return texture(uSrc, vec2(uv.x, 1.0 - uv.y)).rgb; }
 float maskAt(vec2 uv) { return texture(uMask, vec2(uv.x, 1.0 - uv.y)).r; }
@@ -147,8 +148,9 @@ float personAlpha(vec2 uv) {
   return smoothstep(0.38, 0.62, acc / wsum);
 }
 void main() {
-  vec3 fg = srcAt(vUV);
-  float a = uSource == 0 ? personAlpha(vUV) : fgAlpha(vUV);
+  vec2 uv0 = uFlipY > 0.5 ? vec2(vUV.x, 1.0 - vUV.y) : vUV;
+  vec3 fg = srcAt(uv0);
+  float a = uSource == 0 ? personAlpha(uv0) : fgAlpha(uv0);
   if (uSource == 1) {
     // Spill: the screen's color reflected on the subject is taken out.
     if (uKeyChannel == 1) fg.g = min(fg.g, max(fg.r, fg.b));
@@ -158,7 +160,7 @@ void main() {
   if (uFill == 2) {
     bg = uColor;
   } else if (uFill == 3) {
-    bg = texture(uBg, vec2(vUV.x, 1.0 - vUV.y) * uBgMap.xy + uBgMap.zw).rgb;
+    bg = texture(uBg, vec2(uv0.x, 1.0 - uv0.y) * uBgMap.xy + uBgMap.zw).rgb;
   } else {
     // A disc of samples from the background only, so the person leaves no halo.
     vec3 acc = vec3(0.0);
@@ -167,7 +169,7 @@ void main() {
       float fi = float(i);
       float r = sqrt((fi + 0.5) / 28.0);
       float th = fi * 2.39996;
-      vec2 uv = clamp(vUV + vec2(cos(th), sin(th)) * r * uRadius, 0.0, 1.0);
+      vec2 uv = clamp(uv0 + vec2(cos(th), sin(th)) * r * uRadius, 0.0, 1.0);
       float w = 1.0 - fgAlpha(uv) + 0.03;
       acc += srcAt(uv) * w;
       wsum += w;
@@ -212,6 +214,14 @@ export class BlurRenderer {
   private bgKey: unknown = null
   private bgW = 1
   private bgH = 1
+  // The frame with its background changed, as a texture: the faces are blurred from it, not from the original frame (which has the
+  // screen or the background the faces' surroundings would carry back). Only made while a background is on.
+  private offTex: WebGLTexture | null = null
+  private offFbo: WebGLFramebuffer | null = null
+  private offW = 0
+  private offH = 0
+  /** What the faces are drawn from: the frame as shot, or the offscreen frame with the new background. */
+  private faceSrc: WebGLTexture
 
   constructor(readonly canvas: HTMLCanvasElement | OffscreenCanvas) {
     const gl = canvas.getContext('webgl2', { premultipliedAlpha: false, preserveDrawingBuffer: true, antialias: false }) as WebGL2RenderingContext | null
@@ -225,8 +235,9 @@ export class BlurRenderer {
     this.gauss = this.program(VS, GAUSS_FS, ['uSrc', 'uDir', 'uSigma'])
     this.comp = this.program(COMP_VS, COMP_FS, ['uSrc', 'uBlur', 'uSrcSize', 'uRoi', 'uCanvas', 'uEll', 'uMode', 'uBlock', 'uAlpha'])
     this.overlayProg = this.program(VS, OVERLAY_FS, ['uSrc'])
-    this.bgProg = this.program(VS, BG_FS, ['uSrc', 'uMask', 'uBg', 'uSource', 'uFill', 'uKeyChannel', 'uColor', 'uKey', 'uTol', 'uRadius', 'uBgMap', 'uMaskTexel'])
+    this.bgProg = this.program(VS, BG_FS, ['uSrc', 'uMask', 'uBg', 'uSource', 'uFill', 'uKeyChannel', 'uColor', 'uKey', 'uTol', 'uRadius', 'uBgMap', 'uMaskTexel', 'uFlipY'])
     this.src = gl.createTexture()!
+    this.faceSrc = this.src
     for (let i = 0; i < 2; i++) {
       const t = gl.createTexture()!
       gl.bindTexture(gl.TEXTURE_2D, t)
@@ -261,13 +272,27 @@ export class BlurRenderer {
     gl.disable(gl.BLEND)
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     gl.viewport(0, 0, w, h)
-    if (!this.drawBackground(w, h)) {
-      this.use(this.copy)
+    let from = this.src
+    if (this.backgroundReady()) {
+      // The background pass into a texture of its own, then to the canvas: the faces take their pixels from it.
+      this.ensureOffscreen(w, h)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.offFbo)
+      gl.viewport(0, 0, w, h)
+      this.drawBackground(w, h, true)
       gl.activeTexture(gl.TEXTURE0)
-      gl.bindTexture(gl.TEXTURE_2D, this.src)
-      gl.uniform1i(this.copy.u.uSrc, 0)
-      this.drawQuad(this.copy)
+      gl.bindTexture(gl.TEXTURE_2D, this.offTex)
+      if (needMips) gl.generateMipmap(gl.TEXTURE_2D)
+      this.params(needMips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR, gl.LINEAR)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+      gl.viewport(0, 0, w, h)
+      from = this.offTex!
     }
+    this.faceSrc = from
+    this.use(this.copy)
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, from)
+    gl.uniform1i(this.copy.u.uSrc, 0)
+    this.drawQuad(this.copy)
 
     for (const f of faces) this.face(f, look)
     if (this.overlayTex) {
@@ -324,14 +349,38 @@ export class BlurRenderer {
     this.bgH = img.height
   }
 
-  /** The frame with its background changed; false when there's nothing to change. */
-  private drawBackground(w: number, h: number): boolean {
+  /** Whether the frame's background is changed now (a mask or a picture it needs may be missing). */
+  private backgroundReady(): boolean {
     const bg = this.bg
-    const gl = this.gl
     if (!bg) return false
-    const person = bg.key === 'person'
-    if (person && (!this.hasMask || !this.maskTex)) return false
+    if (bg.key === 'person' && (!this.hasMask || !this.maskTex)) return false
     if (bg.fill === 'image' && !this.bgKey) return false
+    return true
+  }
+
+  /** A frame-sized RGBA texture with all its mip levels (the faces' blur and pixelation read the small ones), and its framebuffer. */
+  private ensureOffscreen(w: number, h: number) {
+    const gl = this.gl
+    if (this.offTex && this.offW === w && this.offH === h) return
+    if (this.offTex) gl.deleteTexture(this.offTex)
+    if (this.offFbo) gl.deleteFramebuffer(this.offFbo)
+    this.offTex = gl.createTexture()!
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, this.offTex)
+    gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(w, h))) + 1, gl.RGBA8, w, h)
+    this.params(gl.LINEAR, gl.LINEAR)
+    this.offFbo = gl.createFramebuffer()!
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.offFbo)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.offTex, 0)
+    this.offW = w
+    this.offH = h
+  }
+
+  /** Draws the frame with its background changed (to the bound framebuffer; [flip]: into a texture). Call only when [backgroundReady]. */
+  private drawBackground(w: number, h: number, flip: boolean) {
+    const bg = this.bg!
+    const gl = this.gl
+    const person = bg.key === 'person'
     const p = this.bgProg
     this.use(p)
     gl.activeTexture(gl.TEXTURE0)
@@ -359,9 +408,9 @@ export class BlurRenderer {
     const s = Math.max(w / this.bgW, h / this.bgH)
     const sx = w / (this.bgW * s), sy = h / (this.bgH * s)
     gl.uniform4f(p.u.uBgMap, sx, sy, (1 - sx) / 2, (1 - sy) / 2)
+    gl.uniform1f(p.u.uFlipY, flip ? 1 : 0)
     this.drawQuad(p)
     gl.activeTexture(gl.TEXTURE0)
-    return true
   }
 
   /** A frame-sized picture drawn over every frame (null: none). */
@@ -396,7 +445,7 @@ export class BlurRenderer {
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo[0])
       this.use(this.roi)
       gl.activeTexture(gl.TEXTURE0)
-      gl.bindTexture(gl.TEXTURE_2D, this.src)
+      gl.bindTexture(gl.TEXTURE_2D, this.faceSrc)
       gl.uniform1i(this.roi.u.uSrc, 0)
       gl.uniform2f(this.roi.u.uSrcSize, this.srcW, this.srcH)
       gl.uniform3f(this.roi.u.uRoi, roi[0], roi[1], roi[2])
@@ -420,7 +469,7 @@ export class BlurRenderer {
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE)
     this.use(this.comp)
     gl.activeTexture(gl.TEXTURE0)
-    gl.bindTexture(gl.TEXTURE_2D, this.src)
+    gl.bindTexture(gl.TEXTURE_2D, this.faceSrc)
     gl.activeTexture(gl.TEXTURE1)
     gl.bindTexture(gl.TEXTURE_2D, this.fboTex[0])
     gl.uniform1i(this.comp.u.uSrc, 0)
