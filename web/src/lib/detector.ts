@@ -401,10 +401,15 @@ export class FaceDetector {
     let tileVerifyMs = 0
     if (tilePool.length > 0) {
       const tt = performance.now()
-      const found = tileExtras(kept, this.lastExtras, tilePool, thresholds(this.sens).cut, SAME_FACE_IOU)
-      const likely = [...found].sort((a, b) => b.score - a.score).slice(0, MAX_TILE_CHECKS)
-      for (let i = 0; i < likely.length; i += 12) await this.verify(native, likely.slice(i, i + 12))
-      this.lastExtras = [...this.lastExtras, ...found]
+      // In its own try, and through inferOn: a tile's failure (a GPU error too) ends the tiles, never the GPU (leaveGpu) or the frame.
+      try {
+        const found = tileExtras(kept, this.lastExtras, tilePool, thresholds(this.sens).cut, SAME_FACE_IOU)
+        const likely = [...found].sort((a, b) => b.score - a.score).slice(0, MAX_TILE_CHECKS)
+        for (let i = 0; i < likely.length; i += 12) await this.verify(native, likely.slice(i, i + 12), true)
+        this.lastExtras = [...this.lastExtras, ...found]
+      } catch {
+        this.tileFailed = true
+      }
       tileVerifyMs = performance.now() - tt
       st.tileMs += tileVerifyMs
       this.extraMs += tileVerifyMs
@@ -527,7 +532,7 @@ export class FaceDetector {
   }
 
   /** Sets [dets]' verify scores: each re-detected on a square crop twice its size, 192 px. */
-  private async verify(frame: OffscreenCanvas, dets: Det[]) {
+  private async verify(frame: OffscreenCanvas, dets: Det[], direct = false) {
     if (dets.length === 0) return
     // Batch sizes rounded up, so the GPU compiles a handful of shapes, not one per face count.
     const n = [1, 2, 4, 8, 12].find((b) => b >= dets.length)!
@@ -543,7 +548,7 @@ export class FaceDetector {
       ctx.drawImage(frame, cx - r, cy - r, 2 * r, 2 * r, 0, 0, S, S)
       fill(input, k * 3 * px, ctx.getImageData(0, 0, S, S).data, px)
     })
-    const [loc, conf] = await this.infer(input, [n, 3, S, S])
+    const [loc, conf] = direct ? await this.inferOn(this.gpu ?? await this.cpuSession(), input, [n, 3, S, S]) : await this.infer(input, [n, 3, S, S])
     const per = loc.length / n
     dets.forEach((d, k) => {
       let best = 0

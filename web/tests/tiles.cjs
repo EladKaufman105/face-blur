@@ -116,6 +116,22 @@ if (!T.isFlat(0, 0) || !T.isFlat(16, 20) || !T.isFlat(120, 127) || T.isFlat(0, 4
   }
   if (!a || JSON.stringify(a) !== JSON.stringify(b)) fail('the tile time changed the pace: ' + JSON.stringify([a, b]))
 }
+// ---- Extended on a clip that fits the decode side (no second decode, tiles or none): a slow device is lowered exactly as develop's pace lowers it
+{
+  const P = await import('./src/lib/pace.ts')
+  const plain = new P.Pacer(3), ext = new P.Pacer(3)
+  let a = null, b = null
+  for (let i = 0; i < 12; i++) {
+    const ms = 2600 + (i % 3) * 30, tile = 3000
+    a = plain.add({ ms, rfMs: 2200, fineMs: 2000 }) ?? a
+    b = ext.add({ ms: ms + tile, rfMs: 2200, fineMs: 2000, extraMs: tile }) ?? b
+  }
+  if (!a || !b) fail('no window')
+  const inp = (w) => ({ ...w, workers: 1, maxRate: 15, side: 960, startSide: 960, rate: 15, gpu: false, frameSide: 960, frameRate: 30, nominal: 30 })
+  const pa = P.pace(inp(a)), pb = P.pace(inp(b))
+  if (JSON.stringify(pa) !== JSON.stringify(pb)) fail('Extended paced differently: ' + JSON.stringify([pa, pb]))
+  if (!(pa.side < 960 || pa.rate < 15)) fail('a slow device was not lowered: ' + JSON.stringify(pa))
+}
 console.log(JSON.stringify({ ok: true }))
 `
 const r = JSON.parse(execFileSync(process.execPath, ['--experimental-strip-types', '--no-warnings', '--input-type=module', '-e', script], { cwd: path.join(__dirname, '..') }).toString().trim().split('\n').pop())

@@ -262,33 +262,35 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   // (a test) has no tiles, and tiles:0 turns them off (it is not marked reduced: it is a test's baseline, the old Extended).
   const nside = Math.min(Math.max(width, height), TILE_DECODE_SIDE)
   const nw = Math.max(32, Math.round(width * nside / Math.max(width, height) / 32) * 32), nh = Math.max(32, Math.round(height * nside / Math.max(width, height) / 32) * 32)
+  if (tilingOn && Math.max(nw, nh) <= Math.max(iw, ih) && Math.max(iw, ih) <= fineSide * 1.05) { tilingOn = false; if (detector) detector.tiling = false } // no tiles to cut: the frame fits the fine pass
   const nativeSink = tilingOn && Math.max(nw, nh) > Math.max(iw, ih) ? new CanvasSink(video, { width: nw, height: nh, fit: 'fill', poolSize: 3 }) : null
   // The second decode, pulled frame by frame beside the first. A failure or a hang of it (no answer in NATIVE_WAIT_MS) ends the tiles for the clip, said once: the default
   // detection goes on as it is. A frame of it is matched to the main frame by its time (behind: skipped, ahead: held for the next main frame).
-  const NATIVE_WAIT_MS = 5000
+  const NATIVE_WAIT_MS = 5000, NATIVE_FIRST_WAIT_MS = 15000
   let nativeFrames: AsyncGenerator<{ canvas: unknown; timestamp: number }, void, unknown> | null = null
-  let nativePending: Promise<IteratorResult<{ canvas: unknown; timestamp: number }, void> | null> | null = null
+  let nativePending: Promise<{ r?: IteratorResult<{ canvas: unknown; timestamp: number }, void>; e?: unknown }> | null = null
+  let nativeFirst = true
   let nativeHeld: { canvas: unknown; timestamp: number } | null = null
+  // Ends the tiles for the rest of the clip (said once). It also works with no second decode (a clip that fits the fine pass): the tiles then ran on the frame itself.
+  // It does not lower the default detection: the pace judges that on its own windows, as on develop.
   const dropNative = (why: string) => {
     const f = nativeFrames
-    if (!f) return
+    if (!tilingOn && !f) return
     log(`tiles stopped: ${why}`)
     nativeFrames = null
     nativePending = null
     nativeHeld = null
     tilingOn = false
     if (detector) detector.tiling = false
-    // Never waited for: a hung decoder may not answer. The late answer, if any, is dropped.
-    Promise.resolve(f.return(undefined)).catch(() => {})
-    reduce(`tiles stopped: ${why}`)
+    // Never waited for: a hung decoder may not answer, and it then stays until the worker is terminated (nothing here can end it). The late answer, if any, is dropped.
+    if (f) Promise.resolve(f.return(undefined)).catch(() => {})
   }
-  const pullNative = () => {
+  // The pull's answer (or its error) as a value: the catch is attached here, so a late rejection is never unhandled.
+  type NativePull = { r?: IteratorResult<{ canvas: unknown; timestamp: number }, void>; e?: unknown }
+  const pullNative = (): Promise<NativePull> | null => {
     const f = nativeFrames
     if (!f) return null
-    let timer: ReturnType<typeof setTimeout>
-    const lost = new Promise<null>((r) => { timer = setTimeout(() => r(null), NATIVE_WAIT_MS) })
-    // The catch is attached here: a late rejection is never unhandled.
-    return Promise.race([f.next(), lost]).then((r) => { clearTimeout(timer); if (r === null && nativeFrames === f) dropNative(`no frame at its own size in ${NATIVE_WAIT_MS} ms`); return r }, (e) => { clearTimeout(timer); if (nativeFrames === f) dropNative(`the second decode failed: ${String((e as Error)?.message ?? e).slice(0, 120)}`); return null })
+    return f.next().then((r): NativePull => ({ r }), (e): NativePull => ({ e }))
   }
   /** The main frame's twin at its own size (time [ts]), or undefined: no tiles for that frame. */
   /** The second decode is ended (not waited for longer than a second: a hung decoder may not answer). */
@@ -303,10 +305,17 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
     for (;;) {
       if (!nativeFrames || !tilingOn) return undefined
       if (!nativeHeld) {
-        const r = await nativePending
-        if (!r) return undefined
-        if (r.done) { dropNative('the second decode ended early'); return undefined }
-        nativeHeld = r.value
+        // The wait is timed from here (not from when the pull began: the detection in between is not the decoder's time); the first frame may take longer (the decoder starts).
+        const f = nativeFrames, ms = nativeFirst ? NATIVE_FIRST_WAIT_MS : NATIVE_WAIT_MS
+        let timer: ReturnType<typeof setTimeout> | undefined
+        const got = await Promise.race([nativePending, new Promise<null>((r) => { timer = setTimeout(() => r(null), ms) })])
+        clearTimeout(timer)
+        if (nativeFrames !== f) return undefined
+        if (!got) { dropNative(`no frame at its own size in ${ms} ms`); return undefined }
+        if (got.e !== undefined || !got.r) { dropNative(`the second decode failed: ${String((got.e as Error)?.message ?? got.e).slice(0, 120)}`); return undefined }
+        if (got.r.done) { dropNative('the second decode ended early'); return undefined }
+        nativeFirst = false
+        nativeHeld = got.r.value
         nativePending = pullNative()
       }
       const h = nativeHeld
@@ -407,12 +416,8 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
       const gpuNow = backendNow() === 'webgpu'
       const startNow = gpuNow || leftSpeed || detector?.leftForSpeed ? GPU_SIDE : fast ? LOW_SIDE : CPU_SIDE
       const p = pace({ ...w, workers: pool?.size ?? 1, maxRate, side: fineSide, startSide: startNow, rate, gpu: gpuNow, frameSide, frameRate: frameRate.fps, nominal: nominalFps, sizeRate: fast ? fusedNow() : undefined })
-      // The tiles are the first thing to go on a device that can't keep up (their time is kept out of the pace, but the device is slow): the clip goes on without them,
-      // says so (reduced), and the next window judges the default detection alone, which is lowered only then.
-      if (tilingOn && (p.reduced || p.side < fineSide || p.rate < rate)) {
-        dropNative('the device is too slow for them')
-        return
-      }
+      // The pace is exactly develop's (the tiles' time is kept out of it). Once it lowers anything, the tiles end for the rest of the clip (the device can't keep up).
+      if (tilingOn && (p.reduced || p.side < fineSide || p.rate < rate)) dropNative('the pace lowered detection')
       rate = p.rate
       if (p.side !== fineSide) {
         // Fast detection on the CPU stays at its 640 (no step up to 960 that fastCpuSide takes back at once).

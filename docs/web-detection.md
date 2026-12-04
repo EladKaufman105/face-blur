@@ -381,9 +381,10 @@ next tile).
 
 The tiles can never take the clip down. The second decode is pulled beside the main one and matched to it by time (a frame behind is skipped, one
 ahead is held for the next main frame); if it throws, ends early or gives no frame in 5 s, or a tile's model, YuNet's worker or the GPU fails
-on a tile, the tiles stop for the clip, said once in the log, the video is marked reduced (the notice), and the default detection goes on as it
-was (a tile never changes the default detector's YuNet, GPU or size). On a device that can't keep up the tiles are the first thing dropped
-(same notice) before the default detection's size or rate is lowered. `?detect=nativefail:N` (localhost only) makes the second decode throw after N
+on a tile, the tiles stop for the clip, said once in the log (the video is not marked reduced for that), and the default detection goes on as it
+was (a tile never changes the default detector's YuNet, GPU or size). The pace is exactly develop's, with or without a second decode (the tiles' time is
+kept out of it); as soon as it lowers the size or the rate, or marks the video reduced, the tiles stop for the rest of the clip (said once in the log). A clip
+that fits the fine pass has no tiles to cut and starts with them off. A hung decoder cannot be ended from the worker: it stays until the worker is terminated. `?detect=nativefail:N` (localhost only) makes the second decode throw after N
 frames: `web/tests/smallfaces.cjs` checks that the analysis finishes and that the default boxes are the same as without tiles.
 
 The tiles only ever add. Their faces are extra detections, never merged into the default ones: the default detection's boxes
