@@ -74,12 +74,12 @@ struct OnitLogo: View {
 
 /// Swipe-back keeps working with the navigation bar hidden.
 extension UINavigationController: UIGestureRecognizerDelegate {
-    override func viewDidLoad() {
+    open override func viewDidLoad() {
         super.viewDidLoad()
         interactivePopGestureRecognizer?.delegate = self
     }
 
-    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         viewControllers.count > 1
     }
 }
