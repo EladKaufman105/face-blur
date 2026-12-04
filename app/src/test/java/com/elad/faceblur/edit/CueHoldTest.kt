@@ -104,6 +104,25 @@ class CueHoldTest {
         assertEquals(3500L, CueHold.start(db, thr, 4000, 2900))
     }
 
+    @Test
+    fun theTailFollowsTheSpeechAfterTheLastWord() {
+        val db = env(10000, 0L..1700L, 5000L..9000L)
+        val thr = SilenceFinder.quietBelow(db)
+        // The word ends at 1.0 s, the speech goes on to 1.7 s (the step after is 1720).
+        assertEquals(1720L, CueHold.speechEnd(db, thr, 1000, null))
+        // Not past the next cue's start.
+        assertEquals(1300L, CueHold.speechEnd(db, thr, 1000, 1300))
+        // Quiet where the word ends: nothing to follow.
+        assertEquals(3000L, CueHold.speechEnd(db, thr, 3000, null))
+        // At most TAIL_MAX_MS past the word, however long the speech goes on.
+        assertEquals(6000L, CueHold.speechEnd(db, thr, 5000, null))
+        // No envelope: the word's end.
+        assertEquals(1000L, CueHold.speechEnd(null, 0f, 1000, null))
+        // The cue ends half a second past the speech, or at the next cue when that is close.
+        assertEquals(2220L, CueHold.end(0, 1000, null, db, thr))
+        assertEquals(2000L, CueHold.end(0, 1000, 2000, db, thr))
+    }
+
     // ---- sentences: the owner's two examples, gaps before and after
 
     @Test
@@ -126,10 +145,12 @@ class CueHoldTest {
         assertEquals(3500L, s[1].startMs)
         assertEquals(3500L, s[0].endMs)
         assertEquals(2900L, old[0]) // before: ended at 2.9, the next started at 4.0: a 1.1 s blank.
-        // Example 1: "g" ends at 21.0, the next word is at 22.5 but the sound starts at 22.3: the gap is 1.3 s: half a second past the last word.
+        // Example 1: "g" ends at 21.0 but the speech goes on to 21.7, then silence, speech again from 22.3 (the next word is given at 22.5):
+        // the cue stays at least until the speech under it has ended, and (the next cue being 0.6 s after that) until the next starts.
         assertEquals(22300L, s[3].startMs)
-        assertEquals(21500L, s[2].endMs)
-        assertEquals(21000L, old[2])
+        assertTrue(s[2].endMs >= 21700L)
+        assertEquals(22300L, s[2].endMs)
+        assertEquals(21000L, old[2]) // before: gone at 21.0, 1.5 s blank.
         // No overlap, ever.
         for (i in 0 until s.size - 1) assertTrue(s[i].endMs <= s[i + 1].startMs)
         // Blank time between cues: before and after.
@@ -193,6 +214,21 @@ class CueHoldTest {
         assertEquals(c.endMs, p.last().endMs)
         assertEquals(c.startMs, p.first().startMs)
         for (i in 0 until p.size - 1) assertTrue(p[i].endMs <= p[i + 1].startMs)
+    }
+
+    @Test
+    fun piecesOfARegroupedSentenceFollowTheSoundWhenItIsThere() {
+        val c = cueOf(0L to 500L, 1100L to 1600L, text = "a b")
+        // The speech under the first piece goes on to 0.8 s and starts again at 1.0 s, 0.1 s before the second word is given.
+        val db = env(4000, 0L..800L, 1000L..2000L)
+        val p = Subtitles.splitAt(c, intArrayOf(0, 1, 2), 1, null, db) { 0 }
+        assertEquals(1000L, p[1].startMs)
+        assertEquals(1000L, p[0].endMs)
+        assertEquals(0L, p[0].startMs)
+        // Without the sound: as before, from the words' times.
+        val q = Subtitles.splitAt(c, intArrayOf(0, 1, 2), 1) { 0 }
+        assertEquals(1100L, q[1].startMs)
+        assertEquals(1100L, q[0].endMs)
     }
 
     // ---- hand-made and hand-edited cues keep their times

@@ -1882,7 +1882,7 @@ class EditorController(
     fun changeSplit(rule: SplitRule) {
         split = rule
         if (model.cues.isEmpty()) return
-        val kept = model.regroup(rule)
+        val kept = model.regroup(rule, envelope = try { liveSound()?.envelope() } catch (e: Exception) { null })
         sync()
         if (kept > 0) notice = if (kept == 1) t("משפט אחד לא פוצל כדי שמילה מצופצפת תישאר מוסתרת") else t("%d משפטים לא פוצלו כדי שמילה מצופצפת תישאר מוסתרת").format(kept)
     }

@@ -329,7 +329,7 @@ object SubtitleEngine {
      * [MAX_CHARS]. Readable timing: at least 0.8 s on screen, no overlaps, and no blank screen in the speech's short pauses:
      * a sentence stays until the next starts when they are less than [CueHold.JOIN_GAP_MS] apart, else half a second past its
      * last word ([CueHold]); with the sound's [envelope] one that starts late (the sound speaks before its first word) starts earlier,
-     * inside the pause. Only the sentences' times change: the words keep the times they were given.
+     * inside the pause, and one stays while the sound still speaks after its last word (up to [CueHold.TAIL_MAX_MS]). Only the sentences' times change: the words keep the times they were given.
      */
     fun sentences(words: List<Triple<Long, Long, String>>, envelope: FloatArray? = null): List<Sentence> {
         val sorted = words.sortedBy { it.first }
@@ -361,7 +361,7 @@ object SubtitleEngine {
         val out = ArrayList<Sentence>()
         groups.forEachIndexed { i, g ->
             val a = starts[i]
-            val b = CueHold.end(a, g.maxOf { it.second }, starts.getOrNull(i + 1))
+            val b = CueHold.end(a, g.maxOf { it.second }, starts.getOrNull(i + 1), envelope, thr)
             out += Sentence(a, b, g.joinToString(" ") { it.third }, g.map { TimedWord(it.first, it.second) })
         }
         return out

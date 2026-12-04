@@ -26,10 +26,36 @@ object CueHold {
     /** The most a cue is started before its first word: the real pauses are 0.3 to 0.5 s, the first word is late by up to this much. */
     const val LEAD_MAX_MS = 600L
 
+    /** The most the sound's speech after the last word is followed (the recognizer's word ends come early, speech goes on under the cue): then [TAIL_MS] counts from where the speech ends. */
+    const val TAIL_MAX_MS = 1000L
+
     /** A lead shorter than this is not worth a change (two envelope steps are 40 ms). */
     const val LEAD_MIN_MS = 40L
 
     private const val STEP_MS = 20L
+
+    /**
+     * Where the speech that goes on after [lastWordEnd] ends ([db]: the 20 ms dB envelope, [thr] the level under which a step is quiet): the
+     * end of the run of loud steps that starts at the word's end, at most [TAIL_MAX_MS] later and never past [limit] (the next cue's start).
+     * [lastWordEnd] itself when the sound is quiet there or [db] is null. A single quiet step between loud ones is a dip.
+     */
+    fun speechEnd(db: FloatArray?, thr: Float, lastWordEnd: Long, limit: Long?): Long {
+        if (db == null || db.isEmpty()) return lastWordEnd
+        val upper = min(lastWordEnd + TAIL_MAX_MS, limit ?: Long.MAX_VALUE)
+        fun loud(i: Int) = i in db.indices && db[i] >= thr
+        var i = (lastWordEnd / STEP_MS).toInt()
+        var end = lastWordEnd
+        while (i < db.size && i * STEP_MS < upper) {
+            if (!loud(i) && !(loud(i - 1) && loud(i + 1))) break
+            end = (i + 1) * STEP_MS
+            i++
+        }
+        return max(lastWordEnd, min(end, upper))
+    }
+
+    /** [end] counted from where the speech under the cue ends ([speechEnd]), so a cue never leaves before the speech under it has. */
+    fun end(start: Long, lastWordEnd: Long, nextStart: Long?, db: FloatArray?, thr: Float): Long =
+        end(start, speechEnd(db, thr, lastWordEnd, nextStart), nextStart)
 
     /**
      * When a cue that starts at [start] and whose last word ends at [lastWordEnd] leaves the screen; [nextStart]: when the next cue starts
