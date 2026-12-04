@@ -1,7 +1,9 @@
 // A blurred or pixelated face has no ring of the original background around it when a background effect is on (a green
 // screen keyed out, or the people's mask), as the app (it blurs the faces over the frame with the new background). The renderer
 // is run directly, on a synthetic frame (a pure green background, a skin-coloured ellipse as the "face"): no clip, no server.
-// Also: with no background the output is what it was before (the faces' pixels on a grid, tests/ringbg-golden.json, within 2).
+// Also: with no background the output is what it was before (the faces' pixels on a grid, tests/ringbg-golden.json, within 1:
+// the golden was written by develop's renderer before the offscreen frame; to write it again run this with RINGBG_WRITE_GOLDEN=1 on a
+// renderer that draws every look straight from the frame as shot).
 // Run: node tests/ringbg.cjs <out dir>
 // Env: RINGBG_RENDERER=<renderer.ts>  test another renderer (the one before the fix, to see the ring);
 //      RINGBG_WRITE_GOLDEN=1          write tests/ringbg-golden.json from this renderer (run it with the renderer of develop's before the fix).
@@ -28,7 +30,7 @@ const GOLDEN = path.join(__dirname, 'ringbg-golden.json')
   await p.setContent('<canvas id=c></canvas>')
   await p.addScriptTag({ content: js })
 
-  const res = await p.evaluate(async ({ W, H, FACE }) => {
+  const { list: res, extra } = await p.evaluate(async ({ W, H, FACE }) => {
     // The frame: green (0, 200, 0), a skin-coloured ellipse as the face, two dark eyes so the blur has something to blur.
     // Hard edges (no antialiasing: a blended edge pixel would be green-ish by itself, whatever the renderer does).
     const frame = document.createElement('canvas')
@@ -60,28 +62,46 @@ const GOLDEN = path.join(__dirname, 'ringbg-golden.json')
     const purple = '#8000a0'
     // The export draws on an OffscreenCanvas (its worker): the same renderer, the same pixels.
     const rOff = new R.BlurRenderer(new OffscreenCanvas(1, 1))
-    const run = (name, bg, look, maskOn, r = rMain) => {
+    const run = (name, bg, look, maskOn, r = rMain, faces = [FACE]) => {
       r.setBackground(bg)
       if (maskOn) r.setMask(W, H, mask, name); else r.setMask(1, 1, null, null)
-      r.draw(frame, W, H, [FACE], look)
+      r.draw(frame, W, H, faces, look)
       return { name, px: Array.from(read(r)) }
     }
     const blur = { mode: 'blur', strength: 0.5 }, pix = { mode: 'pixelate', strength: 0.5 }
     const green = { key: 'green', fill: 'color', color: purple, tolerance: 0.8, image: null }
     const person = { key: 'person', fill: 'color', color: purple, tolerance: 0.5, image: null }
     const r = rMain
-    return [
-      run('export-green-blur', green, blur, false, rOff),
-      run('export-person-pixelate', person, pix, true, rOff),
-      run('green-blur', green, blur, false),
-      run('green-pixelate', green, pix, false),
-      run('person-blur', person, blur, true),
-      run('person-pixelate', person, pix, true),
-      run('none-blur', null, blur, false),
-      run('none-pixelate', null, pix, false),
-      // a size change and back (the offscreen frame is made again), then the first again
-      (() => { const o = document.createElement('canvas'); o.width = 64; o.height = 48; r.setBackground(green); r.setMask(1, 1, null, null); r.draw(o, 64, 48, [{ cx: 30, cy: 20, rx: 8, ry: 10, alpha: 1 }], blur); return run('green-blur-again', green, blur, false) })(),
-    ]
+    const picture = document.createElement('canvas')
+    picture.width = 16; picture.height = 16
+    picture.getContext('2d').fillStyle = purple
+    picture.getContext('2d').fillRect(0, 0, 16, 16)
+    const image = { key: 'green', fill: 'image', color: purple, tolerance: 0.8, image: null }
+    const solid = { mode: 'solid', strength: 0.5 }
+    const list = []
+    const add = (...a) => { list.push(run(...a)) }
+    add('export-green-blur', green, blur, false, rOff)
+    add('export-person-pixelate', person, pix, true, rOff)
+    add('green-blur', green, blur, false)
+    add('green-pixelate', green, pix, false)
+    add('person-blur', person, blur, true)
+    add('person-pixelate', person, pix, true)
+    add('none-blur', null, blur, false)
+    // The background is off: the offscreen frame is freed. An empty frame draws nothing and does not throw.
+    const extra = { offFreedWhenOff: rMain.offTex === null && rMain.offFbo === null }
+    try { rMain.draw(frame, 0, 0, [FACE], blur); extra.emptyOk = true } catch (e) { extra.emptyOk = false }
+    add('none-pixelate', null, pix, false)
+    // A solid cover, or no faces at all, reads nothing of the new frame: the background goes straight to the canvas.
+    add('green-solid', green, solid, false)
+    add('green-nofaces', green, blur, false, rMain, [])
+    extra.noOffForSolid = rMain.offTex === null
+    // A picture behind.
+    rMain.setBackgroundImage(picture, 'p')
+    add('image-blur', image, blur, false)
+    // A size change and back (the offscreen frame is made again), then the first again.
+    { const o = document.createElement('canvas'); o.width = 64; o.height = 48; r.setBackground(green); r.setMask(1, 1, null, null); r.draw(o, 64, 48, [{ cx: 30, cy: 20, rx: 8, ry: 10, alpha: 1 }], blur) }
+    add('green-blur-again', green, blur, false)
+    return { list, extra }
   }, { W, H, FACE })
 
   const at = (px, x, y) => { const i = (y * W + x) * 4; return [px[i], px[i + 1], px[i + 2]] }
@@ -110,6 +130,22 @@ const GOLDEN = path.join(__dirname, 'ringbg-golden.json')
     await b.close()
     return
   }
+  if (!extra.offFreedWhenOff) fail('the offscreen frame is not freed when the background turns off')
+  if (!extra.emptyOk) fail('a frame of size 0 throws')
+  if (!extra.noOffForSolid) fail('the offscreen frame is made for a solid cover or for no faces')
+  // 0. A solid cover and no faces (the background straight to the canvas): the ring shows the fill colour, the face the cover, the
+  // corner the fill.
+  {
+    const near = (c, t, d) => c.every((v, i) => Math.abs(v - t[i]) <= d)
+    const sol = by['green-solid'], nf = by['green-nofaces'], im = by['image-blur']
+    if (!near(at(sol, FACE.cx, FACE.cy), [18, 18, 23], 4)) fail(`green-solid: the face is not covered (${at(sol, FACE.cx, FACE.cy)})`)
+    if (!near(at(sol, 5, 5), [128, 0, 160], 4)) fail(`green-solid: the corner is not the fill (${at(sol, 5, 5)})`)
+    if (!near(at(nf, 5, 5), [128, 0, 160], 4)) fail(`green-nofaces: the corner is not the fill (${at(nf, 5, 5)})`)
+    if (ringGreen(sol) >= 20 || ringGreen(nf) >= 20) fail('a green ring with a solid cover or no faces')
+    // The picture behind is the same purple here, and the offscreen path: the corner and the ring.
+    if (!near(at(im, 5, 5), [128, 0, 160], 4)) fail(`image-blur: the corner is not the picture (${at(im, 5, 5)})`)
+    if (ringGreen(im) >= 20) fail('image-blur: a green ring')
+  }
   // 1. No green ring (the limit of the brief: under 20; it is 0 here).
   for (const n of ['green-blur', 'green-pixelate', 'person-blur', 'person-pixelate', 'green-blur-again']) {
     const g = ringGreen(by[n])
@@ -131,6 +167,17 @@ const GOLDEN = path.join(__dirname, 'ringbg-golden.json')
   for (const n of ['green-blur', 'person-blur', 'green-pixelate', 'person-pixelate']) {
     const c = at(by[n], FACE.cx - 14, FACE.cy - 12)
     if (c[0] < 100) fail(`${n}: the eye is still sharp (${c})`)
+  }
+  // 3a. The face's core (inside half the ellipse) is the same blurred / pixelated picture whatever the background (within 3): the
+  // faces read the frame with the new background, whose core is the face itself.
+  for (const [n, ref] of [['green-blur', 'none-blur'], ['person-blur', 'none-blur'], ['green-pixelate', 'none-pixelate'], ['person-pixelate', 'none-pixelate'], ['image-blur', 'none-blur']]) {
+    let d = 0
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      if (norm(x, y) >= 0.5) continue
+      const a = at(by[n], x, y), c = at(by[ref], x, y)
+      d = Math.max(d, Math.abs(a[0] - c[0]), Math.abs(a[1] - c[1]), Math.abs(a[2] - c[2]))
+    }
+    if (d > 3) fail(`${n}: the face's core differs from the picture with no background by ${d}`)
   }
   // 3b. The export's canvas (an OffscreenCanvas) draws the same as the editor's.
   for (const [a, c] of [['green-blur', 'export-green-blur'], ['person-pixelate', 'export-person-pixelate']]) {
