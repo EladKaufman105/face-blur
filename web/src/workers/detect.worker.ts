@@ -6,7 +6,7 @@ import type { Det } from '../lib/types'
 export type DetectRequest =
   | { type: 'init'; model: Uint8Array; yunet: Uint8Array | null }
   /** [side] and [reduced]: how detection runs now (see the analysis worker's pacing); [sensitivity]: lib/sensitivity.ts. */
-  | { type: 'frame'; id: number; frame: ImageBitmap; side: number; reduced: boolean; sensitivity?: number }
+  | { type: 'frame'; id: number; frame: ImageBitmap; side: number; reduced: boolean; sensitivity?: number; /** Extended: the frame is also run in tiles (lib/tiles.ts). */ tiles?: boolean }
 export type DetectReply =
   | { type: 'ready'; precision: string; yunet: boolean }
   /** [ms]: the whole detection; [rfMs], [fineMs]: RetinaFace's passes, its fine pass (the pacing's inputs). */
@@ -28,6 +28,7 @@ self.onmessage = async (e: MessageEvent<DetectRequest>) => {
       detector.side = m.side
       detector.setReduced(m.reduced)
       detector.setSensitivity(m.sensitivity ?? 0)
+      detector.tiling = m.tiles === true
       if (!canvas || canvas.width !== f.width || canvas.height !== f.height) canvas = new OffscreenCanvas(f.width, f.height)
       canvas.getContext('2d', { willReadFrequently: true })!.drawImage(f, 0, 0)
       f.close()

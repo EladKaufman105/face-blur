@@ -58,7 +58,7 @@ export class DetectorPool {
   }
 
   /** Hands [frame] (copied here, so the canvas can be reused at once) to a free worker; call [free] first. */
-  async detect(canvas: OffscreenCanvas, id: number, done: (id: number, dets: Det[], t: { ms: number; rfMs: number; fineMs: number; extraMs?: number }, yunet: boolean, extras: Det[]) => void, side: number, reduced: boolean, sensitivity = 0) {
+  async detect(canvas: OffscreenCanvas, id: number, done: (id: number, dets: Det[], t: { ms: number; rfMs: number; fineMs: number; extraMs?: number }, yunet: boolean, extras: Det[]) => void, side: number, reduced: boolean, sensitivity = 0, tiles = false) {
     const frame = await createImageBitmap(canvas)
     const w = this.idle.pop()
     if (!w) {
@@ -78,7 +78,7 @@ export class DetectorPool {
     }
     w.onerror = (e) => { e.preventDefault(); this.fail(e.message) }
     w.onmessageerror = () => this.fail(FAILED)
-    w.postMessage({ type: 'frame', id, frame, side, reduced, sensitivity }, [frame])
+    w.postMessage({ type: 'frame', id, frame, side, reduced, sensitivity, tiles }, [frame])
   }
 
   /** Resolves when every frame handed over has come back. */
@@ -89,7 +89,7 @@ export class DetectorPool {
 
   /** The workers' timings added up. */
   stats(): DetectStats {
-    const sum: DetectStats = { detections: 0, pre: 0, inf: 0, dec: 0, coarse: 0, coarseRuns: 0, check: 0, verify: 0, nms: 0, yunetFaces: 0 }
+    const sum: DetectStats = { detections: 0, pre: 0, inf: 0, dec: 0, coarse: 0, coarseRuns: 0, check: 0, verify: 0, nms: 0, yunetFaces: 0, tiles: 0, tileMs: 0 }
     for (const s of this.last.values()) for (const k of Object.keys(sum) as (keyof DetectStats)[]) sum[k] += s[k]
     return sum
   }

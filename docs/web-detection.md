@@ -358,6 +358,41 @@ the same on the JVM, with its adapt steps on simulated devices (each 5% step nev
 the one below, the extra work never tipping a device that keeps up), the extra re-checks nested,
 and YuNet's faces from the pool's threshold against OpenCV's NMS.
 
+## Small, distant faces in Extended: the tiled fine pass
+
+The fine pass runs at 960 px on the CPU (1280 on the GPU), and the analysis decodes its frames at the same size. A
+1080 x 1920 portrait clip is therefore seen at half its size on the CPU (a 24 px face is 12 px, under RetinaFace's smallest
+anchors of 16 and 32 px) and YuNet, at 640 px at most, sees it at a third. The crowd clip that showed it had 15 to 30 px faces at
+the far end of the street and near the top of the frame, sharp in the export in Extended at the most sensitive: the mode
+and the sensitivity only lower thresholds, they never raise the resolution. Measured on a fixture of 12 such faces
+(`web/tests/smallfaces.json`), frames of 544 x 960, fine pass 960 px: 1 of the 12 blurred.
+
+Extended detection (any sensitivity) now also runs a frame bigger than the fine pass in tiles (`web/src/lib/tiles.ts`). The frames
+are decoded at their own size (1920 px at most; a 4K clip's tiles are at half its size), and the fine pass shrinks them as before.
+The tiles are at most 640 px (YuNet's input, so both detectors see every face at the frame's own scale), 15% overlapping, so a
+face on a seam is whole in one of them (1080 x 1920: 2 x 4 tiles; 1920 x 1080: 4 x 2). A tile that is flat (letterbox bars,
+padding, a plain wall: the thumbnail's luma within 8 of 255) is skipped. RetinaFace and YuNet run on each tile and are fused as
+a whole frame's are (YuNet's worker runs beside RetinaFace). A box that touches a seam is dropped (half a face, or whole in the
+next tile).
+
+The tiles only ever add. Their faces are extra detections, never merged into the default ones: the default detection's boxes
+are made exactly as before and kept whole, and a tile face that overlaps a default face (IoU over 0.3), or another extra, is not
+extra. Each extra is re-checked on a crop of the frame at its own size (the likeliest 36 first, in batches of 12), then goes
+through the same tracker thresholds as the sensitivity's extras (the cut of its sensitivity: 0.40 at 0%, down to 0.25 at 100%).
+At 0% the extras are the tiles' faces alone; they are added to the default tracks at the default thresholds (`combineTracks`). The
+tiles' time is extra work (`extraMs`): it is kept out of the pace, so a slow tile pass never lowers the fine pass's size or rate;
+the analysis simply takes longer. It is counted in the stats (the "Tiles" cell of the stats panel, `tiles N (x ms a detection)` in the
+console line, `tiles:` in the copied report).
+
+Not in the default (Normal), Fast or Selfie modes, which run exactly as before (`web/tests/smallfaces.cjs` checks the default boxes against
+a recording made before the tiles). A pinned `?detect=side:` (a test) keeps the frames at that size and runs no tiles; `tiles:0`
+turns them off. In Extended the fine pass's own input is now the frame resampled from its own size, not decoded at 960 px: its boxes
+differ by under 1% (IoU 0.99 or more on the classroom clip), never lost.
+
+Tests: `web/tests/tiles.cjs` (pure: the plan, flat tiles, the mapping, "the tiles only add"), `web/tests/smallfaces.cjs` (the fixture:
+Extended at 100% blurs at least 10 of 12 where it blurred 1; at 0% at least 8; no box of the run without tiles lost or moved; the stats
+line; the default detection's boxes unchanged).
+
 ## Offline
 
 Detection needs no network: the face, selfie, people and speaker models are files of the site, and the runtime (WebAssembly, workers) too. With "Keep the app for offline" on (Settings > Models; also set by "Download all for offline"), the service worker (`web/public/sw.js`) keeps the app's files, so a page loaded once opens with the network off and finds faces as usual. `web/tests/offline.cjs` checks it against its own server, which it stops: the page reloads from the cache and detects on `walk.mp4`.

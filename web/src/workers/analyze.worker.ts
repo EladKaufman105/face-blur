@@ -15,7 +15,8 @@ import { CutDetector } from '../lib/cuts'
 import { track } from '../lib/tracker'
 import { planOf, reidentify } from '../lib/reid-run'
 import { lowConfidenceTracks } from '../lib/lowconf'
-import { modeOf, quantize, selfieThreshold, thresholds, widen, type DetectMode } from '../lib/sensitivity'
+import { combineTracks, modeOf, quantize, selfieThreshold, thresholds, widen, type DetectMode } from '../lib/sensitivity'
+import { TILE_DECODE_SIDE } from '../lib/tiles'
 import { BLAZEFACE_MODEL, BlazeFaceDetector } from '../lib/blazeface-detector'
 import type { Det, Track } from '../lib/types'
 
@@ -28,7 +29,7 @@ export type AnalyzeMessage =
   | { type: 'error'; code: string; message: string }
   | { type: 'log'; message: string }
 
-export type Tune = { yunet?: boolean; side?: number; rate?: number; /** Fast detection's YuNet stream pinned to this many a second (no pacing); under the target it is reduced. */ ynrate?: number; /** false: Fast detection without its YuNet stream, as Fast was before the hybrid (the fused pass at 5 a second): the baseline of the hybrid's test. */ stream?: boolean; /** false: the faces are not grouped into people (the test of grouping compares the blurs with and without it). */ reid?: boolean; /** As if the device were too slow: the reduced mode from the start (the notice, the flag, the lower thresholds). */ reduced?: boolean }
+export type Tune = { yunet?: boolean; side?: number; rate?: number; /** Fast detection's YuNet stream pinned to this many a second (no pacing); under the target it is reduced. */ ynrate?: number; /** false: Fast detection without its YuNet stream, as Fast was before the hybrid (the fused pass at 5 a second): the baseline of the hybrid's test. */ stream?: boolean; /** false: the faces are not grouped into people (the test of grouping compares the blurs with and without it). */ reid?: boolean; /** As if the device were too slow: the reduced mode from the start (the notice, the flag, the lower thresholds). */ reduced?: boolean; /** Logs every frame's final boxes (tests/smallfaces.cjs reads them). */ dump?: boolean; /** false: Extended detection without its tiles (the baseline of tests/smallfaces.cjs). */ tiles?: boolean }
 
 /** The measures for a log line: "D 15.0/s (window min 14.6, need 12.0, 30 windows, 0 short), G 2 frames 0.083 s, cuts 3 (0 missed), S 960 px, YuNet on". */
 const coverageText = (c: Coverage, side: number, yunet: boolean) =>
@@ -176,6 +177,7 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   // Fast detection on the CPU: the fine pass at 640 px from the start (the app's LOW_SIDE), on frames decoded at 960 (crops see those).
   else if (fast && detector && detector.backend === 'wasm') detector.side = LOW_SIDE
   if (sensitivity > 0) detector?.setSensitivity(sensitivity)
+  if (detector) detector.tiling = sensitive && !tune?.side && tune?.tiles !== false
   const backendNow = () => detector?.backend ?? 'wasm'
   // Why detection isn't on the GPU, for the stats panel.
   const noGpu = () => detector?.fellBack ?? leftGpu ?? (backend === 'wasm' ? 'forced with ?backend=wasm' : !gpu ? 'no WebGPU in this browser' : 'no WebGPU adapter')
@@ -188,7 +190,10 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   // on the GPU, 960 px on the CPU.
   // Fast detection: the frames' full size is the app's 1280 px (the YuNet stream runs on them as they are; the fused pass shrinks them to its own side).
   const startSide = tune?.side ?? (fast ? GPU_SIDE : detector?.side) ?? (cpuOnly || pool ? CPU_SIDE : GPU_SIDE)
-  const side = Math.min(Math.max(width, height), startSide)
+  // Extended detection also runs a frame bigger than the fine pass in tiles at its own size (lib/tiles.ts), so its frames are decoded at their own size (at most
+  // TILE_DECODE_SIDE); the fine pass shrinks them as before. A pinned side (a test) keeps the frames at that size, with no tiles.
+  const tiling = sensitive && !tune?.side && tune?.tiles !== false
+  const side = Math.min(Math.max(width, height), tiling ? Math.max(startSide, TILE_DECODE_SIDE) : startSide)
   const s = side / Math.max(width, height)
   const iw = Math.max(32, Math.round(width * s / 32) * 32)
   const ih = Math.max(32, Math.round(height * s / 32) * 32)
@@ -399,7 +404,7 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
     const now = performance.now()
     return {
       atMs: now, frames: times.length, frameMs: Math.max(0, now - loopStart - decodeWait - poolWait), waitMs: poolWait, decodeWaitMs: decodeWait, cutMs,
-      detections: spent.length, detectMs, partDetections: d.detections, pre: d.pre, inf: d.inf, dec: d.dec, coarse: d.coarse, coarseRuns: d.coarseRuns, check: d.check, verify: d.verify, merge: d.nms,
+      detections: spent.length, detectMs, partDetections: d.detections, pre: d.pre, inf: d.inf, dec: d.dec, coarse: d.coarse, coarseRuns: d.coarseRuns, check: d.check, verify: d.verify, merge: d.nms, tiles: d.tiles, tileMs: d.tileMs,
       backend: backendNow(), precision: detector?.precision ?? precision, noGpu: backendNow() === 'wasm' ? noGpu() : null,
       side: fineSide, rate, workers: pool?.size ?? 1, cores,
       measured: { rate: cover.rate, minWindow: cover.minWindow, need: cover.need, gapFrames: cover.maxGapFrames, gapS: cover.maxGapS, minSide: ranSide(), yunet: yunetOn },
@@ -445,7 +450,7 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
           const tp = performance.now()
           await pool.free()
           poolWait += performance.now() - tp
-          await pool.detect(canvas, i, (id, got, tm, ok, extra) => recordDets(id, got, tm, ok, extra), fineSide, lowThr, sensitivity)
+          await pool.detect(canvas, i, (id, got, tm, ok, extra) => recordDets(id, got, tm, ok, extra), fineSide, lowThr, sensitivity, tiling)
         } else {
           const td = performance.now()
           const checkBefore = detector!.stats.check
@@ -493,17 +498,18 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   const fps = Math.min(240, Math.max(5, diffs.length ? 1 / diffs[diffs.length >> 1] : nominalFps))
   let tracks = track(n, dets, cutList, fps, height / width, sensitive)
   // A sensitivity above 0: the default tracks as they are, and step by step the faces the lower thresholds add (lib/sensitivity.ts).
-  if (sensitivity > 0 && extraDets.size > 0) {
-    tracks = widen(tracks, sensitivity, (level) => {
-      const thr = thresholds(level)
-      const all = new Map(dets)
-      for (const [i, extra] of extraDets) {
-        const more = extra.filter((d) => d.score >= thr.cut)
-        if (more.length) all.set(i, [...(all.get(i) ?? []), ...more])
-      }
-      return track(n, all, cutList, fps, height / width, sensitive, thr)
-    })
+  const withExtras = (level: number) => {
+    const thr = thresholds(level)
+    const all = new Map(dets)
+    for (const [i, extra] of extraDets) {
+      const more = extra.filter((d) => d.score >= thr.cut)
+      if (more.length) all.set(i, [...(all.get(i) ?? []), ...more])
+    }
+    return track(n, all, cutList, fps, height / width, sensitive, thr)
   }
+  if (sensitivity > 0 && extraDets.size > 0) tracks = widen(tracks, sensitivity, withExtras)
+  // Extended detection at sensitivity 0: the tiles' faces (the only extras there) are added at the default thresholds, to the default tracks as they are.
+  else if (sensitive && extraDets.size > 0) tracks = combineTracks(tracks, withExtras(0))
   // Fast detection's YuNet stream (a counter above 0 means YuNet really ran at the frame's full size): its runs, the faces in them, its stride, its size.
   if (fast) log(`stream runs ${stream?.runs ?? 0}, faces ${stream?.faces ?? 0}, stride ${streamPace.stride} of ${nominalFps.toFixed(1)} fps, size ${iw}x${ih}, ${streamOn ? 'on' : 'off'}`)
   // The result, and what detection really covered: D (detections a second within shots, and the
@@ -511,6 +517,8 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   // fine pass that ran, YuNet).
   log(`result detections ${dets.size}, faces ${faces50}, tracks ${tracks.length}, reduced ${reduced}, yunet ${allStats().yunetFaces}; ${coverageText(cover, ranSide(), yunetOn)}; mode ${mode}, sensitivity ${sensitivity}, extra ${[...extraDets.values()].reduce((a, e) => a + e.length, 0)}`)
 
+  // A test's tune: every frame's final boxes (cx, cy, w, h as fractions of the frame), and the size detection really ran at.
+  if (tune?.dump) log(`dump ${JSON.stringify({ width, height, iw, ih, side: ranSide(), frames: Array.from({ length: n }, (_, f) => tracks.filter((t) => f >= t.first && f < t.first + t.boxes.length / 4).map((t) => Array.from(t.boxes.subarray((f - t.first) * 4, (f - t.first) * 4 + 4)).map((v) => Math.round(v * 1e5) / 1e5))) })}`)
   const reidPlan = planOf(tracks, dets, width, height)
   if (wantReid) tracks = await groupPeople(video, tracks, dets, times, width, height, base)
   const thumbs = await makeThumbs(video, tracks, times, width, height)
@@ -611,7 +619,7 @@ async function analyzeSelfie(file: File, sensitivity: number, base: string, t0: 
     const n = detector.stats.detections
     return {
       atMs: now, frames: times.length, frameMs: Math.max(0, now - loopStart - decodeWait), waitMs: 0, decodeWaitMs: decodeWait, cutMs,
-      detections: n, detectMs, partDetections: n, pre: detector.stats.pre, inf: detector.stats.inf, dec: detector.stats.dec, coarse: 0, coarseRuns: 0, check: 0, verify: 0, merge: 0,
+      detections: n, detectMs, partDetections: n, pre: detector.stats.pre, inf: detector.stats.inf, dec: detector.stats.dec, coarse: 0, coarseRuns: 0, check: 0, verify: 0, merge: 0, tiles: 0, tileMs: 0,
       backend: 'wasm', precision: 'fp32', noGpu: SELFIE_NO_GPU,
       side: 192, rate: times.length / Math.max(1e-3, (times[times.length - 1] ?? 0) + 1e-3), workers: 1, cores: self.navigator?.hardwareConcurrency ?? 2,
       measured: { rate: times.length / Math.max(1e-3, (times[times.length - 1] ?? 0) + 1e-3), minWindow: null, need: 0, gapFrames: 0, gapS: 0, minSide: 192, yunet: false },

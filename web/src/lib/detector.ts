@@ -11,10 +11,11 @@ import * as ort from 'onnxruntime-web/webgpu'
 import type { Det } from './types'
 import { CLEAR, RF_THRESHOLD, RF_THRESHOLD_REDUCED, YUNET_THRESHOLD, YUNET_THRESHOLD_REDUCED, fuse, iou, nmsIou } from './fusion'
 import { DET_THRESHOLD } from './tracker'
-import { MAX_EXTRA_CHECKS, POOL_RF, POOL_YUNET, POOL_YUNET_ONLY, extras, quantize, thresholds } from './sensitivity'
+import { MAX_EXTRA_CHECKS, POOL_RF, POOL_YUNET, POOL_YUNET_ONLY, SAME_FACE_IOU, extras, quantize, thresholds } from './sensitivity'
+import { MAX_TILE_CHECKS, isFlat, tileDets, tileExtras, tilePlan } from './tiles'
 import { Yunet } from './yunet'
 // The values: shared/detect/detect.json, shared with the app (generated).
-import { COARSE_MIN_BOX, COARSE_SIDE, CPU_SIDE, GPU_SIDE, LOW_SIDE, VERIFY_SIDE } from '../gen/detect'
+import { COARSE_MIN_BOX, COARSE_SIDE, CPU_SIDE, FUSE_YUNET_ONLY, GPU_SIDE, LOW_SIDE, VERIFY_SIDE } from '../gen/detect'
 import type { YunetWorker } from './yunet-worker'
 import { adapterText, isSoftwareAdapter, type GpuDiag } from './devicediag'
 
@@ -45,6 +46,9 @@ export interface DetectStats {
   nms: number
   /** Faces YuNet found (before the fusion), summed: 0 means it never ran. */
   yunetFaces: number
+  /** Extended detection's tiled fine pass (lib/tiles.ts): the tiles run, and the time of all of it (the tiles, their faces' merge and crop re-check). 0: it never ran. */
+  tiles: number
+  tileMs: number
 }
 
 type Session = ort.InferenceSession
@@ -80,6 +84,10 @@ export class FaceDetector {
   private probeLater = false
   /** Long side the fine pass runs at (lowered when the device is slow). */
   side: number
+  /** Extended detection: a frame bigger than the fine pass is also run in tiles at its own size (lib/tiles.ts); their faces are only ever extra detections. Off by default. */
+  tiling = false
+  private tileCanvas: OffscreenCanvas | null = null
+  private thumb = new OffscreenCanvas(16, 16)
   /** Why detection left the GPU, if it did. */
   fellBack: string | null = null
   /** Detection left a GPU that works because the CPU is faster (not a failure, a mismatch or a software adapter): the pace still judges it against the GPU's size, so the drop is flagged. */
@@ -101,7 +109,7 @@ export class FaceDetector {
   readonly last: { fineMs: number; rfMs: number; extraMs: number; cold: boolean } = { fineMs: 0, rfMs: 0, extraMs: 0, cold: false }
   /** Time this detection spent on a sensitivity's extra work (the pool's decoding, fusion and crops), kept out of the pace's timings. */
   private extraMs = 0
-  readonly stats: DetectStats = { detections: 0, pre: 0, inf: 0, dec: 0, coarse: 0, coarseRuns: 0, check: 0, verify: 0, nms: 0, yunetFaces: 0 }
+  readonly stats: DetectStats = { detections: 0, pre: 0, inf: 0, dec: 0, coarse: 0, coarseRuns: 0, check: 0, verify: 0, nms: 0, yunetFaces: 0, tiles: 0, tileMs: 0 }
 
   /** The float32 model's bytes (the analysis' CPU workers start from them when detection moves off the GPU). */
   get fp32Bytes(): Uint8Array {
@@ -339,6 +347,14 @@ export class FaceDetector {
     }
     this.last.fineMs = fineMs
     this.last.rfMs = fineMs + coarseMs
+    // Extended: the frame's own size in tiles, while YuNet's worker is still busy (the time is extra work, kept out of the pace).
+    let tilePool: Det[] = []
+    if (this.tiling) {
+      t = performance.now()
+      tilePool = await this.tilePass(frame, more ? Math.min(this.thr, POOL_RF) : this.thr, ynThr, more ? POOL_YUNET_ONLY : FUSE_YUNET_ONLY)
+      st.tileMs += performance.now() - t
+      this.extraMs += performance.now() - t
+    }
     t = performance.now()
     const rf = nmsIou(out, 0.4)
     // YuNet adds the faces RetinaFace misses and raises the score where both agree; the wait for it and the fusion count as the merge.
@@ -373,10 +389,58 @@ export class FaceDetector {
       await this.verify(src, [...this.lastExtras].sort((a, b) => b.score - a.score).slice(0, MAX_EXTRA_CHECKS))
       this.extraMs += performance.now() - te
     }
+    // The tiles' faces that neither the default detection nor the pool has (they only add), re-checked on a crop of the frame at its own size.
+    if (tilePool.length > 0) {
+      const tt = performance.now()
+      const found = tileExtras(kept, this.lastExtras, tilePool, thresholds(this.sens).cut, SAME_FACE_IOU)
+      const likely = [...found].sort((a, b) => b.score - a.score).slice(0, MAX_TILE_CHECKS)
+      for (let i = 0; i < likely.length; i += 12) await this.verify(frame, likely.slice(i, i + 12))
+      this.lastExtras = [...this.lastExtras, ...found]
+      st.tileMs += performance.now() - tt
+      this.extraMs += performance.now() - tt
+    }
     st.verify += performance.now() - t
     this.last.extraMs = this.extraMs
     this.last.cold = this.cold
     return kept
+  }
+
+  /**
+   * The tiles of [frame] (lib/tiles.ts), each at the frame's own size, RetinaFace (from [threshold]) and YuNet (from [ynThreshold], in its worker while RetinaFace
+   * works) fused as a whole frame's are ([yunetOnly]: a face only YuNet finds joins from this score): their faces as fractions of the frame.
+   */
+  private async tilePass(frame: OffscreenCanvas, threshold: number, ynThreshold: number, yunetOnly: number): Promise<Det[]> {
+    const fw = frame.width, fh = frame.height
+    const plan = tilePlan(fw, fh, this.side)
+    const out: Det[] = []
+    const tctx = this.thumb.getContext('2d', { willReadFrequently: true })!
+    for (const t of plan) {
+      const real = { w: Math.min(t.w, fw - t.x), h: Math.min(t.h, fh - t.y) }
+      // A flat tile (letterbox bars, padding) has no face in it.
+      tctx.drawImage(frame, t.x, t.y, real.w, real.h, 0, 0, 16, 16)
+      const px = tctx.getImageData(0, 0, 16, 16).data
+      let lo = 255, hi = 0
+      for (let i = 0; i < px.length; i += 4) {
+        const l = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]
+        if (l < lo) lo = l
+        if (l > hi) hi = l
+      }
+      if (isFlat(lo, hi)) continue
+      if (!this.tileCanvas || this.tileCanvas.width !== t.w || this.tileCanvas.height !== t.h) this.tileCanvas = new OffscreenCanvas(t.w, t.h)
+      const ctx = this.tileCanvas.getContext('2d', { willReadFrequently: true })!
+      ctx.fillStyle = '#000'
+      ctx.fillRect(0, 0, t.w, t.h)
+      ctx.drawImage(frame, t.x, t.y, real.w, real.h, 0, 0, real.w, real.h)
+      this.stats.tiles++
+      const ynW = this.ynWorker
+      const ynJob = ynW ? createImageBitmap(this.tileCanvas).then((b) => ynW.run(b, ynThreshold), () => null) : null
+      const rf = await this.run(this.tileCanvas, threshold, 0)
+      let yn = ynJob ? await ynJob : null
+      if (ynJob && !yn) this.ynWorker = null
+      yn ??= await this.yunet(this.tileCanvas, ynThreshold)
+      out.push(...tileDets(fuse(rf, yn, yunetOnly), t, real, fw, fh))
+    }
+    return out
   }
 
   private resize(frame: OffscreenCanvas, side: number): OffscreenCanvas {
