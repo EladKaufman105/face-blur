@@ -383,7 +383,7 @@ internal fun PhoneSheetLayout(
         var bodyHasFocus by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
         androidx.compose.runtime.LaunchedEffect(closing) { if (closing && bodyHasFocus) focus.clearFocus() }
         // The sheet is at rest at peek: the panel that was closing is not needed any more (the caller drops it, so the next opening does not draw it for a frame).
-        val restAtPeek = snapNow == SheetSnap.PEEK && dragging == null && pos <= 0.001f
+        val restAtPeek = snapNow == SheetSnap.PEEK && dragging == null && pos <= 0.001f && !closing && !keyboard
         androidx.compose.runtime.LaunchedEffect(restAtPeek) { if (restAtPeek) onRestAtPeek() }
         val topNow = kb?.top ?: SheetSpec.TOP
         // The video's minimum gives way where the strip and the rest leave no more: it is never forced past what the stage has.

@@ -1493,6 +1493,8 @@ class EditorScreenTest {
             // Two blurs of our own, one at each end of the clip (never on screen together), whatever the detector found.
             val a = ctrl.model.add(0, 0.3f, 0.3f, 0.1f, 0.1f)
             val b = ctrl.model.add(ctrl.frameCount - 1, 0.6f, 0.6f, 0.1f, 0.1f)
+            // A third, on screen together with the first: the two are never one person.
+            val c = ctrl.model.add(0, 0.7f, 0.2f, 0.1f, 0.1f)
             if (ctrl.model.track(a)!!.end >= ctrl.model.track(b)!!.start) fail("the sample is too short for two blurs apart")
             rule.setContent {
                 EditorTheme {
@@ -1500,9 +1502,15 @@ class EditorScreenTest {
                 }
             }
             rule.waitForIdle()
-            fun tileOf(id: Int) = rule.onAllNodesWithTag(Tags.FACE_TILE)[ctrl.model.people().indexOfFirst { p -> p.tracks.any { it.id == id } }]
+            // A tile is found by its label (what a screen reader says), not by its place in the list.
+            fun tileOf(id: Int): androidx.compose.ui.test.SemanticsNodeInteraction {
+                val k = ctrl.model.people().indexOfFirst { p -> p.tracks.any { it.id == id } }
+                val many = ctrl.model.people()[k].tracks.size
+                val label = if (many > 1) com.elad.faceblur.i18n.t("אדם %d").format(k + 1) + " \u2066×" + many + "\u2069" else com.elad.faceblur.i18n.t("טשטוש %d").format(id)
+                return rule.onNode(androidx.compose.ui.test.hasContentDescription(label) and androidx.compose.ui.test.hasTestTag(Tags.FACE_TILE))
+            }
             fun off(id: Int) = ctrl.model.track(id)!!.off
-            val others = ctrl.model.tracks.map { it.id }.filter { it != a && it != b }
+            val others = ctrl.model.tracks.map { it.id }.filter { it != a && it != b && it != c }
             val othersOff = others.associateWith { off(it) }
             val people0 = ctrl.model.people().size
             fun othersUntouched() { for (o in others) if (off(o) != othersOff[o]) fail("a tile changed blur $o, which nobody tapped") }
@@ -1513,8 +1521,15 @@ class EditorScreenTest {
             tileOf(a).performScrollTo().performClick(); rule.waitForIdle()
             if (off(a)) fail("a second tap must turn the blur back on")
 
-            // Merge by hand: pick both, merge.
+            // Merge by hand: two stretches on screen together are refused (nothing joins), then pick the right two and merge.
             rule.onNodeWithText(com.elad.faceblur.i18n.t("מזג והפרד ידנית")).performScrollTo().performClick(); rule.waitForIdle()
+            tileOf(a).performScrollTo().performClick(); rule.waitForIdle()
+            tileOf(c).performScrollTo().performClick(); rule.waitForIdle()
+            rule.onNodeWithText(com.elad.faceblur.i18n.t("מזג")).performScrollTo().performClick(); rule.waitForIdle()
+            if (ctrl.model.people().size != people0) fail("merging two blurs on screen together joined them")
+            if (ctrl.model.track(a)!!.personKey == ctrl.model.track(c)!!.personKey) fail("merging two blurs on screen together made one person")
+            tileOf(a).performScrollTo().performClick(); rule.waitForIdle()
+            tileOf(c).performScrollTo().performClick(); rule.waitForIdle()
             tileOf(a).performScrollTo().performClick(); rule.waitForIdle()
             tileOf(b).performScrollTo().performClick(); rule.waitForIdle()
             rule.onNodeWithText(com.elad.faceblur.i18n.t("מזג")).performScrollTo().performClick(); rule.waitForIdle()
@@ -1653,6 +1668,30 @@ class EditorScreenTest {
         rule.waitForIdle(); Thread.sleep(800); rule.waitForIdle()
         val v2 = value(rule.onNodeWithTag("sheet.alert", useUnmergedTree = true).fetchSemanticsNode()) ?: 0f
         if (v2 > v + 1f) fail("the strip went back to the gate after the finger took the scroll ($v -> $v2)")
+    }
+
+    /**
+     * A privacy gate that is pending (it came in below the fold and is still being brought into view) is not replaced by a plain message that
+     * comes in behind it (every plain message is a gate too, but not a privacy one): the privacy gate is the one that ends up in view.
+     */
+    @Test
+    fun aPendingPrivacyGateIsNotReplacedByAPlainNotice() {
+        fun alert(tag: String, text: String, gate: Boolean = false, privacy: Boolean = false) =
+            com.elad.faceblur.ui.StripAlert(tag, text, severe = gate, gate = gate, privacy = privacy)
+        val fillers = (1..4).map { alert("alert.fill$it", "התראה למילוי מספר $it שלא נכנסת למסך הקטן") }
+        var alerts by mutableStateOf(fillers)
+        setStripContent({ alerts }, { 0 })
+        rule.waitForIdle(); Thread.sleep(600); rule.waitForIdle()
+        val privacy = alert("alert.mask", "ייתכן שמילה מצופצפת תופיע בכתוביות", gate = true, privacy = true)
+        rule.mainClock.autoAdvance = false
+        rule.runOnIdle { alerts = alerts + privacy }
+        rule.mainClock.advanceTimeByFrame()
+        rule.runOnIdle { alerts = alerts + alert("alert.notice", "מוזגו לאדם אחד", gate = true) }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle(); Thread.sleep(900); rule.waitForIdle()
+        val full = rule.onNodeWithTag("alert.mask", useUnmergedTree = true).fetchSemanticsNode().size.height.toFloat()
+        val seen = visibleInStrip("alert.mask")
+        if (seen < full - 1f) fail("a plain notice that came in behind a pending privacy gate took it out of view ($seen of $full px)")
     }
 
     private fun <T> android.app.Instrumentation.onMain(block: () -> T): T {

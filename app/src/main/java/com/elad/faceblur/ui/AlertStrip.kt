@@ -81,6 +81,8 @@ internal class StripAlert(
     val ident: String? = null,
     /** A privacy gate (the mask warning, a plain message that blocks): never left out of view by an arrival that is not one. */
     val gate: Boolean = false,
+    /** A privacy gate (the mask warning, the people background's block): ranks above every other gate, and no other alert's arrival may take any part of it out of view. */
+    val privacy: Boolean = false,
 ) {
     val id: String get() = ident ?: (tag + "|" + headline)
 }
@@ -110,16 +112,17 @@ internal fun AlertStrip(alerts: List<StripAlert>, modifier: Modifier = Modifier)
     val cards = remember { HashMap<String, LayoutCoordinates>() }
     // An alert that comes in is brought into view, whole: at the start when it is the first, else scrolled so that its top meets the strip's top where
     // it is not whole in view. A privacy alert behind the ones already there is never left below the fold. Of what came in and what is still pending
-    // a gate ranks first, then the place in the strip: a gate is never replaced by a lesser change. What is not a gate does not move the strip where a
-    // gate that is in view at all would end up less in view (a move never takes any part of a gate out of view). Nothing moves when alerts only go away. A finger on the strip is waited for (a scroll in progress
-    // would cancel this one).
+    // a gate ranks first, a privacy gate (the mask warning, the people block) before a plain message, then what is new, then the place in the strip:
+    // a pending privacy gate is never replaced by another pick. What is not a privacy gate does not move the strip where a privacy gate that is in view
+    // at all would end up less in view (a move never takes any part of it out of view). Nothing moves when alerts only go away. A finger on the strip
+    // is waited for (a scroll in progress would cancel this one).
     LaunchedEffect(ids) {
         val old = before[0]
         before[0] = ids
         cards.keys.retainAll(ids.toSet())
         val news = alerts.indices.filter { ids[it] !in old }
         val pend = pending[0]?.let { ids.indexOf(it) }?.takeIf { it >= 0 }
-        val pick = (news + listOfNotNull(pend)).distinct().minWithOrNull(compareBy<Int>({ !alerts[it].gate }, { it !in news }, { it }))
+        val pick = (news + listOfNotNull(pend)).distinct().minWithOrNull(compareBy<Int>({ !alerts[it].gate }, { !alerts[it].privacy }, { it !in news }, { it }))
         if (pick == null) { pending[0] = null; return@LaunchedEffect }
         pending[0] = ids[pick]
         if (strip == null) { pending[0] = null; return@LaunchedEffect }
@@ -141,8 +144,8 @@ internal fun AlertStrip(alerts: List<StripAlert>, modifier: Modifier = Modifier)
                 val delta = (cur + want).coerceIn(0f, strip.state.maxValue.toFloat()) - cur
                 // What is not a gate does not move the strip where a gate that is in view at all would end up less in view (whole or not).
                 fun vis(t: Float, h: Float) = max(0f, min(t + h, vpH) - max(t, 0f))
-                val keepsGates = alerts[pick].gate || alerts.indices.all { i ->
-                    if (!alerts[i].gate) return@all true
+                val keepsGates = alerts[pick].privacy || alerts.indices.all { i ->
+                    if (!alerts[i].privacy) return@all true
                     val g = cards[ids[i]]?.takeIf { it.isAttached } ?: return@all true
                     val t0 = g.positionInRoot().y - vpTop
                     val h = g.size.height.toFloat()
@@ -244,7 +247,7 @@ internal fun EditorAlertStrip(ctrl: EditorController, modifier: Modifier = Modif
     // then the detection reminders), then the prompts, progress and the rest.
     val alerts = buildList {
         if (warned.isNotEmpty()) {
-            add(StripAlert(Tags.MASK_WARN_ALERT, t("ייתכן שמילה מצופצפת תופיע בכתוביות"), maskWarnText(warned.size, export = false), t("עבור לכתובית"), { ctrl.goToMaskWarned() }, severe = true, gate = true))
+            add(StripAlert(Tags.MASK_WARN_ALERT, t("ייתכן שמילה מצופצפת תופיע בכתוביות"), maskWarnText(warned.size, export = false), t("עבור לכתובית"), { ctrl.goToMaskWarned() }, severe = true, gate = true, privacy = true))
         }
         if (sheet) addAll(sheetGateAlerts(ctrl))
         if (fast) add(StripAlert(Tags.FAST_NOTICE, t("זיהוי מהיר: בקהל כדאי לבדוק")))
@@ -261,7 +264,7 @@ private fun sheetGateAlerts(ctrl: EditorController): List<StripAlert> {
     // The people background has no masks (yet): said for as long as the block holds, as the web's `people-block` (not for a few seconds after a try to export).
     val peopleText = t("הרקע של האנשים עדיין לא מוכן: קודם מזהים את האנשים בלשונית הרקע, או מכבים את הרקע.")
     val peopleBlocked = com.elad.faceblur.edit.MaskPolicy.exportBlocked(ctrl.background, ctrl.peopleMasksOk)
-    if (peopleBlocked) items += StripAlert("alert.peopleblock", t("הרקע של האנשים לא מוכן: אי אפשר לייצא"), text = peopleText, severe = true, gate = true)
+    if (peopleBlocked) items += StripAlert("alert.peopleblock", t("הרקע של האנשים לא מוכן: אי אפשר לייצא"), text = peopleText, severe = true, gate = true, privacy = true)
     ctrl.notice?.let { msg ->
         LaunchedEffect(msg) {
             delay(noticeMillis(msg))
@@ -269,8 +272,8 @@ private fun sheetGateAlerts(ctrl: EditorController): List<StripAlert> {
         }
         // The first line is the headline, whole (it wraps); a message of several lines opens to all of them.
         val first = msg.lineSequence().first()
-        // The block's own alert already says it (the notice from a try to export is the same text).
-        if (!(peopleBlocked && msg == peopleText)) items += StripAlert("alert.notice", first, text = if (msg.length > first.length) msg else null, severe = '\n' in msg, gate = true)
+        // The block's own alert says it (the notice from a try to export is the same text): never shown twice, and not left behind when the block ends.
+        if (msg != peopleText) items += StripAlert("alert.notice", first, text = if (msg.length > first.length) msg else null, severe = '\n' in msg, gate = true)
     }
     return items
 }
