@@ -156,6 +156,8 @@ class EditorController(
     /** The notice is the one posted when the live blur's effect failed for good (level 2): the full-screen preview says the same itself, so it does not repeat it. */
     var noticeIsEffectFailure by mutableStateOf(false)
         private set
+    /** How many times an export was tried while the people background had no masks: each is a new arrival of the block's strip alert. */
+    var peopleBlockTries by mutableIntStateOf(0)
     var notice: String?
         get() = noticeState
         set(v) {

@@ -79,9 +79,9 @@ internal class StripAlert(
     val actionInline: Boolean = false,
     /** What the alert is, for what has come in: by default its tag and its headline (a replaced message is a new alert); a progress alert whose headline changes with each tick is its tag. */
     val ident: String? = null,
-    /** A privacy gate (the mask warning, a plain message that blocks): never left out of view by an arrival that is not one. */
+    /** A gate (the mask warning, a plain message): never left out of view by an arrival that is not a gate; a plain message is a gate, but only a [privacy] gate is kept in view against another gate's arrival. */
     val gate: Boolean = false,
-    /** A privacy gate (the mask warning, the people background's block): ranks above every other gate, and no other alert's arrival may take any part of it out of view. */
+    /** A privacy gate (the mask warning, the people background's block): ranks above every other gate, and the arrival of an alert that is not one never takes any part of it out of view. */
     val privacy: Boolean = false,
 ) {
     val id: String get() = ident ?: (tag + "|" + headline)
@@ -112,17 +112,23 @@ internal fun AlertStrip(alerts: List<StripAlert>, modifier: Modifier = Modifier)
     val cards = remember { HashMap<String, LayoutCoordinates>() }
     // An alert that comes in is brought into view, whole: at the start when it is the first, else scrolled so that its top meets the strip's top where
     // it is not whole in view. A privacy alert behind the ones already there is never left below the fold. Of what came in and what is still pending
-    // a gate ranks first, a privacy gate (the mask warning, the people block) before a plain message, then what is new, then the place in the strip:
-    // a pending privacy gate is never replaced by another pick. What is not a gate does not move the strip where a gate that is in view at all would
-    // end up less in view (a move never takes any part of a gate out of view). Nothing moves when alerts only go away. A finger on the strip
-    // is waited for (a scroll in progress would cancel this one).
+    // a gate ranks first, a privacy gate (the mask warning, the people block) before a plain message; among privacy gates the pending one, then the
+    // topmost; among the rest what is new, then the place in the strip. The arrival of an alert that is not a privacy gate never takes any part of
+    // a privacy gate out of view (a plain message is a gate, yet it does not outrank one), and what is not a gate also keeps every other gate in
+    // view: where the whole move would, it moves only as far as keeps them (a move never takes any part of a guarded gate out of view). When alerts
+    // only go away, nothing moves, except that a privacy gate they had pushed out of view is brought back. A finger on the strip is waited for
+    // (a scroll in progress would cancel this one).
     LaunchedEffect(ids) {
         val old = before[0]
         before[0] = ids
         cards.keys.retainAll(ids.toSet())
         val news = alerts.indices.filter { ids[it] !in old }
         val pend = pending[0]?.let { ids.indexOf(it) }?.takeIf { it >= 0 }
-        val pick = (news + listOfNotNull(pend)).distinct().minWithOrNull(compareBy<Int>({ !alerts[it].gate }, { !alerts[it].privacy }, { it !in news }, { it }))
+        var pick = (news + listOfNotNull(pend)).distinct().minWithOrNull(
+            compareBy<Int>({ !alerts[it].gate }, { !alerts[it].privacy }, { if (alerts[it].privacy) it != pend else it !in news }, { it }),
+        )
+        // Alerts went away and none came in: the first privacy gate they may have pushed out of view is brought back (where it is whole already, nothing moves).
+        if (pick == null && old.any { it !in ids }) pick = alerts.indices.firstOrNull { alerts[it].privacy }
         if (pick == null) { pending[0] = null; return@LaunchedEffect }
         pending[0] = ids[pick]
         if (strip == null) { pending[0] = null; return@LaunchedEffect }
@@ -142,17 +148,19 @@ internal fun AlertStrip(alerts: List<StripAlert>, modifier: Modifier = Modifier)
                     if (card == null || (top >= -1f && top + card.size.height <= vpH + 1f)) 0f else top
                 }
                 val delta = (cur + want).coerceIn(0f, strip.state.maxValue.toFloat()) - cur
-                // What is not a gate does not move the strip where a gate that is in view at all would end up less in view (whole or not).
+                // Which gates the move must not take any part out of view: a privacy pick guards none; a plain message (a gate) guards the privacy gates;
+                // what is not a gate guards every gate.
                 fun vis(t: Float, h: Float) = max(0f, min(t + h, vpH) - max(t, 0f))
-                val keepsGates = alerts[pick].gate || alerts.indices.all { i ->
-                    if (!alerts[i].gate) return@all true
-                    val g = cards[ids[i]]?.takeIf { it.isAttached } ?: return@all true
-                    val t0 = g.positionInRoot().y - vpTop
-                    val h = g.size.height.toFloat()
-                    vis(t0, h) <= 0f || vis(t0 - delta, h) >= vis(t0, h) - 1f
-                }
-                if (delta != 0f && keepsGates) {
-                    if (pick == 0) strip.state.scrollTo(0) else if (reduced) strip.state.scrollBy(delta) else strip.state.animateScrollBy(delta)
+                val picked = alerts[pick]
+                val guarded = alerts.indices.filter { i -> !picked.privacy && (if (picked.gate) alerts[i].privacy else alerts[i].gate) }
+                    .mapNotNull { i -> cards[ids[i]]?.takeIf { it.isAttached }?.let { g -> (g.positionInRoot().y - vpTop) to g.size.height.toFloat() } }
+                fun keeps(d: Float) = guarded.all { (t0, h) -> vis(t0, h) <= 0f || vis(t0 - d, h) >= vis(t0, h) - 1f }
+                // The whole move where it keeps them, else the largest move (a pixel at a time, toward the whole one) that does.
+                var move = delta
+                while (kotlin.math.abs(move) >= 1f && !keeps(move)) move -= if (move > 0f) 1f else -1f
+                if (kotlin.math.abs(move) < 1f) move = 0f
+                if (move != 0f) {
+                    if (pick == 0 && move == delta) strip.state.scrollTo(0) else if (reduced) strip.state.scrollBy(move) else strip.state.animateScrollBy(move)
                 }
             }
         } catch (e: CancellationException) {
@@ -234,8 +242,8 @@ internal fun noticeMillis(msg: String): Long = if ('\n' in msg) 12000L else (400
  * The editor's alert strip: the privacy notices (a subtitle that may show a bleeped word, said for as long as it is so: the export sheet
  * asks before exporting; the reminders after fast and selfie detection, said as long as the editor is open) and, with [sheet] (the phone's
  * tool sheet: nothing floats over the video or the timeline there), everything else the editor says: the add-a-face and cut prompts, a
- * plain message (the people background's export block among them: its whole text, never cut), the rerun's Undo and the progress of work
- * that goes on (with its Stop). A headline is never cut; only an opened text scrolls.
+ * plain message (never cut), the people background's export block (its own alert, held for as long as the block holds), the rerun's Undo and
+ * the progress of work that goes on (with its Stop). A headline is never cut; only an opened text scrolls.
  * (As the web app's `DetectionNotice` and mask alert.)
  */
 @Composable
@@ -243,7 +251,7 @@ internal fun EditorAlertStrip(ctrl: EditorController, modifier: Modifier = Modif
     val fast = ctrl.session.settings.fast && !ctrl.session.subtitlesOnly
     val selfie = ctrl.session.settings.selfie && !ctrl.session.subtitlesOnly
     val warned = ctrl.maskWarned
-    // Privacy and gates first (the mask warning, then a plain message: the failed sound step and the people background's block among them,
+    // Privacy and gates first (the mask warning, the people background's block, then a plain message such as the failed sound step,
     // then the detection reminders), then the prompts, progress and the rest.
     val alerts = buildList {
         if (warned.isNotEmpty()) {
@@ -257,23 +265,35 @@ internal fun EditorAlertStrip(ctrl: EditorController, modifier: Modifier = Modif
     AlertStrip(alerts, modifier.testTag(Tags.DETECTION_NOTICES))
 }
 
-/** The plain messages the editor says (a failed sound step, the people background's export block): gates, so they come before the reminders and the progress. */
+/** The notice that is shown as a plain message: the people background's block text from a try to export is not (the block's own alert says it, and it is not left behind when the block ends). */
+@Composable
+private fun shownNotice(ctrl: EditorController): String? {
+    val msg = ctrl.notice ?: return null
+    val blocked = com.elad.faceblur.edit.MaskPolicy.exportBlocked(ctrl.background, ctrl.peopleMasksOk)
+    return if (blocked && msg == t("הרקע של האנשים עדיין לא מוכן: קודם מזהים את האנשים בלשונית הרקע, או מכבים את הרקע.")) null else msg
+}
+
+/** The people background's block (a privacy gate) and the plain messages the editor says (a failed sound step...): gates, so they come before the reminders and the progress. */
 @Composable
 private fun sheetGateAlerts(ctrl: EditorController): List<StripAlert> {
     val items = mutableListOf<StripAlert>()
     // The people background has no masks (yet): said for as long as the block holds, as the web's `people-block` (not for a few seconds after a try to export).
     val peopleText = t("הרקע של האנשים עדיין לא מוכן: קודם מזהים את האנשים בלשונית הרקע, או מכבים את הרקע.")
     val peopleBlocked = com.elad.faceblur.edit.MaskPolicy.exportBlocked(ctrl.background, ctrl.peopleMasksOk)
-    if (peopleBlocked) items += StripAlert("alert.peopleblock", t("הרקע של האנשים לא מוכן: אי אפשר לייצא"), text = peopleText, severe = true, gate = true, privacy = true)
+    // Each try to export is a new arrival of the block (its ident carries the count), so it is brought into view again where it was scrolled away.
+    if (peopleBlocked) items += StripAlert("alert.peopleblock", t("הרקע של האנשים לא מוכן: אי אפשר לייצא"), text = peopleText, severe = true, gate = true, privacy = true, ident = "alert.peopleblock#" + ctrl.peopleBlockTries)
+    // The notice times out whether it is shown or not (one that is not shown must not appear later, when the block ends).
     ctrl.notice?.let { msg ->
         LaunchedEffect(msg) {
             delay(noticeMillis(msg))
             if (ctrl.notice == msg) ctrl.notice = null
         }
+    }
+    shownNotice(ctrl)?.let { msg ->
         // The first line is the headline, whole (it wraps); a message of several lines opens to all of them.
         val first = msg.lineSequence().first()
         // The block's own alert says it (the notice from a try to export is the same text): never shown twice, and not left behind when the block ends.
-        if (msg != peopleText) items += StripAlert("alert.notice", first, text = if (msg.length > first.length) msg else null, severe = '\n' in msg, gate = true)
+        items += StripAlert("alert.notice", first, text = if (msg.length > first.length) msg else null, severe = '\n' in msg, gate = true)
     }
     return items
 }
@@ -289,7 +309,7 @@ private fun sheetAlerts(ctrl: EditorController): List<StripAlert> {
         StripAlert(tag, headline, action = label, onAction = act, actionInline = true, ident = if (tag in PROGRESS_TAGS) tag else null)
     if (ctrl.addMode) {
         items += inline("alert.add", t("הקש על הפנים שצריך לטשטש"), t("ביטול")) { ctrl.addMode = false }
-    } else if (ctrl.model.tracks.isEmpty() && !ctrl.session.subtitlesOnly && ctrl.notice == null && ctrl.panel == null) {
+    } else if (ctrl.model.tracks.isEmpty() && !ctrl.session.subtitlesOnly && shownNotice(ctrl) == null && ctrl.panel == null) {
         items += inline("alert.nofaces", t("לא זוהו פנים"), t("הוסף טשטוש")) { ctrl.pauser(); ctrl.addMode = true }
     }
     ctrl.rerunToast?.let { toast ->

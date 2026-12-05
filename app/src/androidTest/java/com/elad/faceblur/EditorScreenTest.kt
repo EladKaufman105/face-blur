@@ -1257,12 +1257,13 @@ class EditorScreenTest {
     fun sheetStripRanksWhatComesIn() {
         val d = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
         fun alert(tag: String, text: String, gate: Boolean = false, ident: String? = null) =
-            com.elad.faceblur.ui.StripAlert(tag, text, severe = gate, gate = gate, ident = ident, privacy = tag == "alert.mask")
+            com.elad.faceblur.ui.StripAlert(tag, text, severe = gate, gate = gate, ident = ident, privacy = tag == "alert.mask" || tag == "alert.peopleblock")
         val mask = alert("alert.mask", "ייתכן שמילה מצופצפת תופיע בכתוביות", gate = true)
         val fast = alert("alert.fast", "זיהוי מהיר: בקהל כדאי לבדוק")
         val selfie = alert("alert.selfie", "סלפי: פנים רחוקות עלולות לא להיטשטש")
         val extra = alert("alert.extra", "התראה נוספת שלא נכנסת למסך הקטן")
         val notice = alert("alert.notice", "שינוי הקול נכשל", gate = true)
+        val people = alert("alert.peopleblock", "הרקע של האנשים לא מוכן: אי אפשר לייצא", gate = true)
         fun find(p: Int) = alert("alert.find", "מזהה פנים… $p%", ident = "alert.find")
         var alerts by mutableStateOf(listOf(mask, fast, selfie, extra))
         var bar by mutableStateOf(false)
@@ -1312,17 +1313,37 @@ class EditorScreenTest {
         rule.runOnIdle { alerts = alerts + alert("alert.add", "הקש על הפנים שצריך לטשטש") }
         settle()
         if (!whole("alert.mask")) fail("a prompt pushed the mask warning out of view")
-        // A gate comes in during a drag, then a progress alert: the gate is brought into view when the finger lifts.
+        // A plain message (a gate, but not a privacy one) comes in behind the mask warning, which is settled and whole: the mask warning stays whole.
+        rule.runOnIdle { alerts = listOf(mask, fast, selfie, extra) }
+        settle()
+        if (!whole("alert.mask")) fail("the mask warning is not whole before the message")
+        rule.runOnIdle { alerts = alerts + notice }
+        settle()
+        if (!whole("alert.mask")) fail("a plain message that came in pushed the mask warning out of view")
+        // When the message goes away the mask warning is still whole.
+        rule.runOnIdle { alerts = listOf(mask, fast, selfie, extra) }
+        settle()
+        if (!whole("alert.mask")) fail("the mask warning is not whole after the message went")
+        // Something that pushed the mask warning out of view (a finger scrolled the strip) goes away: the mask warning is brought back.
+        rule.runOnIdle { alerts = alerts + find(5) }
+        settle()
+        rule.onNodeWithTag("sheet.alert").performTouchInput { down(center); moveBy(androidx.compose.ui.geometry.Offset(0f, -2000f), 80L); up() }
+        settle()
+        if (whole("alert.mask")) fail("the strip did not scroll away from the mask warning (the test's set-up)")
+        rule.runOnIdle { alerts = alerts.dropLast(1) }
+        settle()
+        if (!whole("alert.mask")) fail("the mask warning was not brought back when an alert went away")
+        // A privacy gate comes in during a drag, then a progress alert: the gate is brought into view when the finger lifts.
         rule.runOnIdle { alerts = listOf(mask, fast, selfie, extra) }
         settle()
         rule.onNodeWithTag("sheet.alert").performTouchInput { down(center); moveBy(androidx.compose.ui.geometry.Offset(0f, -40f), 50L) }
-        rule.runOnIdle { alerts = alerts + notice }
+        rule.runOnIdle { alerts = alerts + people }
         Thread.sleep(300)
         rule.runOnIdle { alerts = alerts + find(30) }
         Thread.sleep(300)
         rule.onNodeWithTag("sheet.alert").performTouchInput { up() }
         settle()
-        if (!whole("alert.notice")) fail("the gate that came in during a drag is not in view")
+        if (!whole("alert.peopleblock")) fail("the privacy gate that came in during a drag is not in view")
         // The selected clip's bar: outside the strip, and its height comes off the cap.
         rule.runOnIdle { alerts = listOf(mask, fast, selfie, extra) }
         settle()
@@ -1506,8 +1527,13 @@ class EditorScreenTest {
             fun tileOf(id: Int): androidx.compose.ui.test.SemanticsNodeInteraction {
                 val k = ctrl.model.people().indexOfFirst { p -> p.tracks.any { it.id == id } }
                 val many = ctrl.model.people()[k].tracks.size
-                val label = if (many > 1) com.elad.faceblur.i18n.t("אדם %d").format(k + 1) + " \u2066×" + many + "\u2069" else com.elad.faceblur.i18n.t("טשטוש %d").format(id)
-                return rule.onNode(androidx.compose.ui.test.hasContentDescription(label) and androidx.compose.ui.test.hasTestTag(Tags.FACE_TILE))
+                val label = if (many > 1) com.elad.faceblur.i18n.t("אדם %d").format(k + 1) else com.elad.faceblur.i18n.t("טשטוש %d").format(id)
+                // The label begins with the name and its number (what follows, a count or a state, may change): "1" is not "10".
+                val re = Regex("^" + Regex.escape(label) + "(?!\\d)")
+                val named = androidx.compose.ui.test.SemanticsMatcher("content description starts with \"$label\"") { n ->
+                    n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription)?.any { re.containsMatchIn(it) } == true
+                }
+                return rule.onNode(named and androidx.compose.ui.test.hasTestTag(Tags.FACE_TILE))
             }
             fun off(id: Int) = ctrl.model.track(id)!!.off
             val others = ctrl.model.tracks.map { it.id }.filter { it != a && it != b && it != c }
