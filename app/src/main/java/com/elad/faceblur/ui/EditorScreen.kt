@@ -571,6 +571,7 @@ fun EditorScreen(
                 ) { ContextBar(ctrl, busy, onProperties = { propsOpen = true }, modifier = Modifier.padding(horizontal = Space.S, vertical = Space.XS)) }
             },
             tlFull = tlFull,
+            onRestAtPeek = { lastBody[0] = null },
             alert = { EditorAlertStrip(ctrl, sheet = true) },
             groups = {
                 val open = if (sheet.snap == SheetSnap.PEEK) null else ctrl.panel?.let { groupOf(it) }

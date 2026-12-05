@@ -44,6 +44,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.key.Key
@@ -337,6 +339,8 @@ internal fun PhoneSheetLayout(
     /** The full timeline's height now (it is taller with a subtitle or a sound lane). */
     tlFull: Dp = SheetSpec.TL_FULL.dp,
     stageExtra: @Composable () -> Unit = {},
+    /** Called when the sheet comes to rest at peek (the panel it showed while closing is gone for good). */
+    onRestAtPeek: () -> Unit = {},
 ) {
     val density = LocalDensity.current
     BoxWithConstraints(modifier.fillMaxSize().testTag("sheet.root")) {
@@ -365,15 +369,22 @@ internal fun PhoneSheetLayout(
         val kbMix by animateFloatAsState(if (kb != null) 1f else 0f, if (reduced) snap<Float>() else tween<Float>(Motion.PANEL), label = "sheetKb")
         val mix = if (kbRef == null) 0f else kbMix
         val sheetH = lerp(layout.heightAt(pos), kbRef?.sheet ?: 0f, mix)
-        val tlH = lerp(layout.timelineAt(pos), kbRef?.timeline ?: 0f, mix)
+        // With the keyboard up the timeline is the keyboard layout's at once (easing it down over the glide squeezed the alert strip for a moment); it eases only on the way out.
+        val tlH = if (kb != null) kb.timeline else lerp(layout.timelineAt(pos), kbRef?.timeline ?: 0f, mix)
         // The timeline's content changes density halfway, where its height is halfway too (clipped to its box: no jump).
         val dens = if (kb != null) TlDensity.MINI else layout.snapAt(pos).let { layout.density(layout.height(it), it) }
         // The body is laid out at the height it is going to have, so it does not remeasure on every frame of the glide; the sheet reveals it.
-        val bodyFinal = (if (kb != null) max(kb.sheet, sheetH) else max(layout.height(snapNow), sheetH) - SheetSpec.HANDLE - SheetSpec.GROUPS).coerceAtLeast(0f)
+        // With the keyboard: the sheet's height (no handle row, no groups). Without it: the taller of the snap's height and the current one, less the handle row and the groups.
+        val bodyFinal = (if (kb != null) max(kb.sheet, sheetH) else (max(layout.height(snapNow), sheetH) - SheetSpec.HANDLE - SheetSpec.GROUPS)).coerceAtLeast(0f)
         val closing = snapNow == SheetSnap.PEEK && dragging == null && (pos > 0.001f || keyboard)
         // The panel that is going: its field gives up focus (and the keyboard goes), and it takes no touch.
         val focus = androidx.compose.ui.platform.LocalFocusManager.current
-        androidx.compose.runtime.LaunchedEffect(closing) { if (closing) focus.clearFocus() }
+        // Only a focus inside the sheet's body is dropped ([FocusManager.clearFocus] is window-wide: a field outside the sheet keeps its focus).
+        var bodyHasFocus by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+        androidx.compose.runtime.LaunchedEffect(closing) { if (closing && bodyHasFocus) focus.clearFocus() }
+        // The sheet is at rest at peek: the panel that was closing is not needed any more (the caller drops it, so the next opening does not draw it for a frame).
+        val restAtPeek = snapNow == SheetSnap.PEEK && dragging == null && pos <= 0.001f && !closing && !keyboard
+        androidx.compose.runtime.LaunchedEffect(restAtPeek) { if (restAtPeek) onRestAtPeek() }
         val topNow = kb?.top ?: SheetSpec.TOP
         // The video's minimum gives way where the strip and the rest leave no more: it is never forced past what the stage has.
         val videoMin = kb?.videoMin ?: min(layout.videoMin, max(0f, h - SheetSpec.TOP - SheetSpec.TRANSPORT - tlH - extraH.floatValue - sheetH))
@@ -453,7 +464,7 @@ internal fun PhoneSheetLayout(
                     // The body stays while the sheet glides down to peek (pos > 0), so closing is the reverse of opening.
                     if (snapNow != SheetSnap.PEEK || keyboard || pos > 0.001f) Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().testTag("sheet.body")) {
                         Box(
-                            Modifier.then(
+                            Modifier.onFocusChanged { bodyHasFocus = it.hasFocus }.focusGroup().then(
                                 if (closing) Modifier.pointerInput(Unit) {
                                     awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } }
                                 } else Modifier,

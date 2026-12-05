@@ -21,11 +21,10 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - A tile that fails on the GPU ends the tiles but the GPU session stays; the model's tile shapes after such an error are unchecked. [web] (from the small-faces PR, nit N-R3-6) — check on a WebGPU device.
 - The pairing of the second decode's frames with the main ones (by time) is tested only on a still clip and a short real one; a moving clip with variable frame times, and the GPU path, are not. [web] (from the small-faces PR, nit N-R2-8) — add a pairing test on a clip with variable frame times, and run it on a device with WebGPU.
 - The web's tiled Extended has not run on WebGPU (the test browser has no adapter): its tile shapes compile shaders, the second decoder's memory on a phone, and the GPU's tile faces vs the CPU's are unmeasured. [web] (from the small-faces PR, nits N4 and N9) — run Extended once on a device with WebGPU, and on a phone, before the next release: faces found, time, memory.
-- SFace has not yet run on a real phone (only compiled and unit-tested; the e2e does not run it). A false merge on the device would unblur a bystander when one person tile is turned off. [app] (from #79) — measure speed and cosine against the web on a device, and check no wrong merges.
-- The people tiles have no UI test, and they hold a privacy toggle (turning a person off un-blurs all its stretches). [app] (from #79) — add an instrumented test for tiles, toggle, merge and separate.
-- The app's strip ranks a pending gate above a newer gate that arrives behind it, while the web prefers the new arrival. [app] (from #73) — order by `compareBy({ !gate }, { it !in news }, { it })`.
+- SFace has not yet run on a real phone (only compiled and unit-tested; the e2e does not run it). A false merge on the device would unblur a bystander when one person tile is turned off. [app] (from #79) — measure speed and cosine against the web on a device, and check no wrong merges. Needs a device.
+- On the tablet and in the no-sheet layouts the app's people-background block is only the timed notice (4 to 10 s), so it can go while the block still holds; the web keeps an alert for as long as it holds. [app] (from #93) — show the block as a held alert there too.
+- The web strip does not bring a privacy gate back into view when the alert that pushed it out goes away (the app does). [web] (from #93) — mirror it in `AlertStrip.tsx` if a case shows up (web strong items are privacy or failures, so none is known).
 - The web strip loses a pending gate if a minor alert arrives before the rAF; the gate stays in view but is no longer brought into view. [web] (from #73) — keep the pending gate across the rAF.
-- In the app, a finger during the bring animation ends the arrival, while a finger already scrolling is waited out. [app] (from #73) — unify the two cases, or document the difference in `docs/parity.md`.
 - A mask warning headline is taller than the strip at 320x568 in English at 40 px with the keyboard up. [web] (from #75) — let the strip scroll to the headline, or cap the headline's font there.
 
 ## Editor & sheet layout
@@ -34,9 +33,6 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## Alert strip
 
-- The app's opened-text "72 dp at least" floor is dead code: the short mode clamps the text to 40 dp, below one line at font 2.0. [app] (from #73) — remove the floor or the clamp, and fix the docs.
-- Comments in `AlertStrip.kt` and `AlertStrip.tsx` still describe the old "whole gate" rule. [both] (from #73) — rewrite them to the current rule: a move never takes any part of a gate out of view.
-- `docs/parity.md` still describes the old "whole gate" rule. [both] (from #73) — rewrite it to the same rule.
 - With the keyboard down, the largest font and many alerts, the strip can take the whole video and timeline area (it does scroll). [both] (from #73) — needs the owner's decision: cap the strip's share of the stage.
 
 ## Subtitles & masking
@@ -80,9 +76,7 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## Face grouping (re-ID)
 
-- The app groups faces only when a button is pressed. [app] (from #79) — group by itself after tracking when the `identity` pack is there, as the web does.
-- The app's `fingerprint` is a linear hash, so a constructed collision is possible (not a privacy issue). [app] (from #79) — compare the fields directly, or use a non-linear mixer.
-- The app's `groupFaces` notice can report merges that did not happen when blurs are deleted mid-run. [app] (from #79) — base the notice on what `addPeople` returns.
+- The app groups faces only when a button is pressed. [app] (from #79) — group by itself after tracking when the `identity` pack is there, as the web does. Left: needs a device (SFace has not run on a phone) and the owner's decision.
 - The web's Wi-Fi notice says grouping is "waiting", but nothing resumes it, and it also blocks when the model is already cached. [web] (from #79) — resume on Wi-Fi or reword it, and skip the check when the model is cached.
 
 ## Full-screen preview & cuts
@@ -150,13 +144,10 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 
 ## Editor sheet glide (PR #86): found in review, not fixed in the PR
 
-- N2: the keyboard opening eases the timeline down over 280 ms and squeezes the alert strip briefly. Fix: use `kb.timeline` at once when `kb != null`.
-- N4: the stage jumps once when `layout.half` toggles at rest. Fix: `snapTo` the new layout's position for the current height first.
-- N5: the test's tool switch does not go through `openGroup` or `deselect`.
-- N6: `bodyFinal` precedence and comments (`EditorSheet.kt`, near line 369).
-- N7: the ContextBar expand/shrink clips its shadow, and `tlH` recomposes the timeline every frame.
-- N3: `clearFocus` when the sheet closes is window-wide: it also drops focus from a field outside the sheet.
-- N4: the reduced-motion sheet test allows the old size for the first 3 frames.
+- Round 1, N4: the stage jumps once when `layout.half` toggles at rest. Fix: `snapTo` the new layout's position for the current height first.
+- Round 1, N5: the test's tool switch does not go through `openGroup` or `deselect`.
+- Round 1, N7: the ContextBar expand/shrink clips its shadow, and `tlH` recomposes the timeline every frame.
+- Round 2, N4: the reduced-motion sheet test allows the old size for the first 3 frames.
 
 ## Hebrew q8_0 as the default (perf/hebrew-q8-default)
 

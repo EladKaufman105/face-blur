@@ -1064,6 +1064,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // The people background has no masks (yet): saving would leave it out without a word.
         if (com.elad.faceblur.edit.MaskPolicy.exportBlocked(ctrl.background, ctrl.peopleMasksOk)) {
             ctrl.notice = t("הרקע של האנשים עדיין לא מוכן: קודם מזהים את האנשים בלשונית הרקע, או מכבים את הרקע.")
+            ctrl.peopleBlockTries++
             return
         }
         state = UiState.Working(info, 2, 0f)
