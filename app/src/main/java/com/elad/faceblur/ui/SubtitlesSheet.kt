@@ -638,7 +638,7 @@ internal fun HebrewOfferCard(visible: Boolean, models: com.elad.faceblur.subs.Mo
     val running = hebrewPacks.firstOrNull { downloads.store.statuses[it]?.live == true }
     var decided by remember { mutableStateOf<com.elad.faceblur.models.PackId?>(null) }
     // Again when the user's Hebrew tier pick changes (the card stays composed while the chips are used): a Standard pick must not download Accurate.
-    LaunchedEffect(models, hebrewTier) {
+    LaunchedEffect(models, hebrewTier, running != null) {
         decided = null
         if (models != null) decided = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { models.downloadVariant(SpeechModel.HEBREW, hebrewTier).pack }
     }

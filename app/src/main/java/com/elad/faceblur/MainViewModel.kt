@@ -322,7 +322,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun TemplateSettings.packsOnThisPhone(): List<com.elad.faceblur.models.PackId> {
         val run = models.runVariant(speechModel)
-        return neededPacksFor(if (models.isReady(run)) run.pack else models.downloadVariant(speechModel, null).pack)
+        // The download pack is read off the main thread ([refreshDownloadPacks]: it asks the free space); until it is there, Standard as before.
+        return neededPacksFor(if (models.isReady(run)) run.pack else downloadPacks[speechModel] ?: run.pack)
+    }
+
+    /** The pack a download of each speech model would fetch on this phone (its default tier), kept in state so the screens never ask the disk while composing. */
+    private val downloadPacks = androidx.compose.runtime.mutableStateMapOf<SpeechModel, com.elad.faceblur.models.PackId>()
+
+    /** Reads [downloadPacks] again, off the main thread (when the template or the batch changes). */
+    private fun refreshDownloadPacks() {
+        viewModelScope.launch(Dispatchers.IO) {
+            for (m in SpeechModel.entries) runCatching { models.downloadVariant(m, null).pack }.getOrNull()?.let { p -> withContext(Dispatchers.Main) { downloadPacks[m] = p } }
+        }
     }
 
     /**
@@ -342,6 +353,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setTemplateSubtitles(on: Boolean) {
         subsOverride = on
         templateSettings = templateSettings?.copy(createSubs = on)?.fitted()
+        refreshDownloadPacks()
     }
 
     /** The settings a template is laid over (for the previews): before any template was chosen. */
@@ -354,6 +366,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val chosen = idsOf(batchChoice).mapNotNull { templates.find(it) }.map { templates.usable(it, notes) }
         batchSettings = applyAll(base, chosen).withSubs(batchSubsOverride).fitted()
         batchNotes = notes
+        refreshDownloadPacks()
     }
 
     fun chooseBatchTemplates(choice: TemplateChoice) {
@@ -554,6 +567,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val s = applyAll(base, chosen).withSubs(subsOverride).fitted()
         applyToScreen(s)
         templateSettings = s
+        refreshDownloadPacks()
     }
 
     private fun applyToScreen(s: TemplateSettings) {

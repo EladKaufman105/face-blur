@@ -795,8 +795,12 @@ class EditorController(
     /** Suspends until the background work ([busy]) is done: for a template applied with no editor on screen. */
     suspend fun awaitIdle(timeoutMs: Long = IDLE_TIMEOUT_MS) {
         val start = android.os.SystemClock.elapsedRealtime()
+        // The hour counts only while no subtitle run goes on (a subtitle run of a long video has its own, longer limit).
+        var quietSince = start
         while (busy) {
-            if (android.os.SystemClock.elapsedRealtime() - start > timeoutMs) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (subsBusy) quietSince = now
+            if (now - quietSince > timeoutMs || now - start > SUBS_IDLE_TIMEOUT_MS.coerceAtLeast(timeoutMs)) {
                 // Don't hang a batch forever: stop what runs and say so (a failure, not a cancellation).
                 cancelSubtitles()
                 cancelMotion()
@@ -2294,7 +2298,10 @@ class EditorController(
          * The longest a template step is waited for with no editor on screen: a guard against a hang, longer than the longest subtitle run the app allows
          * ([com.elad.faceblur.subs.LongVideoPolicy.Limits.MAX_ESTIMATE_H] hours of work), so a 90 minute video in a batch is not stopped while it works.
          */
-        const val IDLE_TIMEOUT_MS = (com.elad.faceblur.subs.LongVideoPolicy.Limits.MAX_ESTIMATE_H + 1) * 60L * 60 * 1000
+        const val IDLE_TIMEOUT_MS = 60L * 60 * 1000
+
+        /** The longest a wait that includes a subtitle run is: the longest run the app allows ([com.elad.faceblur.subs.LongVideoPolicy.Limits.MAX_ESTIMATE_H] hours of work) and an hour, so a 90 minute video in a batch is not stopped while it works. */
+        const val SUBS_IDLE_TIMEOUT_MS = (com.elad.faceblur.subs.LongVideoPolicy.Limits.MAX_ESTIMATE_H + 1) * 60L * 60 * 1000
 
         /** Minimum tap radius, in frame widths. */
         private const val HIT_RADIUS = 0.045f

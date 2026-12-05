@@ -22,7 +22,8 @@ object SpeedRunner {
         h += "CPU features" to cpuFeatures()
         h += "Cores" to coreLayout()
         h += "ggml" to WhisperNative.systemInfo().trim()
-        h += "CPU variant" to WhisperNative.defaultCpuVariant() + (WhisperNative.cpuVariant().takeIf { it != WhisperNative.defaultCpuVariant() }?.let { " (loaded now: $it)" } ?: "") + (WhisperNative.cpuVariants().takeIf { it.isNotEmpty() }?.let { " (this phone can run: ${it.joinToString(", ")})" } ?: "")
+        val default = WhisperNative.defaultCpuVariant()
+        h += "CPU variant" to default + (WhisperNative.cpuVariant().takeIf { it != default }?.let { " (loaded now: $it)" } ?: "") + (WhisperNative.cpuVariants().takeIf { it.isNotEmpty() }?.let { " (this phone can run: ${it.joinToString(", ")})" } ?: "")
         h += "App" to appVersion
         h += "Models" to models.joinToString(", ") { "${it.name} ${it.length()} bytes" }
         h += "Thermal before" to thermalBefore

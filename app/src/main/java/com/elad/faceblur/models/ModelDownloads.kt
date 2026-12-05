@@ -326,7 +326,7 @@ class ModelDownloads private constructor(context: Context) {
     /** Stops a download (its partial file is kept, to resume later) or takes it off the queue. */
     fun cancel(id: PackId) {
         // The wish ends with its own download: cancelling one Hebrew pack while the other is still live leaves it.
-        if (isHebrewPack(id) && listOf(PackId.SPEECH_HE, PackId.SPEECH_HE_Q8).none { it != id && store.statuses[it]?.job.let { j -> j is Job.Queued || j is Job.Waiting || j is Job.Downloading || j is Job.Verifying } }) endHebrewWish()
+        if (isHebrewPack(id) && listOf(PackId.SPEECH_HE, PackId.SPEECH_HE_Q8).none { it != id && store.statuses[it]?.live == true }) endHebrewWish()
         val job: kotlinx.coroutines.Job?
         synchronized(lock) {
             job = if (queue.cancel(id)) activeJob.also { activeJob = null } else null

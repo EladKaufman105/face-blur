@@ -104,7 +104,7 @@ namespace {
 
 // The hardware capability bits (linux/hwcap.h, asm/hwcap.h): the NDK headers may not define them all.
 constexpr unsigned long kHwFphp = 1ul << 9, kHwAsimdhp = 1ul << 10, kHwAsimddp = 1ul << 20;
-constexpr unsigned long kHwAtomics = 1ul << 8, kHwLrcpc = 1ul << 15;  // LSE atomics and ldapr: the compiler may use both from armv8.2 / 8.3 up
+constexpr unsigned long kHwAtomics = 1ul << 8, kHwLrcpc = 1ul << 15, kHwIlrcpc = 1ul << 26;  // LSE atomics (armv8.1), ldapr (8.3) and ldapur (8.4): the compiler may use them in the 8.6 and 9.0 builds
 constexpr unsigned long kHw2Sve2 = 1ul << 1, kHw2I8mm = 1ul << 13;
 
 struct Variant {
@@ -144,8 +144,8 @@ bool phone_can_run(const Variant & v) {
     if (v.dot && !(h1 & kHwAsimddp)) return false;
     if (v.fp16 && !((h1 & kHwFphp) && (h1 & kHwAsimdhp))) return false;
     if (v.i8mm && !(h2 & kHw2I8mm)) return false;
-    // The 8.6 and 9.0 builds may also use LSE atomics and ldapr: every i8mm phone has them, so this only guards against a phone that reports i8mm alone.
-    if (v.i8mm && !((h1 & kHwAtomics) && (h1 & kHwLrcpc))) return false;
+    // The 8.6 and 9.0 builds may also use LSE atomics, ldapr and ldapur: every i8mm phone has them, so this only guards against a phone that reports i8mm alone.
+    if (v.i8mm && !((h1 & kHwAtomics) && (h1 & kHwLrcpc) && (h1 & kHwIlrcpc))) return false;
     if (v.sve2 && !(h2 & kHw2Sve2)) return false;
     return true;
 }
