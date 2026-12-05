@@ -108,8 +108,15 @@ class GpuFaceNet private constructor(private val models: Map<Pair<Int, Int>, Fil
 
     /** Forgets the running averages ([inferMs], [queueMs]): the next frames' timings start them again (after a stretch that ran extra work through the GPU's lane, see [FaceAnalyzer]). */
     fun resetTiming() {
-        inferMs = 0f
-        queueMs = 0f
+        // On the GPU's own thread, where both are written: after the frames already queued, never between a run's two writes.
+        try {
+            thread.execute {
+                inferMs = 0f
+                queueMs = 0f
+            }
+        } catch (e: java.util.concurrent.RejectedExecutionException) {
+            // closed: nothing to reset
+        }
     }
 
     fun supports(w: Int, h: Int) = !off && (w to h) in models

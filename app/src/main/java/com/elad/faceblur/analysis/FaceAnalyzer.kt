@@ -165,7 +165,7 @@ class FaceAnalyzer private constructor(
     private val tileUsTotal = AtomicLong()
     private val tileFrames = AtomicInteger()
     private val tileCount = AtomicInteger()
-    // Detections handed to a worker with the tiles on and not finished: after the tiles stop, their waits and the GPU's timings are not the default's until these are done.
+    // Detections handed to a worker with the tiles on and not finished (conservative: one handed over just as the tiles stop is counted though it runs none): after the tiles stop, their waits and the GPU's timings are not the default's until these are done.
     private val tiledInFlight = AtomicInteger()
     @Volatile private var tileDrain = false
 
@@ -344,8 +344,9 @@ class FaceAnalyzer private constructor(
     /** Ends the tiles for the rest of the pass (said once); the default detection goes on as it was. */
     fun stopTiles(why: String) {
         if (tilesOn) {
-            tilesOn = false
+            // The drain flag first: adapt reads the flag, then the tiles (on a copy taken before the flag), so it never sees the tiles off without the drain.
             tileDrain = true
+            tilesOn = false
             android.util.Log.i("ONIT", "tiles stopped: $why")
         }
     }
@@ -570,17 +571,15 @@ class FaceAnalyzer private constructor(
      */
     private fun adapt(idx: Int) {
         val now = SystemClock.elapsedRealtime()
-        // The tiles stopped: until the tiled runs still in the workers are done, the waits are theirs. Nothing accumulates (the window starts over each time), and when the last
-        // one is done the GPU's timings (an average the tiles' contention raised) start over too, so the next window judges the default detection alone.
-        if (tileDrain) {
-            if (tiledInFlight.get() <= 0) {
-                tileDrain = false
-                gpu?.resetTiming()
-            }
-            windowStart = now
-            blockedMs = 0L
-            extraUsWindow.set(0)
-            return
+        // The tiles first, then the drain flag (stopTiles sets them in the other order): a stop landing between the two reads can only show the drain with the tiles still on.
+        val on = tilesOn
+        // The tiles stopped: until the tiled runs still in the workers are done, the waits are theirs ([DetectTuning.adaptWithTiles] decides nothing, and the window below
+        // starts over each time). When the last one is done (the count is conservative: it also holds a detection handed over just as the tiles stopped, which ran none), the
+        // GPU's timings (an average the tiles' contention raised) start over too, so the next window judges the default detection alone.
+        val draining = tileDrain
+        if (draining && !on && tiledInFlight.get() <= 0) {
+            tileDrain = false
+            gpu?.resetTiming()
         }
         if (windowStart == 0L) {
             windowStart = now
@@ -589,14 +588,14 @@ class FaceAnalyzer private constructor(
             return
         }
         val span = now - windowStart
-        if (span < 1500 || idx < 20) return
+        if (!draining && (span < 1500 || idx < 20)) return
         val g = gpu
         val gpuActive = g != null && g.active
         // Without a sensitivity's extra work: it never moves the pacing (see [DetectTuning.blockedWithoutExtras]).
         val waited = DetectTuning.blockedWithoutExtras(blockedMs, extraUsWindow.getAndSet(0) / 1000)
         val (next, step, tiles) = DetectTuning.adaptWithTiles(
             Pacing(detectEvery, cpuSide, lite),
-            tilesOn = tilesOn,
+            tilesOn = on,
             blocked = waited > span / 3,
             relaxed = waited < span / 10,
             gpuActive = gpuActive,
@@ -607,6 +606,7 @@ class FaceAnalyzer private constructor(
             lowSide = LOW_SIDE,
             // The size detection started at (960 px; 640 in fast mode): the full checks come back there.
             fineSide = startCpuSide,
+            tilesDraining = draining,
         )
         when (step) {
             // A GPU this slow (one lane, ~2-10 frames a second) holds back the CPU's cores:
