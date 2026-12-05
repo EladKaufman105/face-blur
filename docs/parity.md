@@ -11,6 +11,7 @@ Status values:
 - `gap-app`: the web app has it, the app does not.
 - `differs`: both have it, but behaviour or look differs.
 - `exception`: differs on purpose, listed under "Accepted exceptions".
+- `gap-ios`: the iOS app (`ios/`) doesn't have it yet.
 
 Rows marked **privacy** must be closed first.
 
@@ -307,6 +308,19 @@ The web's Settings > Models against the app's `A/ui/ModelsUi.kt`, `A/models/Mode
 | Fallback | Missing English shows Hebrew | Same | same | |
 | Wording differences | Voice labels "Low, Disguised, No sound"; stabilize "already steady" | "Deep, Disguise, Mute"; "barely moves" | differs | Unify |
 | RTL / LTR | Timeline forced LTR | Same (`dir=ltr`) | same | |
+
+## iOS app (`ios/`)
+
+The native iPhone/iPad app is a third platform, started in December 2026. It is not yet held to full parity: the parity rule above covers `app/` and `web/`; the iOS app follows them and lists its gaps here. Its face detection is a port of the web's normal mode (the same RetinaFace + YuNet models from `models/`, the same constants from `shared/detect/detect.json`, the same tracker, tested against the web's output in `ios/ONITTests`); privacy behaviour must be identical or stricter, as for the other two.
+
+| Feature | iOS | Status | Note |
+|---|---|---|---|
+| Face blur: normal detection, tracker, blur / pixelate / solid, size and strength | yes | same | Web normal mode at 960 px on the CPU (ONNX Runtime); the iOS app runs the same two models converted to Core ML (`ios/scripts/convert_models.py`, `ios/ENGINE.md`), not ONNX Runtime |
+| Fast, extended, selfie detection; sensitivity | no | gap-ios | |
+| Editor: faces on/off, start/end, split, size, blurs by hand, undo | yes | differs | No following of hand-placed blurs yet (they hold their box) |
+| Subtitles, voice, bleeps, speakers, sound effects, background, templates, batch, watermark, MP3 | no | gap-ios | |
+| Projects, export to Photos, Hebrew / English, dark / light | yes | same | |
+| Models | bundled in the app | exception | The app downloads them; the iOS app ships the two face models (6.5 MB) |
 
 ## Accepted exceptions
 

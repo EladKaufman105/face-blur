@@ -1,0 +1,53 @@
+import SwiftUI
+
+@main
+struct ONITApp: App {
+    @StateObject private var settings = AppSettings()
+    @StateObject private var store = ProjectStore()
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some Scene {
+        WindowGroup {
+            RootView()
+                .environmentObject(settings)
+                .environmentObject(store)
+                .environment(\.layoutDirection, settings.layoutDirection)
+                .environment(\.locale, settings.language.locale)
+                .preferredColorScheme(settings.theme.colorScheme)
+                .font(.allo(16))
+                .tint(Pal.primary)
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase != .active { store.flushPendingSaves() }
+        }
+    }
+}
+
+/// The navigation root: the home screen, and a project (analysis, then the editor) on top of it.
+struct RootView: View {
+    @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var store: ProjectStore
+    @State private var path: [ProjectRoute] = []
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            HomeView(open: { route in path.append(route) })
+                .navigationDestination(for: ProjectRoute.self) { route in
+                    ProjectScreen(route: route, close: { if !path.isEmpty { path.removeLast() } })
+                }
+                .toolbar(.hidden, for: .navigationBar)
+        }
+        .background(Pal.bg.ignoresSafeArea())
+        #if DEBUG
+        .task {
+            if let route = await DemoLaunch.importDemo(into: store) { path.append(route) }
+        }
+        #endif
+    }
+}
+
+/// What a navigation push carries: the project, and whether the export sheet opens at once.
+struct ProjectRoute: Hashable {
+    var id: UUID
+    var openExport: Bool = false
+}
