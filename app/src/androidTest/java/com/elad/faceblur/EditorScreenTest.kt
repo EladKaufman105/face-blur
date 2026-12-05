@@ -1531,7 +1531,7 @@ class EditorScreenTest {
                 // The label begins with the name and its number (what follows, a count or a state, may change): "1" is not "10".
                 val re = Regex("^" + Regex.escape(label) + "(?!\\d)")
                 val named = androidx.compose.ui.test.SemanticsMatcher("content description starts with \"$label\"") { n ->
-                    n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription)?.any { re.containsMatchIn(it) } == true
+                    androidx.compose.ui.semantics.SemanticsProperties.ContentDescription in n.config && n.config[androidx.compose.ui.semantics.SemanticsProperties.ContentDescription].any { d -> re.containsMatchIn(d) }
                 }
                 return rule.onNode(named and androidx.compose.ui.test.hasTestTag(Tags.FACE_TILE))
             }
