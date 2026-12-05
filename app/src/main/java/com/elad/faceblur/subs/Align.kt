@@ -53,12 +53,26 @@ object Align {
     /** A word as compared: NFC, no zero-width marks, no Hebrew points or Arabic diacritics, the punctuation around it gone, lower case. */
     fun normWord(w: String): String {
         if (w.length > 64) return normWordOf(w)
-        normMemo[w]?.let { return it }
+        val memo = if (legacyMode.get()) normMemoLegacy else normMemo
+        memo[w]?.let { return it }
         val r = normWordOf(w)
-        if (normMemo.size > 20_000) normMemo.clear()
-        normMemo[w] = r
+        if (memo.size > 20_000) memo.clear()
+        memo[w] = r
         return r
     }
+
+    /** While true (on this thread), [normWord] drops the quote after the prefix letters as develop did ([PREFIX_QUOTE_LEGACY]); see [analyse]. */
+    private val legacyMode = ThreadLocal.withInitial { false }
+
+    private inline fun <T> inLegacy(f: () -> T): T {
+        val was = legacyMode.get()
+        legacyMode.set(true)
+        try { return f() } finally { legacyMode.set(was) }
+    }
+
+    private fun normWordLegacy(w: String): String = inLegacy { normWord(w) }
+
+    private val normMemoLegacy = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     /** What [normWord] worked out before (the same words are compared again and again). */
     private val normMemo = java.util.concurrent.ConcurrentHashMap<String, String>()
@@ -72,11 +86,14 @@ object Align {
         while (b > a && !isWordCp(cps[b - 1])) b--
         val sb = StringBuilder()
         for (k in a until b) sb.appendCodePoint(cps[k])
-        // A quote after the prefix letters of a Hebrew word ("ל\"רוני\"") is part of how it was typed, not of the word ("צה\"ל" stays).
-        return sb.toString().lowercase(java.util.Locale.ROOT).replace(PREFIX_QUOTE, "$1")
+        // One to three quote marks after the prefix letters of a word ("ל\"רוני\"", "ל''רוני", "ל(\"רוני", "ל'Danny") are part of how it was typed, not of the word ("צה\"ל" stays; neither does a possessive: "שלמה's").
+        return sb.toString().lowercase(java.util.Locale.ROOT).replace(if (legacyMode.get()) PREFIX_QUOTE_LEGACY else PREFIX_QUOTE, "$1")
     }
 
-    private val PREFIX_QUOTE = Regex("^([ובכלמשה]{1,4})[\"\u05F4\u201C\u201D'\u05F3\u2018\u2019\u201E\u00AB\u00BB(](?=[\u05D0-\u05EA])")
+    private val PREFIX_QUOTE = Regex("^([\u05D5\u05D1\u05DB\u05DC\u05DE\u05E9\u05D4]{1,5})[\"\u05F4\u201C\u201D'\u05F3\u2018\u2019\u201E\u00AB\u00BB(\\[{<\u2039\u201A`\u00B4\u2032\u201B\uFF02\uFF07]{1,3}(?=\\p{L})(?![sS]$)")
+
+    /** develop's rule: one mark, a Hebrew letter after it. [analyse] also judges every subtitle by it: a text normalised the new way must not lose what the old way saw. */
+    private val PREFIX_QUOTE_LEGACY = Regex("^([\u05D5\u05D1\u05DB\u05DC\u05DE\u05E9\u05D4]{1,4})[\"\u05F4\u201C\u201D'\u05F3\u2018\u2019\u201E\u00AB\u00BB(](?=[\u05D0-\u05EA])")
 
     private const val HEBREW_PREFIX = "ובכלמשה"
 
@@ -92,12 +109,12 @@ object Align {
         return out
     }
 
-    /** [forms] with up to four prefix letters off ("וכשלרון"), for the exact text of a bleeped word. */
+    /** [forms] with up to five prefix letters off ("וכשלרון"), for the exact text of a bleeped word. */
     private fun hitForms(norm: String): List<String> {
         val out = ArrayList(forms(norm))
         if (isHebrewStart(norm)) {
             var k = 2
-            while (k < 4 && norm.length > k + 2 && (0..k).all { HEBREW_PREFIX.contains(norm[it]) }) { k++; out += norm.substring(k) }
+            while (k < 5 && norm.length > k + 2 && (0..k).all { HEBREW_PREFIX.contains(norm[it]) }) { k++; out += norm.substring(k) }
         }
         return out
     }
@@ -163,7 +180,13 @@ object Align {
         return (if (n.indexOf('-') < 0 && n.indexOf('־') < 0) listOf(n) else listOf(n) + parts(n)).any { p -> partLooksLike(p, w) }
     }
 
-    private val POSSESSIVE = Regex("['\u2019]s$")
+    /** A possessive "'s" at the end of a word, with any of the apostrophe-like marks ' \u2019 \u2018 ` \u00B4 \u2032 \u201B \uFF02 \uFF07. */
+    private val POSSESSIVE = Regex("['\u2019\u2018`\u00B4\u2032\u201B\uFF02\uFF07]s$")
+    /** develop's possessive, used in legacy mode so the old run judges exactly as before. */
+    private val POSSESSIVE_LEGACY = Regex("['\u2019]s$")
+    private fun possessive() = if (legacyMode.get()) POSSESSIVE_LEGACY else POSSESSIVE
+    /** Any quote, bracket or possessive mark of the old or the new rule: a text with none of them is normalised the same either way. */
+    private val QUOTE_ANY = Regex("[\"\u05F4\u201C\u201D'\u05F3\u2018\u2019\u201E\u00AB\u00BB(\\[{<\u2039\u201A`\u00B4\u2032\u201B\uFF02\uFF07]")
 
     /**
      * [partLooksLike0] for the part and the word, each with and without its Hebrew prefix letters ([forms]: "ודניי" for "דני"), and for the part
@@ -172,7 +195,7 @@ object Align {
     private fun partLooksLike(p: String, w: String): Boolean {
         val wf = longForms(w)
         if (formsLookLike(longForms(p), wf)) return true
-        val q = p.replace(POSSESSIVE, "")
+        val q = p.replace(possessive(), "")
         return q != p && (q == w || formsLookLike(longForms(q), wf))
     }
 
@@ -182,7 +205,10 @@ object Align {
         // Three prefix letters ("וכשדאני"): the rest too.
         if (norm.length > 4 && isHebrewStart(norm) && (0..2).all { HEBREW_PREFIX.contains(norm[it]) }) {
             fs += norm.substring(3)
-            if (norm.length > 6 && HEBREW_PREFIX.contains(norm[3])) fs += norm.substring(4)
+            if (norm.length > 6 && HEBREW_PREFIX.contains(norm[3])) {
+                fs += norm.substring(4)
+                if (norm.length > 7 && HEBREW_PREFIX.contains(norm[4])) fs += norm.substring(5)
+            }
         }
         return if (fs.size == 1) fs else fs.filterIndexed { i, f -> i == 0 || f.length >= 3 }
     }
@@ -205,7 +231,7 @@ object Align {
      */
     private fun isHeard(n: String, heard: Set<String>, keys: Set<String>): Boolean {
         if (heard.isEmpty()) return false
-        val q = n.replace(POSSESSIVE, "")
+        val q = n.replace(possessive(), "")
         return heardAs(n, heard, keys) || (q != n && heardAs(q, heard, keys))
     }
 
@@ -328,14 +354,20 @@ object Align {
      * What the recording says of the bleeped words, worked out once for all subtitles: the keys and normalized texts of the bleeped
      * words, and the texts said unbleeped and not cut out ("heard": a token that is one of them is a word heard as is).
      */
-    class Said(val keys: Set<String>, val norms: Set<String>, val heard: Set<String>) {
-        override fun equals(other: Any?) = other is Said && keys == other.keys && norms == other.norms && heard == other.heard
+    class Said(val keys: Set<String>, val norms: Set<String>, val heard: Set<String>, /** The same worked out as develop normalised quotes; null when no word's text is normalised differently. */ val legacy: Said? = null) {
+        override fun equals(other: Any?) = other is Said && keys == other.keys && norms == other.norms && heard == other.heard && legacy == other.legacy
         override fun hashCode() = keys.hashCode()
         companion object { val EMPTY = Said(emptySet(), emptySet(), emptySet()) }
     }
 
     /** The [Said] of [words] with the [bleeped] ones; [cut] says which words are (mostly) cut out of the video. */
     fun saidOf(words: List<SpokenWord>, bleeped: Set<Int>, cut: (Int) -> Boolean = { false }): Said {
+        val now = saidNow(words, bleeped, cut)
+        if (legacyMode.get() || words.none { normWord(it.text) != normWordLegacy(it.text) }) return now
+        return Said(now.keys, now.norms, now.heard, inLegacy { saidNow(words, bleeped, cut) })
+    }
+
+    private fun saidNow(words: List<SpokenWord>, bleeped: Set<Int>, cut: (Int) -> Boolean): Said {
         val keys = HashSet<String>()
         val norms = LinkedHashSet<String>()
         for (k in bleeped) {
@@ -359,6 +391,18 @@ object Align {
      * the ones that start inside the subtitle's time count as its own, by text.
      */
     fun analyse(text: String, wi: List<Int>, startMs: Long, endMs: Long, words: List<SpokenWord>, bleeped: Set<Int>, orphans: List<Int>, said: Said? = null): Analysis {
+        val sd = said ?: if (bleeped.isEmpty()) Said.EMPTY else saidOf(words, bleeped)
+        val r = analyseOnce(text, wi, startMs, endMs, words, bleeped, orphans, sd)
+        if (sd.keys.isEmpty()) return r
+        // Skipped only when nothing in the raw text can be normalised differently (part-agnostic: the parts of a hyphen or maqaf word are normalised on their own).
+        // (Tested on the NFC form, as [normWord] works on it: U+1FEF and U+1FFD become ` and \u00B4.)
+        if (sd.legacy == null && !QUOTE_ANY.containsMatchIn(Normalizer.normalize(text, Normalizer.Form.NFC))) return r
+        // Again as develop normalised quotes: what either run masks is masked, and either run's warning is the warning.
+        val l = inLegacy { analyseOnce(text, wi, startMs, endMs, words, bleeped, orphans, sd.legacy ?: sd) }
+        return Analysis(r.tokens, r.masked + l.masked, r.warn || l.warn, r.sound + l.sound)
+    }
+
+    private fun analyseOnce(text: String, wi: List<Int>, startMs: Long, endMs: Long, words: List<SpokenWord>, bleeped: Set<Int>, orphans: List<Int>, sd: Said): Analysis {
         val tokens = tokensOf(text)
         val masked = LinkedHashSet<Int>()
         val sound = LinkedHashSet<Int>()
@@ -369,7 +413,6 @@ object Align {
         // A subtitle with no word of its own (made by hand, or imported): any bleeped word of the video may have been typed into it, in time or not.
         val any = if (wi.any { words.getOrNull(it) != null }) emptyList() else bleeped.filter { words.getOrNull(it) != null }.sorted()
         // Every bleeped word of the video, typed into any subtitle: a token that says one is hidden, unless it is exactly the text of its own unbleeped word (a prefix of it or another spelling is not).
-        val sd = said ?: if (bleeped.isEmpty()) Said.EMPTY else saidOf(words, bleeped)
         val allKeys = sd.keys
         val allNorm = sd.norms
         val ns = if (allKeys.isEmpty()) emptyList() else tokens.map { normWord(it.t) }

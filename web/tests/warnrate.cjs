@@ -25,11 +25,15 @@ const KINDS = {
   'capitalize first': (tk) => { tk[0] = tk[0][0].toUpperCase() + tk[0].slice(1) },
   'quote marks around sentence': (tk) => { tk[0] = '"' + tk[0]; tk[tk.length - 1] += '"' },
   'bleeped respelled': (tk, b) => { const i = pick([...b]); tk[i] = typo(tk[i]) },
+  'prefix+quote typed (bleeped)': (tk, b) => { const i = pick([...b]); const q = pick(['"', "'", "''", '(', '`']); tk[i] = 'ל' + q + tk[i] + (q === '(' ? ')' : q) },
+  'prefix+quote typed (other word)': (tk, b) => { const c = tk.map((_, i) => i).filter((i) => !b.has(i)); const i = pick(c); const q = pick(['"', "'", "''", '(', '`']); tk[i] = 'ל' + q + tk[i] + (q === '(' ? ')' : q) },
   'bleeped deleted': (tk, b) => { tk.splice(pick([...b]), 1) },
   'two edits: typo + add': (tk, b) => { KINDS['typo fix (other word)'](tk, b); tk.push(pick(ADD)) },
 }
 const N = 3000
-const LIMIT = ['typo fix (other word)', 'asr fix: other word replaced', 'word added', 'filler deleted (other word)']
+const LIMIT = ['typo fix (other word)', 'asr fix: other word replaced', 'word added', 'filler deleted (other word)', 'prefix+quote typed (other word)']
+// The bleeped word typed with a prefix and a quote is always masked (no leak, whatever it warns).
+const ALWAYS_MASKED = ['prefix+quote typed (bleeped)']
 for (const [kind, f] of Object.entries(KINDS)) {
   seed = 3; let w = 0
   for (let it = 0; it < N; it++) {
@@ -40,6 +44,7 @@ for (const [kind, f] of Object.entries(KINDS)) {
     const tk = s.slice(); f(tk, bleeped)
     const cue = { id: 1, start: 0, end: s.length * 0.4, text: tk.join(' '), wi: words.map((_, k) => k) }
     if (S.maskWarning(cue, words, bleeped, S.orphansOf([cue], bleeped))) w++
+    if (ALWAYS_MASKED.includes(kind) && S.maskCue(cue, words, bleeped, S.orphansOf([cue], bleeped)).split('****').length - 1 !== bleeped.size) { console.error('FAIL a bleeped word shows (' + kind + '): ' + cue.text); process.exit(1) }
   }
   const rate = 100 * w / N
   console.log(kind.padEnd(30), rate.toFixed(1) + '%')
