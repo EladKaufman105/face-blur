@@ -26,13 +26,6 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - The web strip does not bring a privacy gate back into view when the alert that pushed it out goes away (the app does). [web] (from #93) — mirror it in `AlertStrip.tsx` if a case shows up (web strong items are privacy or failures, so none is known).
 - The web strip loses a pending gate if a minor alert arrives before the rAF; the gate stays in view but is no longer brought into view. [web] (from #73) — keep the pending gate across the rAF.
 - A mask warning headline is taller than the strip at 320x568 in English at 40 px with the keyboard up. [web] (from #75) — let the strip scroll to the headline, or cap the headline's font there.
-- A doubled or stacked quote after a Hebrew prefix is not seen through (`ל''רוני''`, `ל""רוני""`, `ל("רוני")`), so a bleeped word can show with no warning. [both] (from #74) — allow 1 to 2 characters in `PREFIX_QUOTE`.
-- `[ { < ‹ ‚` and the backtick (also as a possessive) are not in the quote class. [both] (from #74) — add them to `PREFIX_QUOTE` and the possessive rule, if the budget allows (see the 11.0% item below).
-- A Hebrew prefix, a quote and a Latin name (`ל'Danny'` for `Dani`) shows with no warning. [both] (from #74) — widen the lookahead from the Hebrew letters to `\p{L}`.
-- Prefix chains of five letters are not tried (known limit). [both] (from #74) — try a fifth letter if the warn rate stays in budget (see the 11.0% item below).
-- Far respellings of one-letter bleeped words are not warned (known limit). [both] (from #74) — measure the warn rate, then widen the rule if it fits the budget (see the 11.0% item below).
-- `docs/parity.md:130` gives the far-orphan warn rate as 0.3%; 0.4% was measured. [both] (from #74) — correct the number.
-- The Hebrew 40-word hand-made warn rate is 11.0% against a 12% budget, so every "widen the rule" item above has little room. [both] (from #74) — re-measure with `web/tests/warnrate.cjs` after each widening.
 
 ## Editor & sheet layout
 
@@ -44,6 +37,8 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## Subtitles & masking
 
+- Far respellings of one-letter bleeped words are not warned (known limit). [both] (from #74, tried in #94 and removed) — the rule "a token of 2 to 3 letters that holds the letter" costs too much: the hand-made-subtitle warn rate with unheard words goes from 9.9% to 19.6% (11.0% against 4.9% in the existing sim), and common words (של, יש, שם, אש for a bleeped ש) all warn. Needs a narrower rule or none.
+- Prefix chains do not reach one-letter bleeped words (the rest after the prefix letters is under 2 letters). [both] (from #94) — decide if a one-letter rest may be tried for chains; measure the warn rate first.
 - A cue held to the next one ends exactly where it starts (cues are half-open, no gap, so no blank frame), so `Align.analyse` (which counts words up to 10 ms past a cue's end) may take the next cue's first word for an orphan of the held cue when that next cue is deleted: the held cue may then mask more or warn, never less. [both] (from the cue-hold PR, N1) — if the extra warning bothers, narrow the end slack in `Align.kt` and `analyse` in `web/src/lib/subtitles.ts` together (the vectors in `shared/vectors/subs/align.json` pin both).
 - A split by hand (`splitCueAtWord`) and a manual edge move use the words' times only, without the envelope's earlier start and tail, so a hand-split cue can leave the screen early again. [app] (from the cue-hold PR, N2) — pass the decoded sound's envelope there too, if the owner wants it.
 - Two recognized words with the same start in single-word sentences make a cue of no length (the cap on the end is last, so it cannot overlap the next); it never shows. [both] (from the cue-hold PR, N4) — merge such a cue into the next one when the cues are made. (Both platforms and the shared vectors: left for a PR of its own.)
@@ -54,7 +49,7 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - After a subtitle next to a held one is deleted, the app's earlier start (`CueHold.start`) can drop a false-positive orphan warning that the old start gave; masking is unchanged. [app] (from the cue-hold PR, N6 of round 3) — give `Align.analyse` a lead-sized slack before a cue's `startMs` (both platforms' vectors pin it).
 - A regroup gives other cues when the sound was decoded than when it was not (the envelope moves starts and ends); typing or a translation spreads karaoke over the held span; a manual cue has fewer gaps, and a silence cut protects the hold. [app] (from the cue-hold PR, round 1 N2, N4, N5) — accept, or make the regroup not depend on the sound.
 - The subtitle loop and stock-line hallucination guards were split out to the branch `feature/subs-guards` (no PR). [web] (from #75) — redo them and test them against real Whisper output.
-- `rebuildVoice` reads the `PcmFile` on the main thread and an `IOException` there can crash; a read failure fails the export instead of falling back; the envelope is read even for a single pass. [app] (from #85) — read off the main thread, catch the failure and fall back, read the envelope only for a chunked run.
+- `rebuildVoice` still reads the `PcmFile` (each bleep's window) on the main thread (an `IOException` there now falls back to the fallback level, and a failed file is not read again); a read failure in the export still fails it instead of falling back; the envelope is read even for a single pass. [app] (from #85) — read off the main thread, catch the failure in the export too, and read the envelope only for a chunked run; needs a phone to check the bleep loudness.
 - A short video's input is not bit-identical to before: 16-bit rounding, the sample count and `durationMs` rounding differ a little. [app] (from #85) — keep if no test shows a visible change.
 - An `IOException` while opening the video shows "no sound". [app] (from #85) — say the video can't be read.
 - There is no free-space check when the track's duration is unknown. [app] (from #85) — check while writing, or estimate from the file size.

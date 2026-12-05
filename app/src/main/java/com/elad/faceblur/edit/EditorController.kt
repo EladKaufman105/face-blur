@@ -1090,6 +1090,9 @@ class EditorController(
         voiceApplier()
     }
 
+    /** The sound file whose read for the bleep levels failed (see [rebuildVoice]). */
+    @Volatile private var levelsFailedFor: com.elad.faceblur.subs.PcmFile? = null
+
     private fun rebuildVoice() {
         if (dspVersion == model.version) return
         dspVersion = model.version
@@ -1108,7 +1111,16 @@ class EditorController(
         val cuts = model.removed.map { (x, y) -> longArrayOf(x, y) }
         // Each beep as loud as the speech it replaces: needs the sound decoded (once, kept; until then the fallback level).
         val needLevels = audio.tone && b.isNotEmpty()
-        val levels = if (needLevels) liveSound()?.let { BleepLevel.levels(it, b, audio.gain) } else null
+        // A sound that can't be read (an IOException) is the fallback level, as when it was never decoded: never a crash; a file that failed is not read again until it changes.
+        val levels = if (needLevels) liveSound()?.let { s ->
+            if (s === levelsFailedFor) null else try {
+                BleepLevel.levels(s, b, audio.gain)
+            } catch (e: java.io.IOException) {
+                android.util.Log.w("ONIT", "bleep levels: the sound could not be read, beeps use the fallback level", e)
+                levelsFailedFor = s
+                null
+            }
+        } else null
         if (needLevels && levels == null && liveSound() == null && !levelsBusy && levelTries < 2 && ctx != null) {
             // One decode at a time; a failure (a busy decoder) or a video with no sound counts as a try, and there are two.
             levelsBusy = true
@@ -1180,6 +1192,7 @@ class EditorController(
 
     /** The video's sound as a file (mono, 16 kHz): made once, by the subtitles or by the first tool that needs it, and shared (silences, loudness, bleep levels, speakers, the export). */
     @Volatile private var soundFile: PcmFile? = null
+        set(v) { if (v !== field) levelsFailedFor = null; field = v }
     /** A decode for the beeps' levels is running (only one at a time). */
     private var levelsBusy = false
     /** How often that decode failed (a failed one gets one more try). */
