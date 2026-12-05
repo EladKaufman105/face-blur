@@ -6,17 +6,9 @@
 import type { Det } from './types'
 // With the extension: tests/tiles.cjs runs it in Node as it is.
 import { iou } from './fusion.ts'
-
-/** A tile's longest side (px): YuNet's input side, so that it too runs on a tile at its own size. */
-export const TILE_SIDE = 640
-/** The share of a tile that the next one overlaps. */
-export const TILE_OVERLAP = 0.15
-/** The frames Extended detection decodes at most this long (px): the tiles' size is the frame's own, as near as that goes (a 4K frame is tiled at half size). */
-export const TILE_DECODE_SIDE = 1920
-/** The most tile faces a frame gets the crop re-check on (the likeliest first; the default's cap, MAX_EXTRA_CHECKS, is per batch of crops: a crowd has more). */
-export const MAX_TILE_CHECKS = 36
-/** A tile whose brightest and darkest luma are this close (0 to 255) is flat (letterbox bars, padding, a plain wall): no face in it. */
-export const FLAT_RANGE = 8
+// The values are in shared/detect/detect.json, shared with the app (Tiles.kt).
+import { FLAT_RANGE, MAX_TILE_CHECKS, TILE_DECODE_SIDE, TILE_OVERLAP, TILE_SIDE } from '../gen/detect.ts'
+export { FLAT_RANGE, MAX_TILE_CHECKS, TILE_DECODE_SIDE, TILE_OVERLAP, TILE_SIDE }
 
 /** A tile: its top left and size in the frame (px). [w] and [h] are multiples of 32 (the model's), a tile at an edge may reach past it (the canvas is black there). */
 export interface Tile { x: number; y: number; w: number; h: number }

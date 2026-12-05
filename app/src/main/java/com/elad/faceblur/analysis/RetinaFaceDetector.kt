@@ -109,6 +109,13 @@ class RetinaFaceDetector(modelPath: String, private val gpu: GpuFaceNet? = null,
         return out
     }
 
+    /** The fine pass's long side for a [w] x [h] frame: the frame's own size on the GPU when it takes that shape, else at most [cpuSide]. */
+    fun fineSide(w: Int, h: Int, cpuSide: Int = CPU_FINE_SIDE): Int {
+        val iw = max(32, (w / 32f).roundToInt() * 32)
+        val ih = max(32, (h / 32f).roundToInt() * 32)
+        return if (gpu?.supports(iw, ih) == true) max(w, h) else min(max(w, h), cpuSide)
+    }
+
     /**
      * Single pass on an image as is (used on verification crops). [judge] false: a check that
      * isn't the default detection's (a sensitivity's extra crops) neither vouches for nor
