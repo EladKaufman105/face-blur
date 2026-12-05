@@ -75,9 +75,11 @@ const oldCues = (cues, ws) => cues.map((c, i) => {
     for (let d = 1; d < held.length; d++) {
       const rest = (cues) => cues.filter((_, i) => i !== d)
       const w2 = (cues) => rest(cues).map((c) => [maskCue(c, ws, b, orphansOf(rest(cues), b)), maskWarning(c, ws, b, orphansOf(rest(cues), b))])
-      const stars = (x) => (x.match(/\*{4}/g) ?? []).length
+      // per token: every token the old cue's text masked is masked in the held cue's text too (not only as many)
+      const toks = (x) => x.split(/\s+/)
+      const weaker = (m, om) => { const a = toks(m), b = toks(om); return a.length !== b.length || b.some((tk, k) => /\*{4}/.test(tk) && !/\*{4}/.test(a[k])) }
       const h = w2(held), o = w2(old)
-      h.forEach(([m, wn], i) => { if (stars(m) < stars(o[i][0]) || (o[i][1] && !wn)) fail(`after deleting cue ${d} (bleeped ${[...b]}): held ${JSON.stringify(h)} is weaker than ${JSON.stringify(o)}`) })
+      h.forEach(([m, wn], i) => { if (weaker(m, o[i][0]) || (o[i][1] && !wn)) fail(`after deleting cue ${d} (bleeped ${[...b]}): held ${JSON.stringify(h)} is weaker than ${JSON.stringify(o)}`) })
     }
   }
   if (JSON.stringify(ws.map((w) => bleepSpan(w))) !== spans) fail('bleep spans changed')

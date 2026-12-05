@@ -528,7 +528,7 @@ class EditorController(
 
     fun undo() {
         if (trackingProgress != null) return
-        splitJob.cancel()
+        stopSplit()
         model.undo()
         model.detection?.let { applyDetection(it) }
         sync()
@@ -536,7 +536,7 @@ class EditorController(
 
     fun redo() {
         if (trackingProgress != null) return
-        splitJob.cancel()
+        stopSplit()
         model.redo()
         model.detection?.let { applyDetection(it) }
         sync()
@@ -795,11 +795,16 @@ class EditorController(
     /** Suspends until the background work ([busy]) is done: for a template applied with no editor on screen. */
     suspend fun awaitIdle(timeoutMs: Long = IDLE_TIMEOUT_MS) {
         val start = android.os.SystemClock.elapsedRealtime()
+        // The hour counts only while no subtitle run goes on (a subtitle run of a long video has its own, longer limit).
+        var quietSince = start
         while (busy) {
-            if (android.os.SystemClock.elapsedRealtime() - start > timeoutMs) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (subsBusy) quietSince = now
+            if (now - quietSince > timeoutMs || now - start > SUBS_IDLE_TIMEOUT_MS.coerceAtLeast(timeoutMs)) {
                 // Don't hang a batch forever: stop what runs and say so (a failure, not a cancellation).
                 cancelSubtitles()
                 cancelMotion()
+                stopSplit()
                 throw com.elad.faceblur.pipeline.WorkTimeoutException()
             }
             kotlinx.coroutines.delay(120)
@@ -900,6 +905,7 @@ class EditorController(
                 splitJob.cancel()
                 model.setSentences(r.lines.map { NewCue(it.startMs, it.endMs, it.he, it.en, it.src, it.words) })
                 split = SplitRule()
+                splitApplied = split
                 sync()
                 // The subtitles are set: the run is done with, and so is its journal.
                 SubtitleJobs.consume(job)
@@ -1063,6 +1069,7 @@ class EditorController(
     fun restore(rule: SplitRule, audio: AudioEdit, frame: Int, background: Background = Background(), stabilize: Int = 0) {
         splitJob.cancel()
         split = rule
+        splitApplied = rule
         this.audio = audio
         if (stabilize > 0) chooseStabilize(stabilize)
         this.background = background
@@ -1717,6 +1724,8 @@ class EditorController(
     /** Subtitles from an SRT file in place of the present ones (and their bleeps): one undoable step. */
     fun importSubtitles(list: List<NewCue>) {
         if (list.isEmpty()) return
+        // A regrouping still waiting for the sound would rebuild the imported subtitles from the recording's words when it landed.
+        stopSplit()
         model.importCues(list)
         selectCue(null)
         sync()
@@ -1887,9 +1896,19 @@ class EditorController(
     /** The regrouping that waits for the sound's envelope (see [changeSplit]). */
     private val splitJob = LatestJob(scope)
 
+    /** The rule the subtitles on screen were cut with: the one [split] goes back to when a waiting regrouping is cancelled by another change. */
+    private var splitApplied = SplitRule()
+
+    /** Cancels a regrouping that still waits for the sound, and puts the chips back to the rule the subtitles really have. */
+    private fun stopSplit() {
+        if (!splitJob.active) return
+        splitJob.cancel()
+        split = splitApplied
+    }
+
     fun changeSplit(rule: SplitRule) {
         split = rule
-        if (model.cues.isEmpty()) return
+        if (model.cues.isEmpty()) { splitApplied = rule; return }
         splitJob.cancel()
         val sound = liveSound()
         if (sound == null) { regroupWith(rule, null, null); return }
@@ -1903,6 +1922,7 @@ class EditorController(
 
     private fun regroupWith(rule: SplitRule, env: FloatArray?, thr: Float?) {
         if (model.cues.isEmpty()) return
+        splitApplied = rule
         val kept = model.regroup(rule, envelope = env, thr = thr)
         sync()
         if (kept > 0) notice = if (kept == 1) t("משפט אחד לא פוצל כדי שמילה מצופצפת תישאר מוסתרת") else t("%d משפטים לא פוצלו כדי שמילה מצופצפת תישאר מוסתרת").format(kept)
@@ -2274,8 +2294,14 @@ class EditorController(
     }
 
     companion object {
-        /** The longest a template step is waited for with no editor on screen. */
+        /**
+         * The longest a template step is waited for with no editor on screen: a guard against a hang, longer than the longest subtitle run the app allows
+         * ([com.elad.faceblur.subs.LongVideoPolicy.Limits.MAX_ESTIMATE_H] hours of work), so a 90 minute video in a batch is not stopped while it works.
+         */
         const val IDLE_TIMEOUT_MS = 60L * 60 * 1000
+
+        /** The longest a wait that includes a subtitle run is: the longest run the app allows ([com.elad.faceblur.subs.LongVideoPolicy.Limits.MAX_ESTIMATE_H] hours of work) and an hour, so a 90 minute video in a batch is not stopped while it works. */
+        const val SUBS_IDLE_TIMEOUT_MS = (com.elad.faceblur.subs.LongVideoPolicy.Limits.MAX_ESTIMATE_H + 1) * 60L * 60 * 1000
 
         /** Minimum tap radius, in frame widths. */
         private const val HIT_RADIUS = 0.045f

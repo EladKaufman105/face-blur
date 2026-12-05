@@ -59,6 +59,9 @@ data class PackStatus(val pack: Pack, val installed: Installed, val job: Job?) {
 
     val waiting: Boolean get() = job is Job.Waiting
 
+    /** A download that is going on or waits to start (queued, downloading, verifying, waiting for a connection), not one that failed. */
+    val live: Boolean get() = busy || waiting
+
     /** Something can be downloaded: missing, too old, has an update, or failed. */
     val downloadable: Boolean get() = installed != Installed.PENDING && installed != Installed.READY && !busy && !waiting
 }

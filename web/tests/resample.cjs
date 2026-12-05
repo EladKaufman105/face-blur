@@ -32,5 +32,11 @@ if (!process.features.typescript) { const r = require('child_process').spawnSync
   if (up.length !== 16000) fail('same rate keeps its length')
   const lowRate = R.resample(Float32Array.from({ length: 8000 }, (_, i) => Math.sin((2 * Math.PI * 1000 * i) / 8000)), 8000, 16000)
   if (Math.abs(lowRate.length - 16000) > 4 || Math.abs(rms(lowRate) - Math.SQRT1_2) > 0.02) fail('8 kHz up to 16 kHz: ' + lowRate.length + ' ' + rms(lowRate))
+  // a rate that is NaN, infinite, 0 or negative is refused (it used to hang)
+  for (const [a, b] of [[NaN, 16000], [0, 16000], [-44100, 16000], [Infinity, 16000], [44100, 0], [44100, NaN]]) {
+    let threw = false
+    try { new R.Resampler(a, b) } catch (e) { threw = e instanceof RangeError }
+    if (!threw) fail(`rate ${a} -> ${b} should be refused`)
+  }
   console.log('resample.cjs OK')
 })().catch((e) => fail(String(e.stack || e)))

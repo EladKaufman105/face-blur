@@ -40,7 +40,9 @@ class SubtitleService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            SubtitleJobs.current?.takeIf { it.running }?.let { SubtitleJobs.stop(it) }
+            // The run the notification was made for: a Stop left over from an earlier run does not stop the current one (no id: any run, as before).
+            val id = intent.getLongExtra(EXTRA_JOB, -1L)
+            SubtitleJobs.current?.takeIf { it.running && (id < 0 || it.id == id) }?.let { SubtitleJobs.stop(it) }
             return START_NOT_STICKY
         }
         val job = SubtitleJobs.current?.takeIf { it.running && it.request.background }
@@ -166,7 +168,7 @@ class SubtitleService : Service() {
         left(job)?.let { b.setSubText(it) }
         b.setProgress(100, pct, false)
         val stop = PendingIntent.getService(
-            this, 1, Intent(this, SubtitleService::class.java).setAction(ACTION_STOP),
+            this, 1, Intent(this, SubtitleService::class.java).setAction(ACTION_STOP).putExtra(EXTRA_JOB, job.id),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         b.addAction(0, t("עצור"), stop)
@@ -201,6 +203,7 @@ class SubtitleService : Service() {
         private const val NOTIFICATION_ID = 43
         private const val DONE_ID = 44
         private const val ACTION_STOP = "com.elad.faceblur.subs.STOP"
+        private const val EXTRA_JOB = "job"
         /** The extra of the notification's intent: the project to open. */
         const val EXTRA_PROJECT = "open_project"
         private const val WAKE_LIMIT_MS = 6L * 60 * 60 * 1000

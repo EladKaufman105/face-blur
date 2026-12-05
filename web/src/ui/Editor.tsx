@@ -1768,6 +1768,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             onTone={setTone}
             style={subStyle}
             onStyle={setSubStyle}
+            videoLength={dur}
             time={tab === 'subs' ? (subsTime.current = time) : subsTime.current}
             onSeek={(at) => { const v = video.current; if (v) v.currentTime = at }}
           />
