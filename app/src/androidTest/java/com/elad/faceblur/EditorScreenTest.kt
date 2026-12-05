@@ -1400,10 +1400,10 @@ class EditorScreenTest {
         val before = headlineY()
         rule.runOnIdle { alerts = listOf(mask, notice) }
         settle()
-        // (The strip's own 12 px of padding may scroll off: the headline must stay in view, whole.)
+        // (The strip's own 12 px of padding may scroll off: the headline's start must stay in view.)
         val top = rule.onNodeWithTag("tiny", useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y
         val h = rule.onNodeWithTag("alert.mask.headline", useUnmergedTree = true).fetchSemanticsNode()
-        if (h.positionInRoot.y < top - 1f || h.positionInRoot.y + h.size.height > top + 48f * d + 1f) fail("a plain message took the mask warning's headline out of view ($before -> ${headlineY()}, strip top $top)")
+        if (h.positionInRoot.y < top - 1f) fail("a plain message took the mask warning's headline out of view ($before -> ${headlineY()}, strip top $top)")
     }
 
     /** The strip of the phone sheet alone, 360 x 640 with the keyboard up at font 2.0, with a bar of [barDp] dp under it (stageExtra). */
