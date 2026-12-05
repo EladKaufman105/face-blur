@@ -115,7 +115,7 @@ internal fun AlertStrip(alerts: List<StripAlert>, modifier: Modifier = Modifier)
     // a gate ranks first, a privacy gate (the mask warning, the people block) before a plain message; among privacy gates the pending one, then the
     // topmost; among the rest what is new, then the place in the strip. The arrival of an alert that is not a privacy gate never takes any part of
     // a privacy gate out of view (a plain message is a gate, yet it does not outrank one), and what is not a gate also keeps every other gate in
-    // view: where the whole move would, it moves only as far as keeps them (a move never takes any part of a guarded gate out of view). When alerts
+    // view: where the whole move would, a gate moves only as far as keeps them and the rest not at all (a move never takes any part of a guarded gate out of view). When alerts
     // only go away, nothing moves, except that a privacy gate they had pushed out of view is brought back. A finger on the strip is waited for
     // (a scroll in progress would cancel this one).
     LaunchedEffect(ids) {
@@ -155,9 +155,11 @@ internal fun AlertStrip(alerts: List<StripAlert>, modifier: Modifier = Modifier)
                 val guarded = alerts.indices.filter { i -> !picked.privacy && (if (picked.gate) alerts[i].privacy else alerts[i].gate) }
                     .mapNotNull { i -> cards[ids[i]]?.takeIf { it.isAttached }?.let { g -> (g.positionInRoot().y - vpTop) to g.size.height.toFloat() } }
                 fun keeps(d: Float) = guarded.all { (t0, h) -> vis(t0, h) <= 0f || vis(t0 - d, h) >= vis(t0, h) - 1f }
-                // The whole move where it keeps them, else the largest move (a pixel at a time, toward the whole one) that does.
+                // The whole move where it keeps them; else, for a gate, the largest move (a pixel at a time, toward the whole one) that does; what is not a gate
+                // (a progress tick, a prompt) does not move the strip at all where the whole move would not keep them.
                 var move = delta
-                while (kotlin.math.abs(move) >= 1f && !keeps(move)) move -= if (move > 0f) 1f else -1f
+                if (picked.gate) while (kotlin.math.abs(move) >= 1f && !keeps(move)) move -= if (move > 0f) 1f else -1f
+                else if (!keeps(move)) move = 0f
                 if (kotlin.math.abs(move) < 1f) move = 0f
                 if (move != 0f) {
                     if (pick == 0 && move == delta) strip.state.scrollTo(0) else if (reduced) strip.state.scrollBy(move) else strip.state.animateScrollBy(move)
