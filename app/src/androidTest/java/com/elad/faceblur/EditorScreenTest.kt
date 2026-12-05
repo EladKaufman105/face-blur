@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.onNodeWithTag
@@ -1324,15 +1325,24 @@ class EditorScreenTest {
         rule.runOnIdle { alerts = listOf(mask, fast, selfie, extra) }
         settle()
         if (!whole("alert.mask")) fail("the mask warning is not whole after the message went")
-        // Something that pushed the mask warning out of view (a finger scrolled the strip) goes away: the mask warning is brought back.
-        rule.runOnIdle { alerts = alerts + find(5) }
+        // A privacy gate comes in behind the mask warning and is brought into view (it may push the mask warning out): when it goes away the mask warning is brought back.
+        rule.runOnIdle { alerts = alerts + people }
         settle()
-        rule.onNodeWithTag("sheet.alert").performTouchInput { down(center); moveBy(androidx.compose.ui.geometry.Offset(0f, -2000f), 80L); up() }
-        settle()
+        if (!whole("alert.peopleblock")) fail("the privacy gate that came in is not in view")
         if (whole("alert.mask")) fail("the strip did not scroll away from the mask warning (the test's set-up)")
         rule.runOnIdle { alerts = alerts.dropLast(1) }
         settle()
-        if (!whole("alert.mask")) fail("the mask warning was not brought back when an alert went away")
+        if (!whole("alert.mask")) fail("the mask warning was not brought back when the gate that pushed it out went away")
+        // An export try is a new arrival of the block: scrolled away by a finger, it is brought into view again.
+        val tries0 = alert("alert.peopleblock", "הרקע של האנשים לא מוכן: אי אפשר לייצא", gate = true, ident = "alert.peopleblock#0")
+        rule.runOnIdle { alerts = alerts + tries0 }
+        settle()
+        rule.onNodeWithTag("sheet.alert").performTouchInput { down(center); moveBy(androidx.compose.ui.geometry.Offset(0f, 2000f), 80L); up() }
+        settle()
+        if (whole("alert.peopleblock")) fail("the strip did not scroll away from the block (the test's set-up)")
+        rule.runOnIdle { alerts = alerts.dropLast(1) + alert("alert.peopleblock", "הרקע של האנשים לא מוכן: אי אפשר לייצא", gate = true, ident = "alert.peopleblock#1") }
+        settle()
+        if (!whole("alert.peopleblock")) fail("an export try did not bring the block back into view")
         // A privacy gate comes in during a drag, then a progress alert: the gate is brought into view when the finger lifts.
         rule.runOnIdle { alerts = listOf(mask, fast, selfie, extra) }
         settle()
@@ -1356,6 +1366,41 @@ class EditorScreenTest {
         if (b.positionInRoot.y < stripBottom - 1f) fail("the clip's bar is inside the strip")
         val capAfter = strip.size.height / d
         if (capAfter > capBefore - 40f + 1f) fail("the bar's 40 dp did not come off the strip's cap ($capBefore -> $capAfter)")
+    }
+
+    /**
+     * A privacy card taller than the strip (a 48 dp strip at font 2.0): a plain message that comes in behind it never scrolls its headline out of view
+     * (the part in view is kept, not only how much of it).
+     */
+    @Test
+    fun plainMessageNeverMovesTheMaskHeadlineOfATallCard() {
+        val d = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
+        val mask = com.elad.faceblur.ui.StripAlert("alert.mask", "ייתכן שמילה מצופצפת תופיע בכתוביות במקום אחד או יותר בסרטון", severe = true, gate = true, privacy = true)
+        val notice = com.elad.faceblur.ui.StripAlert("alert.notice", "שינוי הקול נכשל", severe = true, gate = true)
+        var alerts by mutableStateOf(listOf(mask))
+        rule.setContent {
+            EditorTheme {
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides LayoutDirection.Rtl,
+                    androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d, 2f),
+                ) {
+                    val scroll = androidx.compose.foundation.rememberScrollState()
+                    val strip = androidx.compose.runtime.remember(scroll) { com.elad.faceblur.ui.StripScroll(scroll) }
+                    Box(Modifier.size(360.dp, 48.dp).testTag("tiny").onGloballyPositioned { strip.viewport = it }) {
+                        androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth().verticalScroll(scroll)) {
+                            CompositionLocalProvider(com.elad.faceblur.ui.LocalStripScroll provides strip) { com.elad.faceblur.ui.AlertStrip(alerts) }
+                        }
+                    }
+                }
+            }
+        }
+        fun settle() { rule.waitForIdle(); Thread.sleep(600); rule.waitForIdle() }
+        fun headlineY() = rule.onNodeWithTag("alert.mask.headline", useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y
+        settle()
+        val before = headlineY()
+        rule.runOnIdle { alerts = listOf(mask, notice) }
+        settle()
+        if (Math.abs(headlineY() - before) > 1f) fail("a plain message moved the mask warning's headline ($before -> ${headlineY()})")
     }
 
     /** The strip of the phone sheet alone, 360 x 640 with the keyboard up at font 2.0, with a bar of [barDp] dp under it (stageExtra). */

@@ -110,6 +110,11 @@ internal fun AlertStrip(alerts: List<StripAlert>, modifier: Modifier = Modifier)
     // The alert to bring into view, until its scroll has finished (a change of the alerts meanwhile must not lose it).
     val pending = remember { arrayOf<String?>(null) }
     val cards = remember { HashMap<String, LayoutCoordinates>() }
+    // The privacy gates that the arrival of another privacy gate pushed out of view (by id): brought back when what came in goes away. A finger on the strip clears it.
+    val displaced = remember { HashSet<String>() }
+    if (strip != null) LaunchedEffect(strip) {
+        strip.state.interactionSource.interactions.collect { if (it is androidx.compose.foundation.interaction.DragInteraction.Start) displaced.clear() }
+    }
     // An alert that comes in is brought into view, whole: at the start when it is the first, else scrolled so that its top meets the strip's top where
     // it is not whole in view. A privacy alert behind the ones already there is never left below the fold. Of what came in and what is still pending
     // a gate ranks first, a privacy gate (the mask warning, the people block) before a plain message; among privacy gates the pending one, then the
@@ -127,8 +132,9 @@ internal fun AlertStrip(alerts: List<StripAlert>, modifier: Modifier = Modifier)
         var pick = (news + listOfNotNull(pend)).distinct().minWithOrNull(
             compareBy<Int>({ !alerts[it].gate }, { !alerts[it].privacy }, { if (alerts[it].privacy) it != pend else it !in news }, { it }),
         )
-        // Alerts went away and none came in: the first privacy gate they may have pushed out of view is brought back (where it is whole already, nothing moves).
-        if (pick == null && old.any { it !in ids }) pick = alerts.indices.firstOrNull { alerts[it].privacy }
+        displaced.retainAll(ids.toSet())
+        // Alerts went away and none came in: the first privacy gate that an arrival pushed out of view is brought back (where it is whole already, nothing moves).
+        if (pick == null && old.any { it !in ids }) pick = alerts.indices.firstOrNull { alerts[it].privacy && ids[it] in displaced }
         if (pick == null) { pending[0] = null; return@LaunchedEffect }
         pending[0] = ids[pick]
         if (strip == null) { pending[0] = null; return@LaunchedEffect }
@@ -154,7 +160,12 @@ internal fun AlertStrip(alerts: List<StripAlert>, modifier: Modifier = Modifier)
                 val picked = alerts[pick]
                 val guarded = alerts.indices.filter { i -> !picked.privacy && (if (picked.gate) alerts[i].privacy else alerts[i].gate) }
                     .mapNotNull { i -> cards[ids[i]]?.takeIf { it.isAttached }?.let { g -> (g.positionInRoot().y - vpTop) to g.size.height.toFloat() } }
-                fun keeps(d: Float) = guarded.all { (t0, h) -> vis(t0, h) <= 0f || vis(t0 - d, h) >= vis(t0, h) - 1f }
+                // Each guarded gate keeps the range of it that is in view (which part, not only how much: a card taller than the strip keeps its headline).
+                fun keeps(d: Float) = guarded.all { (t0, h) ->
+                    if (vis(t0, h) <= 0f) return@all true
+                    val t1 = t0 - d
+                    max(0f, -t1) <= max(0f, -t0) + 1f && min(h, vpH - t1) >= min(h, vpH - t0) - 1f
+                }
                 // The whole move where it keeps them; else, for a gate, the largest move (a pixel at a time, toward the whole one) that does; what is not a gate
                 // (a progress tick, a prompt) does not move the strip at all where the whole move would not keep them.
                 var move = delta
@@ -162,6 +173,13 @@ internal fun AlertStrip(alerts: List<StripAlert>, modifier: Modifier = Modifier)
                 else if (!keeps(move)) move = 0f
                 if (kotlin.math.abs(move) < 1f) move = 0f
                 if (move != 0f) {
+                    // A privacy gate that this move takes (some of) out of view is told, to be brought back when this arrival goes.
+                    if (picked.privacy) for (i in alerts.indices) if (i != pick && alerts[i].privacy) {
+                        val g = cards[ids[i]]?.takeIf { it.isAttached } ?: continue
+                        val t0 = g.positionInRoot().y - vpTop
+                        val h = g.size.height.toFloat()
+                        if (vis(t0 - move, h) < vis(t0, h) - 1f) displaced.add(ids[i])
+                    }
                     if (pick == 0 && move == delta) strip.state.scrollTo(0) else if (reduced) strip.state.scrollBy(move) else strip.state.animateScrollBy(move)
                 }
             }
@@ -170,6 +188,7 @@ internal fun AlertStrip(alerts: List<StripAlert>, modifier: Modifier = Modifier)
             if (!currentCoroutineContext().isActive) throw e
         }
         pending[0] = null
+        if (alerts[pick].privacy) displaced.remove(ids[pick])
     }
     if (alerts.isEmpty()) return
     // Every headline is always in view; only an opened alert's text is held to a tenth of the room its parent gives (to about two lines where that room is under 360 dp), and scrolls.
@@ -267,12 +286,11 @@ internal fun EditorAlertStrip(ctrl: EditorController, modifier: Modifier = Modif
     AlertStrip(alerts, modifier.testTag(Tags.DETECTION_NOTICES))
 }
 
-/** The notice that is shown as a plain message: the people background's block text from a try to export is not (the block's own alert says it, and it is not left behind when the block ends). */
+/** The notice that is shown as a plain message: the people background's block text from a try to export is not (the block's own alert says it, and it is not left behind when the block ends: with the sheet it is always hidden, blocked or not). */
 @Composable
 private fun shownNotice(ctrl: EditorController): String? {
     val msg = ctrl.notice ?: return null
-    val blocked = com.elad.faceblur.edit.MaskPolicy.exportBlocked(ctrl.background, ctrl.peopleMasksOk)
-    return if (blocked && msg == t("הרקע של האנשים עדיין לא מוכן: קודם מזהים את האנשים בלשונית הרקע, או מכבים את הרקע.")) null else msg
+    return if (msg == t("הרקע של האנשים עדיין לא מוכן: קודם מזהים את האנשים בלשונית הרקע, או מכבים את הרקע.")) null else msg
 }
 
 /** The people background's block (a privacy gate) and the plain messages the editor says (a failed sound step...): gates, so they come before the reminders and the progress. */
