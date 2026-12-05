@@ -355,26 +355,34 @@ export function shownText(c: Cue, text: string, show: SubShow | undefined, maskO
 export const trVisible = (c: Cue, masked: string) => !c.tr || (c.trm ?? c.text) === masked
 
 /** A word as compared: NFC, no zero-width marks, no Hebrew points or Arabic diacritics, the punctuation around it gone, lower case. */
+/** develop's rule for the quote after the prefix letters: one mark, a Hebrew letter after it. [analyse] also judges every subtitle by it (see [legacyMode]). */
+const PREFIX_QUOTE_LEGACY = /^([ובכלמשה]{1,4})["״“”'׳‘’„«»(](?=[א-ת])/
+/** While true, [normWord] drops the quote as develop did. [analyse] runs once as it is and once in this mode, hides what either run hides and warns if either warns: a text normalised the new way must not lose what the old way saw. */
+let legacyMode = false
+const inLegacy = <T>(f: () => T): T => { const was = legacyMode; legacyMode = true; try { return f() } finally { legacyMode = was } }
 const normWordOf = (w: string) =>
   w.normalize('NFC')
     .replace(/[­​-‏‪-‮⁠-⁤﻿]/g, '')
     .replace(/[֑-ׇֽֿׁׂًׅׄ-ٰٟـ]/g, '')
     .replace(/^[^\p{L}\p{N}\p{M}]+|[^\p{L}\p{N}\p{M}]+$/gu, '')
-    // A quote after the prefix letters of a Hebrew word ("ל\"רוני\"") is part of how it was typed, not of the word ("צה\"ל" stays).
-    .replace(/^([ובכלמשה]{1,4})["״“”'׳‘’„«»(](?=[א-ת])/, '$1')
+    // One to three quote marks after the prefix letters of a word ("ל\"רוני\"", "ל''רוני", "ל(\"רוני", "ל'Danny") are part of how it was typed, not of the word ("צה\"ל" stays; neither does a possessive: "שלמה's").
+    .replace(legacyMode ? PREFIX_QUOTE_LEGACY : /^([ובכלמשה]{1,5})["״“”'׳‘’„«»(\[{<‹‚`´′‛＂＇]{1,3}(?=\p{L})(?![sS]$)/u, '$1')
     .toLowerCase()
 /** What [normWord] worked out before (the same words are compared again and again). */
 const normMemo = new Map<string, string>()
+const normMemoLegacy = new Map<string, string>()
 export const normWord = (w: string) => {
   if (w.length > 64) return normWordOf(w)
-  let r = normMemo.get(w)
+  const memo = legacyMode ? normMemoLegacy : normMemo
+  let r = memo.get(w)
   if (r === undefined) {
-    if (normMemo.size > 20000) normMemo.clear()
+    if (memo.size > 20000) memo.clear()
     r = normWordOf(w)
-    normMemo.set(w, r)
+    memo.set(w, r)
   }
   return r
 }
+const normWordLegacy = (w: string) => inLegacy(() => normWord(w))
 
 const HEBREW_PREFIX = 'ובכלמשה'
 /** The forms of a token that count as a bleeped word: itself, and without one or two Hebrew prefix letters (ו, ה, ב, כ, ל, מ, ש). */
@@ -401,10 +409,10 @@ function hitN(n: string, token: string, keys: Set<string>): boolean {
   if (n === '') return keys.has('raw:' + token.trim())
   return [n, ...n.split(/[-־]+/).map(normWord).filter(Boolean)].some((p) => hitForms(p).some((f) => keys.has(f)))
 }
-/** [forms] with up to four prefix letters off ("וכשלרון"), for the exact text of a bleeped word. */
+/** [forms] with up to five prefix letters off ("וכשלרון"), for the exact text of a bleeped word. */
 function hitForms(norm: string): string[] {
   const out = forms(norm)
-  if (/^[֐-׿]/.test(norm)) for (let k = 2; k < 4 && norm.length > k + 2 && [...Array(k + 1).keys()].every((i) => HEBREW_PREFIX.includes(norm[i])); ) { k++; out.push(norm.slice(k)) }
+  if (/^[֐-׿]/.test(norm)) for (let k = 2; k < 5 && norm.length > k + 2 && [...Array(k + 1).keys()].every((i) => HEBREW_PREFIX.includes(norm[i])); ) { k++; out.push(norm.slice(k)) }
   return out
 }
 
@@ -449,14 +457,21 @@ const looksLikeN = (n: string, w: string) => !!w && (n.search(/[-־]/) < 0 ? [n]
  * [partLooksLike0] for the part and the word, each with and without its Hebrew prefix letters ([forms]: "ודניי" for "דני"), and for the part
  * without a possessive "'s" ("phimor's" for "pimor").
  */
+/** A possessive "'s" at the end of a word, with any of the apostrophe-like marks ' \u2019 \u2018 ` \u00B4 \u2032 \u201B \uFF02 \uFF07. */
+const POSSESSIVE = /['\u2019\u2018`\u00B4\u2032\u201B\uFF02\uFF07]s$/
+/** develop's possessive, used in [legacyMode] so the old run judges exactly as before. */
+const POSSESSIVE_LEGACY = /['\u2019]s$/
+const possessive = () => (legacyMode ? POSSESSIVE_LEGACY : POSSESSIVE)
+/** Any quote, bracket or possessive mark of the old or the new rule: a text with none of them is normalised the same either way. */
+const QUOTE_ANY = /["״“”'׳‘’„«»(\[{<‹‚`´′‛＂＇]/
 const partLooksLike = (p: string, w: string) => {
   const wf = longForms(w)
   if (formsLookLike(longForms(p), wf)) return true
-  const q = p.replace(/['\u2019]s$/, '')
+  const q = p.replace(possessive(), '')
   return q !== p && (q === w || formsLookLike(longForms(q), wf))
 }
 /** [forms], without the prefix-less ones under 3 letters (a two-letter rest is any word: "בי" of "אבי"). */
-const longForms = (norm: string) => { const fs = forms(norm); if (norm.length > 4 && /^[֐-׿]/.test(norm) && [0, 1, 2].every((i) => HEBREW_PREFIX.includes(norm[i]))) { fs.push(norm.slice(3)); if (norm.length > 6 && HEBREW_PREFIX.includes(norm[3])) fs.push(norm.slice(4)) } return fs.length === 1 ? fs : fs.filter((f, i) => i === 0 || f.length >= 3) }
+const longForms = (norm: string) => { const fs = forms(norm); if (norm.length > 4 && /^[֐-׿]/.test(norm) && [0, 1, 2].every((i) => HEBREW_PREFIX.includes(norm[i]))) { fs.push(norm.slice(3)); if (norm.length > 6 && HEBREW_PREFIX.includes(norm[3])) { fs.push(norm.slice(4)); if (norm.length > 7 && HEBREW_PREFIX.includes(norm[4])) fs.push(norm.slice(5)) } } return fs.length === 1 ? fs : fs.filter((f, i) => i === 0 || f.length >= 3) }
 /** The first of each list is the text as it is (judged as before); a prefix-less form is judged tighter (one letter off at most): a short rest is near many words. */
 const formsLookLike = (ps: string[], ws: string[]) => ps.some((a, i) => ws.some((b, j) => partLooksLike0(a, b, i > 0 || j > 0)))
 /**
@@ -465,7 +480,7 @@ const formsLookLike = (ps: string[], ws: string[]) => ps.some((a, i) => ws.some(
  */
 const isHeard = (n: string, heard: Set<string>, keys: Set<string>) => {
   if (heard.size === 0) return false
-  const q = n.replace(/['\u2019]s$/, '')
+  const q = n.replace(possessive(), '')
   return heardAs(n, heard, keys) || (q !== n && heardAs(q, heard, keys))
 }
 const heardAs = (x: string, heard: Set<string>, keys: Set<string>) => heard.has(x) || (!forms(x).some((f) => keys.has(f)) && forms(x).some((f) => heard.has(f)))
@@ -619,7 +634,7 @@ export function withCovered(words: Word[], bleeped: Set<number>): Set<number> {
  * What the recording says of the bleeped words, worked out once for all subtitles (the app's `Align.Said`): the keys and normalized
  * texts of the bleeped words, and the texts said unbleeped and not cut out ("heard": a token that is one of them is a word heard as is).
  */
-export interface Said { keys: Set<string>; norms: string[]; heard: Set<string> }
+export interface Said { keys: Set<string>; norms: string[]; heard: Set<string>; /** The same worked out in [legacyMode]; absent when no word's text is normalised differently. */ legacy?: Said }
 const cutsOf = new WeakMap<Word[], CutMap>()
 /** Tells the masking which stretches of the video are cut out (a word mostly cut is not "heard"); call it with the recording's words before masking. */
 export function setWordCuts(words: Word[], cuts: CutMap) { cutsOf.set(words, cuts) }
@@ -628,6 +643,12 @@ function saidOf(words: Word[], bleeped: Set<number>): Said {
   const cuts = cutsOf.get(words)
   const m = saidMemo.get(words)
   if (m && m.bleeped === bleeped && m.cuts === cuts) return m.said
+  const said = saidNow(words, bleeped, cuts)
+  if (!legacyMode && words.some((w) => normWord(w.text) !== normWordLegacy(w.text))) said.legacy = inLegacy(() => saidNow(words, bleeped, cuts))
+  saidMemo.set(words, { bleeped, cuts, said })
+  return said
+}
+function saidNow(words: Word[], bleeped: Set<number>, cuts: CutMap | undefined): Said {
   const keys = new Set<string>(), norms = new Set<string>(), heard = new Set<string>()
   for (const k of bleeped) {
     const w = words[k]
@@ -641,9 +662,7 @@ function saidOf(words: Word[], bleeped: Set<number>): Said {
     if (cuts) { const [a, b] = wordSpan(w); if (covers(cuts, a, b)) return }
     heard.add(normWord(w.text))
   })
-  const said = { keys, norms: [...norms], heard }
-  saidMemo.set(words, { bleeped, cuts, said })
-  return said
+  return { keys, norms: [...norms], heard }
 }
 /** What [analyse] worked out for a subtitle (a cue object is replaced when it is edited), good while the words, bleeps, orphans and [Said] stay the same. */
 const analyseMemo = new WeakMap<Cue, { text: string; start: number; end: number; wi: number[] | undefined; words: Word[]; bleeped: Set<number>; orphans: number[] | undefined; said: Said; result: ReturnType<typeof analyseNow> }>()
@@ -654,9 +673,19 @@ function analyse(cue: Cue, words: Word[], bleepedSet: Set<number>, orphans?: num
   const said = bleeped.size > 0 ? saidOf(words, bleeped) : null
   const m = analyseMemo.get(cue)
   if (said && m && m.text === cue.text && m.start === cue.start && m.end === cue.end && m.wi === cue.wi && m.words === words && m.bleeped === bleeped && sameList(m.orphans, orphans) && m.said === said) return m.result
-  const result = analyseNow(cue, words, bleeped, orphans, said)
+  const result = analyseBoth(cue, words, bleeped, orphans, said)
   if (said) analyseMemo.set(cue, { text: cue.text, start: cue.start, end: cue.end, wi: cue.wi, words, bleeped, orphans, said, result })
   return result
+}
+/** [analyseNow] as it is, and again in [legacyMode]: what either run masks is masked, and either run's warning is the warning. */
+function analyseBoth(cue: Cue, words: Word[], bleeped: Set<number>, orphans: number[] | undefined, sd: Said | null) {
+  const r = analyseNow(cue, words, bleeped, orphans, sd)
+  if (!sd || sd.keys.size === 0) return r
+  // The old run is skipped only when nothing in the raw text can be normalised differently (a part-agnostic check: parts of a hyphen or maqaf word are normalised on their own).
+  // (Tested on the NFC form, as [normWord] works on it: U+1FEF and U+1FFD become ` and ´.)
+  if (!sd.legacy && !QUOTE_ANY.test(cue.text.normalize('NFC'))) return r
+  const l = inLegacy(() => analyseNow(cue, words, bleeped, orphans, sd.legacy ?? sd))
+  return { tokens: r.tokens, masked: new Set([...r.masked, ...l.masked]), warn: r.warn || l.warn }
 }
 function analyseNow(cue: Cue, words: Word[], bleeped: Set<number>, orphans: number[] | undefined, sd: Said | null) {
   const tokens = tokensOf(cue.text)
