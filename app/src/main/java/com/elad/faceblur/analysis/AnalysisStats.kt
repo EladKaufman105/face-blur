@@ -42,6 +42,11 @@ data class StatsSnapshot(
     /** The detection mode ("normal", "extended", "fast", "selfie") and the sensitivity (0..1, see [DetectTuning]). */
     val mode: String = "normal",
     val sensitivity: Float = 0f,
+    /** Extended detection's tiles (see [Tiles]): the tiles the detectors ran on, the frames that had any, their time in microseconds (all of it is also in [detectMs]), and whether they are still on. */
+    val tiles: Int = 0,
+    val tileFrames: Int = 0,
+    val tileUs: Long = 0,
+    val tilesOn: Boolean = false,
 ) {
     val onGpu get() = accelerator != "cpu"
 
@@ -56,6 +61,9 @@ data class StatsSnapshot(
         if (noGpu != null && noGpu.isNotEmpty() && !onGpu) append(" · no GPU: ").append(noGpu)
         if (mode != "normal") append(" · ").append(mode).append(" detection")
         if (sensitivity > 0f) append(" · sensitivity ").append(kotlin.math.round(sensitivity * 100).toInt()).append('%')
+        // The tiles' cost: the tiles run, and their time per frame that had them.
+        if (tiles > 0 && tileFrames > 0) append(" · tiles ").append(tiles).append(" (").append(tileUs / 1000 / tileFrames).append(" ms a frame)")
+        if (mode == "extended" && !tilesOn && tiles > 0) append(", stopped")
     }
 }
 
