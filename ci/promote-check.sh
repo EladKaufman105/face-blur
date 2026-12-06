@@ -282,7 +282,7 @@ web_tested() {
 }
 
 # no_app_change <beta-version> [ref]: see the header. The beta must be of the version's own line
-# (2.3.0-beta.N -> the newest 2.3.0 beta): the first beta of a new line differs in versionName.
+# (1.2.0-beta.N -> the newest 1.2.0 beta): the first beta of a new line differs in versionName.
 no_app_change() {
   local version=$1 ref=${2:-HEAD} line tag files
   git rev-parse -q --verify "$ref^{commit}" > /dev/null || { log "no such commit: $ref"; return 2; }

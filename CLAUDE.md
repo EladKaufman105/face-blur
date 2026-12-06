@@ -90,12 +90,12 @@ ONIT is an Android video editor (blurs faces, subtitles, voice) with a browser v
 CI computes SemVer from git tags in `ci/version.sh`. Nobody types version numbers.
 
 - Merge into `develop`: pre-release `vX.Y.Z-beta.N` ("ONIT Beta <version>").
-- Merge `develop` -> `main`: release `vX.Y.Z`, a minor bump. The first one is 2.1.0. Its version is the newest beta's without `-beta.N` (`ci/test_version.sh` tests this), so the beta's RC can be released as it is.
-- Hotfix into `main`: patch bump (for example 2.1.1).
+- Merge `develop` -> `main`: release `vX.Y.Z`, a minor bump. The first one is 1.0.0. Its version is the newest beta's without `-beta.N` (`ci/test_version.sh` tests this), so the beta's RC can be released as it is.
+- Hotfix into `main`: patch bump (for example 1.0.1).
 - Major bump: a PR into `develop` that raises `major=` in `version.properties`. Only when the user asks.
 - Never create, move or delete `v*` tags by hand.
 - Never hard-code `versionName` or `versionCode` in `app/build.gradle.kts`. Android `versionCode` is the run number of the `build.yml` run that built the APK (for a promoted release, the `develop` run that built its RC).
-- Older releases use legacy tags `build-N` (releases) and `test-N` (labs builds). Leave them.
+- Older releases use legacy tags `build-N` (releases) and `test-N` (labs builds). Leave them, and the old betas `v2.1.0-beta.N` from before the first release was set to 1.0.0: they count for nothing.
 
 ## Other branches
 

@@ -122,8 +122,8 @@ Open a PR `hotfix-back/<name>` -> `develop` and merge it with a merge commit. (N
 CI computes SemVer from git tags in `ci/version.sh`. Nobody types version numbers.
 
 - Merge into `develop`: `vX.Y.Z-beta.N` pre-release.
-- Merge `develop` -> `main`: minor bump. The first is 2.1.0. It is the newest beta's version without `-beta.N`.
-- Hotfix into `main`: patch bump (2.1.1).
+- Merge `develop` -> `main`: minor bump. The first is 1.0.0 (the old `v2.1.0-beta.N` tags count for nothing). It is the newest beta's version without `-beta.N`.
+- Hotfix into `main`: patch bump (1.0.1).
 - Major bump: a PR into `develop` that raises `major=` in `version.properties`. Only when asked.
 - Never create, move or delete `v*` tags by hand.
 - Never hard-code `versionName` or `versionCode` in `app/build.gradle.kts`. Android `versionCode` is the run number of the `build.yml` run that built the APK (for a promoted release, the `develop` run that built its RC).
