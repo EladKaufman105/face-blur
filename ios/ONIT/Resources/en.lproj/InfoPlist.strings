@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "ONIT";
+"NSPhotoLibraryUsageDescription" = "ONIT opens videos from your library to blur the faces in them. The video stays on your device.";
+"NSPhotoLibraryAddUsageDescription" = "ONIT saves the video with the faces blurred to your library.";
