@@ -1,3 +1,5 @@
+import { storageKey } from './channel'
+
 /** A face found on one frame: center and size as fractions of the frame. */
 export interface Det {
   cx: number
@@ -22,6 +24,10 @@ export interface Track {
   manual?: boolean
   /** The blur's size relative to the face, set by the user (1 if not). */
   scale?: number
+  /** An automatic blur the user changed (its start or end, a split, moved or followed again): "Run detection again" with Replace keeps it (lib/rerun.ts). */
+  edited?: boolean
+  /** The person this face is: tracks with the same value are one person seen in several stretches (lib/reid.ts). Unset: its own person. Only a label: it never changes the frames a blur covers. */
+  person?: number
 }
 
 export interface Analysis {
@@ -33,6 +39,20 @@ export interface Analysis {
   tracks: Track[]
   /** First frames of the shots after the first (hard cuts). */
   cuts?: number[]
+  /** Automatic blurs with no clear detection behind them (a batch flags a video that has some). */
+  lowConfidence?: number
+  /** Detection ran lighter than the app's (a slow device: a smaller frame, fewer detections per second, or no YuNet): faces may be missed, so the video is to be checked. */
+  reduced?: boolean
+  /** Found with fast detection (the hybrid): a few things that are not faces may be blurred and a crowd is worth a look, so the video is to be checked. */
+  fast?: boolean
+  /** Found with selfie detection (BlazeFace, one close face): small or distant faces in the background may be missed, so the video is to be checked. */
+  selfie?: boolean
+  /** Found with extended detection (every frame, weaker evidence). */
+  sensitive?: boolean
+  /** The sensitivity it ran at (0..1, lib/sensitivity.ts). */
+  sensitivity?: number
+  /** The crops the faces can be grouped into people from, later (lib/reid-run.ts planOf): kept so grouping can be asked for after the detection. */
+  reidPlan?: { id: number; frame: number; box: [number, number, number, number] }[]
 }
 
 export type BlurMode = 'blur' | 'pixelate' | 'solid'
@@ -50,14 +70,14 @@ export const DEFAULT_LOOK: Look = { mode: 'blur', strength: 0.6, padding: 1.6 }
 /** The look last chosen (the ready screen and the editor share it). */
 export function loadLook(): Look {
   try {
-    const l = JSON.parse(localStorage.getItem('onit.look') ?? 'null')
+    const l = JSON.parse(localStorage.getItem(storageKey('look')) ?? 'null')
     if (l && ['blur', 'pixelate', 'solid'].includes(l.mode)) return { ...DEFAULT_LOOK, ...l }
   } catch {}
   return DEFAULT_LOOK
 }
 
 export function saveLook(look: Look) {
-  try { localStorage.setItem('onit.look', JSON.stringify(look)) } catch {}
+  try { localStorage.setItem(storageKey('look'), JSON.stringify(look)) } catch {}
 }
 
 export function trackBox(t: Track, i: number): [number, number, number, number] | null {

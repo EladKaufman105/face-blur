@@ -9,10 +9,15 @@ import com.elad.faceblur.analysis.AnalysisResult
 import com.elad.faceblur.analysis.Box
 import com.elad.faceblur.analysis.Det
 import com.elad.faceblur.analysis.FrameStore
+import com.elad.faceblur.audio.AudioEdit
+import com.elad.faceblur.audio.VoiceFx
+import com.elad.faceblur.effects.Background
 import com.elad.faceblur.edit.Cue
 import com.elad.faceblur.edit.EditState
 import com.elad.faceblur.edit.EditTrack
+import com.elad.faceblur.subs.SpokenWord
 import com.elad.faceblur.edit.SfxClip
+import com.elad.faceblur.edit.Subtitles
 import com.elad.faceblur.edit.TimedWord
 import org.json.JSONObject
 import java.io.BufferedInputStream
@@ -24,6 +29,7 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.TreeMap
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 
@@ -40,6 +46,27 @@ class ProjectMeta(
     val cues: Int,
     /** Space it takes on the phone. */
     val bytes: Long,
+    /** Words bleeped (see [Subtitles.bleepedWordCount]). */
+    val bleeped: Int = 0,
+    /** The voice is changed (or muted). */
+    val voice: Boolean = false,
+    /** Sound effects placed. */
+    val sounds: Int = 0,
+    /** The background is replaced (behind the people or a green / blue screen). */
+    val background: Boolean = false,
+    /** Stretches cut out of the video. */
+    val removed: Int = 0,
+    /**
+     * Saved before project.json kept [bleeped], [sounds] and [removed]: they were read from the
+     * edits (see [ProjectStore.keepCounts]).
+     */
+    val countsFromEdits: Boolean = false,
+    /** The batch it was made in (projects of one batch are shown as one folder); null: not from a batch. */
+    val batchId: String? = null,
+    /** When that batch started (the folder's default name). */
+    val batchAt: Long = 0L,
+    /** The folder's own name if it was renamed; null: named by its date and time. */
+    val batchName: String? = null,
 )
 
 /** A project read back: its settings (JSON), the analysis, and the edits. */
@@ -53,7 +80,17 @@ class LoadedProject(val meta: ProjectMeta, val json: JSONObject, val analysis: A
  */
 object ProjectStore {
     private const val ANALYSIS_VERSION = 1
-    private const val EDITS_VERSION = 3
+    private const val EDITS_VERSION = 5
+
+    /** Starts the trailer of the edits file (the recognizer's times of mended words): a trailer of another layout does not begin with it. */
+    private const val TRAILER_MAGIC = 0x57545234
+
+    /** The second trailer section, after the first: the DTW bleep stretch of each word (see [TimedWord.dtwStartMs]). */
+    private const val PEOPLE_MAGIC = 0x50504c31
+    private const val APART_MAGIC = 0x41505431
+    private const val DTW_MAGIC = 0x44545731
+    /** Starts the recording's words and each subtitle's own word places (the section after the DTW stretches). */
+    private const val WORDS_MAGIC = 0x57445331
 
     fun root(context: Context) = File(context.filesDir, "projects")
 
@@ -64,25 +101,91 @@ object ProjectStore {
     fun newId(): String = System.currentTimeMillis().toString(36) + "-" + UUID.randomUUID().toString().take(6)
 
     /** Saved projects, last edited first. */
-    fun list(context: Context): List<ProjectMeta> =
-        (root(context).listFiles { f -> f.isDirectory } ?: emptyArray())
+    fun list(context: Context): List<ProjectMeta> {
+        val all = (root(context).listFiles { f -> f.isDirectory } ?: emptyArray())
             .mapNotNull { d -> runCatching { meta(d.name, readJson(d), d) }.getOrNull() }
             .sortedByDescending { it.updated }
+        countsRead.keys.retainAll(all.mapTo(HashSet()) { it.id })
+        return all
+    }
+
+    /**
+     * Read-modify-write of project.json (saves, renames, relinks, [keepCounts]) one at a time, so
+     * none of them loses another's change.
+     */
+    private val jsonLock = Any()
 
     private fun readJson(d: File) = JSONObject(File(d, "project.json").readText())
 
-    private fun meta(id: String, o: JSONObject, d: File) = ProjectMeta(
-        id = id,
-        name = o.optString("name"),
-        uri = Uri.parse(o.getString("uri")),
-        created = o.optLong("created"),
-        updated = o.optLong("updated"),
-        durationMs = o.optLong("durationMs"),
-        subtitlesOnly = o.optBoolean("subtitlesOnly"),
-        blurs = o.optInt("blurs"),
-        cues = o.optInt("cues"),
-        bytes = d.listFiles()?.sumOf { it.length() } ?: 0L,
-    )
+    /** [edits], when they're read anyway, spare reading them again for a project saved before its counts were kept. */
+    private fun meta(id: String, o: JSONObject, d: File, edits: EditState? = null): ProjectMeta {
+        val old = if (o.has("sounds")) null else edits?.let { countsOf(it) } ?: oldCounts(id, d)
+        return ProjectMeta(
+            id = id,
+            name = o.optString("name"),
+            uri = Uri.parse(o.getString("uri")),
+            created = o.optLong("created"),
+            updated = o.optLong("updated"),
+            durationMs = o.optLong("durationMs"),
+            subtitlesOnly = o.optBoolean("subtitlesOnly"),
+            blurs = o.optInt("blurs"),
+            cues = o.optInt("cues"),
+            bytes = d.listFiles()?.sumOf { it.length() } ?: 0L,
+            bleeped = if (o.has("bleeped")) o.optInt("bleeped") else old?.bleeped ?: 0,
+            voice = AudioEdit.fromJson(o.optJSONObject("audio")).voice != VoiceFx.NONE,
+            sounds = if (o.has("sounds")) o.optInt("sounds") else old?.sounds ?: 0,
+            background = Background.fromJson(o.optJSONObject("background")).active,
+            removed = if (o.has("removed")) o.optInt("removed") else old?.removed ?: 0,
+            countsFromEdits = old != null,
+            batchId = o.optString("batchId").takeIf { it.isNotBlank() },
+            batchAt = o.optLong("batchAt"),
+            batchName = o.optString("batchName").takeIf { it.isNotBlank() },
+        )
+    }
+
+    /** What the list shows of a project's edits besides blurs and subtitles (kept in project.json). */
+    private class Counts(val bleeped: Int, val sounds: Int, val removed: Int) {
+        fun putIn(o: JSONObject) {
+            o.put("bleeped", bleeped)
+            o.put("sounds", sounds)
+            o.put("removed", removed)
+        }
+    }
+
+    private fun countsOf(e: EditState) = Counts(Subtitles.bleepedWordCount(e.cues, e.bleeps), e.sfx.size, e.removed.size)
+
+    /** [Counts] read from a project's edits.bin, by its id, with the time the file was written. */
+    private val countsRead = ConcurrentHashMap<String, Pair<Long, Counts>>()
+
+    /**
+     * The counts of a project saved before project.json kept them, from its edits.bin (read once,
+     * until the file changes). Null without edits.
+     */
+    private fun oldCounts(id: String, d: File): Counts? {
+        val f = File(d, "edits.bin")
+        if (!f.exists()) return null
+        val stamp = f.lastModified()
+        countsRead[id]?.let { (at, c) -> if (at == stamp) return c }
+        val e = runCatching { readEdits(f) }.getOrNull() ?: return null
+        return countsOf(e).also { countsRead[id] = stamp to it }
+    }
+
+    /**
+     * Keeps in project.json the counts of a project saved before it had them (read from its
+     * edits), so listing it no longer reads them. Only adds what's missing; nothing else changes.
+     * Not for the open project (its own saves keep them).
+     */
+    fun keepCounts(context: Context, id: String) {
+        val d = dir(context, id)
+        synchronized(jsonLock) {
+            if (!d.exists()) return
+            val json = readJson(d)
+            if (json.has("sounds")) return
+            val c = oldCounts(id, d) ?: return
+            c.putIn(json)
+            atomic(File(d, "project.json")) { it.writeText(json.toString()) }
+        }
+    }
 
     /**
      * Starts a project for a new editing session: keeps read access to the video, writes the
@@ -111,12 +214,17 @@ object ProjectStore {
         val d = dir(context, id)
         if (!d.exists()) return // deleted meanwhile
         atomic(File(d, "edits.bin")) { writeEdits(it, edits) }
-        val json = runCatching { readJson(d) }.getOrElse { JSONObject() }
-        for (k in fields.keys()) json.put(k, fields.get(k))
-        json.put("updated", System.currentTimeMillis())
-        json.put("blurs", edits.tracks.size)
-        json.put("cues", edits.cues.size)
-        atomic(File(d, "project.json")) { it.writeText(json.toString()) }
+        // What the list shows, so listing reads project.json only.
+        val counts = countsOf(edits)
+        synchronized(jsonLock) {
+            val json = runCatching { readJson(d) }.getOrElse { JSONObject() }
+            for (k in fields.keys()) json.put(k, fields.get(k))
+            json.put("updated", System.currentTimeMillis())
+            json.put("blurs", edits.tracks.size)
+            json.put("cues", edits.cues.size)
+            counts.putIn(json)
+            atomic(File(d, "project.json")) { it.writeText(json.toString()) }
+        }
     }
 
     fun load(context: Context, id: String): LoadedProject {
@@ -124,31 +232,85 @@ object ProjectStore {
         val json = readJson(d)
         val analysis = readAnalysis(File(d, "analysis.bin"), File(d, "frames.bin"))
         val edits = File(d, "edits.bin").takeIf { it.exists() }?.let { runCatching { readEdits(it) }.getOrNull() }
-        return LoadedProject(meta(id, json, d), json, analysis, edits)
+        return LoadedProject(meta(id, json, d, edits), json, analysis, edits)
+    }
+
+    /**
+     * The project's face detection was run after it was made (a subtitles-only project, "Find
+     * faces"): the analysis is written again, and the project is no longer subtitles-only.
+     */
+    fun replaceAnalysis(context: Context, id: String, analysis: AnalysisResult) {
+        val d = dir(context, id)
+        if (!d.exists()) return
+        val framesOk = analysis.frames?.moveTo(File(d, "frames.bin")) == true
+        atomic(File(d, "analysis.bin")) { writeAnalysis(it, analysis, framesOk) }
+        synchronized(jsonLock) {
+            val json = runCatching { readJson(d) }.getOrElse { JSONObject() }
+            json.put("subtitlesOnly", false)
+            atomic(File(d, "project.json")) { it.writeText(json.toString()) }
+        }
     }
 
     /** Points the project at another copy of its video (the old one can't be read any more). */
     fun relink(context: Context, id: String, uri: Uri) {
         val d = dir(context, id)
-        val json = readJson(d)
-        val old = Uri.parse(json.getString("uri"))
+        // Outside the lock, so the lock never waits on a system call.
         keepAccess(context, uri)
-        json.put("uri", uri.toString())
-        atomic(File(d, "project.json")) { it.writeText(json.toString()) }
+        val old = synchronized(jsonLock) {
+            val json = readJson(d)
+            val prev = Uri.parse(json.getString("uri"))
+            json.put("uri", uri.toString())
+            atomic(File(d, "project.json")) { it.writeText(json.toString()) }
+            prev
+        }
         releaseIfUnused(context, old)
     }
 
     fun rename(context: Context, id: String, name: String) {
         val d = dir(context, id)
-        val json = readJson(d)
-        json.put("name", name)
-        atomic(File(d, "project.json")) { it.writeText(json.toString()) }
+        synchronized(jsonLock) {
+            val json = readJson(d)
+            json.put("name", name)
+            atomic(File(d, "project.json")) { it.writeText(json.toString()) }
+        }
     }
+
+    /** Names the folder of batch [batchId] (every project of it keeps the name; blank: back to its date and time). */
+    fun renameBatch(context: Context, batchId: String, name: String) {
+        for (id in batchMembers(context, batchId)) {
+            val d = dir(context, id)
+            synchronized(jsonLock) {
+                if (!d.exists()) return@synchronized
+                val json = readJson(d)
+                if (name.isBlank()) json.remove("batchName") else json.put("batchName", name.trim())
+                atomic(File(d, "project.json")) { it.writeText(json.toString()) }
+            }
+        }
+    }
+
+    /** Deletes every project of batch [batchId] (the videos saved in the gallery stay). Returns how many. */
+    fun deleteBatch(context: Context, batchId: String): Int {
+        val ids = batchMembers(context, batchId)
+        for (id in ids) delete(context, id)
+        return ids.size
+    }
+
+    private fun batchMembers(context: Context, batchId: String): List<String> =
+        (root(context).listFiles { f -> f.isDirectory } ?: emptyArray())
+            .filter { d -> runCatching { readJson(d).optString("batchId") == batchId }.getOrDefault(false) }
+            .map { it.name }
+
+    fun exists(context: Context, id: String): Boolean = File(dir(context, id), "project.json").exists()
 
     fun delete(context: Context, id: String) {
         val d = dir(context, id)
-        val uri = runCatching { Uri.parse(readJson(d).getString("uri")) }.getOrNull()
+        val json = runCatching { readJson(d) }.getOrNull()
+        val uri = json?.let { runCatching { Uri.parse(it.getString("uri")) }.getOrNull() }
+        // The video's decoded sound (its original voice) and subtitle journal go with the project, found by the key the project
+        // saved (the video may be gone from the gallery); a run of it is stopped.
+        uri?.let { runCatching { com.elad.faceblur.subs.SoundCleanup.forget(context, it, json.optString("soundKey").takeIf { k -> k.isNotEmpty() }, id) } }
         d.deleteRecursively()
+        countsRead.remove(id)
         uri?.let { releaseIfUnused(context, it) }
     }
 
@@ -289,6 +451,61 @@ object ProjectStore {
         for (c in e.sfx) { o.writeInt(c.id); o.str(c.sound); o.writeLong(c.startMs); o.writeLong(c.durMs); o.writeFloat(c.gain) }
         o.writeInt(e.removed.size)
         for (r in e.removed) { o.writeLong(r[0]); o.writeLong(r[1]) }
+        // Blurs the user turned off (by id).
+        val off = e.tracks.filter { it.off }
+        o.writeInt(off.size)
+        for (t in off) o.writeInt(t.id)
+        // The masked text each translation was made from (cue id, text); a cue without one has its translation hidden over bleeped words.
+        val trs = e.cues.filter { it.trm != null }
+        o.writeInt(trs.size)
+        for (c in trs) { o.writeInt(c.id); o.str(c.trm!!) }
+        // Automatic blurs the user changed (by id): a re-run of detection never takes these away. Trailing data, after everything
+        // version 5 has: an older app stops reading before it and ignores it (and loses the list if it saves the project again); a file without it reads as no blur edited.
+        val edited = e.tracks.filter { it.edited }
+        o.writeInt(edited.size)
+        for (t in edited) o.writeInt(t.id)
+        // The recognizer's times of words that were mended, per subtitle. This is the file's trailer: a future EDITS_VERSION 6 must put
+        // its fields after it and after the DTW section that follows it (readEdits reads them last, and stops quietly where a file ends before them).
+        val mended = e.cues.filter { c -> c.words?.any { it.rawStartMs != it.startMs || it.rawEndMs != it.endMs || it.fwdStartMs != it.startMs || it.fwdEndMs != it.endMs } == true }
+        o.writeInt(TRAILER_MAGIC)
+        o.writeInt(mended.size)
+        for (c in mended) { o.writeInt(c.id); o.writeInt(c.words!!.size); for (t in c.words!!) { o.writeLong(t.rawStartMs); o.writeLong(t.rawEndMs); o.writeLong(t.fwdStartMs); o.writeLong(t.fwdEndMs) } }
+        // The DTW bleep stretches of words, per subtitle, in a section of their own after the mended times (an older app stops reading
+        // before it; a file without it has none, and its words are bleeped by their mended times as before).
+        val dtw = e.cues.filter { c -> c.words?.any { it.dtwStartMs >= 0 } == true }
+        o.writeInt(DTW_MAGIC)
+        o.writeInt(dtw.size)
+        for (c in dtw) { o.writeInt(c.id); o.writeInt(c.words!!.size); for (t in c.words!!) { o.writeLong(t.dtwStartMs); o.writeLong(t.dtwEndMs); o.writeBoolean(t.dtwTrusted) } }
+        // The recording's words (text and every time) and the places of each subtitle's own words in them, in a section of their own
+        // after the DTW stretches (an older app stops reading before it; a file without it is migrated once when it is opened, see
+        // [com.elad.faceblur.edit.EditModel.restore]).
+        val ws = e.words
+        if (ws != null) {
+            o.writeInt(WORDS_MAGIC)
+            o.writeInt(ws.size)
+            for (w in ws) {
+                val t = w.t
+                o.str(w.text)
+                o.writeLong(t.startMs); o.writeLong(t.endMs); o.writeLong(t.rawStartMs); o.writeLong(t.rawEndMs)
+                o.writeLong(t.fwdStartMs); o.writeLong(t.fwdEndMs); o.writeLong(t.dtwStartMs); o.writeLong(t.dtwEndMs); o.writeBoolean(t.dtwTrusted)
+            }
+            o.writeInt(e.cues.size)
+            for (c in e.cues) {
+                val wi = c.wi
+                o.writeInt(c.id)
+                if (wi == null) o.writeInt(-1) else { o.writeInt(wi.size); for (k in wi) o.writeInt(k) }
+            }
+            // Which blurs are one person (blur id, person), last of all and only after the words (an older app stops reading before it and
+            // forgets the grouping if it saves the project again; a file without it has every blur its own person).
+            val people = e.tracks.filter { it.person >= 0 }
+            o.writeInt(PEOPLE_MAGIC)
+            o.writeInt(people.size)
+            for (t in people) { o.writeInt(t.id); o.writeInt(t.person) }
+            // Pairs of blurs separated by hand (never joined again by a later grouping), after the people.
+            o.writeInt(APART_MAGIC)
+            o.writeInt(e.apart.size)
+            for (a in e.apart) { o.writeInt(a[0]); o.writeInt(a[1]) }
+        }
     }
 
     fun readEdits(f: File): EditState = input(f).use { i ->
@@ -316,6 +533,80 @@ object ProjectStore {
         val bleeps = List(i.readInt()) { longArrayOf(i.readLong(), i.readLong()) }
         val sfx = if (version >= 2) List(i.readInt()) { SfxClip(i.readInt(), i.str(), i.readLong(), i.readLong(), i.readFloat()) } else emptyList()
         val removed = if (version >= 3) List(i.readInt()) { longArrayOf(i.readLong(), i.readLong()) } else emptyList()
-        EditState(tracks, cues, bleeps, nextId, nextCueId, sfx, removed)
+        if (version >= 4) {
+            val off = HashSet<Int>()
+            repeat(i.readInt()) { off += i.readInt() }
+            for (t in tracks) t.off = t.id in off
+        }
+        if (version >= 5) {
+            val trs = HashMap<Int, String>()
+            repeat(i.readInt()) { val id = i.readInt(); trs[id] = i.str() }
+            for (c in cues) c.trm = trs[c.id]
+        }
+        if (version >= 5) {
+            val edited = HashSet<Int>()
+            try {
+                repeat(i.readInt()) { edited += i.readInt() }
+            } catch (e: java.io.EOFException) {
+                // A file from before the list: no blur edited.
+                edited.clear()
+            }
+            for (t in tracks) t.edited = t.id in edited
+        }
+        // The recognizer's times of words that were mended (a trailer: older versions stop before it, files without it have none).
+        runCatching {
+            val byId = cues.associateBy { it.id }
+            // A trailer that starts with anything else is another layout (or none): skipped, not read.
+            if (i.readInt() != TRAILER_MAGIC) return@runCatching
+            repeat(i.readInt()) {
+                val c = byId[i.readInt()]
+                val raw = List(i.readInt()) { longArrayOf(i.readLong(), i.readLong(), i.readLong(), i.readLong()) }
+                val w = c?.words
+                if (c != null && w != null && w.size == raw.size) c.words = w.mapIndexed { k, t -> TimedWord(t.startMs, t.endMs, raw[k][0], raw[k][1], raw[k][2], raw[k][3]) }
+            }
+        }
+        // The DTW bleep stretches (a section after the mended times: files without it have none).
+        runCatching {
+            val byId = cues.associateBy { it.id }
+            if (i.readInt() != DTW_MAGIC) return@runCatching
+            repeat(i.readInt()) {
+                val c = byId[i.readInt()]
+                val span = List(i.readInt()) { longArrayOf(i.readLong(), i.readLong(), if (i.readBoolean()) 1 else 0) }
+                val w = c?.words
+                if (c != null && w != null && w.size == span.size) c.words = w.mapIndexed { k, t -> t.withDtw(span[k][0], span[k][1], span[k][2] == 1L) }
+            }
+        }
+        // The recording's words and each subtitle's own (a section after the DTW stretches: files without it have none, and are migrated).
+        var words: List<SpokenWord>? = null
+        runCatching {
+            if (i.readInt() != WORDS_MAGIC) return@runCatching
+            val ws = List(i.readInt()) {
+                val text = i.str()
+                SpokenWord(text, TimedWord(i.readLong(), i.readLong(), i.readLong(), i.readLong(), i.readLong(), i.readLong(), i.readLong(), i.readLong(), i.readBoolean()))
+            }
+            val byId = cues.associateBy { it.id }
+            repeat(i.readInt()) {
+                val c = byId[i.readInt()]
+                val n = i.readInt()
+                val wi = if (n < 0) null else List(n) { i.readInt() }
+                c?.wi = wi?.filter { it in ws.indices }
+            }
+            words = ws
+        }
+        // Which blurs are one person (the last section: files without it have every blur its own person).
+        if (words != null) runCatching {
+            if (i.readInt() != PEOPLE_MAGIC) return@runCatching
+            val of = HashMap<Int, Int>()
+            repeat(i.readInt()) { val id = i.readInt(); of[id] = i.readInt() }
+            for (t in tracks) t.person = of[t.id] ?: EditTrack.NO_PERSON
+        }
+        var apart: List<IntArray> = emptyList()
+        if (words != null) runCatching {
+            if (i.readInt() != APART_MAGIC) return@runCatching
+            apart = List(i.readInt()) { intArrayOf(i.readInt(), i.readInt()) }
+        }
+        // (A file that ends inside the section has no words: every subtitle takes its own again from its word times.)
+        if (words == null) for (c in cues) c.wi = null
+        EditState(tracks, cues, bleeps, nextId, nextCueId, sfx, removed, words, apart)
     }
 }

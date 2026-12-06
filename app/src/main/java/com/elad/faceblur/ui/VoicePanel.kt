@@ -54,7 +54,7 @@ import kotlinx.coroutines.withContext
 import com.elad.faceblur.edit.EditorController
 import com.elad.faceblur.i18n.t
 
-private fun voiceLabel(v: VoiceFx) = when (v) {
+internal fun voiceLabel(v: VoiceFx) = when (v) {
     VoiceFx.NONE -> t("רגיל")
     VoiceFx.DEEP -> t("נמוך")
     VoiceFx.HIGH -> t("גבוה")
@@ -85,10 +85,10 @@ private fun SfxTab(ctrl: EditorController) {
     var category by rememberSaveable { mutableStateOf(SfxCategory.TRANSITIONS) }
     val sounds = if (category == SfxCategory.MINE) mine else SfxLibrary.builtins.filter { it.category == category }
     Column(Modifier.fillMaxWidth().then(panelBody(less = MinTouch))) {
-        Row(
+        // The categories wrap (no sideways scroller inside the sheet's page).
+        FlowRow(
             Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {

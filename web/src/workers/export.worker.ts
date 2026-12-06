@@ -16,16 +16,36 @@ import { cueWordTimes, drawCue } from '../lib/subrender'
 import { loadSubFont } from '../lib/substyle'
 import { CutMap, type Range } from '../lib/cutmap'
 import { speakerColor } from '../lib/speakers'
+import type { AudioStep, EncoderKind, ExportFacts, ExportSnapshot } from '../lib/export-stats'
 
-export type ExportRequest = { file: File; times: Float64Array; tracks: Track[]; look: Look; sfx: SfxSamples[]; overlay: ImageBitmap | null; cues: Cue[]; subStyle: SubStyle; /** The site's root (for the fonts). */ base: string; /** The recognized words (when each is said). */ words: Word[]; /** An imported font's bytes. */ customFont?: ArrayBuffer | null; voice: { rate: number; data: Float32Array } | null; cuts: Range[]; options?: ExportOptions; picture?: ExportPicture }
+export type ExportRequest = { file: File; times: Float64Array; tracks: Track[]; look: Look; sfx: SfxSamples[]; overlay: ImageBitmap | null; cues: Cue[]; subStyle: SubStyle; /** The site's root (for the fonts). */ base: string; /** The recognized words (when each is said). */ words: Word[]; /** An imported font's bytes. */ customFont?: ArrayBuffer | null; voice: { rate: number; data: Float32Array } | null; /** The voice is changed or words are bleeped: the source's own sound must never be exported. */ anonymize: boolean; cuts: Range[]; options?: ExportOptions; picture?: ExportPicture }
 export type ExportMessage =
   | { type: 'progress'; progress: number }
   | { type: 'done'; blob: Blob; ms: number }
   | { type: 'error'; code: string; message: string }
   /** A small picture of the frame just made, now and then: the export, shown as it's made. */
   | { type: 'frame'; bitmap: ImageBitmap }
+  /** What is known when the export starts (the stats panel), and then, a few times a second, the counters. */
+  | { type: 'facts'; facts: ExportFacts }
+  | { type: 'stats'; snap: ExportSnapshot }
 
 const post = (m: ExportMessage) => (self as unknown as Worker).postMessage(m)
+
+/**
+ * Whether the browser says it can encode [codec] at this size in hardware (WebCodecs doesn't say which
+ * encoder it picks: 'hardware' means one was reported as supported, so it is likely, not certain).
+ */
+async function encoderKind(codec: VideoCodec, width: number, height: number, bitrate: number): Promise<EncoderKind> {
+  try {
+    const VE = (self as any).VideoEncoder
+    if (!VE?.isConfigSupported) return 'unknown'
+    const base = { codec: codec === 'hevc' ? 'hvc1.1.6.L153.B0' : 'avc1.640033', width, height, bitrate }
+    if ((await VE.isConfigSupported({ ...base, hardwareAcceleration: 'prefer-hardware' }))?.supported) return 'hardware'
+    return (await VE.isConfigSupported({ ...base, hardwareAcceleration: 'prefer-software' }))?.supported ? 'software' : 'unknown'
+  } catch {
+    return 'unknown'
+  }
+}
 
 self.onmessage = async (e: MessageEvent<ExportRequest>) => {
   try {
@@ -114,7 +134,16 @@ async function mp3({ file, sfx, voice, cuts: cutList }: ExportRequest, t0: numbe
 async function run(req: ExportRequest) {
   const t0 = performance.now()
   const o = req.options ?? DEFAULT_EXPORT
+  // Defense in depth: with a voice change or bleeps asked for, the processed sound must have been
+  // made. Without it the source's sound (the real voice) is never copied or re-encoded; only a
+  // source with no sound at all can go on.
+  if (req.anonymize && !req.voice) {
+    const own = await new Input({ source: new BlobSource(req.file), formats: ALL_FORMATS }).getPrimaryAudioTrack()
+    if (own) return post({ type: 'error', code: 'anonymize', message: 'the voice change or the bleeps were not applied, so nothing was exported (the original voice would be kept)' })
+  }
   if (o.format === 'mp3') return mp3(req, t0)
+  // The last gate (the editor and the batch stop earlier): a people background without its masks is never left out without a word.
+  if (req.picture?.background?.key === 'person' && !req.picture.masks) return post({ type: 'error', code: 'no-masks', message: 'the people background has no masks, so nothing was exported' })
   const { file, times, tracks, look, sfx, overlay, cues, subStyle, base, words, voice, cuts: cutList } = req
   const cuts = new CutMap(cutList ?? [])
   const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS })
@@ -149,7 +178,8 @@ async function run(req: ExportRequest) {
   if (pic?.image) renderer.setBackgroundImage(pic.image, 'image')
   // Subtitles: the watermark and the current cue on one picture, redrawn when the cue changes (and
   // every frame while an effect moves it).
-  if (cues.length > 0) await loadSubFont(subStyle, (self as any).fonts, base, req.customFont ?? null)
+  // The subtitles' font is loaded before the first frame is drawn (the canvas would use the default one until it is); a failed load is tried once more.
+  if (cues.length > 0 && !(await loadSubFont(subStyle, (self as any).fonts, base, req.customFont ?? null))) await loadSubFont(subStyle, (self as any).fonts, base, req.customFont ?? null)
   const animated = subStyle.effect !== 'none'
   const layer = cues.length > 0 ? new OffscreenCanvas(w, h) : null
   let shownAt = -1e9
@@ -181,24 +211,19 @@ async function run(req: ExportRequest) {
       }
     }
   }
-  const conversion = await Conversion.init({
-    input,
-    output,
-    composable: feed !== null,
-    // Nothing of the source's metadata goes out (where it was filmed, on what phone), as the app's
-    // Mp4Privacy. (A composable conversion copies none anyway.)
-    ...(feed !== null ? {} : { tags: {} }),
-    video: {
-      codec,
-      bitrate,
-      forceTranscode: true,
-      allowTransformationMetadata: false,
-      ...(resized ? { width: w, height: h, fit: 'fill' as const } : {}),
-      ...(camera ? { processedWidth: w, processedHeight: h } : {}),
-      ...(o.fps > 0 && o.fps < srcFps - 0.5 ? { frameRate: o.fps } : {}),
-      process: async (sample) => {
-        // A cut frame is dropped; the ones after a cut move up.
-        if (!cuts.empty && cuts.isCut(sample.timestamp)) return null
+  // What the stats panel shows: what is known now, and the counters as the frames come.
+  const audioSteps: AudioStep[] = voice ? ['voice'] : silent && sfx.length === 0 ? ['none'] : sfx.length === 0 && cuts.empty ? ['copy'] : ['reencode']
+  if (sfx.length > 0 && !audioSteps.includes('none')) audioSteps.push('sfx')
+  if (!cuts.empty && !audioSteps.includes('none')) audioSteps.push('cuts')
+  const dur = await video.computeDuration().catch(() => 0)
+  post({ type: 'facts', facts: { srcWidth: sw, srcHeight: sh, width: w, height: h, codec, encoder: await encoderKind(codec, w, h, bitrate), bitrate, fps: srcFps, totalFrames: Math.max(1, Math.round(dur * srcFps)), audio: audioSteps } })
+  let frames = 0, blurFrames = 0, blurMs = 0, statsAt = -1e9
+  const tick = (force = false) => {
+    const now = performance.now()
+    if (force || now - statsAt >= 250) { statsAt = now; post({ type: 'stats', snap: { atMs: now, frames, blurFrames, blurMs } }) }
+  }
+  /** One frame through the blur, the picture tools and the subtitles. */
+  const one = async (sample: VideoSample) => {
         if (layer) {
           const cue = cueAt(cues, sample.timestamp)
           if (cue !== shownCue || (cue && animated)) {
@@ -208,7 +233,7 @@ async function run(req: ExportRequest) {
             if (overlay) ctx.drawImage(overlay, 0, 0, w, h)
             if (cue) {
               const blocks = cue.text.split('\n')
-              const times = subStyle.show === 'tr' ? [] : [cueWordTimes(blocks[0], cue.start, cue.end, words)]
+              const times = subStyle.show === 'tr' ? [] : [cueWordTimes(blocks[0], cue.wi, words)]
               drawCue(ctx, blocks, cue.start, cue.end, sample.timestamp, { ...subStyle, color: speakerColor(subStyle.color, cue.speaker, subStyle.speakerColors) }, w, h, times)
             }
             if (!camera) renderer.setOverlay(layer)
@@ -261,6 +286,34 @@ async function run(req: ExportRequest) {
         if (cuts.empty) return result
         const ts = sample.timestamp, d = sample.duration
         return new VideoSample(result, { timestamp: cuts.out(ts), duration: cuts.kept(ts, ts + d) || d })
+  }
+  const conversion = await Conversion.init({
+    input,
+    output,
+    composable: feed !== null,
+    // Nothing of the source's metadata goes out (where it was filmed, on what phone), as the app's
+    // Mp4Privacy. (A composable conversion copies none anyway.)
+    ...(feed !== null ? {} : { tags: {} }),
+    video: {
+      codec,
+      bitrate,
+      forceTranscode: true,
+      allowTransformationMetadata: false,
+      ...(resized ? { width: w, height: h, fit: 'fill' as const } : {}),
+      ...(camera ? { processedWidth: w, processedHeight: h } : {}),
+      ...(o.fps > 0 && o.fps < srcFps - 0.5 ? { frameRate: o.fps } : {}),
+      process: async (sample) => {
+        frames++
+        // A cut frame is dropped (it is counted, but spent no time in the blur).
+        if (!cuts.empty && cuts.isCut(sample.timestamp)) { tick(); return null }
+        const t = performance.now()
+        try {
+          return await one(sample)
+        } finally {
+          blurFrames++
+          blurMs += performance.now() - t
+          tick()
+        }
       },
     },
     // The sound is copied as is, or re-encoded with the sound effects mixed in (and the cuts).

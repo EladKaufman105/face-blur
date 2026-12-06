@@ -3,3 +3,6 @@ dist
 public/models
 public/fonts
 public/sfx
+dist-beta
+public/licences
+*.log

@@ -1,0 +1,178 @@
+{
+ "about": "Token-level DTW times of one clip (whisper.cpp 1.9.5, ivrit large-v3-turbo q5_0, -dtw large.v3.turbo -nfa -ml 1 -sow, beam 3) and the owner's by-ear start and end of 16 of its words. Numbers only: no text, no audio. Per word, in order: first = the DTW time of the first letter token (ms), last = of the last letter token, comma = of the comma token that ends the word (-1: none; ends_comma says whether there is one), sentence_final = the word ends with . ? ! (that token's time is 0.4-0.6 s late and is never used). mark_start/mark_end = the true stretch of the word (ms); words without marks are only the neighbours the span is capped by. Checked by DtwSpanTest and tests/dtwspan.cjs: the span of dtwSpans (with BLEEP_PAD_S either side) covers each marked word.",
+ "cases": [
+  {
+   "why": "the owner's clip: 17 words, 16 marked by ear",
+   "words": [
+    {
+     "i": 0,
+     "first": 280,
+     "last": 420,
+     "comma": -1,
+     "ends_comma": false,
+     "sentence_final": false,
+     "mark_start": 210,
+     "mark_end": 340
+    },
+    {
+     "i": 1,
+     "first": 460,
+     "last": 580,
+     "comma": 700,
+     "ends_comma": true,
+     "sentence_final": false,
+     "mark_start": 335,
+     "mark_end": 565
+    },
+    {
+     "i": 2,
+     "first": 780,
+     "last": 940,
+     "comma": -1,
+     "ends_comma": false,
+     "sentence_final": false,
+     "mark_start": 705,
+     "mark_end": 880
+    },
+    {
+     "i": 3,
+     "first": 1020,
+     "last": 1020,
+     "comma": -1,
+     "ends_comma": false,
+     "sentence_final": false,
+     "mark_start": 910,
+     "mark_end": 1065
+    },
+    {
+     "i": 4,
+     "first": 1180,
+     "last": 1180,
+     "comma": 1460,
+     "ends_comma": true,
+     "sentence_final": false,
+     "mark_start": 1065,
+     "mark_end": 1450
+    },
+    {
+     "i": 5,
+     "first": 1540,
+     "last": 1600,
+     "comma": -1,
+     "ends_comma": false,
+     "sentence_final": false,
+     "mark_start": 1380,
+     "mark_end": 1615
+    },
+    {
+     "i": 6,
+     "first": 1720,
+     "last": 2260,
+     "comma": -1,
+     "ends_comma": false,
+     "sentence_final": true,
+     "mark_start": 1615,
+     "mark_end": 2375
+    },
+    {
+     "i": 7,
+     "first": 3200,
+     "last": 3560,
+     "comma": 3820,
+     "ends_comma": true,
+     "sentence_final": false,
+     "mark_start": 2950,
+     "mark_end": 3785
+    },
+    {
+     "i": 8,
+     "first": 4160,
+     "last": 4240,
+     "comma": -1,
+     "ends_comma": false,
+     "sentence_final": false,
+     "mark_start": 4080,
+     "mark_end": 4255
+    },
+    {
+     "i": 9,
+     "first": 4480,
+     "last": 4900,
+     "comma": -1,
+     "ends_comma": false,
+     "sentence_final": true,
+     "mark_start": 4255,
+     "mark_end": 5020
+    },
+    {
+     "i": 10,
+     "first": 5920,
+     "last": 5920,
+     "comma": -1,
+     "ends_comma": false,
+     "sentence_final": false,
+     "mark_start": 5805,
+     "mark_end": 5950
+    },
+    {
+     "i": 11,
+     "first": 6020,
+     "last": 6160,
+     "comma": -1,
+     "ends_comma": false,
+     "sentence_final": false,
+     "mark_start": 5935,
+     "mark_end": 6135
+    },
+    {
+     "i": 12,
+     "first": 6300,
+     "last": 6300,
+     "comma": -1,
+     "ends_comma": false,
+     "sentence_final": false
+    },
+    {
+     "i": 13,
+     "first": 6400,
+     "last": 6560,
+     "comma": -1,
+     "ends_comma": false,
+     "sentence_final": false,
+     "mark_start": 6325,
+     "mark_end": 6600
+    },
+    {
+     "i": 14,
+     "first": 6780,
+     "last": 6920,
+     "comma": -1,
+     "ends_comma": false,
+     "sentence_final": true,
+     "mark_start": 6580,
+     "mark_end": 6930
+    },
+    {
+     "i": 15,
+     "first": 8100,
+     "last": 8460,
+     "comma": -1,
+     "ends_comma": false,
+     "sentence_final": false,
+     "mark_start": 7970,
+     "mark_end": 8470
+    },
+    {
+     "i": 16,
+     "first": 8560,
+     "last": 8980,
+     "comma": -1,
+     "ends_comma": false,
+     "sentence_final": true,
+     "mark_start": 8475,
+     "mark_end": 9020
+    }
+   ]
+  }
+ ]
+}

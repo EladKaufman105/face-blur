@@ -1,6 +1,7 @@
 // What the export makes, as the app's export options: a video (its frame, resolution, frame
 // rate, quality and codec) or only its sound as MP3, and the subtitles as an SRT file too.
 import { ASPECT_RATIO, cropFraction, type Aspect } from './camera'
+import { storageKey } from './channel'
 
 export type ExportFormat = 'mp4' | 'mp3'
 export type ExportQuality = 'original' | 'high' | 'saver'
@@ -22,19 +23,30 @@ export type ExportOptions = {
   aspect: Aspect
 }
 
-export const DEFAULT_EXPORT: ExportOptions = { format: 'mp4', shortSide: 0, fps: 0, quality: 'high', codec: 'same', srt: false, aspect: 'original' }
+/**
+ * The app's defaults (`ExportOptions` in the app): quality "like the source", the source's codec, and the subtitles
+ * also saved as .srt (a template's or a batch's choice; the editor's export has no such switch and the done screen offers the file).
+ */
+export const DEFAULT_EXPORT: ExportOptions = { format: 'mp4', shortSide: 0, fps: 0, quality: 'original', codec: 'same', srt: true, aspect: 'original' }
+
+/** The saved choices' version: 2 is the app's defaults. Choices saved before it only held the old defaults (high quality, no .srt), so those two start from the new defaults. */
+const SAVED_VERSION = 2
 
 export function loadExportOptions(): ExportOptions {
   try {
-    const o = JSON.parse(localStorage.getItem('onit.export') ?? 'null')
+    const o = JSON.parse(localStorage.getItem(storageKey('export')) ?? 'null')
     // The frame is the video's own choice: each video starts as shot.
-    if (o && typeof o === 'object') return { ...DEFAULT_EXPORT, ...o, format: 'mp4', aspect: 'original' }
+    if (o && typeof o === 'object') {
+      const { v, ...rest } = o
+      if (v !== SAVED_VERSION) { delete rest.quality; delete rest.srt }
+      return { ...DEFAULT_EXPORT, ...rest, format: 'mp4', aspect: 'original' }
+    }
   } catch {}
   return DEFAULT_EXPORT
 }
 
 export function saveExportOptions(o: ExportOptions) {
-  try { localStorage.setItem('onit.export', JSON.stringify(o)) } catch {}
+  try { localStorage.setItem(storageKey('export'), JSON.stringify({ ...o, v: SAVED_VERSION })) } catch {}
 }
 
 /** Smaller sizes offered for a source (the short side, below the source's). */
@@ -72,3 +84,14 @@ export function videoBitrate(o: ExportOptions, srcW: number, srcH: number, srcFp
     : (srcBitrate > 0 ? Math.min(recommended, scaled) : recommended) * (o.quality === 'saver' ? 0.5 : 1)
   return Math.round(Math.min(150e6, Math.max(500e3, b)))
 }
+
+/** The sound's bitrate in the estimate (bits per second), as the app's. */
+const AUDIO_BITRATE = 128_000
+
+/** The exported file's size (bytes), estimated as the app's: the video bitrate asked for plus the sound's, over the whole video. */
+export function estimatedBytes(o: ExportOptions, srcW: number, srcH: number, srcFps: number, srcBitrate: number, hevc: boolean, seconds: number): number {
+  return ((videoBitrate(o, srcW, srcH, srcFps, srcBitrate, hevc) + AUDIO_BITRATE) * Math.max(0, seconds)) / 8
+}
+
+/** A file size as the app's export sheet says it: whole MB (at least 1), or GB with one decimal from 1 GB. */
+export const sizeText = (bytes: number) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`)

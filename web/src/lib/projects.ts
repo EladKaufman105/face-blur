@@ -9,6 +9,7 @@ import type { VoiceFx } from './voice'
 import type { Range } from './cutmap'
 import type { Background, PeopleMasks } from './background'
 import type { Aspect } from './camera'
+import { storeName } from './channel'
 
 export type ProjectMeta = {
   id: string
@@ -25,6 +26,37 @@ export type ProjectMeta = {
   thumb: string | null
   /** Faces were searched for. */
   detected: boolean
+  // What else the list shows (from [summarize]). Missing in projects saved before it was kept
+  // (and in the release's ones the beta copies): [listProjects] fills it in from their edits.
+  /** Words bleeped. */
+  bleeped?: number
+  /** The voice is changed (or muted). */
+  voice?: boolean
+  /** Sound effects placed. */
+  sounds?: number
+  /** The background is replaced. */
+  background?: boolean
+  /** Stretches cut out. */
+  cuts?: number
+  /** Made by a batch: the projects of one batch are shown as one folder (named by [name], else by the time it started). */
+  batch?: { id: string; at: number; name?: string }
+}
+
+/** What the projects' list shows of the edits, kept in the meta on every save. */
+export type ProjectSummary = Required<Pick<ProjectMeta, 'blurs' | 'cues' | 'detected' | 'bleeped' | 'voice' | 'sounds' | 'background' | 'cuts'>>
+
+/** [ProjectSummary] of a project's edits (fields an older project lacks count as none). */
+export function summarize(s: Partial<Pick<ProjectState, 'analyzed' | 'tracks' | 'cues' | 'bleeped' | 'voice' | 'sfx' | 'background' | 'cuts'>>): ProjectSummary {
+  return {
+    blurs: s.tracks?.length ?? 0,
+    cues: s.cues?.length ?? 0,
+    detected: !!s.analyzed,
+    bleeped: s.bleeped?.length ?? 0,
+    voice: !!s.voice && s.voice !== 'none',
+    sounds: s.sfx?.length ?? 0,
+    background: !!s.background && s.background.fill !== 'none',
+    cuts: s.cuts?.length ?? 0,
+  }
 }
 
 /** Everything edited (structured-cloneable). */
@@ -35,6 +67,8 @@ export type ProjectState = {
   tracks: Track[]
   thumbs: [number, string | null][]
   off: number[]
+  /** The highest blur id the project has had, plus one (see lib/ids.ts), so an id is not reused after it is reopened. Missing in projects saved before it was kept: it is then read from what the project holds. */
+  idMark?: number
   look: Look
   cues: Cue[]
   words: Word[]
@@ -51,6 +85,8 @@ export type ProjectState = {
   background: Background
   steady: number
   aspect: Aspect
+  /** The safe zone's view aid (see lib/safezone.ts): on or off, and the platform. Missing in projects saved before it was kept. */
+  safe?: { on: boolean; platform: 'tiktok' | 'reels' | 'shorts'; /** Mirrored for an app in a right-to-left language. */ mirrored?: boolean }
 }
 
 /** What the picture pass found (kept apart: the people's masks are big). */
@@ -58,18 +94,20 @@ export type ProjectPicture = { motion: Float32Array; cuts: number[]; masks: Peop
 
 export type LoadedProject = { meta: ProjectMeta; file: File; state: ProjectState | null; picture: ProjectPicture | null }
 
-const DB = 'onit-projects'
-const STORES = ['meta', 'state', 'picture', 'video'] as const
+const DB = storeName('projects')
+/** The database's version: what this build reads and writes. */
+export const DB_VERSION = 3
+export const STORES = ['meta', 'state', 'picture', 'video'] as const
 /** Fonts the user imported for subtitles (by name), kept apart from the projects. */
-const FONTS = 'fonts'
+export const FONTS = 'fonts'
 /** Sounds the user imported (by name: the file's bytes), as the app's "mine". */
-const SOUNDS = 'sounds'
+export const SOUNDS = 'sounds'
 type Store = (typeof STORES)[number]
 
 let db: Promise<IDBDatabase> | null = null
 function open(): Promise<IDBDatabase> {
   db ??= new Promise((resolve, reject) => {
-    const r = indexedDB.open(DB, 3)
+    const r = indexedDB.open(DB, DB_VERSION)
     r.onupgradeneeded = () => { for (const s of [...STORES, FONTS, SOUNDS]) if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s) }
     r.onsuccess = () => resolve(r.result)
     r.onerror = () => { db = null; reject(r.error) }
@@ -96,10 +134,34 @@ export async function listProjects(): Promise<ProjectMeta[]> {
   try {
     const d = await open()
     const all = (await req(d.transaction('meta').objectStore('meta').getAll())) as ProjectMeta[]
+    const old = all.filter((m) => m.sounds === undefined)
+    if (old.length) await fillSummaries(d, old).catch(() => {})
     return all.sort((a, b) => b.updated - a.updated)
   } catch {
     return []
   }
+}
+
+/**
+ * Projects saved before their meta kept a [ProjectSummary] (or copied from such a release
+ * project): filled in [old] from their edits, and kept, once (a meta changed meanwhile is left as
+ * it is). Blurs, subtitles and the face search stay as the meta has them.
+ */
+async function fillSummaries(d: IDBDatabase, old: ProjectMeta[]) {
+  const t = d.transaction(['meta', 'state'], 'readwrite')
+  const metas = t.objectStore('meta')
+  const states = t.objectStore('state')
+  for (const m of old) {
+    const r = states.get(m.id)
+    r.onsuccess = () => {
+      const state = r.result as ProjectState | undefined
+      const { bleeped, voice, sounds, background, cuts } = summarize(state ?? {})
+      Object.assign(m, { bleeped, voice, sounds, background, cuts })
+      const cur = metas.get(m.id)
+      cur.onsuccess = () => { if (cur.result && cur.result.sounds === undefined) metas.put({ ...cur.result, bleeped, voice, sounds, background, cuts }, m.id) }
+    }
+  }
+  await new Promise<void>((resolve, reject) => { t.oncomplete = () => resolve(); t.onerror = () => reject(t.error); t.onabort = () => reject(t.error ?? new Error('aborted')) })
 }
 
 /** A new project for [file]; its id. Asks the browser to keep the site's data. */
@@ -141,9 +203,55 @@ export async function loadProject(id: string): Promise<LoadedProject | null> {
   return { meta, file, state, picture }
 }
 
+/** A project's every record, as kept (for a copy). */
+export type ProjectRecords = { meta: ProjectMeta; state: ProjectState | null; picture: ProjectPicture | null; video: File }
+
+/**
+ * A new project from another one's records (the beta's copy of a release project): a new id and
+ * [name], its own copy of every record, and the imported [fonts] and [sounds] it uses (kept unless
+ * ones of the same name are). All in one transaction: on a failure nothing is kept. Never replaces
+ * a project. Its id.
+ */
+export async function addProjectCopy(p: ProjectRecords, name: string, fonts: [string, ArrayBuffer][], sounds: [string, ArrayBuffer][]): Promise<string> {
+  navigator.storage?.persist?.().catch(() => {})
+  const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+  const d = await open()
+  const t = d.transaction([...STORES, FONTS, SOUNDS], 'readwrite')
+  const addIfMissing = (store: string, key: string, data: ArrayBuffer) => {
+    const s = t.objectStore(store)
+    const r = s.getKey(key)
+    r.onsuccess = () => { if (r.result === undefined) s.add(data, key) }
+  }
+  for (const [n, data] of fonts) addIfMissing(FONTS, n, data)
+  for (const [n, data] of sounds) addIfMissing(SOUNDS, n, data)
+  t.objectStore('video').add(p.video, id)
+  if (p.state) t.objectStore('state').add(p.state, id)
+  if (p.picture) t.objectStore('picture').add(p.picture, id)
+  t.objectStore('meta').add({ ...p.meta, id, name, updated: Date.now() }, id)
+  await new Promise<void>((resolve, reject) => { t.oncomplete = () => resolve(); t.onerror = () => reject(t.error); t.onabort = () => reject(t.error ?? new Error('aborted')) })
+  return id
+}
+
 export async function renameProject(id: string, name: string) {
   const m = await get<ProjectMeta>('meta', id)
   if (m) await tx(['meta'], 'readwrite', (s) => s.meta.put({ ...m, name }, id))
+}
+
+/** Renames the folder of batch [id] (its projects carry the name). */
+export async function renameBatch(id: string, name: string) {
+  const all = (await listProjects()).filter((m) => m.batch?.id === id)
+  if (all.length) await tx(['meta'], 'readwrite', (s) => { for (const m of all) s.meta.put({ ...m, batch: { ...m.batch!, name } }, m.id) })
+}
+
+/** The name given to the folder of batch [id] (undefined: none). */
+export async function batchName(id: string): Promise<string | undefined> {
+  return (await listProjects()).find((m) => m.batch?.id === id && m.batch.name)?.batch?.name
+}
+
+/** Deletes every project of batch [id] (not the videos saved to the device). */
+export async function deleteBatch(id: string) {
+  const all = (await listProjects()).filter((m) => m.batch?.id === id)
+  if (all.length) await tx([...STORES], 'readwrite', (s) => { for (const m of all) for (const k of STORES) s[k].delete(m.id) })
 }
 
 export async function deleteProject(id: string) {

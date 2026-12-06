@@ -1,38 +1,68 @@
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
-import { t, duration } from '../i18n'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { BETA, storageKey } from '../lib/channel'
+import { t, duration, lang } from '../i18n'
 import { BlurRenderer, ellipseFor, type Ellipse } from '../lib/renderer'
 import { frameAt, loadLook, saveLook, trackBox, type Analysis, type BlurMode, type Look, type Track } from '../lib/types'
 import type { ExportJob } from './Exporting'
-import { AddIcon, BackIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, CutIcon, FaceIcon, PictureIcon, MarkIcon, PauseIcon, PlayIcon, RedoIcon, SaveIcon, SoundIcon, SubtitlesIcon, UndoIcon } from './icons'
-import { FRAME, Timeline } from './Timeline'
+import { AddIcon, BackIcon, ChevronDownIcon, ChevronUpIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, CutIcon, FullscreenIcon, FullscreenExitIcon, EyeOffIcon, FaceIcon, TuneIcon, VisibleIcon, PictureIcon, MarkIcon, SafeAreaIcon, SettingsIcon, TemplateIcon, PauseIcon, PlayIcon, RedoIcon, SaveIcon, SoundIcon, SubtitlesIcon, UndoIcon } from './icons'
+import { FRAME, Timeline, packFaceRows } from './Timeline'
+import { addPeopleTo, unchangedGroups, mergePeople, nextPerson, peopleOf, rekeyPeople, splitOut, unmerge, type Person } from '../lib/reid'
+import { modelSize } from '../lib/modelstore'
+import { IDENTITY_BYTES, identityChoice, mayFetchIdentity, setIdentityChoice } from '../lib/identity'
+import type { ReidMessage, ReidRequest } from '../workers/reid.worker'
+import { trackLast } from '../lib/types'
 import { BlurBar } from './BlurBar'
+import { CutBar } from './CutBar'
+import { CueBar, CueSidePanel } from './CueBar'
+import { SafeZoneBar, SAFE_PILL_RESERVED } from './SafeZoneBar'
+import { EditorBrand } from './EditorBrand'
+import { appliesTo, easeOut, GLIDE_MS, mixZone, zoneOf, type Platform, type Zone } from '../lib/safezone'
+import { drawSafeZone } from '../lib/safezonemock'
 import { CutTab, wordSpan } from './CutTab'
-import { addCuts, CutMap, cutAt, cutTotal, uncut, type Range } from '../lib/cutmap'
+import { addCuts, CutMap, cutTotal, skipTarget, uncut, type Range } from '../lib/cutmap'
 import { isFiller } from '../lib/silence'
-import { applyFollow, boxNear, newTrack, nextTrackId, retime, setEnd, setStart, shift, split, type Box } from '../lib/tracks'
+import { freshTrackId, idMarkOf } from '../lib/ids'
+import { applyFollow, boxNear, MAX_SCALE, MIN_SCALE, newTrack, nextTrackId, retime, setEnd, setStart, shift, split, type Box } from '../lib/tracks'
 import type { FollowMessage, FollowRequest } from '../workers/follow.worker'
 import { SfxScheduler, type SfxClip } from '../lib/sfx'
 import { drawWatermark, normalizeWatermark, watermarkOn, type Watermark } from '../lib/watermark'
-import { CleanupCard, SoundTab, SubtitlesTab, WatermarkTab, loadWatermark } from './EditorTabs'
+import { CleanupCard, SoundTab, SubtitlesTab, WatermarkTab, loadWatermark, type LostBleeps } from './EditorTabs'
 import { ExportSheet } from './ExportSheet'
 import { BackgroundCard, FrameCard, StabilizeCard, type PictureBusy } from './PictureTab'
 import { maskAt, maskIndex, NO_BACKGROUND, type Background, type PeopleMasks } from '../lib/background'
 import { ASPECT_RATIO, cropFraction, reframePath, steady, viewRect } from '../lib/camera'
 import type { PictureMessage, PictureRequest } from '../workers/picture.worker'
-import { createProject, saveProject, type ProjectPicture, type ProjectState } from '../lib/projects'
-import { reserveCueIds } from '../lib/subtitles'
+import { createProject, saveProject, summarize, type ProjectPicture, type ProjectState } from '../lib/projects'
+import { reserveCueIds, wordsToCues } from '../lib/subtitles'
 import { speakerColor } from '../lib/speakers'
 import { reserveClipIds } from './EditorTabs'
+import { speechLine } from './SpeechUi'
 import { cleanupOn, type Cleanup } from '../lib/cleanup'
 import { loadExportOptions, saveExportOptions } from '../lib/exportopts'
 import { Analyzing } from './Analyzing'
-import { bleepRanges, cueAt, maskCue, shownText, type Cue, type SubStyle, type Word } from '../lib/subtitles'
-import { loadSubFont, normalizeStyle } from '../lib/substyle'
+import { ChipTabs, PANEL_ID, STYLE_PARTS, subsOf, useNarrow, useTablet, useWideScreen } from './panels'
+import { mendedSpan, bleepRanges, cutCues, dropCutWords, cueAt, cueRoom, cueWi, maskCue, maskWarning, mergeCues, migrateCues, orphansOf, retimeCue, setWordCuts, shownText, splitCueAtTime, trVisible, type Cue, type SubStyle, type Word } from '../lib/subtitles'
+import { DEFAULT_SUB_STYLE, loadSubFont, normalizeStyle } from '../lib/substyle'
 import { cueWordTimes, drawCue } from '../lib/subrender'
 import { getFont } from '../lib/projects'
 import { loadSfx, makeBuffer, sfxName } from '../lib/sfx'
 import type { VoiceFx } from '../lib/voice'
 import type { AudioMessage, AudioRequest } from '../workers/audio.worker'
+import { exportOptionsOf, hasProcessing, savedLanguage, styleOf, type TemplateSettings } from '../lib/template'
+import { Aborted, findFaces, findPauses, transcribe } from '../lib/templaterun'
+import { translateCues, translateNote } from '../lib/translate'
+import { releaseSpeechForExport } from '../lib/speech'
+import { SaveTemplate } from './SaveTemplate'
+import { DetectionNotice } from './DetectionNotice'
+import { AlertStrip, type AlertItem } from './AlertStrip'
+import { RerunAsk, RerunSheet } from './RerunSheet'
+import type { DetectChoice } from './DetectControls'
+import { modeOf } from '../lib/sensitivity'
+import { mergeFlags, mergeRerun, resample, RERUN_KEY, sameFrames, type RerunMode } from '../lib/rerun'
+import { getChoice, rememberChoice } from '../lib/choices'
+import { allowRotate, backToPortrait, fullOpen, gateShown } from '../lib/orient'
+import { ModelToast } from './Models'
+import { SHEET, SNAP_NAME, timelineFull, alertMax, densityFor, keepSnap, keptSnap, keyboardLayout, nearest, sheetFlag, sheetLayout, snapHeight, snapsOf, tlHeight, type Density, type SheetLayout, type SheetSnap } from '../lib/sheet'
 
 type Props = {
   file: File
@@ -45,6 +75,8 @@ type Props = {
   hidden?: boolean
   /** A project opened again (its id and what was saved), or none: a new one is made. */
   project?: { id: string; state: ProjectState | null; picture: ProjectPicture | null }
+  /** A template chosen for this new video: its settings fill in the editor and its processing runs (subtitles, voice, cuts, background, steadying). */
+  template?: TemplateSettings | null
 }
 
 export type EditorTab = 'faces' | 'edit' | 'picture' | 'subs' | 'sound' | 'mark'
@@ -60,7 +92,7 @@ const GROUPS: [EditorTab, string, (p: { size?: number }) => any, string][] = [
 ]
 
 /** What undo and redo move between: the blurs and the ones turned off, the sounds, the subtitles, the cuts. */
-type Snap = { off: Set<number>; sfx: SfxClip[]; cues: Cue[]; tracks: Track[]; cuts: Range[] }
+type Snap = { an: Analysis; off: Set<number>; sfx: SfxClip[]; cues: Cue[]; words: Word[]; bleeped: Set<number>; tracks: Track[]; cuts: Range[] }
 
 /** A key for frame [k]'s mask of [m] (a new pass gives new keys): the renderer uploads a mask once. */
 const maskGens = new WeakMap<PeopleMasks, number>()
@@ -74,15 +106,23 @@ function maskKey(m: PeopleMasks, k: number): string {
 /** Width of a new blur when there's no face under the tap, in frame widths (as in the app). */
 const NEW_BLUR = 0.12
 
-export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClose, initialTab = 'faces', hidden = false, project }: Props) {
+export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClose, initialTab: initTab, hidden = false, project, template: tpl0 }: Props) {
+  const initialTab: EditorTab = initTab ?? 'faces'
   // A project opened again starts as it was left.
   const saved = project?.state ?? null
+  // A template applies to a new video only (a project opened again is as it was left).
+  const tpl = !project ? tpl0 ?? null : null
   useMemo(() => {
     if (saved) { reserveCueIds(saved.cues); reserveClipIds(saved.sfx) }
   }, [])
   // Opened from a tool on the home screen, faces aren't found yet; they can be, from here.
   const [an, setAn] = useState(saved?.analysis ?? analysis)
   const [tracks, setTracks] = useState<Track[]>(saved?.tracks ?? analysis.tracks)
+  // Blur ids are never reused in a project (as the app's): the highest id there has been, so a blur added after one was deleted gets a new id
+  // and can never inherit what the deleted one had (its crops for grouping, a person).
+  const idMark = useRef(0)
+  idMark.current = Math.max(idMark.current, Number.isFinite(saved?.idMark) ? saved!.idMark! : 0, idMarkOf(tracks, saved?.analysis?.reidPlan ?? analysis.reidPlan ?? [], saved?.off ?? []))
+  const freshId = (ts: Track[]) => { const id = freshTrackId(ts, idMark.current, state.current.off); idMark.current = id + 1; return id }
   const [thumbOf, setThumbOf] = useState<Map<number, string | null>>(() => new Map(saved?.thumbs ?? analysis.tracks.map((tr, k): [number, string | null] => [tr.id, thumbs0[k] ?? null])))
   const [detecting, setDetecting] = useState(false)
   const [detectInfo, setDetectInfo] = useState(saved?.detectInfo ?? info)
@@ -96,21 +136,45 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const [cutStart, setCutStart] = useState<number | null>(null)
   const [cutBusy, setCutBusy] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
+  // "Run detection again": its sheet, the question about the blurs there (with the detection chosen), the progress (0..1) and the toast with Undo.
+  const [rerunSheet, setRerunSheet] = useState(false)
+  const [rerunAsk, setRerunAsk] = useState<DetectChoice | null>(null)
+  const [rerunProgress, setRerunProgress] = useState<number | null>(null)
+  const [rerunToast, setRerunToast] = useState<{ text: string; token: number } | null>(null)
+  const rerunAbort = useRef<AbortController | null>(null)
+  useEffect(() => () => rerunAbort.current?.abort(), [])
+  useEffect(() => {
+    if (!rerunToast || gateShown.value) return
+    const id = setTimeout(() => setRerunToast(null), 6000)
+    return () => clearTimeout(id)
+  }, [rerunToast, gateShown.value])
   // The sound's cleanup: noise, a clearer voice, the networks' loudness (measured once).
-  const [denoise, setDenoise] = useState(saved?.denoise ?? 0)
-  const [enhance, setEnhance] = useState(saved?.enhance ?? false)
-  const [loudOn, setLoudOn] = useState(saved?.loud ?? false)
+  const [denoise, setDenoise] = useState(saved?.denoise ?? tpl?.denoise ?? 0)
+  const [enhance, setEnhance] = useState(saved?.enhance ?? tpl?.enhance ?? false)
+  const [loudOn, setLoudOn] = useState(saved?.loud ?? tpl?.loud ?? false)
   /** The gain to the networks' loudness, as measured on the cleaned sound (null until it is). */
   const [loudGain, setLoudGain] = useState<number | null>(null)
   const clean: Cleanup = useMemo(() => ({ denoise, enhance, loud: loudOn }), [denoise, enhance, loudOn])
   const [exportOpen, setExportOpen] = useState(false)
-  const [exportOpts, setExportOpts] = useState(() => ({ ...loadExportOptions(), aspect: saved?.aspect ?? 'original' }))
-  const [srcInfo, setSrcInfo] = useState<{ codec: string; fps: number } | null>(null)
+  const [exportOpts, setExportOpts] = useState(() => (tpl ? exportOptionsOf(tpl, loadExportOptions()) : { ...loadExportOptions(), aspect: saved?.aspect ?? 'original' }))
+  const [srcInfo, setSrcInfo] = useState<{ codec: string; fps: number; bitrate: number; hdr: boolean } | null>(null)
+  // The safe zone, a view aid: where a short-video platform's own screens cover a vertical frame (drawn here only, never exported).
+  const safeAvailable = appliesTo(exportOpts.aspect, W, H)
+  // On or off for good once chosen: kept with the project, and it stays on while the chooser is out of the way (a panel open on a phone) until it is turned off.
+  const [safeOn, setSafeOn] = useState(saved?.safe?.on ?? false)
+  /** The zone mirrored, for an app in a right-to-left language (the button column at the left). */
+  const [safeMirror, setSafeMirror] = useState(saved?.safe?.mirrored ?? false)
+  /** The blur view (as the app's): the real blur in the player, or outlines only (to see the faces under it). Only here, never in the export. */
+  const [blurView, setBlurView] = useState(true)
+  // With no blur left the switch goes (it shows only with blurs): the next blur starts on the real blur again.
+  useEffect(() => { if (tracks.length === 0 && !blurView) setBlurView(true) }, [tracks.length, blurView])
+  const [safePlatform, setSafePlatform] = useState<Platform>(() => { const k = saved?.safe?.platform; if (k === 'tiktok' || k === 'reels' || k === 'shorts') return k; try { const p = localStorage.getItem(storageKey('safezone.platform')); return p === 'reels' || p === 'shorts' ? p : 'tiktok' } catch { return 'tiktok' } })
+  const safe = useRef<{ platform: Platform; from: Zone; at: number }>({ platform: safePlatform, from: zoneOf(safePlatform), at: -1e9 })
   // The picture tools: the camera's motion, the cuts and the people (from one pass over the video).
   const [picture, setPicture] = useState<ProjectPicture | null>(project?.picture ?? null)
   const [picBusy, setPicBusy] = useState<PictureBusy>(null)
-  const [background, setBackground] = useState<Background>(saved?.background ?? NO_BACKGROUND)
-  const [steadyLevel, setSteadyLevel] = useState(saved?.steady ?? 0)
+  const [background, setBackground] = useState<Background>(saved?.background ?? tpl?.background ?? NO_BACKGROUND)
+  const [steadyLevel, setSteadyLevel] = useState(saved?.steady ?? tpl?.stabilize ?? 0)
   const bgImage = useRef<HTMLImageElement | null>(null)
   const steadied = useMemo(() => (picture && steadyLevel > 0 ? steady(picture.motion, picture.cuts, H / W, an.fps, steadyLevel) : null), [picture, steadyLevel, an.fps])
   const crop = useMemo(() => cropFraction(W, H, ASPECT_RATIO[exportOpts.aspect]), [exportOpts.aspect])
@@ -121,6 +185,67 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   )
   const cutMap = useMemo(() => new CutMap(cuts), [cuts])
   const url = useMemo(() => URL.createObjectURL(file), [file])
+  // How wide the exported frame is on screen: the safe zone's floating chooser is as wide as it (at most 122 px).
+  const viewBox = useRef<HTMLDivElement>(null)
+  const [viewW, setViewW] = useState(0)
+  useEffect(() => {
+    const el = viewBox.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => setViewW(el.clientWidth))
+    ro.observe(el)
+    setViewW(el.clientWidth)
+    return () => ro.disconnect()
+  }, [])
+  const frameW = viewW * crop[0]
+  // The full-screen preview: the video fills the screen as it will be exported (blurs, subtitles, cuts skipped), with no handles or outlines.
+  const [full, setFull] = useState(false)
+  const [chromeOn, setChromeOn] = useState(true)
+  const screenBox = useRef<HTMLDivElement>(null)
+  const exitNative = () => { try { const d = document as any; if (d.fullscreenElement) void d.exitFullscreen().catch(() => {}); else if (d.webkitFullscreenElement) d.webkitExitFullscreen?.() } catch {} }
+  // Opening with the playhead in a cut: the preview is the export, which has no such time, so it shows the first kept time after it; the editor gets its time back on leaving (if nothing moved it since).
+  const fullSnap = useRef<{ from: number; to: number } | null>(null)
+  const openFull = () => {
+    setChromeOn(true)
+    setFull(true)
+    fullSnap.current = null
+    const v = video.current
+    if (v && !cutMap.empty && cutMap.isCut(v.currentTime)) {
+      const to = cutMap.snapKept(v.currentTime, v.duration, 1 / (an.fps > 0 ? Math.min(an.fps, 240) : 30))
+      fullSnap.current = { from: v.currentTime, to }
+      v.currentTime = to
+    }
+    // The Fullscreen API where there is one; the CSS fixed layout (.screen.fs) is the same picture where there is not.
+    try { const el = screenBox.current as any; const r = el?.requestFullscreen ? el.requestFullscreen() : el?.webkitRequestFullscreen?.(); r?.then?.(allowRotate)?.catch?.(() => {}) } catch {}
+  }
+  // Leaving (by the button, Esc, or the browser's own exit from the native full screen): the editor's time comes back if the preview only
+  // snapped out of a cut and nothing moved it. The snap is taken once, so a second way out finds nothing to restore.
+  const leaveFull = () => {
+    const v = video.current, sn = fullSnap.current
+    fullSnap.current = null
+    if (v && sn && v.paused && Math.abs(v.currentTime - sn.to) < 0.02) v.currentTime = sn.from
+    setFull(false)
+  }
+  const closeFull = () => { leaveFull(); exitNative() }
+  // The controls hide 2.5 s after the last touch while playing (paused, they stay).
+  const idleTimer = useRef(0)
+  const poke = () => { setChromeOn(true); clearTimeout(idleTimer.current); idleTimer.current = window.setTimeout(() => setChromeOn(false), 2500) }
+  useEffect(() => {
+    if (!full) return
+    const onFs = () => { const d = document as any; if (!d.fullscreenElement && !d.webkitFullscreenElement) leaveFull() }
+    // Esc leaves the CSS fallback too, whatever has the focus (the seek bar) and whatever the editor is doing.
+    const onEsc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); closeFull() } }
+    document.addEventListener('fullscreenchange', onFs)
+    document.addEventListener('webkitfullscreenchange', onFs)
+    window.addEventListener('keydown', onEsc, true)
+    return () => { document.removeEventListener('fullscreenchange', onFs); document.removeEventListener('webkitfullscreenchange', onFs); window.removeEventListener('keydown', onEsc, true) }
+  }, [full])
+  // A phone may turn in the full-screen preview (the lock needs the native full screen where the browser has one: asked after it opens), and goes back upright on leaving.
+  useEffect(() => {
+    if (!full) return
+    fullOpen.value = true
+    allowRotate()
+    return () => { fullOpen.value = false; backToPortrait() }
+  }, [full])
   useEffect(() => () => URL.revokeObjectURL(url), [url])
   const video = useRef<HTMLVideoElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -128,29 +253,88 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const rings = useRef<HTMLCanvasElement>(null)
   const renderer = useRef<BlurRenderer | null>(null)
   const [off, setOff] = useState<Set<number>>(() => new Set(saved?.off ?? []))
-  const [look, setLook] = useState<Look>(() => saved?.look ?? loadLook())
+  const [look, setLook] = useState<Look>(() => saved?.look ?? tpl?.look ?? loadLook())
   const [playing, setPlaying] = useState(false)
   const [time, setTime] = useState(0)
   const [dur, setDur] = useState(times.length ? times[times.length - 1] : 0)
   const [tab, setTab] = useState<EditorTab>(initialTab)
-  const [cues, setCues] = useState<Cue[]>(saved?.cues ?? [])
+  // On a phone the timeline and a group's panel share one place (as in the app): the timeline shows, and a group opens its panel in its place (a tool picked from the home screen opens its panel).
+  // On a tablet a panel is always open beside the video (until its X); on a phone it opens in the timeline's place.
+  const tabletNow = useTablet()
+  const [panelOpenState, setPanelOpenState] = useState(initTab !== undefined || tabletNow)
+  /** Speech, speakers or translation is running in the subtitles tab: it stays mounted (hidden) when another group is open, so the job goes on. */
+  const [subsBusy, setSubsBusy] = useState(false)
+  /** The subtitles tab was opened once: from then on it stays mounted (hidden when another group is open), so a job, its notice or its error is never lost. */
+  const subsSeen = useRef(initTab === 'subs')
+  /** Bleeped words the new subtitles had no word for: an alert in every group and a line in the export sheet, until dismissed or undone. */
+  const [lost, setLost] = useState<LostBleeps | null>(null)
+  /** An error came in the subtitles tab while another group was open: its group says so. */
+  const [subsAlert, setSubsAlert] = useState(false)
+  const subsTime = useRef(0)
+  // A phone shows one sub-tool of the open group at a time (as the app does); a wide screen shows them all.
+  const phone = useNarrow()
+  const tablet = useTablet()
+  const wideScreen = useWideScreen()
+  /** One group's panel at a time, its tools as chips, one top bar: a phone and a tablet (the page as before on a wider screen). */
+  const narrow = phone || tablet
+  /** The wide screen's compact top row (the site header gives way to the brand and settings in it). */
+  const compact = wideScreen && !narrow
+  // The phone's pinned stage and resizing tool sheet (lib/sheet.ts): on in the beta, off in the release, a switch in Settings.
+  const sheetOn = useMemo(sheetFlag, [])
+  const sheet = sheetOn && phone && !tablet
+  const edRef = useRef<HTMLElement>(null)
+  const alertRef = useRef<HTMLDivElement>(null)
+  const layoutRef = useRef<SheetLayout | null>(null)
+  const [sheetSnap, setSheetSnap] = useState<SheetSnap>(initTab !== undefined ? keptSnap(null) : 'peek')
+  const [availH, setAvailH] = useState(0)
+  const [alertH, setAlertH] = useState(0)
+  const [ctxH, setCtxH] = useState(0)
+  const [dragH, setDragH] = useState<number | null>(null)
+  const [kbUp, setKbUp] = useState(false)
+  /** On a phone with the sheet the panel is open when the sheet is not at peek; elsewhere it is its own state. */
+  const panelOpen = sheet ? sheetSnap !== 'peek' : panelOpenState
+  const setPanelOpen = (open: boolean) => {
+    if (sheet) setSheetSnap(open ? (sheetSnap === 'peek' ? keptSnap(layoutRef.current) : sheetSnap) : 'peek')
+    else setPanelOpenState(open)
+  }
+  const [subTab, setSubTab] = useState<Record<string, string>>({})
+  const [styleTab, setStyleTab] = useState('looks')
+  const bodyRef = useRef<HTMLDivElement>(null)
+  const [cues, setCues] = useState<Cue[]>(() => migrateCues(saved?.cues ?? [], saved?.words ?? []))
   const [words, setWords] = useState<Word[]>(saved?.words ?? [])
   const [bleeped, setBleeped] = useState<Set<number>>(() => new Set(saved?.bleeped ?? []))
   const [tone, setTone] = useState(saved?.tone ?? true)
-  const [voice, setVoice] = useState<VoiceFx>(saved?.voice ?? 'none')
+  const [voice, setVoice] = useState<VoiceFx>(saved?.voice ?? tpl?.voice ?? 'none')
   const [voiceAudio, setVoiceAudio] = useState<{ rate: number; data: Float32Array; buffer: AudioBuffer } | null>(null)
-  const [voiceBusy, setVoiceBusy] = useState(false)
+  // True from the moment the wanted sound (voice change, bleeps, cleanup) differs from the
+  // processed one until the matching result arrives: it starts true, and the effect below clears it.
+  const [voiceBusy, setVoiceBusy] = useState(true)
+  /** The sound step failed: [hard] when a voice change or bleeps are asked for (then nothing can be exported). */
+  const [soundFail, setSoundFail] = useState<{ hard: boolean } | null>(null)
+  /** The worker has the current settings' request and has not answered or failed (so a late answer can still come). */
+  const [soundInflight, setSoundInflight] = useState(false)
+  /** The video has no sound: nothing to change or anonymise. */
+  const [noAudio, setNoAudio] = useState(false)
+  const [audioTry, setAudioTry] = useState(0)
   const [selectedSfx, setSelectedSfx] = useState<number | null>(null)
+  /** The subtitle selected on the timeline (its bar and its edges' handles), and whether its properties are open. */
+  const [selectedCue, setSelectedCue] = useState<number | null>(null)
+  const [cueOpen, setCueOpen] = useState(false)
   const [sfxLength, setSfxLength] = useState<Map<string, number>>(new Map())
   const [subStyle, setSubStyle] = useState<SubStyle>(() => {
     if (saved) return normalizeStyle(saved.subStyle)
-    try { return normalizeStyle(JSON.parse(localStorage.getItem('onit.substyle') ?? 'null')) } catch { return normalizeStyle(null) }
+    if (tpl) return styleOf(tpl)
+    try { return normalizeStyle(JSON.parse(localStorage.getItem(storageKey('substyle')) ?? 'null')) } catch { return normalizeStyle(null) }
   })
   const [sfx, setSfx] = useState<SfxClip[]>(saved?.sfx ?? [])
-  const [mark, setMark] = useState<Watermark>(() => (saved?.mark ? normalizeWatermark(saved.mark) : loadWatermark()))
+  const [mark, setMark] = useState<Watermark>(() => (saved?.mark ? normalizeWatermark(saved.mark) : tpl ? normalizeWatermark(tpl.watermark) : loadWatermark()))
   const logo = useRef<HTMLImageElement | null>(null)
   const scheduler = useMemo(() => new SfxScheduler(), [])
-  const state = useRef({ off, look, mediaTime: 0, sfx, mark, cues, subStyle, words, bleeped, voiceBuf: null as AudioBuffer | null, tracks, selected, cuts, cutMap, fps: an.fps, times, steadied, crop, framePath, masks: null as PeopleMasks | null, background })
+  // Words cut out of the video are not "heard" (the masking warns for a respelling of a bleeped word only when the word is not said as is).
+  setWordCuts(words, cutMap)
+  const orphans = useMemo(() => orphansOf(cues, bleeped), [cues, bleeped])
+  const anRef = useRef(an)
+  const state = useRef({ off, look, mediaTime: 0, sfx, mark, cues, subStyle, words, bleeped, orphans, voiceBuf: null as AudioBuffer | null, tracks, selected, cuts, cutMap, fps: an.fps, times, steadied, crop, framePath, masks: null as PeopleMasks | null, background, safeOn: false, safeMirror: false, safePill: true, blurView: true, full: false, burn: true })
   // (The drawing runs in callbacks made once: it reads the frame times from here, as they can
   // arrive later, from a search for faces or a first blur by hand.)
   state.current.times = times
@@ -159,7 +343,15 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   state.current.framePath = framePath
   state.current.masks = picture?.masks ?? null
   state.current.background = background
+  state.current.safeOn = safeOn && safeAvailable
+  state.current.safeMirror = safeMirror
+  // The pill is only there while it is shown (not behind an open phone panel, not on a short screen): the mock's top makes room for it then.
+  state.current.safePill = !(phone && panelOpen)
+  state.current.blurView = blurView
+  state.current.full = full
+  state.current.burn = exportOpts.burn !== false
   state.current.tracks = tracks
+  anRef.current = an
   state.current.selected = selected
   state.current.cuts = cuts
   state.current.cutMap = cutMap
@@ -172,6 +364,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   state.current.subStyle = subStyle
   state.current.words = words
   state.current.bleeped = bleeped
+  state.current.orphans = orphans
   state.current.voiceBuf = voiceAudio?.buffer ?? null
 
   useEffect(() => {
@@ -192,6 +385,25 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     return out
   }
 
+  /** The safe zone's margins now: gliding from the last platform's to the chosen one's (260 ms, easing out). */
+  const zoneNow = (): Zone => {
+    const s = safe.current
+    return mixZone(s.from, zoneOf(s.platform), easeOut(Math.min(1, (performance.now() - s.at) / GLIDE_MS)))
+  }
+  const choosePlatform = (p: Platform) => {
+    if (p === safe.current.platform) return
+    const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+    safe.current = { platform: p, from: zoneNow(), at: reduced ? -1e9 : performance.now() }
+    setSafePlatform(p)
+    try { localStorage.setItem(storageKey('safezone.platform'), p) } catch {}
+    // A paused video is redrawn through the glide (a playing one is drawn every frame anyway).
+    const step = () => {
+      if (video.current?.paused) draw()
+      if (performance.now() - safe.current.at < GLIDE_MS + 30) requestAnimationFrame(step)
+    }
+    requestAnimationFrame(step)
+  }
+
   const draw = () => {
     const v = video.current, c = canvas.current
     if (!v || !c || v.readyState < 2) return
@@ -209,7 +421,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       r.setMask(masks.w, masks.h, k >= 0 ? maskAt(masks, k) : null, maskKey(masks, k))
     } else r.setMask(1, 1, null, null)
     r.setBackgroundImage(bg.fill === 'image' ? bgImage.current : null, bg.image)
-    r.draw(v, W, H, facesAt(i, false), state.current.look)
+    r.draw(v, W, H, state.current.blurView || state.current.full ? facesAt(i, false) : [], state.current.look)
     // The steadied picture (and the blurs' rings with it): moved and enlarged, as exported.
     const st = state.current.steadied
     const k = st ? Math.min(i, st.sx.length - 1) : 0
@@ -236,6 +448,31 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         ctx.stroke()
       }
       ctx.setLineDash([])
+      // Outlines only (the blur view off): each blur a light shape with its number, the faces seen through it (as the app's).
+      if (!state.current.blurView) {
+        ctx.lineWidth = Math.max(2, W / 400)
+        ctx.font = `bold ${Math.max(12, Math.round(W / 45))}px system-ui, sans-serif`
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'bottom'
+        for (const tr of state.current.tracks) {
+          if (state.current.off.has(tr.id)) continue
+          const e = ellipseOf(tr, i)
+          if (!e) continue
+          // (A blur by hand in the timeline's pink; the selected one's ring, drawn after, is yellow.)
+          const c = tr.manual ? '255,140,190' : '255,255,255'
+          ctx.fillStyle = `rgba(${c},0.16)`
+          ctx.strokeStyle = `rgb(${c})`
+          ctx.beginPath()
+          ctx.ellipse(e.cx, e.cy, e.rx, e.ry, 0, 0, Math.PI * 2)
+          ctx.fill()
+          ctx.stroke()
+          ctx.fillStyle = '#fff'
+          ctx.shadowColor = '#000'
+          ctx.shadowBlur = 5
+          ctx.fillText(String(tr.id + 1), e.cx, Math.max(Math.round(W / 45) + 2, e.cy - e.ry - 4))
+          ctx.shadowBlur = 0
+        }
+      }
       // The selected blur: a solid ring.
       const sel = state.current.tracks.find((tr) => tr.id === state.current.selected)
       const se = sel ? ellipseOf(sel, i) : null
@@ -260,23 +497,28 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         tc.fillStyle = 'rgba(0,0,0,0.6)'
         tc.fillRect(0, 0, W, H)
         tc.clearRect(fx, fy, fw, fh)
-        tc.strokeStyle = 'rgba(255,255,255,0.9)'
-        tc.lineWidth = Math.max(2, W / 500)
-        tc.strokeRect(fx, fy, fw, fh)
+        if (!state.current.full) {
+          tc.strokeStyle = 'rgba(255,255,255,0.9)'
+          tc.lineWidth = Math.max(2, W / 500)
+          tc.strokeRect(fx, fy, fw, fh)
+        }
       }
       tc.save()
       tc.translate(fx, fy)
       const m = state.current.mark
       if (watermarkOn(m)) drawWatermark(tc, m, fw, fh, m.image ? logo.current : null)
       const cue = cueAt(state.current.cues, state.current.mediaTime)
-      if (cue) {
+      // (The full-screen preview is the export: with the subtitles not burned in, none is shown.)
+      if (cue && (state.current.burn || !state.current.full)) {
         const st = state.current.subStyle
-        const text = state.current.subStyle.maskBleeped === false ? cue.text : maskCue(cue, state.current.words, state.current.bleeped)
-        const blocks = shownText(cue, text, st.show).split('\n')
-        const times = st.show === 'tr' ? [] : [cueWordTimes(text, cue.start, cue.end, state.current.words)]
+        const text = state.current.subStyle.maskBleeped === false ? cue.text : maskCue(cue, state.current.words, state.current.bleeped, state.current.orphans)
+        const blocks = shownText(cue, text, st.show, st.maskBleeped !== false).split('\n')
+        const times = st.show === 'tr' ? [] : [cueWordTimes(text, cue.wi, state.current.words)]
         drawCue(tc, blocks, cue.start, cue.end, state.current.mediaTime, { ...st, color: speakerColor(st.color, cue.speaker, st.speakerColors) }, fw, fh, times)
       }
       tc.restore()
+      // The safe zone's mock of a platform's screens, over everything and only here (never in the export).
+      if (state.current.safeOn && !state.current.full && fw >= 2 && fh >= 2) drawSafeZone(tc, safe.current.platform, zoneNow(), fx, fy, fw, fh, state.current.safePill && !matchMedia('(max-height: 479px)').matches ? Math.max(0, SAFE_PILL_RESERVED * (W / (viewBox.current?.clientWidth || W)) - fy) : 0, state.current.safeMirror)
     }
   }
 
@@ -286,28 +528,37 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     if (!v) return
     let stop = false
     const hasVfc = 'requestVideoFrameCallback' in v
-    // Playing, the cut stretches are jumped over.
-    const skipCut = (at: number) => {
-      const cm = state.current.cutMap
-      if (cm.empty || v.paused) return
-      const end = cm.cutEnd(at + 0.5 / (state.current.fps || 30))
-      if (end > 0) v.currentTime = isFinite(v.duration) ? Math.min(end + 1e-3, v.duration) : end + 1e-3
+    // Playing, the cut stretches are jumped over: once per cut (not again while the jump is under
+    // way), to the first frame after it, and never back. Returns whether it jumped.
+    const skipCut = (at: number): boolean => {
+      const st = state.current
+      if (st.cutMap.empty || v.paused || v.seeking) return false
+      const sk = skipTarget(st.cutMap, at, v.currentTime, st.fps || 30, v.duration, st.times)
+      if (!sk) return false
+      if (sk.end) {
+        // The cut reaches the end of the video: playback stops there.
+        v.pause()
+        v.currentTime = sk.to
+      } else v.currentTime = sk.to
+      return true
     }
     const onFrame = (_: number, meta: { mediaTime: number }) => {
       if (stop) return
-      skipCut(meta.mediaTime)
-      state.current.mediaTime = meta.mediaTime
-      draw()
-      setTime(meta.mediaTime)
+      if (!skipCut(meta.mediaTime)) {
+        state.current.mediaTime = meta.mediaTime
+        draw()
+        setTime(meta.mediaTime)
+      }
       ;(v as any).requestVideoFrameCallback(onFrame)
     }
     let raf = 0
     const loop = () => {
       if (stop) return
-      skipCut(v.currentTime)
-      state.current.mediaTime = v.currentTime
-      draw()
-      setTime(v.currentTime)
+      if (!skipCut(v.currentTime)) {
+        state.current.mediaTime = v.currentTime
+        draw()
+        setTime(v.currentTime)
+      }
       raf = requestAnimationFrame(loop)
     }
     if (hasVfc) (v as any).requestVideoFrameCallback(onFrame)
@@ -356,7 +607,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   // Redraw the paused frame when the look, the faces or the watermark change.
   useEffect(() => {
     if (video.current?.paused) draw()
-  }, [off, look, mark, cues, subStyle, tracks, selected, background, picture, steadied, framePath, crop, bleeped, words])
+  }, [off, look, mark, cues, subStyle, tracks, selected, background, picture, steadied, framePath, crop, bleeped, words, safeOn, safeMirror, safeAvailable, blurView, phone, panelOpen, full, viewW, exportOpts.burn])
 
   // The background's picture, loaded once for the preview.
   useEffect(() => {
@@ -374,6 +625,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const runPicture = (people: boolean) => {
     pictureWorker.current?.terminate()
     video.current?.pause()
+    releaseSpeechForExport() // a phone gives the speech model's memory back first
     const w = new Worker(new URL('../workers/picture.worker.ts', import.meta.url), { type: 'module' })
     pictureWorker.current = w
     setPicBusy({ what: people ? 'people' : 'motion', progress: 0 })
@@ -401,6 +653,75 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     if (level > 0 && !picture && !picBusy) runPicture(false)
   }
 
+  // ---------------------------------------------------------------- a template's processing
+
+  /** What the template is doing now (its step and how far), and what couldn't be done. */
+  const [tplRun, setTplRun] = useState<{ step: string | null; progress: number; indet?: boolean; notes: string[] } | null>(() => (tpl && hasProcessing(tpl) ? { step: null, progress: 0, notes: [] } : null))
+  const [saveTpl, setSaveTpl] = useState(false)
+  const tplCtl = useRef<AbortController | null>(null)
+  /** Stops the template's processing now (its speech worker is ended with it). */
+  const cancelTpl = () => {
+    tplCtl.current?.abort()
+    setTplRun({ step: null, progress: 1, notes: [t('התבנית בוטלה')] })
+  }
+  useEffect(() => {
+    if (!tpl || !hasProcessing(tpl)) return
+    const ctl = new AbortController()
+    tplCtl.current = ctl
+    ;(async () => {
+      const notes: string[] = []
+      const run = (step: string | null, progress = 0) => setTplRun({ step, progress, notes: [...notes] })
+      let ws: Word[] = []
+      if (tpl.createSubs) {
+        run(t('יוצר כתוביות'))
+        try {
+          ws = await transcribe(file, tpl.language, (st) => { const l = speechLine(st); setTplRun({ step: l.text, progress: l.progress ?? 0, indet: l.progress === null, notes: [...notes] }) }, ctl.signal)
+          const cs = wordsToCues(ws, tpl.split.words, tpl.split.chars, dur)
+          reserveCueIds(cs)
+          setWords(ws)
+          setBleeped(new Set())
+          setCues(cs)
+          if (cs.length === 0) notes.push(t('לא נמצא דיבור בסרטון'))
+          else if (tpl.translate) {
+            // The template's translation (as the app's): each subtitle that still says what was translated, and has no translation typed meanwhile, takes it.
+            run(t('מתרגם… %d%', 0))
+            try {
+              const tr = new Map((await translateCues(cs, tpl.language, (stage, p) => setTplRun({ step: stage === 'download' ? t('מוריד את חבילת השפה… %d%', Math.round(p * 100)) : t('מתרגם… %d%', Math.round(p * 100)), progress: p, notes: [...notes] }), ctl.signal)).map((c) => [c.id, c]))
+              setCues((now) => now.map((c) => { const x = tr.get(c.id); return x && x.text === c.text && !c.tr ? { ...c, tr: x.tr, trm: x.trm } : c }))
+            } catch (e) {
+              if (ctl.signal.aborted) return
+              notes.push(translateNote(e))
+            }
+          }
+        } catch (e) {
+          if (e instanceof Aborted) return
+          notes.push((e as any)?.code === 'no-audio' ? t('לסרטון אין פס קול.') : t('הכתוביות לא נוצרו: %s', String((e as Error)?.message ?? e).slice(0, 160)))
+          // A stuck or failed recognition can be run again from the subtitles tab.
+        }
+      }
+      if (tpl.cutSilences || tpl.cutFillers) {
+        run(t('חותך'))
+        let ranges = state.current.cuts
+        if (tpl.cutSilences) {
+          try { ranges = addCuts(ranges, await findPauses(file, tpl.minPauseMs / 1000, ws.map(mendedSpan), ctl.signal)).ranges } catch (e) { if (e instanceof Aborted) return; notes.push(t('אין סאונד בסרטון')) }
+        }
+        if (tpl.cutFillers) {
+          if (ws.length === 0) notes.push(t('אין כתוביות, אז לא נחתכו מילות מילוי'))
+          else ranges = addCuts(ranges, ws.filter((w) => isFiller(w.text)).map(wordSpan)).ranges
+        }
+        setCuts(ranges)
+      }
+      if (tpl.voice !== 'none' || tpl.denoise > 0 || tpl.enhance || tpl.loud) run(t('מעבד את הסאונד'))
+      // The people (for the background) and the camera's motion: one pass, shown with its own bar.
+      const people = tpl.background.fill !== 'none' && tpl.background.key === 'person'
+      if (people || tpl.stabilize > 0) runPicture(people)
+      setTplRun({ step: null, progress: 1, notes })
+    })()
+    return () => ctl.abort()
+  }, [])
+  // The sound's (voice change, cleanup, loudness) processing and the picture pass go on in their own places: said here too.
+  const tplBusy = tplRun !== null && (tplRun.step !== null || voiceBusy || picBusy !== null)
+
   // ---------------------------------------------------------------- the project, kept as it's edited
 
   const projectId = useRef<string | null>(project?.id ?? null)
@@ -408,23 +729,39 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const storageFull = useRef(false)
   useEffect(() => {
     if (projectId.current) return
-    createProject(file, { name: file.name.replace(/\.[^.]+$/, ''), duration: 0, blurs: tracks.length, cues: cues.length, thumb: null, detected: analyzed })
+    createProject(file, { name: file.name.replace(/\.[^.]+$/, ''), duration: 0, thumb: null, ...summarize({ analyzed, tracks, cues, bleeped: [...bleeped], voice, sfx, background, cuts }) })
       .then((id) => { projectId.current = id; setProjectTick((n) => n + 1) })
       .catch(() => { storageFull.current = true; setNotice(t('אין מקום לשמור את הפרויקט בדפדפן. אפשר להמשיך לערוך ולייצא.')) })
   }, [])
   const [projectTick, setProjectTick] = useState(0)
-  /** A small picture of the video as edited (faces blurred), for the projects' list. */
-  const snapshot = (): string | null => {
+  /**
+   * A small picture of the video as edited (faces blurred), for the projects' list. Always with the blur: with the blur view
+   * on outlines the preview holds the faces as they are, so the frame is drawn blurred for the picture and then as it was.
+   * Undefined (the saved picture is kept) when it can't be drawn blurred now.
+   */
+  const snapshot = (): string | null | undefined => {
     const c = canvas.current
     if (!c || !c.width) return null
+    const outlines = !state.current.blurView
     try {
+      if (outlines) {
+        const v = video.current
+        if (!v || v.readyState < 2) return undefined
+        state.current.blurView = true
+        draw()
+      }
       const small = document.createElement('canvas')
       small.width = 160
       small.height = Math.max(1, Math.round((160 * c.height) / c.width))
       small.getContext('2d')!.drawImage(c, 0, 0, small.width, small.height)
       return small.toDataURL('image/jpeg', 0.7)
     } catch {
-      return null
+      return outlines ? undefined : null
+    } finally {
+      if (outlines) {
+        state.current.blurView = false
+        draw()
+      }
     }
   }
   useEffect(() => {
@@ -432,28 +769,30 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     if (!id || storageFull.current || detecting) return
     const timer = setTimeout(() => {
       const state: ProjectState = {
-        analysis: an, analyzed, detectInfo, tracks, thumbs: [...thumbOf.entries()], off: [...off], look, cues, words, bleeped: [...bleeped], tone, voice,
-        sfx, mark, subStyle, cuts, denoise, enhance, loud: loudOn, background, steady: steadyLevel, aspect: exportOpts.aspect,
+        analysis: an, analyzed, detectInfo, tracks, thumbs: [...thumbOf.entries()], off: [...off], idMark: idMark.current, look, cues, words, bleeped: [...bleeped], tone, voice,
+        sfx, mark, subStyle, cuts, denoise, enhance, loud: loudOn, background, steady: steadyLevel, aspect: exportOpts.aspect, safe: { on: safeOn, platform: safePlatform, mirrored: safeMirror },
       }
       const pic = savedPicture.current !== picture ? picture : undefined
       savedPicture.current = picture
-      saveProject(id, { duration: dur, blurs: tracks.length, cues: cues.length, thumb: snapshot(), detected: analyzed }, state, pic).catch(() => {
+      const thumb = snapshot()
+      saveProject(id, { duration: dur, ...(thumb !== undefined ? { thumb } : {}), ...summarize(state) }, state, pic).catch(() => {
         storageFull.current = true
         setNotice(t('אין מקום לשמור את הפרויקט בדפדפן. אפשר להמשיך לערוך ולייצא.'))
       })
     }, 1200)
     return () => clearTimeout(timer)
-  }, [projectTick, an, analyzed, tracks, thumbOf, off, look, cues, words, bleeped, tone, voice, sfx, mark, subStyle, cuts, denoise, enhance, loudOn, background, steadyLevel, exportOpts.aspect, picture, dur, detecting])
+  }, [projectTick, an, analyzed, tracks, thumbOf, off, look, cues, words, bleeped, tone, voice, sfx, mark, subStyle, cuts, denoise, enhance, loudOn, background, steadyLevel, exportOpts.aspect, safeOn, safePlatform, safeMirror, picture, dur, detecting])
 
   // A short message over the video (what a tool did, or why it couldn't).
   useEffect(() => {
-    if (!notice) return
+    // Not counted while the "turn your phone" screen covers it.
+    if (!notice || gateShown.value) return
     const id = setTimeout(() => setNotice(null), 4500)
     return () => clearTimeout(id)
-  }, [notice])
+  }, [notice, gateShown.value])
 
   useEffect(() => {
-    try { localStorage.setItem('onit.substyle', JSON.stringify(subStyle)) } catch {}
+    try { localStorage.setItem(storageKey('substyle'), JSON.stringify(subStyle)) } catch {}
   }, [subStyle])
 
   // The watermark's font, loaded for the preview.
@@ -478,6 +817,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     if (!mark.image) { logo.current = null; return }
     const img = new Image()
     img.onload = () => { logo.current = img; if (video.current?.paused) draw() }
+    // A project saved before logos were kept as data has a dead object URL: no logo, rather than a blank one.
+    const dead = mark.image
+    img.onerror = () => { if (dead.startsWith('blob:')) setMark((m) => (m.image === dead ? { ...m, image: null } : m)) }
     img.src = mark.image
   }, [mark.image])
 
@@ -490,37 +832,81 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     if (!v.paused) scheduler.start(sfx, v.currentTime, voiceAudio?.buffer ?? null)
   }, [sfx, voiceAudio])
 
-  // The voice change and the bleeps, processed in a worker (the sound is decoded once).
-  const audioWorker = useMemo(() => new Worker(new URL('../workers/audio.worker.ts', import.meta.url), { type: 'module' }), [file])
+  // The voice change and the bleeps, processed in a worker (the sound is decoded once). Each
+  // request has a number, and only the latest one's answer counts.
+  const audioSeq = useRef(0)
+  const audioWorker = useMemo(() => new Worker(new URL('../workers/audio.worker.ts', import.meta.url), { type: 'module' }), [file, audioTry])
   useEffect(() => () => audioWorker.terminate(), [audioWorker])
-  useEffect(() => {
+  // A layout effect, so the sound counts as busy before the changed settings are ever painted.
+  useLayoutEffect(() => {
+    const seq = ++audioSeq.current
+    setSoundFail(null)
+    setNoAudio(false)
+    setSoundInflight(false)
     if (voice === 'none' && bleeped.size === 0 && !cleanupOn(clean)) {
       setVoiceAudio(null)
       setVoiceBusy(false)
       return
     }
     setVoiceBusy(true)
+    const hard = voice !== 'none' || bleeped.size > 0
+    const failed = (over = true) => {
+      if (audioSeq.current !== seq) return
+      // Never silently the original voice: a voice change that did not happen blocks the export.
+      setVoiceAudio(null)
+      setVoiceBusy(false)
+      // The worker died or answered with an error: nothing is coming. A silent one (the watchdog) may still answer, and until it does a request is in flight.
+      if (over) setSoundInflight(false)
+      setSoundFail({ hard })
+    }
+    audioWorker.onerror = () => failed()
+    audioWorker.onmessageerror = () => failed()
+    // A worker that is dead or stuck (its script did not load, or it hung) is a failure, with a retry. A long job is not:
+    // the worker sends a message at least every few seconds while it works, and each one restarts this clock.
+    const silentMs = Math.min(600000, Math.max(500, Number(new URLSearchParams(location.search).get('audiowd')) || 20000))
+    let watchdog: ReturnType<typeof setTimeout> | undefined
     const timer = setTimeout(() => {
       audioWorker.onmessage = (e: MessageEvent<AudioMessage>) => {
         const m = e.data
-        setVoiceBusy(false)
+        if (audioSeq.current !== seq) return
+        // Any heartbeat shows the worker is alive, an older job's too: this request waits behind it.
+        if (m.type === 'started' || m.type === 'progress') { clearTimeout(watchdog); watchdog = setTimeout(() => failed(false), silentMs); return }
+        if ((m as { id?: number }).id !== seq) return
+        clearTimeout(watchdog)
+        setSoundInflight(false)
         if (m.type === 'done') {
+          // A late answer, after the watchdog gave up, is a success all the same.
+          setSoundFail(null)
+          setVoiceBusy(false)
           setVoiceAudio({ rate: m.rate, data: m.data, buffer: makeBuffer(m.data, m.rate) })
           if (clean.loud) {
             setLoudGain(m.lufs === null ? null : m.gainDb)
             if (m.lufs === null) { setLoudOn(false); setNotice(t('לא נמצא דיבור למדידה')) }
             else if (loudGain === null) setNotice(t('העוצמה: %s ← %s', `\u2066${m.lufs.toFixed(1)} LUFS\u2069`, `\u2066${(m.lufs + m.gainDb).toFixed(1)} LUFS\u2069`))
           }
-        } else {
+        } else if (m.type === 'error' && m.code === 'no-audio') {
+          // Nothing to anonymise or clean: the video has no sound.
           setVoiceAudio(null)
-          if (m.type === 'error' && cleanupOn(clean)) setNotice(t('אין סאונד בסרטון'))
-        }
+          setVoiceBusy(false)
+          setNoAudio(true)
+          if (cleanupOn(clean)) setNotice(t('אין סאונד בסרטון'))
+        } else failed()
       }
-      const req: AudioRequest = { file, voice, bleeps: bleepRanges(words, bleeped), tone, clean }
+      const req: AudioRequest = { id: seq, file, voice, bleeps: bleepRanges(words, bleeped), tone, clean }
+      setSoundInflight(true)
       audioWorker.postMessage(req)
+      watchdog = setTimeout(() => failed(false), silentMs)
     }, 250)
-    return () => clearTimeout(timer)
-  }, [voice, bleeped, tone, words, clean])
+    return () => { clearTimeout(timer); clearTimeout(watchdog) }
+  }, [voice, bleeped, tone, words, clean, audioWorker])
+
+  const needsAudio = voice !== 'none' || bleeped.size > 0
+  /** The sound isn't ready to be exported: still processing, or a voice change (or bleeps) without its processed sound. */
+  const soundBlocked = voiceBusy || (needsAudio && !voiceAudio && !noAudio) || !!soundFail?.hard || soundInflight
+  const retrySound = () => setAudioTry((n) => n + 1)
+  // Only the voice change goes; the bleeps stay (and are made, or block the export again). They go only by their own action.
+  const dropVoice = () => setVoice('none')
+  const dropBleeps = () => setBleepedH(new Set())
 
 
   // Undo and redo. Quick changes in a row (typing, dragging a sound) are one step.
@@ -528,9 +914,12 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const future = useRef<Snap[]>([])
   const lastChange = useRef(0)
   const [, setHistoryVersion] = useState(0)
-  const snap = (): Snap => ({ off: state.current.off, sfx: state.current.sfx, cues: state.current.cues, tracks: state.current.tracks, cuts: state.current.cuts })
+  const snap = (): Snap => ({ an: anRef.current, off: state.current.off, sfx: state.current.sfx, cues: state.current.cues, words: state.current.words, bleeped: state.current.bleeped, tracks: state.current.tracks, cuts: state.current.cuts })
   /** Before a change: a new undo step, or ([merge]) the same one as a change just before it. */
+  /** Counts every change to the history (record, undo, redo): the re-run's Undo toast stays only while it is what it was. */
+  const histCount = useRef(0)
   const record = (merge = true) => {
+    histCount.current++
     const now = performance.now()
     const burst = merge && now - lastChange.current < 800
     lastChange.current = merge ? now : 0
@@ -542,12 +931,18 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     setHistoryVersion((n) => n + 1)
   }
   const put = (s: Snap) => {
+    histCount.current++
+    // (The detection's flags come back with the blurs: undoing a re-run is the project as it was, notices included.)
+    setAn(s.an.times.length === 0 ? { ...s.an, times: anRef.current.times, fps: anRef.current.fps } : s.an)
     setOff(s.off)
     setSfx(s.sfx)
     setCues(s.cues)
+    setWords(s.words)
+    setBleeped(s.bleeped)
     setTracks(s.tracks)
     setCuts(s.cuts)
     if (s.tracks.every((tr) => tr.id !== state.current.selected)) setSelected(null)
+    setSelectedCue((id) => (id !== null && s.cues.some((c) => c.id === id) ? id : null))
     lastChange.current = 0
     setHistoryVersion((n) => n + 1)
   }
@@ -568,6 +963,10 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const setOffH = (v: Set<number> | ((s: Set<number>) => Set<number>)) => { record(false); setOff(v) }
   const setSfxH = (v: SfxClip[] | ((s: SfxClip[]) => SfxClip[])) => { record(); setSfx(v) }
   const setCuesH = (v: Cue[], step = false) => { record(!step); setCues(v) }
+  /** Bleeped words are part of the undo steps (a quick run of taps is one). */
+  const setBleepedH = (v: Set<number>) => { record(true); setBleeped(v) }
+  /** The subtitles replaced as one undo step, with the words and the bleeps that belong to them. */
+  const replaceSubs = (c: Cue[], w: Word[], b: Set<number>) => { record(false); setCues(c); setWords(w); setBleeped(b) }
   const setTracksH = (v: Track[] | ((s: Track[]) => Track[]), merge = false) => { record(merge); setTracks(v) }
   const setCutsH = (v: Range[]) => { record(false); setCuts(v) }
   const seek = (at: number) => { const v = video.current; if (v) v.currentTime = at }
@@ -581,6 +980,79 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       else n.add(id)
       return n
     })
+  }
+
+  /** The detection's mode and sensitivity as the video was detected (the sheet starts there). */
+  const detectedAs = (): DetectChoice => ({ mode: modeOf(!!an.sensitive, !!an.fast, !!an.selfie), sensitivity: an.sensitivity ?? 0 })
+  /** "Run" in the sheet: ask what to do with the blurs there (unless a remembered choice, or no blur, answers), then run. */
+  const rerunChosen = (choice: DetectChoice) => {
+    setRerunSheet(false)
+    if (state.current.tracks.length === 0) return void startRerun(choice, 'add')
+    const known = getChoice(RERUN_KEY)
+    if (known === 'add' || known === 'replace') void startRerun(choice, known)
+    else setRerunAsk(choice)
+  }
+  const stopRerun = () => rerunAbort.current?.abort()
+  /** Finds the faces again with the existing detection pipeline; Stop (or leaving) ends the worker and changes nothing. */
+  const startRerun = async (choice: DetectChoice, mode: RerunMode) => {
+    if (rerunAbort.current) return
+    video.current?.pause()
+    setSelected(null)
+    setAdding(false)
+    const ctl = new AbortController()
+    rerunAbort.current = ctl
+    setRerunToast(null)
+    setRerunProgress(0)
+    try {
+      const res = await findFaces(file, choice.mode === 'extended', setRerunProgress, ctl.signal, { fast: choice.mode === 'fast', selfie: choice.mode === 'selfie', sensitivity: choice.sensitivity })
+      if (ctl.signal.aborted) return
+      applyRerun(res, mode)
+    } catch (e) {
+      if (!(e instanceof Aborted)) setNotice(t('זיהוי הפנים נכשל'))
+    } finally {
+      if (rerunAbort.current === ctl) { rerunAbort.current = null; setRerunProgress(null) }
+    }
+  }
+  /**
+   * The found faces come in (one undo step). The blurs are read as they are now, so what was edited while it ran stays. The detection's
+   * flags (notices, the check) follow the run: the new run's for Replace, the stricter of the two for Add.
+   */
+  const applyRerun = (res: { analysis: Analysis; thumbs: (string | null)[]; ms: number; backend: string }, mode: RerunMode) => {
+    const old = anRef.current
+    const fresh = res.analysis
+    const same = sameFrames(old.times, fresh.times)
+    const cur = same ? state.current.tracks : state.current.tracks.map((tr) => resample(tr, old.times, fresh.times))
+    const m = mergeRerun(cur, state.current.off, fresh.tracks, mode, idMark.current)
+    for (const tr of m.added) idMark.current = Math.max(idMark.current, tr.id + 1)
+    // The crops for grouping: the earlier plan's, and the new run's for the blurs it added (under their new ids).
+    const plan = [...(same ? old.reidPlan ?? [] : []), ...(fresh.reidPlan ?? []).flatMap((pk) => m.added.filter((tr) => m.from.get(tr.id) === pk.id).map((tr) => ({ ...pk, id: tr.id })))]
+    const flags = mergeFlags(old, fresh, mode)
+    const nextAn: Analysis = { ...(same ? old : fresh), ...flags, reidPlan: plan.length ? plan : undefined }
+    const info = t('זמן עיבוד: %s', duration(res.ms / 1000)) + ' · ' + t('הזיהוי רץ על %s', res.backend === 'webgpu' ? t('המעבד הגרפי') : t('המעבד'))
+    if (m.added.length === 0 && m.removed.length === 0) {
+      // Nothing changes in the blurs (no undo step); the flags still follow, so a weaker run never hides a notice.
+      if (!same) setTracks(cur)
+      setAn(nextAn)
+      // The raised flags go into every undo and redo step too (Android's EditModel.raiseDetection does the same): no undo or redo brings back weaker ones.
+      if (mode === 'add') for (const st of [...past.current, ...future.current]) st.an = { ...st.an, ...mergeFlags(st.an, fresh, 'add') }
+      setDetectInfo(info)
+      setNotice(t('לא נמצאו פנים נוספים'))
+      return
+    }
+    const thumbAt = new Map(fresh.tracks.map((tr, k): [number, string | null] => [tr.id, res.thumbs[k] ?? null]))
+    record(false)
+    setAn(nextAn)
+    setTracks(m.tracks)
+    setOff(m.off)
+    // (Pictures of blurs that went stay: an undo brings them back.)
+    setThumbOf((prev) => new Map([...prev, ...m.added.map((tr): [number, string | null] => [tr.id, thumbAt.get(m.from.get(tr.id)!) ?? null])]))
+    setSelected(null)
+    setDetectInfo(info)
+    const n = m.added.length
+    const text = mode === 'add'
+      ? (n === 1 ? t('נמצאו פנים נוספים: אחד') : t('נמצאו %d פנים נוספים', n))
+      : (n === 0 ? t('הוחלף: לא נמצאו פנים') : n === 1 ? t('הוחלף: פנים אחד') : t('הוחלף: %d פנים', n))
+    setRerunToast({ text, token: histCount.current })
   }
 
   const updateSfx = (id: number, patch: Partial<SfxClip>) => setSfxH((list) => list.map((c) => (c.id === id ? { ...c, ...patch } : c)).sort((a, b) => a.at - b.at))
@@ -652,11 +1124,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     w.onmessage = (e: MessageEvent<FollowMessage>) => {
       w.terminate()
       const m = e.data
-      if (m.type !== 'times') return
-      setSrcInfo({ codec: m.codec, fps: m.fps })
+      if (m.type !== 'times') { if (m.type === 'error') console.warn('[probe] the source could not be read:', m.message); return }
+      setSrcInfo({ codec: m.codec, fps: m.fps, bitrate: m.bitrate, hdr: m.hdr })
       if (!state.current.times.length) setAn((a) => (a.times.length ? a : { ...a, times: m.times, fps: m.fps }))
     }
-    w.onerror = () => w.terminate()
+    w.onerror = (e) => { console.warn('[probe] worker failed:', e.message); w.terminate() }
     w.postMessage({ type: 'times', file } satisfies FollowRequest)
   }
 
@@ -712,11 +1184,12 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       const h = Math.min(0.6, NEW_BLUR * 1.25 * W / H)
       box = [fx, fy + 0.06 * h, NEW_BLUR, h]
     }
-    const tr = newTrack(nextTrackId(state.current.tracks), i, box)
+    const tr = newTrack(freshId(state.current.tracks), i, box)
     setTracksH((ts) => [...ts, tr])
     setThumbOf((m) => new Map(m).set(tr.id, grabThumb(box!)))
     setSelected(tr.id)
     setSelectedSfx(null)
+    setSelectedCue(null)
     follow(tr, i, 0, tm, fps)
   }
 
@@ -728,7 +1201,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   }
   const splitSel = () => {
     if (!selTrack) return
-    const id = nextTrackId(tracks)
+    const id = freshId(tracks)
     const parts = split(selTrack, frameNow(), id)
     if (!parts) { setNotice(t('כדי לפצל, הזז את הסמן לתוך טווח הטשטוש')); return }
     setTracksH((ts) => ts.flatMap((x) => (x.id === selTrack.id ? parts : [x])))
@@ -738,7 +1211,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   }
   const deleteSel = () => {
     if (!selTrack) return
+    // One undo step: the blur goes, and so does its place in the off list (a later blur must never be born turned off).
     setTracksH((ts) => ts.filter((x) => x.id !== selTrack.id))
+    setOff((s) => { if (!s.has(selTrack.id)) return s; const n = new Set(s); n.delete(selTrack.id); return n })
     setSelected(null)
   }
 
@@ -749,8 +1224,25 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     const r = canvas.current!.getBoundingClientRect()
     return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]
   }
+  // Two fingers on the video resize the selected blur (as the app's pinch; the slider in its bar does the same).
+  const touches = useRef(new Map<number, [number, number]>())
+  const pinch = useRef<{ id: number; dist: number; scale: number; recorded: boolean } | null>(null)
   const onScreenDown = (e: PointerEvent) => {
     if (!canvas.current) return
+    if (e.isPrimary) touches.current.clear()
+    touches.current.set(e.pointerId, [e.clientX, e.clientY])
+    if (touches.current.size === 2 && !adding && !following) {
+      const tr = state.current.tracks.find((x) => x.id === state.current.selected)
+      if (tr && trackBox(tr, frameAt(times, state.current.mediaTime))) {
+        const [a, b] = [...touches.current.values()]
+        // The first finger's tap is no tap any more, and nothing moves while the two are down.
+        press.current = null
+        pinch.current = { id: tr.id, dist: Math.max(20, Math.hypot(a[0] - b[0], a[1] - b[1])), scale: tr.scale ?? 1, recorded: false }
+        for (const id of touches.current.keys()) { try { (e.currentTarget as HTMLElement).setPointerCapture(id) } catch {} }
+        return
+      }
+    }
+    if (touches.current.size > 1) { press.current = null; return }
     const [fx, fy] = toFrac(e)
     const hit = adding ? null : blurAt(fx, fy)
     const base = hit !== null && hit === selected && !following ? state.current.tracks.find((x) => x.id === hit) ?? null : null
@@ -758,6 +1250,17 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     if (base) (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
   }
   const onScreenMove = (e: PointerEvent) => {
+    if (touches.current.has(e.pointerId)) touches.current.set(e.pointerId, [e.clientX, e.clientY])
+    const pc = pinch.current
+    if (pc) {
+      if (touches.current.size < 2) return
+      const [a, b] = [...touches.current.values()]
+      const sc = Math.min(MAX_SCALE, Math.max(MIN_SCALE, pc.scale * Math.hypot(a[0] - b[0], a[1] - b[1]) / pc.dist))
+      // One undo step for the whole pinch.
+      if (!pc.recorded) { pc.recorded = true; record(false) }
+      setTracks((ts) => ts.map((x) => (x.id === pc.id ? { ...x, scale: sc } : x)))
+      return
+    }
     const d = press.current
     if (!d?.base) return
     if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) return
@@ -766,13 +1269,17 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     const moved = shift(d.base, fx - d.fx, fy - d.fy)
     setTracks((ts) => ts.map((x) => (x.id === moved.id ? moved : x)))
   }
-  const onScreenUp = () => {
+  const onScreenUp = (e?: PointerEvent) => {
+    if (e) touches.current.delete(e.pointerId)
+    if (pinch.current) { if (touches.current.size < 2) pinch.current = null; press.current = null; return }
+    if (touches.current.size > 0) { press.current = null; return }
     const d = press.current
     press.current = null
     if (!d || d.moved) return
     if (adding) { void addAt(d.fx, d.fy); return }
-    if (d.hit !== null) { setSelected(d.hit === selected ? null : d.hit); setSelectedSfx(null) }
+    if (d.hit !== null) { setSelected(d.hit === selected ? null : d.hit); setSelectedSfx(null); setSelectedCue(null) }
     else if (selected !== null) setSelected(null)
+    else if (selectedCue !== null) setSelectedCue(null)
     else playPause()
   }
 
@@ -782,9 +1289,10 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     setCutBusy(true)
     const w = new Worker(new URL('../workers/audio.worker.ts', import.meta.url), { type: 'module' })
     w.onmessage = (e: MessageEvent<AudioMessage>) => {
+      const m = e.data
+      if (m.type === 'started' || m.type === 'progress') return
       w.terminate()
       setCutBusy(false)
-      const m = e.data
       if (m.type !== 'silences') { setNotice(t('אין סאונד בסרטון')); return }
       const before = cutTotal(state.current.cuts)
       const { ranges, added } = addCuts(state.current.cuts, m.ranges)
@@ -793,7 +1301,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       setNotice(t('נחתכו %d שתיקות · %s שנ׳', added, (cutTotal(ranges) - before).toFixed(1)))
     }
     w.onerror = () => { w.terminate(); setCutBusy(false); setNotice(t('אין סאונד בסרטון')) }
-    const req: AudioRequest = { type: 'silences', file, minPause, words: words.map(wordSpan) }
+    const req: AudioRequest = { type: 'silences', file, minPause, words: words.map(mendedSpan) }
     w.postMessage(req)
   }
   const cutFillers = () => {
@@ -817,7 +1325,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       const el = e.target as HTMLElement | null
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return
       if (hidden || detecting) return
-      if (e.key === 'Escape') { setAdding(false); setSelected(null); setSelectedSfx(null); setCutStart(null); return }
+      if (e.key === 'Escape' && full) { closeFull(); return }
+      if (e.key === 'Escape') { setCutSel(null); setAdding(false); setSelected(null); setSelectedSfx(null); setSelectedCue(null); setCutStart(null); return }
       const v = video.current
       if (!v) return
       const k = e.key
@@ -834,21 +1343,150 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         case 'ArrowRight': e.preventDefault(); stepFrame(1); break
         case '-': case '_': timelineControls.zoom?.(1 / 1.5); break
         case '+': case '=': timelineControls.zoom?.(1.5); break
-        case '1': case '2': case '3': case '4': case '5': case '6': setTab(GROUPS[Number(k) - 1][0]); break
+        case '1': case '2': case '3': case '4': case '5': case '6': pickGroup(GROUPS[Number(k) - 1][0], true); break
         case 'Delete': case 'Backspace':
           if (selectedSfx !== null) { setSfxH((list) => list.filter((c) => c.id !== selectedSfx)); setSelectedSfx(null) }
           else if (selected !== null && !following) deleteSel()
+          else if (selCue) deleteCue()
           break
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [hidden, detecting, selectedSfx, selected, following, tracks, dur, an])
+  }, [hidden, detecting, selectedSfx, selected, selectedCue, cues, bleeped, following, tracks, dur, an, full])
 
+  // ---------------------------------------------------------------- the selected subtitle
+
+  const sortedCues = useMemo(() => [...cues].sort((a, b) => a.start - b.start), [cues])
+  const selCue = cues.find((c) => c.id === selectedCue) ?? null
+  const cueAtIdx = selCue ? sortedCues.findIndex((c) => c.id === selCue.id) : -1
+  const selectCue = (id: number | null) => { setSelectedCue(id); if (id !== null) { setSelected(null); setSelectedSfx(null); setCueOpen(!phone) } }
+  /** The selected subtitle now starts (or ends) at the playhead: the video's words stay where they were said. */
+  const cueEdgeHere = (start: boolean) => {
+    if (!selCue) return
+    const [lo, hi] = cueRoom(cues, selCue, dur)
+    setCuesH(cues.map((c) => (c.id === selCue.id ? retimeCue(c, start, state.current.mediaTime, lo, hi) : c)), true)
+  }
+  const splitSelCue = () => {
+    if (!selCue) return
+    video.current?.pause()
+    const parts = splitCueAtTime(selCue, state.current.mediaTime, words, bleeped, orphans)
+    if (!parts) { setNotice(t('אי אפשר לפצל כאן: הכתובית קצרה מדי, יש בה מילה אחת, או שמילה מוסתרת לא תישאר מוסתרת')); return }
+    setCuesH(cues.flatMap((c) => (c.id === selCue.id ? parts : [c])), true)
+  }
+  /** Merge with the next subtitle or the one before it; the bar's Merge (auto) takes the next one, the last one the one before (as the app's). */
+  const mergeSelCue = (with_: 'next' | 'prev' | 'auto' = 'auto') => {
+    if (!selCue) return
+    const next = with_ === 'prev' ? undefined : sortedCues[cueAtIdx + 1]
+    const prev = with_ === 'next' ? undefined : sortedCues[cueAtIdx - 1]
+    if (next) setCuesH(cues.filter((c) => c.id !== next.id).map((c) => (c.id === selCue.id ? mergeCues(selCue, next) : c)), true)
+    else if (prev) { setCuesH(cues.filter((c) => c.id !== selCue.id).map((c) => (c.id === prev.id ? mergeCues(prev, selCue) : c)), true); setSelectedCue(prev.id) }
+  }
+  function deleteCue() {
+    if (!selCue) return
+    setCuesH(cues.filter((c) => c.id !== selCue.id), true)
+    setSelectedCue(null)
+    // Its words stay bleeped (the sound is as it was): the subtitles tab lists the bleeps no subtitle has and can remove them.
+    const n = cueWi(selCue).filter((k) => bleeped.has(k) && !cues.some((c) => c.id !== selCue.id && cueWi(c).includes(k))).length
+    if (n > 0) setNotice(n === 1 ? t('הכתובית נמחקה. מילה מצופצפת אחת נשארת מצופצפת בסאונד.') : t('הכתובית נמחקה. %d מילים מצופצפות נשארות מצופצפות בסאונד.', n))
+  }
+  const patchCue = (patch: Partial<Cue>) => { if (selCue) setCuesH(cues.map((c) => (c.id === selCue.id ? { ...c, ...patch } : c))) }
+  const bleepMarks = useMemo(() => bleepRanges(words, bleeped), [words, bleeped])
+  const cueSpeakers = cues.reduce((m, c) => Math.max(m, c.speaker ?? 0), 0)
+
+  // The people: tracks of one face seen in several stretches share `Track.person` (lib/reid.ts). A blur turned on or off here is one per
+  // person; every stretch keeps its own state, so a person with some stretches off is shown as partly blurred (never counted as blurred).
+  const people = useMemo(() => peopleOf(tracks), [tracks])
+  const personNo = useMemo(() => new Map(people.flatMap((p, k) => p.tracks.map((tr): [number, number] => [tr.id, k + 1]))), [people])
+  const blurredAll = (p: Person) => p.tracks.every((tr) => !off.has(tr.id))
   const enabled = tracks.filter((tr) => !off.has(tr.id))
+  const peopleBlurred = people.filter(blurredAll)
+  const [mergeMode, setMergeMode] = useState(false)
+  const [mergePick, setMergePick] = useState<number[]>([])
+  // Grouping the faces of one person, asked for after the detection (the face model is 38.7 MB: the button says so, and one tap is the yes).
+  const [grouping, setGrouping] = useState<number | null>(null)
+  const groupAbort = useRef<Worker | null>(null)
+  // Blurs with no person yet (a detection run without grouping, a re-run's new ones) can be grouped, against the people there are.
+  const canGroup = !!an.reidPlan?.length && tracks.filter((x) => !x.manual).length > 1 && tracks.some((x) => !x.manual && x.person === undefined)
+  const groupNow = () => {
+    if (grouping !== null || !an.reidPlan) return
+    if (!mayFetchIdentity(true)) { setNotice(t('איחוד הפנים מחכה ל-Wi-Fi: הכלל שלך מאפשר להוריד מודלים רק ב-Wi-Fi.')); return }
+    setIdentityChoice('on')
+    video.current?.pause()
+    const w = new Worker(new URL('../workers/reid.worker.ts', import.meta.url), { type: 'module' })
+    groupAbort.current = w
+    setGrouping(0)
+    const done = () => { w.terminate(); if (groupAbort.current === w) groupAbort.current = null; setGrouping(null) }
+    w.onmessage = (e: MessageEvent<ReidMessage>) => {
+      const m = e.data
+      if (m.type === 'progress') { setGrouping(Math.min(99, Math.floor((m.done / Math.max(1, m.total)) * 100))); return }
+      if (m.type === 'error') { done(); setNotice(t('איחוד הפנים נכשל. אפשר לנסות שוב.')); return }
+      done()
+      const now = new Map(state.current.tracks.map((x) => [x.id, x]))
+      const groups = unchangedGroups(m.groups, sent, now)
+      if (!groups.length) { setNotice(t('לא נמצאו פנים של אותו אדם')); return }
+      // Only blurs with no person yet are labelled (people made before and by hand stay), never one that shares a frame with its person's.
+      setTracksH((prev) => addPeopleTo(prev, groups))
+      setNotice(t('פנים אוחדו לאנשים. אפשר לבטל.'))
+    }
+    w.onerror = () => { done(); setNotice(t('איחוד הפנים נכשל. אפשר לנסות שוב.')) }
+    // What was sent, to be checked against the blurs as they are when the answer comes: a blur edited meanwhile (split, trimmed, followed
+    // again, deleted) is not labelled from crops of what it was.
+    const sentTracks = state.current.tracks.filter((x) => !x.manual)
+    const sent = new Map(sentTracks.map((x) => [x.id, { boxes: x.boxes, first: x.first }]))
+    const req: ReidRequest = { file, tracks: sentTracks.map((x) => ({ id: x.id, first: x.first, last: trackLast(x), boxes: x.boxes })), plan: an.reidPlan, times: an.times, width: an.width, height: an.height, base: new URL('.', document.baseURI).href }
+    w.postMessage(req)
+  }
+  useEffect(() => () => groupAbort.current?.terminate(), [])
+  /** A tap on a person's face: all its stretches off if they are all on, else all on. */
+  const togglePerson = (p: Person) => {
+    const on = blurredAll(p)
+    setOffH((s) => {
+      const n = new Set(s)
+      for (const tr of p.tracks) { if (on) n.add(tr.id); else n.delete(tr.id) }
+      return n
+    })
+  }
+  /** Two people joined by hand (refused when they are on screen together). One undo step. */
+  const pickToMerge = (p: Person) => {
+    const next = mergePick.includes(p.key) ? mergePick.filter((k) => k !== p.key) : [...mergePick, p.key]
+    if (next.length < 2) { setMergePick(next); return }
+    const r = mergePeople(tracks, next[0], next[1])
+    setMergePick([])
+    if (!r) { setNotice(t('שני אלה מופיעים יחד בסרטון, אז הם לא אותו אדם')); return }
+    setTracksH(r)
+    setMergeMode(false)
+    setNotice(t('מוזגו לאדם אחד. אפשר לבטל.'))
+  }
+  /** The selected stretch taken out of its person (a wrong merge), or all of a person's stretches apart. */
+  const separateSel = () => {
+    if (!selTrack) return
+    const r = splitOut(tracks, [selTrack.id])
+    if (!r) return
+    setTracksH(r)
+    setNotice(t('הקטע הופרד. אפשר לבטל.'))
+  }
+  const separateAll = (p: Person) => {
+    setTracksH(unmerge(tracks, p.key))
+    setMergePick([])
+    setNotice(t('הקטעים הופרדו. אפשר לבטל.'))
+  }
   const setMode = (mode: BlurMode) => setLook({ ...look, mode })
-  /** The cut the paused playhead is in (as the app says, with a way to bring it back). */
-  const cutHere = cutAt(cuts, time)
+  /** The cut stretch the user tapped on the timeline: its bar (as the selected clip's) offers to bring it back. Passing over a cut shows nothing. */
+  const [cutSel, setCutSel] = useState<Range | null>(null)
+  const cutBar = cutSel && cuts.some((c) => c[0] === cutSel[0] && c[1] === cutSel[1]) ? cutSel : null
+  useEffect(() => {
+    if (!cutSel) return
+    // A tap anywhere but on the cut or its bar closes the bar.
+    const away = (e: PointerEvent) => { if (!(e.target as Element | null)?.closest?.('.cut-bar, .tl-cut')) setCutSel(null) }
+    document.addEventListener('pointerdown', away, true)
+    return () => document.removeEventListener('pointerdown', away, true)
+  }, [cutSel])
+  useEffect(() => { if (playing) setCutSel(null) }, [playing])
+  useEffect(() => {
+    if (full && playing) poke()
+    return () => clearTimeout(idleTimer.current)
+  }, [full, playing])
   /** One frame back (-1) or forward (1), paused. */
   const stepFrame = (dir: number) => {
     const v = video.current
@@ -858,7 +1496,508 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     v.currentTime = Math.min(end, Math.max(0, v.currentTime + dir / (an.fps || 30)))
   }
   /** A subtitle's text with the bleeped words hidden (unless they're to show as said). */
-  const masked = (c: Cue) => (subStyle.maskBleeped === false ? c.text : maskCue(c, words, bleeped))
+  const masked = (c: Cue) => (subStyle.maskBleeped === false ? c.text : maskCue(c, words, bleeped, orphans))
+  /** What the video shows of a subtitle: its masked text, and its translation where that can't give a masked word away. */
+  const shown = (c: Cue) => shownText(c, masked(c), subStyle.show, subStyle.maskBleeped !== false)
+  /** The subtitles as the video and the .srt file have them: the words cut out of the video taken out first (a translation goes with them), then what shows. */
+  const exportedCues = () =>
+    // The masking is the preview's (decided on the whole subtitle); the cut words are taken out of that, and it is never masked again.
+    dropCutWords(cues, cutMap, words, masked).map((c) => ({ ...c, text: shownText(c, c.text, subStyle.show, subStyle.maskBleeped !== false) }))
+  /** The subtitles whose text was edited so that a bleeped word of theirs may show (see [maskWarning]). */
+  // Only the subtitles that changed are checked again (a cue object is replaced when it is edited).
+  const warnCache = useRef<{ key: unknown[]; byCue: WeakMap<Cue, boolean> }>({ key: [], byCue: new WeakMap() })
+  const maskWarned = useMemo(() => {
+    if (subStyle.maskBleeped === false) return []
+    const key = [words, bleeped, orphans.join(','), cutMap]
+    if (key.some((k, i) => k !== warnCache.current.key[i])) warnCache.current = { key, byCue: new WeakMap() }
+    const by = warnCache.current.byCue
+    return cues.filter((c) => { let w = by.get(c); if (w === undefined) { w = maskWarning(c, words, bleeped, orphans); by.set(c, w) } return w })
+  }, [cues, words, bleeped, orphans, cutMap, subStyle.maskBleeped])
+  /** The selected subtitle's bar and properties (a tablet with its panel open shows the properties there, as the app's). */
+  const cueProps = selCue && !selTrack ? {
+    cue: selCue,
+    hasNext: cueAtIdx >= 0 && cueAtIdx < sortedCues.length - 1,
+    hasPrev: cueAtIdx > 0,
+    hasTranslation: cues.some((c) => c.tr !== undefined),
+    open: cueOpen,
+    onOpen: setCueOpen,
+    sheet: phone,
+    speakers: cueSpeakers > 1 ? cueSpeakers : 0,
+    warn: maskWarned.some((c) => c.id === selCue.id),
+    trHidden: subStyle.maskBleeped !== false && !!selCue.tr && !trVisible(selCue, maskCue(selCue, words, bleeped, orphans)),
+    color: subStyle.color,
+    chosen: subStyle.speakerColors,
+    onStart: () => cueEdgeHere(true),
+    onEnd: () => cueEdgeHere(false),
+    onSplit: splitSelCue,
+    onMerge: () => mergeSelCue(),
+    onMergePrev: () => mergeSelCue('prev'),
+    onMergeNext: () => mergeSelCue('next'),
+    onDelete: deleteCue,
+    onText: (text: string) => patchCue({ text }),
+    onTranslation: (tr: string) => patchCue({ tr }),
+    onSpeaker: (sp: number) => patchCue({ speaker: sp }),
+    onClose: () => setSelectedCue(null),
+  } : null
+  const sideCue = !!cueProps && tablet && panelOpen
+
+  const subList = subsOf(tab, { hasCues: cues.length > 0, hasWords: words.length > 0, hasFaces: analyzed || tracks.length > 0 })
+  const part = (subTab[tab] && subList.some(([id]) => id === subTab[tab]) ? subTab[tab] : subList[0]?.[0]) ?? ''
+  if (tab === 'subs') subsSeen.current = true
+  useEffect(() => { if (tab === 'subs' && subsAlert) setSubsAlert(false) }, [tab, subsAlert])
+  const lostBleeps = lost && lost.words === words && lost.bleeped === bleeped ? lost.n : 0
+  // The subtitles tab's own tool (the one the Subtitles group has open), whichever group is open now.
+  const subsList = subsOf('subs', { hasCues: cues.length > 0, hasWords: words.length > 0, hasFaces: false })
+  const subsPart = (subTab.subs && subsList.some(([id]) => id === subTab.subs) ? subTab.subs : subsList[0][0]) as 'make' | 'list' | 'bleep' | 'style'
+  // One panel body serves every group and tool: each opens at its top.
+  useLayoutEffect(() => { bodyRef.current?.scrollTo(0, 0) }, [tab, part, styleTab])
+  /** Whether a sub-tool's controls show: all of them on a wide screen, the open one on a phone. */
+  const S = (k: string) => !narrow || part === k
+  /** The group is changing the video now: a dot on its button (as in the app). */
+  const groupOn = (g: EditorTab) => g === 'edit' ? cuts.length > 0 || steadyLevel > 0
+    : g === 'picture' ? background.fill !== 'none' || exportOpts.aspect !== 'original'
+    : g === 'subs' ? cues.length > 0
+    : g === 'sound' ? voice !== 'none' || cleanupOn(clean) || loudOn || sfx.length > 0 || bleeped.size > 0
+    : g === 'mark' ? watermarkOn(mark) : false
+  /** A group's button: on a phone it opens the panel in the timeline's place, and a second tap closes it (as the app's group bar). */
+  function pickGroup(g: EditorTab, keyboard = false) {
+    if (phone && panelOpen && tab === g && !keyboard) { setPanelOpen(false); return }
+    // (A blur being followed keeps its bar, with the progress and Cancel.)
+    // (Focus inside the subtitles tab, which is about to be hidden, goes to the group's button.)
+    if ((document.activeElement as HTMLElement | null)?.closest('.subs-keep') && g !== 'subs') (document.querySelector(`.tabs [data-g=${g}]`) as HTMLElement | null)?.focus()
+    if (phone) { video.current?.pause(); if (!following) setSelected(null); setSelectedSfx(null); setAdding(false) }
+    // A tablet's side panel shows the selected subtitle in the tool's place: a group picked there is shown instead.
+    if (tablet) setSelectedCue(null)
+    setTab(g)
+    setPanelOpen(true)
+  }
+  /** The panel's close button: the timeline is back, and the focus goes to the group's button. */
+  function closePanel() {
+    setPanelOpen(false)
+    // (The group's button is on screen all along: focused at once, not after a render.)
+    ;(document.querySelector(`.tabs [data-g=${tab}]`) as HTMLElement | null)?.focus()
+  }
+  const groupName = GROUPS.find((g) => g[0] === tab)![1]
+  const groupColor = GROUPS.find((g) => g[0] === tab)![3]
+  const groupBar = (
+    <div class="tabs" role="tablist">
+          {GROUPS.map(([id, label, Icon, color], k) => (
+            <button role="tab" data-g={id} class={tab === id && (!narrow || panelOpen) ? 'on' : ''} aria-selected={tab === id && (!narrow || panelOpen)} style={{ '--g': color } as any} title={`${t(label)} (${k + 1})`} onClick={() => pickGroup(id)}>
+              <span class="pill-ic"><Icon size={22} />{(groupOn(id) || (id === 'subs' && (subsBusy || subsAlert))) && <span class={'dot' + (id === 'subs' && subsAlert ? ' alert' : id === 'subs' && subsBusy ? ' busy' : '')} aria-hidden="true" />}</span>
+              <span>{t(label)}{id === 'sound' && sfx.length > 0 ? <span class="count"> · {sfx.length}</span> : id === 'edit' && cuts.length > 0 ? <span class="count"> · {cuts.length}</span> : null}</span>
+            </button>
+          ))}
+        </div>
+  )
+  const exportBtn = (
+    <button
+      class="btn primary"
+      // Not while a template is still being applied or the sound is being processed: the
+      // export would go out without the voice change (anonymity), the cleanup or the cuts.
+      disabled={!!following || tplBusy || soundBlocked || rerunProgress !== null}
+      onClick={() => {
+        video.current?.pause()
+        setExportOpen(true)
+        if (!srcInfo) probe()
+      }}
+    >
+      <SaveIcon /> <span class="exp-label">{t('ייצוא')}</span>
+    </button>
+  )
+  const saveTplBtn = <button class="btn ghost save-template-btn" onClick={() => setSaveTpl(true)}>{t('שמור כתבנית')}</button>
+  const saveTplIcon = <button class="icon-btn save-template-btn" aria-label={t('שמור כתבנית')} title={t('שמור כתבנית')} onClick={() => setSaveTpl(true)}><TemplateIcon size={22} /></button>
+  const editTools = (
+    <div class="edit-tools">
+            {!sideCue && tablet && !panelOpen && cueProps && <button class="btn tonal small-btn props-open" onClick={() => setPanelOpen(true)}><TuneIcon size={18} /> {t('מאפיינים')}</button>}
+            {safeAvailable && <button class={'icon-btn safe-toggle' + (safeOn ? ' on' : '')} aria-pressed={safeOn} aria-label={t('אזור בטוח')} title={t('אזור בטוח')} onClick={() => setSafeOn(!safeOn)}><SafeAreaIcon /></button>}
+            <button class="icon-btn" disabled={past.current.length === 0 || !!following} aria-label={t('בטל')} title={t('בטל') + ' (Ctrl+Z)'} onClick={undo}><span class="flip"><UndoIcon /></span></button>
+            <button class="icon-btn" disabled={future.current.length === 0 || !!following} aria-label={t('בצע שוב')} title={t('בצע שוב') + ' (Ctrl+Shift+Z)'} onClick={redo}><span class="flip"><RedoIcon /></span></button>
+            {/* (After undo and redo: the tests find those by place. Only with blurs to show either way.) */}
+            {tracks.length > 0 && <button class={'icon-btn blur-view' + (blurView ? ' on' : '')} aria-pressed={blurView} aria-label={t('תצוגה')} title={t('תצוגה: טשטוש או קווי מתאר')} onClick={() => setBlurView(!blurView)}>{blurView ? <VisibleIcon /> : <EyeOffIcon />}</button>}
+          </div>
+  )
+  const panelBody = (
+    <>
+        {tab === 'faces' && S('list') && !analyzed && (
+          <section class="card">
+            <h3 class="section-title">{t('פנים')}</h3>
+            <p class="small muted" style="margin:0 0 12px">{t('הפנים בסרטון עוד לא זוהו. אפשר לזהות ולטשטש אותן עכשיו; הכתוביות, הסאונד וסימן המים יישארו.')}</p>
+            <button class="btn primary" style="width:100%" disabled={!!following} onClick={() => { video.current?.pause(); setSelected(null); setDetecting(true) }}>{t('זהה פנים')}</button>
+          </section>
+        )}
+        {tab === 'faces' && S('manual') && (
+          <section class="card">
+            <h3 class="section-title">{t('טשטוש ידני')}</h3>
+            <p class="small muted" style="margin:0 0 12px">{t('לפנים שלא נמצאו, לוחית רישוי או כל דבר אחר: הקש במקום, והטשטוש יעקוב אחריו.')}</p>
+            <button class={'btn ' + (adding ? 'ghost' : 'tonal') + ' add-blur'} style="width:100%" disabled={!!following} onClick={() => { video.current?.pause(); setAdding(!adding) }}>
+              {adding ? t('ביטול') : <><AddIcon size={20} /> {t('הוסף טשטוש')}</>}
+            </button>
+          </section>
+        )}
+        {tab === 'faces' && (analyzed || tracks.length > 0) && (
+          <>
+        {S('list') && <section class="card">
+          <h3 class="section-title keep">{t('טשטוש פנים')} <span class="small muted" style="font-weight:500;margin-inline-start:auto">{t('%d מתוך %d מטושטשות', peopleBlurred.length, people.length)}</span></h3>
+          {tracks.length === 0 ? (
+            <p class="muted small" style="margin:0">{t('לא נמצאו פנים בסרטון.')}</p>
+          ) : (
+            <>
+              <div class="faces">
+                {people.map((p, k) => {
+                  const tr = p.tracks.find((x) => thumbOf.get(x.id)) ?? p.tracks[0]
+                  const allOn = blurredAll(p), allOff = p.tracks.every((x) => off.has(x.id))
+                  const sel = p.tracks.some((x) => x.id === selected)
+                  const picked = mergePick.includes(p.key)
+                  return (
+                    <button class={'face' + (allOff ? ' off' : '') + (!allOn && !allOff ? ' part' : '') + (sel ? ' sel' : '') + (picked ? ' picked' : '') + (p.tracks.length > 1 ? ' multi' : '')} data-person={p.key} data-segments={p.tracks.length} onClick={() => (mergeMode ? pickToMerge(p) : togglePerson(p))} aria-pressed={mergeMode ? picked : allOn} title={p.tracks.length > 1 ? t('אותו אדם ב-%d קטעים', p.tracks.length) : tr.manual ? t('טשטוש %d', tr.id + 1) : t('פנים %d', k + 1)}>
+                      {thumbOf.get(tr.id) ? <img src={thumbOf.get(tr.id)!} alt={t('פנים %d', k + 1)} /> : <div class="ph" />}
+                      <span class="badge">{allOff ? '–' : allOn ? '✓' : '~'}</span>
+                      {p.tracks.length > 1 && <bdi dir="ltr" class="segs">×{p.tracks.length}</bdi>}
+                      <span class="lbl">{allOff ? t('גלוי') : tr.manual ? t('ידני') : t('מטושטש')}</span>
+                    </button>
+                  )
+                })}
+              </div>
+              {mergeMode && <p class="small muted merge-hint" style="margin:12px 0 0">{t('בחר שני אנשים שהם אותו אדם')}</p>}
+              <p class="small muted" style="margin:12px 0 8px">{t('הקש על פנים כדי לבטל או להחזיר את הטשטוש שלהן. הקש על טשטוש בסרטון או בציר הזמן כדי לערוך אותו, וגרור אותו בסרטון כדי להזיז.')}</p>
+              <div class="actions">
+                <button class="btn tonal" onClick={() => setOffH(new Set())}>{t('הכל')}</button>
+                <button class="btn tonal" onClick={() => setOffH(new Set(tracks.map((x) => x.id)))}>{t('אף אחד')}</button>
+                {people.length > 1 && <button class={'btn tonal merge-people' + (mergeMode ? ' on' : '')} aria-pressed={mergeMode} onClick={() => { setMergeMode(!mergeMode); setMergePick([]) }}>{t('מזג')}</button>}
+                {mergeMode && mergePick.length === 1 && people.find((p) => p.key === mergePick[0])!.tracks.length > 1 && <button class="btn tonal separate-all" onClick={() => separateAll(people.find((p) => p.key === mergePick[0])!)}>{t('הפרד הכל')}</button>}
+              </div>
+              {canGroup && (
+                <button class="btn tonal group-people" disabled={grouping !== null} onClick={groupNow}>
+                  <span class="gp-main">{grouping !== null ? t('משווה פנים… %d%%', grouping) : t('אחד פנים של אותו אדם')}</span>
+                  {grouping === null && identityChoice() !== 'on' && <small class="gp-size">{t('הורדה חד-פעמית, %s', `\u2066${modelSize(IDENTITY_BYTES)}\u2069`)}</small>}
+                </button>
+              )}
+            </>
+          )}
+          {analyzed && <button class="btn tonal rerun-open" disabled={!!following || rerunProgress !== null} onClick={() => { video.current?.pause(); setSelected(null); setRerunSheet(true) }}>{t('זהה פנים שוב')}</button>}
+        </section>}
+
+        {S('look') && <section class="card">
+          <h3 class="section-title">{t('מראה')}</h3>
+          <div class="seg" role="radiogroup">
+            {(['blur', 'pixelate', 'solid'] as BlurMode[]).map((m) => (
+              <button class={look.mode === m ? 'on' : ''} role="radio" aria-checked={look.mode === m} onClick={() => setMode(m)}>
+                {m === 'blur' ? t('טשטוש') : m === 'pixelate' ? t('פיקסלים') : t('כיסוי')}
+              </button>
+            ))}
+          </div>
+          {look.mode !== 'solid' && (
+            <div class="slider-row">
+              <label>{t('עוצמה')}</label>
+              <input type="range" min={0} max={1} step={0.01} value={look.strength} onInput={(e) => setLook({ ...look, strength: Number((e.currentTarget as HTMLInputElement).value) })} />
+            </div>
+          )}
+          <div class="slider-row">
+            <label>{t('גודל')}</label>
+            <input type="range" min={1.1} max={2.4} step={0.01} value={look.padding} onInput={(e) => setLook({ ...look, padding: Number((e.currentTarget as HTMLInputElement).value) })} />
+          </div>
+        </section>}
+
+          </>
+        )}
+        {tab === 'sound' && S('clean') && (
+          <CleanupCard
+            clean={clean}
+            onClean={(c) => { setDenoise(c.denoise); setEnhance(c.enhance) }}
+            loud={{ on: loudOn, gainDb: loudGain }}
+            loudBusy={loudOn && voiceBusy}
+            onLoud={(on) => { setLoudOn(on); if (!on) setLoudGain(null) }}
+          />
+        )}
+        {tab === 'sound' && !(narrow && part === 'clean') && (
+          <SoundTab
+            part={narrow ? (part as 'voice' | 'sfx') : undefined}
+            voice={voice}
+            onVoice={setVoice}
+            voiceBusy={voiceBusy}
+            clips={sfx}
+            time={time}
+            onChange={setSfxH}
+            onSeek={(at) => { const v = video.current; if (v) v.currentTime = at }}
+          />
+        )}
+        {tab === 'edit' && S('cut') && (
+          <CutTab
+            cuts={cuts}
+            onCuts={setCutsH}
+            duration={dur}
+            time={time}
+            cues={cues}
+            words={words}
+            cutStart={cutStart}
+            onCutStart={setCutStart}
+            busy={cutBusy}
+            onSilences={cutSilences}
+            onFillers={cutFillers}
+            onMakeSubtitles={() => { setTab('subs'); setPanelOpen(true); setSubTab({ ...subTab, subs: 'make' }) }}
+            onPause={() => video.current?.pause()}
+          />
+        )}
+        {tab === 'edit' && S('steady') && <StabilizeCard level={steadyLevel} onLevel={chooseSteady} busy={picBusy} zoom={steadied ? Math.round((steadied.zoom - 1) * 100) : null} onCancel={() => { cancelPicture(); if (!picture) setSteadyLevel(0) }} />}
+        {tab === 'picture' && (
+          <>
+            {S('bg') && <BackgroundCard bg={background} onChange={setBackground} masksReady={!!picture?.masks} busy={picBusy} onFindPeople={() => runPicture(true)} onCancel={cancelPicture} />}
+            {S('frame') && <FrameCard aspect={exportOpts.aspect} onChange={(a) => setExportOpts((o) => ({ ...o, aspect: a }))} hasFaces={tracks.length > 0} />}
+          </>
+        )}
+        {tab === 'mark' && <WatermarkTab mark={mark} onChange={setMark} />}
+        {(tab === 'subs' || subsSeen.current) && (
+          <div class="subs-keep" hidden={tab !== 'subs'}>
+          <SubtitlesTab
+            srtCues={() => cutCues(exportedCues(), cutMap)}
+            onBusy={setSubsBusy}
+            onLost={setLost}
+            onAttention={() => { setSubsAlert(true); setSubTab((s) => ({ ...s, subs: 'make' })) }}
+            hidden={tab !== 'subs'}
+            part={narrow ? subsPart : undefined}
+            stylePart={styleTab}
+            onPart={(p) => setSubTab((s) => ({ ...s, subs: p }))}
+            file={file}
+            cues={cues}
+            onCues={setCuesH}
+            words={words}
+            onReplace={replaceSubs}
+            bleeped={bleeped}
+            onBleeped={setBleepedH}
+            tone={tone}
+            onTone={setTone}
+            style={subStyle}
+            onStyle={setSubStyle}
+            videoLength={dur}
+            time={tab === 'subs' ? (subsTime.current = time) : subsTime.current}
+            onSeek={(at) => { const v = video.current; if (v) v.currentTime = at }}
+          />
+          </div>
+        )}
+
+    </>
+  )
+  // ---- The phone's tool sheet (lib/sheet.ts). The stage (top bar, video, transport, timeline, alert strip) is pinned; the sheet under it has
+  // three snaps (peek, half, full) set by a drag on its header or by its buttons; the video takes what is left. Nothing overlaps.
+  const peopleBlocked = background.fill !== 'none' && background.key === 'person' && (!picture?.masks || picBusy?.what === 'people')
+  /** With the sheet the detection notices (reduced, fast, selfie) are lines of the alert strip, never a box over the video: they stay reachable and never cover the picture. */
+  const pillsInStrip = sheet && (!!an.reduced || !!an.fast || !!an.selfie)
+  const alertItems: AlertItem[] = !sheet ? [] : [
+    // Privacy and gates first (the mask warning, lost bleeps, a failed sound step, the people block, then the detection reminders), then progress and other notices.
+    ...(maskWarned.length > 0 ? [{
+      id: 'mask-warn',
+      strong: true,
+      line: t('מילה מצופצפת עלולה להיראות בכתוביות'),
+      body: (
+        <>
+          <p class="small" style="margin:0">{maskWarned.length === 1 ? t('בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.') : t('ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותן: תקן את הטקסט, או צפצף את המילה שוב.', maskWarned.length)}</p>
+          <div class="row"><button class="btn tonal small-btn mask-warn-go" onClick={() => { const c = [...maskWarned].sort((a, b) => a.start - b.start)[0]; selectCue(c.id); seek(c.start + 0.01) }}>{t('עבור לכתובית')}</button></div>
+        </>
+      ),
+    }] : []),
+    ...(lostBleeps > 0 ? [{
+      id: 'lost-bleeps',
+      strong: true,
+      line: lostBleeps === 1 ? t('מילה מצופצפת אחת אבדה') : t('%d מילים מצופצפות אבדו', lostBleeps),
+      body: (
+        <>
+          <p class="small" style="margin:0">{lostBleeps === 1 ? t('מילה מצופצפת אחת לא נמצאה בכתוביות החדשות, ולכן היא לא מצופצפת. בטל את הפעולה או צפצף אותה שוב.') : t('%d מילים מצופצפות לא נמצאו בכתוביות החדשות, ולכן הן לא מצופצפות. בטל את הפעולה או צפצף אותן שוב.', lostBleeps)}</p>
+          <div class="row"><button class="btn ghost small-btn" onClick={() => setLost(null)}>{t('הבנתי')}</button></div>
+        </>
+      ),
+    }] : []),
+    ...(soundFail ? [{
+      id: 'sound-error',
+      strong: true,
+      line: soundFail.hard ? t('שינוי הקול נכשל: אי אפשר לייצא') : t('עיבוד הסאונד נכשל'),
+      body: (
+        <>
+          <p class="small" style="margin:0">{soundFail.hard ? t('שינוי הקול נכשל, ולכן אי אפשר לייצא (כדי שהקול המקורי לא יישמר בטעות)') : t('עיבוד הסאונד נכשל. הסרטון ייוצא עם הסאונד המקורי')}</p>
+          <div class="row" style="gap:8px;flex-wrap:wrap">
+            <button class="btn tonal sound-retry" onClick={retrySound}>{t('נסה שוב')}</button>
+            {soundFail.hard && <button class="btn ghost sound-drop" onClick={voice !== 'none' ? dropVoice : dropBleeps}>{voice !== 'none' ? t('הסר את שינוי הקול') : t('הסר את הצפצופים')}</button>}
+            {!soundFail.hard && <button class="btn ghost" onClick={() => setSoundFail(null)}>{t('הבנתי')}</button>}
+          </div>
+        </>
+      ),
+    }] : []),
+    ...(peopleBlocked ? [{
+      id: 'people-block',
+      strong: true,
+      line: t('הרקע של האנשים לא מוכן: אי אפשר לייצא'),
+      body: <p class="small" style="margin:0">{t('הרקע של האנשים עדיין לא מוכן: קודם מזהים את האנשים בלשונית הרקע, או מכבים את הרקע.')}</p>,
+    }] : []),
+    // One line for all that apply (reduced, fast, selfie): it opens to each one's text. Not a line each: they would take the video's room.
+    ...(pillsInStrip ? [{
+      id: an.reduced ? 'detect-reduced' : an.fast ? 'detect-fast' : 'detect-selfie',
+      // The first caveat's line, and how many more there are behind it (the plus isolated left-to-right with LRI / PDI, so a right-to-left line does not move it): "+1", "+2" (the body has all of them).
+      line: (an.reduced ? t('הזיהוי הופחת במכשיר הזה; כדאי לבדוק את הפנים.') : an.fast ? t('זיהוי מהיר: בקהל כדאי לבדוק') : t('סלפי: פנים רחוקות עלולות לא להיטשטש')) + (((an.reduced ? 1 : 0) + (an.fast ? 1 : 0) + (an.selfie ? 1 : 0)) > 1 ? ` \u2066+${(an.reduced ? 1 : 0) + (an.fast ? 1 : 0) + (an.selfie ? 1 : 0) - 1}\u2069` : ''),
+      body: <DetectionNotice reduced={!!an.reduced} fast={!!an.fast} selfie={!!an.selfie} />,
+    }] : []),
+    ...(tplRun && (tplBusy || tplRun.notes.length > 0) ? [{
+      id: 'tpl-run',
+      line: tplBusy ? t('מחיל את התבנית…') : t('שלב בתבנית לא הושלם'),
+      body: (
+        <>
+          {tplBusy && (
+            <>
+              <div class="small muted tpl-step">{tplRun.step ?? (voiceBusy ? t('מעבד את הסאונד') : picBusy ? (picBusy.what === 'people' ? t('מזהה אנשים… %d%', Math.round(picBusy.progress * 100)) : t('מודד את תנועת המצלמה… %d%', Math.round(picBusy.progress * 100))) : '')}</div>
+              <div class={'progress' + (tplRun.step !== null && tplRun.indet ? ' indet' : '')}><div style={tplRun.step !== null && tplRun.indet ? undefined : { width: `${Math.max(3, Math.round((tplRun.step !== null ? tplRun.progress : picBusy ? picBusy.progress : 0.5) * 100))}%` }} /></div>
+              {tplRun.step !== null && <button class="btn tonal tpl-cancel" onClick={cancelTpl}>{t('ביטול')}</button>}
+            </>
+          )}
+          {tplRun.notes.map((n) => <p class="small tpl-note" style="margin:0;color:var(--primary)">{n}</p>)}
+          {!tplBusy && <div class="row"><button class="btn ghost small-btn" onClick={() => setTplRun(null)}>{t('סגור')}</button></div>}
+        </>
+      ),
+    }] : []),
+  ]
+  const hasAlert = alertItems.length > 0
+  const alertKey = alertItems.map((a) => a.id).join()
+  // What the stage's other parts take (with the gap above each): the alert strip, and a selected blur's bar under the timeline.
+  useEffect(() => {
+    const ed = edRef.current
+    if (!sheet || !ed || typeof ResizeObserver === 'undefined') { setAvailH(0); return }
+    const ro = new ResizeObserver(() => {
+      const pad = parseFloat(getComputedStyle(ed).paddingBottom) || 0
+      setAvailH(ed.clientHeight - pad)
+      const a = alertRef.current
+      setAlertH(a ? a.offsetHeight : 0)
+      const c = ed.querySelector('.player > .ctx-bar') as HTMLElement | null
+      setCtxH(c ? c.offsetHeight : 0)
+    })
+    ro.observe(ed)
+    for (const el of [alertRef.current, ed.querySelector('.player > .ctx-bar'), ed.querySelector('.player')]) if (el) ro.observe(el)
+    return () => ro.disconnect()
+  }, [sheet, detecting, hidden, alertKey, !!selTrack, !!cueProps, kbUp])
+  // The panel is open when the sheet is (a tool opened from elsewhere opens the sheet at the snap kept for the session).
+  useEffect(() => { if (sheet && sheetSnap !== 'peek') keepSnap(sheetSnap) }, [sheet, sheetSnap])
+  // The keyboard: a text field in the sheet has the focus (lib/keyboard.ts sets the viewport's mode and `--kb` on the page: where the layout
+  // viewport shrinks with the keyboard the editor's height is what the arithmetic counts; where it does not, `--kb` is taken off it by the padding).
+  useEffect(() => {
+    if (!sheet) return
+    const isText = (el: Element | null) => !!el && !!el.closest('.side') && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && /^(text|search|number|email|url|tel|password)$/.test((el as HTMLInputElement).type)) || (el as HTMLElement).isContentEditable)
+    // A real on-screen keyboard (not only a focused field: a hardware keyboard takes none of the room): `--kb` says so (Safari), or the layout
+    // viewport shrank by one (Chrome on Android: 80 px is a browser bar, not a keyboard).
+    let baseH = innerHeight
+    let baseW = innerWidth
+    const real = () => {
+      if (innerWidth !== baseW) { baseW = innerWidth; baseH = innerHeight }
+      baseH = Math.max(baseH, innerHeight)
+      const kb = parseFloat(document.documentElement.style.getPropertyValue('--kb')) || 0
+      return kb > 0 || baseH - innerHeight >= 80
+    }
+    const on = () => {
+      const f = document.activeElement
+      const up = isText(f) && real()
+      setKbUp(up)
+      // The focused field scrolls into view in the sheet's one scroller (after the layout has settled).
+      if (up) setTimeout(() => { if (document.activeElement === f) (f as HTMLElement).scrollIntoView({ block: 'nearest', behavior: 'instant' as ScrollBehavior }) }, 260)
+    }
+    const off = () => setTimeout(on, 0)
+    const later = () => setTimeout(on, 30)
+    addEventListener('focusin', on)
+    addEventListener('focusout', off)
+    addEventListener('resize', later)
+    window.visualViewport?.addEventListener('resize', later)
+    return () => { removeEventListener('focusin', on); removeEventListener('focusout', off); removeEventListener('resize', later); window.visualViewport?.removeEventListener('resize', later) }
+  }, [sheet])
+  const extraH = (hasAlert ? alertH + SHEET.gap : 0) + (ctxH > 0 ? ctxH + SHEET.gap : 0)
+  const faceRowCount = useMemo(() => packFaceRows(tracks, times).length, [tracks, times])
+  const tlFullH = timelineFull(cues.length > 0, sfx.length > 0, faceRowCount)
+  const layout = sheet && availH > 0 ? sheetLayout(availH, extraH, tlFullH) : null
+  layoutRef.current = layout
+  const kbMode = !!layout && kbUp
+  const kbLayout = kbMode ? keyboardLayout(availH, extraH) : null
+  const snapNow: SheetSnap = !layout ? 'peek' : layout.half === null && sheetSnap === 'half' ? 'full' : sheetSnap
+  const clampH = (h: number) => (layout ? Math.max(layout.peek, Math.min(layout.full, h)) : h)
+  const sheetH = !layout ? 0 : kbLayout ? kbLayout.sheet : dragH !== null ? clampH(dragH) : snapHeight(layout, snapNow)
+  const density: Density = kbMode ? 'mini' : layout ? (dragH !== null ? densityFor(layout, availH, sheetH, nearest(layout, dragH)) : densityFor(layout, availH, sheetH, snapNow)) : 'full'
+  const tlH = kbLayout ? kbLayout.timeline : layout ? tlHeight(layout, density) : tlFullH
+  // (The video's minimum gives way where the strip and the rest leave no more: it is never forced past what the stage has.)
+  const videoMinNow = kbLayout ? kbLayout.videoMin : layout ? Math.min(layout.videoMin, Math.max(0, availH - layout.fixed - sheetH - tlH)) : 140
+  const topNow = kbLayout ? kbLayout.top : SHEET.top
+  const alertMaxNow = Math.round(alertMax(availH, kbMode, ctxH))
+  // The sheet's height changed while a field has the focus (the mask warning came up, a strip grew): the field is kept in view.
+  useEffect(() => {
+    if (!sheet || !kbMode) return
+    const f = document.activeElement
+    if (!f || !f.closest('.side') || !(f.tagName === 'TEXTAREA' || f.tagName === 'INPUT' || (f as HTMLElement).isContentEditable)) return
+    const id = setTimeout(() => { if (document.activeElement === f) (f as HTMLElement).scrollIntoView({ block: 'nearest', behavior: 'instant' as ScrollBehavior }) }, 260)
+    return () => clearTimeout(id)
+  }, [sheet, kbMode, Math.round(sheetH)])
+  const snapList = layout ? snapsOf(layout) : []
+  /** A snap the person chose: kept for the session when a tool is open. */
+  const snapTo = (s: SheetSnap) => { setDragH(null); setSheetSnap(s); keepSnap(s) }
+  const stepSnap = (d: 1 | -1) => { const i = snapList.indexOf(snapNow); const n = snapList[Math.max(0, Math.min(snapList.length - 1, i + d))]; if (n) snapTo(n) }
+  const grip = useRef<{ id: number; x0: number; y0: number; h0: number; moved: boolean; pts: [number, number][] } | null>(null)
+  const gripped = useRef(false)
+  const gripDown = (e: PointerEvent) => {
+    if (!layout || kbMode || e.button > 0) return
+    const el = e.currentTarget as HTMLElement
+    grip.current = { id: e.pointerId, x0: e.clientX, y0: e.clientY, h0: sheetH, moved: false, pts: [[e.timeStamp, e.clientY]] }
+    // The move and the release are heard on the window: a mouse that leaves the handle in one step is still dragging it (a finger is held by the page already).
+    const move = (ev: PointerEvent) => gripMove(ev, el)
+    const up = (ev: PointerEvent) => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); gripUp(ev) }
+    addEventListener('pointermove', move)
+    addEventListener('pointerup', up)
+    addEventListener('pointercancel', up)
+  }
+  const gripMove = (e: PointerEvent, el: HTMLElement) => {
+    const g = grip.current
+    if (!g || g.id !== e.pointerId || !layout) return
+    if (!g.moved) {
+      // A drag starts after 8 px of vertical movement (a tap on a group is still a tap).
+      if (Math.abs(e.clientY - g.y0) < 8 || Math.abs(e.clientY - g.y0) < Math.abs(e.clientX - g.x0)) return
+      g.moved = true
+      g.y0 = e.clientY
+      try { el.setPointerCapture(e.pointerId) } catch {}
+    }
+    g.pts.push([e.timeStamp, e.clientY])
+    while (g.pts.length > 2 && e.timeStamp - g.pts[0][0] > 100) g.pts.shift()
+    setDragH(clampH(g.h0 - (e.clientY - g.y0)))
+  }
+  const gripUp = (e: PointerEvent) => {
+    const g = grip.current
+    grip.current = null
+    if (!g || !g.moved || !layout) return
+    gripped.current = true
+    setTimeout(() => { gripped.current = false }, 0)
+    // Where the sheet would stop if it went on at the speed it was let go with (up is positive, px per ms, 180 ms ahead).
+    const a = g.pts[0]
+    const b = g.pts[g.pts.length - 1]
+    const v = b[0] > a[0] ? (a[1] - b[1]) / (b[0] - a[0]) : 0
+    const h = clampH(g.h0 - (e.clientY - g.y0) + v * 180)
+    snapTo(nearest(layout, h))
+  }
+  const sheetHandle = sheet && (
+    <div class="ts-handle" onPointerDown={gripDown} onClickCapture={(e) => { if (gripped.current) { e.stopPropagation(); e.preventDefault() } }}>
+      <button
+        class="ts-grip"
+        aria-label={`${t('גודל לוח הכלים')}: ${t(SNAP_NAME[snapNow])}`}
+        onClick={() => snapTo(snapNow === 'peek' ? keptSnap(layout) : 'peek')}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowUp') { e.preventDefault(); stepSnap(1) }
+          else if (e.key === 'ArrowDown') { e.preventDefault(); stepSnap(-1) }
+          else if (e.key === 'Home') { e.preventDefault(); snapTo('peek') }
+          else if (e.key === 'End') { e.preventDefault(); snapTo('full') }
+        }}
+      ><span class="ts-bar" /></button>
+      {!kbMode && (
+        <div class="ts-size">
+          <button class="ts-smaller" aria-label={t('הקטן')} title={t('הקטן')} disabled={snapNow === 'peek'} onClick={() => stepSnap(-1)}><ChevronDownIcon size={22} /></button>
+          <button class="ts-bigger" aria-label={t('הגדל')} title={t('הגדל')} disabled={snapNow === 'full'} onClick={() => stepSnap(1)}><ChevronUpIcon size={22} /></button>
+        </div>
+      )}
+    </div>
+  )
+  /** A tap on the mini timeline moves the sheet to half, or to full on a short screen (the timeline still scrubs: a tap is a press that did not move). */
+  const miniTap = () => {
+    if (!sheet || density !== 'mini' || kbMode || !layout) return
+    // A tap goes to half, or to full where there is no half (as the app).
+    const to: SheetSnap = layout.half !== null ? 'half' : 'full'
+    if (snapNow !== to) snapTo(to)
+  }
 
   return (
     <>
@@ -870,8 +2009,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         onError={() => setDetecting(false)}
         onDone={(a, th, ms, backend) => {
           // Blurs added by hand stay, on the new frame times.
-          let id = nextTrackId(a.tracks)
-          const kept = tracks.filter((tr) => tr.manual).map((tr) => ({ old: tr.id, tr: { ...retime(tr, times, (x) => frameAt(a.times, x)), id: id++ } }))
+          let id = Math.max(nextTrackId(a.tracks), idMark.current)
+          const kept0 = tracks.filter((tr) => tr.manual).map((tr) => ({ old: tr.id, tr: { ...retime(tr, times, (x) => frameAt(a.times, x)), id: id++ } }))
+          // Their people (hand-merged blurs) are re-keyed above the new run's keys, so a hand blur never joins a new person.
+          const rekeyed = rekeyPeople(kept0.map((k) => k.tr), nextPerson([...a.tracks, ...kept0.map((k) => k.tr)]))
+          const kept = kept0.map((k, i) => ({ old: k.old, tr: rekeyed[i] }))
           setAn(a)
           setTracks([...a.tracks, ...kept.map((k) => k.tr)])
           setThumbOf(new Map([...a.tracks.map((tr, k): [number, string | null] => [tr.id, th[k] ?? null]), ...kept.map((k): [number, string | null] => [k.tr.id, thumbOf.get(k.old) ?? null])]))
@@ -885,32 +2027,72 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         }}
       />
     )}
-    <main class="editor" style={detecting || hidden ? 'display:none' : ''}>
+    {rerunSheet && <RerunSheet initial={detectedAs()} onRun={rerunChosen} onClose={() => setRerunSheet(false)} />}
+    {rerunAsk && (
+      <RerunAsk
+        count={tracks.length}
+        onCancel={() => setRerunAsk(null)}
+        onChoose={(m, remember) => {
+          const choice = rerunAsk
+          setRerunAsk(null)
+          if (remember) rememberChoice(RERUN_KEY, m)
+          void startRerun(choice, m)
+        }}
+      />
+    )}
+    <main ref={edRef} data-tool={tab} data-tl-full={sheet ? Math.round(tlFullH) : undefined} class={'editor' + (narrow && !detecting && !hidden ? ' narrow' : '') + (sheet && !detecting && !hidden ? ' tsheet ts-' + snapNow + ' tl-' + density + (kbMode ? ' ts-kb' : '') + (dragH !== null ? ' ts-drag' : '') + (hasAlert ? ' ts-alert' : '') + (topNow <= 0 ? ' ts-notop' : '') + (tlH <= 0 ? ' ts-notl' : '') : '') + (tablet && !detecting && !hidden ? ' tablet' : '') + (phone && !sheet && panelOpen ? ' panel-open' : '') + (tablet && panelOpen ? ' panel-shown' : '') + (compact && !detecting && !hidden ? ' compact-top' : '')} style={detecting || hidden ? 'display:none' : sheet && layout ? ({ '--sheet-h': `${sheetH}px`, '--tl-h': `${tlH}px`, '--video-min': `${Math.round(videoMinNow)}px`, '--top-h': `${Math.round(topNow)}px`, '--alert-max': `${alertMaxNow}px` } as any) : undefined}>
+      {tablet && groupBar}
       <div class="player">
-        <div class="row">
-          <button class="btn ghost" onClick={onClose} style="padding-inline:6px"><span class="flip"><BackIcon /></span> {t('סרטון חדש')}</button>
+        <div class={'row top-row' + (BETA ? ' beta' : '') + (safeAvailable && tracks.length > 0 ? ' many' : '')}>
+          {narrow
+            ? <button class="icon-btn back-btn" onClick={onClose} aria-label={t('סרטון חדש')} title={t('סרטון חדש')}><span class="flip"><BackIcon /></span></button>
+            : <button class="btn ghost" onClick={onClose} style="padding-inline:6px"><span class="flip"><BackIcon /></span> {t('סרטון חדש')}</button>}
+          {narrow && BETA && <span class="beta-mini">BETA</span>}
+          {compact && <EditorBrand />}
           <div class="grow" />
           <span class="small muted detect-info">{detectInfo}</span>
-          <div class="edit-tools">
-            <button class="icon-btn" disabled={past.current.length === 0 || !!following} aria-label={t('בטל')} title={t('בטל') + ' (Ctrl+Z)'} onClick={undo}><span class="flip"><UndoIcon /></span></button>
-            <button class="icon-btn" disabled={future.current.length === 0 || !!following} aria-label={t('בצע שוב')} title={t('בצע שוב') + ' (Ctrl+Shift+Z)'} onClick={redo}><span class="flip"><RedoIcon /></span></button>
-          </div>
+          {!narrow && editTools}
+          {compact && <button class="icon-btn settings-open" onClick={() => window.dispatchEvent(new Event('onit:settings'))} aria-label={t('הגדרות')} title={t('הגדרות')}><SettingsIcon size={22} /></button>}
+          {narrow && <div class="export-bar">{editTools}{saveTplIcon}<button class="icon-btn settings-open" onClick={() => window.dispatchEvent(new Event('onit:settings'))} aria-label={t('הגדרות')} title={t('הגדרות')}><SettingsIcon size={22} /></button>{exportBtn}</div>}
         </div>
-        <div class={'screen' + (adding ? ' adding' : '') + (selected !== null ? ' sel' : '')} onPointerDown={onScreenDown} onPointerMove={onScreenMove} onPointerUp={onScreenUp} onPointerCancel={() => { press.current = null }}>
-          <div class="view" style={{ aspectRatio: `${W} / ${H}`, width: `min(100%, calc(var(--screen-h) * ${(W / H).toFixed(4)}))` }}>
+        {an.reduced && !narrow && <DetectionNotice />}
+        {an.fast && !narrow && <DetectionNotice fast />}
+        {an.selfie && !narrow && <DetectionNotice selfie />}
+        <div ref={screenBox} class={'screen' + (adding ? ' adding' : '') + (selected !== null ? ' sel' : '') + (full ? ' fs' : '')} onPointerDown={full ? undefined : onScreenDown} onPointerMove={full ? undefined : onScreenMove} onPointerUp={full ? undefined : onScreenUp} onPointerCancel={full ? undefined : (e) => { press.current = null; touches.current.delete(e.pointerId); if (touches.current.size < 2) pinch.current = null }}>
+          <div class="view" ref={viewBox} style={{ aspectRatio: `${W} / ${H}`, width: `min(100%, calc(var(--screen-h) * ${(W / H).toFixed(4)}))` }}>
             <canvas ref={canvas} width={W} height={H} />
-            <canvas ref={rings} class="layer" width={W} height={H} />
+            <canvas ref={rings} class="layer rings" width={W} height={H} />
             <canvas ref={overlay} class="layer" width={W} height={H} />
+            {safeAvailable && !full && <SafeZoneBar open={safeOn} platform={safePlatform} frameWidth={frameW} mirrored={safeMirror} onPick={choosePlatform} onMirror={setSafeMirror} />}
+            {(an.reduced || an.fast || an.selfie) && narrow && !pillsInStrip && !full && <DetectionNotice overlay reduced={!!an.reduced} fast={!!an.fast} selfie={!!an.selfie} />}
           </div>
           <video ref={video} src={url} playsInline preload="auto" />
-          {adding && <div class="screen-hint">{t('הקש על הסרטון במקום שצריך לטשטש')}</div>}
-          {!adding && !playing && cutHere && (
-            <div class="banner cut-here" onPointerDown={(e) => e.stopPropagation()}>
-              <span>{t('הקטע הזה נחתך מהסרטון')}</span>
-              <button class="btn ghost small-btn" onClick={() => setCutsH(uncut(cuts, cutHere[0], cutHere[1]))}>{t('החזר')}</button>
+          {full && (
+            <div class={'fs-chrome' + (chromeOn || !playing ? '' : ' idle')} onPointerMove={poke} onClick={poke}>
+              <button class="icon-btn fs-exit" onClick={(e) => { e.stopPropagation(); closeFull() }} aria-label={t('צא ממסך מלא')} title={t('צא ממסך מלא') + ' (Esc)'}><FullscreenExitIcon size={24} /></button>
+              <div class="fs-bar" dir="ltr" onClick={(e) => e.stopPropagation()} onPointerDown={poke}>
+                <button class="round fs-play" onClick={playPause} aria-label={playing ? t('השהה') : t('נגן')}>{playing ? <PauseIcon size={24} /> : <PlayIcon size={24} />}</button>
+                <input class="fs-seek" type="range" min={0} max={cutMap.out(dur) || 1} step={0.01} value={Math.min(cutMap.out(time), cutMap.out(dur) || 1)} aria-label={t('מיקום בסרטון')} onInput={(e) => { const v = video.current; if (v) v.currentTime = cutMap.src(Number((e.currentTarget as HTMLInputElement).value), v.duration, 1 / (an.fps > 0 ? Math.min(an.fps, 240) : 30)) }} />
+                <span class="time fs-time">{duration(cutMap.out(time))} / {duration(cutMap.out(dur))}</span>
+              </div>
             </div>
           )}
+          {adding && <div class="screen-hint">{t('הקש על הסרטון במקום שצריך לטשטש')}</div>}
           {notice && <div class="toast" role="status">{notice}</div>}
+          {/* The app's toast (a model ready or failed) over the full-screen preview too: the page's own is outside the full-screen element. */}
+          {fullOpen.value && <ModelToast />}
+          {rerunProgress !== null && (
+            <div class="rerun-progress" role="status" onPointerDown={(e) => e.stopPropagation()}>
+              <div class="row"><b>{t('מזהה פנים…')}</b><span class="small muted">{Math.min(99, Math.floor(rerunProgress * 100))}%</span><button class="btn ghost small-btn rerun-stop" onClick={stopRerun}>{t('עצור')}</button></div>
+              <div class="progress"><div style={{ width: `${Math.max(2, Math.min(99, Math.floor(rerunProgress * 100)))}%` }} /></div>
+            </div>
+          )}
+          {rerunToast && rerunProgress === null && histCount.current === rerunToast.token && (
+            <div class="toast with-action rerun-toast" role="status" onPointerDown={(e) => e.stopPropagation()}>
+              <span>{rerunToast.text}</span>
+              <button class="rerun-undo" onClick={() => { setRerunToast(null); undo() }}>{t('בטל')}</button>
+            </div>
+          )}
         </div>
         <div class="transport">
           <div class="step-group" dir="ltr">
@@ -920,6 +2102,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           </div>
           <span class="time">{duration(time)} / {duration(dur)}</span>
           <div class="grow" />
+          <button class="icon-btn fs-open" onClick={openFull} aria-label={t('מסך מלא')} title={t('מסך מלא')}><FullscreenIcon size={24} /></button>
           {selectedClip && (
             <div class="sel-sfx">
               <strong>{sfxName(selectedClip.sound)}</strong>
@@ -930,10 +2113,18 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             </div>
           )}
         </div>
-        {selTrack && (
+        {cutBar && (
+          <CutBar
+            onRestore={() => { setCutsH(uncut(cuts, cutBar[0], cutBar[1])); setCutSel(null) }}
+            onClose={() => setCutSel(null)}
+          />
+        )}
+        {selTrack && !cutBar && (
           <BlurBar
             track={selTrack}
-            label={selTrack.manual ? t('טשטוש %d', selTrack.id + 1) : t('פנים %d', selTrack.id + 1)}
+            label={selTrack.manual ? t('טשטוש %d', selTrack.id + 1) : t('פנים %d', personNo.get(selTrack.id) ?? selTrack.id + 1)}
+            segments={people.find((p) => p.tracks.some((tr) => tr.id === selTrack.id))?.tracks.length ?? 1}
+            onSeparate={separateSel}
             off={off.has(selTrack.id)}
             following={following?.id === selTrack.id ? following.progress : null}
             onToggle={() => toggle(selTrack.id)}
@@ -954,14 +2145,30 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           times={times}
           tracks={tracks}
           off={off}
-          cues={cues.map((c) => ({ ...c, text: shownText(c, masked(c), subStyle.show) }))}
+          cues={cues.map((c) => ({ ...c, text: shown(c) }))}
           sfx={sfx}
           sfxLength={sfxLength}
           selectedSfx={selectedSfx}
+          selectedCue={selCue ? selCue.id : null}
+          onSelectCue={selectCue}
+          maskWarn={new Set(maskWarned.map((c) => c.id))}
+          onTrimCueStart={() => record(false)}
+          onTrimCue={(id, start, at) => {
+            setCues((cs) => {
+              const c = cs.find((x) => x.id === id)
+              if (!c) return cs
+              const [lo, hi] = cueRoom(cs, c, dur)
+              return cs.map((x) => (x.id === id ? retimeCue(x, start, at, lo, hi) : x))
+            })
+            seek(Math.min(dur, Math.max(0, at)))
+          }}
+          bleeps={bleepMarks}
+          speakerColor={(sp) => speakerColor(subStyle.color, sp, subStyle.speakerColors)}
           onScrub={(at) => { const v = video.current; if (v) v.currentTime = at }}
+          onTap={sheet ? miniTap : undefined}
           onScrubStart={() => video.current?.pause()}
           selectedTrack={selected}
-          onSelectTrack={(id) => { setSelected(id === selected ? null : id); setSelectedSfx(null) }}
+          onSelectTrack={(id) => { setSelected(id === selected ? null : id); setSelectedSfx(null); setSelectedCue(null) }}
           onTrimStart={() => record(false)}
           onTrim={(id, start, at) => {
             const i = frameAt(times, start ? at : at - FRAME)
@@ -969,150 +2176,66 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             seek(times[i] ?? at)
           }}
           cuts={cuts}
+          selectedCut={cutBar}
+          onSelectCut={(r) => { setSelected(null); setSelectedSfx(null); setSelectedCue(null); setCutSel(r) }}
           cutStart={cutStart}
-          onSelectSfx={(id) => { setSelectedSfx(id); if (id !== null) setSelected(null) }}
+          onSelectSfx={(id) => { setSelectedSfx(id); if (id !== null) { setSelected(null); setSelectedCue(null) } }}
           onMoveSfx={(id, at) => updateSfx(id, { at })}
           controls={timelineControls}
         />
+        {/* (After the timeline, so the timeline does not move when a subtitle is selected on a wide screen; on a phone and a tablet the layout orders it.) */}
+        {cueProps && <CueBar {...cueProps} open={cueOpen && !sideCue} noEdit={sideCue} />}
       </div>
 
+      {sheet && hasAlert && <AlertStrip items={alertItems} innerRef={alertRef} kb={kbMode} />}
       <aside class="side">
-        <div class="tabs" role="tablist">
-          {GROUPS.map(([id, label, Icon, color], k) => (
-            <button role="tab" data-g={id} class={tab === id ? 'on' : ''} aria-selected={tab === id} style={{ '--g': color } as any} title={`${t(label)} (${k + 1})`} onClick={() => setTab(id)}>
-              <span class="pill-ic"><Icon size={22} /></span>
-              <span>{t(label)}{id === 'sound' && sfx.length > 0 ? <span class="count"> · {sfx.length}</span> : id === 'edit' && cuts.length > 0 ? <span class="count"> · {cuts.length}</span> : null}</span>
-            </button>
-          ))}
-        </div>
-        {tab === 'faces' && !analyzed && (
-          <section class="card">
-            <h3 class="section-title">{t('פנים')}</h3>
-            <p class="small muted" style="margin:0 0 12px">{t('הפנים בסרטון עוד לא זוהו. אפשר לזהות ולטשטש אותן עכשיו; הכתוביות, הסאונד וסימן המים יישארו.')}</p>
-            <button class="btn primary" style="width:100%" disabled={!!following} onClick={() => { video.current?.pause(); setSelected(null); setDetecting(true) }}>{t('זהה פנים')}</button>
-          </section>
-        )}
-        {tab === 'faces' && (
-          <section class="card">
-            <h3 class="section-title">{t('טשטוש ידני')}</h3>
-            <p class="small muted" style="margin:0 0 12px">{t('לפנים שלא נמצאו, לוחית רישוי או כל דבר אחר: הקש במקום, והטשטוש יעקוב אחריו.')}</p>
-            <button class={'btn ' + (adding ? 'ghost' : 'tonal') + ' add-blur'} style="width:100%" disabled={!!following} onClick={() => { video.current?.pause(); setAdding(!adding) }}>
-              {adding ? t('ביטול') : <><AddIcon size={20} /> {t('הוסף טשטוש')}</>}
-            </button>
-          </section>
-        )}
-        {tab === 'faces' && (analyzed || tracks.length > 0) && (
-          <>
-        <section class="card">
-          <h3 class="section-title">{t('טשטוש פנים')} <span class="small muted" style="font-weight:500;margin-inline-start:auto">{t('%d מתוך %d מטושטשות', enabled.length, tracks.length)}</span></h3>
-          {tracks.length === 0 ? (
-            <p class="muted small" style="margin:0">{t('לא נמצאו פנים בסרטון.')}</p>
-          ) : (
-            <>
-              <div class="faces">
-                {tracks.map((tr, k) => (
-                  <button class={'face' + (off.has(tr.id) ? ' off' : '') + (tr.id === selected ? ' sel' : '')} onClick={() => toggle(tr.id)} aria-pressed={!off.has(tr.id)} title={tr.manual ? t('טשטוש %d', tr.id + 1) : t('פנים %d', k + 1)}>
-                    {thumbOf.get(tr.id) ? <img src={thumbOf.get(tr.id)!} alt={t('פנים %d', k + 1)} /> : <div class="ph" />}
-                    <span class="badge">{off.has(tr.id) ? '–' : '✓'}</span>
-                    <span class="lbl">{off.has(tr.id) ? t('גלוי') : tr.manual ? t('ידני') : t('מטושטש')}</span>
-                  </button>
-                ))}
-              </div>
-              <p class="small muted" style="margin:12px 0 8px">{t('הקש על פנים כדי לבטל או להחזיר את הטשטוש שלהן. הקש על טשטוש בסרטון או בציר הזמן כדי לערוך אותו, וגרור אותו בסרטון כדי להזיז.')}</p>
-              <div class="actions">
-                <button class="btn tonal" onClick={() => setOffH(new Set())}>{t('הכל')}</button>
-                <button class="btn tonal" onClick={() => setOffH(new Set(tracks.map((x) => x.id)))}>{t('אף אחד')}</button>
-              </div>
-            </>
-          )}
-        </section>
-
-        <section class="card">
-          <h3 class="section-title">{t('מראה')}</h3>
-          <div class="seg" role="radiogroup">
-            {(['blur', 'pixelate', 'solid'] as BlurMode[]).map((m) => (
-              <button class={look.mode === m ? 'on' : ''} role="radio" aria-checked={look.mode === m} onClick={() => setMode(m)}>
-                {m === 'blur' ? t('טשטוש') : m === 'pixelate' ? t('פיקסלים') : t('כיסוי')}
-              </button>
-            ))}
-          </div>
-          {look.mode !== 'solid' && (
-            <div class="slider-row">
-              <label>{t('עוצמה')}</label>
-              <input type="range" min={0} max={1} step={0.01} value={look.strength} onInput={(e) => setLook({ ...look, strength: Number((e.currentTarget as HTMLInputElement).value) })} />
+        {sheetHandle}
+        {!sheet && tplRun && (tplBusy || tplRun.notes.length > 0) && (
+          <section class="card tpl-run" role="status">
+            <div class="row">
+              <strong class="grow">{tplBusy ? t('מחיל את התבנית…') : t('שלב בתבנית לא הושלם')}</strong>
+              {!tplBusy && <button class="icon-btn" aria-label={t('סגור')} onClick={() => setTplRun(null)}><CloseIcon size={18} /></button>}
             </div>
-          )}
-          <div class="slider-row">
-            <label>{t('גודל')}</label>
-            <input type="range" min={1.1} max={2.4} step={0.01} value={look.padding} onInput={(e) => setLook({ ...look, padding: Number((e.currentTarget as HTMLInputElement).value) })} />
+            {tplBusy && (
+              <>
+                <div class="small muted tpl-step">{tplRun.step ?? (voiceBusy ? t('מעבד את הסאונד') : picBusy ? (picBusy.what === 'people' ? t('מזהה אנשים… %d%', Math.round(picBusy.progress * 100)) : t('מודד את תנועת המצלמה… %d%', Math.round(picBusy.progress * 100))) : '')}</div>
+                <div class={'progress' + (tplRun.step !== null && tplRun.indet ? ' indet' : '')}><div style={tplRun.step !== null && tplRun.indet ? undefined : { width: `${Math.max(3, Math.round((tplRun.step !== null ? tplRun.progress : picBusy ? picBusy.progress : 0.5) * 100))}%` }} /></div>
+                {tplRun.step !== null && <button class="btn tonal tpl-cancel" onClick={cancelTpl}>{t('ביטול')}</button>}
+              </>
+            )}
+            {tplRun.notes.map((n) => <p class="small tpl-note" style="margin:0;color:var(--primary)">{n}</p>)}
+          </section>
+        )}
+        {!tablet && (sheet ? <div class="ts-groups" onPointerDown={gripDown} onClickCapture={(e) => { if (gripped.current) { e.stopPropagation(); e.preventDefault() } }}>{groupBar}</div> : groupBar)}
+        {/* One tree on every screen size (a phone turned past 600 px keeps a running job): the phone's panel, or on a wide screen a wrapper that is not there to the layout. */}
+          {sideCue && <CueSidePanel {...cueProps!} />}
+          <div hidden={(narrow && !panelOpen) || sideCue} class={narrow ? 'panel' + (tab === 'subs' && part === 'style' ? ' has-inner' : '') : 'panel-flat'} data-g={tab} style={{ '--g': groupColor } as any}>
+            {/* A phone's panel takes the timeline's place: this thin scrubber stays over it (as the app's MiniScrubber), so moving through the video never means closing the panel. */}
+            {phone && !tablet && !sheet && panelOpen && (
+              <input
+                type="range"
+                class="mini-scrubber"
+                dir="ltr"
+                min={0}
+                max={Math.max(0.01, dur)}
+                step="any"
+                value={Math.min(time, dur)}
+                aria-label={t('מיקום בסרטון')}
+                onPointerDown={() => video.current?.pause()}
+                onInput={(e) => { const v = video.current; if (v) { v.pause(); v.currentTime = Number((e.currentTarget as HTMLInputElement).value) } }}
+              />
+            )}
+            <div class="panel-head" hidden={!narrow}>
+              {!narrow ? null : subList.length > 0
+                ? <ChipTabs items={subList} value={part} onPick={(id) => setSubTab({ ...subTab, [tab]: id })} label={t(groupName)} />
+                : <h2 class="panel-title">{t(groupName)}</h2>}
+              {narrow && (sheet
+                ? <button class="btn tonal small-btn panel-done panel-close" onClick={closePanel}>{t('סיום')}</button>
+                : <button class="icon-btn panel-close" onClick={closePanel} aria-label={t('סגור')} title={t('סגור')}><CloseIcon size={22} /></button>)}
+            </div>
+            {narrow && tab === 'subs' && part === 'style' && <ChipTabs items={STYLE_PARTS} value={styleTab} onPick={setStyleTab} cls="inner" label={t('עיצוב כתוביות')} />}
+            <div class="panel-body" ref={bodyRef} id={PANEL_ID} role={narrow ? 'tabpanel' : undefined} aria-labelledby={narrow && subList.length > 0 ? `tab-${tab === 'subs' && part === 'style' ? 'inner' : 'tool'}-${tab === 'subs' && part === 'style' ? styleTab : part}` : undefined} aria-label={narrow && subList.length === 0 ? t(groupName) : undefined}>{panelBody}</div>
           </div>
-        </section>
-
-          </>
-        )}
-        {tab === 'sound' && (
-          <CleanupCard
-            clean={clean}
-            onClean={(c) => { setDenoise(c.denoise); setEnhance(c.enhance) }}
-            loud={{ on: loudOn, gainDb: loudGain }}
-            loudBusy={loudOn && voiceBusy}
-            onLoud={(on) => { setLoudOn(on); if (!on) setLoudGain(null) }}
-          />
-        )}
-        {tab === 'sound' && (
-          <SoundTab
-            voice={voice}
-            onVoice={setVoice}
-            voiceBusy={voiceBusy}
-            clips={sfx}
-            time={time}
-            onChange={setSfxH}
-            onSeek={(at) => { const v = video.current; if (v) v.currentTime = at }}
-          />
-        )}
-        {tab === 'edit' && (
-          <CutTab
-            cuts={cuts}
-            onCuts={setCutsH}
-            duration={dur}
-            time={time}
-            cues={cues}
-            words={words}
-            cutStart={cutStart}
-            onCutStart={setCutStart}
-            busy={cutBusy}
-            onSilences={cutSilences}
-            onFillers={cutFillers}
-            onMakeSubtitles={() => setTab('subs')}
-            onPause={() => video.current?.pause()}
-          />
-        )}
-        {tab === 'edit' && <StabilizeCard level={steadyLevel} onLevel={chooseSteady} busy={picBusy} zoom={steadied ? Math.round((steadied.zoom - 1) * 100) : null} onCancel={() => { cancelPicture(); if (!picture) setSteadyLevel(0) }} />}
-        {tab === 'picture' && (
-          <>
-            <BackgroundCard bg={background} onChange={setBackground} masksReady={!!picture?.masks} busy={picBusy} onFindPeople={() => runPicture(true)} onCancel={cancelPicture} />
-            <FrameCard aspect={exportOpts.aspect} onChange={(a) => setExportOpts((o) => ({ ...o, aspect: a }))} hasFaces={tracks.length > 0} />
-          </>
-        )}
-        {tab === 'mark' && <WatermarkTab mark={mark} onChange={setMark} />}
-        {tab === 'subs' && (
-          <SubtitlesTab
-            file={file}
-            cues={cues}
-            onCues={setCuesH}
-            words={words}
-            onWords={setWords}
-            bleeped={bleeped}
-            onBleeped={setBleeped}
-            tone={tone}
-            onTone={setTone}
-            style={subStyle}
-            onStyle={setSubStyle}
-            time={time}
-            onSeek={(at) => { const v = video.current; if (v) v.currentTime = at }}
-          />
-        )}
-
         <details class="keys">
           <summary>{t('קיצורי מקלדת')}</summary>
           <dl>
@@ -1126,35 +2249,74 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             <dt><kbd>Esc</kbd></dt><dd>{t('ביטול הבחירה')}</dd>
           </dl>
         </details>
-        <div class="export-bar">
-          <button
-            class="btn primary"
-            disabled={!!following}
-            onClick={() => {
-              video.current?.pause()
-              setExportOpen(true)
-              if (!srcInfo) probe()
-            }}
-          >
-            <SaveIcon /> {t('ייצוא')}
-          </button>
-        </div>
+        {!sheet && lostBleeps > 0 && (
+          <div class="lost-bleeps card confirm" role="alert">
+            <p class="small" style="margin:0">{lostBleeps === 1 ? t('מילה מצופצפת אחת לא נמצאה בכתוביות החדשות, ולכן היא לא מצופצפת. בטל את הפעולה או צפצף אותה שוב.') : t('%d מילים מצופצפות לא נמצאו בכתוביות החדשות, ולכן הן לא מצופצפות. בטל את הפעולה או צפצף אותן שוב.', lostBleeps)}</p>
+            <div class="row"><button class="btn ghost small-btn" onClick={() => setLost(null)}>{t('הבנתי')}</button></div>
+          </div>
+        )}
+        {!sheet && maskWarned.length > 0 && (
+          <div class="mask-warn card confirm" role="alert">
+            <p class="small" style="margin:0">{maskWarned.length === 1 ? t('בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.') : t('ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותן: תקן את הטקסט, או צפצף את המילה שוב.', maskWarned.length)}</p>
+            <div class="row"><button class="btn tonal small-btn mask-warn-go" onClick={() => { const c = [...maskWarned].sort((a, b) => a.start - b.start)[0]; selectCue(c.id); seek(c.start + 0.01) }}>{t('עבור לכתובית')}</button></div>
+          </div>
+        )}
+        {!sheet && soundFail && (
+          <div class="sound-error card" role="alert" data-hard={soundFail.hard ? '1' : '0'}>
+            <p class="small" style="margin:0">{soundFail.hard ? t('שינוי הקול נכשל, ולכן אי אפשר לייצא (כדי שהקול המקורי לא יישמר בטעות)') : t('עיבוד הסאונד נכשל. הסרטון ייוצא עם הסאונד המקורי')}</p>
+            <div class="row" style="gap:8px;flex-wrap:wrap">
+              <button class="btn tonal sound-retry" onClick={retrySound}>{t('נסה שוב')}</button>
+              {soundFail.hard && <button class="btn ghost sound-drop" onClick={voice !== 'none' ? dropVoice : dropBleeps}>{voice !== 'none' ? t('הסר את שינוי הקול') : t('הסר את הצפצופים')}</button>}
+              {!soundFail.hard && <button class="btn ghost" onClick={() => setSoundFail(null)}>{t('הבנתי')}</button>}
+            </div>
+          </div>
+        )}
+        {!narrow && <div class="export-bar">
+          {exportBtn}
+          {saveTplBtn}
+        </div>}
       </aside>
     </main>
+    {saveTpl && (
+      <SaveTemplate
+        settings={{
+          blurOff: false, look, sensitive: !!an.sensitive, fast: !!an.fast, selfie: !!an.selfie, sensitivity: an.sensitivity ?? 0, createSubs: cues.length > 0, language: savedLanguage(lang.value === 'he'), translate: false, subStyle,
+          split: { words: 0, chars: 0 }, burn: exportOpts.burn === false ? 'NONE' : subStyle.show === 'tr' ? 'TRANSLATED' : subStyle.show === 'both' ? 'BOTH' : 'ORIGINAL', saveSrt: exportOpts.srt,
+          voice, denoise, enhance, loud: loudOn, cutSilences: cuts.length > 0, minPauseMs: 800, cutFillers: cuts.length > 0 && cues.length > 0,
+          background, stabilize: steadyLevel, aspect: exportOpts.aspect, shortSide: exportOpts.shortSide, fps: exportOpts.fps, quality: exportOpts.quality, codec: exportOpts.codec, watermark: mark,
+        }}
+        initial={[...(analyzed || tracks.length > 0 ? ['blur' as const] : []), ...(cues.length || JSON.stringify(subStyle) !== JSON.stringify(DEFAULT_SUB_STYLE) ? ['subs' as const] : []), ...(voice !== 'none' || cleanupOn(clean) ? ['voice' as const] : []), ...(background.fill !== 'none' ? ['background' as const] : []), ...(steadyLevel > 0 ? ['stabilize' as const] : []), 'export']}
+        onClose={() => setSaveTpl(false)}
+        onSaved={() => { setSaveTpl(false); setNotice(t('התבנית נשמרה')) }}
+      />
+    )}
     {exportOpen && (
       <ExportSheet
         width={W}
         height={H}
         fps={srcInfo?.fps ?? (analyzed ? an.fps : null)}
         sourceHevc={srcInfo?.codec === 'hevc'}
+        srcBitrate={srcInfo?.bitrate ?? null}
+        duration={dur}
         hasCues={cues.length > 0}
+        noBlur={enabled.length === 0}
+        hdr={srcInfo?.hdr ?? null}
+        hasTranslation={cues.some((c) => c.tr !== undefined)}
+        burnLang={subStyle.show ?? 'src'}
+        onBurnLang={(v) => setSubStyle((s) => ({ ...s, show: v }))}
+        lostBleeps={lostBleeps}
+        maskWarn={maskWarned.length}
         options={exportOpts}
         onChange={setExportOpts}
         onClose={() => setExportOpen(false)}
         onGo={() => {
+          // A template or the sound still working, or a voice change that isn't in the processed sound: not exported.
+          if (tplBusy || soundBlocked) { setExportOpen(false); return }
+          // The people background has no masks (yet): saving would leave it out without a word, as the app's MaskPolicy.exportBlocked refuses.
+          if (background.fill !== 'none' && background.key === 'person' && (!picture?.masks || picBusy?.what === 'people')) { setExportOpen(false); setNotice(t('הרקע של האנשים עדיין לא מוכן: קודם מזהים את האנשים בלשונית הרקע, או מכבים את הרקע.')); return }
           setExportOpen(false)
           saveExportOptions(exportOpts)
-          onExport({ file, times, tracks: enabled, look, width: W, height: H, sfx, watermark: mark, cues: cues.map((c) => ({ ...c, text: shownText(c, masked(c), subStyle.show) })), subStyle, voice: voiceAudio ? { rate: voiceAudio.rate, data: voiceAudio.data } : null, cuts, words, options: exportOpts, picture: { background: background.fill !== 'none' && (background.key !== 'person' || picture?.masks) ? background : null, masks: background.key === 'person' && background.fill !== 'none' ? picture?.masks ?? null : null, steady: steadied, path: framePath } })
+          onExport({ file, times, tracks: enabled, look, width: W, height: H, sfx, watermark: mark, cues: exportedCues(), subStyle, voice: voiceAudio ? { rate: voiceAudio.rate, data: voiceAudio.data } : null, anonymize: voice !== 'none' || bleeped.size > 0, showsBleeps: subStyle.maskBleeped === false && bleeped.size > 0, maskWarned: maskWarned.length, cuts, words, options: exportOpts, picture: { background: background.fill !== 'none' ? background : null, masks: background.key === 'person' && background.fill !== 'none' ? picture?.masks ?? null : null, steady: steadied, path: framePath } })
         }}
       />
     )}

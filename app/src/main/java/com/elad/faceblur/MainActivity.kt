@@ -28,6 +28,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         lockPhoneUpright()
+        applicationContext.let { app -> Thread { com.elad.faceblur.subs.SoundCleanup.sweepAtStart(app) }.start() }
         if (savedInstanceState == null) handleShare(intent)
         // CI's check of the shipped build: a video it copied into the app's own folder.
         intent?.getStringExtra("selftest")?.let { name ->
@@ -57,18 +58,28 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleShare(intent: Intent?) {
+        // The "subtitles ready" notification of a run that went on in the background opens its project.
+        intent?.getStringExtra(com.elad.faceblur.subs.SubtitleService.EXTRA_PROJECT)?.let { vm.openFromNotification(it) }
         if (intent?.action != Intent.ACTION_SEND) return
         val uri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) ?: return
         vm.load(uri)
     }
 
     /** Phones stay upright (the editor isn't made for a phone on its side); tablets turn freely. */
-    private fun lockPhoneUpright() {
-        requestedOrientation = if (com.elad.faceblur.ui.isTablet(resources.configuration)) {
+    internal fun lockPhoneUpright() {
+        requestedOrientation = if (fullPreview) {
+            // The full-screen preview follows the device, also on a phone.
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+        } else if (com.elad.faceblur.ui.isTablet(resources.configuration)) {
             android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         } else {
             android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
+    }
+
+    companion object {
+        /** The editor's full-screen preview is open: a phone may turn to landscape. */
+        @Volatile var fullPreview = false
     }
 
     // A foldable opened or closed: phone <-> tablet.

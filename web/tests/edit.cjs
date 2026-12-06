@@ -19,19 +19,23 @@ const PHONE = { viewport: { width: 393, height: 852 }, deviceScaleFactor: 2, isM
   const seek = async (t) => { await p.evaluate((t) => { const v = document.querySelector('video'); v.pause(); v.currentTime = t }, t); await p.waitForTimeout(400) }
   const toast = () => p.evaluate(() => document.querySelector('.toast')?.textContent ?? '')
   const tap = (sel) => (device === 'phone' ? p.tap(sel) : p.click(sel))
+  // On a phone a group's button opens its panel in the timeline's place, a second tap on it closes it, and the panel's close button brings the timeline back.
+  const group = async (g) => { const s = `.tabs button[data-g=${g}]`; if (device === 'phone' && (await p.getAttribute(s, 'aria-selected')) === 'true') return; await tap(s) }
+  const timeline = async () => { if (device === 'phone' && (await p.$('.panel:not([hidden])'))) await tap('.panel-close') }
   try {
     await p.goto(url)
     await p.waitForTimeout(1000)
     // The sound tool: the editor opens without searching for faces.
     const chooser = p.waitForEvent('filechooser')
-    await p.click('.tool >> nth=1')
+    await p.click('.tool[data-tool=sound]')
     await (await chooser).setFiles(video)
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
     await p.waitForTimeout(1500)
 
     // A blur by hand, on the man walking (at 5 s), followed both ways.
-    await tap('.tabs button[data-g=faces]')
+    await group('faces')
     await seek(5)
+    if (device === 'phone') await tap('.panel-head [data-sub=manual]')
     await tap('.add-blur')
     const box = await p.locator('.screen canvas >> nth=0').boundingBox()
     const t0 = Date.now()
@@ -63,6 +67,7 @@ const PHONE = { viewport: { width: 393, height: 852 }, deviceScaleFactor: 2, isM
     if (undone !== 2 || redone !== 1) throw new Error('undo / redo of blurs')
 
     // Select it on the timeline, end it 1 s after its start, a bigger size.
+    await timeline()
     await tap('.tl-face')
     await seek(a + 1)
     await tap('.blur-end')
@@ -76,7 +81,7 @@ const PHONE = { viewport: { width: 393, height: 852 }, deviceScaleFactor: 2, isM
 
     // A stretch cut by hand (2 s to 4 s), then the pauses.
     await p.keyboard.press('Escape')
-    await tap('.tabs button[data-g=edit]')
+    await group('edit')
     await seek(2)
     await tap('.cut-start')
     await seek(4)
@@ -85,22 +90,30 @@ const PHONE = { viewport: { width: 393, height: 852 }, deviceScaleFactor: 2, isM
     const byHand = Number(await p.getAttribute('.cut', 'data-total'))
     console.log('cut by hand', byHand.toFixed(2), 's')
     if (Math.abs(byHand - 2) > 0.1) throw new Error('cut by hand')
-    // Paused inside the cut, as the app says: it's cut, and it can be brought back (then undone).
+    // Paused inside the cut nothing is said (the video must not change size while scrubbing); a tap on the cut on the timeline offers to bring it back (then undone).
     await seek(3)
-    const banner = await p.evaluate(() => document.querySelector('.cut-here')?.textContent ?? '')
-    await tap('.cut-here .btn')
+    if (await p.$('.cut-here, .cut-bar')) throw new Error('the cut prompt shows without a tap on the cut')
+    await timeline()
+    await tap('.tl-cut')
+    await p.waitForSelector('.cut-bar .cut-restore')
+    const banner = await p.evaluate(() => document.querySelector('.cut-bar')?.textContent ?? '')
+    await tap('.cut-bar .cut-restore')
     await p.waitForTimeout(300)
     const restored = Number(await p.getAttribute('.cut', 'data-total'))
     await p.keyboard.press('Control+z')
     await p.waitForTimeout(300)
     const again = Number(await p.getAttribute('.cut', 'data-total'))
-    console.log('inside the cut:', banner, '→ brought back', restored.toFixed(2), '→ undone', again.toFixed(2))
-    if (!banner.includes('נחתך') || restored !== 0 || Math.abs(again - 2) > 0.1) throw new Error('the cut here')
+    console.log('tapped the cut:', banner, '→ brought back', restored.toFixed(2), '→ undone', again.toFixed(2))
+    if (!banner.includes('חתוך') || restored !== 0 || Math.abs(again - 2) > 0.1) throw new Error('the cut here')
+    if (device === 'phone' && !(await p.$('.panel:not([hidden])'))) await tap('.tabs button[data-g=edit]')
     await tap('.cut-silences')
     await p.waitForFunction(() => !document.querySelector('.cut .spinner'), null, { timeout: 120000 })
     await p.waitForTimeout(300)
     const total = Number(await p.getAttribute('.cut', 'data-total'))
-    console.log('silences:', await toast(), '· cut in all', total.toFixed(2), 's')
+    const silencesToast = await toast()
+    console.log('silences:', silencesToast, '· cut in all', total.toFixed(2), 's')
+    // The pause search found the sound (a video with speech), whatever it cut.
+    if (String(silencesToast).includes('אין סאונד')) throw new Error('the pause search said there is no sound')
     await p.screenshot({ path: `${out}/3_cuts.png` })
 
     // Playing from 1.8 s jumps over the cut.

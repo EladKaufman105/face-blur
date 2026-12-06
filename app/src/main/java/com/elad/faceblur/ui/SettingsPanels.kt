@@ -15,16 +15,23 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Checkbox
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -69,6 +76,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -144,7 +152,7 @@ internal fun <T> Segments(options: List<Pair<T, String>>, selected: T, onSelect:
 /** Choice chips that wrap to more lines instead of running off the screen. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun <T> Chips(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
+internal fun <T> Chips(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
     FlowRow(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(Space.S),
@@ -302,37 +310,169 @@ fun ExportSheet(
     /** What the button says. */
     action: String = t("ייצא"),
     onEditWatermark: (() -> Unit)? = null,
+    /** In the editor: save what's set here (and in the editor) as a template. */
+    onSaveTemplate: (() -> Unit)? = null,
+    /** In the editor: the sound alone as an MP3, with the same edits as the video. Null: no such choice. */
+    audioOnly: Boolean = false,
+    onAudioOnly: ((Boolean) -> Unit)? = null,
+    /** In the editor: no blur is on, so the faces in the video stay as they are. */
+    noBlur: Boolean = false,
+    /**
+     * How many subtitles may show a bleeped word (the editor passes `ctrl.maskWarned.size`, see [com.elad.faceblur.edit.EditModel.maskWarned]):
+     * with any, a box in the footer must be ticked before Export goes. The template, batch and save-straight sheets have no bleeps: 0.
+     */
+    maskWarn: Int = 0,
+    /** How many subtitles the automatic .srt files will leave out (they may show a bleeped word); 0: none, or no .srt is saved. */
+    srtLeftOut: Int = 0,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = Space.XL)
-                .padding(bottom = Space.L)
-                .navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(Space.L),
-        ) {
+        ExportSheetBody(
+            info, options, onChange, onExport, hasSubs, hasTranslation, action, onEditWatermark, onSaveTemplate,
+            audioOnly, onAudioOnly, noBlur, maskWarn = maskWarn, srtLeftOut = srtLeftOut,
+        )
+    }
+}
+
+/**
+ * The export sheet's content: the options scroll; the privacy warnings and the button are pinned under them (as the web's export
+ * sheet), so they are in view on every phone, with subtitles and a watermark set. The footer holds the mask gate (the full text of what
+ * may show, and the box that must be ticked before the video exports) and the no-blur warning. When the footer would take more than
+ * [FOOTER_SHARE] of the sheet's height (a large font), nothing is pinned: the sheet scrolls as a whole, footer last.
+ */
+@Composable
+fun ExportSheetBody(
+    info: VideoInfo,
+    options: ExportOptions,
+    onChange: (ExportOptions) -> Unit,
+    onExport: () -> Unit,
+    hasSubs: Boolean,
+    hasTranslation: Boolean,
+    action: String,
+    onEditWatermark: (() -> Unit)?,
+    onSaveTemplate: (() -> Unit)?,
+    audioOnly: Boolean,
+    onAudioOnly: ((Boolean) -> Unit)?,
+    noBlur: Boolean,
+    modifier: Modifier = Modifier,
+    /** Subtitles that may show a bleeped word: the video's export waits for the box below to be ticked (as the web's). */
+    maskWarn: Int = 0,
+    srtLeftOut: Int = 0,
+) {
+    var maskOk by remember { mutableStateOf(false) }
+    val gated = maskWarn > 0 && !audioOnly
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val room = constraints.maxHeight
+        // The footer's own height, measured where it is: it is the same pinned and in the scroll (the same width), so this does not flip back and forth.
+        var footerPx by remember { mutableIntStateOf(0) }
+        val scrollsAll = room != androidx.compose.ui.unit.Constraints.Infinity && footerPx > room * FOOTER_SHARE
+        val optionsBody: @Composable ColumnScope.() -> Unit = {
             Text(t("הגדרות ייצוא"), style = AppType.Title)
-            ExportOptionsPanel(info, options, onChange, onEditWatermark)
-            if (hasSubs) {
-                HorizontalDivider()
-                SubtitleExportOptions(options, onChange, hasTranslation)
+            if (onAudioOnly != null) {
+                Segments(
+                    listOf(false to t("סרטון"), true to t("סאונד בלבד (MP3)")),
+                    audioOnly,
+                    onAudioOnly,
+                )
             }
-            // The one place the video leaves the editor: the brand's main button.
-            GradientButton(action, onExport, Modifier.fillMaxWidth().testTag(Tags.EXPORT_GO), icon = EditorIcons.ExportIcon)
+            if (audioOnly) {
+                Text(
+                    t("הסאונד נשמר כקובץ MP3, עם אותן עריכות כמו בסרטון: שינוי קול, חיתוכים, ביפים, אפקטים וניקוי."),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                ExportOptionsPanel(info, options, onChange, onEditWatermark)
+                if (hasSubs) {
+                    HorizontalDivider()
+                    SubtitleExportOptions(options, onChange, hasTranslation)
+                }
+            }
+        }
+        val footer: @Composable () -> Unit = {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .onSizeChanged { footerPx = it.height }
+                    .padding(horizontal = Space.XL)
+                    .padding(top = Space.M, bottom = Space.S)
+                    .navigationBarsPadding(),
+                verticalArrangement = Arrangement.spacedBy(Space.S),
+            ) {
+                if (gated) {
+                    Row(
+                        Modifier.fillMaxWidth().testTag(Tags.MASK_WARN_NOTE)
+                            .toggleable(maskOk, role = androidx.compose.ui.semantics.Role.Checkbox) { maskOk = it }
+                            .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(maskOk, onCheckedChange = null, modifier = Modifier.testTag(Tags.MASK_WARN_OK))
+                        Spacer(Modifier.width(Space.S))
+                        Text(maskWarnText(maskWarn, export = true), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    }
+                }
+                if (srtLeftOut > 0 && !audioOnly && options.saveSrt) {
+                    Text(
+                        if (srtLeftOut == 1) t("כתובית אחת תושאר מחוץ לקובץ ה-SRT, כי היא עלולה להראות מילה מצופצפת.") else t("%d כתוביות יושארו מחוץ לקובצי ה-SRT, כי הן עלולות להראות מילה מצופצפת.").format(srtLeftOut),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag(Tags.SRT_LEFT_OUT_NOTE),
+                    )
+                }
+                if (noBlur && !audioOnly) NoBlurWarning(t("אין טשטוש פעיל: הפנים בסרטון לא יטושטשו."), Modifier.testTag(Tags.NO_BLUR_WARNING))
+                // The one place the video leaves the editor: the brand's main button.
+                GradientButton(if (audioOnly) t("שמור MP3") else action, onExport, Modifier.fillMaxWidth().testTag(Tags.EXPORT_GO), icon = EditorIcons.ExportIcon, enabled = !gated || maskOk)
+                if (onSaveTemplate != null) {
+                    TextButton(onClick = onSaveTemplate, modifier = Modifier.fillMaxWidth()) { Text(t("שמור כתבנית")) }
+                }
+            }
+        }
+        if (scrollsAll) {
+            // A footer too tall to pin: the sheet scrolls as a whole, so the options are never squeezed out of view.
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = Space.XL).padding(bottom = Space.M), verticalArrangement = Arrangement.spacedBy(Space.L), content = optionsBody)
+                HorizontalDivider()
+                footer()
+            }
+        } else {
+            Column(Modifier.fillMaxWidth()) {
+                Column(
+                    Modifier
+                        .weight(1f, fill = false)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = Space.XL)
+                        .padding(bottom = Space.M),
+                    verticalArrangement = Arrangement.spacedBy(Space.L),
+                    content = optionsBody,
+                )
+                HorizontalDivider()
+                // The footer: never inside the scroll, so a warning can't be scrolled away.
+                footer()
+            }
         }
     }
+}
+
+/** The share of the export sheet's height the pinned footer may take; with more, the whole sheet scrolls. */
+private const val FOOTER_SHARE = 0.6f
+
+/** What a subtitle that may show a bleeped word says: in the editor's alert, and in the export sheet's footer (with what to do, as the web's). */
+internal fun maskWarnText(n: Int, export: Boolean): String = when {
+    export && n == 1 -> t("בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה, וסמן כדי לייצא בכל זאת.")
+    export -> t("ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותן, וסמן כדי לייצא בכל זאת.").format(n)
+    n == 1 -> t("בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.")
+    else -> t("ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותן: תקן את הטקסט, או צפצף את המילה שוב.").format(n)
 }
 
 /** Language, light / dark mode and color palette. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppSettingsSheet(prefs: AppPrefs, onDismiss: () -> Unit) {
+fun AppSettingsSheet(prefs: AppPrefs, onDismiss: () -> Unit, onTemplates: (() -> Unit)? = null, onModels: (() -> Unit)? = null, onRemembered: (() -> Unit)? = null) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = Space.XL)
                 .padding(bottom = Space.XL)
                 .navigationBarsPadding(),
@@ -396,6 +536,66 @@ fun AppSettingsSheet(prefs: AppPrefs, onDismiss: () -> Unit) {
                     }
                 }
             }
+            if (onRemembered != null) {
+                HorizontalDivider()
+                Box(Modifier.testTag(Tags.REMEMBERED_ROW)) {
+                    ActionRow(AppIcons.ListLines, t("בחירות שנשמרו"), rememberedChoicesSummary(prefs), onClick = onRemembered)
+                }
+            }
+            if (onTemplates != null) {
+                HorizontalDivider()
+                ActionRow(AppIcons.Tune, t("תבניות"), t("מראה, יעד ועיבוד לסרטונים: שינוי שם, שכפול, עריכה ומחיקה"), onClick = onTemplates)
+            }
+            if (onModels != null) {
+                if (onTemplates == null && onRemembered == null) HorizontalDivider()
+                Box(Modifier.testTag(Tags.MODELS_SETTINGS)) {
+                    ActionRow(AppIcons.Download, t("מודלים"), t("מה במכשיר, הורדה ומחיקה, והורדות בסלולרי"), onClick = onModels)
+                }
+            }
+            // The new phone editor (EditorSheet.kt): on by default in ONIT Beta; takes effect the next time an editor opens. A tablet has its
+            // side panel and never the sheet: no switch there.
+            if (!isWide()) {
+                val sheetContext = androidx.compose.ui.platform.LocalContext.current
+                var sheetOn by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(SheetFlag.enabled(sheetContext)) }
+                HorizontalDivider()
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .toggleable(sheetOn, role = androidx.compose.ui.semantics.Role.Switch) { sheetOn = it; SheetFlag.set(sheetContext, it) }
+                        .testTag(Tags.SHEET_SWITCH),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(t("עורך חדש לטלפון"), style = MaterialTheme.typography.titleSmall)
+                        Text(t("לוח כלים שמשנה גודל: הסרטון והציר תמיד בתצוגה, בלי חפיפות"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    androidx.compose.material3.Switch(checked = sheetOn, onCheckedChange = null)
+                }
+            }
+            // The models', libraries' and fonts' licences (LicencesUi.kt).
+            var licences by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+            HorizontalDivider()
+            Box(Modifier.testTag(Tags.LICENCES_SETTINGS)) {
+                ActionRow(AppIcons.Info, t("רישיונות קוד פתוח"), t("המודלים, הספריות והגופנים ש-ONIT בנוי מהם"), onClick = { licences = true })
+            }
+            if (licences) OpenSourceLicencesSheet { licences = false }
+            // The speed test (SpeedTestSheet.kt) is for developers: it opens when the version line is tapped seven times.
+            val aboutCtx = androidx.compose.ui.platform.LocalContext.current
+            var taps by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
+            var speedTest by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+            val versionName = androidx.compose.runtime.remember { runCatching { aboutCtx.packageManager.getPackageInfo(aboutCtx.packageName, 0).versionName }.getOrNull() ?: "" }
+            Text(
+                ltr("ONIT $versionName"),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clickable { if (++taps >= 7) { taps = 0; speedTest = true } }
+                    .padding(vertical = 14.dp),
+            )
+            if (speedTest) SpeedTestSheet { speedTest = false }
         }
     }
 }
@@ -451,4 +651,105 @@ internal fun BlurLookControls(
         }
         SliderRow(t("גודל האזור סביב הפנים"), t("צמוד"), t("רחב"), padding, 1.2f..2.0f, onDone, onPadding)
     }
+}
+
+/**
+ * How faces are looked for: fast, normal (the default), extended or selfie, with what the choice means
+ * (fast's and selfie's warnings stand out), and the sensitivity, which only ever blurs more than the default.
+ */
+@Composable
+internal fun DetectionControls(
+    detect: com.elad.faceblur.analysis.DetectMode,
+    sensitivity: Float,
+    onDetect: (com.elad.faceblur.analysis.DetectMode) -> Unit,
+    onSensitivity: (Float) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.L)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
+            Text(t("סוג הזיהוי"), style = MaterialTheme.typography.titleSmall)
+            Box(Modifier.testTag(Tags.DETECT_MODE)) {
+                Segments(
+                    listOf(
+                        com.elad.faceblur.analysis.DetectMode.FAST to t("מהיר"),
+                        com.elad.faceblur.analysis.DetectMode.NORMAL to t("רגיל"),
+                        com.elad.faceblur.analysis.DetectMode.EXTENDED to t("מורחב"),
+                        com.elad.faceblur.analysis.DetectMode.SELFIE to t("סלפי"),
+                    ),
+                    detect,
+                    onDetect,
+                )
+            }
+            when (detect) {
+                com.elad.faceblur.analysis.DetectMode.FAST -> FastDetectionWarning()
+                com.elad.faceblur.analysis.DetectMode.SELFIE -> SelfieDetectionWarning()
+                com.elad.faceblur.analysis.DetectMode.NORMAL -> Text(
+                    t("בודק כ-15 פריימים בכל שנייה של וידאו. מתאים לרוב הסרטונים."),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                com.elad.faceblur.analysis.DetectMode.EXTENDED -> Text(
+                    t("בודק כל פריים ומטשטש גם פנים שהמערכת פחות בטוחה בהן. מפספס פחות, אבל עלול לטשטש גם דברים מיותרים, ואיטי יותר."),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Column(Modifier.testTag(Tags.SENSITIVITY), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
+            // Steps of 5%: the same values come back from a template.
+            SliderRow(t("רגישות"), t("רגילה"), t("הכי רגישה"), sensitivity, 0f..1f) {
+                onSensitivity(kotlin.math.round(it * 20f) / 20f)
+            }
+            Text(
+                t("רגישות גבוהה יותר מטשטשת גם פנים שהמערכת פחות בטוחה בהן, ולכן עלולה לטשטש גם דברים שאינם פנים. היא אף פעם לא מטשטשת פחות מהרגיל."),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** What fast detection may miss: shown where it is chosen, after the analysis and in the editor. */
+@Composable
+internal fun FastDetectionWarning(modifier: Modifier = Modifier) {
+    Text(
+        t("זיהוי מהיר מפספס פחות פנים מבעבר, אבל עלול לטשטש גם כמה דברים שאינם פנים. בקהל כדאי לבדוק את התוצאה בעורך לפני ששומרים או משתפים."),
+        style = MaterialTheme.typography.bodySmall,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onTertiaryContainer,
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.tertiaryContainer)
+            .padding(horizontal = Space.M, vertical = Space.S)
+            .testTag(Tags.FAST_WARNING),
+    )
+}
+
+/** What selfie detection may miss: shown where it is chosen, after the analysis and in the editor. */
+@Composable
+internal fun SelfieDetectionWarning(modifier: Modifier = Modifier) {
+    Text(
+        t("מצב סלפי מהיר מאוד, אבל מיועד לאדם אחד קרוב למצלמה. פנים קטנות או רחוקות ברקע עלולות לא להיטשטש. צפו בתוצאה לפני שמשתפים."),
+        style = MaterialTheme.typography.bodySmall,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onTertiaryContainer,
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.tertiaryContainer)
+            .padding(horizontal = Space.M, vertical = Space.S)
+            .testTag(Tags.SELFIE_WARNING),
+    )
+}
+
+/** The detection's name for a summary line: "Normal detection", "Fast detection · Sensitivity 40%"... */
+internal fun detectionSummary(detect: com.elad.faceblur.analysis.DetectMode, sensitivity: Float): String {
+    val name = when (detect) {
+        com.elad.faceblur.analysis.DetectMode.FAST -> t("זיהוי מהיר")
+        com.elad.faceblur.analysis.DetectMode.SELFIE -> t("זיהוי סלפי")
+        com.elad.faceblur.analysis.DetectMode.NORMAL -> t("זיהוי רגיל")
+        com.elad.faceblur.analysis.DetectMode.EXTENDED -> t("זיהוי מורחב")
+    }
+    val pct = kotlin.math.round(sensitivity * 100f).toInt()
+    return if (pct > 0) name + " · " + t("רגישות %d%%").format(pct) else name
 }

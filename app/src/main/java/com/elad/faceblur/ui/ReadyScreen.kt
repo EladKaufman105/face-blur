@@ -16,18 +16,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,6 +41,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,46 +61,95 @@ import kotlin.math.roundToInt
 @Composable
 internal fun ReadyContent(vm: MainViewModel, s: UiState.Ready, wide: Boolean, onReplace: () -> Unit) {
     var saveSheet by remember { mutableStateOf(false) }
+    // A template with no face blur: nothing here blurs faces, and the screen says so (a privacy matter).
+    val blurOff = vm.templateSettings?.blurOff == true
+    // Face blur never starts without the whole face pack: its card offers the download.
+    val facesMissing = vm.facesMissing
     val actions: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
+            if (!blurOff && vm.detectMode != com.elad.faceblur.analysis.DetectMode.SELFIE) ModelCard(com.elad.faceblur.models.PackId.FACES)
             GradientButton(
-                t("טשטש פנים"),
+                if (blurOff) t("פתח בעורך") else t("טשטש פנים"),
                 { vm.review = true; vm.start() },
                 Modifier.fillMaxWidth().testTag(Tags.BLUR_FACES),
-                icon = AppIcons.Face,
+                icon = if (blurOff) null else AppIcons.Face,
+                enabled = !facesMissing && !vm.selfieMissing,
             )
             Text(
-                t("הפנים יזוהו ויטושטשו, ואז ייפתח העורך לבדיקה ולתיקון לפני השמירה."),
+                if (blurOff) t("בלי טשטוש פנים: ייפתח העורך, והתבנית תחול על הסרטון.")
+                else t("הפנים יזוהו ויטושטשו, ואז ייפתח העורך לבדיקה ולתיקון לפני השמירה."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            TextButton(onClick = { saveSheet = true }, modifier = Modifier.fillMaxWidth().testTag(Tags.BLUR_AND_SAVE)) {
-                Text(t("או: טשטש ושמור ישר, בלי עורך"))
+            TextButton(onClick = { saveSheet = true }, enabled = !vm.templateNeedsModel && !facesMissing, modifier = Modifier.fillMaxWidth().testTag(Tags.BLUR_AND_SAVE)) {
+                Text(if (blurOff) t("או: שמור ישר, בלי עורך") else t("או: טשטש ושמור ישר, בלי עורך"))
             }
+            if (blurOff) NoBlurWarning(t("הפנים לא יטושטשו בסרטון הזה: בתבנית הזו אין טשטוש פנים."), Modifier.testTag(Tags.NO_BLUR_WARNING))
         }
+    }
+    val picker: @Composable () -> Unit = {
+        val chosen = vm.templateChoice.id?.let { vm.templates.find(it) }
+        TemplatePickerCard(
+            vm.templates, vm.templateChoice, vm::chooseTemplates, vm.previewBase(), s.info.thumbnail, s.info.aspect,
+            // The switch shows when the chosen template has subtitles in it.
+            createSubs = if (chosen?.subs != null) vm.templateSettings?.createSubs ?: false else null,
+            onCreateSubs = vm::setTemplateSubtitles,
+            onEdit = { vm.editTemplate(it.id) },
+            footer = { SpeechModelRow(vm) },
+        )
     }
     if (wide) {
         Row(horizontalArrangement = Arrangement.spacedBy(Space.XL)) {
             Column(Modifier.weight(1.3f)) { EnterUp(0) { VideoCard(s.info, onReplace = onReplace) } }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.L)) {
-                EnterUp(1) { actions() }
-                EnterUp(2) { BlurSettings(vm) }
+                EnterUp(1) { picker() }
+                EnterUp(2) { actions() }
+                EnterUp(3) { BlurSettings(vm) }
             }
         }
     } else {
+        // The template first: it is what the rest of the screen fills in from.
         Column(verticalArrangement = Arrangement.spacedBy(Space.L)) {
-            EnterUp(0) { VideoCard(s.info, onReplace = onReplace) }
-            EnterUp(1) { actions() }
-            EnterUp(2) { BlurSettings(vm) }
+            EnterUp(0) { picker() }
+            EnterUp(1) { VideoCard(s.info, onReplace = onReplace, imageMaxHeight = 150.dp) }
+            EnterUp(2) { actions() }
+            EnterUp(3) { BlurSettings(vm) }
         }
     }
     if (saveSheet) {
         ExportSheet(
-            s.info, vm.prefs.export, vm.prefs::updateExport,
+            s.info, vm.exportOptions, vm::changeExport,
             onExport = { saveSheet = false; vm.review = false; vm.start() },
             onDismiss = { saveSheet = false },
-            action = t("טשטש ושמור"),
+            action = if (blurOff) t("שמור ישר") else t("טשטש ושמור"),
+            // As the web's: a template with no blur says so before saving.
+            noBlur = blurOff,
         )
+    }
+}
+
+/** A red warning, announced by screen readers as an alert: the faces in these videos are not blurred. */
+@Composable
+internal fun NoBlurWarning(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+        color = MaterialTheme.colorScheme.error,
+        modifier = modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Assertive },
+    )
+}
+
+/**
+ * The template needs a model beside the faces that isn't on the phone yet (subtitles, a people
+ * background): its "download to use" card, from here.
+ */
+@Composable
+private fun SpeechModelRow(vm: MainViewModel) {
+    val missing = vm.missingPacks.filter { it != com.elad.faceblur.models.PackId.FACES }
+    if (missing.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
+        for (id in missing) ModelCard(id)
     }
 }
 
@@ -116,7 +163,7 @@ private fun BlurSettings(vm: MainViewModel) {
         BlurMode.PIXELATE -> t("פיקסלים")
         BlurMode.SOLID -> t("כיסוי")
     }
-    val summary = look + " · " + if (vm.sensitive) t("זיהוי מורחב") else t("זיהוי רגיל")
+    val summary = look + " · " + detectionSummary(vm.detectMode, vm.sensitivity)
     ClipCard(contentPadding = 0.dp) {
         Column {
             Row(
@@ -140,6 +187,13 @@ private fun BlurSettings(vm: MainViewModel) {
                 }
                 Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.rotate(turn), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            // Fast detection's warning stays in view with the settings folded (open, it is under the choice).
+            if (!open && vm.detectMode == com.elad.faceblur.analysis.DetectMode.FAST) {
+                FastDetectionWarning(Modifier.padding(start = Space.L, end = Space.L, bottom = Space.M))
+            }
+            if (!open && vm.detectMode == com.elad.faceblur.analysis.DetectMode.SELFIE) {
+                SelfieDetectionWarning(Modifier.padding(start = Space.L, end = Space.L, bottom = Space.M))
+            }
             AnimatedVisibility(
                 open,
                 enter = expandVertically(tween(Motion.PANEL)) + fadeIn(tween(Motion.CONTENT)),
@@ -159,18 +213,11 @@ private fun BlurSettings(vm: MainViewModel) {
                             onStrength = { vm.strength = it },
                             onPadding = { vm.padding = it },
                         )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(t("זיהוי מורחב"), style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    t("בודק כל פריים ומטשטש גם פנים שהמערכת פחות בטוחה בהן. מפספס פחות, אבל עלול לטשטש גם דברים מיותרים, ואיטי יותר."),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Spacer(Modifier.width(Space.M))
-                            Switch(checked = vm.sensitive, onCheckedChange = { vm.sensitive = it })
-                        }
+                        DetectionControls(
+                            vm.detectMode, vm.sensitivity,
+                            onDetect = { vm.detectMode = it },
+                            onSensitivity = { vm.sensitivity = it },
+                        )
                     }
                 }
             }
@@ -181,7 +228,7 @@ private fun BlurSettings(vm: MainViewModel) {
 /** The picked video: its first frame, name and details, and a way to pick another. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun VideoCard(info: VideoInfo, onReplace: (() -> Unit)?) {
+internal fun VideoCard(info: VideoInfo, onReplace: (() -> Unit)?, imageMaxHeight: androidx.compose.ui.unit.Dp = 300.dp) {
     ClipCard {
         Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
             info.thumbnail?.let { bmp ->
@@ -197,7 +244,7 @@ internal fun VideoCard(info: VideoInfo, onReplace: (() -> Unit)?) {
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .heightIn(max = 300.dp)
+                            .heightIn(max = imageMaxHeight)
                             .aspectRatio(info.aspect, matchHeightConstraintsFirst = true),
                     )
                 }

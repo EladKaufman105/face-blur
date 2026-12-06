@@ -11,6 +11,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.platform.app.InstrumentationRegistry
 import com.elad.faceblur.audio.AudioEdit
 import com.elad.faceblur.audio.VoiceFx
@@ -61,6 +62,14 @@ import kotlin.math.cos
  */
 @RunWith(AndroidJUnit4::class)
 class ProjectsVoiceTest {
+    /** The model packs, from the test assets (ci/fetch-models.sh), installed as the app installs a download. */
+    @org.junit.Before
+    fun seedModels() = com.elad.faceblur.models.ModelSeed.install()
+
+
+    /** The tests that run the new phone editor turn its flag on (off in a non-beta build by default): back off for the others. */
+    @org.junit.After
+    fun sheetFlagOff() = com.elad.faceblur.ui.SheetFlag.set(InstrumentationRegistry.getInstrumentation().targetContext, false)
 
     @get:Rule
     val rule = createComposeRule()
@@ -96,7 +105,8 @@ class ProjectsVoiceTest {
         val src = sample("speech_two.mp4")
         val uri = Uri.fromFile(src)
         val mm = ModelManager(ctx)
-        inst.context.assets.open("models/speaker.onnx").use { i -> mm.speakerFile.outputStream().use { i.copyTo(it) } }
+        // The speaker pack is installed by seedModels() (checked like a download).
+        org.junit.Assert.assertTrue("speaker model installed", mm.speakerReady)
         // JFK (0-11 s), then the same speech pitched up as a second voice (11-22 s).
         val times = listOf(300L to 4000L, 4000L to 8000L, 8000L to 10800L, 11300L to 15000L, 15000L to 19000L, 19000L to 21800L)
         val spans = times.map { SpeakerDetector.Span(it.first, it.second) }
@@ -120,6 +130,8 @@ class ProjectsVoiceTest {
             session.model.setSentences(times.mapIndexed { i, (a, b) -> NewCue(a, b, "", lines[i % 3], "en", null) })
         }
         val style = SubPresets.all.first { it.name == "טיקטוק" }.style
+        // The new phone editor: the speakers' list is a page of the tool sheet.
+        com.elad.faceblur.ui.SheetFlag.set(ctx, true)
         rule.setContent {
             EditorTheme {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -136,11 +148,14 @@ class ProjectsVoiceTest {
         if (sp.take(3).distinct().size != 1 || sp.drop(3).distinct().size != 1 || sp[0] == sp[3]) fail("editor speakers $sp")
         // Words per subtitle keep each one's speaker.
         rule.runOnIdle { ctrl.changeSplit(SplitRule(words = 3)) }
+        // The regrouping may wait for the sound's envelope off the main thread: read the cues when it has landed.
+        waitFor(30_000, "regroup") { !ctrl.busy }
         val after = inst.onMain { session.model.cues.sortedBy { it.startMs }.map { (if (it.startMs < 11000) "A" else "B") to it.speaker } }
         if (after.groupBy { it.first }.any { (_, v) -> v.map { it.second }.distinct().size != 1 }) fail("speakers mixed after re-split: $after")
         rule.runOnIdle { ctrl.listEditor = true }
         rule.waitForIdle()
         Thread.sleep(1200)
+        rule.onNodeWithTag("sheet.sheet").assertExists()
         shot("10_speakers_list.png")
         rule.runOnIdle {
             ctrl.listEditor = false
@@ -399,7 +414,9 @@ class ProjectsVoiceTest {
         inst.runOnMainSync { vm.closeEditor() }
         waitFor(20_000, "project listed") { vm.projects.any { it.cues == 2 } }
         val p = inst.onMain { vm.projects.first { it.cues == 2 } }
-        note("project ${p.id}: '${p.name}' blurs=${p.blurs} cues=${p.cues} bytes=${p.bytes}")
+        note("project ${p.id}: '${p.name}' blurs=${p.blurs} cues=${p.cues} bleeped=${p.bleeped} voice=${p.voice} sounds=${p.sounds} bytes=${p.bytes}")
+        // The list's pills: the bleeped word and the robot voice were saved with the subtitles.
+        if (p.bleeped < 1 || !p.voice) fail("project summary: bleeped=${p.bleeped} voice=${p.voice}")
         if (!File(ProjectStore.dir(ctx, p.id), "frames.bin").exists()) fail("analysis frames not kept")
         rule.waitForIdle()
         Thread.sleep(1200)

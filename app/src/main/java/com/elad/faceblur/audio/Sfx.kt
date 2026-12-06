@@ -140,7 +140,7 @@ object SfxLibrary {
 
     /** Imports a sound file (any format the phone decodes, up to 20 s). Returns its id. */
     fun import(context: Context, uri: Uri): String {
-        val x = AudioDecoder.decode(context, uri, { true }, SFX_RATE) {} ?: throw ImportException("no audio")
+        val x = AudioDecoder.decode(context, uri, { true }, SFX_RATE, MAX_IMPORT_SEC.toDouble()) {} ?: throw ImportException("no audio")
         if (x.isEmpty()) throw ImportException("no audio")
         val clip = if (x.size > MAX_IMPORT_SEC * SFX_RATE) x.copyOf(MAX_IMPORT_SEC * SFX_RATE) else x
         var display = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->

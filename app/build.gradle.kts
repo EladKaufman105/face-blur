@@ -17,17 +17,18 @@ val minimalOpenCv = abiList.all { file("src/main/jniLibs/$it/libopencv_java_min.
 android {
     namespace = "com.elad.faceblur"
     compileSdk = 36
-    // Use the NDK the machine has (CI runners preinstall one), if it names its version.
-    (System.getenv("ANDROID_NDK_HOME") ?: System.getenv("ANDROID_NDK_LATEST_HOME"))
-        ?.let { File(it).name }
-        ?.takeIf { it.matches(Regex("""\d+\.\d+\.\d+""")) }
-        ?.let { ndkVersion = it }
+    // The NDK, pinned so a beta and the release built from it compile with the same one: the
+    // default NDK of GitHub's ubuntu-24.04 runner image (ANDROID_NDK_HOME there, preinstalled).
+    // Change it on purpose, when the image drops it. -PndkVersion=... overrides it locally.
+    ndkVersion = (findProperty("ndkVersion") as String?) ?: "27.3.13750724"
 
-    // The beta build (from develop, -Plabs=true): "ONIT Test", its own app beside the real one.
+    // The beta build (from develop, -Plabs=true): "ONIT Beta", its own app beside the real one,
+    // with a BETA mark on its icon.
     val labs = (findProperty("labs") as String?) == "true"
     defaultConfig {
         applicationId = if (labs) "com.elad.faceblur.labs" else "com.elad.faceblur"
-        manifestPlaceholders["appLabel"] = if (labs) "ONIT Test" else "@string/app_name"
+        manifestPlaceholders["appLabel"] = if (labs) "ONIT Beta" else "@string/app_name"
+        manifestPlaceholders["appIcon"] = if (labs) "@mipmap/ic_launcher_beta" else "@mipmap/ic_launcher"
         minSdk = 29
         targetSdk = 36
         versionCode = buildNumber
@@ -38,7 +39,14 @@ android {
         // The app speaks Hebrew and English: other languages' library strings are left out.
         resourceConfigurations += listOf("en", "iw", "he")
         externalNativeBuild {
-            cmake { arguments += listOf("-DANDROID_STL=c++_static") }
+            cmake {
+                arguments += listOf("-DANDROID_STL=c++_static")
+                // CI compiles the native code through ccache when the job set it up (ci/ccache.sh
+                // sets CCACHE_DIR); other builds don't use it.
+                if (System.getenv("CCACHE_DIR") != null) {
+                    arguments += listOf("-DCMAKE_C_COMPILER_LAUNCHER=ccache", "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache")
+                }
+            }
         }
     }
 
@@ -79,6 +87,24 @@ android {
 
     buildFeatures { compose = true }
 
+    // The licence texts the web app also serves (shared/assets/licences): one copy, packaged here
+    // as assets/licences/*.txt, so the licence screens work offline.
+    sourceSets {
+        getByName("main") { assets.srcDir("../shared/assets") }
+    }
+
+    testOptions {
+        unitTests {
+            // The tool sheet demo's screenshots (src/test .../EditorSheetShotsTest.kt): Robolectric draws the composables on the JVM, Roborazzi saves the
+            // PNGs to app/build/sheet-shots (CI uploads them). Nothing here changes the app.
+            isIncludeAndroidResources = true
+            all {
+                it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+                it.systemProperty("roborazzi.test.record", "true")
+            }
+        }
+    }
+
     lint {
         checkReleaseBuilds = false
         abortOnError = false
@@ -87,16 +113,23 @@ android {
     packaging {
         resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
         jniLibs {
-            useLegacyPackaging = false
+            // Compressed in the APK (about 43 -> 18 MB to download; the installer extracts them,
+            // ~18 MB more on the device). The models aren't in the APK at all: see models/.
+            useLegacyPackaging = true
             // The minimal OpenCV replaces the package's full library and the shared C++ runtime
             // only that one needed (the minimal one has it built in).
             if (minimalOpenCv) excludes += listOf("**/libopencv_java4.so", "**/libc++_shared.so")
+            // ggml builds more CPU libraries than the app uses (app/src/main/cpp/CMakeLists.txt): none for SME (no kernel uses it without
+            // KleidiAI), none for dot product without fp16 arithmetic (no phone has that: the baseline below it is the fallback).
+            excludes += listOf("**/libggml-cpu-android_armv9.2_*.so", "**/libggml-cpu-android_armv8.2_1.so", "**/libparakeet.so")
         }
+        // The dex compressed too (about 7 -> 3 MB).
+        dex { useLegacyPackaging = true }
     }
 
     androidResources {
-        // Read straight from the APK (models by OpenCV, sounds by MediaExtractor).
-        noCompress += listOf("onnx", "ogg", "tflite")
+        // Read straight from the APK (sounds by MediaExtractor).
+        noCompress += listOf("ogg")
     }
 }
 
@@ -134,6 +167,17 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 
+    // Unit tests (JVM): the real org.json, since the Android stubs return nothing.
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
+    // Screenshots on the JVM (the tool sheet demo): Robolectric + Roborazzi + Compose's test rule.
+    testImplementation(platform("androidx.compose:compose-bom:2025.05.00"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("androidx.test.ext:junit:1.2.1")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.43.0")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.43.0")
+
     androidTestImplementation(platform("androidx.compose:compose-bom:2025.05.00"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.6.1")
@@ -141,4 +185,9 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("junit:junit:4.13.2")
+}
+
+// The fuzz of the subtitle masking runs longer in the weekly and manual full builds (ALIGN_FUZZ_RUNS): a cached result of a short run must not stand in for it.
+tasks.withType<Test>().configureEach {
+    inputs.property("alignFuzzRuns", providers.environmentVariable("ALIGN_FUZZ_RUNS").orElse(""))
 }

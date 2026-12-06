@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { t, duration as clock } from '../i18n'
 import { sfxName, type SfxClip } from '../lib/sfx'
 import { trackLast, type Track } from '../lib/types'
+import { peopleOf } from '../lib/reid'
 import type { Cue } from '../lib/subtitles'
 import type { Range } from '../lib/cutmap'
 import type { ThumbsMessage, ThumbsRequest } from '../workers/thumbs.worker'
@@ -10,7 +11,8 @@ import type { ThumbsMessage, ThumbsRequest } from '../workers/thumbs.worker'
  * The timeline, as in the app: a fixed playhead in the middle and lanes under it (the video's
  * frames, the faces, the subtitles, the sound effects). Drag it (or swipe) to move through the
  * video, pinch or use −/+ to zoom; drag a sound to move it, tap one to select it, tap a blur to
- * select it (and drag its ends to shorten or lengthen it), tap a subtitle to go to it. The cut
+ * select it (and drag its ends to shorten or lengthen it), tap a subtitle to select it (and drag its
+ * ends to retime it) and move to it. The cut
  * stretches are shaded. Runs left to right in any language.
  */
 type Props = {
@@ -24,14 +26,30 @@ type Props = {
   sfx: SfxClip[]
   sfxLength: Map<string, number>
   selectedSfx: number | null
+  /** The selected subtitle (its edges have handles), and the way to select one and to move its edges (one undo step per drag). */
+  selectedCue?: number | null
+  onSelectCue?: (id: number) => void
+  /** The subtitles that may show a bleeped word. */
+  maskWarn?: Set<number>
+  onTrimCueStart?: () => void
+  onTrimCue?: (id: number, start: boolean, at: number) => void
+  /** The bleeped stretches of the sound (a mark above the subtitles, as the app's). */
+  bleeps?: { start: number; end: number }[]
+  /** A speaker's color (a bar under its subtitles); none when the subtitles have no speakers found. */
+  speakerColor?: (speaker: number) => string
   onScrub: (t: number) => void
   onScrubStart: () => void
+  /** A press that did not move (the mini timeline's tap moves the tool sheet). */
+  onTap?: () => void
   selectedTrack: number | null
   onSelectTrack: (id: number) => void
   /** Dragging a blur's end: one undo step per drag. */
   onTrimStart: () => void
   onTrim: (id: number, start: boolean, at: number) => void
   cuts: Range[]
+  /** A tap on a cut stretch selects it (its bar offers to bring it back); the selected one is outlined. */
+  selectedCut?: Range | null
+  onSelectCut?: (r: Range) => void
   /** Where a cut by hand starts, while one is being marked. */
   cutStart: number | null
   onSelectSfx: (id: number | null) => void
@@ -45,7 +63,48 @@ const MAX_PPS = 600
 /** A frame's length on the timeline (a blur's last frame shows until then). */
 export const FRAME = 1 / 30
 
+/** A stretch of a blur on the lanes: its track, its times (s), and its person's number (1.., by first appearance; stretches of one person share it). */
+export type FaceBlockInfo = { track: Track; a: number; b: number; no: number; multi: boolean }
+
+/**
+ * The faces' lanes: first fit over the people in order of their first frame, a person's stretches all in one row when they fit there (the
+ * same face grouped by lib/reid.ts, so a row is one person where it can be), any block filling the gaps of the rows; overlapping ones
+ * never share a row, so they don't hide each other (at most 6 rows are shown). If that would hide more blurs than packing the blurs one by
+ * one (as before people), that packing is used. Also what the sheet sizes the timeline by.
+ */
+export function packFaceRows(tracks: Track[], times: ArrayLike<number>): FaceBlockInfo[][] {
+  const people = peopleOf(tracks)
+  const info = (tr: Track, no: number, multi: boolean): FaceBlockInfo => {
+    const a = times[tr.first] ?? 0
+    return { track: tr, a, b: (times[trackLast(tr)] ?? a) + FRAME, no, multi }
+  }
+  const fits = (row: FaceBlockInfo[], bs: FaceBlockInfo[]) => bs.every((n) => row.every((o) => o.b + 0.05 < n.a || n.b + 0.05 < o.a))
+  const rows: FaceBlockInfo[][] = []
+  const place = (bs: FaceBlockInfo[]) => {
+    const row = rows.find((r) => fits(r, bs))
+    if (row) row.push(...bs)
+    else rows.push([...bs])
+  }
+  people.forEach((p, k) => {
+    const bs = p.tracks.map((tr) => info(tr, k + 1, p.tracks.length > 1))
+    if (bs.length > 1 && !rows.some((r) => fits(r, bs))) {
+      // No row holds them all: each stretch goes where it fits (and the rest in a new row), greedily.
+      for (const b of bs) place([b])
+    } else place(bs)
+  })
+  // The blurs one by one, as before people: the most that can be shown in the same rows.
+  const flat: FaceBlockInfo[][] = []
+  for (const bs of people.flatMap((p, k) => p.tracks.map((tr) => info(tr, k + 1, p.tracks.length > 1))).sort((x, y) => x.a - y.a)) {
+    const row = flat.find((r) => r[r.length - 1].b + 0.05 < bs.a)
+    if (row) row.push(bs)
+    else flat.push([bs])
+  }
+  const hidden = (rs: FaceBlockInfo[][]) => rs.slice(6).reduce((n, r) => n + r.length, 0)
+  return (hidden(rows) > hidden(flat) ? flat : rows).slice(0, 6).map((r) => [...r].sort((x, y) => x.a - y.a))
+}
+
 export function Timeline(p: Props) {
+  const tap = useRef<{ x: number; y: number; at: number } | null>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const [viewW, setViewW] = useState(600)
   const [pps, setPps] = useState(0)
@@ -91,15 +150,17 @@ export function Timeline(p: Props) {
     const el = scroller.current
     if (!el || pps === 0 || performance.now() < userUntil.current) return
     const x = p.time * pps
+    // (A scroller with no width, hidden, cannot scroll: it follows again when it has one.)
     if (Math.abs(el.scrollLeft - x) > 0.5) {
       lastSet.current = Math.round(x)
       el.scrollLeft = x
     }
-  }, [p.time, pps])
+  }, [p.time, pps, viewW])
 
   const onScroll = () => {
     const el = scroller.current
-    if (!el || pps === 0) return
+    // Not a user's scroll: the scroller is hidden (no width), or its width has just come back and the follow has not run yet.
+    if (!el || pps === 0 || el.clientWidth === 0 || el.clientWidth !== viewW) return
     if (Math.abs(el.scrollLeft - lastSet.current) <= 1) return
     userUntil.current = performance.now() + 400
     p.onScrub(clamp(el.scrollLeft / pps, 0, dur))
@@ -151,19 +212,26 @@ export function Timeline(p: Props) {
     zoom(e.deltaY < 0 ? 1.15 : 1 / 1.15)
   }
 
-  // Faces in rows, so overlapping ones don't hide each other.
-  const faceRows = useMemo(() => {
-    const rows: { track: Track; a: number; b: number }[][] = []
-    for (const tr of [...p.tracks].sort((x, y) => x.first - y.first)) {
-      const a = p.times[tr.first] ?? 0
-      const last = trackLast(tr)
-      const b = (p.times[last] ?? a) + FRAME
-      const row = rows.find((r) => r[r.length - 1].b + 0.05 < a)
-      if (row) row.push({ track: tr, a, b })
-      else rows.push([{ track: tr, a, b }])
+  // A tap on a cut stretch: a clip, subtitle or sound under the finger wins (it gets the tap, as if the cut were not over it); the cut's bar opens on the
+  // filmstrip, an empty lane, or within a few px of the cut's edge.
+  const cutTap = (e: MouseEvent, a: number, b: number) => {
+    const el = e.currentTarget as HTMLElement
+    const r = el.getBoundingClientRect()
+    const edge = Math.min(Math.abs(e.clientX - r.left), Math.abs(e.clientX - r.right)) <= 8
+    const under = edge ? undefined : document.elementsFromPoint(e.clientX, e.clientY).find((n) => n !== el && n.closest('.tl-face, .tl-cue, .tl-sound'))
+    const target = under?.closest('.tl-face, .tl-cue, .tl-sound') as HTMLElement | null | undefined
+    if (target) {
+      const init = { bubbles: true, cancelable: true, clientX: e.clientX, clientY: e.clientY, pointerId: 1, isPrimary: true, pointerType: 'mouse', button: 0 }
+      target.dispatchEvent(new PointerEvent('pointerdown', init))
+      target.dispatchEvent(new PointerEvent('pointerup', init))
+      target.click()
+      return
     }
-    return rows.slice(0, 6)
-  }, [p.tracks, p.times])
+    p.onSelectCut?.([a, b])
+  }
+
+  // Faces in rows, so overlapping ones don't hide each other.
+  const faceRows = useMemo(() => packFaceRows(p.tracks, p.times), [p.tracks, p.times])
 
   // Ruler marks at least 70 px apart.
   const tick = [0.5, 1, 2, 5, 10, 15, 30, 60, 120].find((s) => s * pps >= 70) ?? 300
@@ -175,7 +243,7 @@ export function Timeline(p: Props) {
   const x = (sec: number) => pad + sec * pps
 
   return (
-    <div class="tl" dir="ltr">
+    <div class="tl" dir="ltr" onPointerDown={(e) => { tap.current = { x: e.clientX, y: e.clientY, at: e.timeStamp } }} onPointerUp={(e) => { const d = tap.current; tap.current = null; if (d && p.onTap && !(e.target as Element).closest?.('.tl-cut.hit') && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6 && e.timeStamp - d.at < 400) p.onTap() }}>
       <div
         class="tl-scroll"
         ref={scroller}
@@ -199,10 +267,22 @@ export function Timeline(p: Props) {
           </div>
           {p.cues.length > 0 && (
             <div class="tl-lane tl-subs">
+              {(p.bleeps ?? []).map((b) => (
+                <span class="tl-bleep" style={{ left: `${x(b.start)}px`, width: `${Math.max(2, (b.end - b.start) * pps)}px` }} />
+              ))}
               {p.cues.map((c) => (
-                <button class="tl-cue" style={{ left: `${x(c.start)}px`, width: `${Math.max(6, (c.end - c.start) * pps)}px` }} onClick={() => p.onScrub(c.start + 0.01)} dir="auto">
-                  {c.text}
-                </button>
+                <CueBlock
+                  warn={p.maskWarn?.has(c.id) ?? false}
+                  cue={c}
+                  left={x(c.start)}
+                  width={Math.max(6, (c.end - c.start) * pps)}
+                  pps={pps}
+                  selected={p.selectedCue === c.id}
+                  bar={c.speaker && c.speaker > 0 && p.speakerColor ? p.speakerColor(c.speaker) : null}
+                  onSelect={() => { p.onSelectCue?.(c.id); p.onScrub(c.start + 0.01) }}
+                  onTrimStart={() => p.onTrimCueStart?.()}
+                  onTrim={(start, at) => p.onTrimCue?.(c.id, start, clamp(at, 0, dur))}
+                />
               ))}
             </div>
           )}
@@ -215,9 +295,13 @@ export function Timeline(p: Props) {
           )}
           {faceRows.map((row) => (
             <div class="tl-lane tl-faces">
-              {row.map(({ track, a, b }) => (
+              {row.map(({ track, a, b, no, multi }, i) => (
+                <>
+                {multi && i > 0 && row[i - 1].no === no && <div class="tl-link" style={{ left: `${x(row[i - 1].b)}px`, width: `${Math.max(0, (a - row[i - 1].b) * pps)}px` }} />}
                 <FaceBlock
                   track={track}
+                  no={no}
+                  multi={multi}
                   left={x(a)}
                   width={Math.max(6, (b - a) * pps)}
                   a={a}
@@ -229,11 +313,17 @@ export function Timeline(p: Props) {
                   onTrimStart={p.onTrimStart}
                   onTrim={(start, at) => p.onTrim(track.id, start, clamp(at, 0, dur))}
                 />
+                </>
               ))}
             </div>
           ))}
           {p.cuts.map(([a, b]) => (
-            <div class="tl-cut" style={{ left: `${x(a)}px`, width: `${Math.max(2, (b - a) * pps)}px` }} />
+            <div
+              class={'tl-cut' + (p.onSelectCut ? ' hit' : '') + (p.selectedCut && p.selectedCut[0] === a && p.selectedCut[1] === b ? ' sel' : '')}
+              data-a={a}
+              style={{ left: `${x(a)}px`, width: `${Math.max(2, (b - a) * pps)}px` }}
+              onClick={p.onSelectCut ? (e) => { e.stopPropagation(); cutTap(e, a, b) } : undefined}
+            />
           ))}
           {p.cutStart !== null && (
             <div class="tl-cut pending" style={{ left: `${x(Math.min(p.cutStart, p.time))}px`, width: `${Math.max(2, Math.abs(p.time - p.cutStart) * pps)}px` }} />
@@ -253,7 +343,7 @@ export function Timeline(p: Props) {
  * A blur on the timeline: tap to select it; the selected one has handles at its ends, dragged to
  * set where it starts and ends.
  */
-function FaceBlock(p: { track: Track; left: number; width: number; a: number; b: number; pps: number; off: boolean; selected: boolean; onSelect: () => void; onTrimStart: () => void; onTrim: (start: boolean, at: number) => void }) {
+function FaceBlock(p: { track: Track; no: number; multi: boolean; left: number; width: number; a: number; b: number; pps: number; off: boolean; selected: boolean; onSelect: () => void; onTrimStart: () => void; onTrim: (start: boolean, at: number) => void }) {
   const drag = useRef<{ x: number; at: number; start: boolean } | null>(null)
   const handle = (start: boolean) => ({
     onPointerDown: (e: PointerEvent) => {
@@ -271,7 +361,7 @@ function FaceBlock(p: { track: Track; left: number; width: number; a: number; b:
     onPointerUp: () => { drag.current = null },
     onPointerCancel: () => { drag.current = null },
   })
-  const cls = 'tl-face' + (p.off ? ' off' : '') + (p.track.manual ? ' manual' : '') + (p.selected ? ' on' : '')
+  const cls = 'tl-face' + (p.off ? ' off' : '') + (p.track.manual ? ' manual' : '') + (p.selected ? ' on' : '') + (p.multi ? ' multi' : '')
   return (
     <div
       class={cls}
@@ -279,13 +369,64 @@ function FaceBlock(p: { track: Track; left: number; width: number; a: number; b:
       tabIndex={0}
       aria-pressed={p.selected}
       data-a={p.a.toFixed(3)}
+      data-person={p.no}
       data-b={p.b.toFixed(3)}
       style={{ left: `${p.left}px`, width: `${p.width}px` }}
       onClick={p.onSelect}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); p.onSelect() } }}
       title={p.off ? t('גלוי') : t('מטושטש')}
     >
-      #{p.track.id + 1}
+      #{p.no}
+      {p.selected && (
+        <>
+          <span class="tl-handle start" aria-label={t('התחלה')} {...handle(true)} />
+          <span class="tl-handle end" aria-label={t('סוף')} {...handle(false)} />
+        </>
+      )}
+    </div>
+  )
+}
+
+/**
+ * A subtitle on the timeline, as in the app: tap to select it (and go to it); the selected one has
+ * handles at its ends, dragged to set when it shows and when it goes. Its text and its words stay.
+ */
+function CueBlock(p: { warn: boolean; cue: Cue; left: number; width: number; pps: number; selected: boolean; bar: string | null; onSelect: () => void; onTrimStart: () => void; onTrim: (start: boolean, at: number) => void }) {
+  const drag = useRef<{ x: number; at: number; start: boolean; moved: boolean } | null>(null)
+  // A drag of a handle ends with a click on the clip: it is no tap.
+  const swallow = useRef(false)
+  const handle = (start: boolean) => ({
+    onPointerDown: (e: PointerEvent) => {
+      e.stopPropagation()
+      ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+      drag.current = { x: e.clientX, at: start ? p.cue.start : p.cue.end, start, moved: false }
+    },
+    onPointerMove: (e: PointerEvent) => {
+      const d = drag.current
+      if (!d) return
+      e.stopPropagation()
+      if (!d.moved) { if (Math.abs(e.clientX - d.x) < 3) return; d.moved = true; p.onTrimStart() }
+      p.onTrim(d.start, d.at + (e.clientX - d.x) / p.pps)
+    },
+    onPointerUp: () => { if (drag.current?.moved) { swallow.current = true; setTimeout(() => { swallow.current = false }, 0) } drag.current = null },
+    onPointerCancel: () => { drag.current = null },
+  })
+  return (
+    <div
+      class={'tl-cue' + (p.selected ? ' on' : '') + (p.warn ? ' warn' : '')}
+      role="button"
+      tabIndex={0}
+      aria-pressed={p.selected}
+      data-id={p.cue.id}
+      data-a={p.cue.start.toFixed(3)}
+      data-b={p.cue.end.toFixed(3)}
+      style={{ left: `${p.left}px`, width: `${p.width}px` }}
+      onClick={() => { if (!swallow.current) p.onSelect() }}
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); p.onSelect() } }}
+      dir="auto"
+    >
+      <span class="tl-cue-text">{p.cue.text}</span>
+      {p.bar && <span class="tl-cue-speaker" style={{ background: p.bar }} />}
       {p.selected && (
         <>
           <span class="tl-handle start" aria-label={t('התחלה')} {...handle(true)} />

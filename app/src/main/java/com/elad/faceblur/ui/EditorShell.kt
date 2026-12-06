@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -204,7 +205,7 @@ internal fun GroupBar(
 
 /** A group: its icon in its color over its name; a dot when it's changing the video. */
 @Composable
-private fun GroupButton(g: ToolGroup, on: Boolean, current: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+internal fun GroupButton(g: ToolGroup, on: Boolean, current: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val tint = g.tint
     val alpha = if (enabled) 1f else 0.38f
     val pill by animateColorAsState(if (current) tint.copy(alpha = 0.2f) else Color.Transparent, tween(Motion.STATE), label = "group")
@@ -268,6 +269,8 @@ internal class ContextAction(
  * its settings (times, size, volume, text), in the timeline's place.
  */
 internal fun contextActions(ctrl: EditorController, busy: Boolean, onProperties: () -> Unit): Pair<Feature, List<ContextAction>>? {
+    // A cut the user tapped on the timeline: bring it back (undoable), or close the bar (the check mark).
+    if (ctrl.cutBarOpen) return Feature.FACES to listOf(ContextAction(t("החזר"), EditorIcons.Undo, !busy) { ctrl.restoreCutBar() })
     val props = ContextAction(t("מאפיינים"), AppIcons.Tune, !busy) { ctrl.pauser(); onProperties() }
     ctrl.selectedSfx?.let {
         return Feature.SOUND to listOf(
@@ -351,26 +354,24 @@ private fun ActionButton(a: ContextAction, feature: Feature, modifier: Modifier)
 
 /**
  * Messages, and the progress of work that runs in the background (following a face, making
- * subtitles): off the faces, at the edge of the video or over the timeline.
+ * subtitles): off the faces, at the video's bottom edge. Never on the timeline.
  */
 @Composable
 internal fun EditorMessages(ctrl: EditorController, modifier: Modifier = Modifier) {
     Column(
-        modifier.padding(Space.S),
+        modifier.padding(Space.XS),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Space.S),
     ) {
         if (ctrl.addMode) {
             Banner(t("הקש על הפנים שצריך לטשטש"), action = t("ביטול")) { ctrl.addMode = false }
-        } else if (!ctrl.playing && ctrl.cutHere != null) {
-            Banner(t("הקטע הזה נחתך מהסרטון"), action = t("החזר")) { ctrl.restoreCutHere() }
         } else if (ctrl.model.tracks.isEmpty() && !ctrl.session.subtitlesOnly && ctrl.notice == null && ctrl.panel == null) {
             Banner(t("לא זוהו פנים"), action = t("הוסף טשטוש")) { ctrl.pauser(); ctrl.addMode = true }
         }
         ctrl.notice?.let { msg ->
             LaunchedEffect(msg) {
                 // A message with technical details stays long enough to be read (or captured).
-                delay(if ('\n' in msg) 12000 else 4000)
+                delay(noticeMillis(msg))
                 if (ctrl.notice == msg) ctrl.notice = null
             }
         }
@@ -379,8 +380,24 @@ internal fun EditorMessages(ctrl: EditorController, modifier: Modifier = Modifie
             transitionSpec = { (fadeIn(tween(Motion.STATE)) + slideInVertically(tween(Motion.STATE)) { it / 2 }) togetherWith fadeOut(tween(Motion.CONTENT)) },
             label = "notice",
         ) { msg -> if (msg != null) Banner(msg) }
+        // "Run detection again" came in: what it did, with Undo, for as long as nothing else is edited.
+        ctrl.rerunToast?.let { toast ->
+            @Suppress("UNUSED_VARIABLE") val v = ctrl.version
+            if (ctrl.model.version == toast.token) {
+                LaunchedEffect(toast) {
+                    delay(6000)
+                    if (ctrl.rerunToast === toast) ctrl.rerunToast = null
+                }
+                Box(Modifier.testTag(Tags.RERUN_UNDO)) {
+                    Banner(toast.text, action = t("בטל")) { ctrl.rerunToast = null; ctrl.undo() }
+                }
+            }
+        }
         ctrl.trackingProgress?.let { p ->
             ProgressPill(t("עוקב אחרי הפנים…"), p, ctrl::cancelTracking)
+        }
+        ctrl.findFacesProgress?.let { p ->
+            ProgressPill(t("מזהה פנים… %d%%").format((p * 100).roundToInt()), p, ctrl::cancelFindFaces)
         }
         if (!ctrl.subsSheet) {
             ctrl.speakersProgress?.let { p -> ProgressPill(t("מזהה דוברים…"), p, ctrl::cancelSpeakers) }
@@ -389,20 +406,14 @@ internal fun EditorMessages(ctrl: EditorController, modifier: Modifier = Modifie
             ctrl.segmentProgress?.let { p -> ProgressPill(t("מזהה אנשים…"), p, ctrl::cancelFindPeople) }
         }
         if (!ctrl.subsSheet) {
-            val models = ctrl.models
+            // A model download goes on by itself (its card and the notification show it).
             val sp = ctrl.subsProgress
             val eta = rememberEta()
-            if (models?.downloading != null) {
-                val left = etaText(eta.remainingMs("download", models.progress))
-                ProgressPill(
-                    t("מוריד את המודל… %d%%").format((models.progress * 100).roundToInt()) + (left?.let { " · $it" } ?: ""),
-                    models.progress, ctrl::cancelSubtitles,
-                )
-            } else if (sp != null) {
+            if (sp != null) {
                 val determinate = sp.first != SubtitleEngine.Stage.PACK
                 val left = if (determinate) etaText(eta.remainingMs(sp.first, sp.second)) else null
                 ProgressPill(
-                    subsStageText(sp.first, sp.second) + (left?.let { " · $it" } ?: ""),
+                    subsStageText(sp.first, sp.second, ctrl.subsChunks) + (left?.let { " · $it" } ?: ""),
                     if (determinate) sp.second else null, ctrl::cancelSubtitles,
                 )
             }
@@ -410,32 +421,42 @@ internal fun EditorMessages(ctrl: EditorController, modifier: Modifier = Modifie
     }
 }
 
+/**
+ * What the editor floats over the video (the pills and banners) is drawn with a plain background and no pointer input: a touch
+ * goes through to the video (a face to tap, a handle to drag) and to what is under it. Only a button in one takes touches.
+ * About two thirds opaque, so the picture shows through.
+ */
+private val OverlayBg = Color.Black.copy(alpha = 0.66f)
+private val OverlayShape = RoundedCornerShape(10.dp)
+
 @Composable
 private fun ProgressPill(text: String, progress: Float?, onStop: () -> Unit) {
-    Surface(shape = RoundedCornerShape(Radius.Panel), color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f), shadowElevation = 4.dp) {
-        Row(Modifier.padding(start = Space.M, end = Space.XS), verticalAlignment = Alignment.CenterVertically) {
-            if (progress != null) {
-                CircularProgressIndicator(progress = { progress }, modifier = Modifier.size(20.dp), strokeWidth = 3.dp)
-            } else {
-                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 3.dp)
-            }
-            Spacer(Modifier.width(Space.S))
-            Text(text, style = MaterialTheme.typography.bodyMedium.tnum())
-            TextButton(onClick = onStop) { Text(t("עצור")) }
+    Row(Modifier.background(OverlayBg, OverlayShape).padding(start = Space.S, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (progress != null) {
+            CircularProgressIndicator(progress = { progress }, modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White, trackColor = Color.White.copy(alpha = 0.3f))
+        } else {
+            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
         }
+        Spacer(Modifier.width(Space.S))
+        Text(text, style = MaterialTheme.typography.labelMedium.tnum(), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        OverlayButton(t("עצור"), onStop)
     }
+}
+
+/** A text button for an overlay: light on the dark pill, the usual touch size. */
+@Composable
+private fun OverlayButton(text: String, onClick: () -> Unit) {
+    TextButton(onClick = onClick, colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFFFD0C7))) { Text(text, style = MaterialTheme.typography.labelLarge) }
 }
 
 @Composable
 private fun Banner(text: String, action: String? = null, onAction: () -> Unit = {}) {
-    Surface(shape = RoundedCornerShape(Radius.Card), color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f), shadowElevation = 4.dp) {
-        Row(
-            Modifier.heightIn(min = 40.dp).padding(start = Space.M, end = if (action != null) Space.XS else Space.M),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(text, style = MaterialTheme.typography.bodyMedium)
-            if (action != null) TextButton(onClick = onAction) { Text(action) }
-        }
+    Row(
+        Modifier.background(OverlayBg, OverlayShape).padding(start = Space.S, end = if (action != null) 2.dp else Space.S, top = if (action == null) Space.XS else 0.dp, bottom = if (action == null) Space.XS else 0.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, style = MaterialTheme.typography.labelLarge, color = Color.White, modifier = Modifier.weight(1f, fill = false))
+        if (action != null) OverlayButton(action, onAction)
     }
 }
 

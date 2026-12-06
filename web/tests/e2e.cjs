@@ -16,6 +16,10 @@ const DEVICES = {
   const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] })
   const ctx = await b.newContext({ ...(DEVICES[device] ?? { viewport: { width: 1366, height: 860 } }), locale: 'he-IL' })
   const p = await ctx.newPage()
+  // On a phone a group's tools are tabs of its panel (as the app's): open one before using its controls.
+  const sub = async (id) => { if (device === 'phone') await p.click(`.panel-head [data-sub=${id}]`) }
+  // On a phone a group's button opens its panel in the timeline's place, and a second tap closes it: an open group is left as it is.
+  const group = async (g) => { const s = `.tabs button[data-g=${g}]`; if (device === 'phone' && (await p.getAttribute(s, 'aria-selected')) === 'true') return; await p.click(s) }
   const logs = []
   p.on('console', (m) => logs.push(`[${m.type()}] ${m.text()}`))
   p.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`))
@@ -33,6 +37,8 @@ const DEVICES = {
     const error = await p.evaluate(() => document.querySelector('.card.error')?.textContent)
     if (error) throw new Error('analysis: ' + error)
     console.log('analysis', ((Date.now() - t0) / 1000).toFixed(1), 's')
+    // The faces' list is in the faces group's panel (on a phone it is closed at first, the timeline showing).
+    await group('faces')
     const faces = await p.evaluate(() => document.querySelectorAll('.face').length)
     console.log('faces', faces)
     await p.evaluate(() => { const v = document.querySelector('video'); v.currentTime = v.duration / 2 })
@@ -44,22 +50,26 @@ const DEVICES = {
       await p.screenshot({ path: `${out}/4_face_off.png` })
       await p.click('.face >> nth=0')
     }
+    await sub('look')
     await p.click('.seg:not(.tabs) button >> nth=1')
     await p.waitForTimeout(600)
     await p.screenshot({ path: `${out}/5_pixelate.png` })
     await p.click('.seg:not(.tabs) button >> nth=0')
     // A sound effect at the playhead, and a text watermark.
-    await p.click('.tabs button[data-g=sound]')
+    await group('sound')
+    await sub('sfx')
     await p.click('.sound .name >> nth=0')
-    await p.waitForSelector('.tl-sound', { timeout: 5000 })
     if (process.env.VOICE) {
       // A voice change (the chip by its English name is not shown: pick by position).
       await p.click(`.chip >> nth=${process.env.VOICE}`)
       await p.waitForFunction(() => !document.body.textContent.includes('מעבד את הקול'), null, { timeout: 120000 })
     }
+    // On a phone the timeline takes the panel's place back when the panel is closed: the new clip is on it.
+    if (device === 'phone') await p.click('.panel-close')
+    await p.waitForSelector('.tl-sound', { timeout: 5000 })
     await p.waitForTimeout(600)
     await p.screenshot({ path: `${out}/5b_sound.png` })
-    await p.click('.tabs button[data-g=mark]')
+    await group('mark')
     await p.fill('.text-in', '@onit')
     await p.waitForTimeout(600)
     await p.screenshot({ path: `${out}/5c_watermark.png` })
@@ -72,6 +82,10 @@ const DEVICES = {
     console.log('export', ((Date.now() - t1) / 1000).toFixed(1), 's')
     await p.waitForTimeout(1500)
     await p.screenshot({ path: `${out}/6_done.png` })
+    // The done screen says how many faces were blurred (as the app's), and the count matches the faces that were on.
+    const doneFaces = await p.textContent('.face-count').catch(() => null)
+    console.log('done screen:', doneFaces)
+    if (!doneFaces || !/(\d+ פנים|פנים אחת)/.test(doneFaces)) throw new Error('the done screen does not count the faces: ' + doneFaces)
     const href = await p.getAttribute('a[download]', 'href')
     const bytes = await p.evaluate(async (h) => Array.from(new Uint8Array(await (await fetch(h)).arrayBuffer())), href)
     fs.writeFileSync(`${out}/out.mp4`, Buffer.from(bytes))

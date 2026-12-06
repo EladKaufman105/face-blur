@@ -1,34 +1,57 @@
+import { peopleOf } from '../lib/reid'
+import '../lib/exportparity-en'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { t, duration } from '../i18n'
 import { canKeepAwake, useWakeLock } from '../lib/wakelock'
-import type { Look, Track } from '../lib/types'
-import type { ExportMessage, ExportPicture, ExportRequest } from '../workers/export.worker'
-import { sfxSamples, type SfxClip } from '../lib/sfx'
-import { watermarkImage, type Watermark } from '../lib/watermark'
-import type { Cue, SubStyle, Word } from '../lib/subtitles'
-import { getFont } from '../lib/projects'
+import type { ExportMessage } from '../workers/export.worker'
+import type { FollowMessage, FollowRequest } from '../workers/follow.worker'
+import { exportRequest, type ExportJob } from '../lib/exportjob'
 import { BackIcon, CheckIcon, SaveIcon, ShareIcon, SubtitlesIcon } from './icons'
-import { CutMap, type Range } from '../lib/cutmap'
-import { DEFAULT_EXPORT, outputSize, type ExportOptions } from '../lib/exportopts'
+import { CutMap } from '../lib/cutmap'
+import { DEFAULT_EXPORT } from '../lib/exportopts'
 import { cutCues, toSrt } from '../lib/subtitles'
+import { releaseSpeechForExport } from '../lib/speech'
+import { friendlyExport, technical } from '../lib/errors'
+import { ErrorDetails } from './ErrorReport'
+import { ExportHistory, type ExportStats } from '../lib/export-stats'
+import { ExportStatsPanel } from './ExportStatsPanel'
 
-export type ExportJob = { file: File; times: Float64Array; tracks: Track[]; look: Look; width: number; height: number; sfx: SfxClip[]; watermark: Watermark; cues: Cue[]; subStyle: SubStyle; words?: Word[]; voice: { rate: number; data: Float32Array } | null; cuts: Range[]; options?: ExportOptions; standalone?: boolean; picture?: Omit<ExportPicture, 'image'>; /** The second of two steps (found and saved straight away). */ twoSteps?: boolean }
+export type { ExportJob }
 
 export function Exporting({ job, onBack, onNew, onEdit }: { job: ExportJob; onBack: () => void; onNew: () => void; /** Open the editor on what was saved straight away. */ onEdit?: () => void }) {
   const [progress, setProgress] = useState(0)
   const [result, setResult] = useState<{ blob: Blob; ms: number } | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<{ message: string; details: string } | null>(null)
   const started = useMemo(() => performance.now(), [job])
   // The export as it's made: a small picture now and then.
   const live = useRef<HTMLCanvasElement>(null)
   const [seen, setSeen] = useState(false)
+  // The source is HDR: the video is made in standard colours, and the done screen says so.
+  const [hdr, setHdr] = useState(false)
+  // Tap the percentage to open the stats panel (how the export is going; ?debug shows it from the start).
+  const [debug, setDebug] = useState(() => new URLSearchParams(location.search).has('debug'))
+  const [stats, setStats] = useState<ExportStats | null>(null)
   useWakeLock(!result && !error)
 
   useEffect(() => {
+    releaseSpeechForExport()
     const worker = new Worker(new URL('../workers/export.worker.ts', import.meta.url), { type: 'module' })
+    // The stats' last minute: new for each export.
+    let history: ExportHistory | null = null
+    setStats(null)
+    setHdr(false)
+    // HDR in the source (read from its colours, no frames): the picture is made in standard colours, and the done screen says so.
+    const probe = job.options?.format === 'mp3' ? null : new Worker(new URL('../workers/follow.worker.ts', import.meta.url), { type: 'module' })
+    if (probe) {
+      probe.onmessage = (e: MessageEvent<FollowMessage>) => { if (e.data.type === 'hdr') setHdr(e.data.hdr); probe.terminate() }
+      probe.onerror = () => probe.terminate()
+      probe.postMessage({ type: 'hdr', file: job.file } satisfies FollowRequest)
+    }
     worker.onmessage = (e: MessageEvent<ExportMessage>) => {
       const m = e.data
       if (m.type === 'progress') setProgress(m.progress)
+      else if (m.type === 'facts') history = new ExportHistory(m.facts)
+      else if (m.type === 'stats') { if (history) setStats(history.add(m.snap)) }
       else if (m.type === 'frame') {
         const c = live.current
         if (c) {
@@ -38,30 +61,16 @@ export function Exporting({ job, onBack, onNew, onEdit }: { job: ExportJob; onBa
         }
         m.bitmap.close()
       } else if (m.type === 'done') { setResult({ blob: m.blob, ms: m.ms }); worker.terminate() }
-      else { setError(m.message); worker.terminate() }
+      else if (m.type === 'error') { setError({ message: friendlyExport(m.code, m.message), details: technical('export', m.message, m.code) }); worker.terminate() }
     }
-    worker.onerror = (e) => { setError(e.message || 'error'); worker.terminate() }
+    worker.onerror = (e) => { setError({ message: friendlyExport('failed', e.message || ''), details: technical('export worker', e.message || 'error') }); worker.terminate() }
     let cancelled = false
     ;(async () => {
-      // The sounds' samples and the watermark's picture are made here (the page has the decoder and
-      // the font); track boxes are copied, not transferred: the editor keeps its own.
-      const sfx = await sfxSamples(job.sfx)
-      // The watermark at the result's size (its frame and resolution).
-      const o = job.options ?? DEFAULT_EXPORT
-      const [ow, oh] = outputSize(job.width, job.height, o.shortSide, o.aspect)
-      const overlay = await watermarkImage(job.watermark, ow, oh)
-      const bg = job.picture?.background
-      const image = bg?.fill === 'image' && bg.image ? await createImageBitmap(await (await fetch(bg.image)).blob()) : null
-      const customFont = job.subStyle.customFont ? await getFont(job.subStyle.customFont) : null
+      const { req, transfer } = await exportRequest(job)
       if (cancelled) return
-      const picture: ExportPicture | undefined = job.picture ? { ...job.picture, image } : undefined
-      const req: ExportRequest = { file: job.file, times: job.times, tracks: job.tracks, look: job.look, sfx, overlay, cues: job.options?.burn === false ? [] : job.cues, subStyle: job.subStyle, voice: job.voice, cuts: job.cuts, options: job.options, picture, base: new URL('.', document.baseURI).href, words: job.words ?? [], customFont }
-      const transfer: Transferable[] = []
-      if (overlay) transfer.push(overlay)
-      if (image) transfer.push(image)
       worker.postMessage(req, transfer)
-    })().catch((e) => setError(String(e?.message ?? e)))
-    return () => { cancelled = true; worker.terminate() }
+    })().catch((e) => setError({ message: friendlyExport('failed', String(e?.message ?? e)), details: technical('export request', e) }))
+    return () => { cancelled = true; worker.terminate(); probe?.terminate() }
   }, [job])
 
   const opts = job.options ?? DEFAULT_EXPORT
@@ -71,12 +80,15 @@ export function Exporting({ job, onBack, onNew, onEdit }: { job: ExportJob; onBa
   const url = useMemo(() => (result ? URL.createObjectURL(result.blob) : null), [result])
   useEffect(() => () => { if (url) URL.revokeObjectURL(url) }, [url])
   const file = useMemo(() => (result ? new File([result.blob], name, { type: mp3 ? 'audio/mpeg' : 'video/mp4' }) : null), [result])
-  // The subtitles as SRT, at their times after the cuts.
+  // The subtitles as SRT, at their times after the cuts, as the export shows them (the bleeped words hidden): always offered when there are subtitles.
   const srt = useMemo(() => {
-    if (!opts.srt || mp3 || job.cues.length === 0) return null
+    if (mp3 || job.cues.length === 0) return null
     return URL.createObjectURL(new Blob([toSrt(cutCues(job.cues, new CutMap(job.cuts)))], { type: 'application/x-subrip' }))
   }, [job])
   useEffect(() => () => { if (srt) URL.revokeObjectURL(srt) }, [srt])
+  const [srtAsk, setSrtAsk] = useState(false)
+  /** Subtitles that may show a bleeped word when the video was exported (its export asked, and the file asks too). */
+  const maskWarnedN = job.showsBleeps ? 0 : job.maskWarned ?? 0
   const canShare = !!file && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })
 
   if (error) {
@@ -84,7 +96,8 @@ export function Exporting({ job, onBack, onNew, onEdit }: { job: ExportJob; onBa
       <main class="side narrow">
         <div class="card error">
           <strong>{t('משהו השתבש')}</strong>
-          <p class="small" style="margin:6px 0 12px">{error}</p>
+          <p class="small export-error" style="margin:6px 0 12px">{error.message}</p>
+          <ErrorDetails details={error.details} />
           <button class="btn tonal" onClick={onBack}>{job.standalone ? t('חזרה') : t('חזרה לעריכה')}</button>
         </div>
       </main>
@@ -110,9 +123,10 @@ export function Exporting({ job, onBack, onNew, onEdit }: { job: ExportJob; onBa
               <strong>{job.twoSteps ? t('שלב 2 מתוך 2 · מטשטש ושומר') : t('מייצא')}</strong>
               <div class="small muted">{[t('עברו %s', duration(elapsed)), left !== null ? t('נותרו כ-%s', duration(left)) : ''].filter(Boolean).join(' · ')}</div>
             </div>
-            <div class="big-num">{pct}%</div>
+            {mp3 ? <div class="big-num">{pct}%</div> : <button type="button" class="big-num stats-toggle" aria-expanded={debug} onClick={() => setDebug((d) => !d)}>{pct}%</button>}
           </div>
           <div class="progress" style="margin:14px 0 12px"><div style={{ width: `${Math.max(2, pct)}%` }} /></div>
+          {!mp3 && <ExportStatsPanel open={debug && !!stats} stats={stats} percent={pct} elapsedSec={elapsed} leftSec={left} />}
           <div class="row">
             <div class="small muted grow">{canKeepAwake() ? t('השאר את הלשונית פתוחה עד הסוף. המסך יישאר דלוק.') : t('אל תסגור את הלשונית עד הסיום.')}</div>
             <button class="btn tonal" onClick={onBack}>{t('ביטול')}</button>
@@ -130,9 +144,10 @@ export function Exporting({ job, onBack, onNew, onEdit }: { job: ExportJob; onBa
         <div class="face-icon"><CheckIcon /></div>
         <div class="grow">
           <strong style="font-size:20px">{mp3 ? t('קובץ ה-MP3 מוכן') : t('הסרטון מוכן')}</strong>
-          <div class="small muted">{name} · {(result.blob.size / 1e6).toFixed(1)} MB</div>
+          <div class="small muted">{name} · {(result.blob.size / 1e6).toFixed(1)} MB{!mp3 && <span class="face-count"> · {peopleOf(job.tracks).length === 1 ? t('פנים אחת') : t('%d פנים', peopleOf(job.tracks).length)}</span>}</div>
         </div>
       </div>
+      {!mp3 && hdr && <p class="small hdr-done-note" role="note" style="margin:0;color:var(--primary);font-weight:600">{t('הסרטון המקורי הוא HDR, ויוצא ב-SDR (צבעים רגילים): הצבעים עלולים להיראות אחרת.')}</p>}
       {!mp3 && (job.tracks.length > 0 || job.twoSteps) && <p class="small muted review-note">{t('כדאי לעבור על הסרטון לפני פרסום: זיהוי אוטומטי עלול לפספס פנים מסובבות, מוסתרות או קטנות מאוד.')}</p>}
       {!mp3 && job.tracks.length === 0 && !job.twoSteps && (job.words?.length ?? 0) > 0 && <p class="small muted review-note">{t('כדאי לעבור על הכתוביות לפני פרסום: זיהוי דיבור ותרגום אוטומטיים עלולים לטעות.')}</p>}
       <div class="actions">
@@ -141,7 +156,22 @@ export function Exporting({ job, onBack, onNew, onEdit }: { job: ExportJob; onBa
           <button class="btn tonal" onClick={() => navigator.share({ files: [file!], title: name }).catch(() => {})}><ShareIcon /> {t('שתף')}</button>
         )}
       </div>
-      {srt && <a class="btn tonal srt-link" href={srt} download={base + '.srt'} style="text-decoration:none"><SubtitlesIcon /> {t('שמור כתוביות SRT')}</a>}
+      {srt && !job.showsBleeps && !maskWarnedN && <a class="btn tonal srt-link" href={srt} download={base + '.srt'} style="text-decoration:none"><SubtitlesIcon /> {t('שמור כתוביות (SRT)')}</a>}
+      {/* Hiding the bleeped words is off, or a subtitle may show one: the file would show it, so it asks first (as the subtitles panel). */}
+      {srt && (job.showsBleeps || maskWarnedN > 0) && (
+        <>
+          <button class="btn tonal srt-link srt-shows" onClick={() => setSrtAsk(true)} title={job.showsBleeps ? t('ההסתרה כבויה: הקובץ יכלול את המילים המצופצפות כפי שהן') : t('הקובץ כמו בייצוא: המילים המצופצפות מוסתרות')}><SubtitlesIcon /> {job.showsBleeps ? t('שמור כתוביות (SRT, בלי הסתרה)') : t('שמור כתוביות (SRT)')}</button>
+          {srtAsk && (
+            <div class="confirm srt-ask" role="alertdialog" aria-label={job.showsBleeps ? t('לשמור SRT בלי הסתרה?') : t('לשמור SRT שאולי חושף מילה מצופצפת?')}>
+              <span class="small">{job.showsBleeps ? t('קובץ ה-SRT יכלול את המילים המצופצפות כפי שהן. אל תפרסם אותו.') : maskWarnedN === 1 ? t('בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות גם בקובץ ה-SRT. בדוק אותה לפני ששומרים. אל תפרסם את הקובץ.') : t('ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות גם בקובץ ה-SRT. בדוק אותן לפני ששומרים. אל תפרסם את הקובץ.', maskWarnedN)}</span>
+              <div class="row">
+                <a class="btn small-btn danger-btn srt-ask-yes" href={srt} download={base + '.srt'} style="text-decoration:none" onClick={() => setSrtAsk(false)}>{t('שמור')}</a>
+                <button class="btn ghost small-btn srt-ask-no" onClick={() => setSrtAsk(false)}>{t('ביטול')}</button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
       <div class="actions">
         {!job.standalone && <button class="btn ghost" onClick={onBack}><span class="flip"><BackIcon /></span> {t('חזרה לעריכה')}</button>}
         {onEdit && <button class="btn ghost edit-saved" onClick={onEdit}>{t('ערוך')}</button>}

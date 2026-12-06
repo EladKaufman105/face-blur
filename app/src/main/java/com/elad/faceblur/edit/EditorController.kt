@@ -12,15 +12,23 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.elad.faceblur.analysis.AnalysisResult
 import com.elad.faceblur.analysis.Box
+import com.elad.faceblur.analysis.DetectMode
 import com.elad.faceblur.pipeline.Settings
 import com.elad.faceblur.pipeline.VideoInfo
 import com.elad.faceblur.track.FaceTimeline
+import com.elad.faceblur.subs.LongVideoPolicy
 import com.elad.faceblur.subs.ModelManager
 import com.elad.faceblur.prefs.AppPrefs
 import com.elad.faceblur.subs.SpeechModel
+import com.elad.faceblur.subs.SpeechTier
+import com.elad.faceblur.subs.SpeechVariant
+import com.elad.faceblur.subs.SubLanguages
 import com.elad.faceblur.subs.SubtitleEngine
+import com.elad.faceblur.subs.PcmFile
 import com.elad.faceblur.subs.SpeakerDetector
+import com.elad.faceblur.subs.SubtitleJobs
 import com.elad.faceblur.audio.AudioEdit
+import com.elad.faceblur.audio.BleepLevel
 import com.elad.faceblur.audio.VoiceDsp
 import com.elad.faceblur.audio.VoiceFx
 import com.elad.faceblur.analysis.MaskStore
@@ -33,6 +41,7 @@ import com.elad.faceblur.audio.SfxPlayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -47,12 +56,30 @@ fun AnalysisResult.toEditModel() = EditModel(times, cuts, motion, aspect, dets, 
 class EditSession(
     val info: VideoInfo,
     initialSettings: Settings,
-    val analysis: AnalysisResult,
+    analysis: AnalysisResult,
     val analysisMs: Long,
-    /** Opened for subtitles only: no face detection was run. */
-    val subtitlesOnly: Boolean = false,
+    /** Opened for subtitles only: no face detection was run (until "Find faces" does). */
+    subtitlesOnly: Boolean = false,
 ) : Closeable {
-    val model = analysis.toEditModel()
+    var analysis: AnalysisResult = analysis
+        private set
+    var subtitlesOnly: Boolean = subtitlesOnly
+        private set
+    var model = analysis.toEditModel()
+        private set
+
+    /**
+     * Face detection was run on a subtitles-only session: its blurs and frames come in, and
+     * everything else edited so far (subtitles, bleeps, sounds, cuts, which are all kept in
+     * milliseconds) stays. The undo history starts again.
+     */
+    fun adoptDetection(found: AnalysisResult) {
+        val old = analysis
+        model = EditModel.withDetection(model, found.toEditModel())
+        analysis = found
+        subtitlesOnly = false
+        old.close()
+    }
 
     /** The blur's look (style, strength, area): chosen before detection, changeable in the editor. */
     var settings by androidx.compose.runtime.mutableStateOf(initialSettings)
@@ -94,9 +121,55 @@ class EditorController(
         private set
     var addMode by mutableStateOf(false)
     var playing by mutableStateOf(false)
+
+    /** The full-screen preview is open (the editor's video moved to fill the screen, the exported picture without editing marks). */
+    var fullPreview: Boolean
+        get() = fullState
+        set(v) {
+            if (v == fullState) return
+            fullState = v
+            if (v) {
+                // Opening inside a cut: the preview is the export, which has no such time (it shows the first kept time after it).
+                fullSnapFrom = null
+                if (frameCut(frame)) {
+                    fullSnapFrom = frame
+                    seekKept(frame)
+                    fullSnapTo = frame
+                }
+            } else {
+                // Leaving: the editor gets its own time back if the preview only snapped to kept time and nothing moved it since.
+                val from = fullSnapFrom
+                fullSnapFrom = null
+                if (from != null && frame == fullSnapTo && !playing) seek(from)
+            }
+            // The preview is the export: the live blur is on in it whatever the eye says (the eye comes back on leaving).
+            preview?.enabled = previewOn || v
+            cutBarMs = null
+            if (!playing) refresher()
+        }
+    private var fullState by mutableStateOf(false)
+    private var fullSnapFrom: Int? = null
+    private var fullSnapTo = -1
     var trackingProgress by mutableStateOf<Float?>(null)
         private set
-    var notice by mutableStateOf<String?>(null)
+    private var noticeState by mutableStateOf<String?>(null)
+    /** The notice is the one posted when the live blur's effect failed for good (level 2): the full-screen preview says the same itself, so it does not repeat it. */
+    var noticeIsEffectFailure by mutableStateOf(false)
+        private set
+    /** How many times an export was tried while the people background had no masks: each is a new arrival of the block's strip alert. */
+    var peopleBlockTries by mutableIntStateOf(0)
+    var notice: String?
+        get() = noticeState
+        set(v) {
+            noticeState = v
+            noticeIsEffectFailure = false
+        }
+
+    /** Posts the notice of an effect that failed for good. */
+    fun postEffectFailure(msg: String) {
+        notice = msg
+        noticeIsEffectFailure = true
+    }
     /** Frame shown while dragging a clip's edge (the playhead itself stays put). */
     var peekFrame by mutableStateOf<Int?>(null)
         private set
@@ -104,6 +177,26 @@ class EditorController(
     var previewOn by mutableStateOf(true)
         private set
     var previewAvailable by mutableStateOf(true)
+    /** Draw the platform's safe zone over the preview (a view aid for vertical frames; never in the export). */
+    var safeZoneOn by mutableStateOf(false)
+    /** The platform whose zone is drawn. */
+    var safePlatform by mutableStateOf(
+        runCatching { com.elad.faceblur.template.Platform.valueOf(prefs?.safePlatform.orEmpty()) }.getOrDefault(com.elad.faceblur.template.Platform.TIKTOK),
+    )
+        private set
+
+    /** The platform picked in the chooser: kept for new projects too. */
+    fun chooseSafePlatform(p: com.elad.faceblur.template.Platform) {
+        safePlatform = p
+        prefs?.safePlatform = p.name
+    }
+
+    /** Sets the platform a saved project had, without making it the one new projects start with. */
+    fun restoreSafePlatform(p: com.elad.faceblur.template.Platform) {
+        safePlatform = p
+    }
+    /** The zone and the mock mirrored, for an app in a right-to-left language (the button column at the left). */
+    var safeMirrored by mutableStateOf(false)
 
     /**
      * How far the player's GPU effects were cut back after failing on this device: 0 all of them
@@ -177,6 +270,10 @@ class EditorController(
     /** Translate new subtitles when they're created (remembered). */
     var translateOnCreate by mutableStateOf(prefs?.subsTranslate ?: false)
         private set
+
+    /** What subtitles are translated into: "he", "en", "ar" or "fa"; null: English (Hebrew for English speech). This session only. */
+    var translateTo by mutableStateOf<String?>(null)
+        private set
     private var pendingTextSnapshot = false
     private var subsJob: Job? = null
 
@@ -205,6 +302,8 @@ class EditorController(
     var pauser: () -> Unit = {}
     /** Set by the player UI. */
     var playToggler: () -> Unit = {}
+    /** Set by the player UI: starts playing (never pauses), from where it is. */
+    var starter: () -> Unit = {}
     /** Set by the player UI: re-renders the paused frame (after an edit, for the live blur). */
     var refresher: () -> Unit = {}
 
@@ -212,7 +311,7 @@ class EditorController(
     var preview: PreviewSource? = null
         set(value) {
             field = value
-            value?.enabled = previewOn
+            value?.enabled = previewOn || fullPreview
             rebuildPreview()
         }
 
@@ -227,6 +326,8 @@ class EditorController(
         if (selectedId != null && model.track(selectedId!!) == null) selectedId = null
         if (selectedCueId != null && model.cue(selectedCueId!!) == null) selectedCueId = null
         if (selectedSfxId != null && model.sfxClip(selectedSfxId!!) == null) selectedSfxId = null
+        // The cut's bar goes when its cut does (an undo, a redo, a restore).
+        if (cutBarMs != null && !model.removed.containsKey(cutBarMs!!)) cutBarMs = null
         schedulePreview()
     }
 
@@ -249,7 +350,7 @@ class EditorController(
     fun setBlur(mode: BlurMode = session.settings.mode, strength: Float = session.settings.strength, padding: Float = session.settings.padding) {
         val s = session.settings
         if (mode == s.mode && strength == s.strength && padding == s.padding) return
-        session.settings = Settings(mode, strength, padding, s.sensitive)
+        session.settings = Settings(mode, strength, padding, s.sensitive, s.fast, s.sensitivity, s.selfie)
         rebuildPreview()
         if (!playing) refresher()
     }
@@ -265,7 +366,7 @@ class EditorController(
 
     fun togglePreview() {
         previewOn = !previewOn
-        preview?.enabled = previewOn
+        preview?.enabled = previewOn || fullPreview
         if (!playing) refresher()
     }
 
@@ -273,26 +374,92 @@ class EditorController(
 
     // ------------------------------------------------------------------ playback
 
-    /** From the player while it plays (or after a seek lands). */
+    /**
+     * From the player while it plays (or after a seek over a cut lands). A frame inside a cut starts
+     * one seek past it (to the first kept frame, over cuts that touch, or a stop when the cut runs
+     * to the end); until it lands, the frames still arriving from the cut start nothing and the
+     * time shown is where playback is going, not the cut.
+     */
     fun onFrameShown(f: Int) {
-        if (!playing) return
-        frame = f.coerceIn(0, frameCount - 1)
-        // Cut stretches are jumped over.
-        if (model.removed.isNotEmpty()) {
-            val r = model.cutAt(msAtRelUs(timeOf(frame)))
-            if (r != null) {
-                val to = firstFrameFrom(cueRelUs(r[1]))
-                if (to != skipTo) {
-                    skipTo = to
-                    if (to >= frameCount) pauser() else seeker(to)
-                }
-            } else {
-                skipTo = -1
-            }
-        }
+        if (!playing && !skips.pending) return
+        val shown = f.coerceIn(0, frameCount - 1)
+        if (handleCut(shown)) return
+        skips.cleared()
+        frame = shown
     }
-    private var skipTo = -1
 
+    /**
+     * From the playback clock: only meets a cut (seeks past it, or stops at the end). It never sets the
+     * frame shown and never clears the guard, so it can't fight the frames the player reports.
+     */
+    fun checkCutAt(f: Int) {
+        if (!playing && !skips.pending) return
+        handleCut(f.coerceIn(0, frameCount - 1))
+    }
+
+    /** If frame [shown] is inside a cut, deals with it and returns true. */
+    private fun handleCut(shown: Int): Boolean {
+        if (model.removed.isEmpty()) return false
+        val endMs = CutSkip.skipEndMs(model.removed, msAtRelUs(timeOf(shown)))
+        if (endMs < 0) return false
+        val to = keptFrameAfter(endMs)
+        when (val step = skips.onCutFrame(to, frameCount, android.os.SystemClock.uptimeMillis())) {
+            is CutSkipStep.Seek -> { frame = step.frame; seeker(step.frame) }
+            CutSkipStep.Finish -> {
+                frame = lastKeptFrame()
+                pauser()
+                seeker(frame)
+            }
+            CutSkipStep.None -> Unit
+        }
+        return true
+    }
+
+    /**
+     * The first kept frame at or after [endMs]. A gap too short to hold a frame doesn't count: a cut that
+     * starts at the frame found is jumped whole, one cut at a time. frameCount if the cut runs to the end.
+     */
+    private fun keptFrameAfter(endMs: Long): Int {
+        var to = firstFrameFrom(cueRelUs(endMs))
+        while (to < frameCount) {
+            val e = CutSkip.skipEndMs(model.removed, msAtRelUs(timeOf(to)))
+            if (e < 0) break
+            to = firstFrameFrom(cueRelUs(e))
+        }
+        return to
+    }
+
+    /** Ends a jump over a cut (the player was paused or sought by the user). */
+    fun cancelSkip() = skips.cleared()
+
+    /** The frame to play from: the current one, or the first kept one after the cut it is paused in. */
+    fun resumeFrame(): Int {
+        if (!frameCut(frame)) return frame
+        val endMs = CutSkip.skipEndMs(model.removed, msAtRelUs(timeOf(frame)))
+        val to = keptFrameAfter(endMs)
+        return if (to >= frameCount) firstKeptFrame() else to
+    }
+    private val skips = CutSkipGuard()
+
+    /** A jump over a cut is under way (the player may report "not playing" for a moment while it buffers). */
+    val skipPending: Boolean get() = skips.pending
+
+    /** Whether the frame [f] is inside a cut. */
+    private fun frameCut(f: Int): Boolean = model.removed.isNotEmpty() && model.cutAt(msAtRelUs(timeOf(f))) != null
+
+    /** The last frame that isn't cut (the last one when nothing at the end is cut). */
+    fun lastKeptFrame(): Int {
+        var f = frameCount - 1
+        while (f > 0 && frameCut(f)) f--
+        return f.coerceAtLeast(0)
+    }
+
+    /** The first frame that isn't cut (where playing from the start begins). */
+    fun firstKeptFrame(): Int {
+        var f = 0
+        while (f < frameCount - 1 && frameCut(f)) f++
+        return f
+    }
     /** The first frame at or after [us] (from the first frame); frameCount if none. */
     fun firstFrameFrom(us: Long): Int {
         val t = model.times
@@ -308,6 +475,8 @@ class EditorController(
     }
 
     fun seek(f: Int) {
+        // A seek of the user's own ends any jump over a cut.
+        skips.cleared()
         val c = f.coerceIn(0, frameCount - 1)
         if (c == frame && peekFrame == null) return
         frame = c
@@ -344,11 +513,12 @@ class EditorController(
 
     fun select(id: Int?) {
         selectedId = id
-        if (id != null) selectedCueId = null
+        if (id != null) { selectedCueId = null; cutBarMs = null }
     }
 
     /** Select a blur and, if the playhead isn't on it, jump to its first frame. */
     fun focus(id: Int) {
+        cutBarMs = null
         selectedId = id
         selectedCueId = null
         selectedSfxId = null
@@ -360,13 +530,17 @@ class EditorController(
 
     fun undo() {
         if (trackingProgress != null) return
+        stopSplit()
         model.undo()
+        model.detection?.let { applyDetection(it) }
         sync()
     }
 
     fun redo() {
         if (trackingProgress != null) return
+        stopSplit()
         model.redo()
+        model.detection?.let { applyDetection(it) }
         sync()
     }
 
@@ -457,6 +631,7 @@ class EditorController(
     }
 
     fun deselect() {
+        cutBarMs = null
         selectedId = null
         selectedCueId = null
         selectedSfxId = null
@@ -478,6 +653,7 @@ class EditorController(
     fun selectCue(id: Int?) {
         selectedCueId = id
         if (id != null) {
+            cutBarMs = null
             selectedId = null
             selectedSfxId = null
         }
@@ -541,54 +717,201 @@ class EditorController(
         sync()
     }
 
-    /** Downloads [m] if needed, then transcribes the video with it. */
-    fun makeSubtitles(m: SpeechModel) {
+    /**
+     * Transcribes the video with [m], once it is downloaded (the panel shows the model's download
+     * card until then). [lang]: the spoken language the person picked for the multilingual model
+     * ("he", "ar", "en", "fa"; null or "auto": detect it); the Hebrew model is always Hebrew.
+     */
+    fun makeSubtitles(m: SpeechModel, lang: String? = null, tier: SpeechTier = SpeechTier.STANDARD) {
         val mm = models ?: return
-        if (subsJob?.isActive == true || mm.downloading != null) return
-        if (mm.isReady(m)) {
-            generateSubtitles(m)
-            return
-        }
-        subsJob = scope.launch {
-            try {
-                mm.download(m)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                notice = t("הורדת המודל נכשלה: %s").format(e.message ?: e.javaClass.simpleName)
-                return@launch
+        if (subsJob?.isActive == true) return
+        val v = SpeechVariant.of(m, tier) ?: SpeechVariant.of(m, SpeechTier.STANDARD) ?: return
+        if (!mm.isReady(v)) return
+        val path = mm.file(v).absolutePath
+        val ctx = appContext ?: return generateSubtitles(m, lang, tier)
+        scope.launch {
+            val v = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { longVideoVerdict(ctx, path) }
+            when (v) {
+                is LongVideoPolicy.Verdict.Block -> notice = blockNotice(v)
+                is LongVideoPolicy.Verdict.Warn -> { longWarn = v; longWarnStart = { generateSubtitles(m, lang, tier) } }
+                else -> generateSubtitles(m, lang, tier)
             }
-            generateSubtitles(m)
         }
     }
 
-    /** True while a model downloads or subtitles are being made. */
-    val subsBusy get() = subsProgress != null || models?.downloading != null || speakersProgress != null
+    /** A long run waiting for "Continue" (see [LongVideoPolicy]): the card shows it before Create. */
+    var longWarn by mutableStateOf<LongVideoPolicy.Verdict.Warn?>(null)
+        private set
+    private var longWarnStart: (() -> Unit)? = null
 
-    /** Transcribes the video with [m] (downloaded) and fills the subtitles. */
-    fun generateSubtitles(m: SpeechModel) {
-        val path = models?.file(m)?.takeIf { models.isReady(m) }?.absolutePath ?: return
-        generateSubtitles(path, m.language)
+    fun confirmLongRun() {
+        val go = longWarnStart
+        longWarn = null
+        longWarnStart = null
+        go?.invoke()
     }
 
-    fun generateSubtitles(modelPath: String, lang: String) {
+    fun dismissLongRun() {
+        longWarn = null
+        longWarnStart = null
+    }
+
+    /** What the policy says about a subtitle run of this video with the model at [modelPath] (reads the disk: off the main thread). */
+    private fun longVideoVerdict(ctx: Context, modelPath: String): LongVideoPolicy.Verdict {
+        val audioSec = session.info.durationMs / 1000
+        // A sound already decoded needs no space.
+        val have = liveSound() != null || com.elad.faceblur.subs.AudioDecoder.cachedFile(ctx, session.info.uri) != null
+        val free = if (have) Long.MAX_VALUE else runCatching { com.elad.faceblur.subs.AudioDecoder.soundDir(ctx).also { it.mkdirs() }.usableSpace }.getOrDefault(Long.MAX_VALUE)
+        return LongVideoPolicy.check(audioSec, speedFor(modelPath), free)
+    }
+
+    /** "5 h 10 min", "3 h", "40 min" (rounded to the minute). */
+    fun durText(sec: Long): String {
+        val (h, m) = LongVideoPolicy.hm(sec)
+        return when {
+            h == 0 -> t("%d דק׳").format(m)
+            m == 0 -> t("%d ש׳").format(h)
+            else -> t("%d ש׳ ו-%d דק׳").format(h, m)
+        }
+    }
+
+    /** The message of a refused run: the reason, the limit and this video's own number. */
+    private fun blockNotice(b: LongVideoPolicy.Verdict.Block): String = when (b.reason) {
+        LongVideoPolicy.Reason.AUDIO_TOO_LONG ->
+            t("הסרטון הוא %s. המקסימום ליצירת כתוביות הוא כ-%s.").format(durText(b.audioSec), durText(b.limitSec))
+        LongVideoPolicy.Reason.ESTIMATE_TOO_LONG ->
+            t("הסרטון הוא %s. במכשיר הזה אפשר ליצור כתוביות לכ-%s לכל היותר.").format(durText(b.audioSec), durText(b.limitSec))
+        LongVideoPolicy.Reason.STORAGE ->
+            t("אין מספיק מקום פנוי באחסון לעיבוד הקול של הסרטון: צריך %d MB, פנוי %d MB").format(b.needBytes shr 20, b.freeBytes shr 20)
+    }
+
+    /** True while subtitles or speakers are being made (a model download goes on by itself). */
+    val subsBusy get() = subsProgress != null || speakersProgress != null
+
+    /**
+     * Anything running in the background: subtitles, speakers, loudness, cuts, finding the
+     * people, measuring the camera's motion.
+     */
+    val busy get() = findFacesProgress != null || subsBusy || loudnessBusy || cutBusy || splitJob.active || segmentProgress != null || stabilizeProgress != null
+
+    /** Suspends until the background work ([busy]) is done: for a template applied with no editor on screen. */
+    suspend fun awaitIdle(timeoutMs: Long = IDLE_TIMEOUT_MS) {
+        val start = android.os.SystemClock.elapsedRealtime()
+        // The hour counts only while no subtitle run goes on (a subtitle run of a long video has its own, longer limit).
+        var quietSince = start
+        while (busy) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (subsBusy) quietSince = now
+            if (now - quietSince > timeoutMs || now - start > SUBS_IDLE_TIMEOUT_MS.coerceAtLeast(timeoutMs)) {
+                // Don't hang a batch forever: stop what runs and say so (a failure, not a cancellation).
+                cancelSubtitles()
+                cancelMotion()
+                stopSplit()
+                throw com.elad.faceblur.pipeline.WorkTimeoutException()
+            }
+            kotlinx.coroutines.delay(120)
+        }
+    }
+
+    /** The app's context (null in tests that have none). */
+    val context: Context? get() = appContext
+
+    /** Whether new subtitles are translated, for this session only (a template's choice; not remembered). */
+    fun setTranslateTransient(v: Boolean) {
+        translateOnCreate = v
+    }
+
+    /** Transcribes the video with [m] (downloaded) at [tier] and fills the subtitles. */
+    fun generateSubtitles(m: SpeechModel, lang: String? = null, tier: SpeechTier = SpeechTier.STANDARD) {
+        val v = SpeechVariant.of(m, tier) ?: SpeechVariant.of(m, SpeechTier.STANDARD) ?: return
+        val path = models?.file(v)?.takeIf { models.isReady(v) }?.absolutePath ?: return
+        generateSubtitles(path, if (m == SpeechModel.HEBREW) m.language else SubLanguages.speechCode(lang))
+    }
+
+    /** Seconds of work per second of sound to expect with the model file at [path]: learned for it, else the Standard speed times its size factor. */
+    private fun speedFor(path: String): Float {
+        val mm = models ?: return 0.6f
+        return SpeechVariant.ofFile(java.io.File(path).name)?.let { mm.expectedSpeed(it) } ?: mm.speed(path)
+    }
+
+    fun generateSubtitles(modelPath: String, lang: String, resume: Boolean = false, background: Boolean = true) {
         val ctx = appContext ?: return
         if (playing) pauser()
+        // The limits hold for every start (the sheet, a resume, a template); the storage is checked by the sheet and by the decode itself. The warning is only the sheet's: it asks before it starts.
+        (LongVideoPolicy.check(session.info.durationMs / 1000, speedFor(modelPath)) as? LongVideoPolicy.Verdict.Block)?.let { notice = blockNotice(it); return }
         subsJob?.cancel()
+        resumeInfo = null
         subsProgress = SubtitleEngine.Stage.AUDIO to 0f
+        // The run is the app's (SubtitleJobs, kept alive by a foreground service): closing or leaving the editor does not stop it.
+        val job = SubtitleJobs.start(
+            ctx,
+            SubtitleJobs.Request(
+                session.info.uri, modelPath, lang,
+                speed = speedFor(modelPath),
+                resume = resume,
+                onSpeed = { v -> models?.learnSpeed(modelPath, v) },
+                projectId = projectIdOf(),
+                background = background,
+            ),
+        )
+        if (job == null) {
+            subsProgress = null
+            notice = t("כתוביות של סרטון אחר עדיין נוצרות. אפשר לעצור אותן ולהתחיל כאן.")
+            return
+        }
+        watch(job)
+    }
+
+    /** The run this editor watches, if any. */
+    private var watched: SubtitleJobs.Job? = null
+
+    /** Goes on watching a subtitle run of this video that was started before this editor opened (or while it was closed), and looks for a journal to continue. Call once, when the editor opens. */
+    fun attachSubtitleJob() {
+        val job = SubtitleJobs.forVideo(session.info.uri)
+        // The run's sound is this video's (also when it ended while the editor was closed): the project saves its name, so deleting the project deletes it.
+        job?.key?.let { lastSoundKey = it }
+        if (job != null && job.status != SubtitleJobs.Status.STOPPED && job.status != SubtitleJobs.Status.FAILED) {
+            subsProgress = job.stage to job.progress
+            watch(job)
+        } else {
+            job?.let { SubtitleJobs.consume(it) }
+            refreshResume()
+        }
+    }
+
+    /** The project of this video, for the notification of a finished run to open (set by the screen that holds the project). */
+    var projectIdOf: () -> String? = { null }
+
+    /** Watches [job]: shows its progress; when it ends, sets the subtitles (or says why not). Its own coroutine, so it can be cancelled without stopping the run. */
+    private fun watch(job: SubtitleJobs.Job) {
+        val ctx = appContext ?: return
+        subsJob?.cancel()
+        watched = job
         subsJob = scope.launch {
             try {
-                val r = SubtitleEngine.run(
-                    ctx, session.info.uri, modelPath, lang, translate = false,
-                    speed = models?.speed(modelPath) ?: 0.6f,
-                    onSpeed = { v -> models?.learnSpeed(modelPath, v) },
-                ) { st, p ->
-                    main.post { if (subsProgress != null) subsProgress = st to p }
+                while (job.running) {
+                    job.key?.let { lastSoundKey = it }
+                    subsProgress = job.stage to job.progress
+                    subsChunks = if (job.chunks > 1) job.chunk to job.chunks else null
+                    kotlinx.coroutines.delay(200)
                 }
+                job.key?.let { lastSoundKey = it }
+                job.error?.let { throw it }
+                if (job.status == SubtitleJobs.Status.STOPPED) {
+                    refreshResume()
+                    notice = t("העיבוד נעצר. אפשר להמשיך מאיפה שעצר.")
+                    return@launch
+                }
+                val r = job.result ?: return@launch
                 // Keep the transcription even if translating fails or is stopped.
+                splitJob.cancel()
                 model.setSentences(r.lines.map { NewCue(it.startMs, it.endMs, it.he, it.en, it.src, it.words) })
                 split = SplitRule()
+                splitApplied = split
                 sync()
+                // The subtitles are set: the run is done with, and so is its journal.
+                SubtitleJobs.consume(job)
+                job.key?.let { k -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { SubtitleJobs.journal(ctx).delete(k) } }
                 if (r.lines.isEmpty()) {
                     notice = t("לא נמצא דיבור בסרטון")
                     return@launch
@@ -602,33 +925,106 @@ class EditorController(
                 }
             } catch (e: SubtitleEngine.NoAudioException) {
                 notice = t("אין קול בסרטון")
+            } catch (e: com.elad.faceblur.subs.AudioDecoder.TooLongException) {
+                notice = t("הסרטון ארוך מדי ליצירת כתוביות במכשיר הזה")
+            } catch (e: com.elad.faceblur.subs.NotEnoughMemoryException) {
+                notice = t("אין מספיק זיכרון ליצירת כתוביות במכשיר הזה")
+            } catch (e: com.elad.faceblur.subs.AudioDecoder.NotEnoughStorageException) {
+                notice = storageNotice(e)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
+            } catch (e: com.elad.faceblur.models.ModelMissing) {
+                notice = t("כדי ליצור כתוביות צריך את מודל הדיבור")
+            } catch (e: SubtitleEngine.ModelLoadException) {
+                // The model file did not load. Never another model by itself (a run in another language must not change model): if it was the
+                // Hebrew Accurate one and the Standard one is installed, the message says so and the user decides.
+                val failed = SpeechVariant.ofFile(java.io.File(job.request.modelPath).name)
+                val std = SpeechVariant.HE_STANDARD
+                notice = t("יצירת הכתוביות נכשלה: %s").format(e.message ?: e.javaClass.simpleName) +
+                    if (failed == SpeechVariant.HE_ACCURATE && models?.isReady(std) == true) " " + t("אפשר לנסות את המודל הרגיל.") else ""
             } catch (e: Exception) {
                 notice = t("יצירת הכתוביות נכשלה: %s").format(e.message ?: e.javaClass.simpleName)
             } finally {
+                if (job.status != SubtitleJobs.Status.RUNNING) SubtitleJobs.consume(job)
+                if (watched === job) watched = null
                 subsProgress = null
+                subsChunks = null
                 sync()
             }
         }
     }
 
-    /** Sentences (groups) that have only one of the two languages: (group, he, en). */
-    private fun untranslated(): List<Triple<Int, String, String>> {
-        val groups = LinkedHashMap<Int, MutableList<Cue>>()
-        for (c in model.cues.sortedBy { it.startMs }) groups.getOrPut(c.group) { ArrayList() } += c
-        return groups.mapNotNull { (g, cs) ->
-            val he = cs.joinToString(" ") { it.he.trim() }.trim()
-            val en = cs.joinToString(" ") { it.en.trim() }.trim()
-            if (he.isBlank() == en.isBlank()) null else Triple(g, he, en)
+    /** Chunks done and in all of the subtitle run being watched (null: a short video, one pass). */
+    var subsChunks by mutableStateOf<Pair<Int, Int>?>(null)
+        private set
+
+    /** An interrupted run of this video that can go on (see [refreshResume]). */
+    class ResumeInfo(val percent: Int, val model: SpeechVariant, val lang: String)
+
+    var resumeInfo by mutableStateOf<ResumeInfo?>(null)
+        private set
+
+    /**
+     * Looks for the journal of an interrupted run of this video that is still good: the same video (it opens, same key), the same
+     * model file, the same plan numbers. A journal that is not good is deleted (start over). Sets [resumeInfo].
+     */
+    fun refreshResume() {
+        val ctx = appContext ?: return
+        val mm = models ?: return
+        scope.launch {
+            val info = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    val journal = SubtitleJobs.journal(ctx)
+                    journal.sweep(keep = com.elad.faceblur.subs.SoundCleanup.inUse())
+                    val key = com.elad.faceblur.subs.AudioDecoder.fileKey(ctx, session.info.uri) ?: return@runCatching null
+                    val job = journal.read(key) ?: return@runCatching null
+                    val m = SpeechVariant.ofFile(job.model)
+                    val file = m?.let { mm.file(it) }?.takeIf { m != null && mm.isReady(m) }
+                    val opens = runCatching { ctx.contentResolver.openFileDescriptor(session.info.uri, "r")?.use { true } ?: false }.getOrDefault(false)
+                    val v = journal.verdict(job, com.elad.faceblur.subs.SubtitleJournal.Now(key, opens, file?.name, file?.length() ?: 0L, com.elad.faceblur.subs.ChunkPlan.constants))
+                    if (v != com.elad.faceblur.subs.SubtitleJournal.Verdict.OK || m == null) { journal.delete(key); return@runCatching null }
+                    val done = journal.readChunks(key)
+                    if (done.isEmpty()) { journal.delete(key); return@runCatching null }
+                    ResumeInfo(journal.percent(job, done), m, job.lang)
+                }.getOrNull()
+            }
+            if (subsProgress == null) resumeInfo = info
         }
     }
 
-    val untranslatedCount get() = untranslated().size
+    /** "Continue": goes on from the journal, with the model and language it was made with. */
+    fun continueSubtitles() {
+        val info = resumeInfo ?: return
+        val path = models?.file(info.model)?.takeIf { models.isReady(info.model) }?.absolutePath ?: return
+        generateSubtitles(path, info.lang, resume = true)
+    }
+
+    /** "Start over": the journal is deleted. */
+    fun discardResume() {
+        val ctx = appContext ?: return
+        resumeInfo = null
+        scope.launch {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.elad.faceblur.subs.AudioDecoder.fileKey(ctx, session.info.uri)?.let { SubtitleJobs.journal(ctx).delete(it) }
+            }
+        }
+    }
+
+    /** What needs translating now (see [EditModel.translationJobs]). */
+    private fun jobs() = model.translationJobs(audio.maskWords)
+
+    /** Sentences with a spoken text and no translation yet. */
+    val untranslatedCount get() = jobs().count { !it.overwrites }
+
+    /** Sentences whose translation is hidden over bleeped words (they translate again from the masked text). */
+    val staleCount get() = jobs().count { it.overwrites }
+
+    /** Whether [c]'s translation is hidden in the video: it may carry a bleeped word (see [EditModel.translationShown]). */
+    fun translationHidden(c: Cue) = c.otherText.isNotBlank() && !model.translationShown(c, audio.maskWords)
 
     /** Translates the subtitles that have only one language (again, after a failure). */
     fun translateSubtitles() {
-        if (subsJob?.isActive == true || untranslatedCount == 0) return
+        if (subsJob?.isActive == true || jobs().isEmpty()) return
         subsJob = scope.launch {
             try {
                 translateMissing()
@@ -641,17 +1037,22 @@ class EditorController(
 
     /** Whole sentences translate better than pieces of them: one per group. */
     private suspend fun translateMissing() {
-        val todo = untranslated()
+        val todo = jobs()
         if (todo.isEmpty()) return
         subsProgress = SubtitleEngine.Stage.TRANSLATE to 0f
+        // Translations that were typed by hand and are hidden get replaced: one step brings them back.
+        if (todo.any { it.overwrites }) model.beginTranslationBatch()
         try {
             SubtitleEngine.translateLines(
-                todo.map { it.second to it.third },
+                todo.map { it.pair },
+                todo.map { it.src },
+                translateTo,
                 { st, p -> main.post { if (subsProgress != null) subsProgress = st to p } },
             ) { i, he, en ->
-                val (g, he0, _) = todo[i]
+                val job = todo[i]
                 main.post {
-                    if (he0.isBlank()) model.fillGroup(g, he, intoEnglish = false) else model.fillGroup(g, en, intoEnglish = true)
+                    if (job.pair.first.isBlank()) model.fillGroup(job.group, he, intoEnglish = false, source = job.source)
+                    else model.fillGroup(job.group, en, intoEnglish = true, source = job.source)
                     sync()
                 }
             }
@@ -668,7 +1069,9 @@ class EditorController(
     /** Re-cuts the subtitles (from their whole sentences, so nothing is lost). */
     /** Puts back a saved project's choices (no edits recorded). */
     fun restore(rule: SplitRule, audio: AudioEdit, frame: Int, background: Background = Background(), stabilize: Int = 0) {
+        splitJob.cancel()
         split = rule
+        splitApplied = rule
         this.audio = audio
         if (stabilize > 0) chooseStabilize(stabilize)
         this.background = background
@@ -687,6 +1090,9 @@ class EditorController(
         voiceApplier()
     }
 
+    /** The sound file whose read for the bleep levels failed (see [rebuildVoice]). */
+    @Volatile private var levelsFailedFor: com.elad.faceblur.subs.PcmFile? = null
+
     private fun rebuildVoice() {
         if (dspVersion == model.version) return
         dspVersion = model.version
@@ -703,9 +1109,37 @@ class EditorController(
         }
         val sfx = model.sfx.mapNotNull { c -> SfxLibrary.peek(c.sound)?.let { SfxPlay(c.startMs * 1000, it, c.gain) } }
         val cuts = model.removed.map { (x, y) -> longArrayOf(x, y) }
+        // Each beep as loud as the speech it replaces: needs the sound decoded (once, kept; until then the fallback level).
+        val needLevels = audio.tone && b.isNotEmpty()
+        // A sound that can't be read (an IOException) is the fallback level, as when it was never decoded: never a crash; a file that failed is not read again until it changes.
+        val levels = if (needLevels) liveSound()?.let { s ->
+            if (s === levelsFailedFor) null else try {
+                BleepLevel.levels(s, b, audio.gain)
+            } catch (e: java.io.IOException) {
+                android.util.Log.w("ONIT", "bleep levels: the sound could not be read, beeps use the fallback level", e)
+                levelsFailedFor = s
+                null
+            }
+        } else null
+        if (needLevels && levels == null && liveSound() == null && !levelsBusy && levelTries < 2 && ctx != null) {
+            // One decode at a time; a failure (a busy decoder) or a video with no sound counts as a try, and there are two.
+            levelsBusy = true
+            scope.launch {
+                val ok = try {
+                    withContext(Dispatchers.IO) {
+                        runCatching { ensureSound(ctx, { isActive }) }.onFailure { android.util.Log.w("ONIT", "bleep levels: decode failed", it) }.getOrNull() != null
+                    }
+                } finally {
+                    levelsBusy = false
+                }
+                if (!ok) levelTries++
+                dspVersion = -1
+                rebuildVoice()
+            }
+        }
         voiceDsp = VoiceDsp(
             b, audio.voice, audio.tone, pitchAfter = audio.voice.pitch, sfx = sfx,
-            denoise = audio.denoise, enhance = audio.enhance, gain = audio.gain, cuts = cuts,
+            denoise = audio.denoise, enhance = audio.enhance, gain = audio.gain, cuts = cuts, bleepLevels = levels,
         ).takeIf { it.active }
     }
 
@@ -735,8 +1169,14 @@ class EditorController(
         loudnessBusy = true
         scope.launch {
             try {
-                val (pcm, ch) = withContext(Dispatchers.IO) { mono16k(ctx) to channelCount(ctx) }
-                val lufs = pcm?.let { com.elad.faceblur.audio.Loudness.measure(it, com.elad.faceblur.subs.AudioDecoder.RATE, ch) }
+                val (sound, ch) = try {
+                    withContext(Dispatchers.IO) { ensureSound(ctx, { isActive }) to channelCount(ctx) }
+                } catch (e: com.elad.faceblur.subs.AudioDecoder.NotEnoughStorageException) {
+                    notice = storageNotice(e)
+                    return@launch
+                }
+                // Read from the file in blocks and measured as a stream: no copy of the sound is held.
+                val lufs = sound?.let { withContext(Dispatchers.Default) { com.elad.faceblur.audio.Loudness.measure(it, ch) } }
                 if (lufs == null) {
                     notice = t("לא נמצא דיבור למדידה")
                 } else {
@@ -750,14 +1190,47 @@ class EditorController(
         }
     }
 
-    /** The video's sound, mono at 16 kHz, decoded once and kept (silences, loudness). */
-    private var pcm16k: FloatArray? = null
-    private fun mono16k(ctx: Context): FloatArray? {
-        pcm16k?.let { return it }
-        val x = com.elad.faceblur.subs.AudioDecoder.decode(ctx, session.info.uri, { true }) {}
-        pcm16k = x
+    /** The video's sound as a file (mono, 16 kHz): made once, by the subtitles or by the first tool that needs it, and shared (silences, loudness, bleep levels, speakers, the export). */
+    @Volatile private var soundFile: PcmFile? = null
+        set(v) { if (v !== field) levelsFailedFor = null; field = v }
+    /** A decode for the beeps' levels is running (only one at a time). */
+    private var levelsBusy = false
+    /** How often that decode failed (a failed one gets one more try). */
+    private var levelTries = 0
+    /** The video's sound if it is already decoded here (an export reuses it). */
+    val decodedSound: PcmFile? get() = liveSound()
+
+    /** The name of this video's decoded sound file in the cache (also its journal's name), once it is known: saved in the project so deleting the project deletes the sound. */
+    val soundKey: String? get() = soundFile?.file?.nameWithoutExtension ?: lastSoundKey
+    @Volatile private var lastSoundKey: String? = null
+
+    /** The editor was closed: its background decodes stop instead of writing a sound file nobody will delete. */
+    @Volatile var closed = false
+        private set
+
+    fun markClosed() {
+        closed = true
+        splitJob.cancel()
+        lastSoundKey?.let { com.elad.faceblur.subs.SoundCleanup.release(it) }
+    }
+
+    /** The held sound file if it is still on disk (the system may clear the cache meanwhile: then it is decoded again when needed). */
+    private fun liveSound(): PcmFile? = soundFile?.takeIf { it.alive() }.also { if (it == null) soundFile = null }
+
+    /** The sound file of the video: the one held, else the one in the cache, else decoded now (blocking; call it off the main thread). Null for a video with no sound. */
+    private fun ensureSound(ctx: Context, isActive: () -> Boolean = { !closed }, onProgress: (Float) -> Unit = {}): PcmFile? {
+        liveSound()?.let { return it }
+        val x = com.elad.faceblur.subs.AudioDecoder.decodeToFile(ctx, session.info.uri, { isActive() && !closed }, onProgress)
+        if (closed) { x?.let { com.elad.faceblur.subs.PcmFile.remove(it.file.parentFile!!, it.file.nameWithoutExtension) }; throw kotlinx.coroutines.CancellationException("editor closed") }
+        soundFile = x
+        lastSoundKey = x?.file?.nameWithoutExtension
+        lastSoundKey?.let { com.elad.faceblur.subs.SoundCleanup.hold(it) }
         return x
     }
+
+    /** The message for a sound that needs more free storage than the phone has. */
+    private fun storageNotice(e: com.elad.faceblur.subs.AudioDecoder.NotEnoughStorageException) =
+        t("אין מספיק מקום פנוי באחסון לעיבוד הקול של הסרטון: צריך %d MB, פנוי %d MB").format(e.needBytes * 3 / 2 shr 20, e.freeBytes shr 20)
 
     private fun channelCount(ctx: Context): Int = runCatching {
         val ex = android.media.MediaExtractor()
@@ -811,6 +1284,60 @@ class EditorController(
         if (model.restoreCutAt(nowMs)) sync()
     }
 
+    /**
+     * The cut stretch (its start, ms) the user tapped on the timeline: its bar offers to bring it back. Only a tap opens it: the playhead
+     * passing over a cut (scrubbing, playing) shows nothing, so the video never changes size then. Cleared by [deselect], by playing, and by a tap elsewhere.
+     */
+    var cutBarMs by mutableStateOf<Long?>(null)
+
+    /** A seek of the full-screen preview: a frame inside a cut goes to the first kept frame after it (the export has no such frame). */
+    fun seekKept(f: Int) {
+        val c = f.coerceIn(0, frameCount - 1)
+        if (!frameCut(c)) { seek(c); return }
+        val to = keptFrameAfter(CutSkip.skipEndMs(model.removed, msAtRelUs(timeOf(c))))
+        seek(if (to >= frameCount) lastKeptFrame() else to)
+    }
+
+    /** Where frame [f] is in the exported video (µs): its time less the cuts before it. */
+    fun exportedUs(f: Int): Long {
+        val ms = msAtRelUs(timeOf(f))
+        var cut = 0L
+        for ((a, b) in model.removed) if (ms > a) cut += (minOf(ms, b) - a)
+        return (timeOf(f) - cut * 1000).coerceAtLeast(0L)
+    }
+
+    /** The exported video's length (µs). */
+    fun exportedTotalUs(): Long = maxOf(session.info.durationMs * 1000 - cutTotalMs * 1000, exportedUs(frameCount - 1))
+
+    /** Seeks to the exported video's time [us] (the first frame at or after it; a time that falls in a cut goes on to the kept time after it). */
+    fun seekExportedUs(us: Long) {
+        var lo = 0
+        var hi = frameCount - 1
+        while (lo < hi) {
+            val mid = (lo + hi) / 2
+            if (exportedUs(mid) >= us) hi = mid else lo = mid + 1
+        }
+        seekKept(lo)
+    }
+
+    /** Whether the live blur is what the player shows (not outlines or solid shapes): it is available and its effect did not fail here. */
+    val liveBlur get() = liveBlurRunning(previewAvailable, effectsLevel)
+
+    /** Whether the bar's cut is still there (an undo or a restore elsewhere can remove it). */
+    val cutBarOpen get() = cutBarMs?.let { model.removed.containsKey(it) } == true
+
+    fun showCutBar(startMs: Long) {
+        deselect()
+        cutBarMs = startMs
+    }
+
+    /** Brings the bar's cut back (one undo step) and closes the bar. */
+    fun restoreCutBar() {
+        val ms = cutBarMs ?: return
+        cutBarMs = null
+        if (model.restoreCutStartingAt(ms)) sync()
+    }
+
     fun clearCuts() {
         model.clearCuts()
         sync()
@@ -826,17 +1353,22 @@ class EditorController(
         cutBusy = true
         scope.launch {
             try {
-                val pcm = withContext(Dispatchers.IO) { mono16k(ctx) }
-                if (pcm == null) {
+                val sound = try {
+                    withContext(Dispatchers.IO) { ensureSound(ctx, { isActive }) }
+                } catch (e: com.elad.faceblur.subs.AudioDecoder.NotEnoughStorageException) {
+                    notice = storageNotice(e)
+                    return@launch
+                }
+                if (sound == null) {
                     notice = t("אין סאונד בסרטון")
                     return@launch
                 }
                 val words = model.cues.flatMap { c ->
-                    Subtitles.words(c.srcText).indices.map { i -> Subtitles.wordSpanMs(c, i).let { (a, b) -> longArrayOf(a, b) } }
+                    Subtitles.words(c.srcText).indices.map { i -> Subtitles.protectSpanMs(c, i).let { (a, b) -> longArrayOf(a, b) } }
                 }
                 // The decoded sound starts at media time 0, like the subtitles' times.
                 val ranges = withContext(Dispatchers.Default) {
-                    SilenceFinder.find(pcm, com.elad.faceblur.subs.AudioDecoder.RATE, minPauseMs, words)
+                    SilenceFinder.find(sound.envelope(), minPauseMs, words)
                 }
                 val n = model.addCuts(ranges)
                 sync()
@@ -854,7 +1386,7 @@ class EditorController(
             val ws = Subtitles.words(c.srcText)
             ws.forEachIndexed { i, w ->
                 if (SilenceFinder.isFiller(w)) {
-                    val (a, b) = Subtitles.wordSpanMs(c, i)
+                    val (a, b) = Subtitles.rawSpanMs(c, i)
                     if (b > a) ranges += longArrayOf(a, b)
                 }
             }
@@ -934,6 +1466,193 @@ class EditorController(
     /** Cancels the motion pass if the editor goes away. */
     fun cancelMotion() {
         motionJob?.cancel()
+        findJob?.cancel()
+    }
+
+    // ------------------------------------------------------------------ faces
+
+    /** Face detection run from the editor (a session opened without it): 0..1 while it runs. */
+    var findFacesProgress by mutableStateOf<Float?>(null)
+        private set
+
+    /** Bumped when the player must be made again (its blur effect only exists once there are faces). */
+    var playerEpoch by mutableIntStateOf(0)
+        private set
+
+    /** Called once detection found faces and they were taken in (the project is saved again). */
+    var onFacesFound: (() -> Unit)? = null
+    private var findJob: Job? = null
+
+    /**
+     * "Find faces" for a session opened without detection (subtitles, sound...): detection runs on
+     * the video, the blurs come in next to what was edited, and the faces list shows them.
+     */
+    fun findFaces() {
+        val ctx = appContext ?: return
+        if (!session.subtitlesOnly || findJob?.isActive == true) return
+        // Never without the whole pack of the detection chosen (the selfie pack in selfie mode, else the faces; never a weaker way instead): the panel offers the download.
+        val selfie = session.settings.detect == com.elad.faceblur.analysis.DetectMode.SELFIE
+        val pack = if (selfie) com.elad.faceblur.models.PackId.SELFIE else com.elad.faceblur.models.PackId.FACES
+        if (!com.elad.faceblur.models.ModelStore.get(ctx).isUsable(pack)) {
+            notice = if (selfie) t("כדי להשתמש במצב סלפי צריך את מודל הסלפי") else t("כדי לטשטש פנים צריך את מודל זיהוי הפנים")
+            return
+        }
+        if (segmentProgress != null || segmentJob?.isActive == true) {
+            notice = t("אי אפשר לזהות פנים בזמן שהאנשים מזוהים. חכה שהזיהוי יסתיים או בטל אותו.")
+            return
+        }
+        pauser()
+        addMode = false
+        findFacesProgress = 0f
+        // ATOMIC: the body (and its finally) runs even if cancelled before it starts, so the progress is always cleared.
+        findJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.ATOMIC) {
+            try {
+                val found = FaceBlurProcessor(ctx).analyze(session.info, session.settings) { p -> main.post { if (findFacesProgress != null) findFacesProgress = p } }
+                val keep = session.masks != null && MaskPolicy.keepMasks(session.analysis.times, found.times)
+                session.adoptDetection(found)
+                if (!keep) {
+                    // What was made from the old frames goes: the people's masks, and the background's frame times.
+                    val old = session.masks
+                    session.masks = null
+                    bgState.masks = null
+                    old?.close()
+                    session.projectDir?.let { d -> java.io.File(d, "masks.bin").delete(); java.io.File(d, "masks.bin.idx").delete() }
+                    masksReady = false
+                }
+                bgState = BackgroundState(background, session.masks, session.analysis.times)
+                previewAvailable = effectsLevel < 2
+                frame = 0
+                selectedId = null
+                sync()
+                rebuildPreview()
+                playerEpoch++
+                onFacesFound?.invoke()
+                notice = if (model.tracks.isEmpty()) t("לא זוהו פנים. אפשר לסמן ידנית עם \"הוסף טשטוש\".") else null
+                if (MaskPolicy.rerunPeople(background, keep)) {
+                    // The people background can't be drawn without masks for these frames: find them again.
+                    findPeople()
+                    notice = t("הפריימים השתנו, אז האנשים מזוהים מחדש בשביל הרקע")
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: com.elad.faceblur.models.ModelMissing) {
+                notice = t("כדי לטשטש פנים צריך את מודל זיהוי הפנים")
+            } catch (e: Exception) {
+                android.util.Log.w("ONIT", "finding faces failed", e)
+                notice = t("זיהוי הפנים נכשל")
+            } finally {
+                findFacesProgress = null
+            }
+        }
+    }
+
+    fun cancelFindFaces() {
+        findJob?.cancel()
+    }
+
+    /** The remembered choices (null in a session made without preferences, as in tests). */
+    val choices get() = prefs?.choices
+
+    /** The message after "Run detection again": its text, and the model's version when it came (it goes when anything else changes: undo, redo or an edit). */
+    class RerunToast(val text: String, val token: Int)
+
+    var rerunToast by mutableStateOf<RerunToast?>(null)
+
+    /** Whether the whole model pack of [detect] is on the device (the selfie pack for selfie mode, else the faces pack). */
+    fun detectionReady(detect: DetectMode): Boolean {
+        val ctx = appContext ?: return false
+        return com.elad.faceblur.models.ModelStore.get(ctx).isUsable(detectPack(detect))
+    }
+
+    private fun detectPack(detect: DetectMode) =
+        if (detect == DetectMode.SELFIE) com.elad.faceblur.models.PackId.SELFIE else com.elad.faceblur.models.PackId.FACES
+
+    /**
+     * "Run detection again": the existing analysis pipeline runs on the same video with [detect] and [sensitivity] (never without the
+     * model pack of that mode: a way to detect weaker is never swapped in). Only when it is done, the faces it found come in by [merge]'s
+     * rules as one undo step; Stop (or leaving) changes nothing. The project's detection (its notices) follows, never getting weaker
+     * by an Add ([RerunMerge.detectAfter]). Progress and Stop are the ones "Find faces" shows.
+     */
+    fun rerunDetection(detect: DetectMode, sensitivity: Float, merge: RerunMode) {
+        val ctx = appContext ?: return
+        if (session.subtitlesOnly || findJob?.isActive == true || findFacesProgress != null) return
+        if (!detectionReady(detect)) {
+            notice = if (detect == DetectMode.SELFIE) t("כדי להשתמש במצב סלפי צריך את מודל הסלפי") else t("כדי לטשטש פנים צריך את מודל זיהוי הפנים")
+            return
+        }
+        if (segmentProgress != null || segmentJob?.isActive == true) {
+            notice = t("אי אפשר לזהות פנים בזמן שהאנשים מזוהים. חכה שהזיהוי יסתיים או בטל אותו.")
+            return
+        }
+        pauser()
+        addMode = false
+        rerunToast = null
+        findFacesProgress = 0f
+        val look = session.settings
+        val asked = Settings(look.mode, look.strength, look.padding, detect == DetectMode.EXTENDED, detect == DetectMode.FAST, sensitivity, detect == DetectMode.SELFIE)
+        // ATOMIC: the body (and its finally) runs even if cancelled before it starts, so the progress is always cleared.
+        findJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.ATOMIC) {
+            try {
+                val found = FaceBlurProcessor(ctx).analyze(session.info, asked) { p -> main.post { if (findFacesProgress != null) findFacesProgress = p } }
+                try {
+                    // The blurs are read as they are now (what was edited while it ran stays), on this model's frames.
+                    val before = model.tracks.size
+                    ensureActive()
+                    val faces = found.tracks.map { RerunMerge.remap(it, found.times, model.times) }
+                    val now = session.settings
+                    val kept = RerunMerge.detectAfter(now.detect, detect, merge)
+                    val after = RerunMerge.Detection(kept, RerunMerge.sensitivityAfter(now.sensitivity, sensitivity, merge))
+                    // The undo step puts the old detection back with the blurs ([applyDetection] after undo and redo).
+                    model.detection = RerunMerge.Detection(now.detect, now.sensitivity)
+                    val r = model.rerun(faces, merge, after)
+                    // (With no change in the blurs there is no undo step; the model raised its detection, undo and redo steps too.)
+                    applyDetection(after)
+                    sync()
+                    if (before == 0 && model.tracks.isNotEmpty()) playerEpoch++
+                    if (r.added == 0 && r.removed == 0) {
+                        notice = t("לא נמצאו פנים נוספים")
+                    } else {
+                        rerunToast = RerunToast(rerunText(merge, r), model.version)
+                    }
+                } finally {
+                    found.close()
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: com.elad.faceblur.models.ModelMissing) {
+                notice = if (detect == DetectMode.SELFIE) t("כדי להשתמש במצב סלפי צריך את מודל הסלפי") else t("כדי לטשטש פנים צריך את מודל זיהוי הפנים")
+            } catch (e: Exception) {
+                android.util.Log.w("ONIT", "running detection again failed", e)
+                notice = t("זיהוי הפנים נכשל")
+            } finally {
+                findFacesProgress = null
+            }
+        }
+    }
+
+    /** The project's detection set to [d] (extended, fast and selfie are flags in [Settings]). */
+    private fun applyDetection(d: RerunMerge.Detection) {
+        val now = session.settings
+        session.settings = Settings(now.mode, now.strength, now.padding, d.mode == DetectMode.EXTENDED, d.mode == DetectMode.FAST, d.sensitivity, d.mode == DetectMode.SELFIE)
+    }
+
+    private fun rerunText(merge: RerunMode, r: RerunMerge.Result): String = when {
+        merge == RerunMode.ADD -> if (r.added == 1) t("נמצאו פנים נוספים: אחד") else t("נמצאו %d פנים נוספים").format(r.added)
+        r.added == 0 -> t("הוחלף: לא נמצאו פנים")
+        r.added == 1 -> t("הוחלף: פנים אחד")
+        else -> t("הוחלף: %d פנים").format(r.added)
+    }
+
+    /** Turns a face's blur off or back on (one undo step). */
+    fun toggleBlurOff(id: Int) {
+        model.toggleOff(id)
+        sync()
+    }
+
+    /** Turns every face's blur on or off (one undo step). */
+    fun setAllBlursOff(off: Boolean) {
+        model.setAllOff(off)
+        sync()
     }
 
     // ------------------------------------------------------------------ sound effects
@@ -961,6 +1680,7 @@ class EditorController(
     fun selectSfx(id: Int?) {
         selectedSfxId = id
         if (id != null) {
+            cutBarMs = null
             selectedId = null
             selectedCueId = null
         }
@@ -991,7 +1711,7 @@ class EditorController(
     fun playSelectedSfx() {
         val c = selectedSfx ?: return
         seek(frameAt(cueRelUs(max(0L, c.startMs - 300))))
-        playToggler()
+        starter()
     }
 
     fun beginSfxDrag() = model.beginGesture()
@@ -1003,8 +1723,11 @@ class EditorController(
 
     /** Bleeps spoken word [i] of subtitle [id] or puts it back. */
     fun toggleBleep(id: Int, i: Int) {
+        val was = model.cue(id)?.let { i in model.soundBleepedWords(it) } == true
         val on = model.toggleBleep(id, i)
         sync()
+        // Tapped off, but a neighbour's bleep covers the word: it stays bleeped.
+        if (was && on) { notice = t("המילה מצופצפת כי הצפצוף של מילה סמוכה מכסה אותה."); return }
         if (on && audio.voice == VoiceFx.NONE && model.bleeps.size == 1) notice = t("המילה תצפצף בייצוא. אפשר לשמוע בנגן.")
     }
 
@@ -1013,8 +1736,53 @@ class EditorController(
         sync()
     }
 
+    /** Subtitles from an SRT file in place of the present ones (and their bleeps): one undoable step. */
+    fun importSubtitles(list: List<NewCue>) {
+        if (list.isEmpty()) return
+        // A regrouping still waiting for the sound would rebuild the imported subtitles from the recording's words when it landed.
+        stopSplit()
+        model.importCues(list)
+        selectCue(null)
+        sync()
+        list.minOfOrNull { it.startMs }?.let { first -> seek(frameAt(cueRelUs(first + 10))) }
+    }
+
+    /**
+     * Subtitles that may show a bleeped word (their text was edited, or recognized again, so that it is in none of their words; see
+     * [EditModel.maskWarned]), while hiding bleeped words is on. Read in a composition (it follows [version]).
+     */
+    val maskWarned: List<Cue> get() {
+        @Suppress("UNUSED_VARIABLE") val v = version
+        return if (audio.maskWords) model.maskWarned() else emptyList()
+    }
+
+    /** Selects the first subtitle that may show a bleeped word and goes to it. */
+    fun goToMaskWarned() {
+        val c = maskWarned.minByOrNull { it.startMs } ?: return
+        selectCue(c.id)
+        seek(frameAt(cueRelUs(c.startMs + 10)))
+    }
+
     /** Words bleeped in all subtitles. */
-    val bleepedCount get() = model.cues.sumOf { model.bleepedWords(it).size }
+    val bleepedCount get() = model.cues.sumOf { model.soundBleepedWords(it).size }
+
+    /** Words hidden in the subtitles (by time, or by the text of a bleeped word). */
+    val hiddenCount get() = model.cues.sumOf { model.bleepedWords(it).size }
+
+    /** The .srt files the export would save now (the same text, hidden words and times), one per language. */
+    fun srtFiles(): List<com.elad.faceblur.subs.Srt.SrtFile> = com.elad.faceblur.subs.Srt.files(model.srtCues(audio.maskWords))
+
+    /** How many subtitles the automatic .srt files (saved by the export) leave out because they may show a bleeped word. */
+    val srtLeftOut: Int get() {
+        @Suppress("UNUSED_VARIABLE") val v = version
+        return model.automaticSrtLeftOut()
+    }
+
+    /** Bleeped words would be in the .srt files as they are: hiding them in the subtitles is switched off. */
+    val srtShowsBleeps get() = !audio.maskWords && hiddenCount > 0
+
+    /** What the .srt files saved now are named by: the video's name. */
+    val srtBaseName get() = session.info.name
 
     // ------------------------------------------------------------------ background
 
@@ -1032,7 +1800,8 @@ class EditorController(
     var masksReady by mutableStateOf(session.masks != null)
         private set
     /** What the player's background effect draws (changed live). */
-    val bgState = BackgroundState(Background(), session.masks, session.analysis.times)
+    var bgState = BackgroundState(Background(), session.masks, session.analysis.times)
+        private set
     private var segmentJob: Job? = null
 
     fun changeBackground(b: Background) {
@@ -1053,14 +1822,28 @@ class EditorController(
     fun findPeople() {
         val ctx = appContext ?: return
         if (segmentJob?.isActive == true) return
+        if (findFacesProgress != null) {
+            notice = t("אי אפשר לזהות אנשים בזמן שהפנים מזוהות. חכה שהזיהוי יסתיים או בטל אותו.")
+            return
+        }
+        // Checked before the old masks go: without the people model they stay as they are.
+        if (!com.elad.faceblur.models.ModelStore.get(ctx).isUsable(com.elad.faceblur.models.PackId.PEOPLE)) {
+            notice = t("כדי להסיר רקע צריך את מודל האנשים")
+            return
+        }
         pauser()
-        segmentJob = scope.launch {
-            segmentProgress = 0f
+        // The old index must not outlive the masks it described.
+        session.projectDir?.let { d -> java.io.File(d, "masks.bin.idx").delete() }
+        // Set before the launch: awaitIdle() must see the work as started.
+        segmentProgress = 0f
+        // ATOMIC: the body (and its finally) runs even if cancelled before it starts, so the progress is always cleared.
+        segmentJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.ATOMIC) {
             try {
                 val dir = session.projectDir ?: java.io.File(ctx.cacheDir, "masks").apply { mkdirs() }
                 val old = session.masks
                 session.masks = null
                 bgState.masks = null
+                masksReady = false
                 old?.close()
                 val store = FaceBlurProcessor(ctx).segment(session.info, session.analysis, java.io.File(dir, "masks.bin")) { p ->
                     main.post { if (segmentProgress != null) segmentProgress = p }
@@ -1070,14 +1853,20 @@ class EditorController(
                 notice = t("האנשים בסרטון זוהו")
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
+            } catch (e: com.elad.faceblur.models.ModelMissing) {
+                notice = t("כדי להסיר רקע צריך את מודל האנשים")
             } catch (e: Exception) {
                 android.util.Log.w("ONIT", "segmentation failed", e)
                 notice = t("זיהוי האנשים נכשל: %s").format(e.message ?: e.javaClass.simpleName)
             } finally {
                 segmentProgress = null
+                masksReady = session.masks != null
             }
         }
     }
+
+    /** Whether a people background could be drawn right now (the masks are there and not being redone). */
+    val peopleMasksOk get() = session.masks != null && masksReady && segmentProgress == null
 
     fun cancelFindPeople() {
         segmentJob?.cancel()
@@ -1119,11 +1908,44 @@ class EditorController(
     /** Speakers in use (1..). */
     val speakersUsed get() = model.cues.map { it.speaker.coerceAtLeast(1) }.toSortedSet()
 
+    /** The regrouping that waits for the sound's envelope (see [changeSplit]). */
+    private val splitJob = LatestJob(scope)
+
+    /** The rule the subtitles on screen were cut with: the one [split] goes back to when a waiting regrouping is cancelled by another change. */
+    private var splitApplied = SplitRule()
+
+    /** Cancels a regrouping that still waits for the sound, and puts the chips back to the rule the subtitles really have. */
+    private fun stopSplit() {
+        if (!splitJob.active) return
+        splitJob.cancel()
+        split = splitApplied
+    }
+
     fun changeSplit(rule: SplitRule) {
         split = rule
+        if (model.cues.isEmpty()) { splitApplied = rule; return }
+        splitJob.cancel()
+        val sound = liveSound()
+        if (sound == null) { regroupWith(rule, null, null); return }
+        // The envelope is read from a file and its speech level sorted: off the main thread, the regrouping on it (as the silence cut does).
+        splitJob.launch {
+            val env = withContext(Dispatchers.IO) { try { sound.envelope() } catch (e: Exception) { null } }
+            val thr = env?.takeIf { it.isNotEmpty() }?.let { withContext(Dispatchers.Default) { SilenceFinder.quietBelow(it) } }
+            regroupWith(rule, env, thr)
+        }
+    }
+
+    private fun regroupWith(rule: SplitRule, env: FloatArray?, thr: Float?) {
         if (model.cues.isEmpty()) return
-        model.regroup(rule)
+        splitApplied = rule
+        val kept = model.regroup(rule, envelope = env, thr = thr)
         sync()
+        if (kept > 0) notice = if (kept == 1) t("משפט אחד לא פוצל כדי שמילה מצופצפת תישאר מוסתרת") else t("%d משפטים לא פוצלו כדי שמילה מצופצפת תישאר מוסתרת").format(kept)
+    }
+
+    /** Picks what subtitles are translated into (null: English, or Hebrew for English speech). */
+    fun changeTranslateTo(v: String?) {
+        translateTo = v?.takeIf { SubLanguages.translatable(it) }
     }
 
     fun changeTranslateOnCreate(v: Boolean) {
@@ -1161,7 +1983,7 @@ class EditorController(
         val id = selectedCueId ?: return
         val r = model.splitCueAtTime(id, nowMs)
         if (r < 0) {
-            notice = t("אפשר לפצל רק כתובית עם יותר ממילה אחת")
+            notice = t("אי אפשר לפצל כאן: הכתובית קצרה מדי, יש בה מילה אחת, או שמילה מוסתרת לא תישאר מוסתרת")
             return
         }
         sync()
@@ -1170,12 +1992,12 @@ class EditorController(
 
     /** Splits so spoken word [k] starts a new subtitle. */
     fun splitCueAtWord(id: Int, k: Int) {
-        if (model.splitCueAtWord(id, k) >= 0) sync()
+        if (model.splitCueAtWord(id, k) >= 0) sync() else notice = t("אי אפשר לפצל כאן: הכתובית קצרה מדי, יש בה מילה אחת, או שמילה מוסתרת לא תישאר מוסתרת")
     }
 
     /** Splits at the cursor in the spoken text (-1: in the middle). */
     fun splitCueAtCaret(id: Int, offset: Int) {
-        if (model.splitCueAtChar(id, offset) >= 0) sync() else notice = t("אפשר לפצל רק כתובית עם יותר ממילה אחת")
+        if (model.splitCueAtChar(id, offset) >= 0) sync() else notice = t("אי אפשר לפצל כאן: הכתובית קצרה מדי, יש בה מילה אחת, או שמילה מוסתרת לא תישאר מוסתרת")
     }
 
     /** Find and replace in every subtitle; returns how many were replaced. */
@@ -1200,10 +2022,126 @@ class EditorController(
         sync()
     }
 
+    /** Stops the subtitle run (what it finished is kept in its journal, to continue), the speakers and the cutting out of people. */
     fun cancelSubtitles() {
+        // The run of this video, watched here or not (a batch skip or cancel must not leave one behind).
+        val w = watched ?: appContext?.let { SubtitleJobs.forVideo(session.info.uri) }
+        if (w != null && w.running) SubtitleJobs.stop(w) else subsJob?.cancel()
+        speakersJob?.cancel()
+        segmentJob?.cancel()
+    }
+
+    /** [cancelSubtitles], then waits (a little) for the run to be over, so a next one does not start while it is still unwinding. */
+    suspend fun cancelSubtitlesAndWait() {
+        val w = watched ?: appContext?.let { SubtitleJobs.forVideo(session.info.uri) }
+        cancelSubtitles()
+        if (w != null) kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { kotlinx.coroutines.withTimeoutOrNull(30_000) { w.coroutine?.join() } }
+    }
+
+    /** Leaves a subtitle run alone: this editor stops watching it (it goes on, kept alive by its service) and its other work stops. */
+    fun detachSubtitles() {
+        // A run made for a template or a batch (not in the background) is this editor's own: nobody else would stop it.
+        watched?.takeIf { it.running && !it.request.background }?.let { SubtitleJobs.stop(it) }
         subsJob?.cancel()
         speakersJob?.cancel()
         segmentJob?.cancel()
+    }
+
+    // ------------------------------------------------------------------ the same person
+
+    /** Progress 0..1 while the faces are compared to find the blurs of one person. */
+    var peopleProgress by mutableStateOf<Float?>(null)
+        private set
+    private var peopleJob: Job? = null
+
+    /** The comparison model is installed (reads the screens' state). */
+    val identityReady: Boolean
+        get() = appContext?.let { com.elad.faceblur.models.ModelStore.get(it).statuses[com.elad.faceblur.models.PackId.IDENTITY]?.usable } == true
+
+    /**
+     * Finds the blurs that are one person (on the device: a few crops of each face are compared) and labels them, so the list and the
+     * timeline show one person once. Only labels: no blur gains or loses a frame. Not an undo step.
+     */
+    fun groupFaces() {
+        val ctx = appContext ?: return
+        if (peopleJob?.isActive == true || model.tracks.size < 2) return
+        if (!identityReady) {
+            notice = t("כדי לאחד פנים של אותו אדם צריך את מודל ההשוואה")
+            return
+        }
+        pauser()
+        val store = com.elad.faceblur.models.ModelStore.get(ctx)
+        peopleJob = scope.launch {
+            peopleProgress = 0f
+            var heldFaces = false
+            var heldId = false
+            try {
+                val files = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val f = store.acquire(com.elad.faceblur.models.PackId.FACES).also { heldFaces = true }
+                    val i = store.acquire(com.elad.faceblur.models.PackId.IDENTITY).also { heldId = true }
+                    (f[com.elad.faceblur.analysis.FaceDetector.YUNET_MODEL]?.path to i["face_recognition_sface_2021dec.onnx"]?.path)
+                }
+                val yunet = files.first ?: throw com.elad.faceblur.models.ModelMissing(com.elad.faceblur.models.PackId.FACES)
+                val sface = files.second ?: throw com.elad.faceblur.models.ModelMissing(com.elad.faceblur.models.PackId.IDENTITY)
+                val rot = session.info.rotation
+                val upW = if (rot == 90 || rot == 270) session.info.height else session.info.width
+                val upH = if (rot == 90 || rot == 270) session.info.width else session.info.height
+                // Read here, on the main thread: the edit may change while the crops are taken.
+                val plan = com.elad.faceblur.analysis.FaceEmbedder.plan(model, upW, upH)
+                val groups = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    com.elad.faceblur.analysis.FaceEmbedder.group(ctx, session.info.uri, plan, yunet, sface, { peopleJob?.isActive == true }) { p ->
+                        main.post { if (peopleProgress != null) peopleProgress = p }
+                    }
+                }
+                // Hand edits stay: people already made are kept, and pairs separated by hand are never joined again. The blurs may have been
+                // edited meanwhile: only blurs still there are joined, and never two on screen together.
+                // Only blurs exactly as they were when the run began, and the rest of a group when some of it was edited or deleted.
+                val unchanged = groups.map { g -> g.filter { id -> plan.prints[id] != null && model.fingerprint(id) == plan.prints[id] } }.filter { it.size > 1 }
+                // The count is taken at the moment of the join, and the notice goes by what addPeople says it did (blurs deleted meanwhile are no merge).
+                val before = model.people().size
+                val joined = model.addPeople(unchanged)
+                sync()
+                val after = model.people().size
+                notice = if (joined && after < before) t("%d פנים אוחדו ל-%d אנשים").format(before, after) else t("לא נמצאו פנים של אותו אדם")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: com.elad.faceblur.models.ModelMissing) {
+                notice = t("כדי לאחד פנים של אותו אדם צריך את מודל ההשוואה")
+            } catch (e: Throwable) {
+                android.util.Log.w("ONIT", "grouping faces failed", e)
+                notice = t("איחוד הפנים נכשל: %s").format(e.message ?: e.javaClass.simpleName)
+            } finally {
+                if (heldFaces) store.release(com.elad.faceblur.models.PackId.FACES)
+                if (heldId) store.release(com.elad.faceblur.models.PackId.IDENTITY)
+                peopleProgress = null
+            }
+        }
+    }
+
+    fun cancelGroupFaces() {
+        peopleJob?.cancel()
+    }
+
+    /** Turns a person's blurs (every stretch) off, or back on (one undo step). */
+    fun togglePersonOff(key: Int) {
+        model.togglePersonOff(key)
+        sync()
+    }
+
+    /** Joins two people by hand (one undo step); false, with a notice, when they are on screen together. */
+    fun mergePeople(a: Int, b: Int): Boolean {
+        val ok = model.mergePeople(a, b)
+        notice = if (ok) t("מוזגו לאדם אחד. אפשר לבטל.") else t("שני אלה מופיעים יחד בסרטון, אז הם לא אותו אדם")
+        sync()
+        return ok
+    }
+
+    /** Splits a person back into the blurs it was made of (one undo step). */
+    fun unmergePerson(key: Int) {
+        if (model.unmerge(key)) {
+            notice = t("הקטעים הופרדו. אפשר לבטל.")
+            sync()
+        }
     }
 
     // ------------------------------------------------------------------ who speaks
@@ -1222,15 +2160,28 @@ class EditorController(
         val ctx = appContext ?: return
         if (model.cues.isEmpty() || speakersJob?.isActive == true || subsBusy) return
         pauser()
+        // The voice model is downloaded from its card in the panel, never on the way.
+        if (!mm.speakerReady) {
+            notice = t("כדי למצוא דוברים צריך את מודל הקולות")
+            return
+        }
+        val speakerStore = com.elad.faceblur.models.ModelStore.get(ctx)
         speakersJob = scope.launch {
             speakersProgress = 0f
+            var held = false
             try {
-                val dl = if (mm.speakerReady) 0f else 0.3f
-                if (dl > 0f) mm.downloadSpeakerModel { speakersProgress = it * dl }
+                // Checked (size and SHA-256) before it runs, and held while it runs.
+                val speakerModel = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    speakerStore.acquire(com.elad.faceblur.models.PackId.SPEAKERS).also { held = true }[ModelManager.SPEAKER_FILE]
+                } ?: throw com.elad.faceblur.models.ModelMissing(com.elad.faceblur.models.PackId.SPEAKERS)
                 val groups = model.cues.sortedBy { it.startMs }.groupBy { it.group }.values.toList()
                 val spans = groups.map { cs -> SpeakerDetector.Span(cs.minOf { it.startMs }, cs.maxOf { it.endMs }) }
-                val labels = SpeakerDetector.detect(ctx, session.info.uri, mm.speakerFile.path, spans, count) { p ->
-                    main.post { if (speakersProgress != null) speakersProgress = dl + (1f - dl) * p }
+                // The sound the subtitles already decoded (a file): nothing is decoded a second time.
+                val sound = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    ensureSound(ctx, { isActive }) { p -> main.post { if (speakersProgress != null) speakersProgress = p * 0.25f } }
+                } ?: throw SubtitleEngine.NoAudioException()
+                val labels = SpeakerDetector.detect(sound, speakerModel.path, spans, count) { p ->
+                    main.post { if (speakersProgress != null) speakersProgress = p }
                 }
                 val map = HashMap<Int, Int>()
                 groups.forEachIndexed { i, cs -> for (c in cs) map[c.id] = labels[i] }
@@ -1242,10 +2193,15 @@ class EditorController(
                 throw e
             } catch (e: SubtitleEngine.NoAudioException) {
                 notice = t("אין קול בסרטון")
+            } catch (e: com.elad.faceblur.subs.AudioDecoder.NotEnoughStorageException) {
+                notice = storageNotice(e)
+            } catch (e: com.elad.faceblur.models.ModelMissing) {
+                notice = t("כדי למצוא דוברים צריך את מודל הקולות")
             } catch (e: Exception) {
                 android.util.Log.w("ONIT", "speakers failed", e)
                 notice = t("זיהוי הדוברים נכשל: %s").format(e.message ?: e.javaClass.simpleName)
             } finally {
+                if (held) speakerStore.release(com.elad.faceblur.models.PackId.SPEAKERS)
                 speakersProgress = null
             }
         }
@@ -1297,6 +2253,7 @@ class EditorController(
             Box(x, y + 0.06f * h, w, h)
         }
         val id = model.add(frame, box.cx, box.cy, box.w, box.h)
+        cutBarMs = null
         selectedId = id
         sync()
         track(id, 0, fresh = true)
@@ -1353,6 +2310,15 @@ class EditorController(
     }
 
     companion object {
+        /**
+         * The longest a template step is waited for with no editor on screen: a guard against a hang, longer than the longest subtitle run the app allows
+         * ([com.elad.faceblur.subs.LongVideoPolicy.Limits.MAX_ESTIMATE_H] hours of work), so a 90 minute video in a batch is not stopped while it works.
+         */
+        const val IDLE_TIMEOUT_MS = 60L * 60 * 1000
+
+        /** The longest a wait that includes a subtitle run is: the longest run the app allows ([com.elad.faceblur.subs.LongVideoPolicy.Limits.MAX_ESTIMATE_H] hours of work) and an hour, so a 90 minute video in a batch is not stopped while it works. */
+        const val SUBS_IDLE_TIMEOUT_MS = (com.elad.faceblur.subs.LongVideoPolicy.Limits.MAX_ESTIMATE_H + 1) * 60L * 60 * 1000
+
         /** Minimum tap radius, in frame widths. */
         private const val HIT_RADIUS = 0.045f
         /** Width of a new blur when there's no detection under the tap, in frame widths. */
@@ -1362,3 +2328,6 @@ class EditorController(
 
 /** The editor's tool panels (see [EditorController.panel]). */
 enum class EditorPanel { BLUR, SUBTITLES, LIST, STYLE, VOICE, BACKGROUND, WATERMARK, CUT, STABILIZE, FRAME }
+
+/** Whether the live blur is what the player shows: available, and its GPU effect has not failed here (effects level 2 is the plain video). */
+internal fun liveBlurRunning(previewAvailable: Boolean, effectsLevel: Int) = previewAvailable && effectsLevel < 2

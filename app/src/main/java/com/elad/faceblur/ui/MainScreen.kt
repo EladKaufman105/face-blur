@@ -1,5 +1,6 @@
 package com.elad.faceblur.ui
 
+import com.elad.faceblur.edit.EditorController
 import com.elad.faceblur.i18n.t
 import android.content.Intent
 import android.net.Uri
@@ -61,6 +62,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -92,6 +94,8 @@ import androidx.media3.ui.PlayerView
 import com.elad.faceblur.LivePreview
 import com.elad.faceblur.MainViewModel
 import com.elad.faceblur.QuickTool
+import com.elad.faceblur.batch.BatchMath
+import com.elad.faceblur.batch.BatchState
 import com.elad.faceblur.UiState
 import com.elad.faceblur.effects.BlurMode
 import com.elad.faceblur.pipeline.VideoInfo
@@ -108,14 +112,25 @@ fun MainScreen(vm: MainViewModel) {
     }
     val pick = {
         pickFor = null
-        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+        if (!vm.blockedByBatch()) picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
     }
     val pickTool = { tool: QuickTool ->
         pickFor = tool
-        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+        if (!vm.blockedByBatch()) picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
     }
+    val batchPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(BatchMath.MAX_VIDEOS)) { uris ->
+        if (uris.isNotEmpty()) vm.pickedForBatch(uris)
+    }
+    val pickBatch = { if (!vm.blockedByBatch()) batchPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }
     val state = vm.state
     val working = state is UiState.Working
+    var saveTemplate by remember { mutableStateOf(false) }
+    var showTemplates by remember { mutableStateOf(false) }
+    // The manager was open when a template was opened for editing: it comes back after.
+    var backToManager by remember { mutableStateOf(false) }
+
+    // "Download on mobile data?" and "model ready", over every screen (the editor's too).
+    ModelQuestionHost()
 
     val view = LocalView.current
     DisposableEffect(working) {
@@ -123,6 +138,43 @@ fun MainScreen(vm: MainViewModel) {
         onDispose { view.keepScreenOn = false }
     }
     BackHandler(enabled = working) { /* keep the export alive */ }
+    // The batch's screens: back goes home (a running batch goes on in the background).
+    BackHandler(enabled = state is UiState.BatchSetup || state is UiState.BatchRun) {
+        if (state is UiState.BatchRun) vm.leaveBatch() else vm.reset()
+    }
+
+    // A new template (Settings): the same editor, on a template that is saved only from it.
+    vm.newTemplateDraft?.let { draft ->
+        TemplateEditorScreen(
+            vm.templates, draft,
+            onClose = {
+                vm.closeTemplateEditor()
+                if (backToManager) { backToManager = false; showTemplates = true }
+            },
+            onSaved = vm::templateSaved,
+            isNew = true,
+        )
+        return
+    }
+
+    // The template editor takes the whole screen (opened from Settings, the Ready screen or the batch setup).
+    vm.editingTemplate?.let { id ->
+        val tpl = vm.templates.find(id)
+        if (tpl == null) {
+            // The template is gone: leave the editor (not while composing).
+            LaunchedEffect(id) { vm.closeTemplateEditor() }
+        } else {
+            TemplateEditorScreen(
+                vm.templates, tpl,
+                onClose = {
+                    vm.closeTemplateEditor()
+                    if (backToManager) { backToManager = false; showTemplates = true }
+                },
+                onSaved = vm::templateSaved,
+            )
+            return
+        }
+    }
 
     if (state is UiState.Editing) {
         EditorTheme(vm.prefs.palette) {
@@ -130,16 +182,58 @@ fun MainScreen(vm: MainViewModel) {
                 state.editor,
                 onClose = vm::closeEditor,
                 onExport = vm::export,
-                export = vm.prefs.export,
-                onExportChange = vm.prefs::updateExport,
-                subStyle = vm.prefs.subStyle,
-                onSubStyleChange = vm.prefs::updateSubStyle,
+                export = vm.exportOptions,
+                onExportChange = vm::changeExport,
+                subStyle = vm.subtitleStyle,
+                onSubStyleChange = vm::changeSubStyle,
+                onSaveTemplate = { saveTemplate = true },
+                srtSaved = vm.sessionExport?.saveSrt == true,
+                audioOnly = vm.exportAudioOnly,
+                onAudioOnly = { vm.exportAudioOnly = it },
             )
+            if (saveTemplate) {
+                val inUse = remember(state.editor) { vm.categoriesInUse(state.editor) }
+                SaveTemplateDialog(
+                    inUse,
+                    onSave = { name, keep ->
+                        vm.saveEditorAsTemplate(state.editor, name, keep)
+                        saveTemplate = false
+                    },
+                    onDismiss = { saveTemplate = false },
+                )
+            }
         }
         return
     }
     var showSettings by remember { mutableStateOf(false) }
-    if (showSettings) AppSettingsSheet(vm.prefs) { showSettings = false }
+    var showModels by remember { mutableStateOf(false) }
+    var showRemembered by remember { mutableStateOf(false) }
+    if (showSettings) {
+        AppSettingsSheet(
+            vm.prefs, { showSettings = false },
+            onTemplates = { showSettings = false; showTemplates = true },
+            onModels = { showSettings = false; showModels = true },
+            onRemembered = { showSettings = false; showRemembered = true },
+        )
+    }
+    if (showRemembered) RememberedChoicesSheet(vm.prefs, onDismiss = { showRemembered = false })
+    if (showModels) ModelsSettingsSheet(onDismiss = { showModels = false })
+    // First launch: "ONIT's models", once (after older versions' files were checked, so it marks
+    // what's already there), on the home screen; not when every model is already on the device.
+    var introClosed by rememberSaveable { mutableStateOf(false) }
+    val everythingThere = vm.modelStore.statuses.values.all { it.usable || it.installed == com.elad.faceblur.models.Installed.PENDING }
+    if (!introClosed && !vm.downloads.prefs.introSeen && vm.modelStore.migrated && state is UiState.Empty && !everythingThere) {
+        ModelsIntroSheet(onDismiss = { introClosed = true })
+    }
+    if (showTemplates) {
+        TemplateManagerSheet(
+            vm.templates,
+            onEdit = { showTemplates = false; backToManager = true; vm.editTemplate(it.id) },
+            onNew = { showTemplates = false; backToManager = true; vm.startNewTemplate() },
+            onRestored = vm::templateSaved,
+            onDismiss = { showTemplates = false },
+        )
+    }
     vm.crashReport?.let { report -> CrashDialog(report, onClose = vm::dismissCrash) }
 
     val light = MaterialTheme.colorScheme.isLight
@@ -173,7 +267,7 @@ fun MainScreen(vm: MainViewModel) {
             ) { s ->
                 if (s is UiState.Working) {
                     // Fills the screen: the video as it's processed, the progress under it.
-                    WorkingScreen(s, vm.livePreview, renderRatio = vm.prefs.renderRatio, onCancel = vm::cancel, wide = wide)
+                    WorkingScreen(s, vm.livePreview, vm.exportStats, renderRatio = vm.prefs.renderRatio, onCancel = vm::cancel, wide = wide)
                     return@AnimatedContent
                 }
                 Column(
@@ -190,7 +284,7 @@ fun MainScreen(vm: MainViewModel) {
                     verticalArrangement = Arrangement.spacedBy(Space.L),
                 ) {
                     when (s) {
-                        UiState.Empty -> HomeContent(vm, wide, onPick = pick, onTool = pickTool)
+                        UiState.Empty -> HomeContent(vm, wide, onPick = pick, onTool = pickTool, onBatch = pickBatch)
                         is UiState.Relink -> MessageCard(
                             title = t("הסרטון של הפרויקט לא נמצא"),
                             body = if (s.wrong) t("זה לא אותו סרטון (האורך שונה). בחר את הסרטון המקורי של \"%s\".").format(s.project.name)
@@ -203,10 +297,16 @@ fun MainScreen(vm: MainViewModel) {
                         }
                         is UiState.Ready -> ReadyContent(vm, s, wide, onReplace = pick)
                         is UiState.Working, is UiState.Editing -> Unit
+                        is UiState.BatchSetup -> BatchSetupContent(vm, s, onAddMore = pickBatch, onBack = vm::reset)
+                        UiState.BatchRun -> {
+                            val batch = BatchState.current
+                            if (batch != null) BatchRunContent(vm, batch) else androidx.compose.runtime.LaunchedEffect(Unit) { vm.leaveBatch() }
+                        }
                         is UiState.Done -> DoneCard(
                             s,
                             wide = wide,
                             onEdit = if (s.canEdit) vm::edit else null,
+                            srtCtrl = if (s.canEdit) vm.doneEditor() else null,
                             onHome = vm::reset,
                             onNew = { vm.reset(); pick() },
                         )
@@ -214,12 +314,14 @@ fun MainScreen(vm: MainViewModel) {
                             VideoCard(s.info, onReplace = pick)
                             MessageCard(
                                 title = t("לא זוהו פנים בסרטון"),
-                                body = t("אם יש בסרטון פנים קטנות, רחוקות או מוסתרות חלקית, נסה שוב עם זיהוי מורחב, או סמן אותן ידנית."),
+                                body = t("אם יש בסרטון פנים קטנות, רחוקות או מוסתרות חלקית, נסה שוב עם זיהוי מורחב, או סמן אותן ידנית.") + (s.note?.let { "\n\n" + it } ?: ""),
                                 primary = if (s.canEdit) t("סמן טשטוש ידנית") to vm::edit else t("נסה עם זיהוי מורחב") to vm::retrySensitive,
                                 secondary = if (s.canEdit) t("נסה עם זיהוי מורחב") to vm::retrySensitive else t("חזרה") to vm::backToSettings,
                                 icon = AppIcons.Face,
                                 color = Feature.FACES.tint,
                             )
+                            if (s.fast) FastDetectionWarning()
+                            if (s.selfie) SelfieDetectionWarning()
                         }
                         is UiState.AudioDone -> {
                             val context = androidx.compose.ui.platform.LocalContext.current
@@ -234,7 +336,7 @@ fun MainScreen(vm: MainViewModel) {
                                     }
                                     context.startActivity(Intent.createChooser(send, null))
                                 },
-                                secondary = t("סיום") to vm::reset,
+                                secondary = if (s.canEdit) t("חזרה לעריכה") to vm::edit else t("סיום") to vm::reset,
                                 icon = AppIcons.Music,
                                 color = Feature.SOUND.tint,
                             )
@@ -246,10 +348,12 @@ fun MainScreen(vm: MainViewModel) {
                                 body = s.message,
                                 // An export that failed: the edits are all there; go back, or try again.
                                 primary = when {
+                                    s.canEdit && !s.retry -> t("חזרה לעריכה") to vm::edit
                                     s.canEdit -> t("נסה שוב") to vm::export
                                     else -> t("בחר סרטון אחר") to { vm.reset(); pick() }
                                 },
                                 secondary = when {
+                                    s.canEdit && !s.retry -> null
                                     s.canEdit -> t("חזרה לעריכה") to vm::edit
                                     s.info != null -> t("חזרה להגדרות") to vm::backToSettings
                                     else -> null
@@ -277,7 +381,7 @@ private fun SectionCard(modifier: Modifier = Modifier, content: @Composable () -
  * the time left.
  */
 @Composable
-private fun WorkingScreen(state: UiState.Working, live: LivePreview?, renderRatio: Float, onCancel: () -> Unit, wide: Boolean = false) {
+private fun WorkingScreen(state: UiState.Working, live: LivePreview?, exportStats: com.elad.faceblur.pipeline.ExportStats?, renderRatio: Float, onCancel: () -> Unit, wide: Boolean = false) {
     val eta = rememberEta()
     val ratio = renderRatio.coerceIn(0.2f, 5f)
     val rem = eta.remainingMs(state.stage, state.progress)
@@ -294,7 +398,9 @@ private fun WorkingScreen(state: UiState.Working, live: LivePreview?, renderRati
     val exporting = state.stage == 2
     val feature = if (state.subsOnly) Feature.SUBTITLES else Feature.FACES
     // A tap on the percentage shows how the analysis is doing (for tuning on a device).
-    var showStats by remember { mutableStateOf(false) }
+    // Each step's panel is opened on its own: the analysis' stays as it was left when the export begins.
+    var showAnalysisStats by remember { mutableStateOf(false) }
+    var showExportStats by remember { mutableStateOf(false) }
     val frame: @Composable (Modifier) -> Unit = { modifier ->
         Box(modifier, contentAlignment = Alignment.Center) {
             LiveFrame(
@@ -315,6 +421,7 @@ private fun WorkingScreen(state: UiState.Working, live: LivePreview?, renderRati
                         Text(
                             when {
                                 state.stage == 0 -> t("מכין את הסרטון…")
+                                state.stage == 4 -> t("מחיל את התבנית")
                                 state.stage == 3 -> t("ממיר את הסאונד ל-MP3")
                                 state.subsOnly -> t("שומר את הסרטון עם הכתוביות")
                                 state.stage == 1 && state.auto -> t("שלב 1 מתוך 2 · מזהה פנים")
@@ -336,17 +443,23 @@ private fun WorkingScreen(state: UiState.Working, live: LivePreview?, renderRati
                         ltr("${(overall * 100).roundToInt()}%"),
                         style = MaterialTheme.typography.headlineMedium.tnum(),
                         color = feature.tint,
-                        modifier = Modifier.clickable { showStats = !showStats },
+                        modifier = Modifier.clickable { if (exporting) showExportStats = !showExportStats else showAnalysisStats = !showAnalysisStats }.testTag(Tags.PROGRESS_PERCENT),
                     )
                 }
-                val stats = live?.stats
-                if (showStats && stats != null && state.stage == 1) {
-                    Text(
-                        ltr(stats),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                AnalysisStatsPanel(
+                    visible = showAnalysisStats && state.stage == 1,
+                    stats = live?.stats,
+                    info = state.info,
+                    percent = (overall * 100).roundToInt(),
+                    elapsedMs = { android.os.SystemClock.elapsedRealtime() - eta.startedAt },
+                )
+                ExportStatsPanel(
+                    visible = showExportStats && exporting,
+                    stats = exportStats,
+                    percent = (overall * 100).roundToInt(),
+                    elapsedMs = android.os.SystemClock.elapsedRealtime() - eta.startedAt,
+                    leftMs = left,
+                )
                 TimelineProgress(
                     overall,
                     colors = if (state.subsOnly) listOf(Brand.Amber, Color(0xFFFFE08A)) else listOf(Brand.Coral, Brand.Amber),
@@ -378,7 +491,8 @@ private fun WorkingScreen(state: UiState.Working, live: LivePreview?, renderRati
             verticalAlignment = Alignment.CenterVertically,
         ) {
             frame(Modifier.weight(1f).fillMaxHeight())
-            Box(Modifier.width(400.dp)) { progress() }
+            // Scrolls when the stats panel makes it taller than the screen.
+            Box(Modifier.width(400.dp).verticalScroll(rememberScrollState())) { progress() }
         }
     } else {
         // The frame and the progress together, in the middle: a wide video leaves no hole between them.
@@ -387,7 +501,8 @@ private fun WorkingScreen(state: UiState.Working, live: LivePreview?, renderRati
             verticalArrangement = Arrangement.spacedBy(Space.L, Alignment.CenterVertically),
         ) {
             frame(Modifier.fillMaxWidth().weight(1f, fill = false))
-            progress()
+            // Scrolls when the stats panel makes it taller than the screen (the frame gives way first).
+            Box(Modifier.verticalScroll(rememberScrollState())) { progress() }
         }
     }
 }
@@ -474,7 +589,7 @@ private fun LiveFrame(frame: android.graphics.Bitmap?, faces: List<com.elad.face
 }
 
 @Composable
-private fun DoneCard(state: UiState.Done, onEdit: (() -> Unit)?, onHome: () -> Unit, onNew: () -> Unit, wide: Boolean = false) {
+private fun DoneCard(state: UiState.Done, onEdit: (() -> Unit)?, srtCtrl: EditorController?, onHome: () -> Unit, onNew: () -> Unit, wide: Boolean = false) {
     val context = LocalContext.current
     val uri = state.result.uri
     val header: @Composable () -> Unit = {
@@ -492,6 +607,12 @@ private fun DoneCard(state: UiState.Done, onEdit: (() -> Unit)?, onHome: () -> U
                             }
                             if (state.result.keptHdr) append(t(" · HDR נשמר"))
                             if (state.result.srtFiles > 0) append(t(" · כתוביות SRT ב-Download/ONIT"))
+                            // Why no file, or fewer subtitles in it: the save failed; every subtitle left was left out (cut ones are not counted); some were.
+                            if (state.result.srtFailed) append(t(" · לא נשמר SRT: השמירה נכשלה"))
+                            else if (state.result.srtLeftOut > 0 && state.result.srtFiles == 0) append(t(" · לא נשמר SRT: כל הכתוביות עלולות להראות מילה מצופצפת"))
+                            else if (state.result.srtLeftOut > 0) append(t(" · %d כתוביות לא נכנסו ל-SRT כי הן עלולות להראות מילה מצופצפת").format(state.result.srtLeftOut))
+                            // Both notes when both apply.
+                            if (state.result.srtMasked) append(t(" (המילים המצופצפות מוסתרות)"))
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -505,7 +626,11 @@ private fun DoneCard(state: UiState.Done, onEdit: (() -> Unit)?, onHome: () -> U
         }
     }
     val actions: @Composable () -> Unit = {
-            Text(
+            if (state.fast) {
+                FastDetectionWarning()
+            } else if (state.selfie) {
+                SelfieDetectionWarning()
+            } else Text(
                 if (state.subsOnly) {
                     t("כדאי לעבור על הכתוביות לפני פרסום: זיהוי דיבור ותרגום אוטומטיים עלולים לטעות.")
                 } else {
@@ -541,6 +666,17 @@ private fun DoneCard(state: UiState.Done, onEdit: (() -> Unit)?, onHome: () -> U
                     modifier = Modifier.weight(1f),
                     icon = Icons.Filled.PlayArrow,
                     accent = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            // The subtitles as .srt files (the hidden words as in the video, the times of the cut video): always offered when there are subtitles.
+            if (srtCtrl != null && srtCtrl.model.cues.isNotEmpty()) {
+                val saveSrt = rememberSrtSave(srtCtrl)
+                AccentOutlinedButton(
+                    t("שמור כתוביות (SRT)"),
+                    saveSrt,
+                    Modifier.fillMaxWidth().testTag(Tags.SRT_SAVE_DONE),
+                    icon = AppIcons.Download,
+                    accent = Feature.SUBTITLES.tint,
                 )
             }
             if (onEdit != null) {

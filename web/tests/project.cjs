@@ -47,6 +47,8 @@ const SRT = `1
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
     await p.setInputFiles('.srt-import input', `${out}/in.srt`)
     await p.waitForSelector('.cue-list .clip')
+    // The less used tools are folded under "more options" and "fine-tune" (a phone's short screen).
+    await p.evaluate(() => document.querySelectorAll('details.subs-more, details.sub-fine').forEach((d) => { d.open = true }))
     console.log('imported:', JSON.stringify(await cues()))
     if ((await cues()).length !== 3) throw new Error('SRT import')
 
@@ -72,7 +74,9 @@ const SRT = `1
     await seek(10.5)
     await p.click('.cue-add')
     const added = (await cues()).length
-    await p.click('.cue-delete >> nth=3')
+    // A subtitle's actions show on the one being edited: tap it first.
+    await p.click('.cue-list .cue-text >> nth=3')
+    await p.click('.cue-delete')
     console.log('added →', added, 'deleted →', (await cues()).length)
     if (added !== 4 || (await cues()).length !== 3) throw new Error('add / delete')
 
@@ -95,7 +99,6 @@ const SRT = `1
 
     // The SRT has both lines.
     await p.click('.export-bar .btn')
-    await p.click('.export-sheet .switch')
     await p.click('.export-go')
     await p.waitForSelector('.result video, .card.error', { timeout: 900000 })
     const srt = await p.evaluate(async () => (await fetch(document.querySelector('.srt-link').href)).text())
@@ -115,9 +118,20 @@ const SRT = `1
     await p.click('.editor .btn.ghost >> nth=0')
     await p.waitForSelector('.project', { timeout: 10000 })
     const listed = await p.evaluate(() => [...document.querySelectorAll('.project')].map((e) => e.textContent))
-    console.log('projects:', JSON.stringify(listed))
+    // What it has, as pills: opened from a tool (no face search), so "subtitles only"; and the cut.
+    const pills = await p.evaluate(() => [...document.querySelectorAll('.project .ppill')].map((e) => e.textContent))
+    console.log('projects:', JSON.stringify(listed), '· pills:', JSON.stringify(pills))
     await p.screenshot({ path: `${out}/2_home.png` })
-    if (listed.length !== 1 || !listed[0].includes('speech_two') || !listed[0].includes('3 כתוביות')) throw new Error('project list')
+    if (listed.length !== 1 || !listed[0].includes('speech_two') || JSON.stringify(pills) !== JSON.stringify(['כתוביות בלבד · 3', 'חיתוך אחד'])) throw new Error('project list')
+    // The saved state keeps the highest blur id there has been (a blur id is not reused after the project is reopened).
+    const idMark = await p.evaluate(async () => {
+      const name = (await indexedDB.databases()).map((d) => d.name).find((n) => /projects/.test(n))
+      const db = await new Promise((res, rej) => { const r = indexedDB.open(name); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+      const all = await new Promise((res, rej) => { const q = db.transaction('state').objectStore('state').getAll(); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error) })
+      db.close()
+      return all.map((s) => s.idMark)
+    })
+    if (idMark.length !== 1 || !Number.isInteger(idMark[0]) || idMark[0] < 0) throw new Error('the saved project has no idMark: ' + JSON.stringify(idMark))
     await p.click('.project-open')
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
     await p.click('.tabs button[data-g=subs]')
@@ -132,7 +146,7 @@ const SRT = `1
     // Renamed, then deleted.
     await p.click('.editor .btn.ghost >> nth=0')
     await p.waitForSelector('.project')
-    await p.click('text=שנה שם')
+    await p.click('.project-rename')
     await p.fill('.rename-in', 'הסרטון שלי')
     await p.click('.project .btn.tonal')
     await p.waitForFunction(() => document.querySelector('.project-name')?.textContent === 'הסרטון שלי')

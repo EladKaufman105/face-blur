@@ -1,0 +1,24 @@
+{
+  "about": "The bleep's loudness, shared by the app and the web app (docs/shared-code.md): each bleep's beep follows the loudness of the speech it replaces. level = clamp(RMS of the speech over the bleep and BLEEP_WINDOW_S either side * BLEEP_SPEECH_GAIN, BLEEP_MIN_LEVEL, BLEEP_MAX_LEVEL), as the beep's peak amplitude (VoiceDsp / BleepLevel.kt, lib/voice.ts bleepLevel).",
+  "consts": [
+    { "name": "BLEEP_WINDOW_S", "type": "float", "value": 0.10, "doc": "Seconds of the speech either side of the bleep that are measured with it." },
+    { "name": "BLEEP_SPEECH_GAIN", "type": "float", "value": 1.0, "doc": "The beep's peak amplitude per unit of the speech's RMS: 1.0 is a sine whose RMS is 3 dB under the speech's." },
+    { "name": "BLEEP_MIN_LEVEL", "type": "float", "value": 0.02, "doc": "The quietest beep (peak, 1 = full scale): a bleep over near silence is still heard." },
+    { "name": "BLEEP_MAX_LEVEL", "type": "float", "value": 0.32, "doc": "The loudest beep (peak): the fixed level it was before it followed the speech. Never near clipping." },
+    { "name": "BLEEP_FALLBACK_LEVEL", "type": "float", "value": 0.16, "doc": "The beep when the speech's loudness is not known (the app before the sound is decoded)." },
+    { "name": "BLEEP_PAD_S", "type": "float", "value": 0.04, "doc": "Seconds either side of a bleeped stretch that are bleeped too (the recognizer's word times are rarely exact, and the end of a word is its quietest part): when in doubt the beep covers more of the speech, never less." },
+    { "section": "Recognized word times that collapsed (see WordTimes.kt, repairWordTimes in lib/subtitles.ts, shared/vectors/words/repair.json): the recognizer sometimes gives a word no length (start = end) and the word after it the time of both, so a bleep over the first one would be empty." },
+    { "name": "WORD_SHORT_FLOOR_MS", "type": "int", "value": 60, "doc": "A word shorter than this is collapsed, whatever its length in letters." },
+    { "name": "WORD_SHORT_MS_PER_LETTER", "type": "int", "value": 30, "doc": "A word is collapsed when it is shorter than this per letter (or than WORD_SHORT_FLOOR_MS)." },
+    { "name": "WORD_NEED_MS_PER_LETTER", "type": "int", "value": 40, "doc": "Collapsed words (and the next word, when they run into it) get at least this per letter, shared by letters." },
+    { "name": "WORD_LONG_MS_PER_LETTER", "type": "int", "value": 250, "doc": "A word longer than this per letter has taken the time of the collapsed word after it: they share their time by letters, backward as well." },
+    { "name": "WORD_JOIN_GAP_MS", "type": "int", "value": 300, "doc": "The next word is joined to collapsed words only when it starts within this long of their end." },
+    { "section": "Bleep span from token-level DTW times (cross-attention alignment: whisper.cpp dtw_token_timestamps in the app, transformers.js word timestamps on the web; see DtwSpan.kt, dtwSpans in lib/subtitles.ts, shared/vectors/words/dtw.json). Fitted on a clip with the owner's by-ear word marks: a word's first letter is aligned 70-250 ms late, its last letter within about 50 ms of the true end, a comma token marks the end of the word before it; the time of a . ? ! token is 0.4-0.6 s late and is never used." },
+    { "name": "DTW_LEAD_MS", "type": "int", "value": 250, "doc": "A bleep starts this long before the DTW time of the word's first letter." },
+    { "name": "DTW_TAIL_MS", "type": "int", "value": 110, "doc": "A bleep ends this long after the DTW time of the word's last letter (or at the DTW time of the comma after the word, if that is later)." },
+    { "name": "DTW_NEXT_GAP_MS", "type": "int", "value": 100, "doc": "A bleep ends at least this long before the DTW time of the next word's first letter (but never before the last letter's DTW time plus DTW_MIN_TAIL_MS)." },
+    { "name": "DTW_MIN_OVERLAP_PERCENT", "type": "int", "value": 30, "doc": "App only: a DTW span that overlaps the recognizer's own (repaired) word span by less than this percent of the shorter of the two is taken as failed for that word, and the bleep covers both spans (DtwSpan.checked)." },
+    { "name": "DTW_JUDGE_PERCENT", "type": "int", "value": 90, "doc": "App only: a word with a trusted DTW span counts as bleeped when at least this percent of that span is under bleeps (other words: half of their own time). Neighbouring spans overlap by their lead and gap, so a bleep over one word covers about half of a short neighbour's span, never nearly all of it." },
+    { "name": "DTW_MIN_TAIL_MS", "type": "int", "value": 30, "doc": "The shortest a bleep reaches past the DTW time of the word's last letter, whatever the next word's time." }
+  ]
+}

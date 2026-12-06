@@ -1,9 +1,7 @@
 package com.elad.faceblur.edit
 
-import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.sqrt
 
 /** Pauses in speech, from the sound's level, and filler sounds, from the words. */
 object SilenceFinder {
@@ -11,25 +9,24 @@ object SilenceFinder {
     /** Kept at each side of a cut pause: a breath, so the cut doesn't sound chopped. */
     private const val KEEP_MS = 140L
 
-    /**
-     * Stretches to cut (ms): quiet runs longer than [minPauseMs], less [KEEP_MS] at each end,
-     * never over a spoken [words] stretch. [x] is mono at [rate].
-     */
-    fun find(x: FloatArray, rate: Int, minPauseMs: Long, words: List<LongArray>): List<LongArray> {
-        val step = rate * STEP_MS / 1000
-        val n = x.size / step
-        if (n < 10) return emptyList()
-        val db = FloatArray(n)
-        for (i in 0 until n) {
-            var s = 0.0
-            for (j in i * step until (i + 1) * step) s += x[j].toDouble() * x[j]
-            db[i] = (10 * log10(max(s / step, 1e-10))).toFloat()
-        }
-        // Quiet = well under the speech level, judged from this video's own levels.
-        val sorted = db.sorted()
+    /** The level (dB) under which a 20 ms step of [db] is quiet: well under the speech level, judged from this video's own levels. */
+    fun quietBelow(db: FloatArray): Float {
+        val n = db.size
+        val sorted = db.copyOf().also { it.sort() }
         val floor = sorted[(n * 0.10).toInt()]
         val speech = sorted[min(n - 1, (n * 0.90).toInt())]
-        val thr = max(floor + 6f, floor + (speech - floor) * 0.35f).coerceAtMost(speech - 6f)
+        return max(floor + 6f, floor + (speech - floor) * 0.35f).coerceAtMost(speech - 6f)
+    }
+
+    /**
+     * Stretches to cut (ms): quiet runs longer than [minPauseMs], less [KEEP_MS] at each end,
+     * never over a spoken [words] stretch. [db] is the sound's 20 ms RMS envelope in dB (one value per [STEP_MS], as
+     * [com.elad.faceblur.subs.PcmFile.envelope] gives it), so the sound itself is never read here.
+     */
+    fun find(db: FloatArray, minPauseMs: Long, words: List<LongArray>): List<LongArray> {
+        val n = db.size
+        if (n < 10) return emptyList()
+        val thr = quietBelow(db)
         // Smooth a little so a click doesn't split a pause.
         val quiet = BooleanArray(n) { i ->
             var q = 0

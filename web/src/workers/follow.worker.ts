@@ -4,12 +4,15 @@
 // box leaves the frame, at a cut, or after 20 seconds.
 import { ALL_FORMATS, BlobSource, CanvasSink, EncodedPacketSink, Input } from 'mediabunny'
 import { CutDetector } from '../lib/cuts'
+import { isHdrColor } from '../lib/hdr'
 import { lkChecked, median, pyramid, toGray, type Gray } from '../lib/flow'
 import { frameAt } from '../lib/types'
 
 type Box = [number, number, number, number]
 export type FollowRequest =
   | { type: 'times'; file: File }
+  /** Only whether the colours are HDR (no packets read). */
+  | { type: 'hdr'; file: File }
   | {
       type: 'follow'
       file: File
@@ -24,7 +27,8 @@ export type FollowRequest =
       guides: { first: number; boxes: Float32Array }[]
     }
 export type FollowMessage =
-  | { type: 'times'; times: Float64Array; fps: number; codec: string }
+  | { type: 'times'; times: Float64Array; fps: number; codec: string; bitrate: number; duration: number; /** The colours are HDR (PQ or HLG, BT.2020). */ hdr: boolean }
+  | { type: 'hdr'; hdr: boolean }
   | { type: 'progress'; progress: number }
   | { type: 'done'; first: number; boxes: Float32Array }
   | { type: 'error'; message: string }
@@ -39,10 +43,17 @@ const SIDE = 320
 self.onmessage = async (e: MessageEvent<FollowRequest>) => {
   try {
     if (e.data.type === 'times') await times(e.data.file)
+    else if (e.data.type === 'hdr') post({ type: 'hdr', hdr: await isHdr(e.data.file) })
     else await follow(e.data)
   } catch (err) {
     post({ type: 'error', message: String((err as Error)?.message ?? err) })
   }
+}
+
+/** Whether the video's colours are HDR (PQ or HLG, BT.2020), from the track's colour space. */
+async function isHdr(file: File) {
+  const video = await new Input({ source: new BlobSource(file), formats: ALL_FORMATS }).getPrimaryVideoTrack()
+  return !!video && isHdrColor(await video.getColorSpace().catch(() => null))
 }
 
 /** Every frame's time, from the packets (no decoding): for a video whose faces weren't searched. */
@@ -58,7 +69,12 @@ async function times(file: File) {
   diffs.sort((a, b) => a - b)
   const fps = Math.min(240, Math.max(5, diffs.length ? 1 / diffs[diffs.length >> 1] : 30))
   const out = Float64Array.from(ts)
-  post({ type: 'times', times: out, fps, codec: video.codec ?? '' }, [out.buffer])
+  // The source's bitrate as the export reads it (its first packets), and its length: the export sheet's size estimate.
+  const stats = await video.computePacketStats(240).catch(() => null)
+  const duration = ts.length ? ts[ts.length - 1] - ts[0] + 1 / fps : 0
+  // HDR from the track's colour space (the export draws it in standard colours: the sheet and the done screen say so).
+  const hdr = isHdrColor(await video.getColorSpace().catch(() => null))
+  post({ type: 'times', times: out, fps, codec: video.codec ?? '', bitrate: stats?.averageBitrate ?? 0, duration, hdr }, [out.buffer])
 }
 
 async function follow(r: Extract<FollowRequest, { type: 'follow' }>) {

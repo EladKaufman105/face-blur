@@ -1,6 +1,7 @@
-import { useEffect } from 'preact/hooks'
+import '../lib/exportparity-en'
+import { useEffect, useState } from 'preact/hooks'
 import { t } from '../i18n'
-import { fpsChoices, resolutionChoices, type ExportCodec, type ExportOptions, type ExportQuality } from '../lib/exportopts'
+import { estimatedBytes, fpsChoices, outputFps, outputSize, resolutionChoices, sizeText, type ExportCodec, type ExportOptions, type ExportQuality } from '../lib/exportopts'
 import { ASPECT_RATIO, cropFraction, type Aspect } from '../lib/camera'
 import { CloseIcon, SaveIcon } from './icons'
 
@@ -11,7 +12,23 @@ type Props = {
   fps: number | null
   /** The source's codec ('hevc' or another). */
   sourceHevc: boolean
+  /** The source's bitrate (bits per second; 0 when unknown, null until it's known) and its length (seconds): the size estimate. */
+  srcBitrate?: number | null
+  duration?: number
   hasCues: boolean
+  /** Every blur is off or there are none: faces would show (the app's `noBlur`). */
+  noBlur?: boolean
+  /** The source is HDR (the export is in standard colours). null until it's known. */
+  hdr?: boolean | null
+  /** The subtitles have a translation: the burned-in language has four choices (the app's `SubLang`). */
+  hasTranslation?: boolean
+  /** Which language the video burns in (with a translation), and its change. */
+  burnLang?: 'src' | 'tr' | 'both'
+  onBurnLang?: (s: 'src' | 'tr' | 'both') => void
+  /** Bleeped words the subtitles no longer have (they would be heard): said before exporting. */
+  lostBleeps?: number
+  /** Subtitles that may show a bleeped word (its text was edited): exporting asks first. */
+  maskWarn?: number
   options: ExportOptions
   onChange: (o: ExportOptions) => void
   onGo: () => void
@@ -22,7 +39,7 @@ type Props = {
 
 /**
  * Before exporting, as the app's export sheet: a video or only the sound (MP3), the video's
- * resolution, frame rate, quality and codec, and the subtitles as an SRT file too.
+ * resolution, frame rate, quality and codec. (The subtitles as an SRT file are not a choice here: the done screen and the subtitles panel offer them whenever there are subtitles.)
  */
 export function ExportSheet(p: Props) {
   const o = p.options
@@ -37,6 +54,11 @@ export function ExportSheet(p: Props) {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
+  // A subtitle that may show a bleeped word blocks the video's export until it is fixed or the person says to go on.
+  const [maskOk, setMaskOk] = useState(false)
+  // (The video carries the subtitles when they are burned in; the SRT file the done screen offers carries them always.)
+  const carries = o.format === 'mp4'
+  const blocked = (p.maskWarn ?? 0) > 0 && carries && !maskOk
   const chip = (on: boolean, label: string, onClick: () => void) => <button class={'chip' + (on ? ' on' : '')} onClick={onClick}>{label}</button>
   return (
     <div class="sheet-back" onClick={(e) => { if (e.target === e.currentTarget) p.onClose() }}>
@@ -84,6 +106,7 @@ export function ExportSheet(p: Props) {
               <p class="small muted" style="margin:0">
                 {o.quality === 'original' ? t('בלי כיווץ: אותה איכות כמו הסרטון המקורי.') : o.quality === 'high' ? t('איכות גבוהה בקובץ קטן יותר.') : t('קובץ קטן לשליחה, באיכות טובה.')}
               </p>
+              {p.hdr && <p class="small hdr-note" role="note" style="margin:0;color:var(--primary);font-weight:600">{t('סרטון HDR: בדפדפן הוא יוצא ב-SDR (צבעים רגילים), והצבעים עלולים להשתנות. האפליקציה באנדרואיד שומרת HDR כשהקידוד הוא HEVC.')}</p>}
               <h4 class="caption">{t('קידוד')}</h4>
               <div class="seg" role="radiogroup">
                 {([['same', t('כמו המקור')], ['avc', 'H.264'], ['hevc', 'HEVC']] as [ExportCodec, string][]).map(([c, label]) => (
@@ -91,34 +114,49 @@ export function ExportSheet(p: Props) {
                 ))}
               </div>
               <p class="small muted" style="margin:0">
-                {o.codec === 'same' ? t('אותו פורמט כמו הסרטון המקורי (%s).', p.sourceHevc ? 'HEVC' : 'H.264') : o.codec === 'avc' ? t('נפתח בכל מכשיר ואתר.') : t('קובץ קטן יותר באותה איכות. נתמך ברוב המכשירים החדשים.')}
+                {o.codec === 'same' ? t('אותו פורמט כמו הסרטון המקורי (%s).', p.sourceHevc ? 'HEVC' : 'H.264') : o.codec === 'avc' ? t('נפתח בכל מכשיר ואתר. סרטון HDR יומר לצבעים רגילים.') : t('קובץ קטן יותר באותה איכות. נתמך ברוב המכשירים החדשים.')}
               </p>
             </>
           )}
           {p.hasCues && o.format !== 'mp3' && (
             <>
               <h4 class="caption">{t('כתוביות בסרטון המיוצא')}</h4>
-              <div class="seg seg2 burn-seg" role="radiogroup">
-                <button class={o.burn !== false ? 'on' : ''} role="radio" aria-checked={o.burn !== false} onClick={() => set({ burn: true })}>{t('לצרוב בסרטון')}</button>
-                <button class={o.burn === false ? 'on' : ''} role="radio" aria-checked={o.burn === false} onClick={() => set({ burn: false })}>{t('לא לצרוב')}</button>
-              </div>
+              {p.hasTranslation && p.onBurnLang ? (
+                <div class="seg seg4 burn-seg burn-lang" role="radiogroup">
+                  {([['src', t('כמו שנאמר')], ['tr', t('תרגום')], ['both', t('שתיהן')], ['none', t('בלי')]] as [string, string][]).map(([v, label]) => {
+                    const on = v === 'none' ? o.burn === false : o.burn !== false && (p.burnLang ?? 'src') === v
+                    return <button class={on ? 'on' : ''} role="radio" aria-checked={on} data-burn={v} onClick={() => { if (v === 'none') set({ burn: false }); else { set({ burn: true }); p.onBurnLang!(v as 'src' | 'tr' | 'both') } }}>{label}</button>
+                  })}
+                </div>
+              ) : (
+                <div class="seg seg2 burn-seg" role="radiogroup">
+                  <button class={o.burn !== false ? 'on' : ''} role="radio" aria-checked={o.burn !== false} onClick={() => set({ burn: true })}>{t('לצרוב בסרטון')}</button>
+                  <button class={o.burn === false ? 'on' : ''} role="radio" aria-checked={o.burn === false} onClick={() => set({ burn: false })}>{t('לא לצרוב')}</button>
+                </div>
+              )}
               <p class="small muted" style="margin:0">{o.burn === false ? t('הכתוביות לא ייצרבו בסרטון.') : t('הכתוביות ייצרבו בתמונה ויופיעו בכל נגן.')}</p>
             </>
           )}
-          {p.hasCues && (
-            <label class="row switch-row" style="cursor:pointer">
-              <div class="grow">
-                <strong class="small-title">{t('שמור גם קובץ כתוביות SRT')}</strong>
-                <div class="small muted">{t('לפלטפורמות שמציגות כתוביות בעצמן. הזמנים מותאמים לחיתוכים.')}</div>
-              </div>
-              <span class="switch">
-                <input type="checkbox" class="export-srt" checked={o.srt} onChange={(e) => set({ srt: (e.currentTarget as HTMLInputElement).checked })} />
-                <span />
-              </span>
+          {o.format === 'mp4' && p.fps && p.srcBitrate != null && (p.duration ?? 0) > 0 && (() => {
+            // What comes out, as the app's sheet says: its size, frame rate and about how big the file is.
+            const [w, h] = outputSize(p.width, p.height, o.shortSide, o.aspect)
+            const hevc = o.codec === 'hevc' || (o.codec === 'same' && p.sourceHevc)
+            const bytes = estimatedBytes(o, p.width, p.height, p.fps, p.srcBitrate ?? 0, hevc, p.duration ?? 0)
+            return <p class="export-estimate" style="margin:0;font-weight:600">{t('יוצא: %s · %s · גודל משוער %s', `\u2066${w}×${h}\u2069`, `\u2066${Math.round(outputFps(p.fps, o.fps))} fps\u2069`, `\u2066${sizeText(bytes)}\u2069`)}</p>
+          })()}
+        </div>
+        {/* The footer never scrolls (its warnings and gates can't be scrolled away): what the export must say first, then the button. */}
+        <div class="export-foot">
+          {(p.lostBleeps ?? 0) > 0 && <p class="small lost-note" role="note" style="margin:0;color:var(--primary)">{p.lostBleeps === 1 ? t('מילה מצופצפת אחת לא נמצאה בכתוביות החדשות ולא תצופצף') : t('%d מילים מצופצפות לא נמצאו בכתוביות החדשות ולא יצופצפו', p.lostBleeps ?? 0)}</p>}
+          {(p.maskWarn ?? 0) > 0 && carries && (
+            <label class="small mask-warn-note confirm" role="alert" style="margin:0;display:flex;gap:8px;align-items:flex-start">
+              <input type="checkbox" class="mask-warn-ok" checked={maskOk} onChange={(e) => setMaskOk((e.currentTarget as HTMLInputElement).checked)} />
+              <span>{p.maskWarn === 1 ? t('בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה, וסמן כדי לייצא בכל זאת.') : t('ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותן, וסמן כדי לייצא בכל זאת.', p.maskWarn ?? 0)}</span>
             </label>
           )}
+          {p.noBlur && o.format !== 'mp3' && <p class="small no-blur-warning" role="alert" style="margin:0;color:var(--danger-text);font-weight:700">{t('אין טשטוש פעיל: הפנים בסרטון לא יטושטשו.')}</p>}
+          <button class="btn primary export-go" disabled={blocked} onClick={p.onGo}><SaveIcon /> {o.format === 'mp3' ? t('שמור MP3') : p.action ?? t('ייצא')}</button>
         </div>
-        <button class="btn primary export-go" onClick={p.onGo}><SaveIcon /> {o.format === 'mp3' ? t('שמור MP3') : p.action ?? t('ייצא')}</button>
       </div>
     </div>
   )

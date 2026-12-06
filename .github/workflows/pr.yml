@@ -1,8 +1,13 @@
 name: PR checks
 
 # Fast checks only; the emulator test runs after the merge (build.yml).
-# The job names are the checks the branch rulesets require: keep them as they are.
-# The source-branch check is in pr-guard.yml (it also re-runs when a PR's base changes).
+# The job names android-build and web-build are the checks the branch rulesets require: keep
+# them as they are, and keep them always running. They report on every PR, and pass when their
+# work was skipped because nothing it covers changed. The source-branch check is in pr-guard.yml
+# (it also re-runs when a PR's base changes).
+# A release PR (into main) skips work already done on develop: the Android build when the merged
+# tree is a tested beta's (ci/promote-check.sh), the web tests when web.yml tested the same web
+# files on develop (ci/promote-check.sh web-tested).
 on:
   pull_request:
     branches: [develop, main]
@@ -10,66 +15,236 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
+  # ci/promote-check.sh web-tested reads develop's web.yml runs.
+  actions: read
 
 concurrency:
   group: pr-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
-  android-build:
-    name: android-build
+  # What the PR touches. Workflow files count for both parts. Into main, less: see the top.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      android: ${{ steps.f.outputs.android == 'true' && steps.done.outputs.android != 'true' }}
+      web: ${{ steps.f.outputs.web == 'true' && steps.done.outputs.web != 'true' }}
+      subtitles: ${{ steps.f.outputs.subtitles }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # History and tags for ci/promote-check.sh; blob:none skips the big data branches' files.
+          fetch-depth: 0
+          filter: blob:none
+
+      # A release may differ from its beta only in build.yml's paths-ignore (one list, in two places) and
+      # in PIPELINE (CI-only files): this also checks PIPELINE.
+      - name: build.yml's paths-ignore is EXCLUDES in ci/promote-check.sh
+        run: bash ci/promote-check.sh lint
+
+      # app/.../gen/ and web/src/gen/ are made from shared/ by ci/shared_gen.py and committed: they
+      # must match it (a stale or hand-edited one fails both required checks, as this job does).
+      - name: Generated code matches shared/
+        run: |
+          python3 ci/shared_gen.py --check || { echo '::error::generated shared files are stale: run python3 ci/shared_gen.py'; exit 1; }
+
+      # Every model file has its licence entry and a bundled text; THIRD-PARTY-NOTICES.md is made from the same data.
+      - name: Licence data is complete
+        run: |
+          python3 ci/licences_check.py || { echo '::error::model licence data: fix what is listed (python3 ci/licences_check.py --write rewrites THIRD-PARTY-NOTICES.md)'; exit 1; }
+
+      - uses: dorny/paths-filter@v4
+        id: f
+        with:
+          filters: |
+            workflows: &workflows
+              - '.github/workflows/**'
+              - '.github/actions/**'
+              - 'ci/**'
+            android:
+              - *workflows
+              - 'app/**'
+              - 'build.gradle.kts'
+              - 'settings.gradle.kts'
+              - 'gradle.properties'
+              - 'gradle/**'
+              - 'gradlew'
+              - 'gradlew.bat'
+              - 'version.properties'
+              # Definitions the app's generated code (app/.../gen/) is made from.
+              - 'shared/**'
+            web:
+              - '.github/workflows/**'
+              - '.github/actions/**'
+              - 'ci/web-tests.sh'
+              - 'ci/web_i18n_check.py'
+              - 'ci/shared_gen.py'
+              - 'ci/perf_check.py'
+              - 'web/**'
+              # Definitions web/src/gen/ is made from, and the size baseline.
+              - 'shared/**'
+              # What web/scripts/copy-assets.mjs takes from the Android app.
+              - 'models/**'
+              - 'app/src/main/assets/fonts/**'
+              - 'app/src/main/assets/sfx/**'
+              - 'app/src/main/assets/model-registry.json'
+            subtitles:
+              - 'web/src/workers/subs.worker.ts'
+              - 'web/src/lib/subtitles.ts'
+              - 'web/src/lib/speech.ts'
+              - 'web/src/lib/memerr.ts'
+              - 'web/src/lib/isolation.ts'
+              - 'web/public/sw.js'
+              - 'web/src/lib/templaterun.ts'
+              - 'web/src/ui/SpeechUi.tsx'
+              - 'ci/web-tests.sh'
+              - 'web/tests/subs.cjs'
+              - 'web/tests/subshe.cjs'
+              - 'web/package.json'
+              - 'web/package-lock.json'
+              - '.github/workflows/web-tests.yml'
+              - '.github/actions/**'
+
+      # The release pipeline's scripts (versions, promote, the no-beta decision), on throwaway git repos.
+      - name: Release pipeline tests
+        if: steps.f.outputs.workflows == 'true'
+        run: |
+          bash ci/test_version.sh
+          bash ci/test_pipeline_only.sh
+
+      # Into main: done already on develop? Any doubt (an error, no match) runs the work.
+      - name: Already built and tested on develop
+        id: done
+        if: github.base_ref == 'main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --tags --force -q
+          if [ "${{ steps.f.outputs.android }}" = true ] && bash ci/promote-check.sh HEAD; then
+            echo "::notice::Android: this is a tested beta's tree. On merge, build.yml promotes its release candidate (or runs the full path if a check fails)."
+            echo "android=true" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "${{ steps.f.outputs.web }}" = true ] && bash ci/promote-check.sh web-tested HEAD; then
+            echo "::notice::Web: web.yml tested these web files on develop."
+            echo "web=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  android:
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
 
-      - uses: gradle/actions/setup-gradle@v4
+      # PRs read the Gradle cache and ccache that develop writes (build.yml).
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: true
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
       - name: Every string has its English
         run: python3 ci/i18n_check.py
 
-      - name: Build debug APK
+      - name: ccache
+        id: ccache
+        run: bash ci/ccache.sh setup
+      - name: Restore the ccache
+        if: steps.ccache.outputs.ok == 'true'
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/.ccache
+          key: ccache-debug-arm64-${{ hashFiles('ci/fetch-whisper.sh', 'app/build.gradle.kts', 'app/src/main/cpp/*.*', 'app/src/main/cpp/lame/**') }}-${{ steps.ccache.outputs.week }}
+          restore-keys: |
+            ccache-debug-arm64-${{ hashFiles('ci/fetch-whisper.sh', 'app/build.gradle.kts', 'app/src/main/cpp/*.*', 'app/src/main/cpp/lame/**') }}-
+            ccache-debug-arm64-
+
+      # One Gradle run: the debug APK, the instrumented tests compile (they run after the merge),
+      # the JVM unit tests.
+      - name: Debug build and unit tests
         shell: bash
         run: |
           bash ci/fetch-whisper.sh
           bash ci/fetch-opencv.sh
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon --stacktrace
+          set -o pipefail
+          ./gradlew assembleDebug compileDebugAndroidTestKotlin testDebugUnitTest --configuration-cache --stacktrace --continue 2>&1 | tee /tmp/gradle.log
+
+      - name: The APK holds the CPU libraries
+        run: bash ci/check-native-libs.sh app/build/outputs/apk/debug/app-debug.apk
+
+      # The errors as annotations, readable on the run page without signing in.
+      - name: Build errors
+        if: failure()
+        run: bash ci/gradle-annotate.sh /tmp/gradle.log
+
+      - name: ccache stats
+        if: ${{ !cancelled() }}
+        run: bash ci/ccache.sh stats
+
+      # The tool sheet demo's screenshots (EditorSheetShotsTest, drawn on the JVM) and their measured heights.
+      - name: Upload the editor sheet demo's screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: editor-sheet-shots
+          path: app/build/sheet-shots
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Upload the unit test report
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: unit-test-report
+          path: app/build/reports/tests
+          retention-days: 14
+          if-no-files-found: ignore
+
+  web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    uses: ./.github/workflows/web-tests.yml
+    with:
+      subtitles: ${{ needs.changes.outputs.subtitles == 'true' }}
+
+  # The required checks. Always run (unless a newer push cancelled the run); fail only when the work they stand for failed or was cancelled.
+  android-build:
+    name: android-build
+    if: ${{ !cancelled() }}
+    needs: [changes, android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Android build passed or was not needed
+        shell: bash
+        run: |
+          echo "changes=${{ needs.changes.result }} android=${{ needs.android.result }}"
+          case "${{ needs.changes.result }}/${{ needs.android.result }}" in
+            success/success|success/skipped) ;;
+            *) echo "::error::The Android build failed or was cancelled."; exit 1 ;;
+          esac
 
   web-build:
     name: web-build
+    if: ${{ !cancelled() }}
+    needs: [changes, web]
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-      - name: Build
-        working-directory: web
+      - name: Web build and tests passed or were not needed
+        shell: bash
         run: |
-          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core > /dev/null
-          pip install --quiet onnx numpy onnxconverter-common fonttools
-          npm ci
-          npm run build
-      - name: Smoke test in Chromium (face detection on the CPU path, editor, export)
-        working-directory: web
-        run: |
-          git fetch --depth 1 origin test-media
-          mkdir -p /tmp/samples && git -C .. archive FETCH_HEAD | tar -x -C /tmp/samples && ls /tmp/samples
-          npx playwright install --with-deps chromium
-          npx vite preview --port 4173 --strictPort &
-          timeout 60 bash -c 'until curl -sf http://localhost:4173/ > /dev/null; do sleep 1; done'
-          node tests/e2e.cjs "http://localhost:4173/?backend=wasm" /tmp/samples/walk.mp4 /tmp/web-results/desktop
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: web-results
-          path: /tmp/web-results
+          echo "changes=${{ needs.changes.result }} web=${{ needs.web.result }}"
+          case "${{ needs.changes.result }}/${{ needs.web.result }}" in
+            success/success|success/skipped) ;;
+            *) echo "::error::The web build or its tests failed or were cancelled."; exit 1 ;;
+          esac

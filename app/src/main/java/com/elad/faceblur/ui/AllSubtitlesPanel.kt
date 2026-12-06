@@ -50,6 +50,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDirection
@@ -82,8 +83,13 @@ private val CharChoices = listOf(10, 15, 20, 25, 32, 42)
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SplitControls(ctrl: EditorController) {
-    var byChars by remember { mutableStateOf(ctrl.split.chars > 0) }
+fun SplitControls(ctrl: EditorController) = SplitControls(ctrl.split) { ctrl.changeSplit(it) }
+
+/** The same choices on a plain value (a template's, where there is no video to cut yet). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SplitControls(split: SplitRule, onChange: (SplitRule) -> Unit) {
+    var byChars by remember { mutableStateOf(split.chars > 0) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Caption(t("חלוקת הכתוביות"))
@@ -100,14 +106,14 @@ fun SplitControls(ctrl: EditorController) {
             for (n in choices) {
                 val rule = if (byChars) SplitRule(chars = n) else SplitRule(words = n)
                 FilterChip(
-                    selected = ctrl.split == rule,
-                    onClick = { ctrl.changeSplit(rule) },
+                    selected = split == rule,
+                    onClick = { onChange(rule) },
                     label = { Text(if (byChars) t("עד %d").format(n) else ltr("$n")) },
                 )
             }
             FilterChip(
-                selected = ctrl.split.isSentence,
-                onClick = { ctrl.changeSplit(SplitRule()) },
+                selected = split.isSentence,
+                onClick = { onChange(SplitRule()) },
                 label = { Text(t("משפט שלם")) },
             )
         }
@@ -129,6 +135,7 @@ fun AllSubtitlesPanel(ctrl: EditorController, modifier: Modifier = Modifier, sty
     val nowMs = ctrl.nowMs
     val current = cues.indexOfFirst { nowMs >= it.startMs && nowMs < it.endMs }
     val translated = ctrl.hasTranslation
+    val saveSrt = rememberSrtSave(ctrl)
     // Follow the playback.
     LaunchedEffect(current, ctrl.playing) {
         if (ctrl.playing && current >= 0) list.animateScrollToItem(current)
@@ -143,6 +150,10 @@ fun AllSubtitlesPanel(ctrl: EditorController, modifier: Modifier = Modifier, sty
                     )
                 }
                 IconButton(onClick = { findOpen = !findOpen }) { Icon(Icons.Filled.Search, t("חפש והחלף")) }
+                // The subtitles as .srt files now, without exporting.
+                if (cues.isNotEmpty()) {
+                    IconButton(onClick = saveSrt, enabled = !ctrl.subsBusy, modifier = Modifier.testTag(Tags.SRT_SAVE)) { Icon(AppIcons.Download, t("שמור כתוביות (SRT)")) }
+                }
             }
             if (ctrl.bleepMode) {
                 Text(
@@ -155,6 +166,7 @@ fun AllSubtitlesPanel(ctrl: EditorController, modifier: Modifier = Modifier, sty
                 Box(Modifier.padding(horizontal = 16.dp)) { SplitControls(ctrl) }
             }
             if (findOpen) FindReplace(ctrl)
+            if (!ctrl.subsBusy) Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { SrtImportButton(ctrl) }
             HorizontalDivider(Modifier.padding(top = 6.dp))
             LazyColumn(Modifier.fillMaxWidth().weight(1f), state = list) {
                 items(cues, key = { it.id }) { c ->
@@ -231,7 +243,8 @@ private fun CueRow(ctrl: EditorController, c: Cue, current: Boolean, translated:
                 ctrl.typeCueText(c.id, it, c.otherText)
             }
             if (translated) {
-                CueField(c.otherText, t("תרגום"), rtl = englishSpoken, onFocus = ctrl::beginTextEdit) { ctrl.typeCueText(c.id, c.srcText, it) }
+                CueField(c.otherText, t("תרגום"), rtl = null, onFocus = ctrl::beginTextEdit) { ctrl.typeCueText(c.id, c.srcText, it) }
+                HiddenTranslationNote(ctrl, c)
             }
         }
         if (!ctrl.bleepMode) Column {
@@ -253,7 +266,7 @@ private fun CueRow(ctrl: EditorController, c: Cue, current: Boolean, translated:
 @Composable
 fun BleepWords(ctrl: EditorController, c: Cue, rtl: Boolean, modifier: Modifier = Modifier) {
     val words = Subtitles.words(c.srcText)
-    val bleeped = ctrl.model.bleepedWords(c)
+    val bleeped = ctrl.model.soundBleepedWords(c)
     CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
         FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             words.forEachIndexed { i, w ->

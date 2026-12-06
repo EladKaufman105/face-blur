@@ -1,138 +1,122 @@
 name: Web app
 
+# The site is the gh-pages branch (GitHub Pages serves it as it is): the release, built from main,
+# at its root, and the beta ("ONIT Beta"), built from develop, under beta/. Each is deployed on its
+# own and never touches the other's part (ci/publish-pages.sh). A push to develop runs the web
+# tests on the merged tree, then deploys the beta (a release PR skips its web tests when such a
+# run tested the same web files, see pr.yml). A push to main deploys the release without tests.
+# A manual run deploys either or both (always from main and develop) after every test, including
+# the slow subtitles one and the full versions (FULL=1). The weekly run only tests, the same way.
 on:
   push:
     branches: [main, develop]
     paths:
       - 'web/**'
-      - 'app/src/main/assets/**'
+      # What web/scripts/copy-assets.mjs takes from the Android app.
+      - 'models/**'
+      - 'app/src/main/assets/fonts/**'
+      - 'app/src/main/assets/sfx/**'
+      - 'app/src/main/assets/model-registry.json'
       - '.github/workflows/web.yml'
+      - '.github/workflows/web-tests.yml'
+      - 'ci/web-tests.sh'
+      - 'ci/web_i18n_check.py'
+      - 'ci/shared_gen.py'
+      - 'ci/perf_check.py'
+      # Definitions web/src/gen/ is made from, and the size baseline.
+      - 'shared/**'
+      - 'ci/publish-pages.sh'
+      - 'ci/pages-build.sh'
+      - '.github/actions/**'
   workflow_dispatch:
+    inputs:
+      channel:
+        description: Which web app to deploy (the release from main, the beta from develop)
+        type: choice
+        options: [both, release, beta]
+        default: both
+  schedule:
+    - cron: '23 5 * * 1'
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
+# A run that deploys is never cancelled once started; weekly test runs replace each other.
 concurrency:
-  group: web-${{ github.ref }}
-  cancel-in-progress: true
+  group: web-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'schedule' }}
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-      - name: Build
-        working-directory: web
-        run: |
-          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core > /dev/null
-          pip install --quiet onnx numpy onnxconverter-common fonttools
-          npm ci
-          npm run build
-      - name: Test in Chromium (face detection on the CPU path, editor, export)
-        working-directory: web
-        run: |
-          git fetch --depth 1 origin test-media
-          mkdir -p /tmp/samples && git -C .. archive FETCH_HEAD | tar -x -C /tmp/samples && ls /tmp/samples
-          npx playwright install --with-deps chromium
-          npx vite preview --port 4173 --strictPort &
-          sleep 3
-          node tests/e2e.cjs "http://localhost:4173/?backend=wasm" /tmp/samples/walk.mp4 /tmp/web-results/desktop
-          node tests/e2e.cjs "http://localhost:4173/?backend=wasm" /tmp/samples/walk.mp4 /tmp/web-results/phone phone
-          node tests/e2e.cjs "http://localhost:4173/?backend=wasm" /tmp/samples/classroom.mp4 /tmp/web-results/tablet tablet
-          # A deep voice on a clip with speech.
-          VOICE=1 node tests/e2e.cjs "http://localhost:4173/?backend=wasm" /tmp/samples/speech_two.mp4 /tmp/web-results/voice
-          # A tool from the home screen; faces found later; the editor kept across the export.
-          node tests/tools.cjs "http://localhost:4173/?backend=wasm" /tmp/samples/walk.mp4 /tmp/web-results/tools
-          # The keyboard: groups by number, play / pause, a frame step, undo and redo.
-          node tests/keys.cjs "http://localhost:4173/?backend=wasm" /tmp/samples/walk.mp4 /tmp/web-results/keys.png
-          # Editing: a blur by hand (followed, split, deleted, ended), cuts by hand and of pauses.
-          node tests/edit.cjs "http://localhost:4173/?backend=wasm" /tmp/samples/speech_two.mp4 /tmp/web-results/edit
-          node tests/edit.cjs "http://localhost:4173/?backend=wasm" /tmp/samples/speech_two.mp4 /tmp/web-results/edit-phone phone
-          # The sound's cleanup, MP3 (from the editor and the home screen), a lower size and frame rate.
-          node tests/sound.cjs "http://localhost:4173/?backend=wasm" /tmp/samples/speech_two.mp4 /tmp/samples/speech_en.mp4 /tmp/samples/classroom60.mp4 /tmp/web-results/sound
-          # The picture: a green screen, a 9:16 frame, a steadied camera, the people's background.
-          node tests/picture.cjs "http://localhost:4173/?backend=wasm" /tmp/samples/green_screen.mp4 /tmp/samples/classroom.mp4 /tmp/samples/walk.mp4 /tmp/samples/speech_two.mp4 /tmp/web-results/picture
-          # Subtitles as a list (from an SRT) and their translation; projects kept, opened, renamed, deleted.
-          node tests/project.cjs "http://localhost:4173/?backend=wasm" /tmp/samples/speech_two.mp4 /tmp/web-results/project
-          # Speakers found from their voices (the sample's two halves).
-          node tests/speakers.cjs "http://localhost:4173/?backend=wasm" /tmp/samples/speech_two.mp4 /tmp/web-results/speakers
-          # Subtitle design: styles, fonts (one imported with Hebrew, one without), effects, burned into the export.
-          node tests/style.cjs "http://localhost:4173/?backend=wasm" /tmp/samples/speech_two.mp4 ../app/src/main/assets/fonts/heebo.ttf /usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf /tmp/web-results/style
-          # Where it was filmed and on what phone don't go out with the export.
-          node tests/privacy.cjs "http://localhost:4173/?backend=wasm" /tmp/samples/speech_two.mp4 /tmp/web-results/privacy
-          # Settings: language, light / dark / the device's, the color palette; kept after a reload.
-          node tests/settings.cjs "http://localhost:4173/?backend=wasm" /tmp/web-results/settings
-          # The ready screen: the video first, the blur's settings, "blur and save" without the editor.
-          node tests/ready.cjs "http://localhost:4173/?backend=wasm" /tmp/samples/walk.mp4 /tmp/samples/classroom.mp4 /tmp/web-results/ready
-          # A video shared to the installed app (Web Share Target) or opened with it.
-          node tests/share.cjs "http://localhost:4173/?backend=wasm" /tmp/samples/walk.mp4 /tmp/web-results/share
-          # Sounds imported from the device: kept, placed, mixed into the export, deleted.
-          node tests/mysounds.cjs "http://localhost:4173/?backend=wasm" /tmp/samples/walk.mp4 /tmp/web-results/mysounds
-          # No faces found: wider detection offered, a blur by hand in the editor.
-          node tests/nofaces.cjs "http://localhost:4173/?backend=wasm" /tmp/web-results/nofaces
-          # The landing page (/home/): it loads whole, its parts work, its links lead to the editor.
-          node tests/home.cjs "http://localhost:4173/" /tmp/web-results/home
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: web-results
-          path: /tmp/web-results
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: web/dist
+  # Every test on manual and weekly runs; on a push to develop, the PR's set (no subtitles test).
+  web:
+    if: github.event_name != 'push' || github.ref == 'refs/heads/develop'
+    uses: ./.github/workflows/web-tests.yml
+    with:
+      subtitles: ${{ github.event_name != 'push' }}
+      full: ${{ github.event_name != 'push' }}
 
-  # Only main goes to the site; develop is tested only.
+  # Each app on its own: built from its branch's newest commit, then only its part of gh-pages
+  # replaced. One deploy of each app at a time (a newer one waiting replaces an older one waiting);
+  # a release and a beta deploy at the same time can't undo each other (see ci/publish-pages.sh).
   deploy:
-    if: github.ref == 'refs/heads/main'
-    needs: build
+    name: deploy (${{ matrix.channel }})
+    needs: web
+    if: ${{ !cancelled() && (needs.web.result == 'success' || needs.web.result == 'skipped') && github.event_name != 'schedule' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        # push: the branch's own app; manual: as chosen.
+        channel: ${{ fromJSON(github.event_name == 'push' && (github.ref == 'refs/heads/main' && '["release"]' || '["beta"]') || (inputs.channel == 'release' && '["release"]' || inputs.channel == 'beta' && '["beta"]' || '["release","beta"]')) }}
     concurrency:
-      group: pages
+      group: gh-pages-${{ matrix.channel }}
       cancel-in-progress: false
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    env:
+      CHANNEL: ${{ matrix.channel }}
+      SOURCE: ${{ matrix.channel == 'release' && 'main' || 'develop' }}
     steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4
-
-  # Speech recognition on the CPU path is slow: its own job, so publishing doesn't wait for it.
-  subtitles:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      # This run's .github, ci/ and web/scripts/ (the shared actions, the publish script, the
+      # build's Python packages: main may not have them yet), then the app's branch.
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: |
+            .github
+            ci
+            web/scripts
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.SOURCE }}
+          path: _app
+          persist-credentials: false
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: web/package-lock.json
-      - name: Build
-        working-directory: web
-        run: |
-          sudo apt-get install -y -qq ffmpeg > /dev/null
-          pip install --quiet onnx numpy onnxconverter-common fonttools
-          npm ci
-          npm run build
-      - name: Test subtitles in Chromium (Whisper, the model from Hugging Face)
-        working-directory: web
-        run: |
-          git fetch --depth 1 origin test-media
-          mkdir -p /tmp/samples && git -C .. archive FETCH_HEAD | tar -x -C /tmp/samples
-          npx playwright install --with-deps chromium
-          npx vite preview --port 4173 --strictPort &
-          sleep 3
-          node tests/subs.cjs "http://localhost:4173/?backend=wasm" /tmp/samples/speech_en.mp4 /tmp/web-results/subs
-      - uses: actions/upload-artifact@v4
-        if: always()
+          cache-dependency-path: _app/web/package-lock.json
+      - uses: actions/setup-python@v6
         with:
-          name: web-subtitles
-          path: /tmp/web-results
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: web/scripts/requirements-ci.txt
+      - uses: ./.github/actions/apt-install
+        with:
+          packages: ffmpeg fonts-dejavu-core
+      - name: Build
+        working-directory: _app/web
+        run: |
+          pip install --quiet -r "$GITHUB_WORKSPACE/web/scripts/requirements-ci.txt"
+          npm ci
+          ONIT_CHANNEL="$CHANNEL" npm run build
+      - name: Publish to gh-pages
+        id: publish
+        run: bash ci/publish-pages.sh "$CHANNEL" _app/web/dist "$SOURCE@$(git -C _app rev-parse --short HEAD)"
+      # A push with the workflow's token may not start GitHub's Pages build: make sure one runs, and wait.
+      - name: Build GitHub Pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ steps.publish.outputs.commit }}
+        run: bash ci/pages-build.sh "$COMMIT"

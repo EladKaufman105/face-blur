@@ -31,8 +31,8 @@ object SpeakerDetector {
     class Span(val startMs: Long, val endMs: Long)
 
     /**
-     * The speaker (1..) of each span.
-     * @param count the number of speakers if the user knows it.
+     * The speaker (1..) of each span of the video [uri]: its sound is taken as a file (found in the cache when the subtitles made it,
+     * else decoded now, the first quarter of the progress) and only each span's window is read.
      */
     suspend fun detect(
         context: Context,
@@ -41,10 +41,24 @@ object SpeakerDetector {
         spans: List<Span>,
         count: Int?,
         onProgress: (Float) -> Unit,
-    ): IntArray = withContext(Dispatchers.Default) {
+    ): IntArray {
         val job = currentCoroutineContext().job
-        val pcm = AudioDecoder.decode(context, uri, { job.isActive }) { onProgress(it * 0.25f) }
+        val sound = withContext(Dispatchers.IO) { AudioDecoder.decodeToFile(context, uri, { job.isActive }) { onProgress(it * 0.25f) } }
             ?: throw SubtitleEngine.NoAudioException()
+        return detect(sound, modelPath, spans, count, onProgress)
+    }
+
+    /**
+     * The speaker (1..) of each span.
+     * @param count the number of speakers if the user knows it.
+     */
+    suspend fun detect(
+        sound: PcmFile,
+        modelPath: String,
+        spans: List<Span>,
+        count: Int?,
+        onProgress: (Float) -> Unit,
+    ): IntArray = withContext(Dispatchers.Default) {
         ensureActive()
         OpenCv.ensureLoaded()
         val net = Dnn.readNetFromONNX(modelPath)
@@ -53,7 +67,7 @@ object SpeakerDetector {
             val embs = spans.mapIndexed { i, s ->
                 ensureActive()
                 onProgress(0.25f + 0.75f * i / max(1, spans.size))
-                embed(net, input, pcm, s)
+                embed(net, input, sound, s)
             }
             onProgress(1f)
             SpeakerClusters.assign(embs, count, Speakers.MAX)
@@ -63,10 +77,12 @@ object SpeakerDetector {
     }
 
     /** The voice of [s]: normalized embeddings of 3 s windows over it, averaged. Null if too short. */
-    private fun embed(net: org.opencv.dnn.Net, input: Mat, pcm: FloatArray, s: Span): FloatArray? {
-        val a = (s.startMs * SAMPLES_PER_MS).toInt().coerceIn(0, pcm.size)
-        val b = (s.endMs * SAMPLES_PER_MS).toInt().coerceIn(a, pcm.size)
-        val f = Fbank.compute(pcm, a, b)
+    private fun embed(net: org.opencv.dnn.Net, input: Mat, sound: PcmFile, s: Span): FloatArray? {
+        // Only the span's own window is read from the sound file.
+        val a = (s.startMs * SAMPLES_PER_MS).coerceIn(0L, sound.frames)
+        val b = (s.endMs * SAMPLES_PER_MS).coerceIn(a, sound.frames)
+        val pcm = sound.read(a, Math.toIntExact(b - a))
+        val f = Fbank.compute(pcm, 0, pcm.size)
         val bins = Fbank.BINS
         val n = f.size / bins
         if (n < MIN_FRAMES) return null
