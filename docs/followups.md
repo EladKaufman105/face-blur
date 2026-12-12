@@ -205,3 +205,15 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Tiles, crop re-checks and the verify crops stay on the CPU unless a tile's shape equals a model's. [app] — measure whether more shapes are worth adding.
 - Shapes outside the 22 (e.g. 720 x 720, 2.39:1 portrait) still run on the CPU with "no GPU model for this frame size". [app] — add them to `sizes` with a new `models-N` and pin them in the registry.
 
+
+## GPU models on demand (PR #104): found in review, not fixed in the PR
+
+- Extra GPU models download without a tap, also on mobile data under the default rule, which contradicts README ("after a tap") and `ModelDownloads`; GitHub sees when a shape is needed. [app] — owner to decide: Wi-Fi only (`net == UNMETERED`) or a Settings switch; update README line 5 either way.
+- GPU trust (`agreed`/`strikes`) is shared across shapes; no frame can reach two shapes today, but adding a model that pairs with an existing one (e.g. 1280x704 next to 960x544) would let a new shape run unchecked. [app] — keep trust per shape or reset on shape change; add a test that no frame routes to two registry shapes.
+- `GpuModels.file()` hashes on detection threads; a file deleted between `isFile` and open throws into the worker and fails the analysis. [app] — catch I/O errors and return null.
+- READY state isn't rechecked after the file is gone (pack deleted): the GPU turns off until restart and the model is never fetched again; a download running during a pack delete puts the file back. [app] — check `isFile` for READY, clear state in `ModelStore.delete`, make the download cancellable.
+- Extra models are verified once per process (the face pack before every analysis). [app] — verify again in `GpuFaceNet.create` or hash in `open()`; also check the input tensor shape and anchor count in `open()`.
+- Stats: "downloading" can come from another shape's download; a held-back or failed download shows "no GPU model for this frame size"; `side` shows 1280 when the GPU runs at 960. [app] — reason from this video's shape; report the real fine-pass side.
+- Tests: no end-to-end `detect()` test with a fake GPU (exact CPU input, `want` order, `onGpu`), none for `file()` under concurrent delete, none for a mid-analysis download keeping the trust check. [app]
+- `Downloader.fetch` doesn't recheck the network rule mid-download (Wi-Fi → mobile with "Wi-Fi only"). [app]
+- On device: run a 4:3 and a 1:1 clip in Extended mode and read the stats line (coarse skip and tiles now apply to more shapes); check memory on a 4 GB phone (a 1280x1280 input buffer is ~20 MB per worker). [app] Needs device.
