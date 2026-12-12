@@ -139,12 +139,13 @@ class GpuFaceNet private constructor(private val models: Map<Pair<Int, Int>, Fil
     fun letterbox(w: Int, h: Int, cpuSide: Int): Letterbox? =
         if (off || supports(model32(w), model32(h))) null else Letterbox.plan(w, h, models.keys, cpuSide)
 
-    /** The fine pass's long side for a [w] x [h] frame, in its pixels: as the GPU sees it (as is, or letterboxed: scaled), else the CPU's (at most [cpuSide]). */
-    fun fineSide(w: Int, h: Int, cpuSide: Int): Int {
-        if (supports(model32(w), model32(h))) return max(w, h)
-        val lb = letterbox(w, h, cpuSide) ?: return min(max(w, h), cpuSide)
-        return (max(w, h) * lb.scale).roundToInt()
-    }
+    /**
+     * The fine pass's long side for a [w] x [h] frame, in its pixels, as the result is really made: the frame's own on a model's
+     * shape (the CPU compares at that size too), the letterbox's scaled side only while the GPU is trusted (its result alone is used),
+     * else the CPU's own size, at most [cpuSide] (while the GPU is checked, or if it isn't there).
+     */
+    fun fineSide(w: Int, h: Int, cpuSide: Int): Int =
+        Letterbox.fineSide(w, h, supports(model32(w), model32(h)), !off && trusted, models.keys, cpuSide)
 
     /**
      * The model on [bgr] (already [w] x [h], 8-bit BGR): anchor offsets (n x 4) and scores

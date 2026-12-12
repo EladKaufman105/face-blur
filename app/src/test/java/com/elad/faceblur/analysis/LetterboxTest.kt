@@ -69,15 +69,62 @@ class LetterboxTest {
     }
 
     @Test
-    fun aBoxInThePaddingIsPaddingAndOneOnTheFrameIsNot() {
+    fun onlyABoxThatDoesNotReachTheFrameIsPadding() {
         val lb = Letterbox(640, 480, 1280, 736) // 149 px of padding left and right
         // A 60 px square in the left padding, and one in the middle.
         assertTrue(lb.isPadding(60f / 1280, 0.5f, 60f / 1280, 60f / 736))
         assertTrue(!lb.isPadding(0.5f, 0.5f, 60f / 1280, 60f / 736))
-        // A box half in and half out is still kept (a face cut by the frame's edge): only under a quarter on the frame goes.
-        assertTrue(!lb.isPadding(149f / 1280, 0.5f, 100f / 1280, 100f / 736))
-        assertTrue(lb.isPadding((149f - 40f) / 1280, 0.5f, 100f / 1280, 100f / 736))
-        assertEquals(0.5f, lb.visible(149f / 1280, 0.5f, 100f / 1280, 100f / 736), 1e-3f)
+        // A box with a sliver (2 px) on the frame is padding; one with 4 px or more is not.
+        assertTrue(lb.isPadding((151f - 50f) / 1280, 0.5f, 100f / 1280, 100f / 736))
+        assertTrue(!lb.isPadding((153f - 50f) / 1280, 0.5f, 100f / 1280, 100f / 736))
+        assertTrue(!lb.isPadding((149f - 40f) / 1280, 0.5f, 100f / 1280, 100f / 736))
+    }
+
+    @Test
+    fun aFaceCutByTheFramesEdgeIsKeptEvenWhenMostOfItsBoxIsOutside() {
+        // Portrait 464x832 into 736x1280: no padding top and bottom, the frame's top edge is the model's.
+        val lb = Letterbox(464, 832, 736, 1280)
+        // A 100 px box centered on the top edge: half of it above the canvas (a face cut by the frame): kept.
+        assertTrue(!lb.isPadding(0.5f, 0f, 100f / 736, 100f / 1280))
+        // A box with only 10% of its area inside (a corner of the frame): kept (the CPU keeps it too).
+        assertTrue(!lb.isPadding(11f / 736, 0f, 100f / 736, 100f / 1280))
+        // Landscape with padding at the sides: a face cut by the top edge, away from the padding, is kept.
+        val ls = Letterbox(640, 480, 1280, 736)
+        assertTrue(!ls.isPadding(0.5f, 0.02f, 200f / 1280, 200f / 736))
+        // And a face at the frame's left edge whose box reaches into the padding.
+        assertTrue(!ls.isPadding((149f + 10f) / 1280, 0.5f, 100f / 1280, 100f / 736))
+    }
+
+    @Test
+    fun theCoarsePassIsJudgedByWhatTheResultCameFrom() {
+        val small = listOf(Det(Box(0.5f, 0.5f, 0.05f, 0.05f), 0.9f))
+        // A trusted GPU result at 1280 on a frame the exact path would skip for: skipped when nothing is big.
+        assertTrue(!RetinaFaceDetector.coarseWanted(true, true, null, 1280, small, 736, 1280))
+        // The same after a letterbox that enlarged the frame: always runs.
+        assertTrue(RetinaFaceDetector.coarseWanted(true, true, 1.54f, 1280, small, 464, 832))
+        // A letterbox that shrank the frame may skip.
+        assertTrue(!RetinaFaceDetector.coarseWanted(true, true, 0.77f, 981, small, 1280, 960))
+        // The CPU's own result (the GPU still checked) never skips.
+        assertTrue(RetinaFaceDetector.coarseWanted(true, false, 1.54f, 832, small, 464, 832))
+        // Fast mode (cpuSide 640) with a trusted letterboxed GPU: its 1280 side, not 640, decides: the coarse pass runs (enlarged).
+        assertTrue(RetinaFaceDetector.coarseWanted(true, true, 1.54f, 1280, small, 464, 832))
+        // A CPU result under 800 px has no coarse pass; a small frame has none either.
+        assertTrue(!RetinaFaceDetector.coarseWanted(false, false, null, 640, small, 464, 832))
+        assertTrue(!RetinaFaceDetector.coarseWanted(false, true, null, 1280, small, 600, 400))
+    }
+
+    @Test
+    fun theFineSideIsTheLetterboxsOnlyWhileTheGpuIsTrusted() {
+        // 591x1280 (Extended's frame): the GPU model 736x1280 fits it at scale 1.
+        assertEquals(960, Letterbox.fineSide(591, 1280, false, false, sizes, 960))
+        assertEquals(1280, Letterbox.fineSide(591, 1280, false, true, sizes, 960))
+        // 464x832 trusted: 1280 (enlarged); untrusted: the CPU's 832.
+        assertEquals(1280, Letterbox.fineSide(464, 832, false, true, sizes, 960))
+        assertEquals(832, Letterbox.fineSide(464, 832, false, false, sizes, 960))
+        // A model's own shape: the frame's side either way (the CPU compares at that size too).
+        assertEquals(1280, Letterbox.fineSide(1280, 720, true, false, sizes, 960))
+        // A frame the letterbox declines: the CPU's.
+        assertEquals(960, Letterbox.fineSide(1280, 1280, false, true, sizes, 960))
     }
 
     @Test
@@ -166,35 +213,5 @@ class LetterboxTest {
         val d = RetinaFaceDetector.decode(loc, conf, 1280, 736, 0.35f, 0f, lb)
         assertEquals(1, d.size)
         assertEquals(0.6f, d[0].score, 1e-6f)
-    }
-
-    // ---- the comparison with the CPU ----
-
-    private fun det(cx: Float, cy: Float, s: Float, score: Float) = Det(Box(cx, cy, s, s), score)
-
-    @Test
-    fun theGpuAgreesWhenItFindsTheCpusFaces() {
-        val cpu = listOf(det(0.3f, 0.3f, 0.1f, 0.9f), det(0.7f, 0.6f, 0.1f, 0.4f))
-        val gpu = listOf(det(0.301f, 0.3f, 0.1f, 0.88f), det(0.7f, 0.6f, 0.1f, 0.42f))
-        assertTrue(RetinaFaceDetector.candidatesAgree(gpu, cpu, 0.35f))
-    }
-
-    @Test
-    fun aGpuThatMissesAFaceTheCpuFindsDisagrees() {
-        val cpu = listOf(det(0.3f, 0.3f, 0.1f, 0.9f), det(0.7f, 0.6f, 0.1f, 0.5f))
-        // A clear face missing.
-        assertTrue(!RetinaFaceDetector.candidatesAgree(listOf(det(0.7f, 0.6f, 0.1f, 0.5f)), cpu, 0.35f))
-        // A weak one (under the threshold, over the pool's) missing.
-        val weakCpu = listOf(det(0.5f, 0.5f, 0.1f, 0.25f))
-        assertTrue(!RetinaFaceDetector.candidatesAgree(emptyList(), weakCpu, 0.35f))
-        // The same weak face seen by the GPU at a lower score is enough.
-        assertTrue(RetinaFaceDetector.candidatesAgree(listOf(det(0.5f, 0.5f, 0.1f, 0.12f)), weakCpu, 0.35f))
-        // A face the GPU scores far lower than the CPU: the GPU doesn't see it.
-        assertTrue(!RetinaFaceDetector.candidatesAgree(listOf(det(0.5f, 0.5f, 0.1f, 0.06f)), listOf(det(0.5f, 0.5f, 0.1f, 0.5f)), 0.35f))
-    }
-
-    @Test
-    fun aGpuThatSeesAClearFaceTheCpuDoesNotDisagrees() {
-        assertTrue(!RetinaFaceDetector.candidatesAgree(listOf(det(0.5f, 0.5f, 0.1f, 0.9f)), emptyList(), 0.35f))
     }
 }
