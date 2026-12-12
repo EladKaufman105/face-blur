@@ -21,4 +21,11 @@ class StatsSummaryTest {
     fun withoutAGpuTheReasonIsThere() {
         assertTrue(snap("cpu", "no GPU models yet").summary().endsWith("no GPU: no GPU models yet"))
     }
+
+    @Test
+    fun aFrameSizeWithNoGpuModelSaysCpuAndWhy() {
+        assertTrue(snap("cpu", GpuFaceNet.NO_MODEL).summary().startsWith("cpu fp16"))
+        assertTrue(snap("cpu", GpuFaceNet.NO_MODEL).summary().endsWith("no GPU: no GPU model for this frame size"))
+        assertTrue(snap("cpu", GpuFaceNet.DOWNLOADING).summary().endsWith("no GPU: downloading the GPU model for this frame size"))
+    }
 }

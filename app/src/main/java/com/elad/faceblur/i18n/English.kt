@@ -982,6 +982,8 @@ internal val English: Map<String, String> = mapOf(
     "כמה סיביות בשנייה מבקשים מהמקודד." to "How many bits a second are asked of the encoder.",
     "מראה: אפליקציה מימין לשמאל" to "Mirrored: right-to-left app",
     "מצב סלפי רץ על המעבד" to "Selfie mode runs on the CPU",
+    "אין מודל GPU לגודל הפריים הזה" to "No GPU model for this frame size",
+    "מוריד מודל GPU לגודל הפריים הזה" to "Downloading the GPU model for this frame size",
     "BlazeFace של MediaPipe, פנים קרובות למצלמה" to "MediaPipe's BlazeFace, faces close to the camera",
     "מאפשר: מצב זיהוי סלפי (אדם אחד קרוב למצלמה)" to "Enables: selfie detection (one person close to the camera)",
     "כדי להשתמש במצב סלפי צריך את מודל הסלפי" to "Selfie mode needs the selfie model",
