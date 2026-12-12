@@ -164,3 +164,10 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - N30: the Hebrew offer card decides the pack to download again when the Hebrew tier pick changes (`HebrewOfferCard`, `LaunchedEffect(models, hebrewTier)`); while it recomputes (off the main thread) the card is hidden for a moment. Not tested on a device.
 - N33: the pack text "faster on most newer phones" (`ModelsUi.kt` `packDesc`) shows on every phone. [app] (from #88) — show it only when the phone has the i8mm kernels (needs `ModelManager.i8mm` without waiting for the native library on the main thread).
 - N34: no Compose test that the Hebrew card decides again when the tier pick changes. [app] (from #88) — add an instrumented test (needs an emulator run).
+
+## Allo Hebrew 1.006 (PR #100): found in review, not fixed in the PR
+
+- The landing page's `web/public/home/fonts/allo-hebrew.woff2` is now the full 830-glyph font (657 KB, preloaded) instead of the old 128 KB subset (opsz pinned at 14, Latin + Hebrew ranges); with opsz in the file, headings also take the opsz-32 design. [web] — subset it again: `fontTools.varLib.instancer <woff2> opsz=14`, then `pyftsubset --unicodes="U+0020-007E,U+00A0-00BF,U+00D7,U+05B0-05C3,U+05C7,U+05D0-05EA,U+05F0-05F4,U+2010-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2032-2033,U+20AA,U+2190-2199,U+FB1D-FB4F" --layout-features='*' --flavor=woff2` (about 169 KB).
+- In the font itself, the Yiddish ligatures װ ױ ײ (U+05F0–05F2) have one letter's advance but two letters' outline, so they overlap the next character. [app, web] — fix the advances in the font source (1.007).
+- Bold, large Hebrew is wider in 1.006 (headlines +3%, display styles up to +7%); a one-line title near its limit may cut off earlier. [app] — check headings in the next beta's screenshots.
+- Size: the app's TTF grew from 1.33 MB to 1.89 MB (APK about +0.2 MB; the web app loads the TTF too, about +0.2 MB compressed). [app, web] — accepted for now.
