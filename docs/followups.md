@@ -96,6 +96,7 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## CI & tests
 
+- The `retina-gpu` run of models.yml installs `tensorflow-cpu`, `onnx_graphsurgeon` and an unpinned `opencv-python-headless` that may not all be needed (onnx2tf's direct flatbuffer path); the check uses one frame of `classroom.mp4`. [app] (from PR #103) — drop the unused tools once a run shows byte-identical output without them; add a second frame (a close-up) to `ml/verify_tflite.py`.
 - In `portrait.cjs` a screenshot resets the CDP metrics, so the export-under-the-screen checks do not test what they claim; `fullscreen.cjs` no longer runs the landscape geometry checks in the native full screen (headless ignores the window size there). [web] (from #82) — take the screenshots after the checks, or re-apply the metrics; find another way to cover the native landscape geometry.
 - The Android unit-test job sometimes hangs in Gradle for 40 minutes. [app] (from #79) — find the hanging task, and set a shorter timeout and a retry in `pr.yml`.
 - The `face-model` data branch is not yet in the branch-deletion ruleset. [both] (from #79) — owner action: add it to the ruleset.

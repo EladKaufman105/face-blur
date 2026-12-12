@@ -36,7 +36,7 @@ on:
       sizes:
         description: retina-gpu only, the GPU face models' input sizes WxH (multiples of 32), separated by spaces
         type: string
-        default: '1280x960 960x1280 1280x1280 1280x1024 1024x1280 1280x864 864x1280 1280x800 800x1280 1280x640 640x1280 1280x576 576x1280 1280x544 544x1280 960x544 544x960 832x480 480x832'
+        default: '1088x1088 864x480 480x864 1280x960 960x1280 1280x1280 1280x1024 1024x1280 1280x864 864x1280 1280x800 800x1280 1280x640 640x1280 1280x576 576x1280 1280x544 544x1280 960x544 544x960 832x480 480x832'
       revision:
         description: Hugging Face commit of ggerganov/whisper.cpp to mirror (multilingual only; 40 hex)
         type: string
@@ -54,6 +54,18 @@ jobs:
       MODEL_TAG: ${{ inputs.release_tag }}
     steps:
       - uses: actions/checkout@v5
+
+      - name: Check the release tag
+        if: inputs.model != 'verify'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$MODEL_TAG" =~ ^models-[0-9]+$ ]] || { echo "::error::release_tag must be models-N"; exit 1; }
+          # The face models go in a release of their own: the subtitle release's name and text stay as they are.
+          if [ "${{ inputs.model }}" = "retina-gpu" ] && gh release view "$MODEL_TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "::error::$MODEL_TAG already exists: use a new models-N for the GPU face models"; exit 1
+          fi
 
       # Publishes nothing. The commit is resolved once and every file is fetched at it, so the size and hash are of that commit.
       - name: Verify files at their source
@@ -118,17 +130,23 @@ jobs:
           for f in out/*.bin; do echo "RESULT file=$(basename "$f") size=$(stat -c '%s' "$f") sha256=$(sha256sum "$f" | cut -d' ' -f1)"; done
 
       # The GPU face models: the float32 RetinaFace (a pinned commit of this repository), converted per input size, each checked against it.
+      # The tools' wheels (ai-edge-litert, numpy) exist for Python 3.10 to 3.13, not for the runner image's own.
+      - uses: actions/setup-python@v6
+        if: inputs.model == 'retina-gpu'
+        with:
+          python-version: '3.12'
+
       - name: Build the GPU face models
         if: inputs.model == 'retina-gpu'
         shell: bash
         env:
           SIZES: ${{ inputs.sizes }}
         run: |
-          [[ "$SIZES" =~ ^[0-9x\ ]+$ ]] || { echo "::error::bad sizes"; exit 1; }
+          [[ "$SIZES" =~ ^[0-9]+x[0-9]+(\ [0-9]+x[0-9]+)*$ ]] || { echo "::error::bad sizes"; exit 1; }
           pip install -q tensorflow-cpu==2.22.0 onnx2tf==2.6.9 onnx==1.20.1 onnx_graphsurgeon sng4onnx psutil ai-edge-litert==2.1.2 flatbuffers numpy onnxruntime==1.26.0 onnxsim opencv-python-headless
           curl -sSfL --retry 3 -o retinaface_mv2.onnx "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/0b7737b4b21a269a519d18b96135ff64b6c4bc0e/app/src/main/assets/retinaface_mv2.onnx"
           echo "3ca44c045651cabeed1193a1fae8946ad1f3a55da8fa74b341feab5a8319f757  retinaface_mv2.onnx" | sha256sum -c -
-          curl -sSfL --retry 3 -o classroom.mp4 "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/test-media/classroom.mp4"
+          curl -sSfL --retry 3 -o classroom.mp4 "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/39b08e2f744d00e20b44df2606296dd1ded60109/classroom.mp4"
           python -c "import cv2; c=cv2.VideoCapture('classroom.mp4'); c.set(cv2.CAP_PROP_POS_FRAMES, 30); ok, f = c.read(); assert ok; cv2.imwrite('classroom.png', f)"
           bash ml/retina_to_tflite.sh retinaface_mv2.onnx work $SIZES
           mkdir -p out
@@ -137,6 +155,7 @@ jobs:
             python ml/verify_tflite.py retinaface_mv2.onnx "work/retinaface-mv2-$size.tflite"
             mv "work/retinaface-mv2-$size.tflite" out/
           done
+          ls out/*.tflite > /dev/null || { echo "::error::no models built"; exit 1; }
           ls -la out
           for f in out/*.tflite; do echo "RESULT file=$(basename "$f") size=$(stat -c '%s' "$f") sha256=$(sha256sum "$f" | cut -d' ' -f1)"; done
 

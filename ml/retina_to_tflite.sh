@@ -2,7 +2,7 @@
 # The face detector as static TFLite models for LiteRT's GPU delegate, one per input size (the
 # models' reshapes and upsamples are fixed to it, so a model can't be resized). The models.yml
 # workflow ("retina-gpu") runs this and publishes them in a models-N release.
-# Needs (the versions the models were checked with): pip install tensorflow-cpu==2.22.0 onnx2tf==2.6.9 onnx==1.20.1
+# Needs Python 3.10 to 3.13 (3.12 in CI) and (the versions the models were checked with): pip install tensorflow-cpu==2.22.0 onnx2tf==2.6.9 onnx==1.20.1
 #   onnx_graphsurgeon sng4onnx psutil ai-edge-litert==2.1.2 flatbuffers numpy onnxruntime==1.26.0 onnxsim
 # Input: the float32 RetinaFace ONNX (commit 0b7737b, the parent of d220a08: git show 0b7737b:app/src/main/assets/retinaface_mv2.onnx).
 # Usage: ml/retina_to_tflite.sh retinaface_mv2.onnx [out] [WxH ...]   (W and H multiples of 32; the sizes the app asks for: see GpuFaceNet)
