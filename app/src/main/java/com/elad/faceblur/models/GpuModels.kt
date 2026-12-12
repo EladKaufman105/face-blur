@@ -53,7 +53,7 @@ class GpuModels(
             state[key] = State.READY
             return f
         }
-        Log.w(TAG, "${m.name} is not the registry's file: deleted")
+        log( "${m.name} is not the registry's file: deleted")
         f.delete()
         return null
     }
@@ -75,10 +75,10 @@ class GpuModels(
             try {
                 fetch(m, File(dir, m.name + ".part"), File(dir, m.name))
                 state[key] = State.READY
-                Log.i(TAG, "GPU model ${m.name} downloaded")
+                log( "GPU model ${m.name} downloaded")
             } catch (t: Throwable) {
                 state[key] = State.FAILED
-                Log.w(TAG, "GPU model ${m.name} not downloaded: $t")
+                log( "GPU model ${m.name} not downloaded: $t")
             }
         })
         return true
@@ -86,6 +86,11 @@ class GpuModels(
 
     companion object {
         private const val TAG = "ONIT"
+
+        /** Logs, but never fails for it (the JVM tests have no Android log). */
+        private fun log(msg: String) {
+            try { Log.i(TAG, msg) } catch (_: Throwable) { }
+        }
         private val DOWNLOADS = Executors.newSingleThreadExecutor { r -> Thread(r, "gpu-model-download").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }
 
         @Volatile private var instance: GpuModels? = null
