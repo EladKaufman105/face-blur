@@ -278,4 +278,55 @@ class RegistryTest {
         assertEquals(setOf("faces-0", "faces-1", "people-0", "people-1", "speakers-0", "identity-0", "selfie-0", "speech-he-0", "speech-any-0", "speech-he-q8-0", "speech-any-q8-0", "speech-any-small-0"), LicenceCatalog.models(shipped()).map { it.id }.toSet())
         assertTrue(list.any { it.id == "mlkit" && it.kind == "model" })
     }
+
+    // ---- the GPU models for more shapes (downloaded one by one) ----
+
+    @Test
+    fun gpuModelsArePinnedToTheirReleaseAndKeepToTheirShape() {
+        val r = shipped()
+        assertEquals(22, r.gpuModels.size)
+        val release = Regex("^https://github\\.com/EladKaufman105/face-blur/releases/download/models-3/retinaface-mv2-[0-9]+x[0-9]+\\.tflite")
+        for (g in r.gpuModels) {
+            assertEquals("retinaface-mv2-${g.width}x${g.height}.tflite", g.file.name)
+            assertTrue(g.file.url, release.matches(g.file.url))
+            assertTrue(g.file.url.endsWith("/" + g.file.name))
+            assertEquals(6_314_616L, g.file.size)
+            assertTrue(ModelRegistry.isSha256(g.file.sha256))
+            assertTrue(g.width % 32 == 0 && g.height % 32 == 0 && maxOf(g.width, g.height) <= 1280)
+            assertEquals("MIT", g.file.licence.licence)
+        }
+        assertEquals(r.gpuModels.size, r.gpuModels.map { it.width to it.height }.toSet().size)
+        // None is one the face pack has, and the pack (and its download size) is as it was.
+        val pack = r[PackId.FACES].files.map { it.name }.toSet()
+        assertTrue(r.gpuModels.none { it.file.name in pack })
+        assertEquals(19_150_372L, r[PackId.FACES].bytes)
+        assertEquals(1, r[PackId.FACES].version)
+        // The common phone shapes.
+        val shapes = r.gpuModels.map { it.width to it.height }.toSet()
+        for (s in listOf(480 to 832, 960 to 544, 1088 to 1088, 1280 to 960, 1024 to 1280, 576 to 1280)) assertTrue("$s", s in shapes)
+    }
+
+    @Test
+    fun gpuModelsAreReadAndRefusedWhenWrong() {
+        fun reg(entry: String) = """{"schema":1,"packs":[{"id":"faces","files":[{"name":"a.onnx","url":"https://x/a","size":1,"sha256":"${"0".repeat(64)}"}]}],"gpuModels":[$entry]}"""
+        val ok = """{"name":"retinaface-mv2-480x832.tflite","width":480,"height":832,"size":10,"sha256":"${"a".repeat(64)}","url":"https://x/m"}"""
+        val parsed = ModelRegistry.parse(reg(ok))
+        assertEquals(480 to 832, parsed.gpuModels.single().let { it.width to it.height })
+        // The name must say the shape; the shape must be a multiple of 32 within a frame; no unpinned file; https only; no repeats.
+        for (bad in listOf(
+            ok.replace("480x832.tflite", "480x864.tflite"),
+            ok.replace("\"width\":480", "\"width\":481").replace("480x832", "481x832"),
+            ok.replace("\"height\":832", "\"height\":1312").replace("480x832", "480x1312"),
+            ok.replace("\"sha256\":\"${"a".repeat(64)}\"", "\"sha256\":\"\""),
+            ok.replace("https://x/m", "http://x/m"),
+            "$ok,$ok",
+        )) {
+            try {
+                ModelRegistry.parse(reg(bad))
+                fail("accepted $bad")
+            } catch (e: IllegalArgumentException) {
+                // refused
+            }
+        }
+    }
 }

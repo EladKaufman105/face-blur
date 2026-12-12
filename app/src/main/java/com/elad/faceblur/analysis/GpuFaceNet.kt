@@ -20,8 +20,10 @@ import java.util.concurrent.TimeUnit
 
 /**
  * RetinaFace's big pass on the phone's GPU (LiteRT GPU delegate). The models are static, one per
- * frame shape the fine pass uses for 16:9 and 9:16 video (1280x736, 736x1280); other sizes stay
- * on the CPU (OpenCV). Everything GPU runs on one thread of its own (the delegate is tied to the
+ * input shape (a model's reshapes can't be resized): the face pack has 1280x736 and 736x1280 (16:9
+ * and 9:16 video), and [GpuModels] has the other common shapes, downloaded when a video needs one
+ * (see [want]). A pass runs on the GPU only when its input is exactly a model's shape, the very
+ * pixels the CPU's pass would run on; any other shape stays on the CPU (OpenCV). Everything GPU runs on one thread of its own (the delegate is tied to the
  * thread that made it); the detection workers wait their turn.
  *
  * Before trusting it, the first frames with faces are also run through OpenCV and compared (see
@@ -29,7 +31,7 @@ import java.util.concurrent.TimeUnit
  * ([strike]) or a failure, and it tries full precision (still far faster than the CPU) and is
  * checked again; the same once more turns it off for the rest of the pass ([why] says why).
  */
-class GpuFaceNet private constructor(private val models: Map<Pair<Int, Int>, File>) : Closeable {
+class GpuFaceNet private constructor(private val models: Map<Pair<Int, Int>, File>, private val extras: GpuModels?) : Closeable {
 
     private val thread = Executors.newSingleThreadExecutor { r -> Thread(r, "face-gpu") }
     private val nets = HashMap<Pair<Int, Int>, Net>()
@@ -46,6 +48,11 @@ class GpuFaceNet private constructor(private val models: Map<Pair<Int, Int>, Fil
     // Frames with faces where the GPU and OpenCV agreed, and where they didn't.
     private val agreed = java.util.concurrent.atomic.AtomicInteger()
     private val strikes = java.util.concurrent.atomic.AtomicInteger()
+
+    private val calls = java.util.concurrent.atomic.AtomicInteger()
+
+    /** The GPU has run at least one detection (else the stats don't say "GPU": nothing ran there). */
+    val used get() = calls.get() > 0
 
     /** Enough frames agreed with OpenCV to use the GPU's results alone. */
     val trusted get() = agreed.get() >= CHECK_FRAMES
@@ -119,7 +126,20 @@ class GpuFaceNet private constructor(private val models: Map<Pair<Int, Int>, Fil
         }
     }
 
-    fun supports(w: Int, h: Int) = !off && (w to h) in models
+    fun supports(w: Int, h: Int) = !off && ((w to h) in models || extras?.file(w, h) != null)
+
+    /** The model file of a shape [supports] (the face pack's, or a downloaded one). */
+    private fun fileOf(w: Int, h: Int): File = models[w to h] ?: checkNotNull(extras?.file(w, h)) { "no GPU model for ${w}x$h" }
+
+    /**
+     * A video of this shape would use the GPU if it had its model: starts the model's download in the background
+     * ([GpuModels.request]; detection goes on on the CPU meanwhile, [supports] turns true when the file is there).
+     * Returns whether there is a model for this shape at all.
+     */
+    fun want(w: Int, h: Int): Boolean = !off && (w to h) !in models && extras?.request(w, h) == true
+
+    /** A model is being downloaded (for the stats). */
+    val downloading: Boolean get() = extras?.fetching == true
 
     /**
      * The model on [bgr] (already [w] x [h], 8-bit BGR): anchor offsets (n x 4) and scores
@@ -148,6 +168,7 @@ class GpuFaceNet private constructor(private val models: Map<Pair<Int, Int>, Fil
             mine[key] = o
             o.locBuf.rewind(); o.locBuf.asFloatBuffer().get(o.loc)
             o.confBuf.rewind(); o.confBuf.asFloatBuffer().get(o.conf)
+            calls.incrementAndGet()
             o.loc to o.conf
         } catch (e: Exception) {
             // A call that timed out may still be using these buffers: they're not used again.
@@ -165,7 +186,7 @@ class GpuFaceNet private constructor(private val models: Map<Pair<Int, Int>, Fil
         val started = System.nanoTime()
         val waited = (started - submittedNs) / 1_000_000f
         queueMs = if (queueMs == 0f) waited else queueMs * 0.8f + waited * 0.2f
-        val net = nets.getOrPut(w to h) { open(models.getValue(w to h)) }
+        val net = nets.getOrPut(w to h) { open(fileOf(w, h)) }
         val o = have ?: Outs(net)
         input.rewind()
         o.map.values.forEach { (it as ByteBuffer).rewind() }
@@ -246,7 +267,13 @@ class GpuFaceNet private constructor(private val models: Map<Pair<Int, Int>, Fil
         /** Frames that may disagree with OpenCV before the GPU is turned off. */
         const val MAX_STRIKES = 2
 
-        /** Fine-pass sizes with a GPU model, and the file each one is in (part of the face pack). */
+        /** The stats' reason when the GPU is on but no model has the frame's shape (a video of a rare shape). */
+        const val NO_MODEL = "no GPU model for this frame size"
+
+        /** The stats' reason while the model of the frame's shape is being downloaded (the CPU does the work meanwhile). */
+        const val DOWNLOADING = "downloading the GPU model for this frame size"
+
+        /** Fine-pass sizes with a GPU model in the face pack, and the file each one is in. */
         val SIZES = listOf(1280 to 736, 736 to 1280)
 
         fun fileName(w: Int, h: Int) = "retinaface-mv2-${w}x$h.tflite"
@@ -257,9 +284,9 @@ class GpuFaceNet private constructor(private val models: Map<Pair<Int, Int>, Fil
 
         /**
          * The GPU detector if this phone can run it, else null. [pack]: the face pack's files, by
-         * name, already checked (the GPU models are always in it).
+         * name, already checked (the two GPU models are always in it). [extras]: the other shapes' models, downloaded on demand.
          */
-        fun create(pack: Map<String, File>): GpuFaceNet? {
+        fun create(pack: Map<String, File>, extras: GpuModels? = null): GpuFaceNet? {
             val files = SIZES.mapNotNull { (w, h) -> pack[fileName(w, h)]?.let { (w to h) to it } }.toMap()
             if (files.size != SIZES.size) {
                 unavailable = "no GPU models"
@@ -275,7 +302,7 @@ class GpuFaceNet private constructor(private val models: Map<Pair<Int, Int>, Fil
             // opens, and one that runs it wrong is caught by the comparison with OpenCV.
             return try {
                 if (!CompatibilityList().isDelegateSupportedOnThisDevice) Log.i(TAG, "GPU not on LiteRT's list: trying it anyway")
-                GpuFaceNet(files)
+                GpuFaceNet(files, extras)
             } catch (t: Throwable) {
                 Log.w(TAG, "no GPU delegate: $t")
                 unavailable = "no GPU delegate: ${t.javaClass.simpleName}"

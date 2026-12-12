@@ -196,3 +196,12 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - A `retina-gpu` run from a branch other than `develop` builds and checks, skips publishing and ends green. [ci] — print a `::notice::` that nothing was published.
 - The release-exists check sees a draft release as free (404), and `models.yml` has no `concurrency:` group. [ci] — low risk (`overwrite_files: false`); add a concurrency group.
 - More default sizes worth adding: 640x480 / 480x640, 736x480, 640x352. [ci]
+
+## GPU models on demand (PR for `fix/gpu-any-size-v2`)
+
+- The extra GPU models (`gpuModels`) download without a tap when the network rule lets a download of their size start (Wi-Fi, or mobile data under the user's limit), unlike the packs ("nothing downloads without a tap"). [app] — decide with the owner whether a first-use hint or a Settings > Models switch is wanted; they are not listed in Settings > Models or in the storage figure (they go with "delete the face pack").
+- A failed on-demand download is tried again only after the app is restarted; a device on mobile data above the user's limit never gets the file. [app] — retry after a network change.
+- Not run on a real GPU: the 22 models are verified against the ONNX model on a desktop (TFLite interpreter, per anchor level), not on a phone's GPU delegate; the trust check (3 frames agree with the CPU at the same input) is what guards each shape on a device. [app] — run one clip per family on a phone and read the stats line (`gpu` and its ms).
+- Tiles, crop re-checks and the verify crops stay on the CPU unless a tile's shape equals a model's. [app] — measure whether more shapes are worth adding.
+- Shapes outside the 22 (e.g. 720 x 720, 2.39:1 portrait) still run on the CPU with "no GPU model for this frame size". [app] — add them to `sizes` with a new `models-N` and pin them in the registry.
+

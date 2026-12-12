@@ -89,7 +89,7 @@ class FaceAnalyzer private constructor(
     private val yunetPath = if (selfie) "" else packFile(FaceDetector.YUNET_MODEL)
     private val blazeFile = if (selfie) packFile(BlazeFaceDetector.MODEL) else ""
     // The big detection pass on the GPU, when the phone allows it (its models are in the pack).
-    private val gpu = if (selfie) null else GpuFaceNet.create(faceFiles)
+    private val gpu = if (selfie) null else GpuFaceNet.create(faceFiles, com.elad.faceblur.models.GpuModels.get(appContext))
 
     private fun packFile(name: String): String =
         faceFiles[name]?.absolutePath ?: throw com.elad.faceblur.models.ModelMissing(pack)
@@ -99,13 +99,12 @@ class FaceAnalyzer private constructor(
     /** The CPU passes' precision: "fp16", "fp16-checking" or "fp32". */
     val precision get() = half.state
 
-    /** Where detection ran: "gpu", "gpu-checking" (still compared with the CPU), "cpu". */
+    /**
+     * Where detection ran: "gpu", "gpu-checking" (still compared with the CPU), "cpu" (also when the GPU is on but no
+     * model has the video's shape, so no detection used it: see [Accelerator]).
+     */
     val accelerator: String
-        get() = when {
-            gpu == null || !gpu.active -> "cpu"
-            gpu.trusted -> "gpu"
-            else -> "gpu-checking"
-        }
+        get() = Accelerator.label(gpu != null && gpu.active, gpu?.used == true, detections.get(), gpu?.trusted == true)
 
     // Detection workers: each thread keeps its own detector (OpenCV nets aren't shared).
     private val detectors = java.util.Collections.synchronizedList(ArrayList<FaceDetector>())
@@ -222,7 +221,7 @@ class FaceAnalyzer private constructor(
      * their parts) and how detection is set up now. Cheap: read with each preview.
      */
     fun snapshot(): StatsSnapshot {
-        val g = gpu?.takeIf { it.active }
+        val g = gpu?.takeIf { it.active && Accelerator.inUse(true, it.used, detections.get()) }
         return StatsSnapshot(
             atMs = SystemClock.elapsedRealtime(),
             frames = times.size,
@@ -247,7 +246,7 @@ class FaceAnalyzer private constructor(
             gpuMs = g?.inferMs ?: 0f,
             gpuQueueMs = g?.queueMs ?: 0f,
             // (Selfie mode never uses the GPU or the fp16 passes: GpuFaceNet.unavailable is the last face-pack pass's.)
-            noGpu = if (g != null) null else if (selfie) "selfie mode runs on the CPU" else (gpu?.why ?: GpuFaceNet.unavailable),
+            noGpu = if (g != null) null else if (selfie) "selfie mode runs on the CPU" else (gpu?.why ?: if (gpu != null && gpu.active) Accelerator.noGpuReason(gpu.downloading) else GpuFaceNet.unavailable),
             side = if (g != null) maxSide else cpuSide,
             every = detectEvery,
             lite = lite,
