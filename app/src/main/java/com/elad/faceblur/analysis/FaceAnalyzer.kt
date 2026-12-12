@@ -99,13 +99,19 @@ class FaceAnalyzer private constructor(
     /** The CPU passes' precision: "fp16", "fp16-checking" or "fp32". */
     val precision get() = half.state
 
-    /** Where detection ran: "gpu", "gpu-checking" (still compared with the CPU), "cpu". */
+    /**
+     * Where detection ran: "gpu", "gpu-checking" (still compared with the CPU), "cpu". "cpu" also
+     * when the GPU is on but no detection has used it (no model fits the frame, see
+     * [GpuFaceNet.letterbox]); before the first detection nothing is known yet and it reads as checking.
+     */
     val accelerator: String
         get() = when {
-            gpu == null || !gpu.active -> "cpu"
-            gpu.trusted -> "gpu"
+            !gpuInUse() -> "cpu"
+            gpu!!.trusted -> "gpu"
             else -> "gpu-checking"
         }
+
+    private fun gpuInUse(): Boolean = gpu != null && gpu.active && (gpu.used || detections.get() == 0)
 
     // Detection workers: each thread keeps its own detector (OpenCV nets aren't shared).
     private val detectors = java.util.Collections.synchronizedList(ArrayList<FaceDetector>())
@@ -222,7 +228,7 @@ class FaceAnalyzer private constructor(
      * their parts) and how detection is set up now. Cheap: read with each preview.
      */
     fun snapshot(): StatsSnapshot {
-        val g = gpu?.takeIf { it.active }
+        val g = gpu?.takeIf { gpuInUse() }
         return StatsSnapshot(
             atMs = SystemClock.elapsedRealtime(),
             frames = times.size,
@@ -247,7 +253,7 @@ class FaceAnalyzer private constructor(
             gpuMs = g?.inferMs ?: 0f,
             gpuQueueMs = g?.queueMs ?: 0f,
             // (Selfie mode never uses the GPU or the fp16 passes: GpuFaceNet.unavailable is the last face-pack pass's.)
-            noGpu = if (g != null) null else if (selfie) "selfie mode runs on the CPU" else (gpu?.why ?: GpuFaceNet.unavailable),
+            noGpu = if (g != null) null else if (selfie) "selfie mode runs on the CPU" else (gpu?.why ?: if (gpu != null && gpu.active) GpuFaceNet.NO_FIT else GpuFaceNet.unavailable),
             side = if (g != null) maxSide else cpuSide,
             every = detectEvery,
             lite = lite,
@@ -333,13 +339,8 @@ class FaceAnalyzer private constructor(
     fun wantsNative(nw: Int, nh: Int, dw: Int, dh: Int): Boolean =
         tilesOn && detects(times.size) && Tiles.plan(nw, nh, fineSideNow(dw, dh)).isNotEmpty()
 
-    /** The fine pass's long side for the detection frame [dw] x [dh]: as [RetinaFaceDetector.fineSide] (the GPU only on the shapes its models take), else the CPU's. */
-    private fun fineSideNow(dw: Int, dh: Int): Int {
-        val g = gpu
-        val iw = max(32, (dw / 32f).roundToInt() * 32)
-        val ih = max(32, (dh / 32f).roundToInt() * 32)
-        return if (g != null && g.active && g.supports(iw, ih)) max(dw, dh) else minOf(max(dw, dh), cpuSide)
-    }
+    /** The fine pass's long side for the detection frame [dw] x [dh]: as [RetinaFaceDetector.fineSide] (on the GPU the size it sees the frame at, letterboxed or not), else the CPU's. */
+    private fun fineSideNow(dw: Int, dh: Int): Int = gpu?.takeIf { it.active }?.fineSide(dw, dh, cpuSide) ?: minOf(max(dw, dh), cpuSide)
 
     /** Ends the tiles for the rest of the pass (said once); the default detection goes on as it was. */
     fun stopTiles(why: String) {

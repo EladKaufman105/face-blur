@@ -21,4 +21,9 @@ class StatsSummaryTest {
     fun withoutAGpuTheReasonIsThere() {
         assertTrue(snap("cpu", "no GPU models yet").summary().endsWith("no GPU: no GPU models yet"))
     }
+
+    @Test
+    fun aGpuThatNothingUsedReadsAsTheCpuWithItsReason() {
+        assertTrue(snap("cpu", GpuFaceNet.NO_FIT).summary().endsWith("no GPU: no GPU model fits this frame size"))
+    }
 }

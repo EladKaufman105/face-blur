@@ -26,6 +26,7 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - The web strip does not bring a privacy gate back into view when the alert that pushed it out goes away (the app does). [web] (from #93) — mirror it in `AlertStrip.tsx` if a case shows up (web strong items are privacy or failures, so none is known).
 - The web strip loses a pending gate if a minor alert arrives before the rAF; the gate stays in view but is no longer brought into view. [web] (from #73) — keep the pending gate across the rAF.
 - A mask warning headline is taller than the strip at 320x568 in English at 40 px with the keyboard up. [web] (from #75) — let the strip scroll to the headline, or cap the headline's font there.
+- The app's GPU letterbox (any frame shape into the 1280x736 / 736x1280 models, `Letterbox.kt`) is covered by JVM tests of the math, the decode and the GPU-vs-CPU comparison, but not run on a real GPU (the emulator has none): check on a device that a 464x832 clip reaches "gpu" in the stats panel, and that the tile canvases and the 192 px verify crops, which stay on the CPU unless their size is a model's, don't leave the CPU a bottleneck there. [app] (from fix/gpu-any-size) — time them on a phone; letterbox the tiles only if the GPU lane has room.
 
 ## Editor & sheet layout
 

@@ -17,11 +17,16 @@ import java.nio.channels.FileChannel
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * RetinaFace's big pass on the phone's GPU (LiteRT GPU delegate). The models are static, one per
- * frame shape the fine pass uses for 16:9 and 9:16 video (1280x736, 736x1280); other sizes stay
- * on the CPU (OpenCV). Everything GPU runs on one thread of its own (the delegate is tied to the
+ * orientation (1280x736 for 16:9, 736x1280 for 9:16). A frame of exactly that shape (its sides
+ * rounded to 32) goes in as is; any other is letterboxed into the model of its orientation
+ * ([letterbox], [Letterbox]), unless the CPU does better (a small frame, or one the GPU would see
+ * at less resolution than the CPU's pass). Everything GPU runs on one thread of its own (the delegate is tied to the
  * thread that made it); the detection workers wait their turn.
  *
  * Before trusting it, the first frames with faces are also run through OpenCV and compared (see
@@ -46,6 +51,11 @@ class GpuFaceNet private constructor(private val models: Map<Pair<Int, Int>, Fil
     // Frames with faces where the GPU and OpenCV agreed, and where they didn't.
     private val agreed = java.util.concurrent.atomic.AtomicInteger()
     private val strikes = java.util.concurrent.atomic.AtomicInteger()
+
+    private val calls = java.util.concurrent.atomic.AtomicInteger()
+
+    /** The GPU has run at least one detection (else the stats don't say "GPU": nothing ran there). */
+    val used get() = calls.get() > 0
 
     /** Enough frames agreed with OpenCV to use the GPU's results alone. */
     val trusted get() = agreed.get() >= CHECK_FRAMES
@@ -122,6 +132,21 @@ class GpuFaceNet private constructor(private val models: Map<Pair<Int, Int>, Fil
     fun supports(w: Int, h: Int) = !off && (w to h) in models
 
     /**
+     * How a [w] x [h] frame goes to the GPU when its shape has no model of its own ([supports] of
+     * its sides rounded to [model32] is false): letterboxed into the model of its orientation, or
+     * null when the CPU does better (see [Letterbox.plan]; [cpuSide] is the CPU pass's size) or the GPU is off.
+     */
+    fun letterbox(w: Int, h: Int, cpuSide: Int): Letterbox? =
+        if (off || supports(model32(w), model32(h))) null else Letterbox.plan(w, h, models.keys, cpuSide)
+
+    /** The fine pass's long side for a [w] x [h] frame, in its pixels: as the GPU sees it (as is, or letterboxed: scaled), else the CPU's (at most [cpuSide]). */
+    fun fineSide(w: Int, h: Int, cpuSide: Int): Int {
+        if (supports(model32(w), model32(h))) return max(w, h)
+        val lb = letterbox(w, h, cpuSide) ?: return min(max(w, h), cpuSide)
+        return (max(w, h) * lb.scale).roundToInt()
+    }
+
+    /**
      * The model on [bgr] (already [w] x [h], 8-bit BGR): anchor offsets (n x 4) and scores
      * (n x 2), as from the ONNX model. Null if the GPU can't run it (then it's switched off).
      * Only the inference itself runs on the GPU's thread: the input is prepared here and the
@@ -148,6 +173,7 @@ class GpuFaceNet private constructor(private val models: Map<Pair<Int, Int>, Fil
             mine[key] = o
             o.locBuf.rewind(); o.locBuf.asFloatBuffer().get(o.loc)
             o.confBuf.rewind(); o.confBuf.asFloatBuffer().get(o.conf)
+            calls.incrementAndGet()
             o.loc to o.conf
         } catch (e: Exception) {
             // A call that timed out may still be using these buffers: they're not used again.
@@ -245,6 +271,12 @@ class GpuFaceNet private constructor(private val models: Map<Pair<Int, Int>, Fil
 
         /** Frames that may disagree with OpenCV before the GPU is turned off. */
         const val MAX_STRIKES = 2
+
+        /** The stats' reason when the GPU is on but no detection could use it (a shape [letterbox] declines). */
+        const val NO_FIT = "no GPU model fits this frame size"
+
+        /** A frame side as the model's input has it: rounded to a multiple of 32, at least 32. */
+        fun model32(v: Int) = max(32, (v / 32f).roundToInt() * 32)
 
         /** Fine-pass sizes with a GPU model, and the file each one is in (part of the face pack). */
         val SIZES = listOf(1280 to 736, 736 to 1280)

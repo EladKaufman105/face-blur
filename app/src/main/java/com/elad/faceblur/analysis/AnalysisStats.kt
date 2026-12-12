@@ -23,7 +23,7 @@ data class StatsSnapshot(
     val yunetUs: Long,
     val cropUs: Long,
     val crops: Int,
-    /** "gpu", "gpu-checking" (still compared with the CPU) or "cpu". */
+    /** "gpu", "gpu-checking" (still compared with the CPU) or "cpu" (also when the GPU is on but no detection has used it). */
     val accelerator: String,
     /** On the GPU: "fp16" or "fp32"; on the CPU: its precision ("fp16", "fp16-checking", "fp32"). */
     val precision: String,

@@ -2,6 +2,7 @@ package com.elad.faceblur.analysis
 
 import com.elad.faceblur.gen.DetectConst
 import org.opencv.core.Mat
+import org.opencv.core.Rect
 import org.opencv.core.Scalar
 import org.opencv.core.Size
 import org.opencv.dnn.Dnn
@@ -48,6 +49,9 @@ class RetinaFaceDetector(modelPath: String, private val gpu: GpuFaceNet? = null,
         }
     }
     private val resized = Mat()
+    // The frame letterboxed into a GPU model's input (see [Letterbox]): reused, so a frame costs one resize into its place; the padding is set when the layout changes.
+    private val lbCanvas = Mat()
+    private var lbLayout: Letterbox? = null
     // OpenCV's JNI layer calls java.util.ArrayList methods on this: must be a real ArrayList.
     private val outNames = arrayListOf("loc", "conf", "landmarks")
 
@@ -89,18 +93,22 @@ class RetinaFaceDetector(modelPath: String, private val gpu: GpuFaceNet? = null,
         val w = bgr.cols()
         val h = bgr.rows()
         val out = ArrayList<Det>()
-        val iw = max(32, (w / 32f).roundToInt() * 32)
-        val ih = max(32, (h / 32f).roundToInt() * 32)
-        val fine = if (gpu?.supports(iw, ih) == true) max(w, h) else min(max(w, h), cpuSide)
+        val iw = GpuFaceNet.model32(w)
+        val ih = GpuFaceNet.model32(h)
+        // The GPU takes the frame as is (its size is a model's), or letterboxed into the model of its orientation, or not at all (the CPU).
+        val exact = gpu?.supports(iw, ih) == true
+        val lb = if (exact) null else gpu?.letterbox(w, h, cpuSide)
+        val onGpu = exact || lb != null
+        // The CPU's size: the one it compares with while the GPU isn't trusted, and the one it runs at if the GPU fails.
+        val fine = if (exact) max(w, h) else min(max(w, h), cpuSide)
         lastGpuCallUs = 0L
         lastPoolUs = 0L
         val t0 = System.nanoTime()
-        run(bgr, fine, threshold, 0f, out, poolThreshold, pool)
+        run(bgr, fine, threshold, 0f, out, poolThreshold, pool, lb = lb)
         val t1 = System.nanoTime()
         lastFineUs = (t1 - t0) / 1000
         lastCoarseUs = 0L
         // Below ~800 px the fine pass's biggest anchors (512 px) already cover the biggest faces.
-        val onGpu = fine == max(w, h) && gpu?.supports(iw, ih) == true
         val skip = coarseMaySkip && onGpu && out.isNotEmpty() && out.none { isBig(it.box, w, h) }
         if (!skip && fine > 800 && max(w, h) > COARSE_SIDE * 1.3f) {
             run(bgr, COARSE_SIDE, threshold, COARSE_MIN_BOX, out, poolThreshold, pool)
@@ -109,12 +117,12 @@ class RetinaFaceDetector(modelPath: String, private val gpu: GpuFaceNet? = null,
         return out
     }
 
-    /** The fine pass's long side for a [w] x [h] frame: the frame's own size on the GPU when it takes that shape, else at most [cpuSide]. */
-    fun fineSide(w: Int, h: Int, cpuSide: Int = CPU_FINE_SIDE): Int {
-        val iw = max(32, (w / 32f).roundToInt() * 32)
-        val ih = max(32, (h / 32f).roundToInt() * 32)
-        return if (gpu?.supports(iw, ih) == true) max(w, h) else min(max(w, h), cpuSide)
-    }
+    /**
+     * The fine pass's long side for a [w] x [h] frame, in the frame's pixels: on the GPU the size it
+     * sees the frame at (the frame's own on a model's shape, else letterboxed into a model, see
+     * [GpuFaceNet.fineSide]), else at most [cpuSide].
+     */
+    fun fineSide(w: Int, h: Int, cpuSide: Int = CPU_FINE_SIDE): Int = gpu?.fineSide(w, h, cpuSide) ?: min(max(w, h), cpuSide)
 
     /**
      * Single pass on an image as is (used on verification crops). [judge] false: a check that
@@ -135,16 +143,50 @@ class RetinaFaceDetector(modelPath: String, private val gpu: GpuFaceNet? = null,
     /**
      * @param side long side to run at; @param minBox min box side (px at that size) to keep.
      * @param pool when not null, also gets the faces at [poolThreshold] (see [detect]).
+     * @param lb when not null (the default detection's fine pass on a frame the GPU has no model of
+     *   its own shape for): the GPU runs the frame letterboxed, and [minBox] is in the frame's px.
+     *   While the GPU isn't trusted the CPU runs too, at [side], and the two are compared in the
+     *   frame's coordinates; the CPU's faces are what is returned.
      */
-    private fun run(bgr: Mat, side: Int, threshold: Float, minBox: Float, out: MutableList<Det>, poolThreshold: Float = threshold, pool: MutableList<Det>? = null, judge: Boolean = true) {
+    private fun run(bgr: Mat, side: Int, threshold: Float, minBox: Float, out: MutableList<Det>, poolThreshold: Float = threshold, pool: MutableList<Det>? = null, judge: Boolean = true, lb: Letterbox? = null) {
         val w = bgr.cols()
         val h = bgr.rows()
+        val g = gpu
+        var viaGpu: List<Det>? = null
+        if (lb != null && judge && g != null && g.active) {
+            // Faces down to the lowest score anything compares or pools: the trusted GPU's alone are the result, the others only check it.
+            val low = min(threshold, poolThreshold)
+            viaGpu = letterboxed(bgr, lb, g, minBox, if (g.trusted) low else min(low, CANDIDATE_MIN))
+            if (viaGpu != null && g.trusted) {
+                out += viaGpu.filter { it.score >= threshold }
+                pool?.addAll(viaGpu.filter { it.score >= poolThreshold })
+                return
+            }
+        }
         val s = min(1f, side.toFloat() / max(w, h))
         val iw = max(32, ((w * s / 32f).roundToInt()) * 32)
         val ih = max(32, ((h * s / 32f).roundToInt()) * 32)
         val input = if (iw == w && ih == h) bgr else {
             Imgproc.resize(bgr, resized, Size(iw.toDouble(), ih.toDouble()), 0.0, 0.0, Imgproc.INTER_AREA)
             resized
+        }
+        if (viaGpu != null) {
+            // The GPU isn't trusted yet: the CPU's fp32 answer is the result, and the GPU's faces are compared with it (as the exact-size path does).
+            val ref = cpuForward(net, input, iw, ih)
+            out += decode(ref.first, ref.second, iw, ih, threshold, minBox)
+            if (pool != null) {
+                val p0 = System.nanoTime()
+                pool += decode(ref.first, ref.second, iw, ih, poolThreshold, minBox)
+                lastPoolUs += (System.nanoTime() - p0) / 1000
+            }
+            val cpu = decode(ref.first, ref.second, iw, ih, min(threshold, CANDIDATE_MIN), minBox)
+            if (candidatesAgree(viaGpu, cpu, threshold)) {
+                g!!.vouch()
+            } else {
+                android.util.Log.w("ONIT", "GPU faces (letterboxed ${lb!!.srcW}x${lb.srcH} into ${lb.dstW}x${lb.dstH}) differ from the CPU's (${viaGpu.count { it.score >= threshold }} vs ${cpu.count { it.score >= threshold }})${if (g!!.precise) "" else " in half precision"}")
+                g.strike()
+            }
+            return
         }
         val (loc, conf) = forward(input, iw, ih, threshold, minBox, judge)
         out += decode(loc, conf, iw, ih, threshold, minBox)
@@ -153,6 +195,37 @@ class RetinaFaceDetector(modelPath: String, private val gpu: GpuFaceNet? = null,
             pool += decode(loc, conf, iw, ih, poolThreshold, minBox)
             lastPoolUs += (System.nanoTime() - p0) / 1000
         }
+    }
+
+    /**
+     * [bgr] letterboxed into [lb]'s model and run on the GPU [g]: its faces from [threshold] up, as
+     * the frame's (normalized to it), the ones in the padding left out. Null when the GPU failed.
+     */
+    private fun letterboxed(bgr: Mat, lb: Letterbox, g: GpuFaceNet, minBox: Float, threshold: Float): List<Det>? {
+        val g0 = System.nanoTime()
+        val canvas = place(bgr, lb)
+        val r = g.run(canvas, lb.dstW, lb.dstH)
+        lastGpuCallUs += (System.nanoTime() - g0) / 1000
+        return r?.let { decode(it.first, it.second, lb.dstW, lb.dstH, threshold, minBox, lb) }
+    }
+
+    /**
+     * The frame scaled into its place on the model's canvas: one resize straight into the canvas's
+     * region, the padding already there (the model's mean, which the input prep turns into 0: the
+     * model sees nothing in it). The canvas is only refilled when the layout changes.
+     */
+    private fun place(bgr: Mat, lb: Letterbox): Mat {
+        val last = lbLayout
+        if (lbCanvas.empty() || last == null || !last.sameLayout(lb) || lbCanvas.type() != bgr.type()) {
+            lbCanvas.create(lb.dstH, lb.dstW, bgr.type())
+            lbCanvas.setTo(Scalar(104.0, 117.0, 123.0))
+            lbLayout = lb
+        }
+        val roi = lbCanvas.submat(Rect(lb.padX, lb.padY, lb.contentW, lb.contentH))
+        // Straight into the region (the same size and type: nothing is reallocated).
+        Imgproc.resize(bgr, roi, Size(lb.contentW.toDouble(), lb.contentH.toDouble()), 0.0, 0.0, if (lb.scale < 1f) Imgproc.INTER_AREA else Imgproc.INTER_LINEAR)
+        roi.release()
+        return lbCanvas
     }
 
     /** The model's anchor offsets and scores for [input] ([iw] x [ih]): on the GPU when it can, else OpenCV. */
@@ -257,41 +330,6 @@ class RetinaFaceDetector(modelPath: String, private val gpu: GpuFaceNet? = null,
         return if (count == 0) all / n < 0.01f else worst < 0.25f && sum / count < 0.06f
     }
 
-    /**
-     * The same clear faces (by place) with about the same scores. Faces near the threshold
-     * aren't compared: in a crowd one of them is easily just over in one precision and just
-     * under in the other, which says nothing about the GPU being wrong.
-     */
-    private fun agree(a: List<Det>, b: List<Det>): Boolean {
-        fun covered(clear: List<Det>, other: List<Det>) = clear.filter { it.score >= AGREE_CLEAR }.all { d ->
-            other.any { Geometry.iou(it.box, d.box) > 0.6f && kotlin.math.abs(it.score - d.score) < 0.15f }
-        }
-        return covered(a, b) && covered(b, a)
-    }
-
-    /** Boxes above [threshold] (and [minBox] px at the model's size), after NMS. */
-    private fun decode(loc: FloatArray, conf: FloatArray, iw: Int, ih: Int, threshold: Float, minBox: Float): List<Det> {
-        val pri = priors(ih, iw)
-        val n = pri.size / 4
-        if (loc.size < n * 4 || conf.size < n * 2) return emptyList()
-        val raw = ArrayList<Det>()
-        // Most of the ~38,000 anchors score far below the threshold: they cost one comparison
-        // each, and only the few above it get a box (the landmarks aren't decoded at all).
-        for (i in 0 until n) {
-            val score = conf[i * 2 + 1]
-            if (score < threshold) continue
-            val o = i * 4
-            val pw = pri[o + 2]; val ph = pri[o + 3]
-            val bw = pw * exp(loc[o + 2] * 0.2f)
-            val bh = ph * exp(loc[o + 3] * 0.2f)
-            if (min(bw * iw, bh * ih) < minBox) continue
-            val cx = pri[o] + loc[o] * 0.1f * pw
-            val cy = pri[o + 1] + loc[o + 1] * 0.1f * ph
-            raw += Det(Box(cx, cy, bw, bh), score)
-        }
-        return Geometry.nmsIou(raw, 0.4f)
-    }
-
     private fun floats(m: Mat): FloatArray {
         val total = m.total().toInt() * m.channels()
         val arr = FloatArray(total)
@@ -300,31 +338,9 @@ class RetinaFaceDetector(modelPath: String, private val gpu: GpuFaceNet? = null,
         return arr
     }
 
-    /**
-     * RetinaFace anchors (cx, cy, w, h each, normalized), order: level, row, column, size. Static
-     * per input size, so computed once for all the workers' detectors.
-     */
-    private fun priors(h: Int, w: Int): FloatArray = PRIORS.getOrPut((h.toLong() shl 32) or w.toLong()) {
-        var count = 0
-        for (k in STEPS.indices) count += ceil(h / STEPS[k].toFloat()).toInt() * ceil(w / STEPS[k].toFloat()).toInt() * MIN_SIZES[k].size
-        val out = FloatArray(count * 4)
-        var o = 0
-        for (k in STEPS.indices) {
-            val step = STEPS[k]
-            val fh = ceil(h / step.toFloat()).toInt()
-            val fw = ceil(w / step.toFloat()).toInt()
-            for (i in 0 until fh) for (j in 0 until fw) for (ms in MIN_SIZES[k]) {
-                out[o++] = (j + 0.5f) * step / w
-                out[o++] = (i + 0.5f) * step / h
-                out[o++] = ms.toFloat() / w
-                out[o++] = ms.toFloat() / h
-            }
-        }
-        out
-    }
-
     override fun close() {
         resized.release()
+        lbCanvas.release()
     }
 
     companion object {
@@ -336,6 +352,91 @@ class RetinaFaceDetector(modelPath: String, private val gpu: GpuFaceNet? = null,
         /** Faces at least this sure are compared between GPU and CPU, fp16 and fp32. */
         private const val AGREE_CLEAR = 0.6f
         private const val COARSE_MIN_BOX = DetectConst.COARSE_MIN_BOX
+        /** The lowest score a face is kept at when the GPU's and the CPU's are compared (below it: noise). */
+        private const val CANDIDATE_MIN = 0.05f
+        /** A CPU face at least this sure must have a GPU face in the same place (see [candidatesAgree]). */
+        private const val WEAK_MIN = 0.2f
+
+        /**
+         * The same clear faces (by place) with about the same scores. Faces near the threshold
+         * aren't compared: in a crowd one of them is easily just over in one precision and just
+         * under in the other, which says nothing about the GPU being wrong.
+         */
+        internal fun agree(a: List<Det>, b: List<Det>): Boolean {
+            fun covered(clear: List<Det>, other: List<Det>) = clear.filter { it.score >= AGREE_CLEAR }.all { d ->
+                other.any { Geometry.iou(it.box, d.box) > 0.6f && kotlin.math.abs(it.score - d.score) < 0.15f }
+            }
+            return covered(a, b) && covered(b, a)
+        }
+
+        /**
+         * The GPU's faces ([gpu], letterboxed and mapped back) against the CPU's ([cpu]), both in the
+         * frame's coordinates and decoded from [CANDIDATE_MIN] up. The raw anchor scores can't be
+         * compared (the two runs have different anchors), so: the clear faces of [threshold] and up
+         * agree both ways ([agree]), and no CPU face of [WEAK_MIN] and up is missing from the GPU's
+         * (same place, IoU over 0.4, a score not 0.25 lower): a GPU that misses a face the CPU finds
+         * fails this, weak or clear, as the anchor-by-anchor comparison of the exact-size path does.
+         */
+        internal fun candidatesAgree(gpu: List<Det>, cpu: List<Det>, threshold: Float): Boolean {
+            if (!agree(gpu.filter { it.score >= threshold }, cpu.filter { it.score >= threshold })) return false
+            return cpu.filter { it.score >= WEAK_MIN }.all { c ->
+                gpu.any { Geometry.iou(it.box, c.box) > 0.4f && it.score >= c.score - 0.25f }
+            }
+        }
+
+        /**
+         * Boxes above [threshold] (and [minBox] px at the model's size, or in the frame's px with [lb]), after NMS.
+         * With [lb] ([loc] and [conf] are the model's, [iw] x [ih] its input): a box mostly in the padding is dropped
+         * before the NMS (it must not suppress a real face), and the others are mapped back to the frame.
+         */
+        internal fun decode(loc: FloatArray, conf: FloatArray, iw: Int, ih: Int, threshold: Float, minBox: Float, lb: Letterbox? = null): List<Det> {
+            val pri = priors(ih, iw)
+            val n = pri.size / 4
+            if (loc.size < n * 4 || conf.size < n * 2) return emptyList()
+            val raw = ArrayList<Det>()
+            // Most of the ~38,000 anchors score far below the threshold: they cost one comparison
+            // each, and only the few above it get a box (the landmarks aren't decoded at all).
+            for (i in 0 until n) {
+                val score = conf[i * 2 + 1]
+                if (score < threshold) continue
+                val o = i * 4
+                val pw = pri[o + 2]; val ph = pri[o + 3]
+                val bw = pw * exp(loc[o + 2] * 0.2f)
+                val bh = ph * exp(loc[o + 3] * 0.2f)
+                if ((if (lb == null) min(bw * iw, bh * ih) else lb.minSidePx(bw, bh)) < minBox) continue
+                val cx = pri[o] + loc[o] * 0.1f * pw
+                val cy = pri[o + 1] + loc[o + 1] * 0.1f * ph
+                if (lb != null && lb.isPadding(cx, cy, bw, bh)) continue
+                raw += Det(Box(cx, cy, bw, bh), score)
+            }
+            // (Scaling the axes separately keeps the IoU, so the NMS gives the same faces before and after the mapping.)
+            val kept = Geometry.nmsIou(raw, 0.4f)
+            return if (lb == null) kept else kept.map { Det(lb.mapBox(it.box), it.score, it.verify) }
+        }
+
+        /**
+         * RetinaFace anchors (cx, cy, w, h each, normalized), order: level, row, column, size. Static
+         * per input size, so computed once for all the workers' detectors.
+         */
+        private fun priors(h: Int, w: Int): FloatArray = PRIORS.getOrPut((h.toLong() shl 32) or w.toLong()) {
+            var count = 0
+            for (k in STEPS.indices) count += ceil(h / STEPS[k].toFloat()).toInt() * ceil(w / STEPS[k].toFloat()).toInt() * MIN_SIZES[k].size
+            val out = FloatArray(count * 4)
+            var o = 0
+            for (k in STEPS.indices) {
+                val step = STEPS[k]
+                val fh = ceil(h / step.toFloat()).toInt()
+                val fw = ceil(w / step.toFloat()).toInt()
+                for (i in 0 until fh) for (j in 0 until fw) for (ms in MIN_SIZES[k]) {
+                    out[o++] = (j + 0.5f) * step / w
+                    out[o++] = (i + 0.5f) * step / h
+                    out[o++] = ms.toFloat() / w
+                    out[o++] = ms.toFloat() / h
+                }
+            }
+            out
+        }
+
         /** A face whose long side is over this many px in a 1280 px frame is "big": only the coarse pass fits it well. */
         private const val BIG_FACE_PX = 300f
         // Shared by every detector (the values never change once computed).
