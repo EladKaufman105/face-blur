@@ -53,7 +53,7 @@ class GpuModels(
             state[key] = State.READY
             return f
         }
-        log( "${m.name} is not the registry's file: deleted")
+        log("${m.name} is not the registry's file: deleted")
         f.delete()
         return null
     }
@@ -75,10 +75,10 @@ class GpuModels(
             try {
                 fetch(m, File(dir, m.name + ".part"), File(dir, m.name))
                 state[key] = State.READY
-                log( "GPU model ${m.name} downloaded")
+                log("GPU model ${m.name} downloaded")
             } catch (t: Throwable) {
                 state[key] = State.FAILED
-                log( "GPU model ${m.name} not downloaded: $t")
+                log("GPU model ${m.name} not downloaded: $t")
             }
         })
         return true
