@@ -175,7 +175,7 @@ class FaceDetector(retinaPath: String, private val yunetPath: String, gpu: GpuFa
     private fun tileExtras(native: Mat, frame: Mat, kept: List<Det>, seen: List<Det>, more: Boolean, cut: Float, cpuSide: Int): List<Det> {
         val fw = native.cols()
         val fh = native.rows()
-        val plan = Tiles.plan(fw, fh, retina.fineSide(frame.cols(), frame.rows(), cpuSide))
+        val plan = Tiles.plan(fw, fh, retina.lastFineSide)
         if (plan.isEmpty()) return emptyList()
         // The tiles' candidates come from the pool's lower thresholds above sensitivity 0, as the default detection's pool does.
         val rfThr = if (more) DetectTuning.POOL_RF else RF_THRESHOLD

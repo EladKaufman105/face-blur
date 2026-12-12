@@ -67,6 +67,10 @@ class RetinaFaceDetector(modelPath: String, private val gpu: GpuFaceNet? = null,
     private var lastViaGpu = false
     private var lastRunSide = 0
 
+    /** The long side, in the frame's px, the last [detect]'s fine pass result was really made at (what the tiles are planned against: see [Tiles.plan]). */
+    var lastFineSide = 0
+        private set
+
     /** Of the passes' time, what went into calls to the GPU: its input prep, the wait for its thread and the inference. */
     var lastGpuCallUs = 0L
         private set
@@ -110,6 +114,8 @@ class RetinaFaceDetector(modelPath: String, private val gpu: GpuFaceNet? = null,
         run(bgr, fine, threshold, 0f, out, poolThreshold, pool, lb = lb)
         val t1 = System.nanoTime()
         lastFineUs = (t1 - t0) / 1000
+        // Kept now: the coarse run below changes lastRunSide, and the GPU's trust may flip before the tiles are planned.
+        lastFineSide = lastRunSide
         lastCoarseUs = 0L
         // Below ~800 px the fine pass's biggest anchors (512 px) already cover the biggest faces.
         if (coarseWanted(coarseMaySkip, lastViaGpu, lb?.scale, lastRunSide, out, w, h)) {
@@ -440,11 +446,13 @@ class RetinaFaceDetector(modelPath: String, private val gpu: GpuFaceNet? = null,
         /**
          * Whether the coarse pass runs after a fine pass. Below ~800 px the fine pass's biggest anchors (512 px) cover the biggest faces, so it
          * is judged by the side the result was really made at ([ranSide]: a letterbox's, or the CPU's own), and skipped only when [maySkip], the
-         * result is the GPU's ([viaGpu]), a face was found and none is big ([isBig]). A frame the letterbox enlarged ([lbScale] over 1) always
-         * gets it: its faces outgrow the anchors (512 model px = 512 / scale frame px).
+         * result is the GPU's ([viaGpu]), a face was found and none is big ([isBig]). A frame the GPU's letterbox enlarged ([lbScale] over 1) always
+         * gets it, with none of those conditions: its faces outgrow the anchors (512 model px = 512 / scale frame px).
          */
         internal fun coarseWanted(maySkip: Boolean, viaGpu: Boolean, lbScale: Float?, ranSide: Int, dets: List<Det>, w: Int, h: Int): Boolean {
-            val skip = maySkip && viaGpu && !(lbScale != null && lbScale > 1f) && dets.isNotEmpty() && dets.none { isBig(it.box, w, h) }
+            // Enlarged by the letterbox: always, whatever the sizes (the coarse run never enlarges, so it is cheap on a small frame).
+            if (viaGpu && lbScale != null && lbScale > 1f) return true
+            val skip = maySkip && viaGpu && dets.isNotEmpty() && dets.none { isBig(it.box, w, h) }
             return !skip && ranSide > 800 && max(w, h) > COARSE_SIDE * 1.3f
         }
 

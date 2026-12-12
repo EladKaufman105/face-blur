@@ -107,10 +107,28 @@ class LetterboxTest {
         // The CPU's own result (the GPU still checked) never skips.
         assertTrue(RetinaFaceDetector.coarseWanted(true, false, 1.54f, 832, small, 464, 832))
         // Fast mode (cpuSide 640) with a trusted letterboxed GPU: its 1280 side, not 640, decides: the coarse pass runs (enlarged).
-        assertTrue(RetinaFaceDetector.coarseWanted(true, true, 1.54f, 1280, small, 464, 832))
         // A CPU result under 800 px has no coarse pass; a small frame has none either.
         assertTrue(!RetinaFaceDetector.coarseWanted(false, false, null, 640, small, 464, 832))
         assertTrue(!RetinaFaceDetector.coarseWanted(false, true, null, 1280, small, 600, 400))
+    }
+
+    @Test
+    fun anEnlargedFrameAlwaysGetsTheCoarsePass() {
+        val small = listOf(Det(Box(0.5f, 0.5f, 0.05f, 0.05f), 0.9f))
+        // 600x338 (scale 2.1) and 480x480 (1.53): under the old size gates, a close-up face outgrows the anchors.
+        assertTrue(RetinaFaceDetector.coarseWanted(true, true, 2.1f, 1280, small, 600, 338))
+        assertTrue(RetinaFaceDetector.coarseWanted(true, true, 1.53f, 736, small, 480, 480))
+        assertTrue(RetinaFaceDetector.coarseWanted(false, true, 1.53f, 736, emptyList(), 480, 480))
+        // Not enlarged, a result under 800 px or a frame under 624 px has none; the CPU's result under 800 px neither.
+        assertTrue(!RetinaFaceDetector.coarseWanted(false, true, 0.9f, 736, small, 480, 480))
+        assertTrue(!RetinaFaceDetector.coarseWanted(false, false, 1.53f, 736, small, 480, 480))
+    }
+
+    @Test
+    fun tilesArePlannedAgainstTheSideTheResultWasMadeAt() {
+        // 608x1080 Extended with a native frame of 1200 px: the CPU's 960 px result needs tiles, a trusted letterbox's 1280 would not.
+        assertTrue(Tiles.plan(675, 1200, 960).isNotEmpty())
+        assertTrue(Tiles.plan(675, 1200, 1280).isEmpty())
     }
 
     @Test
