@@ -1,3 +1,4 @@
+import { releaseMedia } from '../lib/mediarelease'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { BETA, storageKey } from '../lib/channel'
 import { t, duration, lang } from '../i18n'
@@ -248,6 +249,10 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   }, [full])
   useEffect(() => () => URL.revokeObjectURL(url), [url])
   const video = useRef<HTMLVideoElement>(null)
+  // The player is let go of when the editor goes (a new analysis or export decodes the same video): lib/mediarelease.ts.
+  const playerEl = useRef<HTMLVideoElement | null>(null)
+  useEffect(() => { if (video.current) playerEl.current = video.current })
+  useEffect(() => () => releaseMedia(playerEl.current), [])
   const canvas = useRef<HTMLCanvasElement>(null)
   const overlay = useRef<HTMLCanvasElement>(null)
   const rings = useRef<HTMLCanvasElement>(null)

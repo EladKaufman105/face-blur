@@ -7,6 +7,7 @@ import { ExportSheet } from './ExportSheet'
 import { BackIcon, FaceIcon } from './icons'
 import { TemplatePicker, templateLabel } from './TemplatePicker'
 import { useFrame } from './TemplatePreview'
+import { releaseMedia } from '../lib/mediarelease'
 import { loadWatermark } from './EditorTabs'
 import { lang } from '../i18n'
 import { applyTemplate, currentSettings, exportOptionsOf, withExportOptions, type TemplateSettings } from '../lib/template'
@@ -39,6 +40,10 @@ export function Ready({ file, detect, onDetect, onBlur, onBlurAndSave, onReplace
   const choiceOf = (s: { sensitive: boolean; fast: boolean; selfie: boolean; sensitivity: number }): DetectChoice => ({ mode: modeOf(s.sensitive, s.fast, s.selfie), sensitivity: s.sensitivity })
   const url = useMemo(() => URL.createObjectURL(file), [file])
   useEffect(() => () => URL.revokeObjectURL(url), [url])
+  // The preview's player is let go of when this screen goes (to the analysis, which decodes the same video): see lib/mediarelease.ts.
+  // (The element is kept here when the ref is cleared on the way out, so the cleanup still has it.)
+  const player = useRef<HTMLVideoElement | null>(null)
+  useEffect(() => () => releaseMedia(player.current), [])
   const [meta, setMeta] = useState<{ w: number; h: number; dur: number } | null>(null)
   const [src, setSrc] = useState<{ fps: number; codec: string; bitrate: number; duration: number; hdr: boolean } | null>(null)
   const [look, setLook] = useState<Look>(loadLook)
@@ -101,6 +106,7 @@ export function Ready({ file, detect, onDetect, onBlur, onBlurAndSave, onReplace
       <section class="card video-card">
         <div class="ready-frame">
           <video
+            ref={(el) => { if (el) player.current = el }}
             src={url + '#t=0.1'}
             muted
             playsInline
@@ -216,10 +222,15 @@ export function Ready({ file, detect, onDetect, onBlur, onBlurAndSave, onReplace
  * detection, or a blur marked by hand (when there's an editor to open).
  */
 export function NoFaces({ file, canEdit, sensitive, reduced, fast, selfie, onEdit, onRetry, onBack }: { file: File; canEdit: boolean; sensitive: boolean; reduced?: boolean; fast?: boolean; selfie?: boolean; onEdit: () => void; onRetry: () => void; onBack: () => void }) {
+  // One object URL for the screen (a new one on every render was never revoked), and the player let go of when it goes.
+  const url = useMemo(() => URL.createObjectURL(file), [file])
+  useEffect(() => () => URL.revokeObjectURL(url), [url])
+  const player = useRef<HTMLVideoElement | null>(null)
+  useEffect(() => () => releaseMedia(player.current), [])
   return (
     <main class="ready no-faces">
       <section class="card video-card">
-        <div class="ready-frame"><video src={URL.createObjectURL(file) + '#t=0.1'} muted playsInline preload="metadata" /></div>
+        <div class="ready-frame"><video ref={(el) => { if (el) player.current = el }} src={url + '#t=0.1'} muted playsInline preload="metadata" /></div>
         <strong class="ready-name">{file.name}</strong>
       </section>
       <section class="card message-card">

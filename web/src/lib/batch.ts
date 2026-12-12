@@ -15,6 +15,7 @@ import { CutMap } from './cutmap'
 import { prepareTranslation } from './translate'
 import { isLowConfidence } from './lowconf'
 import { detModeOf, learnSpeeds, speedsFor, type DetMode, type Speeds } from './batchspeed'
+import { releaseMedia } from './mediarelease'
 
 export const MAX_VIDEOS = 10
 
@@ -162,7 +163,7 @@ export function videoDuration(file: File): Promise<number> {
   return new Promise((resolve) => {
     const v = document.createElement('video')
     const url = URL.createObjectURL(file)
-    const done = (d: number) => { URL.revokeObjectURL(url); resolve(isFinite(d) ? d : 0) }
+    const done = (d: number) => { URL.revokeObjectURL(url); releaseMedia(v); resolve(isFinite(d) ? d : 0) }
     v.preload = 'metadata'
     // A file the player never answers for must not hold a batch up: 0 (unknown) after a while.
     const timer = setTimeout(() => done(0), 8000)

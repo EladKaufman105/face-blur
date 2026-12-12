@@ -21,6 +21,7 @@ import type { PeopleMasks } from './background'
 import { exportOptionsOf, hasProcessing, styleOf, type TemplateSettings } from './template'
 import { t } from '../i18n'
 import { translateCues, translateNote } from './translate'
+import { releaseMedia } from './mediarelease'
 
 /** A job that was stopped (skipped or cancelled). */
 export class Aborted extends Error {
@@ -67,7 +68,7 @@ export function videoSize(file: File): Promise<[number, number] | null> {
   return new Promise((resolve) => {
     const v = document.createElement('video')
     const url = URL.createObjectURL(file)
-    const done = (r: [number, number] | null) => { URL.revokeObjectURL(url); resolve(r) }
+    const done = (r: [number, number] | null) => { URL.revokeObjectURL(url); releaseMedia(v); resolve(r) }
     v.preload = 'metadata'
     v.muted = true
     v.onloadedmetadata = () => done(v.videoWidth > 0 ? [v.videoWidth, v.videoHeight] : null)
