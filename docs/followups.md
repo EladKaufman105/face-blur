@@ -171,3 +171,16 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - In the font itself, the Yiddish ligatures װ ױ ײ (U+05F0–05F2) have one letter's advance but two letters' outline, so they overlap the next character. [app, web] — fix the advances in the font source (1.007).
 - Bold, large Hebrew is wider in 1.006 (headlines +3%, display styles up to +7%); a one-line title near its limit may cut off earlier. [app] — check headings in the next beta's screenshots.
 - Size: the app's TTF grew from 1.33 MB to 1.89 MB (APK about +0.2 MB; the web app loads the TTF too, about +0.2 MB compressed). [app, web] — accepted for now.
+
+## iPhone memory and the killed-page note (PR #102): found in review, not fixed in the PR
+
+- The Ready screen's first-frame grab (`grabFrame` in `TemplatePreview.tsx`, via `useFrame`) keeps loading its hidden `<video>` for up to 8 s after Blur is tapped. [web] — give `grabFrame` a cancel called from `useFrame`'s cleanup.
+- Detection started from inside the Editor (a home tool, a rerun) keeps the Editor's `<video>` loaded during the analysis. [web] — pause and release it while detecting, then restore.
+- `crashmark.ts` clears the note on `pagehide` even when `persisted` (bfcache); a restored page then runs with no note. [web] — clear only when `!e.persisted`, or mark again on `pageshow`.
+- A duplicated or session-restored tab copies `sessionStorage` and can show a false "the browser closed the page" message. [web] — ignore the note on `back_forward` navigations or store a per-page id.
+- The note's key is fixed (`onit.analysis.running`) while release and beta share an origin. [web] — use `storageKey('analysis.running')`.
+- `new Date(n.at).toISOString()` in `app.tsx` throws on a corrupt out-of-range `at`. [web] — validate `Math.abs(at) < 8.64e15` in `takeInterrupted` and test it.
+- Template / batch analyses and the export step of "save now" leave no note. [web]
+- Not verified on WebKit: whether `sessionStorage` survives a killed tab in Safari / Chrome iOS. [web] Needs device.
+- `web/tests/iosmem.cjs`: the "no tiles in Normal" check can never fail (the only tiles log is "tiles stopped"); the "reload leaves no note" check passes even without `pagehide`; a small click race at lines 104-109. [web] — assert on a tiles-started log or tile counters; drop the first; catch the click and wait for the next screen.
+- A corrupt MP4 failing with "Array buffer allocation failed" now shows the out-of-memory text. [web] — accepted.

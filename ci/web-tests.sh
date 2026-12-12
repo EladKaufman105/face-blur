@@ -95,6 +95,8 @@ case "${1:?shard}" in
     node tests/batchspeed.cjs   # 1
     # Which device is a phone for the "turn your phone" screen: a short screen, a coarse pointer and a main pointer that can't hover; a touch laptop never (pure, no browser).
     node tests/orient.cjs   # 1
+    # The note a running analysis leaves in the tab's session storage, so that a page the browser killed (WebKit does, silently, when a tab uses too much memory) is told on the home screen (pure, no browser).
+    node tests/crashmark.cjs   # 1
     ;;
   1) # about 445 s (274 + offline.cjs ~170)
     # Face detection with YuNet: RetinaFace + YuNet at 960 px (in the detector workers, and as one detector with YuNet in its own worker) finds no fewer faces than the old web detector (RetinaFace alone, 640 px) on the same frames of the stress clip and the classroom.
@@ -176,6 +178,8 @@ case "${1:?shard}" in
     t modeldl.cjs "$U" $R/modeldl   # ~10
     # The Hebrew model's offer in Subtitles > Create, on a phone (390 x 844, Hebrew; the Hub is a local route with small fake files): the card (why, the pack's size, Wi-Fi, on the device, offline) when the speech is Hebrew, chosen or "Automatic" in the Hebrew app; "Not now" hides it for 14 days (or until Settings > Models opens); Use downloads with progress and Cancel, then chooses it and keeps it as Hebrew's default; a failed download says why and keeps the current model; the Automatic chip names the app's language whatever chip was tapped last; English.
     t hebmodel.cjs "$U" $S/speech_two.mp4 $R/hebmodel   # ~60
+    # Memory on a phone (iPhone, WebKit): the ready screen's player is let go of when the analysis starts, the running analysis leaves a note that a killed page reads (told once on the home screen, with details), a reload on purpose does not, and a 4K 60 fps clip (made with ffmpeg) starts in Normal detection with no tiles and cancels cleanly.
+    t iosmem.cjs "$U" $S/walk.mp4 $R/iosmem   # ~45
     ;;
   5) # about 380 s (320 + reidbrowser.cjs ~60: estimated)
     # Face re-identification in the real pipeline (detection, tracking, SFace on the device) on test-media clips: stress_cuts (two men and a woman seen again after cuts) has its stretches grouped into fewer people with the blurs exactly the same as with the grouping off (coverage never shrinks), a person's stretches in one lane row and never overlapping, its tile turning all of them off and on, separate and merge by hand with undo, two people on screen together refused; classroom (four people on screen together) groups nobody.
