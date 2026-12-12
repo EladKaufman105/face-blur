@@ -96,6 +96,10 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## CI & tests
 
+- The `retina-gpu` run has no guard against re-running a size that an earlier `models-N` already holds with a different file (a registry pin names one release per file). [app] (from PR #103) — a reverse check against the registry's file names.
+- The `retina-gpu` tool pins: `tensorflow-cpu`, `onnx_graphsurgeon` and `opencv-python-headless` are not all pinned or needed; `verify_tflite.py` looks at one picture (a classroom frame) at four zooms. [app] (from PR #103) — pin or drop them once a run shows byte-identical models; add a picture with faces of other kinds.
+- More GPU model sizes (other ratios and long sides below 1280, e.g. 1080x1350 to 1088x1280 are covered, 720x720 and 2.39:1 portrait are not) and cosmetic clean-up of the run's log. [app] (from PR #103) — add them to the `sizes` default with a new `models-N`.
+- The `retina-gpu` run of models.yml installs `tensorflow-cpu`, `onnx_graphsurgeon` and an unpinned `opencv-python-headless` that may not all be needed (onnx2tf's direct flatbuffer path); the check uses one frame of `classroom.mp4`. [app] (from PR #103) — drop the unused tools once a run shows byte-identical output without them; add a second frame (a close-up) to `ml/verify_tflite.py`.
 - In `portrait.cjs` a screenshot resets the CDP metrics, so the export-under-the-screen checks do not test what they claim; `fullscreen.cjs` no longer runs the landscape geometry checks in the native full screen (headless ignores the window size there). [web] (from #82) — take the screenshots after the checks, or re-apply the metrics; find another way to cover the native landscape geometry.
 - The Android unit-test job sometimes hangs in Gradle for 40 minutes. [app] (from #79) — find the hanging task, and set a shorter timeout and a retry in `pr.yml`.
 - The `face-model` data branch is not yet in the branch-deletion ruleset. [both] (from #79) — owner action: add it to the ruleset.
@@ -184,3 +188,11 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Not verified on WebKit: whether `sessionStorage` survives a killed tab in Safari / Chrome iOS. [web] Needs device.
 - `web/tests/iosmem.cjs`: the "no tiles in Normal" check can never fail (the only tiles log is "tiles stopped"); the "reload leaves no note" check passes even without `pagehide`; a small click race at lines 104-109. [web] — assert on a tiles-started log or tile counters; drop the first; catch the click and wait for the next screen.
 - A corrupt MP4 failing with "Array buffer allocation failed" now shows the out-of-memory text. [web] — accepted.
+
+## GPU model sizes pipeline (PR #103): found in review round 3, not fixed in the PR
+
+- `ml/verify_tflite.py` counts faces per stride, not per anchor size: at 12 sizes the 512 px anchor (and at the 8 tall portrait sizes the 16 px anchor) has no reference face, so a model with only that anchor slot broken would pass. [ci] — require ≥3 anchors ≥0.35 per (stride, anchor) pair, add a zoom where the face is ~0.8 × the short side, extend `VERIFY_BREAK` to single anchor slots.
+- `verify_tflite.py` skips the name-vs-shape check when the file name has no `-WxH`. [ci] — exit 1 instead.
+- A `retina-gpu` run from a branch other than `develop` builds and checks, skips publishing and ends green. [ci] — print a `::notice::` that nothing was published.
+- The release-exists check sees a draft release as free (404), and `models.yml` has no `concurrency:` group. [ci] — low risk (`overwrite_files: false`); add a concurrency group.
+- More default sizes worth adding: 640x480 / 480x640, 736x480, 640x352. [ci]
