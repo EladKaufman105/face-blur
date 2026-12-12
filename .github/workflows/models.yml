@@ -63,8 +63,13 @@ jobs:
         run: |
           [[ "$MODEL_TAG" =~ ^models-[0-9]+$ ]] || { echo "::error::release_tag must be models-N"; exit 1; }
           # The face models go in a release of their own: the subtitle release's name and text stay as they are.
-          if [ "${{ inputs.model }}" = "retina-gpu" ] && gh release view "$MODEL_TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            echo "::error::$MODEL_TAG already exists: use a new models-N for the GPU face models"; exit 1
+          if [ "${{ inputs.model }}" = "retina-gpu" ]; then
+            # Only a real 404 means the release is free; any other answer (or error) stops the run.
+            if out=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$MODEL_TAG" 2>&1); then
+              echo "::error::$MODEL_TAG already exists: use a new models-N for the GPU face models"; exit 1
+            elif ! grep -q "HTTP 404" <<< "$out"; then
+              echo "::error::could not tell whether $MODEL_TAG exists: $out"; exit 1
+            fi
           fi
 
       # Publishes nothing. The commit is resolved once and every file is fetched at it, so the size and hash are of that commit.
@@ -142,7 +147,12 @@ jobs:
         env:
           SIZES: ${{ inputs.sizes }}
         run: |
-          [[ "$SIZES" =~ ^[0-9]+x[0-9]+(\ [0-9]+x[0-9]+)*$ ]] || { echo "::error::bad sizes"; exit 1; }
+          [[ "$SIZES" =~ ^[1-9][0-9]*x[1-9][0-9]*(\ [1-9][0-9]*x[1-9][0-9]*)*$ ]] || { echo "::error::bad sizes"; exit 1; }
+          SIZES=$(printf '%s\n' $SIZES | sort -u | tr '\n' ' ')
+          for size in $SIZES; do
+            # The detection frame's long side is at most 1280 (GPU_SIDE); a bigger model would never be asked for.
+            (( ${size%x*} <= 1280 && ${size#*x} <= 1280 )) || { echo "::error::$size is over 1280 px"; exit 1; }
+          done
           pip install -q tensorflow-cpu==2.22.0 onnx2tf==2.6.9 onnx==1.20.1 onnx_graphsurgeon sng4onnx psutil ai-edge-litert==2.1.2 flatbuffers numpy onnxruntime==1.26.0 onnxsim opencv-python-headless
           curl -sSfL --retry 3 -o retinaface_mv2.onnx "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/0b7737b4b21a269a519d18b96135ff64b6c4bc0e/app/src/main/assets/retinaface_mv2.onnx"
           echo "3ca44c045651cabeed1193a1fae8946ad1f3a55da8fa74b341feab5a8319f757  retinaface_mv2.onnx" | sha256sum -c -
@@ -150,6 +160,13 @@ jobs:
           python -c "import cv2; c=cv2.VideoCapture('classroom.mp4'); c.set(cv2.CAP_PROP_POS_FRAMES, 30); ok, f = c.read(); assert ok; cv2.imwrite('classroom.png', f)"
           bash ml/retina_to_tflite.sh retinaface_mv2.onnx work $SIZES
           mkdir -p out
+          # The check must fail on a model whose big, middle or small faces' scores are dead: proved here on the first size.
+          first=$(printf '%s\n' $SIZES | head -1)
+          for level in 8 16 32; do
+            if VERIFY_BREAK=$level python ml/verify_tflite.py retinaface_mv2.onnx "work/retinaface-mv2-$first.tflite" classroom.png > /dev/null; then
+              echo "::error::the check passed a model with stride $level's scores zeroed"; exit 1
+            fi
+          done
           for size in $SIZES; do
             python ml/verify_tflite.py retinaface_mv2.onnx "work/retinaface-mv2-$size.tflite" classroom.png
             python ml/verify_tflite.py retinaface_mv2.onnx "work/retinaface-mv2-$size.tflite"
@@ -175,7 +192,7 @@ jobs:
           done
 
       - name: Publish model
-        if: inputs.model != 'verify'
+        if: inputs.model != 'verify' && (inputs.model != 'retina-gpu' || github.ref == 'refs/heads/develop')
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.MODEL_TAG }}

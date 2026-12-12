@@ -96,6 +96,9 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## CI & tests
 
+- The `retina-gpu` run has no guard against re-running a size that an earlier `models-N` already holds with a different file (a registry pin names one release per file). [app] (from PR #103) — a reverse check against the registry's file names.
+- The `retina-gpu` tool pins: `tensorflow-cpu`, `onnx_graphsurgeon` and `opencv-python-headless` are not all pinned or needed; `verify_tflite.py` looks at one picture (a classroom frame) at four zooms. [app] (from PR #103) — pin or drop them once a run shows byte-identical models; add a picture with faces of other kinds.
+- More GPU model sizes (other ratios and long sides below 1280, e.g. 1080x1350 to 1088x1280 are covered, 720x720 and 2.39:1 portrait are not) and cosmetic clean-up of the run's log. [app] (from PR #103) — add them to the `sizes` default with a new `models-N`.
 - The `retina-gpu` run of models.yml installs `tensorflow-cpu`, `onnx_graphsurgeon` and an unpinned `opencv-python-headless` that may not all be needed (onnx2tf's direct flatbuffer path); the check uses one frame of `classroom.mp4`. [app] (from PR #103) — drop the unused tools once a run shows byte-identical output without them; add a second frame (a close-up) to `ml/verify_tflite.py`.
 - In `portrait.cjs` a screenshot resets the CDP metrics, so the export-under-the-screen checks do not test what they claim; `fullscreen.cjs` no longer runs the landscape geometry checks in the native full screen (headless ignores the window size there). [web] (from #82) — take the screenshots after the checks, or re-apply the metrics; find another way to cover the native landscape geometry.
 - The Android unit-test job sometimes hangs in Gradle for 40 minutes. [app] (from #79) — find the hanging task, and set a shorter timeout and a retry in `pr.yml`.
