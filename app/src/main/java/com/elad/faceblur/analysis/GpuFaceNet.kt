@@ -1,6 +1,7 @@
 package com.elad.faceblur.analysis
 
 import android.util.Log
+import com.elad.faceblur.models.GpuModels
 import org.opencv.core.Core
 import org.opencv.core.CvType
 import org.opencv.core.Mat
