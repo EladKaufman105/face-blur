@@ -95,6 +95,15 @@ export class FaceDetector {
   private lock: Promise<void> = Promise.resolve()
   /** A test's hook (?detect=pipe:2): detections overlap on the CPU session too (the results must not change). */
   forceOverlap = false
+  /** A test's hook (?pipe=N): short pauses inside every model run's timed window, as a GPU's wait gives the event loop turns (the WebAssembly session never yields). */
+  simYield = false
+  /**
+   * Synchronous work done by anything but a model run while detections are in flight (each detection's own stretches between its awaits, the analysis loop's cut checks, gate, stats and
+   * previews): a model run's time is its wall time less what this counter grew by during it, because that work held the thread while the run's GPU part had finished (never the run's own time).
+   */
+  foreignMs = 0
+  /** The total [foreignMs] left out of model runs' times (for the log and a test). */
+  foreignLeftOut = 0
   private crop = new OffscreenCanvas(VERIFY_SIDE, VERIFY_SIDE)
   private cpu: Session | null = null
   private yunetModel: Uint8Array | null
@@ -317,26 +326,21 @@ export class FaceDetector {
   /** YuNet on [frame] in this thread, from [thr] up: its faces as fractions of the frame. */
   private yunet(frame: OffscreenCanvas, thr: number, job: Job): Promise<Det[]> {
     // Under the model lock, like the model runs: one WebAssembly runtime at a time (two detections in flight may both need this thread's YuNet when its worker failed).
-    return this.away(job, this.locked(job, async () => {
-      const t0 = performance.now()
+    return this.away(job, this.locked(job, () => this.timedRun(job, async () => {
+      const yn = await this.yunetLocal()
+      if (!yn) return []
       try {
-        const yn = await this.yunetLocal()
-        if (!yn) return []
-        try {
-          return await yn.detect(frame, thr)
-        } catch (e) {
-          // YuNet fails to run: detection goes on with RetinaFace alone, and says so (yunetMissing).
-          console.warn('ONIT: YuNet failed', e)
-          yn.release()
-          this.yn = null
-          this.yunetModel = null
-          this.yunetMissing = true
-          return []
-        }
-      } finally {
-        job.busy += performance.now() - t0
+        return await yn.detect(frame, thr)
+      } catch (e) {
+        // YuNet fails to run: detection goes on with RetinaFace alone, and says so (yunetMissing).
+        console.warn('ONIT: YuNet failed', e)
+        yn.release()
+        this.yn = null
+        this.yunetModel = null
+        this.yunetMissing = true
+        return []
       }
-    }))
+    })))
   }
 
   /** From now on on the CPU. The GPU session isn't released: on some drivers that breaks WebGPU. */
@@ -498,7 +502,9 @@ export class FaceDetector {
     st.verify += own() - o1 - tileVerifyMs
     last.extraMs = job.extraMs
     last.cold = job.cold
-    return { dets: kept, extras: lastExtras, last, busyMs: own() }
+    const busyMs = own()
+    this.foreignMs += performance.now() - job.mark
+    return { dets: kept, extras: lastExtras, last, busyMs }
   }
 
   /**
@@ -698,12 +704,33 @@ export class FaceDetector {
 
   /** Waits for [p] without counting the wait as the detection's own time (its synchronous stretch ends here, a new one starts after). */
   private async away<T>(job: Job, p: Promise<T>): Promise<T> {
-    job.busy += performance.now() - job.mark
+    const stretch = performance.now() - job.mark
+    job.busy += stretch
+    this.foreignMs += stretch
     try {
       return await p
     } finally {
       job.mark = performance.now()
     }
+  }
+
+  /** A model run ([fn], inside the lock) timed as the detection's own: its wall time less the synchronous work others did meanwhile ([foreignMs]), added to [job]'s busy time. */
+  private async timedRun<T>(job: Job, fn: () => Promise<T>): Promise<T> {
+    const t0 = performance.now(), f0 = this.foreignMs
+    try {
+      if (this.simYield) await this.pause()
+      const out = await fn()
+      if (this.simYield) await this.pause()
+      return out
+    } finally {
+      const foreign = this.foreignMs - f0
+      this.foreignLeftOut += foreign
+      job.busy += Math.max(0, performance.now() - t0 - foreign)
+    }
+  }
+
+  private async pause() {
+    for (let k = 0; k < 5; k++) await new Promise<void>((r) => setTimeout(r, 2))
   }
 
   /** [fn] with the model sessions to itself (the wait is counted in [job]). */
@@ -715,11 +742,7 @@ export class FaceDetector {
     await before
     job.lockWait += performance.now() - t
     try {
-      // A test's pin (?detect=pipe:2): the WebAssembly session runs without yielding, so the other detection could never start in between; pauses on each side of the run give the event loop the turns a GPU's wait does.
-      if (this.forceOverlap) for (let k = 0; k < 10; k++) await new Promise<void>((r) => setTimeout(r, 2))
-      const out = await fn()
-      if (this.forceOverlap) for (let k = 0; k < 10; k++) await new Promise<void>((r) => setTimeout(r, 2))
-      return out
+      return await fn()
     } finally {
       release()
     }
@@ -738,14 +761,12 @@ export class FaceDetector {
       }
     }
     try {
-      return await this.away(job, this.locked(job, async () => {
+      return await this.away(job, this.locked(job, () => this.timedRun(job, async () => {
         const t0 = performance.now()
         const res = await session.run({ input: t }, ['loc', 'conf'])
-        const ms = performance.now() - t0
-        job.busy += ms
-        if (first && this.gpuDiag && this.gpuDiag.firstRunMs === null) this.gpuDiag.firstRunMs = ms
+        if (first && this.gpuDiag && this.gpuDiag.firstRunMs === null) this.gpuDiag.firstRunMs = performance.now() - t0
         return [res.loc.data as Float32Array, res.conf.data as Float32Array] as [Float32Array, Float32Array]
-      }))
+      })))
     } finally {
       t.dispose()
     }

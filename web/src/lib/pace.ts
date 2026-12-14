@@ -293,6 +293,15 @@ export class Pacer {
     this.warmup = warmup
   }
 
+  /**
+   * Whether [n] more detections finishing could complete a window, so a decision (the rate, the size, the reduced mode). A cold detection counts for none, so this is the most it could be.
+   * The analysis starts no detection while [n] in flight could decide: the pace's choices then apply from the next frame detected, as when one detection runs at a time.
+   */
+  couldDecide(n: number): boolean {
+    const counted = Math.max(0, Math.min(n, this.seen + n - this.warmup))
+    return this.window.length + counted >= Pacer.WINDOW
+  }
+
   /** The means when [t] completes a window, else null. */
   add(t: Timing): { recentMs: number; rfMs: number; fineMs: number } | null {
     if (t.cold) return null

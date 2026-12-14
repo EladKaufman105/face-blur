@@ -220,3 +220,10 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - [web] Overlapped GPU detections: the per-frame readbacks (cut check, fine, coarse, YuNet bitmap, verify crops) each read the frame canvas on their own; one shared readback would save time but could change resampling on a GPU-backed canvas, so it needs a device check first.
 - [web] A faster `fill` (one `Uint32Array` read per pixel) and reused input buffers gave about 20% on that loop in a desktop microbenchmark; not taken, measure on a phone first.
 - [web] The 18 nodes on the CPU EP and their GPU↔CPU copies sit inside the model run; fixing the free dimensions per shape (or moving the resize/fill into the graph) could remove them but changes numerics or needs a session per shape.
+- [web] YuNet's worker wait is left out of `busyMs`, so the pace sees slightly less time per overlapped detection than develop's wall time does (never more).
+- [web] The `await this.cpuSession()` fallbacks (detector.ts `infer`, `check`, `verify`/`run` with tiles) are not wrapped in `away`: a CPU session being made counts as the detection's own time.
+- [web] `cpuSession()` racing with `release()` can leak a session made after the release.
+- [web] The test-only `forceOverlap` keeps overlap on the CPU session after the GPU is left.
+- [web] Test gaps for overlapped detections: the `speedWin` path needs WebGPU; sensitivity above 0, the local-YuNet fallback and a GPU failure mid-flight under overlap have no test.
+- [web] `st.inf` and `st.coarse` mix busy time and wall time under overlap (stats panel only; the pace reads busy time).
+- [web] The loop's decode drawing (the decoder's canvas draw between `frames.next()` calls) is not reported as foreign work, so a model run can still count a little of it.

@@ -208,6 +208,21 @@ if (F.fuse([], []).length !== 0) fail('empty')
     if (w) got.push(w)
   }
   if (got.length !== 2 || !near(got[0].recentMs, 400) || got[0].rfMs !== 380 || got[0].fineMs !== 330) fail('the pacer: ' + JSON.stringify(got))
+  // Detections in flight: the analysis starts no detection while the ones in flight could complete a window (the pace's choices apply as when one runs at a time).
+  {
+    const pe = new P.Pacer(3)
+    // Warm-up (3 uncounted): 1 or 3 in flight can't fill a window of 4, the fourth after the warm-up can.
+    const seq = []
+    for (let k = 0; k < 9; k++) { seq.push(pe.couldDecide(1)); pe.add({ ms: 100, rfMs: 80, fineMs: 60 }) }
+    // k: 0..2 warm-up, then window entries 0,1,2 (no), the 4th completes (k = 6, 7 are 4th? the window fills at adds 4..7 of the counted ones)
+    const want = [false, false, false, false, false, false, true, false, false]
+    if (JSON.stringify(seq) !== JSON.stringify(want)) fail('couldDecide(1): ' + JSON.stringify(seq))
+    const p2 = new P.Pacer(3)
+    if (p2.couldDecide(2) || p2.couldDecide(3) || !p2.couldDecide(7) ) fail('couldDecide in the warm-up')
+    const p3 = new P.Pacer(0)
+    p3.add({ ms: 1, rfMs: 1, fineMs: 1 }); p3.add({ ms: 1, rfMs: 1, fineMs: 1 })
+    if (p3.couldDecide(1) || !p3.couldDecide(2)) fail('couldDecide with two in the window')
+  }
   // A slow GPU on a faceless clip: 1280 -> 960 -> 640 px as the windows come, the rate down.
   let side = 1280, rate = 15
   const pz = new P.Pacer(3)
