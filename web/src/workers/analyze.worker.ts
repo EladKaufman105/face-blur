@@ -1,7 +1,7 @@
 // The analysis pass, off the main thread: decodes every frame (small), finds cuts, detects faces
 // on a regular subset of frames, then builds the face tracks and a thumbnail of each face.
 import { ALL_FORMATS, BlobSource, CanvasSink, Input, type InputVideoTrack } from 'mediabunny'
-import { CPU_SIDE, FaceDetector, GPU_SIDE, LOW_SIDE, type DetectStats } from '../lib/detector'
+import { CPU_SIDE, FaceDetector, GPU_SIDE, LOW_SIDE, MAX_OVERLAP, type DetectStats } from '../lib/detector'
 import { DetectGate, FrameRate, Pacer, follow, fullRate, leaveGpuForSpeed, needRate, pace, runSide, type Timing } from '../lib/pace'
 import { CoverageMeter, type Coverage } from '../lib/coverage'
 import { YunetWorker } from '../lib/yunet-worker'
@@ -29,7 +29,10 @@ export type AnalyzeMessage =
   | { type: 'error'; code: string; message: string }
   | { type: 'log'; message: string }
 
-export type Tune = { yunet?: boolean; side?: number; rate?: number; /** Fast detection's YuNet stream pinned to this many a second (no pacing); under the target it is reduced. */ ynrate?: number; /** false: Fast detection without its YuNet stream, as Fast was before the hybrid (the fused pass at 5 a second): the baseline of the hybrid's test. */ stream?: boolean; /** false: the faces are not grouped into people (the test of grouping compares the blurs with and without it). */ reid?: boolean; /** As if the device were too slow: the reduced mode from the start (the notice, the flag, the lower thresholds). */ reduced?: boolean; /** The second decode (the tiles' frames) throws after this many frames: a test's hook. */ nativefail?: number; /** The second decode never answers after this many frames: a test's hook (the 5 s wait). */ nativehang?: number; /** Logs every frame's final boxes (tests/smallfaces.cjs reads them). */ dump?: boolean; /** false: Extended detection without its tiles (the baseline of tests/smallfaces.cjs). */ tiles?: boolean }
+export type Tune = { yunet?: boolean; side?: number; rate?: number; /** Fast detection's YuNet stream pinned to this many a second (no pacing); under the target it is reduced. */ ynrate?: number; /** false: Fast detection without its YuNet stream, as Fast was before the hybrid (the fused pass at 5 a second): the baseline of the hybrid's test. */ stream?: boolean; /** false: the faces are not grouped into people (the test of grouping compares the blurs with and without it). */ reid?: boolean; /** As if the device were too slow: the reduced mode from the start (the notice, the flag, the lower thresholds). */ reduced?: boolean; /** The second decode (the tiles' frames) throws after this many frames: a test's hook. */ nativefail?: number; /** The second decode never answers after this many frames: a test's hook (the 5 s wait). */ nativehang?: number; /** Logs every frame's final boxes (tests/smallfaces.cjs reads them). */ dump?: boolean; /** false: Extended detection without its tiles (the baseline of tests/smallfaces.cjs). */ tiles?: boolean; /** The detections in flight on one detector (1: one at a time, as before the overlap; 2: the GPU's way, here also on the CPU session): a test's pin, the boxes must not change. */ pipe?: number }
+
+/** The canvases the decoder cycles through when detections overlap: a detection in flight keeps its frame's canvas until it settles (the loop waits for it before the decoder would reuse it). */
+const OVERLAP_POOL = 6
 
 /** The measures for a log line: "D 15.0/s (window min 14.6, need 12.0, 30 windows, 0 short), G 2 frames 0.083 s, cuts 3 (0 missed), S 960 px, YuNet on". */
 const coverageText = (c: Coverage, side: number, yunet: boolean) =>
@@ -256,7 +259,10 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   if (tune && (Math.min(long, tune.side ?? startSide) < Math.min(long, defaultSide) || (tune.rate ?? maxRate) < Math.min(maxRate, nominalFps))) reduce('a weaker tune')
   const spent: number[] = []
 
-  const sink = new CanvasSink(video, { width: iw, height: ih, fit: 'fill', poolSize: 3 })
+  // Detections overlap on the GPU's one detector (see FaceDetector.detectJob): a frame's canvas stays in use until its detection settles while the decoder goes on, so the pool is bigger.
+  const overlapMax = tune?.pipe !== undefined ? Math.min(MAX_OVERLAP, Math.max(1, Math.round(tune.pipe))) : detector?.backend === 'webgpu' && !tilingOn ? MAX_OVERLAP : 1
+  if (overlapMax > 1 && detector && tune?.pipe !== undefined) detector.forceOverlap = true
+  const sink = new CanvasSink(video, { width: iw, height: ih, fit: 'fill', poolSize: overlapMax > 1 ? OVERLAP_POOL : 3 })
   // Extended detection also runs a frame bigger than the fine pass in tiles at its own size (lib/tiles.ts). The default detection's frames (above) stay exactly as they
   // always were; the tiles read a second decode of the same video at the frame's own size (at most TILE_DECODE_SIDE), beside it, and nothing else does. A pinned side
   // (a test) has no tiles, and tiles:0 turns them off (it is not marked reduced: it is a test's baseline, the old Extended).
@@ -490,6 +496,18 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   }
   const statsNow = () => history.add(snapshot())
   // The next frame decodes while this one is in detection.
+  // Detections in flight (the GPU's detector takes the next frame's copies and decoding while the last one's model runs; see FaceDetector.detectJob). A failure is kept and thrown by the loop.
+  const flights: { frame: number; done: Promise<void> }[] = []
+  let mostInFlight = 0
+  let flightError: unknown = null
+  const settle = async (f: { done: Promise<void> }) => {
+    await f.done
+    if (flightError) throw flightError
+  }
+  const drainFlights = async () => {
+    while (flights.length > 0) await settle(flights[0])
+    if (flightError) throw flightError
+  }
   // The stream's worker is closed whatever happens in the loop (a throw mid-way).
   try {
     const frames = sink.canvases()
@@ -514,6 +532,9 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
       const r = await next
       decodeWait += performance.now() - tw
       if (r.done) break
+      // The decoder is about to draw frame (times.length + 1) over the canvas of the frame OVERLAP_POOL before it: no detection may still hold that one.
+      while (flights.length > 0 && times.length - flights[0].frame >= OVERLAP_POOL - 1) await settle(flights[0])
+      if (flightError) throw flightError
       next = frames.next()
       const wc = r.value
       const canvas = wc.canvas as OffscreenCanvas
@@ -546,12 +567,32 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
           await pool.free()
           poolWait += performance.now() - tp
           await pool.detect(canvas, i, (id, got, tm, ok, extra) => recordDets(id, got, tm, ok, extra), fineSide, lowThr, sensitivity, tilingOn, native)
+        } else if (overlapMax > 1 && detector!.canOverlap) {
+          // The GPU's detector: this detection's copies and decoding run while the last one's model run does (never more than overlapMax at once, the model's runs in order). The next frame
+          // (its cut check, its decode) goes on meanwhile. The pace is read as before: a detection's own time (the wait for the other's model run left out), recorded when it settles.
+          while (flights.length >= overlapMax) await settle(flights[0])
+          const td = performance.now()
+          const frame = i
+          const f = { frame, done: Promise.resolve() }
+          f.done = detector!.detectJob(canvas, native).then(
+            (r) => recordDets(frame, r.dets, { ms: performance.now() - td - r.lockWait, ...r.last }, true, r.extras),
+            (e) => { flightError ??= e },
+          ).finally(() => { flights.splice(flights.indexOf(f), 1) })
+          flights.push(f)
+          mostInFlight = Math.max(mostInFlight, flights.length)
         } else {
+          await drainFlights()
           const td = performance.now()
           const checkBefore = detector!.stats.check
           const got = await detector!.detect(canvas, native)
           recordDets(i, got, { ms: performance.now() - td, ...detector!.last, checkMs: detector!.stats.check - checkBefore }, true, detector!.lastExtras)
           // The GPU was left (slower than the CPU, or failed) on a device with cores to spare: the workers take over from the next frame.
+          await speedGate()
+          await toPool()
+        }
+        // The GPU-vs-CPU speed check and the move to the CPU workers change the detector: with nothing in flight.
+        if (flights.length > 0 && (speedWin || (detector?.backend === 'wasm' && !detector.canOverlap))) {
+          await drainFlights()
           await speedGate()
           await toPool()
         }
@@ -571,6 +612,7 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   }
   try {
     await closeNative()
+    await drainFlights()
     if (pool) await pool.drain()
     await stream?.drain()
   } finally {
@@ -584,7 +626,7 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   for (const [i, y] of pendingStream) dets.set(i, y)
   cover = meter.result(true)
   if (cover.short && !reduced) reduce(measuredText(cover))
-  log(`frames ${times.length}, detections ${spent.length}, detect avg ${(detectMs / Math.max(1, spent.length)).toFixed(0)} ms, decode wait ${decodeWait.toFixed(0)} ms, side ${fineSide}, rate ${rate.toFixed(1)}, reduced ${reduced}`)
+  log(`frames ${times.length}, detections ${spent.length}, detect avg ${(detectMs / Math.max(1, spent.length)).toFixed(0)} ms, decode wait ${decodeWait.toFixed(0)} ms, most in flight ${mostInFlight}, side ${fineSide}, rate ${rate.toFixed(1)}, reduced ${reduced}`)
   log(`stats ${summary(statsNow())}`)
   let faces50 = 0
   for (const ds of dets.values()) faces50 += ds.filter((d) => d.score >= 0.5).length

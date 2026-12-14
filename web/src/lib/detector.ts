@@ -53,11 +53,44 @@ export interface DetectStats {
 
 type Session = ort.InferenceSession
 
+/**
+ * One detection's own state, so that two detections can overlap on the GPU (the second's CPU work, the frame's copies and the decoding, runs while the first's
+ * inference does): everything a detection writes while it runs lives here, nothing is shared between two in flight but the counters and the model sessions.
+ */
+interface Job {
+  /** Which of the scratch canvases (the resized and the shrunk frame) this detection uses: two detections in flight never share one. */
+  slot: number
+  /** The time spent on a sensitivity's extra work (the pool's decoding, fusion and crops), kept out of the pace's timings. */
+  extraMs: number
+  /** This detection ran a shape for the first time on the GPU (its shaders compiled). */
+  cold: boolean
+  /** The time this detection waited for the model session (another detection's run was on it): not its own time. */
+  lockWait: number
+}
+
+/** What a detection gives back ([FaceDetector.detectJob]): the faces, the extra ones (a sensitivity above 0) and the times the pace reads. */
+export interface DetectResult {
+  dets: Det[]
+  extras: Det[]
+  last: { fineMs: number; rfMs: number; extraMs: number; cold: boolean }
+  /** The time spent waiting for another detection's model run (subtract it from the detection's wall time: see the analysis). */
+  lockWait: number
+}
+
+/** Scratch canvases per slot: two detections in flight at most. */
+export const MAX_OVERLAP = 2
+
 
 export class FaceDetector {
   private priorCache = new Map<string, Float32Array>()
-  private coarse: OffscreenCanvas | null = null
-  private fine: OffscreenCanvas | null = null
+  private coarse: (OffscreenCanvas | null)[] = Array.from({ length: MAX_OVERLAP }, () => null)
+  private fine: (OffscreenCanvas | null)[] = Array.from({ length: MAX_OVERLAP }, () => null)
+  /** Slots of the scratch canvases in use by a detection in flight. */
+  private busy: boolean[] = Array.from({ length: MAX_OVERLAP }, () => false)
+  /** The model sessions run one at a time (a WebGPU session can't take two runs at once); the next run waits here. */
+  private lock: Promise<void> = Promise.resolve()
+  /** A test's hook (?detect=pipe:2): detections overlap on the CPU session too (the results must not change). */
+  forceOverlap = false
   private crop = new OffscreenCanvas(VERIFY_SIDE, VERIFY_SIDE)
   private cpu: Session | null = null
   private yunetModel: Uint8Array | null
@@ -104,12 +137,8 @@ export class FaceDetector {
   cpuLanes = 1
   /** Shapes each session has run (a WebGPU session compiles its shaders for each new one: that run isn't the device's pace). */
   private shapes = new Set<string>()
-  /** The latest detection ran a shape for the first time on the GPU (its time includes the shaders compiling). */
-  private cold = false
   /** The latest detection's RetinaFace passes (ms): the fine one, and fine + coarse (the pacing's inputs, see lib/pace.ts). */
   readonly last: { fineMs: number; rfMs: number; extraMs: number; cold: boolean } = { fineMs: 0, rfMs: 0, extraMs: 0, cold: false }
-  /** Time this detection spent on a sensitivity's extra work (the pool's decoding, fusion and crops), kept out of the pace's timings. */
-  private extraMs = 0
   readonly stats: DetectStats = { detections: 0, pre: 0, inf: 0, dec: 0, coarse: 0, coarseRuns: 0, check: 0, verify: 0, nms: 0, yunetFaces: 0, tiles: 0, tileMs: 0 }
 
   /** The float32 model's bytes (the analysis' CPU workers start from them when detection moves off the GPU). */
@@ -243,28 +272,39 @@ export class FaceDetector {
   release() {
     this.cpu?.release().catch(() => {})
     this.cpu = null
+    this.cpuMaking = null
     this.yn?.release()
     this.yn = null
   }
 
+  private cpuMaking: Promise<Session> | null = null
   private async cpuSession(): Promise<Session> {
-    this.cpu ??= await ort.InferenceSession.create(this.model32, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' })
+    // One session even when two detections ask at once (the GPU left under both).
+    if (this.cpu) return this.cpu
+    this.cpuMaking ??= ort.InferenceSession.create(this.model32, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' }).catch((e) => { this.cpuMaking = null; throw e })
+    this.cpu = await this.cpuMaking
     return this.cpu
   }
 
   /** YuNet in this thread (always WebAssembly: the model is tiny); null if it can't be had. */
+  private ynMaking: Promise<Yunet | null> | null = null
   private async yunetLocal(): Promise<Yunet | null> {
     if (!this.yn && this.yunetModel) {
-      try {
-        this.yn = await Yunet.create(this.yunetModel)
-      } catch (e) {
+      // One YuNet even when two detections ask at once (its worker failed under both).
+      this.ynMaking ??= Yunet.create(this.yunetModel).catch((e) => {
         console.warn('ONIT: no YuNet', e)
         this.yunetModel = null
         this.yunetMissing = true
-      }
+        return null
+      })
+      const made = await this.ynMaking
+      this.ynMaking = null
+      if (made && !this.yn) this.yn = made
     }
     return this.yn
   }
+  /** This thread's YuNet runs one frame at a time (one WebAssembly session; two detections in flight may both need it when its worker failed). */
+  private ynLock: Promise<void> = Promise.resolve()
 
   /** YuNet in [w] (it runs at the same time as RetinaFace), else in this thread, started now: a failure to start it shows (yunetMissing) before the first frame. */
   private async startYunet(w?: YunetWorker | null) {
@@ -274,18 +314,26 @@ export class FaceDetector {
 
   /** YuNet on [frame] in this thread, from [thr] up: its faces as fractions of the frame. */
   private async yunet(frame: OffscreenCanvas, thr = this.ynThr): Promise<Det[]> {
-    const yn = await this.yunetLocal()
-    if (!yn) return []
+    const before = this.ynLock
+    let release!: () => void
+    this.ynLock = new Promise<void>((r) => { release = r })
+    await before
     try {
-      return await yn.detect(frame, thr)
-    } catch (e) {
-      // YuNet fails to run: detection goes on with RetinaFace alone, and says so (yunetMissing).
-      console.warn('ONIT: YuNet failed', e)
-      yn.release()
-      this.yn = null
-      this.yunetModel = null
-      this.yunetMissing = true
-      return []
+      const yn = await this.yunetLocal()
+      if (!yn) return []
+      try {
+        return await yn.detect(frame, thr)
+      } catch (e) {
+        // YuNet fails to run: detection goes on with RetinaFace alone, and says so (yunetMissing).
+        console.warn('ONIT: YuNet failed', e)
+        yn.release()
+        this.yn = null
+        this.yunetModel = null
+        this.yunetMissing = true
+        return []
+      }
+    } finally {
+      release()
     }
   }
 
@@ -309,10 +357,36 @@ export class FaceDetector {
    */
   /** [native]: Extended detection's frame at its own size (lib/tiles.ts), which only the tiles and their re-check read; [frame] is the frame as develop's detection always had it. */
   async detect(frame: OffscreenCanvas, native: OffscreenCanvas = frame): Promise<Det[]> {
-    const src = Math.max(frame.width, frame.height) > this.side * 1.05 ? this.resize(frame, this.side) : frame
+    const r = await this.detectJob(frame, native)
+    Object.assign(this.last, r.last)
+    this.lastExtras = r.extras
+    return r.dets
+  }
+
+  /** Detections can overlap: the next one's frame copies and decoding run while the previous one's inference does (the GPU, not checking, no tiles; see [detectJob]). */
+  get canOverlap(): boolean {
+    return !this.checking && !this.tiling && (this.gpu !== null || this.forceOverlap)
+  }
+
+  /**
+   * [detect] with its own state, so that up to [MAX_OVERLAP] calls can be in flight at once ([canOverlap]); the model's runs still go one at a time, in the order they ask. The frame is read
+   * (copied, resized, shrunk) in the call's first, synchronous part and again for the crop re-check at its end: the caller keeps it unchanged until the call has settled.
+   */
+  async detectJob(frame: OffscreenCanvas, native: OffscreenCanvas = frame): Promise<DetectResult> {
+    const slot = this.busy.indexOf(false)
+    if (slot < 0) throw new Error('more detections in flight than scratch canvases')
+    this.busy[slot] = true
+    try {
+      return await this.detectIn({ slot, extraMs: 0, cold: false, lockWait: 0 }, frame, native)
+    } finally {
+      this.busy[slot] = false
+    }
+  }
+
+  private async detectIn(job: Job, frame: OffscreenCanvas, native: OffscreenCanvas): Promise<DetectResult> {
+    const src = Math.max(frame.width, frame.height) > this.side * 1.05 ? this.resize(frame, this.side, job.slot) : frame
     const st = this.stats
     st.detections++
-    this.cold = false
     // YuNet in its worker starts first, on a copy of the frame, and works while RetinaFace does.
     const ynWorker = this.ynWorker
     // A sensitivity above 0: YuNet's candidates from the pool's lower threshold; the default ones are those from its own up
@@ -322,46 +396,47 @@ export class FaceDetector {
     const rfPool: Det[] | undefined = more ? [] : undefined
     const ynJob = ynWorker ? createImageBitmap(src).then((b) => ynWorker.run(b, ynThr), () => null) : null
     const out: Det[] = []
-    this.extraMs = 0
+    const last = { fineMs: 0, rfMs: 0, extraMs: 0, cold: false }
     // Below ~800 px the fine pass's biggest anchors (512 px) already cover the biggest faces.
     const big = Math.max(src.width, src.height) > 800
     let t = performance.now()
-    const coarse = big ? this.shrink(src) : src
+    const coarse = big ? this.shrink(src, job.slot) : src
     const shrinkMs = performance.now() - t
     if (big) st.coarse += shrinkMs
     if (this.checking) {
       t = performance.now()
-      await this.check(coarse, ynJob)
+      await this.check(coarse, ynJob, job)
       st.check += performance.now() - t
     }
     t = performance.now()
-    let e0 = this.extraMs
-    out.push(...await this.run(src, this.thr, 0, st, rfPool))
-    const fineMs = performance.now() - t - (this.extraMs - e0)
+    let e0 = job.extraMs, w0 = job.lockWait
+    out.push(...await this.run(src, this.thr, 0, job, st, rfPool))
+    const fineMs = performance.now() - t - (job.extraMs - e0) - (job.lockWait - w0)
     let coarseMs = 0
     if (big) {
       t = performance.now()
-      e0 = this.extraMs
-      out.push(...await this.run(coarse, this.thr, COARSE_MIN_BOX, undefined, rfPool))
-      coarseMs = performance.now() - t - (this.extraMs - e0) + shrinkMs
-      st.coarse += performance.now() - t
+      e0 = job.extraMs
+      w0 = job.lockWait
+      out.push(...await this.run(coarse, this.thr, COARSE_MIN_BOX, job, undefined, rfPool))
+      coarseMs = performance.now() - t - (job.extraMs - e0) - (job.lockWait - w0) + shrinkMs
+      st.coarse += performance.now() - t - (job.lockWait - w0)
       st.coarseRuns++
     }
-    this.last.fineMs = fineMs
-    this.last.rfMs = fineMs + coarseMs
+    last.fineMs = fineMs
+    last.rfMs = fineMs + coarseMs
     // Extended: the frame's own size in tiles, while YuNet's worker is still busy (the time is extra work, kept out of the pace).
     let tilePool: Det[] = []
     if (this.tiling && !this.tileFailed) {
       t = performance.now()
       try {
-        tilePool = await this.tilePass(native, more ? Math.min(this.thr, POOL_RF) : this.thr, ynThr, more ? POOL_YUNET_ONLY : FUSE_YUNET_ONLY)
+        tilePool = await this.tilePass(native, more ? Math.min(this.thr, POOL_RF) : this.thr, ynThr, more ? POOL_YUNET_ONLY : FUSE_YUNET_ONLY, job)
       } catch (e) {
         console.warn('ONIT: tiles stopped', e)
         this.tileFailed = true
         tilePool = []
       }
       st.tileMs += performance.now() - t
-      this.extraMs += performance.now() - t
+      job.extraMs += performance.now() - t
     }
     t = performance.now()
     const rf = nmsIou(out, 0.4)
@@ -373,7 +448,7 @@ export class FaceDetector {
     // Its worker failed: YuNet in this thread from now on.
     if (ynJob && !ynAll) this.ynWorker = null
     ynAll ??= await this.yunet(src, ynThr)
-    if (more) this.extraMs += performance.now() - ty
+    if (more) job.extraMs += performance.now() - ty
     const yn = more ? ynAll.filter((d) => d.score >= this.ynThr) : ynAll
     st.yunetFaces += yn.length
     const kept = fuse(rf, yn)
@@ -382,20 +457,21 @@ export class FaceDetector {
     // (from 0.4) but that aren't clear by themselves; clear faces count as strong evidence in the
     // tracker without it.
     t = performance.now()
-    await this.verify(src, kept.filter((d) => d.score >= DET_THRESHOLD && d.score < CLEAR).sort((a, b) => a.score - b.score).slice(0, 12))
+    const lw1 = job.lockWait
+    await this.verify(src, kept.filter((d) => d.score >= DET_THRESHOLD && d.score < CLEAR).sort((a, b) => a.score - b.score).slice(0, 12), job)
     // A sensitivity above 0: the pool's faces that aren't one of those, from the cut up, re-checked too (the likeliest first).
-    this.lastExtras = []
+    let lastExtras: Det[] = []
     if (rfPool) {
       const te = performance.now()
       const cut = thresholds(this.sens).cut
       // The pool is fused as the default faces are (fuse ends in the same NMS at 0.4), then cut: so the extras are nested as the cut goes down.
-      this.lastExtras = extras(kept, fuse(rfPool, ynAll, POOL_YUNET_ONLY), cut)
+      lastExtras = extras(kept, fuse(rfPool, ynAll, POOL_YUNET_ONLY), cut)
       // Re-checked too: the default faces the tracker now counts (from the cut, under DET_THRESHOLD), as the app re-checks
       // every uncertain face; and the likeliest extra ones. A higher sensitivity checks every one a lower one does.
       const low = kept.filter((d) => d.score >= cut && d.score < DET_THRESHOLD).sort((a, b) => b.score - a.score).slice(0, MAX_EXTRA_CHECKS)
-      await this.verify(src, low)
-      await this.verify(src, [...this.lastExtras].sort((a, b) => b.score - a.score).slice(0, MAX_EXTRA_CHECKS))
-      this.extraMs += performance.now() - te
+      await this.verify(src, low, job)
+      await this.verify(src, [...lastExtras].sort((a, b) => b.score - a.score).slice(0, MAX_EXTRA_CHECKS), job)
+      job.extraMs += performance.now() - te
     }
     // The tiles' faces that neither the default detection nor the pool has (they only add), re-checked on a crop of the frame at its own size.
     let tileVerifyMs = 0
@@ -403,29 +479,29 @@ export class FaceDetector {
       const tt = performance.now()
       // In its own try, and through inferOn: a tile's failure (a GPU error too) ends the tiles, never the GPU (leaveGpu) or the frame.
       try {
-        const found = tileExtras(kept, this.lastExtras, tilePool, thresholds(this.sens).cut, SAME_FACE_IOU)
+        const found = tileExtras(kept, lastExtras, tilePool, thresholds(this.sens).cut, SAME_FACE_IOU)
         const likely = [...found].sort((a, b) => b.score - a.score).slice(0, MAX_TILE_CHECKS)
-        for (let i = 0; i < likely.length; i += 12) await this.verify(native, likely.slice(i, i + 12), true)
-        this.lastExtras = [...this.lastExtras, ...found]
+        for (let i = 0; i < likely.length; i += 12) await this.verify(native, likely.slice(i, i + 12), job, true)
+        lastExtras = [...lastExtras, ...found]
       } catch {
         this.tileFailed = true
       }
       tileVerifyMs = performance.now() - tt
       st.tileMs += tileVerifyMs
-      this.extraMs += tileVerifyMs
+      job.extraMs += tileVerifyMs
     }
     // The tiles' own re-check is counted as tile time, not twice.
-    st.verify += performance.now() - t - tileVerifyMs
-    this.last.extraMs = this.extraMs
-    this.last.cold = this.cold
-    return kept
+    st.verify += performance.now() - t - tileVerifyMs - job.lockWait + lw1
+    last.extraMs = job.extraMs
+    last.cold = job.cold
+    return { dets: kept, extras: lastExtras, last, lockWait: job.lockWait }
   }
 
   /**
    * The tiles of [frame] (lib/tiles.ts), each at the frame's own size, RetinaFace (from [threshold]) and YuNet (from [ynThreshold], in its worker while RetinaFace
    * works) fused as a whole frame's are ([yunetOnly]: a face only YuNet finds joins from this score): their faces as fractions of the frame.
    */
-  private async tilePass(frame: OffscreenCanvas, threshold: number, ynThreshold: number, yunetOnly: number): Promise<Det[]> {
+  private async tilePass(frame: OffscreenCanvas, threshold: number, ynThreshold: number, yunetOnly: number, job: Job): Promise<Det[]> {
     const fw = frame.width, fh = frame.height
     const plan = tilePlan(fw, fh, this.side)
     const out: Det[] = []
@@ -454,7 +530,7 @@ export class FaceDetector {
       // with no YuNet at all (the default detection is reduced for it) RetinaFace alone.
       const ynW = this.ynWorker
       const ynJob = ynW ? createImageBitmap(this.tileCanvas).then((b) => ynW.run(b, ynThreshold), () => null) : null
-      const rf = await this.run(this.tileCanvas, threshold, 0, undefined, undefined, px)
+      const rf = await this.run(this.tileCanvas, threshold, 0, job, undefined, undefined, px)
       let yn: Det[] | null = []
       if (ynJob) yn = await ynJob
       else if (this.yn) yn = await this.yn.detect(this.tileCanvas, ynThreshold)
@@ -464,35 +540,37 @@ export class FaceDetector {
     return out
   }
 
-  private resize(frame: OffscreenCanvas, side: number): OffscreenCanvas {
+  private resize(frame: OffscreenCanvas, side: number, slot: number): OffscreenCanvas {
     const w = frame.width, h = frame.height
     const s = side / Math.max(w, h)
     const cw = Math.max(32, Math.round(w * s / 32) * 32), ch = Math.max(32, Math.round(h * s / 32) * 32)
-    if (!this.fine || this.fine.width !== cw || this.fine.height !== ch) this.fine = new OffscreenCanvas(cw, ch)
-    this.fine.getContext('2d', { willReadFrequently: true })!.drawImage(frame, 0, 0, cw, ch)
-    return this.fine
+    let fine = this.fine[slot]
+    if (!fine || fine.width !== cw || fine.height !== ch) fine = this.fine[slot] = new OffscreenCanvas(cw, ch)
+    fine.getContext('2d', { willReadFrequently: true })!.drawImage(frame, 0, 0, cw, ch)
+    return fine
   }
 
-  private shrink(frame: OffscreenCanvas): OffscreenCanvas {
+  private shrink(frame: OffscreenCanvas, slot: number): OffscreenCanvas {
     const w = frame.width, h = frame.height
     const s = COARSE_SIDE / Math.max(w, h)
     const cw = Math.max(32, Math.round(w * s / 32) * 32), ch = Math.max(32, Math.round(h * s / 32) * 32)
-    if (!this.coarse || this.coarse.width !== cw || this.coarse.height !== ch) this.coarse = new OffscreenCanvas(cw, ch)
-    this.coarse.getContext('2d', { willReadFrequently: true })!.drawImage(frame, 0, 0, cw, ch)
-    return this.coarse
+    let coarse = this.coarse[slot]
+    if (!coarse || coarse.width !== cw || coarse.height !== ch) coarse = this.coarse[slot] = new OffscreenCanvas(cw, ch)
+    coarse.getContext('2d', { willReadFrequently: true })!.drawImage(frame, 0, 0, cw, ch)
+    return coarse
   }
 
   /** Compares the GPU's faces with the CPU's; on disagreement, detection moves to the CPU. */
-  private async check(frame: OffscreenCanvas, ynJob: Promise<Det[] | null> | null) {
+  private async check(frame: OffscreenCanvas, ynJob: Promise<Det[] | null> | null, job: Job) {
     const t0 = performance.now()
-    const was = this.cold
-    this.cold = false
-    const gpu = await this.run(frame, RF_THRESHOLD, 0)
-    const coldRun = this.cold
-    this.cold = this.cold || was
+    const was = job.cold
+    job.cold = false
+    const gpu = await this.run(frame, RF_THRESHOLD, 0, job)
+    const coldRun = job.cold
+    job.cold = job.cold || was
     const t1 = performance.now()
     if (!this.gpu) return
-    const cpu = await this.runOn(await this.cpuSession(), frame, RF_THRESHOLD, 0)
+    const cpu = await this.runOn(await this.cpuSession(), frame, RF_THRESHOLD, 0, job)
     const t2 = performance.now()
     if (gpu.length === 0 && cpu.length === 0) return
     const same = gpu.length === cpu.length && cpu.every((c) => gpu.some((g) => iou(g, c) > 0.8 && Math.abs(g.score - c.score) < 0.08))
@@ -534,7 +612,7 @@ export class FaceDetector {
   }
 
   /** Sets [dets]' verify scores: each re-detected on a square crop twice its size, 192 px. */
-  private async verify(frame: OffscreenCanvas, dets: Det[], direct = false) {
+  private async verify(frame: OffscreenCanvas, dets: Det[], job: Job, direct = false) {
     if (dets.length === 0) return
     // Batch sizes rounded up, so the GPU compiles a handful of shapes, not one per face count.
     const n = [1, 2, 4, 8, 12].find((b) => b >= dets.length)!
@@ -550,7 +628,7 @@ export class FaceDetector {
       ctx.drawImage(frame, cx - r, cy - r, 2 * r, 2 * r, 0, 0, S, S)
       fill(input, k * 3 * px, ctx.getImageData(0, 0, S, S).data, px)
     })
-    const [loc, conf] = direct ? await this.inferOn(this.gpu ?? await this.cpuSession(), input, [n, 3, S, S]) : await this.infer(input, [n, 3, S, S])
+    const [loc, conf] = direct ? await this.inferOn(this.gpu ?? await this.cpuSession(), input, [n, 3, S, S], job) : await this.infer(input, [n, 3, S, S], job)
     const per = loc.length / n
     dets.forEach((d, k) => {
       let best = 0
@@ -566,7 +644,7 @@ export class FaceDetector {
    * [st] set: the time of each step is added to it (the fine pass; the coarse one is timed whole).
    * [pool] set: also gets the faces from the pool's lower threshold, decoded from the same run (a sensitivity above 0).
    */
-  private async run(c: OffscreenCanvas, threshold: number, minBox: number, st?: DetectStats, pool?: Det[], tilePx?: Uint8ClampedArray): Promise<Det[]> {
+  private async run(c: OffscreenCanvas, threshold: number, minBox: number, job: Job, st?: DetectStats, pool?: Det[], tilePx?: Uint8ClampedArray): Promise<Det[]> {
     const w = c.width, h = c.height
     const t0 = performance.now()
     // A tile's pixels were read for its flat check already ([tilePx]); a tile's run never moves the default detection off the GPU (a failure ends the tiles, see tilePass).
@@ -574,63 +652,87 @@ export class FaceDetector {
     const input = new Float32Array(3 * w * h)
     fill(input, 0, px, w * h)
     const t1 = performance.now()
-    const [loc, conf] = tilePx ? await this.inferOn(this.gpu ?? await this.cpuSession(), input, [1, 3, h, w]) : await this.infer(input, [1, 3, h, w])
+    const lw = job.lockWait
+    const [loc, conf] = tilePx ? await this.inferOn(this.gpu ?? await this.cpuSession(), input, [1, 3, h, w], job) : await this.infer(input, [1, 3, h, w], job)
     const t2 = performance.now()
     const dets = this.decode(loc, conf, w, h, threshold, minBox)
     if (pool) {
       const tp = performance.now()
       pool.push(...this.decode(loc, conf, w, h, Math.min(threshold, POOL_RF), minBox))
-      this.extraMs += performance.now() - tp
+      job.extraMs += performance.now() - tp
     }
     if (st) {
       st.pre += t1 - t0
-      st.inf += t2 - t1
+      st.inf += t2 - t1 - (job.lockWait - lw)
       st.dec += performance.now() - t2
     }
     return dets
   }
 
-  private async runOn(session: Session, c: OffscreenCanvas, threshold: number, minBox: number): Promise<Det[]> {
+  private async runOn(session: Session, c: OffscreenCanvas, threshold: number, minBox: number, job: Job): Promise<Det[]> {
     const w = c.width, h = c.height
     const px = c.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, w, h).data
     const input = new Float32Array(3 * w * h)
     fill(input, 0, px, w * h)
-    const [loc, conf] = await this.inferOn(session, input, [1, 3, h, w])
+    const [loc, conf] = await this.inferOn(session, input, [1, 3, h, w], job)
     return this.decode(loc, conf, w, h, threshold, minBox)
   }
 
   /** On the GPU while it works; if it fails (a lost device, a driver error), on the CPU. */
-  private async infer(input: Float32Array, dims: number[]): Promise<[Float32Array, Float32Array]> {
-    if (this.gpu) {
+  private async infer(input: Float32Array, dims: number[], job: Job): Promise<[Float32Array, Float32Array]> {
+    const gpu = this.gpu
+    if (gpu) {
       try {
-        return await this.inferOn(this.gpu, input, dims)
+        return await this.inferOn(gpu, input, dims, job)
       } catch (e) {
-        this.leaveGpu(String((e as Error)?.message ?? e).slice(0, 200))
+        // Two detections in flight can both fail on it: the second finds the GPU left already.
+        if (this.gpu === gpu) this.leaveGpu(String((e as Error)?.message ?? e).slice(0, 200))
       }
     }
-    return this.inferOn(await this.cpuSession(), input, dims)
+    return this.inferOn(await this.cpuSession(), input, dims, job)
   }
 
-  private async inferOn(session: Session, input: Float32Array, dims: number[]): Promise<[Float32Array, Float32Array]> {
+  /** [fn] with the model sessions to itself (the wait is counted in [job]). */
+  private async locked<T>(job: Job, fn: () => Promise<T>): Promise<T> {
+    const t = performance.now()
+    const before = this.lock
+    let release!: () => void
+    this.lock = new Promise<void>((r) => { release = r })
+    await before
+    job.lockWait += performance.now() - t
+    try {
+      // A test's pin (?detect=pipe:2): the WebAssembly session runs without yielding, so the other detection could never start in between; pauses on each side of the run give the event loop the turns a GPU's wait does.
+      if (this.forceOverlap) for (let k = 0; k < 10; k++) await new Promise<void>((r) => setTimeout(r, 2))
+      const out = await fn()
+      if (this.forceOverlap) for (let k = 0; k < 10; k++) await new Promise<void>((r) => setTimeout(r, 2))
+      return out
+    } finally {
+      release()
+    }
+  }
+
+  private async inferOn(session: Session, input: Float32Array, dims: number[], job: Job): Promise<[Float32Array, Float32Array]> {
     const t = new ort.Tensor('float32', input, dims)
     // A WebGPU session compiles its shaders for each shape it sees: that first run is far slower than the next ones.
+    let first = false
     if (session === this.gpu) {
       const key = dims.join('x')
       if (!this.shapes.has(key)) {
         this.shapes.add(key)
-        this.cold = true
-        const t0 = performance.now()
-        const res = await session.run({ input: t }, ['loc', 'conf'])
-        if (this.gpuDiag && this.gpuDiag.firstRunMs === null) this.gpuDiag.firstRunMs = performance.now() - t0
-        const out: [Float32Array, Float32Array] = [res.loc.data as Float32Array, res.conf.data as Float32Array]
-        t.dispose()
-        return out
+        job.cold = true
+        first = true
       }
     }
-    const res = await session.run({ input: t }, ['loc', 'conf'])
-    const out: [Float32Array, Float32Array] = [res.loc.data as Float32Array, res.conf.data as Float32Array]
-    t.dispose()
-    return out
+    try {
+      return await this.locked(job, async () => {
+        const t0 = performance.now()
+        const res = await session.run({ input: t }, ['loc', 'conf'])
+        if (first && this.gpuDiag && this.gpuDiag.firstRunMs === null) this.gpuDiag.firstRunMs = performance.now() - t0
+        return [res.loc.data as Float32Array, res.conf.data as Float32Array] as [Float32Array, Float32Array]
+      })
+    } finally {
+      t.dispose()
+    }
   }
 
   private decode(loc: Float32Array, conf: Float32Array, iw: number, ih: number, threshold: number, minBox: number): Det[] {
