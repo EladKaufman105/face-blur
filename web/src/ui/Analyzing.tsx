@@ -40,6 +40,13 @@ function touchPrimary(): boolean {
   }
 }
 
+/** For tests, on localhost only: ?pipe=N (1 or 2) runs N detections at once on the one detector with the pace on (tests/overlappace.cjs). */
+function pipeFromUrl(): number | undefined {
+  if (location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') return undefined
+  const v = new URLSearchParams(location.search).get('pipe')
+  return v !== null && Number.isFinite(Number(v)) ? Number(v) : undefined
+}
+
 /** For tests, on localhost only: ?detect=yunet:0,side:640,rate:5 pins detection (no YuNet, a 640 px fine pass, 5 detections a second), with no pacing; reduced:1 starts it in the reduced mode; ynrate:5 pins Fast detection's YuNet stream to 5 a second; stream:0 runs Fast without it (the old Fast); reid:0 leaves the faces ungrouped; tiles:0 runs Extended detection without its tiles; nativefail:N makes the tiles' second decode throw after N frames; nativehang:N makes it never answer after N frames; dump:1 logs the final boxes; pipe:N runs N detections at once on the one detector (1 or 2, here on the CPU session too: the boxes must not change). Any weaker pin marks the video reduced. */
 function tuneFromUrl(): Tune | undefined {
   // Only on this computer (the tests' server): on the site it would weaken detection with a link.
@@ -129,7 +136,7 @@ export function Analyzing({ file, sensitive, fast, selfie, sensitivity, twoSteps
       onError(isMemoryError(e.message) ? noMemory() : t('משהו השתבש בעיבוד. נסה שוב; אם זה חוזר, העתק את הפרטים הטכניים ושלח אותם.'), technical('face detection worker', e.message || 'error'))
     }
     const forced = new URLSearchParams(location.search).get('backend')
-    const req: AnalyzeRequest = { file, sensitive, fast, selfie, sensitivity, base: new URL('.', document.baseURI).href, touch: touchPrimary(), backend: forced === 'wasm' || forced === 'webgpu' ? forced : undefined, workers: Number(new URLSearchParams(location.search).get('workers')) || undefined, tune: tuneFromUrl(), reid: identityChoice() === 'on' && mayFetchIdentity(false) }
+    const req: AnalyzeRequest = { file, sensitive, fast, selfie, sensitivity, base: new URL('.', document.baseURI).href, touch: touchPrimary(), backend: forced === 'wasm' || forced === 'webgpu' ? forced : undefined, workers: Number(new URLSearchParams(location.search).get('workers')) || undefined, tune: tuneFromUrl(), pipe: pipeFromUrl(), reid: identityChoice() === 'on' && mayFetchIdentity(false) }
     worker.postMessage(req)
     workerRef.current = worker
     return () => { workerRef.current = null; worker.terminate(); clearAnalysis() }

@@ -20,7 +20,7 @@ import { TILE_DECODE_SIDE, paceLowersDetection, tilePlan } from '../lib/tiles'
 import { BLAZEFACE_MODEL, BlazeFaceDetector } from '../lib/blazeface-detector'
 import type { Det, Track } from '../lib/types'
 
-export type AnalyzeRequest = { file: File; sensitive: boolean; /** Fast detection (the hybrid: YuNet at full size 15 a second + the fused pass 2.5 a second; [sensitive] wins). */ fast?: boolean; /** Selfie detection (BlazeFace on every frame; [sensitive] and [fast] win). */ selfie?: boolean; /** 0..1: more faces blurred, never fewer (lib/sensitivity.ts). */ sensitivity?: number; base: string; backend?: 'webgpu' | 'wasm'; /** How many CPU detectors to run side by side (default: by core count). */ workers?: number; /** The device's main pointer is touch (a phone or tablet, even when its browser asks for the desktop site): the pool is sized as for a phone. */ touch?: boolean; /** For tests on localhost only (the page's ?detect=yunet:0,side:640,rate:5): detection pinned to these settings, no pacing. A tune weaker than the default marks the video reduced, with the thresholds as they are. */ tune?: Tune; /** The person agreed to the face-grouping model (38.7 MB, fetched once): the faces are grouped into people after the detection. Without it they are not, and no model is fetched. */ reid?: boolean }
+export type AnalyzeRequest = { file: File; sensitive: boolean; /** Fast detection (the hybrid: YuNet at full size 15 a second + the fused pass 2.5 a second; [sensitive] wins). */ fast?: boolean; /** Selfie detection (BlazeFace on every frame; [sensitive] and [fast] win). */ selfie?: boolean; /** 0..1: more faces blurred, never fewer (lib/sensitivity.ts). */ sensitivity?: number; base: string; backend?: 'webgpu' | 'wasm'; /** How many CPU detectors to run side by side (default: by core count). */ workers?: number; /** For tests on localhost only (the page's ?pipe=1 or 2): the detections in flight on one detector, here also on the CPU session, with the pace on (see Tune.pipe, which pins it with no pace). */ pipe?: number; /** The device's main pointer is touch (a phone or tablet, even when its browser asks for the desktop site): the pool is sized as for a phone. */ touch?: boolean; /** For tests on localhost only (the page's ?detect=yunet:0,side:640,rate:5): detection pinned to these settings, no pacing. A tune weaker than the default marks the video reduced, with the thresholds as they are. */ tune?: Tune; /** The person agreed to the face-grouping model (38.7 MB, fetched once): the faces are grouped into people after the detection. Without it they are not, and no model is fetched. */ reid?: boolean }
 export type AnalyzeMessage =
   | { type: 'ready'; backend: string; width: number; height: number; duration: number; fps: number }
   | { type: 'progress'; done: number; total: number; preview?: ImageBitmap; dets?: Det[]; faces: number; backend: string; stats: AnalysisStats }
@@ -60,7 +60,7 @@ self.onmessage = async (e: MessageEvent<AnalyzeRequest | { type: 'probe' }>) => 
   }
 }
 
-async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, sensitivity: sensAsked, base, backend, workers, touch, tune, reid }: AnalyzeRequest) {
+async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, sensitivity: sensAsked, base, backend, workers, touch, tune, reid, pipe }: AnalyzeRequest) {
   // Grouping needs the person's yes (the model is 38.7 MB) and a test's tune can still turn it off.
   const wantReid = reid === true && tune?.reid !== false
   const t0 = performance.now()
@@ -260,8 +260,9 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   const spent: number[] = []
 
   // Detections overlap on the GPU's one detector (see FaceDetector.detectJob): a frame's canvas stays in use until its detection settles while the decoder goes on, so the pool is bigger.
-  const overlapMax = tune?.pipe !== undefined ? Math.min(MAX_OVERLAP, Math.max(1, Math.round(tune.pipe))) : detector?.backend === 'webgpu' && !tilingOn ? MAX_OVERLAP : 1
-  if (overlapMax > 1 && detector && tune?.pipe !== undefined) detector.forceOverlap = true
+  const pipeAsk = tune?.pipe ?? pipe
+  const overlapMax = pipeAsk !== undefined ? Math.min(MAX_OVERLAP, Math.max(1, Math.round(pipeAsk))) : detector?.backend === 'webgpu' && !tilingOn ? MAX_OVERLAP : 1
+  if (overlapMax > 1 && detector && pipeAsk !== undefined) detector.forceOverlap = true
   const sink = new CanvasSink(video, { width: iw, height: ih, fit: 'fill', poolSize: overlapMax > 1 ? OVERLAP_POOL : 3 })
   // Extended detection also runs a frame bigger than the fine pass in tiles at its own size (lib/tiles.ts). The default detection's frames (above) stay exactly as they
   // always were; the tiles read a second decode of the same video at the frame's own size (at most TILE_DECODE_SIDE), beside it, and nothing else does. A pinned side
@@ -418,7 +419,7 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
       if (detector) detector.side = LOW_SIDE
     }
     const w = pacer.add(tm)
-    if (w && !tune && detector?.backend === 'webgpu' && detector.speed) speedWin = { w, side: fineSide, rate }
+    if (w && !tune && !speedDecided && detector?.backend === 'webgpu' && detector.speed) speedWin = { w, side: fineSide, rate }
     if (!tune && w) {
       const { recentMs: recent, rfMs } = w
       const gpuNow = backendNow() === 'webgpu'
@@ -498,7 +499,7 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   // The next frame decodes while this one is in detection.
   // Detections in flight (the GPU's detector takes the next frame's copies and decoding while the last one's model runs; see FaceDetector.detectJob). A failure is kept and thrown by the loop.
   const flights: { frame: number; done: Promise<void> }[] = []
-  let mostInFlight = 0
+  let mostInFlight = 0, overlapped = 0, started = 0
   let flightError: unknown = null
   const settle = async (f: { done: Promise<void> }) => {
     await f.done
@@ -571,14 +572,14 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
           // The GPU's detector: this detection's copies and decoding run while the last one's model run does (never more than overlapMax at once, the model's runs in order). The next frame
           // (its cut check, its decode) goes on meanwhile. The pace is read as before: a detection's own time (the wait for the other's model run left out), recorded when it settles.
           while (flights.length >= overlapMax) await settle(flights[0])
-          const td = performance.now()
           const frame = i
           const f = { frame, done: Promise.resolve() }
+          if (flights.length > 0) overlapped++
           f.done = detector!.detectJob(canvas, native).then(
-            (r) => recordDets(frame, r.dets, { ms: performance.now() - td - r.lockWait, ...r.last }, true, r.extras),
-            (e) => { flightError ??= e },
-          ).finally(() => { flights.splice(flights.indexOf(f), 1) })
+            (r) => recordDets(frame, r.dets, { ms: r.busyMs, ...r.last }, true, r.extras),
+          ).catch((e) => { flightError ??= e }).finally(() => { flights.splice(flights.indexOf(f), 1) })
           flights.push(f)
+          started++
           mostInFlight = Math.max(mostInFlight, flights.length)
         } else {
           await drainFlights()
@@ -626,7 +627,7 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   for (const [i, y] of pendingStream) dets.set(i, y)
   cover = meter.result(true)
   if (cover.short && !reduced) reduce(measuredText(cover))
-  log(`frames ${times.length}, detections ${spent.length}, detect avg ${(detectMs / Math.max(1, spent.length)).toFixed(0)} ms, decode wait ${decodeWait.toFixed(0)} ms, most in flight ${mostInFlight}, side ${fineSide}, rate ${rate.toFixed(1)}, reduced ${reduced}`)
+  log(`frames ${times.length}, detections ${spent.length}, detect avg ${(detectMs / Math.max(1, spent.length)).toFixed(0)} ms, decode wait ${decodeWait.toFixed(0)} ms, most in flight ${mostInFlight} (${overlapped} of ${started} started with another in flight), side ${fineSide}, rate ${rate.toFixed(1)}, reduced ${reduced}`)
   log(`stats ${summary(statsNow())}`)
   let faces50 = 0
   for (const ds of dets.values()) faces50 += ds.filter((d) => d.score >= 0.5).length

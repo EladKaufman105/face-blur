@@ -66,6 +66,10 @@ interface Job {
   cold: boolean
   /** The time this detection waited for the model session (another detection's run was on it): not its own time. */
   lockWait: number
+  /** The detection's own busy time (ms): its synchronous stretches plus its own model runs; waits are not in it. */
+  busy: number
+  /** Start of the current synchronous stretch (performance.now()). */
+  mark: number
 }
 
 /** What a detection gives back ([FaceDetector.detectJob]): the faces, the extra ones (a sensitivity above 0) and the times the pace reads. */
@@ -73,8 +77,8 @@ export interface DetectResult {
   dets: Det[]
   extras: Det[]
   last: { fineMs: number; rfMs: number; extraMs: number; cold: boolean }
-  /** The time spent waiting for another detection's model run (subtract it from the detection's wall time: see the analysis). */
-  lockWait: number
+  /** The detection's own busy time (ms), what the pace reads: its synchronous stretches plus its own model runs. Waits (the other detection's model run, YuNet's worker, the single thread while the other detection ran) are left out, so overlap never makes a detection look slower than it is. */
+  busyMs: number
 }
 
 /** Scratch canvases per slot: two detections in flight at most. */
@@ -303,8 +307,6 @@ export class FaceDetector {
     }
     return this.yn
   }
-  /** This thread's YuNet runs one frame at a time (one WebAssembly session; two detections in flight may both need it when its worker failed). */
-  private ynLock: Promise<void> = Promise.resolve()
 
   /** YuNet in [w] (it runs at the same time as RetinaFace), else in this thread, started now: a failure to start it shows (yunetMissing) before the first frame. */
   private async startYunet(w?: YunetWorker | null) {
@@ -313,28 +315,28 @@ export class FaceDetector {
   }
 
   /** YuNet on [frame] in this thread, from [thr] up: its faces as fractions of the frame. */
-  private async yunet(frame: OffscreenCanvas, thr = this.ynThr): Promise<Det[]> {
-    const before = this.ynLock
-    let release!: () => void
-    this.ynLock = new Promise<void>((r) => { release = r })
-    await before
-    try {
-      const yn = await this.yunetLocal()
-      if (!yn) return []
+  private yunet(frame: OffscreenCanvas, thr: number, job: Job): Promise<Det[]> {
+    // Under the model lock, like the model runs: one WebAssembly runtime at a time (two detections in flight may both need this thread's YuNet when its worker failed).
+    return this.away(job, this.locked(job, async () => {
+      const t0 = performance.now()
       try {
-        return await yn.detect(frame, thr)
-      } catch (e) {
-        // YuNet fails to run: detection goes on with RetinaFace alone, and says so (yunetMissing).
-        console.warn('ONIT: YuNet failed', e)
-        yn.release()
-        this.yn = null
-        this.yunetModel = null
-        this.yunetMissing = true
-        return []
+        const yn = await this.yunetLocal()
+        if (!yn) return []
+        try {
+          return await yn.detect(frame, thr)
+        } catch (e) {
+          // YuNet fails to run: detection goes on with RetinaFace alone, and says so (yunetMissing).
+          console.warn('ONIT: YuNet failed', e)
+          yn.release()
+          this.yn = null
+          this.yunetModel = null
+          this.yunetMissing = true
+          return []
+        }
+      } finally {
+        job.busy += performance.now() - t0
       }
-    } finally {
-      release()
-    }
+    }))
   }
 
   /** From now on on the CPU. The GPU session isn't released: on some drivers that breaks WebGPU. */
@@ -377,7 +379,7 @@ export class FaceDetector {
     if (slot < 0) throw new Error('more detections in flight than scratch canvases')
     this.busy[slot] = true
     try {
-      return await this.detectIn({ slot, extraMs: 0, cold: false, lockWait: 0 }, frame, native)
+      return await this.detectIn({ slot, extraMs: 0, cold: false, lockWait: 0, busy: 0, mark: performance.now() }, frame, native)
     } finally {
       this.busy[slot] = false
     }
@@ -409,17 +411,19 @@ export class FaceDetector {
       st.check += performance.now() - t
     }
     t = performance.now()
-    let e0 = job.extraMs, w0 = job.lockWait
+    // The pace reads the detection's own busy time, not its wall time (see Job.busy).
+    const own = () => job.busy + (performance.now() - job.mark)
+    let e0 = job.extraMs, o0 = own()
     out.push(...await this.run(src, this.thr, 0, job, st, rfPool))
-    const fineMs = performance.now() - t - (job.extraMs - e0) - (job.lockWait - w0)
+    const fineMs = own() - o0 - (job.extraMs - e0)
     let coarseMs = 0
     if (big) {
       t = performance.now()
       e0 = job.extraMs
-      w0 = job.lockWait
+      o0 = own()
       out.push(...await this.run(coarse, this.thr, COARSE_MIN_BOX, job, undefined, rfPool))
-      coarseMs = performance.now() - t - (job.extraMs - e0) - (job.lockWait - w0) + shrinkMs
-      st.coarse += performance.now() - t - (job.lockWait - w0)
+      coarseMs = own() - o0 - (job.extraMs - e0) + shrinkMs
+      st.coarse += own() - o0
       st.coarseRuns++
     }
     last.fineMs = fineMs
@@ -444,10 +448,10 @@ export class FaceDetector {
     // A sensitivity above 0: YuNet's wait here and its run in this thread count as extra work (more than its extra candidates
     // cost: kept out of the pace, a sensitivity can only make it hold on longer, never lighter).
     const ty = performance.now()
-    let ynAll = ynJob ? await ynJob : null
+    let ynAll = ynJob ? await this.away(job, ynJob) : null
     // Its worker failed: YuNet in this thread from now on.
     if (ynJob && !ynAll) this.ynWorker = null
-    ynAll ??= await this.yunet(src, ynThr)
+    ynAll ??= await this.yunet(src, ynThr, job)
     if (more) job.extraMs += performance.now() - ty
     const yn = more ? ynAll.filter((d) => d.score >= this.ynThr) : ynAll
     st.yunetFaces += yn.length
@@ -457,7 +461,7 @@ export class FaceDetector {
     // (from 0.4) but that aren't clear by themselves; clear faces count as strong evidence in the
     // tracker without it.
     t = performance.now()
-    const lw1 = job.lockWait
+    const o1 = own()
     await this.verify(src, kept.filter((d) => d.score >= DET_THRESHOLD && d.score < CLEAR).sort((a, b) => a.score - b.score).slice(0, 12), job)
     // A sensitivity above 0: the pool's faces that aren't one of those, from the cut up, re-checked too (the likeliest first).
     let lastExtras: Det[] = []
@@ -491,10 +495,10 @@ export class FaceDetector {
       job.extraMs += tileVerifyMs
     }
     // The tiles' own re-check is counted as tile time, not twice.
-    st.verify += performance.now() - t - tileVerifyMs - job.lockWait + lw1
+    st.verify += own() - o1 - tileVerifyMs
     last.extraMs = job.extraMs
     last.cold = job.cold
-    return { dets: kept, extras: lastExtras, last, lockWait: job.lockWait }
+    return { dets: kept, extras: lastExtras, last, busyMs: own() }
   }
 
   /**
@@ -587,7 +591,7 @@ export class FaceDetector {
     if (this.agreed > 0 && !coldRun && (this.ynWorker || this.yunetModel)) {
       if (ynJob) await ynJob.catch(() => null)
       const ty = performance.now()
-      const ok = this.ynWorker ? await createImageBitmap(frame).then((b) => this.ynWorker!.run(b, this.ynThr), () => null).then((r) => r !== null) : (await this.yunet(frame), !this.yunetMissing)
+      const ok = this.ynWorker ? await createImageBitmap(frame).then((b) => this.ynWorker!.run(b, this.ynThr), () => null).then((r) => r !== null) : (await this.yunet(frame, this.ynThr, job), !this.yunetMissing)
       if (ok) { this.yunetMs += performance.now() - ty; this.yunetN++ }
     }
     if (++this.agreed >= 3 && this.timed >= 2) {
@@ -692,6 +696,16 @@ export class FaceDetector {
     return this.inferOn(await this.cpuSession(), input, dims, job)
   }
 
+  /** Waits for [p] without counting the wait as the detection's own time (its synchronous stretch ends here, a new one starts after). */
+  private async away<T>(job: Job, p: Promise<T>): Promise<T> {
+    job.busy += performance.now() - job.mark
+    try {
+      return await p
+    } finally {
+      job.mark = performance.now()
+    }
+  }
+
   /** [fn] with the model sessions to itself (the wait is counted in [job]). */
   private async locked<T>(job: Job, fn: () => Promise<T>): Promise<T> {
     const t = performance.now()
@@ -724,12 +738,14 @@ export class FaceDetector {
       }
     }
     try {
-      return await this.locked(job, async () => {
+      return await this.away(job, this.locked(job, async () => {
         const t0 = performance.now()
         const res = await session.run({ input: t }, ['loc', 'conf'])
-        if (first && this.gpuDiag && this.gpuDiag.firstRunMs === null) this.gpuDiag.firstRunMs = performance.now() - t0
+        const ms = performance.now() - t0
+        job.busy += ms
+        if (first && this.gpuDiag && this.gpuDiag.firstRunMs === null) this.gpuDiag.firstRunMs = ms
         return [res.loc.data as Float32Array, res.conf.data as Float32Array] as [Float32Array, Float32Array]
-      })
+      }))
     } finally {
       t.dispose()
     }

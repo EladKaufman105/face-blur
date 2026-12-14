@@ -217,3 +217,6 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Tests: no end-to-end `detect()` test with a fake GPU (exact CPU input, `want` order, `onGpu`), none for `file()` under concurrent delete, none for a mid-analysis download keeping the trust check. [app]
 - `Downloader.fetch` doesn't recheck the network rule mid-download (Wi-Fi → mobile with "Wi-Fi only"). [app]
 - On device: run a 4:3 and a 1:1 clip in Extended mode and read the stats line (coarse skip and tiles now apply to more shapes); check memory on a 4 GB phone (a 1280x1280 input buffer is ~20 MB per worker). [app] Needs device.
+- [web] Overlapped GPU detections: the per-frame readbacks (cut check, fine, coarse, YuNet bitmap, verify crops) each read the frame canvas on their own; one shared readback would save time but could change resampling on a GPU-backed canvas, so it needs a device check first.
+- [web] A faster `fill` (one `Uint32Array` read per pixel) and reused input buffers gave about 20% on that loop in a desktop microbenchmark; not taken, measure on a phone first.
+- [web] The 18 nodes on the CPU EP and their GPU↔CPU copies sit inside the model run; fixing the free dimensions per shape (or moving the resize/fill into the graph) could remove them but changes numerics or needs a session per shape.
