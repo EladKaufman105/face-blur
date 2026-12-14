@@ -12,12 +12,12 @@ require('./langpatch.cjs')
 const fs = require('fs')
 const [, , url, video, out] = process.argv
 
-async function run(b, pipe) {
+async function run(b, pipe, more = '') {
   const p = await (await b.newContext({ viewport: { width: 1366, height: 860 }, locale: 'en-US' })).newPage()
   const logs = []
   p.on('console', (m) => logs.push(m.text()))
   p.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`))
-  await p.goto(url + (url.includes('?') ? '&' : '?') + `workers=1&pipe=${pipe}`)
+  await p.goto(url + (url.includes('?') ? '&' : '?') + `workers=1&pipe=${pipe}${more}`)
   await p.setInputFiles('.hero input[type=file]', video)
   await p.waitForSelector('.ready')
   await p.click('.blur-faces')
@@ -28,9 +28,9 @@ async function run(b, pipe) {
   const bad = logs.filter((l) => l.startsWith('[pageerror]'))
   if (bad.length) throw new Error(`pipe=${pipe}: ${bad.join('\n')}`)
   const line = logs.find((l) => /analyze: frames /.test(l)) ?? ''
-  const m = /detections (\d+), detect avg (\d+) ms.*most in flight (\d+) \((\d+) of (\d+) started with another in flight, (\d+) pace decisions with another in flight, (\d+) ms of others.*side (\d+), rate ([\d.]+)/.exec(line)
+  const m = /detections (\d+), detect avg (\d+) ms.*most in flight (\d+) \((\d+) of (\d+) started with another in flight, (\d+) pace decisions with another in flight, (\d+) run again after a reduction, (\d+) frames gated with a decision pending, (\d+) ms of others.*side (\d+), rate ([\d.]+), reduced (\w+)/.exec(line)
   if (!m) throw new Error(`pipe=${pipe}: no frames line:\n${logs.filter((l) => /ONIT/.test(l)).join('\n')}`)
-  return { detections: +m[1], avg: +m[2], most: +m[3], overlapped: +m[4], started: +m[5], late: +m[6], left: +m[7], side: +m[8], rate: +m[9] }
+  return { detections: +m[1], avg: +m[2], most: +m[3], overlapped: +m[4], started: +m[5], late: +m[6], redone: +m[7], gated: +m[8], left: +m[9], side: +m[10], rate: +m[11], reduced: m[12] === 'true' }
 }
 
 ;(async () => {
@@ -39,10 +39,16 @@ async function run(b, pipe) {
   try {
     const one = await run(b, 1)
     const two = await run(b, 2)
-    fs.writeFileSync(`${out}/overlappace.json`, JSON.stringify({ one, two }))
-    console.log(JSON.stringify({ one, two }))
+    // YuNet is lost during the 3rd detection: one at a time, the next detections run reduced; with two in flight the one that had started runs again, and the clip ends reduced either way.
+    const failOne = await run(b, 1, '&ynfail=3')
+    const failTwo = await run(b, 2, '&ynfail=3')
+    fs.writeFileSync(`${out}/overlappace.json`, JSON.stringify({ one, two, failOne, failTwo }))
+    console.log(JSON.stringify({ one, two, failOne, failTwo }))
     if (two.most < 2 || two.overlapped < 0.5 * two.started) throw new Error(`the overlap did not last: ${two.overlapped} of ${two.started} detections started with another in flight`)
     if (two.left < 100 || one.left !== 0) throw new Error(`others' work left out of model runs: ${two.left} ms with two in flight (it must be some), ${one.left} ms with one (none)`)
+    for (const [n, r] of Object.entries({ one, two, failOne, failTwo })) if (r.gated !== 0) throw new Error(`${n}: ${r.gated} frames were gated with a pace decision pending`)
+    if (failOne.redone !== 0 || !failOne.reduced || !failTwo.reduced) throw new Error(`YuNet lost: reduced ${failOne.reduced}/${failTwo.reduced}, run again with one at a time: ${failOne.redone}`)
+    if (failTwo.redone < 1) throw new Error('YuNet lost with two in flight: no detection was run again, the one that started before the loss ran unreduced')
     if (two.late !== 0) throw new Error(`${two.late} pace decisions were made with another detection in flight (a result must never come a detection late)`)
     if (two.avg > one.avg * 1.1 + 15) throw new Error(`the pace saw ${two.avg} ms a detection with two in flight, ${one.avg} ms with one`)
     if (two.side < one.side) throw new Error(`the pace settled on a smaller frame with two in flight (${two.side} px against ${one.side})`)

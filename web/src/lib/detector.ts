@@ -79,6 +79,8 @@ export interface DetectResult {
   last: { fineMs: number; rfMs: number; extraMs: number; cold: boolean }
   /** The detection's own busy time (ms), what the pace reads: its synchronous stretches plus its own model runs. Waits (the other detection's model run, YuNet's worker, the single thread while the other detection ran) are left out, so overlap never makes a detection look slower than it is. */
   busyMs: number
+  /** The detector's [FaceDetector.epoch] when this detection started. */
+  epoch: number
 }
 
 /** Scratch canvases per slot: two detections in flight at most. */
@@ -97,6 +99,13 @@ export class FaceDetector {
   forceOverlap = false
   /** A test's hook (?pipe=N): short pauses inside every model run's timed window, as a GPU's wait gives the event loop turns (the WebAssembly session never yields). */
   simYield = false
+  /** A test's hook (?ynfail=N): YuNet is lost during the N-th detection, as when its runtime fails. */
+  ynFailAt = 0
+  /**
+   * Counts the changes that make a detection run differently (the reduced thresholds on or off, YuNet lost). A detection that started under an earlier count than the one it ends under
+   * ran as a detection one earlier in the order would not have let it: the analysis runs it again (see [DetectResult.epoch]).
+   */
+  epoch = 0
   /**
    * Synchronous work done by anything but a model run while detections are in flight (each detection's own stretches between its awaits, the analysis loop's cut checks, gate, stats and
    * previews): a model run's time is its wall time less what this counter grew by during it, because that work held the thread while the run's GPU part had finished (never the run's own time).
@@ -173,6 +182,7 @@ export class FaceDetector {
    * under that changes nothing).
    */
   setReduced(on: boolean) {
+    if ((this.thr === RF_THRESHOLD_REDUCED) !== on) this.epoch++
     this.thr = on ? RF_THRESHOLD_REDUCED : RF_THRESHOLD
     this.ynThr = on ? YUNET_THRESHOLD_REDUCED : YUNET_THRESHOLD
   }
@@ -291,10 +301,12 @@ export class FaceDetector {
   }
 
   private cpuMaking: Promise<Session> | null = null
-  private async cpuSession(): Promise<Session> {
+  private async cpuSession(job?: Job): Promise<Session> {
     // One session even when two detections ask at once (the GPU left under both).
     if (this.cpu) return this.cpu
-    this.cpuMaking ??= ort.InferenceSession.create(this.model32, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' }).catch((e) => { this.cpuMaking = null; throw e })
+    // Made under the model lock when a detection asks (the runtime starts while no other run is on it).
+    const make = () => ort.InferenceSession.create(this.model32, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' })
+    this.cpuMaking ??= (job ? this.locked(job, make) : make()).catch((e) => { this.cpuMaking = null; throw e })
     this.cpu = await this.cpuMaking
     return this.cpu
   }
@@ -308,6 +320,7 @@ export class FaceDetector {
         console.warn('ONIT: no YuNet', e)
         this.yunetModel = null
         this.yunetMissing = true
+        this.epoch++
         return null
       })
       const made = await this.ynMaking
@@ -338,6 +351,7 @@ export class FaceDetector {
         this.yn = null
         this.yunetModel = null
         this.yunetMissing = true
+        this.epoch++
         return []
       }
     })))
@@ -382,8 +396,9 @@ export class FaceDetector {
     const slot = this.busy.indexOf(false)
     if (slot < 0) throw new Error('more detections in flight than scratch canvases')
     this.busy[slot] = true
+    const epoch = this.epoch
     try {
-      return await this.detectIn({ slot, extraMs: 0, cold: false, lockWait: 0, busy: 0, mark: performance.now() }, frame, native)
+      return { ...await this.detectIn({ slot, extraMs: 0, cold: false, lockWait: 0, busy: 0, mark: performance.now() }, frame, native), epoch }
     } finally {
       this.busy[slot] = false
     }
@@ -455,6 +470,14 @@ export class FaceDetector {
     let ynAll = ynJob ? await this.away(job, ynJob) : null
     // Its worker failed: YuNet in this thread from now on.
     if (ynJob && !ynAll) this.ynWorker = null
+    if (this.ynFailAt > 0 && st.detections === this.ynFailAt) {
+      // A test's hook: YuNet's worker and model are lost during this detection.
+      ynAll = null
+      this.ynWorker = null
+      this.yunetModel = null
+      this.yunetMissing = true
+      this.epoch++
+    }
     ynAll ??= await this.yunet(src, ynThr, job)
     if (more) job.extraMs += performance.now() - ty
     const yn = more ? ynAll.filter((d) => d.score >= this.ynThr) : ynAll
@@ -504,7 +527,7 @@ export class FaceDetector {
     last.cold = job.cold
     const busyMs = own()
     this.foreignMs += performance.now() - job.mark
-    return { dets: kept, extras: lastExtras, last, busyMs }
+    return { dets: kept, extras: lastExtras, last, busyMs, epoch: 0 }
   }
 
   /**
@@ -580,7 +603,7 @@ export class FaceDetector {
     job.cold = job.cold || was
     const t1 = performance.now()
     if (!this.gpu) return
-    const cpu = await this.runOn(await this.cpuSession(), frame, RF_THRESHOLD, 0, job)
+    const cpu = await this.runOn(await this.cpuSession(job), frame, RF_THRESHOLD, 0, job)
     const t2 = performance.now()
     if (gpu.length === 0 && cpu.length === 0) return
     const same = gpu.length === cpu.length && cpu.every((c) => gpu.some((g) => iou(g, c) > 0.8 && Math.abs(g.score - c.score) < 0.08))
@@ -638,7 +661,7 @@ export class FaceDetector {
       ctx.drawImage(frame, cx - r, cy - r, 2 * r, 2 * r, 0, 0, S, S)
       fill(input, k * 3 * px, ctx.getImageData(0, 0, S, S).data, px)
     })
-    const [loc, conf] = direct ? await this.inferOn(this.gpu ?? await this.cpuSession(), input, [n, 3, S, S], job) : await this.infer(input, [n, 3, S, S], job)
+    const [loc, conf] = direct ? await this.inferOn(this.gpu ?? await this.cpuSession(job), input, [n, 3, S, S], job) : await this.infer(input, [n, 3, S, S], job)
     const per = loc.length / n
     dets.forEach((d, k) => {
       let best = 0
@@ -663,7 +686,7 @@ export class FaceDetector {
     fill(input, 0, px, w * h)
     const t1 = performance.now()
     const lw = job.lockWait
-    const [loc, conf] = tilePx ? await this.inferOn(this.gpu ?? await this.cpuSession(), input, [1, 3, h, w], job) : await this.infer(input, [1, 3, h, w], job)
+    const [loc, conf] = tilePx ? await this.inferOn(this.gpu ?? await this.cpuSession(job), input, [1, 3, h, w], job) : await this.infer(input, [1, 3, h, w], job)
     const t2 = performance.now()
     const dets = this.decode(loc, conf, w, h, threshold, minBox)
     if (pool) {
@@ -699,7 +722,7 @@ export class FaceDetector {
         if (this.gpu === gpu) this.leaveGpu(String((e as Error)?.message ?? e).slice(0, 200))
       }
     }
-    return this.inferOn(await this.cpuSession(), input, dims, job)
+    return this.inferOn(await this.cpuSession(job), input, dims, job)
   }
 
   /** Waits for [p] without counting the wait as the detection's own time (its synchronous stretch ends here, a new one starts after). */

@@ -227,3 +227,5 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - [web] Test gaps for overlapped detections: the `speedWin` path needs WebGPU; sensitivity above 0, the local-YuNet fallback and a GPU failure mid-flight under overlap have no test.
 - [web] `st.inf` and `st.coarse` mix busy time and wall time under overlap (stats panel only; the pace reads busy time).
 - [web] The loop's decode drawing (the decoder's canvas draw between `frames.next()` calls) is not reported as foreign work, so a model run can still count a little of it.
+- [web] Overlap adds about 25 MB (6 decoder canvases instead of 3, a second set of scratch canvases): check a 4 GB phone.
+- [web] Test gaps for overlapped detections: a GPU failure with two detections queued on the lock, and the first overlapped frame after the GPU-vs-CPU check ends.

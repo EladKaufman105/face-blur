@@ -20,7 +20,7 @@ import { TILE_DECODE_SIDE, paceLowersDetection, tilePlan } from '../lib/tiles'
 import { BLAZEFACE_MODEL, BlazeFaceDetector } from '../lib/blazeface-detector'
 import type { Det, Track } from '../lib/types'
 
-export type AnalyzeRequest = { file: File; sensitive: boolean; /** Fast detection (the hybrid: YuNet at full size 15 a second + the fused pass 2.5 a second; [sensitive] wins). */ fast?: boolean; /** Selfie detection (BlazeFace on every frame; [sensitive] and [fast] win). */ selfie?: boolean; /** 0..1: more faces blurred, never fewer (lib/sensitivity.ts). */ sensitivity?: number; base: string; backend?: 'webgpu' | 'wasm'; /** How many CPU detectors to run side by side (default: by core count). */ workers?: number; /** For tests on localhost only (the page's ?pipe=1 or 2): the detections in flight on one detector, here also on the CPU session, with the pace on (see Tune.pipe, which pins it with no pace). */ pipe?: number; /** The device's main pointer is touch (a phone or tablet, even when its browser asks for the desktop site): the pool is sized as for a phone. */ touch?: boolean; /** For tests on localhost only (the page's ?detect=yunet:0,side:640,rate:5): detection pinned to these settings, no pacing. A tune weaker than the default marks the video reduced, with the thresholds as they are. */ tune?: Tune; /** The person agreed to the face-grouping model (38.7 MB, fetched once): the faces are grouped into people after the detection. Without it they are not, and no model is fetched. */ reid?: boolean }
+export type AnalyzeRequest = { file: File; sensitive: boolean; /** Fast detection (the hybrid: YuNet at full size 15 a second + the fused pass 2.5 a second; [sensitive] wins). */ fast?: boolean; /** Selfie detection (BlazeFace on every frame; [sensitive] and [fast] win). */ selfie?: boolean; /** 0..1: more faces blurred, never fewer (lib/sensitivity.ts). */ sensitivity?: number; base: string; backend?: 'webgpu' | 'wasm'; /** How many CPU detectors to run side by side (default: by core count). */ workers?: number; /** For tests on localhost only (the page's ?pipe=1 or 2): the detections in flight on one detector, here also on the CPU session, with the pace on (see Tune.pipe, which pins it with no pace). */ pipe?: number; /** For tests on localhost only (the page's ?ynfail=N): YuNet is lost during the N-th detection. */ ynfail?: number; /** The device's main pointer is touch (a phone or tablet, even when its browser asks for the desktop site): the pool is sized as for a phone. */ touch?: boolean; /** For tests on localhost only (the page's ?detect=yunet:0,side:640,rate:5): detection pinned to these settings, no pacing. A tune weaker than the default marks the video reduced, with the thresholds as they are. */ tune?: Tune; /** The person agreed to the face-grouping model (38.7 MB, fetched once): the faces are grouped into people after the detection. Without it they are not, and no model is fetched. */ reid?: boolean }
 export type AnalyzeMessage =
   | { type: 'ready'; backend: string; width: number; height: number; duration: number; fps: number }
   | { type: 'progress'; done: number; total: number; preview?: ImageBitmap; dets?: Det[]; faces: number; backend: string; stats: AnalysisStats }
@@ -60,7 +60,7 @@ self.onmessage = async (e: MessageEvent<AnalyzeRequest | { type: 'probe' }>) => 
   }
 }
 
-async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, sensitivity: sensAsked, base, backend, workers, touch, tune, reid, pipe }: AnalyzeRequest) {
+async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, sensitivity: sensAsked, base, backend, workers, touch, tune, reid, pipe, ynfail }: AnalyzeRequest) {
   // Grouping needs the person's yes (the model is 38.7 MB) and a test's tune can still turn it off.
   const wantReid = reid === true && tune?.reid !== false
   const t0 = performance.now()
@@ -262,6 +262,7 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   // Detections overlap on the GPU's one detector (see FaceDetector.detectJob): a frame's canvas stays in use until its detection settles while the decoder goes on, so the pool is bigger.
   const pipeAsk = tune?.pipe ?? pipe
   const overlapMax = pipeAsk !== undefined ? Math.min(MAX_OVERLAP, Math.max(1, Math.round(pipeAsk))) : detector?.backend === 'webgpu' && !tilingOn ? MAX_OVERLAP : 1
+  if (detector && ynfail) detector.ynFailAt = ynfail
   if (detector && pipeAsk !== undefined) { detector.simYield = true; detector.forceOverlap = overlapMax > 1 }
   const sink = new CanvasSink(video, { width: iw, height: ih, fit: 'fill', poolSize: overlapMax > 1 ? OVERLAP_POOL : 3 })
   // Extended detection also runs a frame bigger than the fine pass in tiles at its own size (lib/tiles.ts). The default detection's frames (above) stay exactly as they
@@ -499,7 +500,10 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   // The next frame decodes while this one is in detection.
   // Detections in flight (the GPU's detector takes the next frame's copies and decoding while the last one's model runs; see FaceDetector.detectJob). A failure is kept and thrown by the loop.
   const flights: { frame: number; done: Promise<void> }[] = []
-  let mostInFlight = 0, overlapped = 0, started = 0, lateDecisions = 0
+  let mostInFlight = 0, overlapped = 0, started = 0, lateDecisions = 0, redone = 0, gatedPending = 0
+  let recorded: Promise<void> = Promise.resolve()
+  /** A detection in flight could change the pace's choices or the reduced mode (see Pacer.couldDecide): nothing starts, and no frame is gated, until it has. */
+  const mustWait = () => flights.length > 0 && ((!tune && pacer.couldDecide(flights.length)) || (yunetOn && !!detector?.yunetMissing))
   // The loop's own synchronous work while detections are in flight (cut check, gate, stats, preview) holds the thread: reported to the detector, which leaves it out of a model run's time (FaceDetector.foreignMs).
   const sync = <T,>(f: () => T): T => {
     const t = performance.now()
@@ -545,6 +549,12 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
       // The decoder is about to draw frame (times.length + 1) over the canvas of the frame OVERLAP_POOL before it: no detection may still hold that one.
       while (flights.length > 0 && times.length - flights[0].frame >= OVERLAP_POOL - 1) await settle(flights[0])
       if (flightError) throw flightError
+      // The pace's choices (and the reduced mode) come from the detections in flight: a frame is gated with them as it would be when one detection runs at a time, so wait first when one could change them.
+      if (mustWait()) {
+        await drainFlights()
+        await speedGate()
+        await toPool()
+      }
       next = frames.next()
       const wc = r.value
       const canvas = wc.canvas as OffscreenCanvas
@@ -555,6 +565,8 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
       cutMs += performance.now() - tc
       if (cut) cutList.push(i)
       const take = sync(() => {
+        // Gated while a detection in flight could still change the rate or the reduced mode: the wait above should have made that impossible.
+        if (mustWait()) gatedPending++
         frameRate.add(wc.timestamp)
         streamPace.setFps(frameRate.fps)
         if (sensitive) ({ maxRate, rate, all } = follow(frameRate.fps, maxRate, rate, !!tune?.rate))
@@ -585,18 +597,32 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
           // (its cut check, its decode) goes on meanwhile. The pace is read as before: a detection's own time (the wait for the other's model run left out), recorded when it settles.
           // The pace's choices (the rate, the size, the reduced mode and its thresholds) come from the detections' results: with one that could complete a window or reduce in flight, wait for it,
           // so this detection starts with them as it would when one runs at a time (a result is never a detection late).
-          if (flights.length > 0 && ((!tune && pacer.couldDecide(flights.length)) || (yunetOn && detector!.yunetMissing))) await drainFlights()
+          if (mustWait()) {
+            await drainFlights()
+            await speedGate()
+            await toPool()
+          }
           while (flights.length >= overlapMax) await settle(flights[0])
           const frame = i
           const f = { frame, done: Promise.resolve() }
           if (flights.length > 0) overlapped++
-          f.done = detector!.detectJob(canvas, native).then(
-            (r) => sync(() => {
+          // Results are recorded in frame order, each after the one before it. A detection that started before a reduction (the reduced thresholds, YuNet lost) that an earlier one then caused
+          // runs again on its frame (still held: it is in flight until recorded), as it would have run after that detection when one runs at a time.
+          const mine = detector!.detectJob(canvas, native)
+          const before = recorded
+          const det = detector!
+          f.done = recorded = Promise.all([mine, before]).then(async ([first]) => {
+            let r = first
+            for (let again = 0; r.epoch !== det.epoch && again < 3; again++) {
+              redone++
+              r = await det.detectJob(canvas, native)
+            }
+            sync(() => {
               // The pace decided with another detection still in flight: the rule above should have made that impossible.
               if (flights.length > 1 && !tune && pacer.couldDecide(1)) lateDecisions++
               recordDets(frame, r.dets, { ms: r.busyMs, ...r.last }, true, r.extras)
-            }),
-          ).catch((e) => { flightError ??= e }).finally(() => { flights.splice(flights.indexOf(f), 1) })
+            })
+          }).catch((e) => { flightError ??= e }).finally(() => { flights.splice(flights.indexOf(f), 1) })
           flights.push(f)
           started++
           mostInFlight = Math.max(mostInFlight, flights.length)
@@ -646,7 +672,7 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   for (const [i, y] of pendingStream) dets.set(i, y)
   cover = meter.result(true)
   if (cover.short && !reduced) reduce(measuredText(cover))
-  log(`frames ${times.length}, detections ${spent.length}, detect avg ${(detectMs / Math.max(1, spent.length)).toFixed(0)} ms, decode wait ${decodeWait.toFixed(0)} ms, most in flight ${mostInFlight} (${overlapped} of ${started} started with another in flight, ${lateDecisions} pace decisions with another in flight, ${(detector?.foreignLeftOut ?? 0).toFixed(0)} ms of others' work left out of model runs), side ${fineSide}, rate ${rate.toFixed(1)}, reduced ${reduced}`)
+  log(`frames ${times.length}, detections ${spent.length}, detect avg ${(detectMs / Math.max(1, spent.length)).toFixed(0)} ms, decode wait ${decodeWait.toFixed(0)} ms, most in flight ${mostInFlight} (${overlapped} of ${started} started with another in flight, ${lateDecisions} pace decisions with another in flight, ${redone} run again after a reduction, ${gatedPending} frames gated with a decision pending, ${(detector?.foreignLeftOut ?? 0).toFixed(0)} ms of others' work left out of model runs), side ${fineSide}, rate ${rate.toFixed(1)}, reduced ${reduced}`)
   log(`stats ${summary(statsNow())}`)
   let faces50 = 0
   for (const ds of dets.values()) faces50 += ds.filter((d) => d.score >= 0.5).length

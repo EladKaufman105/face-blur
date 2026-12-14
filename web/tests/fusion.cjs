@@ -214,7 +214,7 @@ if (F.fuse([], []).length !== 0) fail('empty')
     // Warm-up (3 uncounted): 1 or 3 in flight can't fill a window of 4, the fourth after the warm-up can.
     const seq = []
     for (let k = 0; k < 9; k++) { seq.push(pe.couldDecide(1)); pe.add({ ms: 100, rfMs: 80, fineMs: 60 }) }
-    // k: 0..2 warm-up, then window entries 0,1,2 (no), the 4th completes (k = 6, 7 are 4th? the window fills at adds 4..7 of the counted ones)
+    // adds 0..2 are the warm-up; the window then holds 0, 1, 2, 3 entries: only the add that would be its 4th (k = 6) can decide
     const want = [false, false, false, false, false, false, true, false, false]
     if (JSON.stringify(seq) !== JSON.stringify(want)) fail('couldDecide(1): ' + JSON.stringify(seq))
     const p2 = new P.Pacer(3)
