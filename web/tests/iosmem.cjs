@@ -44,7 +44,14 @@ const ok = (c, m) => { if (!c) fail(m); else console.log('ok', m) }
       ok((await note(p)) === null, 'no note before an analysis')
       await p.click('.blur-faces')
       await p.waitForSelector('.analyze')
-      ok(await player.evaluate((v) => !v.getAttribute('src') && v.networkState === 0), 'the Ready screen\'s player let go of its video when the analysis started')
+      // load() without a source passes through NETWORK_NO_SOURCE before it settles on NETWORK_EMPTY (the media element's resource
+      // selection waits for a stable state), so a busy runner can read the in-between value: wait for the settled one.
+      const released = await player.evaluate((v) => new Promise((done) => {
+        const end = Date.now() + 5000
+        const check = () => (!v.getAttribute('src') && v.networkState === 0) ? done(true) : Date.now() > end ? done(false) : setTimeout(check, 50)
+        check()
+      }))
+      ok(released, 'the Ready screen\'s player let go of its video when the analysis started')
       await p.waitForFunction((k) => sessionStorage.getItem(k) !== null, KEY, { timeout: 5000 }).catch(() => {})
       const n = JSON.parse((await note(p)) ?? 'null')
       ok(n && n.mode === 'normal' && n.mb > 0 && Math.abs(Date.now() - n.at) < 60000, 'a note while the analysis runs: ' + JSON.stringify(n))
