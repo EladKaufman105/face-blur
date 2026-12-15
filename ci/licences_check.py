@@ -44,6 +44,15 @@ def problems(reg, comps):
                 out.append(f"{f['name']}: requiresAcceptance must be true or false")
             if f.get("licenceFile") and not text_exists(f["licenceFile"]):
                 out.append(f"{f['name']}: licence file {f['licenceFile']} not found")
+    # The GPU face models for more shapes (downloaded on demand): the same licence fields as any model file.
+    for f in reg.get("gpuModels", []):
+        for k in FIELDS:
+            if not f.get(k):
+                out.append(f"{f['name']}: no {k}")
+        if not isinstance(f.get("requiresAcceptance"), bool):
+            out.append(f"{f['name']}: requiresAcceptance must be true or false")
+        if f.get("licenceFile") and not text_exists(f["licenceFile"]):
+            out.append(f"{f['name']}: licence file {f['licenceFile']} not found")
     seen = set()
     for c in comps:
         if c["id"] in seen:
@@ -85,6 +94,18 @@ def render(reg, comps):
             if f.get("unverified"):
                 L.append(f"  - Not fully verified: {f['unverified']}")
         L.append("")
+    extra = reg.get("gpuModels", [])
+    if extra:
+        L.append("### GPU face models for more video shapes (downloaded one by one, when a video needs one)")
+        L.append("")
+        groups = {}
+        for f in extra:
+            groups.setdefault((f["title"], f["licence"], f["copyright"], f["source"], f.get("note", "")), []).append(f["name"])
+        for (title, lic, copyright, source, note), names in groups.items():
+            L.append(f"- **{title}** ({', '.join(f'`{n}`' for n in names)}): {lic}. {copyright}. Source: <{source}>.")
+            if note:
+                L.append(f"  - {note}")
+        L.append("")
     for kind, title in (("model", "Other models"), ("library", "Libraries"), ("font", "Fonts")):
         items = [c for c in comps if c["kind"] == kind]
         if not items:
@@ -113,7 +134,7 @@ def main():
     elif not NOTICES.is_file() or NOTICES.read_text(encoding="utf-8") != want:
         print("licences: THIRD-PARTY-NOTICES.md is stale: run python3 ci/licences_check.py --write")
         bad.append("stale")
-    print(f"licences: {sum(len(p['files']) for p in reg['packs'])} model files, {len(comps)} components, {len(bad)} problems")
+    print(f"licences: {sum(len(p['files']) for p in reg['packs']) + len(reg.get('gpuModels', []))} model files, {len(comps)} components, {len(bad)} problems")
     sys.exit(1 if bad else 0)
 
 

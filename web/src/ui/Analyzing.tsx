@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { technical } from '../lib/errors'
+import { isMemoryError } from '../lib/memerr'
+import { clearAnalysis, installAnalysisMark, markAnalysis } from '../lib/crashmark'
 import { t, duration } from '../i18n'
 import type { Analysis } from '../lib/types'
 import type { AnalyzeMessage, AnalyzeRequest, Tune } from '../workers/analyze.worker'
@@ -25,6 +27,9 @@ type Props = {
   onError: (message: string, details?: string) => void
   onCancel: () => void
 }
+
+/** The analysis ran out of memory (an allocation that failed in a worker): what to try. */
+const noMemory = () => t('אין מספיק זיכרון במכשיר כדי לזהות פנים בסרטון הזה. סגור לשוניות ואפליקציות אחרות ונסה שוב. אם זה חוזר, נסה סרטון קצר יותר או ברזולוציה נמוכה יותר.')
 
 /** The main pointer is touch (a phone or tablet, also with the browser's desktop site, whose user agent says nothing of it). */
 function touchPrimary(): boolean {
@@ -64,6 +69,9 @@ export function Analyzing({ file, sensitive, fast, selfie, sensitivity, twoSteps
 
   useEffect(() => {
     releaseSpeechForExport() // a phone gives the speech model's memory back first
+    // A note in the tab's storage while this runs: a page the browser closes under it (WebKit does, silently, when a tab uses too much memory) is told on the home screen (lib/crashmark.ts).
+    installAnalysisMark()
+    markAnalysis({ at: Date.now(), mode: selfie ? 'selfie' : sensitive ? 'extended' : fast ? 'fast' : 'normal', mb: Math.round(file.size / 1e5) / 10 })
     const worker = new Worker(new URL('../workers/analyze.worker.ts', import.meta.url), { type: 'module' })
     started.current = performance.now()
     worker.onmessage = (e: MessageEvent<AnalyzeMessage>) => {
@@ -113,18 +121,18 @@ export function Analyzing({ file, sensitive, fast, selfie, sensitivity, twoSteps
         setGrouping(Math.min(99, Math.floor((m.done / Math.max(1, m.total)) * 100)))
       } else if (m.type === 'error') {
         worker.terminate()
-        onError(m.code === 'codec' ? t('הדפדפן לא מצליח לפענח את הסרטון הזה (%s). נסה Chrome או Safari מעודכנים.', m.message.replace("can't decode ", '')) : t('לא ניתן לפתוח את הסרטון') + ` (${m.message})`, technical('face detection', m.message, m.code))
+        onError(m.code === 'codec' ? t('הדפדפן לא מצליח לפענח את הסרטון הזה (%s). נסה Chrome או Safari מעודכנים.', m.message.replace("can't decode ", '')) : isMemoryError(m.message) ? noMemory() : t('לא ניתן לפתוח את הסרטון') + ` (${m.message})`, technical('face detection', m.message, m.code))
       }
     }
     worker.onerror = (e) => {
       worker.terminate()
-      onError(t('משהו השתבש בעיבוד. נסה שוב; אם זה חוזר, העתק את הפרטים הטכניים ושלח אותם.'), technical('face detection worker', e.message || 'error'))
+      onError(isMemoryError(e.message) ? noMemory() : t('משהו השתבש בעיבוד. נסה שוב; אם זה חוזר, העתק את הפרטים הטכניים ושלח אותם.'), technical('face detection worker', e.message || 'error'))
     }
     const forced = new URLSearchParams(location.search).get('backend')
     const req: AnalyzeRequest = { file, sensitive, fast, selfie, sensitivity, base: new URL('.', document.baseURI).href, touch: touchPrimary(), backend: forced === 'wasm' || forced === 'webgpu' ? forced : undefined, workers: Number(new URLSearchParams(location.search).get('workers')) || undefined, tune: tuneFromUrl(), reid: identityChoice() === 'on' && mayFetchIdentity(false) }
     worker.postMessage(req)
     workerRef.current = worker
-    return () => { workerRef.current = null; worker.terminate() }
+    return () => { workerRef.current = null; worker.terminate(); clearAnalysis() }
   }, [file, sensitive, fast, selfie, sensitivity])
 
   useWakeLock(true)

@@ -23,7 +23,7 @@ data class StatsSnapshot(
     val yunetUs: Long,
     val cropUs: Long,
     val crops: Int,
-    /** "gpu", "gpu-checking" (still compared with the CPU) or "cpu". */
+    /** "gpu", "gpu-checking" (still compared with the CPU) or "cpu" (also when the GPU is on but nothing ran on it, see [Accelerator]). */
     val accelerator: String,
     /** On the GPU: "fp16" or "fp32"; on the CPU: its precision ("fp16", "fp16-checking", "fp32"). */
     val precision: String,
@@ -200,4 +200,23 @@ class StatsHistory(private val keep: Int = 60, private val stepMs: Long = 1000L)
         frames = 0, frameMs = 0, waitMs = 0, detections = 0, detectMs = 0,
         fineUs = 0, coarseUs = 0, gpuCallUs = 0, yunetUs = 0, cropUs = 0, crops = 0,
     )
+}
+
+/**
+ * What the stats say about where detection ran, from the GPU's state: "gpu" and "gpu-checking" only once a
+ * detection really ran on it ([used]); a GPU that is on but whose models don't fit the video's shape (or aren't
+ * downloaded yet) is "cpu" with the reason. Before the first detection nothing is known and it reads as checking.
+ */
+object Accelerator {
+    /** [on]: there is a GPU detector and it isn't turned off. */
+    fun inUse(on: Boolean, used: Boolean, detections: Int): Boolean = on && (used || detections == 0)
+
+    fun label(on: Boolean, used: Boolean, detections: Int, trusted: Boolean): String = when {
+        !inUse(on, used, detections) -> "cpu"
+        trusted -> "gpu"
+        else -> "gpu-checking"
+    }
+
+    /** Why the CPU did the work when the GPU is on but wasn't used: a model being downloaded, or none for the shape. */
+    fun noGpuReason(downloading: Boolean): String = if (downloading) GpuFaceNet.DOWNLOADING else GpuFaceNet.NO_MODEL
 }

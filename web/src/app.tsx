@@ -35,6 +35,9 @@ import './ui/templates-en'
 import './ui/home-en'
 import { SpeechAsk } from './ui/SpeechUi'
 import { CrashDialog, ErrorDetails } from './ui/ErrorReport'
+import { releaseMedia } from './lib/mediarelease'
+import { technical } from './lib/errors'
+import { takeInterrupted } from './lib/crashmark'
 
 /** A tool from the home screen: a group of the editor, or straight to an MP3. */
 type Tool = EditorTab | 'mp3'
@@ -54,7 +57,12 @@ declare const __BUILD__: string
 export const RELEASES = 'https://github.com/EladKaufman105/face-blur/releases/latest'
 
 export function App() {
-  const [screen, setScreen] = useState<Screen>({ name: 'home' })
+  // A page the browser closed in the middle of finding faces (WebKit does it silently when a tab uses too much memory) starts here: the home screen says so.
+  const [screen, setScreen] = useState<Screen>(() => {
+    const n = takeInterrupted()
+    if (!n) return { name: 'home' }
+    return { name: 'home', error: t('הדפדפן סגר את הדף באמצע זיהוי הפנים, כנראה כי נגמר הזיכרון במכשיר. סגור לשוניות ואפליקציות אחרות, השאר את המסך דלוק ונסה שוב. אם זה חוזר, נסה סרטון קצר יותר או ברזולוציה נמוכה יותר.'), details: technical(`face detection interrupted: the page was closed while it ran (${n.mode}, ${n.mb} MB video, started ${new Date(n.at).toISOString()})`, 'page closed by the browser') }
+  })
   // Exporting keeps the editor (and everything in it) underneath, for "back to editing".
   const [job, setJob] = useState<ExportJob | null>(null)
   const [licences, setLicences] = useState<ComponentType<{ onClose: () => void }> | null>(null)
@@ -488,7 +496,7 @@ function videoSize(file: File): Promise<[number, number] | null> {
   return new Promise((resolve) => {
     const v = document.createElement('video')
     const url = URL.createObjectURL(file)
-    const done = (r: [number, number] | null) => { URL.revokeObjectURL(url); resolve(r) }
+    const done = (r: [number, number] | null) => { URL.revokeObjectURL(url); releaseMedia(v); resolve(r) }
     v.preload = 'metadata'
     v.muted = true
     v.onloadedmetadata = () => done(v.videoWidth > 0 ? [v.videoWidth, v.videoHeight] : null)

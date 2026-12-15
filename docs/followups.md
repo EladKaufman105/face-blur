@@ -96,6 +96,10 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## CI & tests
 
+- The `retina-gpu` run has no guard against re-running a size that an earlier `models-N` already holds with a different file (a registry pin names one release per file). [app] (from PR #103) — a reverse check against the registry's file names.
+- The `retina-gpu` tool pins: `tensorflow-cpu`, `onnx_graphsurgeon` and `opencv-python-headless` are not all pinned or needed; `verify_tflite.py` looks at one picture (a classroom frame) at four zooms. [app] (from PR #103) — pin or drop them once a run shows byte-identical models; add a picture with faces of other kinds.
+- More GPU model sizes (other ratios and long sides below 1280, e.g. 1080x1350 to 1088x1280 are covered, 720x720 and 2.39:1 portrait are not) and cosmetic clean-up of the run's log. [app] (from PR #103) — add them to the `sizes` default with a new `models-N`.
+- The `retina-gpu` run of models.yml installs `tensorflow-cpu`, `onnx_graphsurgeon` and an unpinned `opencv-python-headless` that may not all be needed (onnx2tf's direct flatbuffer path); the check uses one frame of `classroom.mp4`. [app] (from PR #103) — drop the unused tools once a run shows byte-identical output without them; add a second frame (a close-up) to `ml/verify_tflite.py`.
 - In `portrait.cjs` a screenshot resets the CDP metrics, so the export-under-the-screen checks do not test what they claim; `fullscreen.cjs` no longer runs the landscape geometry checks in the native full screen (headless ignores the window size there). [web] (from #82) — take the screenshots after the checks, or re-apply the metrics; find another way to cover the native landscape geometry.
 - The Android unit-test job sometimes hangs in Gradle for 40 minutes. [app] (from #79) — find the hanging task, and set a shorter timeout and a retry in `pr.yml`.
 - The `face-model` data branch is not yet in the branch-deletion ruleset. [both] (from #79) — owner action: add it to the ruleset.
@@ -103,6 +107,7 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - The comment above `resample.cjs` in `ci/web-tests.sh` still describes the subtitle guards. [web] (from #75) — describe the resampler only.
 - No `sheet2.cjs` test for the merged "+N" line (reduced and fast notices together). [web] (from #75) — add the case.
 - No tests for a replaced mobile-data question, `pump()` calling `hebrewInstalled`, or the `hebrewSwitch` effect. [app] (from #77) — add JVM or instrumented tests.
+- `iosmem.cjs` now waits up to 5 s for the released player to settle, so a release moved late (into a timeout, after the analysis' decoder starts) would still pass. [web] (from #107) — check `src` is gone once right after `.analyze` appears and poll only for `networkState === 0`.
 
 ## Long video: found in review round 2, not fixed in the PR
 
@@ -164,3 +169,52 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - N30: the Hebrew offer card decides the pack to download again when the Hebrew tier pick changes (`HebrewOfferCard`, `LaunchedEffect(models, hebrewTier)`); while it recomputes (off the main thread) the card is hidden for a moment. Not tested on a device.
 - N33: the pack text "faster on most newer phones" (`ModelsUi.kt` `packDesc`) shows on every phone. [app] (from #88) — show it only when the phone has the i8mm kernels (needs `ModelManager.i8mm` without waiting for the native library on the main thread).
 - N34: no Compose test that the Hebrew card decides again when the tier pick changes. [app] (from #88) — add an instrumented test (needs an emulator run).
+
+## Allo Hebrew 1.006 (PR #100): found in review, not fixed in the PR
+
+- The landing page's `web/public/home/fonts/allo-hebrew.woff2` is now the full 830-glyph font (657 KB, preloaded) instead of the old 128 KB subset (opsz pinned at 14, Latin + Hebrew ranges); with opsz in the file, headings also take the opsz-32 design. [web] — subset it again: `fontTools.varLib.instancer <woff2> opsz=14`, then `pyftsubset --unicodes="U+0020-007E,U+00A0-00BF,U+00D7,U+05B0-05C3,U+05C7,U+05D0-05EA,U+05F0-05F4,U+2010-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2032-2033,U+20AA,U+2190-2199,U+FB1D-FB4F" --layout-features='*' --flavor=woff2` (about 169 KB).
+- In the font itself, the Yiddish ligatures װ ױ ײ (U+05F0–05F2) have one letter's advance but two letters' outline, so they overlap the next character. [app, web] — fix the advances in the font source (1.007).
+- Bold, large Hebrew is wider in 1.006 (headlines +3%, display styles up to +7%); a one-line title near its limit may cut off earlier. [app] — check headings in the next beta's screenshots.
+- Size: the app's TTF grew from 1.33 MB to 1.89 MB (APK about +0.2 MB; the web app loads the TTF too, about +0.2 MB compressed). [app, web] — accepted for now.
+
+## iPhone memory and the killed-page note (PR #102): found in review, not fixed in the PR
+
+- The Ready screen's first-frame grab (`grabFrame` in `TemplatePreview.tsx`, via `useFrame`) keeps loading its hidden `<video>` for up to 8 s after Blur is tapped. [web] — give `grabFrame` a cancel called from `useFrame`'s cleanup.
+- Detection started from inside the Editor (a home tool, a rerun) keeps the Editor's `<video>` loaded during the analysis. [web] — pause and release it while detecting, then restore.
+- `crashmark.ts` clears the note on `pagehide` even when `persisted` (bfcache); a restored page then runs with no note. [web] — clear only when `!e.persisted`, or mark again on `pageshow`.
+- A duplicated or session-restored tab copies `sessionStorage` and can show a false "the browser closed the page" message. [web] — ignore the note on `back_forward` navigations or store a per-page id.
+- The note's key is fixed (`onit.analysis.running`) while release and beta share an origin. [web] — use `storageKey('analysis.running')`.
+- `new Date(n.at).toISOString()` in `app.tsx` throws on a corrupt out-of-range `at`. [web] — validate `Math.abs(at) < 8.64e15` in `takeInterrupted` and test it.
+- Template / batch analyses and the export step of "save now" leave no note. [web]
+- Not verified on WebKit: whether `sessionStorage` survives a killed tab in Safari / Chrome iOS. [web] Needs device.
+- `web/tests/iosmem.cjs`: the "no tiles in Normal" check can never fail (the only tiles log is "tiles stopped"); the "reload leaves no note" check passes even without `pagehide`; a small click race at lines 104-109. [web] — assert on a tiles-started log or tile counters; drop the first; catch the click and wait for the next screen.
+- A corrupt MP4 failing with "Array buffer allocation failed" now shows the out-of-memory text. [web] — accepted.
+
+## GPU model sizes pipeline (PR #103): found in review round 3, not fixed in the PR
+
+- `ml/verify_tflite.py` counts faces per stride, not per anchor size: at 12 sizes the 512 px anchor (and at the 8 tall portrait sizes the 16 px anchor) has no reference face, so a model with only that anchor slot broken would pass. [ci] — require ≥3 anchors ≥0.35 per (stride, anchor) pair, add a zoom where the face is ~0.8 × the short side, extend `VERIFY_BREAK` to single anchor slots.
+- `verify_tflite.py` skips the name-vs-shape check when the file name has no `-WxH`. [ci] — exit 1 instead.
+- A `retina-gpu` run from a branch other than `develop` builds and checks, skips publishing and ends green. [ci] — print a `::notice::` that nothing was published.
+- The release-exists check sees a draft release as free (404), and `models.yml` has no `concurrency:` group. [ci] — low risk (`overwrite_files: false`); add a concurrency group.
+- More default sizes worth adding: 640x480 / 480x640, 736x480, 640x352. [ci]
+
+## GPU models on demand (PR for `fix/gpu-any-size-v2`)
+
+- The extra GPU models (`gpuModels`) download without a tap when the network rule lets a download of their size start (Wi-Fi, or mobile data under the user's limit), unlike the packs ("nothing downloads without a tap"). [app] — decide with the owner whether a first-use hint or a Settings > Models switch is wanted; they are not listed in Settings > Models or in the storage figure (they go with "delete the face pack").
+- A failed on-demand download is tried again only after the app is restarted; a device on mobile data above the user's limit never gets the file. [app] — retry after a network change.
+- Not run on a real GPU: the 22 models are verified against the ONNX model on a desktop (TFLite interpreter, per anchor level), not on a phone's GPU delegate; the trust check (3 frames agree with the CPU at the same input) is what guards each shape on a device. [app] — run one clip per family on a phone and read the stats line (`gpu` and its ms).
+- Tiles, crop re-checks and the verify crops stay on the CPU unless a tile's shape equals a model's. [app] — measure whether more shapes are worth adding.
+- Shapes outside the 22 (e.g. 720 x 720, 2.39:1 portrait) still run on the CPU with "no GPU model for this frame size". [app] — add them to `sizes` with a new `models-N` and pin them in the registry.
+
+
+## GPU models on demand (PR #104): found in review, not fixed in the PR
+
+- Extra GPU models download without a tap, also on mobile data under the default rule, which contradicts README ("after a tap") and `ModelDownloads`; GitHub sees when a shape is needed. [app] — owner to decide: Wi-Fi only (`net == UNMETERED`) or a Settings switch; update README line 5 either way.
+- GPU trust (`agreed`/`strikes`) is shared across shapes; no frame can reach two shapes today, but adding a model that pairs with an existing one (e.g. 1280x704 next to 960x544) would let a new shape run unchecked. [app] — keep trust per shape or reset on shape change; add a test that no frame routes to two registry shapes.
+- `GpuModels.file()` hashes on detection threads; a file deleted between `isFile` and open throws into the worker and fails the analysis. [app] — catch I/O errors and return null.
+- READY state isn't rechecked after the file is gone (pack deleted): the GPU turns off until restart and the model is never fetched again; a download running during a pack delete puts the file back. [app] — check `isFile` for READY, clear state in `ModelStore.delete`, make the download cancellable.
+- Extra models are verified once per process (the face pack before every analysis). [app] — verify again in `GpuFaceNet.create` or hash in `open()`; also check the input tensor shape and anchor count in `open()`.
+- Stats: "downloading" can come from another shape's download; a held-back or failed download shows "no GPU model for this frame size"; `side` shows 1280 when the GPU runs at 960. [app] — reason from this video's shape; report the real fine-pass side.
+- Tests: no end-to-end `detect()` test with a fake GPU (exact CPU input, `want` order, `onGpu`), none for `file()` under concurrent delete, none for a mid-analysis download keeping the trust check. [app]
+- `Downloader.fetch` doesn't recheck the network rule mid-download (Wi-Fi → mobile with "Wi-Fi only"). [app]
+- On device: run a 4:3 and a 1:1 clip in Extended mode and read the stats line (coarse skip and tiles now apply to more shapes); check memory on a 4 GB phone (a 1280x1280 input buffer is ~20 MB per worker). [app] Needs device.
