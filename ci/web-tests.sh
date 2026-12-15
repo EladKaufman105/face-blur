@@ -161,7 +161,7 @@ case "${1:?shard}" in
     # The phone editor's tool sheet, the alert strip at its cap: three alerts (a failed voice change, the people background's block, the reduced-detection notice; privacy first) with the keyboard up at 26 and 40 px text, 360x560 (he, en) and 360x640: no row squashed, the strip scrolls as a whole, its first row whole at scroll 0.
     t sheet.cjs "$U" $S/speech_two.mp4 $R/sheetcap cap   # ~220 (70 + 60 + 50 + 40: the cap screens, the alerts that come in at a scrolled strip, the selected subtitle's bar, the pills that move into the strip)
     ;;
-  4) # about 330 s (FULL=1: more; with modeldl.cjs ~10)
+  4) # about 405 s (FULL=1: more; with modeldl.cjs ~10, install.cjs ~75)
     # The picture: a green screen, a 9:16 frame, a steadied camera, the people's background (on 6 s of their video; FULL=1: all of it).
     t picture.cjs "$U" $S/green_screen.mp4 $S/classroom.mp4 $S/walk.mp4 $S/speech_two.mp4 $R/picture   # ~60
     # The ready screen: the video first, the blur's settings, "blur and save" without the editor.
@@ -180,6 +180,8 @@ case "${1:?shard}" in
     t hebmodel.cjs "$U" $S/speech_two.mp4 $R/hebmodel   # ~60
     # Memory on a phone (iPhone, WebKit): the ready screen's player is let go of when the analysis starts, the running analysis leaves a note that a killed page reads (told once on the home screen, with details), a reload on purpose does not, and a 4K 60 fps clip (made with ffmpeg) starts in Normal detection with no tiles and cancels cleanly.
     t iosmem.cjs "$U" $S/walk.mp4 $R/iosmem   # ~45
+    # The offer to add ONIT to the home screen: a fake beforeinstallprompt on a phone shows the sheet and "הוספה" asks the browser; "לא עכשיו", Escape and back snooze it for 14 days; nothing on a computer, in the installed app, in an app's browser or in Chromium without its prompt; Safari on iPhone and iPad, and Firefox, show the steps (no media).
+    t install.cjs "$U" $R/install   # ~75
     ;;
   5) # about 380 s (320 + reidbrowser.cjs ~60: estimated)
     # Face re-identification in the real pipeline (detection, tracking, SFace on the device) on test-media clips: stress_cuts (two men and a woman seen again after cuts) has its stretches grouped into fewer people with the blurs exactly the same as with the grouping off (coverage never shrinks), a person's stretches in one lane row and never overlapping, its tile turning all of them off and on, separate and merge by hand with undo, two people on screen together refused; classroom (four people on screen together) groups nobody.

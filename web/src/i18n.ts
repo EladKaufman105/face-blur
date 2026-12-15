@@ -572,6 +572,15 @@ const EN: Record<string, string> = {
   'רחב': 'Wide',
   'בודק כל פריים ומטשטש גם פנים שהמערכת פחות בטוחה בהן. מפספס פחות, אבל עלול לטשטש גם דברים מיותרים, ואיטי יותר: בסרטון גדול הוא בודק כל פריים גם בחלקים כדי למצוא פנים קטנות ורחוקות, וזה לוקח כמה פעמים יותר זמן.': 'Checks every frame and also blurs faces the system is less sure of. Misses less, but may blur unneeded things, and is slower: on a big video it also checks every frame in pieces to find small, distant faces, which takes several times longer.',
   'טשטש ושמור': 'Blur and save',
+  // The offer to add the app to the home screen
+  'הוסיפו את %s למסך הבית': 'Add %s to your home screen',
+  'נפתח מהר כמו אפליקציה ומופיע בתפריט השיתוף של הגלריה': 'Opens fast like an app and shows up in the gallery\'s share menu',
+  'לחצו על כפתור השיתוף': 'Tap the Share button',
+  'בחרו "הוספה למסך הבית"': 'Choose "Add to Home Screen"',
+  'פתחו את תפריט הדפדפן': 'Open the browser menu',
+  'בחרו "הוספה למסך הבית" או "התקנה"': 'Choose "Add to Home screen" or "Install"',
+  'הוספה': 'Add',
+  'הבנתי': 'Got it',
   // Sharing to the installed app
   'אפשר גם לשתף סרטון מהגלריה ישירות לאפליקציה': 'You can also share a video from the gallery straight to the app',
   'אחרי הוספת האתר למסך הבית אפשר לשתף אליו סרטונים ישירות מהגלריה.': 'Add the site to your home screen to share videos to it straight from the gallery.',
