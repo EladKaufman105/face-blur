@@ -107,6 +107,7 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - The comment above `resample.cjs` in `ci/web-tests.sh` still describes the subtitle guards. [web] (from #75) — describe the resampler only.
 - No `sheet2.cjs` test for the merged "+N" line (reduced and fast notices together). [web] (from #75) — add the case.
 - No tests for a replaced mobile-data question, `pump()` calling `hebrewInstalled`, or the `hebrewSwitch` effect. [app] (from #77) — add JVM or instrumented tests.
+- `iosmem.cjs` now waits up to 5 s for the released player to settle, so a release moved late (into a timeout, after the analysis' decoder starts) would still pass. [web] (from #107) — check `src` is gone once right after `.analyze` appears and poll only for `networkState === 0`.
 
 ## Long video: found in review round 2, not fixed in the PR
 
