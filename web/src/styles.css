@@ -1338,3 +1338,22 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .rotate-gate svg { opacity: .9; }
 .rotate-gate .rg-he { font-size: 20px; font-weight: 700; }
 .rotate-gate .rg-en { font-size: 15px; opacity: .75; }
+
+/* The offer to add ONIT to the home screen (lib/install.ts, ui/InstallPrompt.tsx): a bottom sheet that slides up. */
+.install-back { z-index: 30; animation: fade var(--motion-panel) ease; }
+.install-back.out { opacity: 0; transition: opacity 200ms ease; }
+.install-sheet { grid-template-rows: none; gap: var(--space-4); animation: inst-up var(--motion-panel) cubic-bezier(.2, .8, .2, 1); }
+.install-back.out .install-sheet { transform: translateY(24px); transition: transform 200ms ease; }
+@keyframes inst-up { from { transform: translateY(100%); } }
+.install-sheet:focus { outline: none; }
+.inst-head { display: flex; gap: var(--space-3); align-items: center; }
+.inst-icon { flex: none; width: 56px; height: 56px; border-radius: 14px; box-shadow: 0 2px 8px rgb(0 0 0 / 0.25); }
+.inst-text { min-width: 0; }
+.inst-benefit { margin: var(--space-1) 0 0; font: var(--text-body); color: var(--muted); }
+.inst-steps { list-style: none; margin: 0; padding: var(--space-3); display: grid; gap: var(--space-3); background: var(--surface-2); border-radius: var(--radius-card); font: var(--text-body); font-size: 15px; }
+.inst-steps li { display: flex; align-items: center; gap: var(--space-3); }
+.inst-steps li > span:last-child { display: inline-flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.inst-n { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--primary-soft); color: var(--on-primary-soft); font: var(--text-label); }
+.inst-ic { flex: none; color: var(--primary); }
+.inst-actions .btn { min-height: var(--touch); }
+@media (prefers-reduced-motion: reduce) { .install-back, .install-sheet { animation: none; } .install-back.out, .install-back.out .install-sheet { transition: none; } }

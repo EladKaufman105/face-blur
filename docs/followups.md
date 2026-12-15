@@ -89,6 +89,13 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## Web-only
 
+- The install sheet pushes a history entry ~1.5 s after load without a user gesture; Chrome's back-button rule may then skip it, so Back can leave ONIT instead of closing the sheet. [web] (from #108) — check on an Android phone; if so, push the entry only after the first tap, or drop it.
+- The install sheet's comment says "Got it" never shows it again, but it snoozes 14 days; on iOS someone who already added ONIT sees the steps in Safari every 14 days. [web] (from #108) — decide and fix the comment, or stop after "הבנתי" on iOS.
+- `captureInstall` always calls preventDefault (Chrome's own install banner never shows) and `install-done` is never cleared, so after an uninstall neither the sheet nor Chrome's banner returns. [web] (from #108) — clear `install-done` when `beforeinstallprompt` arrives.
+- The install sheet checks the home screen only once when it shows; if the file picker is open at 1.5 s it can appear over the Ready screen after the pick. [web] (from #108) — require `document.hasFocus()`/visible, or close it when `.home-grid` goes.
+- Chromium browsers that never fire `beforeinstallprompt` (DuckDuckGo, Mi, UC, maybe Samsung Internet) get no offer; Chrome on iPad in desktop mode may get Safari's steps. [web] (from #108) — fall back to the manual steps for non-Chrome Chromium; detect CriOS on iPad.
+- The install sheet doesn't make #app inert, so screen readers can reach the page behind it (the Settings sheet has the same pattern). [web] (from #108) — set inert on #app while it's open, as RotateGate does.
+- The install sheet's Hebrew uses plural imperatives (הוסיפו, לחצו, בחרו) while the app speaks singular masculine (בחר, נסה). [web] (from #108) — align the voice; check the exact menu labels on Hebrew iOS and Chrome.
 
 ## App-only
 
