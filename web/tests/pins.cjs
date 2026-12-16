@@ -106,7 +106,7 @@ const TEXT = {
           if (q.screen.bottom - q.screen.top < 40) fail(`${aw}: the video is ${Math.round(q.screen.bottom - q.screen.top)} px tall`)
           for (const [i, c] of q.cards.entries()) inView(c, `${aw}: card ${i + 1}`, q.vh, q.vw)
           const first = q.cards[0], last = q.cards[q.cards.length - 1]
-          if (first.top < q.transport.bottom - 1) fail(`${aw}: the cards are over the transport (${Math.round(first.top)} < ${Math.round(q.transport.bottom)})`)
+          if (first.top < q.transport.bottom - 1) fail(`${aw}: the cards are over the transport (${Math.round(first.top)} < ${Math.round(q.transport.bottom)}) ` + JSON.stringify(await p.evaluate(() => [...document.querySelectorAll('.player > *, .side > *')].map((e) => [e.className.toString().slice(0, 22), Math.round(e.getBoundingClientRect().top), Math.round(e.getBoundingClientRect().bottom), getComputedStyle(e).minHeight]))))
           if (last.bottom > q.tabs.top + 1) fail(`${aw}: the cards are over the bar of groups`)
           if (panelOpen) {
             inView(q.panel, aw + ': the panel', q.vh, q.vw)
@@ -119,7 +119,7 @@ const TEXT = {
           }
           // Whole: a card's text and its buttons are not clipped (a card that scrolls inside itself hides a warning).
           const clipped = await p.evaluate(() => [...document.querySelectorAll('.inj-alert')].filter((e) => e.scrollHeight > e.clientHeight + 1 || [...e.querySelectorAll('p, button')].some((c) => { const r = c.getBoundingClientRect(), b = e.getBoundingClientRect(); return r.bottom > b.bottom + 1 || r.top < b.top - 1 || r.right > b.right + 1 || r.left < b.left - 1 })).map((e) => e.className))
-          if (clipped.length) fail(`${aw}: clipped: ${clipped.join(', ')}`)
+          if (clipped.length) fail(`${aw}: clipped: ${clipped.join(', ')} ` + JSON.stringify(await p.evaluate(() => [...document.querySelectorAll('.side > *')].map((e) => [e.className.toString().slice(0, 14), Math.round(e.getBoundingClientRect().top), Math.round(e.getBoundingClientRect().bottom), e.scrollHeight, e.clientHeight, getComputedStyle(e).flexShrink]))) )
           if (w === 360 && panelOpen && h === 640 && scenario === 'the three alert cards') await p.screenshot({ path: `${out}/${lang}_${w}x${h}_alerts.png` })
           await setAlerts([])
           }
