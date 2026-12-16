@@ -19,6 +19,7 @@ const [, , url, video, out] = process.argv
     await p.keyboard.press('3'); if ((await selected()) !== 2) throw new Error('key 3 -> ' + (await selected()))
     // The sound group, for the sound placed below.
     await p.keyboard.press('5'); if ((await selected()) !== 4) throw new Error('key 5 -> ' + (await selected()))
+    await p.evaluate(() => document.querySelector('video').pause()) // (a new video plays by itself)
     await p.keyboard.press('Space'); await p.waitForTimeout(800)
     const playing = await p.evaluate(() => !document.querySelector('video').paused)
     await p.keyboard.press('k'); await p.waitForTimeout(300)

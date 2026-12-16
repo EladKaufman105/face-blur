@@ -1890,7 +1890,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const pillsInStrip = sheet && (!!an.reduced || !!an.fast || !!an.selfie)
   // With the tool sheet, a partial detection (reduced, fast, selfie) is already a persistent line of the alert strip: the status strip would only repeat it, and the phone has no room for both.
   const lowOnly = blurStatus.kind === 'check' && isLowConfidence(an) && peopleBlurred.length >= people.length
-  const stripInAlerts = pillsInStrip && lowOnly
+  // (A phone under 600 px tall has no room for a strip that has nothing to say either: the Faces panel has the same "turn on".)
+  const stripInAlerts = (pillsInStrip && lowOnly) || (sheet && innerHeight < 600 && blurStatus.kind === 'off')
   const alertItems: AlertItem[] = !sheet ? [] : [
     // Privacy and gates first (the mask warning, lost bleeps, a failed sound step, the people block, then the detection reminders), then progress and other notices.
     ...(maskWarned.length > 0 ? [{
