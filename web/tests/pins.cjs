@@ -14,7 +14,9 @@ require('./langpatch.cjs')
 const fs = require('fs')
 const [, , url, video, out] = process.argv
 // The last two: the smallest phone with only one of the two detection caveats (a fast machine has no "reduced" one, a slow one has both): the cards must fit with each alone too.
-const SIZES = [[360, 640], [390, 844], [412, 915], [360, 560], [360, 560, 'fast only'], [360, 560, 'reduced only']]
+const SIZES = [[360, 640], [390, 844], [412, 915], [360, 560], [360, 560, 'fast only'], [360, 560, 'reduced only'],
+  // The same with a strip that is not the quiet one (a face turned off in the Faces panel: "check", or "blocked" with one person; never data-low): the strip, both caveat lines, the timeline and the cards at once.
+  [360, 560, 'reduced only', 'strip'], [360, 560, 'both', 'strip'], [360, 560, 'fast only', 'strip'], [360, 640, 'both', 'strip'], [360, 640, 'fast only', 'strip'], [360, 640, 'reduced only', 'strip']]
 const TEXT = {
   he: {
     lost: '3 מילים מצופצפות לא נמצאו בכתוביות החדשות, ולכן הן לא מצופצפות. בטל את הפעולה או צפצף אותן שוב.',
@@ -77,19 +79,31 @@ const TEXT = {
         await p.waitForTimeout(250)
       }
 
-      for (const [w, h, variant] of SIZES) {
-        const tag = `${lang} ${w}x${h}${variant ? ' ' + variant : ''}`
+      for (const [w, h, variant, withStrip] of SIZES) {
+        const tag = `${lang} ${w}x${h}${variant ? ' ' + variant : ''}${withStrip ? ' strip' : ''}`
         await p.setViewportSize({ width: w, height: h })
         await p.waitForTimeout(300)
         if (variant) {
           // (The notices are the app's own nodes: taken away, or the fast one's markup turned into the reduced one's, for the one under test.)
           await p.evaluate((v) => {
             const fast = document.querySelector('.detect-fast'), red = document.querySelector('.detect-reduced')
-            if (v === 'fast only') red?.remove()
+            if (v === 'both') {
+              if (!red && fast) { const c = fast.cloneNode(true); c.className = 'small detect-reduced'; c.textContent = document.documentElement.lang === 'he' ? 'הזיהוי הופחת במכשיר הזה; כדאי לבדוק את הפנים.' : 'Detection ran lighter on this device; check the faces.'; fast.before(c) }
+              else if (!fast && red) { const c = red.cloneNode(true); c.className = 'small detect-fast'; c.textContent = document.documentElement.lang === 'he' ? 'זיהוי מהיר: כדאי לעבור על הפנים ולוודא שכולן מטושטשות.' : 'Fast detection: go through the faces and check that all are blurred.'; red.after(c) }
+            }
+            else if (v === 'fast only') red?.remove()
             else if (!red && fast) { const c = fast.cloneNode(true); c.className = 'small detect-reduced'; c.textContent = document.documentElement.lang === 'he' ? 'הזיהוי הופחת במכשיר הזה; כדאי לבדוק את הפנים.' : 'Detection ran lighter on this device; check the faces.'; fast.before(c); fast.remove() }
             else fast?.remove()
           }, variant)
           await p.waitForTimeout(300)
+        }
+        if (withStrip) {
+          // A real state: one face's blur turned off in the Faces panel (the strip says "check", or "blocked" when it was the only one).
+          await openPanel(true)
+          await p.click('.panel .face >> nth=0')
+          await p.waitForTimeout(300)
+          const st = await p.evaluate(() => { const e = document.querySelector('.status-strip'); return e ? { state: e.dataset.state, low: e.dataset.low ?? null } : null })
+          if (!st || !['check', 'blocked'].includes(st.state) || st.low) fail(`${tag}: the strip is ${JSON.stringify(st)}, wanted check or blocked, not low`)
         }
         for (const panelOpen of [true, false]) {
           await openPanel(panelOpen)
@@ -112,6 +126,7 @@ const TEXT = {
           })
           const aw = `${what} with ${scenario}`
           if (q.scrollH > q.vh + 1 || q.scrollW > q.vw + 1) fail(`${aw}: the page scrolls (${q.scrollW}x${q.scrollH} in ${q.vw}x${q.vh}) ` + JSON.stringify(await p.evaluate(() => [...document.querySelectorAll('.editor > *, .player > *, .side > *')].map((e) => [e.className.toString().slice(0, 22), Math.round(e.getBoundingClientRect().top), Math.round(e.getBoundingClientRect().bottom)]))))
+          if (q.tabs && q.tabs.bottom > q.vh + 0.5) fail(`${aw}: the bar of groups is off the screen ` + JSON.stringify(await p.evaluate(() => [...document.querySelectorAll('.player > *, .side > *')].map((e) => [e.className.toString().slice(0, 22), Math.round(e.getBoundingClientRect().top), Math.round(e.getBoundingClientRect().bottom), e.scrollHeight, e.clientHeight]))))
           inView(q.tabs, aw + ': the bar of groups', q.vh, q.vw)
           inView(q.screen, aw + ': the video', q.vh, q.vw)
           if (q.screen.bottom - q.screen.top < 40) fail(`${aw}: the video is ${Math.round(q.screen.bottom - q.screen.top)} px tall`)
@@ -136,6 +151,7 @@ const TEXT = {
           }
         }
 
+        if (withStrip) { await openPanel(true); await p.click('.panel .face >> nth=0'); await p.waitForTimeout(200) }
         if (variant) { console.log('ok  ', tag); continue }
         // 3. The export sheet: the warning, the gates and the button inside the viewport, in the footer and not in the scroll.
         await openPanel(true)

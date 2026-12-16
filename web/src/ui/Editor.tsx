@@ -97,7 +97,7 @@ const GROUPS: [EditorTab, string, (p: { size?: number }) => any, string][] = [
 ]
 
 /** What undo and redo move between: the blurs and the ones turned off, the sounds, the subtitles, the cuts. */
-type Snap = { an: Analysis; off: Set<number>; sfx: SfxClip[]; cues: Cue[]; words: Word[]; bleeped: Set<number>; tracks: Track[]; cuts: Range[] }
+type Snap = { an: Analysis; off: Set<number>; sfx: SfxClip[]; cues: Cue[]; words: Word[]; bleeped: Set<number>; tracks: Track[]; cuts: Range[]; analyzed: boolean; blurWanted: boolean }
 
 /** A key for frame [k]'s mask of [m] (a new pass gives new keys): the renderer uploads a mask once. */
 const maskGens = new WeakMap<PeopleMasks, number>()
@@ -379,6 +379,10 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   state.current.burn = exportOpts.burn !== false
   state.current.tracks = tracks
   anRef.current = an
+  const analyzedRef = useRef(analyzed)
+  analyzedRef.current = analyzed
+  const blurWantedRef = useRef(blurWanted)
+  blurWantedRef.current = blurWanted
   state.current.selected = selected
   state.current.cuts = cuts
   state.current.cutMap = cutMap
@@ -976,7 +980,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const future = useRef<Snap[]>([])
   const lastChange = useRef(0)
   const [, setHistoryVersion] = useState(0)
-  const snap = (): Snap => ({ an: anRef.current, off: state.current.off, sfx: state.current.sfx, cues: state.current.cues, words: state.current.words, bleeped: state.current.bleeped, tracks: state.current.tracks, cuts: state.current.cuts })
+  const snap = (): Snap => ({ an: anRef.current, off: state.current.off, sfx: state.current.sfx, cues: state.current.cues, words: state.current.words, bleeped: state.current.bleeped, tracks: state.current.tracks, cuts: state.current.cuts, analyzed: analyzedRef.current, blurWanted: blurWantedRef.current })
   /** Before a change: a new undo step, or ([merge]) the same one as a change just before it. */
   /** Counts every change to the history (record, undo, redo): the re-run's Undo toast stays only while it is what it was. */
   const histCount = useRef(0)
@@ -1003,6 +1007,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     setBleeped(s.bleeped)
     setTracks(s.tracks)
     setCuts(s.cuts)
+    // Whether the faces were searched goes with the blurs: undoing the first detection is "not searched" again (the export warns), redoing it is protected again.
+    setAnalyzed(s.analyzed)
+    setBlurWanted(s.blurWanted)
     if (s.tracks.every((tr) => tr.id !== state.current.selected)) setSelected(null)
     setSelectedCue((id) => (id !== null && s.cues.some((c) => c.id === id) ? id : null))
     lastChange.current = 0
@@ -1131,12 +1138,16 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       setAn(nextAn)
       // The raised flags go into every undo and redo step too (Android's EditModel.raiseDetection does the same): no undo or redo brings back weaker ones.
       if (mode === 'add') for (const st of [...past.current, ...future.current]) st.an = { ...st.an, ...mergeFlags(st.an, fresh, 'add') }
+      // The faces were searched for, whatever the step: no undo or redo goes back to "not searched".
+      for (const st of [...past.current, ...future.current]) { st.analyzed = true; st.blurWanted = true }
       setDetectInfo(info)
       setNotice(t('לא נמצאו פנים נוספים'))
       return
     }
     const thumbAt = new Map(fresh.tracks.map((tr, k): [number, string | null] => [tr.id, res.thumbs[k] ?? null]))
     record(false)
+    // The step before the first detection is blur as it was before it was asked for (off, or only the blurs by hand), not "detection unfinished".
+    if (!analyzedRef.current) { const top = past.current[past.current.length - 1]; if (top) top.blurWanted = false }
     setAn(nextAn)
     setTracks(m.tracks)
     setOff(m.off)

@@ -5,6 +5,7 @@
 //     export stays blocked all along;
 //  3. blur asked for and a page that goes away mid-detection (a reload stands in for the browser closing the tab): the project says so in the list, and
 //     opens "blocked" (detection didn't finish, the faces are not blurred), with the export warning.
+//  4. undoing the first detection (the toast's Undo) returns to "faces not searched" (check, the export warns), never "protected"; redo brings protected back.
 // Run: node tests/blurwanted.cjs <url> <video with faces> <out dir>
 const { chromium } = require('playwright')
 const F = require('./flow.cjs')
@@ -128,6 +129,49 @@ const strip = (p) => p.evaluate(() => { const s = document.querySelector('.statu
     s = await strip(p)
     if (s.text.includes('לא הסתיים')) fail('after detecting again: ' + JSON.stringify(s))
     console.log('3: reopened mid-detection: listed as unfinished, "blocked" in the editor, the export warns, Detect again works')
+
+    // ---- 4. undo past the first detection
+    p = await page()
+    await F.openEditor(p, video)
+    await F.openFaces(p)
+    await p.click('.add-blur')
+    const box4 = await p.locator('.screen canvas >> nth=0').boundingBox()
+    await p.mouse.click(box4.x + box4.width * 0.06, box4.y + box4.height * 0.08)
+    await p.waitForSelector('.tl-face.manual', { timeout: 300000 })
+    await p.waitForFunction(() => !document.querySelector('.ctx-bar .progress') && !document.querySelector('.add-blur[disabled]'), null, { timeout: 300000 })
+    s = await strip(p)
+    if (s.state !== 'check' || !s.text.includes('לא נסרקו')) fail('4: a blur by hand and no search: ' + JSON.stringify(s))
+    await p.click('.status-fix')
+    await F.waitDetected(p)
+    await p.waitForSelector('.rerun-undo', { timeout: 30000 })
+    await p.click('.rerun-undo')
+    await p.waitForTimeout(500)
+    s = await strip(p)
+    if (s.state === 'ok' || s.state === 'detecting' || !s.text.includes('לא נסרקו')) fail('4: after Undo of the detection the strip says ' + JSON.stringify(s))
+    await exportWarns(p, '.unsearched-warning', '4: after Undo of the detection')
+    await F.closeSheet(p)
+    await p.keyboard.press('Control+Shift+Z')
+    await p.waitForTimeout(500)
+    s = await strip(p)
+    if (s.text.includes('לא נסרקו') || s.text.includes('לא הסתיים')) fail('4: after redo the strip still says not searched: ' + JSON.stringify(s))
+    if (!['ok', 'check'].includes(s.state)) fail('4: after redo: ' + JSON.stringify(s))
+    // Undo with Ctrl+Z too, and a project that had no blur before: back to off.
+    await p.keyboard.press('Control+z')
+    await p.waitForTimeout(500)
+    s = await strip(p)
+    if (s.state === 'ok' || !s.text.includes('לא נסרקו')) fail('4: Ctrl+Z: ' + JSON.stringify(s))
+    p = await page()
+    await F.openEditor(p, video)
+    await p.click('.status-on')
+    await F.waitDetected(p)
+    await p.waitForSelector('.rerun-undo', { timeout: 30000 }).catch(() => {})
+    if (await p.$('.rerun-undo')) {
+      await p.click('.rerun-undo')
+      await p.waitForTimeout(500)
+      s = await strip(p)
+      if (s.state !== 'off') fail('4: undo of the first detection with no blur by hand: ' + JSON.stringify(s))
+    }
+    console.log('4: undoing the first detection is "not searched" (export warns), redo is protected again, with no blur by hand it is off')
     console.log('PASS')
   } finally {
     fs.writeFileSync(`${out}/console.txt`, logs.join('\n'))
