@@ -47,3 +47,13 @@ export const EyeOffIcon = svg('M12 7c2.76 0 5 2.24 5 5 0 .65-.13 1.26-.36 1.83l2
 export const TuneIcon = svg('M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z')
 export const FullscreenIcon = svg('M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z')
 export const FullscreenExitIcon = svg('M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z')
+
+/** The editor's five groups: outlined icons, stroke 1.75 on the 24 grid (round caps and joins), drawn in the group's color. */
+const line = (body: any) => ({ size = 24 }: P) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{body}</svg>
+)
+export const FacesLineIcon = line(<><circle cx="12" cy="12" r="9" /><path d="M8 14c1 1.5 2.4 2 4 2s3-.5 4-2M9 10h.01M15 10h.01" /></>)
+export const EditLineIcon = line(<><circle cx="6" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="M8.5 8L20 19M8.5 16L20 5" /></>)
+export const PictureLineIcon = line(<><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="10" r="1.5" /><path d="M21 16l-5-5-9 9" /></>)
+export const SubsLineIcon = line(<><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7 11h4M13 11h4M7 15h2M12 15h5" /></>)
+export const SoundLineIcon = line(<><path d="M4 9v6h4l5 4V5L8 9H4z" /><path d="M17 9a4 4 0 010 6M19.5 6.5a8 8 0 010 11" /></>)

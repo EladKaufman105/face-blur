@@ -193,7 +193,7 @@ const layer = () => {
     if (!kept.font[0]?.startsWith('Hebrew Sans') || kept.effect[0] !== 'קפיצה' || !kept.box) throw new Error('the style was not kept')
 
     // The watermark's font, as the app's: Rubik at first, another chosen; one saved before fonts could be chosen stays in Allo.
-    await p.click('.tabs button[data-g=mark]')
+    { const g = '.tabs button[data-g=picture]'; if ((await p.getAttribute(g, 'aria-selected')) !== 'true') await p.click(g) } await p.locator('.panel-head [data-sub=mark]').click({ timeout: 1500 }).catch(() => {})
     await p.fill('.text-in', '@onit שלום')
     const markFont = async () => (await on('.mark-fonts .chip.on'))[0]
     const first = await markFont()
@@ -208,7 +208,7 @@ const layer = () => {
     await p.click('.tool >> nth=0')
     await (await chooser2).setFiles(video)
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
-    await p.click('.tabs button[data-g=mark]')
+    { const g = '.tabs button[data-g=picture]'; if ((await p.getAttribute(g, 'aria-selected')) !== 'true') await p.click(g) } await p.locator('.panel-head [data-sub=mark]').click({ timeout: 1500 }).catch(() => {})
     const legacy = await markFont()
     console.log('watermark font:', first, '→ Karantina', rubik.hash !== karantina.hash ? 'drawn' : 'NOT drawn', '· an old one:', legacy)
     if (first !== 'Rubik' || rubik.hash === karantina.hash || legacy !== 'Allo') throw new Error('watermark font')

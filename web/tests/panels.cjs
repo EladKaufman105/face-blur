@@ -204,11 +204,12 @@ const mkCheck = (p) => async (label) => {
       }
       // [light]: the groups and the tallest tool only (the other sizes; the first size has every tool and style tab, and the states below check every group at four sizes).
       const sweep = async (light = false) => {
-        for (const g of ['faces', 'edit', 'picture', 'sound', 'mark', 'subs']) {
+        for (const g of ['faces', 'edit', 'picture', 'sound', 'subs']) {
           await go(`.tabs button[data-g=${g}]`, g)
           const subs = await p.$$eval('.panel-head [data-sub]', (els) => els.map((e) => e.dataset.sub))
-          if (g === 'mark' && subs.length) fail('the watermark has tools of its own')
-          if (g !== 'mark' && subs.length < 2) fail(g + ': no tools to pick from')
+          // One row of tabs, 2 to 4 of them; the faces group is one panel (its look is a collapsed section).
+          if (g === 'faces' && subs.length) fail('the faces group has tabs')
+          if (g !== 'faces' && (subs.length < 2 || subs.length > 4)) fail(g + ': ' + subs.length + ' tools to pick from')
           await check(g)
           for (const sub of subs) {
             if (light && !(g === 'subs' && sub === 'style')) continue
@@ -254,7 +255,7 @@ const mkCheck = (p) => async (label) => {
       }
       await sweep()
       // The arrow keys move between tools, and do not also step the video.
-      await grp(p, 'faces')
+      await grp(p, 'edit')
       await p.focus('.panel-head [role=tab][aria-selected=true]')
       const t0 = await p.evaluate(() => document.querySelector('video').currentTime)
       const on0 = await p.evaluate(() => document.querySelector('.panel-head [role=tab][aria-selected=true]')?.dataset.sub)
@@ -421,7 +422,7 @@ const mkCheck = (p) => async (label) => {
         await p.waitForTimeout(500)
         await checkTimeline(p, `${label} timeline`)
         // every group opens its panel in the timeline's place
-        for (const g of ['faces', 'edit', 'picture', 'subs', 'sound', 'mark']) {
+        for (const g of ['faces', 'edit', 'picture', 'subs', 'sound']) {
           await grp(p, g)
           await chk(`${label} ${g}`)
         }

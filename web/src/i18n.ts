@@ -332,10 +332,11 @@ const EN: Record<string, string> = {
   'התראות': 'Alerts',
   'חפצים': 'Objects',
   // ONIT 2.0: the groups of tools, undo and redo, the keyboard, the theme.
-  'פרטיות': 'Privacy',
-  'מיתוג': 'Branding',
   'בצע שוב': 'Redo',
   'בטל': 'Undo',
+  // The web UI redesign, phase 1: undo is "בטל פעולה", cancel is "ביטול"; the Brand group became the Picture group's watermark tab; bleeps are their own tab.
+  'בטל פעולה': 'Undo',
+  'צפצוף\u200E': 'Bleeps',
   'קיצורי מקלדת': 'Keyboard shortcuts',
   'ניגון ועצירה': 'Play and pause',
   'אחורה, עצירה, קדימה': 'Back, pause, forward',
@@ -467,7 +468,7 @@ const EN: Record<string, string> = {
   'מקור': 'Original',
   'הסרטון יישמר בצורה המקורית שלו.': 'The video keeps its original shape.',
   'המסגרת עוקבת אחרי הפנים, כמו צלם. רואים אותה על הסרטון.': 'The frame follows the faces, like a camera operator. You can see it on the video.',
-  'בלי פנים שזוהו המסגרת נשארת באמצע. אפשר לזהות פנים בקבוצת הפרטיות.': 'With no faces found the frame stays in the middle. Faces can be found in the Privacy group.',
+  'בלי פנים שזוהו המסגרת נשארת באמצע. אפשר לזהות פנים בקבוצת הפנים.': 'With no faces found the frame stays in the middle. Faces can be found in the Faces group.',
   'ייצוב': 'Stabilize',
   'מודד את תנועת המצלמה… %d%': 'Measuring the camera motion… %d%',
   'התמונה מוגדלת ב-%d% כדי להסתיר את השוליים. נראה מיד בנגן.': 'The picture is zoomed in %d% to hide the edges. You see it right away in the player.',

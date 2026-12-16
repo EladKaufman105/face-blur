@@ -46,7 +46,7 @@ function png(w, h, [r, g, b, a]) {
     await (await chooser).setFiles(file)
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
     await p.waitForTimeout(1200)
-    if (k === 'mark') await p.click('.tabs button[data-g=mark]')
+    if (k === 'mark') { { const g = '.tabs button[data-g=picture]'; if ((await p.getAttribute(g, 'aria-selected')) !== 'true') await p.click(g) } await p.locator('.panel-head [data-sub=mark]').click({ timeout: 1500 }).catch(() => {}) }
   }
   const tap = (p, sel, touch) => (touch ? p.tap(sel) : p.click(sel))
   /** How many pixels of the editor's overlay (over the video) are not clear, and a signature of them. */
@@ -92,8 +92,8 @@ function png(w, h, [r, g, b, a]) {
       await p.goto(url)
       await p.waitForTimeout(800)
       await tool(p, 'mark', video)
-      await p.waitForSelector('.card input[type=file][accept="image/*"]', { state: 'attached' })
-      await p.setInputFiles('.card input[type=file][accept="image/*"]', logoFile)
+      await p.waitForSelector('.mark-seg ~ input[type=file][accept="image/*"]', { state: 'attached' })
+      await p.setInputFiles('.mark-seg ~ input[type=file][accept="image/*"]', logoFile)
       await p.waitForSelector('img[src^="data:image/png"]')
       await p.waitForTimeout(600)
       // The picture is in the browser's storage (IndexedDB), the other choices in localStorage.
@@ -117,9 +117,9 @@ function png(w, h, [r, g, b, a]) {
       if (!(await p.$('img[src^="data:image/png"]'))) fail('the logo is gone after a reload')
       const o2 = await p.evaluate(() => { const c = document.querySelectorAll('.view canvas')[2]; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let red = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 150 && d[i + 1] < 90 && d[i + 3] > 150) red++; return red })
       if (o2 < 200) fail('the logo is not drawn after a reload: ' + o2)
-      await p.click('.seg button >> nth=0')
+      await p.click('.mark-seg button >> nth=0')
       if (await p.$('img[src^="data:image/png"]')) fail('"Text" still shows the logo')
-      await p.click('.seg button >> nth=1')
+      await p.click('.mark-seg button >> nth=1')
       await p.waitForSelector('img[src^="data:image/png"]', { timeout: 3000 })
       // A project opened again has it too.
       await p.waitForTimeout(2500)
@@ -129,7 +129,7 @@ function png(w, h, [r, g, b, a]) {
       await p.waitForSelector('.project')
       await p.click('.project-open')
       await p.waitForSelector('.editor .tabs', { timeout: 30000 })
-      await p.click('.tabs button[data-g=mark]')
+      { const g = '.tabs button[data-g=picture]'; if ((await p.getAttribute(g, 'aria-selected')) !== 'true') await p.click(g) } await p.locator('.panel-head [data-sub=mark]').click({ timeout: 1500 }).catch(() => {})
       await p.waitForSelector('img[src^="data:image/png"]', { timeout: 5000 })
       await p.screenshot({ path: `${out}/1_logo.png` })
       await p.context().close()

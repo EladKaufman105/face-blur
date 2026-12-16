@@ -50,7 +50,8 @@ const DEVICES = {
       await p.screenshot({ path: `${out}/4_face_off.png` })
       await p.click('.face >> nth=0')
     }
-    await sub('look')
+    // The look is a collapsed section of the faces panel ("more"): open it first.
+    await p.click('.look-fold > summary')
     await p.click('.seg:not(.tabs) button >> nth=1')
     await p.waitForTimeout(600)
     await p.screenshot({ path: `${out}/5_pixelate.png` })
@@ -69,7 +70,8 @@ const DEVICES = {
     await p.waitForSelector('.tl-sound', { timeout: 5000 })
     await p.waitForTimeout(600)
     await p.screenshot({ path: `${out}/5b_sound.png` })
-    await group('mark')
+    await group('picture')
+    await sub('mark')
     await p.fill('.text-in', '@onit')
     await p.waitForTimeout(600)
     await p.screenshot({ path: `${out}/5c_watermark.png` })

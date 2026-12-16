@@ -38,39 +38,33 @@ export type Sub = [id: string, label: string]
 /** What decides which sub-tools apply (the app's panelsOf): detected faces, subtitles, their words. */
 export type SubCtx = { hasCues: boolean; hasWords: boolean; hasFaces: boolean }
 
-/** The sub-tools of a group: the face look once faces were looked for, the subtitle list and the bleeped words once there are subtitles. */
+/**
+ * The tabs of a group: one row, 2 to 4 of them, never more (a group with nothing to pick from has none, and shows its one panel).
+ * Faces has none (its look is a collapsed section), Picture has the watermark as its third, Subtitles has the bleeped words as their own.
+ */
 export function subsOf(group: string, c: SubCtx): Sub[] {
   switch (group) {
-    case 'faces': return c.hasFaces ? [['list', 'טשטוש פנים'], ['look', 'מראה'], ['manual', 'טשטוש ידני']] : [['list', 'טשטוש פנים'], ['manual', 'טשטוש ידני']]
+    case 'faces': return []
     case 'edit': return [['cut', 'חיתוך'], ['steady', 'ייצוב']]
     // 'רקע\u200E' (an invisible left-to-right mark after it) is its own translation key: plain 'רקע' is the subtitle "Box" in English, here it reads "Background" (the same trick as in Projects).
-    case 'picture': return [['bg', 'רקע\u200E'], ['frame', 'פורמט']]
-    case 'subs': return [['make', 'יצירה ותרגום'], ...(c.hasCues ? [['list', 'רשימה'] as Sub] : []), ...(c.hasCues && c.hasWords ? [['bleep', 'צפצוף מילים'] as Sub] : []), ['style', 'עיצוב']]
-    case 'sound': return [['clean', 'ניקוי קול'], ['voice', 'שינוי קול'], ['sfx', 'אפקטים קוליים']]
+    case 'picture': return [['bg', 'רקע\u200E'], ['frame', 'פורמט'], ['mark', 'סימן מים']]
+    // 'צפצוף\u200E' is its own key too: the plain word is the beep tone's name ("Beep"), the tab reads "Bleeps".
+    case 'subs': return [['make', 'יצירה'], ...(c.hasCues ? [['list', 'טקסט'] as Sub] : []), ...(c.hasCues && c.hasWords ? [['bleep', 'צפצוף\u200E'] as Sub] : []), ['style', 'עיצוב']]
+    case 'sound': return [['clean', 'ניקוי'], ['voice', 'קול'], ['sfx', 'אפקטים']]
     default: return []
   }
 }
 
-/** The style panel's own tabs (the app's SubtitleStylePanel). */
-export const STYLE_PARTS: Sub[] = [['looks', 'סגנונות'], ['font', 'גופן'], ['color', 'צבע'], ['effect', 'אפקט'], ['layout', 'גודל ומיקום']]
-
 /** The id of the panel body the chips control. */
 export const PANEL_ID = 'panel-body'
 
-/** A tool's shorter name, for a row too narrow for the whole names (each is its own translation). */
-const SHORT: Record<string, string> = {
-  'יצירה ותרגום': 'יצירה', 'צפצוף מילים': 'צפצוף', 'אפקטים קוליים': 'אפקטים', 'ניקוי קול': 'ניקוי', 'שינוי קול': 'קול',
-  'טשטוש פנים': 'פנים', 'טשטוש ידני': 'ידני', 'גודל ומיקום': 'גודל',
-}
-
 /**
- * A row of chips, as tabs: the open one in the tab order, the others reached with the arrow keys (Home and End too).
- * The row is never scrolled: its chips share its width; with names too long for it the short names are used, and
- * (a last resort) the names are cut short with an ellipsis. Every chip stays whole in view.
+ * A segmented row of tabs (2 to 4 equal segments): the open one in the tab order, the others reached with the arrow keys (Home and End too).
+ * The row is never scrolled: its segments share its width; with names too long for it they are cut short with an ellipsis. Every segment stays in view.
  */
 export function ChipTabs({ items, value, onPick, cls, label }: { items: Sub[]; value: string; onPick: (id: string) => void; cls?: string; label: string }) {
   const row = useRef<HTMLDivElement>(null)
-  // 0: the whole names, 1: the short ones, 2: the short ones cut to fit.
+  // 0: the whole names, 2: the names cut to fit (1 is not used any more: the names are short already).
   const [fit, setFit] = useState(0)
   const names = items.map(([, n]) => n).join('|') + lang.value
   // A new row (other tools, another language) or a new width starts again from the whole names.
@@ -85,7 +79,7 @@ export function ChipTabs({ items, value, onPick, cls, label }: { items: Sub[]; v
   }, [])
   useLayoutEffect(() => {
     const r = row.current
-    if (r && fit < 2 && r.scrollWidth > r.clientWidth + 0.5) setFit(fit + 1)
+    if (r && fit < 2 && r.scrollWidth > r.clientWidth + 0.5) setFit(2)
   })
   const key = (e: KeyboardEvent) => {
     const k = e.key
@@ -105,9 +99,9 @@ export function ChipTabs({ items, value, onPick, cls, label }: { items: Sub[]; v
   return (
     <div ref={row} class={'subtabs ' + (cls ?? '') + (fit === 2 ? ' tight' : '')} data-fit={fit} role="tablist" aria-label={label} onKeyDown={key}>
       {items.map(([id, name]) => {
-        const shown = fit > 0 && SHORT[name] ? SHORT[name] : name
+        const shown = name
         return (
-          <button role="tab" id={`tab-${cls ?? 'tool'}-${id}`} data-sub={id} aria-selected={value === id} aria-controls={PANEL_ID} aria-label={shown !== name ? t(name) : undefined} tabIndex={value === id ? 0 : -1} class={'chip' + (value === id ? ' on' : '')} onClick={() => onPick(id)}>{t(shown)}</button>
+          <button role="tab" id={`tab-${cls ?? 'tool'}-${id}`} data-sub={id} aria-selected={value === id} aria-controls={PANEL_ID} tabIndex={value === id ? 0 : -1} class={'chip' + (value === id ? ' on' : '')} onClick={() => onPick(id)}>{t(shown)}</button>
         )
       })}
     </div>

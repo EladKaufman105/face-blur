@@ -13,7 +13,9 @@ const [, , url, video, out] = process.argv
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
     await p.waitForTimeout(1500)
     const selected = () => p.evaluate(() => [...document.querySelectorAll('.tabs button')].findIndex((x) => x.classList.contains('on')))
-    await p.keyboard.press('6'); if ((await selected()) !== 5) throw new Error('key 6 -> ' + (await selected()))
+    await p.keyboard.press('5'); if ((await selected()) !== 4) throw new Error('key 5 -> ' + (await selected()))
+    // There are five groups: 6 is no key of the editor.
+    await p.keyboard.press('6'); if ((await selected()) !== 4) throw new Error('key 6 moved the group: ' + (await selected()))
     await p.keyboard.press('3'); if ((await selected()) !== 2) throw new Error('key 3 -> ' + (await selected()))
     // The sound group, for the sound placed below.
     await p.keyboard.press('5'); if ((await selected()) !== 4) throw new Error('key 5 -> ' + (await selected()))

@@ -225,3 +225,12 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Tests: no end-to-end `detect()` test with a fake GPU (exact CPU input, `want` order, `onGpu`), none for `file()` under concurrent delete, none for a mid-analysis download keeping the trust check. [app]
 - `Downloader.fetch` doesn't recheck the network rule mid-download (Wi-Fi → mobile with "Wi-Fi only"). [app]
 - On device: run a 4:3 and a 1:1 clip in Extended mode and read the stats line (coarse skip and tiles now apply to more shapes); check memory on a 4 GB phone (a 1280x1280 input buffer is ~20 MB per worker). [app] Needs device.
+
+## Web UI redesign, phase 1 (`feature/web-ui-phase1`): left for phases 2 and 3 and for the app
+- The web's top bar and small icon buttons are 34 to 44 px, the redesign's touch target is 48 px; the top bar needs its re-layout first (five controls and an overflow menu). [web] — phase 2, with the status strip.
+- The detection notice pill over the video (`DetectionNotice.tsx` `PILL_LINE`) and the BETA tags on the logo are under 13 px; the notice moves into the status strip in phase 2. [web] — raise to 13 px there.
+- Accent palettes (Settings) can still recolor the primary button; the redesign has one palette (coral). [web] — phase 3 (settings): remove the picker, keep dark / light / system.
+- The group bar is 60 px (`SHEET.groups`, shared with the app's `EditorSheet.kt`), the redesign says 64. [both] — change both constants together when the app follows.
+- Alert rows, the coral text links and a few cards still use the old coral accent for emphasis (`.alert-row.strong`, `.model-state.used`, ...); the redesign uses warning / danger colors with an icon. [web] — phase 2 (status strip) and 3.
+- The export sheet still carries its own watermark and bleep summary rows as before; the read-only links to the Picture > Watermark and Subtitles > Bleeps tabs are phase 2. [web]
+- The app has no 5-group bar, group palette or single tab row yet (rows `gap-app` in `docs/parity.md`). [app] — the follow-up PR.

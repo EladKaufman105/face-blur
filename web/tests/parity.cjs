@@ -37,7 +37,7 @@ const hash = (p, sel) => p.$eval(sel, (c) => { const d = c.getContext('2d').getI
 const toStyle = async (p, part) => {
   await grp(p, 'subs')
   await p.click('.panel-head [data-sub=style]')
-  await p.click(`.subtabs.inner [data-sub=${part}]`)
+  await p.evaluate(() => { const d = document.querySelector('.sub-fine'); if (d) d.open = true })
   await p.waitForTimeout(500)
 }
 const SRT_IN = async (p) => { await grp(p, 'subs'); await p.click('.panel-head [data-sub=make]'); await p.setInputFiles('.srt-import input', `${out}/in.srt`); await p.waitForSelector('.panel-head [data-sub=list]') }
@@ -95,7 +95,7 @@ const oneRow = async (p, label) => {
       await p.screenshot({ path: `${out}/phone_effects.png` })
       await p.screenshot({ path: `${out}/phone_effects2x.png` })
       // Fonts: each name in its own font, loaded as it is seen; an imported one in its own.
-      await p.click('.subtabs.inner [data-sub=font]')
+      await p.evaluate(() => { const d = document.querySelector('.sub-fine'); if (d) d.open = true })
       await p.waitForTimeout(600)
       const fonts = await p.$$eval('.builtin-fonts .font-card', (e) => e.map((x) => ({ id: x.dataset.font, fam: getComputedStyle(x.querySelector('.font-sample')).fontFamily, label: x.querySelector('.font-name').textContent, shape: x.getBoundingClientRect().height })))
       if (fonts.length !== 11) fail('font cards: ' + fonts.length)
@@ -103,7 +103,7 @@ const oneRow = async (p, label) => {
       if (fams.size !== 11) fail('the font cards are not each in their own font: ' + JSON.stringify(fonts))
       for (const f of fonts) if (f.id !== 'system' && !f.fam.includes('ONIT ')) fail('a font card is not in its font: ' + JSON.stringify(f))
       // Scroll through; every one is then loaded (not before: they load as seen).
-      for (let y = 0; y <= 600; y += 100) { await p.evaluate((y) => { document.querySelector('.panel-body').scrollTop = y }, y); await p.waitForTimeout(150) }
+      for (let y = 0; y <= 4000; y += 200) { await p.evaluate((y) => { document.querySelector('.panel-body').scrollTop = y }, y); await p.waitForTimeout(150) }
       await p.waitForFunction(() => [...document.querySelectorAll('.builtin-fonts .font-sample')].every((e) => e.dataset.ready === '1'), null, { timeout: 30000 }).catch(() => fail('not every font card loaded its font'))
       const ok = await p.evaluate(() => ['Rubik', 'Allo', 'Heebo', 'Assistant', 'Secular One', 'Suez One', 'Varela Round', 'Fredoka', 'Karantina', 'Amatic SC'].every((f) => document.fonts.check(`20px 'ONIT ${f}'`, 'שלום')))
       if (!ok) fail('a font is not loaded')
@@ -118,7 +118,7 @@ const oneRow = async (p, label) => {
       if (!(await p.$('.custom-fonts .font-card.on'))) fail('the imported font is not the chosen one')
       await p.screenshot({ path: `${out}/phone_fonts_custom.png` })
       // The Subtitles group with subtitles present.
-      await p.click('.subtabs.inner [data-sub=looks]')
+      await p.evaluate(() => { const d = document.querySelector('.sub-fine'); if (d) d.open = true })
       await p.screenshot({ path: `${out}/phone_subs_style.png` })
       await p.context().close()
     }
@@ -147,7 +147,7 @@ const oneRow = async (p, label) => {
       for (const w of [360, 390, 412]) {
         await p.setViewportSize({ width: w, height: 800 })
         await p.waitForTimeout(500)
-        for (const g of ['faces', 'edit', 'picture', 'subs', 'sound', 'mark']) {
+        for (const g of ['faces', 'edit', 'picture', 'subs', 'sound']) {
           await grp(p, g)
           const subs = await p.$$eval('.panel-head [data-sub]', (e) => e.map((x) => x.dataset.sub))
           for (const sub of subs.length ? subs : [null]) {
@@ -191,7 +191,7 @@ const oneRow = async (p, label) => {
       const label = `${w}x${h}`
       const p = await open(b, [w, h], { words: false })
       await SRT_IN(p)
-      for (const g of ['faces', 'edit', 'picture', 'subs', 'sound', 'mark']) {
+      for (const g of ['faces', 'edit', 'picture', 'subs', 'sound']) {
         await grp(p, g)
         await p.waitForTimeout(250)
         await side(p, `${label} ${g}`, { rail })
@@ -201,7 +201,7 @@ const oneRow = async (p, label) => {
         await oneRow(p, `${label} ${g}`)
         if (g === 'subs') {
           for (const sub of ['make', 'list', 'style']) { await p.click(`.panel-head [data-sub=${sub}]`); await p.waitForTimeout(150); await oneRow(p, `${label} subs/${sub}`) }
-          await p.click('.subtabs.inner [data-sub=effect]')
+          await p.evaluate(() => { const d = document.querySelector('.sub-fine'); if (d) d.open = true })
           await p.waitForTimeout(800)
           if (rail) await p.screenshot({ path: `${out}/tablet_${label}_effects.png` })
         }

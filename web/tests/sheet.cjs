@@ -30,7 +30,7 @@ const q = (extra, det = 'yunet:0,side:320,rate:2') => pageUrl + (pageUrl.include
 const fail = (m) => { throw new Error(m) }
 const SRT = '1\n00:00:00,500 --> 00:00:02,500\nשלום לכולם ברוכים הבאים\n\n2\n00:00:02,600 --> 00:00:05,000\nזה סרטון לדוגמה\n\n3\n00:00:05,100 --> 00:00:08,000\nעם כתוביות בעברית\n'
 const E = 2.5
-const GROUPS = ['faces', 'edit', 'picture', 'subs', 'sound', 'mark']
+const GROUPS = ['faces', 'edit', 'picture', 'subs', 'sound']
 
 // The on-screen keyboard: the window shrinks as Android's resizes-content does, but the screen stays upright (a phone with its keyboard up is not "sideways", see src/lib/orient.ts).
 async function keyboardUp(p, vp, kb) {
