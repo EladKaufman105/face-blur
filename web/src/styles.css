@@ -436,7 +436,9 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { border: 1px solid var(--outline); background: transparent; border-radius: 999px; padding: 7px 14px; font-weight: 700; font-size: 14px; color: var(--text-2); transition: background var(--motion-state) var(--ease), color var(--motion-state) var(--ease); }
 /* A chosen chip is neutral (text, the raised tone and a ring); the group's own color is on its tabs and lanes. */
-.chip.on { background: var(--surface-2); border-color: var(--line-strong); color: var(--text); }
+.chip.on { background: var(--surface-2); border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); color: var(--text); }
+.chip.on:not(.preset)::before { content: '\2713'; margin-inline-end: 6px; font-weight: 800; }
+.panel .subtabs .chip.on::before { content: none; }
 .sounds { display: flex; flex-wrap: wrap; gap: 6px; }
 .sound { display: flex; align-items: center; background: var(--surface-2); border-radius: 12px; overflow: hidden; }
 .sound .play { border: 0; background: transparent; color: var(--primary); width: 36px; height: 40px; display: grid; place-items: center; }

@@ -60,6 +60,14 @@ const DEVICES = {
     await group('sound')
     await sub('sfx')
     await p.click('.sound .name >> nth=0')
+    // The voice chips say which one is chosen: aria-pressed, and a border and a check that the others lack.
+    await sub('voice')
+    const vc = await p.evaluate(() => [...document.querySelectorAll('.chips')].map((g) => [...g.querySelectorAll('.chip[aria-pressed]')].map((c) => ({ on: c.getAttribute('aria-pressed'), b: getComputedStyle(c).borderTopColor, chk: getComputedStyle(c, '::before').content }))).filter((g) => g.length >= 2))
+    const one = vc.find((g) => g.filter((c) => c.on === 'true').length === 1)
+    if (!one) throw new Error('voice chips: one must be aria-pressed=true ' + JSON.stringify(vc))
+    const vOn = one.find((c) => c.on === 'true'), vOff = one.find((c) => c.on === 'false')
+    if (vOn.b === vOff.b || !vOn.chk.includes('\u2713')) throw new Error('voice chip: the chosen one is not visibly different ' + JSON.stringify(one))
+    await sub('sfx')
     if (process.env.VOICE) {
       // A voice change (the chip by its English name is not shown: pick by position).
       await p.click(`.chip >> nth=${process.env.VOICE}`)

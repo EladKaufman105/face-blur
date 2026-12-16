@@ -234,3 +234,14 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Alert rows, the coral text links and a few cards still use the old coral accent for emphasis (`.alert-row.strong`, `.model-state.used`, ...); the redesign uses warning / danger colors with an icon. [web] — phase 2 (status strip) and 3.
 - The export sheet still carries its own watermark and bleep summary rows as before; the read-only links to the Picture > Watermark and Subtitles > Bleeps tabs are phase 2. [web]
 - The app has no 5-group bar, group palette or single tab row yet (rows `gap-app` in `docs/parity.md`). [app] — the follow-up PR.
+- Web, from PR #109 review: phone Faces panel order (the faces list sits below the "Add blur" card; render the list first). [web]
+- Web, PR #109: light-theme face badge contrast is 2.49:1 (`.face .badge`; use #fff in light). [web]
+- Web, PR #109: tests that now loop over nothing (`panels.cjs` ~219, 240, 244, 309, 326, 330; `parity.cjs` ~156 `toStyle` ignores its part): patch them to run `[null]` / open `.sub-fine`. [web]
+- Web, PR #109: `settings.cjs` reads the `--primary` variable through a probe element instead of a drawn element. [web]
+- Web, PR #109: the 8 copies of the "open Picture > Watermark" test snippet become one helper that asserts the tab on phones. [web]
+- Web, PR #109: `.sub-fine > .caption.tab-name { display: none }` hides the style headings on phones. [web]
+- Web, PR #109: the subtitles alert dot differs from the on dot by color only. [web]
+- Web, PR #109: timeline face-lane labels are clipped (13px text in a 14px lane). [web]
+- Web, PR #109: two coral filled buttons on one screen (for example "זהה פנים" and Export). [web]
+- Web, PR #109: reduced-motion freezes spinners. [web]
+- Web, PR #109: leftovers: empty media block (`styles.css` ~1054), duplicate `--text-2` (~128-129), stale "six groups" / "branding" comments, unused `'בטל'` i18n key. [web]

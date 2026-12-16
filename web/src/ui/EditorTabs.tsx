@@ -106,7 +106,7 @@ export function SoundTab({ clips, time, onChange, onSeek, voice, onVoice, voiceB
         <h3 class="section-title">{t('שינוי קול')}</h3>
         <div class="chips wrap">
           {VOICES.map((v) => (
-            <button class={'chip' + (voice === v.id ? ' on' : '')} onClick={() => onVoice(v.id)}>{t(v.label)}</button>
+            <button class={'chip' + (voice === v.id ? ' on' : '')} aria-pressed={!!(voice === v.id)} onClick={() => onVoice(v.id)}>{t(v.label)}</button>
           ))}
         </div>
         <p class="small muted" style="margin:10px 0 0">{voiceBusy ? t('מעבד את הקול…') : t('שינוי קול מקשה לזהות את הדובר, אבל לא מבטיח אנונימיות מלאה.')}</p>
@@ -115,9 +115,9 @@ export function SoundTab({ clips, time, onChange, onSeek, voice, onVoice, voiceB
         <h3 class="section-title">{t('אפקטים קוליים')}</h3>
         <div class="chips wrap">
           {SFX_GROUPS.map((g, k) => (
-            <button class={'chip' + (k === group ? ' on' : '')} onClick={() => setGroup(k)}>{t(g.label)}</button>
+            <button class={'chip' + (k === group ? ' on' : '')} aria-pressed={!!(k === group)} onClick={() => setGroup(k)}>{t(g.label)}</button>
           ))}
-          <button class={'chip mine-chip' + (group === MINE ? ' on' : '')} onClick={() => setGroup(MINE)}>{t('שלי')}</button>
+          <button class={'chip mine-chip' + (group === MINE ? ' on' : '')} aria-pressed={!!(group === MINE)} onClick={() => setGroup(MINE)}>{t('שלי')}</button>
         </div>
         <p class="small muted" style="margin:10px 0">
           {group === MINE && mine?.length === 0 ? t('כאן יופיעו צלילים שתייבא מהמכשיר (עד %d שניות כל אחד).', MAX_IMPORT_SEC) : t('הקש על צליל כדי להוסיף אותו במיקום הנוכחי. ▶ כדי לשמוע.')}
@@ -223,7 +223,7 @@ function TranslateCard({ cues, words, bleeped, maskOn, onCues, show, onShow, onB
           <div class="row wrap">
             <span class="small">{t('לשפה')}</span>
             {LANG_NAMES.filter(([code]) => code !== from).map(([code, label]) => (
-              <button class={'chip' + (to === code ? ' on' : '')} onClick={() => setTo(code)}>{t(label)}</button>
+              <button class={'chip' + (to === code ? ' on' : '')} aria-pressed={!!(to === code)} onClick={() => setTo(code)}>{t(label)}</button>
             ))}
           </div>
           {run ? (
@@ -304,7 +304,7 @@ export function WatermarkTab({ mark, onChange, template }: { mark: Watermark; on
           <h4 class="caption">{t('פונט')}</h4>
           <div class="chips mark-fonts">
             {SUB_FONTS.map((f) => (
-              <button class={'chip' + (mark.font === f.id ? ' on' : '')} style={{ fontFamily: fontFamily({ font: f.id, weight: 0 }) }} onClick={() => set({ font: f.id, weight: 0, round: undefined })}>
+              <button class={'chip' + (mark.font === f.id ? ' on' : '')} aria-pressed={!!(mark.font === f.id)} style={{ fontFamily: fontFamily({ font: f.id, weight: 0 }) }} onClick={() => set({ font: f.id, weight: 0, round: undefined })}>
                 {f.id === 'system' ? t('של המכשיר') : f.label}
               </button>
             ))}
@@ -330,7 +330,7 @@ export function WatermarkTab({ mark, onChange, template }: { mark: Watermark; on
             <>
               <div class="chips">
                 {LOOKS.map(([l, label]) => (
-                  <button class={'chip' + (mark.look === l ? ' on' : '')} onClick={() => set({ look: l })}>{t(label)}</button>
+                  <button class={'chip' + (mark.look === l ? ' on' : '')} aria-pressed={!!(mark.look === l)} onClick={() => set({ look: l })}>{t(label)}</button>
                 ))}
               </div>
               <div class="swatches">
@@ -654,9 +654,9 @@ export function SubtitlesTab({ srtCues, onLost, onAttention, onBusy, hidden, par
           <div class="chips scroll-row">
             {(byChars ? [10, 15, 20, 25, 32, 42] : [1, 2, 3, 4, 5, 6, 8]).map((n) => {
               const rule = byChars ? { words: 0, chars: n } : { words: n, chars: 0 }
-              return <button class={'chip' + (split.words === rule.words && split.chars === rule.chars ? ' on' : '')} onClick={() => regroup(rule)}>{byChars ? t('עד %d', n) : <bdi dir="ltr">{n}</bdi>}</button>
+              return <button class={'chip' + (split.words === rule.words && split.chars === rule.chars ? ' on' : '')} aria-pressed={!!(split.words === rule.words && split.chars === rule.chars)} onClick={() => regroup(rule)}>{byChars ? t('עד %d', n) : <bdi dir="ltr">{n}</bdi>}</button>
             })}
-            <button class={'chip' + (!split.words && !split.chars ? ' on' : '')} onClick={() => regroup({ words: 0, chars: 0 })}>{t('משפט שלם')}</button>
+            <button class={'chip' + (!split.words && !split.chars ? ' on' : '')} aria-pressed={!!(!split.words && !split.chars)} onClick={() => regroup({ words: 0, chars: 0 })}>{t('משפט שלם')}</button>
           </div>
         </div>
       )}
@@ -701,7 +701,7 @@ export function SubtitlesTab({ srtCues, onLost, onAttention, onBusy, hidden, par
               <p class="small muted" style="margin:0 0 8px">{t('שפת הדיבור')}</p>
               <div class="chips scroll-row lang-chips">
                 {LANGUAGES.map(([code, label]) => (
-                  <button class={'chip' + (lang === code ? ' on' : '')} onClick={() => setLang(code)}>{code === null ? autoLabel(t) : t(label)}</button>
+                  <button class={'chip' + (lang === code ? ' on' : '')} aria-pressed={!!(lang === code)} onClick={() => setLang(code)}>{code === null ? autoLabel(t) : t(label)}</button>
                 ))}
               </div>
               {bleeped.size > 0 && (
