@@ -59,7 +59,7 @@ export function ExportSheet(p: Props) {
   // (The video carries the subtitles when they are burned in; the SRT file the done screen offers carries them always.)
   const carries = o.format === 'mp4'
   const blocked = (p.maskWarn ?? 0) > 0 && carries && !maskOk
-  const chip = (on: boolean, label: string, onClick: () => void) => <button class={'chip' + (on ? ' on' : '')} onClick={onClick}>{label}</button>
+  const chip = (on: boolean, label: string, onClick: () => void) => <button class={'chip' + (on ? ' on' : '')} aria-pressed={!!(on)} onClick={onClick}>{label}</button>
   return (
     <div class="sheet-back" onClick={(e) => { if (e.target === e.currentTarget) p.onClose() }}>
       <div class="sheet export-sheet" role="dialog" aria-modal="true" aria-label={t('ייצוא')}>

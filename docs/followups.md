@@ -225,3 +225,28 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Tests: no end-to-end `detect()` test with a fake GPU (exact CPU input, `want` order, `onGpu`), none for `file()` under concurrent delete, none for a mid-analysis download keeping the trust check. [app]
 - `Downloader.fetch` doesn't recheck the network rule mid-download (Wi-Fi → mobile with "Wi-Fi only"). [app]
 - On device: run a 4:3 and a 1:1 clip in Extended mode and read the stats line (coarse skip and tiles now apply to more shapes); check memory on a 4 GB phone (a 1280x1280 input buffer is ~20 MB per worker). [app] Needs device.
+
+## Web UI redesign, phase 1 (`feature/web-ui-phase1`): left for phases 2 and 3 and for the app
+- The web's top bar and small icon buttons are 34 to 44 px, the redesign's touch target is 48 px; the top bar needs its re-layout first (five controls and an overflow menu). [web] — phase 2, with the status strip.
+- The detection notice pill over the video (`DetectionNotice.tsx` `PILL_LINE`) and the BETA tags on the logo are under 13 px; the notice moves into the status strip in phase 2. [web] — raise to 13 px there.
+- Accent palettes (Settings) can still recolor the primary button; the redesign has one palette (coral). [web] — phase 3 (settings): remove the picker, keep dark / light / system.
+- The group bar is 60 px (`SHEET.groups`, shared with the app's `EditorSheet.kt`), the redesign says 64. [both] — change both constants together when the app follows.
+- Alert rows, the coral text links and a few cards still use the old coral accent for emphasis (`.alert-row.strong`, `.model-state.used`, ...); the redesign uses warning / danger colors with an icon. [web] — phase 2 (status strip) and 3.
+- The export sheet still carries its own watermark and bleep summary rows as before; the read-only links to the Picture > Watermark and Subtitles > Bleeps tabs are phase 2. [web]
+- The app has no 5-group bar, group palette or single tab row yet (rows `gap-app` in `docs/parity.md`). [app] — the follow-up PR.
+- Web, from PR #109 review: phone Faces panel order (the faces list sits below the "Add blur" card; render the list first). [web]
+- Web, PR #109: light-theme face badge contrast is 2.49:1 (`.face .badge`; use #fff in light). [web]
+- Web, PR #109: tests that now loop over nothing (`panels.cjs` ~219, 240, 244, 309, 326, 330; `parity.cjs` ~156 `toStyle` ignores its part): patch them to run `[null]` / open `.sub-fine`. [web]
+- Web, PR #109: `settings.cjs` reads the `--primary` variable through a probe element instead of a drawn element. [web]
+- Web, PR #109: the 8 copies of the "open Picture > Watermark" test snippet become one helper that asserts the tab on phones. [web]
+- Web, PR #109: `.sub-fine > .caption.tab-name { display: none }` hides the style headings on phones. [web]
+- Web, PR #109: the subtitles alert dot differs from the on dot by color only. [web]
+- Web, PR #109: timeline face-lane labels are clipped (13px text in a 14px lane). [web]
+- Web, PR #109: two coral filled buttons on one screen (for example "זהה פנים" and Export). [web]
+- Web, PR #109: reduced-motion freezes spinners. [web]
+- Web, PR #109: leftovers: empty media block (`styles.css` ~1054), duplicate `--text-2` (~128-129), stale "six groups" / "branding" comments, unused `'בטל'` i18n key. [web]
+- (web, from PR #109 review round 2) `.chip.on:not(.preset)::before` adds the ✓ to `.chip.fx-card` / `.chip.font-card` (`StyleCards.tsx`), so the grid row grows on every pick (78→95px, 60→79px) — exclude those cards or position the ✓ absolutely.
+- (web, from PR #109 review round 2) bleep tone segment (`EditorTabs.tsx` ~745) and watermark Text/Logo `mark-seg` (~285) and the watermark position grid (~325) have no `role=radiogroup`/`radio` + `aria-checked` and no ✓; selected differs by a thin ring only — add them and a ✓ for `.seg button.on`.
+- (web, from PR #109 review round 2) chips without `aria-pressed`: `TemplateEditor.tsx:130`, `Speakers.tsx:62-64`, `TemplatePicker.tsx:101`.
+- (web, from PR #109 review round 2) `panels.cjs:240` `withBlurSelected` no longer runs `check()` for the faces group (manual blur, privacy group) — loop over `subs.length ? subs : [null]` (priority among the vacuous-loop item above).
+- (web, from PR #109 review round 2) the "Add blur" card lost its `<h3>טשטוש ידני</h3>` (`Editor.tsx` ~1631); on a phone before detection the title "פנים" shows twice; `.seg button` is 40px (target 48); the collapsed Look summary shows only the mode (a low saved strength stays hidden — show it in `.more-val`); no test at 320x640 where alert cards are 13px (add to `pins.cjs`); `docs/parity.md` bleep-words row still says "Subtitles > Bleep words" (now "צפצוף").

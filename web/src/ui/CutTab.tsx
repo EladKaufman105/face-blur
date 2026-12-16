@@ -57,7 +57,7 @@ export function CutTab(p: Props) {
       <div class="row wrap">
         <span class="small">{t('שתיקה מעל')}</span>
         {[0.5, 0.8, 1.2].map((s) => (
-          <button class={'chip' + (pause === s ? ' on' : '')} onClick={() => setPause(s)}><bdi dir="ltr">{s.toFixed(1)}</bdi> {t('שנ׳')}</button>
+          <button class={'chip' + (pause === s ? ' on' : '')} aria-pressed={!!(pause === s)} onClick={() => setPause(s)}><bdi dir="ltr">{s.toFixed(1)}</bdi> {t('שנ׳')}</button>
         ))}
       </div>
       <div class="row wrap">

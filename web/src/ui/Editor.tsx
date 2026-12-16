@@ -5,7 +5,7 @@ import { t, duration, lang } from '../i18n'
 import { BlurRenderer, ellipseFor, type Ellipse } from '../lib/renderer'
 import { frameAt, loadLook, saveLook, trackBox, type Analysis, type BlurMode, type Look, type Track } from '../lib/types'
 import type { ExportJob } from './Exporting'
-import { AddIcon, BackIcon, ChevronDownIcon, ChevronUpIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, CutIcon, FullscreenIcon, FullscreenExitIcon, EyeOffIcon, FaceIcon, TuneIcon, VisibleIcon, PictureIcon, MarkIcon, SafeAreaIcon, SettingsIcon, TemplateIcon, PauseIcon, PlayIcon, RedoIcon, SaveIcon, SoundIcon, SubtitlesIcon, UndoIcon } from './icons'
+import { AddIcon, BackIcon, ChevronDownIcon, ChevronUpIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, FullscreenIcon, FullscreenExitIcon, EyeOffIcon, TuneIcon, VisibleIcon, EditLineIcon, FacesLineIcon, PictureLineIcon, SafeAreaIcon, SettingsIcon, TemplateIcon, PauseIcon, PlayIcon, RedoIcon, SaveIcon, SoundLineIcon, SubsLineIcon, UndoIcon } from './icons'
 import { FRAME, Timeline, packFaceRows } from './Timeline'
 import { addPeopleTo, unchangedGroups, mergePeople, nextPerson, peopleOf, rekeyPeople, splitOut, unmerge, type Person } from '../lib/reid'
 import { modelSize } from '../lib/modelstore'
@@ -41,7 +41,7 @@ import { speechLine } from './SpeechUi'
 import { cleanupOn, type Cleanup } from '../lib/cleanup'
 import { loadExportOptions, saveExportOptions } from '../lib/exportopts'
 import { Analyzing } from './Analyzing'
-import { ChipTabs, PANEL_ID, STYLE_PARTS, subsOf, useNarrow, useTablet, useWideScreen } from './panels'
+import { ChipTabs, PANEL_ID, subsOf, useNarrow, useTablet, useWideScreen } from './panels'
 import { mendedSpan, bleepRanges, cutCues, dropCutWords, cueAt, cueRoom, cueWi, maskCue, maskWarning, mergeCues, migrateCues, orphansOf, retimeCue, setWordCuts, shownText, splitCueAtTime, trVisible, type Cue, type SubStyle, type Word } from '../lib/subtitles'
 import { DEFAULT_SUB_STYLE, loadSubFont, normalizeStyle } from '../lib/substyle'
 import { cueWordTimes, drawCue } from '../lib/subrender'
@@ -80,16 +80,15 @@ type Props = {
   template?: TemplateSettings | null
 }
 
-export type EditorTab = 'faces' | 'edit' | 'picture' | 'subs' | 'sound' | 'mark'
+export type EditorTab = 'faces' | 'edit' | 'picture' | 'subs' | 'sound'
 
-/** The groups of tools, as in the app: each in its color, keys 1 to 6. */
+/** The five groups of tools, in the order of the work, each with its one fixed color (styles.css's --c-*), keys 1 to 5. The watermark is the Picture group's third tab. */
 const GROUPS: [EditorTab, string, (p: { size?: number }) => any, string][] = [
-  ['faces', 'פרטיות', FaceIcon, 'var(--coral)'],
-  ['edit', 'עריכה', CutIcon, 'var(--primary)'],
-  ['picture', 'תמונה', PictureIcon, 'var(--violet)'],
-  ['subs', 'כתוביות', SubtitlesIcon, 'var(--amber)'],
-  ['sound', 'סאונד', SoundIcon, 'var(--cyan)'],
-  ['mark', 'מיתוג', MarkIcon, 'var(--primary)'],
+  ['faces', 'פנים', FacesLineIcon, 'var(--c-faces)'],
+  ['edit', 'עריכה', EditLineIcon, 'var(--c-edit)'],
+  ['picture', 'תמונה', PictureLineIcon, 'var(--c-picture)'],
+  ['subs', 'כתוביות', SubsLineIcon, 'var(--c-subs)'],
+  ['sound', 'סאונד', SoundLineIcon, 'var(--c-sound)'],
 ]
 
 /** What undo and redo move between: the blurs and the ones turned off, the sounds, the subtitles, the cuts. */
@@ -303,7 +302,6 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     else setPanelOpenState(open)
   }
   const [subTab, setSubTab] = useState<Record<string, string>>({})
-  const [styleTab, setStyleTab] = useState('looks')
   const bodyRef = useRef<HTMLDivElement>(null)
   const [cues, setCues] = useState<Cue[]>(() => migrateCues(saved?.cues ?? [], saved?.words ?? []))
   const [words, setWords] = useState<Word[]>(saved?.words ?? [])
@@ -1324,7 +1322,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   }
 
   // The keyboard, on a computer: Space, J K L, the arrows (a frame), Ctrl+Z / Ctrl+Shift+Z,
-  // − and + (the timeline's zoom), 1 to 4 (the groups), Delete (the selected sound).
+  // − and + (the timeline's zoom), 1 to 5 (the groups), Delete (the selected sound).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null
@@ -1348,7 +1346,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         case 'ArrowRight': e.preventDefault(); stepFrame(1); break
         case '-': case '_': timelineControls.zoom?.(1 / 1.5); break
         case '+': case '=': timelineControls.zoom?.(1.5); break
-        case '1': case '2': case '3': case '4': case '5': case '6': pickGroup(GROUPS[Number(k) - 1][0], true); break
+        case '1': case '2': case '3': case '4': case '5': pickGroup(GROUPS[Number(k) - 1][0], true); break
         case 'Delete': case 'Backspace':
           if (selectedSfx !== null) { setSfxH((list) => list.filter((c) => c.id !== selectedSfx)); setSelectedSfx(null) }
           else if (selected !== null && !following) deleteSel()
@@ -1555,15 +1553,15 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const subsList = subsOf('subs', { hasCues: cues.length > 0, hasWords: words.length > 0, hasFaces: false })
   const subsPart = (subTab.subs && subsList.some(([id]) => id === subTab.subs) ? subTab.subs : subsList[0][0]) as 'make' | 'list' | 'bleep' | 'style'
   // One panel body serves every group and tool: each opens at its top.
-  useLayoutEffect(() => { bodyRef.current?.scrollTo(0, 0) }, [tab, part, styleTab])
+  useLayoutEffect(() => { bodyRef.current?.scrollTo(0, 0) }, [tab, part])
   /** Whether a sub-tool's controls show: all of them on a wide screen, the open one on a phone. */
-  const S = (k: string) => !narrow || part === k
+  const S = (k: string) => !narrow || subList.length === 0 || part === k
   /** The group is changing the video now: a dot on its button (as in the app). */
   const groupOn = (g: EditorTab) => g === 'edit' ? cuts.length > 0 || steadyLevel > 0
-    : g === 'picture' ? background.fill !== 'none' || exportOpts.aspect !== 'original'
+    : g === 'picture' ? background.fill !== 'none' || exportOpts.aspect !== 'original' || watermarkOn(mark)
     : g === 'subs' ? cues.length > 0
     : g === 'sound' ? voice !== 'none' || cleanupOn(clean) || loudOn || sfx.length > 0 || bleeped.size > 0
-    : g === 'mark' ? watermarkOn(mark) : false
+    : false
   /** A group's button: on a phone it opens the panel in the timeline's place, and a second tap closes it (as the app's group bar). */
   function pickGroup(g: EditorTab, keyboard = false) {
     if (phone && panelOpen && tab === g && !keyboard) { setPanelOpen(false); return }
@@ -1588,7 +1586,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     <div class="tabs" role="tablist">
           {GROUPS.map(([id, label, Icon, color], k) => (
             <button role="tab" data-g={id} class={tab === id && (!narrow || panelOpen) ? 'on' : ''} aria-selected={tab === id && (!narrow || panelOpen)} style={{ '--g': color } as any} title={`${t(label)} (${k + 1})`} onClick={() => pickGroup(id)}>
-              <span class="pill-ic"><Icon size={22} />{(groupOn(id) || (id === 'subs' && (subsBusy || subsAlert))) && <span class={'dot' + (id === 'subs' && subsAlert ? ' alert' : id === 'subs' && subsBusy ? ' busy' : '')} aria-hidden="true" />}</span>
+              <span class="pill-ic"><Icon size={24} />{(groupOn(id) || (id === 'subs' && (subsBusy || subsAlert))) && <span class={'dot' + (id === 'subs' && subsAlert ? ' alert' : id === 'subs' && subsBusy ? ' busy' : '')} aria-hidden="true" />}</span>
               <span>{t(label)}{id === 'sound' && sfx.length > 0 ? <span class="count"> · {sfx.length}</span> : id === 'edit' && cuts.length > 0 ? <span class="count"> · {cuts.length}</span> : null}</span>
             </button>
           ))}
@@ -1615,7 +1613,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     <div class="edit-tools">
             {!sideCue && tablet && !panelOpen && cueProps && <button class="btn tonal small-btn props-open" onClick={() => setPanelOpen(true)}><TuneIcon size={18} /> {t('מאפיינים')}</button>}
             {safeAvailable && <button class={'icon-btn safe-toggle' + (safeOn ? ' on' : '')} aria-pressed={safeOn} aria-label={t('אזור בטוח')} title={t('אזור בטוח')} onClick={() => setSafeOn(!safeOn)}><SafeAreaIcon /></button>}
-            <button class="icon-btn" disabled={past.current.length === 0 || !!following} aria-label={t('בטל')} title={t('בטל') + ' (Ctrl+Z)'} onClick={undo}><span class="flip"><UndoIcon /></span></button>
+            <button class="icon-btn" disabled={past.current.length === 0 || !!following} aria-label={t('בטל פעולה')} title={t('בטל פעולה') + ' (Ctrl+Z)'} onClick={undo}><span class="flip"><UndoIcon /></span></button>
             <button class="icon-btn" disabled={future.current.length === 0 || !!following} aria-label={t('בצע שוב')} title={t('בצע שוב') + ' (Ctrl+Shift+Z)'} onClick={redo}><span class="flip"><RedoIcon /></span></button>
             {/* (After undo and redo: the tests find those by place. Only with blurs to show either way.) */}
             {tracks.length > 0 && <button class={'icon-btn blur-view' + (blurView ? ' on' : '')} aria-pressed={blurView} aria-label={t('תצוגה')} title={t('תצוגה: טשטוש או קווי מתאר')} onClick={() => setBlurView(!blurView)}>{blurView ? <VisibleIcon /> : <EyeOffIcon />}</button>}
@@ -1632,11 +1630,10 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         )}
         {tab === 'faces' && S('manual') && (
           <section class="card">
-            <h3 class="section-title">{t('טשטוש ידני')}</h3>
-            <p class="small muted" style="margin:0 0 12px">{t('לפנים שלא נמצאו, לוחית רישוי או כל דבר אחר: הקש במקום, והטשטוש יעקוב אחריו.')}</p>
             <button class={'btn ' + (adding ? 'ghost' : 'tonal') + ' add-blur'} style="width:100%" disabled={!!following} onClick={() => { video.current?.pause(); setAdding(!adding) }}>
               {adding ? t('ביטול') : <><AddIcon size={20} /> {t('הוסף טשטוש')}</>}
             </button>
+            <p class="small muted" style="margin:8px 0 0">{t('לפנים שלא נמצאו, לוחית רישוי או כל דבר אחר: הקש במקום, והטשטוש יעקוב אחריו.')}</p>
           </section>
         )}
         {tab === 'faces' && (analyzed || tracks.length > 0) && (
@@ -1682,8 +1679,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           {analyzed && <button class="btn tonal rerun-open" disabled={!!following || rerunProgress !== null} onClick={() => { video.current?.pause(); setSelected(null); setRerunSheet(true) }}>{t('זהה פנים שוב')}</button>}
         </section>}
 
-        {S('look') && <section class="card">
-          <h3 class="section-title">{t('מראה')}</h3>
+        {S('look') && <details class="card more look-fold">
+          <summary><span class="more-title">{t('מראה')}</span><span class="more-val">{look.mode === 'blur' ? t('טשטוש') : look.mode === 'pixelate' ? t('פיקסלים') : t('כיסוי')}</span></summary>
           <div class="seg" role="radiogroup">
             {(['blur', 'pixelate', 'solid'] as BlurMode[]).map((m) => (
               <button class={look.mode === m ? 'on' : ''} role="radio" aria-checked={look.mode === m} onClick={() => setMode(m)}>
@@ -1701,7 +1698,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             <label>{t('גודל')}</label>
             <input type="range" min={1.1} max={2.4} step={0.01} value={look.padding} onInput={(e) => setLook({ ...look, padding: Number((e.currentTarget as HTMLInputElement).value) })} />
           </div>
-        </section>}
+        </details>}
 
           </>
         )}
@@ -1748,9 +1745,10 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           <>
             {S('bg') && <BackgroundCard bg={background} onChange={setBackground} masksReady={!!picture?.masks} busy={picBusy} onFindPeople={() => runPicture(true)} onCancel={cancelPicture} />}
             {S('frame') && <FrameCard aspect={exportOpts.aspect} onChange={(a) => setExportOpts((o) => ({ ...o, aspect: a }))} hasFaces={tracks.length > 0} />}
+            {S('mark') && <WatermarkTab mark={mark} onChange={setMark} />}
           </>
         )}
-        {tab === 'mark' && <WatermarkTab mark={mark} onChange={setMark} />}
+
         {(tab === 'subs' || subsSeen.current) && (
           <div class="subs-keep" hidden={tab !== 'subs'}>
           <SubtitlesTab
@@ -1760,7 +1758,6 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             onAttention={() => { setSubsAlert(true); setSubTab((s) => ({ ...s, subs: 'make' })) }}
             hidden={tab !== 'subs'}
             part={narrow ? subsPart : undefined}
-            stylePart={styleTab}
             onPart={(p) => setSubTab((s) => ({ ...s, subs: p }))}
             file={file}
             cues={cues}
@@ -2095,7 +2092,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           {rerunToast && rerunProgress === null && histCount.current === rerunToast.token && (
             <div class="toast with-action rerun-toast" role="status" onPointerDown={(e) => e.stopPropagation()}>
               <span>{rerunToast.text}</span>
-              <button class="rerun-undo" onClick={() => { setRerunToast(null); undo() }}>{t('בטל')}</button>
+              <button class="rerun-undo" onClick={() => { setRerunToast(null); undo() }}>{t('בטל פעולה')}</button>
             </div>
           )}
         </div>
@@ -2214,7 +2211,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         {!tablet && (sheet ? <div class="ts-groups" onPointerDown={gripDown} onClickCapture={(e) => { if (gripped.current) { e.stopPropagation(); e.preventDefault() } }}>{groupBar}</div> : groupBar)}
         {/* One tree on every screen size (a phone turned past 600 px keeps a running job): the phone's panel, or on a wide screen a wrapper that is not there to the layout. */}
           {sideCue && <CueSidePanel {...cueProps!} />}
-          <div hidden={(narrow && !panelOpen) || sideCue} class={narrow ? 'panel' + (tab === 'subs' && part === 'style' ? ' has-inner' : '') : 'panel-flat'} data-g={tab} style={{ '--g': groupColor } as any}>
+          <div hidden={(narrow && !panelOpen) || sideCue} class={narrow ? 'panel' : 'panel-flat'} data-g={tab} style={{ '--g': groupColor } as any}>
             {/* A phone's panel takes the timeline's place: this thin scrubber stays over it (as the app's MiniScrubber), so moving through the video never means closing the panel. */}
             {phone && !tablet && !sheet && panelOpen && (
               <input
@@ -2238,8 +2235,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
                 ? <button class="btn tonal small-btn panel-done panel-close" onClick={closePanel}>{t('סיום')}</button>
                 : <button class="icon-btn panel-close" onClick={closePanel} aria-label={t('סגור')} title={t('סגור')}><CloseIcon size={22} /></button>)}
             </div>
-            {narrow && tab === 'subs' && part === 'style' && <ChipTabs items={STYLE_PARTS} value={styleTab} onPick={setStyleTab} cls="inner" label={t('עיצוב כתוביות')} />}
-            <div class="panel-body" ref={bodyRef} id={PANEL_ID} role={narrow ? 'tabpanel' : undefined} aria-labelledby={narrow && subList.length > 0 ? `tab-${tab === 'subs' && part === 'style' ? 'inner' : 'tool'}-${tab === 'subs' && part === 'style' ? styleTab : part}` : undefined} aria-label={narrow && subList.length === 0 ? t(groupName) : undefined}>{panelBody}</div>
+            <div class="panel-body" ref={bodyRef} id={PANEL_ID} role={narrow ? 'tabpanel' : undefined} aria-labelledby={narrow && subList.length > 0 ? `tab-tool-${part}` : undefined} aria-label={narrow && subList.length === 0 ? t(groupName) : undefined}>{panelBody}</div>
           </div>
         <details class="keys">
           <summary>{t('קיצורי מקלדת')}</summary>
@@ -2249,7 +2245,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             <dt dir="ltr"><kbd>←</kbd> <kbd>→</kbd></dt><dd>{t('פריים אחורה או קדימה')}</dd>
             <dt dir="ltr"><kbd>Ctrl+Z</kbd> <kbd>Ctrl+Shift+Z</kbd></dt><dd>{t('בטל ובצע שוב')}</dd>
             <dt dir="ltr"><kbd>−</kbd> <kbd>+</kbd></dt><dd>{t('זום בציר הזמן')}</dd>
-            <dt dir="ltr"><kbd>1</kbd>–<kbd>6</kbd></dt><dd>{t('קבוצות הכלים')}</dd>
+            <dt dir="ltr"><kbd>1</kbd>–<kbd>5</kbd></dt><dd>{t('קבוצות הכלים')}</dd>
             <dt><kbd>Delete</kbd></dt><dd>{t('מחיקת הטשטוש או האפקט הנבחר')}</dd>
             <dt><kbd>Esc</kbd></dt><dd>{t('ביטול הבחירה')}</dd>
           </dl>

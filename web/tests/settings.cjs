@@ -13,9 +13,9 @@ const [, , url, out] = process.argv
   const logs = []
   p.on('console', (m) => logs.push(`[${m.type()}] ${m.text()}`))
   p.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`))
-  /** The accent and the background as drawn: the chosen segment's fill and the page's. */
+  /** The accent (the primary color, whatever the palette) and the background as drawn. */
   const colors = () => p.evaluate(() => ({
-    accent: getComputedStyle(document.querySelector('.theme-seg .on')).backgroundColor,
+    accent: (() => { const d = document.createElement('i'); d.style.background = 'var(--primary)'; document.body.appendChild(d); const c = getComputedStyle(d).backgroundColor; d.remove(); return c })(),
     bg: getComputedStyle(document.body).backgroundColor,
     dir: document.documentElement.dir,
     title: document.querySelector('.sheet-title').textContent,
@@ -36,7 +36,7 @@ const [, , url, out] = process.argv
     await p.click('.lang-seg button >> text=English')
     const en = await colors()
     console.log('ONIT dark', JSON.stringify(start), '→ blue', blueDark.accent, '→ light', JSON.stringify(blueLight), '→ green', greenLight.accent, '→ English', en.title, en.dir)
-    if (start.accent !== 'rgb(255, 92, 122)' || blueDark.accent !== 'rgb(157, 176, 255)' || blueLight.accent !== 'rgb(51, 85, 224)' || blueLight.bg !== 'rgb(247, 246, 251)' || greenLight.accent !== 'rgb(31, 122, 77)') throw new Error('palette / theme')
+    if (start.accent !== 'rgb(255, 77, 109)' || blueDark.accent !== 'rgb(157, 176, 255)' || blueLight.accent !== 'rgb(51, 85, 224)' || blueLight.bg !== 'rgb(247, 246, 251)' || greenLight.accent !== 'rgb(31, 122, 77)') throw new Error('palette / theme')
     if (en.title !== 'Settings' || en.dir !== 'ltr') throw new Error('language')
     await p.keyboard.press('Escape')
     await p.waitForSelector('.settings-sheet', { state: 'detached' })

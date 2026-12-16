@@ -138,7 +138,7 @@ const SRT = `1\n00:00:00,500 --> 00:00:02,500\nשלום לכולם ברוכים 
     await p.click('.panel-head [data-sub=make]')
     await p.waitForSelector('.panel-body .translate-go, .panel-body .translate-unsupported', { state: 'visible' })
     await p.click('.panel-head [data-sub=style]')
-    await p.click('.subtabs.inner [data-sub=font]')
+    await p.evaluate(() => { const d = document.querySelector('.sub-fine'); if (d) d.open = true })
     await p.waitForSelector('.sub-fine .fonts', { state: 'visible' })
 
     // ---- taps: every button and chip on the screen at least 44 px tall
