@@ -1567,12 +1567,12 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
   .editor.narrow:has(.side > .sound-error, .side > .tpl-run, .side > .lost-bleeps, .side > .mask-warn):has(.player > .detect-reduced, .player > .detect-fast, .player > .detect-selfie).panel-open > .side > .panel { flex: 0 0 76px; min-height: 76px; }
   /* The video's column closes its gaps, and the caveat lines are 12 px (their text stays whole). */
   .editor.narrow:has(.side > .sound-error, .side > .tpl-run, .side > .lost-bleeps, .side > .mask-warn):has(.player > .detect-reduced, .player > .detect-fast, .player > .detect-selfie) .player { gap: 0; }
-  .editor.narrow:has(.side > .sound-error, .side > .tpl-run, .side > .lost-bleeps, .side > .mask-warn):has(.player > .detect-reduced, .player > .detect-fast, .player > .detect-selfie) .player > .screen { min-height: 42px !important; }
+  .editor.narrow:has(.side > .sound-error, .side > .tpl-run, .side > .lost-bleeps, .side > .mask-warn):has(.player > .detect-reduced, .player > .detect-fast, .player > .detect-selfie) .player > .screen { min-height: 40px !important; }
   .editor.narrow:has(.side > .sound-error, .side > .tpl-run, .side > .lost-bleeps, .side > .mask-warn):has(.player > .detect-reduced, .player > .detect-fast, .player > .detect-selfie) .player > .status-strip { margin-top: 0; }
   .editor.narrow:has(.side > .sound-error, .side > .tpl-run, .side > .lost-bleeps, .side > .mask-warn):has(.player > .detect-reduced, .player > .detect-fast, .player > .detect-selfie) .player > :is(.detect-reduced, .detect-fast, .detect-selfie) { font-size: 12px !important; line-height: 14px !important; max-height: none !important; padding-block: 1px !important; }
-  /* Both caveat lines and a check or blocked strip: a 36 px strip (its button keeps 48 px). */
-  .editor.narrow:has(.side > .sound-error, .side > .tpl-run, .side > .lost-bleeps, .side > .mask-warn):has(.status-strip:not([data-low])):has(.player > .detect-reduced):has(.player > .detect-fast, .player > .detect-selfie) .player > .status-strip { min-height: 36px; }
-  .editor.narrow:has(.side > .sound-error, .side > .tpl-run, .side > .lost-bleeps, .side > .mask-warn):has(.status-strip:not([data-low])):has(.player > .detect-reduced):has(.player > .detect-fast, .player > .detect-selfie) .player > .status-strip .ss-btn { margin-block: -6px; }
+  /* Both caveat lines and a check or blocked strip: a 32 px strip (its button keeps 48 px). */
+  .editor.narrow:has(.side > .sound-error, .side > .tpl-run, .side > .lost-bleeps, .side > .mask-warn):has(.status-strip:not([data-low])):has(.player > .detect-reduced):has(.player > .detect-fast, .player > .detect-selfie) .player > .status-strip { min-height: 32px; }
+  .editor.narrow:has(.side > .sound-error, .side > .tpl-run, .side > .lost-bleeps, .side > .mask-warn):has(.status-strip:not([data-low])):has(.player > .detect-reduced):has(.player > .detect-fast, .player > .detect-selfie) .player > .status-strip .ss-btn { margin-block: -8px; }
 }
 @media (max-width: 600px) and (min-height: 471px) and (max-height: 560px) {
   .editor.narrow:has(.side > .sound-error, .side > .tpl-run, .side > .lost-bleeps, .side > .mask-warn):has(.player > .detect-reduced, .player > .detect-fast, .player > .detect-selfie) > .side > :is(.sound-error, .tpl-run, .lost-bleeps, .mask-warn) { padding-block: 2px !important; }
