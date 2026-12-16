@@ -35,6 +35,7 @@ const [, , url, out] = process.argv
     await p.click('.export-bar .btn.primary')
     await p.waitForSelector('.no-blur-warning', { timeout: 5000 })
     await p.keyboard.press('Escape')
+    await p.waitForSelector('.sheet-back', { state: 'detached', timeout: 5000 })
     // A wider detection from the panel: still none, and the strip stays.
     await p.click('.rerun-open')
     await p.click('.rerun-sheet .mode-extended')
