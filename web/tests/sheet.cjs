@@ -17,6 +17,7 @@
 //    an alert that comes in at a strip scrolled to its end is brought into view (first or second, whole), and one that only goes away does not move the strip.
 // Run: node tests/sheet.cjs <url> <video with faces> <out dir> [snaps|alerts|alerts2|alerts3|cap|all]   (the parts are in three shards; `all` runs them in one)
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 require('./langpatch.cjs')
 const fs = require('fs')
 const [, , pageUrl, video, out, MODE = 'all'] = process.argv
@@ -53,9 +54,7 @@ async function open(b, vp, locale, extra, o = {}) {
   p.__releaseSound = release
   await p.goto(q(extra, o.reducedDetect ? 'yunet:0,side:320,rate:2,reduced:1' : undefined))
   await p.waitForTimeout(800)
-  await p.setInputFiles('.hero input[type=file]', video)
-  await p.waitForSelector('.ready')
-  await p.click('.blur-faces')
+  await F.startBlur(p, video)
   await p.waitForSelector('.editor .tabs, .mark-by-hand', { timeout: 120000 })
   if (await p.$('.mark-by-hand')) await p.click('.mark-by-hand')
   await p.waitForSelector('.editor .tabs', { timeout: 30000 })
@@ -65,7 +64,7 @@ async function open(b, vp, locale, extra, o = {}) {
 const measure = (p) => p.evaluate(() => {
   const r = (s) => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, h: b.height, left: b.left, right: b.right, w: b.width } }
   const ed = document.querySelector('.editor')
-  return { vh: innerHeight, vw: innerWidth, editorH: ed.clientHeight, tlFull: Number(ed.dataset.tlFull) || 150, cls: ed.className, video: r('.player > .screen'), transport: r('.player > .transport'), tl: r('.player > .tl'), player: r('.player'), alert: r('.alert-strip'), sheet: r('.editor > .side'), groups: r('.ts-groups .tabs'), handle: r('.ts-handle'), grip: r('.ts-grip'), smaller: r('.ts-smaller'), bigger: r('.ts-bigger'), ctx: r('.player > .ctx-bar'), scrollW: document.documentElement.scrollWidth, scrollH: document.documentElement.scrollHeight, clientH: document.documentElement.clientHeight }
+  return { vh: innerHeight, vw: innerWidth, editorH: ed.clientHeight, tlFull: Number(ed.dataset.tlFull) || 150, cls: ed.className, video: r('.player > .screen'), transport: r('.player > .transport'), tl: r('.player > .tl'), player: r('.player'), alert: r('.alert-strip'), sheet: r('.editor > .side'), groups: r('.ts-groups .tabs'), handle: r('.ts-handle'), grip: r('.ts-grip'), smaller: r('.ts-smaller'), bigger: r('.ts-bigger'), ctx: r('.player > .ctx-bar'), strip: r('.status-strip'), hint: r('.first-hint'), scrollW: document.documentElement.scrollWidth, scrollH: document.documentElement.scrollHeight, clientH: document.documentElement.clientHeight }
 })
 const settle = (p) => p.waitForTimeout(600)
 const snapOf = (m) => (m.cls.match(/ts-(peek|half|full)/) || [])[1]
@@ -97,20 +96,20 @@ function kbLayoutOf(H, extra) {
 function check(label, m, snap, { alert = false } = {}) {
   const H = m.editorH
   // (The reduced-detection line is in the strip from the start now, so a strip is there whenever the page has one.)
-  const extra = (m.alert ? m.alert.h + 4 : 0) + (m.ctx ? m.ctx.h + 4 : 0)
+  const extra = (m.alert ? m.alert.h + 4 : 0) + (m.ctx ? m.ctx.h + 4 : 0) + (m.strip ? m.strip.h + 4 : 0) + (m.hint ? m.hint.h + 4 : 0)
   const L = layoutOf(H, extra)
   // (A half the layout has not room for is the full one, as on a short screen.)
   const want0 = snap === 'half' && L.half === null ? 'full' : snap
   if (snapOf(m) !== want0) fail(`${label}: the sheet is ${snapOf(m)}, not ${snap}`)
   const vmin = L.vmin
   const want = want0 === 'peek' ? L.peek : want0 === 'half' ? L.half : L.full
-  if (Math.abs(m.sheet.h - want) > E) fail(`${label}: the sheet is ${m.sheet.h} px, expected ${want.toFixed(1)}`)
+  if (Math.abs(m.sheet.h - want) > E) fail(`${label}: the sheet is ${m.sheet.h} px, expected ${want.toFixed(1)} ` + JSON.stringify({ H, extra, strip: m.strip && m.strip.h, hint: m.hint && m.hint.h, alert: m.alert && m.alert.h, ctx: m.ctx && m.ctx.h, tl: m.tl.h, video: m.video.h, L }))
   // The timeline's density: the snap's, or the next one down when the video would be under its minimum.
   // (The full and the compact timelines are as tall as their rows need, at most the editor's data-tl-full (lib/sheet.ts timelineFull) and 98: the arithmetic counts the most.)
   const TL = { full: m.tlFull, compact: 98, mini: L.miniH }
   const order = want0 === 'peek' ? ['full', 'compact', 'mini'] : want0 === 'half' ? ['compact', 'mini'] : ['mini']
   const wantD = order.find((d) => H - L.fixed - m.sheet.h - TL[d] >= vmin - 1) || 'mini' // (a pixel of rounding: the half is made to leave the video exactly its minimum)
-  if (densityOf(m) !== wantD) fail(`${label}: the timeline is ${densityOf(m)}, expected ${wantD}`)
+  if (densityOf(m) !== wantD) fail(`${label}: the timeline is ${densityOf(m)}, expected ${wantD} ` + JSON.stringify({ H, extra, strip: m.strip && m.strip.h, hint: m.hint && m.hint.h, alert: m.alert && m.alert.h, ctx: m.ctx && m.ctx.h, sheet: m.sheet.h, tl: m.tl.h, video: m.video.h, L }))
   if (wantD === 'mini' ? Math.abs(m.tl.h - TL[wantD]) > E : m.tl.h > TL[wantD] + E || m.tl.h < 60) fail(`${label}: the timeline is ${m.tl.h} px, expected ${wantD === 'mini' ? TL[wantD] : '60 to ' + TL[wantD]}`)
   if (m.tl.bottom > m.sheet.top + 0.5) fail(`${label}: the timeline reaches the sheet (${m.tl.bottom} > ${m.sheet.top})`)
   // The strip is whole, between the timeline and the sheet: nothing covers it.
@@ -223,7 +222,7 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
       if (m.groups && m.groups.h > 0) fail(tag + ': the groups show with the keyboard up')
       if (m.transport && m.transport.h > 0) fail(tag + ': the transport shows with the keyboard up')
       if (m.smaller && m.smaller.h > 0) fail(tag + ': the size buttons show with the keyboard up')
-      const KL = kbLayoutOf(m.editorH, (m.alert ? m.alert.h + 4 : 0) + (m.ctx ? m.ctx.h + 4 : 0))
+      const KL = kbLayoutOf(m.editorH, (m.alert ? m.alert.h + 4 : 0) + (m.ctx ? m.ctx.h + 4 : 0) + (m.strip ? m.strip.h + 4 : 0) + (m.hint ? m.hint.h + 4 : 0))
       if (Math.abs(m.tl.h - KL.timeline) > E) fail(`${tag}: the timeline is ${m.tl.h} with the keyboard up, expected ${KL.timeline}`)
       if (Math.abs(m.sheet.h - KL.sheet) > E) fail(`${tag}: the sheet is ${m.sheet.h} with the keyboard up, expected ${KL.sheet} ` + JSON.stringify({ H: m.editorH, ctx: m.ctx, alert: m.alert, video: m.video, tl: m.tl, vh: m.vh }))
       const kmin = KL.vmin
@@ -308,7 +307,7 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
       if (m.player.bottom > m.alert.top + 0.5) fail(`${tag}: the stage (${m.player.bottom}) runs over the alert strip (${m.alert.top}) with the keyboard up`)
       const cut = await p.$$eval('.alert-text', (e) => e.filter((x) => x.scrollHeight > x.clientHeight + 1 || getComputedStyle(x).textOverflow === 'ellipsis').map((x) => x.textContent))
       if (cut.length) fail(tag + ': an alert headline is cut: ' + cut.join(' | '))
-      const KL = kbLayoutOf(m.editorH, m.alert.h + 4 + (m.ctx ? m.ctx.h + 4 : 0))
+      const KL = kbLayoutOf(m.editorH, m.alert.h + 4 + (m.ctx ? m.ctx.h + 4 : 0) + (m.strip ? m.strip.h + 4 : 0) + (m.hint ? m.hint.h + 4 : 0))
       if (m.video.h < KL.vmin - 1) fail(`${tag}: the video is ${m.video.h} with the keyboard up and an alert (minimum ${KL.vmin})`)
       if (Math.abs(m.sheet.h - KL.sheet) > E) fail(`${tag}: the sheet is ${m.sheet.h} with the keyboard up and an alert, expected ${KL.sheet}`)
       if (m.sheet.bottom > m.vh + 0.5 || m.tl.bottom > m.sheet.top + 0.5) fail(tag + ': the keyboard layout overlaps')

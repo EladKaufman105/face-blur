@@ -9,6 +9,7 @@
 //  - the safe zone's overlay is the video's own rectangle (not the stage's) with the 9:16 video pillarboxed in a wider stage, for every platform.
 // Run: node tests/sheet2.cjs <url> <9:16 video> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 require('./langpatch.cjs')
 const fs = require('fs')
 const [, , pageUrl, video, out] = process.argv
@@ -22,9 +23,7 @@ async function open(b, [w, h]) {
   const p = await ctx.newPage()
   await p.goto(q('&sheet=1'))
   await p.waitForTimeout(800)
-  await p.setInputFiles('.hero input[type=file]', video)
-  await p.waitForSelector('.ready')
-  await p.click('.blur-faces')
+  await F.startBlur(p, video)
   await p.waitForSelector('.editor .tabs, .mark-by-hand', { timeout: 120000 })
   if (await p.$('.mark-by-hand')) await p.click('.mark-by-hand')
   await p.waitForSelector('.editor .tabs', { timeout: 30000 })
@@ -76,7 +75,8 @@ const rect = (p, sel) => p.evaluate((s) => { const e = document.querySelector(s)
       const share = v.h / h
       console.log(tag, 'peek', JSON.stringify({ video: Math.round(v.h), share: share.toFixed(2), tl: Math.round(tl.h), alert: alert ? Math.round(alert.h) : 0, sheet: Math.round(side.h) }))
       if (h >= 800 && share < 0.45) fail(`${tag}: the video is ${(share * 100).toFixed(0)}% of the window with only the timeline showing (at least 45%)`)
-      if (h < 800 && share < 0.3) fail(`${tag}: the video is ${(share * 100).toFixed(0)}% of the window (at least 30%)`)
+      // (The status strip under the video takes 44 px: on the smallest screen (under 600 px tall) the video may be a quarter of the window.)
+      if (h < 800 && share < (h < 600 ? 0.24 : 0.3)) fail(`${tag}: the video is ${(share * 100).toFixed(0)}% of the window (at least ${h < 600 ? 24 : 30}%)`)
       // --- the reduced notice is a line of the strip, not a box on the video
       if (await p.$('.detect-pills')) fail(`${tag}: the reduced notice is a box over the video`)
       const row = await rect(p, '.alert-row.detect-reduced')

@@ -52,7 +52,7 @@ const PLACE = '+32.0853+034.7818/'
       await p.click('.tool >> nth=0')
       await (await chooser).setFiles(f)
       await p.waitForSelector('.editor .tabs', { timeout: 30000 })
-      await p.click('.export-bar .btn')
+      await p.click('.export-bar .btn.primary')
       await p.click('.export-go')
       await p.waitForSelector('.result video, .card.error', { timeout: 900000 })
       const err = await p.evaluate(() => document.querySelector('.card.error')?.textContent)

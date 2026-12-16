@@ -7,6 +7,7 @@
 //  - classroom (four people on screen together, all the time): nobody is grouped.
 // Run: node tests/reidbrowser.cjs <url> <out dir> <stress_cuts.mp4> <classroom.mp4>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 const fs = require('fs')
 const [, , url, out, stress, classroom] = process.argv
 
@@ -21,9 +22,7 @@ async function open(b, clip, detect, choice) {
   p.on('console', (m) => logs.push(m.text()))
   p.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`))
   await p.goto(url + (url.includes('?') ? '&' : '?') + 'detect=' + detect)
-  await p.setInputFiles('.hero input[type=file]', clip)
-  await p.waitForSelector('.ready')
-  await p.click('.blur-faces')
+  await F.startBlur(p, clip)
   await p.waitForSelector('.editor, .no-faces, .card.error', { timeout: 900000 })
   const err = await p.evaluate(() => document.querySelector('.card.error')?.textContent).catch(() => null)
   if (err) throw new Error('analysis: ' + err)

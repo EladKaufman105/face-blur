@@ -5,6 +5,7 @@
 // Hebrew and English.
 // Run: node tests/exportstats.cjs <url> <video> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 require('./langpatch.cjs')
 const fs = require('fs')
 const [, , url, video, out] = process.argv
@@ -45,11 +46,9 @@ const fail = (m) => { throw new Error(m) }
       p.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`))
       // ?detect pins a light detection: the layout and the export are tested here, not detection.
       await p.goto(url + (url.includes('?') ? '&' : '?') + 'detect=yunet:0,side:320,rate:2')
-      await p.setInputFiles('.hero input[type=file]', video)
-      await p.waitForSelector('.ready')
-      await p.click('.blur-faces')
+      await F.startBlur(p, video)
       await p.waitForSelector('.editor .tabs', { timeout: 120000 })
-      await p.click('.export-bar .btn')
+      await p.click('.export-bar .btn.primary')
       await p.click('.export-go')
       // The percentage is a button: closed to start with, nothing of the panel is visible.
       await p.waitForSelector('.stats-toggle', { timeout: 60000 })

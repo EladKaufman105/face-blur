@@ -3,6 +3,7 @@
 // none; a tablet (1024x768) and a desktop never show it. The manifest has no orientation.
 // Run: node tests/portrait.cjs <url> <video> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 require('./langpatch.cjs')
 const fs = require('fs')
 const [, , pageUrl, video, out] = process.argv
@@ -24,9 +25,7 @@ async function open(b, view, touch, noApi) {
   return p
 }
 async function toEditor(p) {
-  await p.setInputFiles('.hero input[type=file]', video)
-  await p.waitForSelector('.ready')
-  await p.click('.blur-faces')
+  await F.startBlur(p, video)
   await p.waitForSelector('.editor .tabs, .mark-by-hand', { timeout: 120000 })
   if (await p.$('.mark-by-hand')) await p.click('.mark-by-hand')
   await p.waitForSelector('.editor .tabs', { timeout: 30000 })

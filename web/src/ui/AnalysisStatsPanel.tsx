@@ -93,7 +93,7 @@ function value(c: CellId, a: AnalysisStats): { num: string; unit?: string; after
     case 'strength': return { num: String(l.measured.minSide), unit: 'px', after: l.measured.yunet ? 'YuNet' : t('בלי YuNet') }
     case 'tiles': return l.tiles > 0 ? { num: String(l.tiles), after: `${fmt(l.tileMs / Math.max(1, l.partDetections))} ms` } : { num: '—' }
     case 'mode': {
-      const name = l.mode === 'fast' ? t('מהיר') : l.mode === 'selfie' ? t('סלפי') : l.mode === 'extended' ? t('מורחב') : t('רגיל')
+      const name = l.mode === 'fast' ? t('מהיר') : l.mode === 'selfie' ? t('סלפי') : l.mode === 'extended' ? t('מעמיק') : t('רגיל')
       const pct = Math.round((l.sensitivity ?? 0) * 100)
       return pct > 0 ? { num: name, after: `${pct}%` } : { num: name }
     }

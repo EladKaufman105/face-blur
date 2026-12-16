@@ -3,6 +3,7 @@
 // "like the source", the .srt saved), and the HDR note (the web exports in SDR and says so, before and after).
 // Run: node tests/parityexport.cjs <url> <video with faces> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 const fs = require('fs')
 const { execFileSync } = require('child_process')
 const [, , url, video, out] = process.argv
@@ -29,9 +30,7 @@ const HE_MASKS = 'הרקע של האנשים עדיין לא מוכן: קודם 
     p.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`))
     if (init) await p.addInitScript(init)
     await p.goto(url)
-    await p.setInputFiles('.hero input[type=file]', file)
-    await p.waitForSelector('.ready')
-    await p.click('.blur-faces')
+    await F.startBlur(p, file)
     await p.waitForSelector('.editor .tabs, .card.error', { timeout: 900000 })
     const err = await p.evaluate(() => document.querySelector('.card.error')?.textContent)
     if (err) throw new Error('analysis: ' + err)

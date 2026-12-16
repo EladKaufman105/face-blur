@@ -57,3 +57,7 @@ export const EditLineIcon = line(<><circle cx="6" cy="6" r="3" /><circle cx="6" 
 export const PictureLineIcon = line(<><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="10" r="1.5" /><path d="M21 16l-5-5-9 9" /></>)
 export const SubsLineIcon = line(<><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7 11h4M13 11h4M7 15h2M12 15h5" /></>)
 export const SoundLineIcon = line(<><path d="M4 9v6h4l5 4V5L8 9H4z" /><path d="M17 9a4 4 0 010 6M19.5 6.5a8 8 0 010 11" /></>)
+export const ShieldLineIcon = line(<><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3z" /><path d="M9 12l2 2 4-4" /></>)
+export const ShieldAlertIcon = line(<><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3z" /><path d="M12 8v4M12 15h.01" /></>)
+export const WarnLineIcon = line(<><path d="M12 4l9 16H3z" /><path d="M12 10v4M12 17h.01" /></>)
+export const SpinnerLineIcon = line(<path d="M21 12a9 9 0 11-6.2-8.55" />)

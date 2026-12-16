@@ -250,3 +250,9 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - (web, from PR #109 review round 2) chips without `aria-pressed`: `TemplateEditor.tsx:130`, `Speakers.tsx:62-64`, `TemplatePicker.tsx:101`.
 - (web, from PR #109 review round 2) `panels.cjs:240` `withBlurSelected` no longer runs `check()` for the faces group (manual blur, privacy group) — loop over `subs.length ? subs : [null]` (priority among the vacuous-loop item above).
 - (web, from PR #109 review round 2) the "Add blur" card lost its `<h3>טשטוש ידני</h3>` (`Editor.tsx` ~1631); on a phone before detection the title "פנים" shows twice; `.seg button` is 40px (target 48); the collapsed Look summary shows only the mode (a low saved strength stays hidden — show it in `.more-val`); no test at 320x640 where alert cards are 13px (add to `pins.cjs`); `docs/parity.md` bleep-words row still says "Subtitles > Bleep words" (now "צפצוף").
+- Web, PR phase 2: tiles of the first detection appear when it ends, not one by one while it runs. [web]
+- Web, PR phase 2: playing the video and detecting at once on a phone with little memory (iPhone): watch for crashes; the killed-page message still covers it. [web]
+- Web, PR phase 2: the home hero still says faces are detected and blurred automatically; phase 3 rewrites the home. [web]
+- Web, PR phase 2: the three alert cards keep the 12px exception at 600px height (`.lost-bleeps`, `.mask-warn`, `.sound-error`); move them. [web]
+- Web, PR phase 2: the quick "save straight away" path and the Ready-screen translation switch are gone; a template's translation still runs when it is applied in the editor. [web]
+- App, PR phase 2: the app follows the editor-first flow (see the new `gap-app` rows in docs/parity.md). [app]

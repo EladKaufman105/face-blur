@@ -9,6 +9,7 @@
 //  - privacy: a Fast run shows its notice, a later Normal run with Add keeps it (the stricter wins), with Replace the new run's own flags.
 // Run: node tests/rerun.cjs <url> <video with a face> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 const fs = require('fs')
 const [, , url, video, out] = process.argv
 
@@ -41,11 +42,7 @@ const [, , url, video, out] = process.argv
   }
   try {
     await p.goto(url)
-    await p.setInputFiles('.hero input[type=file]', video)
-    await p.waitForSelector('.ready')
-    await p.waitForFunction(() => document.querySelectorAll('.info-chip').length === 3, null, { timeout: 30000 })
-    await p.click('.blur-faces')
-    await p.waitForSelector('.editor .tabs', { timeout: 600000 })
+    await F.startBlur(p, video)
     await p.waitForSelector('.faces .face', { timeout: 20000 })
     const first = await counts()
     console.log('first detection:', JSON.stringify(first))

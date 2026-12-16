@@ -9,6 +9,7 @@
 // a bleep over edited subtitles, a failed voice change, are the flows of maskwarn.cjs, cues.cjs and soundfail.cjs); the layout is what is tested.
 // Run: node tests/pins.cjs <url> <video with faces> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 require('./langpatch.cjs')
 const fs = require('fs')
 const [, , url, video, out] = process.argv
@@ -48,14 +49,11 @@ const TEXT = {
       p.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`))
       await p.goto(url)
       // Fast detection: its notice (and, on a slow runner, the reduced one) shows over the video for as long as the editor is open.
-      await p.setInputFiles('.hero input[type=file]', video)
-      await p.waitForSelector('.ready')
-      await p.waitForFunction(() => document.querySelectorAll('.info-chip').length === 3, null, { timeout: 30000 })
-      if (!(await p.$('.detect-controls'))) await p.click('.blur-settings')
-      await p.click('.detect-mode .mode-fast')
-      await p.click('.blur-faces')
-      await p.waitForSelector('.editor .tabs', { timeout: 600000 })
-      await p.waitForSelector('.detect-pills', { timeout: 5000 }).catch(() => fail(`${lang}: no detection notice over the video`))
+      await F.openEditor(p, video)
+      await F.chooseDetect(p, { mode: 'fast' })
+      await p.click('.detect-faces')
+      await F.waitDetected(p, 600000)
+      await p.waitForSelector('.detect-fast, .detect-reduced', { timeout: 5000 }).catch(() => fail(`${lang}: no detection notice under the video`))
 
       const rect = (sel) => p.evaluate((s) => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, vis: getComputedStyle(e).visibility !== 'hidden' && r.height > 0 } }, sel)
       const inView = (r, what, vh, vw) => { if (!r) fail(what + ': missing'); if (r.top < -0.5 || r.bottom > vh + 0.5 || r.left < -0.5 || r.right > vw + 0.5) fail(`${what}: outside the viewport (${Math.round(r.top)}..${Math.round(r.bottom)} of ${vh}, ${Math.round(r.left)}..${Math.round(r.right)} of ${vw})`) }
@@ -86,10 +84,10 @@ const TEXT = {
           await openPanel(panelOpen)
           const what = `${tag} ${panelOpen ? 'panel open' : 'timeline'}`
 
-          // 1. The detection notices: inside the video, the timeline (when it shows) below them.
-          const pills = await rect('.detect-pills'), screen = await rect('.screen'), tl = await rect('.tl')
+          // 1. The detection notices: under the video (never over the picture), the timeline (when it shows) below them.
+          const pills = await rect('.detect-fast, .detect-reduced'), screen = await rect('.screen'), tl = await rect('.tl')
           if (!pills || !screen) fail(`${what}: no notice or no video`)
-          if (pills.top < screen.top - 1 || pills.bottom > screen.bottom + 1) fail(`${what}: the notice (${Math.round(pills.top)}..${Math.round(pills.bottom)}) is not on the video (${Math.round(screen.top)}..${Math.round(screen.bottom)})`)
+          if (pills.top < screen.bottom - 1) fail(`${what}: the notice (${Math.round(pills.top)}..${Math.round(pills.bottom)}) is over the video (${Math.round(screen.top)}..${Math.round(screen.bottom)})`)
           if (!panelOpen && tl && tl.vis && pills.bottom > tl.top + 1) fail(`${what}: the notice is over the timeline`)
           if (!panelOpen && tl && tl.vis && screen.bottom > tl.top + 1) fail(`${what}: the video overlaps the timeline`)
 
@@ -102,7 +100,7 @@ const TEXT = {
             return { vh: innerHeight, vw: innerWidth, screen: r('.screen'), transport: r('.transport'), tl: r('.tl'), panel: r('.panel:not([hidden])'), tabs: r('.side > .tabs'), cards: [...document.querySelectorAll('.inj-alert')].map((e) => { const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right } }), scrollH: document.documentElement.scrollHeight, scrollW: document.documentElement.scrollWidth }
           })
           const aw = `${what} with ${scenario}`
-          if (q.scrollH > q.vh + 1 || q.scrollW > q.vw + 1) fail(`${aw}: the page scrolls (${q.scrollW}x${q.scrollH} in ${q.vw}x${q.vh})`)
+          if (q.scrollH > q.vh + 1 || q.scrollW > q.vw + 1) fail(`${aw}: the page scrolls (${q.scrollW}x${q.scrollH} in ${q.vw}x${q.vh}) ` + JSON.stringify(await p.evaluate(() => [...document.querySelectorAll('.editor > *, .player > *, .side > *')].map((e) => [e.className.toString().slice(0, 22), Math.round(e.getBoundingClientRect().top), Math.round(e.getBoundingClientRect().bottom)]))))
           inView(q.tabs, aw + ': the bar of groups', q.vh, q.vw)
           inView(q.screen, aw + ': the video', q.vh, q.vw)
           if (q.screen.bottom - q.screen.top < 40) fail(`${aw}: the video is ${Math.round(q.screen.bottom - q.screen.top)} px tall`)

@@ -1,22 +1,17 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { ComponentType } from 'preact'
-import { lang, setLang, t, duration } from './i18n'
+import { lang, setLang, t } from './i18n'
 import { palette, PALETTES, setPalette, setTheme, theme, type Theme } from './theme'
-import type { Analysis, Look } from './lib/types'
+import type { Analysis } from './lib/types'
 import { Editor, type EditorTab } from './ui/Editor'
-import { Analyzing } from './ui/Analyzing'
 import { Exporting, type ExportJob } from './ui/Exporting'
 import { LockIcon, AddIcon, MergeIcon, SubtitlesIcon, SoundIcon, PictureIcon, MusicIcon, SettingsIcon, CloseIcon, CheckIcon } from './ui/icons'
 import { DEFAULT_LOOK } from './lib/types'
 import { NO_WATERMARK } from './lib/watermark'
 import { DEFAULT_SUB_STYLE } from './lib/subtitles'
-import { DEFAULT_EXPORT, type ExportOptions } from './lib/exportopts'
-import { ASPECT_RATIO, cropFraction, reframePath } from './lib/camera'
-import { loadWatermark, SwitchRow } from './ui/EditorTabs'
+import { DEFAULT_EXPORT } from './lib/exportopts'
+import { SwitchRow } from './ui/EditorTabs'
 import { setSheetFlag, sheetFlag } from './lib/sheet'
-import { CheckFaces, NoFaces, Ready } from './ui/Ready'
-import { NORMAL_DETECT, type DetectChoice } from './ui/DetectControls'
-import { isLowConfidence } from './lib/lowconf'
 import { loadProject, type ProjectPicture, type ProjectState } from './lib/projects'
 import { ProjectsSection } from './ui/Projects'
 import { installed, takeShared } from './lib/share'
@@ -27,12 +22,11 @@ import { TemplatesManager } from './ui/TemplateEditor'
 import { RememberedChoicesRow } from './ui/RememberedChoices'
 import { ModelDialogs, ModelsRow, ModelToast } from './ui/Models'
 import { fullOpen } from './lib/orient'
-import { type TemplateSettings } from './lib/template'
 import { loadTemplates } from './lib/templatestore'
-import { current as batchNow, running as batchRunning, startBatch, version as batchVersion, doneCount } from './lib/batch'
-import { videoSize as sizeOf } from './lib/templaterun'
+import { current as batchNow, running as batchRunning, version as batchVersion, doneCount } from './lib/batch'
 import './ui/templates-en'
 import './ui/home-en'
+import './ui/flow-en'
 import { SpeechAsk } from './ui/SpeechUi'
 import { CrashDialog, ErrorDetails } from './ui/ErrorReport'
 import { releaseMedia } from './lib/mediarelease'
@@ -44,11 +38,7 @@ type Tool = EditorTab | 'mp3'
 
 type Screen =
   | { name: 'home'; error?: string; details?: string }
-  | { name: 'ready'; file: File }
-  | { name: 'analyzing'; file: File; save?: { look: Look; options: ExportOptions }; template?: TemplateSettings | null }
-  | { name: 'noFaces'; file: File; analysis: Analysis; save?: { look: Look; options: ExportOptions }; template?: TemplateSettings | null }
-  | { name: 'check'; file: File; analysis: Analysis; thumbs: (string | null)[]; save: { look: Look; options: ExportOptions }; template?: TemplateSettings | null; info: string }
-  | { name: 'editor'; file: File; analysis: Analysis; thumbs: (string | null)[]; info: string; tab?: EditorTab; project?: { id: string; state: ProjectState | null; picture: ProjectPicture | null }; template?: TemplateSettings | null }
+  | { name: 'editor'; file: File; analysis: Analysis; thumbs: (string | null)[]; info: string; tab?: EditorTab; project?: { id: string; state: ProjectState | null; picture: ProjectPicture | null } }
   | { name: 'batchSetup' }
   | { name: 'batch' }
 
@@ -66,24 +56,10 @@ export function App() {
   // Exporting keeps the editor (and everything in it) underneath, for "back to editing".
   const [job, setJob] = useState<ExportJob | null>(null)
   const [licences, setLicences] = useState<ComponentType<{ onClose: () => void }> | null>(null)
-  // The detection mode (normal, extended, fast, selfie) and sensitivity chosen on the ready screen.
-  const [detect, setDetect] = useState<DetectChoice>(NORMAL_DETECT)
-  const sensitive = detect.mode === 'extended'
-  // What was found in a video saved straight away (to open the editor on it afterwards).
-  const saved = useRef<{ file: File; analysis: Analysis } | null>(null)
   // Re-render on a change of language, theme or palette.
   useEffect(() => { loadTemplates() }, [])
   // A new screen starts at its top (the home screen is long on a phone: a tap on a tool low down must not open the editor scrolled).
   useEffect(() => { window.scrollTo(0, 0) }, [screen.name, job !== null])
-  /** Saved straight away, as found: every face blurred, the watermark last used, and for a frame of another shape, a frame that follows the faces (as the editor would). */
-  const saveNow = (file: File, analysis: Analysis, save: { look: Look; options: ExportOptions }, template?: TemplateSettings | null) => {
-    const { width: w, height: h, times, tracks, fps } = analysis
-    const [cw, ch] = cropFraction(w, h, ASPECT_RATIO[save.options.aspect])
-    const path = save.options.aspect !== 'original' && times.length ? reframePath(times.length, tracks, analysis.cuts ?? [], fps, cw, ch) : null
-    setScreen({ name: 'ready', file })
-    saved.current = { file, analysis }
-    setJob({ file, times, tracks, look: save.look, width: w, height: h, sfx: [], watermark: template?.watermark ?? loadWatermark(), cues: [], subStyle: DEFAULT_SUB_STYLE, voice: null, anonymize: false, cuts: [], options: save.options, standalone: true, twoSteps: true, picture: { background: null, masks: null, steady: null, path } })
-  }
   void batchVersion.value
   void lang.value
   void theme.value
@@ -113,9 +89,9 @@ export function App() {
     }
     setScreen({ name: 'editor', file: p.file, analysis, thumbs: [], info: p.state?.detectInfo ?? '', project: { id, state: p.state, picture: p.picture } })
   }
-  const pick = (file: File) => {
-    if (supported()) setScreen({ name: 'ready', file })
-  }
+  // A video picked (the home screen's button, a dropped file, a shared one): the editor opens at once, no questions and no face detection first.
+  // Faces are looked for only when the person turns blur on there (Faces), or applies a template with blur: in the background.
+  const pick = (file: File) => { void pickTool(file, undefined) }
   // A video shared to the installed app (from the gallery), or opened with it (a file handler).
   useEffect(() => {
     if (new URLSearchParams(location.search).has('shared')) {
@@ -128,7 +104,7 @@ export function App() {
     })
   }, [])
   // A tool from the home screen: straight to the editor (faces can be found from there).
-  const pickTool = async (file: File, tab: Tool) => {
+  const pickTool = async (file: File, tab: Tool | undefined) => {
     if (!supported()) return
     if (tab === 'mp3') {
       setJob({ file, times: new Float64Array(0), tracks: [], look: DEFAULT_LOOK, width: 0, height: 0, sfx: [], watermark: NO_WATERMARK, cues: [], subStyle: DEFAULT_SUB_STYLE, voice: null, anonymize: false, cuts: [], options: { ...DEFAULT_EXPORT, format: 'mp3' }, standalone: true })
@@ -139,7 +115,7 @@ export function App() {
       setScreen({ name: 'home', error: t('לא ניתן לפתוח את הסרטון') })
       return
     }
-    setScreen({ name: 'editor', file, analysis: { times: new Float64Array(0), width: size[0], height: size[1], fps: 30, tracks: [] }, thumbs: [], info: '', tab })
+    setScreen({ name: 'editor', file, analysis: { times: new Float64Array(0), width: size[0], height: size[1], fps: 30, tracks: [] }, thumbs: [], info: '', tab: tab as EditorTab | undefined })
   }
 
   return (
@@ -152,104 +128,6 @@ export function App() {
       {screen.name === 'home' && !job && <Home onPick={pick} onTool={pickTool} onProject={openProject} onBatch={() => { if (supported()) setScreen({ name: 'batchSetup' }) }} onQueue={() => setScreen({ name: 'batch' })} error={screen.error} details={screen.details} />}
       {screen.name === 'batchSetup' && !job && <BatchSetup onBack={() => setScreen({ name: 'home' })} onStarted={() => setScreen({ name: 'batch' })} />}
       {screen.name === 'batch' && !job && <BatchQueue onHome={() => setScreen({ name: 'home' })} onCheck={(id) => { void openProject(id) }} />}
-      {screen.name === 'ready' && !job && (
-        <Ready
-          key={screen.file.name + screen.file.size + screen.file.lastModified}
-          file={screen.file}
-          detect={detect}
-          onDetect={setDetect}
-          onBlur={async (_look, template) => {
-            // With no face blur in the template: the editor opens straight away (as a tool does), and the template applies there.
-            if (template?.blurOff) {
-              const size = await sizeOf(screen.file)
-              if (!size) { setScreen({ name: 'home', error: t('לא ניתן לפתוח את הסרטון') }); return }
-              setScreen({ name: 'editor', file: screen.file, analysis: { times: new Float64Array(0), width: size[0], height: size[1], fps: 30, tracks: [] }, thumbs: [], info: '', template })
-              return
-            }
-            setScreen({ name: 'analyzing', file: screen.file, template })
-          }}
-          onBlurAndSave={async (look, options, template, templateName) => {
-            // Any template (its processing, watermark and export settings): processed as a batch of one, with no editor on the way.
-            // An audio export (MP3) has no video to apply them to: it goes the plain way, unless the
-            // template changes the sound (voice, cleanup, loudness, cuts): then the editor opens with
-            // it applied, so the sound is never saved without them (a voice change is for anonymity).
-            if (template && options.format === 'mp3' && (template.voice !== 'none' || template.denoise > 0 || template.enhance || template.loud || template.cutSilences || template.cutFillers)) {
-              // With no face blur the editor opens straight away (as onBlur does), with no face detection.
-              if (template.blurOff) {
-                const size = await sizeOf(screen.file)
-                if (!size) { setScreen({ name: 'home', error: t('לא ניתן לפתוח את הסרטון') }); return }
-                setScreen({ name: 'editor', file: screen.file, analysis: { times: new Float64Array(0), width: size[0], height: size[1], fps: 30, tracks: [] }, thumbs: [], info: '', template })
-                return
-              }
-              setScreen({ name: 'analyzing', file: screen.file, template })
-              return
-            }
-            if (template && options.format !== 'mp3') {
-              startBatch([screen.file], template, templateName, { folder: false, autoDownload: true })
-              setScreen({ name: 'batch' })
-              return
-            }
-            setScreen({ name: 'analyzing', file: screen.file, save: { look, options }, template: template ?? undefined })
-          }}
-          onReplace={pick}
-          onBack={() => setScreen({ name: 'home' })}
-        />
-      )}
-      {screen.name === 'analyzing' && !job && (
-        <Analyzing
-          file={screen.file}
-          sensitive={sensitive}
-          fast={detect.mode === 'fast'}
-          selfie={detect.mode === 'selfie'}
-          sensitivity={detect.sensitivity}
-          twoSteps={!!screen.save}
-          onCancel={() => setScreen({ name: 'ready', file: screen.file })}
-          onError={(error, details) => setScreen({ name: 'home', error, details })}
-          onDone={(analysis, thumbs, ms, backend) => {
-            const save = screen.save
-            const template = screen.template
-            // No faces found: say so, with what can be done (as the app).
-            if (analysis.tracks.length === 0) {
-              setScreen({ name: 'noFaces', file: screen.file, analysis, save, template })
-              return
-            }
-            if (!save) {
-              setScreen({ name: 'editor', file: screen.file, analysis, thumbs, template, tab: analysis.tracks.length > 0 && !template ? 'faces' : undefined, info: t('זמן עיבוד: %s', duration(ms / 1000)) + ' · ' + t('הזיהוי רץ על %s', backend === 'webgpu' ? t('המעבד הגרפי') : t('המעבד')) })
-              return
-            }
-            // Faces to be checked (a lighter detection on this device, or faces with no clear detection behind them): not saved unasked.
-            const info = t('זמן עיבוד: %s', duration(ms / 1000)) + ' · ' + t('הזיהוי רץ על %s', backend === 'webgpu' ? t('המעבד הגרפי') : t('המעבד'))
-            if (isLowConfidence(analysis)) {
-              setScreen({ name: 'check', file: screen.file, analysis, thumbs, save, template, info })
-              return
-            }
-            saveNow(screen.file, analysis, save, template)
-          }}
-        />
-      )}
-      {screen.name === 'check' && !job && (
-        <CheckFaces
-          reduced={!!screen.analysis.reduced}
-          fast={!!screen.analysis.fast}
-          selfie={!!screen.analysis.selfie}
-          onEdit={() => setScreen({ name: 'editor', file: screen.file, analysis: screen.analysis, thumbs: screen.thumbs, template: screen.template, tab: 'faces', info: screen.info })}
-          onSave={() => saveNow(screen.file, screen.analysis, screen.save, screen.template)}
-          onBack={() => setScreen({ name: 'ready', file: screen.file })}
-        />
-      )}
-      {screen.name === 'noFaces' && (
-        <NoFaces
-          file={screen.file}
-          canEdit={!screen.save}
-          sensitive={sensitive}
-          reduced={screen.analysis.reduced}
-          fast={screen.analysis.fast}
-          selfie={screen.analysis.selfie}
-          onEdit={() => setScreen({ name: 'editor', file: screen.file, analysis: screen.analysis, thumbs: [], info: '', tab: 'faces', template: screen.template })}
-          onRetry={() => { setDetect({ ...detect, mode: 'extended' }); setScreen({ name: 'analyzing', file: screen.file, save: screen.save, template: screen.template }) }}
-          onBack={() => setScreen({ name: 'ready', file: screen.file })}
-        />
-      )}
       {screen.name === 'editor' && (
         <Editor
           key={screen.project?.id ?? screen.file.name + screen.file.size + screen.file.lastModified}
@@ -262,7 +140,6 @@ export function App() {
           onExport={setJob}
           onClose={() => setScreen({ name: 'home' })}
           project={screen.project}
-          template={screen.template}
         />
       )}
       {job && (
@@ -270,7 +147,6 @@ export function App() {
           job={job}
           onBack={() => setJob(null)}
           onNew={() => { setJob(null); setScreen({ name: 'home' }) }}
-          onEdit={job.twoSteps && saved.current ? () => { const s = saved.current!; setJob(null); setScreen({ name: 'editor', file: s.file, analysis: s.analysis, thumbs: [], info: '' }) } : undefined}
         />
       )}
       <footer class="footer">
@@ -411,7 +287,7 @@ function Home({ onPick, onTool, onProject, onBatch, onQueue, error, details }: {
           <div style="width:60%;background:#b3365f;opacity:.8" />
         </div>
         <h2>{t('טשטוש פנים בסרטון')}</h2>
-        <p>{t('הפנים מזוהות ומטושטשות אוטומטית. אפשר לבדוק ולתקן לפני השמירה.')}</p>
+        <p>{t('פותחים סרטון ועורכים אותו כאן: טשטוש פנים, כתוביות, סאונד ותמונה. הכול נשאר במכשיר.')}</p>
         <button class="btn primary" onClick={() => input.current?.click()}>
           <AddIcon /> {t('בחר סרטון')}
         </button>
