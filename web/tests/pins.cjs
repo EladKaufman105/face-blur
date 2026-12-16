@@ -141,7 +141,7 @@ const TEXT = {
           } else {
             inView(q.tl, aw + ': the timeline', q.vh, q.vw)
             if (q.tl.bottom - q.tl.top < (q.vh <= 560 ? 50 : 76)) fail(`${aw}: the timeline is ${Math.round(q.tl.bottom - q.tl.top)} px tall`)
-            if (q.tl.bottom > first.top + 1) fail(`${aw}: the timeline overlaps the cards`)
+            if (q.tl.bottom > first.top + 1) fail(`${aw}: the timeline overlaps the cards ` + JSON.stringify(await p.evaluate(() => [...document.querySelectorAll('.player > *, .side > *')].map((e) => [e.className.toString().slice(0, 22), Math.round(e.getBoundingClientRect().top), Math.round(e.getBoundingClientRect().bottom)]))))
           }
           // Whole: a card's text and its buttons are not clipped (a card that scrolls inside itself hides a warning).
           const clipped = await p.evaluate(() => [...document.querySelectorAll('.inj-alert')].filter((e) => e.scrollHeight > e.clientHeight + 1 || [...e.querySelectorAll('p, button')].some((c) => { const r = c.getBoundingClientRect(), b = e.getBoundingClientRect(); return r.bottom > b.bottom + 1 || r.top < b.top - 1 || r.right > b.right + 1 || r.left < b.left - 1 })).map((e) => e.className))
