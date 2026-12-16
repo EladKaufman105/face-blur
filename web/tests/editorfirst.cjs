@@ -51,7 +51,7 @@ const fail = (m) => { throw new Error(m) }
     await p.click('.export-bar .btn.primary')
     await p.waitForSelector('.export-go')
     if (await p.$('.no-blur-warning')) fail('the export warns about faces with blur never on')
-    await p.keyboard.press('Escape')
+    await F.closeSheet(p)
     // The template sheet: each template with a line on what it turns on, and saving the settings.
     await p.click('.template-btn')
     await p.waitForSelector('.template-sheet .tpl-opt[data-tpl="look.clean"] .tpl-sum')
@@ -59,7 +59,7 @@ const fail = (m) => { throw new Error(m) }
     if (!sum.includes('טשטוש פנים') || !sum.includes('כתוביות')) fail('the template summary: ' + sum)
     if (!(await p.$('.template-sheet .save-template-btn'))) fail('no "save the settings as a template"')
     await p.screenshot({ path: `${out}/1_template_sheet.png` })
-    await p.keyboard.press('Escape')
+    await F.closeSheet(p)
     await p.screenshot({ path: `${out}/2_editor_first.png` })
     console.log('editor first: no setup, neutral strip under the video, calm export, template sheet')
 

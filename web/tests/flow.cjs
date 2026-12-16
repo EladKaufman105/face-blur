@@ -58,4 +58,9 @@ async function applyTemplate(p, id) {
   await p.click('.tpl-apply')
 }
 
-module.exports = { applyTemplate, state, openEditor, openFaces, chooseDetect, waitDetected, runDetect, startBlur }
+/** Closes the open sheet with Escape (the key handler is attached a moment after the sheet shows: press until it is gone). */
+async function closeSheet(p) {
+  for (let i = 0; i < 20 && (await p.$('.sheet-back')); i++) { await p.keyboard.press('Escape'); await p.waitForTimeout(250) }
+}
+
+module.exports = { closeSheet, applyTemplate, state, openEditor, openFaces, chooseDetect, waitDetected, runDetect, startBlur }
