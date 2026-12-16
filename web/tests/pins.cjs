@@ -92,8 +92,6 @@ const TEXT = {
           if (!panelOpen && tl && tl.vis && screen.bottom > tl.top + 1) fail(`${what}: the video overlaps the timeline`)
 
           // 2. The alert cards, all three at once: nothing off the screen, nothing over anything else, the page does not scroll.
-          // (360x560 with the timeline showing, three cards and both detection caveats: the status strip's phase-2 layout leaves no room; docs/followups.md.)
-          if (h <= 560 && !panelOpen) continue
           for (const [scenario, html] of [['the three alert cards', cards(T)], ['a template running and the bleeps card', [tplCard(T), cards(T)[0]]]]) {
           await setAlerts(html)
           await p.waitForTimeout(250)

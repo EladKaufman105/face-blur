@@ -125,7 +125,9 @@ case "${1:?shard}" in
     # The web app offline, only when asked ("Keep the app for offline"): nothing is cached before; on mobile data the question with the size, Wait for Wi-Fi, Download now fills the core only; then the test's own server is stopped and the page reloads from the cache (still isolated), finds faces, a model in the browser needs no request, one that isn't says so; a deploy (a changed copy of the build): online the page is the new build, its fill copies unchanged files, a file that never arrives keeps it incomplete, offline the older complete cache serves the older build whole (its page's chunk too), then the older cache goes. Uses web/dist directly (not the server on 4173) and the isolated page.
     t offline.cjs dist $S/walk.mp4 $S/speech_two.mp4 $R/offline   # ~170 (measured locally)
     ;;
-  2) # about 360 s
+  2) # about 520 s (360 + blurwanted.cjs ~160, estimated)
+    # Face blur is never reported as protecting what it did not search, and never silently turns off: a blur by hand with no search is a check and the export warns, a failed detection is blocked (the done screen claims nothing), a template with its own detection restarts a running one, a project reopened mid-detection is listed as unfinished and opens blocked.
+    t blurwanted.cjs "$U" $S/walk.mp4 $R/blurwanted   # ~160
     # A blurred or pixelated face has no ring of the original background when a background effect is on (a green screen keyed out, the people's mask): the faces are drawn from the frame with its new background, as the app does; no background: the same pixels as before; the export's canvas the same. Synthetic frame, the renderer run directly (no clip, no server).
     t ringbg.cjs $R/ringbg   # ~25
     # The editor's panels on a phone (390 px), as the app's, part 1: each group one compact panel of a bounded height with its tools as chips, the video in view, nothing sideways, no empty "more options" (he and en, four phone sizes); no detection; jobs that outlive a group switch.

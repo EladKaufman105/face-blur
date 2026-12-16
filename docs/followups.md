@@ -256,4 +256,3 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Web, PR phase 2: the three alert cards keep the 12px exception at 600px height (`.lost-bleeps`, `.mask-warn`, `.sound-error`); move them. [web]
 - Web, PR phase 2: the quick "save straight away" path and the Ready-screen translation switch are gone; a template's translation still runs when it is applied in the editor. [web]
 - App, PR phase 2: the app follows the editor-first flow (see the new `gap-app` rows in docs/parity.md). [app]
-- Web, PR phase 2: pins.cjs skips 360x560 with the timeline showing, three alert cards and both detection caveats at once (no room with the new strip/caveat lines); give that case a layout. [web]

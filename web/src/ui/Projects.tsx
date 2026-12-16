@@ -4,7 +4,7 @@ import { deleteBatch, deleteProject, listProjects, renameBatch, renameProject, t
 import { BETA } from '../lib/channel'
 import { current as batchNow, version as batchVersion } from '../lib/batch'
 import { ImportFromRelease } from './Beta'
-import { CutIcon, DeleteIcon, EditIcon, FaceIcon, MicIcon, MusicIcon, PictureIcon, SubtitlesIcon, WaveformIcon } from './icons'
+import { CutIcon, DeleteIcon, EditIcon, FaceIcon, MicIcon, MusicIcon, PictureIcon, ShieldAlertIcon, SubtitlesIcon, WaveformIcon } from './icons'
 import './templates-en'
 
 /** "Today 14:05", "Yesterday 09:12" or a date. */
@@ -29,6 +29,8 @@ type Pill = { icon: ((p: { size?: number }) => any) | null; text: string; color:
 function pills(p: ProjectMeta): Pill[] {
   const out: Pill[] = []
   const count = (n: number, one: string, many: string) => (n === 1 ? t(one) : t(many, n))
+  // Face blur was asked for and never finished: the faces are NOT blurred, said first (never listed as an ordinary edit).
+  if (p.unfinished) out.push({ kind: 'unfinished', icon: ShieldAlertIcon, text: t('זיהוי הפנים לא הסתיים'), color: 'var(--coral-tint)' })
   // Without face detection (a tool from the home screen) and no blur added by hand: "subtitles
   // only" when it has subtitles, else just what else it has.
   if (!p.detected && p.blurs === 0) {

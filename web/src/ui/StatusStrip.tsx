@@ -18,18 +18,18 @@ export type BlurStatus =
  * The status strip, directly under the video (never over the picture): one line, one state, at most one button. Blur off is grey and quiet; "protected"
  * (cyan) only when blur is on and everything found is covered; what needs a look or would show a face stays until it is dealt with.
  */
-export function StatusStrip({ status, onOn, onCancel, onFix, low }: { status: BlurStatus; onOn: () => void; onCancel: () => void; onFix: () => void; low?: boolean }) {
+export function StatusStrip({ status, onOn, onCancel, onFix, low, busy }: { status: BlurStatus; onOn: () => void; onCancel: () => void; onFix: () => void; low?: boolean; /** A blur is being tracked: the buttons wait (as the Faces panel's Detect does). */ busy?: boolean }) {
   const k = status.kind
   return (
     <div class={'status-strip ' + k} role="status" data-state={k} data-low={low ? '1' : undefined}>
-      {k === 'off' && <><FacesLineIcon size={20} /><span class="ss-text">{t('טשטוש כבוי')}</span><button class="ss-btn status-on" aria-label={t('הפעל טשטוש פנים')} onClick={onOn}>{t('הפעל')}</button></>}
+      {k === 'off' && <><FacesLineIcon size={20} /><span class="ss-text">{t('טשטוש כבוי')}</span><button class="ss-btn status-on" aria-label={t('הפעל טשטוש פנים')} disabled={busy} onClick={onOn}>{t('הפעל')}</button></>}
       {k === 'detecting' && <>
         <span class="ss-spin"><SpinnerLineIcon size={20} /></span>
         <span class="ss-text">{t('מזהה פנים…')} <bdi dir="ltr" class="num">{Math.min(99, Math.floor(status.progress * 100))}%</bdi> · {t('הייצוא יתאפשר בסיום')}</span>
         <button class="ss-btn status-cancel" onClick={onCancel}>{t('ביטול')}</button></>}
       {k === 'ok' && <><ShieldLineIcon size={20} /><span class="ss-text">{t('מוגן: %d מתוך %d פנים מטושטשות', status.blurred, status.total)}</span></>}
-      {k === 'check' && <><WarnLineIcon size={20} /><span class="ss-text">{status.text}</span><button class="ss-btn status-fix" onClick={onFix}>{status.action}</button></>}
-      {k === 'blocked' && <><ShieldAlertIcon size={20} /><span class="ss-text">{status.text}</span><button class="ss-btn status-fix" onClick={onFix}>{status.action}</button></>}
+      {k === 'check' && <><WarnLineIcon size={20} /><span class="ss-text">{status.text}</span><button class="ss-btn status-fix" disabled={busy} onClick={onFix}>{status.action}</button></>}
+      {k === 'blocked' && <><ShieldAlertIcon size={20} /><span class="ss-text">{status.text}</span><button class="ss-btn status-fix" disabled={busy} onClick={onFix}>{status.action}</button></>}
     </div>
   )
 }
