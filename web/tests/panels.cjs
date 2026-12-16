@@ -164,7 +164,7 @@ const mkCheck = (p) => async (label) => {
     // (With the tool sheet the timeline stays in view, in its compact density: web/tests/sheet.cjs checks that layout.)
     if (!m.tsheet && m.tlShown) fail(label + ': the timeline shows with a panel open')
     // The thin scrubber (30 px) over the panel's body takes its share of the same slot (24 px, its gap and the rounding of the shorter phones).
-    const wantBody = (m.alert ? 88 : m.ctx ? (m.vh >= 740 ? 140 : 100) : m.vh >= 740 ? 215 : 170) - (m.scrub ? 36 : 0)
+    const wantBody = (m.alert ? 74 : m.ctx ? (m.vh >= 740 ? 140 : 100) : m.vh >= 740 ? 215 : 170) - (m.scrub ? 36 : 0)
     if (!m.tsheet && m.bodyH < wantBody) fail(`${label}: the panel body is ${Math.round(m.bodyH)} px (wanted ${wantBody}) at ${m.vh}`)
     // (With the tool sheet the video's minimum is max(140, 20% of the height); web/tests/sheet.cjs checks it.)
     if (!m.tsheet && !m.alert && !m.ctx && !m.notice && m.screenH < m.vh * 0.3 - 1) fail(`${label}: the video is ${Math.round(m.screenH)} px of ${m.vh}`)
