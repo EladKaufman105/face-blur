@@ -13,7 +13,8 @@ const F = require('./flow.cjs')
 require('./langpatch.cjs')
 const fs = require('fs')
 const [, , url, video, out] = process.argv
-const SIZES = [[360, 640], [390, 844], [412, 915], [360, 560]]
+// The last two: the smallest phone with only one of the two detection caveats (a fast machine has no "reduced" one, a slow one has both): the cards must fit with each alone too.
+const SIZES = [[360, 640], [390, 844], [412, 915], [360, 560], [360, 560, 'fast only'], [360, 560, 'reduced only']]
 const TEXT = {
   he: {
     lost: '3 מילים מצופצפות לא נמצאו בכתוביות החדשות, ולכן הן לא מצופצפות. בטל את הפעולה או צפצף אותן שוב.',
@@ -76,10 +77,20 @@ const TEXT = {
         await p.waitForTimeout(250)
       }
 
-      for (const [w, h] of SIZES) {
-        const tag = `${lang} ${w}x${h}`
+      for (const [w, h, variant] of SIZES) {
+        const tag = `${lang} ${w}x${h}${variant ? ' ' + variant : ''}`
         await p.setViewportSize({ width: w, height: h })
         await p.waitForTimeout(300)
+        if (variant) {
+          // (The notices are the app's own nodes: taken away, or the fast one's markup turned into the reduced one's, for the one under test.)
+          await p.evaluate((v) => {
+            const fast = document.querySelector('.detect-fast'), red = document.querySelector('.detect-reduced')
+            if (v === 'fast only') red?.remove()
+            else if (!red && fast) { const c = fast.cloneNode(true); c.className = 'small detect-reduced'; c.textContent = document.documentElement.lang === 'he' ? 'הזיהוי הופחת במכשיר הזה; כדאי לבדוק את הפנים.' : 'Detection ran lighter on this device; check the faces.'; fast.before(c); fast.remove() }
+            else fast?.remove()
+          }, variant)
+          await p.waitForTimeout(300)
+        }
         for (const panelOpen of [true, false]) {
           await openPanel(panelOpen)
           const what = `${tag} ${panelOpen ? 'panel open' : 'timeline'}`
@@ -125,6 +136,7 @@ const TEXT = {
           }
         }
 
+        if (variant) { console.log('ok  ', tag); continue }
         // 3. The export sheet: the warning, the gates and the button inside the viewport, in the footer and not in the scroll.
         await openPanel(true)
         await p.click(`.panel .actions .btn:has-text("${T.none}")`)
