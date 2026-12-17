@@ -275,3 +275,15 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Looser layout thresholds in `panels.cjs` (alert body 100→74, 30%-video check skipped with a caveat, panel body 20 px at ≤400 px) and `pins.cjs` (panel 36 px, timeline 50 px at ≤560). Layout only; alert cards are still checked in view. [web] (PR #110 r1)
 - On a phone the "Template" button is an icon only. [web] (PR #110)
 - The "N more faces found" toast after a first detection still says "more". [web] (PR #110)
+
+## Web UI redesign, phase 3 (PR #111): found in review, not fixed in the PR
+
+- Phone editor top bar: the grow spacer was replaced by `.top-title.grow`, hidden at ≤440px, so the export bar packs next to Back with a 70–80px gap at the end. [web] (PR #111 r1) — keep a spacer or `margin-inline-start:auto` on `.export-bar`.
+- The project name in the editor bar renders only when `narrow` and is hidden ≤440px, so it never shows on phones or desktop; the PR text and the parity row disagree. [web] (PR #111 r1) — fix the code or the doc.
+- The home alert names only the newest unfinished project; others (or one inside a collapsed batch folder, whose header shows no status) rely on their pill, and the list is loaded once at mount (a batch item still processing can show unfinished). [web] (PR #111 r1) — show a count ("N projects: faces not blurred yet") and a folder status.
+- `FirstModelCard` retries a failed `ivrit` download without cancelling the failed job (unlike `useHebrewModel()`), and shows no failure message. [web] (PR #111 r1) — cancel the failed job first and show the error.
+- homethumb.cjs: the `.settings-sheet .models-sheet` assertion runs before Models is opened, so it always passes. [web] (PR #111 r1) — check it after opening Models, or drop it.
+- Escape in a model's licence view (Settings → Models → licence) closes the whole Models page; Back goes one level. [web] (PR #111 r1) — make Escape close the licence view first.
+- The new `gap-app` rows in docs/parity.md link no follow-up issue or PR. [web] (PR #111 r1) — link the follow-up parity issue or PR in each row.
+- The 6th quick tool ("קול ואפקטים") is cut at the screen edge in the phone dock's scroll row. [web] (PR #111 r1) — fit all tools or add a clear scroll affordance.
+- The lead card shows "כתוביות בלבד · 42" with an unexplained number. [web] (PR #111 r1) — label it or drop it.

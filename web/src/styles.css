@@ -580,7 +580,7 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .project-acts { display: flex; align-items: center; flex: none; gap: 4px; margin-block-start: -6px; margin-inline-end: -6px; }
 /* What a project has: a pill for each, in its tool's color, on one line if they fit. */
 .project-pills { display: flex; flex-wrap: wrap; gap: 5px; }
-.ppill { --c: var(--muted); display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--c) 28%, transparent); background: color-mix(in srgb, var(--c) var(--pill-fill), transparent); color: var(--c); font-size: 13px; line-height: 18px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; cursor: default; }
+.ppill { --c: var(--muted); display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--c) 28%, transparent); background: color-mix(in srgb, var(--c) var(--pill-fill), transparent); color: var(--c); font-size: 13px; line-height: 18px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; cursor: default; max-width: 100%; }
 .ppill.ic { padding-inline-start: 6px; }
 .ppill svg { flex: none; }
 .project-acts .icon-btn { width: 40px; height: 40px; color: var(--muted); cursor: pointer; transition: background-color var(--motion-state), color var(--motion-state); }
@@ -1623,7 +1623,7 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .project.lead .pthumb { aspect-ratio: auto; height: 140px; }
 @media (min-width: 900px) { .project.lead .pthumb { height: 200px; } }
 .pthumb img, .pthumb .ph { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
-.ppill.st { position: absolute; inset-inline-start: 6px; bottom: 6px; max-width: calc(100% - 12px); height: 24px; padding: 0 8px; background: color-mix(in srgb, var(--c) 14%, var(--surface)); border-color: transparent; overflow: hidden; }
+.ppill.st { position: absolute; inset-inline-start: 6px; bottom: 6px; max-width: calc(100% - 12px); min-height: 24px; height: auto; padding: 2px 8px; border-radius: 12px; white-space: normal; text-align: start; line-height: 16px; background: color-mix(in srgb, var(--c) 14%, var(--surface)); border-color: transparent; }
 .project-top { display: block; min-width: 0; }
 .project-info { display: grid; gap: 2px; min-width: 0; }
 .project-name { font: 700 16px/22px 'Allo Hebrew', system-ui, sans-serif; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
@@ -1633,6 +1633,7 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .project-meta .project-acts { margin: -6px -6px -6px 0; }
 [dir='rtl'] .project-meta .project-acts { margin: -6px 0 -6px -6px; }
 .project.card .project-pills { gap: 4px; }
+.project.card .project-pills .ppill { white-space: normal; min-width: 0; }
 .project.card.with-pills .project-pills .ppill { font-size: 13px; }
 .folder-items { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
 @media (min-width: 600px) { .folder-items { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

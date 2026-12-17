@@ -127,6 +127,30 @@ const [, , url, out] = process.argv
       await p.context().close()
     }
 
+    // ---- no status pill is ever clipped (the "face detection did not finish" one least of all): on small phones, in both languages, with several
+    // projects in the grid, every pill's text fits its own box and the box is whole inside its card
+    for (const lang of ['he', 'en']) for (const [w, h] of [[320, 640], [360, 640]]) {
+      const p = await page({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, locale: lang === 'he' ? 'he-IL' : 'en-US' })
+      await p.addInitScript((l) => { try { localStorage.setItem('onit.lang', l) } catch {} }, lang)
+      await p.goto(url)
+      await seed(p)
+      await p.goto(url)
+      await p.waitForSelector('.project', { timeout: 10000 })
+      await p.waitForTimeout(300)
+      const r = await p.$$eval('.ppill', (els) => els.map((x) => {
+        const b = x.getBoundingClientRect(), c = (x.closest('.project') || x.parentElement).getBoundingClientRect()
+        return { kind: x.dataset.kind, st: x.classList.contains('st'), text: x.textContent.trim(), over: x.scrollWidth - x.clientWidth, overY: x.scrollHeight - x.clientHeight, inCard: b.left >= c.left - 0.5 && b.right <= c.right + 0.5 && b.top >= c.top - 0.5 && b.bottom <= c.bottom + 0.5, ov: getComputedStyle(x).overflow }
+      }))
+      console.log(`${w}x${h} ${lang} pills`, JSON.stringify(r.map((x) => [x.kind, x.text, x.over, x.inCard])))
+      if (r.filter((x) => x.st).length !== 4 || !r.some((x) => x.kind === 'unfinished')) fail(`${w} ${lang}: the status pills: ` + JSON.stringify(r))
+      for (const x of r) if (x.over > 0 || x.overY > 0 || !x.inCard) fail(`${w}x${h} ${lang}: a status pill is clipped or outside its card: ` + JSON.stringify(x))
+      // The thumbnail's own box must not hide part of the pill either.
+      const hidden = await p.$$eval('.ppill.st', (els) => els.filter((x) => { const b = x.getBoundingClientRect(), t = x.parentElement.getBoundingClientRect(); return b.left < t.left - 0.5 || b.right > t.right + 0.5 || b.top < t.top - 0.5 || b.bottom > t.bottom + 0.5 }).map((x) => x.textContent))
+      if (hidden.length) fail(`${w}x${h} ${lang}: a pill leaves its thumbnail: ` + hidden.join('|'))
+      await p.screenshot({ path: `${out}/fix-${w}-${lang}.png` })
+      await p.context().close()
+    }
+
     // ---- a desktop: the start column beside the projects, the main action whole on the first screen
     {
       const p = await page({ viewport: { width: 1440, height: 900 } })
