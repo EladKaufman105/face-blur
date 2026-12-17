@@ -312,8 +312,9 @@ button { cursor: pointer; }
 .view { position: relative; overflow: hidden; max-width: 100%; }
 .view canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; transform-origin: 50% 50%; }
 .view .layer { pointer-events: none; }
-.screen video { position: absolute; inset-block-start: 50%; inset-inline-start: 50%; transform: translate(-50%, -50%); width: 64px; height: 64px; opacity: 0.02; z-index: 0; pointer-events: none; } /* A real (small) size under the picture, so the browser keeps delivering its frames; the picture (opaque, above it) covers it. */
-.screen > .view { z-index: 1; background: #000; }
+.screen video { position: absolute; inset-block-start: 50%; inset-inline-start: 50%; transform: translate(-50%, -50%); width: 64px; height: 64px; opacity: 0.02; z-index: -1; pointer-events: none; } /* A real (small) size under the picture, so the browser keeps delivering its frames; the picture (opaque, above it) covers it. */
+.screen { isolation: isolate; }
+.screen > .view { background: #000; }
 .transport { display: flex; align-items: center; gap: 12px; direction: ltr; }
 .transport .time { font-variant-numeric: tabular-nums; font-size: 14px; color: var(--muted); min-width: 92px; }
 .round { width: 52px; height: 52px; border-radius: 50%; border: 1.5px solid var(--line-strong); background: transparent; color: var(--text); display: grid; place-items: center; flex: none; }
