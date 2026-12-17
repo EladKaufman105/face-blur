@@ -234,6 +234,23 @@ for (const c of align.cases) {
     const kept = R.addPeopleTo([t0, t1], [[20, 21]], new Set([20]))
     if (kept.find((t) => t.id === 21).person === 20 || kept.find((t) => t.id === 20).person !== 20) fail('a free blur joined a person with a stretch turned off')
   }
+  // An off blur is never given a person by the grouping, and never shares one with a blurred face: it stays alone, the blurred ones group.
+  {
+    const a = mkb(30, 0, 10, 0.2, undefined), b = mkb(31, 30, 10, 0.2, undefined), c = mkb(32, 60, 10, 0.2, undefined)
+    const r = R.settleAlone(R.addPeopleTo([a, b, c], [[30, 31, 32]], new Set([30])), new Set([30, 31, 32]))
+    const p = (id) => r.find((t) => t.id === id).person
+    if (p(31) !== p(32)) fail('the blurred faces should group: ' + JSON.stringify(r.map((t) => t.person)))
+    if (p(30) === p(31)) fail('an off blur was grouped with a blurred one')
+    // A re-run's new person made of an off and a blurred blur is taken apart; one that is all off or all on, or holds an old blur, is left.
+    const n = (id, person) => ({ ...mkb(id, id * 10, 5, 0.2, person) })
+    const t0 = [n(40, 40), n(41, 40), n(42, 42), n(43, 42), n(44, 44), n(45, 44)]
+    const sep = R.separateOff(t0, new Set([40, 42, 43]), new Set([40, 41, 42, 43, 44]))
+    const q = (id) => sep.find((t) => t.id === id).person
+    if (q(40) === q(41)) fail('the off and the blurred blur stayed one person')
+    if (q(42) !== q(43)) fail('an all-off person was taken apart')
+    if (q(44) !== q(45)) fail('a person with an old blur was changed')
+    if (new Set(sep.map((t) => t.person)).size !== 4) fail('the people after separateOff: ' + JSON.stringify(sep.map((t) => t.person)))
+  }
   // Blurs compared and found alone are settled into their own people (so they are not offered again), never joined, boxes untouched.
   {
     const settled = R.settleAlone(out, new Set(out.map((t) => t.id)))

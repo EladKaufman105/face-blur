@@ -29,22 +29,24 @@ const { chromium, F, open, state, reidLine, times } = R(url, out)
     if (!/Wi-Fi/.test(note)) throw new Error('the note: ' + note)
     await wf.p.waitForSelector('.group-people')
     await wf.p.screenshot({ path: `${out}/3_wifi_note.png` })
-    // An edit and its Undo (a redo step stays) must not stop the grouping when Wi-Fi comes, and the grouping must not clear that redo step.
-    await wf.p.click('.faces .face >> nth=0')
+    // A face turned off (track 0, a person the model matches with others) and its Undo (a redo step stays): grouping by itself waits while a
+    // redo step exists, so Wi-Fi coming fetches nothing; the Redo ends the wait and the faces group. An off face is never put into a person with
+    // a blurred one (a tap on that person's tile would unblur the blurred face): every person is all on or all off.
+    await wf.p.click('.faces .face[data-person="-1"]')
     await wf.p.waitForTimeout(300)
     await wf.p.keyboard.press('Control+z')
     await wf.p.waitForTimeout(300)
-    // Wi-Fi comes: the faces are grouped by themselves, the blurs the same.
     await wf.p.evaluate(() => window.__setConn('wifi'))
+    await wf.p.waitForTimeout(4000)
+    if (wf.requests.some((u) => /sface/.test(u)) || (await state(wf.p)).tiles.length !== sw.tiles.length) throw new Error('grouped while a redo step existed')
+    await wf.p.keyboard.press('Control+Shift+z')
     await wf.p.waitForFunction(() => !document.querySelector('.group-people') && document.querySelector('.faces .face.multi'), null, { timeout: 300000 })
-    if (!wf.requests.some((u) => /sface/.test(u))) throw new Error('the model was not fetched when Wi-Fi came')
+    if (!wf.requests.some((u) => /sface/.test(u))) throw new Error('the model was not fetched when the redo step ended')
     const sw2 = await state(wf.p)
     if (JSON.stringify(times(sw2.blocks)) !== JSON.stringify(times(sw.blocks))) throw new Error('grouping on Wi-Fi changed the blurs')
-    await wf.p.keyboard.press('Control+Shift+z')
-    await wf.p.waitForTimeout(300)
-    const swr = await state(wf.p)
-    if (swr.tiles.length !== sw2.tiles.length || swr.blocks.filter((x) => x.off).length < 1) throw new Error('Redo after the grouping was lost, or it dropped the grouping: ' + JSON.stringify(swr.tiles))
     if (sw2.tiles.length >= sw.tiles.length) throw new Error(`on Wi-Fi ${sw2.tiles.length} people of ${sw.blocks.length} blurs: nothing was grouped`)
+    if (sw2.blocks.filter((x) => x.off).length < 1) throw new Error('the face turned off is not off')
+    for (const t of sw2.tiles) { const bs = sw2.blocks.filter((x) => x.no === sw2.tiles.indexOf(t) + 1); if (new Set(bs.map((x) => x.off)).size > 1) throw new Error('a person holds an off and a blurred face: ' + JSON.stringify(bs)) }
     await wf.p.context().close()
 
     // ---- Cancel while the faces are being compared: the faces found stay (blurred, ungrouped), the export opens, the panel says so
@@ -109,6 +111,38 @@ const { chromium, F, open, state, reidLine, times } = R(url, out)
     await ex.p.waitForTimeout(5000)
     if (ex.requests.some((u) => /sface/.test(u))) throw new Error('grouping started while the export ran')
     await ex.p.context().close()
+
+    // ---- Undo never brings a grouping back by itself, whatever was edited around it (a blur deleted)
+    const dele = async (p) => { await p.click('.tl-face >> nth=0'); await p.waitForSelector('.blur-delete'); await p.click('.blur-delete'); await p.waitForTimeout(400) }
+    const waitGrouped = (p) => p.waitForFunction(() => !document.querySelector('.group-people') && document.querySelector('.faces .face.multi'), null, { timeout: 300000 })
+    const still = async (p, req, n, what) => { await p.waitForTimeout(5000); const s = await state(p); if (s.tiles.length !== s.blocks.length || false) throw new Error(what + ': grouped again by itself'); if (req.filter((u) => /sface/.test(u)).length !== n) throw new Error(what + ': the model was fetched again') }
+    // (A) a blur deleted while the faces are compared, the result, Undo
+    const da = await open(b, stress, pin, { wifiOnly: true, wait: false })
+    await da.p.evaluate(() => window.__setConn('cellular'))
+    await F.waitDetected(da.p)
+    await da.p.waitForSelector('.group-wifi-note')
+    await da.p.evaluate(() => window.__setConn('wifi'))
+    await da.p.waitForFunction(() => /משווה/.test(document.querySelector('.group-people')?.textContent ?? ''), null, { timeout: 60000 })
+    await dele(da.p)
+    await waitGrouped(da.p)
+    const na = da.requests.filter((u) => /sface/.test(u)).length
+    await da.p.keyboard.press('Control+z')
+    await still(da.p, da.requests, na, 'delete during the run, then Undo')
+    await da.p.context().close()
+    // (B) a blur deleted while waiting for Wi-Fi, the grouping, Undo twice
+    const db = await open(b, stress, pin, { wifiOnly: true, wait: false })
+    await db.p.evaluate(() => window.__setConn('cellular'))
+    await F.waitDetected(db.p)
+    await db.p.waitForSelector('.group-wifi-note')
+    await dele(db.p)
+    await db.p.evaluate(() => window.__setConn('wifi'))
+    await waitGrouped(db.p)
+    const nb = db.requests.filter((u) => /sface/.test(u)).length
+    await db.p.keyboard.press('Control+z')
+    await db.p.waitForTimeout(400)
+    await db.p.keyboard.press('Control+z')
+    await still(db.p, db.requests, nb, 'delete while waiting, the grouping, Undo twice')
+    await db.p.context().close()
 
     console.log('reidwifi: ok')
   } finally {

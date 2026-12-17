@@ -7,7 +7,7 @@ import { frameAt, loadLook, saveLook, trackBox, type Analysis, type BlurMode, ty
 import type { ExportJob } from './Exporting'
 import { TemplateIcon, AddIcon, BackIcon, ChevronDownIcon, ChevronUpIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, FullscreenIcon, FullscreenExitIcon, EyeOffIcon, TuneIcon, VisibleIcon, EditLineIcon, FacesLineIcon, PictureLineIcon, SafeAreaIcon, SettingsIcon, PauseIcon, PlayIcon, RedoIcon, SaveIcon, SoundLineIcon, SubsLineIcon, UndoIcon } from './icons'
 import { FRAME, Timeline, packFaceRows } from './Timeline'
-import { addPeopleTo, settleAlone, unchangedGroups, mergePeople, peopleOf, splitOut, unmerge, type Person } from '../lib/reid'
+import { addPeopleTo, separateOff, settleAlone, unchangedGroups, mergePeople, peopleOf, splitOut, unmerge, type Person } from '../lib/reid'
 import { modelSize } from '../lib/modelstore'
 import { IDENTITY_BYTES, groupWithDetection, identityWanted, mayFetchIdentity } from '../lib/identity'
 import { net } from '../lib/modeldl'
@@ -1141,7 +1141,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const past = useRef<Snap[]>([])
   const future = useRef<Snap[]>([])
   const lastChange = useRef(0)
-  const [, setHistoryVersion] = useState(0)
+  const [historyVersion, setHistoryVersion] = useState(0)
   const snap = (): Snap => ({ an: anRef.current, off: state.current.off, sfx: state.current.sfx, cues: state.current.cues, words: state.current.words, bleeped: state.current.bleeped, tracks: state.current.tracks, cuts: state.current.cuts, analyzed: analyzedRef.current })
   /** Before a change: a new undo step, or ([merge]) the same one as a change just before it. */
   /** Counts every change to the history (record, undo, redo): the re-run's Undo toast stays only while it is what it was. */
@@ -1298,7 +1298,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     setBlurWanted(true)
     const same = sameFrames(old.times, fresh.times)
     const cur = same ? state.current.tracks : state.current.tracks.map((tr) => resample(tr, old.times, fresh.times))
-    const m = mergeRerun(cur, state.current.off, fresh.tracks, mode, idMark.current)
+    const m0 = mergeRerun(cur, state.current.off, fresh.tracks, mode, idMark.current)
+    // A person the run made of blurs that are off and blurs that are on is never kept as one: the off ones go to people of their own.
+    const m = { ...m0, tracks: separateOff(m0.tracks, m0.off, new Set(m0.added.map((x) => x.id))) }
     for (const tr of m.added) idMark.current = Math.max(idMark.current, tr.id + 1)
     // The crops for grouping: the earlier plan's, and the new run's for the blurs it added (under their new ids).
     const plan = [...(same ? old.reidPlan ?? [] : []), ...(fresh.reidPlan ?? []).flatMap((pk) => m.added.filter((tr) => m.from.get(tr.id) === pk.id).map((tr) => ({ ...pk, id: tr.id })))]
@@ -1762,21 +1764,21 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       if (m.type === 'progress') { setGrouping(Math.min(99, Math.floor((m.done / Math.max(1, m.total)) * 100))); return }
       if (m.type === 'error') { failed(); return }
       done()
+      // Redo steps exist (an Undo came before): an automatic result would clear them. It is dropped and tried again once an edit or a Redo ends them.
+      if (auto && future.current.length > 0) { autoTried.current.delete(key); return }
       const now = new Map(state.current.tracks.map((x) => [x.id, x]))
       const groups = unchangedGroups(m.groups, sent, now)
+      // Only the blurs that are still exactly what was sent are settled (an edited one is compared again).
+      const same = new Set([...sent.keys()].filter((id) => { const a = sent.get(id)!, b = now.get(id); return !!b && a.boxes === b.boxes && a.first === b.first }))
       setMergePick([])
+      // Undoing back to any state before this grouping never brings it back by itself: those states' ungrouped blurs count as tried.
+      for (const st of past.current) autoTried.current.add(ungroupedKey(st.tracks))
+      autoTried.current.add(ungroupedKey(state.current.tracks))
       // Compared and found alone: each gets its own person, so the note and the button do not stay (a label only: no undo step).
-      if (!groups.length) { setTracks((prev) => settleAlone(prev, new Set(sent.keys()))); if (!auto) setNotice(t('לא נמצאו פנים של אותו אדם')); return }
+      if (!groups.length) { setTracks((prev) => settleAlone(prev, same)); if (!auto) setNotice(t('לא נמצאו פנים של אותו אדם')); return }
       // Only blurs with no person yet are labelled (people made before and by hand stay), never one that shares a frame with its person's,
       // and never one of a person that has a stretch turned off.
-      const apply = (ts: Track[], off: ReadonlySet<number>) => settleAlone(addPeopleTo(ts, groups, off), new Set(sent.keys()))
-      if (!auto || future.current.length === 0) setTracksH((prev) => apply(prev, state.current.off))
-      else {
-        // Redo steps exist (an Undo came before): an undo step now would clear them. The labels go in silently, into the blurs and into every step
-        // of the history (only labels: no frame of a blur changes), so an Undo or a Redo keeps them.
-        setTracks((prev) => apply(prev, state.current.off))
-        for (const st of [...past.current, ...future.current]) st.tracks = apply(st.tracks, st.off)
-      }
+      setTracksH((prev) => settleAlone(addPeopleTo(prev, groups, state.current.off), same))
       setNotice(t('פנים אוחדו לאנשים. אפשר לבטל.'))
     }
     w.onerror = failed
@@ -1792,9 +1794,10 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   useEffect(() => {
     if (grouping !== null && groupAuto.current !== null && (hidden || tplBusy || groupWhy !== 'later')) { abortAuto(); return }
     if (!canGroup || !analyzed || rerunProgress !== null || grouping !== null || following || hidden || tplBusy || groupWhy !== 'later') return
-    if (autoTried.current.has(currentKey)) return
+    // Not while redo steps exist: a grouping step would clear them (it waits for an edit or a Redo).
+    if (future.current.length > 0 || autoTried.current.has(currentKey)) return
     groupNow(true)
-  }, [canGroup, analyzed, rerunProgress, grouping, following, hidden, tplBusy, groupWhy, currentKey])
+  }, [canGroup, analyzed, rerunProgress, grouping, following, hidden, tplBusy, groupWhy, currentKey, historyVersion])
   useEffect(() => () => groupAbort.current?.terminate(), [])
   /** A tap on a person's face: all its stretches off if they are all on, else all on. */
   const togglePerson = (p: Person) => {
