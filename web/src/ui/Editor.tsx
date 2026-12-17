@@ -1009,8 +1009,6 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     setWords(s.words)
     setBleeped(s.bleeped)
     setTracks(s.tracks)
-    // What an Undo or Redo brings back is not grouped again by itself.
-    autoTried.current.add(ungroupedKey(s.tracks))
     setCuts(s.cuts)
     // Whether the faces were searched goes with the blurs: undoing the first detection is "not searched" again (the export warns), redoing it is protected again.
     setAnalyzed(s.analyzed)
@@ -1581,7 +1579,6 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     const key = ungroupedKey(state.current.tracks)
     autoTried.current.add(key)
     groupAuto.current = auto ? key : null
-    const started = histCount.current
     if (!auto && !mayFetchIdentity(true)) { autoTried.current.delete(key); setNotice(t('איחוד הפנים מחכה ל-Wi-Fi: הכלל שלך מאפשר להוריד מודלים רק ב-Wi-Fi.')); return }
     if (!auto) video.current?.pause()
     const w = new Worker(new URL('../workers/reid.worker.ts', import.meta.url), { type: 'module' })
@@ -1595,8 +1592,6 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       if (m.type === 'progress') { setGrouping(Math.min(99, Math.floor((m.done / Math.max(1, m.total)) * 100))); return }
       if (m.type === 'error') { failed(); return }
       done()
-      // An automatic result never lands after the history moved (an Undo, an edit): it would clear the redo steps or bring back what was undone.
-      if (auto && histCount.current !== started) return
       const now = new Map(state.current.tracks.map((x) => [x.id, x]))
       const groups = unchangedGroups(m.groups, sent, now)
       setMergePick([])
@@ -1604,7 +1599,14 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       if (!groups.length) { setTracks((prev) => settleAlone(prev, new Set(sent.keys()))); if (!auto) setNotice(t('לא נמצאו פנים של אותו אדם')); return }
       // Only blurs with no person yet are labelled (people made before and by hand stay), never one that shares a frame with its person's,
       // and never one of a person that has a stretch turned off.
-      setTracksH((prev) => settleAlone(addPeopleTo(prev, groups, state.current.off), new Set(sent.keys())))
+      const apply = (ts: Track[], off: ReadonlySet<number>) => settleAlone(addPeopleTo(ts, groups, off), new Set(sent.keys()))
+      if (!auto || future.current.length === 0) setTracksH((prev) => apply(prev, state.current.off))
+      else {
+        // Redo steps exist (an Undo came before): an undo step now would clear them. The labels go in silently, into the blurs and into every step
+        // of the history (only labels: no frame of a blur changes), so an Undo or a Redo keeps them.
+        setTracks((prev) => apply(prev, state.current.off))
+        for (const st of [...past.current, ...future.current]) st.tracks = apply(st.tracks, st.off)
+      }
       setNotice(t('פנים אוחדו לאנשים. אפשר לבטל.'))
     }
     w.onerror = failed

@@ -29,12 +29,21 @@ const { chromium, F, open, state, reidLine, times } = R(url, out)
     if (!/Wi-Fi/.test(note)) throw new Error('the note: ' + note)
     await wf.p.waitForSelector('.group-people')
     await wf.p.screenshot({ path: `${out}/3_wifi_note.png` })
+    // An edit and its Undo (a redo step stays) must not stop the grouping when Wi-Fi comes, and the grouping must not clear that redo step.
+    await wf.p.click('.faces .face >> nth=0')
+    await wf.p.waitForTimeout(300)
+    await wf.p.keyboard.press('Control+z')
+    await wf.p.waitForTimeout(300)
     // Wi-Fi comes: the faces are grouped by themselves, the blurs the same.
     await wf.p.evaluate(() => window.__setConn('wifi'))
     await wf.p.waitForFunction(() => !document.querySelector('.group-people') && document.querySelector('.faces .face.multi'), null, { timeout: 300000 })
     if (!wf.requests.some((u) => /sface/.test(u))) throw new Error('the model was not fetched when Wi-Fi came')
     const sw2 = await state(wf.p)
     if (JSON.stringify(times(sw2.blocks)) !== JSON.stringify(times(sw.blocks))) throw new Error('grouping on Wi-Fi changed the blurs')
+    await wf.p.keyboard.press('Control+Shift+z')
+    await wf.p.waitForTimeout(300)
+    const swr = await state(wf.p)
+    if (swr.tiles.length !== sw2.tiles.length || swr.blocks.filter((x) => x.off).length < 1) throw new Error('Redo after the grouping was lost, or it dropped the grouping: ' + JSON.stringify(swr.tiles))
     if (sw2.tiles.length >= sw.tiles.length) throw new Error(`on Wi-Fi ${sw2.tiles.length} people of ${sw.blocks.length} blurs: nothing was grouped`)
     await wf.p.context().close()
 
@@ -70,7 +79,12 @@ const { chromium, F, open, state, reidLine, times } = R(url, out)
     if (sm.tiles.length !== sm.blocks.length) throw new Error('grouped on mobile data')
     await mv.p.waitForSelector('.group-wifi-note')
     await mv.p.evaluate(() => window.__setConn('wifi'))
+    // Two taps on a face while the faces are being compared (two edits): the grouping still lands.
+    await mv.p.waitForFunction(() => /משווה/.test(document.querySelector('.group-people')?.textContent ?? ''), null, { timeout: 60000 })
+    await mv.p.click('.faces .face >> nth=0')
+    await mv.p.click('.faces .face >> nth=0')
     await mv.p.waitForFunction(() => !document.querySelector('.group-people') && document.querySelector('.faces .face.multi'), null, { timeout: 300000 })
+    if ((await state(mv.p)).tiles.some((t) => t.off)) throw new Error('the two taps left a face off')
     const grouped = (await state(mv.p)).tiles.length
     const fetched = mv.requests.filter((u) => /sface/.test(u)).length
     // Undo takes the grouping back; the network going and coming does not bring it back by itself; Redo does.

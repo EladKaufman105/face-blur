@@ -1,4 +1,5 @@
 import { decide } from './netrule'
+import { signal } from '@preact/signals'
 import { net, rule } from './modeldl'
 // Grouping the faces of one person is part of face detection: on unless the person turned it off (Settings > Models). The stored value:
 // 'off' (turned off or declined before: stays off), 'on', or null (never chosen: on). The model (SFace, 38.7 MB, fetched once beside the
@@ -8,7 +9,7 @@ const KEY = 'onit.identity'
 /** The model's download size, shown where it is asked for (SFace, shared/model-registry.json: 38,696,353 bytes). */
 export const IDENTITY_BYTES = 38_696_353
 
-export function identityChoice(): 'on' | 'off' | null {
+const read = (): 'on' | 'off' | null => {
   try {
     const v = localStorage.getItem(KEY)
     return v === 'on' || v === 'off' ? v : null
@@ -16,11 +17,15 @@ export function identityChoice(): 'on' | 'off' | null {
     return null
   }
 }
+/** The choice as a signal: a run's watch (lib/templaterun.ts) sees the Settings switch turned off while it goes. */
+const choice = signal(read())
+export const identityChoice = (): 'on' | 'off' | null => choice.value
 
 /** Automatic grouping is on: the person did not turn it off (never chosen counts as on). */
 export const identityWanted = () => identityChoice() !== 'off'
 
 export function setIdentityChoice(v: 'on' | 'off') {
+  choice.value = v
   try { localStorage.setItem(KEY, v) } catch { /* the choice lasts until the page is closed */ }
 }
 
