@@ -1296,7 +1296,8 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .player > .dn-card .dn-close { margin-block: -10px; }
 /* Where the phone is short of room (alert cards under the video, or a low screen) the caveat card takes a smaller type and tighter lines, and still shows every word. */
 .editor.narrow:has(.side > :is(.sound-error, .tpl-run, .lost-bleeps, .mask-warn)) .player > .dn-card { font-size: 12px; line-height: 14px; }
-.editor.narrow:has(.side > :is(.sound-error, .tpl-run, .lost-bleeps, .mask-warn)) .player > .dn-card .dn-body { padding-block: 1px; }
+.editor.narrow:has(.side > :is(.sound-error, .tpl-run, .lost-bleeps, .mask-warn)) .player > .dn-card .dn-body { padding-block: 0; }
+.editor.narrow:has(.side > :is(.sound-error, .tpl-run, .lost-bleeps, .mask-warn)) .player > .dn-card { min-height: 0; }
 .editor.narrow:has(.side > :is(.sound-error, .tpl-run, .lost-bleeps, .mask-warn)) .player > .dn-card > svg { display: none; }
 .editor.narrow:has(.side > :is(.sound-error, .tpl-run, .lost-bleeps, .mask-warn)) .player > .dn-card { padding-inline-start: 12px; }
 @media (max-height: 520px) { .editor.narrow .player > .dn-card { font-size: 12px; line-height: 14px; } .editor.narrow .player > .dn-card .dn-body { padding-block: 1px; } }
