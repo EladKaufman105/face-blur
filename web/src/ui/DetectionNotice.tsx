@@ -1,3 +1,4 @@
+import { useState } from 'preact/hooks'
 import { t } from '../i18n'
 import { CloseIcon, WarnLineIcon } from './icons'
 
@@ -27,13 +28,17 @@ export function DetectionNotice({ fast, selfie, reduced = !fast && !selfie, clos
 
 function Notice({ kind, closed, onToggle }: { kind: NoticeKind; closed: boolean; onToggle?: (k: NoticeKind, close: boolean) => void }) {
   const { title, text } = words(kind)
+  // On a short screen (see styles.css) the card shows the one short line; a tap on it opens the whole sentence (never cut: it is either whole or one tap away).
+  const [open, setOpen] = useState(false)
   if (closed) {
     return <button class={'detect-chip detect-' + kind} aria-label={`${title}: ${text}`} onClick={() => onToggle?.(kind, false)}><WarnLineIcon size={16} />{title}</button>
   }
   return (
-    <div class={'dn-card detect-' + kind} role="status">
+    <div class={'dn-card detect-' + kind + (open ? ' dn-open' : '')} role="status">
       <WarnLineIcon size={20} />
-      <span class="dn-body"><strong class="dn-title">{title}</strong> <span class="dn-text">{text}</span></span>
+      <span class="dn-body" tabIndex={0} aria-expanded={open} onClick={() => setOpen(!open)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(!open) } }}>
+        <strong class="dn-title">{title}</strong> <span class="dn-text">{text}</span><span class="dn-short">{noticeLine(kind)}</span>
+      </span>
       {onToggle && <button class="dn-close" aria-label={t('סגור')} title={t('סגור')} onClick={() => onToggle(kind, true)}><CloseIcon size={20} /></button>}
     </div>
   )
