@@ -114,11 +114,13 @@ case "${1:?shard}" in
     t pinch.cjs "$U" $S/walk.mp4 $R/pinch   # 8
     # The keyboard: groups by number, play / pause, a frame step, undo and redo.
     t keys.cjs "$U" $S/walk.mp4 $R/keys.png   # 6
-    # Open-source licences (the footer's link): the models, libraries and fonts the web app is made of, each with its notice and full text, served by the site itself (no request leaves it).
+    # Open-source licences (the Settings row): the models, libraries and fonts the web app is made of, each with its notice and full text, served by the site itself (no request leaves it).
     t licences.cjs "$U" $R/licences   # 3
     # The export's privacy gates and defaults as the app has them: the no-blur warning, the export blocked while the people background has no masks, quality like the source, the HDR note and the faces' count on the done screen.
     t parityexport.cjs "$U" $S/walk.mp4 $R/parityexport   # ~40
-    # The home screen, settings and templates as the app's: Hebrew first, the four quick tools (Remove background opens the picture tab), the Licences row, a restore that asks, the template editor's export lists and watermark switch.
+    # The "thumb" home (the main action whole in the lower part of the first screen at 360x640, 390x844 and 1440x900, the quick tools by group color, the privacy line, no promise of automatic blur, recent projects with their status as an icon and a word, the alert for an unfinished detection, the batch reachable) and the flat Settings (sections, Models as the one sub-page, back and Escape close one level, a full page on a phone).
+    t homethumb.cjs "$U" $R/homethumb   # ~15
+    # The home screen, settings and templates as the app's: Hebrew first, the six quick tools (Remove background opens the picture tab), the Licences row, a restore that asks, the template editor's export lists and watermark switch.
     t parityhome.cjs "$U" $S/walk.mp4 $R/parityhome   # ~12
     # Settings > Models, as the app's: the speech models in the browser (Cache Storage "transformers-cache", seeded with fake files of known sizes) among the packs, with their states and sizes, one deleted after a question, Delete all, Escape closing only the sheet; he and en, phone and desktop. No model downloads.
     t modelstore.cjs "$U" $R/modelstore   # ~6

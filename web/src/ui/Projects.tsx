@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import type { ComponentChildren } from 'preact'
 import { t, duration } from '../i18n'
 import { deleteBatch, deleteProject, listProjects, renameBatch, renameProject, type ProjectMeta } from '../lib/projects'
 import { BETA } from '../lib/channel'
 import { current as batchNow, version as batchVersion } from '../lib/batch'
 import { ImportFromRelease } from './Beta'
-import { CutIcon, DeleteIcon, EditIcon, FaceIcon, MicIcon, MusicIcon, PictureIcon, ShieldAlertIcon, SubtitlesIcon, WaveformIcon } from './icons'
+import { DeleteIcon, EditIcon, EditLineIcon, FacesLineIcon, PictureLineIcon, ShieldAlertIcon, SoundLineIcon, SubsLineIcon, WaveformIcon } from './icons'
 import './templates-en'
 
 /** "Today 14:05", "Yesterday 09:12" or a date. */
@@ -30,21 +31,21 @@ function pills(p: ProjectMeta): Pill[] {
   const out: Pill[] = []
   const count = (n: number, one: string, many: string) => (n === 1 ? t(one) : t(many, n))
   // Face blur was asked for and never finished: the faces are NOT blurred, said first (never listed as an ordinary edit).
-  if (p.unfinished) out.push({ kind: 'unfinished', icon: ShieldAlertIcon, text: t('זיהוי הפנים לא הסתיים'), color: 'var(--coral-tint)' })
+  if (p.unfinished) out.push({ kind: 'unfinished', icon: ShieldAlertIcon, text: t('זיהוי הפנים לא הסתיים'), color: 'var(--warn)' })
   // Without face detection (a tool from the home screen) and no blur added by hand: "subtitles
   // only" when it has subtitles, else just what else it has.
   if (!p.detected && p.blurs === 0) {
-    if (p.cues > 0) out.push({ kind: 'subs', icon: SubtitlesIcon, text: t('כתוביות בלבד · %d', p.cues), color: 'var(--amber-tint)' })
+    if (p.cues > 0) out.push({ kind: 'subs', icon: SubsLineIcon, text: t('כתוביות בלבד · %d', p.cues), color: 'var(--c-subs)' })
   } else {
-    if (p.blurs > 0) out.push({ kind: 'blurs', icon: FaceIcon, text: count(p.blurs, 'טשטוש אחד', '%d טשטושים'), color: 'var(--coral-tint)' })
-    if (p.cues > 0) out.push({ kind: 'subs', icon: SubtitlesIcon, text: count(p.cues, 'כתובית אחת', '%d כתוביות'), color: 'var(--amber-tint)' })
+    if (p.blurs > 0) out.push({ kind: 'blurs', icon: FacesLineIcon, text: count(p.blurs, 'טשטוש אחד', '%d טשטושים'), color: 'var(--c-faces)' })
+    if (p.cues > 0) out.push({ kind: 'subs', icon: SubsLineIcon, text: count(p.cues, 'כתובית אחת', '%d כתוביות'), color: 'var(--c-subs)' })
   }
-  if (p.bleeped) out.push({ kind: 'bleeped', icon: WaveformIcon, text: count(p.bleeped, 'מילה מצופצפת', '%d מצופצפות'), color: 'var(--amber-tint)' })
+  if (p.bleeped) out.push({ kind: 'bleeped', icon: WaveformIcon, text: count(p.bleeped, 'מילה מצופצפת', '%d מצופצפות'), color: 'var(--c-subs)' })
   // '\u200F' (invisible) keeps these apart from 'שינוי קול' and 'רקע' elsewhere, which read differently in English.
-  if (p.voice) out.push({ kind: 'voice', icon: MicIcon, text: t('שינוי קול\u200F'), color: 'var(--cyan-tint)' })
-  if (p.sounds) out.push({ kind: 'sounds', icon: MusicIcon, text: count(p.sounds, 'צליל אחד', '%d צלילים'), color: 'var(--cyan-tint)' })
-  if (p.background) out.push({ kind: 'background', icon: PictureIcon, text: t('רקע\u200F'), color: 'var(--violet-tint)' })
-  if (p.cuts) out.push({ kind: 'cuts', icon: CutIcon, text: count(p.cuts, 'חיתוך אחד', '%d חיתוכים'), color: 'var(--muted)' })
+  if (p.voice) out.push({ kind: 'voice', icon: SoundLineIcon, text: t('שינוי קול\u200F'), color: 'var(--c-sound)' })
+  if (p.sounds) out.push({ kind: 'sounds', icon: SoundLineIcon, text: count(p.sounds, 'צליל אחד', '%d צלילים'), color: 'var(--c-sound)' })
+  if (p.background) out.push({ kind: 'background', icon: PictureLineIcon, text: t('רקע\u200F'), color: 'var(--c-picture)' })
+  if (p.cuts) out.push({ kind: 'cuts', icon: EditLineIcon, text: count(p.cuts, 'חיתוך אחד', '%d חיתוכים'), color: 'var(--c-edit)' })
   if (!out.length) out.push({ kind: 'none', icon: null, text: t('עדיין בלי עריכות'), color: 'var(--muted)' })
   return out
 }
@@ -58,7 +59,7 @@ const size = (bytes: number) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB`
  * The projects, as in the app: every video opened is kept in the browser as it's edited, to be
  * opened again where it was left. Renamed or deleted from here.
  */
-export function ProjectsSection({ onOpen }: { onOpen: (id: string) => void }) {
+export function ProjectsSection({ onOpen, emptyExtra }: { onOpen: (id: string) => void; /** Under the empty state (the first-launch model card). */ emptyExtra?: ComponentChildren }) {
   const [list, setList] = useState<ProjectMeta[] | null>(null)
   const [all, setAll] = useState(false)
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null)
@@ -106,7 +107,12 @@ export function ProjectsSection({ onOpen }: { onOpen: (id: string) => void }) {
     f.updated = Math.max(f.updated, p.updated)
   }
   entries.sort((a, b) => b.updated - a.updated)
-  const shown = all ? entries : entries.slice(0, 4)
+  // The newest project (not a batch's folder) leads the list as the "continue" card, wide; the rest are a grid.
+  const lead = entries[0]?.kind === 'project' ? entries[0].p : null
+  const limit = lead ? 5 : 4
+  const shown = all ? entries : entries.slice(0, limit)
+  // Face blur asked for and never finished: the faces are NOT blurred, said at the top (the newest such project).
+  const unfinished = list.find((p) => p.unfinished) ?? null
   const folderName = (f: Folder) => f.name ?? new Date(f.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
   const folder = (f: Folder) => {
     const isOpen = openFolders.has(f.id)
@@ -147,71 +153,99 @@ export function ProjectsSection({ onOpen }: { onOpen: (id: string) => void }) {
             </>}
           </div>
         </div>
-        {isOpen && <div class="folder-items">{f.items.sort((a, b) => a.created - b.created).map(card)}</div>}
+        {isOpen && <div class="folder-items">{f.items.sort((a, b) => a.created - b.created).map((p) => card(p))}</div>}
       </div>
     )
   }
   return (
     <section class="projects">
-      <div class="row">
-        <h3 class="section-title grow" style="margin:4px 0">{t('הפרויקטים שלי')}</h3>
-        {entries.length > 4 && <button class="btn ghost small-btn" onClick={() => setAll(!all)}>{all ? t('הצג פחות') : t('הצג הכל (%d)', entries.length)}</button>}
+      {unfinished && (
+        <div class="home-alert" role="alert">
+          <span class="home-alert-ic" aria-hidden="true"><ShieldAlertIcon size={24} /></span>
+          <span class="grow">
+            <strong class="home-alert-title">{t('זיהוי הפנים לא הסתיים')}</strong>
+            <span class="small home-alert-text"><bdi>{unfinished.name}</bdi> · {t('הפנים עוד לא טושטשו')}</span>
+          </span>
+          <button class="btn sec home-alert-open" onClick={() => onOpen(unfinished.id)}>{t('פתח והמשך')}</button>
+        </div>
+      )}
+      {(list.length > 0 || BETA) && (
+      <div class="row proj-head">
+        {list.length > 0 ? <h3 class="section-title grow" style="margin:4px 0">{t('הפרויקטים שלי')}</h3> : <span class="grow" />}
+        {entries.length > limit && <button class="btn ghost small-btn" onClick={() => setAll(!all)}>{all ? t('הצג פחות') : t('הצג הכל (%d)', entries.length)}</button>}
         {BETA && <ImportFromRelease onDone={reload} />}
       </div>
+      )}
       {list.length === 0 ? (
-        <p class="small muted" style="margin:0">{t('עדיין אין פרויקטים. כל סרטון שתפתח נשמר כאן תוך כדי עריכה, ואפשר לחזור אליו ולהמשיך מאיפה שעצרת.')}</p>
+        <div class="home-empty">
+          <span class="home-empty-art" aria-hidden="true"><FacesLineIcon size={40} /></span>
+          <strong class="home-empty-title">{t('עדיין אין פרויקטים')}</strong>
+          <p class="home-empty-lead">{t('ONIT הוא עורך וידאו פרטי: טשטוש פנים, כתוביות, שינוי קול ותמונה, ישר במכשיר. בחר סרטון כדי להתחיל.')}</p>
+          <p class="small muted" style="margin:0">{t('כל סרטון שתפתח נשמר כאן תוך כדי עריכה, ואפשר לחזור אליו ולהמשיך מאיפה שעצרת.')}</p>
+          {emptyExtra}
+        </div>
       ) : (
         <>
           <p class="small muted" style="margin:0 0 10px">{t('נשמרים תוך כדי עריכה, בדפדפן הזה בלבד')}</p>
           <div class="project-list">
-            {shown.map((e) => (e.kind === 'folder' ? folder(e) : card(e.p)))}
+            {shown.map((e) => (e.kind === 'folder' ? folder(e) : card(e.p, e.p === lead)))}
           </div>
         </>
       )}
     </section>
   )
 
-  /** One project's card. */
-  function card(p: ProjectMeta) {
+  /** One project's card: its picture with its main status on it (icon and word), the name, when, and its actions. */
+  function card(p: ProjectMeta, isLead = false) {
+    const [main, ...rest] = pills(p)
+    const Main = main.icon
     return (
-              <div class="project card with-pills">
-                <div class="project-top">
-                  <button class="project-open" onClick={() => onOpen(p.id)} aria-label={p.name}>
-                    {p.thumb ? <img src={p.thumb} alt="" /> : <div class="ph" />}
-                  </button>
-                  <div class="grow project-info">
-                    {renaming?.id === p.id ? (
-                      <div class="row">
-                        <input id={ids(p.id).input} class="text-in rename-in" style="margin:0;padding:8px 10px" dir="auto" value={renaming.name} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); toggleRename(p) } }} aria-label={t('שם הפרויקט')} onInput={(e) => setRenaming({ id: p.id, name: (e.currentTarget as HTMLInputElement).value })} />
-                        <button class="btn tonal small-btn" disabled={!renaming.name.trim()} onClick={async () => { await renameProject(p.id, renaming.name.trim()); setRenaming(null); focusNext.current = ids(p.id).pencil; reload() }}>{t('שמור')}</button>
-                      </div>
-                    ) : (
-                      <button class="project-name" onClick={() => onOpen(p.id)}><bdi>{p.name}</bdi></button>
-                    )}
-                    <div class="small muted"><bdi>{when(p.updated)}</bdi> · <bdi dir="ltr">{duration(p.duration)}</bdi></div>
-                    {deleting === p.id && (
-                      <div id={ids(p.id).confirm} class="confirm" onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); toggleDelete(p) } }}>
-                        <span class="small">{t('למחוק את הפרויקט? יפונו %s. הסרטון המקורי לא יימחק.', size(p.bytes))}</span>
-                        <div class="row">
-                          <button id={ids(p.id).yes} class="btn small-btn danger-btn project-delete-yes" onClick={async () => { await deleteProject(p.id); setDeleting(null); reload() }}>{t('מחק')}</button>
-                          <button class="btn ghost small-btn" onClick={() => toggleDelete(p)}>{t('ביטול')}</button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                  {/* Rename toward the name, delete at the card's outer edge; a second tap closes either. */}
-                  <div class="project-acts">
-                    <button id={ids(p.id).pencil} class="icon-btn project-rename" aria-label={`${t('שנה שם')}: ${p.name}`} title={t('שנה שם')} aria-pressed={renaming?.id === p.id} aria-controls={ids(p.id).input} onClick={() => toggleRename(p)}><EditIcon size={20} /></button>
-                    <button id={ids(p.id).trash} class="icon-btn danger project-delete" aria-label={`${t('מחק')}: ${p.name}`} title={t('מחק')} aria-expanded={deleting === p.id} aria-controls={ids(p.id).confirm} onClick={() => toggleDelete(p)}><DeleteIcon size={20} /></button>
-                  </div>
-                </div>
-                {/* What it has, on a line of its own across the card. */}
-                <div class="project-pills">
-                  {pills(p).map(({ icon: Icon, text, color, kind }) => (
-                    <span class={Icon ? 'ppill ic' : 'ppill'} data-kind={kind} style={{ '--c': color } as any}>{Icon && <Icon size={13} />}{text}</span>
-                  ))}
+      <div class={'project card with-pills' + (isLead ? ' lead' : '')}>
+        <button class="project-open" onClick={() => onOpen(p.id)} aria-label={`${p.name}, ${main.text}`}>
+          <span class="pthumb">
+            {p.thumb ? <img src={p.thumb} alt="" /> : <span class="ph" />}
+            <span class={'ppill st' + (Main ? ' ic' : '')} data-kind={main.kind} style={{ '--c': main.color } as any}>{Main && <Main size={14} />}{main.text}</span>
+          </span>
+        </button>
+        <div class="project-top">
+          <div class="grow project-info">
+            {isLead && <span class="small muted">{t('המשך מאיפה שעצרת')}</span>}
+            {renaming?.id === p.id ? (
+              <div class="row">
+                <input id={ids(p.id).input} class="text-in rename-in" style="margin:0;padding:8px 10px" dir="auto" value={renaming.name} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); toggleRename(p) } }} aria-label={t('שם הפרויקט')} onInput={(e) => setRenaming({ id: p.id, name: (e.currentTarget as HTMLInputElement).value })} />
+                <button class="btn tonal small-btn" disabled={!renaming.name.trim()} onClick={async () => { await renameProject(p.id, renaming.name.trim()); setRenaming(null); focusNext.current = ids(p.id).pencil; reload() }}>{t('שמור')}</button>
+              </div>
+            ) : (
+              <button class="project-name" onClick={() => onOpen(p.id)}><bdi>{p.name}</bdi></button>
+            )}
+            <div class="project-meta">
+              <div class="small muted project-when grow"><bdi>{when(p.updated)}</bdi> · <bdi dir="ltr">{duration(p.duration)}</bdi></div>
+              {/* Rename toward the name, delete at the card's outer edge; a second tap closes either. */}
+              <div class="project-acts">
+                <button id={ids(p.id).pencil} class="icon-btn project-rename" aria-label={`${t('שנה שם')}: ${p.name}`} title={t('שנה שם')} aria-pressed={renaming?.id === p.id} aria-controls={ids(p.id).input} onClick={() => toggleRename(p)}><EditIcon size={20} /></button>
+                <button id={ids(p.id).trash} class="icon-btn danger project-delete" aria-label={`${t('מחק')}: ${p.name}`} title={t('מחק')} aria-expanded={deleting === p.id} aria-controls={ids(p.id).confirm} onClick={() => toggleDelete(p)}><DeleteIcon size={20} /></button>
+              </div>
+            </div>
+            {deleting === p.id && (
+              <div id={ids(p.id).confirm} class="confirm" onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); toggleDelete(p) } }}>
+                <span class="small">{t('למחוק את הפרויקט? יפונו %s. הסרטון המקורי לא יימחק.', size(p.bytes))}</span>
+                <div class="row">
+                  <button id={ids(p.id).yes} class="btn small-btn danger-btn project-delete-yes" onClick={async () => { await deleteProject(p.id); setDeleting(null); reload() }}>{t('מחק')}</button>
+                  <button class="btn ghost small-btn" onClick={() => toggleDelete(p)}>{t('ביטול')}</button>
                 </div>
               </div>
+            )}
+          </div>
+        </div>
+        {/* What else it has, on a line of its own across the card. */}
+        {rest.length > 0 && (
+          <div class="project-pills">
+            {rest.map(({ icon: Icon, text, color, kind }) => (
+              <span class={Icon ? 'ppill ic' : 'ppill'} data-kind={kind} style={{ '--c': color } as any}>{Icon && <Icon size={13} />}{text}</span>
+            ))}
+          </div>
+        )}
+      </div>
     )
   }
 }

@@ -146,7 +146,7 @@ const standalone = () => {
   // 5. Not over another sheet: the settings open at the time.
   {
     const { ctx, p } = await page({ ctx: { userAgent: UA.android }, init: [fakeEvent, () => addEventListener('DOMContentLoaded', () => setTimeout(() => dispatchEvent(new Event('onit:settings')), 300))] })
-    await p.waitForSelector('.sheet-back')
+    await p.waitForSelector('.settings-sheet')
     await p.waitForTimeout(3500)
     if (await p.$('.install-sheet')) fail('shown over the settings')
     console.log('no sheet over the settings')

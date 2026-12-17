@@ -310,7 +310,8 @@ async function makeNext(from, to) {
     const oldIdx = (await old.evaluate(() => [...document.scripts].map((s) => s.src).find((s) => /\/assets\/index-/.test(s)) ?? '')).split('/').pop()
     // (The worker the next build has is in charge of this page too: it was claimed at activation, or loads it from its cache.)
     console.log('an old page open:', oldIdx)
-    await old.click('.licences-link')
+    await old.click('.settings-btn')
+    await old.click('.licences-row')
     await old.waitForSelector('.licences-sheet', { timeout: 30000 })
     console.log('the old page opened its licences chunk (a 404 on the server) from the older cache')
     await old.close()
@@ -326,8 +327,10 @@ async function makeNext(from, to) {
     console.log('offline, next build incomplete: the page is', offScript, 'isolated', offIso)
     if (/NEXT/.test(offScript)) fail('offline, the incomplete next build was used instead of the older complete one')
     if (offIso !== iso1) fail('isolation lost on the older copy')
-    await p.click('.licences-link')
+    await p.click('.settings-btn')
+    await p.click('.licences-row')
     await p.waitForSelector('.licences-sheet', { timeout: 30000 })
+    await p.keyboard.press('Escape')
     await p.keyboard.press('Escape')
 
     // ---- 7. the network back and the cut removed: the next build completes; the older cache stays while a page of the older build is open, then goes
