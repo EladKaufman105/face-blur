@@ -256,3 +256,22 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Web, PR phase 2: the three alert cards keep the 12px exception at 600px height (`.lost-bleeps`, `.mask-warn`, `.sound-error`); move them. [web]
 - Web, PR phase 2: the quick "save straight away" path and the Ready-screen translation switch are gone; a template's translation still runs when it is applied in the editor. [web]
 - App, PR phase 2: the app follows the editor-first flow (see the new `gap-app` rows in docs/parity.md). [app]
+
+## Web UI redesign, phase 2 (PR #110): found in review, not fixed in the PR
+
+- `put()` does not set `blurWanted` when a redo brings back `analyzed=true` (detect, undo, start and cancel a run, redo, undo shows "off"). [web] (PR #110 r5) — in `put`, `if (s.analyzed) setBlurWanted(true)`.
+- The 150 ms quick save of `blurWanted` is dropped if the editor unmounts within 150 ms of "Turn on". [web] (PR #110 r2, r5) — flush the save on unmount when `blurWanted && !analyzed`.
+- `onExport({ blur: analyzed })`: with hand-only blurs or an unfinished detection, the Done screen leaves out the face count and the "review faces" note, unlike the parity row and the `ExportJob.blur` doc. [web] (PR #110 r3, r4, r5) — pass `blurOn`, or fix the parity row and the doc.
+- After undoing a successful detection with no blurs, the strip says "הזיהוי לא הסתיים", but the detection finished and was undone. [web] (PR #110 r5) — say "הפנים לא נסרקו" in that case.
+- An edit made during a first run records `analyzed=false`, so after the run, undoing past it shows "not searched" or "blocked" with nothing running. [web] (PR #110 r4) — mark those steps searched once the first run succeeds, or merge them.
+- A template whose detection is weaker restarts a stricter run that the user started, and that run's results are lost. [web] (PR #110 r2) — restart only when the template's choice is stricter, or merge the flags.
+- `applyTpl` calls `startRerun` without `startDetect`'s `following` guard. [web] (PR #110 r2)
+- Cancelling a detection returns the strip to "Blur off" with no note that blur had been asked for; `blocked` has no `role="alert"`. [web] (PR #110 r1) — show "Detection cancelled: faces not blurred" until dismissed, and add the role.
+- A hand blur still being tracked when the first detection ends with different frame times (`!sameFrames`) is applied with the old frame indices. [web] (PR #110 r1) — check whether `frameTimes()` and the detection's times can differ (variable frame rate, edit lists).
+- Parts of the removed Analyzing screen are not carried over: the "slow on this browser" WebGPU note, the stats panel's `{type:'probe'}`, the "keep the tab open" text. [web] (PR #110 r1)
+- Leftovers: `const inc = (x) => x` (Editor.tsx ~768); an orphan comment about `wantedBefore` (~167); `innerHeight` read during render (~1238, ~2020); `ci/web-tests.sh` comments still describe the check screen. [web] (PR #110 r1, r5)
+- Wording: "מעמיק" is "Thorough" in `flow-en.ts` but "Deep" in `docs/parity.md`; `DetectControls.tsx` still says "רגישות" / "הכי רגישה" under "מידת זהירות". [web] (PR #110 r1)
+- Tests: `pins.cjs` variants cut and clone Preact-owned caveat nodes; blurwanted.cjs part 5 does not check the "no new faces" branch was taken; no test covers a first search that changes nothing, the first-run hint with a sound-error card at 360x640, or 320x568 with the new small-screen CSS. [web] (PR #110 r1–r4)
+- Looser layout thresholds in `panels.cjs` (alert body 100→74, 30%-video check skipped with a caveat, panel body 20 px at ≤400 px) and `pins.cjs` (panel 36 px, timeline 50 px at ≤560). Layout only; alert cards are still checked in view. [web] (PR #110 r1)
+- On a phone the "Template" button is an icon only. [web] (PR #110)
+- The "N more faces found" toast after a first detection still says "more". [web] (PR #110)
