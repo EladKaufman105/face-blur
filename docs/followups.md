@@ -294,3 +294,15 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - iOS Safari and Firefox cannot tell mobile data from Wi-Fi (`canTellMetered`), so the 38.7 MB model is fetched by the first detection without a tap there. [web] (PR #114 r1) — consider a one-time question on those browsers.
 - Test gaps of automatic grouping: the Settings switch (on, off, a stored `off` kept) has no browser test of its own; a batch and a template run with blur are not checked to group; a failed grouping (model file missing) has no test of the quiet note; the rule changing during the editor's own later grouping is only covered on the detection's path. [web] (PR #114 r1)
 - Grouping by a tap ("group") ignores network changes: it runs the model fetch the person asked for even if the network turns to mobile data meanwhile (as before this PR). [web] (PR #114 r2) — decide whether a tap should also stop on a change of network.
+- The preview's source texture is uploaded at the video's size and only the canvas is capped at 1280 px; a 4K frame could be sampled from a smaller mip level (texture-size LOD). [web] (PR #112 r1) — downscale the upload or pick the level.
+- A redraw after a change uses the last frame's media time, not the player's clock, when frames stop arriving. [web] (PR #112 r1) — redraw from `v.currentTime` when no frame came.
+- The player's reload (revive) relies on the browser dropping the queued pause event; the state is set by hand and a timer clears the own-pause flag. [web] (PR #112 r3) — drive the reload from one small state machine (idle, reloading, resumed, cancelled).
+
+## Web playback fix (PR #112): found in review round 3, not fixed in the PR
+
+- The keyboard effect captures `playLocked` from its last run (no `playLocked`/`rerunProgress` dependency), so Space or L can play during detection on a touch device with a keyboard; the watchdog then pauses it. [web] (PR #112 r3) — read `live.current.detecting && live.current.coarse` inside `onKey`.
+- playback.cjs test 2 lost its "hidden video ≤ 2 px wide, opacity 0" assertion; `elementFromPoint` skips the video (pointer-events none). [web] (PR #112 r3) — bring the size and opacity assertion back.
+- `redraw()` waits for the next frame when one arrived < 250 ms ago, so an eye-on change just before a stall keeps the original frame until the watchdog and cover (~2.8 s). [web] (PR #112 r3) — draw at once when `drawnKey` differs from the current state.
+- At the 3-reloads-a-minute limit `revive()` shows the notice but doesn't pause (≈500 ms of "playing" with sounds), and Retry does nothing for that minute. [web] (PR #112 r3) — pause in the rate-limited branch and say when Retry works again.
+- A seek during a reload (readyState 0) is overwritten by the `currentTime = t` restore on `loadedmetadata`. [web] (PR #112 r3) — skip the restore if `currentTime` changed since the reload started.
+- styles.css ~315: the comment says the hidden video has "a real (small) size", but it is back to 1 px / opacity 0. [web] (PR #112 r3) — confirm 1 px is final and fix the comment.
