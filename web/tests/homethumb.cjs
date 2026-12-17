@@ -90,6 +90,8 @@ const [, , url, out] = process.argv
       if (await p.$('.home-model')) fail('"Not now" did not keep the card away')
       await ctx.close()
       const ph = await page({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+      // A phone reports little memory (the test browser is a desktop one, so say it).
+      await ph.context().addInitScript(() => { Object.defineProperty(navigator, 'deviceMemory', { get: () => 4 }) })
       await ph.goto(url)
       await ph.waitForSelector('.home-empty')
       await ph.waitForTimeout(800)
