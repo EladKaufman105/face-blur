@@ -2,89 +2,16 @@
 // stretches of one face into a person as part of the detection itself, and the editor shows one tile and one row for each person.
 //  - stress_cuts (two men and a woman seen again after cuts), the person never asked: the faces come in already grouped (fewer people than
 //    blurs) with no tap, the face model fetched by the detection, no "group" button; the blurs are exactly the same stretches as with
-//    the grouping off (coverage never shrinks) and the exported video is the same as the one made with grouping off (every face blurred,
-//    Cancel on the comparing step keeps the faces blurred and ungrouped); a person's stretches share a lane row and never overlap; a
-//    person's tile turns all its stretches off and on; one undo step each for separate and merge; two people on screen together cannot
-//    be merged by hand.
-//  - Grouping turned off in Settings (stored 'off': kept off): nothing fetched, nothing grouped, the button says the size and groups by hand.
-//  - The rule "Wi-Fi only" on mobile data: the detection completes without grouping and the blurs are intact, the Faces panel says
-//    "Grouping into people runs on Wi-Fi", and when Wi-Fi comes the faces are grouped by themselves.
+//    the grouping off (coverage never shrinks); a person's stretches share a lane row and never overlap; a person's tile turns all its
+//    stretches off and on; one undo step each for separate and merge; two people on screen together cannot be merged by hand.
+//  - Grouping turned off (stored 'off': kept off): nothing fetched, nothing grouped, the button says the size and groups by hand.
 //  - classroom (four people on screen together, all the time): nobody is grouped.
+// The export is in reidexport.cjs; Cancel and the Wi-Fi-only rule in reidwifi.cjs.
 // Run: node tests/reidbrowser.cjs <url> <out dir> <stress_cuts.mp4> <classroom.mp4>
-const { chromium } = require('playwright')
-const F = require('./flow.cjs')
 const fs = require('fs')
+const R = require('./reidflow.cjs')
 const [, , url, out, stress, classroom] = process.argv
-
-/**
- * A page with the clip's blur on. [o.choice]: the stored 'onit.identity'; [o.metered]: the browser says mobile data (and [o.wifiOnly] the
- * person's rule is Wi-Fi only); [o.wait] false: returns as soon as the detection started (a test cancels it).
- */
-async function open(b, clip, detect, o = {}) {
-  const ctx = await b.newContext({ viewport: { width: 1366, height: 860 }, locale: 'he-IL' })
-  // The person's choice about grouping (lib/identity.ts): never made unless given (grouping is then on).
-  if (o.choice) await ctx.addInitScript((c) => { try { localStorage.setItem('onit.identity', c) } catch {} }, o.choice)
-  if (o.wifiOnly) await ctx.addInitScript(() => { try { localStorage.setItem('onit.models.rule', JSON.stringify({ wifiOnly: true, askOverMb: 50 })) } catch {} })
-  // A connection the test moves between mobile data and Wi-Fi (the browser's own 'change' event).
-  await ctx.addInitScript((m) => {
-    const c = new EventTarget(); c.type = m ? 'cellular' : 'wifi'; c.saveData = false
-    Object.defineProperty(navigator, 'connection', { value: c, configurable: true })
-    window.__setConn = (t) => { c.type = t; c.dispatchEvent(new Event('change')) }
-  }, !!o.metered)
-  const p = await ctx.newPage()
-  const logs = []
-  const requests = []
-  p.on('request', (r) => requests.push(r.url()))
-  p.on('console', (m) => logs.push(m.text()))
-  p.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`))
-  await p.goto(url + (url.includes('?') ? '&' : '?') + 'detect=' + detect)
-  if (o.wait === false) {
-    await F.openEditor(p, clip)
-    await F.runDetect(p, { wait: false })
-    return { p, logs, requests }
-  }
-  await F.startBlur(p, clip)
-  await p.waitForSelector('.editor, .no-faces, .card.error', { timeout: 900000 })
-  const err = await p.evaluate(() => document.querySelector('.card.error')?.textContent).catch(() => null)
-  if (err) throw new Error('analysis: ' + err)
-  await p.waitForSelector('.faces .face')
-  await p.waitForTimeout(800)
-  return { p, logs, requests }
-}
-const gray = (f, t, w, h) => require('child_process').execFileSync('ffmpeg', ['-v', 'error', '-ss', String(t), '-i', f, '-frames:v', '1', '-vf', `scale=${w}:${h},format=gray`, '-f', 'rawvideo', '-'], { maxBuffer: 1 << 26 })
-/** Export from the editor and save the file as [name]. */
-async function exportTo(p, name) {
-  await p.click('.export-bar .btn.primary')
-  await p.click('.export-go')
-  await p.waitForSelector('.result video, .card.error', { timeout: 900000 })
-  const err = await p.evaluate(() => document.querySelector('.card.error')?.textContent)
-  if (err) throw new Error('export: ' + err)
-  const href = await p.getAttribute('a[download]', 'href')
-  const bytes = await p.evaluate(async (h) => Array.from(new Uint8Array(await (await fetch(h)).arrayBuffer())), href)
-  fs.writeFileSync(`${out}/${name}`, Buffer.from(bytes))
-  return `${out}/${name}`
-}
-/** The biggest 12 px block's mean difference between two videos' frames at [ts] (the pictures are the same where it is near 0). */
-function maxBlockDiff(a, c, ts, W = 144, H = 252) {
-  let most = 0
-  for (const t of ts) {
-    const x = gray(a, t, W, H), y = gray(c, t, W, H)
-    for (let by = 0; by < H; by += 12) for (let bx = 0; bx < W; bx += 12) {
-      let d = 0
-      for (let yy = by; yy < by + 12; yy++) for (let xx = bx; xx < bx + 12; xx++) d += Math.abs(x[yy * W + xx] - y[yy * W + xx])
-      most = Math.max(most, d / 144)
-    }
-  }
-  if (!Number.isFinite(most)) throw new Error('the pictures could not be compared')
-  return most
-}
-const state = (p) => p.evaluate(() => ({
-  tiles: [...document.querySelectorAll('.faces .face')].map((e) => ({ person: Number(e.dataset.person), segments: Number(e.dataset.segments), off: e.classList.contains('off') })),
-  blocks: [...document.querySelectorAll('.tl-face')].map((e) => ({ no: Number(e.dataset.person), a: Number(e.dataset.a), b: Number(e.dataset.b), off: e.classList.contains('off'), multi: e.classList.contains('multi'), row: [...e.parentElement.parentElement.children].indexOf(e.parentElement) })),
-}))
-const reidLine = (logs) => logs.find((l) => /ONIT analyze: reid /.test(l))
-const times = (blocks) => blocks.map((x) => `${x.a.toFixed(3)}-${x.b.toFixed(3)}`).sort()
-const toast = (p) => p.evaluate(() => document.querySelector('.toast')?.textContent ?? '')
+const { chromium, F, open, state, reidLine, times, toast } = R(url, out)
 
 ;(async () => {
   fs.mkdirSync(out, { recursive: true })
@@ -108,7 +35,6 @@ const toast = (p) => p.evaluate(() => document.querySelector('.toast')?.textCont
     if (sLate.tiles.length >= s0.tiles.length) throw new Error('grouping by hand grouped nothing: ' + sLate.tiles.length + ' of ' + s0.tiles.length)
     if (JSON.stringify(times(sLate.blocks)) !== JSON.stringify(times(s0.blocks))) throw new Error('grouping by hand changed the blurs')
     if ((await off.p.evaluate(() => localStorage.getItem('onit.identity'))) !== 'off') throw new Error('a tap on the button turned the setting back on')
-    const offFile = await exportTo(off.p, 'off.mp4')
     await off.p.context().close()
 
     // ---- the person never chose: the faces come in grouped, with no tap
@@ -188,57 +114,6 @@ const toast = (p) => p.evaluate(() => document.querySelector('.toast')?.textCont
     if (s.tiles.length !== s1.tiles.length) throw new Error('undo of merge: people ' + s.tiles.length)
     await p.screenshot({ path: `${out}/2_edited.png` })
     await p.context().close()
-
-    // ---- every face is still blurred in the export: the video is the one made with the grouping off, and it is blurred (not the clip as it is)
-    const ex = await open(b, stress, pin)
-    if (!reidLine(ex.logs)) throw new Error('the export test: no grouping')
-    const onFile = await exportTo(ex.p, 'on.mp4')
-    const ts = [1, 4, 7, 10, 13]
-    const same = maxBlockDiff(offFile, onFile, ts)
-    const blurred = maxBlockDiff(stress, onFile, ts)
-    console.log('export: grouped vs grouping off, most', same.toFixed(2), '; grouped vs the clip, most', blurred.toFixed(1))
-    if (same > 4) throw new Error('the export with grouping differs from the one without: ' + same)
-    if (blurred < 15) throw new Error('the faces are not blurred in the export: ' + blurred)
-    await ex.p.context().close()
-
-    // ---- Cancel while the faces are being compared: the faces found stay (blurred, ungrouped), the export opens, the panel says so
-    const cx = await open(b, stress, pin, { wait: false })
-    await cx.p.waitForFunction(() => /משווה פנים/.test(document.querySelector('.rerun-progress')?.textContent ?? ''), null, { timeout: 600000 })
-    if (!(await cx.p.isDisabled('.export-bar .btn.primary'))) throw new Error('export enabled while the faces are being compared')
-    await cx.p.click('.status-cancel')
-    await F.waitDetected(cx.p)
-    await cx.p.waitForSelector('.faces .face')
-    if (await cx.p.isDisabled('.export-bar .btn.primary')) throw new Error('export still blocked after Cancel on the grouping')
-    const sc = await state(cx.p)
-    if (JSON.stringify(times(sc.blocks)) !== JSON.stringify(times(s0.blocks))) throw new Error('Cancel on the grouping changed the blurs')
-    if (sc.tiles.length !== sc.blocks.length) throw new Error('grouped after Cancel')
-    if (!['ok', 'check'].includes(await F.state(cx.p))) throw new Error('the strip after Cancel: ' + (await F.state(cx.p)))
-    await cx.p.waitForSelector('.group-later-note')
-    await cx.p.waitForSelector('.group-people')
-    await cx.p.waitForTimeout(1500)
-    if ((await state(cx.p)).tiles.length !== sc.tiles.length) throw new Error('the skipped grouping was tried again by itself')
-    await cx.p.context().close()
-
-    // ---- the rule is Wi-Fi only and the network is mobile data: the detection completes without grouping, the blurs are intact, the model is not fetched
-    const wf = await open(b, stress, pin, { metered: true, wifiOnly: true })
-    const sw = await state(wf.p)
-    if (JSON.stringify(times(sw.blocks)) !== JSON.stringify(times(s0.blocks))) throw new Error('the blurs differ on mobile data:\n' + times(s0.blocks) + '\n' + times(sw.blocks))
-    if (reidLine(wf.logs) || wf.requests.some((u) => /sface/.test(u))) throw new Error('grouped or fetched the model on mobile data under "Wi-Fi only"')
-    if (sw.tiles.length !== sw.blocks.length) throw new Error('grouped on mobile data')
-    if (!['ok', 'check'].includes(await F.state(wf.p))) throw new Error('the strip on mobile data: ' + (await F.state(wf.p)))
-    if (await wf.p.isDisabled('.export-bar .btn.primary')) throw new Error('export blocked on mobile data')
-    const note = await wf.p.textContent('.group-wifi-note')
-    if (!/Wi-Fi/.test(note)) throw new Error('the note: ' + note)
-    await wf.p.waitForSelector('.group-people')
-    await wf.p.screenshot({ path: `${out}/3_wifi_note.png` })
-    // Wi-Fi comes: the faces are grouped by themselves, the blurs the same.
-    await wf.p.evaluate(() => window.__setConn('wifi'))
-    await wf.p.waitForFunction(() => !document.querySelector('.group-people') && document.querySelector('.faces .face.multi'), null, { timeout: 300000 })
-    if (!wf.requests.some((u) => /sface/.test(u))) throw new Error('the model was not fetched when Wi-Fi came')
-    const sw2 = await state(wf.p)
-    if (JSON.stringify(times(sw2.blocks)) !== JSON.stringify(times(s0.blocks))) throw new Error('grouping on Wi-Fi changed the blurs')
-    if (sw2.tiles.length !== s1.tiles.length) throw new Error(`on Wi-Fi ${sw2.tiles.length} people, the detection ${s1.tiles.length}`)
-    await wf.p.context().close()
 
     // ---- classroom: four people on screen together: none grouped
     const cr = await open(b, classroom, 'yunet:1,side:640,rate:5,reid:1')
