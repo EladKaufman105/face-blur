@@ -136,6 +136,8 @@ case "${1:?shard}" in
     t panels.cjs "$U0" $S/speech_two.mp4 $R/panels1 $S/classroom.mp4 1   # ~65
     # Detection that ran lighter than the app's is never silent: the notice in the editor, on a phone, on the "no faces" screen (he and en), none after a full run; "blur and save straight" stopping at the check screen.
     t reduced.cjs "$U" $S/walk.mp4 $R/reduced   # 63
+    # The preview never freezes silently or shows an unblurred face: a player that plays over a frozen picture (a 4K clip on a phone) still redraws on the eye, the guides and the finished detection, is paused with a notice and a retry, the "original" view is labelled, a preview that cannot be drawn is covered (never the raw video), a 4K frame is drawn at most 1280 px.
+    t playback.cjs "$U1" $S/walk.mp4 $R/playback   # ~100
     # Fast detection, the hybrid, on the crowded classroom clip: YuNet's stream really runs (its counter is above 0) and the hybrid finds at least as many face tracks as the old Fast (the fused pass alone) on the same clip; a stream pinned under its target says reduced.
     t fasthybrid.cjs "$U" $S/classroom.mp4 $S/walk.mp4 $R/fasthybrid   # ~50 (~100 measured locally)
     # Subtitle design: styles, fonts (one imported with Hebrew, one without), effects, burned into the export.

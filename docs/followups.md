@@ -289,3 +289,15 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - The timeline's zoom -/+ buttons were removed from the web editor (pinch, Ctrl/⌘+wheel and keys remain); the app still has them. [web] (PR #113 r1) — decide whether the app drops them too; docs/parity.md row "Transport" says so.
 - `EditorBrand` (the editor's logo and info bubble) still uses the beta logo variant and note that the home header no longer shows, so the beta marker differs between home and editor. [web] (PR #113 r1) — make the editor use the same single "Beta" tag.
 - No test covers the beta's Settings rows ("Import from ONIT" and the link to the regular version). [web] (PR #113 r1) — add a test on the beta build.
+- The preview's source texture is uploaded at the video's size and only the canvas is capped at 1280 px; a 4K frame could be sampled from a smaller mip level (texture-size LOD). [web] (PR #112 r1) — downscale the upload or pick the level.
+- A redraw after a change uses the last frame's media time, not the player's clock, when frames stop arriving. [web] (PR #112 r1) — redraw from `v.currentTime` when no frame came.
+- The player's reload (revive) relies on the browser dropping the queued pause event; the state is set by hand and a timer clears the own-pause flag. [web] (PR #112 r3) — drive the reload from one small state machine (idle, reloading, resumed, cancelled).
+
+## Web playback fix (PR #112): found in review round 3, not fixed in the PR
+
+- The keyboard effect captures `playLocked` from its last run (no `playLocked`/`rerunProgress` dependency), so Space or L can play during detection on a touch device with a keyboard; the watchdog then pauses it. [web] (PR #112 r3) — read `live.current.detecting && live.current.coarse` inside `onKey`.
+- playback.cjs test 2 lost its "hidden video ≤ 2 px wide, opacity 0" assertion; `elementFromPoint` skips the video (pointer-events none). [web] (PR #112 r3) — bring the size and opacity assertion back.
+- `redraw()` waits for the next frame when one arrived < 250 ms ago, so an eye-on change just before a stall keeps the original frame until the watchdog and cover (~2.8 s). [web] (PR #112 r3) — draw at once when `drawnKey` differs from the current state.
+- At the 3-reloads-a-minute limit `revive()` shows the notice but doesn't pause (≈500 ms of "playing" with sounds), and Retry does nothing for that minute. [web] (PR #112 r3) — pause in the rate-limited branch and say when Retry works again.
+- A seek during a reload (readyState 0) is overwritten by the `currentTime = t` restore on `loadedmetadata`. [web] (PR #112 r3) — skip the restore if `currentTime` changed since the reload started.
+- styles.css ~315: the comment says the hidden video has "a real (small) size", but it is back to 1 px / opacity 0. [web] (PR #112 r3) — confirm 1 px is final and fix the comment.
