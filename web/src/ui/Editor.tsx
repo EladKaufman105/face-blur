@@ -2278,12 +2278,6 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           />
         )}
         {!stripInAlerts && <StatusStrip status={blurStatus} onOn={() => { startDetect() }} onCancel={stopRerun} onFix={stripFix} low={lowOnly || (cardsUp && (blurStatus.kind === 'ok' || blurStatus.kind === 'off'))} busy={!!following} />}
-        {rerunToast && rerunProgress === null && histCount.current === rerunToast.token && !full && (
-          <div class="snack rerun-toast" role="status" onPointerDown={(e) => e.stopPropagation()}>
-            <span class="snack-text">{rerunToast.text}</span>
-            <button class="rerun-undo" onClick={() => { setRerunToast(null); undo() }}>{t('בטל')}</button>
-          </div>
-        )}
         {hintShown && (
           <div class="first-hint" role="note">
             <span class="grow">{t('כל הכלים כאן למטה: פנים, עריכה, תמונה, כתוביות, סאונד')}</span>
@@ -2428,6 +2422,12 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         </div>}
       </aside>
     </main>
+    {rerunToast && rerunProgress === null && histCount.current === rerunToast.token && !full && (
+      <div class="snack rerun-toast" role="status" onPointerDown={(e) => e.stopPropagation()}>
+        <span class="snack-text">{rerunToast.text}</span>
+        <button class="rerun-undo" onClick={() => { setRerunToast(null); undo() }}>{t('בטל')}</button>
+      </div>
+    )}
     {tplSheet && <TemplateSheet onApply={applyTpl} onSave={() => { setTplSheet(false); setSaveTpl(true) }} onClose={() => setTplSheet(false)} />}
     {saveTpl && (
       <SaveTemplate
