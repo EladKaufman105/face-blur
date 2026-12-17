@@ -335,6 +335,15 @@ export function addPeopleTo(tracks: readonly Track[], groups: readonly (readonly
 }
 
 /**
+ * The blurs [ids] that were compared and found alone (no person yet) are each given their own person, so they are not offered for grouping
+ * again. The label `undefined` already means "its own person": nothing about which faces are blurred changes.
+ */
+export function settleAlone(tracks: readonly Track[], ids: ReadonlySet<number>): Track[] {
+  let fresh = nextPerson(tracks)
+  return tracks.map((t) => (ids.has(t.id) && !t.manual && t.person === undefined ? { ...t, person: fresh++ } : t))
+}
+
+/**
  * [groups] (found from blurs as they were when the grouping was sent: [sent], by id) reduced to the blurs that are still exactly that: the
  * same boxes (a split, a trim, a new follow or a move makes new ones) and the same first frame. A deleted or changed blur drops out of its
  * group and the rest of the group stays; a group left with under two blurs goes.

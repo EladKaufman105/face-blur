@@ -226,6 +226,14 @@ for (const c of align.cases) {
   if (R.peopleOf(out).some((p) => p.tracks.some((a, i) => p.tracks.some((b, j) => i < j && R.overlaps(a.first, a.first + a.boxes.length / 4 - 1, b.first, b.first + b.boxes.length / 4 - 1))))) fail('addPeopleTo left two faces on screen together in one person')
   if (JSON.stringify(out.map((t) => [t.id, t.first, Array.from(t.boxes)])) !== JSON.stringify(base.map((t) => [t.id, t.first, Array.from(t.boxes)]))) fail('addPeopleTo changed the tracks')
   if (R.addPeopleTo([{ ...trk(8, 0, 10, 0.2, true), person: undefined }, mkb(9, 20, 10, 0.2, undefined)], [[8, 9]]).some((t) => t.person !== undefined)) fail('a hand blur was grouped')
+  // Blurs compared and found alone are settled into their own people (so they are not offered again), never joined, boxes untouched.
+  {
+    const settled = R.settleAlone(out, new Set(out.map((t) => t.id)))
+    if (settled.some((t) => t.person === undefined)) fail('settleAlone left a blur without a person')
+    if (R.peopleOf(settled).length !== R.peopleOf(out).length) fail('settleAlone changed the number of people')
+    if (JSON.stringify(settled.map((t) => [t.id, t.first, Array.from(t.boxes)])) !== JSON.stringify(out.map((t) => [t.id, t.first, Array.from(t.boxes)]))) fail('settleAlone changed the tracks')
+    if (R.settleAlone([{ ...trk(8, 0, 10, 0.2, true), person: undefined }], new Set([8]))[0].person !== undefined) fail('a hand blur was given a person')
+  }
 }
 
 // ---- round 3: ids are never reused (a deleted blur's id can linger in the off list of a reopened project), and a grouping answer only labels blurs as they were sent
