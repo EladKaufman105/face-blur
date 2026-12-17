@@ -187,9 +187,11 @@ case "${1:?shard}" in
     # The offer to add ONIT to the home screen: a fake beforeinstallprompt on a phone shows the sheet and "הוספה" asks the browser; "לא עכשיו", Escape and back snooze it for 14 days; nothing on a computer, in the installed app, in an app's browser or in Chromium without its prompt; Safari on iPhone and iPad, and Firefox, show the steps (no media).
     t install.cjs "$U" $R/install   # ~75
     ;;
-  5) # about 380 s (320 + reidbrowser.cjs ~60: estimated)
+  5) # about 500 s (320 + reidbrowser.cjs ~60 + calm.cjs ~120: estimated)
     # Face re-identification in the real pipeline (detection, tracking, SFace on the device) on test-media clips: stress_cuts (two men and a woman seen again after cuts) has its stretches grouped into fewer people with the blurs exactly the same as with the grouping off (coverage never shrinks), a person's stretches in one lane row and never overlapping, its tile turning all of them off and on, separate and merge by hand with undo, two people on screen together refused; classroom (four people on screen together) groups nobody.
     t reidbrowser.cjs "$U" $R/reid $S/stress_cuts.mp4 $S/classroom.mp4   # ~60
+    # The calm phone editor (360x640 and 390x844, Hebrew and English): the detecting strip is one row with a big percentage and a centred 48 px Cancel under the transport, the waiting Export is quiet and says why, the "Found N faces" snackbar is one line outside the picture, the done screen has Download, Share and the privacy reminder in view.
+    t calm.cjs "$U" $S/walk.mp4 $R/calm   # ~300 (measured locally on 2 cores: 10 min)
     # A subtitle edited so a bleeped word may show: the alert, the mark on the timeline, the export asking first; a deleted subtitle's bleeps listed.
     t maskwarn.cjs "$U" $S/speech_two.mp4 $R/maskwarn   # 37
     # SRT is no switch in the export sheet: "Save subtitles (SRT)" in the subtitles panel writes the masked file; the unmasked one (for editing) asks first.

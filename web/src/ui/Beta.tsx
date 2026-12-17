@@ -49,13 +49,27 @@ export function BetaNote() {
   return <p class="beta-note small muted">{t('בטא: ייתכנו באגים')} · <a href="../">{t('לגרסה הרגילה')}</a></p>
 }
 
-/** "Import from ONIT" by the projects: copies of the release's projects, picked from a list. */
+/** The beta's note in Settings > About: it may have bugs, and the regular version is a link away. */
+export function BetaAboutRows() {
+  en()
+  return (
+    <>
+      <div class="settings-row beta-row"><span class="grow"><strong>{t('בטא: ייתכנו באגים')}</strong></span></div>
+      <a class="settings-row about-link beta-link" href="../"><span class="grow"><strong>{t('לגרסה הרגילה')}</strong></span></a>
+    </>
+  )
+}
+
+/** "Import from ONIT" in Settings > Data and privacy: copies of the release's projects, picked from a list. */
 export function ImportFromRelease({ onDone }: { onDone: () => void }) {
   en()
   const [open, setOpen] = useState(false)
   return (
     <>
-      <button class="btn ghost small-btn import-release" onClick={() => setOpen(true)}>{t('ייבוא מ-ONIT')}</button>
+      <button class="settings-row import-release" onClick={() => setOpen(true)}>
+        <span class="grow"><strong>{t('ייבוא מ-ONIT')}</strong><span class="small muted">{t('עותקים של פרויקטים מ-ONIT הרגילה בדפדפן הזה. המקוריים נשארים כמו שהם.')}</span></span>
+        <span class="muted flip" aria-hidden="true">›</span>
+      </button>
       {open && <ImportSheet onClose={() => setOpen(false)} onDone={() => { setOpen(false); onDone() }} onCopied={onDone} />}
     </>
   )

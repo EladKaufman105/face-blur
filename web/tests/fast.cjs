@@ -73,12 +73,12 @@ const WARN_FAST_EN = "Fast detection misses fewer faces than before, but it may 
     // reduced agrees with the stream's measured stride, per the rule (a stride over round(fps / 15) is reduced); a loaded runner may reduce, never silently.
     // (The deterministic not-reduced case is fasthybrid.cjs's pinned ynrate:12.)
     if (r.stride > Math.max(1, Math.round(r.fps / 15)) && !r.reduced) fail('a fast run with a larger stride than the target is not reduced: ' + r.line + ' stride ' + r.stride)
-    let notice = await p.evaluate(() => document.querySelector('.detect-fast')?.textContent.trim() ?? null)
+    let notice = await p.evaluate(() => document.querySelector('.dn-card.detect-fast .dn-text')?.textContent.trim() ?? null)
     // On a CPU-only machine (CI forces wasm) full-size YuNet often can't hold 15 a second: then the run is reduced and the notice shows, never silently.
     if (notice !== WARN_HE || !!(await p.$('.detect-reduced')) !== r.reduced) fail(`the editor after a fast run (reduced ${r.reduced}): ` + notice)
     await p.click('.tabs button[data-g=sound]')
     await p.waitForTimeout(300)
-    if ((await p.evaluate(() => document.querySelector('.detect-fast')?.textContent.trim())) !== WARN_HE) fail('the fast notice went away with a tab')
+    if ((await p.evaluate(() => document.querySelector('.dn-card.detect-fast .dn-text')?.textContent.trim())) !== WARN_HE) fail('the fast notice went away with a tab')
     await p.screenshot({ path: `${out}/1_editor_fast.png` })
     console.log(`fast run: fused ${r.rate}/s, ${r.streamRuns} stream runs, ${r.tracks} tracks, reduced ${r.reduced}, notice kept`)
 
@@ -100,7 +100,7 @@ const WARN_FAST_EN = "Fast detection misses fewer faces than before, but it may 
     await p.screenshot({ path: `${out}/2_ready_phone_en.png`, fullPage: true })
     await p.click('.detect-faces')
     await F.waitDetected(p, 600000)
-    const pill = await p.evaluate(() => document.querySelector('.detect-fast')?.textContent.trim() ?? null)
+    const pill = await p.evaluate(() => document.querySelector('.dn-card.detect-fast .dn-text')?.textContent.trim() ?? null)
     if (pill !== WARN_FAST_EN) fail('the English notice under the video: ' + pill)
     await p.screenshot({ path: `${out}/3_editor_phone_en.png` })
     console.log('phone en: pill')

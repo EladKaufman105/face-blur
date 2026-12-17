@@ -2,10 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { ComponentChildren } from 'preact'
 import { t, duration } from '../i18n'
 import { deleteBatch, deleteProject, listProjects, renameBatch, renameProject, type ProjectMeta } from '../lib/projects'
-import { BETA } from '../lib/channel'
 import { current as batchNow, version as batchVersion } from '../lib/batch'
-import { ImportFromRelease } from './Beta'
-import { DeleteIcon, EditIcon, EditLineIcon, FacesLineIcon, PictureLineIcon, ShieldAlertIcon, SoundLineIcon, SubsLineIcon, WaveformIcon } from './icons'
+import { DeleteIcon, EditIcon, EditLineIcon, FacesLineIcon, LockIcon, PictureLineIcon, ShieldAlertIcon, SoundLineIcon, SubsLineIcon, WaveformIcon } from './icons'
 import './templates-en'
 
 /** "Today 14:05", "Yesterday 09:12" or a date. */
@@ -35,7 +33,7 @@ function pills(p: ProjectMeta): Pill[] {
   // Without face detection (a tool from the home screen) and no blur added by hand: "subtitles
   // only" when it has subtitles, else just what else it has.
   if (!p.detected && p.blurs === 0) {
-    if (p.cues > 0) out.push({ kind: 'subs', icon: SubsLineIcon, text: t('כתוביות בלבד · %d', p.cues), color: 'var(--c-subs)' })
+    if (p.cues > 0) out.push({ kind: 'subs', icon: SubsLineIcon, text: t('כתוביות בלבד'), color: 'var(--c-subs)' })
   } else {
     if (p.blurs > 0) out.push({ kind: 'blurs', icon: FacesLineIcon, text: count(p.blurs, 'טשטוש אחד', '%d טשטושים'), color: 'var(--c-faces)' })
     if (p.cues > 0) out.push({ kind: 'subs', icon: SubsLineIcon, text: count(p.cues, 'כתובית אחת', '%d כתוביות'), color: 'var(--c-subs)' })
@@ -72,7 +70,12 @@ export function ProjectsSection({ onOpen, emptyExtra }: { onOpen: (id: string) =
   // The folder of the batch working now can't be renamed or deleted from under it.
   void batchVersion.value
   const working = batchNow.value && !batchNow.value.finished ? batchNow.value.id : null
-  useEffect(() => { reload() }, [])
+  useEffect(() => {
+    reload()
+    // Projects copied in from Settings (Import from ONIT in the beta).
+    addEventListener('onit:projects', reload)
+    return () => removeEventListener('onit:projects', reload)
+  }, [])
   // Renaming and the delete confirm, one open at a time; focus goes into what opens and back to
   // its button when it closes (a second tap or Escape).
   const focusNext = useRef<string | null>(null)
@@ -169,27 +172,24 @@ export function ProjectsSection({ onOpen, emptyExtra }: { onOpen: (id: string) =
           <button class="btn sec home-alert-open" onClick={() => onOpen(unfinished.id)}>{t('פתח והמשך')}</button>
         </div>
       )}
-      {(list.length > 0 || BETA) && (
+      {list.length > 0 && (
       <div class="row proj-head">
-        {list.length > 0 ? <h3 class="section-title grow" style="margin:4px 0">{t('הפרויקטים שלי')}</h3> : <span class="grow" />}
+        <h3 class="section-title grow" style="margin:4px 0">{t('הפרויקטים שלי')}</h3>
         {entries.length > limit && <button class="btn ghost small-btn" onClick={() => setAll(!all)}>{all ? t('הצג פחות') : t('הצג הכל (%d)', entries.length)}</button>}
-        {BETA && <ImportFromRelease onDone={reload} />}
       </div>
       )}
       {list.length === 0 ? (
         <div class="home-empty">
-          <span class="home-empty-art" aria-hidden="true"><FacesLineIcon size={40} /></span>
-          <strong class="home-empty-title">{t('עדיין אין פרויקטים')}</strong>
-          <p class="home-empty-lead">{t('ONIT הוא עורך וידאו פרטי: טשטוש פנים, כתוביות, שינוי קול ותמונה, ישר במכשיר. בחר סרטון כדי להתחיל.')}</p>
-          <p class="small muted" style="margin:0">{t('כל סרטון שתפתח נשמר כאן תוך כדי עריכה, ואפשר לחזור אליו ולהמשיך מאיפה שעצרת.')}</p>
+          <strong class="home-empty-title">{t('עורך וידאו פרטי')}</strong>
+          <p class="home-empty-lead">{t('הכל מעובד על המכשיר. שום דבר לא עולה לרשת.')}</p>
           {emptyExtra}
         </div>
       ) : (
         <>
-          <p class="small muted" style="margin:0 0 10px">{t('נשמרים תוך כדי עריכה, בדפדפן הזה בלבד')}</p>
           <div class="project-list">
             {shown.map((e) => (e.kind === 'folder' ? folder(e) : card(e.p, e.p === lead)))}
           </div>
+          <p class="privacy-line privacy-note"><LockIcon size={14} /> {t('הכל מעובד על המכשיר. שום דבר לא עולה לרשת.')}</p>
         </>
       )}
     </section>

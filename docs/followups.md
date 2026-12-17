@@ -274,7 +274,6 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Tests: `pins.cjs` variants cut and clone Preact-owned caveat nodes; blurwanted.cjs part 5 does not check the "no new faces" branch was taken; no test covers a first search that changes nothing, the first-run hint with a sound-error card at 360x640, or 320x568 with the new small-screen CSS. [web] (PR #110 r1–r4)
 - Looser layout thresholds in `panels.cjs` (alert body 100→74, 30%-video check skipped with a caveat, panel body 20 px at ≤400 px) and `pins.cjs` (panel 36 px, timeline 50 px at ≤560). Layout only; alert cards are still checked in view. [web] (PR #110 r1)
 - On a phone the "Template" button is an icon only. [web] (PR #110)
-- The "N more faces found" toast after a first detection still says "more". [web] (PR #110)
 
 ## Web UI redesign, phase 3 (PR #111): found in review, not fixed in the PR
 
@@ -285,7 +284,5 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - homethumb.cjs: the `.settings-sheet .models-sheet` assertion runs before Models is opened, so it always passes. [web] (PR #111 r1) — check it after opening Models, or drop it.
 - Escape in a model's licence view (Settings → Models → licence) closes the whole Models page; Back goes one level. [web] (PR #111 r1) — make Escape close the licence view first.
 - The new `gap-app` rows in docs/parity.md link no follow-up issue or PR. [web] (PR #111 r1) — link the follow-up parity issue or PR in each row.
-- The 6th quick tool ("קול ואפקטים") is cut at the screen edge in the phone dock's scroll row. [web] (PR #111 r1) — fit all tools or add a clear scroll affordance.
-- The lead card shows "כתוביות בלבד · 42" with an unexplained number. [web] (PR #111 r1) — label it or drop it.
 - At 280 px in English the unfinished pill wraps to 4 lines (70 px) on a 61–66 px thumbnail, so the top of "Face" is clipped (the rest still reads "detection didn't finish"). [web] (PR #111 r2) — put the image and the pill in one grid cell so the thumbnail grows to fit, or use a smaller pill font at ≤300 px.
 - homethumb.cjs's pill check never opens a batch folder (the smallest thumbnails) and tests only 320 and 360. [web] (PR #111 r2) — add a folder with an unfinished item, open it, and include 280.

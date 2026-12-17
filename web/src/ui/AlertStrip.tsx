@@ -9,6 +9,8 @@ export type AlertItem = {
   id: string
   line: string
   body: ComponentChildren
+  /** A row with no line to open: what it says in full, with its own buttons (the detection caveats, closable to a chip). */
+  fixed?: ComponentChildren
   /** A failure or a privacy gate (a stronger color) rather than a notice. */
   strong?: boolean
 }
@@ -76,6 +78,7 @@ export function AlertStrip({ items, innerRef, kb = false }: { items: AlertItem[]
     <div class="alert-strip" ref={innerRef}>
       {items.map((a) => {
         const on = open === a.id
+        if (a.fixed) return <div class={'alert-row fixed ' + a.id} role="alert" data-open="0"><div class="alert-line static">{a.fixed}</div></div>
         return (
           <div class={'alert-row ' + a.id + (a.strong ? ' strong' : '') + (on ? ' open' : '')} role="alert" data-open={on ? '1' : '0'}>
             <button class="alert-line" aria-expanded={on} aria-controls={'alert-more-' + a.id} onClick={() => setOpen(on ? null : a.id)}>

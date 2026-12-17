@@ -82,11 +82,13 @@ const rect = (p, sel) => p.evaluate((s) => { const e = document.querySelector(s)
       const row = await rect(p, '.alert-row.detect-reduced')
       if (!row) fail(`${tag}: no reduced-detection line in the alert strip`)
       if (row.t < v.b - 0.5) fail(`${tag}: the reduced-detection line is over the video`)
-      const txt = await p.$eval('.alert-row.detect-reduced .alert-text', (e) => e.textContent.trim())
-      if (!/הזיהוי הופחת/.test(txt)) fail(`${tag}: the line says "${txt}"`)
-      await p.click('.alert-row.detect-reduced .alert-line'); await p.waitForTimeout(300)
-      if (!(await p.$eval('.alert-row.detect-reduced .alert-more', (e) => e.textContent.includes('הזיהוי הופחת')))) fail(`${tag}: the line does not open to its text`)
-      await p.click('.alert-row.detect-reduced .alert-line'); await p.waitForTimeout(200)
+      // Said once (a title and one sentence, no chevron to open), whole in view; closable with a 48 px button into a chip that stays and opens it again.
+      const txt = await p.$eval('.alert-row.detect-reduced', (e) => ({ title: e.querySelector('.dn-title')?.textContent.trim(), text: e.querySelector('.dn-text')?.textContent.trim(), chev: !!e.querySelector('.alert-chev'), close: e.querySelector('.dn-close')?.getBoundingClientRect().height }))
+      if (txt.title !== 'זיהוי חלקי' || !/פחות פריימים/.test(txt.text) || txt.chev || !(txt.close >= 47.5)) fail(`${tag}: the reduced notice: ${JSON.stringify(txt)}`)
+      await p.click('.alert-row.detect-reduced .dn-close'); await p.waitForTimeout(300)
+      if (!(await p.$('.alert-row.detect-reduced .detect-chip')) || (await p.$('.alert-row.detect-reduced .dn-card'))) fail(`${tag}: closing the notice left no chip`)
+      await p.click('.alert-row.detect-reduced .detect-chip'); await p.waitForTimeout(300)
+      if (!(await p.$('.alert-row.detect-reduced .dn-card'))) fail(`${tag}: the chip does not open the notice`)
       // --- the snaps do not scroll the page
       for (const g of ['subs', 'faces']) {
         await p.click(`.tabs button[data-g=${g}]`); await p.waitForTimeout(500)

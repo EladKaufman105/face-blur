@@ -10,6 +10,9 @@ import { setSheetFlag, sheetFlag } from '../lib/sheet'
 import { TemplatesManager } from './TemplateEditor'
 import { RememberedChoicesRow } from './RememberedChoices'
 import { ModelsRow } from './Models'
+import { BETA } from '../lib/channel'
+import { BetaAboutRows, ImportFromRelease } from './Beta'
+import { installed } from '../lib/share'
 import './home-en'
 
 declare const __BUILD__: string
@@ -34,7 +37,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
     // Focus goes into the page and returns to what opened it.
     const from = document.activeElement
     back.current?.focus({ preventScroll: true })
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !licencesOpen.current && !document.querySelector('.models-sheet')) onClose() }
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !licencesOpen.current && !document.querySelector('.models-sheet, .import-sheet')) onClose() }
     addEventListener('keydown', key)
     return () => {
       removeEventListener('keydown', key)
@@ -83,6 +86,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
             <div class="set-list">
               <ModelsRow />
               <RememberedChoicesRow />
+              {BETA && <ImportFromRelease onDone={() => dispatchEvent(new Event('onit:projects'))} />}
             </div>
           </section>
           <section class="set-sec" aria-labelledby="set-templates">
@@ -90,7 +94,9 @@ export function Settings({ onClose }: { onClose: () => void }) {
           </section>
           <section class="set-sec" aria-labelledby="set-about">
             <h3 class="set-h" id="set-about">{t('אודות ONIT')}</h3>
+            {(installed() || matchMedia('(pointer: coarse)').matches) && <p class="small muted share-hint">{installed() ? t('אפשר גם לשתף סרטון מהגלריה ישירות לאפליקציה') : t('אחרי הוספת האתר למסך הבית אפשר לשתף אליו סרטונים ישירות מהגלריה.')}</p>}
             <div class="set-list">
+              {BETA && <BetaAboutRows />}
               <button class="settings-row licences-row" onClick={() => { import('./Licences').then((m) => setLicences(() => m.Licences)) }}>
                 <span class="grow">
                   <strong>{t('רישיונות קוד פתוח')}</strong>

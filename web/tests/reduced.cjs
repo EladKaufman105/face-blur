@@ -9,8 +9,8 @@ require('./langpatch.cjs')
 const fs = require('fs')
 const { execFileSync } = require('child_process')
 const [, , url, video, out] = process.argv
-const HE = 'הזיהוי הופחת במכשיר הזה; כדאי לבדוק את הפנים.'
-const EN = 'Detection reduced on this device; check faces.'
+const HE = 'המכשיר איטי, אז נבדקו פחות פריימים ובגודל קטן יותר. עברו על הסרטון ובדקו שכל הפנים מטושטשות.'
+const EN = 'This device is slow, so fewer frames were checked, at a smaller size. Play the video and make sure every face is blurred.'
 
 ;(async () => {
   fs.mkdirSync(out, { recursive: true })
@@ -31,7 +31,7 @@ const EN = 'Detection reduced on this device; check faces.'
       if (!(await p.$(selector))) throw new Error(`wanted ${selector}, got ` + (await p.evaluate(() => document.querySelector('main')?.className)))
       return p
     }
-    const notice = (p) => p.evaluate(() => document.querySelector('.detect-reduced')?.textContent?.trim() ?? null)
+    const notice = (p) => p.evaluate(() => document.querySelector('.dn-card.detect-reduced .dn-text')?.textContent?.trim() ?? null)
 
     // A full run (the app's size, YuNet on, 15 a second; the clip is short and has no faces): no notice.
     let p = await open('he-IL', 'yunet:1,side:960', bars, '.status-strip.blocked')
@@ -70,11 +70,22 @@ const EN = 'Detection reduced on this device; check faces.'
     p = await open('en-US', 'yunet:1,side:640,rate:1.5,reduced:1', video, '.editor', true)
     if ((await notice(p)) !== EN) fail('English notice: ' + (await notice(p)))
     const m = await p.evaluate(() => {
-      const n = document.querySelector('.detect-reduced').getBoundingClientRect(), v = document.querySelector('.view').getBoundingClientRect()
+      const n = document.querySelector('.dn-card.detect-reduced').getBoundingClientRect(), v = document.querySelector('.view').getBoundingClientRect()
       return { inside: n.top >= v.bottom - 1, h: n.height, w: n.width, vw: v.width, sideways: document.documentElement.scrollWidth > innerWidth, scrolls: document.documentElement.scrollHeight > document.documentElement.clientHeight + 0.5 }
     })
-    if (!m.inside || m.sideways || m.scrolls || m.h > 90) fail('the phone notice: ' + JSON.stringify(m))
+    if (!m.inside || m.sideways || m.scrolls || m.h > 60) fail('the phone notice: ' + JSON.stringify(m))
     await p.screenshot({ path: `${out}/2_reduced_en_phone.png` })
+    // Said once, with a title; the close button (48 px) collapses it to a chip that stays, and the chip opens it again.
+    const card = await p.$eval('.dn-card.detect-reduced', (e) => ({ title: e.querySelector('.dn-title').textContent, close: (({ width, height }) => [width, height])(e.querySelector('.dn-close').getBoundingClientRect()), label: e.querySelector('.dn-close').getAttribute('aria-label'), text: e.textContent }))
+    if (card.title !== 'Partial detection' || card.label !== 'Close' || card.close[0] < 47.5 || card.close[1] < 47.5 || card.text.split(EN).length !== 2) fail('the notice card: ' + JSON.stringify(card))
+    await p.click('.dn-close')
+    await p.waitForSelector('.dn-card.detect-reduced', { state: 'detached' })
+    const chip = await p.$eval('.detect-chip.detect-reduced', (e) => ({ text: e.textContent.trim(), label: e.getAttribute('aria-label'), h: e.getBoundingClientRect().height }))
+    if (chip.text !== 'Partial detection' || !chip.label.includes(EN) || chip.h < 28) fail('the chip after closing: ' + JSON.stringify(chip))
+    await p.screenshot({ path: `${out}/2b_reduced_chip.png` })
+    await p.click('.detect-chip.detect-reduced')
+    await p.waitForSelector('.dn-card.detect-reduced')
+    if ((await notice(p)) !== EN) fail('the chip did not open the notice again')
     console.log('reduced en (phone):', await notice(p), JSON.stringify(m))
 
     // No face found by a reduced detection: the screen says that too (a miss may be the lighter detection's).
