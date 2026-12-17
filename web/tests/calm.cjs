@@ -103,6 +103,34 @@ const fail = (m) => { throw new Error(m) }
       if (w === 360) await p.screenshot({ path: `${out}/done_${lang}.png` })
       await ctx.close()
     }
+    // ---- the tool-sheet editor (sheet=1) with a reduced detection: the snackbar never covers the caveat row, the alert strip, the status strip or the picture
+    for (const lang of ['he', 'en']) for (const [w, h] of [[360, 640], [390, 844]]) {
+      const tag = `sheet=1 reduced ${w}x${h} ${lang}`
+      const ctx = await b.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: lang === 'he' ? 'he-IL' : 'en-US' })
+      const p = await ctx.newPage()
+      p.on('pageerror', (e) => errors.push(e.message))
+      await p.addInitScript((l) => { try { localStorage.setItem('onit.lang', l) } catch {} }, lang)
+      await p.goto(url + '&sheet=1&detect=yunet:1,side:640,rate:1.5,reduced:1')
+      await F.openEditor(p, video)
+      await p.waitForTimeout(500)
+      await p.click('.status-on')
+      await F.waitDetected(p, 300000)
+      await p.waitForSelector('.rerun-toast', { timeout: 8000 }).catch(() => fail(`${tag}: no snackbar`))
+      if (!(await p.$('.editor.tsheet'))) fail(`${tag}: not the tool-sheet editor`)
+      await p.waitForSelector('.alert-row.detect-reduced', { timeout: 5000 }).catch(() => fail(`${tag}: no reduced row in the alert strip`))
+      // (The snackbar finds its place a moment after it shows.)
+      await p.waitForTimeout(600)
+      const q = await p.evaluate(() => {
+        const r = (e) => { if (!e) return null; const x = e.getBoundingClientRect(); return x.height > 0 ? { top: x.top, bottom: x.bottom, left: x.left, right: x.right } : null }
+        const sn = r(document.querySelector('.rerun-toast'))
+        const over = (a, b) => a && b && a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5 && a.left < b.right - 0.5 && a.right > b.left + 0.5
+        const things = { 'alert strip': '.alert-strip', 'reduced row': '.alert-row.detect-reduced', 'status strip': '.status-strip', 'video': '.view', 'orig badge': '.orig-badge', 'preview cover': '.preview-cover' }
+        return { sn, hits: Object.entries(things).filter(([, s]) => [...document.querySelectorAll(s)].some((e) => over(sn, r(e)))).map(([n]) => n), vh: innerHeight }
+      })
+      console.log(tag, JSON.stringify(q))
+      if (!q.sn || q.hits.length) fail(`${tag}: the snackbar covers ${q.hits.join(', ')}: ` + JSON.stringify(q))
+      await ctx.close()
+    }
     if (errors.length) fail('page errors: ' + errors.join(' | '))
     console.log('PASS')
   } finally {

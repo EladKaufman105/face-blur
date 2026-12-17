@@ -37,7 +37,7 @@ function Notice({ kind, closed, onToggle }: { kind: NoticeKind; closed: boolean;
     <div class={'dn-card detect-' + kind + (open ? ' dn-open' : '')} role="status">
       <WarnLineIcon size={20} />
       <span class="dn-body" tabIndex={0} aria-expanded={open} onClick={() => setOpen(!open)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(!open) } }}>
-        <strong class="dn-title">{title}</strong> <span class="dn-text">{text}</span><span class="dn-short">{noticeLine(kind)}</span>
+        <strong class="dn-title">{title}</strong> <span class="dn-text">{text.startsWith(title) ? <><span class="dn-dup" aria-hidden="true">{title}</span>{text.slice(title.length)}</> : text}</span><span class="dn-short">{noticeLine(kind)}</span>
       </span>
       {onToggle && <button class="dn-close" aria-label={t('סגור')} title={t('סגור')} onClick={() => onToggle(kind, true)}><CloseIcon size={20} /></button>}
     </div>

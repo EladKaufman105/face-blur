@@ -86,6 +86,8 @@ const EN = 'This device is slow, so fewer frames were checked, at a smaller size
     if (!m.inside || m.sideways || m.scrolls) fail('the phone notice: ' + JSON.stringify(m))
     const cut = await F.cardCut(p, 'reduced')
     if (cut) fail('the reduced card is cut (en): ' + cut)
+    const sc = await F.shortCard(p, 'reduced')
+    if (sc) fail('the reduced card on a short screen: ' + sc)
     await p.screenshot({ path: `${out}/2_reduced_en_phone.png` })
     // Said once, with a title; the close button (48 px) collapses it to a chip that stays, and the chip opens it again.
     const card = await p.$eval('.dn-card.detect-reduced', (e) => ({ title: e.querySelector('.dn-title').textContent, close: (({ width, height }) => [width, height])(e.querySelector('.dn-close').getBoundingClientRect()), label: e.querySelector('.dn-close').getAttribute('aria-label'), text: e.textContent }))

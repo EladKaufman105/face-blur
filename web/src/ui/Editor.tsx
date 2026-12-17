@@ -175,6 +175,18 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const [closedNotes, setClosedNotes] = useState<NoticeKind[]>([])
   const toggleNote = (k: NoticeKind, close: boolean) => setClosedNotes((c) => (close ? [...c.filter((x) => x !== k), k] : c.filter((x) => x !== k)))
   const [rerunToast, setRerunToast] = useState<{ text: string; token: number } | null>(null)
+  // The snackbar sits above whatever the tool sheet layout puts at the bottom (the alert strip, the sheet): never over a privacy alert.
+  const [snackLift, setSnackLift] = useState<number | null>(null)
+  useEffect(() => {
+    if (!rerunToast) { setSnackLift(null); return }
+    const measure = () => {
+      const tops = [...document.querySelectorAll('.editor.tsheet > .alert-strip, .editor.tsheet > .side')].map((e) => e.getBoundingClientRect()).filter((r) => r.height > 0).map((r) => r.top)
+      setSnackLift(tops.length ? Math.max(8, Math.round(innerHeight - Math.min(...tops) + 8)) : null)
+    }
+    measure()
+    const id = setInterval(measure, 200)
+    return () => clearInterval(id)
+  }, [rerunToast])
   const rerunAbort = useRef<AbortController | null>(null)
   // Whether blur was already wanted when the run began (the step before the first detection keeps it).
   useEffect(() => () => rerunAbort.current?.abort(), [])
@@ -2598,7 +2610,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       </aside>
     </main>
     {rerunToast && rerunProgress === null && histCount.current === rerunToast.token && !full && (
-      <div class="snack rerun-toast" role="status" style={sheet && layout && !hidden ? `bottom:calc(${Math.round(sheetH)}px + 8px)` : undefined} onPointerDown={(e) => e.stopPropagation()}>
+      <div class="snack rerun-toast" role="status" style={snackLift !== null ? `bottom:${snackLift}px` : undefined} onPointerDown={(e) => e.stopPropagation()}>
         <span class="snack-text">{rerunToast.text}</span>
         <button class="rerun-undo" onClick={() => { setRerunToast(null); undo() }}>{t('בטל')}</button>
       </div>

@@ -68,10 +68,10 @@ async function closeSheet(p) {
  * and inside every clipping ancestor (so no ellipsis, no line clamp, no fixed height hides a word), and the card is on the screen.
  * Returns a message when something is cut, else null. [kind] is the card's class ('reduced', 'fast', 'selfie').
  */
-async function cardCut(p, kind) {
+async function cardCut(p, kind, sizes = [[360, 640], [390, 844]]) {
   const back = p.viewportSize()
   let bad = null
-  for (const [w, h] of [[360, 640], [390, 844]]) {
+  for (const [w, h] of sizes) {
     await p.setViewportSize({ width: w, height: h })
     await p.waitForTimeout(400)
     const r = await p.evaluate((k) => {
@@ -97,4 +97,33 @@ async function cardCut(p, kind) {
   return bad
 }
 
-module.exports = { cardCut, closeSheet, applyTemplate, state, openEditor, openFaces, chooseDetect, waitDetected, runDetect, startBlur }
+/**
+ * On a short phone screen (360x560) the caveat card is one short line: `.dn-short` is shown (computed display, not text), the long words are not; a tap opens
+ * the whole sentence, and the opened card is not cut. Returns a message when something is wrong, else null.
+ */
+async function shortCard(p, kind) {
+  const back = p.viewportSize()
+  await p.setViewportSize({ width: 360, height: 560 })
+  await p.waitForTimeout(400)
+  const d = (open) => p.evaluate(({ k }) => {
+    const c = document.querySelector(`.dn-card.detect-${k}`)
+    if (!c) return null
+    const disp = (s) => getComputedStyle(c.querySelector(s)).display
+    return { short: disp('.dn-short'), title: disp('.dn-title'), text: disp('.dn-text'), open: c.classList.contains('dn-open') }
+  }, { k: kind })
+  let msg = null
+  const a = await d()
+  if (!a) msg = 'no card at 360x560'
+  else if (a.short === 'none' || a.title !== 'none' || a.text !== 'none' || a.open) msg = 'the short line is not what shows at 360x560: ' + JSON.stringify(a)
+  if (!msg) {
+    await p.click(`.dn-card.detect-${kind} .dn-body`)
+    await p.waitForTimeout(300)
+    const o = await d()
+    if (!o || !o.open || o.short !== 'none' || o.text === 'none' || o.title === 'none') msg = 'a tap did not open the whole sentence: ' + JSON.stringify(o)
+    else msg = await cardCut(p, kind, [[360, 560]]).then((r) => (r ? 'the opened card is cut: ' + r : null))
+  }
+  if (back) await p.setViewportSize(back)
+  return msg
+}
+
+module.exports = { shortCard, cardCut, closeSheet, applyTemplate, state, openEditor, openFaces, chooseDetect, waitDetected, runDetect, startBlur }

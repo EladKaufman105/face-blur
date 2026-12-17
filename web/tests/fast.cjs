@@ -106,6 +106,14 @@ const WARN_FAST_EN = "Fast detection misses fewer faces than before, but it may 
     if (cut) fail('the fast card is cut: ' + cut)
     await p.screenshot({ path: `${out}/3_editor_phone_en.png` })
     console.log('phone en: pill')
+    // The same in Hebrew: the whole card on 360x640 and 390x844.
+    p = await page('he-IL', true)
+    await ready(p, video, 'fast', 0)
+    await p.click('.detect-faces')
+    await F.waitDetected(p, 600000)
+    const cutHe = await F.cardCut(p, 'fast')
+    if (cutHe) fail('the fast card is cut (he): ' + cutHe)
+    console.log('phone he: fast card whole')
     // Fast and reduced (forced, as a device too slow would): both said, one under the other, over the video.
     p = await page('en-US', true)
     await p.goto(url + '&detect=yunet:1,side:960,reduced:1')

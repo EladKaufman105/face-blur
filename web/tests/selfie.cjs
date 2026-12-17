@@ -110,6 +110,14 @@ const WARN_EN = "Selfie mode is very fast, but it's made for one person close to
     if (cut) fail('the selfie card is cut: ' + cut)
     await p.screenshot({ path: `${out}/3_editor_phone_en.png` })
     console.log(`phone en, sideways: ${r.withFace}/${r.frames} frames with a face, ${r.tracks} tracks, pill`)
+    // The same in Hebrew: the whole card on 360x640 and 390x844.
+    p = await page('he-IL', true)
+    await ready(p, sideways, 'selfie')
+    await run(p)
+    await p.waitForSelector('.dn-card.detect-selfie', { timeout: 60000 })
+    const cutHe = await F.cardCut(p, 'selfie')
+    if (cutHe) fail('the selfie card is cut (he): ' + cutHe)
+    console.log('phone he, sideways: selfie card whole')
 
     // ---- the template editor: selfie kept in the template's file (older versions read normal), chosen again from it
     p = await page('he-IL')
