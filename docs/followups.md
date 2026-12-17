@@ -291,3 +291,4 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - homethumb.cjs's pill check never opens a batch folder (the smallest thumbnails) and tests only 320 and 360. [web] (PR #111 r2) — add a folder with an unfinished item, open it, and include 280.
 - The preview's source texture is uploaded at the video's size and only the canvas is capped at 1280 px; a 4K frame could be sampled from a smaller mip level (texture-size LOD). [web] (PR #112 r1) — downscale the upload or pick the level.
 - A redraw after a change uses the last frame's media time, not the player's clock, when frames stop arriving. [web] (PR #112 r1) — redraw from `v.currentTime` when no frame came.
+- The player's reload (revive) relies on the browser dropping the queued pause event; the state is set by hand and a timer clears the own-pause flag. [web] (PR #112 r3) — drive the reload from one small state machine (idle, reloading, resumed, cancelled).

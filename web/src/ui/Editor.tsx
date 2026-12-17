@@ -367,6 +367,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const [mark, setMark] = useState<Watermark>(() => (saved?.mark ? normalizeWatermark(saved.mark) : loadWatermark()))
   const logo = useRef<HTMLImageElement | null>(null)
   const scheduler = useMemo(() => new SfxScheduler(), [])
+  if (location.hostname === 'localhost') (window as any).__onitSched = scheduler
   // Words cut out of the video are not "heard" (the masking warns for a respelling of a bleeped word only when the word is not said as is).
   setWordCuts(words, cutMap)
   const orphans = useMemo(() => orphansOf(cues, bleeped), [cues, bleeped])
@@ -465,6 +466,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   }, [])
   /** The canvas holds a picture that is not the current one (the player was reloaded, its frame is gone): covered, never shown (it may be from before the faces were found). */
   const [staleOut, setStaleOut] = useState(false)
+  const drawnKey = useRef<{ tracks: unknown; off: unknown; blurView: boolean; full: boolean; look: unknown } | null>(null)
   const stale = useRef({ now: false, drawn: false, timer: 0 as any })
   const markStale = () => {
     const st = stale.current
@@ -495,13 +497,20 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const lastFrameAt = useRef(0)
   /** Draws the picture again after a change (the look, the faces, the guides, the eye): at once when the player is paused, or playing with no frames arriving (a stalled one), else with the next frame. */
   const redraw = () => {
-    if (video.current?.paused || performance.now() - lastFrameAt.current > 250) draw()
+    const v = video.current
+    if (v?.paused || (v && v.readyState < 2) || performance.now() - lastFrameAt.current > 250) draw()
   }
   const draw = () => {
     const v = video.current, c = canvas.current
     if (!v || !c) return
     if (previewDown.current) return
-    if (v.readyState < 2) { markStale(); return }
+    if (v.readyState < 2) {
+      // The frame is gone: if what the picture should show changed since it was drawn (the faces, the eye, the look), it is covered at once.
+      const d = drawnKey.current, k = state.current
+      if (stale.current.drawn && (!d || d.tracks !== k.tracks || d.off !== k.off || d.blurView !== k.blurView || d.full !== k.full || d.look !== k.look)) { stale.current.now = true; setStaleOut(true) }
+      else markStale()
+      return
+    }
     if (!renderer.current) {
       try { renderer.current = new BlurRenderer(c) } catch { failPreview(); return }
     }
@@ -522,6 +531,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       const gl = (r as any).gl as WebGL2RenderingContext | undefined
       if (gl && (gl.isContextLost() || (testHooks.failPreview && testHooks.failPreview()))) throw new Error('the preview renderer is not drawing')
     } catch { failPreview(); return }
+    drawnKey.current = { tracks: state.current.tracks, off: state.current.off, blurView: state.current.blurView, full: state.current.full, look: state.current.look }
     markFresh()
     // The steadied picture (and the blurs' rings with it): moved and enlarged, as exported.
     const st = state.current.steadied
@@ -702,10 +712,14 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       lastT = -1; since = now
       markStale()
       try { if (!v.paused) { ownPause = true; v.pause() } v.removeAttribute('src'); v.load() } catch {}
+      // The reload drops the queued pause event: the transport and the sounds are told here, and the flag that would swallow the next real pause is cleared.
+      setTimeout(() => { ownPause = false }, 100)
+      setPlaying(false)
+      scheduler.stop()
       v.addEventListener('loadedmetadata', () => {
-        if (my !== reviveGen.current) return
         try { v.currentTime = t } catch {}
-        if (resume && !live.current.hidden) v.play().catch(() => {})
+        if (my !== reviveGen.current) return
+        if (resume && !live.current.hidden && !(live.current.detecting && live.current.coarse)) v.play().catch(() => {})
       }, { once: true })
       clearTimeout(reloadTimer)
       // A reload that has produced no picture in 4 s is said (the picture stays covered).
@@ -957,6 +971,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         if (!v || v.readyState < 2) return undefined
         state.current.blurView = true
         draw()
+        if (previewDown.current || stale.current.now) return undefined
       }
       const small = document.createElement('canvas')
       small.width = 160
@@ -1598,7 +1613,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         case ' ': e.preventDefault(); playPause(); break
         case 'k': case 'K': v.pause(); break
         case 'j': case 'J': v.currentTime = Math.max(0, v.currentTime - 2); break
-        case 'l': case 'L': if (v.paused) v.play().catch(() => {}); else v.currentTime = Math.min(end, v.currentTime + 2); break
+        case 'l': case 'L': if (v.paused) { if (!playLocked) v.play().catch(() => {}) } else v.currentTime = Math.min(end, v.currentTime + 2); break
         case 'ArrowLeft': e.preventDefault(); stepFrame(-1); break
         case 'ArrowRight': e.preventDefault(); stepFrame(1); break
         case '-': case '_': timelineControls.zoom?.(1 / 1.5); break

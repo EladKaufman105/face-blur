@@ -135,6 +135,25 @@ const fail = (m) => { throw new Error(m) }
     await p.waitForFunction(() => !document.querySelector('.preview-cover'), null, { timeout: 15000 }).catch(() => fail('the cover stays after the picture is back'))
     console.log('a gone frame: covered, back with the picture')
 
+    // ---- 2c. only the time is frozen (the player really plays), and the reload is slow: the transport says Play and the sounds stop
+    const TIME_ONLY = () => {
+      const d = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime')
+      Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', { get() { return typeof window.__freeze === 'number' ? window.__freeze : d.get.call(this) }, set(v) { d.set.call(this, v) } })
+      // A slow reload: the source is set 3 s late.
+      const sd = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src')
+      Object.defineProperty(HTMLMediaElement.prototype, 'src', { get() { return sd.get.call(this) }, set(v) { if (window.__slowSrc && v) setTimeout(() => sd.set.call(this, v), 3000); else sd.set.call(this, v) } })
+    }
+    p = await open(TIME_ONLY)
+    await F.openEditor(p, portrait)
+    await p.waitForFunction(() => document.querySelector('video')?.readyState >= 2 && window.__onitSched, null, { timeout: 30000 })
+    await p.evaluate(() => { window.__onitSched.start = () => { window.__sched = true }; window.__onitSched.stop = () => { window.__sched = false } })
+    await p.evaluate(async () => { const v = document.querySelector('video'); v.loop = true; await v.play(); window.__sched = true; window.__onitStallMs = 1200; window.__slowSrc = true; window.__freeze = v.currentTime })
+    await p.waitForFunction(() => document.querySelector('video').readyState === 0, null, { timeout: 15000 }).catch(() => fail('the frozen player was not reloaded'))
+    await p.waitForTimeout(300)
+    const rs = await p.evaluate(() => ({ label: document.querySelector('.transport .round')?.getAttribute('aria-label'), paused: document.querySelector('video').paused, sched: window.__sched }))
+    if (rs.label !== 'נגן' || !rs.paused || rs.sched) fail('during a slow reload the transport or the sounds still run: ' + JSON.stringify(rs))
+    console.log('slow reload: Play shown, sounds stopped')
+
     // ---- 3. a 4K frame is drawn at most 1280 px
     p = await open()
     await F.openEditor(p, k4)
