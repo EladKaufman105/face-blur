@@ -122,7 +122,7 @@ const SRT = `1
     const pills = await p.evaluate(() => [...document.querySelectorAll('.project .ppill')].map((e) => e.textContent))
     console.log('projects:', JSON.stringify(listed), '· pills:', JSON.stringify(pills))
     await p.screenshot({ path: `${out}/2_home.png` })
-    if (listed.length !== 1 || !listed[0].includes('speech_two') || JSON.stringify(pills) !== JSON.stringify(['כתוביות בלבד · 3', 'חיתוך אחד'])) throw new Error('project list')
+    if (listed.length !== 1 || !listed[0].includes('speech_two') || JSON.stringify(pills) !== JSON.stringify(['כתוביות בלבד', 'חיתוך אחד'])) throw new Error('project list')
     // The saved state keeps the highest blur id there has been (a blur id is not reused after the project is reopened).
     const idMark = await p.evaluate(async () => {
       const name = (await indexedDB.databases()).map((d) => d.name).find((n) => /projects/.test(n))

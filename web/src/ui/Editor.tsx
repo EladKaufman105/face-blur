@@ -58,7 +58,7 @@ import type { AnalysisStats } from '../lib/analysis-stats'
 import { translateCues, translateNote } from '../lib/translate'
 import { releaseSpeechForExport } from '../lib/speech'
 import { SaveTemplate } from './SaveTemplate'
-import { DetectionNotice, type NoticeKind } from './DetectionNotice'
+import { DetectionNotice, NoticeWhy, noticeLine, noticeTitle, type NoticeKind } from './DetectionNotice'
 import { AlertStrip, type AlertItem } from './AlertStrip'
 import { RerunAsk, RerunSheet } from './RerunSheet'
 import { StatusStrip, type BlurStatus } from './StatusStrip'
@@ -1989,12 +1989,18 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       body: <p class="small" style="margin:0">{t('הרקע של האנשים עדיין לא מוכן: קודם מזהים את האנשים בלשונית הרקע, או מכבים את הרקע.')}</p>,
     }] : []),
     // One line for all that apply (reduced, fast, selfie): it opens to each one's text. Not a line each: they would take the video's room.
-    ...(pillsInStrip ? [{
-      id: an.reduced ? 'detect-reduced' : an.fast ? 'detect-fast' : 'detect-selfie',
-      line: t('זיהוי חלקי'),
-      body: null,
-      fixed: <DetectionNotice reduced={!!an.reduced} fast={!!an.fast} selfie={!!an.selfie} closed={closedNotes} onToggle={toggleNote} />,
-    }] : []),
+    ...(pillsInStrip ? (() => {
+      const kinds: NoticeKind[] = [...(an.reduced ? ['reduced' as const] : []), ...(an.fast ? ['fast' as const] : []), ...(an.selfie ? ['selfie' as const] : [])]
+      const more = kinds.length > 1 ? ` \u2066+${kinds.length - 1}\u2069` : ''
+      const closedAll = kinds.every((k) => closedNotes.includes(k))
+      return [{
+        id: an.reduced ? 'detect-reduced' : an.fast ? 'detect-fast' : 'detect-selfie',
+        line: noticeLine(kinds[0]) + more,
+        body: <NoticeWhy kinds={kinds} />,
+        onClose: () => setClosedNotes((c) => [...c.filter((x) => !kinds.includes(x)), ...kinds]),
+        ...(closedAll ? { closed: { chip: noticeTitle(kinds[0]) + more, onOpen: () => setClosedNotes((c) => c.filter((x) => !kinds.includes(x))) } } : {}),
+      }]
+    })() : []),
     ...(tplRun && (tplBusy || tplRun.notes.length > 0) ? [{
       id: 'tpl-run',
       line: tplBusy ? t('מחיל את התבנית…') : t('שלב בתבנית לא הושלם'),

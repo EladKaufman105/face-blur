@@ -1273,7 +1273,12 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .alert-line { width: 100%; min-height: 36px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 4px 10px; border: 0; background: none; color: inherit; font: inherit; font-size: 13px; font-weight: 700; text-align: start; cursor: pointer; }
 .alert-row.strong .alert-line { color: var(--coral); }
 .alert-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
-.alert-line.static { display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 4px 4px 4px 10px; cursor: default; font-weight: 400; }
+.alert-row.closable { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.alert-row.closable .alert-more { grid-column: 1 / -1; }
+.alert-x { width: 48px; height: 44px; display: grid; place-items: center; border: 0; background: none; color: var(--muted); }
+.alert-x:focus-visible, .alert-chip:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+.alert-chip { min-height: 44px; }
+.alert-chip svg { flex: none; color: var(--warn); }
 .dn-card { display: flex; align-items: flex-start; gap: var(--space-2); padding: 6px 0 6px 10px; color: var(--text); font-size: 13px; line-height: 18px; }
 .dn-card > svg { flex: none; margin-top: 9px; color: var(--warn); }
 .dn-card .dn-body { flex: 1; min-width: 0; padding-block: 6px; }
@@ -1736,11 +1741,9 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 
 /* The phone editor's top bar: one style for its buttons (bare icons, 44 px or the width they share), even gaps, a pressed state you can see; the export
    waits quietly (an outline) while it cannot be used, and is the one filled button when it can. */
-.editor.narrow .player > .top-row { gap: 2px; }
 .editor.narrow .player > .top-row .icon-btn, .editor.narrow .player > .top-row .template-btn { height: 44px; min-height: 44px; border-radius: 50%; background: transparent; border: 0; color: var(--text); padding: 0; justify-content: center; margin: 0; }
 .editor.narrow .player > .top-row .template-btn .tpl-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .editor.narrow .player > .top-row .icon-btn:disabled { opacity: 0.35; }
 .editor.narrow .player > .top-row .icon-btn[aria-pressed='true'] { background: color-mix(in srgb, var(--primary) 22%, transparent); color: var(--primary); box-shadow: inset 0 0 0 1.5px var(--primary); }
-.editor.narrow .player > .top-row .export-bar > .template-btn { margin-inline-start: var(--space-2); }
 .editor.narrow .player > .top-row .btn.primary:disabled { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1.5px var(--line-strong); opacity: 1; }
 .editor .export-bar .btn.primary:disabled { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1.5px var(--line-strong); opacity: 1; }

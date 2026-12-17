@@ -38,3 +38,18 @@ function Notice({ kind, closed, onToggle }: { kind: NoticeKind; closed: boolean;
     </div>
   )
 }
+
+/** For the alert strip, where each alert is one line: the title with what to do (the line), and what happened (the text under it). */
+export function noticeLine(k: NoticeKind): string {
+  return k === 'reduced' ? t('זיהוי חלקי: בדקו את הפנים') : k === 'fast' ? t('זיהוי מהיר: בקהל כדאי לבדוק') : t('סלפי: פנים רחוקות עלולות לא להיטשטש')
+}
+export const noticeTitle = (k: NoticeKind) => words(k).title
+
+/** What happened, once, for the line to open to (the caveats that apply, each as it is said elsewhere). */
+export function NoticeWhy({ kinds }: { kinds: NoticeKind[] }) {
+  return (
+    <>
+      {kinds.map((k) => <p class={'small dn-why detect-' + k} style="margin:0">{k === 'reduced' ? t('המכשיר איטי, אז נבדקו פחות פריימים ובגודל קטן יותר.') : words(k).text}</p>)}
+    </>
+  )
+}

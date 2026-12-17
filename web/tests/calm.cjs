@@ -31,6 +31,8 @@ const fail = (m) => { throw new Error(m) }
 
       await p.click('.status-on')
       await p.waitForFunction(() => document.querySelector('.status-strip')?.dataset.state === 'detecting', null, { timeout: 30000 })
+      // (The Export's fill fades out when it becomes disabled: read it when that is done.)
+      await p.waitForFunction(() => getComputedStyle(document.querySelector('.export-bar .btn.primary')).backgroundColor === 'rgba(0, 0, 0, 0)', null, { timeout: 5000 }).catch(() => {})
       const s = await p.evaluate(() => {
         const st = document.querySelector('.status-strip'), r = st.getBoundingClientRect(), c = st.querySelector('.status-cancel').getBoundingClientRect(), tr = document.querySelector('.player > .transport').getBoundingClientRect(), v = document.querySelector('.player > .screen').getBoundingClientRect()
         const kids = [...st.children].map((e) => e.getBoundingClientRect())

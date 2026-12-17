@@ -1,7 +1,8 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { gatesStayVisible, type StripBox } from '../lib/stripscroll'
-import { ChevronDownIcon, ChevronUpIcon } from './icons'
+import { t } from '../i18n'
+import { ChevronDownIcon, ChevronUpIcon, CloseIcon, WarnLineIcon } from './icons'
 
 /** One alert: a line that is always there, and what it says in full (with its buttons) when it is tapped. */
 export type AlertItem = {
@@ -9,8 +10,9 @@ export type AlertItem = {
   id: string
   line: string
   body: ComponentChildren
-  /** A row with no line to open: what it says in full, with its own buttons (the detection caveats, closable to a chip). */
-  fixed?: ComponentChildren
+  /** Closable (the detection caveats): a close button at the line's end; closed, the row is just [chip], a line that opens it again. */
+  onClose?: () => void
+  closed?: { chip: string; onOpen: () => void }
   /** A failure or a privacy gate (a stronger color) rather than a notice. */
   strong?: boolean
 }
@@ -78,13 +80,14 @@ export function AlertStrip({ items, innerRef, kb = false }: { items: AlertItem[]
     <div class="alert-strip" ref={innerRef}>
       {items.map((a) => {
         const on = open === a.id
-        if (a.fixed) return <div class={'alert-row fixed ' + a.id} role="alert" data-open="0"><div class="alert-line static">{a.fixed}</div></div>
+        if (a.closed) return <div class={'alert-row closed ' + a.id} role="alert" data-open="0"><button class="alert-line alert-chip" aria-label={a.line} onClick={a.closed.onOpen}><WarnLineIcon size={16} /><span class="alert-text">{a.closed.chip}</span></button></div>
         return (
-          <div class={'alert-row ' + a.id + (a.strong ? ' strong' : '') + (on ? ' open' : '')} role="alert" data-open={on ? '1' : '0'}>
+          <div class={'alert-row ' + a.id + (a.strong ? ' strong' : '') + (on ? ' open' : '') + (a.onClose ? ' closable' : '')} role="alert" data-open={on ? '1' : '0'}>
             <button class="alert-line" aria-expanded={on} aria-controls={'alert-more-' + a.id} onClick={() => setOpen(on ? null : a.id)}>
               <span class="alert-text">{a.line}</span>
               <span class="alert-chev" aria-hidden="true">{on ? <ChevronUpIcon size={18} /> : <ChevronDownIcon size={18} />}</span>
             </button>
+            {a.onClose && <button class="alert-x" aria-label={t('סגור')} title={t('סגור')} onClick={a.onClose}><CloseIcon size={18} /></button>}
             {on && <div class="alert-more" id={'alert-more-' + a.id}>{a.body}</div>}
           </div>
         )
