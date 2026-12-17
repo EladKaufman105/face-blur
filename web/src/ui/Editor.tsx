@@ -1109,6 +1109,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         rerunAbort.current = null
         runChoice.current = null
         setRerunProgress(null)
+        setClosedNotes([])
         // The person stopped a first detection and there is no blur: blur is off again (with blurs the strip says the faces were not searched).
         if (userStop.current && ctl.signal.aborted && !analyzedRef.current && state.current.tracks.length === 0) setBlurWanted(false)
         userStop.current = false
@@ -1724,29 +1725,28 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         </div>
   )
   const exportBtn = (
-    <button
-      class="btn primary"
-      // Not while a template is still being applied or the sound is being processed: the
-      // export would go out without the voice change (anonymity), the cleanup or the cuts.
-      disabled={!!following || tplBusy || soundBlocked || rerunProgress !== null}
-      // Why it waits (while the faces are searched for): the button's description; a tap on it shows it too (see tapExport).
-      title={rerunProgress !== null ? t('הייצוא יתאפשר כשזיהוי הפנים יסתיים') : undefined}
-      data-why={rerunProgress !== null ? 'detecting' : undefined}
-      onClick={() => {
-        video.current?.pause()
-        setExportOpen(true)
-        if (!srcInfo) probe()
-      }}
-    >
-      <SaveIcon /> <span class="exp-label">{t('ייצוא')}</span>
-    </button>
+    <>
+      <button
+        class="btn primary"
+        // Not while a template is still being applied or the sound is being processed: the
+        // export would go out without the voice change (anonymity), the cleanup or the cuts.
+        disabled={!!following || tplBusy || soundBlocked}
+        // While the faces are searched for it stays focusable (aria-disabled): a tap says why, and the reason is its description.
+        aria-disabled={rerunProgress !== null ? 'true' : undefined}
+        aria-describedby={rerunProgress !== null ? 'export-why' : undefined}
+        title={rerunProgress !== null ? t('הייצוא יתאפשר כשזיהוי הפנים יסתיים') : undefined}
+        onClick={() => {
+          if (rerunProgress !== null) { setNotice(t('הייצוא יתאפשר כשזיהוי הפנים יסתיים')); return }
+          video.current?.pause()
+          setExportOpen(true)
+          if (!srcInfo) probe()
+        }}
+      >
+        <SaveIcon /> <span class="exp-label">{t('ייצוא')}</span>
+      </button>
+      {rerunProgress !== null && <span id="export-why" hidden>{t('הייצוא יתאפשר כשזיהוי הפנים יסתיים')}</span>}
+    </>
   )
-  /** A tap on the disabled Export (its pointer events are off while it waits for the detection): says why. */
-  const tapExport = (e: MouseEvent) => {
-    if (rerunProgress === null) return
-    const b = (e.currentTarget as HTMLElement).querySelector('.btn.primary[data-why]')?.getBoundingClientRect()
-    if (b && e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom) setNotice(t('הייצוא יתאפשר כשזיהוי הפנים יסתיים'))
-  }
   // "Template": the sheet with the templates (apply one) and "save the settings as a template".
   const tplBtn = <button class="btn tonal template-btn" aria-label={t('תבנית')} title={t('תבנית')} onClick={() => { video.current?.pause(); setTplSheet(true) }}><TemplateIcon size={20} /><span class="tpl-label">{t('תבנית')}</span></button>
   const editTools = (
@@ -2203,7 +2203,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           <span class="small muted detect-info">{detectInfo}</span>
           {!narrow && editTools}
           {compact && <button class="icon-btn settings-open" onClick={() => window.dispatchEvent(new Event('onit:settings'))} aria-label={t('הגדרות')} title={t('הגדרות')}><SettingsIcon size={22} /></button>}
-          {narrow && <div class="export-bar" onClick={tapExport}>{editTools}{tplBtn}<button class="icon-btn settings-open" onClick={() => window.dispatchEvent(new Event('onit:settings'))} aria-label={t('הגדרות')} title={t('הגדרות')}><SettingsIcon size={22} /></button>{exportBtn}</div>}
+          {narrow && <div class="export-bar">{editTools}{tplBtn}<button class="icon-btn settings-open" onClick={() => window.dispatchEvent(new Event('onit:settings'))} aria-label={t('הגדרות')} title={t('הגדרות')}><SettingsIcon size={22} /></button>{exportBtn}</div>}
         </div>
         {an.reduced && !narrow && <DetectionNotice closed={closedNotes} onToggle={toggleNote} />}
         {an.fast && !narrow && <DetectionNotice fast closed={closedNotes} onToggle={toggleNote} />}
@@ -2416,14 +2416,14 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             </div>
           </div>
         )}
-        {!narrow && <div class="export-bar" onClick={tapExport}>
+        {!narrow && <div class="export-bar">
           {exportBtn}
           {tplBtn}
         </div>}
       </aside>
     </main>
     {rerunToast && rerunProgress === null && histCount.current === rerunToast.token && !full && (
-      <div class="snack rerun-toast" role="status" onPointerDown={(e) => e.stopPropagation()}>
+      <div class="snack rerun-toast" role="status" style={sheet && layout && !hidden ? `bottom:calc(${Math.round(sheetH)}px + 8px)` : undefined} onPointerDown={(e) => e.stopPropagation()}>
         <span class="snack-text">{rerunToast.text}</span>
         <button class="rerun-undo" onClick={() => { setRerunToast(null); undo() }}>{t('בטל')}</button>
       </div>
@@ -2453,6 +2453,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         hasCues={cues.length > 0}
         noBlur={blurOn && enabled.length === 0}
         unsearched={unsearched}
+        lighter={[...(an.reduced ? ['reduced' as const] : []), ...(an.fast ? ['fast' as const] : []), ...(an.selfie ? ['selfie' as const] : [])]}
         hdr={srcInfo?.hdr ?? null}
         hasTranslation={cues.some((c) => c.tr !== undefined)}
         burnLang={subStyle.show ?? 'src'}

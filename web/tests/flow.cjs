@@ -63,4 +63,38 @@ async function closeSheet(p) {
   for (let i = 0; i < 20 && (await p.$('.sheet-back')); i++) { await p.keyboard.press('Escape'); await p.waitForTimeout(250) }
 }
 
-module.exports = { closeSheet, applyTemplate, state, openEditor, openFaces, chooseDetect, waitDetected, runDetect, startBlur }
+/**
+ * The detection caveat cards (reduced, fast, selfie) are read whole, never cut: at 360x640 and 390x844 every `.dn-card .dn-body`'s text lies inside its own box
+ * and inside every clipping ancestor (so no ellipsis, no line clamp, no fixed height hides a word), and the card is on the screen.
+ * Returns a message when something is cut, else null. [kind] is the card's class ('reduced', 'fast', 'selfie').
+ */
+async function cardCut(p, kind) {
+  const back = p.viewportSize()
+  let bad = null
+  for (const [w, h] of [[360, 640], [390, 844]]) {
+    await p.setViewportSize({ width: w, height: h })
+    await p.waitForTimeout(400)
+    const r = await p.evaluate((k) => {
+      const card = document.querySelector(`.dn-card.detect-${k}`)
+      if (!card) return 'no card'
+      const body = card.querySelector('.dn-body')
+      const rg = document.createRange(); rg.selectNodeContents(body)
+      const t = rg.getBoundingClientRect(), b = body.getBoundingClientRect()
+      const out = []
+      if (body.scrollWidth > body.clientWidth + 1 || body.scrollHeight > body.clientHeight + 1) out.push(`scroll ${body.scrollWidth}x${body.scrollHeight} > ${body.clientWidth}x${body.clientHeight}`)
+      if (t.bottom > b.bottom + 1 || t.right > b.right + 1 || t.left < b.left - 1) out.push('text outside its box')
+      for (let e = body; e && e !== document.documentElement; e = e.parentElement) {
+        const cs = getComputedStyle(e)
+        if (cs.textOverflow === 'ellipsis' || cs.webkitLineClamp !== 'none') out.push('clamped: ' + e.className)
+        if (/hidden|clip|auto|scroll/.test(cs.overflow + cs.overflowY)) { const q = e.getBoundingClientRect(); if (t.bottom > q.bottom + 1 || t.top < q.top - 1) out.push('clipped by ' + e.className) }
+      }
+      if (t.bottom > innerHeight + 1) out.push('below the screen')
+      return out.join('; ') || null
+    }, kind)
+    if (r) { bad = `${w}x${h}: ${r}`; break }
+  }
+  if (back) await p.setViewportSize(back)
+  return bad
+}
+
+module.exports = { cardCut, closeSheet, applyTemplate, state, openEditor, openFaces, chooseDetect, waitDetected, runDetect, startBlur }

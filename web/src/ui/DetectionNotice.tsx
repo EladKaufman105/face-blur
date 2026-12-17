@@ -13,7 +13,7 @@ function words(k: NoticeKind): { title: string; text: string } {
 
 /**
  * What a lighter detection (reduced: a slow device checked fewer frames at a smaller size; fast; selfie) may have missed: a card with a short title, the one
- * sentence and a close button. Closed, it stays as a small chip that opens it again, so the caveat is never gone while the video is open (the export sheet warns as always).
+ * sentence and a close button. Closed, it stays as a small chip that opens it again, so the caveat is never gone while the video is open. The export sheet's footer repeats it (ExportSheet `lighter`), whether the card was closed or not.
  * [reduced] (by default, unless [fast] or [selfie]): detection ran lighter.
  */
 export function DetectionNotice({ fast, selfie, reduced = !fast && !selfie, closed = [], onToggle }: { fast?: boolean; selfie?: boolean; reduced?: boolean; closed?: NoticeKind[]; onToggle?: (k: NoticeKind, close: boolean) => void }) {
@@ -44,6 +44,8 @@ export function noticeLine(k: NoticeKind): string {
   return k === 'reduced' ? t('זיהוי חלקי: בדקו את הפנים') : k === 'fast' ? t('זיהוי מהיר: בקהל כדאי לבדוק') : t('סלפי: פנים רחוקות עלולות לא להיטשטש')
 }
 export const noticeTitle = (k: NoticeKind) => words(k).title
+/** The whole sentence, for the export sheet's footer. */
+export const noticeText = (k: NoticeKind) => words(k).text
 
 /** What happened, once, for the line to open to (the caveats that apply, each as it is said elsewhere). */
 export function NoticeWhy({ kinds }: { kinds: NoticeKind[] }) {

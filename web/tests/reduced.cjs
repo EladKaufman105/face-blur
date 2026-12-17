@@ -63,6 +63,16 @@ const EN = 'This device is slow, so fewer frames were checked, at a smaller size
     await p.click('.tabs button[data-g=sound]')
     await p.waitForTimeout(500)
     if ((await notice(p)) !== HE) fail('the notice went away with a tab')
+    // The export sheet's footer says it too (a safety net for a closed card): open and closed.
+    for (const closed of [false, true]) {
+      if (closed) { await p.click('.dn-close'); await p.waitForSelector('.detect-chip.detect-reduced') }
+      await p.click('.export-bar .btn.primary')
+      await p.waitForSelector('.export-foot')
+      const note = await p.$eval('.export-foot .export-detect-note', (e) => e.textContent).catch(() => null)
+      if (!note || !note.includes(HE)) fail(`the export sheet does not repeat the reduced caveat (card ${closed ? 'closed' : 'open'}): ${note}`)
+      await F.closeSheet(p)
+    }
+    await p.click('.detect-chip.detect-reduced')
     await p.screenshot({ path: `${out}/1_reduced_he.png` })
     console.log('reduced he:', await notice(p))
 
@@ -73,7 +83,9 @@ const EN = 'This device is slow, so fewer frames were checked, at a smaller size
       const n = document.querySelector('.dn-card.detect-reduced').getBoundingClientRect(), v = document.querySelector('.view').getBoundingClientRect()
       return { inside: n.top >= v.bottom - 1, h: n.height, w: n.width, vw: v.width, sideways: document.documentElement.scrollWidth > innerWidth, scrolls: document.documentElement.scrollHeight > document.documentElement.clientHeight + 0.5 }
     })
-    if (!m.inside || m.sideways || m.scrolls || m.h > 30) fail('the phone notice: ' + JSON.stringify(m))
+    if (!m.inside || m.sideways || m.scrolls) fail('the phone notice: ' + JSON.stringify(m))
+    const cut = await F.cardCut(p, 'reduced')
+    if (cut) fail('the reduced card is cut (en): ' + cut)
     await p.screenshot({ path: `${out}/2_reduced_en_phone.png` })
     // Said once, with a title; the close button (48 px) collapses it to a chip that stays, and the chip opens it again.
     const card = await p.$eval('.dn-card.detect-reduced', (e) => ({ title: e.querySelector('.dn-title').textContent, close: (({ width, height }) => [width, height])(e.querySelector('.dn-close').getBoundingClientRect()), label: e.querySelector('.dn-close').getAttribute('aria-label'), text: e.textContent }))
@@ -87,6 +99,16 @@ const EN = 'This device is slow, so fewer frames were checked, at a smaller size
     await p.waitForSelector('.dn-card.detect-reduced')
     if ((await notice(p)) !== EN) fail('the chip did not open the notice again')
     console.log('reduced en (phone):', await notice(p), JSON.stringify(m))
+
+    // Hebrew, on a phone: the whole sentence (with what to do) is on the screen at 360x640 and 390x844.
+    p = await open('he-IL', 'yunet:1,side:640,rate:1.5,reduced:1', video, '.editor', true)
+    if ((await notice(p)) !== HE) fail('Hebrew phone notice: ' + (await notice(p)))
+    const cutHe = await F.cardCut(p, 'reduced')
+    if (cutHe) fail('the reduced card is cut (he): ' + cutHe)
+    await p.setViewportSize({ width: 360, height: 640 })
+    await p.waitForTimeout(400)
+    await p.screenshot({ path: `${out}/4_reduced_he_360x640.png` })
+    console.log('reduced he (phone): not cut')
 
     // No face found by a reduced detection: the screen says that too (a miss may be the lighter detection's).
     p = await open('he-IL', 'yunet:1,side:640,rate:1.5,reduced:1', bars, '.status-strip.blocked')

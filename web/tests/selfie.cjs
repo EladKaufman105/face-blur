@@ -106,6 +106,8 @@ const WARN_EN = "Selfie mode is very fast, but it's made for one person close to
     if (r.mode !== 'selfie' || !r.frames || r.withFace < 0.98 * r.frames || r.tracks < 1) fail('the sideways clip: ' + JSON.stringify(r))
     const pill = await p.evaluate(() => document.querySelector('.dn-card.detect-selfie .dn-text')?.textContent.trim() ?? null)
     if (pill !== WARN_EN) fail('the English notice under the video: ' + pill)
+    const cut = await F.cardCut(p, 'selfie')
+    if (cut) fail('the selfie card is cut: ' + cut)
     await p.screenshot({ path: `${out}/3_editor_phone_en.png` })
     console.log(`phone en, sideways: ${r.withFace}/${r.frames} frames with a face, ${r.tracks} tracks, pill`)
 

@@ -100,7 +100,7 @@ const strip = (p) => p.evaluate(() => { const s = document.querySelector('.statu
     await F.applyTemplate(p, id)
     const seen = []
     for (let i = 0; i < 1200; i++) {
-      const q = await p.evaluate(() => ({ st: document.querySelector('.status-strip')?.dataset.state, off: document.querySelector('.export-bar .btn.primary')?.disabled }))
+      const q = await p.evaluate(() => ({ st: document.querySelector('.status-strip')?.dataset.state, off: (document.querySelector('.export-bar .btn.primary')?.disabled || document.querySelector('.export-bar .btn.primary')?.getAttribute('aria-disabled') === 'true') }))
       if (seen[seen.length - 1] !== q.st) seen.push(q.st)
       if (q.st === 'detecting' && !q.off) fail('the export is enabled while the detection runs')
       if (q.st !== 'detecting') break

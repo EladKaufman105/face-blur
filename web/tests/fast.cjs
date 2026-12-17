@@ -102,6 +102,8 @@ const WARN_FAST_EN = "Fast detection misses fewer faces than before, but it may 
     await F.waitDetected(p, 600000)
     const pill = await p.evaluate(() => document.querySelector('.dn-card.detect-fast .dn-text')?.textContent.trim() ?? null)
     if (pill !== WARN_FAST_EN) fail('the English notice under the video: ' + pill)
+    const cut = await F.cardCut(p, 'fast')
+    if (cut) fail('the fast card is cut: ' + cut)
     await p.screenshot({ path: `${out}/3_editor_phone_en.png` })
     console.log('phone en: pill')
     // Fast and reduced (forced, as a device too slow would): both said, one under the other, over the video.

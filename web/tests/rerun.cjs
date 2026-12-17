@@ -259,7 +259,7 @@ const [, , url, video, out] = process.argv
     await p.waitForSelector('.rerun-ask')
     await p.click('.rerun-ask-go')
     await p.waitForSelector('.rerun-progress')
-    if (!(await p.evaluate(() => document.querySelector('.export-bar .btn.primary, .exp-label')?.closest('button')?.disabled))) fail('export is enabled during a re-run')
+    if (!(await p.evaluate(() => { const b = document.querySelector('.export-bar .btn.primary, .exp-label')?.closest('button'); return b && (b.disabled || b.getAttribute('aria-disabled') === 'true') }))) fail('export is enabled during a re-run')
     await p.click('.rerun-stop')
     await idle()
 

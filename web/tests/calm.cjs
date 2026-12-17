@@ -37,7 +37,7 @@ const fail = (m) => { throw new Error(m) }
         const st = document.querySelector('.status-strip'), r = st.getBoundingClientRect(), c = st.querySelector('.status-cancel').getBoundingClientRect(), tr = document.querySelector('.player > .transport').getBoundingClientRect(), v = document.querySelector('.player > .screen').getBoundingClientRect()
         const kids = [...st.children].map((e) => e.getBoundingClientRect())
         const ex = document.querySelector('.export-bar .btn.primary')
-        return { h: r.height, cancelH: c.height, mid: Math.abs((c.top + c.bottom) / 2 - (r.top + r.bottom) / 2), rows: new Set(kids.map((k) => Math.round(k.top + k.height / 2))).size, text: st.textContent, wider: document.documentElement.scrollWidth > innerWidth, strip: r.top, transportBottom: tr.bottom, transportTop: tr.top, videoBottom: v.bottom, exportDisabled: ex.disabled, exportTitle: ex.title, bg: getComputedStyle(ex).backgroundColor }
+        return { h: r.height, cancelH: c.height, mid: Math.abs((c.top + c.bottom) / 2 - (r.top + r.bottom) / 2), rows: new Set(kids.map((k) => Math.round(k.top + k.height / 2))).size, text: st.textContent, wider: document.documentElement.scrollWidth > innerWidth, strip: r.top, transportBottom: tr.bottom, transportTop: tr.top, videoBottom: v.bottom, exportDisabled: ex.getAttribute('aria-disabled') === 'true' && ex.getAttribute('aria-describedby') === 'export-why' && !!document.getElementById('export-why'), exportTitle: ex.title, bg: getComputedStyle(ex).backgroundColor }
       })
       console.log(tag, 'detecting', JSON.stringify(s))
       if (s.h > 52 || s.rows !== 1) fail(`${tag}: the detecting strip is not one row: ` + JSON.stringify(s))
@@ -52,13 +52,14 @@ const fail = (m) => { throw new Error(m) }
       await p.touchscreen.tap(ex[0], ex[1])
       await p.waitForSelector('.toast', { timeout: 3000 }).catch(() => fail(`${tag}: a tap on the waiting export says nothing`))
       if (!(await p.textContent('.toast')).match(/זיהוי הפנים יסתיים|face detection finishes/)) fail(`${tag}: the reason: ` + (await p.textContent('.toast')))
-      if ((await p.$eval('.export-bar .btn.primary', (e) => e.disabled)) !== true) fail(`${tag}: the export opened while detecting`)
+      if ((await p.$eval('.export-bar .btn.primary', (e) => e.getAttribute('aria-disabled'))) !== 'true' || (await p.$('.export-sheet, .sheet-back'))) fail(`${tag}: the export opened while detecting`)
       if (w === 360) await p.screenshot({ path: `${out}/detecting_${lang}.png` })
 
       await F.waitDetected(p, 300000)
       // The snackbar (when faces were found): one line, under the video, "Found N faces" (no "more" after a first run), a one-word Undo of 48 px.
       const sn = await p.waitForSelector('.rerun-toast', { timeout: 5000 }).catch(() => null)
-      if (sn) {
+      if (!sn) fail(`${tag}: no snackbar after the first detection`)
+      {
         const q = await p.evaluate(() => { const e = document.querySelector('.rerun-toast'), r = e.getBoundingClientRect(), v = document.querySelector('.view').getBoundingClientRect(), u = e.querySelector('.rerun-undo').getBoundingClientRect(), tx = e.querySelector('.snack-text'); return { top: r.top, h: r.height, videoBottom: v.bottom, stripBottom: document.querySelector('.status-strip').getBoundingClientRect().bottom, undoH: u.height, undoW: u.width, undoText: e.querySelector('.rerun-undo').textContent.trim(), text: tx.textContent.trim(), cut: tx.scrollWidth > tx.clientWidth, lines: Math.round(tx.getBoundingClientRect().height / parseFloat(getComputedStyle(tx).lineHeight)), mid: Math.abs((u.top + u.bottom) / 2 - (r.top + r.bottom) / 2) } })
         console.log(tag, 'snackbar', JSON.stringify(q))
         if (q.top < q.videoBottom - 1 || q.top < q.stripBottom - 1) fail(`${tag}: the snackbar is over the video or the strip: ` + JSON.stringify(q))
@@ -69,11 +70,12 @@ const fail = (m) => { throw new Error(m) }
         await p.waitForSelector('.rerun-toast', { state: 'detached', timeout: 12000 }).catch(() => fail(`${tag}: the snackbar stays`))
       }
       // The export is usable again and is the one filled button.
-      const bg = await p.$eval('.export-bar .btn.primary', (e) => ({ off: e.disabled, bg: getComputedStyle(e).backgroundColor }))
+      const bg = await p.$eval('.export-bar .btn.primary', (e) => ({ off: e.disabled || e.getAttribute('aria-disabled') === 'true', bg: getComputedStyle(e).backgroundColor }))
       if (bg.off || bg.bg === 'rgba(0, 0, 0, 0)') fail(`${tag}: the export after detecting: ` + JSON.stringify(bg))
       // A toggle in the top bar shows when it is on.
       const tog = await p.$eval('.top-row .blur-view', (e) => ({ pressed: e.getAttribute('aria-pressed'), name: e.getAttribute('aria-label') })).catch(() => null)
-      if (tog) {
+      if (!tog) fail(`${tag}: no view toggle in the top bar after detecting`)
+      {
         await p.click('.top-row .blur-view')
         const on = await p.$eval('.top-row .blur-view', (e) => ({ pressed: e.getAttribute('aria-pressed'), shadow: getComputedStyle(e).boxShadow }))
         if (on.pressed === tog.pressed || (on.pressed === 'true' && on.shadow === 'none')) fail(`${tag}: the view toggle has no visible on state: ` + JSON.stringify(on))
