@@ -3,6 +3,7 @@
 // Also: a stream pinned under its target (`ynrate`) says reduced; unpinned, a fast run that keeps up doesn't.
 // Run: node tests/fasthybrid.cjs <url> <classroom.mp4> <walk.mp4> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 const fs = require('fs')
 const [, , url, classroom, walk, out] = process.argv
 
@@ -23,13 +24,10 @@ const [, , url, classroom, walk, out] = process.argv
       })
       p.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`))
       await p.goto(url + (query ? '&detect=' + query : ''))
-      await p.setInputFiles('.hero input[type=file]', file)
-      await p.waitForSelector('.ready')
-      await p.waitForFunction(() => document.querySelectorAll('.info-chip').length === 3, null, { timeout: 30000 })
-      if (!(await p.$('.detect-controls'))) await p.click('.blur-settings')
-      await p.click('.detect-mode .mode-fast')
-      await p.click('.blur-faces')
-      await p.waitForSelector('.editor .tabs, .no-faces', { timeout: 600000 })
+      await F.openEditor(p, file)
+      await F.chooseDetect(p, { mode: 'fast' })
+      await p.click('.detect-faces')
+      await F.waitDetected(p, 600000)
       const line = results[results.length - 1] ?? fail('no result line')
       const m = /tracks (\d+), reduced (\w+), yunet (\d+);.*; mode (\w+),/.exec(line) ?? fail('result line: ' + line)
       // The YuNet stream's own line, logged just before the result: its runs, the faces in them, its stride.

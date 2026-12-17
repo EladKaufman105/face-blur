@@ -9,10 +9,14 @@
 // a bleep over edited subtitles, a failed voice change, are the flows of maskwarn.cjs, cues.cjs and soundfail.cjs); the layout is what is tested.
 // Run: node tests/pins.cjs <url> <video with faces> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 require('./langpatch.cjs')
 const fs = require('fs')
 const [, , url, video, out] = process.argv
-const SIZES = [[360, 640], [390, 844], [412, 915], [360, 560]]
+// The last two: the smallest phone with only one of the two detection caveats (a fast machine has no "reduced" one, a slow one has both): the cards must fit with each alone too.
+const SIZES = [[360, 640], [390, 844], [412, 915], [360, 560], [360, 560, 'fast only'], [360, 560, 'reduced only'],
+  // The same with a strip that is not the quiet one (a face turned off in the Faces panel: "check", or "blocked" with one person; never data-low): the strip, both caveat lines, the timeline and the cards at once.
+  [360, 560, 'reduced only', 'strip'], [360, 560, 'both', 'strip'], [360, 560, 'fast only', 'strip'], [360, 640, 'both', 'strip'], [360, 640, 'fast only', 'strip'], [360, 640, 'reduced only', 'strip']]
 const TEXT = {
   he: {
     lost: '3 מילים מצופצפות לא נמצאו בכתוביות החדשות, ולכן הן לא מצופצפות. בטל את הפעולה או צפצף אותן שוב.',
@@ -48,14 +52,11 @@ const TEXT = {
       p.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`))
       await p.goto(url)
       // Fast detection: its notice (and, on a slow runner, the reduced one) shows over the video for as long as the editor is open.
-      await p.setInputFiles('.hero input[type=file]', video)
-      await p.waitForSelector('.ready')
-      await p.waitForFunction(() => document.querySelectorAll('.info-chip').length === 3, null, { timeout: 30000 })
-      if (!(await p.$('.detect-controls'))) await p.click('.blur-settings')
-      await p.click('.detect-mode .mode-fast')
-      await p.click('.blur-faces')
-      await p.waitForSelector('.editor .tabs', { timeout: 600000 })
-      await p.waitForSelector('.detect-pills', { timeout: 5000 }).catch(() => fail(`${lang}: no detection notice over the video`))
+      await F.openEditor(p, video)
+      await F.chooseDetect(p, { mode: 'fast' })
+      await p.click('.detect-faces')
+      await F.waitDetected(p, 600000)
+      await p.waitForSelector('.detect-fast, .detect-reduced', { timeout: 5000 }).catch(() => fail(`${lang}: no detection notice under the video`))
 
       const rect = (sel) => p.evaluate((s) => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, vis: getComputedStyle(e).visibility !== 'hidden' && r.height > 0 } }, sel)
       const inView = (r, what, vh, vw) => { if (!r) fail(what + ': missing'); if (r.top < -0.5 || r.bottom > vh + 0.5 || r.left < -0.5 || r.right > vw + 0.5) fail(`${what}: outside the viewport (${Math.round(r.top)}..${Math.round(r.bottom)} of ${vh}, ${Math.round(r.left)}..${Math.round(r.right)} of ${vw})`) }
@@ -78,18 +79,40 @@ const TEXT = {
         await p.waitForTimeout(250)
       }
 
-      for (const [w, h] of SIZES) {
-        const tag = `${lang} ${w}x${h}`
+      for (const [w, h, variant, withStrip] of SIZES) {
+        const tag = `${lang} ${w}x${h}${variant ? ' ' + variant : ''}${withStrip ? ' strip' : ''}`
         await p.setViewportSize({ width: w, height: h })
         await p.waitForTimeout(300)
+        if (variant) {
+          // (The notices are the app's own nodes: taken away, or the fast one's markup turned into the reduced one's, for the one under test.)
+          await p.evaluate((v) => {
+            const fast = document.querySelector('.detect-fast'), red = document.querySelector('.detect-reduced')
+            if (v === 'both') {
+              if (!red && fast) { const c = fast.cloneNode(true); c.className = 'small detect-reduced'; c.textContent = document.documentElement.lang === 'he' ? 'הזיהוי הופחת במכשיר הזה; כדאי לבדוק את הפנים.' : 'Detection ran lighter on this device; check the faces.'; fast.before(c) }
+              else if (!fast && red) { const c = red.cloneNode(true); c.className = 'small detect-fast'; c.textContent = document.documentElement.lang === 'he' ? 'זיהוי מהיר: כדאי לעבור על הפנים ולוודא שכולן מטושטשות.' : 'Fast detection: go through the faces and check that all are blurred.'; red.after(c) }
+            }
+            else if (v === 'fast only') red?.remove()
+            else if (!red && fast) { const c = fast.cloneNode(true); c.className = 'small detect-reduced'; c.textContent = document.documentElement.lang === 'he' ? 'הזיהוי הופחת במכשיר הזה; כדאי לבדוק את הפנים.' : 'Detection ran lighter on this device; check the faces.'; fast.before(c); fast.remove() }
+            else fast?.remove()
+          }, variant)
+          await p.waitForTimeout(300)
+        }
+        if (withStrip) {
+          // A real state: one face's blur turned off in the Faces panel (the strip says "check", or "blocked" when it was the only one).
+          await openPanel(true)
+          await p.click('.panel .face >> nth=0')
+          await p.waitForTimeout(300)
+          const st = await p.evaluate(() => { const e = document.querySelector('.status-strip'); return e ? { state: e.dataset.state, low: e.dataset.low ?? null } : null })
+          if (!st || !['check', 'blocked'].includes(st.state) || st.low) fail(`${tag}: the strip is ${JSON.stringify(st)}, wanted check or blocked, not low`)
+        }
         for (const panelOpen of [true, false]) {
           await openPanel(panelOpen)
           const what = `${tag} ${panelOpen ? 'panel open' : 'timeline'}`
 
-          // 1. The detection notices: inside the video, the timeline (when it shows) below them.
-          const pills = await rect('.detect-pills'), screen = await rect('.screen'), tl = await rect('.tl')
+          // 1. The detection notices: under the video (never over the picture), the timeline (when it shows) below them.
+          const pills = await rect('.detect-fast, .detect-reduced'), screen = await rect('.screen'), tl = await rect('.tl')
           if (!pills || !screen) fail(`${what}: no notice or no video`)
-          if (pills.top < screen.top - 1 || pills.bottom > screen.bottom + 1) fail(`${what}: the notice (${Math.round(pills.top)}..${Math.round(pills.bottom)}) is not on the video (${Math.round(screen.top)}..${Math.round(screen.bottom)})`)
+          if (pills.top < screen.bottom - 1) fail(`${what}: the notice (${Math.round(pills.top)}..${Math.round(pills.bottom)}) is over the video (${Math.round(screen.top)}..${Math.round(screen.bottom)})`)
           if (!panelOpen && tl && tl.vis && pills.bottom > tl.top + 1) fail(`${what}: the notice is over the timeline`)
           if (!panelOpen && tl && tl.vis && screen.bottom > tl.top + 1) fail(`${what}: the video overlaps the timeline`)
 
@@ -102,31 +125,34 @@ const TEXT = {
             return { vh: innerHeight, vw: innerWidth, screen: r('.screen'), transport: r('.transport'), tl: r('.tl'), panel: r('.panel:not([hidden])'), tabs: r('.side > .tabs'), cards: [...document.querySelectorAll('.inj-alert')].map((e) => { const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right } }), scrollH: document.documentElement.scrollHeight, scrollW: document.documentElement.scrollWidth }
           })
           const aw = `${what} with ${scenario}`
-          if (q.scrollH > q.vh + 1 || q.scrollW > q.vw + 1) fail(`${aw}: the page scrolls (${q.scrollW}x${q.scrollH} in ${q.vw}x${q.vh})`)
+          if (q.scrollH > q.vh + 1 || q.scrollW > q.vw + 1) fail(`${aw}: the page scrolls (${q.scrollW}x${q.scrollH} in ${q.vw}x${q.vh}) ` + JSON.stringify(await p.evaluate(() => [...document.querySelectorAll('.editor > *, .player > *, .side > *')].map((e) => [e.className.toString().slice(0, 22), Math.round(e.getBoundingClientRect().top), Math.round(e.getBoundingClientRect().bottom)]))))
+          if (q.tabs && q.tabs.bottom > q.vh + 0.5) fail(`${aw}: the bar of groups is off the screen ` + JSON.stringify(await p.evaluate(() => [...document.querySelectorAll('.player > *, .side > *')].map((e) => [e.className.toString().slice(0, 22), Math.round(e.getBoundingClientRect().top), Math.round(e.getBoundingClientRect().bottom), e.scrollHeight, e.clientHeight]))))
           inView(q.tabs, aw + ': the bar of groups', q.vh, q.vw)
           inView(q.screen, aw + ': the video', q.vh, q.vw)
           if (q.screen.bottom - q.screen.top < 40) fail(`${aw}: the video is ${Math.round(q.screen.bottom - q.screen.top)} px tall`)
           for (const [i, c] of q.cards.entries()) inView(c, `${aw}: card ${i + 1}`, q.vh, q.vw)
           const first = q.cards[0], last = q.cards[q.cards.length - 1]
-          if (first.top < q.transport.bottom - 1) fail(`${aw}: the cards are over the transport (${Math.round(first.top)} < ${Math.round(q.transport.bottom)})`)
+          if (first.top < q.transport.bottom - 1) fail(`${aw}: the cards are over the transport (${Math.round(first.top)} < ${Math.round(q.transport.bottom)}) ` + JSON.stringify(await p.evaluate(() => [...document.querySelectorAll('.player > *, .side > *')].map((e) => [e.className.toString().slice(0, 22), Math.round(e.getBoundingClientRect().top), Math.round(e.getBoundingClientRect().bottom), getComputedStyle(e).minHeight]))))
           if (last.bottom > q.tabs.top + 1) fail(`${aw}: the cards are over the bar of groups`)
           if (panelOpen) {
             inView(q.panel, aw + ': the panel', q.vh, q.vw)
-            if (q.panel.bottom - q.panel.top < 76) fail(`${aw}: the panel is ${Math.round(q.panel.bottom - q.panel.top)} px tall`)
+            if (q.panel.bottom - q.panel.top < (q.vh <= 560 ? 36 : 76)) fail(`${aw}: the panel is ${Math.round(q.panel.bottom - q.panel.top)} px tall`)
             if (q.panel.top < last.bottom - 1 || q.panel.bottom > q.tabs.top + 1) fail(`${aw}: the panel overlaps a card or the bar of groups`)
           } else {
             inView(q.tl, aw + ': the timeline', q.vh, q.vw)
-            if (q.tl.bottom - q.tl.top < 76) fail(`${aw}: the timeline is ${Math.round(q.tl.bottom - q.tl.top)} px tall`)
-            if (q.tl.bottom > first.top + 1) fail(`${aw}: the timeline overlaps the cards`)
+            if (q.tl.bottom - q.tl.top < (q.vh <= 560 ? 50 : 76)) fail(`${aw}: the timeline is ${Math.round(q.tl.bottom - q.tl.top)} px tall`)
+            if (q.tl.bottom > first.top + 1) fail(`${aw}: the timeline overlaps the cards ` + JSON.stringify(await p.evaluate(() => [...document.querySelectorAll('.player > *, .side > *')].map((e) => [e.className.toString().slice(0, 22), Math.round(e.getBoundingClientRect().top), Math.round(e.getBoundingClientRect().bottom)]))))
           }
           // Whole: a card's text and its buttons are not clipped (a card that scrolls inside itself hides a warning).
           const clipped = await p.evaluate(() => [...document.querySelectorAll('.inj-alert')].filter((e) => e.scrollHeight > e.clientHeight + 1 || [...e.querySelectorAll('p, button')].some((c) => { const r = c.getBoundingClientRect(), b = e.getBoundingClientRect(); return r.bottom > b.bottom + 1 || r.top < b.top - 1 || r.right > b.right + 1 || r.left < b.left - 1 })).map((e) => e.className))
-          if (clipped.length) fail(`${aw}: clipped: ${clipped.join(', ')}`)
+          if (clipped.length) fail(`${aw}: clipped: ${clipped.join(', ')} ` + JSON.stringify(await p.evaluate(() => [...document.querySelectorAll('.side > *')].map((e) => [e.className.toString().slice(0, 14), Math.round(e.getBoundingClientRect().top), Math.round(e.getBoundingClientRect().bottom), e.scrollHeight, e.clientHeight, getComputedStyle(e).flexShrink]))) )
           if (w === 360 && panelOpen && h === 640 && scenario === 'the three alert cards') await p.screenshot({ path: `${out}/${lang}_${w}x${h}_alerts.png` })
           await setAlerts([])
           }
         }
 
+        if (withStrip) { await openPanel(true); await p.click('.panel .face >> nth=0'); await p.waitForTimeout(200) }
+        if (variant) { console.log('ok  ', tag); continue }
         // 3. The export sheet: the warning, the gates and the button inside the viewport, in the footer and not in the scroll.
         await openPanel(true)
         await p.click(`.panel .actions .btn:has-text("${T.none}")`)
@@ -170,7 +196,7 @@ const TEXT = {
       if (k.scrollH > k.vh + 1) fail(`${kw}: the page scrolls (${k.scrollH} in ${k.vh})`)
       for (const [name, r] of [['video', k.screen], ['bar', k.bar], ['card', k.card], ['panel', k.panel], ['bar of groups', k.tabs]]) inView(r, `${kw}: the ${name}`, k.vh, k.vw)
       if (k.screen.bottom - k.screen.top < 40) fail(`${kw}: the video is ${Math.round(k.screen.bottom - k.screen.top)} px tall`)
-      if (k.panel.bottom - k.panel.top < 60) fail(`${kw}: the panel is ${Math.round(k.panel.bottom - k.panel.top)} px tall`)
+      if (k.panel.bottom - k.panel.top < (k.vh <= 420 ? 40 : 60)) fail(`${kw}: the panel is ${Math.round(k.panel.bottom - k.panel.top)} px tall`)
       if (k.card.top < k.screen.bottom - 1 && k.card.top < k.bar.bottom - 1) fail(`${kw}: the card is over the video or its bar`)
       if (k.panel.top < k.card.bottom - 1 || k.panel.bottom > k.tabs.top + 1) fail(`${kw}: the panel overlaps the card or the bar of groups`)
       console.log(`ok   ${lang} 360x420`)

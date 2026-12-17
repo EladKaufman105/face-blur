@@ -8,12 +8,12 @@
 //  - a higher sensitivity on a clip with small faces: extra detections found, no fewer face tracks than the default.
 // Run: node tests/selfie.cjs <url> <talking head> <talking head, stored sideways> <clip with small faces> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 require('./langpatch.cjs')
 const fs = require('fs')
 const [, , url, head, sideways, crowd, out] = process.argv
 const WARN_HE = 'מצב סלפי מהיר מאוד, אבל מיועד לאדם אחד קרוב למצלמה. פנים קטנות או רחוקות ברקע עלולות לא להיטשטש. צפו בתוצאה לפני שמשתפים.'
 const WARN_EN = "Selfie mode is very fast, but it's made for one person close to the camera. Small or distant faces in the background may not be blurred. Watch the result before you share it."
-const PILL_EN = 'Selfie mode: small or distant faces in the background may not be blurred. Watch the result.'
 
 ;(async () => {
   fs.mkdirSync(out, { recursive: true })
@@ -35,16 +35,8 @@ const PILL_EN = 'Selfie mode: small or distant faces in the background may not b
       return p
     }
     const ready = async (p, file, mode, sens = 0) => {
-      await p.setInputFiles('.hero input[type=file]', file)
-      await p.waitForSelector('.ready')
-      await p.waitForFunction(() => document.querySelectorAll('.info-chip').length === 3, null, { timeout: 30000 })
-      if (!(await p.$('.detect-controls'))) await p.click('.blur-settings')
-      await p.click(`.detect-mode .mode-${mode}`)
-      await p.evaluate((v) => {
-        const r = document.querySelector('input.sensitivity')
-        r.value = String(v)
-        r.dispatchEvent(new Event('input', { bubbles: true }))
-      }, sens)
+      await F.openEditor(p, file)
+      await F.chooseDetect(p, { mode, sensitivity: sens })
     }
     /** The pass's result line (mode, tracks, reduced, sensitivity, extra) and, for selfie, its frame counts. */
     const result = (p) => {
@@ -56,8 +48,8 @@ const PILL_EN = 'Selfie mode: small or distant faces in the background may not b
     /** Starts the analysis and waits for the editor; the time it took (ms). */
     const run = async (p) => {
       const t0 = Date.now()
-      await p.click('.blur-faces')
-      await p.waitForSelector('.editor .tabs, .no-faces', { timeout: 600000 })
+      await p.click('.detect-faces')
+      await F.waitDetected(p, 600000)
       return Date.now() - t0
     }
 
@@ -69,18 +61,15 @@ const PILL_EN = 'Selfie mode: small or distant faces in the background may not b
       warning: document.querySelector('.selfie-warning')?.textContent.trim() ?? null,
       fastWarning: document.querySelector('.fast-warning')?.textContent.trim() ?? null,
     }))
-    if (JSON.stringify(ui.modes) !== JSON.stringify([['מהיר', 'false'], ['רגיל', 'true'], ['מורחב', 'false'], ['סלפי', 'false']]) || ui.warning !== null || ui.fastWarning !== null) fail('the ready screen, normal: ' + JSON.stringify(ui))
+    if (JSON.stringify(ui.modes) !== JSON.stringify([['מהיר', 'false'], ['רגיל', 'true'], ['מעמיק', 'false'], ['סלפי', 'false']]) || ui.warning !== null || ui.fastWarning !== null) fail('the ready screen, normal: ' + JSON.stringify(ui))
     await p.click('.detect-mode .mode-selfie')
     ui = await p.evaluate(() => ({
       on: document.querySelector('.detect-mode .mode-selfie').getAttribute('aria-checked'),
       warning: document.querySelector('.selfie-warning')?.textContent.trim() ?? null,
-      summary: document.querySelector('.fold-summary')?.textContent.trim(),
+      summary: document.querySelector('.detect-opts .more-val')?.textContent.trim(),
     }))
     if (ui.on !== 'true' || ui.warning !== WARN_HE || !ui.summary.endsWith('זיהוי סלפי')) fail('the ready screen, selfie: ' + JSON.stringify(ui))
     await p.screenshot({ path: `${out}/0_ready_selfie.png`, fullPage: true })
-    await p.click('.blur-settings')
-    if ((await p.evaluate(() => document.querySelector('.selfie-warning-folded')?.textContent.trim())) !== WARN_HE) fail('the selfie warning with the settings folded')
-    await p.click('.blur-settings')
     console.log('ready screen:', ui.summary)
 
     // ---- a selfie run on a talking head: a face on every frame, not reduced; the notice stays in the editor
@@ -110,26 +99,15 @@ const PILL_EN = 'Selfie mode: small or distant faces in the background may not b
     p = await page('en-US', true)
     await ready(p, sideways, 'selfie')
     if ((await p.evaluate(() => document.querySelector('.selfie-warning')?.textContent.trim())) !== WARN_EN) fail('the English warning')
-    if (await p.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)) fail('the ready screen scrolls sideways on a phone')
+    if (await p.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)) fail('the detection options scroll sideways on a phone')
     await p.screenshot({ path: `${out}/2_ready_phone_en.png`, fullPage: true })
     await run(p)
     r = result(p)
     if (r.mode !== 'selfie' || !r.frames || r.withFace < 0.98 * r.frames || r.tracks < 1) fail('the sideways clip: ' + JSON.stringify(r))
-    const pill = await p.evaluate(() => document.querySelector('.detect-selfie-pill')?.textContent.trim() ?? null)
-    if (pill !== PILL_EN) fail('the English pill: ' + pill)
+    const pill = await p.evaluate(() => document.querySelector('.detect-selfie')?.textContent.trim() ?? null)
+    if (pill !== WARN_EN) fail('the English notice under the video: ' + pill)
     await p.screenshot({ path: `${out}/3_editor_phone_en.png` })
     console.log(`phone en, sideways: ${r.withFace}/${r.frames} frames with a face, ${r.tracks} tracks, pill`)
-
-    // ---- "blur and save straight" in selfie mode: stops at the check screen, with the warning, and saves nothing
-    p = await page('he-IL')
-    await ready(p, head, 'selfie')
-    await p.click('.blur-save')
-    await p.click('.export-go')
-    await p.waitForSelector('.check-faces', { timeout: 600000 })
-    const check = await p.evaluate(() => ({ notice: document.querySelector('.check-faces .detect-selfie')?.textContent.trim(), exporting: !!document.querySelector('.result, .live') }))
-    if (check.notice !== WARN_HE || check.exporting) fail('the check screen after a selfie run: ' + JSON.stringify(check))
-    await p.screenshot({ path: `${out}/4_check_selfie.png` })
-    console.log('save straight: the check screen')
 
     // ---- the template editor: selfie kept in the template's file (older versions read normal), chosen again from it
     p = await page('he-IL')
@@ -154,12 +132,12 @@ const PILL_EN = 'Selfie mode: small or distant faces in the background may not b
     if (json.blur.selfie !== true || json.blur.sensitive !== false || json.blur.fast !== false) fail('the stored template: ' + JSON.stringify(json.blur))
     await p.goto(url)
     await p.waitForTimeout(600)
-    await p.setInputFiles('.hero input[type=file]', head)
-    await p.waitForSelector('.ready .tpl-card')
-    await p.click('.tpl-card[data-tpl="look.clean"]')
-    if (!(await p.$('.detect-controls'))) await p.click('.blur-settings')
-    const chosen = await p.evaluate(() => ({ on: document.querySelector('.detect-mode .mode-selfie')?.getAttribute('aria-checked'), summary: document.querySelector('.fold-summary')?.textContent.trim() }))
-    if (chosen.on !== 'true' || !chosen.summary.endsWith('זיהוי סלפי')) fail('the template did not bring selfie back: ' + JSON.stringify(chosen))
+    await F.openEditor(p, head)
+    p.results.length = 0
+    await F.applyTemplate(p, 'look.clean')
+    await F.waitDetected(p, 600000)
+    const chosen = result(p)
+    if (chosen.mode !== 'selfie') fail('the template did not bring selfie back: ' + chosen.line)
     // Another mode chosen in the template editor clears it (the key is not left behind).
     await p.goto(url)
     await p.waitForTimeout(600)

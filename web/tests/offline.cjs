@@ -12,6 +12,7 @@
 // The server is this test's own (a static one over the built folder), so "offline" is real. Hugging Face is a local route.
 // Run: node tests/offline.cjs <built folder> <video with faces> <video with speech> <out dir> [cache prefix: onit-shell- | onit-beta-shell-]
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 const fs = require('fs')
 const http = require('http')
 const path = require('path')
@@ -211,9 +212,7 @@ async function makeNext(from, to) {
     if (state2.online || !state2.controlled || state2.iso !== iso1) fail('offline reload: ' + JSON.stringify(state2))
     // The page on screen is what the cache has: its script is the build's.
     if (!(await scriptName()).includes('/assets/index-')) fail('no main script on the offline page')
-    await p.setInputFiles('.hero input[type=file]', video)
-    await p.waitForSelector('.ready')
-    await p.click('.blur-faces')
+    await F.startBlur(p, video)
     await p.waitForSelector('.editor, .card.error', { timeout: 300000 })
     if (await p.$('.card.error')) fail('detection offline: ' + (await p.textContent('.card.error')))
     const faces = await p.$$eval('.face', (e) => e.length)

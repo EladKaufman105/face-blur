@@ -50,7 +50,7 @@ const level = (f, a, b) => {
     if (list[0] !== 'My Tone' || clip[0] !== 'My Tone') throw new Error('import')
 
     // Mixed into the export: silence, then the tone from 2 s.
-    await p.click('.export-bar .btn')
+    await p.click('.export-bar .btn.primary')
     await p.click('.export-go')
     await p.waitForSelector('.result video, .card.error', { timeout: 900000 })
     const err = await p.evaluate(() => document.querySelector('.card.error')?.textContent)

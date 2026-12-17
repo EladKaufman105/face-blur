@@ -18,6 +18,8 @@ type Props = {
   hasCues: boolean
   /** Every blur is off or there are none: faces would show (the app's `noBlur`). */
   noBlur?: boolean
+  /** Faces were never searched for to the end (cancelled, failed, not finished, or never run): only the blurs added by hand are applied. */
+  unsearched?: boolean
   /** The source is HDR (the export is in standard colours). null until it's known. */
   hdr?: boolean | null
   /** The subtitles have a translation: the burned-in language has four choices (the app's `SubLang`). */
@@ -155,6 +157,7 @@ export function ExportSheet(p: Props) {
             </label>
           )}
           {p.noBlur && o.format !== 'mp3' && <p class="small no-blur-warning" role="alert" style="margin:0;color:var(--danger-text);font-weight:700">{t('אין טשטוש פעיל: הפנים בסרטון לא יטושטשו.')}</p>}
+          {p.unsearched && !p.noBlur && o.format !== 'mp3' && <p class="small unsearched-warning" role="alert" style="margin:0;color:var(--danger-text);font-weight:700">{t('הפנים בסרטון לא נסרקו: רק הטשטושים שהוספת יטושטשו.')}</p>}
           <button class="btn primary export-go" disabled={blocked} onClick={p.onGo}><SaveIcon /> {o.format === 'mp3' ? t('שמור MP3') : p.action ?? t('ייצא')}</button>
         </div>
       </div>

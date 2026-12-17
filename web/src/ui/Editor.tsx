@@ -5,9 +5,9 @@ import { t, duration, lang } from '../i18n'
 import { BlurRenderer, ellipseFor, type Ellipse } from '../lib/renderer'
 import { frameAt, loadLook, saveLook, trackBox, type Analysis, type BlurMode, type Look, type Track } from '../lib/types'
 import type { ExportJob } from './Exporting'
-import { AddIcon, BackIcon, ChevronDownIcon, ChevronUpIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, FullscreenIcon, FullscreenExitIcon, EyeOffIcon, TuneIcon, VisibleIcon, EditLineIcon, FacesLineIcon, PictureLineIcon, SafeAreaIcon, SettingsIcon, TemplateIcon, PauseIcon, PlayIcon, RedoIcon, SaveIcon, SoundLineIcon, SubsLineIcon, UndoIcon } from './icons'
+import { TemplateIcon, AddIcon, BackIcon, ChevronDownIcon, ChevronUpIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, FullscreenIcon, FullscreenExitIcon, EyeOffIcon, TuneIcon, VisibleIcon, EditLineIcon, FacesLineIcon, PictureLineIcon, SafeAreaIcon, SettingsIcon, PauseIcon, PlayIcon, RedoIcon, SaveIcon, SoundLineIcon, SubsLineIcon, UndoIcon } from './icons'
 import { FRAME, Timeline, packFaceRows } from './Timeline'
-import { addPeopleTo, unchangedGroups, mergePeople, nextPerson, peopleOf, rekeyPeople, splitOut, unmerge, type Person } from '../lib/reid'
+import { addPeopleTo, unchangedGroups, mergePeople, peopleOf, splitOut, unmerge, type Person } from '../lib/reid'
 import { modelSize } from '../lib/modelstore'
 import { IDENTITY_BYTES, identityChoice, mayFetchIdentity, setIdentityChoice } from '../lib/identity'
 import type { ReidMessage, ReidRequest } from '../workers/reid.worker'
@@ -23,7 +23,7 @@ import { CutTab, wordSpan } from './CutTab'
 import { addCuts, CutMap, cutTotal, skipTarget, uncut, type Range } from '../lib/cutmap'
 import { isFiller } from '../lib/silence'
 import { freshTrackId, idMarkOf } from '../lib/ids'
-import { applyFollow, boxNear, MAX_SCALE, MIN_SCALE, newTrack, nextTrackId, retime, setEnd, setStart, shift, split, type Box } from '../lib/tracks'
+import { applyFollow, boxNear, MAX_SCALE, MIN_SCALE, newTrack, setEnd, setStart, shift, split, type Box } from '../lib/tracks'
 import type { FollowMessage, FollowRequest } from '../workers/follow.worker'
 import { SfxScheduler, type SfxClip } from '../lib/sfx'
 import { drawWatermark, normalizeWatermark, watermarkOn, type Watermark } from '../lib/watermark'
@@ -40,7 +40,6 @@ import { reserveClipIds } from './EditorTabs'
 import { speechLine } from './SpeechUi'
 import { cleanupOn, type Cleanup } from '../lib/cleanup'
 import { loadExportOptions, saveExportOptions } from '../lib/exportopts'
-import { Analyzing } from './Analyzing'
 import { ChipTabs, PANEL_ID, subsOf, useNarrow, useTablet, useWideScreen } from './panels'
 import { mendedSpan, bleepRanges, cutCues, dropCutWords, cueAt, cueRoom, cueWi, maskCue, maskWarning, mergeCues, migrateCues, orphansOf, retimeCue, setWordCuts, shownText, splitCueAtTime, trVisible, type Cue, type SubStyle, type Word } from '../lib/subtitles'
 import { DEFAULT_SUB_STYLE, loadSubFont, normalizeStyle } from '../lib/substyle'
@@ -49,15 +48,23 @@ import { getFont } from '../lib/projects'
 import { loadSfx, makeBuffer, sfxName } from '../lib/sfx'
 import type { VoiceFx } from '../lib/voice'
 import type { AudioMessage, AudioRequest } from '../workers/audio.worker'
-import { exportOptionsOf, hasProcessing, savedLanguage, styleOf, type TemplateSettings } from '../lib/template'
-import { Aborted, findFaces, findPauses, transcribe } from '../lib/templaterun'
+import { applyTemplate, currentSettings, exportOptionsOf, hasProcessing, savedLanguage, styleOf, type Template, type TemplateSettings } from '../lib/template'
+import { Aborted, findFaces, findPauses, StepError, transcribe } from '../lib/templaterun'
+import { clearAnalysis, installAnalysisMark, markAnalysis } from '../lib/crashmark'
+import { isMemoryError } from '../lib/memerr'
+import { useWakeLock } from '../lib/wakelock'
+import { AnalysisStatsPanel, type VideoFacts } from './AnalysisStatsPanel'
+import type { AnalysisStats } from '../lib/analysis-stats'
 import { translateCues, translateNote } from '../lib/translate'
 import { releaseSpeechForExport } from '../lib/speech'
 import { SaveTemplate } from './SaveTemplate'
 import { DetectionNotice } from './DetectionNotice'
 import { AlertStrip, type AlertItem } from './AlertStrip'
 import { RerunAsk, RerunSheet } from './RerunSheet'
-import type { DetectChoice } from './DetectControls'
+import { StatusStrip, type BlurStatus } from './StatusStrip'
+import { blursFaces, TemplateSheet } from './TemplateSheet'
+import { NORMAL_DETECT, DetectControls, detectSummary, type DetectChoice } from './DetectControls'
+import { isLowConfidence } from '../lib/lowconf'
 import { modeOf } from '../lib/sensitivity'
 import { mergeFlags, mergeRerun, resample, RERUN_KEY, sameFrames, type RerunMode } from '../lib/rerun'
 import { getChoice, rememberChoice } from '../lib/choices'
@@ -76,8 +83,6 @@ type Props = {
   hidden?: boolean
   /** A project opened again (its id and what was saved), or none: a new one is made. */
   project?: { id: string; state: ProjectState | null; picture: ProjectPicture | null }
-  /** A template chosen for this new video: its settings fill in the editor and its processing runs (subtitles, voice, cuts, background, steadying). */
-  template?: TemplateSettings | null
 }
 
 export type EditorTab = 'faces' | 'edit' | 'picture' | 'subs' | 'sound'
@@ -92,7 +97,7 @@ const GROUPS: [EditorTab, string, (p: { size?: number }) => any, string][] = [
 ]
 
 /** What undo and redo move between: the blurs and the ones turned off, the sounds, the subtitles, the cuts. */
-type Snap = { an: Analysis; off: Set<number>; sfx: SfxClip[]; cues: Cue[]; words: Word[]; bleeped: Set<number>; tracks: Track[]; cuts: Range[] }
+type Snap = { an: Analysis; off: Set<number>; sfx: SfxClip[]; cues: Cue[]; words: Word[]; bleeped: Set<number>; tracks: Track[]; cuts: Range[]; analyzed: boolean }
 
 /** A key for frame [k]'s mask of [m] (a new pass gives new keys): the renderer uploads a mask once. */
 const maskGens = new WeakMap<PeopleMasks, number>()
@@ -106,12 +111,10 @@ function maskKey(m: PeopleMasks, k: number): string {
 /** Width of a new blur when there's no face under the tap, in frame widths (as in the app). */
 const NEW_BLUR = 0.12
 
-export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClose, initialTab: initTab, hidden = false, project, template: tpl0 }: Props) {
+export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClose, initialTab: initTab, hidden = false, project }: Props) {
   const initialTab: EditorTab = initTab ?? 'faces'
   // A project opened again starts as it was left.
   const saved = project?.state ?? null
-  // A template applies to a new video only (a project opened again is as it was left).
-  const tpl = !project ? tpl0 ?? null : null
   useMemo(() => {
     if (saved) { reserveCueIds(saved.cues); reserveClipIds(saved.sfx) }
   }, [])
@@ -124,7 +127,6 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   idMark.current = Math.max(idMark.current, Number.isFinite(saved?.idMark) ? saved!.idMark! : 0, idMarkOf(tracks, saved?.analysis?.reidPlan ?? analysis.reidPlan ?? [], saved?.off ?? []))
   const freshId = (ts: Track[]) => { const id = freshTrackId(ts, idMark.current, state.current.off); idMark.current = id + 1; return id }
   const [thumbOf, setThumbOf] = useState<Map<number, string | null>>(() => new Map(saved?.thumbs ?? analysis.tracks.map((tr, k): [number, string | null] => [tr.id, thumbs0[k] ?? null])))
-  const [detecting, setDetecting] = useState(false)
   const [detectInfo, setDetectInfo] = useState(saved?.detectInfo ?? info)
   // Faces searched for (a video opened from a tool has frame times only once a blur is added).
   const [analyzed, setAnalyzed] = useState(saved?.analyzed ?? analysis.times.length > 0)
@@ -138,10 +140,31 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const [notice, setNotice] = useState<string | null>(null)
   // "Run detection again": its sheet, the question about the blurs there (with the detection chosen), the progress (0..1) and the toast with Undo.
   const [rerunSheet, setRerunSheet] = useState(false)
+  /** The detection the Faces panel starts (its mode and caution; a template's, when it brings its own). */
+  const [detectChoice, setDetectChoice] = useState<DetectChoice>(NORMAL_DETECT)
+  const [tplSheet, setTplSheet] = useState(false)
+  const autoStarted = useRef(false)
+  // The detection's live numbers for the stats panel (a tap on its percentage; ?debug opens it from the start), the same-person grouping, and why it failed (blur is then NOT on: said in the strip until it runs).
+  const [detStats, setDetStats] = useState<AnalysisStats | null>(null)
+  const [detVideo, setDetVideo] = useState<VideoFacts | null>(null)
+  const [detGrouping, setDetGrouping] = useState<number | null>(null)
+  const [detDebug, setDetDebug] = useState(() => new URLSearchParams(location.search).has('debug'))
+  const [detFail, setDetFail] = useState<string | null>(null)
+  /** The person asked for face blur (a detection was started) and it has not finished: kept in the project, so a reopened project (or one the browser closed under a running detection) says the faces are NOT blurred instead of looking as if blur was never on. Cleared only when they cancel a first detection that had no blurs. */
+  const [blurWanted, setBlurWanted] = useState(saved?.blurWanted ?? false)
+  /** The detection running now (what a template that brings its own can compare with), and whether the person (not a restart or leaving) stopped it. */
+  const runChoice = useRef<DetectChoice | null>(null)
+  const userStop = useRef(false)
+  const detStarted = useRef(0)
+  /** The one-time hint on a phone: where the tools are. Gone for good once it is dismissed or a group is opened. */
+  const HINT = storageKey('hint.tools')
+  const [hint, setHint] = useState(() => { if (project) return false; try { return localStorage.getItem(HINT) !== '1' } catch { return true } })
+  const dismissHint = () => { setHint(false); try { localStorage.setItem(HINT, '1') } catch {} }
   const [rerunAsk, setRerunAsk] = useState<DetectChoice | null>(null)
   const [rerunProgress, setRerunProgress] = useState<number | null>(null)
   const [rerunToast, setRerunToast] = useState<{ text: string; token: number } | null>(null)
   const rerunAbort = useRef<AbortController | null>(null)
+  // Whether blur was already wanted when the run began (the step before the first detection keeps it).
   useEffect(() => () => rerunAbort.current?.abort(), [])
   useEffect(() => {
     if (!rerunToast || gateShown.value) return
@@ -149,14 +172,14 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     return () => clearTimeout(id)
   }, [rerunToast, gateShown.value])
   // The sound's cleanup: noise, a clearer voice, the networks' loudness (measured once).
-  const [denoise, setDenoise] = useState(saved?.denoise ?? tpl?.denoise ?? 0)
-  const [enhance, setEnhance] = useState(saved?.enhance ?? tpl?.enhance ?? false)
-  const [loudOn, setLoudOn] = useState(saved?.loud ?? tpl?.loud ?? false)
+  const [denoise, setDenoise] = useState(saved?.denoise ?? 0)
+  const [enhance, setEnhance] = useState(saved?.enhance ?? false)
+  const [loudOn, setLoudOn] = useState(saved?.loud ?? false)
   /** The gain to the networks' loudness, as measured on the cleaned sound (null until it is). */
   const [loudGain, setLoudGain] = useState<number | null>(null)
   const clean: Cleanup = useMemo(() => ({ denoise, enhance, loud: loudOn }), [denoise, enhance, loudOn])
   const [exportOpen, setExportOpen] = useState(false)
-  const [exportOpts, setExportOpts] = useState(() => (tpl ? exportOptionsOf(tpl, loadExportOptions()) : { ...loadExportOptions(), aspect: saved?.aspect ?? 'original' }))
+  const [exportOpts, setExportOpts] = useState(() => ({ ...loadExportOptions(), aspect: saved?.aspect ?? 'original' }))
   const [srcInfo, setSrcInfo] = useState<{ codec: string; fps: number; bitrate: number; hdr: boolean } | null>(null)
   // The safe zone, a view aid: where a short-video platform's own screens cover a vertical frame (drawn here only, never exported).
   const safeAvailable = appliesTo(exportOpts.aspect, W, H)
@@ -173,8 +196,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   // The picture tools: the camera's motion, the cuts and the people (from one pass over the video).
   const [picture, setPicture] = useState<ProjectPicture | null>(project?.picture ?? null)
   const [picBusy, setPicBusy] = useState<PictureBusy>(null)
-  const [background, setBackground] = useState<Background>(saved?.background ?? tpl?.background ?? NO_BACKGROUND)
-  const [steadyLevel, setSteadyLevel] = useState(saved?.steady ?? tpl?.stabilize ?? 0)
+  const [background, setBackground] = useState<Background>(saved?.background ?? NO_BACKGROUND)
+  const [steadyLevel, setSteadyLevel] = useState(saved?.steady ?? 0)
   const bgImage = useRef<HTMLImageElement | null>(null)
   const steadied = useMemo(() => (picture && steadyLevel > 0 ? steady(picture.motion, picture.cuts, H / W, an.fps, steadyLevel) : null), [picture, steadyLevel, an.fps])
   const crop = useMemo(() => cropFraction(W, H, ASPECT_RATIO[exportOpts.aspect]), [exportOpts.aspect])
@@ -257,7 +280,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const rings = useRef<HTMLCanvasElement>(null)
   const renderer = useRef<BlurRenderer | null>(null)
   const [off, setOff] = useState<Set<number>>(() => new Set(saved?.off ?? []))
-  const [look, setLook] = useState<Look>(() => saved?.look ?? tpl?.look ?? loadLook())
+  const [look, setLook] = useState<Look>(() => saved?.look ?? loadLook())
   const [playing, setPlaying] = useState(false)
   const [time, setTime] = useState(0)
   const [dur, setDur] = useState(times.length ? times[times.length - 1] : 0)
@@ -293,6 +316,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const [availH, setAvailH] = useState(0)
   const [alertH, setAlertH] = useState(0)
   const [ctxH, setCtxH] = useState(0)
+  // The status strip's and the first hint's real heights (their text may wrap on a narrow phone).
+  const [stripH, setStripH] = useState<number>(SHEET.strip)
+  const [hintH, setHintH] = useState<number>(SHEET.hint)
   const [dragH, setDragH] = useState<number | null>(null)
   const [kbUp, setKbUp] = useState(false)
   /** On a phone with the sheet the panel is open when the sheet is not at peek; elsewhere it is its own state. */
@@ -307,7 +333,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const [words, setWords] = useState<Word[]>(saved?.words ?? [])
   const [bleeped, setBleeped] = useState<Set<number>>(() => new Set(saved?.bleeped ?? []))
   const [tone, setTone] = useState(saved?.tone ?? true)
-  const [voice, setVoice] = useState<VoiceFx>(saved?.voice ?? tpl?.voice ?? 'none')
+  const [voice, setVoice] = useState<VoiceFx>(saved?.voice ?? 'none')
   const [voiceAudio, setVoiceAudio] = useState<{ rate: number; data: Float32Array; buffer: AudioBuffer } | null>(null)
   // True from the moment the wanted sound (voice change, bleeps, cleanup) differs from the
   // processed one until the matching result arrives: it starts true, and the effect below clears it.
@@ -326,11 +352,10 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const [sfxLength, setSfxLength] = useState<Map<string, number>>(new Map())
   const [subStyle, setSubStyle] = useState<SubStyle>(() => {
     if (saved) return normalizeStyle(saved.subStyle)
-    if (tpl) return styleOf(tpl)
     try { return normalizeStyle(JSON.parse(localStorage.getItem(storageKey('substyle')) ?? 'null')) } catch { return normalizeStyle(null) }
   })
   const [sfx, setSfx] = useState<SfxClip[]>(saved?.sfx ?? [])
-  const [mark, setMark] = useState<Watermark>(() => (saved?.mark ? normalizeWatermark(saved.mark) : tpl ? normalizeWatermark(tpl.watermark) : loadWatermark()))
+  const [mark, setMark] = useState<Watermark>(() => (saved?.mark ? normalizeWatermark(saved.mark) : loadWatermark()))
   const logo = useRef<HTMLImageElement | null>(null)
   const scheduler = useMemo(() => new SfxScheduler(), [])
   // Words cut out of the video are not "heard" (the masking warns for a respelling of a bleeped word only when the word is not said as is).
@@ -355,6 +380,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   state.current.burn = exportOpts.burn !== false
   state.current.tracks = tracks
   anRef.current = an
+  const analyzedRef = useRef(analyzed)
+  analyzedRef.current = analyzed
   state.current.selected = selected
   state.current.cuts = cuts
   state.current.cutMap = cutMap
@@ -574,6 +601,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     const onMeta = () => {
       if (isFinite(v.duration)) setDur(v.duration)
       onSeeked()
+      // A new video plays at once (the browser may refuse it with no tap before: then it waits for Play).
+      if (!project && !autoStarted.current) { autoStarted.current = true; v.play().catch(() => {}) }
     }
     v.addEventListener('seeked', onSeeked)
     v.addEventListener('loadeddata', onMeta)
@@ -659,7 +688,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   // ---------------------------------------------------------------- a template's processing
 
   /** What the template is doing now (its step and how far), and what couldn't be done. */
-  const [tplRun, setTplRun] = useState<{ step: string | null; progress: number; indet?: boolean; notes: string[] } | null>(() => (tpl && hasProcessing(tpl) ? { step: null, progress: 0, notes: [] } : null))
+  const [tplRun, setTplRun] = useState<{ step: string | null; progress: number; indet?: boolean; notes: string[] } | null>(null)
   const [saveTpl, setSaveTpl] = useState(false)
   const tplCtl = useRef<AbortController | null>(null)
   /** Stops the template's processing now (its speech worker is ended with it). */
@@ -667,10 +696,14 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     tplCtl.current?.abort()
     setTplRun({ step: null, progress: 1, notes: [t('התבנית בוטלה')] })
   }
-  useEffect(() => {
-    if (!tpl || !hasProcessing(tpl)) return
+  useEffect(() => () => tplCtl.current?.abort(), [])
+  /** A template's processing (subtitles, cuts, sound, the people and the camera's motion), run from the editor's template sheet. */
+  const runTemplate = (tpl: TemplateSettings) => {
+    tplCtl.current?.abort()
+    if (!hasProcessing(tpl)) { setTplRun(null); return }
     const ctl = new AbortController()
     tplCtl.current = ctl
+    setTplRun({ step: null, progress: 0, notes: [] })
     ;(async () => {
       const notes: string[] = []
       const run = (step: string | null, progress = 0) => setTplRun({ step, progress, notes: [...notes] })
@@ -720,8 +753,36 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       if (people || tpl.stabilize > 0) runPicture(people)
       setTplRun({ step: null, progress: 1, notes })
     })()
-    return () => ctl.abort()
-  }, [])
+  }
+  /** The settings as the editor stands now, with nothing for a template to start again (no subtitles to make, no cuts to find): what a template is laid over. */
+  const settingsNow = (): TemplateSettings => ({
+    ...currentSettings({ sensitive: detectChoice.mode === 'extended', fast: detectChoice.mode === 'fast', selfie: detectChoice.mode === 'selfie', sensitivity: detectChoice.sensitivity, hebrewUi: lang.value === 'he', watermark: mark, options: exportOpts }),
+    blurOff: !blurOn, look, subStyle, voice, denoise, enhance, loud: loudOn, background, stabilize: steadyLevel,
+  })
+  /**
+   * A template applied from the sheet: what it includes replaces what the editor has (the rest stays), its processing runs, and when it has face blur the faces
+   * are looked for in the background (added to any blurs there: never fewer). Nothing is exported before that detection ends.
+   */
+  const applyTpl = (tp: Template) => {
+    setTplSheet(false)
+    const s = applyTemplate(tp, settingsNow())
+    setLook(s.look)
+    setSubStyle(styleOf(s))
+    setVoice(s.voice); setDenoise(s.denoise); setEnhance(s.enhance); setLoudOn(s.loud)
+    setBackground(s.background)
+    setSteadyLevel(s.stabilize)
+    setMark(normalizeWatermark(s.watermark))
+    setExportOpts(exportOptionsOf(s, exportOpts))
+    const inc = (x: boolean) => x
+    runTemplate({ ...s, createSubs: inc(!!tp.subs?.create) && s.createSubs, cutSilences: !!tp.cuts && s.cutSilences, cutFillers: !!tp.cuts && s.cutFillers, voice: tp.voice ? s.voice : 'none', denoise: tp.voice ? s.denoise : 0, enhance: !!tp.voice && s.enhance, loud: !!tp.voice && s.loud, background: tp.background ? s.background : NO_BACKGROUND, stabilize: tp.stabilize !== undefined ? s.stabilize : 0 })
+    if (blursFaces(tp)) {
+      const choice: DetectChoice = { mode: modeOf(s.sensitive, s.fast, s.selfie), sensitivity: s.sensitivity }
+      setDetectChoice(choice)
+      // A detection already running with another choice is stopped and started again with the template's: what is recorded as how the faces were found (and the export's caveats) must be what ran.
+      const run = runChoice.current
+      void startRerun(choice, 'add', !!rerunAbort.current && !!run && (run.mode !== choice.mode || run.sensitivity !== choice.sensitivity))
+    }
+  }
   // The sound's (voice change, cleanup, loudness) processing and the picture pass go on in their own places: said here too.
   const tplBusy = tplRun !== null && (tplRun.step !== null || voiceBusy || picBusy !== null)
 
@@ -732,7 +793,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const storageFull = useRef(false)
   useEffect(() => {
     if (projectId.current) return
-    createProject(file, { name: file.name.replace(/\.[^.]+$/, ''), duration: 0, thumb: null, ...summarize({ analyzed, tracks, cues, bleeped: [...bleeped], voice, sfx, background, cuts }) })
+    createProject(file, { name: file.name.replace(/\.[^.]+$/, ''), duration: 0, thumb: null, ...summarize({ analyzed, blurWanted, tracks, cues, bleeped: [...bleeped], voice, sfx, background, cuts }) })
       .then((id) => { projectId.current = id; setProjectTick((n) => n + 1) })
       .catch(() => { storageFull.current = true; setNotice(t('אין מקום לשמור את הפרויקט בדפדפן. אפשר להמשיך לערוך ולייצא.')) })
   }, [])
@@ -769,10 +830,10 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   }
   useEffect(() => {
     const id = projectId.current
-    if (!id || storageFull.current || detecting) return
+    if (!id || storageFull.current) return
     const timer = setTimeout(() => {
       const state: ProjectState = {
-        analysis: an, analyzed, detectInfo, tracks, thumbs: [...thumbOf.entries()], off: [...off], idMark: idMark.current, look, cues, words, bleeped: [...bleeped], tone, voice,
+        analysis: an, analyzed, blurWanted, detectInfo, tracks, thumbs: [...thumbOf.entries()], off: [...off], idMark: idMark.current, look, cues, words, bleeped: [...bleeped], tone, voice,
         sfx, mark, subStyle, cuts, denoise, enhance, loud: loudOn, background, steady: steadyLevel, aspect: exportOpts.aspect, safe: { on: safeOn, platform: safePlatform, mirrored: safeMirror },
       }
       const pic = savedPicture.current !== picture ? picture : undefined
@@ -782,9 +843,10 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         storageFull.current = true
         setNotice(t('אין מקום לשמור את הפרויקט בדפדפן. אפשר להמשיך לערוך ולייצא.'))
       })
-    }, 1200)
+    // (Quickly while blur is wanted and not done: leaving the editor, or the browser closing the tab, must find "detection didn't finish" saved.)
+    }, blurWanted && !analyzed ? 150 : 1200)
     return () => clearTimeout(timer)
-  }, [projectTick, an, analyzed, tracks, thumbOf, off, look, cues, words, bleeped, tone, voice, sfx, mark, subStyle, cuts, denoise, enhance, loudOn, background, steadyLevel, exportOpts.aspect, safeOn, safePlatform, safeMirror, picture, dur, detecting])
+  }, [projectTick, an, analyzed, blurWanted, tracks, thumbOf, off, look, cues, words, bleeped, tone, voice, sfx, mark, subStyle, cuts, denoise, enhance, loudOn, background, steadyLevel, exportOpts.aspect, safeOn, safePlatform, safeMirror, picture, dur])
 
   // A short message over the video (what a tool did, or why it couldn't).
   useEffect(() => {
@@ -917,7 +979,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const future = useRef<Snap[]>([])
   const lastChange = useRef(0)
   const [, setHistoryVersion] = useState(0)
-  const snap = (): Snap => ({ an: anRef.current, off: state.current.off, sfx: state.current.sfx, cues: state.current.cues, words: state.current.words, bleeped: state.current.bleeped, tracks: state.current.tracks, cuts: state.current.cuts })
+  const snap = (): Snap => ({ an: anRef.current, off: state.current.off, sfx: state.current.sfx, cues: state.current.cues, words: state.current.words, bleeped: state.current.bleeped, tracks: state.current.tracks, cuts: state.current.cuts, analyzed: analyzedRef.current })
   /** Before a change: a new undo step, or ([merge]) the same one as a change just before it. */
   /** Counts every change to the history (record, undo, redo): the re-run's Undo toast stays only while it is what it was. */
   const histCount = useRef(0)
@@ -944,6 +1006,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     setBleeped(s.bleeped)
     setTracks(s.tracks)
     setCuts(s.cuts)
+    // Whether the faces were searched goes with the blurs: undoing the first detection is "not searched" again (the export warns), redoing it is protected again.
+    setAnalyzed(s.analyzed)
+    // (Blur being wanted is not in the history: only the person's own choice turns it off, so undo never saves a project as "off" with faces unsearched.)
     if (s.tracks.every((tr) => tr.id !== state.current.selected)) setSelected(null)
     setSelectedCue((id) => (id !== null && s.cues.some((c) => c.id === id) ? id : null))
     lastChange.current = 0
@@ -995,25 +1060,56 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     if (known === 'add' || known === 'replace') void startRerun(choice, known)
     else setRerunAsk(choice)
   }
-  const stopRerun = () => rerunAbort.current?.abort()
+  const stopRerun = () => { userStop.current = true; rerunAbort.current?.abort() }
   /** Finds the faces again with the existing detection pipeline; Stop (or leaving) ends the worker and changes nothing. */
-  const startRerun = async (choice: DetectChoice, mode: RerunMode) => {
-    if (rerunAbort.current) return
-    video.current?.pause()
+  const startRerun = async (choice: DetectChoice, mode: RerunMode, restart = false) => {
+    if (rerunAbort.current) {
+      if (!restart) return
+      // Stopped for the new one (never by the person): the old run ends quietly, the strip stays on "detecting" and the export stays blocked.
+      userStop.current = false
+      rerunAbort.current.abort()
+    }
     setSelected(null)
     setAdding(false)
     const ctl = new AbortController()
     rerunAbort.current = ctl
+    runChoice.current = choice
+    setBlurWanted(true)
     setRerunToast(null)
     setRerunProgress(0)
+    setDetFail(null)
+    setDetStats(null); setDetVideo(null); setDetGrouping(null)
+    detStarted.current = performance.now()
+    // A note in the tab's storage while this runs: a page the browser closes under it is told on the home screen (lib/crashmark.ts).
+    installAnalysisMark()
+    markAnalysis({ at: Date.now(), mode: choice.mode, mb: Math.round(file.size / 1e5) / 10 })
     try {
-      const res = await findFaces(file, choice.mode === 'extended', setRerunProgress, ctl.signal, { fast: choice.mode === 'fast', selfie: choice.mode === 'selfie', sensitivity: choice.sensitivity })
+      const res = await findFaces(file, choice.mode === 'extended', setRerunProgress, ctl.signal, { fast: choice.mode === 'fast', selfie: choice.mode === 'selfie', sensitivity: choice.sensitivity }, {
+        onReady: (v) => { setDetVideo(v); detStarted.current = performance.now() },
+        onStats: setDetStats,
+        onGrouping: setDetGrouping,
+      })
       if (ctl.signal.aborted) return
       applyRerun(res, mode)
     } catch (e) {
-      if (!(e instanceof Aborted)) setNotice(t('זיהוי הפנים נכשל'))
+      if (!(e instanceof Aborted)) {
+        const msg = String((e as Error)?.message ?? e)
+        const why = (e instanceof StepError && e.code === 'codec') ? t('הדפדפן לא מצליח לפענח את הסרטון הזה (%s). נסה Chrome או Safari מעודכנים.', msg.replace("can't decode ", '')) : isMemoryError(msg) ? t('אין מספיק זיכרון במכשיר כדי לזהות פנים בסרטון הזה. סגור לשוניות ואפליקציות אחרות ונסה שוב. אם זה חוזר, נסה סרטון קצר יותר או ברזולוציה נמוכה יותר.') : t('זיהוי הפנים נכשל')
+        setDetFail(why)
+        setNotice(why)
+      }
     } finally {
-      if (rerunAbort.current === ctl) { rerunAbort.current = null; setRerunProgress(null) }
+      // (A run another one took over from leaves everything to that one.)
+      if (rerunAbort.current === ctl) {
+        clearAnalysis()
+        setDetGrouping(null)
+        rerunAbort.current = null
+        runChoice.current = null
+        setRerunProgress(null)
+        // The person stopped a first detection and there is no blur: blur is off again (with blurs the strip says the faces were not searched).
+        if (userStop.current && ctl.signal.aborted && !analyzedRef.current && state.current.tracks.length === 0) setBlurWanted(false)
+        userStop.current = false
+      }
     }
   }
   /**
@@ -1023,6 +1119,10 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const applyRerun = (res: { analysis: Analysis; thumbs: (string | null)[]; ms: number; backend: string }, mode: RerunMode) => {
     const old = anRef.current
     const fresh = res.analysis
+    const firstSearch = !analyzedRef.current
+    // Looked for now: blur is on from here (with whatever was found, or nothing: the strip and the export say so).
+    setAnalyzed(true)
+    setBlurWanted(true)
     const same = sameFrames(old.times, fresh.times)
     const cur = same ? state.current.tracks : state.current.tracks.map((tr) => resample(tr, old.times, fresh.times))
     const m = mergeRerun(cur, state.current.off, fresh.tracks, mode, idMark.current)
@@ -1033,7 +1133,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     const nextAn: Analysis = { ...(same ? old : fresh), ...flags, reidPlan: plan.length ? plan : undefined }
     const info = t('זמן עיבוד: %s', duration(res.ms / 1000)) + ' · ' + t('הזיהוי רץ על %s', res.backend === 'webgpu' ? t('המעבד הגרפי') : t('המעבד'))
     if (m.added.length === 0 && m.removed.length === 0) {
-      // Nothing changes in the blurs (no undo step); the flags still follow, so a weaker run never hides a notice.
+      // The first successful search still gets a step (undo goes back to "not searched"); a later re-run that changes nothing makes none.
+      if (firstSearch) record(false)
+      // The flags still follow, so a weaker run never hides a notice.
       if (!same) setTracks(cur)
       setAn(nextAn)
       // The raised flags go into every undo and redo step too (Android's EditModel.raiseDetection does the same): no undo or redo brings back weaker ones.
@@ -1327,7 +1429,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return
-      if (hidden || detecting) return
+      if (hidden) return
       if (e.key === 'Escape' && full) { closeFull(); return }
       if (e.key === 'Escape') { setCutSel(null); setAdding(false); setSelected(null); setSelectedSfx(null); setSelectedCue(null); setCutStart(null); return }
       const v = video.current
@@ -1356,7 +1458,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [hidden, detecting, selectedSfx, selected, selectedCue, cues, bleeped, following, tracks, dur, an, full])
+  }, [hidden, selectedSfx, selected, selectedCue, cues, bleeped, following, tracks, dur, an, full])
 
   // ---------------------------------------------------------------- the selected subtitle
 
@@ -1404,6 +1506,30 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const blurredAll = (p: Person) => p.tracks.every((tr) => !off.has(tr.id))
   const enabled = tracks.filter((tr) => !off.has(tr.id))
   const peopleBlurred = people.filter(blurredAll)
+  /** Face blur is on: faces were looked for (or are being), or a blur was added. Never on by itself: it is the person's choice (the strip's "Turn on", the Faces panel, a template with blur). */
+  const blurOn = analyzed || tracks.length > 0 || rerunProgress !== null || blurWanted
+  /** Blur was asked for (or failed) and the faces were never searched for to the end: the faces are NOT blurred, whatever blurs there are by hand. */
+  const unfinished = !analyzed && rerunProgress === null && (!!detFail || blurWanted)
+  const blurStatus: BlurStatus = rerunProgress !== null ? { kind: 'detecting', progress: rerunProgress }
+    : unfinished ? { kind: 'blocked', text: tracks.length > 0 ? t('הזיהוי לא הסתיים: רק הטשטושים שהוספת פעילים') : detFail ? t('הפנים לא מטושטשות: זיהוי הפנים נכשל') : t('הזיהוי לא הסתיים: הפנים לא מטושטשות'), action: detFail && tracks.length === 0 ? t('נסה שוב') : t('זהה פנים מחדש') }
+    : !blurOn ? { kind: 'off' }
+    : enabled.length === 0 ? { kind: 'blocked', text: tracks.length === 0 ? t('לא נמצאו פנים. אם יש פנים בסרטון, הוסף טשטוש ידנית.') : t('אין טשטוש פעיל: הפנים בסרטון לא יטושטשו.'), action: tracks.length === 0 ? t('הוסף טשטוש') : t('הפעל הכל') }
+    : peopleBlurred.length < people.length ? { kind: 'check', text: t('לבדיקה: %d מתוך %d פנים מטושטשות', peopleBlurred.length, people.length), action: t('בדוק') }
+    : !analyzed ? { kind: 'check', text: t('הפנים לא נסרקו: רק הטשטושים שהוספת פעילים'), action: t('זהה פנים') }
+    : isLowConfidence(an) ? { kind: 'check', text: t('לבדיקה: הזיהוי חלקי, כדאי לעבור על הפנים'), action: t('בדוק') }
+    : { kind: 'ok', blurred: peopleBlurred.length, total: people.length }
+  /** Only blurs by hand, faces never searched for (and nothing failed): said in the strip and the export sheet, the Detect button is the fix. */
+  const unsearched = !analyzed && rerunProgress === null && (unfinished || tracks.length > 0)
+  /** Turn blur on: the faces are looked for, in the background, with the detection chosen in the Faces panel (normal by default). */
+  const startDetect = () => { if (following) return; void startRerun(detectChoice, 'add') }
+  useWakeLock(rerunProgress !== null)
+  /** The strip's one button: what fixes what it says. */
+  const stripFix = () => {
+    if (unfinished || (blurStatus.kind === 'check' && !analyzed && peopleBlurred.length >= people.length)) { startDetect(); return }
+    if (blurStatus.kind === 'blocked' && tracks.length > 0) { setOffH(new Set()); return }
+    pickGroup('faces')
+    if (blurStatus.kind === 'blocked' && tracks.length === 0) setAdding(true)
+  }
   const [mergeMode, setMergeMode] = useState(false)
   const [mergePick, setMergePick] = useState<number[]>([])
   // Grouping the faces of one person, asked for after the detection (the face model is 38.7 MB: the button says so, and one tap is the yes).
@@ -1573,6 +1699,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     if (tablet) setSelectedCue(null)
     setTab(g)
     setPanelOpen(true)
+    if (hint) dismissHint()
   }
   /** The panel's close button: the timeline is back, and the focus goes to the group's button. */
   function closePanel() {
@@ -1607,8 +1734,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       <SaveIcon /> <span class="exp-label">{t('ייצוא')}</span>
     </button>
   )
-  const saveTplBtn = <button class="btn ghost save-template-btn" onClick={() => setSaveTpl(true)}>{t('שמור כתבנית')}</button>
-  const saveTplIcon = <button class="icon-btn save-template-btn" aria-label={t('שמור כתבנית')} title={t('שמור כתבנית')} onClick={() => setSaveTpl(true)}><TemplateIcon size={22} /></button>
+  // "Template": the sheet with the templates (apply one) and "save the settings as a template".
+  const tplBtn = <button class="btn tonal template-btn" aria-label={t('תבנית')} title={t('תבנית')} onClick={() => { video.current?.pause(); setTplSheet(true) }}><TemplateIcon size={20} /><span class="tpl-label">{t('תבנית')}</span></button>
   const editTools = (
     <div class="edit-tools">
             {!sideCue && tablet && !panelOpen && cueProps && <button class="btn tonal small-btn props-open" onClick={() => setPanelOpen(true)}><TuneIcon size={18} /> {t('מאפיינים')}</button>}
@@ -1621,11 +1748,26 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   )
   const panelBody = (
     <>
-        {tab === 'faces' && S('list') && !analyzed && (
-          <section class="card">
+        {tab === 'faces' && S('list') && (!analyzed || rerunProgress !== null) && (
+          <section class={'card detect-card' + (rerunProgress !== null ? ' rerun-progress' : '')}>
             <h3 class="section-title">{t('פנים')}</h3>
-            <p class="small muted" style="margin:0 0 12px">{t('הפנים בסרטון עוד לא זוהו. אפשר לזהות ולטשטש אותן עכשיו; הכתוביות, הסאונד וסימן המים יישארו.')}</p>
-            <button class="btn primary" style="width:100%" disabled={!!following} onClick={() => { video.current?.pause(); setSelected(null); setDetecting(true) }}>{t('זהה פנים')}</button>
+            {rerunProgress !== null ? (
+              <>
+                <div class="row"><b class="grow">{detGrouping !== null ? t('משווה פנים… %d%%', detGrouping) : <>{t('מזהה פנים…')} <button type="button" class="stats-toggle num" aria-expanded={detDebug} onClick={() => setDetDebug((d) => !d)}>{Math.min(99, Math.floor(rerunProgress * 100))}%</button></>}</b><button class="btn tonal small-btn rerun-stop" onClick={stopRerun}>{t('ביטול')}</button></div>
+                <div class="progress" role="progressbar" aria-label={t('התקדמות זיהוי הפנים')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(99, Math.floor(rerunProgress * 100))}><div style={{ width: `${Math.max(2, Math.min(99, Math.floor(rerunProgress * 100)))}%` }} /></div>
+                <AnalysisStatsPanel open={detDebug && !!detStats} stats={detStats} video={detVideo} percent={Math.min(99, Math.floor(rerunProgress * 100))} elapsed={() => (performance.now() - detStarted.current) / 1000} />
+                <p class="small muted" style="margin:8px 0 0">{t('אפשר להמשיך לערוך. הזיהוי רץ ברקע על המכשיר, והייצוא יתאפשר כשהוא מסתיים.')}</p>
+              </>
+            ) : (
+              <>
+                <p class="small muted" style="margin:0 0 12px">{t('הפנים בסרטון עוד לא זוהו. אפשר לזהות ולטשטש אותן עכשיו; הכתוביות, הסאונד וסימן המים יישארו.')}</p>
+                <details class="more detect-opts">
+                  <summary><span class="more-title">{t('זיהוי')}</span><span class="more-val">{detectSummary(detectChoice)}</span></summary>
+                  <DetectControls value={detectChoice} onChange={setDetectChoice} />
+                </details>
+                <button class="btn primary detect-faces" style="width:100%" disabled={!!following} onClick={startDetect}>{t('זהה פנים')}</button>
+              </>
+            )}
           </section>
         )}
         {tab === 'faces' && S('manual') && (
@@ -1784,6 +1926,10 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const peopleBlocked = background.fill !== 'none' && background.key === 'person' && (!picture?.masks || picBusy?.what === 'people')
   /** With the sheet the detection notices (reduced, fast, selfie) are lines of the alert strip, never a box over the video: they stay reachable and never cover the picture. */
   const pillsInStrip = sheet && (!!an.reduced || !!an.fast || !!an.selfie)
+  // With the tool sheet, a partial detection (reduced, fast, selfie) is already a persistent line of the alert strip: the status strip would only repeat it, and the phone has no room for both.
+  const lowOnly = blurStatus.kind === 'check' && analyzed && isLowConfidence(an) && peopleBlurred.length >= people.length
+  // (A phone under 600 px tall has no room for a strip that has nothing to say either: the Faces panel has the same "turn on".)
+  const stripInAlerts = (pillsInStrip && lowOnly) || (sheet && innerHeight < 600 && blurStatus.kind === 'off')
   const alertItems: AlertItem[] = !sheet ? [] : [
     // Privacy and gates first (the mask warning, lost bleeps, a failed sound step, the people block, then the detection reminders), then progress and other notices.
     ...(maskWarned.length > 0 ? [{
@@ -1855,6 +2001,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     }] : []),
   ]
   const hasAlert = alertItems.length > 0
+  /** Alert cards are up (the mask warning, lost bleeps, a failed sound step, the people block, a template running): a quiet strip (off, protected) gives its room to them on a short phone; a strip with something to look at never does. */
+  const cardsUp = maskWarned.length > 0 || lostBleeps > 0 || !!soundFail || peopleBlocked || !!(tplRun && (tplBusy || tplRun.notes.length > 0))
   const alertKey = alertItems.map((a) => a.id).join()
   // What the stage's other parts take (with the gap above each): the alert strip, and a selected blur's bar under the timeline.
   useEffect(() => {
@@ -1867,11 +2015,15 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       setAlertH(a ? a.offsetHeight : 0)
       const c = ed.querySelector('.player > .ctx-bar') as HTMLElement | null
       setCtxH(c ? c.offsetHeight : 0)
+      const ss = ed.querySelector('.status-strip') as HTMLElement | null
+      setStripH(ss ? ss.offsetHeight : 0)
+      const hn = ed.querySelector('.first-hint') as HTMLElement | null
+      setHintH(hn ? hn.offsetHeight : SHEET.hint)
     })
     ro.observe(ed)
-    for (const el of [alertRef.current, ed.querySelector('.player > .ctx-bar'), ed.querySelector('.player')]) if (el) ro.observe(el)
+    for (const el of [alertRef.current, ed.querySelector('.player > .ctx-bar'), ed.querySelector('.status-strip'), ed.querySelector('.first-hint'), ed.querySelector('.player')]) if (el) ro.observe(el)
     return () => ro.disconnect()
-  }, [sheet, detecting, hidden, alertKey, !!selTrack, !!cueProps, kbUp])
+  }, [sheet, hidden, alertKey, !!selTrack, !!cueProps, kbUp, hint, panelOpen])
   // The panel is open when the sheet is (a tool opened from elsewhere opens the sheet at the snap kept for the session).
   useEffect(() => { if (sheet && sheetSnap !== 'peek') keepSnap(sheetSnap) }, [sheet, sheetSnap])
   // The keyboard: a text field in the sheet has the focus (lib/keyboard.ts sets the viewport's mode and `--kb` on the page: where the layout
@@ -1904,7 +2056,10 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     window.visualViewport?.addEventListener('resize', later)
     return () => { removeEventListener('focusin', on); removeEventListener('focusout', off); removeEventListener('resize', later); window.visualViewport?.removeEventListener('resize', later) }
   }, [sheet])
-  const extraH = (hasAlert ? alertH + SHEET.gap : 0) + (ctxH > 0 ? ctxH + SHEET.gap : 0)
+  // (The status strip under the video is always there: its room is taken with the selected blur's bar.)
+  const hintShown = hint && narrow && !panelOpen && innerHeight >= 640
+  const ctxTot = (ctxH > 0 ? ctxH + SHEET.gap : 0) + stripH + (hintShown ? hintH + SHEET.gap : 0)
+  const extraH = (hasAlert ? alertH + SHEET.gap : 0) + ctxTot + (stripH > 0 ? SHEET.gap : 0)
   const faceRowCount = useMemo(() => packFaceRows(tracks, times).length, [tracks, times])
   const tlFullH = timelineFull(cues.length > 0, sfx.length > 0, faceRowCount)
   const layout = sheet && availH > 0 ? sheetLayout(availH, extraH, tlFullH) : null
@@ -1919,7 +2074,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   // (The video's minimum gives way where the strip and the rest leave no more: it is never forced past what the stage has.)
   const videoMinNow = kbLayout ? kbLayout.videoMin : layout ? Math.min(layout.videoMin, Math.max(0, availH - layout.fixed - sheetH - tlH)) : 140
   const topNow = kbLayout ? kbLayout.top : SHEET.top
-  const alertMaxNow = Math.round(alertMax(availH, kbMode, ctxH))
+  const alertMaxNow = Math.round(alertMax(availH, kbMode, ctxTot))
   // The sheet's height changed while a field has the focus (the mask warning came up, a strip grew): the field is kept in view.
   useEffect(() => {
     if (!sheet || !kbMode) return
@@ -2003,32 +2158,6 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
 
   return (
     <>
-    {detecting && (
-      <Analyzing
-        file={file}
-        sensitive={false}
-        onCancel={() => setDetecting(false)}
-        onError={() => setDetecting(false)}
-        onDone={(a, th, ms, backend) => {
-          // Blurs added by hand stay, on the new frame times.
-          let id = Math.max(nextTrackId(a.tracks), idMark.current)
-          const kept0 = tracks.filter((tr) => tr.manual).map((tr) => ({ old: tr.id, tr: { ...retime(tr, times, (x) => frameAt(a.times, x)), id: id++ } }))
-          // Their people (hand-merged blurs) are re-keyed above the new run's keys, so a hand blur never joins a new person.
-          const rekeyed = rekeyPeople(kept0.map((k) => k.tr), nextPerson([...a.tracks, ...kept0.map((k) => k.tr)]))
-          const kept = kept0.map((k, i) => ({ old: k.old, tr: rekeyed[i] }))
-          setAn(a)
-          setTracks([...a.tracks, ...kept.map((k) => k.tr)])
-          setThumbOf(new Map([...a.tracks.map((tr, k): [number, string | null] => [tr.id, th[k] ?? null]), ...kept.map((k): [number, string | null] => [k.tr.id, thumbOf.get(k.old) ?? null])]))
-          setOff(new Set(kept.filter((k) => off.has(k.old)).map((k) => k.tr.id)))
-          setSelected(null)
-          setAnalyzed(true)
-          past.current = []
-          future.current = []
-          setDetectInfo(t('זמן עיבוד: %s', duration(ms / 1000)) + ' · ' + t('הזיהוי רץ על %s', backend === 'webgpu' ? t('המעבד הגרפי') : t('המעבד')))
-          setDetecting(false)
-        }}
-      />
-    )}
     {rerunSheet && <RerunSheet initial={detectedAs()} onRun={rerunChosen} onClose={() => setRerunSheet(false)} />}
     {rerunAsk && (
       <RerunAsk
@@ -2042,7 +2171,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         }}
       />
     )}
-    <main ref={edRef} data-tool={tab} data-tl-full={sheet ? Math.round(tlFullH) : undefined} class={'editor' + (narrow && !detecting && !hidden ? ' narrow' : '') + (sheet && !detecting && !hidden ? ' tsheet ts-' + snapNow + ' tl-' + density + (kbMode ? ' ts-kb' : '') + (dragH !== null ? ' ts-drag' : '') + (hasAlert ? ' ts-alert' : '') + (topNow <= 0 ? ' ts-notop' : '') + (tlH <= 0 ? ' ts-notl' : '') : '') + (tablet && !detecting && !hidden ? ' tablet' : '') + (phone && !sheet && panelOpen ? ' panel-open' : '') + (tablet && panelOpen ? ' panel-shown' : '') + (compact && !detecting && !hidden ? ' compact-top' : '')} style={detecting || hidden ? 'display:none' : sheet && layout ? ({ '--sheet-h': `${sheetH}px`, '--tl-h': `${tlH}px`, '--video-min': `${Math.round(videoMinNow)}px`, '--top-h': `${Math.round(topNow)}px`, '--alert-max': `${alertMaxNow}px` } as any) : undefined}>
+    <main ref={edRef} data-tool={tab} data-tl-full={sheet ? Math.round(tlFullH) : undefined} class={'editor' + (narrow && !hidden ? ' narrow' : '') + (sheet && !hidden ? ' tsheet ts-' + snapNow + ' tl-' + density + (kbMode ? ' ts-kb' : '') + (dragH !== null ? ' ts-drag' : '') + (hasAlert ? ' ts-alert' : '') + (topNow <= 0 ? ' ts-notop' : '') + (tlH <= 0 ? ' ts-notl' : '') : '') + (tablet && !hidden ? ' tablet' : '') + (phone && !sheet && panelOpen ? ' panel-open' : '') + (tablet && panelOpen ? ' panel-shown' : '') + (compact && !hidden ? ' compact-top' : '')} style={hidden ? 'display:none' : sheet && layout ? ({ '--sheet-h': `${sheetH}px`, '--tl-h': `${tlH}px`, '--video-min': `${Math.round(videoMinNow)}px`, '--top-h': `${Math.round(topNow)}px`, '--alert-max': `${alertMaxNow}px` } as any) : undefined}>
       {tablet && groupBar}
       <div class="player">
         <div class={'row top-row' + (BETA ? ' beta' : '') + (safeAvailable && tracks.length > 0 ? ' many' : '')}>
@@ -2055,7 +2184,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           <span class="small muted detect-info">{detectInfo}</span>
           {!narrow && editTools}
           {compact && <button class="icon-btn settings-open" onClick={() => window.dispatchEvent(new Event('onit:settings'))} aria-label={t('הגדרות')} title={t('הגדרות')}><SettingsIcon size={22} /></button>}
-          {narrow && <div class="export-bar">{editTools}{saveTplIcon}<button class="icon-btn settings-open" onClick={() => window.dispatchEvent(new Event('onit:settings'))} aria-label={t('הגדרות')} title={t('הגדרות')}><SettingsIcon size={22} /></button>{exportBtn}</div>}
+          {narrow && <div class="export-bar">{editTools}{tplBtn}<button class="icon-btn settings-open" onClick={() => window.dispatchEvent(new Event('onit:settings'))} aria-label={t('הגדרות')} title={t('הגדרות')}><SettingsIcon size={22} /></button>{exportBtn}</div>}
         </div>
         {an.reduced && !narrow && <DetectionNotice />}
         {an.fast && !narrow && <DetectionNotice fast />}
@@ -2066,7 +2195,6 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             <canvas ref={rings} class="layer rings" width={W} height={H} />
             <canvas ref={overlay} class="layer" width={W} height={H} />
             {safeAvailable && !full && <SafeZoneBar open={safeOn} platform={safePlatform} frameWidth={frameW} mirrored={safeMirror} onPick={choosePlatform} onMirror={setSafeMirror} />}
-            {(an.reduced || an.fast || an.selfie) && narrow && !pillsInStrip && !full && <DetectionNotice overlay reduced={!!an.reduced} fast={!!an.fast} selfie={!!an.selfie} />}
           </div>
           <video ref={video} src={url} playsInline preload="auto" />
           {full && (
@@ -2083,12 +2211,6 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           {notice && <div class="toast" role="status">{notice}</div>}
           {/* The app's toast (a model ready or failed) over the full-screen preview too: the page's own is outside the full-screen element. */}
           {fullOpen.value && <ModelToast />}
-          {rerunProgress !== null && (
-            <div class="rerun-progress" role="status" onPointerDown={(e) => e.stopPropagation()}>
-              <div class="row"><b>{t('מזהה פנים…')}</b><span class="small muted">{Math.min(99, Math.floor(rerunProgress * 100))}%</span><button class="btn ghost small-btn rerun-stop" onClick={stopRerun}>{t('עצור')}</button></div>
-              <div class="progress"><div style={{ width: `${Math.max(2, Math.min(99, Math.floor(rerunProgress * 100)))}%` }} /></div>
-            </div>
-          )}
           {rerunToast && rerunProgress === null && histCount.current === rerunToast.token && (
             <div class="toast with-action rerun-toast" role="status" onPointerDown={(e) => e.stopPropagation()}>
               <span>{rerunToast.text}</span>
@@ -2096,6 +2218,15 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             </div>
           )}
         </div>
+        {!stripInAlerts && <StatusStrip status={blurStatus} onOn={() => { startDetect() }} onCancel={stopRerun} onFix={stripFix} low={lowOnly || (cardsUp && (blurStatus.kind === 'ok' || blurStatus.kind === 'off'))} busy={!!following} />}
+        {/* The detection's caveats on a phone without the tool sheet: lines under the strip, never a pill over the picture. */}
+        {(an.reduced || an.fast || an.selfie) && narrow && !pillsInStrip && !full && <DetectionNotice reduced={!!an.reduced} fast={!!an.fast} selfie={!!an.selfie} />}
+        {hintShown && (
+          <div class="first-hint" role="note">
+            <span class="grow">{t('כל הכלים כאן למטה: פנים, עריכה, תמונה, כתוביות, סאונד')}</span>
+            <button class="ss-btn hint-ok" onClick={dismissHint}>{t('הבנתי')}</button>
+          </div>
+        )}
         <div class="transport">
           <div class="step-group" dir="ltr">
             <button class="icon-btn frame-prev" onClick={() => stepFrame(-1)} aria-label={t('פריים קודם')} title={t('פריים קודם')}><ChevronLeftIcon size={26} /></button>
@@ -2274,10 +2405,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         )}
         {!narrow && <div class="export-bar">
           {exportBtn}
-          {saveTplBtn}
+          {tplBtn}
         </div>}
       </aside>
     </main>
+    {tplSheet && <TemplateSheet onApply={applyTpl} onSave={() => { setTplSheet(false); setSaveTpl(true) }} onClose={() => setTplSheet(false)} />}
     {saveTpl && (
       <SaveTemplate
         settings={{
@@ -2286,7 +2418,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           voice, denoise, enhance, loud: loudOn, cutSilences: cuts.length > 0, minPauseMs: 800, cutFillers: cuts.length > 0 && cues.length > 0,
           background, stabilize: steadyLevel, aspect: exportOpts.aspect, shortSide: exportOpts.shortSide, fps: exportOpts.fps, quality: exportOpts.quality, codec: exportOpts.codec, watermark: mark,
         }}
-        initial={[...(analyzed || tracks.length > 0 ? ['blur' as const] : []), ...(cues.length || JSON.stringify(subStyle) !== JSON.stringify(DEFAULT_SUB_STYLE) ? ['subs' as const] : []), ...(voice !== 'none' || cleanupOn(clean) ? ['voice' as const] : []), ...(background.fill !== 'none' ? ['background' as const] : []), ...(steadyLevel > 0 ? ['stabilize' as const] : []), 'export']}
+        initial={[...(blurOn ? ['blur' as const] : []), ...(cues.length || JSON.stringify(subStyle) !== JSON.stringify(DEFAULT_SUB_STYLE) ? ['subs' as const] : []), ...(voice !== 'none' || cleanupOn(clean) ? ['voice' as const] : []), ...(background.fill !== 'none' ? ['background' as const] : []), ...(steadyLevel > 0 ? ['stabilize' as const] : []), 'export']}
         onClose={() => setSaveTpl(false)}
         onSaved={() => { setSaveTpl(false); setNotice(t('התבנית נשמרה')) }}
       />
@@ -2300,7 +2432,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         srcBitrate={srcInfo?.bitrate ?? null}
         duration={dur}
         hasCues={cues.length > 0}
-        noBlur={enabled.length === 0}
+        noBlur={blurOn && enabled.length === 0}
+        unsearched={unsearched}
         hdr={srcInfo?.hdr ?? null}
         hasTranslation={cues.some((c) => c.tr !== undefined)}
         burnLang={subStyle.show ?? 'src'}
@@ -2312,12 +2445,13 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         onClose={() => setExportOpen(false)}
         onGo={() => {
           // A template or the sound still working, or a voice change that isn't in the processed sound: not exported.
-          if (tplBusy || soundBlocked) { setExportOpen(false); return }
+          // Face detection still running (blur on): nothing partly blurred is ever exported, the button waits for it.
+          if (tplBusy || soundBlocked || rerunProgress !== null) { setExportOpen(false); return }
           // The people background has no masks (yet): saving would leave it out without a word, as the app's MaskPolicy.exportBlocked refuses.
           if (background.fill !== 'none' && background.key === 'person' && (!picture?.masks || picBusy?.what === 'people')) { setExportOpen(false); setNotice(t('הרקע של האנשים עדיין לא מוכן: קודם מזהים את האנשים בלשונית הרקע, או מכבים את הרקע.')); return }
           setExportOpen(false)
           saveExportOptions(exportOpts)
-          onExport({ file, times, tracks: enabled, look, width: W, height: H, sfx, watermark: mark, cues: exportedCues(), subStyle, voice: voiceAudio ? { rate: voiceAudio.rate, data: voiceAudio.data } : null, anonymize: voice !== 'none' || bleeped.size > 0, showsBleeps: subStyle.maskBleeped === false && bleeped.size > 0, maskWarned: maskWarned.length, cuts, words, options: exportOpts, picture: { background: background.fill !== 'none' ? background : null, masks: background.key === 'person' && background.fill !== 'none' ? picture?.masks ?? null : null, steady: steadied, path: framePath } })
+          onExport({ blur: analyzed, file, times, tracks: enabled, look, width: W, height: H, sfx, watermark: mark, cues: exportedCues(), subStyle, voice: voiceAudio ? { rate: voiceAudio.rate, data: voiceAudio.data } : null, anonymize: voice !== 'none' || bleeped.size > 0, showsBleeps: subStyle.maskBleeped === false && bleeped.size > 0, maskWarned: maskWarned.length, cuts, words, options: exportOpts, picture: { background: background.fill !== 'none' ? background : null, masks: background.key === 'person' && background.fill !== 'none' ? picture?.masks ?? null : null, steady: steadied, path: framePath } })
         }}
       />
     )}

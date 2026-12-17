@@ -4,6 +4,7 @@ import { addEnglish } from '../i18n'
 
 addEnglish({
   'אין טשטוש פעיל: הפנים בסרטון לא יטושטשו.': 'No blur is on: the faces in the video will not be blurred.',
+  'הפנים בסרטון לא נסרקו: רק הטשטושים שהוספת יטושטשו.': "The faces in the video weren't searched for: only the blurs you added will be applied.",
   'הרקע של האנשים עדיין לא מוכן: קודם מזהים את האנשים בלשונית הרקע, או מכבים את הרקע.': "The people background isn't ready: find the people in the Background tab first, or turn the background off.",
   'הרקע של האנשים עדיין לא מוכן, ולכן הסרטון לא נשמר. זהה את האנשים או כבה את הרקע ונסה שוב.': "The people background isn't ready, so the video was not saved. Find the people or turn the background off, then try again.",
   'נפתח בכל מכשיר ואתר. סרטון HDR יומר לצבעים רגילים.': 'Plays on every device and site. An HDR video is converted to standard colors.',

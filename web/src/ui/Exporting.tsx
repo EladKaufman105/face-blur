@@ -87,6 +87,10 @@ export function Exporting({ job, onBack, onNew, onEdit }: { job: ExportJob; onBa
   }, [job])
   useEffect(() => () => { if (srt) URL.revokeObjectURL(srt) }, [srt])
   const [srtAsk, setSrtAsk] = useState(false)
+  // The file was downloaded from here (a browser cannot save to a folder by itself: the file goes to its downloads).
+  const [downloaded, setDownloaded] = useState(false)
+  /** Face blur was on for this video: only then does this screen speak of faces (a video made with no blur says nothing about them, as no warning is due). */
+  const blurred = job.blur ?? (job.tracks.length > 0 || !!job.twoSteps)
   /** Subtitles that may show a bleeped word when the video was exported (its export asked, and the file asks too). */
   const maskWarnedN = job.showsBleeps ? 0 : job.maskWarned ?? 0
   const canShare = !!file && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })
@@ -143,15 +147,17 @@ export function Exporting({ job, onBack, onNew, onEdit }: { job: ExportJob; onBa
       <div class="row" style="gap:10px">
         <div class="face-icon"><CheckIcon /></div>
         <div class="grow">
-          <strong style="font-size:20px">{mp3 ? t('קובץ ה-MP3 מוכן') : t('הסרטון מוכן')}</strong>
-          <div class="small muted">{name} · {(result.blob.size / 1e6).toFixed(1)} MB{!mp3 && <span class="face-count"> · {peopleOf(job.tracks).length === 1 ? t('פנים אחת') : t('%d פנים', peopleOf(job.tracks).length)}</span>}</div>
+          <strong class="done-title" style="font-size:20px">{downloaded ? t('הקובץ הורד') : mp3 ? t('קובץ ה-MP3 מוכן') : t('הסרטון מוכן')}</strong>
+          <div class="small muted done-file"><bdi dir="ltr">{name}</bdi> · <bdi dir="ltr">{(result.blob.size / 1e6).toFixed(1)} MB</bdi>{!mp3 && blurred && <span class="face-count"> · {peopleOf(job.tracks).length === 1 ? t('פנים אחת') : t('%d פנים', peopleOf(job.tracks).length)}</span>}</div>
         </div>
       </div>
       {!mp3 && hdr && <p class="small hdr-done-note" role="note" style="margin:0;color:var(--primary);font-weight:600">{t('הסרטון המקורי הוא HDR, ויוצא ב-SDR (צבעים רגילים): הצבעים עלולים להיראות אחרת.')}</p>}
-      {!mp3 && (job.tracks.length > 0 || job.twoSteps) && <p class="small muted review-note">{t('כדאי לעבור על הסרטון לפני פרסום: זיהוי אוטומטי עלול לפספס פנים מסובבות, מוסתרות או קטנות מאוד.')}</p>}
-      {!mp3 && job.tracks.length === 0 && !job.twoSteps && (job.words?.length ?? 0) > 0 && <p class="small muted review-note">{t('כדאי לעבור על הכתוביות לפני פרסום: זיהוי דיבור ותרגום אוטומטיים עלולים לטעות.')}</p>}
+      {!mp3 && blurred && <p class="small muted review-note">{t('כדאי לעבור על הסרטון לפני פרסום: זיהוי אוטומטי עלול לפספס פנים מסובבות, מוסתרות או קטנות מאוד.')}</p>}
+      {!mp3 && !blurred && (job.words?.length ?? 0) > 0 && <p class="small muted review-note">{t('כדאי לעבור על הכתוביות לפני פרסום: זיהוי דיבור ותרגום אוטומטיים עלולים לטעות.')}</p>}
+      {downloaded && <p class="small muted downloaded-note" role="status" style="margin:0">{t('הקובץ נשמר בתיקיית ההורדות של הדפדפן. אם לא מצאת אותו, חפש בהיסטוריית ההורדות.')}</p>}
+      {!downloaded && !mp3 && !blurred && !((job.words?.length ?? 0) > 0) && <p class="small muted review-note">{t('כדאי לצפות בסרטון לפני שמפרסמים.')}</p>}
       <div class="actions">
-        <a class="btn primary" href={url} download={name} style="text-decoration:none"><SaveIcon /> {t('שמור')}</a>
+        <a class={'btn ' + (downloaded ? 'tonal' : 'primary') + ' download-btn'} href={url} download={name} style="text-decoration:none" onClick={() => setDownloaded(true)}><SaveIcon /> {downloaded ? t('הורד שוב') : t('הורד')}</a>
         {canShare && (
           <button class="btn tonal" onClick={() => navigator.share({ files: [file!], title: name }).catch(() => {})}><ShareIcon /> {t('שתף')}</button>
         )}

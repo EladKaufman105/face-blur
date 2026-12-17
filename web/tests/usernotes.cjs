@@ -7,6 +7,7 @@
 // Run: node tests/usernotes.cjs <url> <video with sound> <batch video> <out dir>
 const { chromium } = require('playwright')
 const fs = require('fs')
+const F = require('./flow.cjs')
 const [, , url, video, video2, out] = process.argv
 
 // A user's template, as the app stores it (blur: none; subtitles in Karantina with a typewriter).
@@ -46,7 +47,9 @@ const SEED = { v: 1, id: 'unotes', name: 'התבנית שלי', group: 'USER', b
     return rows.map((r) => r.json)
   })
   const home = async (p) => { await p.goto(url); await p.waitForTimeout(800); await seed(p); await p.reload(); await p.waitForTimeout(800) }
-  const ready = async (p, file) => { await p.setInputFiles('.hero input[type=file]', file); await p.waitForSelector('.ready .tpl-card') }
+  const ready = async (p, file) => { await p.setInputFiles('.hero input[type=file]', file); await p.waitForSelector('.editor .tabs', { timeout: 60000 }) }
+  // The batch setup's template picker (the one place the cards are left).
+  const batchPick = async (p, file) => { await p.click('.several'); await p.waitForSelector('.batch-setup'); await p.setInputFiles('.batch-input', [file]); await p.waitForFunction(() => document.querySelectorAll('.batch-file').length === 1); await p.waitForSelector('.tpl-card') }
   const pageLogs = (p) => console.log(p.logs.filter((l) => !/adapters|GL Driver/.test(l)).slice(-12).join('\n'))
   let cur
   try {
@@ -70,7 +73,7 @@ const SEED = { v: 1, id: 'unotes', name: 'התבנית שלי', group: 'USER', b
     // ---- a template renamed where it is picked, and kept
     let p = (cur = await newPage())
     await home(p)
-    await ready(p, video)
+    await batchPick(p, video)
     if (await p.$('.tpl-own')) fail('a rename row before a template of one’s own is picked')
     await p.click('.tpl-card[data-tpl="look.clean"]')
     if (await p.$('.tpl-own')) fail('a built-in look can be renamed here')
@@ -84,20 +87,20 @@ const SEED = { v: 1, id: 'unotes', name: 'התבנית שלי', group: 'USER', b
     if ((await stored(p))[0]?.name !== 'השם החדש') fail('the new name is not in the browser’s storage')
     await p.reload()
     await p.waitForTimeout(800)
-    await ready(p, video)
+    await batchPick(p, video)
     if ((await p.textContent('.tpl-card[data-tpl="unotes"] .tpl-name')) !== 'השם החדש') fail('the new name was not kept')
     console.log('renamed in the picker and kept')
 
-    // ---- no face blur: no face detection, from the ready screen
+    // ---- no face blur: no face detection, applied in the editor
+    await p.goto(url)
+    await p.waitForTimeout(800)
+    await ready(p, video)
     p.workers.length = 0
-    await p.click('.tpl-card[data-tpl="unotes"]')
-    const label = await p.textContent('.blur-faces')
-    await p.click('.blur-faces')
-    await p.waitForSelector('.editor .tabs', { timeout: 60000 })
+    await F.applyTemplate(p, 'unotes')
     await p.waitForTimeout(1500)
-    console.log('"' + label.trim() + '" → editor; workers:', p.workers.map((u) => u.split('/').pop().split('-')[0]).join(',') || 'none')
+    console.log('template without blur applied; workers:', p.workers.map((u) => u.split('/').pop().split('-')[0]).join(',') || 'none')
     if (p.workers.some((u) => u.includes('analyze.worker'))) fail('faces were looked for with a template that has no face blur')
-    if (await p.$('.analyzing')) fail('the analyzing screen')
+    if ((await F.state(p)) !== 'off') fail('the strip is not calm after a template with no blur: ' + (await F.state(p)))
     // ---- the template's font in the editor (subtitles from an SRT: no speech model here)
     await p.click('.tabs button[data-g=subs]')
     await p.setInputFiles('.srt-import input', `${out}/a.srt`)
@@ -161,6 +164,7 @@ const SEED = { v: 1, id: 'unotes', name: 'התבנית שלי', group: 'USER', b
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
     await p.click('.sub-style .preset >> nth=1')
     await p.waitForTimeout(300)
+    await p.click('.template-btn')
     await p.click('.save-template-btn')
     await p.waitForSelector('.save-template')
     if (!(await p.isChecked('.tpl-keep-subs input'))) fail('the subtitle design is not kept by default')
@@ -172,37 +176,29 @@ const SEED = { v: 1, id: 'unotes', name: 'התבנית שלי', group: 'USER', b
     if (!row?.subs || JSON.parse(row.subs.style).font !== 'RUBIK') fail('the saved template has no subtitle design')
     // It leaves the face blur alone (never "off"): a video it is applied to still has its faces blurred.
     if (row.blur) fail('a template from a video with no face search has a face blur part: ' + JSON.stringify(row.blur))
-    // Applied to a video with faces: the faces are still looked for (and blurred).
+    // Applied in the editor: it leaves the face blur alone (never "off"): nothing is detected until the person asks, and the strip stays calm.
     await p.goto(url)
     await p.waitForTimeout(800)
     await seed(p)
     await p.reload()
     await p.waitForTimeout(800)
     await ready(p, video2)
-    const tool = await p.$$eval('.tpl-card', (c) => c.map((x) => [x.dataset.tpl, x.textContent]))
+    await p.click('.template-btn')
+    await p.waitForSelector('.tpl-opt')
+    const tool = await p.$$eval('.tpl-opt', (c) => c.map((x) => [x.dataset.tpl, x.textContent]))
     const toolId = tool.find(([, n]) => n.includes('מהכלי'))[0]
-    await p.click(`.tpl-card[data-tpl="${toolId}"]`)
-    if ((await p.textContent('.blur-faces')).includes('פתח בעורך')) fail('a template with no face blur part is treated as having none')
+    await p.click(`.tpl-opt[data-tpl="${toolId}"]`)
+    if (await p.$('.tpl-blur-note')) fail('a template with no face blur part says it blurs')
     p.workers.length = 0
-    await p.click('.blur-faces')
-    await p.waitForSelector('.analyzing, .editor .tabs', { timeout: 30000 })
-    if (!p.workers.some((u) => u.includes('analyze.worker'))) fail('faces were not looked for with a template that leaves the face blur alone')
-    // A template that knowingly has no face blur says so, and does not say "blur" on its buttons.
-    await p.goto(url)
-    await p.waitForTimeout(800)
-    await ready(p, video2)
-    await p.click('.tpl-card[data-tpl="unotes"]')
-    const off = await p.evaluate(() => ({ badge: document.querySelector('.tpl-card[data-tpl="unotes"] .tpl-badge')?.textContent, go: document.querySelector('.blur-faces').textContent, save: document.querySelector('.blur-save').textContent }))
-    console.log('no face blur:', JSON.stringify(off))
-    if (off.badge !== 'בלי טשטוש פנים' || off.go.includes('טשטש') || off.save.includes('טשטש')) fail('a template with no face blur is not labelled so: ' + JSON.stringify(off))
-    // "Save straight" goes out unblurred: a red alert says so on the ready screen, and the blur's settings (which would do nothing) are gone.
-    const warn = await p.evaluate(() => ({ alert: document.querySelector('.ready-actions .batch-noblur[role=alert]')?.textContent ?? null, fold: !!document.querySelector('.blur-settings') }))
-    console.log('no face blur warning:', JSON.stringify(warn))
-    if (!warn.alert || !warn.alert.includes('לא יטושטשו')) fail('no warning that the faces will not be blurred: ' + JSON.stringify(warn))
-    if (warn.fold) fail('the blur settings are shown for a template with no face blur')
-    await p.click('.tpl-card[data-tpl="look.clean"]')
-    const back = await p.evaluate(() => ({ alert: !!document.querySelector('.ready-actions .batch-noblur'), fold: !!document.querySelector('.blur-settings') }))
-    if (back.alert || !back.fold) fail('the no-blur warning stays (or the settings stay gone) with a template that blurs: ' + JSON.stringify(back))
+    await p.click('.tpl-apply')
+    await p.waitForTimeout(1500)
+    if (p.workers.some((u) => u.includes('analyze.worker'))) fail('faces were looked for without the person asking')
+    if ((await F.state(p)) !== 'off') fail('the strip: ' + (await F.state(p)))
+    // The blur can still be turned on from the strip: faces are then looked for (and blurred).
+    await p.click('.status-on')
+    await p.waitForFunction(() => document.querySelector('.status-strip')?.dataset.state !== 'off', null, { timeout: 30000 })
+    await p.waitForTimeout(1500)
+    if (!p.workers.some((u) => u.includes('analyze.worker'))) fail('faces were not looked for after turning blur on')
     await p.context().close()
     console.log('OK')
   } catch (e) {

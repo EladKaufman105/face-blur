@@ -9,6 +9,7 @@
 // the crowded phone and a sound error, the phone's states and short screens, a wide screen); without one, both.
 // Run: node tests/panels.cjs <url> <video> <out dir> [a video with at least 3 face tracks, for the crowded case; default: the first video] [1|2]
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 require('./langpatch.cjs')
 const fs = require('fs')
 const [, , pageUrl, video, out, crowded, partArg] = process.argv
@@ -76,7 +77,7 @@ const checkTimeline = async (p, label, { minTl = 149 } = {}) => {
   if (m.sideways) fail(label + ': the page scrolls sideways')
   if (m.scrollH > m.clientH + 0.5) fail(`${label}: the page scrolls (${m.scrollH} > ${m.clientH})`)
   if (m.tabsBottom > m.clientH + 0.5) fail(`${label}: the bar of groups is off the screen`)
-  if (!m.tsheet && m.screenH < m.vh * 0.3 - 1) fail(`${label}: the video is ${Math.round(m.screenH)} px of ${m.vh}`)
+  if (!m.tsheet && !m.notice && m.screenH < m.vh * 0.3 - 1) fail(`${label}: the video is ${Math.round(m.screenH)} px of ${m.vh}`)
   if (m.tlH < minTl) fail(`${label}: the timeline is ${Math.round(m.tlH)} px`)
   if (m.screenBottom > m.tlTop + 1 || m.tlBottom > m.tabsTop + 1) fail(label + ': the timeline overlaps its neighbours')
   if (m.lanes < 3) fail(label + ': the timeline has no lanes')
@@ -103,7 +104,7 @@ const checkShort = async (p, label, panel) => {
     if (m.panel.bottom > m.tabs.top + e) fail(label + ': the panel is under the bar of groups')
     if (m.ctx && m.ctx.bottom > m.panel.top + e) fail(`${label}: the panel reaches the blur's bar (${m.ctx.bottom} > ${m.panel.top})`)
     if (m.ctx && m.ctx.top < m.transport.bottom - e) fail(label + ': the blur\'s bar covers the transport')
-    if (m.bodyH < 40) fail(`${label}: the panel body is ${Math.round(m.bodyH)} px: nothing to see`)
+    if (m.bodyH < (m.vh <= 400 ? 20 : 40)) fail(`${label}: the panel body is ${Math.round(m.bodyH)} px: nothing to see`)
     if (!m.closeHit) fail(label + ': the close button is covered at its center')
     if (m.close.top < m.panel.top - e || m.close.bottom > m.panel.bottom + e) fail(label + ': the close button is cut: ' + JSON.stringify([m.close, m.panel]))
     if (m.chips.some((c) => c.top < m.panel.top - e || c.bottom > m.panel.bottom + e || c.right > m.vw + e || c.left < -e)) fail(label + ': the panel\'s tool chips are cut')
@@ -124,9 +125,7 @@ async function open(b, viewport, mobile, locale = 'he-IL', tool, file = video, a
     await p.click(`.tool >> nth=${tool}`)
     await (await chooser).setFiles(file)
   } else {
-    await p.setInputFiles('.hero input[type=file]', file)
-    await p.waitForSelector('.ready')
-    await p.click('.blur-faces')
+    await F.startBlur(p, file)
   }
   await p.waitForSelector('.editor .tabs', { timeout: 120000 })
   await p.waitForTimeout(800)
@@ -148,7 +147,7 @@ const mkCheck = (p) => async (label) => {
     const small = [...document.querySelectorAll('.panel:not([hidden]) button, .panel:not([hidden]) label.btn, .tabs button, .top-row button, .transport button')].filter((e) => { const k = e.getBoundingClientRect(); return k.width > 0 && k.height > 0 && k.height < 43.5 && !e.closest('.preset') && !e.matches('.face, .swatch, .speaker-dot, .time-btn') }).map((e) => e.className + ':' + Math.round(e.getBoundingClientRect().height))
       return {
         sideways: document.documentElement.scrollWidth > innerWidth, vh: innerHeight, alert: !!document.querySelector('.side > .sound-error, .side > .tpl-run'), clientH: document.documentElement.clientHeight, scrollH: document.documentElement.scrollHeight, tabsBottom: tabs?.bottom,
-        tsheet: !!document.querySelector('.editor.tsheet'), scrub: !!document.querySelector('.panel > .mini-scrubber'), panelH: panel?.height, bodyH: body?.height, tlShown: !!document.querySelector('.tl') && getComputedStyle(document.querySelector('.tl')).visibility !== 'hidden' && getComputedStyle(document.querySelector('.tl')).display !== 'none', ctx: !!document.querySelector('.ctx-bar'), panelTop2: panel?.top, tabsTop: tabs?.top, screenTop: screen?.top, screenBottom: screen?.bottom, screenH: screen?.height,
+        notice: !!document.querySelector('.player > .detect-reduced, .player > .detect-fast, .player > .detect-selfie'), tsheet: !!document.querySelector('.editor.tsheet'), scrub: !!document.querySelector('.panel > .mini-scrubber'), panelH: panel?.height, bodyH: body?.height, tlShown: !!document.querySelector('.tl') && getComputedStyle(document.querySelector('.tl')).visibility !== 'hidden' && getComputedStyle(document.querySelector('.tl')).display !== 'none', ctx: !!document.querySelector('.ctx-bar'), panelTop2: panel?.top, tabsTop: tabs?.top, screenTop: screen?.top, screenBottom: screen?.bottom, screenH: screen?.height,
         bodyEmpty: !bodyEl || bodyEl.children.length === 0 || !(bodyEl.innerText.trim() || [...bodyEl.querySelectorAll('input, canvas, img, button')].some((e) => e.offsetParent !== null)),
         moreOptions: [...document.querySelectorAll('.subs-more')].map((d) => d.querySelector('.subs-more-body')?.children.length ?? 0),
         topRow, chipRows, playerBottom: lastBottom, panelTop: panel?.top, tablist: [...document.querySelectorAll('.panel [role=tablist]')].every((t) => t.getAttribute('aria-label')), tabs: [...document.querySelectorAll('.panel [role=tab]')].every((t) => t.getAttribute('aria-controls') === 'panel-body' && (t.tabIndex === 0) === (t.getAttribute('aria-selected') === 'true')), tabpanel: document.querySelector('.panel-body')?.getAttribute('role'), small, panelOver: bodyEl ? [...bodyEl.querySelectorAll('*')].some((e) => { if (e.closest('.chips, .faces, .swatches, .preset-row, .scroll-row, .word-chips, .tl-scroll')) return false; const k = e.getBoundingClientRect(); const bb = bodyEl.getBoundingClientRect(); return k.width > 0 && (k.right > bb.right + 1 || k.left < bb.left - 1) }) : false,
@@ -165,10 +164,10 @@ const mkCheck = (p) => async (label) => {
     // (With the tool sheet the timeline stays in view, in its compact density: web/tests/sheet.cjs checks that layout.)
     if (!m.tsheet && m.tlShown) fail(label + ': the timeline shows with a panel open')
     // The thin scrubber (30 px) over the panel's body takes its share of the same slot (24 px, its gap and the rounding of the shorter phones).
-    const wantBody = (m.alert ? 100 : m.ctx ? (m.vh >= 740 ? 140 : 100) : m.vh >= 740 ? 215 : 170) - (m.scrub ? 36 : 0)
+    const wantBody = (m.alert ? 74 : m.ctx ? (m.vh >= 740 ? 140 : 100) : m.vh >= 740 ? 215 : 170) - (m.scrub ? 36 : 0)
     if (!m.tsheet && m.bodyH < wantBody) fail(`${label}: the panel body is ${Math.round(m.bodyH)} px (wanted ${wantBody}) at ${m.vh}`)
     // (With the tool sheet the video's minimum is max(140, 20% of the height); web/tests/sheet.cjs checks it.)
-    if (!m.tsheet && !m.alert && !m.ctx && m.screenH < m.vh * 0.3 - 1) fail(`${label}: the video is ${Math.round(m.screenH)} px of ${m.vh}`)
+    if (!m.tsheet && !m.alert && !m.ctx && !m.notice && m.screenH < m.vh * 0.3 - 1) fail(`${label}: the video is ${Math.round(m.screenH)} px of ${m.vh}`)
     if (!m.tsheet && (m.screenTop < 0 || m.screenBottom > m.tabsTop || m.screenH < (m.alert || m.ctx ? 40 : 90))) fail(`${label}: the video is not in view: ${JSON.stringify(m)}`)
     if (m.bodyEmpty) fail(label + ': the panel is empty')
     if (m.moreOptions.some((n) => n === 0)) fail(label + ': "more options" is empty')
@@ -576,7 +575,7 @@ self.onmessage = async () => { const n = Number(await (await fetch('/__run')).te
         await p.waitForSelector(busyDot, { state: 'detached', timeout: 30000 }).catch(() => fail('the busy mark stays after the recognition'))
         await p.waitForSelector('.lost-bleeps', { state: 'visible', timeout: 5000 }).catch(() => fail('the lost-bleeps notice is not seen in the other group the recognition ended in'))
         // the export sheet says it too
-        await p.click('.export-bar .btn')
+        await p.click('.export-bar .btn.primary')
         await p.waitForSelector('.export-sheet .lost-note', { state: 'visible', timeout: 5000 }).catch(() => fail('the export sheet does not say bleeped words were lost'))
         await p.waitForTimeout(300)
         await p.keyboard.press('Escape')

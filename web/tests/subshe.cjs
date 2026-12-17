@@ -6,6 +6,7 @@
 // works with no request to the Hub at all (offline).
 // Run: node tests/subshe.cjs <url> <video with Hebrew speech> <expected words, a regex> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
@@ -31,11 +32,7 @@ const PIN = 'c71eadaca74c0923a06632bdaeb7413ff9cff4cf'
     p.on('console', (m) => logs.push(`[${label}][${m.type()}] ${m.text()}`))
     p.on('pageerror', (e) => logs.push(`[${label}][pageerror] ${e.message}`))
     await p.goto(url)
-    await p.setInputFiles('.hero input[type=file]', video)
-    await p.click('.blur-faces')
-    await p.waitForSelector('.editor, .no-faces', { timeout: 900000 })
-    if (await p.$('.no-faces')) await p.click('.mark-by-hand')
-    await p.waitForSelector('.editor', { timeout: 900000 })
+    await F.openEditor(p, video)
     await p.click('.tabs button[data-g=subs]')
     await p.click('.lang-chips .chip >> text=עברית')
     await p.evaluate(() => document.querySelectorAll('details.subs-more, details.sub-fine').forEach((d) => { d.open = true }))

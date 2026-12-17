@@ -98,7 +98,7 @@ const SRT = `1
     if (undone !== 0 || redone !== 3) throw new Error('undo / redo of the translation')
 
     // The SRT has both lines.
-    await p.click('.export-bar .btn')
+    await p.click('.export-bar .btn.primary')
     await p.click('.export-go')
     await p.waitForSelector('.result video, .card.error', { timeout: 900000 })
     const srt = await p.evaluate(async () => (await fetch(document.querySelector('.srt-link').href)).text())

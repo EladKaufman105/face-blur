@@ -2,6 +2,7 @@
 // face off and on, switches the look, exports, and checks the result.
 // Run: node tests/e2e.cjs <url> <video> <out dir> [phone | tablet | tablet-portrait]
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 const fs = require('fs')
 const { execFileSync } = require('child_process')
 const [, , url, video, out, device] = process.argv
@@ -28,9 +29,7 @@ const DEVICES = {
     await p.waitForTimeout(1500)
     await p.screenshot({ path: `${out}/1_home.png` })
     const t0 = Date.now()
-    await p.setInputFiles('.hero input[type=file]', video)
-    await p.waitForSelector('.ready')
-    await p.click('.blur-faces')
+    await F.startBlur(p, video)
     await p.waitForTimeout(4000)
     await p.screenshot({ path: `${out}/2_analyzing.png` })
     await p.waitForSelector('.editor, .card.error', { timeout: 900000 })
@@ -84,7 +83,7 @@ const DEVICES = {
     await p.waitForTimeout(600)
     await p.screenshot({ path: `${out}/5c_watermark.png` })
     const t1 = Date.now()
-    await p.click('.export-bar .btn')
+    await p.click('.export-bar .btn.primary')
     await p.click('.export-go')
     await p.waitForSelector('.result video, .card.error', { timeout: 900000 })
     const exportError = await p.evaluate(() => document.querySelector('.card.error')?.textContent)

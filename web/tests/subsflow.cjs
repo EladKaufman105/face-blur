@@ -6,6 +6,7 @@
 // Run: node tests/subsflow.cjs <url> <video with speech> <out dir>
 const { chromium } = require('playwright')
 const fs = require('fs')
+const F = require('./flow.cjs')
 const [, , base, video, out] = process.argv
 
 ;(async () => {
@@ -90,12 +91,8 @@ const [, , base, video, out] = process.argv
     await p.goto(url)
     await p.waitForTimeout(600)
     await p.setInputFiles('.hero input[type=file]', video)
-    await p.waitForSelector('.ready .tpl-card')
-    await p.click('.tpl-card[data-tpl="look.news"]')
-    await p.waitForSelector('.tpl-subs input:checked', { state: 'attached' })
-    await p.click('.blur-faces')
-    await p.waitForSelector('.editor .tabs, .no-faces', { timeout: 240000 })
-    if (await p.$('.no-faces')) await p.click('.mark-by-hand')
+    await p.waitForSelector('.editor .tabs', { timeout: 60000 })
+    await F.applyTemplate(p, 'look.news')
     await p.waitForSelector('.speech-ask', { timeout: 120000 })
     if (alive.size !== 0) fail('a speech worker started before the go-ahead')
     await p.screenshot({ path: `${out}/2_ask.png` })

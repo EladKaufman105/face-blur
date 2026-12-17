@@ -54,7 +54,7 @@ const WORDS = [['שלום', 1, 1.5], ['לכולם', 1.6, 2.5], ['היום', 4, 4
     await p.waitForSelector('.srt-save')
 
     // The export sheet has no SRT switch.
-    await p.click('.export-bar .btn')
+    await p.click('.export-bar .btn.primary')
     await p.waitForSelector('.export-go')
     if (await p.$('.export-sheet .switch, .export-srt')) fail('the export sheet still has an SRT switch')
     await p.press('body', 'Escape')
@@ -87,7 +87,7 @@ const WORDS = [['שלום', 1, 1.5], ['לכולם', 1.6, 2.5], ['היום', 4, 4
     if (!shown.includes('שלום לכולם')) fail('the confirmed SRT lacks the bleeped word: ' + shown)
 
     // The done screen, with the mask off and a bleeped word: the same ask, no download before the confirm.
-    await p.click('.export-bar .btn')
+    await p.click('.export-bar .btn.primary')
     await p.click('.export-go')
     await p.waitForSelector('.result video, .card.error', { timeout: 600000 })
     if (await p.$('.card.error')) fail('the export failed')

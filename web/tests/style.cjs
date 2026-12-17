@@ -136,7 +136,7 @@ const layer = () => {
     await p.waitForFunction(() => document.querySelectorAll('.sub-style .custom-font').length === 1)
 
     // Burned into the export as in the preview: yellow, in the box, at the bottom, while a cue is on.
-    await p.click('.export-bar .btn')
+    await p.click('.export-bar .btn.primary')
     await p.click('.export-go')
     await p.waitForSelector('.result video, .card.error', { timeout: 900000 })
     const err = await p.evaluate(() => document.querySelector('.card.error')?.textContent)
@@ -160,7 +160,7 @@ const layer = () => {
     await p.click('text=חזרה לעריכה')
 
     // Not burned in, when so chosen (the SRT keeps them): no subtitle in the picture.
-    await p.click('.export-bar .btn')
+    await p.click('.export-bar .btn.primary')
     await p.click('.burn-seg button >> nth=1')
     await p.click('.export-go')
     await p.waitForSelector('.result video, .card.error', { timeout: 900000 })
@@ -172,7 +172,7 @@ const layer = () => {
     console.log('not burned in: yellow', bare.yellow, '· SRT', srt.split('\n').slice(0, 3).join(' | '))
     if (bare.yellow > 30 || !srt.includes('שלום לכולם')) throw new Error('not burning in')
     await p.click('text=חזרה לעריכה')
-    await p.click('.export-bar .btn')
+    await p.click('.export-bar .btn.primary')
     await p.click('.burn-seg button >> nth=0')
     await p.keyboard.press('Escape')
 

@@ -1,17 +1,18 @@
 // Fast detection and the sensitivity, in the browser:
-//  - the ready screen: four modes, selfie's the last (fast's warning shows when it is picked), the sensitivity slider and the summary line;
+//  - the Faces panel's detection options: four modes, selfie's the last (fast's warning shows when it is picked), the sensitivity slider and the summary line;
 //  - a fast run (the hybrid: the fused pass measured near 2.5 detections a second, YuNet's stream running; reduced only with its notice, as on a CPU-only
 //    machine whose full-size YuNet can't hold 15 a second), its notice kept in the editor (Hebrew; English on a
-//    phone as a pill over the video), and "blur and save straight" stopping at the check screen;
+//    phone as a pill over the video);
 //  - a higher sensitivity on a clip with distant faces (classroom, detection pinned at 320 px: many borderline faces): extra
 //    detections found, no fewer face tracks than the default.
 // Run: node tests/fast.cjs <url> <video> <video with distant faces> <out dir>
 const { chromium } = require('playwright')
 require('./langpatch.cjs')
 const fs = require('fs')
+const F = require('./flow.cjs')
 const [, , url, video, crowd, out] = process.argv
 const WARN_HE = 'זיהוי מהיר מפספס פחות פנים מבעבר, אבל עלול לטשטש גם כמה דברים שאינם פנים. בקהל כדאי לבדוק את התוצאה בעורך לפני ששומרים או משתפים.'
-const PILL_EN = "Fast detection: it may blur things that aren't faces. In a crowd, check in the editor."
+const WARN_FAST_EN = "Fast detection misses fewer faces than before, but it may also blur a few things that aren't faces. In a crowd, check the result in the editor before you share it."
 
 ;(async () => {
   fs.mkdirSync(out, { recursive: true })
@@ -32,18 +33,10 @@ const PILL_EN = "Fast detection: it may blur things that aren't faces. In a crow
       await p.goto(url)
       return p
     }
-    /** The ready screen with [file], the blur settings open, [mode] and [sens] chosen. */
+    /** The editor with [file], the Faces panel's detection options open, [mode] and [sens] chosen (nothing is started). */
     const ready = async (p, file, mode, sens) => {
-      await p.setInputFiles('.hero input[type=file]', file)
-      await p.waitForSelector('.ready')
-      await p.waitForFunction(() => document.querySelectorAll('.info-chip').length === 3, null, { timeout: 30000 })
-      if (!(await p.$('.detect-controls'))) await p.click('.blur-settings')
-      await p.click(`.detect-mode .mode-${mode}`)
-      await p.evaluate((v) => {
-        const r = document.querySelector('input.sensitivity')
-        r.value = String(v)
-        r.dispatchEvent(new Event('input', { bubbles: true }))
-      }, sens)
+      await F.openEditor(p, file)
+      await F.chooseDetect(p, { mode, sensitivity: sens })
     }
     /** The analysis's result line: mode, sensitivity, tracks, reduced, the YuNet stream's runs and D (detections a second of the fused pass). */
     const result = async (p) => {
@@ -55,30 +48,26 @@ const PILL_EN = "Fast detection: it may blur things that aren't faces. In a crow
       return { tracks: Number(m[1]), reduced: m[2] === 'true', streamRuns: sm ? Number(sm[1]) : 0, stride: sm ? Number(sm[3]) : 0, fps: sm ? Number(sm[4]) : 0, rate: Number(m[3]), mode: m[4], sensitivity: Number(m[5]), extra: Number(m[6]), line }
     }
 
-    // ---- the ready screen (Hebrew): the modes, fast's warning, the slider and the summary
+    // ---- the Faces panel's detection options (Hebrew): the modes, fast's warning, the slider and the summary
     let p = await page('he-IL')
     await ready(p, video, 'normal', 0)
     let ui = await p.evaluate(() => ({
       modes: [...document.querySelectorAll('.detect-mode button')].map((e) => [e.textContent.trim(), e.getAttribute('aria-checked')]),
       warning: document.querySelector('.fast-warning')?.textContent.trim() ?? null,
-      summary: document.querySelector('.fold-summary')?.textContent.trim(),
+      summary: document.querySelector('.detect-opts .more-val')?.textContent.trim(),
       overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
     }))
-    if (JSON.stringify(ui.modes) !== JSON.stringify([['מהיר', 'false'], ['רגיל', 'true'], ['מורחב', 'false'], ['סלפי', 'false']]) || ui.warning !== null || !ui.summary.endsWith('זיהוי רגיל')) fail('the ready screen, normal: ' + JSON.stringify(ui))
+    if (JSON.stringify(ui.modes) !== JSON.stringify([['מהיר', 'false'], ['רגיל', 'true'], ['מעמיק', 'false'], ['סלפי', 'false']]) || ui.warning !== null || !ui.summary.endsWith('זיהוי רגיל')) fail('the detection options: ' + JSON.stringify(ui))
     await p.click('.detect-mode .mode-fast')
     await p.evaluate(() => { const r = document.querySelector('input.sensitivity'); r.value = '0.4'; r.dispatchEvent(new Event('input', { bubbles: true })) })
-    ui = await p.evaluate(() => ({ warning: document.querySelector('.fast-warning')?.textContent.trim() ?? null, summary: document.querySelector('.fold-summary')?.textContent.trim(), value: document.querySelector('.sensitivity-value')?.textContent.trim() }))
-    if (ui.warning !== WARN_HE || !ui.summary.endsWith('זיהוי מהיר · רגישות 40%') || ui.value !== '40%') fail('the ready screen, fast at 40%: ' + JSON.stringify(ui))
+    ui = await p.evaluate(() => ({ warning: document.querySelector('.fast-warning')?.textContent.trim() ?? null, summary: document.querySelector('.detect-opts .more-val')?.textContent.trim(), value: document.querySelector('.sensitivity-value')?.textContent.trim() }))
+    if (ui.warning !== WARN_HE || !ui.summary.endsWith('זיהוי מהיר · מידת זהירות 40%') || ui.value !== '40%') fail('the detection options, fast at 40%: ' + JSON.stringify(ui))
     await p.screenshot({ path: `${out}/0_ready_fast.png`, fullPage: true })
-    // Folded, the warning stays in view.
-    await p.click('.blur-settings')
-    if ((await p.evaluate(() => document.querySelector('.fast-warning-folded')?.textContent.trim())) !== WARN_HE) fail('the fast warning with the settings folded')
-    await p.click('.blur-settings')
-    console.log('ready screen:', ui.summary)
+    console.log('detection options:', ui.summary)
 
     // ---- a fast run: the fused pass about 2.5 detections a second (5 if a loaded machine's stream fell under 5 a second), YuNet's stream running, not reduced; the notice stays in the editor
-    await p.click('.blur-faces')
-    await p.waitForSelector('.editor .tabs', { timeout: 600000 })
+    await p.click('.detect-faces')
+    await F.waitDetected(p, 600000)
     let r = await result(p)
     if (r.mode !== 'fast' || r.sensitivity !== 0.4 || r.streamRuns === 0 || r.rate < 2 || r.rate > 5.6) fail('a fast run: ' + r.line)
     // reduced agrees with the stream's measured stride, per the rule (a stride over round(fps / 15) is reduced); a loaded runner may reduce, never silently.
@@ -96,8 +85,8 @@ const PILL_EN = "Fast detection: it may blur things that aren't faces. In a crow
     // ---- a normal run of the same clip: its full rate, no fast notice
     p = await page('he-IL')
     await ready(p, video, 'normal', 0)
-    await p.click('.blur-faces')
-    await p.waitForSelector('.editor .tabs', { timeout: 600000 })
+    await p.click('.detect-faces')
+    await F.waitDetected(p, 600000)
     const n = await result(p)
     // (On a slow machine normal detection may run reduced, down to 8 a second: still well over fast's fused 2.5.)
     if (n.mode !== 'normal' || n.sensitivity !== 0 || n.rate < 1.5 * r.rate || (await p.$('.detect-fast'))) fail('a normal run: ' + n.line)
@@ -107,35 +96,24 @@ const PILL_EN = "Fast detection: it may blur things that aren't faces. In a crow
     p = await page('en-US', true)
     await ready(p, video, 'fast', 0)
     if ((await p.evaluate(() => document.querySelector('.fast-warning')?.textContent.trim())) !== "Fast detection misses fewer faces than before, but it may also blur a few things that aren't faces. In a crowd, check the result in the editor before you share it.") fail('the English warning')
-    if (await p.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)) fail('the ready screen scrolls sideways on a phone')
+    if (await p.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)) fail('the detection options scroll sideways on a phone')
     await p.screenshot({ path: `${out}/2_ready_phone_en.png`, fullPage: true })
-    await p.click('.blur-faces')
-    await p.waitForSelector('.editor .tabs', { timeout: 600000 })
-    const pill = await p.evaluate(() => document.querySelector('.detect-fast-pill')?.textContent.trim() ?? null)
-    if (pill !== PILL_EN) fail('the English pill: ' + pill)
+    await p.click('.detect-faces')
+    await F.waitDetected(p, 600000)
+    const pill = await p.evaluate(() => document.querySelector('.detect-fast')?.textContent.trim() ?? null)
+    if (pill !== WARN_FAST_EN) fail('the English notice under the video: ' + pill)
     await p.screenshot({ path: `${out}/3_editor_phone_en.png` })
     console.log('phone en: pill')
     // Fast and reduced (forced, as a device too slow would): both said, one under the other, over the video.
     p = await page('en-US', true)
     await p.goto(url + '&detect=yunet:1,side:960,reduced:1')
     await ready(p, video, 'fast', 0)
-    await p.click('.blur-faces')
-    await p.waitForSelector('.editor .tabs', { timeout: 600000 })
-    const both = await p.evaluate(() => [...document.querySelectorAll('.detect-pills > div')].map((e) => e.className.split(' ')[0]))
+    await p.click('.detect-faces')
+    await F.waitDetected(p, 600000)
+    const both = await p.evaluate(() => [...document.querySelectorAll('.detect-reduced, .detect-fast')].map((e) => (e.classList.contains('detect-reduced') ? 'detect-reduced' : 'detect-fast')))
     if (JSON.stringify(both) !== JSON.stringify(['detect-reduced', 'detect-fast'])) fail('fast and reduced on a phone: ' + JSON.stringify(both))
     await p.screenshot({ path: `${out}/3b_editor_phone_both.png` })
     console.log('phone: both notices')
-
-    // ---- "blur and save straight" in fast mode: stops at the check screen, with the warning
-    p = await page('he-IL')
-    await ready(p, video, 'fast', 0)
-    await p.click('.blur-save')
-    await p.click('.export-go')
-    await p.waitForSelector('.check-faces', { timeout: 600000 })
-    const check = await p.evaluate(() => ({ notice: document.querySelector('.check-faces .detect-fast')?.textContent.trim(), exporting: !!document.querySelector('.result, .live') }))
-    if (check.notice !== WARN_HE || check.exporting) fail('the check screen after a fast run: ' + JSON.stringify(check))
-    await p.screenshot({ path: `${out}/4_check_fast.png` })
-    console.log('save straight: the check screen')
 
     // ---- the sensitivity on a clip with distant faces: extra detections, no fewer face tracks than the default
     // Detection pinned (320 px, 15 a second, no pacing), so both runs detect the same frames whatever the machine's timing:
@@ -145,8 +123,8 @@ const PILL_EN = "Fast detection: it may blur things that aren't faces. In a crow
       p = await page('he-IL')
       await p.goto(url + '&detect=yunet:1,side:320,rate:15')
       await ready(p, crowd, 'normal', s)
-      await p.click('.blur-faces')
-      await p.waitForSelector('.editor .tabs, .no-faces', { timeout: 600000 })
+      await p.click('.detect-faces')
+      await F.waitDetected(p, 600000)
       const c = await result(p)
       if (c.sensitivity !== s || c.mode !== 'normal') fail('sensitivity run: ' + c.line)
       counts.push(c)

@@ -125,7 +125,9 @@ case "${1:?shard}" in
     # The web app offline, only when asked ("Keep the app for offline"): nothing is cached before; on mobile data the question with the size, Wait for Wi-Fi, Download now fills the core only; then the test's own server is stopped and the page reloads from the cache (still isolated), finds faces, a model in the browser needs no request, one that isn't says so; a deploy (a changed copy of the build): online the page is the new build, its fill copies unchanged files, a file that never arrives keeps it incomplete, offline the older complete cache serves the older build whole (its page's chunk too), then the older cache goes. Uses web/dist directly (not the server on 4173) and the isolated page.
     t offline.cjs dist $S/walk.mp4 $S/speech_two.mp4 $R/offline   # ~170 (measured locally)
     ;;
-  2) # about 360 s
+  2) # about 520 s (360 + blurwanted.cjs ~160, estimated)
+    # Face blur is never reported as protecting what it did not search, and never silently turns off: a blur by hand with no search is a check and the export warns, a failed detection is blocked (the done screen claims nothing), a template with its own detection restarts a running one, a project reopened mid-detection is listed as unfinished and opens blocked.
+    t blurwanted.cjs "$U" $S/walk.mp4 $R/blurwanted   # ~160
     # A blurred or pixelated face has no ring of the original background when a background effect is on (a green screen keyed out, the people's mask): the faces are drawn from the frame with its new background, as the app does; no background: the same pixels as before; the export's canvas the same. Synthetic frame, the renderer run directly (no clip, no server).
     t ringbg.cjs $R/ringbg   # ~25
     # The editor's panels on a phone (390 px), as the app's, part 1: each group one compact panel of a bounded height with its tools as chips, the video in view, nothing sideways, no empty "more options" (he and en, four phone sizes); no detection; jobs that outlive a group switch.
@@ -164,8 +166,8 @@ case "${1:?shard}" in
   4) # about 405 s (FULL=1: more; with modeldl.cjs ~10, install.cjs ~75)
     # The picture: a green screen, a 9:16 frame, a steadied camera, the people's background (on 6 s of their video; FULL=1: all of it).
     t picture.cjs "$U" $S/green_screen.mp4 $S/classroom.mp4 $S/walk.mp4 $S/speech_two.mp4 $R/picture   # ~60
-    # The ready screen: the video first, the blur's settings, "blur and save" without the editor.
-    t ready.cjs "$U" $S/walk.mp4 $S/classroom.mp4 $R/ready   # 46
+    # The editor first: a picked video opens the editor, blur is one optional tool found in the background, the strip under the video, the template sheet, a calm export without blur and the download on the done screen.
+    t editorfirst.cjs "$U" $S/walk.mp4 $S/classroom.mp4 $R/editorfirst   # ~60
     # A template renamed where it is picked; no face detection with no face blur (one video, a batch); the home screen's several videos apart; the template editor's subtitle preview moving; a template's font; a template saved from a tool's video.
     t usernotes.cjs "$U" $S/speech_two.mp4 $S/walk.mp4 $R/usernotes   # 43
     # The speech model's flow with no download: faster / better quality kept, a stuck recognition ends with an error and a retry, Cancel ends the worker, a template asks before downloading.
@@ -250,11 +252,11 @@ case "${1:?shard}" in
   7) # about 444 s (229 + the alert strip, part 2, ~170; it took 570 s as one part with the reduced-notice screens)
     # Which frames get a detection, measured in the browser: a clip re-timed to 20, 24, 25 (WebM), 30 and 31 fps at the full rate (15 a second or the app's cadence), no notice; a tune under the need measured short.
     t gate.cjs "$U" $S/walk.mp4 $R/gate   # ~70 (110 measured locally)
-    # Fast detection and the sensitivity: the ready screen's modes, fast's warning and the slider; a fast run measured near 5 a second
+    # Fast detection and the sensitivity: the Faces panel's modes, fast's warning and the slider; a fast run measured near 5 a second
     # (not reduced) with its notice kept in the editor (he; en on a phone) and "blur and save straight" stopping at the check screen;
     # a higher sensitivity finding extra detections and no fewer faces (classroom, pinned at 320 px).
     t fast.cjs "$U" $S/walk.mp4 $S/classroom.mp4 $R/fast   # ~90 (measured locally)
-    # Selfie detection (BlazeFace on every frame): the ready screen's four modes and selfie's warning; a face on (nearly) every frame of two
+    # Selfie detection (BlazeFace on every frame): the Faces panel's four modes and selfie's warning; a face on (nearly) every frame of two
     # talking-head clips (one stored sideways), the notice kept in the editor (he; en on a phone), faster than normal detection on the same
     # clip; "blur and save straight" stopping at the check screen; the mode kept in a template (older versions read normal); a sensitivity
     # finding extra detections and no fewer faces (classroom).

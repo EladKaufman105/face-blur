@@ -2,6 +2,7 @@
 // Face), the cues in the editor and burned into the export.
 // Run: node tests/subs.cjs <url> <video with speech> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 const fs = require('fs')
 const [, , url, video, out] = process.argv
 
@@ -14,12 +15,7 @@ const [, , url, video, out] = process.argv
   p.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`))
   try {
     await p.goto(url)
-    await p.setInputFiles('.hero input[type=file]', video)
-    await p.click('.blur-faces')
-    // A video without faces says so first; its subtitles are made in the editor all the same.
-    await p.waitForSelector('.editor, .no-faces', { timeout: 900000 })
-    if (await p.$('.no-faces')) await p.click('.mark-by-hand')
-    await p.waitForSelector('.editor', { timeout: 900000 })
+    await F.openEditor(p, video)
     await p.click('.tabs button[data-g=subs]')
     await p.click('.chip >> text=אנגלית')
     const t0 = Date.now()
@@ -83,7 +79,7 @@ const [, , url, video, out] = process.argv
     console.log('cut by the text:', cut.toFixed(2), 's')
     if (!(cut > 0.05)) throw new Error('cut by the text')
     await p.screenshot({ path: `${out}/cut_by_text.png` })
-    await p.click('.export-bar .btn')
+    await p.click('.export-bar .btn.primary')
     // The subtitles as an SRT file too (no switch: the done screen always offers it).
     await p.click('.export-go')
     await p.waitForSelector('.result video, .card.error', { timeout: 900000 })

@@ -60,7 +60,7 @@ const lufs = (f) => {
     await p.click('.cut-end')
 
     // Only the sound, as MP3.
-    await p.click('.export-bar .btn')
+    await p.click('.export-bar .btn.primary')
     await p.click('.export-format button >> nth=1')
     await p.screenshot({ path: `${out}/2_sheet_mp3.png` })
     await p.click('.export-go')
@@ -75,7 +75,7 @@ const lufs = (f) => {
 
     // Back, a video at 24 fps.
     await p.click('text=חזרה לעריכה')
-    await p.click('.export-bar .btn')
+    await p.click('.export-bar .btn.primary')
     await p.click('.export-format button >> nth=0')
     await p.waitForSelector('.export-fps', { timeout: 10000 })
     await p.click('.export-fps .chip >> text=24 fps')
@@ -97,7 +97,7 @@ const lufs = (f) => {
     await tool(2, big)
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
     await p.waitForTimeout(800)
-    await p.click('.export-bar .btn')
+    await p.click('.export-bar .btn.primary')
     // (The frame rates offered once the video's own is known: 60, 50, 30, 25, 24.)
     await p.waitForSelector('.export-fps .chip >> text=50 fps', { timeout: 10000 })
     await p.click('.export-size .chip >> text=720p')

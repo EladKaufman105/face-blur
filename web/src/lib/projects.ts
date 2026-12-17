@@ -26,6 +26,8 @@ export type ProjectMeta = {
   thumb: string | null
   /** Faces were searched for. */
   detected: boolean
+  /** Face blur was asked for and the detection never finished (the faces are not blurred): the list says so. */
+  unfinished?: boolean
   // What else the list shows (from [summarize]). Missing in projects saved before it was kept
   // (and in the release's ones the beta copies): [listProjects] fills it in from their edits.
   /** Words bleeped. */
@@ -43,14 +45,15 @@ export type ProjectMeta = {
 }
 
 /** What the projects' list shows of the edits, kept in the meta on every save. */
-export type ProjectSummary = Required<Pick<ProjectMeta, 'blurs' | 'cues' | 'detected' | 'bleeped' | 'voice' | 'sounds' | 'background' | 'cuts'>>
+export type ProjectSummary = Required<Pick<ProjectMeta, 'blurs' | 'cues' | 'detected' | 'unfinished' | 'bleeped' | 'voice' | 'sounds' | 'background' | 'cuts'>>
 
 /** [ProjectSummary] of a project's edits (fields an older project lacks count as none). */
-export function summarize(s: Partial<Pick<ProjectState, 'analyzed' | 'tracks' | 'cues' | 'bleeped' | 'voice' | 'sfx' | 'background' | 'cuts'>>): ProjectSummary {
+export function summarize(s: Partial<Pick<ProjectState, 'analyzed' | 'blurWanted' | 'tracks' | 'cues' | 'bleeped' | 'voice' | 'sfx' | 'background' | 'cuts'>>): ProjectSummary {
   return {
     blurs: s.tracks?.length ?? 0,
     cues: s.cues?.length ?? 0,
     detected: !!s.analyzed,
+    unfinished: !!s.blurWanted && !s.analyzed,
     bleeped: s.bleeped?.length ?? 0,
     voice: !!s.voice && s.voice !== 'none',
     sounds: s.sfx?.length ?? 0,
@@ -63,6 +66,8 @@ export function summarize(s: Partial<Pick<ProjectState, 'analyzed' | 'tracks' | 
 export type ProjectState = {
   analysis: Analysis
   analyzed: boolean
+  /** Face blur was asked for (a detection was started): with `analyzed` false the detection never finished. Missing in projects saved before it was kept. */
+  blurWanted?: boolean
   detectInfo: string
   tracks: Track[]
   thumbs: [number, string | null][]
