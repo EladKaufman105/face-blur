@@ -34,7 +34,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
     // Focus goes into the page and returns to what opened it.
     const from = document.activeElement
     back.current?.focus({ preventScroll: true })
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !licencesOpen.current) onClose() }
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !licencesOpen.current && !document.querySelector('.models-sheet')) onClose() }
     addEventListener('keydown', key)
     return () => {
       removeEventListener('keydown', key)

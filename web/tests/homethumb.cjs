@@ -166,7 +166,7 @@ const [, , url, out] = process.argv
       await p.waitForSelector('.models-sheet', { state: 'detached' })
       if (!(await p.$('.settings-sheet'))) fail('back closed the settings too')
       await p.click('.models-row')
-      await p.waitForSelector('.models-sheet')
+      await p.waitForSelector('.models-sheet .model-item')
       await p.keyboard.press('Escape')
       await p.waitForSelector('.models-sheet', { state: 'detached' })
       if (!(await p.$('.settings-sheet'))) fail('Escape closed both levels')
