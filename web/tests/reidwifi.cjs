@@ -4,6 +4,8 @@
 //    are grouped by themselves, the blurs the same stretches;
 //  - Cancel while the faces are being compared (the export waits until then): the faces found stay, blurred and ungrouped, the export opens,
 //    the panel says the grouping did not finish, and it is not tried again by itself.
+//  - the rule is asked again when the model is about to be fetched (Wi-Fi at the start, mobile data before the grouping: nothing fetched), an
+//    Undo of the grouping is not redone by itself and Redo still works, and nothing groups while an export runs.
 // Run: node tests/reidwifi.cjs <url> <out dir> <stress_cuts.mp4>
 const R = require('./reidflow.cjs')
 const fs = require('fs')
@@ -53,6 +55,46 @@ const { chromium, F, open, state, reidLine, times } = R(url, out)
     await cx.p.waitForTimeout(1500)
     if ((await state(cx.p)).tiles.length !== sc.tiles.length) throw new Error('the skipped grouping was tried again by itself')
     await cx.p.context().close()
+
+    // ---- the rule is asked again when the model is about to be fetched: the detection starts on Wi-Fi, the network turns to mobile data
+    //      before the grouping, and nothing is fetched; Wi-Fi coming back groups by itself. Then Undo and Redo of that grouping.
+    const mv = await open(b, stress, pin, { wifiOnly: true, wait: false })
+    await mv.p.evaluate(() => window.__setConn('cellular'))
+    await F.waitDetected(mv.p)
+    await mv.p.waitForSelector('.faces .face')
+    await mv.p.waitForTimeout(1500)
+    if (mv.requests.some((u) => /sface/.test(u))) throw new Error('the model was fetched after the network went to mobile data')
+    if (mv.logs.some((l) => /ONIT analyze: reid \d+ tracks/.test(l))) throw new Error('the faces were grouped after the network went to mobile data')
+    const sm = await state(mv.p)
+    if (JSON.stringify(times(sm.blocks)) !== JSON.stringify(times(sw.blocks))) throw new Error('the blurs differ when the network changed mid-detection')
+    if (sm.tiles.length !== sm.blocks.length) throw new Error('grouped on mobile data')
+    await mv.p.waitForSelector('.group-wifi-note')
+    await mv.p.evaluate(() => window.__setConn('wifi'))
+    await mv.p.waitForFunction(() => !document.querySelector('.group-people') && document.querySelector('.faces .face.multi'), null, { timeout: 300000 })
+    const grouped = (await state(mv.p)).tiles.length
+    const fetched = mv.requests.filter((u) => /sface/.test(u)).length
+    // Undo takes the grouping back; the network going and coming does not bring it back by itself; Redo does.
+    await mv.p.keyboard.press('Control+z')
+    await mv.p.waitForTimeout(400)
+    if ((await state(mv.p)).tiles.length !== sm.tiles.length) throw new Error('Undo did not take the grouping back')
+    await mv.p.evaluate(() => window.__setConn('cellular'))
+    await mv.p.evaluate(() => window.__setConn('wifi'))
+    await mv.p.waitForTimeout(5000)
+    if ((await state(mv.p)).tiles.length !== sm.tiles.length || mv.requests.filter((u) => /sface/.test(u)).length !== fetched) throw new Error('an undone grouping was applied again by itself')
+    await mv.p.keyboard.press('Control+Shift+z')
+    await mv.p.waitForTimeout(400)
+    if ((await state(mv.p)).tiles.length !== grouped) throw new Error('Redo was lost after the undone grouping')
+    await mv.p.context().close()
+
+    // ---- no grouping by itself while an export runs (the editor is hidden): Wi-Fi coming then fetches nothing
+    const ex = await open(b, stress, pin, { metered: true, wifiOnly: true })
+    await ex.p.click('.export-bar .btn.primary')
+    await ex.p.click('.export-go')
+    await ex.p.waitForFunction(() => getComputedStyle(document.querySelector('main.editor')).display === 'none', null, { timeout: 30000 })
+    await ex.p.evaluate(() => window.__setConn('wifi'))
+    await ex.p.waitForTimeout(5000)
+    if (ex.requests.some((u) => /sface/.test(u))) throw new Error('grouping started while the export ran')
+    await ex.p.context().close()
 
     console.log('reidwifi: ok')
   } finally {

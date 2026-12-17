@@ -10,6 +10,7 @@ import { FRAME, Timeline, packFaceRows } from './Timeline'
 import { addPeopleTo, settleAlone, unchangedGroups, mergePeople, peopleOf, splitOut, unmerge, type Person } from '../lib/reid'
 import { modelSize } from '../lib/modelstore'
 import { IDENTITY_BYTES, groupWithDetection, identityWanted, mayFetchIdentity } from '../lib/identity'
+import { net } from '../lib/modeldl'
 import type { ReidMessage, ReidRequest } from '../workers/reid.worker'
 import { trackLast } from '../lib/types'
 import { BlurBar } from './BlurBar'
@@ -1008,6 +1009,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     setWords(s.words)
     setBleeped(s.bleeped)
     setTracks(s.tracks)
+    // What an Undo or Redo brings back is not grouped again by itself.
+    autoTried.current.add(ungroupedKey(s.tracks))
     setCuts(s.cuts)
     // Whether the faces were searched goes with the blurs: undoing the first detection is "not searched" again (the export warns), redoing it is protected again.
     setAnalyzed(s.analyzed)
@@ -1099,6 +1102,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         onStats: setDetStats,
         onGrouping: setDetGrouping,
         onControl: (c) => { skipGrouping.current = c.skipGrouping },
+        onRuleSkip: () => { runGroups.current = false },
       })
       if (ctl.signal.aborted) return
       applyRerun(res, mode)
@@ -1554,17 +1558,36 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const canGroup = !!an.reidPlan?.length && tracks.filter((x) => !x.manual).length > 1 && tracks.some((x) => !x.manual && x.person === undefined)
   /** Why grouping did not run with the detection: the person turned it off, the rule waits for Wi-Fi, or it did not finish. */
   // (mayFetchIdentity reads the network and the rule signals, so this follows them.)
-  const groupWhy: 'off' | 'wifi' | 'later' = !identityWanted() ? 'off' : !mayFetchIdentity(false) ? 'wifi' : 'later'
-  /** The ungrouped blurs an automatic try was already made for (once each: a failure is not retried in a loop). */
+  const groupWhy: 'off' | 'wifi' | 'offline' | 'later' = !identityWanted() ? 'off' : net.value === 'none' ? 'offline' : !mayFetchIdentity(false) ? 'wifi' : 'later'
+  /** The ungrouped blurs an automatic try was already made for, or whose grouping was undone (once each: a failure or an Undo is not retried in a loop). */
   const autoTried = useRef<Set<string>>(new Set())
+  const ungroupedKey = (ts: readonly Track[]) => ts.filter((x) => !x.manual && x.person === undefined).map((x) => x.id).sort((a, b) => a - b).join(',')
+  const currentKey = ungroupedKey(tracks)
+  /** The running grouping is the editor's own (not a tap) and may be ended by a change of rule, an export or a template. */
+  const groupAuto = useRef<string | null>(null)
+  /** Ends an automatic grouping that is running (the rule says wait, an export or a template began): nothing is applied, and it is not counted as tried. */
+  const abortAuto = () => {
+    const w = groupAbort.current
+    if (!w || groupAuto.current === null) return
+    w.terminate()
+    groupAbort.current = null
+    autoTried.current.delete(groupAuto.current)
+    groupAuto.current = null
+    setGrouping(null)
+  }
   const groupNow = (auto = false) => {
     if (grouping !== null || !an.reidPlan) return
-    if (!auto && !mayFetchIdentity(true)) { setNotice(t('איחוד הפנים מחכה ל-Wi-Fi: הכלל שלך מאפשר להוריד מודלים רק ב-Wi-Fi.')); return }
+    // (Counted as tried for every grouping, a tap too: an Undo of its result must not bring it back by itself.)
+    const key = ungroupedKey(state.current.tracks)
+    autoTried.current.add(key)
+    groupAuto.current = auto ? key : null
+    const started = histCount.current
+    if (!auto && !mayFetchIdentity(true)) { autoTried.current.delete(key); setNotice(t('איחוד הפנים מחכה ל-Wi-Fi: הכלל שלך מאפשר להוריד מודלים רק ב-Wi-Fi.')); return }
     if (!auto) video.current?.pause()
     const w = new Worker(new URL('../workers/reid.worker.ts', import.meta.url), { type: 'module' })
     groupAbort.current = w
     setGrouping(0)
-    const done = () => { w.terminate(); if (groupAbort.current === w) groupAbort.current = null; setGrouping(null) }
+    const done = () => { w.terminate(); if (groupAbort.current === w) { groupAbort.current = null; groupAuto.current = null }; setGrouping(null) }
     // A failure leaves the blurs as they are (ungrouped, still blurred); by itself it says nothing, the panel's line and button stay.
     const failed = () => { done(); if (!auto) setNotice(t('איחוד הפנים נכשל. אפשר לנסות שוב.')) }
     w.onmessage = (e: MessageEvent<ReidMessage>) => {
@@ -1572,11 +1595,16 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       if (m.type === 'progress') { setGrouping(Math.min(99, Math.floor((m.done / Math.max(1, m.total)) * 100))); return }
       if (m.type === 'error') { failed(); return }
       done()
+      // An automatic result never lands after the history moved (an Undo, an edit): it would clear the redo steps or bring back what was undone.
+      if (auto && histCount.current !== started) return
       const now = new Map(state.current.tracks.map((x) => [x.id, x]))
       const groups = unchangedGroups(m.groups, sent, now)
-      if (!groups.length) { if (!auto) setNotice(t('לא נמצאו פנים של אותו אדם')); return }
-      // Only blurs with no person yet are labelled (people made before and by hand stay), never one that shares a frame with its person's.
-      setTracksH((prev) => settleAlone(addPeopleTo(prev, groups), new Set(sent.keys())))
+      setMergePick([])
+      // Compared and found alone: each gets its own person, so the note and the button do not stay (a label only: no undo step).
+      if (!groups.length) { setTracks((prev) => settleAlone(prev, new Set(sent.keys()))); if (!auto) setNotice(t('לא נמצאו פנים של אותו אדם')); return }
+      // Only blurs with no person yet are labelled (people made before and by hand stay), never one that shares a frame with its person's,
+      // and never one of a person that has a stretch turned off.
+      setTracksH((prev) => settleAlone(addPeopleTo(prev, groups, state.current.off), new Set(sent.keys())))
       setNotice(t('פנים אוחדו לאנשים. אפשר לבטל.'))
     }
     w.onerror = failed
@@ -1588,13 +1616,13 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     w.postMessage(req)
   }
   // The rule lets the model come now (Wi-Fi arrived) or a re-run left new faces: group them by itself, once for each set of ungrouped blurs.
+  // Not while the editor is hidden (an export runs) or a template is applying; one that runs when that begins, or when the rule says wait, ends.
   useEffect(() => {
-    if (!canGroup || !analyzed || rerunProgress !== null || grouping !== null || following || groupWhy !== 'later') return
-    const key = tracks.filter((x) => !x.manual && x.person === undefined).map((x) => x.id).sort((a, b) => a - b).join(',')
-    if (autoTried.current.has(key)) return
-    autoTried.current.add(key)
+    if (grouping !== null && groupAuto.current !== null && (hidden || tplBusy || groupWhy !== 'later')) { abortAuto(); return }
+    if (!canGroup || !analyzed || rerunProgress !== null || grouping !== null || following || hidden || tplBusy || groupWhy !== 'later') return
+    if (autoTried.current.has(currentKey)) return
     groupNow(true)
-  }, [canGroup, analyzed, rerunProgress, grouping, following, groupWhy, tracks])
+  }, [canGroup, analyzed, rerunProgress, grouping, following, hidden, tplBusy, groupWhy, currentKey])
   useEffect(() => () => groupAbort.current?.terminate(), [])
   /** A tap on a person's face: all its stretches off if they are all on, else all on. */
   const togglePerson = (p: Person) => {
@@ -1842,7 +1870,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
               {canGroup && (
                 <>
                   {grouping === null && groupWhy === 'wifi' && <p class="small muted group-wifi-note" role="status" style="margin:12px 0 0">{t('האיחוד לאנשים יופעל כשיהיה Wi-Fi')}</p>}
-                  {grouping === null && groupWhy === 'later' && autoTried.current.size > 0 && <p class="small muted group-later-note" role="status" style="margin:12px 0 0">{t('האיחוד לאנשים לא הושלם. הפנים נשארות מטושטשות.')}</p>}
+                  {grouping === null && (groupWhy === 'later' || groupWhy === 'offline') && autoTried.current.has(currentKey) && <p class="small muted group-later-note" role="status" style="margin:12px 0 0">{t('האיחוד לאנשים לא הושלם. הפנים נשארות מטושטשות.')}</p>}
                   <button class="btn tonal group-people" disabled={grouping !== null} onClick={() => groupNow()}>
                     <span class="gp-main">{grouping !== null ? t('משווה פנים… %d%%', grouping).replace('%%', '%') : t('אחד פנים של אותו אדם')}</span>
                     {grouping === null && groupWhy !== 'later' && <small class="gp-size">{t('הורדה חד-פעמית, %s', `\u2066${modelSize(IDENTITY_BYTES)}\u2069`)}</small>}

@@ -46,12 +46,15 @@ let probeWanted = false
 
 /** Grouping the faces into people runs inside the detection; this stops it (the person skipping it, or its time budget) and the tracks come back ungrouped. */
 const reidStop = new AbortController()
+/** The page's answer to "grouping begins": go (the rule lets the model be fetched now), or skip (which aborts [reidStop]). */
+let reidGo: (() => void) | null = null
 /** The most grouping may take after the faces are found (the model's download and the comparing): blur must never wait longer for an optional step. */
 const REID_BUDGET_MS = 120_000
 
-self.onmessage = async (e: MessageEvent<AnalyzeRequest | { type: 'probe' } | { type: 'skipreid' }>) => {
+self.onmessage = async (e: MessageEvent<AnalyzeRequest | { type: 'probe' } | { type: 'skipreid' } | { type: 'goreid' }>) => {
   if ('type' in e.data) {
     if (e.data.type === 'skipreid') { reidStop.abort(); return }
+    if (e.data.type === 'goreid') { reidGo?.(); return }
     probeWanted = true
     probe?.()
     return
@@ -637,7 +640,17 @@ async function groupPeople(video: InputVideoTrack, tracks: Track[], dets: Map<nu
   const budget = setTimeout(() => reidStop.abort(), REID_BUDGET_MS)
   try {
     // The first message says the grouping has begun (the model may still be coming): the strip shows it, and Cancel then skips only this step.
-    if (tracks.length > 1) post({ type: 'reid', done: 0, total: 0 })
+    // The mobile-data rule is asked again now, not when the detection began: the page answers go or skip for this very moment (the model
+    // is fetched minutes after the start, and the person may have left Wi-Fi since). No answer in time is a skip (the budget).
+    if (tracks.length > 1) {
+      // (Already stopped, e.g. the rule said wait during the detection: no waiting, no fetching.)
+      if (!reidStop.signal.aborted) {
+        const go = new Promise<void>((res) => { reidGo = res; reidStop.signal.addEventListener('abort', () => res()) })
+        post({ type: 'reid', done: 0, total: 0 })
+        await go
+      }
+      reidGo = null
+    }
     const r = await reidentify(video, tracks, dets, times, width, height, base, (done, total) => post({ type: 'reid', done, total }), reidStop.signal)
     log(r.line)
     return r.tracks

@@ -226,6 +226,14 @@ for (const c of align.cases) {
   if (R.peopleOf(out).some((p) => p.tracks.some((a, i) => p.tracks.some((b, j) => i < j && R.overlaps(a.first, a.first + a.boxes.length / 4 - 1, b.first, b.first + b.boxes.length / 4 - 1))))) fail('addPeopleTo left two faces on screen together in one person')
   if (JSON.stringify(out.map((t) => [t.id, t.first, Array.from(t.boxes)])) !== JSON.stringify(base.map((t) => [t.id, t.first, Array.from(t.boxes)]))) fail('addPeopleTo changed the tracks')
   if (R.addPeopleTo([{ ...trk(8, 0, 10, 0.2, true), person: undefined }, mkb(9, 20, 10, 0.2, undefined)], [[8, 9]]).some((t) => t.person !== undefined)) fail('a hand blur was grouped')
+  // A person with a stretch turned off is not joined by a free blur: the free ones make a new person.
+  {
+    const t0 = { ...mkb(20, 0, 10, 0.2, 20) }, t1 = { ...mkb(21, 30, 10, 0.2, undefined) }
+    const joined = R.addPeopleTo([t0, t1], [[20, 21]])
+    if (joined.find((t) => t.id === 21).person !== 20) fail('without a lock the free blur should join: ' + JSON.stringify(joined.map((t) => t.person)))
+    const kept = R.addPeopleTo([t0, t1], [[20, 21]], new Set([20]))
+    if (kept.find((t) => t.id === 21).person === 20 || kept.find((t) => t.id === 20).person !== 20) fail('a free blur joined a person with a stretch turned off')
+  }
   // Blurs compared and found alone are settled into their own people (so they are not offered again), never joined, boxes untouched.
   {
     const settled = R.settleAlone(out, new Set(out.map((t) => t.id)))

@@ -35,7 +35,8 @@ export function mayFetchIdentity(tapped: boolean): boolean {
 }
 
 /**
- * Whether the analysis should group the faces into people as part of this detection: automatic grouping is on and the mobile-data rule
- * lets the model be fetched. When it is not, detection runs without grouping, exactly as it did before, and the Faces panel says why.
+ * Whether the faces may be grouped into people by themselves now: automatic grouping is on, the network is there (offline waits like
+ * Wi-Fi only: it is tried again when the network returns) and the mobile-data rule lets the model be fetched. Asked again when the
+ * model is about to be fetched, and watched while a grouping runs. When it is not, detection runs without grouping, exactly as it did before, and the Faces panel says why.
  */
-export const groupWithDetection = () => identityWanted() && mayFetchIdentity(false)
+export const groupWithDetection = () => identityWanted() && net.value !== 'none' && mayFetchIdentity(false)

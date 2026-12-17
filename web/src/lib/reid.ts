@@ -308,10 +308,10 @@ export function keepPick(t: { first: number; boxes: ArrayLike<number> }, frame: 
 /**
  * [groups] (lists of track ids, found among the tracks) applied to [tracks] that may have people already (a first grouping, hand merges,
  * a re-run's new blurs): only blurs with no person yet are labelled, an existing person is never changed, never joined to another, and
- * never given a blur that shares a frame with one of its own. A group with one person already adds its free blurs to it; a group with none
+ * never given a blur that shares a frame with one of its own, and (with [locked]: the blurs turned off) never one that has a stretch turned off. A group with one person already adds its free blurs to it; a group with none
  * (or with several) makes one new person of its free blurs that never share a frame. Only labels change.
  */
-export function addPeopleTo(tracks: readonly Track[], groups: readonly (readonly number[])[]): Track[] {
+export function addPeopleTo(tracks: readonly Track[], groups: readonly (readonly number[])[], locked?: ReadonlySet<number>): Track[] {
   const label = new Map<number, number>()
   let fresh = nextPerson(tracks)
   const live = (id: number) => (label.has(id) ? label.get(id)! : tracks.find((t) => t.id === id)?.person)
@@ -322,7 +322,8 @@ export function addPeopleTo(tracks: readonly Track[], groups: readonly (readonly
     const free = ts.filter((t) => live(t.id) === undefined)
     if (!free.length) continue
     const keys = [...new Set(ts.map((t) => live(t.id)).filter((k): k is number => k !== undefined))]
-    let key = keys.length === 1 ? keys[0] : undefined
+    // A person with a stretch turned off is not joined by a free blur (a wrong join would show as a face going unblurred with it): the free ones make a new person.
+    let key = keys.length === 1 && !members(keys[0]).some((t) => locked?.has(t.id)) ? keys[0] : undefined
     const placed: Track[] = key === undefined ? [] : members(key)
     for (const t of [...free].sort((a, b) => a.first - b.first || a.id - b.id)) {
       if (clash(t, placed)) continue
