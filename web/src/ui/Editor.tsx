@@ -82,7 +82,7 @@ type Props = {
   initialTab?: EditorTab
   hidden?: boolean
   /** A project opened again (its id and what was saved), or none: a new one is made. */
-  project?: { id: string; state: ProjectState | null; picture: ProjectPicture | null }
+  project?: { id: string; state: ProjectState | null; picture: ProjectPicture | null; /** The project's name, as the home list shows it. */ name?: string }
 }
 
 export type EditorTab = 'faces' | 'edit' | 'picture' | 'subs' | 'sound'
@@ -2176,11 +2176,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       <div class="player">
         <div class={'row top-row' + (BETA ? ' beta' : '') + (safeAvailable && tracks.length > 0 ? ' many' : '')}>
           {narrow
-            ? <button class="icon-btn back-btn" onClick={onClose} aria-label={t('סרטון חדש')} title={t('סרטון חדש')}><span class="flip"><BackIcon /></span></button>
-            : <button class="btn ghost" onClick={onClose} style="padding-inline:6px"><span class="flip"><BackIcon /></span> {t('סרטון חדש')}</button>}
+            ? <button class="icon-btn back-btn" onClick={onClose} aria-label={t('חזרה לדף הבית')} title={t('חזרה לדף הבית')}><span class="flip"><BackIcon /></span></button>
+            : <button class="btn ghost" onClick={onClose} style="padding-inline:6px"><span class="flip"><BackIcon /></span> {t('לדף הבית')}</button>}
           {narrow && BETA && <span class="beta-mini">BETA</span>}
           {compact && <EditorBrand />}
-          <div class="grow" />
+          {narrow ? <span class="top-title grow"><bdi>{project?.name ?? file.name.replace(/\.[^.]+$/, '')}</bdi></span> : <div class="grow" />}
           <span class="small muted detect-info">{detectInfo}</span>
           {!narrow && editTools}
           {compact && <button class="icon-btn settings-open" onClick={() => window.dispatchEvent(new Event('onit:settings'))} aria-label={t('הגדרות')} title={t('הגדרות')}><SettingsIcon size={22} /></button>}

@@ -16,7 +16,7 @@ import { sizeKnown } from '../lib/netrule'
 import { clearSnooze } from '../lib/hebrewoffer'
 import { extraGroups, ivritChoice, keepApp, offlineSupported, refreshShell, rememberGroups, rememberIvrit, shell, watchShell } from '../lib/offline'
 import { loadEntries, type LicenceEntry } from '../lib/licences'
-import { BackIcon, CheckIcon, CloseIcon, DeleteIcon, InfoIcon } from './icons'
+import { BackIcon, CheckIcon, DeleteIcon, InfoIcon } from './icons'
 import { Detail } from './LicenceDetail'
 
 addEnglish({
@@ -461,17 +461,16 @@ function ModelsSheet({ onClose }: { onClose: () => void }) {
 
   const lic = licence
   return (
-    <div class="sheet-back models-back" onClick={(e) => { if (e.target === e.currentTarget) onClose() }}>
-      <div class="sheet models-sheet" role="dialog" aria-modal="true" aria-label={t('מודלים')}>
-        <div class="row">
-          {lic && <button class="icon-btn" aria-label={t('חזרה')} onClick={() => setLicence(null)}><BackIcon /></button>}
+    <div class="page-back models-back" onClick={(e) => { if (e.target === e.currentTarget) onClose() }}>
+      <div class="page models-sheet" role="dialog" aria-modal="true" aria-label={t('מודלים')}>
+        <div class="page-bar">
+          <button class="icon-btn models-close" aria-label={t('חזרה')} title={t('חזרה')} onClick={() => (lic ? setLicence(null) : onClose())}><span class="flip"><BackIcon /></span></button>
           <h2 class="grow sheet-title">{lic ? t('רישיון מודל: %s', ltr(packLabel(lic.key))) : t('מודלים')}</h2>
-          <button class="icon-btn" aria-label={t('סגור')} onClick={onClose}><CloseIcon /></button>
         </div>
         {lic ? (
-          <div class="sheet-body">{lic.entry ? <Detail e={lic.entry} /> : <p class="small muted">{t('נוסח הרישיון לא נמצא באתר.')}</p>}</div>
+          <div class="page-body sheet-body">{lic.entry ? <Detail e={lic.entry} /> : <p class="small muted">{t('נוסח הרישיון לא נמצא באתר.')}</p>}</div>
         ) : (
-          <div class="sheet-body">
+          <div class="page-body sheet-body">
             <div class="models-usage">
               <div class="row" style="gap:8px">
                 <strong class="grow models-total">{t('בשימוש: %s', ltr(modelSize(used)))}</strong>
@@ -522,10 +521,10 @@ function ModelsSheet({ onClose }: { onClose: () => void }) {
             {site && <p class="small muted models-site" style="margin:0">{t('האתר שומר בסך הכל %s מתוך %s', ltr(modelSize(site.usage)), ltr(modelSize(site.quota)))}</p>}
             <p class="small muted" style="margin:0">{t('מודלי הזיהוי (פנים, סלפי, אנשים, דוברים) באים עם האתר עצמו ואין מה למחוק.')}</p>
             <p class="small muted" style="margin:0">{t('המודלים משותפים לגרסה הרגילה ולגרסת הבטא של האתר, ומחיקה כאן מוחקת גם משם.')}</p>
+            {list && list.length > 0 && (
+              <div class="actions"><button class="btn ghost models-delete-all" onClick={() => setAsking(asking === 'all' ? null : 'all')}>{t('מחק הכל')}</button></div>
+            )}
           </div>
-        )}
-        {!lic && list && list.length > 0 && (
-          <div class="actions"><button class="btn ghost models-delete-all" onClick={() => setAsking(asking === 'all' ? null : 'all')}>{t('מחק הכל')}</button></div>
         )}
       </div>
     </div>

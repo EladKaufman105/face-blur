@@ -61,3 +61,5 @@ export const ShieldLineIcon = line(<><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5
 export const ShieldAlertIcon = line(<><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3z" /><path d="M12 8v4M12 15h.01" /></>)
 export const WarnLineIcon = line(<><path d="M12 4l9 16H3z" /><path d="M12 10v4M12 17h.01" /></>)
 export const SpinnerLineIcon = line(<path d="M21 12a9 9 0 11-6.2-8.55" />)
+export const MusicLineIcon = line(<><path d="M9 18V5l11-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="17" cy="16" r="3" /></>)
+export const BatchLineIcon = line(<><rect x="3" y="8" width="13" height="11" rx="2" /><path d="M8 5h11a2 2 0 012 2v9" /></>)
