@@ -287,3 +287,5 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - The new `gap-app` rows in docs/parity.md link no follow-up issue or PR. [web] (PR #111 r1) — link the follow-up parity issue or PR in each row.
 - The 6th quick tool ("קול ואפקטים") is cut at the screen edge in the phone dock's scroll row. [web] (PR #111 r1) — fit all tools or add a clear scroll affordance.
 - The lead card shows "כתוביות בלבד · 42" with an unexplained number. [web] (PR #111 r1) — label it or drop it.
+- At 280 px in English the unfinished pill wraps to 4 lines (70 px) on a 61–66 px thumbnail, so the top of "Face" is clipped (the rest still reads "detection didn't finish"). [web] (PR #111 r2) — put the image and the pill in one grid cell so the thumbnail grows to fit, or use a smaller pill font at ≤300 px.
+- homethumb.cjs's pill check never opens a batch folder (the smallest thumbnails) and tests only 320 and 360. [web] (PR #111 r2) — add a folder with an unfinished item, open it, and include 280.
