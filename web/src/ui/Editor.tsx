@@ -164,6 +164,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const [rerunProgress, setRerunProgress] = useState<number | null>(null)
   const [rerunToast, setRerunToast] = useState<{ text: string; token: number } | null>(null)
   const rerunAbort = useRef<AbortController | null>(null)
+  // Whether blur was already wanted when the run began (the step before the first detection keeps it).
+  const wantedBefore = useRef(false)
   useEffect(() => () => rerunAbort.current?.abort(), [])
   useEffect(() => {
     if (!rerunToast || gateShown.value) return
@@ -1009,7 +1011,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     setCuts(s.cuts)
     // Whether the faces were searched goes with the blurs: undoing the first detection is "not searched" again (the export warns), redoing it is protected again.
     setAnalyzed(s.analyzed)
-    setBlurWanted(s.blurWanted)
+    // (While a detection runs blur stays wanted, so the saved project never reopens as "off" with the run unfinished.)
+    setBlurWanted(s.blurWanted || rerunAbort.current !== null)
     if (s.tracks.every((tr) => tr.id !== state.current.selected)) setSelected(null)
     setSelectedCue((id) => (id !== null && s.cues.some((c) => c.id === id) ? id : null))
     lastChange.current = 0
@@ -1070,6 +1073,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       userStop.current = false
       rerunAbort.current.abort()
     }
+    if (!rerunAbort.current) wantedBefore.current = blurWantedRef.current
     setSelected(null)
     setAdding(false)
     const ctl = new AbortController()
@@ -1120,6 +1124,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const applyRerun = (res: { analysis: Analysis; thumbs: (string | null)[]; ms: number; backend: string }, mode: RerunMode) => {
     const old = anRef.current
     const fresh = res.analysis
+    const firstSearch = !analyzedRef.current
     // Looked for now: blur is on from here (with whatever was found, or nothing: the strip and the export say so).
     setAnalyzed(true)
     setBlurWanted(true)
@@ -1133,13 +1138,13 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     const nextAn: Analysis = { ...(same ? old : fresh), ...flags, reidPlan: plan.length ? plan : undefined }
     const info = t('זמן עיבוד: %s', duration(res.ms / 1000)) + ' · ' + t('הזיהוי רץ על %s', res.backend === 'webgpu' ? t('המעבד הגרפי') : t('המעבד'))
     if (m.added.length === 0 && m.removed.length === 0) {
-      // Nothing changes in the blurs (no undo step); the flags still follow, so a weaker run never hides a notice.
+      // The first successful search still gets a step (undo goes back to "not searched"); a later re-run that changes nothing makes none.
+      if (firstSearch) { record(false); const top = past.current[past.current.length - 1]; if (top) top.blurWanted = wantedBefore.current }
+      // The flags still follow, so a weaker run never hides a notice.
       if (!same) setTracks(cur)
       setAn(nextAn)
       // The raised flags go into every undo and redo step too (Android's EditModel.raiseDetection does the same): no undo or redo brings back weaker ones.
       if (mode === 'add') for (const st of [...past.current, ...future.current]) st.an = { ...st.an, ...mergeFlags(st.an, fresh, 'add') }
-      // The faces were searched for, whatever the step: no undo or redo goes back to "not searched".
-      for (const st of [...past.current, ...future.current]) { st.analyzed = true; st.blurWanted = true }
       setDetectInfo(info)
       setNotice(t('לא נמצאו פנים נוספים'))
       return
@@ -1147,7 +1152,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     const thumbAt = new Map(fresh.tracks.map((tr, k): [number, string | null] => [tr.id, res.thumbs[k] ?? null]))
     record(false)
     // The step before the first detection is blur as it was before it was asked for (off, or only the blurs by hand), not "detection unfinished".
-    if (!analyzedRef.current) { const top = past.current[past.current.length - 1]; if (top) top.blurWanted = false }
+    if (firstSearch) { const top = past.current[past.current.length - 1]; if (top) top.blurWanted = wantedBefore.current }
     setAn(nextAn)
     setTracks(m.tracks)
     setOff(m.off)
