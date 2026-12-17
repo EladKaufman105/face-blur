@@ -1678,4 +1678,5 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .set-list .about-version { cursor: default; }
 @media (hover: hover) { .set-list button.settings-row:hover, .set-list a.settings-row:hover, .set-list .remembered-row:hover { background: var(--surface-2); } }
 .settings-privacy { grid-area: auto; justify-content: flex-start; font-weight: 400; }
-.top-title { font: var(--text-heading); font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 var(--space-1); }
+.top-title { flex: 1 1 0; min-width: 0; font: var(--text-heading); font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 var(--space-1); }
+@media (max-width: 440px) { .top-title { display: none; } .top-row > .grow { flex: 1 1 0; min-width: 0; } }

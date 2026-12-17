@@ -69,6 +69,34 @@ const [, , url, out] = process.argv
       await p.context().close()
     }
 
+    // ---- the first-launch model card: a small card in the empty state of a strong device (Hebrew subtitles need a model), never over the main
+    // action; "Not now" hides it. A phone (a weak device) is not offered it here.
+    {
+      const ctx = await b.newContext({ locale: 'he-IL', viewport: { width: 1440, height: 900 } })
+      await ctx.addInitScript(() => { Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 8 }); Object.defineProperty(navigator, 'deviceMemory', { get: () => 8 }) })
+      const p = await ctx.newPage()
+      p.on('pageerror', (e) => errors.push(e.message))
+      await p.goto(url)
+      await p.waitForSelector('.home-model', { timeout: 10000 })
+      const card = await p.$eval('.home-model', (e) => ({ text: e.textContent, btns: [...e.querySelectorAll('button')].map((x) => x.textContent.trim()), inMain: !!e.closest('.home-main'), inStart: !!e.closest('.home-start') }))
+      console.log('model card', JSON.stringify(card))
+      if (!card.inMain || card.inStart || card.btns.join() !== 'הורד,לא עכשיו' || !/MB/.test(card.text)) fail('the model card: ' + JSON.stringify(card))
+      await p.screenshot({ path: `${out}/0_desktop_first_launch.png` })
+      await p.click('.home-model-later')
+      await p.waitForSelector('.home-model', { state: 'detached' })
+      await p.reload()
+      await p.waitForSelector('.home-empty')
+      await p.waitForTimeout(800)
+      if (await p.$('.home-model')) fail('"Not now" did not keep the card away')
+      await ctx.close()
+      const ph = await page({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+      await ph.goto(url)
+      await ph.waitForSelector('.home-empty')
+      await ph.waitForTimeout(800)
+      if (await ph.$('.home-model')) fail('a phone is offered the big Hebrew model on the home screen')
+      await ph.context().close()
+    }
+
     // ---- a phone with projects: the newest leads, each shows its status as an icon and a word
     {
       const p = await page({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 })
