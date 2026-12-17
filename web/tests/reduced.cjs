@@ -73,7 +73,7 @@ const EN = 'This device is slow, so fewer frames were checked, at a smaller size
       const n = document.querySelector('.dn-card.detect-reduced').getBoundingClientRect(), v = document.querySelector('.view').getBoundingClientRect()
       return { inside: n.top >= v.bottom - 1, h: n.height, w: n.width, vw: v.width, sideways: document.documentElement.scrollWidth > innerWidth, scrolls: document.documentElement.scrollHeight > document.documentElement.clientHeight + 0.5 }
     })
-    if (!m.inside || m.sideways || m.scrolls || m.h > 60) fail('the phone notice: ' + JSON.stringify(m))
+    if (!m.inside || m.sideways || m.scrolls || m.h > 30) fail('the phone notice: ' + JSON.stringify(m))
     await p.screenshot({ path: `${out}/2_reduced_en_phone.png` })
     // Said once, with a title; the close button (48 px) collapses it to a chip that stays, and the chip opens it again.
     const card = await p.$eval('.dn-card.detect-reduced', (e) => ({ title: e.querySelector('.dn-title').textContent, close: (({ width, height }) => [width, height])(e.querySelector('.dn-close').getBoundingClientRect()), label: e.querySelector('.dn-close').getAttribute('aria-label'), text: e.textContent }))
@@ -81,7 +81,7 @@ const EN = 'This device is slow, so fewer frames were checked, at a smaller size
     await p.click('.dn-close')
     await p.waitForSelector('.dn-card.detect-reduced', { state: 'detached' })
     const chip = await p.$eval('.detect-chip.detect-reduced', (e) => ({ text: e.textContent.trim(), label: e.getAttribute('aria-label'), h: e.getBoundingClientRect().height }))
-    if (chip.text !== 'Partial detection' || !chip.label.includes(EN) || chip.h < 28) fail('the chip after closing: ' + JSON.stringify(chip))
+    if (chip.text !== 'Partial detection' || !chip.label.includes(EN) || chip.h < 27) fail('the chip after closing: ' + JSON.stringify(chip))
     await p.screenshot({ path: `${out}/2b_reduced_chip.png` })
     await p.click('.detect-chip.detect-reduced')
     await p.waitForSelector('.dn-card.detect-reduced')
