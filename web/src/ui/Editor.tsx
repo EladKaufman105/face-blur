@@ -437,7 +437,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     try { localStorage.setItem(storageKey('safezone.platform'), p) } catch {}
     // A paused video is redrawn through the glide (a playing one is drawn every frame anyway).
     const step = () => {
-      draw()
+      redraw()
       if (performance.now() - safe.current.at < GLIDE_MS + 30) requestAnimationFrame(step)
     }
     requestAnimationFrame(step)
@@ -470,6 +470,12 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     const c = canvas.current
     if (c) { c.width = PW; c.height = PH }
     draw()
+  }
+  /** When the frames last came from the player (a playing video draws each one itself). */
+  const lastFrameAt = useRef(0)
+  /** Draws the picture again after a change (the look, the faces, the guides, the eye): at once when the player is paused, or playing with no frames arriving (a stalled one), else with the next frame. */
+  const redraw = () => {
+    if (video.current?.paused || performance.now() - lastFrameAt.current > 250) draw()
   }
   const draw = () => {
     const v = video.current, c = canvas.current
@@ -621,6 +627,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       if (stop) return
       if (!skipCut(meta.mediaTime)) {
         state.current.mediaTime = meta.mediaTime
+        lastFrameAt.current = performance.now()
         draw()
         setTime(meta.mediaTime)
       }
@@ -631,6 +638,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       if (stop) return
       if (!skipCut(v.currentTime)) {
         state.current.mediaTime = v.currentTime
+        lastFrameAt.current = performance.now()
         draw()
         setTime(v.currentTime)
       }
@@ -709,14 +717,14 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
 
   // Redraw the paused frame when the look, the faces or the watermark change.
   useEffect(() => {
-    draw()
+    redraw()
   }, [off, look, mark, cues, subStyle, tracks, selected, background, picture, steadied, framePath, crop, bleeped, words, safeOn, safeMirror, safeAvailable, blurView, phone, panelOpen, full, viewW, exportOpts.burn])
 
   // The background's picture, loaded once for the preview.
   useEffect(() => {
     if (!background.image) { bgImage.current = null; return }
     const img = new Image()
-    img.onload = () => { bgImage.current = img; draw() }
+    img.onload = () => { bgImage.current = img; redraw() }
     img.src = background.image
   }, [background.image])
 
@@ -934,7 +942,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   // The watermark's font, loaded for the preview.
   useEffect(() => {
     let live = true
-    if (!mark.image && mark.text.trim()) loadSubFont(mark, document.fonts, document.baseURI).then((ok) => { if (ok && live) draw() })
+    if (!mark.image && mark.text.trim()) loadSubFont(mark, document.fonts, document.baseURI).then((ok) => { if (ok && live) redraw() })
     return () => { live = false }
   }, [mark.font, mark.round, mark.image, !!mark.text.trim()])
 
@@ -943,7 +951,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     let live = true
     ;(async () => {
       const bytes = subStyle.customFont ? await getFont(subStyle.customFont) : null
-      if (await loadSubFont(subStyle, document.fonts, document.baseURI, bytes)) { if (live) draw() }
+      if (await loadSubFont(subStyle, document.fonts, document.baseURI, bytes)) { if (live) redraw() }
     })()
     return () => { live = false }
   }, [subStyle.font, subStyle.customFont, subStyle.round])
@@ -952,7 +960,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   useEffect(() => {
     if (!mark.image) { logo.current = null; return }
     const img = new Image()
-    img.onload = () => { logo.current = img; draw() }
+    img.onload = () => { logo.current = img; redraw() }
     // A project saved before logos were kept as data has a dead object URL: no logo, rather than a blank one.
     const dead = mark.image
     img.onerror = () => { if (dead.startsWith('blob:')) setMark((m) => (m.image === dead ? { ...m, image: null } : m)) }
