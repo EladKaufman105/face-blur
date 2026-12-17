@@ -97,7 +97,7 @@ const GROUPS: [EditorTab, string, (p: { size?: number }) => any, string][] = [
 ]
 
 /** What undo and redo move between: the blurs and the ones turned off, the sounds, the subtitles, the cuts. */
-type Snap = { an: Analysis; off: Set<number>; sfx: SfxClip[]; cues: Cue[]; words: Word[]; bleeped: Set<number>; tracks: Track[]; cuts: Range[]; analyzed: boolean; blurWanted: boolean }
+type Snap = { an: Analysis; off: Set<number>; sfx: SfxClip[]; cues: Cue[]; words: Word[]; bleeped: Set<number>; tracks: Track[]; cuts: Range[]; analyzed: boolean }
 
 /** A key for frame [k]'s mask of [m] (a new pass gives new keys): the renderer uploads a mask once. */
 const maskGens = new WeakMap<PeopleMasks, number>()
@@ -165,7 +165,6 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const [rerunToast, setRerunToast] = useState<{ text: string; token: number } | null>(null)
   const rerunAbort = useRef<AbortController | null>(null)
   // Whether blur was already wanted when the run began (the step before the first detection keeps it).
-  const wantedBefore = useRef(false)
   useEffect(() => () => rerunAbort.current?.abort(), [])
   useEffect(() => {
     if (!rerunToast || gateShown.value) return
@@ -383,8 +382,6 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   anRef.current = an
   const analyzedRef = useRef(analyzed)
   analyzedRef.current = analyzed
-  const blurWantedRef = useRef(blurWanted)
-  blurWantedRef.current = blurWanted
   state.current.selected = selected
   state.current.cuts = cuts
   state.current.cutMap = cutMap
@@ -982,7 +979,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const future = useRef<Snap[]>([])
   const lastChange = useRef(0)
   const [, setHistoryVersion] = useState(0)
-  const snap = (): Snap => ({ an: anRef.current, off: state.current.off, sfx: state.current.sfx, cues: state.current.cues, words: state.current.words, bleeped: state.current.bleeped, tracks: state.current.tracks, cuts: state.current.cuts, analyzed: analyzedRef.current, blurWanted: blurWantedRef.current })
+  const snap = (): Snap => ({ an: anRef.current, off: state.current.off, sfx: state.current.sfx, cues: state.current.cues, words: state.current.words, bleeped: state.current.bleeped, tracks: state.current.tracks, cuts: state.current.cuts, analyzed: analyzedRef.current })
   /** Before a change: a new undo step, or ([merge]) the same one as a change just before it. */
   /** Counts every change to the history (record, undo, redo): the re-run's Undo toast stays only while it is what it was. */
   const histCount = useRef(0)
@@ -1011,8 +1008,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     setCuts(s.cuts)
     // Whether the faces were searched goes with the blurs: undoing the first detection is "not searched" again (the export warns), redoing it is protected again.
     setAnalyzed(s.analyzed)
-    // (While a detection runs blur stays wanted, so the saved project never reopens as "off" with the run unfinished.)
-    setBlurWanted(s.blurWanted || rerunAbort.current !== null)
+    // (Blur being wanted is not in the history: only the person's own choice turns it off, so undo never saves a project as "off" with faces unsearched.)
     if (s.tracks.every((tr) => tr.id !== state.current.selected)) setSelected(null)
     setSelectedCue((id) => (id !== null && s.cues.some((c) => c.id === id) ? id : null))
     lastChange.current = 0
@@ -1073,7 +1069,6 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       userStop.current = false
       rerunAbort.current.abort()
     }
-    if (!rerunAbort.current) wantedBefore.current = blurWantedRef.current
     setSelected(null)
     setAdding(false)
     const ctl = new AbortController()
@@ -1112,7 +1107,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         runChoice.current = null
         setRerunProgress(null)
         // The person stopped a first detection and there is no blur: blur is off again (with blurs the strip says the faces were not searched).
-        if (userStop.current && ctl.signal.aborted && !analyzed && state.current.tracks.length === 0) setBlurWanted(false)
+        if (userStop.current && ctl.signal.aborted && !analyzedRef.current && state.current.tracks.length === 0) setBlurWanted(false)
         userStop.current = false
       }
     }
@@ -1139,7 +1134,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     const info = t('זמן עיבוד: %s', duration(res.ms / 1000)) + ' · ' + t('הזיהוי רץ על %s', res.backend === 'webgpu' ? t('המעבד הגרפי') : t('המעבד'))
     if (m.added.length === 0 && m.removed.length === 0) {
       // The first successful search still gets a step (undo goes back to "not searched"); a later re-run that changes nothing makes none.
-      if (firstSearch) { record(false); const top = past.current[past.current.length - 1]; if (top) top.blurWanted = wantedBefore.current }
+      if (firstSearch) record(false)
       // The flags still follow, so a weaker run never hides a notice.
       if (!same) setTracks(cur)
       setAn(nextAn)
@@ -1151,8 +1146,6 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     }
     const thumbAt = new Map(fresh.tracks.map((tr, k): [number, string | null] => [tr.id, res.thumbs[k] ?? null]))
     record(false)
-    // The step before the first detection is blur as it was before it was asked for (off, or only the blurs by hand), not "detection unfinished".
-    if (firstSearch) { const top = past.current[past.current.length - 1]; if (top) top.blurWanted = wantedBefore.current }
     setAn(nextAn)
     setTracks(m.tracks)
     setOff(m.off)

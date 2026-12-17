@@ -8,6 +8,8 @@
 //  4. undoing the first detection (the toast's Undo) returns to "faces not searched" (check, the export warns), never "protected"; redo brings protected back.
 //  5. a second detection that finds nothing new does not rewrite the history: undo still goes back to "not searched" (check, the export warns).
 //  6. undo during a running detection keeps blur wanted: a reload mid-detection reopens "blocked" with the export warning, never silently off.
+//  7. blur wanted is not in the undo history: an edit, blur turned on, the detection fails, Undo of the edit, a reload: the project reopens "blocked"
+//     with the export warning and the list shows it unfinished, never plain "off".
 // Run: node tests/blurwanted.cjs <url> <video with faces> <out dir>
 const { chromium } = require('playwright')
 const F = require('./flow.cjs')
@@ -149,7 +151,7 @@ const strip = (p) => p.evaluate(() => { const s = document.querySelector('.statu
     await p.click('.rerun-undo')
     await p.waitForTimeout(500)
     s = await strip(p)
-    if (s.state === 'ok' || s.state === 'detecting' || !s.text.includes('לא נסרקו')) fail('4: after Undo of the detection the strip says ' + JSON.stringify(s))
+    if (s.state !== 'blocked' || !s.text.includes('רק הטשטושים שהוספת')) fail('4: after Undo of the detection the strip says ' + JSON.stringify(s))
     await exportWarns(p, '.unsearched-warning', '4: after Undo of the detection')
     await F.closeSheet(p)
     await p.keyboard.press('Control+Shift+Z')
@@ -161,7 +163,7 @@ const strip = (p) => p.evaluate(() => { const s = document.querySelector('.statu
     await p.keyboard.press('Control+z')
     await p.waitForTimeout(500)
     s = await strip(p)
-    if (s.state === 'ok' || !s.text.includes('לא נסרקו')) fail('4: Ctrl+Z: ' + JSON.stringify(s))
+    if (s.state !== 'blocked' || !s.text.includes('רק הטשטושים שהוספת')) fail('4: Ctrl+Z: ' + JSON.stringify(s))
     p = await page()
     await F.openEditor(p, video)
     await p.click('.status-on')
@@ -170,8 +172,9 @@ const strip = (p) => p.evaluate(() => { const s = document.querySelector('.statu
     await p.click('.rerun-undo')
     await p.waitForTimeout(500)
     s = await strip(p)
-    if (s.state !== 'off') fail('4: undo of the first detection with no blur by hand: ' + JSON.stringify(s))
-    console.log('4: undoing the first detection is "not searched" (export warns), redo is protected again, with no blur by hand it is off')
+    if (s.state !== 'blocked' || !s.text.includes('הזיהוי לא הסתיים')) fail('4: undo of the first detection with no blur by hand (blur stays wanted, never off): ' + JSON.stringify(s))
+    await exportWarns(p, '.no-blur-warning', '4: undo of the first detection with no blur by hand')
+    console.log('4: undoing the first detection is "not searched" (export warns), redo is protected again, with no blur by hand it is blocked (never off), the export warns')
 
     // ---- 5. detect again (Add) with nothing new, then Undo: still "not searched"
     p = await page()
@@ -197,7 +200,7 @@ const strip = (p) => p.evaluate(() => { const s = document.querySelector('.statu
     await p.keyboard.press('Control+z')
     await p.waitForTimeout(500)
     s = await strip(p)
-    if (s.state === 'ok' || s.state === 'detecting' || !s.text.includes('לא נסרקו')) fail('5: after Undo past a detection that found nothing new the strip says ' + JSON.stringify(s))
+    if (s.state !== 'blocked' || !s.text.includes('רק הטשטושים שהוספת')) fail('5: after Undo past a detection that found nothing new the strip says ' + JSON.stringify(s))
     await exportWarns(p, '.unsearched-warning', '5: after Undo past a detection that found nothing new')
     await F.closeSheet(p)
     console.log('5: a re-run that finds nothing new leaves the history alone: undo is "not searched", the export warns')
@@ -225,6 +228,36 @@ const strip = (p) => p.evaluate(() => { const s = document.querySelector('.statu
     if (s.state !== 'blocked' || !s.text.includes('הזיהוי לא הסתיים')) fail('6: the reopened project (undo during the detection) says ' + JSON.stringify(s))
     await exportWarns(p, '.no-blur-warning', '6: the reopened project')
     console.log('6: undo during a running detection keeps blur wanted: the reopened project is "blocked", the export warns')
+
+    // ---- 7. an edit, blur on, the detection fails, Undo of the edit, reload
+    p = await page()
+    failing = false
+    await p.route(/analyze\.worker[^/]*\.js(\?.*)?$/, (r) => (failing ? r.abort() : r.continue()))
+    await F.openEditor(p, video)
+    await F.openFaces(p)
+    await p.click('.add-blur')
+    const box7 = await p.locator('.screen canvas >> nth=0').boundingBox()
+    await p.mouse.click(box7.x + box7.width * 0.06, box7.y + box7.height * 0.08)
+    await p.waitForSelector('.tl-face.manual', { timeout: 300000 })
+    await p.waitForFunction(() => !document.querySelector('.ctx-bar .progress') && !document.querySelector('.add-blur[disabled]'), null, { timeout: 300000 })
+    failing = true
+    await p.click('.status-fix')
+    await p.waitForFunction(() => document.querySelector('.status-strip')?.dataset.state === 'blocked', null, { timeout: 60000 })
+    await p.keyboard.press('Control+z')
+    await p.waitForTimeout(500)
+    s = await strip(p)
+    if (s.state !== 'blocked') fail('7: after Undo of the edit the strip says ' + JSON.stringify(s))
+    await p.waitForTimeout(2500)
+    await p.goto(url)
+    await p.waitForSelector('.project', { timeout: 20000 })
+    const pills7 = await p.$$eval('.project .ppill', (e) => e.map((x) => x.dataset.kind + ':' + x.textContent))
+    if (!pills7.some((x) => x.startsWith('unfinished:'))) fail('7: the project list presents the project as fine: ' + JSON.stringify(pills7))
+    await p.click('.project-open')
+    await p.waitForSelector('.editor .tabs', { timeout: 30000 })
+    s = await strip(p)
+    if (s.state !== 'blocked') fail('7: the reopened project says ' + JSON.stringify(s))
+    await exportWarns(p, '.no-blur-warning, .unsearched-warning', '7: the reopened project')
+    console.log('7: undo after a failed detection keeps blur wanted: listed unfinished, reopens "blocked", the export warns')
     console.log('PASS')
   } finally {
     fs.writeFileSync(`${out}/console.txt`, logs.join('\n'))
