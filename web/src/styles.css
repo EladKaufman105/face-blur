@@ -1275,9 +1275,9 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .alert-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .editor.tsheet .alert-row.closable, .alert-row.closable { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .alert-row.closable .alert-more { grid-column: 1 / -1; }
-.alert-x { width: 48px; height: 44px; display: grid; place-items: center; border: 0; background: none; color: var(--muted); }
+.alert-x { width: 48px; height: 42px; display: grid; place-items: center; border: 0; background: none; color: var(--muted); }
 .alert-x:focus-visible, .alert-chip:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
-.alert-chip { min-height: 44px; }
+.alert-chip { min-height: 42px; }
 .alert-chip svg { flex: none; color: var(--warn); }
 .dn-card { display: flex; align-items: flex-start; gap: var(--space-2); padding: 6px 0 6px 10px; color: var(--text); font-size: 13px; line-height: 18px; }
 .dn-card > svg { flex: none; margin-top: 9px; color: var(--warn); }
