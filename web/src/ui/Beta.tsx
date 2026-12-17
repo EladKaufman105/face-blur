@@ -55,7 +55,7 @@ export function BetaAboutRows() {
   return (
     <>
       <div class="settings-row beta-row"><span class="grow"><strong>{t('בטא: ייתכנו באגים')}</strong></span></div>
-      <a class="settings-row about-link beta-link" href="../"><span class="grow"><strong>{t('לגרסה הרגילה')}</strong></span></a>
+      <a class="settings-row about-link beta-link" href="../"><span class="grow"><strong>{t('לגרסה הרגילה')}</strong></span><span class="muted flip" aria-hidden="true">›</span></a>
     </>
   )
 }
