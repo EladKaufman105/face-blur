@@ -735,6 +735,9 @@ const EN: Record<string, string> = {
   'כמה סיביות בשנייה מבקשים מהמקודד.': 'How many bits a second are asked of the encoder.',
   // The safe zone, and the mock of a platform's screens drawn over the video.
   'אזור בטוח': 'Safe zone',
+  'מקור: הפנים לא מטושטשות': 'Original: faces not blurred',
+  'הנגינה נעצרה: הסרטון כבד למכשיר': 'Playback stopped: the video is heavy for this device',
+  'התצוגה המקדימה לא זמינה: הפנים לא מוצגות': 'Preview unavailable: faces are not shown',
   'מידע': 'Info',
   'מראה: אפליקציה מימין לשמאל': 'Mirrored: right-to-left app',
   'עוקבים': 'Following',

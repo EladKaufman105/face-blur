@@ -110,6 +110,12 @@ function maskKey(m: PeopleMasks, k: number): string {
 
 /** Width of a new blur when there's no face under the tap, in frame widths (as in the app). */
 const NEW_BLUR = 0.12
+/** The preview's long side in px: a 4K phone video is drawn at this size, not whole (three 4K canvases and a 33 MB upload a frame stall a phone). */
+const PREVIEW_SIDE = 1280
+/** A playing video whose time doesn't move for this long has stalled (the decoder is held, or can't keep up). */
+const STALL_MS = 2500
+/** For the tests, on localhost only: a page that sets window.__onitFailPreview makes the preview renderer fail. */
+const testHooks = { stallMs: (): number => (location.hostname === 'localhost' && typeof (window as any).__onitStallMs === 'number' ? (window as any).__onitStallMs : STALL_MS), failPreview: () => location.hostname === 'localhost' && (window as any).__onitFailPreview === true }
 
 export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClose, initialTab: initTab, hidden = false, project }: Props) {
   const initialTab: EditorTab = initTab ?? 'faces'
@@ -131,6 +137,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   // Faces searched for (a video opened from a tool has frame times only once a blur is added).
   const [analyzed, setAnalyzed] = useState(saved?.analyzed ?? analysis.times.length > 0)
   const { times, width: W, height: H } = an
+  /** The preview is drawn at most PREVIEW_SIDE px on its long side (a 4K frame is never uploaded whole to the GPU, nor drawn on three 4K canvases); its coordinates stay the video's (W x H), scaled by PS. */
+  const PS = Math.min(1, PREVIEW_SIDE / Math.max(W, H, 1))
+  const PW = Math.max(1, Math.round(W * PS)), PH = Math.max(1, Math.round(H * PS))
   const [selected, setSelected] = useState<number | null>(null)
   const [adding, setAdding] = useState(false)
   const [following, setFollowing] = useState<{ id: number; progress: number } | null>(null)
@@ -428,17 +437,46 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     try { localStorage.setItem(storageKey('safezone.platform'), p) } catch {}
     // A paused video is redrawn through the glide (a playing one is drawn every frame anyway).
     const step = () => {
-      if (video.current?.paused) draw()
+      draw()
       if (performance.now() - safe.current.at < GLIDE_MS + 30) requestAnimationFrame(step)
     }
     requestAnimationFrame(step)
   }
 
+  /** The blurred preview can't be drawn (no WebGL2, a lost context, a failed upload): the picture is covered, never the raw video (a face would show unblurred). */
+  const previewDown = useRef(false)
+  const [previewOut, setPreviewOut] = useState(false)
+  const failPreview = () => {
+    renderer.current = null
+    if (previewDown.current) return
+    previewDown.current = true
+    setPreviewOut(true)
+  }
+  /** The video was playing but its time stopped (a heavy clip): paused, and said so, with a retry. */
+  const [stalled, setStalled] = useState(false)
+  /** Loads the player's video again from where it was (a decoder another job held, or a stuck one, lets go): set by the playback effect. */
+  const revive = useRef<(resume: boolean) => void>(() => {})
+  useEffect(() => {
+    const c = canvas.current
+    if (!c) return
+    const lost = (e: Event) => { e.preventDefault(); failPreview() }
+    c.addEventListener('webglcontextlost', lost)
+    return () => c.removeEventListener('webglcontextlost', lost)
+  }, [])
+  const retryPreview = () => {
+    previewDown.current = false
+    renderer.current = null
+    setPreviewOut(false)
+    const c = canvas.current
+    if (c) { c.width = PW; c.height = PH }
+    draw()
+  }
   const draw = () => {
     const v = video.current, c = canvas.current
     if (!v || !c || v.readyState < 2) return
+    if (previewDown.current) return
     if (!renderer.current) {
-      try { renderer.current = new BlurRenderer(c) } catch { return }
+      try { renderer.current = new BlurRenderer(c) } catch { failPreview(); return }
     }
     const i = frameAt(state.current.times, state.current.mediaTime)
     const r = renderer.current
@@ -451,7 +489,12 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       r.setMask(masks.w, masks.h, k >= 0 ? maskAt(masks, k) : null, maskKey(masks, k))
     } else r.setMask(1, 1, null, null)
     r.setBackgroundImage(bg.fill === 'image' ? bgImage.current : null, bg.image)
-    r.draw(v, W, H, state.current.blurView || state.current.full ? facesAt(i, false) : [], state.current.look)
+    const shown = state.current.blurView || state.current.full ? facesAt(i, false) : []
+    try {
+      r.draw(v, PW, PH, PS < 1 ? shown.map((e) => ({ ...e, cx: e.cx * PS, cy: e.cy * PS, rx: e.rx * PS, ry: e.ry * PS })) : shown, state.current.look)
+      const gl = (r as any).gl as WebGL2RenderingContext | undefined
+      if (gl && (gl.isContextLost() || (testHooks.failPreview && testHooks.failPreview()))) throw new Error('the preview renderer is not drawing')
+    } catch { failPreview(); return }
     // The steadied picture (and the blurs' rings with it): moved and enlarged, as exported.
     const st = state.current.steadied
     const k = st ? Math.min(i, st.sx.length - 1) : 0
@@ -460,14 +503,15 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     const rg = rings.current
     if (rg) {
       rg.style.transform = move
-      if (rg.width !== W || rg.height !== H) { rg.width = W; rg.height = H }
+      if (rg.width !== PW || rg.height !== PH) { rg.width = PW; rg.height = PH }
     }
     // Faces the user un-blurred: a dashed ring, so they can be tapped back on.
     const o = rings.current
     const top = overlay.current
     if (o && top) {
-      if (top.width !== W || top.height !== H) { top.width = W; top.height = H }
+      if (top.width !== PW || top.height !== PH) { top.width = PW; top.height = PH }
       const ctx = o.getContext('2d')!
+      ctx.setTransform(PS, 0, 0, PS, 0, 0)
       ctx.clearRect(0, 0, W, H)
       ctx.setLineDash([W / 120, W / 160])
       ctx.lineWidth = Math.max(2, W / 400)
@@ -516,6 +560,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       // Over the picture: the exported frame (when it's cut to a shape), and in it the watermark
       // and the subtitle, where they'll be.
       const tc = top.getContext('2d')!
+      tc.setTransform(PS, 0, 0, PS, 0, 0)
       tc.clearRect(0, 0, W, H)
       const [cw, ch] = state.current.crop
       let fx = 0, fy = 0, fw = W, fh = H
@@ -604,11 +649,36 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       // A new video plays at once (the browser may refuse it with no tap before: then it waits for Play).
       if (!project && !autoStarted.current) { autoStarted.current = true; v.play().catch(() => {}) }
     }
+    // A video that plays but doesn't move (a 4K clip on a phone whose decoder is busy or can't keep up) is paused and said so: the transport must
+    // never show "playing" over a frozen picture. The picture is redrawn each tick (a frame callback that no longer comes redraws nothing).
+    let lastT = -1, since = performance.now(), revives = 0, reviveAt = -1
+    revive.current = (resume) => {
+      const t = v.currentTime
+      reviveAt = t
+      lastT = -1; since = performance.now()
+      try { v.pause(); v.removeAttribute('src'); v.load() } catch {}
+      v.addEventListener('loadedmetadata', () => { try { v.currentTime = t } catch {} ; if (resume) v.play().catch(() => {}) }, { once: true })
+      v.src = url
+      v.load()
+    }
+    const watch = setInterval(() => {
+      if (v.paused || v.ended || v.seeking) { lastT = -1; since = performance.now(); return }
+      if (v.currentTime !== lastT) { lastT = v.currentTime; since = performance.now(); if (v.currentTime > reviveAt + 0.3) revives = 0; return }
+      if (performance.now() - since >= testHooks.stallMs()) {
+        // Once, the video is loaded again from here (the detection's decoder may have had the phone's one); if that does not move it, it stops and says so.
+        if (revives++ < 1) { revive.current(true); return }
+        v.pause()
+        setStalled(true)
+        state.current.mediaTime = v.currentTime
+        draw()
+      }
+    }, 500)
     v.addEventListener('seeked', onSeeked)
     v.addEventListener('loadeddata', onMeta)
     // The sound effects play along, from wherever the video starts.
     const onPlay = () => {
       setPlaying(true)
+      setStalled(false)
       scheduler.start(state.current.sfx, v.currentTime, state.current.voiceBuf)
     }
     const onPause = () => {
@@ -631,6 +701,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       v.removeEventListener('seeking', onSeeking)
       v.removeEventListener('seeked', onSeekedPlaying)
       cancelAnimationFrame(raf)
+      clearInterval(watch)
       v.removeEventListener('seeked', onSeeked)
       v.removeEventListener('loadeddata', onMeta)
     }
@@ -638,14 +709,14 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
 
   // Redraw the paused frame when the look, the faces or the watermark change.
   useEffect(() => {
-    if (video.current?.paused) draw()
+    draw()
   }, [off, look, mark, cues, subStyle, tracks, selected, background, picture, steadied, framePath, crop, bleeped, words, safeOn, safeMirror, safeAvailable, blurView, phone, panelOpen, full, viewW, exportOpts.burn])
 
   // The background's picture, loaded once for the preview.
   useEffect(() => {
     if (!background.image) { bgImage.current = null; return }
     const img = new Image()
-    img.onload = () => { bgImage.current = img; if (video.current?.paused) draw() }
+    img.onload = () => { bgImage.current = img; draw() }
     img.src = background.image
   }, [background.image])
 
@@ -863,7 +934,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   // The watermark's font, loaded for the preview.
   useEffect(() => {
     let live = true
-    if (!mark.image && mark.text.trim()) loadSubFont(mark, document.fonts, document.baseURI).then((ok) => { if (ok && live && video.current?.paused) draw() })
+    if (!mark.image && mark.text.trim()) loadSubFont(mark, document.fonts, document.baseURI).then((ok) => { if (ok && live) draw() })
     return () => { live = false }
   }, [mark.font, mark.round, mark.image, !!mark.text.trim()])
 
@@ -872,7 +943,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     let live = true
     ;(async () => {
       const bytes = subStyle.customFont ? await getFont(subStyle.customFont) : null
-      if (await loadSubFont(subStyle, document.fonts, document.baseURI, bytes)) { if (live && video.current?.paused) draw() }
+      if (await loadSubFont(subStyle, document.fonts, document.baseURI, bytes)) { if (live) draw() }
     })()
     return () => { live = false }
   }, [subStyle.font, subStyle.customFont, subStyle.round])
@@ -881,7 +952,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   useEffect(() => {
     if (!mark.image) { logo.current = null; return }
     const img = new Image()
-    img.onload = () => { logo.current = img; if (video.current?.paused) draw() }
+    img.onload = () => { logo.current = img; draw() }
     // A project saved before logos were kept as data has a dead object URL: no logo, rather than a blank one.
     const dead = mark.image
     img.onerror = () => { if (dead.startsWith('blob:')) setMark((m) => (m.image === dead ? { ...m, image: null } : m)) }
@@ -2191,9 +2262,12 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         {an.selfie && !narrow && <DetectionNotice selfie />}
         <div ref={screenBox} class={'screen' + (adding ? ' adding' : '') + (selected !== null ? ' sel' : '') + (full ? ' fs' : '')} onPointerDown={full ? undefined : onScreenDown} onPointerMove={full ? undefined : onScreenMove} onPointerUp={full ? undefined : onScreenUp} onPointerCancel={full ? undefined : (e) => { press.current = null; touches.current.delete(e.pointerId); if (touches.current.size < 2) pinch.current = null }}>
           <div class="view" ref={viewBox} style={{ aspectRatio: `${W} / ${H}`, width: `min(100%, calc(var(--screen-h) * ${(W / H).toFixed(4)}))` }}>
-            <canvas ref={canvas} width={W} height={H} />
-            <canvas ref={rings} class="layer rings" width={W} height={H} />
-            <canvas ref={overlay} class="layer" width={W} height={H} />
+            <canvas ref={canvas} width={PW} height={PH} />
+            <canvas ref={rings} class="layer rings" width={PW} height={PH} />
+            <canvas ref={overlay} class="layer" width={PW} height={PH} />
+            {!blurView && tracks.length > 0 && !previewOut && <div class="orig-badge" role="status">{t('מקור: הפנים לא מטושטשות')}</div>}
+            {stalled && !previewOut && <div class="preview-stalled" role="status"><span>{t('הנגינה נעצרה: הסרטון כבד למכשיר')}</span><button class="btn" onClick={() => { const v = video.current; if (v) { setStalled(false); revive.current(true) } }}>{t('נסה שוב')}</button></div>}
+            {previewOut && <div class="preview-cover" role="alert"><span>{t('התצוגה המקדימה לא זמינה: הפנים לא מוצגות')}</span><button class="btn" onClick={retryPreview}>{t('נסה שוב')}</button></div>}
             {safeAvailable && !full && <SafeZoneBar open={safeOn} platform={safePlatform} frameWidth={frameW} mirrored={safeMirror} onPick={choosePlatform} onMirror={setSafeMirror} />}
           </div>
           <video ref={video} src={url} playsInline preload="auto" />
