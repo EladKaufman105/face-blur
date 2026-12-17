@@ -43,6 +43,9 @@ const fail = (m) => { throw new Error(m) }
     const pause = HTMLMediaElement.prototype.pause, play = HTMLMediaElement.prototype.play
     HTMLMediaElement.prototype.pause = function () { window.__paused = true; return pause.call(this) }
     HTMLMediaElement.prototype.play = function () { window.__paused = false; return play.call(this) }
+    // A reload held back: no frame (readyState 0) while window.__hold is set.
+    const rd = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'readyState')
+    Object.defineProperty(HTMLMediaElement.prototype, 'readyState', { get() { return window.__hold ? 0 : rd.get.call(this) } })
   }
   try {
     // ---- 1. frozen player: the eye, the guides and the detection's result all redraw; the player is paused and says so
@@ -53,9 +56,14 @@ const fail = (m) => { throw new Error(m) }
     await p.evaluate(() => { window.__onitStallMs = 1e9 })
     await p.click('.status-on')
     await p.waitForFunction(() => document.querySelector('.status-strip')?.dataset.state === 'detecting', null, { timeout: 30000 })
+    // A phone decodes once at a time: while the faces are found the player rests, Play is off and says why.
+    if (!(await p.evaluate(() => document.querySelector('video').paused))) fail('the player plays while the faces are being found on a touch device')
+    if (!(await p.isDisabled('.transport .round'))) fail('Play is on while the faces are being found')
+    if (!(await p.$('.play-hint'))) fail('no hint on why Play is off')
     await p.evaluate(async () => { const v = document.querySelector('video'); v.currentTime = 3; await new Promise((r) => v.addEventListener('seeked', r, { once: true })); v.pause(); window.__freeze = 3; window.__paused = false })
     await F.waitDetected(p)
     if ((await F.state(p)) === 'blocked') fail('the detection was blocked')
+    if (await p.isDisabled('.transport .round')) fail('Play stays off after the detection')
     if (!(await p.$('.blur-view'))) fail('no tracks: the test clip has no faces found')
     // The picture is redrawn with the blur although the player does not move (before: it kept the unblurred frame drawn before the detection ended).
     if (await p.evaluate(() => document.querySelector('video').paused)) fail('the player is not playing (the test needs it to be)')
@@ -81,6 +89,12 @@ const fail = (m) => { throw new Error(m) }
     await p.waitForSelector('.preview-stalled', { timeout: 15000 }).catch(async (e) => fail('no stall notice: ' + JSON.stringify(await p.evaluate(() => { const v = document.querySelector('video'); return [v.paused, window.__paused, window.__freeze, window.__onitStallMs, v.readyState, v.seeking, v.ended, v.error && v.error.code] }))))
     if ((await p.getAttribute('.export-bar ~ * .round, .transport .round', 'aria-label').catch(() => null)) === 'השהה') fail('the transport still says "playing" over a frozen picture')
     if (!(await p.evaluate(() => document.querySelector('video').paused))) fail('the stalled player was not paused')
+    // The "original" label is the top thing at its place, over the stall notice too.
+    await p.click('.blur-view')
+    await p.waitForTimeout(300)
+    const top = await p.evaluate(() => { const b = document.querySelector('.orig-badge'); if (!b) return 'none'; const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return e && e.closest('.orig-badge') ? 'badge' : (e ? e.className : 'null') })
+    if (top !== 'badge') fail('the "original" label is covered by: ' + top)
+    await p.click('.blur-view')
     console.log('frozen player: eye, guides and the detection redraw; paused with a notice')
     await p.screenshot({ path: `${out}/1_stalled.png` })
 
@@ -95,13 +109,31 @@ const fail = (m) => { throw new Error(m) }
     if (!cover.covers || cover.bg === 'rgba(0, 0, 0, 0)') fail('the failed preview is not covered: ' + JSON.stringify(cover))
     if (!cover.text.includes('לא זמינה')) fail('the cover says: ' + cover.text)
     // The video element itself is never visible.
-    const vis = await p.evaluate(() => { const r = document.querySelector('.screen > video'), s = getComputedStyle(r); return { w: r.getBoundingClientRect().width, o: s.opacity } })
-    if (vis.w > 2 || Number(vis.o) > 0) fail('the raw video element is visible: ' + JSON.stringify(vis))
+    const vis = await p.evaluate(() => { const r = document.querySelector('.screen > video').getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return e && e.closest('.view') ? 'covered' : (e ? e.tagName + '.' + e.className : 'null') })
+    if (vis !== 'covered') fail('the raw video element is not covered by the picture: ' + vis)
     await p.evaluate(() => { window.__onitFailPreview = false })
     await p.click('.preview-cover .btn')
     await p.waitForTimeout(500)
     if (await p.$('.preview-cover')) fail('Try again leaves the cover')
     console.log('failed renderer: covered, retry works')
+
+    // ---- 2b. the player reloaded and its frame gone while the faces are found: the old (unblurred) picture is covered, never shown
+    p = await open(FREEZE, true)
+    await F.openEditor(p, portrait)
+    await p.waitForFunction(() => document.querySelector('video')?.readyState >= 2, null, { timeout: 30000 })
+    await p.waitForTimeout(500)
+    await p.click('.status-on')
+    await p.waitForFunction(() => document.querySelector('.status-strip')?.dataset.state === 'detecting', null, { timeout: 30000 })
+    await p.evaluate(() => { window.__hold = true })
+    await F.waitDetected(p)
+    await p.waitForSelector('.preview-cover', { timeout: 10000 }).catch(() => fail('the frame is gone and the old picture is not covered'))
+    const txt = await p.textContent('.preview-cover')
+    if (!txt.includes('נטענת')) fail('the cover says: ' + txt)
+    if (await p.$('.orig-badge')) fail('a label over the cover')
+    await p.evaluate(() => { window.__hold = false })
+    await p.click('.preview-cover .btn')
+    await p.waitForFunction(() => !document.querySelector('.preview-cover'), null, { timeout: 15000 }).catch(() => fail('the cover stays after the picture is back'))
+    console.log('a gone frame: covered, back with the picture')
 
     // ---- 3. a 4K frame is drawn at most 1280 px
     p = await open()

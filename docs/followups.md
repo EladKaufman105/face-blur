@@ -289,3 +289,5 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - The lead card shows "כתוביות בלבד · 42" with an unexplained number. [web] (PR #111 r1) — label it or drop it.
 - At 280 px in English the unfinished pill wraps to 4 lines (70 px) on a 61–66 px thumbnail, so the top of "Face" is clipped (the rest still reads "detection didn't finish"). [web] (PR #111 r2) — put the image and the pill in one grid cell so the thumbnail grows to fit, or use a smaller pill font at ≤300 px.
 - homethumb.cjs's pill check never opens a batch folder (the smallest thumbnails) and tests only 320 and 360. [web] (PR #111 r2) — add a folder with an unfinished item, open it, and include 280.
+- The preview's source texture is uploaded at the video's size and only the canvas is capped at 1280 px; a 4K frame could be sampled from a smaller mip level (texture-size LOD). [web] (PR #112 r1) — downscale the upload or pick the level.
+- A redraw after a change uses the last frame's media time, not the player's clock, when frames stop arriving. [web] (PR #112 r1) — redraw from `v.currentTime` when no frame came.
