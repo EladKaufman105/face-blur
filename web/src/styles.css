@@ -1781,3 +1781,5 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 
 /* Alert cards and the caveat cards at once (the page must not scroll, and none of them may be cut): the video is what gives way, down to its 40 px floor, on any phone height. */
 .editor.narrow:has(.side > :is(.sound-error, .tpl-run, .lost-bleeps, .mask-warn)):has(.player > :is(.detect-reduced, .detect-fast, .detect-selfie)) .player > .screen { min-height: 40px !important; }
+/* ... and the sheet's room counts the video at that floor, not at the 56 px the rules above assume, so the cards, the panel and the tabs keep their whole height. */
+.editor.narrow:has(.side > :is(.sound-error, .tpl-run, .lost-bleeps, .mask-warn)):has(.player > :is(.detect-reduced, .detect-fast, .detect-selfie)) { --screen-min: 40px; }
