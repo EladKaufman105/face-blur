@@ -1,11 +1,10 @@
-// The home screen, "thumb" layout: on a phone the main action sits in a dock at the bottom (the quick tools above the
-// button, the privacy line under it), the projects scroll above it (the newest one first as "continue", each with its
-// status as an icon and a word); on a wide screen the same parts are a start column (pick, tools, batch) beside the projects.
+// The home screen, "thumb" layout, kept calm: on a phone the main action sits in a dock at the bottom (one row of six small quick tools,
+// the pick button across the width, "several videos" as a small text button), the projects scroll above it (the newest one first as
+// "continue", each with its status as an icon and a word); on a wide screen the same parts are a start column beside the projects.
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { lang, t } from '../i18n'
-import { AddIcon, BatchLineIcon, EditLineIcon, FacesLineIcon, LockIcon, MusicLineIcon, PictureLineIcon, SoundLineIcon, SubsLineIcon } from './icons'
+import { AddIcon, BatchLineIcon, EditLineIcon, FacesLineIcon, MusicLineIcon, PictureLineIcon, SoundLineIcon, SubsLineIcon } from './icons'
 import { ProjectsSection } from './Projects'
-import { installed } from '../lib/share'
 import { current as batchNow, running as batchRunning, doneCount } from '../lib/batch'
 import { ErrorDetails } from './ErrorReport'
 import { cancel, jobs, readyPacks, request } from '../lib/modeldl'
@@ -21,13 +20,14 @@ const mbText = (bytes: number) => `\u2066${Math.max(1, Math.round(bytes / 1e6))}
 export type Tool = EditorTab | 'mp3'
 
 /** The quick tools, each in its group's color: the editor opens on that group (face detection runs only when it is turned on there). */
-const TOOLS: [Tool, string, (p: { size?: number }) => any, string][] = [
-  ['subs', 'כתוביות', SubsLineIcon, '--c-subs'],
-  ['faces', 'טשטוש פנים', FacesLineIcon, '--c-faces'],
-  ['sound', 'קול ואפקטים', SoundLineIcon, '--c-sound'],
-  ['picture', 'הסרת רקע', PictureLineIcon, '--c-picture'],
-  ['edit', 'חיתוך', EditLineIcon, '--c-edit'],
-  ['mp3', 'המרה ל-MP3', MusicLineIcon, '--c-sound'],
+// Each has its full name (the accessible name, and the label on a wide screen) and a short one (the label under the icon on a phone, where six fit in a row).
+const TOOLS: [Tool, string, string, (p: { size?: number }) => any, string][] = [
+  ['subs', 'כתוביות', 'כתוביות', SubsLineIcon, '--c-subs'],
+  ['faces', 'טשטוש פנים', 'טשטוש\u200F', FacesLineIcon, '--c-faces'],
+  ['sound', 'קול ואפקטים', 'סאונד', SoundLineIcon, '--c-sound'],
+  ['picture', 'הסרת רקע', 'ללא רקע', PictureLineIcon, '--c-picture'],
+  ['edit', 'חיתוך', 'חיתוך', EditLineIcon, '--c-edit'],
+  ['mp3', 'המרה ל-MP3', 'MP3', MusicLineIcon, '--c-sound'],
 ]
 
 /** The first-launch card: Hebrew subtitles need a model; a small card in the empty state (never over the main action), "Not now" hides it for 14 days. */
@@ -115,20 +115,15 @@ export function Home({ onPick, onTool, onProject, onBatch, onQueue, error, detai
           </section>
         )}
         <ProjectsSection onOpen={onProject} emptyExtra={<FirstModelCard />} />
-        {installed() ? (
-          <p class="small muted share-hint">{t('אפשר גם לשתף סרטון מהגלריה ישירות לאפליקציה')}</p>
-        ) : matchMedia('(pointer: coarse)').matches ? (
-          <p class="small muted share-hint">{t('אחרי הוספת האתר למסך הבית אפשר לשתף אליו סרטונים ישירות מהגלריה.')}</p>
-        ) : null}
       </div>
       <div class="home-start">
         <section class="tools-sec" aria-label={t('כלים מהירים')}>
-          <h3 class="section-title tools-title">{t('כלים מהירים')}</h3>
           <div class="tools">
-            {TOOLS.map(([tab, label, Icon, color]) => (
-              <button class="tool" data-tool={tab} style={{ '--c': `var(${color})` } as any} onClick={() => { toolTab.current = tab; if (toolInput.current) toolInput.current.accept = tab === 'mp3' ? 'video/*,audio/*' : 'video/*'; toolInput.current?.click() }}>
-                <span class="tool-icon"><Icon size={22} /></span>
-                <span class="tool-label">{t(label)}</span>
+            {TOOLS.map(([tab, label, short, Icon, color]) => (
+              <button class="tool" data-tool={tab} aria-label={t(label)} title={t(label)} style={{ '--c': `var(${color})` } as any} onClick={() => { toolTab.current = tab; if (toolInput.current) toolInput.current.accept = tab === 'mp3' ? 'video/*,audio/*' : 'video/*'; toolInput.current?.click() }}>
+                <span class="tool-icon"><Icon size={24} /></span>
+                <span class="tool-label tool-long" aria-hidden="true">{t(label)}</span>
+                <span class="tool-label tool-short" aria-hidden="true">{t(short)}</span>
               </button>
             ))}
           </div>
@@ -146,7 +141,7 @@ export function Home({ onPick, onTool, onProject, onBatch, onQueue, error, detai
         </section>
         <section class={'hero' + (dragging ? ' dragging' : '')}>
           <h2>{t('עורך וידאו פרטי')}</h2>
-          <p>{t('פותחים סרטון ועורכים אותו כאן: טשטוש פנים, כתוביות, סאונד ותמונה. הכול נשאר במכשיר.')}</p>
+          <p>{t('הכל מעובד על המכשיר. שום דבר לא עולה לרשת.')}</p>
           <button class="btn primary pick" onClick={() => input.current?.click()}>
             <AddIcon /> {t('בחר סרטון')}
           </button>
@@ -164,22 +159,14 @@ export function Home({ onPick, onTool, onProject, onBatch, onQueue, error, detai
           />
         </section>
         {!batchRunning() && (
-          <section class="batch-entry card">
-            <div class="row batch-info">
-              <span class="batch-ic" aria-hidden="true"><BatchLineIcon size={24} /></span>
-              <div class="grow">
-                <h3 class="section-title" id="batch-title" style="margin:0">{t('כמה סרטונים עם תבנית אחת')}</h3>
-                <p class="small muted" style="margin:2px 0 0">{t('בוחרים כמה סרטונים ותבנית, והם מעובדים אחד אחרי השני, בלי לבדוק כל אחד בנפרד.')}</p>
-              </div>
-            </div>
-            <button class="btn tonal several" aria-describedby="batch-title" onClick={onBatch}>
+          <section class="batch-entry">
+            <button class="btn ghost several" onClick={onBatch}>
               <span class="several-ic" aria-hidden="true"><BatchLineIcon size={20} /></span>
               <span class="several-long">{t('בחירת סרטונים ותבנית')}</span>
               <span class="several-short">{t('כמה סרטונים')}</span>
             </button>
           </section>
         )}
-        <p class="privacy-line"><LockIcon size={16} /> {t('הכל מעובד על המכשיר. שום דבר לא עולה לרשת.')}</p>
       </div>
     </main>
   )

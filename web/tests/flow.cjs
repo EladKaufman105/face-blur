@@ -63,4 +63,67 @@ async function closeSheet(p) {
   for (let i = 0; i < 20 && (await p.$('.sheet-back')); i++) { await p.keyboard.press('Escape'); await p.waitForTimeout(250) }
 }
 
-module.exports = { closeSheet, applyTemplate, state, openEditor, openFaces, chooseDetect, waitDetected, runDetect, startBlur }
+/**
+ * The detection caveat cards (reduced, fast, selfie) are read whole, never cut: at 360x640 and 390x844 every `.dn-card .dn-body`'s text lies inside its own box
+ * and inside every clipping ancestor (so no ellipsis, no line clamp, no fixed height hides a word), and the card is on the screen.
+ * Returns a message when something is cut, else null. [kind] is the card's class ('reduced', 'fast', 'selfie').
+ */
+async function cardCut(p, kind, sizes = [[360, 640], [390, 844]]) {
+  const back = p.viewportSize()
+  let bad = null
+  for (const [w, h] of sizes) {
+    await p.setViewportSize({ width: w, height: h })
+    await p.waitForTimeout(400)
+    const r = await p.evaluate((k) => {
+      const card = document.querySelector(`.dn-card.detect-${k}`)
+      if (!card) return 'no card'
+      const body = card.querySelector('.dn-body')
+      const rg = document.createRange(); rg.selectNodeContents(body)
+      const t = rg.getBoundingClientRect(), b = body.getBoundingClientRect()
+      const out = []
+      if (body.scrollWidth > body.clientWidth + 1 || body.scrollHeight > body.clientHeight + 1) out.push(`scroll ${body.scrollWidth}x${body.scrollHeight} > ${body.clientWidth}x${body.clientHeight}`)
+      if (t.bottom > b.bottom + 1 || t.right > b.right + 1 || t.left < b.left - 1) out.push('text outside its box')
+      for (let e = body; e && e !== document.documentElement; e = e.parentElement) {
+        const cs = getComputedStyle(e)
+        if (cs.textOverflow === 'ellipsis' || cs.webkitLineClamp !== 'none') out.push('clamped: ' + e.className)
+        if (/hidden|clip|auto|scroll/.test(cs.overflow + cs.overflowY)) { const q = e.getBoundingClientRect(); if (t.bottom > q.bottom + 1 || t.top < q.top - 1) out.push('clipped by ' + e.className) }
+      }
+      if (t.bottom > innerHeight + 1) out.push('below the screen')
+      return out.join('; ') || null
+    }, kind)
+    if (r) { bad = `${w}x${h}: ${r}`; break }
+  }
+  if (back) await p.setViewportSize(back)
+  return bad
+}
+
+/**
+ * On a short phone screen (360x560) the caveat card is one short line: `.dn-short` is shown (computed display, not text), the long words are not; a tap opens
+ * the whole sentence, and the opened card is not cut. Returns a message when something is wrong, else null.
+ */
+async function shortCard(p, kind) {
+  const back = p.viewportSize()
+  await p.setViewportSize({ width: 360, height: 560 })
+  await p.waitForTimeout(400)
+  const d = (open) => p.evaluate(({ k }) => {
+    const c = document.querySelector(`.dn-card.detect-${k}`)
+    if (!c) return null
+    const disp = (s) => getComputedStyle(c.querySelector(s)).display
+    return { short: disp('.dn-short'), title: disp('.dn-title'), text: disp('.dn-text'), open: c.classList.contains('dn-open') }
+  }, { k: kind })
+  let msg = null
+  const a = await d()
+  if (!a) msg = 'no card at 360x560'
+  else if (a.short === 'none' || a.title !== 'none' || a.text !== 'none' || a.open) msg = 'the short line is not what shows at 360x560: ' + JSON.stringify(a)
+  if (!msg) {
+    await p.click(`.dn-card.detect-${kind} .dn-body`)
+    await p.waitForTimeout(300)
+    const o = await d()
+    if (!o || !o.open || o.short !== 'none' || o.text === 'none' || o.title === 'none') msg = 'a tap did not open the whole sentence: ' + JSON.stringify(o)
+    else msg = await cardCut(p, kind, [[360, 560]]).then((r) => (r ? 'the opened card is cut: ' + r : null))
+  }
+  if (back) await p.setViewportSize(back)
+  return msg
+}
+
+module.exports = { shortCard, cardCut, closeSheet, applyTemplate, state, openEditor, openFaces, chooseDetect, waitDetected, runDetect, startBlur }

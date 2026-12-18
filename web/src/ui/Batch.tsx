@@ -129,6 +129,7 @@ export function BatchSetup({ onBack, onStarted, initial }: { onBack: () => void;
       <section class="card">
         <h3 class="section-title">{t('כמה סרטונים')}</h3>
         <p class="small muted" style="margin:0 0 10px">{t('עד %d סרטונים בבת אחת, עם תבנית אחת. העיבוד רץ בלשונית הזו.', MAX_VIDEOS)}</p>
+        <p class="small muted batch-note" style="margin:0 0 10px">{t('בוחרים כמה סרטונים ותבנית, והם מעובדים אחד אחרי השני, בלי לבדוק כל אחד בנפרד.')}</p>
         <div class="batch-files">
           {files.map((f, k) => (
             <div class="batch-file">

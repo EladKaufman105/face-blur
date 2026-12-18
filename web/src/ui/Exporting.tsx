@@ -6,7 +6,7 @@ import { canKeepAwake, useWakeLock } from '../lib/wakelock'
 import type { ExportMessage } from '../workers/export.worker'
 import type { FollowMessage, FollowRequest } from '../workers/follow.worker'
 import { exportRequest, type ExportJob } from '../lib/exportjob'
-import { BackIcon, CheckIcon, SaveIcon, ShareIcon, SubtitlesIcon } from './icons'
+import { BackIcon, CheckIcon, SaveIcon, ShareIcon, SubtitlesIcon, WarnLineIcon } from './icons'
 import { CutMap } from '../lib/cutmap'
 import { DEFAULT_EXPORT } from '../lib/exportopts'
 import { cutCues, toSrt } from '../lib/subtitles'
@@ -142,32 +142,35 @@ export function Exporting({ job, onBack, onNew, onEdit }: { job: ExportJob; onBa
 
   return (
     <main class={'result' + (mp3 ? ' audio' : '')}>
+      {/* A slim top bar, not the site's header: the way back to the editing. */}
+      <div class="done-bar">{!job.standalone && <button class="btn ghost done-back" onClick={onBack}><span class="flip"><BackIcon /></span> {t('חזרה לעריכה')}</button>}</div>
       {mp3 ? <audio src={url} controls /> : <video src={url} controls playsInline />}
       <div class="side">
       <div class="row" style="gap:10px">
-        <div class="face-icon"><CheckIcon /></div>
         <div class="grow">
-          <strong class="done-title" style="font-size:20px">{downloaded ? t('הקובץ הורד') : mp3 ? t('קובץ ה-MP3 מוכן') : t('הסרטון מוכן')}</strong>
+          <strong class="done-title"><span class="done-check" aria-hidden="true"><CheckIcon size={22} /></span>{downloaded ? t('הקובץ הורד') : mp3 ? t('קובץ ה-MP3 מוכן') : t('הסרטון מוכן')}</strong>
           <div class="small muted done-file"><bdi dir="ltr">{name}</bdi> · <bdi dir="ltr">{(result.blob.size / 1e6).toFixed(1)} MB</bdi>{!mp3 && blurred && <span class="face-count"> · {peopleOf(job.tracks).length === 1 ? t('פנים אחת') : t('%d פנים', peopleOf(job.tracks).length)}</span>}</div>
         </div>
       </div>
       {!mp3 && hdr && <p class="small hdr-done-note" role="note" style="margin:0;color:var(--primary);font-weight:600">{t('הסרטון המקורי הוא HDR, ויוצא ב-SDR (צבעים רגילים): הצבעים עלולים להיראות אחרת.')}</p>}
-      {!mp3 && blurred && <p class="small muted review-note">{t('כדאי לעבור על הסרטון לפני פרסום: זיהוי אוטומטי עלול לפספס פנים מסובבות, מוסתרות או קטנות מאוד.')}</p>}
+      {!mp3 && blurred && <p class="small muted review-note"><WarnLineIcon size={16} /><span>{t('כדאי לעבור על הסרטון לפני פרסום: זיהוי אוטומטי עלול לפספס פנים מסובבות, מוסתרות או קטנות מאוד.')}</span></p>}
       {!mp3 && !blurred && (job.words?.length ?? 0) > 0 && <p class="small muted review-note">{t('כדאי לעבור על הכתוביות לפני פרסום: זיהוי דיבור ותרגום אוטומטיים עלולים לטעות.')}</p>}
       {downloaded && <p class="small muted downloaded-note" role="status" style="margin:0">{t('הקובץ נשמר בתיקיית ההורדות של הדפדפן. אם לא מצאת אותו, חפש בהיסטוריית ההורדות.')}</p>}
       {!downloaded && !mp3 && !blurred && !((job.words?.length ?? 0) > 0) && <p class="small muted review-note">{t('כדאי לצפות בסרטון לפני שמפרסמים.')}</p>}
       <div class="actions">
         <a class={'btn ' + (downloaded ? 'tonal' : 'primary') + ' download-btn'} href={url} download={name} style="text-decoration:none" onClick={() => setDownloaded(true)}><SaveIcon /> {downloaded ? t('הורד שוב') : t('הורד')}</a>
-        {canShare && (
-          <button class="btn tonal" onClick={() => navigator.share({ files: [file!], title: name }).catch(() => {})}><ShareIcon /> {t('שתף')}</button>
-        )}
       </div>
-      {srt && !job.showsBleeps && !maskWarnedN && <a class="btn tonal srt-link" href={srt} download={base + '.srt'} style="text-decoration:none"><SubtitlesIcon /> {t('שמור כתוביות (SRT)')}</a>}
+      <div class="done-secondary">
+        {canShare && (
+          <button class="btn sec share-btn" onClick={() => navigator.share({ files: [file!], title: name }).catch(() => {})}><ShareIcon /> {t('שתף')}</button>
+        )}
+      {srt && !job.showsBleeps && !maskWarnedN && <a class="btn sec srt-link" href={srt} download={base + '.srt'} style="text-decoration:none"><SubtitlesIcon /> {t('שמור כתוביות (SRT)')}</a>}
       {/* Hiding the bleeped words is off, or a subtitle may show one: the file would show it, so it asks first (as the subtitles panel). */}
       {srt && (job.showsBleeps || maskWarnedN > 0) && (
-        <>
-          <button class="btn tonal srt-link srt-shows" onClick={() => setSrtAsk(true)} title={job.showsBleeps ? t('ההסתרה כבויה: הקובץ יכלול את המילים המצופצפות כפי שהן') : t('הקובץ כמו בייצוא: המילים המצופצפות מוסתרות')}><SubtitlesIcon /> {job.showsBleeps ? t('שמור כתוביות (SRT, בלי הסתרה)') : t('שמור כתוביות (SRT)')}</button>
-          {srtAsk && (
+        <button class="btn sec srt-link srt-shows" onClick={() => setSrtAsk(true)} title={job.showsBleeps ? t('ההסתרה כבויה: הקובץ יכלול את המילים המצופצפות כפי שהן') : t('הקובץ כמו בייצוא: המילים המצופצפות מוסתרות')}><SubtitlesIcon /> {job.showsBleeps ? t('שמור כתוביות (SRT, בלי הסתרה)') : t('שמור כתוביות (SRT)')}</button>
+      )}
+      </div>
+      {srt && (job.showsBleeps || maskWarnedN > 0) && srtAsk && (
             <div class="confirm srt-ask" role="alertdialog" aria-label={job.showsBleeps ? t('לשמור SRT בלי הסתרה?') : t('לשמור SRT שאולי חושף מילה מצופצפת?')}>
               <span class="small">{job.showsBleeps ? t('קובץ ה-SRT יכלול את המילים המצופצפות כפי שהן. אל תפרסם אותו.') : maskWarnedN === 1 ? t('בכתובית אחת מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות גם בקובץ ה-SRT. בדוק אותה לפני ששומרים. אל תפרסם את הקובץ.') : t('ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות גם בקובץ ה-SRT. בדוק אותן לפני ששומרים. אל תפרסם את הקובץ.', maskWarnedN)}</span>
               <div class="row">
@@ -175,13 +178,10 @@ export function Exporting({ job, onBack, onNew, onEdit }: { job: ExportJob; onBa
                 <button class="btn ghost small-btn srt-ask-no" onClick={() => setSrtAsk(false)}>{t('ביטול')}</button>
               </div>
             </div>
-          )}
-        </>
       )}
-      <div class="actions">
-        {!job.standalone && <button class="btn ghost" onClick={onBack}><span class="flip"><BackIcon /></span> {t('חזרה לעריכה')}</button>}
+      <div class="done-tertiary">
         {onEdit && <button class="btn ghost edit-saved" onClick={onEdit}>{t('ערוך')}</button>}
-        <button class="btn ghost" onClick={onNew}>{t('סרטון חדש')}</button>
+        <button class="btn ghost new-video" onClick={onNew}>{t('סרטון חדש')}</button>
       </div>
       </div>
     </main>

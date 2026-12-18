@@ -274,7 +274,6 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Tests: `pins.cjs` variants cut and clone Preact-owned caveat nodes; blurwanted.cjs part 5 does not check the "no new faces" branch was taken; no test covers a first search that changes nothing, the first-run hint with a sound-error card at 360x640, or 320x568 with the new small-screen CSS. [web] (PR #110 r1–r4)
 - Looser layout thresholds in `panels.cjs` (alert body 100→74, 30%-video check skipped with a caveat, panel body 20 px at ≤400 px) and `pins.cjs` (panel 36 px, timeline 50 px at ≤560). Layout only; alert cards are still checked in view. [web] (PR #110 r1)
 - On a phone the "Template" button is an icon only. [web] (PR #110)
-- The "N more faces found" toast after a first detection still says "more". [web] (PR #110)
 
 ## Web UI redesign, phase 3 (PR #111): found in review, not fixed in the PR
 
@@ -285,10 +284,11 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - homethumb.cjs: the `.settings-sheet .models-sheet` assertion runs before Models is opened, so it always passes. [web] (PR #111 r1) — check it after opening Models, or drop it.
 - Escape in a model's licence view (Settings → Models → licence) closes the whole Models page; Back goes one level. [web] (PR #111 r1) — make Escape close the licence view first.
 - The new `gap-app` rows in docs/parity.md link no follow-up issue or PR. [web] (PR #111 r1) — link the follow-up parity issue or PR in each row.
-- The 6th quick tool ("קול ואפקטים") is cut at the screen edge in the phone dock's scroll row. [web] (PR #111 r1) — fit all tools or add a clear scroll affordance.
-- The lead card shows "כתוביות בלבד · 42" with an unexplained number. [web] (PR #111 r1) — label it or drop it.
 - At 280 px in English the unfinished pill wraps to 4 lines (70 px) on a 61–66 px thumbnail, so the top of "Face" is clipped (the rest still reads "detection didn't finish"). [web] (PR #111 r2) — put the image and the pill in one grid cell so the thumbnail grows to fit, or use a smaller pill font at ≤300 px.
 - homethumb.cjs's pill check never opens a batch folder (the smallest thumbnails) and tests only 320 and 360. [web] (PR #111 r2) — add a folder with an unfinished item, open it, and include 280.
+- The timeline's zoom -/+ buttons were removed from the web editor (pinch, Ctrl/⌘+wheel and keys remain); the app still has them. [web] (PR #113 r1) — decide whether the app drops them too; docs/parity.md row "Transport" says so.
+- `EditorBrand` (the editor's logo and info bubble) still uses the beta logo variant and note that the home header no longer shows, so the beta marker differs between home and editor. [web] (PR #113 r1) — make the editor use the same single "Beta" tag.
+- No test covers the beta's Settings rows ("Import from ONIT" and the link to the regular version). [web] (PR #113 r1) — add a test on the beta build.
 - A re-run (Add) groups its new faces among themselves only: a new face of a person already in the list stays a separate person until grouped by hand or after Wi-Fi. [web] (auto grouping) — after an Add re-run, group the new faces against the existing people (the reid worker already accepts them) and stay in the same undo step.
 - The 120 s cap on grouping includes the model's download, so a slow connection can end it before the comparing starts. [web] (PR #114 r1) — start the timer after the model has loaded, or cache the model beforehand.
 - iOS Safari and Firefox cannot tell mobile data from Wi-Fi (`canTellMetered`), so the 38.7 MB model is fetched by the first detection without a tap there. [web] (PR #114 r1) — consider a one-time question on those browsers.
@@ -313,3 +313,11 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - "Tried" is tracked per set of ungrouped blurs: after an Undo of a grouping, an edit that changes the set (delete, split) lets automatic grouping run again and bring the undone grouping back (never mixing off and blurred faces). [web] (PR #114 r4) — track "tried" per blur id.
 - After an Undo of a grouping the panel says "Grouping into people did not finish"; while grouping waits on redo steps nothing says why. [web] (PR #114 r4)
 - `separateOff` in `applyRerun` has unit tests only; the reidwifi off-face check passes trivially if the model doesn't match track 0. Dead `|| false` in reidwifi.cjs:118. [web] (PR #114 r4)
+- The "faces found" snackbar is checked only in the tool-sheet layout (above the alert strip or over the sheet's body); in the other layouts it keeps the screen's bottom edge, where it can cover the tab bar or the transport. [web] (PR #113 r3) — arrange it there too.
+- Zooming the timeline now needs two fingers, Ctrl/⌘+wheel or keys; there is no single-pointer way (WCAG 2.5.1) since the -/+ buttons were removed. [web] (PR #113 r3) — add a single-pointer control (for example in the timeline's menu or a slider).
+
+## Web calm UI (PR #113): found in review round 4, not fixed in the PR
+
+- The sheet layout effect (Editor.tsx ~2304) doesn't re-measure when the status strip mounts without `blurStatus.kind` changing (sheet=1, reduced, all blurred, then a person turned off), so the timeline stays clipped 98→50 px until a resize. Likely pre-existing. [web] (PR #113 r4) — add `stripInAlerts` to the deps, or observe `.player`'s children.
+- The snackbar's `measure` runs in useEffect (first frame at the CSS bottom) and polls every 200 ms, so an alert that appears after it can sit under it for up to 200 ms. [web] (PR #113 r4) — useLayoutEffect, and re-measure on alert or strip mount.
+- The snackbar fallback runs while the snackbar isn't rendered (after another edit, or in full screen) and can turn a stale "Found N faces" into a toast; the toast drops Undo. [web] (PR #113 r4) — return early when `histCount.current !== rerunToast.token || full`.

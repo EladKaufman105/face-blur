@@ -12,7 +12,7 @@ import { DEFAULT_EXPORT } from './lib/exportopts'
 import { loadProject, type ProjectPicture, type ProjectState } from './lib/projects'
 import { takeShared } from './lib/share'
 import { BETA } from './lib/channel'
-import { BetaLogo, BetaName, BetaNote } from './ui/Beta'
+import { BetaName } from './ui/Beta'
 import { BatchQueue, BatchSetup } from './ui/Batch'
 import { ModelDialogs, ModelToast } from './ui/Models'
 import { Home, type Tool } from './ui/Home'
@@ -153,16 +153,11 @@ function Header() {
     <>
     <header class="top">
       <div class="brand">
-        {BETA ? <BetaLogo /> : (
-          <>
-            <img class="logo light" src="icons/logo-light.png" alt="" />
-            <img class="logo dark" src="icons/logo-dark.png" alt="" />
-          </>
-        )}
+        <img class="logo light" src="icons/logo-light.png" alt="" />
+        <img class="logo dark" src="icons/logo-dark.png" alt="" />
         <div class="grow">
           <h1>ONIT{BETA && <BetaName />}</h1>
           <p class="tag"><LockIcon size={14} /> {t('הכל מעובד על המכשיר. שום דבר לא עולה לרשת.')}</p>
-          {BETA && <BetaNote />}
         </div>
       </div>
       <button class="icon-btn settings-btn" onClick={() => setOpen(true)} aria-label={t('הגדרות')} title={t('הגדרות')}><SettingsIcon /></button>

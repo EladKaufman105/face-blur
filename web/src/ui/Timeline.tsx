@@ -10,7 +10,7 @@ import type { ThumbsMessage, ThumbsRequest } from '../workers/thumbs.worker'
 /**
  * The timeline, as in the app: a fixed playhead in the middle and lanes under it (the video's
  * frames, the faces, the subtitles, the sound effects). Drag it (or swipe) to move through the
- * video, pinch or use −/+ to zoom; drag a sound to move it, tap one to select it, tap a blur to
+ * video, pinch (touch) or Ctrl/⌘ + wheel, or the keyboard's −/+, to zoom; drag a sound to move it, tap one to select it, tap a blur to
  * select it (and drag its ends to shorten or lengthen it), tap a subtitle to select it (and drag its
  * ends to retime it) and move to it. The cut
  * stretches are shaded. Runs left to right in any language.
@@ -331,10 +331,6 @@ export function Timeline(p: Props) {
         </div>
       </div>
       <div class="tl-playhead" />
-      <div class="tl-zoom">
-        <button aria-label="−" title="−" onClick={() => zoom(1 / 1.5)}>−</button>
-        <button aria-label="+" title="+" onClick={() => zoom(1.5)}>+</button>
-      </div>
     </div>
   )
 }

@@ -59,7 +59,7 @@ import type { AnalysisStats } from '../lib/analysis-stats'
 import { translateCues, translateNote } from '../lib/translate'
 import { releaseSpeechForExport } from '../lib/speech'
 import { SaveTemplate } from './SaveTemplate'
-import { DetectionNotice } from './DetectionNotice'
+import { DetectionNotice, NoticeWhy, noticeLine, noticeTitle, type NoticeKind } from './DetectionNotice'
 import { AlertStrip, type AlertItem } from './AlertStrip'
 import { RerunAsk, RerunSheet } from './RerunSheet'
 import { StatusStrip, type BlurStatus } from './StatusStrip'
@@ -175,7 +175,32 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const dismissHint = () => { setHint(false); try { localStorage.setItem(HINT, '1') } catch {} }
   const [rerunAsk, setRerunAsk] = useState<DetectChoice | null>(null)
   const [rerunProgress, setRerunProgress] = useState<number | null>(null)
+  // The detection caveats the person closed: each stays as a small chip that opens it again (never gone while the video is open).
+  const [closedNotes, setClosedNotes] = useState<NoticeKind[]>([])
+  const toggleNote = (k: NoticeKind, close: boolean) => setClosedNotes((c) => (close ? [...c.filter((x) => x !== k), k] : c.filter((x) => x !== k)))
   const [rerunToast, setRerunToast] = useState<{ text: string; token: number } | null>(null)
+  // The snackbar goes where it covers nothing that matters: above the alert strip and the sheet; where there is no room there (a short screen), over the sheet's body at the
+  // bottom edge; and where even that would cover the status strip, the hint, the picture (with its "Original" badge and cover) or an alert row, the existing toast says it instead.
+  const [snackLift, setSnackLift] = useState<number | null>(null)
+  useEffect(() => {
+    if (!rerunToast) { setSnackLift(null); return }
+    const SNACK_H = 48
+    const rect = (e: Element) => e.getBoundingClientRect()
+    const measure = () => {
+      const avoid = [...document.querySelectorAll('.status-strip, .first-hint, .view, .view .orig-badge, .view .preview-cover, .view .preview-stalled, .alert-strip, .alert-row')].map(rect).filter((r) => r.height > 0)
+      const hits = (lift: number) => { const top = innerHeight - lift - SNACK_H, bottom = innerHeight - lift; return top < 0 || avoid.some((r) => top < r.bottom - 0.5 && bottom > r.top + 0.5) }
+      const sheetTops = [...document.querySelectorAll('.editor.tsheet > .alert-strip, .editor.tsheet > .side')].map(rect).filter((r) => r.height > 0).map((r) => r.top)
+      if (!sheetTops.length) { setSnackLift(null); return } // (Only the tool-sheet layout is arranged here; the others keep the bottom edge.)
+      const edge = 8
+      const above = Math.max(edge, Math.round(innerHeight - Math.min(...sheetTops) + 8))
+      const lift = !hits(above) ? above : !hits(edge) ? edge : -1
+      if (lift < 0) { setSnackLift(null); setNotice(rerunToast.text); setRerunToast(null); return }
+      setSnackLift(lift)
+    }
+    measure()
+    const id = setInterval(measure, 200)
+    return () => clearInterval(id)
+  }, [rerunToast])
   const rerunAbort = useRef<AbortController | null>(null)
   // Whether blur was already wanted when the run began (the step before the first detection keeps it).
   useEffect(() => () => rerunAbort.current?.abort(), [])
@@ -1279,6 +1304,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         rerunAbort.current = null
         runChoice.current = null
         setRerunProgress(null)
+        setClosedNotes([])
         // The person stopped a first detection and there is no blur: blur is off again (with blurs the strip says the faces were not searched).
         if (userStop.current && ctl.signal.aborted && !analyzedRef.current && state.current.tracks.length === 0) setBlurWanted(false)
         userStop.current = false
@@ -1332,7 +1358,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     setDetectInfo(info)
     const n = m.added.length
     const text = mode === 'add'
-      ? (n === 1 ? t('נמצאו פנים נוספים: אחד') : t('נמצאו %d פנים נוספים', n))
+      ? firstSearch ? (n === 1 ? t('נמצא פנים אחד') : t('נמצאו %d פנים', n))
+      : (n === 1 ? t('נמצאו פנים נוספים: אחד') : t('נמצאו %d פנים נוספים', n))
       : (n === 0 ? t('הוחלף: לא נמצאו פנים') : n === 1 ? t('הוחלף: פנים אחד') : t('הוחלף: %d פנים', n))
     setRerunToast({ text, token: histCount.current })
   }
@@ -1952,19 +1979,27 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         </div>
   )
   const exportBtn = (
-    <button
-      class="btn primary"
-      // Not while a template is still being applied or the sound is being processed: the
-      // export would go out without the voice change (anonymity), the cleanup or the cuts.
-      disabled={!!following || tplBusy || soundBlocked || rerunProgress !== null}
-      onClick={() => {
-        video.current?.pause()
-        setExportOpen(true)
-        if (!srcInfo) probe()
-      }}
-    >
-      <SaveIcon /> <span class="exp-label">{t('ייצוא')}</span>
-    </button>
+    <>
+      <button
+        class="btn primary"
+        // Not while a template is still being applied or the sound is being processed: the
+        // export would go out without the voice change (anonymity), the cleanup or the cuts.
+        disabled={!!following || tplBusy || soundBlocked}
+        // While the faces are searched for it stays focusable (aria-disabled): a tap says why, and the reason is its description.
+        aria-disabled={rerunProgress !== null ? 'true' : undefined}
+        aria-describedby={rerunProgress !== null ? 'export-why' : undefined}
+        title={rerunProgress !== null ? t('הייצוא יתאפשר כשזיהוי הפנים יסתיים') : undefined}
+        onClick={() => {
+          if (rerunProgress !== null) { setNotice(t('הייצוא יתאפשר כשזיהוי הפנים יסתיים')); return }
+          video.current?.pause()
+          setExportOpen(true)
+          if (!srcInfo) probe()
+        }}
+      >
+        <SaveIcon /> <span class="exp-label">{t('ייצוא')}</span>
+      </button>
+      {rerunProgress !== null && <span id="export-why" hidden>{t('הייצוא יתאפשר כשזיהוי הפנים יסתיים')}</span>}
+    </>
   )
   // "Template": the sheet with the templates (apply one) and "save the settings as a template".
   const tplBtn = <button class="btn tonal template-btn" aria-label={t('תבנית')} title={t('תבנית')} onClick={() => { video.current?.pause(); setTplSheet(true) }}><TemplateIcon size={20} /><span class="tpl-label">{t('תבנית')}</span></button>
@@ -2212,12 +2247,18 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       body: <p class="small" style="margin:0">{t('הרקע של האנשים עדיין לא מוכן: קודם מזהים את האנשים בלשונית הרקע, או מכבים את הרקע.')}</p>,
     }] : []),
     // One line for all that apply (reduced, fast, selfie): it opens to each one's text. Not a line each: they would take the video's room.
-    ...(pillsInStrip ? [{
-      id: an.reduced ? 'detect-reduced' : an.fast ? 'detect-fast' : 'detect-selfie',
-      // The first caveat's line, and how many more there are behind it (the plus isolated left-to-right with LRI / PDI, so a right-to-left line does not move it): "+1", "+2" (the body has all of them).
-      line: (an.reduced ? t('הזיהוי הופחת במכשיר הזה; כדאי לבדוק את הפנים.') : an.fast ? t('זיהוי מהיר: בקהל כדאי לבדוק') : t('סלפי: פנים רחוקות עלולות לא להיטשטש')) + (((an.reduced ? 1 : 0) + (an.fast ? 1 : 0) + (an.selfie ? 1 : 0)) > 1 ? ` \u2066+${(an.reduced ? 1 : 0) + (an.fast ? 1 : 0) + (an.selfie ? 1 : 0) - 1}\u2069` : ''),
-      body: <DetectionNotice reduced={!!an.reduced} fast={!!an.fast} selfie={!!an.selfie} />,
-    }] : []),
+    ...(pillsInStrip ? (() => {
+      const kinds: NoticeKind[] = [...(an.reduced ? ['reduced' as const] : []), ...(an.fast ? ['fast' as const] : []), ...(an.selfie ? ['selfie' as const] : [])]
+      const more = kinds.length > 1 ? ` \u2066+${kinds.length - 1}\u2069` : ''
+      const closedAll = kinds.every((k) => closedNotes.includes(k))
+      return [{
+        id: an.reduced ? 'detect-reduced' : an.fast ? 'detect-fast' : 'detect-selfie',
+        line: noticeLine(kinds[0]) + more,
+        body: <NoticeWhy kinds={kinds} />,
+        onClose: () => setClosedNotes((c) => [...c.filter((x) => !kinds.includes(x)), ...kinds]),
+        ...(closedAll ? { closed: { chip: noticeTitle(kinds[0]) + more, onOpen: () => setClosedNotes((c) => c.filter((x) => !kinds.includes(x))) } } : {}),
+      }]
+    })() : []),
     ...(tplRun && (tplBusy || tplRun.notes.length > 0) ? [{
       id: 'tpl-run',
       line: tplBusy ? t('מחיל את התבנית…') : t('שלב בתבנית לא הושלם'),
@@ -2259,7 +2300,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     ro.observe(ed)
     for (const el of [alertRef.current, ed.querySelector('.player > .ctx-bar'), ed.querySelector('.status-strip'), ed.querySelector('.first-hint'), ed.querySelector('.player')]) if (el) ro.observe(el)
     return () => ro.disconnect()
-  }, [sheet, hidden, alertKey, !!selTrack, !!cueProps, kbUp, hint, panelOpen])
+  // (The status strip is a new element whenever its state changes, and it may come after the first measure: the observer is set again with it, or its room would be left out of the layout.)
+  }, [sheet, hidden, alertKey, !!selTrack, !!cueProps, kbUp, hint, panelOpen, blurStatus.kind, rerunProgress !== null])
   // The panel is open when the sheet is (a tool opened from elsewhere opens the sheet at the snap kept for the session).
   useEffect(() => { if (sheet && sheetSnap !== 'peek') keepSnap(sheetSnap) }, [sheet, sheetSnap])
   // The keyboard: a text field in the sheet has the focus (lib/keyboard.ts sets the viewport's mode and `--kb` on the page: where the layout
@@ -2422,9 +2464,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           {compact && <button class="icon-btn settings-open" onClick={() => window.dispatchEvent(new Event('onit:settings'))} aria-label={t('הגדרות')} title={t('הגדרות')}><SettingsIcon size={22} /></button>}
           {narrow && <div class="export-bar">{editTools}{tplBtn}<button class="icon-btn settings-open" onClick={() => window.dispatchEvent(new Event('onit:settings'))} aria-label={t('הגדרות')} title={t('הגדרות')}><SettingsIcon size={22} /></button>{exportBtn}</div>}
         </div>
-        {an.reduced && !narrow && <DetectionNotice />}
-        {an.fast && !narrow && <DetectionNotice fast />}
-        {an.selfie && !narrow && <DetectionNotice selfie />}
+        {an.reduced && !narrow && <DetectionNotice closed={closedNotes} onToggle={toggleNote} />}
+        {an.fast && !narrow && <DetectionNotice fast closed={closedNotes} onToggle={toggleNote} />}
+        {an.selfie && !narrow && <DetectionNotice selfie closed={closedNotes} onToggle={toggleNote} />}
         <div ref={screenBox} class={'screen' + (adding ? ' adding' : '') + (selected !== null ? ' sel' : '') + (full ? ' fs' : '')} onPointerDown={full ? undefined : onScreenDown} onPointerMove={full ? undefined : onScreenMove} onPointerUp={full ? undefined : onScreenUp} onPointerCancel={full ? undefined : (e) => { press.current = null; touches.current.delete(e.pointerId); if (touches.current.size < 2) pinch.current = null }}>
           <div class="view" ref={viewBox} style={{ aspectRatio: `${W} / ${H}`, width: `min(100%, calc(var(--screen-h) * ${(W / H).toFixed(4)}))` }}>
             <canvas ref={canvas} width={PW} height={PH} />
@@ -2452,22 +2494,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           {notice && <div class="toast" role="status">{notice}</div>}
           {/* The app's toast (a model ready or failed) over the full-screen preview too: the page's own is outside the full-screen element. */}
           {fullOpen.value && <ModelToast />}
-          {rerunToast && rerunProgress === null && histCount.current === rerunToast.token && (
-            <div class="toast with-action rerun-toast" role="status" onPointerDown={(e) => e.stopPropagation()}>
-              <span>{rerunToast.text}</span>
-              <button class="rerun-undo" onClick={() => { setRerunToast(null); undo() }}>{t('בטל פעולה')}</button>
-            </div>
-          )}
         </div>
-        {!stripInAlerts && <StatusStrip status={blurStatus} onOn={() => { startDetect() }} onCancel={stopRerun} onFix={stripFix} low={lowOnly || (cardsUp && (blurStatus.kind === 'ok' || blurStatus.kind === 'off'))} busy={!!following} />}
         {/* The detection's caveats on a phone without the tool sheet: lines under the strip, never a pill over the picture. */}
-        {(an.reduced || an.fast || an.selfie) && narrow && !pillsInStrip && !full && <DetectionNotice reduced={!!an.reduced} fast={!!an.fast} selfie={!!an.selfie} />}
-        {hintShown && (
-          <div class="first-hint" role="note">
-            <span class="grow">{t('כל הכלים כאן למטה: פנים, עריכה, תמונה, כתוביות, סאונד')}</span>
-            <button class="ss-btn hint-ok" onClick={dismissHint}>{t('הבנתי')}</button>
-          </div>
-        )}
+        {(an.reduced || an.fast || an.selfie) && narrow && !pillsInStrip && !full && <DetectionNotice reduced={!!an.reduced} fast={!!an.fast} selfie={!!an.selfie} closed={closedNotes} onToggle={toggleNote} />}
         <div class="transport">
           <div class="step-group" dir="ltr">
             <button class="icon-btn frame-prev" onClick={() => stepFrame(-1)} aria-label={t('פריים קודם')} title={t('פריים קודם')}><ChevronLeftIcon size={26} /></button>
@@ -2511,6 +2540,13 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             onCancelFollow={cancelFollow}
             onClose={() => setSelected(null)}
           />
+        )}
+        {!stripInAlerts && <StatusStrip status={blurStatus} onOn={() => { startDetect() }} onCancel={stopRerun} onFix={stripFix} low={lowOnly || (cardsUp && (blurStatus.kind === 'ok' || blurStatus.kind === 'off'))} busy={!!following} />}
+        {hintShown && (
+          <div class="first-hint" role="note">
+            <span class="grow">{t('כל הכלים כאן למטה: פנים, עריכה, תמונה, כתוביות, סאונד')}</span>
+            <button class="ss-btn hint-ok" onClick={dismissHint}>{t('הבנתי')}</button>
+          </div>
         )}
         <Timeline
           file={file}
@@ -2650,6 +2686,12 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         </div>}
       </aside>
     </main>
+    {rerunToast && rerunProgress === null && histCount.current === rerunToast.token && !full && (
+      <div class="snack rerun-toast" role="status" style={snackLift !== null ? `bottom:${snackLift}px` : undefined} onPointerDown={(e) => e.stopPropagation()}>
+        <span class="snack-text">{rerunToast.text}</span>
+        <button class="rerun-undo" onClick={() => { setRerunToast(null); undo() }}>{t('בטל')}</button>
+      </div>
+    )}
     {tplSheet && <TemplateSheet onApply={applyTpl} onSave={() => { setTplSheet(false); setSaveTpl(true) }} onClose={() => setTplSheet(false)} />}
     {saveTpl && (
       <SaveTemplate
@@ -2675,6 +2717,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         hasCues={cues.length > 0}
         noBlur={blurOn && enabled.length === 0}
         unsearched={unsearched}
+        lighter={[...(an.reduced ? ['reduced' as const] : []), ...(an.fast ? ['fast' as const] : []), ...(an.selfie ? ['selfie' as const] : [])]}
         hdr={srcInfo?.hdr ?? null}
         hasTranslation={cues.some((c) => c.tr !== undefined)}
         burnLang={subStyle.show ?? 'src'}

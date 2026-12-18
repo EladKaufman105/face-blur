@@ -82,11 +82,18 @@ const rect = (p, sel) => p.evaluate((s) => { const e = document.querySelector(s)
       const row = await rect(p, '.alert-row.detect-reduced')
       if (!row) fail(`${tag}: no reduced-detection line in the alert strip`)
       if (row.t < v.b - 0.5) fail(`${tag}: the reduced-detection line is over the video`)
-      const txt = await p.$eval('.alert-row.detect-reduced .alert-text', (e) => e.textContent.trim())
-      if (!/הזיהוי הופחת/.test(txt)) fail(`${tag}: the line says "${txt}"`)
+      // One line (the title and what to do), said once: what happened is under the chevron and is not the line again; a close button (48 wide) collapses it to a
+      // chip line that stays and opens it again.
+      const txt = await p.$eval('.alert-row.detect-reduced', (e) => ({ line: e.querySelector('.alert-text')?.textContent.trim(), chev: !!e.querySelector('.alert-chev'), x: e.querySelector('.alert-x')?.getBoundingClientRect().width, label: e.querySelector('.alert-x')?.getAttribute('aria-label'), h: e.getBoundingClientRect().height }))
+      if (!txt.line.startsWith('זיהוי חלקי') || !txt.chev || !(txt.x >= 47.5) || txt.label !== 'סגור' || txt.h > 44.5) fail(`${tag}: the reduced notice: ${JSON.stringify(txt)}`)
       await p.click('.alert-row.detect-reduced .alert-line'); await p.waitForTimeout(300)
-      if (!(await p.$eval('.alert-row.detect-reduced .alert-more', (e) => e.textContent.includes('הזיהוי הופחת')))) fail(`${tag}: the line does not open to its text`)
+      const why = await p.$eval('.alert-row.detect-reduced .alert-more', (e) => e.textContent)
+      if (!why.includes('פחות פריימים') || why.includes('בדקו שכל הפנים')) fail(`${tag}: the line opens to: ${why}`)
       await p.click('.alert-row.detect-reduced .alert-line'); await p.waitForTimeout(200)
+      await p.click('.alert-row.detect-reduced .alert-x'); await p.waitForTimeout(300)
+      if (!(await p.$('.alert-row.detect-reduced .alert-chip'))) fail(`${tag}: closing the notice left no chip`)
+      await p.click('.alert-row.detect-reduced .alert-chip'); await p.waitForTimeout(300)
+      if (!(await p.$('.alert-row.detect-reduced .alert-x'))) fail(`${tag}: the chip does not open the notice`)
       // --- the snaps do not scroll the page
       for (const g of ['subs', 'faces']) {
         await p.click(`.tabs button[data-g=${g}]`); await p.waitForTimeout(500)
