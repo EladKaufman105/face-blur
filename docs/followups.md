@@ -315,3 +315,9 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - `separateOff` in `applyRerun` has unit tests only; the reidwifi off-face check passes trivially if the model doesn't match track 0. Dead `|| false` in reidwifi.cjs:118. [web] (PR #114 r4)
 - The "faces found" snackbar is checked only in the tool-sheet layout (above the alert strip or over the sheet's body); in the other layouts it keeps the screen's bottom edge, where it can cover the tab bar or the transport. [web] (PR #113 r3) — arrange it there too.
 - Zooming the timeline now needs two fingers, Ctrl/⌘+wheel or keys; there is no single-pointer way (WCAG 2.5.1) since the -/+ buttons were removed. [web] (PR #113 r3) — add a single-pointer control (for example in the timeline's menu or a slider).
+
+## Web calm UI (PR #113): found in review round 4, not fixed in the PR
+
+- The sheet layout effect (Editor.tsx ~2304) doesn't re-measure when the status strip mounts without `blurStatus.kind` changing (sheet=1, reduced, all blurred, then a person turned off), so the timeline stays clipped 98→50 px until a resize. Likely pre-existing. [web] (PR #113 r4) — add `stripInAlerts` to the deps, or observe `.player`'s children.
+- The snackbar's `measure` runs in useEffect (first frame at the CSS bottom) and polls every 200 ms, so an alert that appears after it can sit under it for up to 200 ms. [web] (PR #113 r4) — useLayoutEffect, and re-measure on alert or strip mount.
+- The snackbar fallback runs while the snackbar isn't rendered (after another edit, or in full screen) and can turn a stale "Found N faces" into a toast; the toast drops Undo. [web] (PR #113 r4) — return early when `histCount.current !== rerunToast.token || full`.
