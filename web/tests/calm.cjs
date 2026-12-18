@@ -131,6 +131,54 @@ const fail = (m) => { throw new Error(m) }
       if (!q.sn || q.hits.length) fail(`${tag}: the snackbar covers ${q.hits.join(', ')}: ` + JSON.stringify(q))
       await ctx.close()
     }
+    // ---- short screens, tool-sheet editor: detect, delete one face's blur, turn another person off, run again with Add. The snackbar (or the toast that stands in for it where there is
+    // no room) covers neither the status strip, the hint, the picture nor an alert row, and the timeline is not under the alert strip.
+    for (const lang of ['he', 'en']) for (const [w, h] of [[360, 560], [360, 500]]) {
+      const tag = `sheet=1 add re-run ${w}x${h} ${lang}`
+      const ctx = await b.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: lang === 'he' ? 'he-IL' : 'en-US' })
+      const p = await ctx.newPage()
+      p.on('pageerror', (e) => errors.push(e.message))
+      await p.addInitScript((l) => { try { localStorage.setItem('onit.lang', l) } catch {} }, lang)
+      await p.goto(url + '&sheet=1')
+      await F.openEditor(p, video)
+      await p.waitForTimeout(500)
+      await F.runDetect(p, { timeout: 300000 })
+      await p.waitForSelector('.rerun-toast', { state: 'detached', timeout: 12000 }).catch(() => {})
+      await F.openFaces(p)
+      await p.click('.tl-face:not(.manual) >> nth=0')
+      await p.click('.blur-delete')
+      await p.waitForTimeout(400)
+      await p.click('.faces .face >> nth=0')
+      await p.waitForTimeout(400)
+      // (On a 500 px screen the panel's button can sit under the groups bar: the tap is sent to the button itself.)
+      await p.$eval('.rerun-open', (e) => e.click())
+      await p.waitForSelector('.rerun-sheet')
+      await p.click('.rerun-run')
+      await p.waitForSelector('.rerun-ask', { timeout: 5000 }).then(async () => { await p.click('.opt-add'); await p.click('.rerun-ask-go') }).catch(() => {})
+      await p.waitForSelector('.rerun-progress', { timeout: 20000 }).catch(() => {})
+      await p.waitForFunction(() => !document.querySelector('.rerun-progress'), null, { timeout: 300000 })
+      // Look at the screen for the snackbar's whole life (it comes, moves to its place, goes after 6 s): at every step nothing is covered.
+      let seen = 0
+      for (let i = 0; i < 16; i++) {
+        const q = await p.evaluate(() => {
+          const r = (e) => { const x = e.getBoundingClientRect(); return x.height > 0 ? { top: x.top, bottom: x.bottom, left: x.left, right: x.right } : null }
+          const sn = document.querySelector('.rerun-toast'), snr = sn ? r(sn) : null
+          const over = (a, b) => a && b && a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5 && a.left < b.right - 0.5 && a.right > b.left + 0.5
+          const sel = '.status-strip, .first-hint, .view, .view .orig-badge, .view .preview-cover, .view .preview-stalled, .alert-strip, .alert-row'
+          const hits = snr ? [...document.querySelectorAll(sel)].filter((e) => over(snr, r(e))).map((e) => e.className.toString().split(' ').slice(0, 2).join('.')) : []
+          const tl = document.querySelector('.player > .tl'), al = document.querySelector('.editor.tsheet > .alert-strip')
+          const tlr = tl && r(tl), alr = al && r(al)
+          return { snack: !!snr, hits, tlUnderAlert: !!(tlr && alr && tlr.bottom > alr.top + 0.5), state: document.querySelector('.status-strip')?.dataset.state }
+        })
+        if (q.snack) seen++
+        if (q.hits.length) fail(`${tag}: the snackbar covers ${q.hits.join(', ')}: ` + JSON.stringify(q))
+        if (q.tlUnderAlert) fail(`${tag}: the timeline is under the alert strip: ` + JSON.stringify(q))
+        if (q.snack && seen === 1 && w === 360 && h === 560) await p.screenshot({ path: `${out}/addrerun_${w}x${h}_${lang}.png` })
+        await p.waitForTimeout(450)
+      }
+      console.log(tag, 'snackbar seen in', seen, 'looks')
+      await ctx.close()
+    }
     if (errors.length) fail('page errors: ' + errors.join(' | '))
     console.log('PASS')
   } finally {

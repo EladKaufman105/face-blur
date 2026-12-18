@@ -179,13 +179,23 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const [closedNotes, setClosedNotes] = useState<NoticeKind[]>([])
   const toggleNote = (k: NoticeKind, close: boolean) => setClosedNotes((c) => (close ? [...c.filter((x) => x !== k), k] : c.filter((x) => x !== k)))
   const [rerunToast, setRerunToast] = useState<{ text: string; token: number } | null>(null)
-  // The snackbar sits above whatever the tool sheet layout puts at the bottom (the alert strip, the sheet): never over a privacy alert.
+  // The snackbar goes where it covers nothing that matters: above the alert strip and the sheet; where there is no room there (a short screen), over the sheet's body at the
+  // bottom edge; and where even that would cover the status strip, the hint, the picture (with its "Original" badge and cover) or an alert row, the existing toast says it instead.
   const [snackLift, setSnackLift] = useState<number | null>(null)
   useEffect(() => {
     if (!rerunToast) { setSnackLift(null); return }
+    const SNACK_H = 48
+    const rect = (e: Element) => e.getBoundingClientRect()
     const measure = () => {
-      const tops = [...document.querySelectorAll('.editor.tsheet > .alert-strip, .editor.tsheet > .side')].map((e) => e.getBoundingClientRect()).filter((r) => r.height > 0).map((r) => r.top)
-      setSnackLift(tops.length ? Math.max(8, Math.round(innerHeight - Math.min(...tops) + 8)) : null)
+      const avoid = [...document.querySelectorAll('.status-strip, .first-hint, .view, .view .orig-badge, .view .preview-cover, .view .preview-stalled, .alert-strip, .alert-row')].map(rect).filter((r) => r.height > 0)
+      const hits = (lift: number) => { const top = innerHeight - lift - SNACK_H, bottom = innerHeight - lift; return top < 0 || avoid.some((r) => top < r.bottom - 0.5 && bottom > r.top + 0.5) }
+      const sheetTops = [...document.querySelectorAll('.editor.tsheet > .alert-strip, .editor.tsheet > .side')].map(rect).filter((r) => r.height > 0).map((r) => r.top)
+      if (!sheetTops.length) { setSnackLift(null); return } // (Only the tool-sheet layout is arranged here; the others keep the bottom edge.)
+      const edge = 8
+      const above = Math.max(edge, Math.round(innerHeight - Math.min(...sheetTops) + 8))
+      const lift = !hits(above) ? above : !hits(edge) ? edge : -1
+      if (lift < 0) { setSnackLift(null); setNotice(rerunToast.text); setRerunToast(null); return }
+      setSnackLift(lift)
     }
     measure()
     const id = setInterval(measure, 200)
@@ -2290,7 +2300,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     ro.observe(ed)
     for (const el of [alertRef.current, ed.querySelector('.player > .ctx-bar'), ed.querySelector('.status-strip'), ed.querySelector('.first-hint'), ed.querySelector('.player')]) if (el) ro.observe(el)
     return () => ro.disconnect()
-  }, [sheet, hidden, alertKey, !!selTrack, !!cueProps, kbUp, hint, panelOpen])
+  // (The status strip is a new element whenever its state changes, and it may come after the first measure: the observer is set again with it, or its room would be left out of the layout.)
+  }, [sheet, hidden, alertKey, !!selTrack, !!cueProps, kbUp, hint, panelOpen, blurStatus.kind, rerunProgress !== null])
   // The panel is open when the sheet is (a tool opened from elsewhere opens the sheet at the snap kept for the session).
   useEffect(() => { if (sheet && sheetSnap !== 'peek') keepSnap(sheetSnap) }, [sheet, sheetSnap])
   // The keyboard: a text field in the sheet has the focus (lib/keyboard.ts sets the viewport's mode and `--kb` on the page: where the layout
