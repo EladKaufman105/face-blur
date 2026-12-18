@@ -1778,3 +1778,6 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 
 /* The text's own first words repeat the title: they stay in the text (the tests and the settings use the same sentence) but are not shown twice. */
 .dn-dup { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Alert cards and the caveat cards at once (the page must not scroll, and none of them may be cut): the video is what gives way, down to its 40 px floor, on any phone height. */
+.editor.narrow:has(.side > :is(.sound-error, .tpl-run, .lost-bleeps, .mask-warn)):has(.player > :is(.detect-reduced, .detect-fast, .detect-selfie)) .player > .screen { min-height: 40px !important; }
