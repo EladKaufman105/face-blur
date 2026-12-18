@@ -306,3 +306,10 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - At the 3-reloads-a-minute limit `revive()` shows the notice but doesn't pause (≈500 ms of "playing" with sounds), and Retry does nothing for that minute. [web] (PR #112 r3) — pause in the rate-limited branch and say when Retry works again.
 - A seek during a reload (readyState 0) is overwritten by the `currentTime = t` restore on `loadedmetadata`. [web] (PR #112 r3) — skip the restore if `currentTime` changed since the reload started.
 - styles.css ~315: the comment says the hidden video has "a real (small) size", but it is back to 1 px / opacity 0. [web] (PR #112 r3) — confirm 1 px is final and fix the comment.
+
+## Web auto grouping (PR #114): found in review round 4, not fixed in the PR
+
+- After a re-run whose own grouping succeeds, Editor.tsx ~1328 marks the key of the older ungrouped blurs as tried although that run never compared them, so they may never be grouped automatically (more reachable with the redo wait). No privacy impact. [web] (PR #114 r4) — mark only when some of `m.added` are left without a person, and key on those.
+- "Tried" is tracked per set of ungrouped blurs: after an Undo of a grouping, an edit that changes the set (delete, split) lets automatic grouping run again and bring the undone grouping back (never mixing off and blurred faces). [web] (PR #114 r4) — track "tried" per blur id.
+- After an Undo of a grouping the panel says "Grouping into people did not finish"; while grouping waits on redo steps nothing says why. [web] (PR #114 r4)
+- `separateOff` in `applyRerun` has unit tests only; the reidwifi off-face check passes trivially if the model doesn't match track 0. Dead `|| false` in reidwifi.cjs:118. [web] (PR #114 r4)
