@@ -27,6 +27,17 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - The web strip loses a pending gate if a minor alert arrives before the rAF; the gate stays in view but is no longer brought into view. [web] (from #73) — keep the pending gate across the rAF.
 - A mask warning headline is taller than the strip at 320x568 in English at 40 px with the keyboard up. [web] (from #75) — let the strip scroll to the headline, or cap the headline's font there.
 
+## iOS app (`ios/`, from the feature/ios-app review)
+
+- N3: no end-to-end test of the render/export path. [ios] — export `portrait_rot90` at 720p and check with Vision that every face is blurred in the output.
+- N4: the app runs Core ML on `.cpuAndGPU`, but `convert_models.py --verify` checks the CPU only. [ios] — verify the GPU path too, or run the models on the CPU only.
+- N5: `ProjectStore` has a pending-save race, `try?` hides write failures, and a flush has no background task assertion. [ios] — compare identity (`pending[id] === work`) before clearing, report write errors, wrap the flush in `UIApplication.beginBackgroundTask`.
+- N6: `AppSettings.look` is never used (new projects start from `Look.default`). [ios] — start new projects from the saved look, or remove the setting.
+- N8: `ios.yml` runs twice on PR branches (push on every branch plus `pull_request`), and the screenshot base64 in the job log makes it large. [ios] — limit `push` to `develop`; remove the `ONITSHOT` grep once the UI is settled.
+- R2-1: the export's fail-closed metadata check knows only the `mdta`/common names, not QuickTime user data (`udta/©mak`, `©mod`, `©xyz`) or `com.android.manufacturer`; the test writes `mdta` items only and exports H.264 only. [ios] — add the user-data identifiers and "manufacturer", add `udta` items to the test clip, test HEVC too.
+- R2-2: the Vision cross-check allows 10% misses and counts a face covered when its center is inside e ≤ 1 (mask alpha ~0.42 there). [ios] — require 0 misses (or ≤ 1 per clip) and full coverage (e ≤ 0.79 at padding 1.6) for the whole Vision box.
+- R2-3: importing from Files copies the file on the main thread (`HomeView.importFromFiles`), freezing the UI for a big video. [ios] — copy inside the detached import task.
+
 ## Editor & sheet layout
 
 - At 320x568 with the keyboard up and a 40 px font, the focused field is 4 px taller than the sheet's 56 px floor. [web] (from #75) — raise the floor by 4 px there, or shrink the field's padding.

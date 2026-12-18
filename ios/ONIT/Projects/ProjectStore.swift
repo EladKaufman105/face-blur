@@ -1,0 +1,251 @@
+import Foundation
+import AVFoundation
+import UIKit
+
+enum ExportResolution: String, Codable, CaseIterable, Identifiable {
+    case original, p1080, p720
+    var id: String { rawValue }
+}
+
+enum ExportCodec: String, Codable, CaseIterable, Identifiable {
+    case h264, hevc
+    var id: String { rawValue }
+}
+
+struct ExportPrefs: Codable, Equatable {
+    var resolution: ExportResolution = .original
+    var codec: ExportCodec = .h264
+}
+
+/// One project: a video copied into the app, what the analysis found in it, and the user's edits.
+struct Project: Codable, Identifiable, Equatable {
+    var id: UUID
+    var name: String
+    var created: Date
+    var modified: Date
+    /// File name of the video inside the project's folder.
+    var videoFile: String
+    /// Seconds.
+    var duration: Double
+    /// Upright (display) size in pixels, from the file (the analysis has its own).
+    var width: Int
+    var height: Int
+    var analysis: Analysis?
+    var look: Look
+    var export: ExportPrefs
+
+    /// Enabled blurs: tracks the user did not turn off.
+    var activeTrackCount: Int {
+        analysis?.tracks.filter { !$0.off }.count ?? 0
+    }
+}
+
+enum ProjectStoreError: Error {
+    case unreadableVideo
+    case writeFailed
+}
+
+/// The projects on disk: Application Support/Projects/<uuid>/ with project.json, the video and thumb.jpg.
+final class ProjectStore: ObservableObject {
+    @Published private(set) var projects: [Project] = []
+    @Published private(set) var loaded = false
+
+    private let root: URL
+    private let ioQueue = DispatchQueue(label: "onit.projects.io", qos: .utility)
+    private var pending: [UUID: DispatchWorkItem] = [:]
+    private var latest: [UUID: Project] = [:]
+
+    init() {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        root = base.appendingPathComponent("Projects", isDirectory: true)
+        #if DEBUG
+        if DemoLaunch.reset { try? FileManager.default.removeItem(at: root) }
+        #endif
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        loadAll()
+    }
+
+    // MARK: Paths
+
+    func folder(_ id: UUID) -> URL {
+        root.appendingPathComponent(id.uuidString, isDirectory: true)
+    }
+
+    func videoURL(_ project: Project) -> URL {
+        folder(project.id).appendingPathComponent(project.videoFile)
+    }
+
+    func thumbURL(_ id: UUID) -> URL {
+        folder(id).appendingPathComponent("thumb.jpg")
+    }
+
+    func project(_ id: UUID) -> Project? {
+        projects.first(where: { $0.id == id })
+    }
+
+    // MARK: Loading
+
+    private func loadAll() {
+        let rootURL = root
+        ioQueue.async { [weak self] in
+            var found: [Project] = []
+            let dec = JSONDecoder()
+            dec.dateDecodingStrategy = .iso8601
+            let dirs = (try? FileManager.default.contentsOfDirectory(at: rootURL, includingPropertiesForKeys: nil)) ?? []
+            for dir in dirs {
+                let file = dir.appendingPathComponent("project.json")
+                guard let data = try? Data(contentsOf: file),
+                      let p = try? dec.decode(Project.self, from: data) else { continue }
+                found.append(p)
+            }
+            found.sort { $0.modified > $1.modified }
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                // Keep anything created while loading.
+                let known = Set(self.projects.map { $0.id })
+                self.projects = self.projects + found.filter { !known.contains($0.id) }
+                self.projects.sort { $0.modified > $1.modified }
+                self.loaded = true
+            }
+        }
+    }
+
+    // MARK: Import
+
+    /// Moves (or copies) a video into a new project and makes its thumbnail. The file at `url` is
+    /// consumed when it is in the temp folder. The file and AVFoundation work runs off the main
+    /// thread; `projects` is only changed here, on the main actor.
+    @MainActor
+    func importVideo(from url: URL, name: String) async throws -> Project {
+        let id = UUID()
+        let dir = folder(id)
+        let project = try await Task.detached(priority: .userInitiated) { () -> Project in
+            try await ProjectStore.importFiles(id: id, dir: dir, from: url, name: name)
+        }.value
+        projects.insert(project, at: 0)
+        return project
+    }
+
+    /// The disk side of an import. Touches no store state.
+    private static func importFiles(id: UUID, dir: URL, from url: URL, name: String) async throws -> Project {
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var ext = url.pathExtension.lowercased()
+        if ext.isEmpty { ext = "mov" }
+        let fileName = "video." + ext
+        let dest = dir.appendingPathComponent(fileName)
+        do {
+            if FileManager.default.fileExists(atPath: dest.path) { try FileManager.default.removeItem(at: dest) }
+            do {
+                try FileManager.default.moveItem(at: url, to: dest)
+            } catch {
+                try FileManager.default.copyItem(at: url, to: dest)
+            }
+            let info = try await ProjectStore.readInfo(dest)
+            await ProjectStore.writeThumb(video: dest, to: dir.appendingPathComponent("thumb.jpg"))
+            let now = Date()
+            let project = Project(id: id, name: name, created: now, modified: now, videoFile: fileName,
+                                  duration: info.duration, width: info.width, height: info.height,
+                                  analysis: nil, look: Look.default, export: ExportPrefs())
+            try ProjectStore.write(project, to: dir.appendingPathComponent("project.json"))
+            return project
+        } catch {
+            try? FileManager.default.removeItem(at: dir)
+            throw error
+        }
+    }
+
+    private static func readInfo(_ url: URL) async throws -> (duration: Double, width: Int, height: Int) {
+        let asset = AVURLAsset(url: url)
+        let tracks = try await asset.loadTracks(withMediaType: .video)
+        guard let track = tracks.first else { throw ProjectStoreError.unreadableVideo }
+        let duration = try await asset.load(.duration)
+        let size = try await track.load(.naturalSize)
+        let transform = try await track.load(.preferredTransform)
+        let r = CGRect(origin: .zero, size: size).applying(transform)
+        let secs = CMTimeGetSeconds(duration)
+        return (secs.isFinite ? secs : 0, Int(abs(r.width).rounded()), Int(abs(r.height).rounded()))
+    }
+
+    private static func writeThumb(video: URL, to dest: URL) async {
+        let asset = AVURLAsset(url: video)
+        let gen = AVAssetImageGenerator(asset: asset)
+        gen.appliesPreferredTrackTransform = true
+        gen.maximumSize = CGSize(width: 720, height: 720)
+        gen.requestedTimeToleranceBefore = .positiveInfinity
+        gen.requestedTimeToleranceAfter = .positiveInfinity
+        do {
+            let cg = try gen.copyCGImage(at: .zero, actualTime: nil)
+            if let data = UIImage(cgImage: cg).jpegData(compressionQuality: 0.8) {
+                try data.write(to: dest, options: .atomic)
+            }
+        } catch {
+            // A project without a thumbnail still works.
+        }
+    }
+
+    // MARK: Editing
+
+    /// Applies a change, bumps `modified` and saves soon (about half a second later, off the main thread).
+    func update(_ id: UUID, bumpModified: Bool = true, _ change: (inout Project) -> Void) {
+        guard let i = projects.firstIndex(where: { $0.id == id }) else { return }
+        var p = projects[i]
+        change(&p)
+        if bumpModified { p.modified = Date() }
+        projects[i] = p
+        scheduleSave(p)
+    }
+
+    func rename(_ id: UUID, to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        update(id) { $0.name = trimmed }
+    }
+
+    func delete(_ id: UUID) {
+        pending[id]?.cancel()
+        pending[id] = nil
+        latest[id] = nil
+        projects.removeAll { $0.id == id }
+        let dir = folder(id)
+        ioQueue.async {
+            try? FileManager.default.removeItem(at: dir)
+        }
+    }
+
+    // MARK: Saving
+
+    private func scheduleSave(_ p: Project) {
+        latest[p.id] = p
+        pending[p.id]?.cancel()
+        let id = p.id
+        let url = folder(id).appendingPathComponent("project.json")
+        let work = DispatchWorkItem { [weak self] in
+            // Runs on the io queue; `p` is a value copy.
+            try? ProjectStore.write(p, to: url)
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if self.pending[id]?.isCancelled == false { self.pending[id] = nil }
+            }
+        }
+        pending[id] = work
+        ioQueue.asyncAfter(deadline: .now() + 0.5, execute: work)
+    }
+
+    /// Saves everything waiting now (when the app leaves the foreground).
+    func flushPendingSaves() {
+        for (id, work) in pending {
+            work.cancel()
+            guard let p = latest[id], projects.contains(where: { $0.id == id }) else { continue }
+            let url = folder(id).appendingPathComponent("project.json")
+            ioQueue.async { try? ProjectStore.write(p, to: url) }
+        }
+        pending.removeAll()
+    }
+
+    private static func write(_ p: Project, to url: URL) throws {
+        let enc = JSONEncoder()
+        enc.dateEncodingStrategy = .iso8601
+        let data = try enc.encode(p)
+        try data.write(to: url, options: .atomic)
+    }
+}

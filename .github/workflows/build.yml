@@ -55,6 +55,9 @@ on:
       - '.github/workflows/conflict-alert.yml'
       - 'ci/conflict-alert.sh'
       - '.github/rulesets/**'
+      # The iOS app (its own workflow, ios.yml): nothing of it goes into the APK.
+      - 'ios/**'
+      - '.github/workflows/ios.yml'
   workflow_dispatch:
     inputs:
       full:

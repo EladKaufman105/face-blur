@@ -1,0 +1,107 @@
+name: ONIT
+options:
+  bundleIdPrefix: com.elad
+  deploymentTarget:
+    iOS: "17.0"
+  developmentLanguage: he
+targets:
+  ONIT:
+    type: application
+    platform: iOS
+    sources:
+      - path: ONIT
+        excludes:
+          - Info.plist
+          - Models
+      # The face models as Core ML (ios/scripts/convert_models.py writes them; git-ignored). Compiled into
+      # FaceRetina.mlmodelc / FaceYuNet.mlmodelc in the app bundle.
+      - path: ONIT/Models/FaceRetina.mlpackage
+      - path: ONIT/Models/FaceYuNet.mlpackage
+      - path: ../app/src/main/assets/fonts/allo_hebrew.ttf
+        buildPhase: resources
+    info:
+      path: ONIT/Info.plist
+      properties:
+        CFBundleDisplayName: ONIT
+        UILaunchScreen: {}
+        UIAppFonts:
+          - allo_hebrew.ttf
+        NSPhotoLibraryUsageDescription: ONIT opens videos from your library to blur the faces in them. The video stays on your device.
+        NSPhotoLibraryAddUsageDescription: ONIT saves the video with the faces blurred to your library.
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        CFBundleLocalizations:
+          - he
+          - en
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: false
+        ITSAppUsesNonExemptEncryption: false
+        UIApplicationSupportsIndirectInputEvents: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.elad.onit
+        PRODUCT_NAME: ONIT
+        MARKETING_VERSION: 1.0.0
+        CURRENT_PROJECT_VERSION: 1
+        SWIFT_VERSION: "5.0"
+        SWIFT_STRICT_CONCURRENCY: minimal
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: ""
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        # The models are loaded by name (FaceEngine), not through generated classes.
+        COREML_CODEGEN_LANGUAGE: None
+  ONITTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: ONITTests
+        excludes:
+          - Media
+          - Fixtures
+      - path: ONITTests/Fixtures
+        type: folder
+        buildPhase: resources
+        optional: true
+      - path: ONITTests/Media
+        type: folder
+        buildPhase: resources
+        optional: true
+    dependencies:
+      - target: ONIT
+    settings:
+      base:
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/ONIT.app/ONIT
+        BUNDLE_LOADER: $(TEST_HOST)
+        GENERATE_INFOPLIST_FILE: YES
+  ONITUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: ONITUITests
+      - path: ONITTests/Media
+        type: folder
+        buildPhase: resources
+        optional: true
+    dependencies:
+      - target: ONIT
+    settings:
+      base:
+        TEST_TARGET_NAME: ONIT
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  ONIT:
+    build:
+      targets:
+        ONIT: all
+    test:
+      gatherCoverageData: false
+      targets:
+        - ONITTests
+        - ONITUITests
