@@ -23,7 +23,8 @@ import { t } from '../i18n'
 import { translateCues, translateNote } from './translate'
 import { releaseMedia } from './mediarelease'
 import type { AnalysisStats } from './analysis-stats'
-import { identityChoice, mayFetchIdentity } from './identity'
+import { groupWithDetection } from './identity'
+import { effect } from '@preact/signals'
 
 /** A job that was stopped (skipped or cancelled). */
 export class Aborted extends Error {
@@ -88,14 +89,14 @@ function touchPrimary(): boolean {
   }
 }
 
-/** For tests, on localhost only: ?detect=yunet:0,side:640,rate:5 pins detection (no YuNet, a 640 px fine pass, 5 detections a second), with no pacing; reduced:1 starts it in the reduced mode (and more, as the analyze worker's Tune says). */
+/** For tests, on localhost only: ?detect=yunet:0,side:640,rate:5 pins detection (no YuNet, a 640 px fine pass, 5 detections a second), with no pacing; reid:1 groups the faces into people as the page does by default (a pinned detection does not, so the tests of the numbers stay as they were); reduced:1 starts it in the reduced mode (and more, as the analyze worker's Tune says). */
 function tuneFromUrl(): AnalyzeRequest['tune'] {
   // Only on this computer (the tests' server): on the site it would weaken detection with a link.
   if (location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') return undefined
   const q = new URLSearchParams(location.search).get('detect')
   if (!q) return undefined
   const kv = Object.fromEntries(q.split(',').map((p) => p.split(':')))
-  return { yunet: kv.yunet !== '0', ...(Number(kv.side) ? { side: Number(kv.side) } : {}), ...(Number(kv.rate) ? { rate: Number(kv.rate) } : {}), ...(Number(kv.ynrate) ? { ynrate: Number(kv.ynrate) } : {}), ...(kv.stream === '0' ? { stream: false } : {}), ...(kv.reid === '0' ? { reid: false } : {}), ...(kv.reduced === '1' ? { reduced: true } : {}), ...(kv.dump === '1' ? { dump: true } : {}), ...(kv.tiles === '0' ? { tiles: false } : {}), ...(kv.nativefail !== undefined && Number.isFinite(Number(kv.nativefail)) ? { nativefail: Number(kv.nativefail) } : {}), ...(kv.nativehang !== undefined && Number.isFinite(Number(kv.nativehang)) ? { nativehang: Number(kv.nativehang) } : {}) }
+  return { yunet: kv.yunet !== '0', ...(Number(kv.side) ? { side: Number(kv.side) } : {}), ...(Number(kv.rate) ? { rate: Number(kv.rate) } : {}), ...(Number(kv.ynrate) ? { ynrate: Number(kv.ynrate) } : {}), ...(kv.stream === '0' ? { stream: false } : {}), reid: kv.reid === '1', ...(kv.reduced === '1' ? { reduced: true } : {}), ...(kv.dump === '1' ? { dump: true } : {}), ...(kv.tiles === '0' ? { tiles: false } : {}), ...(kv.nativefail !== undefined && Number.isFinite(Number(kv.nativefail)) ? { nativefail: Number(kv.nativefail) } : {}), ...(kv.nativehang !== undefined && Number.isFinite(Number(kv.nativehang)) ? { nativehang: Number(kv.nativehang) } : {}) }
 }
 
 /** What the editor shows of a detection while it runs (the batch passes none). */
@@ -106,17 +107,29 @@ export type FindHooks = {
   onStats?: (stats: AnalysisStats, backend: string) => void
   /** The faces found are being compared to find the same person: its percent. */
   onGrouping?: (pct: number) => void
+  /** The running detection's handle: [skipGrouping] ends only the grouping step (the faces found stay, ungrouped). */
+  onControl?: (c: { skipGrouping: () => void }) => void
+  /** The grouping was skipped because the rule (mobile data under "Wi-Fi only", or no network) said wait: it is tried again when the rule lets it. */
+  onRuleSkip?: () => void
 }
 
 /**
  * Faces found in [file]: what the analyzing screen did, with no screen. [onProgress]: 0..1. With [hooks] (the editor's background detection) it runs as that screen did:
- * the touch and test tuning, the same-person grouping when the identity model is on, and the log lines the tests read.
+ * the touch and test tuning, the same-person grouping when it is on and the mobile-data rule allows its model, and the log lines the tests read.
  */
 export function findFaces(file: File, sensitive: boolean, onProgress: (p: number) => void, signal?: AbortSignal, detect: { fast?: boolean; selfie?: boolean; sensitivity?: number } = {}, hooks?: FindHooks) {
+  let unwatch: (() => void) | null = null
+  let worker: Worker | null = null
+  const ruleSkip = () => { hooks?.onRuleSkip?.(); worker?.postMessage({ type: 'skipreid' }) }
   return run<{ analysis: Analysis; thumbs: (string | null)[]; ms: number; backend: string }, AnalyzeMessage>(
     () => { releaseSpeechForExport(); return new Worker(new URL('../workers/analyze.worker.ts', import.meta.url), { type: 'module' }) },
     (w) => {
-      const req: AnalyzeRequest = { file, sensitive, fast: detect.fast, selfie: detect.selfie, sensitivity: detect.sensitivity, base: new URL('.', document.baseURI).href, backend: forcedBackend(), workers: Number(new URLSearchParams(location.search).get('workers')) || undefined, ...(hooks ? { touch: touchPrimary(), tune: tuneFromUrl(), reid: identityChoice() === 'on' && mayFetchIdentity(false) } : {}) }
+      const req: AnalyzeRequest = { file, sensitive, fast: detect.fast, selfie: detect.selfie, sensitivity: detect.sensitivity, base: new URL('.', document.baseURI).href, backend: forcedBackend(), workers: Number(new URLSearchParams(location.search).get('workers')) || undefined, reid: groupWithDetection(), ...(hooks ? { touch: touchPrimary(), tune: tuneFromUrl() } : {}) }
+      worker = w
+      hooks?.onControl?.({ skipGrouping: () => w.postMessage({ type: 'skipreid' }) })
+      // While the run goes the rule is watched: if it says wait (mobile data under "Wi-Fi only", offline, turned off) the grouping is skipped and its fetch aborted.
+      let first = true
+      unwatch = effect(() => { const ok = groupWithDetection(); if (first) { first = false; return } if (!ok) ruleSkip() })
       w.postMessage(req)
     },
     (m, ok, fail) => {
@@ -125,6 +138,8 @@ export function findFaces(file: File, sensitive: boolean, onProgress: (p: number
       } else if (m.type === 'ready') {
         hooks?.onReady?.({ width: m.width, height: m.height, fps: m.fps, duration: m.duration }, m.backend)
       } else if (m.type === 'reid') {
+        // "Grouping begins" (0 of 0): the rule is asked again now, before the model is fetched.
+        if (m.total === 0 && m.done === 0) { if (groupWithDetection()) worker?.postMessage({ type: 'goreid' }); else ruleSkip() }
         hooks?.onGrouping?.(Math.min(99, Math.floor((m.done / Math.max(1, m.total)) * 100)))
       } else if (m.type === 'progress') {
         onProgress(Math.min(1, m.done / Math.max(1, m.total)))
@@ -144,7 +159,7 @@ export function findFaces(file: File, sensitive: boolean, onProgress: (p: number
       } else if (m.type === 'error') fail(new StepError(m.message, m.code))
     },
     signal,
-  )
+  ).finally(() => unwatch?.())
 }
 
 /**

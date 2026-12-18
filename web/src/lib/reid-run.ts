@@ -1,14 +1,15 @@
 // Face re-identification after tracking, in the analysis worker (docs/face-reid.md): the frames a few crops of each track come from are
 // decoded once in time order (as the face thumbnails are), each crop is embedded on the device (lib/reid-embed.ts), and the tracks
 // whose faces match are labelled as one person (lib/reid.ts). It only ever adds `Track.person`: any failure, or no model, leaves the
-// tracks as they were, and a grouping never changes a frame a blur covers.
+// tracks as they were, and a grouping never changes a frame a blur covers. It is part of the detection, so it can be stopped (the
+// `stop` signal: the person skipping it, a time budget): the tracks then come back ungrouped.
 import { CanvasSink, type InputVideoTrack } from 'mediabunny'
 import { FaceEmbedder, SFACE_MODEL } from './reid-embed'
 import { assignPeople, groupTracks, keepPick, pickSamples, type Sample } from './reid'
 import { trackLast, type Det, type Track } from './types'
 import { REID_MAX_TRACKS } from '../gen/reid'
 
-const bytes = (url: string) => fetch(url).then(async (r) => (r.ok ? new Uint8Array(await r.arrayBuffer()) : null)).catch(() => null)
+const bytes = (url: string, signal?: AbortSignal) => fetch(url, { signal }).then(async (r) => (r.ok ? new Uint8Array(await r.arrayBuffer()) : null)).catch(() => null)
 
 export interface ReidResult { tracks: Track[]; groups: number[][]; ms: number; embedded: number; tried: number; line: string }
 
@@ -38,7 +39,7 @@ export function planOf(tracks: Track[], dets: Map<number, Det[]>, width: number,
  * The groups of tracks that are one person ([tracks]: the ones to group; [plan]: [planOf]'s crops). [times]: each frame's time (s). [base]:
  * the app's base URL. [progress] gets crops done and wanted. Needs the face model file; null when it (or YuNet) is not there.
  */
-export async function groupFromPlan(video: InputVideoTrack, tracks: readonly ReidTrack[], plan: readonly ReidPick[], times: ArrayLike<number>, width: number, height: number, base: string, progress?: (done: number, total: number) => void): Promise<{ groups: number[][]; line: string; embedded: number; tried: number } | null> {
+export async function groupFromPlan(video: InputVideoTrack, tracks: readonly ReidTrack[], plan: readonly ReidPick[], times: ArrayLike<number>, width: number, height: number, base: string, progress?: (done: number, total: number) => void, stop?: AbortSignal): Promise<{ groups: number[][]; line: string; embedded: number; tried: number } | null> {
   const t0 = performance.now()
   const chosen = chosenOf(tracks)
   const byId = new Map(chosen.map((t) => [t.id, t]))
@@ -47,11 +48,11 @@ export async function groupFromPlan(video: InputVideoTrack, tracks: readonly Rei
   for (const p of plan) if (byId.has(p.id) && (!byId.get(p.id)!.boxes || keepPick({ first: byId.get(p.id)!.first, boxes: byId.get(p.id)!.boxes! }, p.frame, p.box))) { const l = byFrame.get(p.frame); if (l) l.push(p); else byFrame.set(p.frame, [p]) }
   const frames = [...byFrame.keys()].sort((a, b) => a - b)
   if (!frames.length) return { groups: [], line: 'reid skipped: no usable faces', embedded: 0, tried: 0 }
-  const sface = await bytes(base + 'models/' + SFACE_MODEL)
+  const sface = await bytes(base + 'models/' + SFACE_MODEL, stop)
   if (!sface) return null
-  const dyn = await bytes(base + 'models/yunet_full.onnx')
-  const yunet = dyn ?? (await bytes(base + 'models/yunet.onnx'))
-  if (!yunet) return null
+  const dyn = await bytes(base + 'models/yunet_full.onnx', stop)
+  const yunet = dyn ?? (await bytes(base + 'models/yunet.onnx', stop))
+  if (!yunet || stop?.aborted) return null
   const dw = Math.round(width * Math.min(1, 1280 / Math.max(width, height)))
   const embedder = await FaceEmbedder.create(sface, yunet, !dyn)
   const samples = new Map<number, Float32Array[]>(chosen.map((t) => [t.id, []]))
@@ -59,6 +60,8 @@ export async function groupFromPlan(video: InputVideoTrack, tracks: readonly Rei
     const sink = new CanvasSink(video, { poolSize: 1, width: dw })
     let k = 0
     for await (const wc of sink.canvasesAtTimestamps(frames.map((f) => times[f]))) {
+      // Stopped (the person skipped the grouping, or it took too long): no groups, the blurs stay as they are.
+      if (stop?.aborted) return null
       const f = frames[k++]
       progress?.(k, frames.length)
       if (!wc) continue
@@ -82,13 +85,13 @@ export async function groupFromPlan(video: InputVideoTrack, tracks: readonly Rei
  * [tracks] with the people found: `person` set on every track (shared by the tracks of one person). [dets]: the detections the tracks
  * were made from (scores and boxes of the frames the crops come from). [times]: each frame's time (s). [base]: the app's base URL.
  */
-export async function reidentify(video: InputVideoTrack, tracks: Track[], dets: Map<number, Det[]>, times: number[], width: number, height: number, base: string, progress?: (done: number, total: number) => void): Promise<ReidResult> {
+export async function reidentify(video: InputVideoTrack, tracks: Track[], dets: Map<number, Det[]>, times: number[], width: number, height: number, base: string, progress?: (done: number, total: number) => void, stop?: AbortSignal): Promise<ReidResult> {
   const t0 = performance.now()
   const none = (why: string): ReidResult => ({ tracks, groups: [], ms: performance.now() - t0, embedded: 0, tried: 0, line: `reid skipped: ${why}` })
   if (tracks.length < 2) return none('under two tracks')
   const plan = planOf(tracks, dets, width, height)
   if (!plan.length) return none('no usable faces')
-  const r = await groupFromPlan(video, tracks.map((t) => ({ id: t.id, first: t.first, last: trackLast(t) })), plan, times, width, height, base, progress)
-  if (!r) return none('no face model')
+  const r = await groupFromPlan(video, tracks.map((t) => ({ id: t.id, first: t.first, last: trackLast(t) })), plan, times, width, height, base, progress, stop)
+  if (!r) return none(stop?.aborted ? 'stopped' : 'no face model')
   return { tracks: assignPeople(tracks, r.groups), groups: r.groups, ms: performance.now() - t0, embedded: r.embedded, tried: r.tried, line: r.line }
 }

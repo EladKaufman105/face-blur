@@ -7,9 +7,10 @@ import { frameAt, loadLook, saveLook, trackBox, type Analysis, type BlurMode, ty
 import type { ExportJob } from './Exporting'
 import { TemplateIcon, AddIcon, BackIcon, ChevronDownIcon, ChevronUpIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, FullscreenIcon, FullscreenExitIcon, EyeOffIcon, TuneIcon, VisibleIcon, EditLineIcon, FacesLineIcon, PictureLineIcon, SafeAreaIcon, SettingsIcon, PauseIcon, PlayIcon, RedoIcon, SaveIcon, SoundLineIcon, SubsLineIcon, UndoIcon } from './icons'
 import { FRAME, Timeline, packFaceRows } from './Timeline'
-import { addPeopleTo, unchangedGroups, mergePeople, peopleOf, splitOut, unmerge, type Person } from '../lib/reid'
+import { addPeopleTo, separateOff, settleAlone, unchangedGroups, mergePeople, peopleOf, splitOut, unmerge, type Person } from '../lib/reid'
 import { modelSize } from '../lib/modelstore'
-import { IDENTITY_BYTES, identityChoice, mayFetchIdentity, setIdentityChoice } from '../lib/identity'
+import { IDENTITY_BYTES, groupWithDetection, identityWanted, mayFetchIdentity } from '../lib/identity'
+import { net } from '../lib/modeldl'
 import type { ReidMessage, ReidRequest } from '../workers/reid.worker'
 import { trackLast } from '../lib/types'
 import { BlurBar } from './BlurBar'
@@ -157,6 +158,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const [detStats, setDetStats] = useState<AnalysisStats | null>(null)
   const [detVideo, setDetVideo] = useState<VideoFacts | null>(null)
   const [detGrouping, setDetGrouping] = useState<number | null>(null)
+  /** Ends only the grouping step of the running detection (Cancel while it compares faces): the faces found stay, ungrouped. */
+  const skipGrouping = useRef<(() => void) | null>(null)
+  const runGroups = useRef(false)
   const [detDebug, setDetDebug] = useState(() => new URLSearchParams(location.search).has('debug'))
   const [detFail, setDetFail] = useState<string | null>(null)
   /** The person asked for face blur (a detection was started) and it has not finished: kept in the project, so a reopened project (or one the browser closed under a running detection) says the faces are NOT blurred instead of looking as if blur was never on. Cleared only when they cancel a first detection that had no blurs. */
@@ -1152,7 +1156,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const past = useRef<Snap[]>([])
   const future = useRef<Snap[]>([])
   const lastChange = useRef(0)
-  const [, setHistoryVersion] = useState(0)
+  const [historyVersion, setHistoryVersion] = useState(0)
   const snap = (): Snap => ({ an: anRef.current, off: state.current.off, sfx: state.current.sfx, cues: state.current.cues, words: state.current.words, bleeped: state.current.bleeped, tracks: state.current.tracks, cuts: state.current.cuts, analyzed: analyzedRef.current })
   /** Before a change: a new undo step, or ([merge]) the same one as a change just before it. */
   /** Counts every change to the history (record, undo, redo): the re-run's Undo toast stays only while it is what it was. */
@@ -1234,7 +1238,12 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     if (known === 'add' || known === 'replace') void startRerun(choice, known)
     else setRerunAsk(choice)
   }
-  const stopRerun = () => { userStop.current = true; rerunAbort.current?.abort() }
+  const stopRerun = () => {
+    // Grouping is the last, optional step of the detection: Cancel there keeps the faces found (blurred, ungrouped) and ends only it.
+    if (detGrouping !== null && skipGrouping.current) { skipGrouping.current(); return }
+    userStop.current = true
+    rerunAbort.current?.abort()
+  }
   /** Finds the faces again with the existing detection pipeline; Stop (or leaving) ends the worker and changes nothing. */
   const startRerun = async (choice: DetectChoice, mode: RerunMode, restart = false) => {
     if (rerunAbort.current) {
@@ -1252,6 +1261,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     setRerunToast(null)
     setRerunProgress(0)
     setDetFail(null)
+    // Whether this run groups the faces by itself (it does unless the person turned that off or the rule waits for Wi-Fi).
+    runGroups.current = groupWithDetection()
     setDetStats(null); setDetVideo(null); setDetGrouping(null)
     detStarted.current = performance.now()
     // A note in the tab's storage while this runs: a page the browser closes under it is told on the home screen (lib/crashmark.ts).
@@ -1262,6 +1273,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         onReady: (v) => { setDetVideo(v); detStarted.current = performance.now() },
         onStats: setDetStats,
         onGrouping: setDetGrouping,
+        onControl: (c) => { skipGrouping.current = c.skipGrouping },
+        onRuleSkip: () => { runGroups.current = false },
       })
       if (ctl.signal.aborted) return
       applyRerun(res, mode)
@@ -1277,6 +1290,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       if (rerunAbort.current === ctl) {
         clearAnalysis()
         setDetGrouping(null)
+        skipGrouping.current = null
         rerunAbort.current = null
         runChoice.current = null
         setRerunProgress(null)
@@ -1300,7 +1314,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     setBlurWanted(true)
     const same = sameFrames(old.times, fresh.times)
     const cur = same ? state.current.tracks : state.current.tracks.map((tr) => resample(tr, old.times, fresh.times))
-    const m = mergeRerun(cur, state.current.off, fresh.tracks, mode, idMark.current)
+    const m0 = mergeRerun(cur, state.current.off, fresh.tracks, mode, idMark.current)
+    // A person the run made of blurs that are off and blurs that are on is never kept as one: the off ones go to people of their own.
+    const m = { ...m0, tracks: separateOff(m0.tracks, m0.off, new Set(m0.added.map((x) => x.id))) }
     for (const tr of m.added) idMark.current = Math.max(idMark.current, tr.id + 1)
     // The crops for grouping: the earlier plan's, and the new run's for the blurs it added (under their new ids).
     const plan = [...(same ? old.reidPlan ?? [] : []), ...(fresh.reidPlan ?? []).flatMap((pk) => m.added.filter((tr) => m.from.get(tr.id) === pk.id).map((tr) => ({ ...pk, id: tr.id })))]
@@ -1324,6 +1340,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     setAn(nextAn)
     setTracks(m.tracks)
     setOff(m.off)
+    // A run that was to group its faces and left some ungrouped (it failed, or Cancel skipped it) is not retried by itself: the Faces panel says so and keeps the button.
+    if (runGroups.current) autoTried.current.add(m.tracks.filter((x) => !x.manual && x.person === undefined).map((x) => x.id).sort((p, q) => p - q).join(','))
     // (Pictures of blurs that went stay: an undo brings them back.)
     setThumbOf((prev) => new Map([...prev, ...m.added.map((tr): [number, string | null] => [tr.id, thumbAt.get(m.from.get(tr.id)!) ?? null])]))
     setSelected(null)
@@ -1719,33 +1737,68 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   }
   const [mergeMode, setMergeMode] = useState(false)
   const [mergePick, setMergePick] = useState<number[]>([])
-  // Grouping the faces of one person, asked for after the detection (the face model is 38.7 MB: the button says so, and one tap is the yes).
+  // Grouping the faces of one person is part of the detection (lib/identity.ts groupWithDetection). It runs here, on its own, only for blurs the
+  // detection left without a person: the mobile-data rule said wait for Wi-Fi, it failed or was skipped, or a re-run's new faces (one tap, or by itself when the rule lets the model come).
   const [grouping, setGrouping] = useState<number | null>(null)
   const groupAbort = useRef<Worker | null>(null)
-  // Blurs with no person yet (a detection run without grouping, a re-run's new ones) can be grouped, against the people there are.
+  // Blurs with no person yet can be grouped, against the people there are.
   const canGroup = !!an.reidPlan?.length && tracks.filter((x) => !x.manual).length > 1 && tracks.some((x) => !x.manual && x.person === undefined)
-  const groupNow = () => {
+  /** Why grouping did not run with the detection: the person turned it off, the rule waits for Wi-Fi, or it did not finish. */
+  // (mayFetchIdentity reads the network and the rule signals, so this follows them.)
+  const groupWhy: 'off' | 'wifi' | 'offline' | 'later' = !identityWanted() ? 'off' : net.value === 'none' ? 'offline' : !mayFetchIdentity(false) ? 'wifi' : 'later'
+  /** The ungrouped blurs an automatic try was already made for, or whose grouping was undone (once each: a failure or an Undo is not retried in a loop). */
+  const autoTried = useRef<Set<string>>(new Set())
+  const ungroupedKey = (ts: readonly Track[]) => ts.filter((x) => !x.manual && x.person === undefined).map((x) => x.id).sort((a, b) => a - b).join(',')
+  const currentKey = ungroupedKey(tracks)
+  /** The running grouping is the editor's own (not a tap) and may be ended by a change of rule, an export or a template. */
+  const groupAuto = useRef<string | null>(null)
+  /** Ends an automatic grouping that is running (the rule says wait, an export or a template began): nothing is applied, and it is not counted as tried. */
+  const abortAuto = () => {
+    const w = groupAbort.current
+    if (!w || groupAuto.current === null) return
+    w.terminate()
+    groupAbort.current = null
+    autoTried.current.delete(groupAuto.current)
+    groupAuto.current = null
+    setGrouping(null)
+  }
+  const groupNow = (auto = false) => {
     if (grouping !== null || !an.reidPlan) return
-    if (!mayFetchIdentity(true)) { setNotice(t('איחוד הפנים מחכה ל-Wi-Fi: הכלל שלך מאפשר להוריד מודלים רק ב-Wi-Fi.')); return }
-    setIdentityChoice('on')
-    video.current?.pause()
+    // (Counted as tried for every grouping, a tap too: an Undo of its result must not bring it back by itself.)
+    const key = ungroupedKey(state.current.tracks)
+    autoTried.current.add(key)
+    groupAuto.current = auto ? key : null
+    if (!auto && !mayFetchIdentity(true)) { autoTried.current.delete(key); setNotice(t('איחוד הפנים מחכה ל-Wi-Fi: הכלל שלך מאפשר להוריד מודלים רק ב-Wi-Fi.')); return }
+    if (!auto) video.current?.pause()
     const w = new Worker(new URL('../workers/reid.worker.ts', import.meta.url), { type: 'module' })
     groupAbort.current = w
     setGrouping(0)
-    const done = () => { w.terminate(); if (groupAbort.current === w) groupAbort.current = null; setGrouping(null) }
+    const done = () => { w.terminate(); if (groupAbort.current === w) { groupAbort.current = null; groupAuto.current = null }; setGrouping(null) }
+    // A failure leaves the blurs as they are (ungrouped, still blurred); by itself it says nothing, the panel's line and button stay.
+    const failed = () => { done(); if (!auto) setNotice(t('איחוד הפנים נכשל. אפשר לנסות שוב.')) }
     w.onmessage = (e: MessageEvent<ReidMessage>) => {
       const m = e.data
       if (m.type === 'progress') { setGrouping(Math.min(99, Math.floor((m.done / Math.max(1, m.total)) * 100))); return }
-      if (m.type === 'error') { done(); setNotice(t('איחוד הפנים נכשל. אפשר לנסות שוב.')); return }
+      if (m.type === 'error') { failed(); return }
       done()
+      // Redo steps exist (an Undo came before): an automatic result would clear them. It is dropped and tried again once an edit or a Redo ends them.
+      if (auto && future.current.length > 0) { autoTried.current.delete(key); return }
       const now = new Map(state.current.tracks.map((x) => [x.id, x]))
       const groups = unchangedGroups(m.groups, sent, now)
-      if (!groups.length) { setNotice(t('לא נמצאו פנים של אותו אדם')); return }
-      // Only blurs with no person yet are labelled (people made before and by hand stay), never one that shares a frame with its person's.
-      setTracksH((prev) => addPeopleTo(prev, groups))
+      // Only the blurs that are still exactly what was sent are settled (an edited one is compared again).
+      const same = new Set([...sent.keys()].filter((id) => { const a = sent.get(id)!, b = now.get(id); return !!b && a.boxes === b.boxes && a.first === b.first }))
+      setMergePick([])
+      // Undoing back to any state before this grouping never brings it back by itself: those states' ungrouped blurs count as tried.
+      for (const st of past.current) autoTried.current.add(ungroupedKey(st.tracks))
+      autoTried.current.add(ungroupedKey(state.current.tracks))
+      // Compared and found alone: each gets its own person, so the note and the button do not stay (a label only: no undo step).
+      if (!groups.length) { setTracks((prev) => settleAlone(prev, same)); if (!auto) setNotice(t('לא נמצאו פנים של אותו אדם')); return }
+      // Only blurs with no person yet are labelled (people made before and by hand stay), never one that shares a frame with its person's,
+      // and never one of a person that has a stretch turned off.
+      setTracksH((prev) => settleAlone(addPeopleTo(prev, groups, state.current.off), same))
       setNotice(t('פנים אוחדו לאנשים. אפשר לבטל.'))
     }
-    w.onerror = () => { done(); setNotice(t('איחוד הפנים נכשל. אפשר לנסות שוב.')) }
+    w.onerror = failed
     // What was sent, to be checked against the blurs as they are when the answer comes: a blur edited meanwhile (split, trimmed, followed
     // again, deleted) is not labelled from crops of what it was.
     const sentTracks = state.current.tracks.filter((x) => !x.manual)
@@ -1753,6 +1806,15 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     const req: ReidRequest = { file, tracks: sentTracks.map((x) => ({ id: x.id, first: x.first, last: trackLast(x), boxes: x.boxes })), plan: an.reidPlan, times: an.times, width: an.width, height: an.height, base: new URL('.', document.baseURI).href }
     w.postMessage(req)
   }
+  // The rule lets the model come now (Wi-Fi arrived) or a re-run left new faces: group them by itself, once for each set of ungrouped blurs.
+  // Not while the editor is hidden (an export runs) or a template is applying; one that runs when that begins, or when the rule says wait, ends.
+  useEffect(() => {
+    if (grouping !== null && groupAuto.current !== null && (hidden || tplBusy || groupWhy !== 'later')) { abortAuto(); return }
+    if (!canGroup || !analyzed || rerunProgress !== null || grouping !== null || following || hidden || tplBusy || groupWhy !== 'later') return
+    // Not while redo steps exist: a grouping step would clear them (it waits for an edit or a Redo).
+    if (future.current.length > 0 || autoTried.current.has(currentKey)) return
+    groupNow(true)
+  }, [canGroup, analyzed, rerunProgress, grouping, following, hidden, tplBusy, groupWhy, currentKey, historyVersion])
   useEffect(() => () => groupAbort.current?.terminate(), [])
   /** A tap on a person's face: all its stretches off if they are all on, else all on. */
   const togglePerson = (p: Person) => {
@@ -1948,7 +2010,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             <h3 class="section-title">{t('פנים')}</h3>
             {rerunProgress !== null ? (
               <>
-                <div class="row"><b class="grow">{detGrouping !== null ? t('משווה פנים… %d%%', detGrouping) : <>{t('מזהה פנים…')} <button type="button" class="stats-toggle num" aria-expanded={detDebug} onClick={() => setDetDebug((d) => !d)}>{Math.min(99, Math.floor(rerunProgress * 100))}%</button></>}</b><button class="btn tonal small-btn rerun-stop" onClick={stopRerun}>{t('ביטול')}</button></div>
+                <div class="row"><b class="grow">{detGrouping !== null ? t('משווה פנים… %d%%', detGrouping).replace('%%', '%') : <>{t('מזהה פנים…')} <button type="button" class="stats-toggle num" aria-expanded={detDebug} onClick={() => setDetDebug((d) => !d)}>{Math.min(99, Math.floor(rerunProgress * 100))}%</button></>}</b><button class="btn tonal small-btn rerun-stop" onClick={stopRerun}>{t('ביטול')}</button></div>
                 <div class="progress" role="progressbar" aria-label={t('התקדמות זיהוי הפנים')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(99, Math.floor(rerunProgress * 100))}><div style={{ width: `${Math.max(2, Math.min(99, Math.floor(rerunProgress * 100)))}%` }} /></div>
                 <AnalysisStatsPanel open={detDebug && !!detStats} stats={detStats} video={detVideo} percent={Math.min(99, Math.floor(rerunProgress * 100))} elapsed={() => (performance.now() - detStarted.current) / 1000} />
                 <p class="small muted" style="margin:8px 0 0">{t('אפשר להמשיך לערוך. הזיהוי רץ ברקע על המכשיר, והייצוא יתאפשר כשהוא מסתיים.')}</p>
@@ -2006,10 +2068,14 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
                 {mergeMode && mergePick.length === 1 && people.find((p) => p.key === mergePick[0])!.tracks.length > 1 && <button class="btn tonal separate-all" onClick={() => separateAll(people.find((p) => p.key === mergePick[0])!)}>{t('הפרד הכל')}</button>}
               </div>
               {canGroup && (
-                <button class="btn tonal group-people" disabled={grouping !== null} onClick={groupNow}>
-                  <span class="gp-main">{grouping !== null ? t('משווה פנים… %d%%', grouping) : t('אחד פנים של אותו אדם')}</span>
-                  {grouping === null && identityChoice() !== 'on' && <small class="gp-size">{t('הורדה חד-פעמית, %s', `\u2066${modelSize(IDENTITY_BYTES)}\u2069`)}</small>}
-                </button>
+                <>
+                  {grouping === null && groupWhy === 'wifi' && <p class="small muted group-wifi-note" role="status" style="margin:12px 0 0">{t('האיחוד לאנשים יופעל כשיהיה Wi-Fi')}</p>}
+                  {grouping === null && (groupWhy === 'later' || groupWhy === 'offline') && autoTried.current.has(currentKey) && <p class="small muted group-later-note" role="status" style="margin:12px 0 0">{t('האיחוד לאנשים לא הושלם. הפנים נשארות מטושטשות.')}</p>}
+                  <button class="btn tonal group-people" disabled={grouping !== null} onClick={() => groupNow()}>
+                    <span class="gp-main">{grouping !== null ? t('משווה פנים… %d%%', grouping).replace('%%', '%') : t('אחד פנים של אותו אדם')}</span>
+                    {grouping === null && groupWhy !== 'later' && <small class="gp-size">{t('הורדה חד-פעמית, %s', `\u2066${modelSize(IDENTITY_BYTES)}\u2069`)}</small>}
+                  </button>
+                </>
               )}
             </>
           )}

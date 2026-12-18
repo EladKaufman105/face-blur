@@ -5,7 +5,7 @@
 // Delete all. A model a job is using is not deleted. The downloads are lib/modeldl.ts's (the pipeline a subtitles job opens).
 import { useEffect, useLayoutEffect, useState } from 'preact/hooks'
 import { addEnglish, t } from '../i18n'
-import { IDENTITY_BYTES, identityChoice, setIdentityChoice } from '../lib/identity'
+import { IDENTITY_BYTES, identityWanted, setIdentityChoice } from '../lib/identity'
 import { deleteAllStoredModels, deleteStoredModel, listStoredModels, modelSize, siteStorage, type StoredModel } from '../lib/modelstore'
 import { busyRepos, device, MODELS, modelName, modelsVersion, offlineModels, packPlan, PACK_MODELS, type ModelKey } from '../lib/speech'
 import {
@@ -303,15 +303,15 @@ function ModelRow(p: {
 }
 
 /**
- * Grouping the faces of one person (the face model, fetched once, only when this is on): on is the yes to its download, with the size
- * shown; off is no (nothing is fetched, the detection groups nothing; the faces tab can still ask).
+ * Grouping the faces of one person automatically, as part of face detection (on by default; the face model, fetched once, only while this
+ * is on, under the mobile-data rule below): off fetches nothing and the detection groups nothing (the faces tab can still ask by hand).
  */
 function IdentitySwitch() {
-  const [on, setOn] = useState(identityChoice() === 'on')
+  const [on, setOn] = useState(identityWanted())
   return (
     <label class="row identity-switch" style="gap:10px;align-items:center">
       <input type="checkbox" class="identity-switch-box" checked={on} onChange={(e) => { const v = (e.target as HTMLInputElement).checked; setIdentityChoice(v ? 'on' : 'off'); setOn(v) }} />
-      <span class="grow"><strong>{t('איחוד פנים של אותו אדם')}</strong> <bdi dir="ltr" class="small muted">· {modelSize(IDENTITY_BYTES)}</bdi><span class="small muted" style="display:block">{t('מודל להורדה חד-פעמית. ההשוואה נעשית על המכשיר.')}</span></span>
+      <span class="grow"><strong>{t('איחוד אוטומטי של פנים של אותו אדם')}</strong> <bdi dir="ltr" class="small muted">· {modelSize(IDENTITY_BYTES)}</bdi><span class="small muted" style="display:block">{t('חלק מזיהוי הפנים. מודל להורדה חד-פעמית. ההשוואה נעשית על המכשיר, והפנים מטושטשות גם בלי האיחוד.')}</span></span>
     </label>
   )
 }
