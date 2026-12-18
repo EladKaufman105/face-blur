@@ -20,7 +20,7 @@ import { TILE_DECODE_SIDE, paceLowersDetection, tilePlan } from '../lib/tiles'
 import { BLAZEFACE_MODEL, BlazeFaceDetector } from '../lib/blazeface-detector'
 import type { Det, Track } from '../lib/types'
 
-export type AnalyzeRequest = { file: File; sensitive: boolean; /** Fast detection (the hybrid: YuNet at full size 15 a second + the fused pass 2.5 a second; [sensitive] wins). */ fast?: boolean; /** Selfie detection (BlazeFace on every frame; [sensitive] and [fast] win). */ selfie?: boolean; /** 0..1: more faces blurred, never fewer (lib/sensitivity.ts). */ sensitivity?: number; base: string; backend?: 'webgpu' | 'wasm'; /** How many CPU detectors to run side by side (default: by core count). */ workers?: number; /** The device's main pointer is touch (a phone or tablet, even when its browser asks for the desktop site): the pool is sized as for a phone. */ touch?: boolean; /** For tests on localhost only (the page's ?detect=yunet:0,side:640,rate:5): detection pinned to these settings, no pacing. A tune weaker than the default marks the video reduced, with the thresholds as they are. */ tune?: Tune; /** The person agreed to the face-grouping model (38.7 MB, fetched once): the faces are grouped into people after the detection. Without it they are not, and no model is fetched. */ reid?: boolean }
+export type AnalyzeRequest = { file: File; sensitive: boolean; /** Fast detection (the hybrid: YuNet at full size 15 a second + the fused pass 2.5 a second; [sensitive] wins). */ fast?: boolean; /** Selfie detection (BlazeFace on every frame; [sensitive] and [fast] win). */ selfie?: boolean; /** 0..1: more faces blurred, never fewer (lib/sensitivity.ts). */ sensitivity?: number; base: string; backend?: 'webgpu' | 'wasm'; /** How many CPU detectors to run side by side (default: by core count). */ workers?: number; /** The device's main pointer is touch (a phone or tablet, even when its browser asks for the desktop site): the pool is sized as for a phone. */ touch?: boolean; /** For tests on localhost only (the page's ?detect=yunet:0,side:640,rate:5): detection pinned to these settings, no pacing. A tune weaker than the default marks the video reduced, with the thresholds as they are. */ tune?: Tune; /** The faces are grouped into people as the last step of the detection (the model, 38.7 MB, is fetched once). Without it they are not, and no model is fetched: the page leaves it out when the person turned grouping off or the mobile-data rule says wait for Wi-Fi. */ reid?: boolean }
 export type AnalyzeMessage =
   | { type: 'ready'; backend: string; width: number; height: number; duration: number; fps: number }
   | { type: 'progress'; done: number; total: number; preview?: ImageBitmap; dets?: Det[]; faces: number; backend: string; stats: AnalysisStats }
@@ -44,8 +44,17 @@ const log = (message: string) => post({ type: 'log', message })
 let probe: (() => void) | null = null
 let probeWanted = false
 
-self.onmessage = async (e: MessageEvent<AnalyzeRequest | { type: 'probe' }>) => {
+/** Grouping the faces into people runs inside the detection; this stops it (the person skipping it, or its time budget) and the tracks come back ungrouped. */
+const reidStop = new AbortController()
+/** The page's answer to "grouping begins": go (the rule lets the model be fetched now), or skip (which aborts [reidStop]). */
+let reidGo: (() => void) | null = null
+/** The most grouping may take after the faces are found (the model's download and the comparing): blur must never wait longer for an optional step. */
+const REID_BUDGET_MS = 120_000
+
+self.onmessage = async (e: MessageEvent<AnalyzeRequest | { type: 'probe' } | { type: 'skipreid' } | { type: 'goreid' }>) => {
   if ('type' in e.data) {
+    if (e.data.type === 'skipreid') { reidStop.abort(); return }
+    if (e.data.type === 'goreid') { reidGo?.(); return }
     probeWanted = true
     probe?.()
     return
@@ -58,7 +67,7 @@ self.onmessage = async (e: MessageEvent<AnalyzeRequest | { type: 'probe' }>) => 
 }
 
 async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, sensitivity: sensAsked, base, backend, workers, touch, tune, reid }: AnalyzeRequest) {
-  // Grouping needs the person's yes (the model is 38.7 MB) and a test's tune can still turn it off.
+  // Grouping runs when the page asked for it (on by default unless the person turned it off, and the mobile-data rule lets the 38.7 MB model be fetched) and a test's tune can still turn it off.
   const wantReid = reid === true && tune?.reid !== false
   const t0 = performance.now()
   // Normal, extended, fast or selfie (extended wins); the sensitivity on its 5% steps.
@@ -628,13 +637,28 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
  * back as they were (each its own person), as before this step existed.
  */
 async function groupPeople(video: InputVideoTrack, tracks: Track[], dets: Map<number, Det[]>, times: number[], width: number, height: number, base: string): Promise<Track[]> {
+  const budget = setTimeout(() => reidStop.abort(), REID_BUDGET_MS)
   try {
-    const r = await reidentify(video, tracks, dets, times, width, height, base, (done, total) => post({ type: 'reid', done, total }))
+    // The first message says the grouping has begun (the model may still be coming): the strip shows it, and Cancel then skips only this step.
+    // The mobile-data rule is asked again now, not when the detection began: the page answers go or skip for this very moment (the model
+    // is fetched minutes after the start, and the person may have left Wi-Fi since). No answer in time is a skip (the budget).
+    if (tracks.length > 1) {
+      // (Already stopped, e.g. the rule said wait during the detection: no waiting, no fetching.)
+      if (!reidStop.signal.aborted) {
+        const go = new Promise<void>((res) => { reidGo = res; reidStop.signal.addEventListener('abort', () => res()) })
+        post({ type: 'reid', done: 0, total: 0 })
+        await go
+      }
+      reidGo = null
+    }
+    const r = await reidentify(video, tracks, dets, times, width, height, base, (done, total) => post({ type: 'reid', done, total }), reidStop.signal)
     log(r.line)
     return r.tracks
   } catch (err) {
     log(`reid failed: ${String((err as Error)?.message ?? err)}`)
     return tracks
+  } finally {
+    clearTimeout(budget)
   }
 }
 
