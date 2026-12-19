@@ -120,10 +120,8 @@ async function open(b, viewport, mobile, locale = 'he-IL', tool, file = video, a
   await p.goto(url)
   await p.waitForTimeout(800)
   if (tool !== undefined) {
-    // A tool from the home screen: an editor with no face detection (nothing blurred, no look to set).
-    const chooser = p.waitForEvent('filechooser')
-    await p.click(`.tool >> nth=${tool}`)
-    await (await chooser).setFiles(file)
+    // Picked on the home screen, then a group opened: an editor with no face detection (nothing blurred, no look to set).
+    await F.pickIn(p, file, ['subs', 'faces', 'sound', 'picture', 'edit'][tool])
   } else {
     await F.startBlur(p, file)
   }
@@ -442,7 +440,7 @@ const mkCheck = (p) => async (label) => {
         await p.waitForSelector('.panel:not([hidden])', { state: 'detached' })
         await checkTimeline(p, `${label} closed with the group`)
         // the settings are in the top bar (the site header is not shown)
-        await p.click('.top-row .settings-open')
+        await F.tapMenu(p, '.settings-open')
         await p.waitForSelector('.settings-sheet')
         await p.waitForTimeout(300)
         await p.keyboard.press('Escape')
@@ -519,9 +517,7 @@ self.onmessage = async () => { const n = Number(await (await fetch('/__run')).te
         const p = await ctx.newPage()
         await p.goto(url + (url.includes('?') ? '&' : '?') + 'subsmodel=base')
         await p.waitForTimeout(800)
-        const chooser = p.waitForEvent('filechooser')
-        await p.click('.tool >> nth=0')
-        await (await chooser).setFiles(video)
+        await F.pickIn(p, video, 'subs')
         await p.waitForSelector('.editor .tabs', { timeout: 60000 })
         await p.waitForSelector('.panel:not([hidden]) .panel-body')
         return p

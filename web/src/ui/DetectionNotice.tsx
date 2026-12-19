@@ -14,7 +14,7 @@ function words(k: NoticeKind): { title: string; text: string } {
 
 /**
  * What a lighter detection (reduced: a slow device checked fewer frames at a smaller size; fast; selfie) may have missed: a card with a short title, the one
- * sentence and a close button. Closed, it stays as a small chip that opens it again, so the caveat is never gone while the video is open. The export sheet's footer repeats it (ExportSheet `lighter`), whether the card was closed or not.
+ * sentence and a close button. Closed with its button, it is gone from the editor (no chip). The export sheet's footer repeats it (ExportSheet `lighter`), whether the card was closed or not.
  * [reduced] (by default, unless [fast] or [selfie]): detection ran lighter.
  */
 export function DetectionNotice({ fast, selfie, reduced = !fast && !selfie, closed = [], onToggle }: { fast?: boolean; selfie?: boolean; reduced?: boolean; closed?: NoticeKind[]; onToggle?: (k: NoticeKind, close: boolean) => void }) {
@@ -45,9 +45,8 @@ function Notice({ kind, closed, onToggle }: { kind: NoticeKind; closed: boolean;
   // On a short screen (see styles.css) the card shows the one short line; a tap on it opens the whole sentence (never cut: it is either whole or one tap away).
   const [open, setOpen] = useState(false)
   const short = useShortScreen()
-  if (closed) {
-    return <button class={'detect-chip detect-' + kind} aria-label={text.startsWith(title) ? text : `${title}: ${text}`} onClick={() => onToggle?.(kind, false)}><WarnLineIcon size={16} />{title}</button>
-  }
+  // Closed: nothing stays in the editor (the person has read it); the export sheet's footer still says it before the export.
+  if (closed) return null
   return (
     <div class={'dn-card detect-' + kind + (open ? ' dn-open' : '')} role="status">
       <WarnLineIcon size={20} />

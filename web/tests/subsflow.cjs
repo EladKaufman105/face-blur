@@ -33,9 +33,7 @@ const [, , base, video, out] = process.argv
   const openSubs = async (u) => {
     await p.goto(u)
     await p.waitForTimeout(600)
-    const chooser = p.waitForEvent('filechooser')
-    await p.click('.tool >> nth=0')
-    await (await chooser).setFiles(video)
+    await F.pickIn(p, video, 'subs')
     await p.waitForSelector('.editor', { timeout: 60000 })
     await p.waitForSelector('text=צור כתוביות')
     // The choice of quality is folded under "more options".

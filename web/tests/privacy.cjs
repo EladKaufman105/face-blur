@@ -3,6 +3,7 @@
 // the 3GPP way (udta/loci) and the phones' way (udta/©xyz) - are exported, and neither the place nor the phone is in the file.
 // Run: node tests/privacy.cjs <url> <video> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 const fs = require('fs')
 const { execFileSync } = require('child_process')
 const [, , url, video, out] = process.argv
@@ -48,9 +49,7 @@ const PLACE = '+32.0853+034.7818/'
     for (const [name, f] of [['keys', keys], ['udta', udta], ['xyz', xyz]]) {
       await p.goto(url)
       await p.waitForTimeout(800)
-      const chooser = p.waitForEvent('filechooser')
-      await p.click('.tool >> nth=0')
-      await (await chooser).setFiles(f)
+      await F.pickIn(p, f, 'subs')
       await p.waitForSelector('.editor .tabs', { timeout: 30000 })
       await p.click('.export-bar .btn.primary')
       await p.click('.export-go')

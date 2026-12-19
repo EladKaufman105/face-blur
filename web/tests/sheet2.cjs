@@ -1,11 +1,11 @@
 // The phone editor's round-2 fixes (owner's test of the beta, docs/parity.md "Editor: phone tool sheet"), flag on, in Hebrew, with a 9:16 clip,
 // at 320x568, 360x640, 390x844, 412x915 and 430x932:
 //  - the editor fills the window and nothing scrolls the page (not by script either), sideways or up and down, at every snap;
-//  - the top bar fits: every button is whole inside the bar (none cut at an edge) and the Export button is there;
+//  - the top bar fits: five buttons (back, undo, redo, more, export), every one whole inside the bar (none cut at an edge, 40 px at least) and the Export button is there;
 //  - one gutter: the top bar, the video, the transport, the timeline, the alert strip, the sheet and its groups share their left and right edges;
 //  - with only the timeline showing (the sheet at peek, nothing open) the video takes the free room (at least 45% of the window at 390x844), the timeline is
 //    only as tall as its rows need (at most 150 px), and nothing but the strip's own row is between the timeline and the sheet;
-//  - the reduced-detection notice is a line of the alert strip, never a box over the video (no `.detect-pills`), and it opens to its text;
+//  - the reduced-detection notice is a line of the alert strip, never a box over the video (no `.detect-pills`), and it opens to its text and, closed, leaves nothing (no chip);
 //  - the safe zone's overlay is the video's own rectangle (not the stage's) with the 9:16 video pillarboxed in a wider stage, for every platform.
 // Run: node tests/sheet2.cjs <url> <9:16 video> <out dir>
 const { chromium } = require('playwright')
@@ -50,10 +50,10 @@ const rect = (p, sel) => p.evaluate((s) => { const e = document.querySelector(s)
       // --- the top bar fits
       const bar = await rect(p, '.player > .top-row')
       const btns = await p.evaluate(() => [...document.querySelectorAll('.player > .top-row button')].map((e) => { const b = e.getBoundingClientRect(); return { l: b.left, r: b.right, w: b.width, h: b.height, cls: e.className } }))
-      if (btns.length < 6) fail(`${tag}: the top bar has ${btns.length} buttons`)
+      if (btns.length !== 5) fail(`${tag}: the top bar has ${btns.length} buttons (back, undo, redo, more, export): ${btns.map((x) => x.cls).join(' | ')}`)
       for (const x of btns) {
         if (x.l < bar.l - 0.5 || x.r > bar.r + 0.5 || x.l < -0.5 || x.r > w + 0.5) fail(`${tag}: a top bar button is cut off (${x.cls}: ${x.l.toFixed(1)}..${x.r.toFixed(1)} of ${bar.l}..${bar.r})`)
-        if (x.w < 33 || x.h < 43) fail(`${tag}: a top bar button is too small (${x.cls}: ${x.w.toFixed(1)} x ${x.h.toFixed(1)})`)
+        if (x.w < 40 || x.h < 40) fail(`${tag}: a top bar button is too small (${x.cls}: ${x.w.toFixed(1)} x ${x.h.toFixed(1)})`)
       }
       if (!(await p.$('.top-row .btn.primary'))) fail(`${tag}: no Export button in the bar`)
       // --- one gutter
@@ -82,8 +82,7 @@ const rect = (p, sel) => p.evaluate((s) => { const e = document.querySelector(s)
       const row = await rect(p, '.alert-row.detect-reduced')
       if (!row) fail(`${tag}: no reduced-detection line in the alert strip`)
       if (row.t < v.b - 0.5) fail(`${tag}: the reduced-detection line is over the video`)
-      // One line (the title and what to do), said once: what happened is under the chevron and is not the line again; a close button (48 wide) collapses it to a
-      // chip line that stays and opens it again.
+      // One line (the title and what to do), said once: what happened is under the chevron and is not the line again; a close button (48 wide) closes it for good (no chip).
       const txt = await p.$eval('.alert-row.detect-reduced', (e) => ({ line: e.querySelector('.alert-text')?.textContent.trim(), chev: !!e.querySelector('.alert-chev'), x: e.querySelector('.alert-x')?.getBoundingClientRect().width, label: e.querySelector('.alert-x')?.getAttribute('aria-label'), h: e.getBoundingClientRect().height }))
       if (!txt.line.startsWith('זיהוי חלקי') || !txt.chev || !(txt.x >= 47.5) || txt.label !== 'סגור' || txt.h > 44.5) fail(`${tag}: the reduced notice: ${JSON.stringify(txt)}`)
       await p.click('.alert-row.detect-reduced .alert-line'); await p.waitForTimeout(300)
@@ -91,9 +90,8 @@ const rect = (p, sel) => p.evaluate((s) => { const e = document.querySelector(s)
       if (!why.includes('פחות פריימים') || why.includes('בדקו שכל הפנים')) fail(`${tag}: the line opens to: ${why}`)
       await p.click('.alert-row.detect-reduced .alert-line'); await p.waitForTimeout(200)
       await p.click('.alert-row.detect-reduced .alert-x'); await p.waitForTimeout(300)
-      if (!(await p.$('.alert-row.detect-reduced .alert-chip'))) fail(`${tag}: closing the notice left no chip`)
-      await p.click('.alert-row.detect-reduced .alert-chip'); await p.waitForTimeout(300)
-      if (!(await p.$('.alert-row.detect-reduced .alert-x'))) fail(`${tag}: the chip does not open the notice`)
+      if (await p.$('.alert-row.detect-reduced, .alert-chip, .detect-chip')) fail(`${tag}: closing the notice left a line or a chip`)
+      if (await p.evaluate(() => /חלקי/.test(document.querySelector('.status-strip')?.textContent ?? ''))) fail(`${tag}: the status strip says the caveat again after it was closed`)
       // --- the snaps do not scroll the page
       for (const g of ['subs', 'faces']) {
         await p.click(`.tabs button[data-g=${g}]`); await p.waitForTimeout(500)
@@ -106,7 +104,7 @@ const rect = (p, sel) => p.evaluate((s) => { const e = document.querySelector(s)
       }
       // --- the safe zone: the overlay is the video's rectangle, in a wider stage
       if (w >= 360) {
-        await p.click('.safe-toggle'); await p.waitForTimeout(500)
+        await F.tapMenu(p, '.safe-toggle'); await p.waitForTimeout(500)
         for (const pl of ['tiktok', 'reels', 'shorts']) {
           await p.click(`.safe-seg[data-platform=${pl}]`); await p.waitForTimeout(600)
           const m = await p.evaluate(() => { const r = (e) => { const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, w: b.width, h: b.height } }; const cv = document.querySelectorAll('.view canvas'); return { screen: r(document.querySelector('.screen')), view: r(document.querySelector('.view')), layer: r(cv[cv.length - 1]), video: (() => { const e = document.querySelector('.screen video'); return e ? r(e) : null })() } })
@@ -117,7 +115,7 @@ const rect = (p, sel) => p.evaluate((s) => { const e = document.querySelector(s)
           if (m.screen.w > m.view.w * 1.1 && m.layer.w > m.screen.w * 0.9) fail(`${tag} ${pl}: the overlay is as wide as the stage (${m.layer.w} of ${m.screen.w}), not the picture (${m.view.w})`)
         }
         await p.screenshot({ path: `${out}/safe-${tag}.png` })
-        await p.click('.safe-toggle'); await p.waitForTimeout(200)
+        await F.tapMenu(p, '.safe-toggle'); await p.waitForTimeout(200)
       }
       await p.screenshot({ path: `${out}/peek-${tag}.png` })
       await p.context().close()

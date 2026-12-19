@@ -1,11 +1,12 @@
 // The sound and the export's choices, as in the app: noise lowered, the voice enhanced, the
 // networks' loudness; only the sound as MP3 (with a cut); a lower frame rate; the MP3 tool from
 // the home screen; a smaller resolution and frame rate on a 1080p60 clip.
-// Run: node tests/sound.cjs <url> <video with speech> <short video with speech> <1080p60 video> <out dir>
+// Run: node tests/sound.cjs <url> <video with speech> <1080p60 video> <out dir>
 const { chromium } = require('playwright')
 const fs = require('fs')
+const F = require('./flow.cjs')
 const { execFileSync, spawnSync } = require('child_process')
-const [, , url, speech, short, big, out] = process.argv
+const [, , url, speech, big, out] = process.argv
 
 const probe = (f, args) => execFileSync('ffprobe', ['-v', 'error', ...args, '-of', 'csv=p=0', f]).toString().trim()
 const dur = (f, s) => Number(probe(f, ['-select_streams', s, '-show_entries', 'stream=duration']))
@@ -37,9 +38,7 @@ const lufs = (f) => {
   const tool = async (k, file) => {
     await p.goto(url)
     await p.waitForTimeout(800)
-    const chooser = p.waitForEvent('filechooser')
-    await p.click(`.tool[data-tool=${['subs', 'sound', 'picture', 'mp3'][k]}]`)
-    await (await chooser).setFiles(file)
+    await F.pickIn(p, file, ['subs', 'sound', 'picture'][k])
   }
   try {
     // Cleanup: medium noise reduction, a clearer voice, the networks' loudness.
@@ -84,14 +83,6 @@ const lufs = (f) => {
     const n = frames(v24), vOut = dur(v24, 'v:0')
     console.log(`24 fps: ${n} frames, ${vOut.toFixed(2)} s, sound ${probe(v24, ['-select_streams', 'a:0', '-show_entries', 'stream=codec_name']) || 'none'}`)
     if (Math.abs(n - vOut * 24) > 3 || Math.abs(vOut - 21.5) > 0.3) throw new Error('24 fps export')
-
-    // The MP3 tool from the home screen.
-    await tool(3, short)
-    const tmp3 = await save('tool.mp3')
-    const td = Number(probe(tmp3, ['-show_entries', 'format=duration']))
-    console.log(`MP3 tool: ${td.toFixed(2)} s (source ${dur(short, 'a:0').toFixed(2)} s)`)
-    if (Math.abs(td - dur(short, 'a:0')) > 0.2) throw new Error('MP3 tool length')
-    await p.screenshot({ path: `${out}/3_mp3_tool.png` })
 
     // 1080p60 → 720p, 30 fps.
     await tool(2, big)

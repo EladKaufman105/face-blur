@@ -61,7 +61,10 @@ const q = (extra) => pageUrl + (pageUrl.includes('?') ? '&' : '?') + 'detect=yun
     await p.screenshot({ path: `${out}/2-sheet-open.png` })
     await p.click('.tabs button[data-g=edit]'); await p.waitForTimeout(150); await stage('sheet closing'); await p.waitForTimeout(800); await stage('sheet closed')
     // The safe zone on, and a blur selected (its bar takes room under the timeline).
-    if (await p.$('.safe-toggle')) { await p.click('.safe-toggle'); await p.waitForTimeout(400) }
+    await p.click('.top-more')
+    const hasGuides = !!(await p.$('.top-menu .safe-toggle'))
+    await p.keyboard.press('Escape')
+    if (hasGuides) { await F.tapMenu(p, '.safe-toggle'); await p.waitForTimeout(400) }
     const face = await p.$('.tl-face')
     if (face) { await face.click(); await p.waitForTimeout(150); await stage('bar coming'); await p.waitForTimeout(800); await stage('bar there'); await p.screenshot({ path: `${out}/3-blur-selected.png` }) }
     await p.keyboard.press('Escape'); await p.waitForTimeout(800); await stage('bar gone')

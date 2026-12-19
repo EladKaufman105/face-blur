@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { gatesStayVisible, type StripBox } from '../lib/stripscroll'
 import { t } from '../i18n'
-import { ChevronDownIcon, ChevronUpIcon, CloseIcon, WarnLineIcon } from './icons'
+import { ChevronDownIcon, ChevronUpIcon, CloseIcon } from './icons'
 
 /** One alert: a line that is always there, and what it says in full (with its buttons) when it is tapped. */
 export type AlertItem = {
@@ -10,9 +10,8 @@ export type AlertItem = {
   id: string
   line: string
   body: ComponentChildren
-  /** Closable (the detection caveats): a close button at the line's end; closed, the row is just [chip], a line that opens it again. */
+  /** Closable (the detection caveats): a close button at the line's end; closed, the row is gone (the export sheet repeats the caveat). */
   onClose?: () => void
-  closed?: { chip: string; onOpen: () => void }
   /** A failure or a privacy gate (a stronger color) rather than a notice. */
   strong?: boolean
 }
@@ -80,7 +79,6 @@ export function AlertStrip({ items, innerRef, kb = false }: { items: AlertItem[]
     <div class="alert-strip" ref={innerRef}>
       {items.map((a) => {
         const on = open === a.id
-        if (a.closed) return <div class={'alert-row closed ' + a.id} role="alert" data-open="0"><button class="alert-line alert-chip" aria-label={a.line} onClick={a.closed.onOpen}><WarnLineIcon size={16} /><span class="alert-text">{a.closed.chip}</span></button></div>
         return (
           <div class={'alert-row ' + a.id + (a.strong ? ' strong' : '') + (on ? ' open' : '') + (a.onClose ? ' closable' : '')} role="alert" data-open={on ? '1' : '0'}>
             <button class="alert-line" aria-expanded={on} aria-controls={'alert-more-' + a.id} onClick={() => setOpen(on ? null : a.id)}>

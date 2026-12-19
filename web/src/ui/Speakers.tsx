@@ -58,7 +58,7 @@ export function SpeakersCard({ file, cues, onCues, color, chosen, onBusy, onAtte
       ) : (
         <>
           <h4 class="caption">{t('כמה מדברים בסרטון?')}</h4>
-          <div class="chips speaker-count">
+          <div class="chips eq speaker-count">
             <button class={'chip' + (count === null ? ' on' : '')} onClick={() => setCount(null)}>{t('אוטומטי')}</button>
             {Array.from({ length: MAX_SPEAKERS - 1 }, (_, k) => k + 2).map((n) => (
               <button class={'chip' + (count === n ? ' on' : '')} onClick={() => setCount(n)}><bdi dir="ltr">{n}</bdi></button>

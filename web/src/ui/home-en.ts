@@ -11,7 +11,6 @@ addEnglish({
   'כבוי: סימן המים נשאר כמו שהוא': 'Off: the watermark stays as it is',
   // The home screen (thumb layout) and the flat settings page.
   'עורך וידאו פרטי': 'Private video editor',
-  'כלים מהירים': 'Quick tools',
   'כמה סרטונים': 'Several videos',
   'עדיין אין פרויקטים': 'No projects yet',
   'ONIT הוא עורך וידאו פרטי: טשטוש פנים, כתוביות, שינוי קול ותמונה, ישר במכשיר. בחר סרטון כדי להתחיל.': 'ONIT is a private video editor: face blur, subtitles, voice change and picture tools, right on your device. Pick a video to start.',
@@ -24,8 +23,6 @@ addEnglish({
   'כל סרטון שתפתח נשמר כאן תוך כדי עריכה, ואפשר לחזור אליו ולהמשיך מאיפה שעצרת.': 'Every video you open is kept here as you edit, so you can come back and continue where you left off.',
   'חזרה לדף הבית': 'Back to the home screen',
   'לדף הבית': 'Home',
-  'טשטוש\u200F': 'Blur',
-  'ללא רקע': 'Cutout',
   'כתוביות בלבד': 'Subtitles only',
   'נמצא פנים אחד': 'Found 1 face',
   'נמצאו %d פנים': 'Found %d faces',

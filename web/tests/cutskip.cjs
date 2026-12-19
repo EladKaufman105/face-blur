@@ -4,6 +4,7 @@
 // a cut that reaches the end of the video it stops.
 // Run: node tests/cutskip.cjs <url> <video with speech> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 const fs = require('fs')
 const [, , url, video, out] = process.argv
 
@@ -18,9 +19,7 @@ const [, , url, video, out] = process.argv
   try {
     await p.goto(url)
     await p.waitForTimeout(1000)
-    const chooser = p.waitForEvent('filechooser')
-    await p.click('.tool[data-tool=sound]')
-    await (await chooser).setFiles(video)
+    await F.pickIn(p, video, 'sound')
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
     await p.waitForTimeout(1500)
     const dur = await p.evaluate(() => document.querySelector('video').duration)

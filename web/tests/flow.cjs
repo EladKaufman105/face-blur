@@ -10,6 +10,52 @@ async function openEditor(p, file) {
   await p.waitForSelector('.editor .tabs', { timeout: 60000 })
 }
 
+/**
+ * The home screen has one way in (the "pick a video" button): picks [file] there, waits for the editor and opens the group [tab]
+ * ('subs', 'sound', 'picture', 'edit', 'faces'; the editor itself opens on Faces). A phone's panel is closed at first: a tap on the open group would close it, so it is left alone.
+ */
+async function pickIn(p, file, tab) {
+  const chooser = p.waitForEvent('filechooser')
+  await p.click('.hero .pick')
+  await (await chooser).setFiles(file)
+  await p.waitForSelector('.editor .tabs', { timeout: 60000 })
+  if (tab) await openTab(p, tab)
+}
+
+/** Opens the group [tab] of the editor (nothing if it is open already). */
+async function openTab(p, tab) {
+  await p.waitForSelector('.editor .tabs', { timeout: 60000 })
+  const g = `.tabs [data-g=${tab}]`
+  if ((await p.getAttribute(g, 'aria-selected')) !== 'true') await p.click(g)
+}
+
+/**
+ * The phone's top bar keeps its quiet actions (guides `.safe-toggle`, the original / blurred view `.blur-view`, `.template-btn`,
+ * `.settings-open`) in the ⋮ menu (`.top-more`): opens it when [sel] is one of those and the menu is closed, then returns [sel]. Where the bar
+ * has no menu (a desktop editor) it is just [sel].
+ */
+async function inMenu(p, sel) {
+  if (!(await p.$('.top-more'))) return sel
+  if (!(await p.$('.top-menu'))) await p.click('.top-more')
+  await p.waitForSelector(`.top-menu ${sel}`)
+  return `.top-menu ${sel}`
+}
+
+/** Taps (clicks) one of the menu's actions on a phone, or the button itself where there is no menu. */
+async function tapMenu(p, sel) {
+  await p.click(await inMenu(p, sel))
+}
+
+/** An attribute of one of the menu's actions, read with the menu opened for it and closed again (where there is no menu: read in place). */
+async function menuAttr(p, sel, attr) {
+  if (!(await p.$('.top-more'))) return p.getAttribute(sel, attr)
+  const was = !!(await p.$('.top-menu'))
+  const s = await inMenu(p, sel)
+  const v = await p.getAttribute(s, attr)
+  if (!was) { await p.keyboard.press('Escape'); await p.waitForSelector('.top-menu', { state: 'detached' }) }
+  return v
+}
+
 /** The Faces group's panel open (a phone's panel is closed at first; a tap on the open one would close it). */
 async function openFaces(p) {
   const sel = await p.getAttribute('.tabs [data-g=faces]', 'aria-selected')
@@ -52,7 +98,7 @@ async function startBlur(p, file, o = {}) {
 
 /** Opens the Template sheet, picks the template [id] ('look.clean', or a saved one's id; null: none) and applies it. */
 async function applyTemplate(p, id) {
-  await p.click('.template-btn')
+  await tapMenu(p, '.template-btn')
   await p.waitForSelector('.template-sheet')
   await p.click(`.tpl-opt[data-tpl="${id ?? 'none'}"]`)
   await p.click('.tpl-apply')
@@ -126,4 +172,4 @@ async function shortCard(p, kind) {
   return msg
 }
 
-module.exports = { shortCard, cardCut, closeSheet, applyTemplate, state, openEditor, openFaces, chooseDetect, waitDetected, runDetect, startBlur }
+module.exports = { pickIn, openTab, inMenu, tapMenu, menuAttr, shortCard, cardCut, closeSheet, applyTemplate, state, openEditor, openFaces, chooseDetect, waitDetected, runDetect, startBlur }
