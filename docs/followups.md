@@ -321,3 +321,12 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - The sheet layout effect (Editor.tsx ~2304) doesn't re-measure when the status strip mounts without `blurStatus.kind` changing (sheet=1, reduced, all blurred, then a person turned off), so the timeline stays clipped 98→50 px until a resize. Likely pre-existing. [web] (PR #113 r4) — add `stripInAlerts` to the deps, or observe `.player`'s children.
 - The snackbar's `measure` runs in useEffect (first frame at the CSS bottom) and polls every 200 ms, so an alert that appears after it can sit under it for up to 200 ms. [web] (PR #113 r4) — useLayoutEffect, and re-measure on alert or strip mount.
 - The snackbar fallback runs while the snackbar isn't rendered (after another edit, or in full screen) and can turn a stale "Found N faces" into a toast; the toast drops Undo. [web] (PR #113 r4) — return early when `histCount.current !== rerunToast.token || full`.
+
+## Web phone bar (PR #115): found in review round 1, not fixed in the PR
+
+- Beta, `sheet=0` editor at 320 px: the top bar overflows (scrollWidth 324). The `.exp-label` rule at styles.css ~1750 overrides the `@container` rules at ~877-880 that hid the label. [web] (PR #115 r1) — hide `.beta-mini` or collapse the label under ~340 px.
+- With the original view on and the guides menu open, `.orig-badge` (z 9) covers some guides-menu buttons. [web] (PR #115 r1) — `.screen:has(.orig-badge) .safe-float { top: 40px }`.
+- ⋮ menu keyboard: focus does not move into the menu on open, focus is lost after an item is activated, and `aria-haspopup` is paired with `role=group`. [web] (PR #115 r1)
+- The guides menu cannot be reopened while the guides are on (only off/on from ⋮), and it has no Escape. [web] (PR #115 r1)
+- Tests: sheet2.cjs and phonefeedback.cjs assert ≥40 px but the promise is 44; calm.cjs uses a fixed `waitForTimeout(600)`, a flake risk. [web] (PR #115 r1)
+- Stale docs: the parity.md "Home layout" row still mentions the six quick tools and the chip, and the removals should use `differs`, not `gap-app`; the sound.cjs:2 comment still mentions the MP3 tool. [web] (PR #115 r1)
