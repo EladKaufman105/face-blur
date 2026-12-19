@@ -2,7 +2,7 @@
 // model by scripts/blazeface_to_onnx.py) on ONNX Runtime Web's WebAssembly: at 192 x 192 it takes
 // a few milliseconds a frame, which a GPU session (and the check against the CPU the face models'
 // GPU pass needs) would not make worth it. Decoding and suppression are lib/blazeface.ts.
-import * as ort from 'onnxruntime-web/webgpu'
+import { loadOrt, ort, type InferenceSession } from './ort-api'
 import type { Det } from './types'
 import { SIZE, faces, letterbox } from './blazeface'
 
@@ -18,10 +18,11 @@ export class BlazeFaceDetector {
   lastMs = 0
   readonly stats = { detections: 0, pre: 0, inf: 0, dec: 0 }
 
-  private constructor(private session: ort.InferenceSession, private sens: number) {}
+  private constructor(private session: InferenceSession, private sens: number) {}
 
   /** [model]: the ONNX file's bytes. [sensitivity] 0..1 (lib/sensitivity.ts): above 0 the faces a lower threshold also finds go to [lastExtras]. */
   static async create(model: Uint8Array, sensitivity = 0): Promise<BlazeFaceDetector> {
+    await loadOrt()
     ort.env.wasm.numThreads = 1
     ort.env.logLevel = 'error'
     return new BlazeFaceDetector(await ort.InferenceSession.create(model, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' }), sensitivity)
