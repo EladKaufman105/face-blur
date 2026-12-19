@@ -165,7 +165,7 @@ The numbers (`H` is the editor's height between the system bars, with the keyboa
 | Detection names | "Extended", "Sensitivity" | Modes Normal / Deep ("מעמיק") / Fast / Selfie and the sensitivity slider named "מידת זהירות" (Caution level), inside the Faces panel only (`W/ui/DetectControls.tsx`) | gap-app | Web UI redesign, phase 2 |
 | One-time hint in the editor | none | "All the tools are down here: Faces, Edit, Picture, Subtitles, Sound" with "Got it", remembered in the browser | gap-app | Web UI redesign, phase 2 |
 | Preview notices | none (the app draws through its own player; no "original" label, no unavailable cover) | A red "Original: faces not blurred" label while the blur view is off; "Preview unavailable / Picture reloading: faces are not shown" cover when the blurred preview cannot be drawn; a stalled player is paused with a notice; Play is off with a hint while faces are found on a touch device (`web/tests/playback.cjs`) | gap-app | Web playback fix (PR #112). The app has no equivalent: it draws no raw frame, but the original-view label could follow |
-| Preview while a frame loads | none (the app draws through its own player) | The last blurred picture stays with a small "Loading picture" pill while a frame is gone (a seek, a slow 4K frame, a reload); the black cover only when the faces or the eye changed under the picture; a stalled or released player loads again by itself with a growing wait; the source video is a full-size element under the picture (`web/tests/previewcover.cjs`). Mouse drag on the timeline scrubs, a click seeks (`web/tests/timelinedrag.cjs`) | platform-only | Browser video-element behaviour; the app has no such player or cover |
+| Preview while a frame loads | none (the app draws through its own player) | The last blurred picture stays with a small "Loading picture" pill while a frame is gone (a seek, a slow 4K frame, a reload); the black cover only when the faces or the eye changed under the picture; a stalled or released player loads again by itself with a growing wait; the source video is a full-size element under the picture (`web/tests/previewcover.cjs`). Mouse drag on the timeline scrubs, a click seeks (`web/tests/timelinedrag.cjs`) | exception | Browser video-element behaviour; the app has no such player or cover (see Accepted exceptions) |
 | Watermark persistence | Logo file remembered | Logo kept in IndexedDB, shrunk to 512 px (`W/lib/logostore.ts`) | same | |
 
 ## Editor: tablet layout
@@ -330,6 +330,7 @@ Differences that are allowed. Add a row here, with a reason, before marking anyt
 
 | Exception | Reason |
 |---|---|
+| The web's preview keeps the last blurred picture with a loading pill while a frame loads, and its timeline is dragged with a mouse | The app has no browser video element, no reload cover and no mouse timeline. The black cover is shown when the faces or the eye changed under a kept picture, on both rules of privacy. |
 | Web batches run only while the tab is open | A browser tab cannot run a foreground service. The web app keeps a Wake Lock and warns. |
 | Web stores each project's video in IndexedDB; the app keeps a URI permission | A browser has no persistent file access. Quota and storage-full warnings cover the cost. |
 | Web batch results are kept as blobs, with per-file download and "Save all" | No shared storage folder in a browser. |

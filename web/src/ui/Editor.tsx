@@ -512,13 +512,15 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const [staleOut, setStaleOut] = useState(false)
   /** The frame is gone for a moment (a seek, a slow 4K frame, a reload): the last picture stays (it was drawn with the same blur) and a small pill says it loads. */
   const [loading, setLoading] = useState(false)
-  const drawnKey = useRef<{ tracks: unknown; off: unknown; blurView: boolean; full: boolean; look: Look } | null>(null)
+  const drawnKey = useRef<{ tracks: unknown; off: unknown; blurView: boolean; full: boolean; look: Look; cues: unknown; words: unknown; bleeped: unknown; mask: unknown; masks: unknown; bg: unknown } | null>(null)
   const stale = useRef({ now: false, drawn: false, timer: 0 as any })
   /** The picture on the canvas was drawn with what the faces and the eye say now (or with more blur than the look now says): it may stay while the frame is gone. */
   const drawnIsCurrent = (): boolean => {
     const d = drawnKey.current, k = state.current
     if (!d) return false
     if (d.tracks !== k.tracks || d.off !== k.off || d.blurView !== k.blurView || d.full !== k.full) return false
+    // What the picture hides besides the faces: the bleeped words (in the subtitles) and the person mask / background. A change here is one the kept picture lacks.
+    if (d.cues !== k.cues || d.words !== k.words || d.bleeped !== k.bleeped || d.mask !== k.subStyle.maskBleeped || d.masks !== k.masks || d.bg !== k.background) return false
     // A look that blurs more than the drawn one (a bigger area, a stronger blur, another kind) is a change the old picture lacks.
     return k.look === d.look || (k.look.mode === d.look.mode && k.look.padding <= d.look.padding && k.look.strength <= d.look.strength)
   }
@@ -559,37 +561,10 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     const v = video.current
     if (v?.paused || (v && v.readyState < 2) || performance.now() - lastFrameAt.current > 250) draw()
   }
-  const draw = () => {
-    const v = video.current, c = canvas.current
-    if (!v || !c) return
-    if (previewDown.current) return
-    if (v.readyState < 2) {
-      // The frame is gone: the picture drawn before stays while it is the one the faces and the eye now ask for; if they changed since, it is covered at once.
-      markStale()
-      return
-    }
-    if (!renderer.current) {
-      try { renderer.current = new BlurRenderer(c) } catch { failPreview(); return }
-    }
-    const i = frameAt(state.current.times, state.current.mediaTime)
-    const r = renderer.current
-    // The background (behind the people, or a screen's color).
-    const bg = state.current.background
-    r.setBackground(bg)
-    const masks = state.current.masks
-    if (bg.key === 'person' && masks) {
-      const k = maskIndex(masks, i)
-      r.setMask(masks.w, masks.h, k >= 0 ? maskAt(masks, k) : null, maskKey(masks, k))
-    } else r.setMask(1, 1, null, null)
-    r.setBackgroundImage(bg.fill === 'image' ? bgImage.current : null, bg.image)
-    const shown = state.current.blurView || state.current.full ? facesAt(i, false) : []
-    try {
-      r.draw(v, PW, PH, PS < 1 ? shown.map((e) => ({ ...e, cx: e.cx * PS, cy: e.cy * PS, rx: e.rx * PS, ry: e.ry * PS })) : shown, state.current.look)
-      const gl = (r as any).gl as WebGL2RenderingContext | undefined
-      if (gl && (gl.isContextLost() || (testHooks.failPreview && testHooks.failPreview()))) throw new Error('the preview renderer is not drawing')
-    } catch { failPreview(); return }
-    drawnKey.current = { tracks: state.current.tracks, off: state.current.off, blurView: state.current.blurView, full: state.current.full, look: state.current.look }
-    markFresh()
+  /** The layers over the picture (the rings, the subtitle, the watermark, the guides): they need no video frame, so they are drawn when the frame is gone too (a bleeped word is masked at once). */
+  const drawLayers = (i: number) => {
+    const c = canvas.current
+    if (!c) return
     // The steadied picture (and the blurs' rings with it): moved and enlarged, as exported.
     const st = state.current.steadied
     const k = st ? Math.min(i, st.sx.length - 1) : 0
@@ -691,6 +666,40 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       if (state.current.safeOn && !state.current.full && fw >= 2 && fh >= 2) drawSafeZone(tc, safe.current.platform, zoneNow(), fx, fy, fw, fh, state.current.safePill && !matchMedia('(max-height: 479px)').matches ? Math.max(0, SAFE_PILL_RESERVED * (W / (viewBox.current?.clientWidth || W)) - fy) : 0, state.current.safeMirror)
     }
   }
+  const draw = () => {
+    const v = video.current, c = canvas.current
+    if (!v || !c) return
+    if (previewDown.current) return
+    if (v.readyState < 2) {
+      // The frame is gone: the picture drawn before stays while it is the one the faces and the eye now ask for; if they changed since, it is covered at once.
+      markStale()
+      drawLayers(frameAt(state.current.times, state.current.mediaTime))
+      return
+    }
+    if (!renderer.current) {
+      try { renderer.current = new BlurRenderer(c) } catch { failPreview(); return }
+    }
+    const i = frameAt(state.current.times, state.current.mediaTime)
+    const r = renderer.current
+    // The background (behind the people, or a screen's color).
+    const bg = state.current.background
+    r.setBackground(bg)
+    const masks = state.current.masks
+    if (bg.key === 'person' && masks) {
+      const k = maskIndex(masks, i)
+      r.setMask(masks.w, masks.h, k >= 0 ? maskAt(masks, k) : null, maskKey(masks, k))
+    } else r.setMask(1, 1, null, null)
+    r.setBackgroundImage(bg.fill === 'image' ? bgImage.current : null, bg.image)
+    const shown = state.current.blurView || state.current.full ? facesAt(i, false) : []
+    try {
+      r.draw(v, PW, PH, PS < 1 ? shown.map((e) => ({ ...e, cx: e.cx * PS, cy: e.cy * PS, rx: e.rx * PS, ry: e.ry * PS })) : shown, state.current.look)
+      const gl = (r as any).gl as WebGL2RenderingContext | undefined
+      if (gl && (gl.isContextLost() || (testHooks.failPreview && testHooks.failPreview()))) throw new Error('the preview renderer is not drawing')
+    } catch { failPreview(); return }
+    drawnKey.current = { tracks: state.current.tracks, off: state.current.off, blurView: state.current.blurView, full: state.current.full, look: state.current.look, cues: state.current.cues, words: state.current.words, bleeped: state.current.bleeped, mask: state.current.subStyle.maskBleeped, masks: state.current.masks, bg: state.current.background }
+    markFresh()
+    drawLayers(i)
+  }
 
   // Draw every new frame while playing, and after each seek.
   useEffect(() => {
@@ -765,12 +774,16 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     let seekingSince = 0
     /** A reload is under way (its frame has not come), and the tries ran out (only the person's tap loads again). */
     let reloadBusy = false, gaveUp = false
-    const reload = (resume: boolean, manual: boolean) => {
+    /** Where the video is wanted again: kept across the tries (a reload that has not loaded has no time of its own), set from the player by a tap's reload and by the first automatic one. */
+    let wantAt = 0
+    let metaHandler: (() => void) | null = null
+    const reload = (resume: boolean, manual: boolean, retry = false) => {
       const now = performance.now()
       if (manual) { reloadFails = 0; stallRevives = 0; gaveUp = false }
       reloadBusy = true
       const my = ++reviveGen.current
-      const t = v.currentTime
+      if (!retry) wantAt = v.currentTime
+      const t = wantAt
       reviveAt = t
       lastT = -1; lastF = -1; since = now; goneSince = 0
       markStale()
@@ -779,11 +792,16 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       setTimeout(() => { ownPause = false }, 100)
       setPlaying(false)
       scheduler.stop()
-      v.addEventListener('loadedmetadata', () => {
+      // One listener at a time: an older try's must not fire later and seek somewhere else.
+      if (metaHandler) v.removeEventListener('loadedmetadata', metaHandler)
+      metaHandler = () => {
+        v.removeEventListener('loadedmetadata', metaHandler!)
+        metaHandler = null
         try { v.currentTime = t } catch {}
         if (my !== reviveGen.current) return
         if (resume && !live.current.hidden && !(live.current.detecting && live.current.coarse)) v.play().catch(() => {})
-      }, { once: true })
+      }
+      v.addEventListener('loadedmetadata', metaHandler)
       clearTimeout(reloadTimer)
       // A reload that has made no picture in a while is tried again by itself (the decoder another job held may be free by then), after a pause that grows;
       // after the last try the picture stays and a notice with a retry says so.
@@ -791,7 +809,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         if (my !== reviveGen.current || v.readyState >= 2) return
         if (reloadFails + 1 >= RELOAD_TRIES) { reloadBusy = false; gaveUp = true; setStalled(true); return }
         const wait = testHooks.backoff(reloadFails++)
-        reloadTimer = setTimeout(() => { if (my === reviveGen.current && v.readyState < 2 && !live.current.hidden) reload(resume, false) }, wait)
+        reloadTimer = setTimeout(() => { if (my === reviveGen.current && v.readyState < 2 && !live.current.hidden) reload(resume, false, true) }, wait)
       }, testHooks.reloadMs())
       v.src = url
       v.load()
@@ -803,7 +821,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     // A page back from the background starts its waits again (the browser held the timers and the frames meanwhile), and a frame that went missing meanwhile is asked for.
     const onVisible = () => {
       since = performance.now(); lastT = -1; lastF = -1; goneSince = 0; seekingSince = 0
-      if (!document.hidden && v.readyState >= 2) draw()
+      // Drawn now only when paused, and at the time the player is at (while it was hidden it went on: the old time would put the blurs where the faces were); a playing one draws with its next frame.
+      if (!document.hidden && v.paused && v.readyState >= 2) { state.current.mediaTime = v.currentTime; draw() }
     }
     document.addEventListener('visibilitychange', onVisible)
     const watch = setInterval(() => {
@@ -892,6 +911,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       v.removeEventListener('seeked', onSeekedPlaying)
       cancelAnimationFrame(raf)
       clearInterval(watch)
+      if (metaHandler) v.removeEventListener('loadedmetadata', metaHandler)
       clearTimeout(reloadTimer)
       document.removeEventListener('visibilitychange', onVisible)
       v.removeEventListener('error', onError)

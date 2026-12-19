@@ -32,6 +32,9 @@ const UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like G
       else if (window.__fq === undefined) window.__fq = r.totalVideoFrames
       // A frozen player decodes nothing (only the frames a test says come, slowly).
       return { totalVideoFrames: (typeof window.__fq === 'number' ? window.__fq : r.totalVideoFrames) + (window.__fakeFrames || 0), droppedVideoFrames: r.droppedVideoFrames, corruptedVideoFrames: 0, creationTime: r.creationTime } }
+    // The frame callbacks held back (a page in the background gets none): the callback is asked for again and not called while [window.__noVfc] is set.
+    const rv = HTMLVideoElement.prototype.requestVideoFrameCallback
+    HTMLVideoElement.prototype.requestVideoFrameCallback = function (cb) { const w = (n, m) => { if (window.__noVfc) rv.call(this, w); else cb(n, m) }; return rv.call(this, w) }
     window.__loads = 0
     const load = HTMLMediaElement.prototype.load
     // (The source video's own reloads only: a reload is a removeAttribute + load and a load again.)
@@ -46,9 +49,13 @@ const UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like G
       document.dispatchEvent(new Event('visibilitychange'))
     }
   }
+  let last = null
   const open = async (opts = {}) => {
+    // One page at a time: a page of an older step would hold the CPU, and the browser calls the newer one hidden.
+    if (last) await last.close().catch(() => {})
     const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'he-IL', userAgent: UA })
     const p = await ctx.newPage()
+    last = ctx
     p.on('console', (m) => logs.push(`[${m.type()}] ${m.text()}`))
     p.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`))
     await p.addInitScript(HOOKS)
@@ -57,6 +64,7 @@ const UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like G
     await p.waitForTimeout(800)
     return p
   }
+  const ink = (p, sel) => p.evaluate((s) => { const c = document.querySelector(s); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++; return n }, sel)
   const shot = (p) => p.evaluate(() => document.querySelector('.view canvas').toDataURL())
   const ready = (p, t = 60000) => p.waitForFunction(() => document.querySelector('.view canvas')?.width > 0 && document.querySelector('video')?.readyState >= 2, null, { timeout: t })
   /** Polls for [ms] and says whether [sel] was ever on the page. */
@@ -202,6 +210,64 @@ const UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like G
       console.log('held decoder: tried again by itself (' + loads6 + ' loads), no cover')
 
     })
+    // ---- 7. the tries go back to where the video was, not to 0:00 (a try that has not loaded has no time of its own; an older try's listener must not seek later)
+    await step('7', async () => {
+      p = await open()
+      await F.openEditor(p, portrait)
+      await ready(p)
+      await p.waitForTimeout(500)
+      await p.evaluate(() => { window.__onitStallMs = 1200; window.__onitReloadMs = 1000; window.__onitBackoffMs = 300; const v = document.querySelector('video'); v.loop = false; v.currentTime = 2; v.play().catch(() => {}) })
+      await p.waitForFunction(() => document.querySelector('video').currentTime > 2.3, null, { timeout: 15000 })
+      // Frozen at about 2.4 s; the first three reloads are swallowed (no loadedmetadata), the fourth loads.
+      await p.evaluate(() => { window.__dropSrc = 3; window.__freeze = document.querySelector('video').currentTime; document.querySelector('video').addEventListener('emptied', () => { window.__freeze = undefined }, { once: true }) })
+      await p.waitForFunction(() => window.__loads >= 8 && window.__freeze === undefined && document.querySelector('video').readyState >= 2, null, { timeout: 30000 }).catch(async () => fail('no recovery: ' + JSON.stringify(await p.evaluate(() => [window.__loads, document.querySelector('video').readyState, document.querySelector('video').currentTime]))))
+      await p.waitForTimeout(1200)
+      const t = await p.evaluate(() => document.querySelector('video').currentTime)
+      if (t < 2.2) fail('the tries sent the video back to ' + t.toFixed(2) + ' s, not to about 2.4 s')
+      console.log('tries keep the time:', t.toFixed(2))
+    })
+
+    // ---- 8. PRIVACY: a subtitle (and what the overlay holds) that changes while the frame is gone is drawn at once, and the kept picture is covered (it cannot be updated)
+    await step('8', async () => {
+      fs.writeFileSync(`${out}/a.srt`, '1\n00:00:00,000 --> 00:00:06,000\nשלום לכולם\n')
+      p = await open()
+      const chooser = p.waitForEvent('filechooser')
+      await p.click('.tool >> nth=0')
+      await (await chooser).setFiles(portrait)
+      await p.waitForSelector('.editor .tabs', { timeout: 60000 })
+      await ready(p)
+      await p.evaluate(() => document.querySelector('video').pause())
+      await p.waitForTimeout(600)
+      const before = await ink(p, '.view canvas.layer:not(.rings)')
+      await p.evaluate(() => { window.__rs = 1 })
+      await p.setInputFiles('.srt-import input', `${out}/a.srt`)
+      await p.waitForSelector('.cue-list .clip', { timeout: 10000 })
+      await p.waitForTimeout(800)
+      const after = await ink(p, '.view canvas.layer:not(.rings)')
+      if (!(after > before)) fail(`the subtitle is not drawn while the frame is gone (${before} -> ${after})`)
+      if (!(await p.$('.preview-cover'))) fail('the subtitles changed under a gone frame and the picture is not covered')
+      console.log('subtitle under a gone frame: drawn, picture covered')
+    })
+
+    // ---- 9. PRIVACY: back from the background with a player that went on: no picture is drawn with the old time's blurs (the frame comes with the next callback)
+    await step('9', async () => {
+      p = await open({ fast: true })
+      await F.openEditor(p, portrait)
+      await ready(p)
+      await p.waitForTimeout(500)
+      await p.click('.status-on')
+      await p.waitForFunction(() => document.querySelector('.status-strip')?.dataset.state === 'detecting', null, { timeout: 30000 })
+      await F.waitDetected(p)
+      await p.evaluate(() => { const v = document.querySelector('video'); v.loop = true; v.play().catch(() => {}) })
+      await p.waitForTimeout(800)
+      await p.evaluate(() => { window.__noVfc = true; window.__hide(true) })
+      await p.waitForTimeout(2500)
+      const same = await p.evaluate(() => { const c = document.querySelector('.view canvas'), a = c.toDataURL(); window.__hide(false); return a === c.toDataURL() })
+      if (!same) fail('back from the background a frame was drawn with the blurs of the old time')
+      await p.evaluate(() => { window.__noVfc = false })
+      console.log('back from the background: nothing drawn at the old time')
+    })
+
     if (failed.length) throw new Error(failed.length + ' step(s) failed:\n' + failed.join('\n'))
     console.log('previewcover: ok')
   } catch (e) {
