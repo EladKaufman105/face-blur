@@ -1771,3 +1771,4 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 /* A short row of choices (2 to 4 chips) is one row of equal chips, never 2 + 1 or 3 + 1. */
 .chips.eq { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 .chips.eq .chip { min-width: 0; padding-inline: 6px; text-align: center; white-space: nowrap; }
+.chips.eq.speech-quality .chip { white-space: normal; line-height: 1.25; padding-block: 6px; }
