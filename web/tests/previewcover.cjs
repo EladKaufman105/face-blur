@@ -41,7 +41,7 @@ const UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like G
     HTMLMediaElement.prototype.load = function () { if (this.parentElement && this.parentElement.classList.contains('screen')) window.__loads++; return load.call(this) }
     // The decoder that does not answer: the next [window.__dropSrc] sources set are swallowed (nothing loads, no event).
     const sd = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src')
-    Object.defineProperty(HTMLMediaElement.prototype, 'src', { get() { return sd.get.call(this) }, set(v) { if (window.__dropSrc > 0 && v) { window.__dropSrc--; return } sd.set.call(this, v) } })
+    Object.defineProperty(HTMLMediaElement.prototype, 'src', { get() { return sd.get.call(this) }, set(v) { if (window.__badSrc && v) { sd.set.call(this, 'data:video/mp4,x'); return } if (window.__dropSrc > 0 && v) { window.__dropSrc--; return } sd.set.call(this, v) } })
     // A page in the background.
     window.__hide = (h) => {
       Object.defineProperty(document, 'hidden', { configurable: true, get: () => h })
@@ -266,6 +266,39 @@ const UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like G
       if (!same) fail('back from the background a frame was drawn with the blurs of the old time')
       await p.evaluate(() => { window.__noVfc = false })
       console.log('back from the background: nothing drawn at the old time')
+    })
+
+    // ---- 10. a tap on "Try again" after the tries ran out goes back to where the video was (a reset player says 0), and a seek made during the tries wins
+    await step('10', async () => {
+      p = await open()
+      await F.openEditor(p, portrait)
+      await ready(p)
+      await p.waitForTimeout(500)
+      await p.evaluate(() => { window.__onitStallMs = 1200; window.__onitReloadMs = 600; window.__onitBackoffMs = 200; const v = document.querySelector('video'); v.loop = false; v.currentTime = 2; v.play().catch(() => {}) })
+      await p.waitForFunction(() => document.querySelector('video').currentTime > 2.3, null, { timeout: 15000 })
+      await p.evaluate(() => { window.__badSrc = true; window.__freeze = document.querySelector('video').currentTime; document.querySelector('video').addEventListener('emptied', () => { window.__freeze = undefined }, { once: true }) })
+      await p.waitForSelector('.preview-stalled', { timeout: 30000 }).catch(() => fail('the tries did not end with the notice'))
+      await p.evaluate(() => { window.__badSrc = false })
+      await p.click('.preview-stalled .btn')
+      await p.waitForFunction(() => document.querySelector('video').readyState >= 2 && document.querySelector('video').currentTime > 0, null, { timeout: 20000 }).catch(() => fail('no recovery after the tap'))
+      await p.waitForTimeout(800)
+      const t = await p.evaluate(() => document.querySelector('video').currentTime)
+      if (t < 2.2) fail('the tap sent the video back to ' + t.toFixed(2) + ' s, not to about 2.4 s')
+      console.log('the tap keeps the time:', t.toFixed(2))
+    })
+    await step('11', async () => {
+      p = await open()
+      await F.openEditor(p, portrait)
+      await ready(p)
+      await p.waitForTimeout(500)
+      await p.evaluate(() => { window.__onitStallMs = 1200; window.__onitReloadMs = 1500; window.__onitBackoffMs = 300; const v = document.querySelector('video'); v.loop = false; v.currentTime = 2; v.play().catch(() => {}) })
+      await p.waitForFunction(() => document.querySelector('video').currentTime > 2.3, null, { timeout: 15000 })
+      await p.evaluate(() => { window.__dropSrc = 3; window.__freeze = document.querySelector('video').currentTime; document.querySelector('video').addEventListener('emptied', () => { window.__freeze = undefined; document.querySelector('video').currentTime = 6 }, { once: true }) })
+      await p.waitForFunction(() => window.__loads >= 8 && document.querySelector('video').readyState >= 2, null, { timeout: 30000 }).catch(() => fail('no recovery'))
+      await p.waitForTimeout(800)
+      const t = await p.evaluate(() => document.querySelector('video').currentTime)
+      if (t < 5.5) fail('a seek to 6 s during the tries was overridden: the video is at ' + t.toFixed(2) + ' s')
+      console.log('a seek during the tries wins:', t.toFixed(2))
     })
 
     if (failed.length) throw new Error(failed.length + ' step(s) failed:\n' + failed.join('\n'))

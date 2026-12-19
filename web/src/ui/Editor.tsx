@@ -777,12 +777,13 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     /** Where the video is wanted again: kept across the tries (a reload that has not loaded has no time of its own), set from the player by a tap's reload and by the first automatic one. */
     let wantAt = 0
     let metaHandler: (() => void) | null = null
-    const reload = (resume: boolean, manual: boolean, retry = false) => {
+    const reload = (resume: boolean, manual: boolean) => {
       const now = performance.now()
       if (manual) { reloadFails = 0; stallRevives = 0; gaveUp = false }
       reloadBusy = true
       const my = ++reviveGen.current
-      if (!retry) wantAt = v.currentTime
+      // The player's time when it has one (a player with no media says 0, or the time the person sought to meanwhile: that one counts): never a reset 0 over the wanted time.
+      if (v.readyState >= 1 || v.currentTime !== 0) wantAt = v.currentTime
       const t = wantAt
       reviveAt = t
       lastT = -1; lastF = -1; since = now; goneSince = 0
@@ -797,7 +798,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       metaHandler = () => {
         v.removeEventListener('loadedmetadata', metaHandler!)
         metaHandler = null
-        try { v.currentTime = t } catch {}
+        // (A seek the person made while it loaded is the time the player starts at: it wins over the one asked for.)
+        try { v.currentTime = v.currentTime > 0.05 ? v.currentTime : t } catch {}
         if (my !== reviveGen.current) return
         if (resume && !live.current.hidden && !(live.current.detecting && live.current.coarse)) v.play().catch(() => {})
       }
@@ -809,7 +811,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         if (my !== reviveGen.current || v.readyState >= 2) return
         if (reloadFails + 1 >= RELOAD_TRIES) { reloadBusy = false; gaveUp = true; setStalled(true); return }
         const wait = testHooks.backoff(reloadFails++)
-        reloadTimer = setTimeout(() => { if (my === reviveGen.current && v.readyState < 2 && !live.current.hidden) reload(resume, false, true) }, wait)
+        reloadTimer = setTimeout(() => { if (my === reviveGen.current && v.readyState < 2 && !live.current.hidden) reload(resume, false) }, wait)
       }, testHooks.reloadMs())
       v.src = url
       v.load()
