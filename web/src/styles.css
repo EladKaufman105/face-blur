@@ -1781,3 +1781,16 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .chips.eq { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 .chips.eq .chip { min-width: 0; padding-inline: 6px; text-align: center; white-space: nowrap; }
 .chips.eq.speech-quality .chip { white-space: normal; line-height: 1.25; padding-block: 6px; }
+
+/* ---- Alert cards on a phone, whatever the font and whatever the caveat lines: the video's column keeps its own content height (picture at its minimum, strip,
+   caveat lines, transport), however many lines the font makes of the text, and the column of cards and panel takes what is left, shrinking (the panel first) instead of pushing the
+   bar of groups off the screen. No height here is worked out from a guess of how many lines a text takes. */
+@media (max-width: 600px) and (min-height: 641px) {
+  .editor.narrow:has(.side > .sound-error, .side > .tpl-run, .side > .lost-bleeps, .side > .mask-warn) > .player { min-height: min-content; }
+  .editor.narrow:has(.side > .sound-error, .side > .tpl-run, .side > .lost-bleeps, .side > .mask-warn) > .side { max-height: none !important; flex: 0 1 auto !important; min-height: 0; gap: 2px; }
+  /* The cards are never squeezed or clipped (a warning cut short can hide the privacy fact it states): the panel, whose body scrolls, is the one that gives way, down to its minimum. */
+  .editor.narrow:has(.side > .sound-error, .side > .tpl-run, .side > .lost-bleeps, .side > .mask-warn) > .side > :is(.sound-error, .tpl-run, .lost-bleeps, .mask-warn) { flex-shrink: 0 !important; }
+  .editor.narrow:has(.side > .sound-error, .side > .tpl-run, .side > .lost-bleeps, .side > .mask-warn) > .side > .panel { min-height: 76px; }
+  /* With no panel open the timeline stands in its place: it shares what is left with the picture, from its minimum (it has no basis of its own, which would count in the video's column). */
+  .editor.narrow:not(.panel-open):has(.side > .sound-error, .side > .tpl-run, .side > .lost-bleeps, .side > .mask-warn) .player > .tl { flex: 1 1 0; min-height: 80px; }
+}
