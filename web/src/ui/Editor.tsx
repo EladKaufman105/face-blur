@@ -113,10 +113,22 @@ function maskKey(m: PeopleMasks, k: number): string {
 const NEW_BLUR = 0.12
 /** The preview's long side in px: a 4K phone video is drawn at this size, not whole (three 4K canvases and a 33 MB upload a frame stall a phone). */
 const PREVIEW_SIDE = 1280
-/** A playing video whose time doesn't move for this long has stalled (the decoder is held, or can't keep up). */
-const STALL_MS = 2500
-/** For the tests, on localhost only: a page that sets window.__onitFailPreview makes the preview renderer fail. */
-const testHooks = { stallMs: (): number => (location.hostname === 'localhost' && typeof (window as any).__onitStallMs === 'number' ? (window as any).__onitStallMs : STALL_MS), failPreview: () => location.hostname === 'localhost' && (window as any).__onitFailPreview === true, coarse: (): boolean | null => (location.hostname === 'localhost' && typeof (window as any).__onitCoarse === 'boolean' ? (window as any).__onitCoarse : null) }
+/** A playing video that shows no progress (neither its time nor a decoded frame) for this long has stalled; a 4K clip gets longer (a phone's decoder takes seconds to start one). */
+const STALL_MS = 5000
+const STALL_BIG_MS = 10000
+/** A frame that stays gone this long shows the small "loading" pill (a seek or a slow 4K frame is shorter). */
+const LOADING_MS = 400
+/** A paused picture whose frame stays gone this long (the browser let go of the decoder) loads the video again by itself. */
+const GONE_MS = 3000
+/** A reload that has made no frame in this long is tried again, after a pause that grows (RELOAD_BACKOFF_MS), up to RELOAD_TRIES times; then the person is asked. */
+const RELOAD_WAIT_MS = 8000
+const RELOAD_BACKOFF_MS = [1500, 4000, 10000]
+const RELOAD_TRIES = 4
+/** A playing video that stalls again and again is loaded again this many times by itself, then paused and said so. */
+const STALL_REVIVES = 2
+/** For the tests, on localhost only: a page that sets window.__onitFailPreview makes the preview renderer fail; __onitStallMs, __onitGoneMs, __onitReloadMs and __onitBackoffMs shorten the waits. */
+const hook = (name: string): number | null => (location.hostname === 'localhost' && typeof (window as any)[name] === 'number' ? (window as any)[name] : null)
+const testHooks = { stallMs: (big: boolean): number => hook('__onitStallMs') ?? (big ? STALL_BIG_MS : STALL_MS), goneMs: (): number => hook('__onitGoneMs') ?? GONE_MS, reloadMs: (): number => hook('__onitReloadMs') ?? RELOAD_WAIT_MS, backoff: (n: number): number => hook('__onitBackoffMs') ?? RELOAD_BACKOFF_MS[Math.min(n, RELOAD_BACKOFF_MS.length - 1)], failPreview: () => location.hostname === 'localhost' && (window as any).__onitFailPreview === true, coarse: (): boolean | null => (location.hostname === 'localhost' && typeof (window as any).__onitCoarse === 'boolean' ? (window as any).__onitCoarse : null) }
 
 export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClose, initialTab: initTab, hidden = false, project }: Props) {
   const initialTab: EditorTab = initTab ?? 'faces'
@@ -490,19 +502,33 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     const c = canvas.current
     if (!c) return
     const lost = (e: Event) => { e.preventDefault(); failPreview() }
+    // The GPU gives the context back (a phone's browser drops it while the page is in the background): the preview is drawn again by itself.
+    const restored = () => retryPreview()
     c.addEventListener('webglcontextlost', lost)
-    return () => c.removeEventListener('webglcontextlost', lost)
+    c.addEventListener('webglcontextrestored', restored)
+    return () => { c.removeEventListener('webglcontextlost', lost); c.removeEventListener('webglcontextrestored', restored) }
   }, [])
-  /** The canvas holds a picture that is not the current one (the player was reloaded, its frame is gone): covered, never shown (it may be from before the faces were found). */
+  /** The canvas holds a picture that can't be trusted (its frame is gone and the faces or the eye changed since it was drawn, so it may show a face the blur now covers): covered, never shown. */
   const [staleOut, setStaleOut] = useState(false)
-  const drawnKey = useRef<{ tracks: unknown; off: unknown; blurView: boolean; full: boolean; look: unknown } | null>(null)
+  /** The frame is gone for a moment (a seek, a slow 4K frame, a reload): the last picture stays (it was drawn with the same blur) and a small pill says it loads. */
+  const [loading, setLoading] = useState(false)
+  const drawnKey = useRef<{ tracks: unknown; off: unknown; blurView: boolean; full: boolean; look: Look } | null>(null)
   const stale = useRef({ now: false, drawn: false, timer: 0 as any })
+  /** The picture on the canvas was drawn with what the faces and the eye say now (or with more blur than the look now says): it may stay while the frame is gone. */
+  const drawnIsCurrent = (): boolean => {
+    const d = drawnKey.current, k = state.current
+    if (!d) return false
+    if (d.tracks !== k.tracks || d.off !== k.off || d.blurView !== k.blurView || d.full !== k.full) return false
+    // A look that blurs more than the drawn one (a bigger area, a stronger blur, another kind) is a change the old picture lacks.
+    return k.look === d.look || (k.look.mode === d.look.mode && k.look.padding <= d.look.padding && k.look.strength <= d.look.strength)
+  }
   const markStale = () => {
     const st = stale.current
     st.now = true
-    if (!st.drawn || st.timer) return
-    // A seek may drop the frame for a moment: only a picture that stays gone is covered.
-    st.timer = setTimeout(() => { st.timer = 0; if (st.now) setStaleOut(true) }, 300)
+    if (st.drawn && !drawnIsCurrent()) { setStaleOut(true); return }
+    if (st.timer) return
+    // A seek may drop the frame for a moment: only a frame that stays gone says it loads.
+    st.timer = setTimeout(() => { st.timer = 0; if (st.now) setLoading(true) }, LOADING_MS)
   }
   const markFresh = () => {
     const st = stale.current
@@ -510,6 +536,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     st.drawn = true
     if (st.timer) { clearTimeout(st.timer); st.timer = 0 }
     setStaleOut((o) => (o ? false : o))
+    setLoading((o) => (o ? false : o))
   }
   /** A reload of the player (revive) is current while its number is the latest: any pause by the person, an export or a new reload cancels it. */
   const reviveGen = useRef(0)
@@ -519,6 +546,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     renderer.current = null
     setPreviewOut(false)
     const c = canvas.current
+    // The canvas is emptied: nothing is drawn on it until the next frame.
+    stale.current.drawn = false
+    drawnKey.current = null
     if (c) { c.width = PW; c.height = PH }
     draw()
   }
@@ -534,10 +564,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     if (!v || !c) return
     if (previewDown.current) return
     if (v.readyState < 2) {
-      // The frame is gone: if what the picture should show changed since it was drawn (the faces, the eye, the look), it is covered at once.
-      const d = drawnKey.current, k = state.current
-      if (stale.current.drawn && (!d || d.tracks !== k.tracks || d.off !== k.off || d.blurView !== k.blurView || d.full !== k.full || d.look !== k.look)) { stale.current.now = true; setStaleOut(true) }
-      else markStale()
+      // The frame is gone: the picture drawn before stays while it is the one the faces and the eye now ask for; if they changed since, it is covered at once.
+      markStale()
       return
     }
     if (!renderer.current) {
@@ -723,22 +751,28 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       // A new video plays at once (the browser may refuse it with no tap before: then it waits for Play).
       if (!project && !autoStarted.current) { autoStarted.current = true; v.play().catch(() => {}) }
     }
-    // A video that plays but doesn't move (a 4K clip on a phone whose decoder is busy or can't keep up) is paused and said so: the transport must
-    // never show "playing" over a frozen picture. The picture is redrawn each tick (a frame callback that no longer comes redraws nothing).
-    let lastT = -1, since = performance.now(), revives = 0, reviveAt = -1
-    const revives_at: number[] = []
+    // A video that plays but shows no progress (a 4K clip on a phone whose decoder is busy or can't keep up) is loaded again by itself, and when that does not
+    // help it is paused and said so: the transport must never show "playing" over a frozen picture. Slow is not stalled: a frame decoded counts as progress,
+    // a paused picture or a seek in flight is not a stall, nor is a page in the background. The picture is redrawn each tick (a frame callback that no
+    // longer comes redraws nothing).
+    const frames = (): number => { try { return (v as any).getVideoPlaybackQuality?.().totalVideoFrames ?? -1 } catch { return -1 } }
+    let lastT = -1, lastF = -1, since = performance.now(), stallRevives = 0, reviveAt = -1
     let ownPause = false
     let reloadTimer: any = 0
-    revive.current = (resume) => {
+    /** Reloads that made no frame, one after the other: the next waits longer; reset by a frame or by the person's tap. */
+    let reloadFails = 0
+    let goneSince = 0
+    let seekingSince = 0
+    /** A reload is under way (its frame has not come), and the tries ran out (only the person's tap loads again). */
+    let reloadBusy = false, gaveUp = false
+    const reload = (resume: boolean, manual: boolean) => {
       const now = performance.now()
-      while (revives_at.length && now - revives_at[0] > 60000) revives_at.shift()
-      // At most three reloads a minute: then it stops and says so.
-      if (revives_at.length >= 3) { setStalled(true); return }
-      revives_at.push(now)
+      if (manual) { reloadFails = 0; stallRevives = 0; gaveUp = false }
+      reloadBusy = true
       const my = ++reviveGen.current
       const t = v.currentTime
       reviveAt = t
-      lastT = -1; since = now
+      lastT = -1; lastF = -1; since = now; goneSince = 0
       markStale()
       try { if (!v.paused) { ownPause = true; v.pause() } v.removeAttribute('src'); v.load() } catch {}
       // The reload drops the queued pause event: the transport and the sounds are told here, and the flag that would swallow the next real pause is cleared.
@@ -751,20 +785,65 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         if (resume && !live.current.hidden && !(live.current.detecting && live.current.coarse)) v.play().catch(() => {})
       }, { once: true })
       clearTimeout(reloadTimer)
-      // A reload that has produced no picture in 4 s is said (the picture stays covered).
-      reloadTimer = setTimeout(() => { if (my === reviveGen.current && v.readyState < 2) setStalled(true) }, 4000)
+      // A reload that has made no picture in a while is tried again by itself (the decoder another job held may be free by then), after a pause that grows;
+      // after the last try the picture stays and a notice with a retry says so.
+      reloadTimer = setTimeout(() => {
+        if (my !== reviveGen.current || v.readyState >= 2) return
+        if (reloadFails + 1 >= RELOAD_TRIES) { reloadBusy = false; gaveUp = true; setStalled(true); return }
+        const wait = testHooks.backoff(reloadFails++)
+        reloadTimer = setTimeout(() => { if (my === reviveGen.current && v.readyState < 2 && !live.current.hidden) reload(resume, false) }, wait)
+      }, testHooks.reloadMs())
       v.src = url
       v.load()
     }
+    revive.current = (resume) => reload(resume, true)
     const onError = () => { markStale(); setStalled(true) }
     v.addEventListener('error', onError)
     v.addEventListener('emptied', markStale)
+    // A page back from the background starts its waits again (the browser held the timers and the frames meanwhile), and a frame that went missing meanwhile is asked for.
+    const onVisible = () => {
+      since = performance.now(); lastT = -1; lastF = -1; goneSince = 0; seekingSince = 0
+      if (!document.hidden && v.readyState >= 2) draw()
+    }
+    document.addEventListener('visibilitychange', onVisible)
     const watch = setInterval(() => {
-      if (v.paused || v.ended || v.seeking) { lastT = -1; since = performance.now(); return }
-      if (v.currentTime !== lastT) {
-        lastT = v.currentTime; since = performance.now(); if (v.currentTime > reviveAt + 0.3) revives = 0
+      const now = performance.now()
+      if (document.hidden) { since = now; lastT = -1; lastF = -1; goneSince = 0; return }
+      if (v.ended) { lastT = -1; since = now; return }
+      if (v.seeking) {
+        lastT = -1; lastF = -1; since = now
+        // A seek that never ends (a decoder that lost its place) is loaded again.
+        if (!seekingSince) seekingSince = now
+        else if (now - seekingSince > 4 * testHooks.reloadMs() && !live.current.detecting) { seekingSince = 0; reload(!v.paused, false) }
+        return
+      }
+      seekingSince = 0
+      if (v.readyState >= 2) { if (gaveUp) setStalled(false); reloadBusy = false; gaveUp = false }
+      if (v.paused) {
+        lastT = -1; lastF = -1; since = now
+        if (v.readyState < 2 && v.getAttribute('src')) {
+          // The paused picture's frame is gone for good (the browser let go of the decoder): loaded again by itself, from here.
+          if (!goneSince) goneSince = now
+          else if (now - goneSince >= testHooks.goneMs() && !reloadBusy && !gaveUp) { goneSince = 0; reload(false, false) }
+        } else {
+          goneSince = 0
+          reloadFails = 0
+          // The frame is back but nothing drew it (its event was lost): drawn now.
+          if (stale.current.now) { state.current.mediaTime = v.currentTime; draw() }
+        }
+        return
+      }
+      if (v.readyState >= 2) reloadFails = 0
+      const f = frames()
+      const moved = v.currentTime !== lastT
+      // (Frames decoded while the player waits for data (it has less than the next frame) count as progress: a slow start. With data enough and a time that stands still the player is frozen.)
+      const decoding = f >= 0 && f !== lastF && v.readyState < 3
+      lastF = f
+      if (moved || decoding) {
+        if (!moved) { since = now; return }
+        lastT = v.currentTime; since = now; if (v.currentTime > reviveAt + 0.3) stallRevives = 0
         // The time moves but no frame has reached the picture for a while (the frame callbacks were lost): drawn from the clock, the callbacks asked for again.
-        if (performance.now() - lastFrameAt.current > 800 && v.readyState >= 2) {
+        if (now - lastFrameAt.current > 800 && v.readyState >= 2) {
           state.current.mediaTime = v.currentTime
           draw()
           setTime(v.currentTime)
@@ -772,9 +851,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         }
         return
       }
-      if (performance.now() - since >= testHooks.stallMs()) {
-        // Once, the video is loaded again from here (the detection's decoder may have had the phone's one); if that does not move it, it stops and says so.
-        if (revives++ < 1 && !live.current.detecting) { revive.current(true); return }
+      if (now - since >= testHooks.stallMs(W * H >= 3e6)) {
+        // Twice, the video is loaded again from here (the detection's decoder may have had the phone's one); if that does not move it, it stops and says so.
+        if (stallRevives++ < STALL_REVIVES && !live.current.detecting) { reload(true, false); return }
         reviveGen.current++
         v.pause()
         setStalled(true)
@@ -814,6 +893,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       cancelAnimationFrame(raf)
       clearInterval(watch)
       clearTimeout(reloadTimer)
+      document.removeEventListener('visibilitychange', onVisible)
       v.removeEventListener('error', onError)
       v.removeEventListener('emptied', markStale)
       try { (v as any).cancelVideoFrameCallback?.(vfc) } catch {}
@@ -1630,6 +1710,26 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     if (playLocked) { reviveGen.current++; video.current?.pause() }
   }, [playLocked])
   useEffect(() => { if (hidden) reviveGen.current++ }, [hidden])
+  /** The timeline scrubs the video live: one seek at a time, the latest wanted time wins (a 4K seek takes long; the picture is drawn with the blur from each frame that arrives). */
+  const scrubSeek = useRef({ at: -1, busy: false })
+  const scrubTo = (at: number) => {
+    const v = video.current
+    if (!v) return
+    const sk = scrubSeek.current
+    if (!sk.busy) {
+      sk.busy = true
+      sk.at = -1
+      v.currentTime = at
+      const done = () => {
+        v.removeEventListener('seeked', done)
+        sk.busy = false
+        if (sk.at >= 0) { const n = sk.at; sk.at = -1; scrubTo(n) }
+      }
+      v.addEventListener('seeked', done)
+      // A seek that never ends must not block the next ones.
+      setTimeout(() => { if (sk.busy) { v.removeEventListener('seeked', done); sk.busy = false; if (sk.at >= 0) { const n = sk.at; sk.at = -1; scrubTo(n) } } }, 3000)
+    } else sk.at = at
+  }
   const playPause = () => {
     const v = video.current
     if (!v) return
@@ -2472,6 +2572,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             <canvas ref={canvas} width={PW} height={PH} />
             <canvas ref={rings} class="layer rings" width={PW} height={PH} />
             <canvas ref={overlay} class="layer" width={PW} height={PH} />
+            {loading && !stalled && !previewOut && !staleOut && <div class="preview-loading" role="status"><i aria-hidden="true" />{t('התמונה נטענת…')}</div>}
             {!blurView && !full && tracks.length > 0 && !previewOut && !staleOut && <div class="orig-badge" role="status">{t('מקור: הפנים לא מטושטשות')}</div>}
             {playLocked && !playing && <div class="play-hint">{t('הנגינה תחזור בסיום הזיהוי')}</div>}
             {stalled && !previewOut && <div class="preview-stalled" role="status"><span>{rerunProgress !== null ? t('הנגינה נעצרה בזמן הזיהוי') : t('הנגינה נעצרה: הסרטון כבד למכשיר')}</span><button class="btn" onClick={() => { const v = video.current; if (v) { setStalled(false); revive.current(true) } }}>{t('נסה שוב')}</button></div>}
@@ -2479,7 +2580,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             {staleOut && !previewOut && <div class="preview-cover" role="alert"><span>{t('התמונה נטענת מחדש: הפנים לא מוצגות')}</span><button class="btn" onClick={() => { const v = video.current; if (v) revive.current(!v.paused) }}>{t('נסה שוב')}</button></div>}
             {safeAvailable && !full && <SafeZoneBar open={safeOn} platform={safePlatform} frameWidth={frameW} mirrored={safeMirror} onPick={choosePlatform} onMirror={setSafeMirror} />}
           </div>
-          <video ref={video} src={url} playsInline preload="auto" />
+          <video ref={video} src={url} playsInline preload="auto" style={{ aspectRatio: `${W} / ${H}`, width: `min(100%, calc(var(--screen-h) * ${(W / H).toFixed(4)}))` }} />
           {full && (
             <div class={'fs-chrome' + (chromeOn || !playing ? '' : ' idle')} onPointerMove={poke} onClick={poke}>
               <button class="icon-btn fs-exit" onClick={(e) => { e.stopPropagation(); closeFull() }} aria-label={t('צא ממסך מלא')} title={t('צא ממסך מלא') + ' (Esc)'}><FullscreenExitIcon size={24} /></button>
@@ -2574,7 +2675,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           }}
           bleeps={bleepMarks}
           speakerColor={(sp) => speakerColor(subStyle.color, sp, subStyle.speakerColors)}
-          onScrub={(at) => { const v = video.current; if (v) v.currentTime = at }}
+          onScrub={scrubTo}
           onTap={sheet ? miniTap : undefined}
           onScrubStart={() => video.current?.pause()}
           selectedTrack={selected}
