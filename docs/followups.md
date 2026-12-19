@@ -351,3 +351,10 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - A transient YuNet fetch failure during the preparation carries into the run as reduced (`analyze.worker.ts` `bootFor`). [web] (from #116) — boot again when the prepared YuNet bytes are null.
 - A YuNet worker can be orphaned when the GPU session creation throws (`detector.ts` ~188), and a stale prepared boot is not closed on a key mismatch (`analyze.worker.ts` ~137). [web] (from #116) — close both.
 - The `startup.lap` module global mixes the warm boot's marks into a run's marks. [web] (from #116) — cosmetic: give each boot its own lap function.
+
+## #118
+
+- Heights 641–800 that `pins.cjs` does not cover still overflow with all three cards and both caveats (he/en 360x660 and 360x740 "both", he 375x667 "both" with the timeline): the bar of groups ends 3–56 px below the screen and the page scrolls; at 360x740 the `max-height: 700px` rules stop applying. [web] (from #118) — add 360x740 and 360x660 "both" rows to `pins.cjs` and fix the layout.
+- With 17 px text (accessibility scaling) at 360x740, and en 390x844, card 2 or 3 sits below the screen (reachable by scrolling). [web] (from #118) — the privacy cards should stay in view.
+- `styles.css` (end, the alert-cards block): with cards and no panel the timeline gets `flex: 1 1 0` and shares the room with the video, so the video changes size when switching between the panel and the timeline (against the comment near line 857). [web] (from #118) — give the timeline a basis that does not count in the video column's minimum.
+- `styles.css` (end, the alert-cards block): the side has `max-height: none` and `min-height: 0` and the cards cannot shrink, so the contents run past the side's box and the page scrolls instead of the cards scrolling inside. [web] (from #118) — add a comment; the old comment near lines 926–928 now says the opposite.
