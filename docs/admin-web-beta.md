@@ -39,3 +39,9 @@ Settings → Pages → Source: **GitHub Actions**. Then the site needs a new Act
 - After that: revert the change with a normal PR into `develop` (and release it), then run "Web app" on `main`. The old workflow deploys only from `main`.
 
 Leave the `gh-pages` branch in place (it does no harm).
+
+## Install on a phone (no browser bar)
+
+An installed ONIT opens full screen. If it opens with a bar at the top (an ✕, the page's name, the site's address and a ⋮ menu), that is Chrome's frame for a page **outside the installed app's scope**: the app was installed from one address and opens at another (for example installed from `eladkaufman105.github.io`, which now redirects to `eladkaufman.com`, the custom domain of the owner's user site). The manifest uses only relative paths, so it follows whatever address the page is served from; the installed app's scope is fixed when it is installed. `web/tests/manifest.cjs` checks that each channel is installable (standalone, relative start URL and scope, own id, icons, service worker), and `web.yml` runs it on each build before it publishes.
+
+To fix a bar: remove the shortcut from the home screen, open the beta (or the release) in Chrome, wait until the address stops changing, then menu → **Install app** (not "Add to home screen" shortcut), from the address that stays in the bar. The beta and the release install as two apps, side by side.
