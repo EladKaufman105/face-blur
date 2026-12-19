@@ -4,6 +4,7 @@
 // number on the screen. Fails when the model is asked for only after the sound is read.
 // Run: node tests/subsstart.cjs <url> <video with speech> <out dir> [strict]
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 const fs = require('fs')
 const [, , base, video, out, strict] = process.argv
 
@@ -27,9 +28,7 @@ const [, , base, video, out, strict] = process.argv
   const sep = base.includes('?') ? '&' : '?'
   await p.goto(`${base}${sep}subsmodel=base&subswatch=60`)
   await p.waitForTimeout(600)
-  const chooser = p.waitForEvent('filechooser')
-  await p.click('.tool >> nth=0')
-  await (await chooser).setFiles(video)
+  await F.pickIn(p, video, 'subs')
   await p.waitForSelector('.editor', { timeout: 60000 })
   await p.waitForSelector('text=צור כתוביות')
   await p.waitForTimeout(500)

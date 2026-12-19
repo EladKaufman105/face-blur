@@ -90,13 +90,13 @@ export function ExportSheet(p: Props) {
                 ))}
               </div>
               <h4 class="caption">{t('רזולוציה')}</h4>
-              <div class="chips export-size">
+              <div class="chips eq export-size">
                 {chip(!sizes.includes(o.shortSide), t('מקור (%s)', `${short}p`), () => set({ shortSide: 0 }))}
                 {sizes.map((s) => chip(o.shortSide === s, `${s}p`, () => set({ shortSide: s })))}
               </div>
               <h4 class="caption">{t('קצב פריימים')}</h4>
               {p.fps ? (
-                <div class="chips export-fps">
+                <div class="chips eq export-fps">
                   {chip(!rates.includes(o.fps), t('מקור (%s)', `\u2066${Math.round(p.fps)} fps\u2069`), () => set({ fps: 0 }))}
                   {rates.map((f) => chip(o.fps === f, `\u2066${f} fps\u2069`, () => set({ fps: f })))}
                 </div>

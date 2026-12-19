@@ -3,6 +3,7 @@
 // export is shorter by what was cut, its picture and its sound alike.
 // Run: node tests/edit.cjs <url> <video with speech> <out dir> [phone]
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 const fs = require('fs')
 const { execFileSync } = require('child_process')
 const [, , url, video, out, device] = process.argv
@@ -26,9 +27,7 @@ const PHONE = { viewport: { width: 393, height: 852 }, deviceScaleFactor: 2, isM
     await p.goto(url)
     await p.waitForTimeout(1000)
     // The sound tool: the editor opens without searching for faces.
-    const chooser = p.waitForEvent('filechooser')
-    await p.click('.tool[data-tool=sound]')
-    await (await chooser).setFiles(video)
+    await F.pickIn(p, video, 'sound')
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
     await p.waitForTimeout(1500)
 
