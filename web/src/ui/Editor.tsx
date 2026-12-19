@@ -204,11 +204,10 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const rerunAbort = useRef<AbortController | null>(null)
   // Whether blur was already wanted when the run began (the step before the first detection keeps it).
   useEffect(() => () => rerunAbort.current?.abort(), [])
-  // The face detector is made while the editor is open (its files, the runtime, the sessions take a while on a phone), so that "Turn on" starts at once. A video whose faces are known needs none.
+  // The face detector is made ahead (its files, the runtime, the sessions take a while on a phone) once the person shows they want face blur: the editor opened by the Face blur tool, or a tap on the Faces group. Never otherwise (nothing face-related loads for someone who only edits), and never reads the video.
   useEffect(() => {
-    if (analyzedRef.current) return
-    const id = window.setTimeout(prepareDetector, 800)
-    return () => { clearTimeout(id); dropDetector() }
+    if (initTab === 'faces' && !analyzedRef.current) prepareDetector()
+    return dropDetector
   }, [])
   useEffect(() => {
     if (!rerunToast || gateShown.value) return
@@ -1955,6 +1954,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     : false
   /** A group's button: on a phone it opens the panel in the timeline's place, and a second tap closes it (as the app's group bar). */
   function pickGroup(g: EditorTab, keyboard = false) {
+    if (g === 'faces' && !analyzedRef.current) prepareDetector()
     if (phone && panelOpen && tab === g && !keyboard) { setPanelOpen(false); return }
     // (A blur being followed keeps its bar, with the progress and Cancel.)
     // (Focus inside the subtitles tab, which is about to be hidden, goes to the group's button.)

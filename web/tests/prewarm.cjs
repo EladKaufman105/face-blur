@@ -1,5 +1,6 @@
-// The face detector is prepared while the editor is open, so that "Turn on" does not wait for it (a phone took about a minute):
-//  1. the editor opens and nothing is detected, yet the detector's files (RetinaFace, YuNet) and the runtime's WebAssembly are fetched once, the detector is made
+// The face detector is prepared when the person shows they want face blur (a tap on the Faces group, or the Face blur tool), so that "Turn on" does not wait for it (a phone took about a minute):
+//  0. with no such sign (a video picked, the Edit group: someone who only edits) no detector is made, nothing face-related loads;
+//  1. the Faces group is tapped and nothing is detected, yet the detector's files (RetinaFace, YuNet) and the runtime's WebAssembly are fetched once, the detector is made
 //     ("warm: ready"), and the strip stays off (no search was started, no blur is reported);
 //  2. "Turn on" takes that detector ("prepared detector taken"): detection is ready within a moment of the click, and not one more request for the models or the runtime before it is ready (the grouping's own model comes at the end);
 //  3. turned on at once, before the detector is made: the strip says it is loading the engine (not "detecting faces"), then detects, with each file still fetched once;
@@ -17,7 +18,8 @@ const MODEL = /\/models\/(retinaface_fp32|yunet)\.onnx$|\/ort-wasm[^/]*\.wasm$/
   fs.mkdirSync(out, { recursive: true })
   const b = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {})
   const open = async (setup) => {
-    const ctx = await b.newContext({ viewport: { width: 1366, height: 860 }, locale: 'he-IL' })
+    // A phone: its Faces group is a tab to tap (on a wide screen it is already the open one).
+    const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, locale: 'he-IL' })
     const p = await ctx.newPage()
     const logs = []
     const reqs = []
@@ -37,6 +39,22 @@ const MODEL = /\/models\/(retinaface_fp32|yunet)\.onnx$|\/ort-wasm[^/]*\.wasm$/
   }
   const count = (reqs, name) => reqs.filter((r) => r.startsWith(name)).length
   try {
+    // ---- 0. no sign of wanting face blur: nothing is prepared
+    {
+      const ctx = await b.newContext({ viewport: { width: 1366, height: 860 }, locale: 'he-IL' })
+      const p = await ctx.newPage()
+      const workers = []
+      const reqs = []
+      p.on('worker', (w) => workers.push(w.url()))
+      p.on('request', (q) => { if (MODEL.test(q.url())) reqs.push(q.url()) })
+      await p.goto(url)
+      await F.openEditor(p, video)
+      await p.waitForTimeout(4000)
+      if (workers.some((u) => u.includes('analyze.worker'))) fail('a detector was made with no sign that face blur is wanted')
+      if (reqs.length) fail('the face models or the runtime were fetched with no sign that face blur is wanted: ' + reqs.join())
+      console.log('no sign of face blur: nothing prepared')
+      await ctx.close()
+    }
     // ---- 1 + 2. prepared while the editor is open, taken by "Turn on"
     {
       const { ctx, p, logs, reqs } = await open()
