@@ -26,7 +26,7 @@ export function StatusStrip({ status, onOn, onCancel, onFix, low, busy }: { stat
       {k === 'detecting' && <>
         <span class="ss-spin"><SpinnerLineIcon size={20} /></span>
         <bdi dir="ltr" class="ss-pct num">{Math.min(99, Math.floor(status.progress * 100))}%</bdi>
-        <span class="ss-text ss-det"><span class="ss-label">{status.preparing ? t('טוען את מנוע הזיהוי…') : t('מזהה פנים…')}</span></span>
+        <span class="ss-text ss-det"><span class="ss-label">{t('מזהה פנים…')}</span>{status.preparing && <span class="ss-hint">{t('טוען את מנוע הזיהוי…')}</span>}</span>
         <button class="ss-btn status-cancel" onClick={onCancel}>{t('ביטול')}</button></>}
       {k === 'ok' && <><ShieldLineIcon size={20} /><span class="ss-text">{t('מוגן: %d מתוך %d פנים מטושטשות', status.blurred, status.total)}</span></>}
       {k === 'check' && <><WarnLineIcon size={20} /><span class="ss-text">{status.text}</span><button class="ss-btn status-fix" disabled={busy} onClick={onFix}>{status.action}</button></>}
