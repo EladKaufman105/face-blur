@@ -50,7 +50,7 @@ import { loadSfx, makeBuffer, sfxName } from '../lib/sfx'
 import type { VoiceFx } from '../lib/voice'
 import type { AudioMessage, AudioRequest } from '../workers/audio.worker'
 import { applyTemplate, currentSettings, exportOptionsOf, hasProcessing, savedLanguage, styleOf, type Template, type TemplateSettings } from '../lib/template'
-import { Aborted, findFaces, findPauses, StepError, transcribe } from '../lib/templaterun'
+import { Aborted, dropDetector, findFaces, findPauses, prepareDetector, StepError, transcribe } from '../lib/templaterun'
 import { clearAnalysis, installAnalysisMark, markAnalysis } from '../lib/crashmark'
 import { isMemoryError } from '../lib/memerr'
 import { useWakeLock } from '../lib/wakelock'
@@ -204,6 +204,12 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const rerunAbort = useRef<AbortController | null>(null)
   // Whether blur was already wanted when the run began (the step before the first detection keeps it).
   useEffect(() => () => rerunAbort.current?.abort(), [])
+  // The face detector is made while the editor is open (its files, the runtime, the sessions take a while on a phone), so that "Turn on" starts at once. A video whose faces are known needs none.
+  useEffect(() => {
+    if (analyzedRef.current) return
+    const id = window.setTimeout(prepareDetector, 800)
+    return () => { clearTimeout(id); dropDetector() }
+  }, [])
   useEffect(() => {
     if (!rerunToast || gateShown.value) return
     const id = setTimeout(() => setRerunToast(null), 6000)
@@ -1725,7 +1731,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const blurOn = analyzed || tracks.length > 0 || rerunProgress !== null || blurWanted
   /** Blur was asked for (or failed) and the faces were never searched for to the end: the faces are NOT blurred, whatever blurs there are by hand. */
   const unfinished = !analyzed && rerunProgress === null && (!!detFail || blurWanted)
-  const blurStatus: BlurStatus = rerunProgress !== null ? { kind: 'detecting', progress: rerunProgress }
+  const blurStatus: BlurStatus = rerunProgress !== null ? { kind: 'detecting', progress: rerunProgress, preparing: detVideo === null }
     : unfinished ? { kind: 'blocked', text: tracks.length > 0 ? t('הזיהוי לא הסתיים: רק הטשטושים שהוספת פעילים') : detFail ? t('הפנים לא מטושטשות: זיהוי הפנים נכשל') : t('הזיהוי לא הסתיים: הפנים לא מטושטשות'), action: detFail && tracks.length === 0 ? t('נסה שוב') : t('זהה פנים מחדש') }
     : !blurOn ? { kind: 'off' }
     : enabled.length === 0 ? { kind: 'blocked', text: tracks.length === 0 ? t('לא נמצאו פנים. אם יש פנים בסרטון, הוסף טשטוש ידנית.') : t('אין טשטוש פעיל: הפנים בסרטון לא יטושטשו.'), action: tracks.length === 0 ? t('הוסף טשטוש') : t('הפעל הכל') }

@@ -111,6 +111,10 @@ jobs:
           pip install --quiet -r "$GITHUB_WORKSPACE/web/scripts/requirements-ci.txt"
           npm ci
           ONIT_CHANNEL="$CHANNEL" npm run build
+      # What gets published must install as a full-screen app (display, id, scope, icons, service worker), each channel as an app of its own.
+      - name: Check the manifest
+        working-directory: _app/web
+        run: node tests/manifest.cjs dist "$CHANNEL"
       - name: Publish to gh-pages
         id: publish
         run: bash ci/publish-pages.sh "$CHANNEL" _app/web/dist "$SOURCE@$(git -C _app rev-parse --short HEAD)"
