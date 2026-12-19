@@ -10,7 +10,9 @@ import { FRAME, Timeline, packFaceRows } from './Timeline'
 import { addPeopleTo, separateOff, settleAlone, unchangedGroups, mergePeople, peopleOf, splitOut, unmerge, type Person } from '../lib/reid'
 import { modelSize } from '../lib/modelstore'
 import { IDENTITY_BYTES, groupWithDetection, identityWanted, mayFetchIdentity } from '../lib/identity'
-import { net } from '../lib/modeldl'
+import { cancel as cancelModel, jobs as modelJobs, net } from '../lib/modeldl'
+import { giveUpHebrew } from '../lib/hebrewoffer'
+import { useTask } from '../lib/tasks'
 import type { ReidMessage, ReidRequest } from '../workers/reid.worker'
 import { trackLast } from '../lib/types'
 import { BlurBar } from './BlurBar'
@@ -1858,7 +1860,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const blurOn = analyzed || tracks.length > 0 || rerunProgress !== null || blurWanted
   /** Blur was asked for (or failed) and the faces were never searched for to the end: the faces are NOT blurred, whatever blurs there are by hand. */
   const unfinished = !analyzed && rerunProgress === null && (!!detFail || blurWanted)
-  const blurStatus: BlurStatus = rerunProgress !== null ? { kind: 'detecting', progress: rerunProgress, preparing: detVideo === null }
+  const blurStatus: BlurStatus = rerunProgress !== null ? { kind: 'detecting', progress: detGrouping !== null ? detGrouping / 100 : rerunProgress, preparing: detGrouping === null && detVideo === null, grouping: detGrouping !== null }
     : unfinished ? { kind: 'blocked', text: tracks.length > 0 ? t('הזיהוי לא הסתיים: רק הטשטושים שהוספת פעילים') : detFail ? t('הפנים לא מטושטשות: זיהוי הפנים נכשל') : t('הזיהוי לא הסתיים: הפנים לא מטושטשות'), action: detFail && tracks.length === 0 ? t('נסה שוב') : t('זהה פנים מחדש') }
     : !blurOn ? { kind: 'off' }
     : enabled.length === 0 ? { kind: 'blocked', text: tracks.length === 0 ? t('לא נמצאו פנים. אם יש פנים בסרטון, הוסף טשטוש ידנית.') : t('אין טשטוש פעיל: הפנים בסרטון לא יטושטשו.'), action: tracks.length === 0 ? t('הוסף טשטוש') : t('הפעל הכל') }
@@ -1871,6 +1873,22 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   /** Turn blur on: the faces are looked for, in the background, with the detection chosen in the Faces panel (normal by default). */
   const startDetect = () => { if (following) return; void startRerun(detectChoice, 'add') }
   useWakeLock(rerunProgress !== null)
+  // The other background tasks, in the strip under the video (the detection is the strip's own state).
+  useTask('picture', picBusy ? (picBusy.what === 'people' ? { kind: 'background', label: t('מזהה אנשים…'), progress: picBusy.progress, onCancel: cancelPicture } : { kind: 'motion', label: t('מודד את תנועת המצלמה…'), progress: picBusy.progress, onCancel: cancelPicture }) : null)
+  useTask('follow', following ? { kind: 'follow', label: t('עוקב אחרי הפנים…'), progress: following.progress, onCancel: cancelFollow } : null)
+  useTask('template', tplRun && tplBusy ? { kind: 'template', label: t('מחיל את התבנית…'), hint: tplRun.step ?? undefined, progress: tplRun.step !== null && !tplRun.indet ? tplRun.progress : null, onCancel: tplRun.step !== null ? cancelTpl : undefined } : null)
+  // The sound being made (a voice change, bleeps, cleanup): shown once it takes a moment, so a slider moved never makes the strip flicker.
+  const [soundSlow, setSoundSlow] = useState(false)
+  useEffect(() => {
+    if (!voiceBusy) { setSoundSlow(false); return }
+    const id = setTimeout(() => setSoundSlow(true), 700)
+    return () => clearTimeout(id)
+  }, [voiceBusy])
+  useTask('sound', voiceBusy && soundSlow ? { kind: 'sound', label: t('מעבד את הקול…'), progress: null } : null)
+  // A model that downloads (a pack started from the subtitles' offer or from Settings): one task for the first of them.
+  const dl = Object.entries(modelJobs.value).find(([, j]) => j && (j.kind === 'downloading' || j.kind === 'checking' || j.kind === 'queued'))
+  const dlJob = dl?.[1]
+  useTask('download', dl && dlJob ? { kind: 'download', label: dlJob.kind === 'checking' ? t('בודק את המודל…') : t('מוריד את המודל…'), hint: dlJob.kind === 'downloading' && dlJob.total > 0 ? `\u2066${modelSize(dlJob.loaded)} / ${modelSize(dlJob.total)}\u2069` : undefined, progress: dlJob.kind === 'downloading' && dlJob.total > 0 ? dlJob.loaded / dlJob.total : null, onCancel: () => (dl[0] === 'ivrit' ? giveUpHebrew() : cancelModel(dl[0] as any)) } : null)
   /** The strip's one button: what fixes what it says. */
   const stripFix = () => {
     if (unfinished || (blurStatus.kind === 'check' && !analyzed && peopleBlurred.length >= people.length)) { startDetect(); return }
@@ -2190,7 +2208,6 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             {rerunProgress !== null ? (
               <>
                 <div class="row"><b class="grow">{detGrouping !== null ? t('משווה פנים… %d%%', detGrouping).replace('%%', '%') : <>{t('מזהה פנים…')} <button type="button" class="stats-toggle num" aria-expanded={detDebug} onClick={() => setDetDebug((d) => !d)}>{Math.min(99, Math.floor(rerunProgress * 100))}%</button></>}</b><button class="btn tonal small-btn rerun-stop" onClick={stopRerun}>{t('ביטול')}</button></div>
-                <div class="progress" role="progressbar" aria-label={t('התקדמות זיהוי הפנים')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(99, Math.floor(rerunProgress * 100))}><div style={{ width: `${Math.max(2, Math.min(99, Math.floor(rerunProgress * 100)))}%` }} /></div>
                 <AnalysisStatsPanel open={detDebug && !!detStats} stats={detStats} video={detVideo} percent={Math.min(99, Math.floor(rerunProgress * 100))} elapsed={() => (performance.now() - detStarted.current) / 1000} />
                 <p class="small muted" style="margin:8px 0 0">{t('אפשר להמשיך לערוך. הזיהוי רץ ברקע על המכשיר, והייצוא יתאפשר כשהוא מסתיים.')}</p>
               </>
@@ -2438,8 +2455,6 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           {tplBusy && (
             <>
               <div class="small muted tpl-step">{tplRun.step ?? (voiceBusy ? t('מעבד את הסאונד') : picBusy ? (picBusy.what === 'people' ? t('מזהה אנשים… %d%', Math.round(picBusy.progress * 100)) : t('מודד את תנועת המצלמה… %d%', Math.round(picBusy.progress * 100))) : '')}</div>
-              <div class={'progress' + (tplRun.step !== null && tplRun.indet ? ' indet' : '')}><div style={tplRun.step !== null && tplRun.indet ? undefined : { width: `${Math.max(3, Math.round((tplRun.step !== null ? tplRun.progress : picBusy ? picBusy.progress : 0.5) * 100))}%` }} /></div>
-              {tplRun.step !== null && <button class="btn tonal tpl-cancel" onClick={cancelTpl}>{t('ביטול')}</button>}
             </>
           )}
           {tplRun.notes.map((n) => <p class="small tpl-note" style="margin:0;color:var(--primary)">{n}</p>)}
@@ -2715,7 +2730,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             onClose={() => setSelected(null)}
           />
         )}
-        {!stripInAlerts && <StatusStrip status={blurStatus} onOn={() => { startDetect() }} onCancel={stopRerun} onFix={stripFix} low={lowOnly || (cardsUp && (blurStatus.kind === 'ok' || blurStatus.kind === 'off'))} busy={!!following} />}
+        <StatusStrip status={blurStatus} onOn={() => { startDetect() }} onCancel={stopRerun} onFix={stripFix} low={lowOnly || (cardsUp && (blurStatus.kind === 'ok' || blurStatus.kind === 'off'))} busy={!!following} hideStatus={stripInAlerts} />
         {hintShown && (
           <div class="first-hint" role="note">
             <span class="grow">{t('כל הכלים כאן למטה: פנים, עריכה, תמונה, כתוביות, סאונד')}</span>
@@ -2783,8 +2798,6 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             {tplBusy && (
               <>
                 <div class="small muted tpl-step">{tplRun.step ?? (voiceBusy ? t('מעבד את הסאונד') : picBusy ? (picBusy.what === 'people' ? t('מזהה אנשים… %d%', Math.round(picBusy.progress * 100)) : t('מודד את תנועת המצלמה… %d%', Math.round(picBusy.progress * 100))) : '')}</div>
-                <div class={'progress' + (tplRun.step !== null && tplRun.indet ? ' indet' : '')}><div style={tplRun.step !== null && tplRun.indet ? undefined : { width: `${Math.max(3, Math.round((tplRun.step !== null ? tplRun.progress : picBusy ? picBusy.progress : 0.5) * 100))}%` }} /></div>
-                {tplRun.step !== null && <button class="btn tonal tpl-cancel" onClick={cancelTpl}>{t('ביטול')}</button>}
               </>
             )}
             {tplRun.notes.map((n) => <p class="small tpl-note" style="margin:0;color:var(--primary)">{n}</p>)}

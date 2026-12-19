@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { t } from '../i18n'
+import { useTask } from '../lib/tasks'
+import { TaskPointer } from './StatusStrip'
 import { MAX_SPEAKERS, speakerColor } from '../lib/speakers'
 import type { Cue } from '../lib/subtitles'
 import type { SpeakersMessage, SpeakersRequest } from '../workers/speakers.worker'
@@ -12,6 +14,7 @@ import { releaseSpeechForExport } from '../lib/speech'
 export function SpeakersCard({ file, cues, onCues, color, chosen, onBusy, onAttention }: { file: File; cues: Cue[]; onCues: (c: Cue[], step?: boolean) => void; color: string; chosen?: string[]; onBusy?: (b: boolean) => void; onAttention?: () => void }) {
   const [count, setCount] = useState<number | null>(null)
   const [run, setRun] = useState<number | null>(null)
+  useTask('speakers', run !== null ? { kind: 'speakers', label: t('מזהה דוברים…'), progress: run, onCancel: () => { worker.current?.terminate(); worker.current = null; setRun(null) } } : null)
   const [error, setError] = useState<string | null>(null)
   const worker = useRef<Worker | null>(null)
   // The subtitles as they are when the answer comes (they may have changed while it ran), and the worker ends with the card.
@@ -48,13 +51,7 @@ export function SpeakersCard({ file, cues, onCues, color, chosen, onBusy, onAtte
       <h3 class="section-title">{t('זיהוי דוברים')}</h3>
       <p class="small muted" style="margin:0">{found.size > 1 ? t('נמצאו %d דוברים. הקש על הנקודה ליד כתובית כדי להחליף דובר.', found.size) : t('כל דובר בצבע משלו, גם ברשימת הכתוביות')}</p>
       {run !== null ? (
-        <div class="busy">
-          <div class="row">
-            <span class="small grow">{t('מזהה דוברים… %d%', Math.round(run * 100))}</span>
-            <button class="btn ghost small-btn" onClick={() => { worker.current?.terminate(); worker.current = null; setRun(null) }}>{t('ביטול')}</button>
-          </div>
-          <div class="progress"><div style={{ width: `${Math.max(2, run * 100)}%` }} /></div>
-        </div>
+        <TaskPointer cls="speakers-pointer" />
       ) : (
         <>
           <h4 class="caption">{t('כמה מדברים בסרטון?')}</h4>

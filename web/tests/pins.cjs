@@ -66,7 +66,7 @@ const TEXT = {
         `<div class="mask-warn card confirm" role="alert"><p class="small" style="margin:0">${T.mask}</p><div class="row"><button class="btn tonal small-btn mask-warn-go">${T.go}</button></div></div>`,
         `<div class="sound-error card" role="alert" data-hard="1"><p class="small" style="margin:0">${T.sound}</p><div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn tonal sound-retry">${T.retry}</button><button class="btn ghost sound-drop">${T.drop}</button></div></div>`,
       ]
-      const tplCard = (T) => `<section class="card tpl-run" role="status"><div class="row"><strong class="grow">${T.tpl}</strong></div><div class="small muted tpl-step">${T.step}</div><div class="progress indet"><div></div></div><button class="btn tonal tpl-cancel">${T.cancel}</button></section>`
+      const tplCard = (T) => `<section class="card tpl-run" role="status"><div class="row"><strong class="grow">${T.tpl}</strong></div><div class="small muted tpl-step">${T.step}</div></section>`
       const setAlerts = (html) => p.evaluate((html) => {
         document.querySelectorAll('.inj-alert').forEach((e) => e.remove())
         const side = document.querySelector('.side')

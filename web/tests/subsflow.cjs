@@ -59,10 +59,13 @@ const [, , base, video, out] = process.argv
 
     // ---- stuck: the model never arrives. A phase with no percent is shown as such, then an error and a retry.
     await p.click('text=צור כתוביות')
-    await p.waitForSelector('.speech-progress')
-    const phase = await p.textContent('.speech-progress strong')
+    // The progress is the strip under the video (the subtitles' sheet only points there).
+    await p.waitForSelector('.status-strip[data-task=speech] .ss-label')
+    const phase = await p.textContent('.status-strip[data-task=speech] .ss-label')
     console.log('first phase:', phase)
-    await p.waitForSelector('.speech-progress .progress.indet', { timeout: 20000 }).catch(() => fail('no moving bar while loading'))
+    if (!(await p.$('.speech-pointer'))) fail('the subtitles sheet does not point to the strip')
+    // A phase with no percent: the strip shows no number, and its icon keeps moving.
+    await p.waitForFunction(() => { const s = document.querySelector('.status-strip[data-task=speech]'); return !!s && !s.querySelector('.ss-pct') && getComputedStyle(s.querySelector('.ti-line')).animationName !== 'none' }, null, { timeout: 20000 }).catch(() => fail('no moving icon while loading'))
     await p.waitForSelector('text=נסה שוב', { timeout: 40000 })
     const err = await p.evaluate(() => document.querySelector('.card p[style*="primary"]')?.textContent)
     console.log('error:', err)
@@ -73,17 +76,17 @@ const [, , base, video, out] = process.argv
 
     // ---- retry, then Cancel: the worker ends at once.
     await p.click('text=נסה שוב')
-    await p.waitForSelector('.speech-cancel')
+    await p.waitForSelector('.status-strip[data-task=speech] .status-cancel')
     // The worker starts a moment after the progress shows (the device is asked first) and the page hears of it over a slower line: give it up to 3 s.
     for (let i = 0; i < 30 && alive.size < 1; i++) await p.waitForTimeout(100)
     if (alive.size !== 1) fail('expected one worker running, got ' + alive.size)
     const t0 = Date.now()
-    await p.click('.speech-cancel')
+    await p.click('.status-strip[data-task=speech] .status-cancel')
     for (let i = 0; i < 30 && alive.size > 0; i++) await p.waitForTimeout(100)
     console.log('worker ended', Date.now() - t0, 'ms after Cancel')
     if (alive.size !== 0) fail('Cancel did not end the worker')
     await p.waitForSelector('text=צור כתוביות')
-    if (await p.$('.speech-progress')) fail('the progress is still shown after Cancel')
+    if (await p.$('.speech-pointer, .status-strip[data-task=speech]')) fail('the progress is still shown after Cancel')
 
     // ---- a template's subtitles ask first; "no subtitles" says so.
     await p.goto(url)

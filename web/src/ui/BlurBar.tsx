@@ -32,9 +32,7 @@ export function BlurBar(p: Props) {
     return (
       <div class="ctx-bar" role="toolbar">
         <span class="ctx-color" />
-        <strong class="small">{t('עוקב אחרי %s…', p.label)}</strong>
-        <div class="progress grow"><div style={{ width: `${Math.round(p.following * 100)}%` }} /></div>
-        <span class="small muted num">{Math.round(p.following * 100)}%</span>
+        <strong class="small grow">{t('עוקב אחרי %s…', p.label)}</strong>
         <button class="btn ghost small-btn" onClick={p.onCancelFollow}>{t('ביטול')}</button>
       </div>
     )

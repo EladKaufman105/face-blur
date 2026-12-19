@@ -230,7 +230,7 @@ async function makeNext(from, to) {
     await p.waitForSelector('.subs-error', { timeout: 15000 })
     const err1 = (await p.textContent('.subs-error')).trim()
     if (!err1.includes(OFFLINE)) fail('the error after the tap: ' + err1)
-    if (await p.$('.speech-progress')) fail('a progress bar is still there: the job hangs')
+    if (await p.$('.speech-pointer, .status-strip[data-task="speech"]')) fail('a progress is still there: the job hangs')
     if (hub !== hubBefore) fail(`the Hub was asked ${hub - hubBefore} times offline`)
 
     // The same with the model that IS downloaded (base, forced): not "not downloaded", and it asks nobody (it opens as no real model, so it ends with that error).

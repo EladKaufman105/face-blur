@@ -2,7 +2,7 @@
 // from the editor (the Faces panel's detection, or the status strip's "Turn on") and runs in the background.
 
 /** The status strip's state: off | detecting | ok | check | blocked. */
-const state = (p) => p.evaluate(() => document.querySelector('.status-strip')?.dataset.state ?? null)
+const state = (p) => p.evaluate(() => document.querySelector('.status-strip:not(.task)')?.dataset.state ?? null)
 
 /** Picks [file] on the home screen and waits for the editor (nothing is detected). */
 async function openEditor(p, file) {
@@ -75,8 +75,8 @@ async function chooseDetect(p, o = {}) {
 
 /** Waits until a started detection has ended (its faces are in, or it failed or found none). */
 async function waitDetected(p, timeout = 900000) {
-  await p.waitForFunction(() => document.querySelector('.status-strip')?.dataset.state !== 'off', null, { timeout: 60000 })
-  await p.waitForFunction(() => document.querySelector('.status-strip')?.dataset.state !== 'detecting', null, { timeout })
+  await p.waitForFunction(() => document.querySelector('.status-strip:not(.task)')?.dataset.state !== 'off', null, { timeout: 60000 })
+  await p.waitForFunction(() => document.querySelector('.status-strip:not(.task)')?.dataset.state !== 'detecting', null, { timeout })
 }
 
 /**

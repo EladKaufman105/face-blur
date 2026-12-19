@@ -38,7 +38,7 @@ const [, , base, video, out, strict] = process.argv
   let firstNumber = null
   let last = ''
   while (Date.now() - t0 < 6000) {
-    const s = await p.evaluate(() => document.querySelector('.speech-progress')?.innerText.replace(/\s+/g, ' ') ?? '')
+    const s = await p.evaluate(() => document.querySelector('.status-strip[data-task=speech]')?.innerText.replace(/\s+/g, ' ') ?? '')
     if (s && s !== last) { seen.push([Date.now() - t0, s]); last = s; if (firstNumber === null && /\d+%|MB/.test(s)) firstNumber = Date.now() - t0 }
     await p.waitForTimeout(50)
   }

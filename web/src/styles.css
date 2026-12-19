@@ -1470,7 +1470,6 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .status-strip.check .ss-text, .status-strip.blocked .ss-text { color: var(--text); }
 .ss-btn { flex: none; min-height: 48px; margin-block: -4px; padding: 0 var(--space-2); background: none; border: 0; color: var(--text); font: var(--text-label); font-size: 13px; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
 .ss-btn:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; border-radius: var(--radius-control); }
-.ss-spin svg { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .first-hint { flex: none; min-height: 48px; display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-4); background: var(--surface-2); border-radius: var(--radius-card); color: var(--text); font-size: 13px; line-height: 18px; font-weight: 700; }
 .editor .status-strip, .editor .first-hint { margin-top: var(--space-1); }
@@ -1781,3 +1780,67 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .chips.eq { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 .chips.eq .chip { min-width: 0; padding-inline: 6px; text-align: center; white-space: nowrap; }
 .chips.eq.speech-quality .chip { white-space: normal; line-height: 1.25; padding-block: 6px; }
+
+/* ---- Background tasks: one strip under the video for every task (lib/tasks.ts, ui/StatusStrip.tsx). One line (animated icon, the big percent, what it does,
+   "+N", Cancel): never wrapped, a long label is cut with an ellipsis. The icon and the accent are the color of the task's feature. */
+.status-strip[data-g='faces'] { --tc: var(--c-faces); }
+.status-strip[data-g='subs'] { --tc: var(--c-subs); }
+.status-strip[data-g='sound'] { --tc: var(--c-sound); }
+.status-strip[data-g='picture'] { --tc: var(--c-picture); }
+.status-strip[data-g='edit'] { --tc: var(--c-edit); }
+.task-row[data-g='faces'] { --tc: var(--c-faces); }
+.task-row[data-g='subs'] { --tc: var(--c-subs); }
+.task-row[data-g='sound'] { --tc: var(--c-sound); }
+.task-row[data-g='picture'] { --tc: var(--c-picture); }
+.task-row[data-g='edit'] { --tc: var(--c-edit); }
+.status-strip.detecting, .status-strip.task { position: relative; color: var(--tc, var(--c-faces)); min-height: 48px; white-space: nowrap; gap: 6px; padding-inline: 12px; }
+.status-strip.task .ss-text { color: var(--text); }
+.status-strip .ss-ic { flex: none; display: inline-flex; width: 24px; height: 24px; }
+.status-strip .ss-det { min-width: 0; }
+.status-strip .ss-label { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.status-strip .ss-hint { flex: 0 1000 auto; }
+.ss-more { flex: none; min-width: 40px; min-height: 28px; margin-block: 0; padding: 0 8px; border: 1px solid currentColor; border-radius: 999px; background: none; color: var(--tc, var(--c-faces)); font: 800 13px/1 'Allo Hebrew', system-ui, sans-serif; cursor: pointer; }
+.ss-more[aria-expanded='true'] { background: color-mix(in srgb, var(--tc, var(--c-faces)) 18%, transparent); }
+.ss-more:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.task-list { position: absolute; inset-inline: 0; top: calc(100% + 4px); z-index: 9; display: grid; padding: 2px var(--space-4); background: var(--surface); border: 1px solid var(--outline-soft); border-radius: var(--radius-card); box-shadow: 0 6px 18px rgb(0 0 0 / 0.28); }
+.task-row { display: flex; align-items: center; gap: var(--space-2); min-height: 48px; color: var(--tc); white-space: nowrap; }
+.task-row + .task-row { border-top: 1px solid var(--outline-soft); }
+.task-row .ss-text { flex: 1; min-width: 0; color: var(--text); }
+
+/* The icons: each part moves in its own loop. Reduced motion: the drawing stands still and only breathes. */
+.task-ic { flex: none; overflow: visible; }
+.task-ic * { transform-box: fill-box; transform-origin: center; }
+@media (prefers-reduced-motion: no-preference) {
+  .ti-engine .ti-core { animation: ti-core 1.2s ease-in-out infinite; }
+  .ti-engine .ti-pin { animation: ti-pin 1.6s ease-in-out infinite; }
+  .ti-engine .ti-p2 { animation-delay: .4s; } .ti-engine .ti-p3 { animation-delay: .8s; } .ti-engine .ti-p4 { animation-delay: 1.2s; }
+  .ti-faces .ti-scan { animation: ti-scan 1.7s ease-in-out infinite; }
+  .ti-follow .ti-follow { animation: ti-sway 1.8s ease-in-out infinite; }
+  .ti-follow .ti-frame { animation: ti-sway 1.8s ease-in-out .25s infinite; }
+  .ti-speech .ti-line { stroke-dasharray: 20; stroke-dashoffset: 20; animation: ti-type 2.4s ease-in-out infinite; }
+  .ti-speech .ti-l2 { animation-delay: .35s; } .ti-speech .ti-l3 { animation-delay: .7s; }
+  .ti-translate .ti-b1 { animation: ti-turn 1.6s ease-in-out infinite; }
+  .ti-translate .ti-b2 { animation: ti-turn 1.6s ease-in-out .8s infinite; }
+  .ti-speakers .ti-s1 { animation: ti-turn 1.6s ease-in-out infinite; }
+  .ti-speakers .ti-s2 { animation: ti-turn 1.6s ease-in-out .8s infinite; }
+  .ti-background .ti-bg { animation: ti-close 2.2s ease-in-out infinite; }
+  .ti-motion .ti-drift { animation: ti-drift 2s ease-in-out infinite; }
+  .ti-sound .ti-bar { animation: ti-bar 1s ease-in-out infinite; }
+  .ti-sound .ti-w2 { animation-delay: -.2s; } .ti-sound .ti-w3 { animation-delay: -.4s; } .ti-sound .ti-w4 { animation-delay: -.6s; } .ti-sound .ti-w5 { animation-delay: -.8s; }
+  .ti-download .ti-fill { animation: ti-fill 1.8s ease-in-out infinite; }
+  .ti-template .ti-sp { animation: ti-spark 1.5s ease-in-out infinite; }
+  .ti-template .ti-k2 { animation-delay: .5s; } .ti-template .ti-k3 { animation-delay: 1s; }
+}
+@media (prefers-reduced-motion: reduce) { .task-ic { animation: ti-breathe 2.6s ease-in-out infinite; } }
+@keyframes ti-core { 0%, 100% { transform: scale(.55); opacity: .6; } 50% { transform: scale(1.1); opacity: 1; } }
+@keyframes ti-pin { 0%, 100% { opacity: .3; } 25% { opacity: 1; } }
+@keyframes ti-scan { 0%, 100% { transform: translateY(-5.5px); opacity: 0; } 15%, 85% { opacity: 1; } 50% { transform: translateY(5.5px); } }
+@keyframes ti-sway { 0%, 100% { transform: translateX(-1.5px); } 50% { transform: translateX(1.5px); } }
+@keyframes ti-type { 0% { stroke-dashoffset: 20; opacity: 1; } 35%, 80% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes ti-turn { 0%, 100% { opacity: .35; } 40%, 60% { opacity: 1; } }
+@keyframes ti-close { 0%, 100% { transform: scale(1); opacity: .5; } 50% { transform: scale(.55); opacity: 1; } }
+@keyframes ti-drift { 0%, 100% { transform: translate(-3px, -2px); } 50% { transform: translate(3px, 2px); } }
+@keyframes ti-bar { 0%, 100% { transform: scaleY(.3); } 50% { transform: scaleY(1); } }
+@keyframes ti-fill { 0% { clip-path: inset(100% 0 0 0); } 70%, 100% { clip-path: inset(0 0 0 0); } }
+@keyframes ti-spark { 0%, 100% { transform: scale(.2); opacity: 0; } 50% { transform: scale(1); opacity: 1; } }
+@keyframes ti-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
