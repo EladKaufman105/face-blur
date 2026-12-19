@@ -18,7 +18,7 @@ const COLOR = { engine: 'faces', faces: 'faces', follow: 'faces', speech: 'subs'
 const TOKEN = { faces: '--c-faces', subs: '--c-subs', sound: '--c-sound', picture: '--c-picture', edit: '--c-edit' }
 const LABEL = {
   he: { engine: 'טוען את מנוע הזיהוי…', faces: 'מזהה פנים…', follow: 'עוקב אחרי הפנים…', speech: 'מזהה דיבור…', translate: 'מתרגם…', speakers: 'מזהה דוברים…', download: 'מוריד את המודל…', sound: 'מעבד את הקול…', background: 'מזהה אנשים…', motion: 'מודד את תנועת המצלמה…', template: 'מחיל את התבנית…' },
-  en: { engine: 'Loading the engine…', faces: 'Detecting faces…', follow: 'Following the face…', speech: 'Recognizing speech…', translate: 'Translating…', speakers: 'Finding speakers…', download: 'Downloading the model…', sound: 'Processing the voice…', background: 'Finding people…', motion: 'Measuring motion…', template: 'Applying the template…' },
+  en: { engine: 'Loading engine…', faces: 'Detecting faces…', follow: 'Following the face…', speech: 'Recognizing speech…', translate: 'Translating…', speakers: 'Finding speakers…', download: 'Downloading…', sound: 'Processing the voice…', background: 'Finding people…', motion: 'Measuring motion…', template: 'Applying template…' },
 }
 const HINT = { he: 'קטע 2/5', en: 'Part 2/5' }
 
@@ -196,6 +196,7 @@ const measure = (p) => p.evaluate((TOKEN) => {
         await p.waitForTimeout(1600)
         if (lang === 'he') await p.screenshot({ path: `${out}/speech_${lang}.png` })
         await p.click('.status-strip[data-task=speech] .status-cancel')
+        await p.waitForSelector('.status-strip[data-task=speech]', { state: 'detached', timeout: 10000 })
         await p.waitForSelector('.subs-create', { timeout: 10000 })
         if (await p.$('.status-strip[data-task=speech], .speech-pointer')) fail(`${lang} speech: Cancel left the task`)
         await ctx.close()

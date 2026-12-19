@@ -67,7 +67,7 @@ addEnglish({
   'פתח בעורך': 'Open in the editor',
   'הרקע מוחלף אחרי שהאנשים בסרטון מזוהים (שלב נוסף בעיבוד).': 'The background is replaced after the people in the video are found (an extra step).',
   // Applying a template
-  'מחיל את התבנית…': 'Applying the template…',
+  'מחיל את התבנית…': 'Applying template…',
   'שלב בתבנית לא הושלם': 'A template step didn’t finish',
   'יוצר כתוביות': 'Creating subtitles',
   'חותך': 'Cutting',

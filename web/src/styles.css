@@ -1844,3 +1844,5 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 @keyframes ti-fill { 0% { clip-path: inset(100% 0 0 0); } 70%, 100% { clip-path: inset(0 0 0 0); } }
 @keyframes ti-spark { 0%, 100% { transform: scale(.2); opacity: 0; } 50% { transform: scale(1); opacity: 1; } }
 @keyframes ti-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+.status-strip.detecting .ss-pct, .status-strip.task .ss-pct { min-width: 2.7ch; font-size: 20px; }
+.status-strip.detecting .ss-btn, .status-strip.task .ss-btn, .task-row .ss-btn { padding-inline: 4px; }

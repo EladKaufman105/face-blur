@@ -34,7 +34,7 @@ const TEXT = {
     lostNote: '3 bleeped words were not found in the new subtitles and will not be bleeped',
     maskNote: 'In 3 subtitles a word that may be the bleeped word is shown, so it may be visible. Check them, and tick to export anyway.',
     none: 'None',
-    ok: 'Got it', go: 'Go to the subtitle', retry: 'Try again', drop: 'Remove the voice change', tpl: 'Applying the template…', step: 'Processing the sound', cancel: 'Cancel',
+    ok: 'Got it', go: 'Go to the subtitle', retry: 'Try again', drop: 'Remove the voice change', tpl: 'Applying template…', step: 'Processing the sound', cancel: 'Cancel',
   },
 }
 

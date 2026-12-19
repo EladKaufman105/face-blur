@@ -9,7 +9,7 @@ addEnglish({
   'מזהה אנשים…': 'Finding people…',
   'מודד את תנועת המצלמה…': 'Measuring motion…',
   'עוקב אחרי הפנים…': 'Following the face…',
-  'מוריד את חבילת השפה…': 'Downloading the language pack…',
+  'מוריד את חבילת השפה…': 'Language pack…',
   'מתרגם…': 'Translating…',
   'מזהה דוברים…': 'Finding speakers…',
 })
