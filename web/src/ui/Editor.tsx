@@ -2029,7 +2029,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       <button class="menu-item settings-open" onClick={() => { closeMore(); window.dispatchEvent(new Event('onit:settings')) }}><SettingsIcon size={22} /><span>{t('הגדרות')}</span></button>
     </div>
   )
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!moreOpen) return
     const away = (e: PointerEvent) => { const el = e.target as Element | null; if (!el?.closest('.top-menu, .top-more')) setMoreOpen(false) }
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setMoreOpen(false); moreBtn.current?.focus({ preventScroll: true }) } }
@@ -2038,7 +2038,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     return () => { document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', esc, true) }
   }, [moreOpen])
   // The guides' menu closes with a tap outside it (the guides stay); the grid button is the only way to turn them off.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!safeMenu || !safeOn) return
     const away = (e: PointerEvent) => { const el = e.target as Element | null; if (!el?.closest('.safe-wrap, .safe-toggle, .top-more, .top-menu')) setSafeMenu(false) }
     document.addEventListener('pointerdown', away, true)

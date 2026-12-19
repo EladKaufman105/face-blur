@@ -123,7 +123,7 @@ const sec = (n) => !process.env.SECTIONS || process.env.SECTIONS.split(',').incl
         if (!menu.items.some((x) => x.cls.includes('template-btn')) || !menu.items.some((x) => x.cls.includes('settings-open'))) fail(`${t2}: the menu has no template / settings: ` + JSON.stringify(menu.items))
         for (const x of menu.items) if (x.h < 44 || x.textH > 24 || x.over > 0) fail(`${t2}: a menu item is small, wraps or is cut: ` + JSON.stringify(x))
         await p.keyboard.press('Escape')
-        if (await p.$('.top-menu')) fail(`${t2}: Escape did not close the menu`)
+        await p.waitForSelector('.top-menu', { state: 'detached', timeout: 3000 }).catch(() => fail(`${t2}: Escape did not close the menu`))
         await p.click('.top-more')
         await p.waitForSelector('.top-menu')
         await p.waitForTimeout(150)
