@@ -334,3 +334,4 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - The dropped-frames margin in `previewcover.cjs` step 1 (229 of 480 against 50%) is close to flaky, and step 6 has an unused `const l`. [web] (PR #117 r1) — widen the margin, delete the variable.
 - `onVisible` doesn't check `v.seeking`. [web] (PR #117 r2) — add `&& !v.seeking`.
 - The src-swallow hook in `previewcover.cjs` leaves `getAttribute('src')` null, so `reloadFails` resets every tick and the give-up path is never tested by it (step 10 uses a bad source instead). [web] (PR #117 r2) — reset only when `readyState >= 2`, or have the hook keep the attribute.
+- A user seek to exactly 0 (≤0.05 s) during retries is ignored (Editor.tsx:785 / metaHandler treat 0 as no time). [web] (PR #117 r3) — record user seeks explicitly (scrubTo, the fullscreen bar, a seeking listener while reloadBusy).
