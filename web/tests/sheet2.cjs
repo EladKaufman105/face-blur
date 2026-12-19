@@ -91,6 +91,7 @@ const rect = (p, sel) => p.evaluate((s) => { const e = document.querySelector(s)
       await p.click('.alert-row.detect-reduced .alert-line'); await p.waitForTimeout(200)
       await p.click('.alert-row.detect-reduced .alert-x'); await p.waitForTimeout(300)
       if (await p.$('.alert-row.detect-reduced, .alert-chip, .detect-chip')) fail(`${tag}: closing the notice left a line or a chip`)
+      if (await p.evaluate(() => /חלקי/.test(document.querySelector('.status-strip')?.textContent ?? ''))) fail(`${tag}: the status strip says the caveat again after it was closed`)
       // --- the snaps do not scroll the page
       for (const g of ['subs', 'faces']) {
         await p.click(`.tabs button[data-g=${g}]`); await p.waitForTimeout(500)
