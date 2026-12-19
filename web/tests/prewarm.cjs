@@ -55,10 +55,10 @@ const MODEL = /\/models\/(retinaface_fp32|yunet)\.onnx$|\/ort-wasm[^/]*\.wasm$/
       console.log('no sign of face blur: nothing prepared')
       await ctx.close()
     }
-    // ---- 1 + 2. prepared while the editor is open, taken by "Turn on"
+    // ---- 1 + 2. prepared after a tap on the Faces group, taken by "Turn on"
     {
       const { ctx, p, logs, reqs } = await open()
-      await waitLog(logs, /warm: ready/, 'the detector prepared while the editor is open')
+      await waitLog(logs, /warm: ready/, 'the detector prepared after the Faces tap')
       const s = await strip(p)
       if (s.state !== 'off') fail(`prepared detector: the strip is "${s.state}" before anything was asked (${s.text})`)
       if (has(logs, /ONIT analyze: start/)) fail('a search started before "Turn on"')
