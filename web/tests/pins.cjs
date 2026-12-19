@@ -16,7 +16,11 @@ const [, , url, video, out] = process.argv
 // The last two: the smallest phone with only one of the two detection caveats (a fast machine has no "reduced" one, a slow one has both): the cards must fit with each alone too.
 const SIZES = [[360, 640], [390, 844], [412, 915], [360, 560], [360, 560, 'fast only'], [360, 560, 'reduced only'],
   // The same with a strip that is not the quiet one (a face turned off in the Faces panel: "check", or "blocked" with one person; never data-low): the strip, both caveat lines, the timeline and the cards at once.
-  [360, 560, 'reduced only', 'strip'], [360, 560, 'both', 'strip'], [360, 560, 'fast only', 'strip'], [360, 640, 'both', 'strip'], [360, 640, 'fast only', 'strip'], [360, 640, 'reduced only', 'strip']]
+  [360, 560, 'reduced only', 'strip'], [360, 560, 'both', 'strip'], [360, 560, 'fast only', 'strip'], [360, 640, 'both', 'strip'], [360, 640, 'fast only', 'strip'], [360, 640, 'reduced only', 'strip'],
+  // The same on the taller phones with both caveats (a slow machine shows both: this is what CI's runner shows, a fast one shows one).
+  [390, 844, 'both'], [390, 844, 'both', 'strip'], [412, 915, 'both'], [412, 915, 'both', 'strip'], [360, 640, 'both'],
+  // And with every line of text wider (a fallback font wider than the app's, as on a machine without it): the layout must not depend on how many lines the font makes of a text.
+  [390, 844, 'both', '', 'wide'], [390, 844, 'both', 'strip', 'wide'], [412, 915, 'both', '', 'wide']]
 const TEXT = {
   he: {
     lost: '3 מילים מצופצפות לא נמצאו בכתוביות החדשות, ולכן הן לא מצופצפות. בטל את הפעולה או צפצף אותן שוב.',
@@ -79,9 +83,12 @@ const TEXT = {
         await p.waitForTimeout(250)
       }
 
-      for (const [w, h, variant, withStrip] of SIZES) {
-        const tag = `${lang} ${w}x${h}${variant ? ' ' + variant : ''}${withStrip ? ' strip' : ''}`
+      for (const [w, h, variant, withStrip, wide] of SIZES) {
+        const tag = `${lang} ${w}x${h}${variant ? ' ' + variant : ''}${withStrip ? ' strip' : ''}${wide ? ' wide' : ''}`
         await p.setViewportSize({ width: w, height: h })
+        await p.evaluate((on) => { document.getElementById('pins-wide')?.remove(); if (on) { const st = document.createElement('style'); st.id = 'pins-wide'; st.textContent = '* { letter-spacing: 0.06em !important; }'; document.head.append(st) } }, !!wide)
+        // The layout is measured with the fonts in: a font that arrives later changes how many lines a text takes.
+        await p.evaluate(() => document.fonts.ready)
         await p.waitForTimeout(300)
         if (variant) {
           // (The notices are the app's own nodes: taken away, or the fast one's markup turned into the reduced one's, for the one under test.)
@@ -119,6 +126,7 @@ const TEXT = {
           // 2. The alert cards, all three at once: nothing off the screen, nothing over anything else, the page does not scroll.
           for (const [scenario, html] of [['the three alert cards', cards(T)], ['a template running and the bleeps card', [tplCard(T), cards(T)[0]]]]) {
           await setAlerts(html)
+          await p.evaluate(() => document.fonts.ready)
           await p.waitForTimeout(250)
           const q = await p.evaluate(() => {
             const r = (s) => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, vis: getComputedStyle(e).visibility !== 'hidden' && b.height > 0 } }
@@ -184,6 +192,7 @@ const TEXT = {
         await p.click(`.panel .actions .btn:has-text("${lang === 'he' ? 'הכל' : 'All'}")`)
         console.log('ok  ', tag)
       }
+      await p.evaluate(() => document.getElementById('pins-wide')?.remove())
       // A phone on its side or with the keyboard up (360x420): the panel open, the mask warning and a blur's bar (.ctx-bar) under the video at once:
       // nothing off the screen, nothing over anything else, the page does not scroll.
       await p.setViewportSize({ width: 360, height: 420 })
