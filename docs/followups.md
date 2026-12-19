@@ -321,3 +321,11 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - The sheet layout effect (Editor.tsx ~2304) doesn't re-measure when the status strip mounts without `blurStatus.kind` changing (sheet=1, reduced, all blurred, then a person turned off), so the timeline stays clipped 98→50 px until a resize. Likely pre-existing. [web] (PR #113 r4) — add `stripInAlerts` to the deps, or observe `.player`'s children.
 - The snackbar's `measure` runs in useEffect (first frame at the CSS bottom) and polls every 200 ms, so an alert that appears after it can sit under it for up to 200 ms. [web] (PR #113 r4) — useLayoutEffect, and re-measure on alert or strip mount.
 - The snackbar fallback runs while the snackbar isn't rendered (after another edit, or in full screen) and can turn a stale "Found N faces" into a toast; the toast drops Undo. [web] (PR #113 r4) — return early when `histCount.current !== rerunToast.token || full`.
+
+## PR #116 r1: not fixed in the PR
+
+- The prepared detector stays alive during an export, Whisper or translation (`Editor.tsx` ~210), and Safari has no `deviceMemory`. [web] (from #116) — drop it when the editor is hidden or when speech or translation starts.
+- A selfie run takes the prepared worker and never uses it (`templaterun.ts` ~183). [web] (from #116) — drop it for selfie instead.
+- A transient YuNet fetch failure during the preparation carries into the run as reduced (`analyze.worker.ts` `bootFor`). [web] (from #116) — boot again when the prepared YuNet bytes are null.
+- A YuNet worker can be orphaned when the GPU session creation throws (`detector.ts` ~188), and a stale prepared boot is not closed on a key mismatch (`analyze.worker.ts` ~137). [web] (from #116) — close both.
+- The `startup.lap` module global mixes the warm boot's marks into a run's marks. [web] (from #116) — cosmetic: give each boot its own lap function.
