@@ -1,7 +1,7 @@
 // The analysis pass, off the main thread: decodes every frame (small), finds cuts, detects faces
 // on a regular subset of frames, then builds the face tracks and a thumbnail of each face.
 import { ALL_FORMATS, BlobSource, CanvasSink, Input, type InputVideoTrack } from 'mediabunny'
-import { CPU_SIDE, FaceDetector, GPU_SIDE, LOW_SIDE, type DetectStats } from '../lib/detector'
+import { CPU_SIDE, FaceDetector, GPU_SIDE, LOW_SIDE, startup, type DetectStats } from '../lib/detector'
 import { DetectGate, FrameRate, Pacer, follow, fullRate, leaveGpuForSpeed, needRate, pace, runSide, type Timing } from '../lib/pace'
 import { CoverageMeter, type Coverage } from '../lib/coverage'
 import { YunetWorker } from '../lib/yunet-worker'
@@ -21,7 +21,10 @@ import { BLAZEFACE_MODEL, BlazeFaceDetector } from '../lib/blazeface-detector'
 import type { Det, Track } from '../lib/types'
 
 export type AnalyzeRequest = { file: File; sensitive: boolean; /** Fast detection (the hybrid: YuNet at full size 15 a second + the fused pass 2.5 a second; [sensitive] wins). */ fast?: boolean; /** Selfie detection (BlazeFace on every frame; [sensitive] and [fast] win). */ selfie?: boolean; /** 0..1: more faces blurred, never fewer (lib/sensitivity.ts). */ sensitivity?: number; base: string; backend?: 'webgpu' | 'wasm'; /** How many CPU detectors to run side by side (default: by core count). */ workers?: number; /** The device's main pointer is touch (a phone or tablet, even when its browser asks for the desktop site): the pool is sized as for a phone. */ touch?: boolean; /** For tests on localhost only (the page's ?detect=yunet:0,side:640,rate:5): detection pinned to these settings, no pacing. A tune weaker than the default marks the video reduced, with the thresholds as they are. */ tune?: Tune; /** The faces are grouped into people as the last step of the detection (the model, 38.7 MB, is fetched once). Without it they are not, and no model is fetched: the page leaves it out when the person turned grouping off or the mobile-data rule says wait for Wi-Fi. */ reid?: boolean }
+/** Prepare the detector ahead of a run (the models, the runtime, the workers, the sessions): the run that follows with the same settings starts from it. */
+export type AnalyzeWarm = { type: 'warm'; base: string; backend?: 'webgpu' | 'wasm'; workers?: number; touch: boolean; yunet: boolean }
 export type AnalyzeMessage =
+  | { type: 'warmed' }
   | { type: 'ready'; backend: string; width: number; height: number; duration: number; fps: number }
   | { type: 'progress'; done: number; total: number; preview?: ImageBitmap; dets?: Det[]; faces: number; backend: string; stats: AnalysisStats }
   | { type: 'done'; times: Float64Array; width: number; height: number; fps: number; tracks: Track[]; cuts: number[]; lowConfidence: number; /** Detection ran lighter than the app's (see lib/pace.ts). */ reduced: boolean; /** Fast detection ran (its notice, a batch's flag). */ fast: boolean; /** Selfie detection ran (its notice, a batch's flag). */ selfie: boolean; /** Extended detection ran. */ sensitive: boolean; sensitivity: number; thumbs: (ImageBitmap | null)[]; backend: string; ms: number; /** The crops the faces can be grouped from later (lib/reid-run.ts). */ reidPlan?: { id: number; frame: number; box: [number, number, number, number] }[] }
@@ -51,8 +54,106 @@ let reidGo: (() => void) | null = null
 /** The most grouping may take after the faces are found (the model's download and the comparing): blur must never wait longer for an optional step. */
 const REID_BUDGET_MS = 120_000
 
-self.onmessage = async (e: MessageEvent<AnalyzeRequest | { type: 'probe' } | { type: 'skipreid' } | { type: 'goreid' }>) => {
+/** What the detection needs before the video matters: the models' bytes, the runtime, the workers and sessions. */
+type BootOpts = { base: string; backend?: 'webgpu' | 'wasm'; workers?: number; touch: boolean; yunet: boolean }
+type Boot = {
+  cores: number
+  memory: number | undefined
+  poolWanted: number
+  cpuOnly: boolean
+  poolSize: number
+  fallbackPool: number
+  yunet: Uint8Array | null
+  startPool: (model: Uint8Array) => Promise<DetectorPool | null>
+  pool: DetectorPool | null
+  poolTried: boolean
+  ynWorker: YunetWorker | null
+  detector: FaceDetector | null
+}
+const bootKey = (o: BootOpts) => JSON.stringify([o.base, o.backend ?? null, o.workers ?? null, o.touch, o.yunet])
+
+/**
+ * The detector as the first frame needs it: on the GPU one detector in this thread; on the CPU, where a detection is a long single-thread
+ * WebAssembly run, a few detectors in workers of their own, each with a frame at a time. Everything that does not wait for something else
+ * runs side by side: the models' files and the GPU adapter start together, the runtime (a worker's script and its WebAssembly) loads while
+ * the bytes come, YuNet's worker starts while RetinaFace's session is made.
+ */
+async function boot(o: BootOpts, lap: (what: string) => void): Promise<Boot> {
+  const { base, backend, workers, touch } = o
+  const cores = (self.navigator?.hardwareConcurrency ?? 2)
+  // Detectors side by side on the CPU: one per core but two (see devicediag.ts' poolSize: memory, phones).
+  const memory = (self.navigator as any)?.deviceMemory as number | undefined
+  const mobile = /Android|iPhone|iPad|Mobile/i.test(self.navigator?.userAgent ?? '') || (self.navigator as any)?.userAgentData?.mobile === true || touch === true
+  const poolWanted = wantedPool(cores, memory, mobile)
+  const asked = workers !== undefined ? Math.min(8, Math.max(1, Math.round(workers))) : undefined
+  const poolSize = asked ?? poolWanted
+  // When detection leaves the GPU the workers take over only with cores for them (4 or more): on two cores a detector with
+  // YuNet in a worker of its own (the two overlap) measured faster than two workers (each runs YuNet after RetinaFace).
+  const fallbackPool = asked ?? fallbackPoolSize(cores, poolWanted)
+  const bytesOf = (name: string) => fetch(base + 'models/' + name).then(async (r) => (r.ok ? new Uint8Array(await r.arrayBuffer()) : null)).catch(() => null)
+  // YuNet's bytes (null: it couldn't be had, and detection says so; or a test's tune turned it off), RetinaFace's float32 file (the CPU's, and the GPU's fallback and check).
+  const yunetP = o.yunet ? bytesOf('yunet.onnx') : Promise.resolve(null)
+  const rfP = bytesOf('retinaface_fp32.onnx').then((b) => { if (!b) throw new Error('retinaface_fp32.onnx: not found'); return b })
+  rfP.catch(() => {})
+  // No GPU also where the browser has WebGPU but no adapter for it (common on Android and Linux).
+  const gpu = (self.navigator as any)?.gpu
+  const cpuOnly = backend === 'wasm' || !gpu || !(await gpu.requestAdapter().catch(() => null))
+  lap('adapter')
+  const yunet = await yunetP
+  lap('yunet bytes')
+  const startPool = async (model: Uint8Array) => {
+    try {
+      return await DetectorPool.create(model, yunet, poolSize)
+    } catch (err) {
+      log(`detector pool failed, one detector: ${String((err as Error)?.message ?? err)}`)
+      return null
+    }
+  }
+  let pool: DetectorPool | null = null
+  let poolTried = false
+  if (cpuOnly && poolSize > 1) {
+    poolTried = true
+    try {
+      pool = await DetectorPool.create(rfP, yunet, poolSize)
+    } catch (err) {
+      log(`detector pool failed, one detector: ${String((err as Error)?.message ?? err)}`)
+    }
+    lap('pool ready')
+  }
+  let ynWorker: YunetWorker | null = null
+  let ynStart: Promise<YunetWorker | null> | null = null
+  const ynMake = () => (ynStart ??= (async () => (ynWorker ??= yunet ? await YunetWorker.create(yunet) : null))())
+  // Workers to start if detection ends on the CPU (a software adapter, a GPU that failed): then this detector makes no CPU session or YuNet worker.
+  const detector = pool ? null : await FaceDetector.create(base + 'models/', cpuOnly ? 'wasm' : backend, await rfP, yunet, ynMake, fallbackPool > 1 && !poolTried).catch((e) => { ynWorker?.close(); throw e })
+  return { cores, memory, poolWanted, cpuOnly, poolSize, fallbackPool, yunet, startPool, pool, poolTried, ynWorker, detector }
+}
+
+/** A detector prepared ahead (the editor opened: the person is about to turn blur on): the first run with the same settings takes it. */
+let warm: { key: string; ready: Promise<Boot> } | null = null
+
+function bootFor(o: BootOpts, lap: (what: string) => void): Promise<Boot> {
+  const w = warm
+  warm = null
+  if (w && w.key === bootKey(o)) {
+    return w.ready.then((b) => { lap('prepared detector taken'); return b }, () => boot(o, lap))
+  }
+  return boot(o, lap)
+}
+
+const t00 = performance.now()
+const warmLap = (what: string) => log(`t+${(performance.now() - t00).toFixed(0)} warm: ${what}`)
+
+
+self.onmessage = async (e: MessageEvent<AnalyzeRequest | AnalyzeWarm | { type: 'probe' } | { type: 'skipreid' } | { type: 'goreid' }>) => {
   if ('type' in e.data) {
+    if (e.data.type === 'warm') {
+      const { base, backend, workers, touch, yunet } = e.data
+      const o: BootOpts = { base, backend, workers, touch, yunet }
+      const ready = boot(o, warmLap)
+      ready.then(() => { warmLap('ready'); post({ type: 'warmed' }) }, () => {})
+      warm = { key: bootKey(o), ready }
+      return
+    }
     if (e.data.type === 'skipreid') { reidStop.abort(); return }
     if (e.data.type === 'goreid') { reidGo?.(); return }
     probeWanted = true
@@ -75,65 +176,45 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   const fast = mode === 'fast'
   const sensitivity = quantize(sensAsked ?? 0)
   log('start')
+  /** Start-up timing marks: "t+<ms since start> <step>" (the log shows them; tests/startup.cjs prints them). */
+  const lap = (what: string) => log(`t+${(performance.now() - t0).toFixed(0)} ${what}`)
+  startup.lap = lap
   // Selfie: BlazeFace alone on every frame, its own (much simpler) pass.
   if (mode === 'selfie') return analyzeSelfie(file, sensitivity, base, t0, wantReid)
   const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS })
   const video = await input.getPrimaryVideoTrack()
+  lap('track')
   if (!video) return post({ type: 'error', code: 'no-video', message: 'no video track' })
   if (!(await video.canDecode())) return post({ type: 'error', code: 'codec', message: `can't decode ${video.codec}` })
   const width = video.displayWidth, height = video.displayHeight
   const duration = await input.computeDuration()
   log(`video ${width}x${height} ${duration}s ${video.codec}`)
+  lap('duration')
   const stats = await video.computePacketStats(120)
   const nominalFps = stats.averagePacketRate > 0 ? stats.averagePacketRate : 30
   const total = Math.max(1, Math.round(duration * nominalFps))
 
   log(`stats ${nominalFps} fps; isolated ${(self as any).crossOriginIsolated}`)
-  // On the GPU one detector in this thread. On the CPU, where a detection is a long single-thread
-  // WebAssembly run, a few detectors in workers of their own, each with a frame at a time.
-  const cores = (self.navigator?.hardwareConcurrency ?? 2)
-  // Detectors side by side on the CPU: one per core but two (see devicediag.ts' poolSize: memory, phones).
-  const memory = (self.navigator as any)?.deviceMemory as number | undefined
-  const mobile = /Android|iPhone|iPad|Mobile/i.test(self.navigator?.userAgent ?? '') || (self.navigator as any)?.userAgentData?.mobile === true || touch === true
-  const poolWanted = wantedPool(cores, memory, mobile)
-  const asked = workers !== undefined ? Math.min(8, Math.max(1, Math.round(workers))) : undefined
-  const poolSize = asked ?? poolWanted
-  // When detection leaves the GPU the workers take over only with cores for them (4 or more): on two cores a detector with
-  // YuNet in a worker of its own (the two overlap) measured faster than two workers (each runs YuNet after RetinaFace).
-  const fallbackPool = asked ?? fallbackPoolSize(cores, poolWanted)
-  // No GPU also where the browser has WebGPU but no adapter for it (common on Android and Linux).
+  lap('packet stats')
+  // The detector, as far as it can be had before the video matters (it may have been prepared when the editor opened, see boot).
+  const boo = await bootFor({ base, backend, workers, touch: touch === true, yunet: tune?.yunet !== false }, lap)
+  const { cores, memory, poolWanted, cpuOnly, fallbackPool, yunet, startPool } = boo
   const gpu = (self.navigator as any)?.gpu
-  const cpuOnly = backend === 'wasm' || !gpu || !(await gpu.requestAdapter().catch(() => null))
-  // YuNet's bytes (null: it couldn't be had, and detection says so; or a test's tune turned it off).
-  const yunet = tune?.yunet === false ? null : await fetch(base + 'models/yunet.onnx').then(async (r) => (r.ok ? new Uint8Array(await r.arrayBuffer()) : null)).catch(() => null)
   // Fast detection's stream: YuNet at the frame's full size (the same weights, input left open: models/yunet_full.onnx).
   const yunetFull = fast && tune?.yunet !== false && tune?.stream !== false ? await fetch(base + 'models/yunet_full.onnx').then(async (r) => (r.ok ? new Uint8Array(await r.arrayBuffer()) : null)).catch(() => null) : null
-  // If the workers can't start (memory, a module that won't load), one detector here, as before.
-  let pool: DetectorPool | null = null
-  const fp32 = async () => new Uint8Array(await (await fetch(base + 'models/retinaface_fp32.onnx')).arrayBuffer())
-  const startPool = async (model: Uint8Array) => {
-    try {
-      return await DetectorPool.create(model, yunet, poolSize)
-    } catch (err) {
-      log(`detector pool failed, one detector: ${String((err as Error)?.message ?? err)}`)
-      return null
-    }
-  }
+  lap('yunet full bytes')
+  let pool: DetectorPool | null = boo.pool
   // The workers are tried once: a device that can't start them goes on with one detector.
-  let poolTried = false
+  let poolTried = boo.poolTried
   // Workers started ahead of the move off the GPU (see FaceDetector.preparePool).
   let spare: DetectorPool | null = null
-  if (cpuOnly && poolSize > 1) {
-    poolTried = true
-    pool = await startPool(await fp32())
-  }
   // One detector here (the GPU's, or one on the CPU): YuNet in a worker of its own, so that it runs
   // while RetinaFace does (else, or if that worker fails, in this thread, after it). The pool's
   // detectors (all the cores busy already) run it in theirs.
-  let ynWorker: YunetWorker | null = null
+  let ynWorker: YunetWorker | null = boo.ynWorker
   const ynMake = async () => (ynWorker ??= yunet ? await YunetWorker.create(yunet) : null)
-  // Workers to start if detection ends on the CPU (a software adapter, a GPU that failed): then this detector makes no CPU session or YuNet worker.
-  let detector: FaceDetector | null = pool ? null : await FaceDetector.create(base + 'models/', backend, undefined, yunet, ynMake, fallbackPool > 1 && !poolTried).catch((e) => { ynWorker?.close(); throw e })
+  let detector: FaceDetector | null = boo.detector
+  lap('detector created')
   // The GPU-vs-CPU check compares the GPU with the detectors the CPU would run side by side (speedGate decides).
   if (detector) {
     const gpuDet = detector
@@ -182,6 +263,7 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   await toPool()
   // Still one detector on the CPU (no workers wanted or started): its own session and YuNet worker.
   await detector?.settleCpu(ynMake)
+  lap('cpu session / yunet')
   if (tune?.side && detector) detector.side = tune.side
   // Fast detection on the CPU: the fine pass at 640 px from the start (the app's LOW_SIDE), on frames decoded at 960 (crops see those).
   else if (fast && detector && detector.backend === 'wasm') detector.side = LOW_SIDE
@@ -195,6 +277,7 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   // Fast detection's YuNet stream, in a worker of its own (else here). None: Fast goes back to its old 5 a second and says reduced.
   let stream: YunetStream | null = yunetFull ? await YunetStream.create(yunetFull) : null
   log(`detector ${backendNow()} ${precision}${pool ? ' x' + pool.size : ''}${ynWorker ? ', YuNet in a worker' : ''}${stream ? ', YuNet stream' : ''} ${(performance.now() - t0).toFixed(0)} ms`)
+  lap('ready')
   post({ type: 'ready', backend: backendNow(), width, height, duration, fps: nominalFps })
 
   // Frames are decoded at the detector's starting size (it may lower it later): the app's 1280 px
@@ -567,6 +650,7 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
       }
       const now = performance.now()
       if (now - lastPost > 250) {
+        if (lastPost === 0) lap('first frame detected')
         lastPost = now
         const ps = Math.min(1, 480 / Math.max(iw, ih))
         const preview = await createImageBitmap(canvas, { resizeWidth: Math.round(iw * ps), resizeHeight: Math.round(ih * ps) })

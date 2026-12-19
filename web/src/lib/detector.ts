@@ -7,7 +7,7 @@
 // with YuNet (OpenCV Zoo, 2023mar), the same models, decoding and fusion as the Android app, run
 // with ONNX Runtime Web (RetinaFace on WebGPU when the browser has it, else WebAssembly; YuNet,
 // a 230 KB model, on WebAssembly, in a worker of its own when it has one).
-import * as ort from 'onnxruntime-web/webgpu'
+import { loadOrt, ort, type InferenceSession } from './ort-api'
 import type { Det } from './types'
 import { CLEAR, RF_THRESHOLD, RF_THRESHOLD_REDUCED, YUNET_THRESHOLD, YUNET_THRESHOLD_REDUCED, fuse, iou, nmsIou } from './fusion'
 import { DET_THRESHOLD } from './tracker'
@@ -51,7 +51,10 @@ export interface DetectStats {
   tileMs: number
 }
 
-type Session = ort.InferenceSession
+type Session = InferenceSession
+
+/** Start-up timing marks (the analysis worker sets it: its log shows "t+<ms> <step>"). */
+export const startup: { lap: (what: string) => void } = { lap: () => {} }
 
 
 export class FaceDetector {
@@ -151,6 +154,8 @@ export class FaceDetector {
   static async create(base: string, force?: Backend, fp32?: Uint8Array, yunet?: Uint8Array | null, ynMake?: (() => Promise<YunetWorker | null>) | null, poolNext = false): Promise<FaceDetector> {
     // One thread: ORT's thread pool can't start from inside a bundled module worker (WebGPU is
     // the fast path anyway).
+    // Only a thread that may use the GPU takes the bigger runtime (one with no WebGPU, no adapter or a forced CPU never needs it).
+    await loadOrt(force !== 'wasm' && (navigator as any).gpu ? 'webgpu' : 'wasm')
     ort.env.wasm.numThreads = 1
     ort.env.logLevel = 'error'
     const load = async (name: string) => {
@@ -159,8 +164,10 @@ export class FaceDetector {
       return new Uint8Array(await r.arrayBuffer())
     }
     const model32 = fp32 ?? await load('retinaface_fp32.onnx')
+    startup.lap('create: retinaface bytes')
     // yunet === null: the caller tried and failed. Without it detection goes on (RetinaFace alone) and says so.
     const ynBytes = yunet !== undefined ? yunet : await load('yunet.onnx').catch((e) => { console.warn('ONIT: no YuNet', e); return null })
+    startup.lap('create: yunet bytes')
     const gpuApi = (navigator as any).gpu
     let diag: GpuDiag | null = null
     let why: string | null = null
@@ -176,11 +183,16 @@ export class FaceDetector {
           if (diag.software) why = 'software WebGPU adapter (a slower CPU path)'
           else {
             const model = half ? await load('retinaface_fp16.onnx') : model32
+            startup.lap('create: webgpu model bytes')
+            // YuNet's worker starts while RetinaFace's session is made (it runs beside it on every frame).
+            const ynStart = ynMake?.() ?? null
+            ynStart?.catch(() => {})
             const s = await ort.InferenceSession.create(model, { executionProviders: ['webgpu'], graphOptimizationLevel: 'all' })
+            startup.lap('create: webgpu session')
             const g = new FaceDetector(s, model32, half ? 'fp16' : 'fp32', ynBytes)
             g.gpuDiag = diag
             g.gpuModel = model
-            await g.startYunet(await ynMake?.() ?? null)
+            await g.startYunet(await ynStart)
             return g
           }
         }
@@ -201,8 +213,12 @@ export class FaceDetector {
   /** The CPU path's own session and YuNet (in a worker of its own, from [ynMake], or here), made now: for a detector that stays on the CPU. */
   async settleCpu(ynMake?: (() => Promise<YunetWorker | null>) | null) {
     if (this.gpu) return
+    // YuNet's worker starts while the CPU session is made.
+    const ynStart = !this.ynWorker && !this.yn ? (ynMake?.() ?? null) : null
+    ynStart?.catch(() => {})
     await this.cpuSession()
-    if (!this.ynWorker && !this.yn) await this.startYunet(await ynMake?.() ?? null)
+    startup.lap('settleCpu: wasm session')
+    if (!this.ynWorker && !this.yn) await this.startYunet(await ynStart)
   }
 
   /** The GPU session's model (fp16 or fp32), for the placement probe. */
