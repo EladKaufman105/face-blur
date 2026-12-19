@@ -8,6 +8,7 @@
 // language chip was tapped last. English: the same card in English, and no card for "Automatic".
 // Run: node tests/hebmodel.cjs <url> <video> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 const fs = require('fs')
 const [, , url, video, out] = process.argv
 
@@ -90,9 +91,7 @@ const SIZES = [[320, 568], [360, 640], [390, 844]]
     return p
   }
   const edit = async (p) => {
-    const chooser = p.waitForEvent('filechooser')
-    await p.click('.tool >> nth=0')
-    await (await chooser).setFiles(video)
+    await F.pickIn(p, video, 'subs')
     await p.waitForSelector('.editor .tabs', { timeout: 60000 })
     await p.waitForSelector('.subs-create')
   }
@@ -244,7 +243,7 @@ const SIZES = [[320, 568], [360, 640], [390, 844]]
       state.gate = gate()
       await p.click('.hebrew-offer-use')
       await p.waitForSelector('.hebrew-offer-cancel', { timeout: 20000 })
-      await p.click('.settings-open')
+      await F.tapMenu(p, '.settings-open')
       await p.waitForSelector('.settings-sheet')
       await p.click('.models-row')
       const row = '.model-item[data-repo="instush/ivrit-whisper-large-v3-turbo-timestamped-onnx"]'

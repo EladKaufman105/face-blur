@@ -1,9 +1,9 @@
 // The "thumb" home screen and the flat settings (UI redesign, phase 3): the main action is in thumb reach on a phone (360x640 and 390x844: the
-// "Choose a video" button is whole in the lower part of the first screen, the quick tools and the privacy line beside it, nothing wider than
+// "Choose a video" button is whole in the lower part of the first screen, the privacy line beside it, nothing wider than
 // the phone) and on a desktop (1440x900, the start column beside the projects); the empty state does not promise automatic face blur;
 // recent projects show their status as an icon and a word (face detection unfinished: also an alert at the top), the newest one leading;
 // the batch stays reachable; Settings is one flat page in sections with Models as its one sub-page (back returns, Escape closes one level).
-// Calm home: one short title and line in the empty state, one row of six small quick tools that fit without scrolling at 320 and 360, a full-width pick button
+// Calm home: one short title and line in the empty state, no row of quick tools, a full-width pick button
 // and a small "several videos" button; the privacy line is one small line under the projects.
 // Run: node tests/homethumb.cjs <url> <out dir>
 const { chromium } = require('playwright')
@@ -58,16 +58,8 @@ const [, , url, out] = process.argv
       // The header is one row: the logo, the name, the settings (nothing else; the beta note and the import are in Settings).
       const head = await p.$eval('header.top', (e) => ({ h: e.getBoundingClientRect().height, text: e.textContent.trim(), note: !!e.querySelector('.beta-note, .beta-tag') }))
       if (head.h > 80 || head.note || /בטא|ONIT\s*Beta/.test(head.text)) fail('the header is not calm: ' + JSON.stringify(head))
-      // The quick tools: six, one row, all whole inside the phone, no sideways scroll, a short label (13 px, 12 px on the narrowest) that fits its own box.
-      const tools = await p.$$eval('.tool', (e) => e.map((x) => { const r = x.getBoundingClientRect(), l = x.querySelector('.tool-short'), lr = l.getBoundingClientRect(); return { tool: x.dataset.tool, name: x.getAttribute('aria-label'), h: r.height, w: r.width, left: r.left, right: r.right, top: r.top, labelOver: l.scrollWidth - l.clientWidth, labelIn: lr.left >= r.left - 0.5 && lr.right <= r.right + 0.5, color: getComputedStyle(x.querySelector('.tool-icon')).color, bg: getComputedStyle(x).backgroundColor } }))
-      console.log('tools', JSON.stringify(tools))
-      if (tools.length !== 6 || tools.some((x) => x.h < 48 || !x.name)) fail('the quick tools: ' + JSON.stringify(tools))
-      if (tools.some((x) => x.left < -0.5 || x.right > w + 0.5)) fail('a quick tool is cut at the edge: ' + JSON.stringify(tools))
-      if (new Set(tools.map((x) => Math.round(x.top))).size !== 1) fail('the quick tools are not one row')
-      if (tools.some((x) => x.labelOver > 0 || !x.labelIn)) fail('a quick tool label does not fit: ' + JSON.stringify(tools))
-      if (new Set(tools.map((x) => x.color)).size < 4) fail('the quick tools are not colored by group')
-      if (tools.some((x) => x.bg !== 'rgba(0, 0, 0, 0)')) fail('a quick tool has a filled background')
-      if (await p.$eval('.tools', (e) => e.scrollWidth > e.clientWidth + 0.5)) fail('the tools row scrolls sideways')
+      // The quick tools row is gone: the pick button is the one clear primary; nothing else but the small batch button is in the dock.
+      if (await p.$('.tool, .tools, .tools-sec')) fail('the quick tools row is still on the home screen')
       // "Several videos" is a small secondary button, not a big card.
       const batch = await inView(p, '.batch-entry .several')
       if (!batch || !batch.whole || batch.h < 44 || batch.h > 56) fail('the batch button: ' + JSON.stringify(batch))
@@ -160,10 +152,7 @@ const [, , url, out] = process.argv
       // The thumbnail's own box must not hide part of the pill either.
       const hidden = await p.$$eval('.ppill.st', (els) => els.filter((x) => { const b = x.getBoundingClientRect(), t = x.parentElement.getBoundingClientRect(); return b.left < t.left - 0.5 || b.right > t.right + 0.5 || b.top < t.top - 0.5 || b.bottom > t.bottom + 0.5 }).map((x) => x.textContent))
       if (hidden.length) fail(`${w}x${h} ${lang}: a pill leaves its thumbnail: ` + hidden.join('|'))
-      // The six quick tools are whole and in one row without scrolling, at 320 and 360, in both languages.
-      const tl = await p.$$eval('.tool', (e) => e.map((x) => { const r = x.getBoundingClientRect(), l = x.querySelector('.tool-short'), lr = l.getBoundingClientRect(); return { left: r.left, right: r.right, top: Math.round(r.top), over: l.scrollWidth - l.clientWidth, labelIn: lr.left >= r.left - 0.5 && lr.right <= r.right + 0.5 } }))
-      if (tl.length !== 6 || tl.some((x) => x.left < -0.5 || x.right > w + 0.5 || x.over > 0 || !x.labelIn) || new Set(tl.map((x) => x.top)).size !== 1) fail(`${w} ${lang}: the quick tools are not all whole in one row: ` + JSON.stringify(tl))
-      if (await p.$eval('.tools', (e) => e.scrollWidth > e.clientWidth + 0.5)) fail(`${w} ${lang}: the tools row scrolls sideways`)
+      if (await p.$('.tool, .tools, .tools-sec')) fail(`${w} ${lang}: the quick tools row is back`)
       if (!(await p.textContent('.privacy-note')).trim()) fail(`${w} ${lang}: no small privacy line with projects`)
       if (!(await p.$('.home-alert[role=alert]'))) fail(`${w} ${lang}: the unfinished-detection alert is gone`)
       await p.screenshot({ path: `${out}/fix-${w}-${lang}.png` })
@@ -184,8 +173,7 @@ const [, , url, out] = process.argv
       if (!pick || !pick.whole) fail('desktop: the pick button is not whole on the first screen')
       // Right to left: the start column is on the right, the projects to its left, side by side.
       if (!(start.left > main.left) || start.top > main.top + 40) fail('desktop: the columns')
-      const tools = await inView(p, '.tools')
-      if (!tools || !tools.whole) fail('desktop: the quick tools are not in view')
+      if (await p.$('.tools')) fail('desktop: the quick tools row is back')
       if (!(await inView(p, '.batch-entry .several'))?.whole) fail('desktop: the batch button is not in view')
       if (!(await p.textContent('.hero')).includes('או גרור סרטון לכאן')) fail('desktop: the drop hint')
       if (!(await p.textContent('.privacy-note')).includes('הכל מעובד על המכשיר')) fail('desktop: the small privacy line with projects')
@@ -198,7 +186,7 @@ const [, , url, out] = process.argv
       const heads = await p.$$eval('.settings-sheet .set-h', (e) => e.map((x) => x.textContent.trim()))
       console.log('settings sections', JSON.stringify(heads))
       if (JSON.stringify(heads) !== JSON.stringify(['כללי', 'עורך', 'נתונים ופרטיות', 'תבניות', 'אודות ONIT'])) fail('the settings sections: ' + heads)
-      for (const sel of ['.lang-seg', '.theme-seg', '.palettes', '.sheet-switch', '.models-row', '.remembered-row', '.tpl-new', '.licences-row', '.about-link', '.about-version']) if (!(await p.$(`.settings-sheet ${sel}`))) fail('settings lacks ' + sel)
+      for (const sel of ['.lang-seg', '.theme-seg', '.sheet-switch', '.models-row', '.remembered-row', '.tpl-new', '.licences-row', '.about-link', '.about-version']) if (!(await p.$(`.settings-sheet ${sel}`))) fail('settings lacks ' + sel)
       if ((await p.$$('.settings-sheet .models-sheet')).length) fail('Models is a page of its own, not part of the settings')
       await p.screenshot({ path: `${out}/4_settings_desktop.png` })
       await p.click('.models-row')

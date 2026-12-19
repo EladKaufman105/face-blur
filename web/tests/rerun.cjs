@@ -164,7 +164,7 @@ const [, , url, video, out] = process.argv
     if (!/^הוחלף: /.test(await toast())) fail('the remembered replace was not used')
 
     // ---- Settings: the list, in Hebrew and in English; Clear brings the question back
-    await p.click('.top-row .settings-open')
+    await F.tapMenu(p, '.settings-open')
     await p.waitForSelector('.settings-sheet')
     const row = await p.evaluate(() => document.querySelector('.remembered-row')?.textContent.trim())
     console.log('settings row:', row)
@@ -197,7 +197,7 @@ const [, , url, video, out] = process.argv
     await p.keyboard.press('Escape')
     await p.waitForSelector('.settings-sheet', { state: 'detached' })
     await p.evaluate(() => localStorage.setItem('onit.lang', 'he'))
-    await p.click('.top-row .settings-open')
+    await F.tapMenu(p, '.settings-open')
     await p.click('.lang-seg button >> text=עברית')
     await p.keyboard.press('Escape')
     await p.waitForSelector('.settings-sheet', { state: 'detached' })
@@ -207,7 +207,7 @@ const [, , url, video, out] = process.argv
     await run('normal')
     await answer('add', true)
     await idle()
-    await p.click('.top-row .settings-open')
+    await F.tapMenu(p, '.settings-open')
     await p.click('.remembered-row')
     await p.waitForSelector('.remembered-item')
     await p.click('.remembered-clear-all')

@@ -5,6 +5,7 @@
 // bleep tool's words from a stand-in worker).
 // Run: node tests/parity.cjs <url> <video> <out dir> <a font file>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 require('./langpatch.cjs')
 const fs = require('fs')
 const [, , url, video, out, fontFile] = process.argv
@@ -20,9 +21,7 @@ async function open(b, [width, height], { locale = 'he-IL', touch = true, motion
   p.on('pageerror', (e) => console.log('pageerror', e.message))
   await p.goto(url + (url.includes('?') ? '&' : '?') + 'subsmodel=base')
   await p.waitForTimeout(800)
-  const chooser = p.waitForEvent('filechooser')
-  await p.click('.tool >> nth=0')
-  await (await chooser).setFiles(video)
+  await F.pickIn(p, video, 'subs')
   await p.waitForSelector('.editor .tabs', { timeout: 60000 })
   await p.waitForTimeout(600)
   return p

@@ -236,9 +236,7 @@ async function makeNext(from, to) {
     // The same with the model that IS downloaded (base, forced): not "not downloaded", and it asks nobody (it opens as no real model, so it ends with that error).
     await p.goto(url + '&subsmodel=base')
     await hero()
-    const chooser = p.waitForEvent('filechooser')
-    await p.click('.tool >> nth=0')
-    await (await chooser).setFiles(speech)
+    await F.pickIn(p, speech, 'subs')
     await p.waitForSelector('.editor', { timeout: 60000 })
     await p.waitForSelector('text=צור כתוביות')
     await p.waitForSelector('.speech-note')

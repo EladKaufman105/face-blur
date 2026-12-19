@@ -5,7 +5,7 @@ import { t, duration, lang } from '../i18n'
 import { BlurRenderer, ellipseFor, type Ellipse } from '../lib/renderer'
 import { frameAt, loadLook, saveLook, trackBox, type Analysis, type BlurMode, type Look, type Track } from '../lib/types'
 import type { ExportJob } from './Exporting'
-import { TemplateIcon, AddIcon, BackIcon, ChevronDownIcon, ChevronUpIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, FullscreenIcon, FullscreenExitIcon, EyeOffIcon, TuneIcon, VisibleIcon, EditLineIcon, FacesLineIcon, PictureLineIcon, SafeAreaIcon, SettingsIcon, PauseIcon, PlayIcon, RedoIcon, SaveIcon, SoundLineIcon, SubsLineIcon, UndoIcon } from './icons'
+import { TemplateIcon, AddIcon, BackIcon, ChevronDownIcon, ChevronUpIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, FullscreenIcon, FullscreenExitIcon, EyeOffIcon, TuneIcon, VisibleIcon, EditLineIcon, FacesLineIcon, PictureLineIcon, SafeAreaIcon, SettingsIcon, PauseIcon, PlayIcon, RedoIcon, SaveIcon, SoundLineIcon, SubsLineIcon, UndoIcon, MoreIcon } from './icons'
 import { FRAME, Timeline, packFaceRows } from './Timeline'
 import { addPeopleTo, separateOff, settleAlone, unchangedGroups, mergePeople, peopleOf, splitOut, unmerge, type Person } from '../lib/reid'
 import { modelSize } from '../lib/modelstore'
@@ -59,7 +59,7 @@ import type { AnalysisStats } from '../lib/analysis-stats'
 import { translateCues, translateNote } from '../lib/translate'
 import { releaseSpeechForExport } from '../lib/speech'
 import { SaveTemplate } from './SaveTemplate'
-import { DetectionNotice, NoticeWhy, noticeLine, noticeTitle, type NoticeKind } from './DetectionNotice'
+import { DetectionNotice, NoticeWhy, noticeLine, type NoticeKind } from './DetectionNotice'
 import { AlertStrip, type AlertItem } from './AlertStrip'
 import { RerunAsk, RerunSheet } from './RerunSheet'
 import { StatusStrip, type BlurStatus } from './StatusStrip'
@@ -175,7 +175,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const dismissHint = () => { setHint(false); try { localStorage.setItem(HINT, '1') } catch {} }
   const [rerunAsk, setRerunAsk] = useState<DetectChoice | null>(null)
   const [rerunProgress, setRerunProgress] = useState<number | null>(null)
-  // The detection caveats the person closed: each stays as a small chip that opens it again (never gone while the video is open).
+  // The detection caveats the person closed (the card or the alert line): gone from the editor then; the export sheet's footer still shows each before the export.
   const [closedNotes, setClosedNotes] = useState<NoticeKind[]>([])
   const toggleNote = (k: NoticeKind, close: boolean) => setClosedNotes((c) => (close ? [...c.filter((x) => x !== k), k] : c.filter((x) => x !== k)))
   const [rerunToast, setRerunToast] = useState<{ text: string; token: number } | null>(null)
@@ -223,6 +223,13 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const safeAvailable = appliesTo(exportOpts.aspect, W, H)
   // On or off for good once chosen: kept with the project, and it stays on while the chooser is out of the way (a panel open on a phone) until it is turned off.
   const [safeOn, setSafeOn] = useState(saved?.safe?.on ?? false)
+  // The guides' menu (platform, mirror, close) over the video: it opens with the guides and can be closed with them staying on; only the grid button turns them off.
+  const [safeMenu, setSafeMenu] = useState(saved?.safe?.on ?? false)
+  const toggleGuides = () => { if (safeOn) { setSafeOn(false); setSafeMenu(false) } else { setSafeOn(true); setSafeMenu(true) } }
+  // The phone bar's overflow menu (guides, view, template, settings).
+  const [moreOpen, setMoreOpen] = useState(false)
+  const [morePos, setMorePos] = useState<{ top: number; left?: number; right?: number }>({ top: 56 })
+  const moreBtn = useRef<HTMLButtonElement>(null)
   /** The zone mirrored, for an app in a right-to-left language (the button column at the left). */
   const [safeMirror, setSafeMirror] = useState(saved?.safe?.mirrored ?? false)
   /** The blur view (as the app's): the real blur in the player, or outlines only (to see the faces under it). Only here, never in the export. */
@@ -257,7 +264,6 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     setViewW(el.clientWidth)
     return () => ro.disconnect()
   }, [])
-  const frameW = viewW * crop[0]
   // The full-screen preview: the video fills the screen as it will be exported (blurs, subtitles, cuts skipped), with no handles or outlines.
   const [full, setFull] = useState(false)
   const [chromeOn, setChromeOn] = useState(true)
@@ -413,7 +419,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   state.current.safeOn = safeOn && safeAvailable
   state.current.safeMirror = safeMirror
   // The pill is only there while it is shown (not behind an open phone panel, not on a short screen): the mock's top makes room for it then.
-  state.current.safePill = !(phone && panelOpen)
+  state.current.safePill = safeMenu && !(phone && panelOpen)
   state.current.blurView = blurView
   state.current.full = full
   state.current.burn = exportOpts.burn !== false
@@ -825,7 +831,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   // Redraw the paused frame when the look, the faces or the watermark change.
   useEffect(() => {
     redraw()
-  }, [off, look, mark, cues, subStyle, tracks, selected, background, picture, steadied, framePath, crop, bleeped, words, safeOn, safeMirror, safeAvailable, blurView, phone, panelOpen, full, viewW, exportOpts.burn])
+  }, [off, look, mark, cues, subStyle, tracks, selected, background, picture, steadied, framePath, crop, bleeped, words, safeOn, safeMenu, safeMirror, safeAvailable, blurView, phone, panelOpen, full, viewW, exportOpts.burn])
 
   // The background's picture, loaded once for the preview.
   useEffect(() => {
@@ -2003,14 +2009,49 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   )
   // "Template": the sheet with the templates (apply one) and "save the settings as a template".
   const tplBtn = <button class="btn tonal template-btn" aria-label={t('תבנית')} title={t('תבנית')} onClick={() => { video.current?.pause(); setTplSheet(true) }}><TemplateIcon size={20} /><span class="tpl-label">{t('תבנית')}</span></button>
+  // The phone bar's overflow menu: the quiet actions (guides, original / blurred view, template, settings), one tap away, in one place.
+  const closeMore = () => setMoreOpen(false)
+  const openMore = () => {
+    const b = moreBtn.current
+    if (b) {
+      const r = b.getBoundingClientRect()
+      const rtl = getComputedStyle(document.documentElement).direction === 'rtl'
+      setMorePos(rtl ? { top: Math.round(r.bottom + 4), left: 8 } : { top: Math.round(r.bottom + 4), right: 8 })
+    }
+    setMoreOpen(true)
+  }
+  const moreDot = (safeOn && safeAvailable) || (!blurView && tracks.length > 0)
+  const moreMenu = narrow && moreOpen && (
+    <div class="top-menu" role="group" aria-label={t('עוד')} style={morePos} onPointerDown={(e) => e.stopPropagation()}>
+      {safeAvailable && <button class={'menu-item safe-toggle' + (safeOn ? ' on' : '')} aria-pressed={safeOn} onClick={() => { closeMore(); toggleGuides() }}><SafeAreaIcon size={22} /><span>{t('אזור בטוח')}</span></button>}
+      {tracks.length > 0 && <button class={'menu-item blur-view' + (blurView ? ' on' : '')} aria-pressed={blurView} aria-label={t('תצוגה')} onClick={() => { closeMore(); setBlurView(!blurView) }}>{blurView ? <VisibleIcon size={22} /> : <EyeOffIcon size={22} />}<span>{t('תצוגה: טשטוש או קווי מתאר')}</span></button>}
+      <button class="menu-item template-btn" onClick={() => { closeMore(); video.current?.pause(); setTplSheet(true) }}><TemplateIcon size={22} /><span>{t('תבנית')}</span></button>
+      <button class="menu-item settings-open" onClick={() => { closeMore(); window.dispatchEvent(new Event('onit:settings')) }}><SettingsIcon size={22} /><span>{t('הגדרות')}</span></button>
+    </div>
+  )
+  useEffect(() => {
+    if (!moreOpen) return
+    const away = (e: PointerEvent) => { const el = e.target as Element | null; if (!el?.closest('.top-menu, .top-more')) setMoreOpen(false) }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setMoreOpen(false); moreBtn.current?.focus({ preventScroll: true }) } }
+    document.addEventListener('pointerdown', away, true)
+    document.addEventListener('keydown', esc, true)
+    return () => { document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', esc, true) }
+  }, [moreOpen])
+  // The guides' menu closes with a tap outside it (the guides stay); the grid button is the only way to turn them off.
+  useEffect(() => {
+    if (!safeMenu || !safeOn) return
+    const away = (e: PointerEvent) => { const el = e.target as Element | null; if (!el?.closest('.safe-wrap, .safe-toggle, .top-more, .top-menu')) setSafeMenu(false) }
+    document.addEventListener('pointerdown', away, true)
+    return () => document.removeEventListener('pointerdown', away, true)
+  }, [safeMenu, safeOn])
   const editTools = (
     <div class="edit-tools">
             {!sideCue && tablet && !panelOpen && cueProps && <button class="btn tonal small-btn props-open" onClick={() => setPanelOpen(true)}><TuneIcon size={18} /> {t('מאפיינים')}</button>}
-            {safeAvailable && <button class={'icon-btn safe-toggle' + (safeOn ? ' on' : '')} aria-pressed={safeOn} aria-label={t('אזור בטוח')} title={t('אזור בטוח')} onClick={() => setSafeOn(!safeOn)}><SafeAreaIcon /></button>}
-            <button class="icon-btn" disabled={past.current.length === 0 || !!following} aria-label={t('בטל פעולה')} title={t('בטל פעולה') + ' (Ctrl+Z)'} onClick={undo}><span class="flip"><UndoIcon /></span></button>
-            <button class="icon-btn" disabled={future.current.length === 0 || !!following} aria-label={t('בצע שוב')} title={t('בצע שוב') + ' (Ctrl+Shift+Z)'} onClick={redo}><span class="flip"><RedoIcon /></span></button>
+            {!narrow && safeAvailable && <button class={'icon-btn safe-toggle' + (safeOn ? ' on' : '')} aria-pressed={safeOn} aria-label={t('אזור בטוח')} title={t('אזור בטוח')} onClick={toggleGuides}><SafeAreaIcon /></button>}
+            <button class="icon-btn undo-btn" disabled={past.current.length === 0 || !!following} aria-label={t('בטל פעולה')} title={t('בטל פעולה') + ' (Ctrl+Z)'} onClick={undo}><span class="flip"><UndoIcon /></span></button>
+            <button class="icon-btn redo-btn" disabled={future.current.length === 0 || !!following} aria-label={t('בצע שוב')} title={t('בצע שוב') + ' (Ctrl+Shift+Z)'} onClick={redo}><span class="flip"><RedoIcon /></span></button>
             {/* (After undo and redo: the tests find those by place. Only with blurs to show either way.) */}
-            {tracks.length > 0 && <button class={'icon-btn blur-view' + (blurView ? ' on' : '')} aria-pressed={blurView} aria-label={t('תצוגה')} title={t('תצוגה: טשטוש או קווי מתאר')} onClick={() => setBlurView(!blurView)}>{blurView ? <VisibleIcon /> : <EyeOffIcon />}</button>}
+            {!narrow && tracks.length > 0 && <button class={'icon-btn blur-view' + (blurView ? ' on' : '')} aria-pressed={blurView} aria-label={t('תצוגה')} title={t('תצוגה: טשטוש או קווי מתאר')} onClick={() => setBlurView(!blurView)}>{blurView ? <VisibleIcon /> : <EyeOffIcon />}</button>}
           </div>
   )
   const panelBody = (
@@ -2196,7 +2237,10 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   // three snaps (peek, half, full) set by a drag on its header or by its buttons; the video takes what is left. Nothing overlaps.
   const peopleBlocked = background.fill !== 'none' && background.key === 'person' && (!picture?.masks || picBusy?.what === 'people')
   /** With the sheet the detection notices (reduced, fast, selfie) are lines of the alert strip, never a box over the video: they stay reachable and never cover the picture. */
-  const pillsInStrip = sheet && (!!an.reduced || !!an.fast || !!an.selfie)
+  const noteKinds: NoticeKind[] = [...(an.reduced ? ['reduced' as const] : []), ...(an.fast ? ['fast' as const] : []), ...(an.selfie ? ['selfie' as const] : [])]
+  /** The caveat card was closed (the person knows): nothing of it stays in the editor; the export sheet's footer still says it before the export. */
+  const notesClosed = noteKinds.length > 0 && noteKinds.every((k) => closedNotes.includes(k))
+  const pillsInStrip = sheet && noteKinds.length > 0 && !notesClosed
   // With the tool sheet, a partial detection (reduced, fast, selfie) is already a persistent line of the alert strip: the status strip would only repeat it, and the phone has no room for both.
   const lowOnly = blurStatus.kind === 'check' && analyzed && isLowConfidence(an) && peopleBlurred.length >= people.length
   // (A phone under 600 px tall has no room for a strip that has nothing to say either: the Faces panel has the same "turn on".)
@@ -2248,15 +2292,13 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     }] : []),
     // One line for all that apply (reduced, fast, selfie): it opens to each one's text. Not a line each: they would take the video's room.
     ...(pillsInStrip ? (() => {
-      const kinds: NoticeKind[] = [...(an.reduced ? ['reduced' as const] : []), ...(an.fast ? ['fast' as const] : []), ...(an.selfie ? ['selfie' as const] : [])]
+      const kinds = noteKinds
       const more = kinds.length > 1 ? ` \u2066+${kinds.length - 1}\u2069` : ''
-      const closedAll = kinds.every((k) => closedNotes.includes(k))
       return [{
         id: an.reduced ? 'detect-reduced' : an.fast ? 'detect-fast' : 'detect-selfie',
         line: noticeLine(kinds[0]) + more,
         body: <NoticeWhy kinds={kinds} />,
         onClose: () => setClosedNotes((c) => [...c.filter((x) => !kinds.includes(x)), ...kinds]),
-        ...(closedAll ? { closed: { chip: noticeTitle(kinds[0]) + more, onOpen: () => setClosedNotes((c) => c.filter((x) => !kinds.includes(x))) } } : {}),
       }]
     })() : []),
     ...(tplRun && (tplBusy || tplRun.notes.length > 0) ? [{
@@ -2457,13 +2499,15 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             ? <button class="icon-btn back-btn" onClick={onClose} aria-label={t('חזרה לדף הבית')} title={t('חזרה לדף הבית')}><span class="flip"><BackIcon /></span></button>
             : <button class="btn ghost" onClick={onClose} style="padding-inline:6px"><span class="flip"><BackIcon /></span> {t('לדף הבית')}</button>}
           {narrow && BETA && <span class="beta-mini">BETA</span>}
+          {narrow && editTools}
           {compact && <EditorBrand />}
           {narrow ? <span class="top-title grow"><bdi>{project?.name ?? file.name.replace(/\.[^.]+$/, '')}</bdi></span> : <div class="grow" />}
           <span class="small muted detect-info">{detectInfo}</span>
           {!narrow && editTools}
           {compact && <button class="icon-btn settings-open" onClick={() => window.dispatchEvent(new Event('onit:settings'))} aria-label={t('הגדרות')} title={t('הגדרות')}><SettingsIcon size={22} /></button>}
-          {narrow && <div class="export-bar">{editTools}{tplBtn}<button class="icon-btn settings-open" onClick={() => window.dispatchEvent(new Event('onit:settings'))} aria-label={t('הגדרות')} title={t('הגדרות')}><SettingsIcon size={22} /></button>{exportBtn}</div>}
+          {narrow && <div class="export-bar"><button ref={moreBtn} class={'icon-btn top-more' + (moreDot ? ' dot' : '')} aria-haspopup="true" aria-expanded={moreOpen} aria-label={t('עוד')} title={t('עוד')} onClick={() => (moreOpen ? closeMore() : openMore())}><MoreIcon size={22} /></button>{exportBtn}</div>}
         </div>
+        {moreMenu}
         {an.reduced && !narrow && <DetectionNotice closed={closedNotes} onToggle={toggleNote} />}
         {an.fast && !narrow && <DetectionNotice fast closed={closedNotes} onToggle={toggleNote} />}
         {an.selfie && !narrow && <DetectionNotice selfie closed={closedNotes} onToggle={toggleNote} />}
@@ -2473,12 +2517,12 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             <canvas ref={rings} class="layer rings" width={PW} height={PH} />
             <canvas ref={overlay} class="layer" width={PW} height={PH} />
             {!blurView && !full && tracks.length > 0 && !previewOut && !staleOut && <div class="orig-badge" role="status">{t('מקור: הפנים לא מטושטשות')}</div>}
-            {playLocked && !playing && <div class="play-hint">{t('הנגינה תחזור בסיום הזיהוי')}</div>}
             {stalled && !previewOut && <div class="preview-stalled" role="status"><span>{rerunProgress !== null ? t('הנגינה נעצרה בזמן הזיהוי') : t('הנגינה נעצרה: הסרטון כבד למכשיר')}</span><button class="btn" onClick={() => { const v = video.current; if (v) { setStalled(false); revive.current(true) } }}>{t('נסה שוב')}</button></div>}
             {previewOut && <div class="preview-cover" role="alert"><span>{t('התצוגה המקדימה לא זמינה: הפנים לא מוצגות')}</span><button class="btn" onClick={retryPreview}>{t('נסה שוב')}</button></div>}
             {staleOut && !previewOut && <div class="preview-cover" role="alert"><span>{t('התמונה נטענת מחדש: הפנים לא מוצגות')}</span><button class="btn" onClick={() => { const v = video.current; if (v) revive.current(!v.paused) }}>{t('נסה שוב')}</button></div>}
-            {safeAvailable && !full && <SafeZoneBar open={safeOn} platform={safePlatform} frameWidth={frameW} mirrored={safeMirror} onPick={choosePlatform} onMirror={setSafeMirror} />}
           </div>
+          {safeAvailable && !full && <SafeZoneBar open={safeOn && safeMenu} platform={safePlatform} mirrored={safeMirror} onPick={choosePlatform} onMirror={setSafeMirror} onClose={() => setSafeMenu(false)} />}
+          {playLocked && !playing && <div class="play-hint" id="play-hint" role="status">{t('הנגינה תחזור בסיום הזיהוי')}</div>}
           <video ref={video} src={url} playsInline preload="auto" />
           {full && (
             <div class={'fs-chrome' + (chromeOn || !playing ? '' : ' idle')} onPointerMove={poke} onClick={poke}>
@@ -2500,7 +2544,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         <div class="transport">
           <div class="step-group" dir="ltr">
             <button class="icon-btn frame-prev" onClick={() => stepFrame(-1)} aria-label={t('פריים קודם')} title={t('פריים קודם')}><ChevronLeftIcon size={26} /></button>
-            <button class="round" onClick={playPause} disabled={playLocked && !playing} aria-label={playing ? t('השהה') : t('נגן')}>{playing ? <PauseIcon size={26} /> : <PlayIcon size={26} />}</button>
+            <button class={'round' + (playLocked && !playing ? ' locked' : '')} onClick={playPause} disabled={playLocked && !playing} aria-describedby={playLocked && !playing ? 'play-hint' : undefined} aria-label={playing ? t('השהה') : t('נגן')}>{playing ? <PauseIcon size={26} /> : <PlayIcon size={26} />}</button>
             <button class="icon-btn frame-next" onClick={() => stepFrame(1)} aria-label={t('פריים הבא')} title={t('פריים הבא')}><ChevronRightIcon size={26} /></button>
           </div>
           <span class="time">{duration(time)} / {duration(dur)}</span>

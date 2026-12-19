@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { ComponentType } from 'preact'
 import { lang, setLang, t } from '../i18n'
-import { palette, PALETTES, setPalette, setTheme, theme, type Theme } from '../theme'
-import { BackIcon, CheckIcon, LockIcon } from './icons'
+import { setTheme, theme, type Theme } from '../theme'
+import { BackIcon, LockIcon } from './icons'
 import { SwitchRow } from './EditorTabs'
 import { setSheetFlag, sheetFlag } from '../lib/sheet'
 import { TemplatesManager } from './TemplateEditor'
@@ -25,7 +25,7 @@ function SheetSwitch() {
   return <SwitchRow cls="sheet-switch" title={t('עורך חדש בטלפון')} text={t('לוח כלים שמשנה את גודלו, ועל המסך תמיד הסרטון וציר הזמן. כבו כדי לחזור לעורך הקודם. נכנס לתוקף כשפותחים סרטון.')} on={on} onChange={(v) => { setSheetFlag(v); setOn(v) }} />
 }
 
-/** Language, light / dark mode and the color palette, the editor's switch, models, remembered choices, templates, and About. */
+/** Language, light / dark mode, the editor's switch, models, remembered choices, templates, and About. */
 export function Settings({ onClose }: { onClose: () => void }) {
   // The licences open over the settings, as in the app.
   const [licences, setLicences] = useState<ComponentType<{ onClose: () => void }> | null>(null)
@@ -65,15 +65,6 @@ export function Settings({ onClose }: { onClose: () => void }) {
             <div class="seg theme-seg" role="radiogroup" aria-label={t('מצב תצוגה')}>
               {themes.map(([v, label]) => (
                 <button class={theme.value === v ? 'on' : ''} role="radio" aria-checked={theme.value === v} onClick={() => setTheme(v)}>{label}</button>
-              ))}
-            </div>
-            <h4 class="caption">{t('ערכת צבעים')}</h4>
-            <div class="palettes" role="radiogroup" aria-label={t('ערכת צבעים')}>
-              {PALETTES.map(([p, label, fill]) => (
-                <button class={'palette' + (palette.value === p ? ' on' : '')} role="radio" aria-checked={palette.value === p} data-p={p} onClick={() => setPalette(p)}>
-                  <span class="palette-dot" style={{ background: fill }}>{palette.value === p && <CheckIcon size={18} />}</span>
-                  <span>{p === 'onit' ? label : t(label)}</span>
-                </button>
               ))}
             </div>
           </section>

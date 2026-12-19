@@ -5,6 +5,7 @@
 // The words come from a saved project (the speech model is not needed), as in subsimport.cjs.
 // Run: node tests/cues.cjs <url> <video with speech> <out dir> [phone]
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 const fs = require('fs')
 const [, , url, video, out, device] = process.argv
 const PHONE = device === 'phone'
@@ -26,15 +27,13 @@ const WORDS = [['שלום', 1, 1.5], ['לכולם', 1.6, 2.5], ['היום', 4, 4
   const near = (x, y, tol = 0.06) => Math.abs(x - y) <= tol
   const tap = (sel) => (PHONE ? p.tap(sel) : p.click(sel))
   const timeline = async () => { if (PHONE && (await p.$('.panel:not([hidden])'))) await tap('.panel-close') }
-  const undo = async () => { await tap('.edit-tools .icon-btn >> nth=' + ((await p.$('.safe-toggle')) ? 1 : 0)) }
+  const undo = async () => { await tap('.edit-tools .undo-btn') }
   const sideways = () => p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
   const select = async (k) => { await tap(`.tl-cue >> nth=${k}`); await p.waitForTimeout(300) }
   try {
     await p.goto(url)
     await p.waitForTimeout(800)
-    const chooser = p.waitForEvent('filechooser')
-    await p.click('.tool >> nth=0')
-    await (await chooser).setFiles(video)
+    await F.pickIn(p, video, 'subs')
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
     await p.setInputFiles('.srt-import input', `${out}/a.srt`)
     await p.waitForSelector('.cue-list .clip')

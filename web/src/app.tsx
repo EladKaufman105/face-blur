@@ -1,21 +1,17 @@
 import { useEffect, useState } from 'preact/hooks'
 import { lang, t } from './i18n'
-import { palette, theme } from './theme'
+import { theme } from './theme'
 import type { Analysis } from './lib/types'
 import { Editor, type EditorTab } from './ui/Editor'
 import { Exporting, type ExportJob } from './ui/Exporting'
 import { LockIcon, SettingsIcon } from './ui/icons'
-import { DEFAULT_LOOK } from './lib/types'
-import { NO_WATERMARK } from './lib/watermark'
-import { DEFAULT_SUB_STYLE } from './lib/subtitles'
-import { DEFAULT_EXPORT } from './lib/exportopts'
 import { loadProject, type ProjectPicture, type ProjectState } from './lib/projects'
 import { takeShared } from './lib/share'
 import { BETA } from './lib/channel'
 import { BetaName } from './ui/Beta'
 import { BatchQueue, BatchSetup } from './ui/Batch'
 import { ModelDialogs, ModelToast } from './ui/Models'
-import { Home, type Tool } from './ui/Home'
+import { Home } from './ui/Home'
 import { Settings } from './ui/SettingsPage'
 import { fullOpen } from './lib/orient'
 import { loadTemplates } from './lib/templatestore'
@@ -44,14 +40,13 @@ export function App() {
   })
   // Exporting keeps the editor (and everything in it) underneath, for "back to editing".
   const [job, setJob] = useState<ExportJob | null>(null)
-  // Re-render on a change of language, theme or palette.
+  // Re-render on a change of language or theme.
   useEffect(() => { loadTemplates() }, [])
   // A new screen starts at its top (the home screen is long on a phone: a tap on a tool low down must not open the editor scrolled).
   useEffect(() => { window.scrollTo(0, 0) }, [screen.name, job !== null])
   void batchVersion.value
   void lang.value
   void theme.value
-  void palette.value
 
   const supported = () => {
     // A batch is working in the workers: another video waits for it (as in the app).
@@ -79,7 +74,7 @@ export function App() {
   }
   // A video picked (the home screen's button, a dropped file, a shared one): the editor opens at once, no questions and no face detection first.
   // Faces are looked for only when the person turns blur on there (Faces), or applies a template with blur: in the background.
-  const pick = (file: File) => { void pickTool(file, undefined) }
+  const pick = (file: File) => { void openVideo(file) }
   // A video shared to the installed app (from the gallery), or opened with it (a file handler).
   useEffect(() => {
     if (new URLSearchParams(location.search).has('shared')) {
@@ -91,19 +86,15 @@ export function App() {
       if (h) pick(await h.getFile())
     })
   }, [])
-  // A tool from the home screen: straight to the editor (faces can be found from there).
-  const pickTool = async (file: File, tab: Tool | undefined) => {
+  // A video from the home screen: straight to the editor (faces can be found from there).
+  const openVideo = async (file: File) => {
     if (!supported()) return
-    if (tab === 'mp3') {
-      setJob({ file, times: new Float64Array(0), tracks: [], look: DEFAULT_LOOK, width: 0, height: 0, sfx: [], watermark: NO_WATERMARK, cues: [], subStyle: DEFAULT_SUB_STYLE, voice: null, anonymize: false, cuts: [], options: { ...DEFAULT_EXPORT, format: 'mp3' }, standalone: true })
-      return
-    }
     const size = await videoSize(file)
     if (!size) {
       setScreen({ name: 'home', error: t('לא ניתן לפתוח את הסרטון') })
       return
     }
-    setScreen({ name: 'editor', file, analysis: { times: new Float64Array(0), width: size[0], height: size[1], fps: 30, tracks: [] }, thumbs: [], info: '', tab: tab as EditorTab | undefined })
+    setScreen({ name: 'editor', file, analysis: { times: new Float64Array(0), width: size[0], height: size[1], fps: 30, tracks: [] }, thumbs: [], info: '' })
   }
 
   return (
@@ -113,7 +104,7 @@ export function App() {
       <ModelDialogs />
       {!fullOpen.value && <ModelToast />}
       <CrashDialog />
-      {screen.name === 'home' && !job && <Home onPick={pick} onTool={pickTool} onProject={openProject} onBatch={() => { if (supported()) setScreen({ name: 'batchSetup' }) }} onQueue={() => setScreen({ name: 'batch' })} error={screen.error} details={screen.details} />}
+      {screen.name === 'home' && !job && <Home onPick={pick} onProject={openProject} onBatch={() => { if (supported()) setScreen({ name: 'batchSetup' }) }} onQueue={() => setScreen({ name: 'batch' })} error={screen.error} details={screen.details} />}
       {screen.name === 'batchSetup' && !job && <BatchSetup onBack={() => setScreen({ name: 'home' })} onStarted={() => setScreen({ name: 'batch' })} />}
       {screen.name === 'batch' && !job && <BatchQueue onHome={() => setScreen({ name: 'home' })} onCheck={(id) => { void openProject(id) }} />}
       {screen.name === 'editor' && (

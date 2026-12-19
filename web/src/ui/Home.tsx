@@ -1,34 +1,18 @@
-// The home screen, "thumb" layout, kept calm: on a phone the main action sits in a dock at the bottom (one row of six small quick tools,
-// the pick button across the width, "several videos" as a small text button), the projects scroll above it (the newest one first as
+// The home screen, "thumb" layout, kept calm: on a phone the main action sits in a dock at the bottom (the pick button across the width, "several videos" as a small text button), the projects scroll above it (the newest one first as
 // "continue", each with its status as an icon and a word); on a wide screen the same parts are a start column beside the projects.
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { lang, t } from '../i18n'
-import { AddIcon, BatchLineIcon, EditLineIcon, FacesLineIcon, MusicLineIcon, PictureLineIcon, SoundLineIcon, SubsLineIcon } from './icons'
+import { AddIcon, BatchLineIcon, SubsLineIcon } from './icons'
 import { ProjectsSection } from './Projects'
 import { current as batchNow, running as batchRunning, doneCount } from '../lib/batch'
 import { ErrorDetails } from './ErrorReport'
 import { cancel, jobs, readyPacks, request } from '../lib/modeldl'
 import { hebrewBytes, readyKnown, showOffer, snoozedUntil, snoozeOffer } from '../lib/hebrewoffer'
 import { device } from '../lib/speech'
-import type { EditorTab } from './Editor'
 import './home-en'
 
 /** A size in megabytes ("574 MB"), as one left-to-right run inside Hebrew text. */
 const mbText = (bytes: number) => `\u2066${Math.max(1, Math.round(bytes / 1e6))} MB\u2069`
-
-/** A tool from the home screen: a group of the editor, or straight to an MP3. */
-export type Tool = EditorTab | 'mp3'
-
-/** The quick tools, each in its group's color: the editor opens on that group (face detection runs only when it is turned on there). */
-// Each has its full name (the accessible name, and the label on a wide screen) and a short one (the label under the icon on a phone, where six fit in a row).
-const TOOLS: [Tool, string, string, (p: { size?: number }) => any, string][] = [
-  ['subs', 'כתוביות', 'כתוביות', SubsLineIcon, '--c-subs'],
-  ['faces', 'טשטוש פנים', 'טשטוש\u200F', FacesLineIcon, '--c-faces'],
-  ['sound', 'קול ואפקטים', 'סאונד', SoundLineIcon, '--c-sound'],
-  ['picture', 'הסרת רקע', 'ללא רקע', PictureLineIcon, '--c-picture'],
-  ['edit', 'חיתוך', 'חיתוך', EditLineIcon, '--c-edit'],
-  ['mp3', 'המרה ל-MP3', 'MP3', MusicLineIcon, '--c-sound'],
-]
 
 /** The first-launch card: Hebrew subtitles need a model; a small card in the empty state (never over the main action), "Not now" hides it for 14 days. */
 function FirstModelCard() {
@@ -65,10 +49,8 @@ function FirstModelCard() {
   )
 }
 
-export function Home({ onPick, onTool, onProject, onBatch, onQueue, error, details }: { onPick: (f: File) => void; onTool: (f: File, tab: Tool) => void; onProject: (id: string) => void; onBatch: () => void; onQueue: () => void; error?: string; details?: string }) {
+export function Home({ onPick, onProject, onBatch, onQueue, error, details }: { onPick: (f: File) => void; onProject: (id: string) => void; onBatch: () => void; onQueue: () => void; error?: string; details?: string }) {
   const input = useRef<HTMLInputElement>(null)
-  const toolInput = useRef<HTMLInputElement>(null)
-  const toolTab = useRef<Tool>('subs')
   const [dragging, setDragging] = useState(false)
   useEffect(() => {
     // A video dropped anywhere on the page.
@@ -117,28 +99,6 @@ export function Home({ onPick, onTool, onProject, onBatch, onQueue, error, detai
         <ProjectsSection onOpen={onProject} emptyExtra={<FirstModelCard />} />
       </div>
       <div class="home-start">
-        <section class="tools-sec" aria-label={t('כלים מהירים')}>
-          <div class="tools">
-            {TOOLS.map(([tab, label, short, Icon, color]) => (
-              <button class="tool" data-tool={tab} aria-label={t(label)} title={t(label)} style={{ '--c': `var(${color})` } as any} onClick={() => { toolTab.current = tab; if (toolInput.current) toolInput.current.accept = tab === 'mp3' ? 'video/*,audio/*' : 'video/*'; toolInput.current?.click() }}>
-                <span class="tool-icon"><Icon size={24} /></span>
-                <span class="tool-label tool-long" aria-hidden="true">{t(label)}</span>
-                <span class="tool-label tool-short" aria-hidden="true">{t(short)}</span>
-              </button>
-            ))}
-          </div>
-          <input
-            ref={toolInput}
-            type="file"
-            accept="video/*"
-            hidden
-            onChange={(e) => {
-              const f = (e.currentTarget as HTMLInputElement).files?.[0]
-              if (f) onTool(f, toolTab.current)
-              ;(e.currentTarget as HTMLInputElement).value = ''
-            }}
-          />
-        </section>
         <section class={'hero' + (dragging ? ' dragging' : '')}>
           <h2>{t('עורך וידאו פרטי')}</h2>
           <p>{t('הכל מעובד על המכשיר. שום דבר לא עולה לרשת.')}</p>

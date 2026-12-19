@@ -45,7 +45,7 @@ export function QualityChoice({ cls, language = null }: { cls?: string; language
     return () => { live = false }
   }, [sizes.map((s) => s.repo + s.dtype).join(), modelsVersion.value])
   return (
-    <div class={'chips speech-quality ' + (cls ?? '')} role="radiogroup" aria-label={t('איכות הזיהוי')}>
+    <div class={'chips eq speech-quality ' + (cls ?? '')} role="radiogroup" aria-label={t('איכות הזיהוי')}>
       {options.map(([q, label], k) => (
         <button role="radio" aria-checked={plan.quality === q} data-q={q} class={'chip' + (plan.quality === q ? ' on' : '')} onClick={() => { setQuality(q); if (hebrew(spokenLanguage(language))) setHebrewModel(q === 'hebrew') }}>
           {t(label)} · <span dir="ltr">{have[k] ? t('במכשיר') : `${mbOf(sizes[k])} MB`}</span>

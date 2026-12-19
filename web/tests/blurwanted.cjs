@@ -79,7 +79,7 @@ const strip = (p) => p.evaluate(() => { const s = document.querySelector('.statu
     await F.chooseDetect(p, { mode: 'fast' })
     await p.click('.status-on')
     await F.waitDetected(p)
-    await p.click('.template-btn')
+    await F.tapMenu(p, '.template-btn')
     await p.waitForSelector('.template-sheet .save-template-btn')
     await p.click('.save-template-btn')
     await p.fill('.tpl-name-in', 'מהיר')
