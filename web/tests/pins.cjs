@@ -192,6 +192,7 @@ const TEXT = {
         await p.click(`.panel .actions .btn:has-text("${lang === 'he' ? 'הכל' : 'All'}")`)
         console.log('ok  ', tag)
       }
+      await p.evaluate(() => document.getElementById('pins-wide')?.remove())
       // A phone on its side or with the keyboard up (360x420): the panel open, the mask warning and a blur's bar (.ctx-bar) under the video at once:
       // nothing off the screen, nothing over anything else, the page does not scroll.
       await p.setViewportSize({ width: 360, height: 420 })
