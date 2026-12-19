@@ -322,6 +322,19 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - The snackbar's `measure` runs in useEffect (first frame at the CSS bottom) and polls every 200 ms, so an alert that appears after it can sit under it for up to 200 ms. [web] (PR #113 r4) — useLayoutEffect, and re-measure on alert or strip mount.
 - The snackbar fallback runs while the snackbar isn't rendered (after another edit, or in full screen) and can turn a stale "Found N faces" into a toast; the toast drops Undo. [web] (PR #113 r4) — return early when `histCount.current !== rerunToast.token || full`.
 
+## Web preview and timeline (PR #117): found in review round 1, not fixed in the PR
+
+- The per-minute reload cap is gone, so automatic reloads can loop (a stall, a reload, a stall again). [web] (PR #117 r1) — count reloads in a minute again.
+- `reloadBusy` can stay true after a superseded reload, which leaves a loading pill with no retry. [web] (PR #117 r1) — clear it when a newer reload takes over or the tries end.
+- The gone-frame path in the paused watch (about line 827 of Editor.tsx) ignores detecting and hidden. [web] (PR #117 r1) — skip it as the playing path does.
+- The stale-seek timeout in `scrubTo` can run two seeks at once. [web] (PR #117 r1) — use a token per seek.
+- A mouse move with `buttons === 0` keeps scrubbing, `lostpointercapture` is not handled, and `preventDefault` on pointerdown keeps focus in a text field. [web] (PR #117 r1) — end the drag on those and blur the field.
+- A click on the mini timeline both seeks and fires `onTap`. [web] (PR #117 r1) — let a seek swallow the tap.
+- Add `disablePictureInPicture` and `disableRemotePlayback` on the source video. [web] (PR #117 r1)
+- The dropped-frames margin in `previewcover.cjs` step 1 (229 of 480 against 50%) is close to flaky, and step 6 has an unused `const l`. [web] (PR #117 r1) — widen the margin, delete the variable.
+- `onVisible` doesn't check `v.seeking`. [web] (PR #117 r2) — add `&& !v.seeking`.
+- The src-swallow hook in `previewcover.cjs` leaves `getAttribute('src')` null, so `reloadFails` resets every tick and the give-up path is never tested by it (step 10 uses a bad source instead). [web] (PR #117 r2) — reset only when `readyState >= 2`, or have the hook keep the attribute.
+- A user seek to exactly 0 (≤0.05 s) during retries is ignored (Editor.tsx:785 / metaHandler treat 0 as no time). [web] (PR #117 r3) — record user seeks explicitly (scrubTo, the fullscreen bar, a seeking listener while reloadBusy).
 ## Web phone bar (PR #115): found in review round 1, not fixed in the PR
 
 - Beta, `sheet=0` editor at 320 px: the top bar overflows (scrollWidth 324). The `.exp-label` rule at styles.css ~1750 overrides the `@container` rules at ~877-880 that hid the label. [web] (PR #115 r1) — hide `.beta-mini` or collapse the label under ~340 px.
