@@ -138,6 +138,10 @@ case "${1:?shard}" in
     t reduced.cjs "$U" $S/walk.mp4 $R/reduced   # 63
     # The preview never freezes silently or shows an unblurred face: a player that plays over a frozen picture (a 4K clip on a phone) still redraws on the eye, the guides and the finished detection, is paused with a notice and a retry, the "original" view is labelled, a preview that cannot be drawn is covered (never the raw video), a 4K frame is drawn at most 1280 px.
     t playback.cjs "$U1" $S/walk.mp4 $R/playback   # ~100
+    # The preview keeps playing on a phone (Android Chrome, a 4K clip, a throttled CPU): the source video is a real full-size element under the picture (decoded and presented, never seen, not even with the picture hidden), a gone frame leaves the blurred picture with a small pill and not the black cover (the cover stays for a picture the eye or the faces changed under), a slow start and a page in the background are not stalls, a reload that makes no frame is tried again by itself.
+    t previewcover.cjs "$U1" $S/walk.mp4 $R/previewcover   # ~130
+    # A mouse drags the timeline on a desktop (1280x800): the filmstrip and the ruler scrub, a click seeks.
+    t timelinedrag.cjs "$U" $R/timelinedrag   # ~15
     # Fast detection, the hybrid, on the crowded classroom clip: YuNet's stream really runs (its counter is above 0) and the hybrid finds at least as many face tracks as the old Fast (the fused pass alone) on the same clip; a stream pinned under its target says reduced.
     t fasthybrid.cjs "$U" $S/classroom.mp4 $S/walk.mp4 $R/fasthybrid   # ~50 (~100 measured locally)
     # Subtitle design: styles, fonts (one imported with Hebrew, one without), effects, burned into the export.

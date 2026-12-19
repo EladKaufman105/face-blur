@@ -181,7 +181,20 @@ export function Timeline(p: Props) {
   if (p.controls) p.controls.zoom = zoom
 
   // Two fingers pinch; a mouse zooms with Ctrl (or ⌘) and the wheel.
+  // A mouse drags the timeline like a finger does: the playhead stays in the middle and the strip moves under it, so a press on the ruler, the filmstrip or an
+  // empty lane and a drag scrub (the scroll position is the time); a press with no drag seeks to the time under the pointer. (A finger scrolls the strip by itself;
+  // a mouse has no such drag, which is why it did nothing.) A bar, a handle or a button under the pointer keeps its own drag.
+  const mouseDrag = useRef<{ id: number; x: number; scroll: number; moved: boolean } | null>(null)
+  const [dragging, setDragging] = useState(false)
   const onPointerDown = (e: PointerEvent) => {
+    if (e.pointerType === 'mouse' && e.button === 0 && pps > 0 && !(e.target as Element).closest?.('.tl-handle, .tl-cue, .tl-sound, .tl-face, .tl-cut.hit, button, input, a')) {
+      const el = scroller.current
+      if (el) {
+        mouseDrag.current = { id: e.pointerId, x: e.clientX, scroll: el.scrollLeft, moved: false }
+        try { el.setPointerCapture(e.pointerId) } catch {}
+        e.preventDefault()
+      }
+    }
     pointers.current.set(e.pointerId, e.clientX)
     userUntil.current = performance.now() + 400
     p.onScrubStart()
@@ -191,6 +204,16 @@ export function Timeline(p: Props) {
     }
   }
   const onPointerMove = (e: PointerEvent) => {
+    const md = mouseDrag.current
+    if (md && md.id === e.pointerId) {
+      const el = scroller.current
+      if (el && (md.moved || Math.abs(e.clientX - md.x) > 3)) {
+        if (!md.moved) setDragging(true)
+        md.moved = true
+        e.preventDefault()
+        el.scrollLeft = md.scroll - (e.clientX - md.x)
+      }
+    }
     if (!pointers.current.has(e.pointerId)) return
     pointers.current.set(e.pointerId, e.clientX)
     userUntil.current = performance.now() + 400
@@ -203,6 +226,19 @@ export function Timeline(p: Props) {
     }
   }
   const onPointerUp = (e: PointerEvent) => {
+    const md = mouseDrag.current
+    if (md && md.id === e.pointerId) {
+      mouseDrag.current = null
+      setDragging(false)
+      const el = scroller.current
+      // A click (no drag): seeks to the time under the pointer.
+      if (el && !md.moved && e.type === 'pointerup') {
+        const r = el.getBoundingClientRect()
+        const sec = (el.scrollLeft + e.clientX - r.left - viewW / 2) / pps
+        userUntil.current = 0
+        p.onScrub(clamp(sec, 0, dur))
+      }
+    }
     pointers.current.delete(e.pointerId)
     if (pointers.current.size < 2) pinch.current = null
   }
@@ -245,7 +281,7 @@ export function Timeline(p: Props) {
   return (
     <div class="tl" dir="ltr" onPointerDown={(e) => { tap.current = { x: e.clientX, y: e.clientY, at: e.timeStamp } }} onPointerUp={(e) => { const d = tap.current; tap.current = null; if (d && p.onTap && !(e.target as Element).closest?.('.tl-cut.hit') && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6 && e.timeStamp - d.at < 400) p.onTap() }}>
       <div
-        class="tl-scroll"
+        class={'tl-scroll' + (dragging ? ' dragging' : '')}
         ref={scroller}
         onScroll={onScroll}
         onPointerDown={onPointerDown}
