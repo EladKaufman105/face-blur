@@ -230,6 +230,8 @@ async function makeNext(from, to) {
     await p.waitForSelector('.subs-error', { timeout: 15000 })
     const err1 = (await p.textContent('.subs-error')).trim()
     if (!err1.includes(OFFLINE)) fail('the error after the tap: ' + err1)
+    // (The strip under the video follows the job one render later than the error text.)
+    await p.waitForSelector('.speech-pointer, .status-strip[data-task="speech"]', { state: 'detached', timeout: 3000 }).catch(() => {})
     if (await p.$('.speech-pointer, .status-strip[data-task="speech"]')) fail('a progress is still there: the job hangs')
     if (hub !== hubBefore) fail(`the Hub was asked ${hub - hubBefore} times offline`)
 
