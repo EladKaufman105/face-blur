@@ -86,6 +86,7 @@ function useElapsed(key: string | null): number {
 /** What a job adds to its phase, short enough for the strip's line: the megabytes of a download, the part of the video being read, or (when there is no percent) the seconds so far. */
 function speechHint(s: SpeechStatus, secs: number): string | undefined {
   if (s.stage === 'download' && s.total) return `\u2066${(s.loaded / 1e6).toFixed(0)} / ${(s.total / 1e6).toFixed(0)} MB\u2069`
+  if ((s.stage === 'load' || s.stage === 'download') && s.audio !== undefined && s.audio < 1) return `${t('קול')} ${Math.floor(s.audio * 100)}%`
   if (s.stage === 'recognize' && s.win && s.win.n > 1) return t('קטע %d/%d', s.win.i, s.win.n)
   if (speechLine(s).progress === null && secs > 2) return `\u2066${secs}s\u2069`
   return undefined
