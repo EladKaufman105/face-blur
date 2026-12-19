@@ -1,5 +1,6 @@
 // The editor's keyboard: groups by number, play / pause, undo and redo of a placed sound.
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 const [, , url, video, out] = process.argv
 ;(async () => {
   const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] })
@@ -7,9 +8,7 @@ const [, , url, video, out] = process.argv
   try {
     await p.goto(url)
     await p.waitForTimeout(1000)
-    const chooser = p.waitForEvent('filechooser')
-    await p.click('.tool[data-tool=sound]')
-    await (await chooser).setFiles(video)
+    await F.pickIn(p, video, 'sound')
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
     await p.waitForTimeout(1500)
     const selected = () => p.evaluate(() => [...document.querySelectorAll('.tabs button')].findIndex((x) => x.classList.contains('on')))

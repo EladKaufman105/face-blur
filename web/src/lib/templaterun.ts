@@ -4,7 +4,7 @@
 // filler words, find the people for the background, steady the picture - then export.
 import './exportparity-en'
 import type { Analysis, Track } from './types'
-import type { AnalyzeMessage, AnalyzeRequest } from '../workers/analyze.worker'
+import type { AnalyzeMessage, AnalyzeRequest, AnalyzeWarm } from '../workers/analyze.worker'
 import type { AudioMessage, AudioRequest } from '../workers/audio.worker'
 import type { FollowMessage, FollowRequest } from '../workers/follow.worker'
 import type { PictureMessage, PictureRequest } from '../workers/picture.worker'
@@ -113,6 +113,63 @@ export type FindHooks = {
   onRuleSkip?: () => void
 }
 
+// ------------------------------------------------------------------ the detector prepared ahead
+
+/**
+ * A detection worker whose detector is being made already (the models' files, the runtime, the sessions): started when the editor opens,
+ * so that turning blur on does not wait for them (about a minute on a phone). The first run takes it; a worker nobody takes is ended
+ * after [WARM_KEEP_MS]. Only the detector is prepared: no video is read and nothing is detected before the person asks.
+ */
+let warmed: { worker: Worker; timer: number; settings: string } | null = null
+/** The editor's face detections that are running: nothing is prepared then (that run makes its own detector). */
+let editorRuns = 0
+const WARM_KEEP_MS = 5 * 60_000
+
+/** The settings a run is started with that the prepared detector depends on (the worker only takes it for the same ones). */
+const warmSettings = () => ({ base: new URL('.', document.baseURI).href, backend: forcedBackend() as 'wasm' | 'webgpu' | undefined, workers: Number(new URLSearchParams(location.search).get('workers')) || undefined, touch: touchPrimary(), yunet: tuneFromUrl()?.yunet !== false })
+
+/** Whether the device can spare the memory for a detector that waits (a small phone starts it when asked, as before). */
+function canPrepare(): boolean {
+  const nav = navigator as any
+  if (nav.connection?.saveData === true) return false
+  const mem = nav.deviceMemory as number | undefined
+  return mem === undefined || mem > 2
+}
+
+/** Starts preparing the detector (once; nothing if it is being or already is). Returns whether it started. */
+export function prepareDetector(): boolean {
+  if (warmed || editorRuns > 0 || typeof Worker === 'undefined' || !canPrepare()) return false
+  try {
+    const worker = new Worker(new URL('../workers/analyze.worker.ts', import.meta.url), { type: 'module' })
+    const w = warmSettings()
+    worker.onmessage = (e: MessageEvent<AnalyzeMessage>) => { if (e.data.type === 'log' && location.hostname === 'localhost') console.log('ONIT analyze:', e.data.message) }
+    worker.onerror = (e) => { e.preventDefault(); dropDetector() }
+    worker.postMessage({ type: 'warm', ...w } satisfies AnalyzeWarm)
+    warmed = { worker, timer: window.setTimeout(dropDetector, WARM_KEEP_MS), settings: JSON.stringify(w) }
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Ends a prepared detector nobody took (the editor closed, or the wait ran out). */
+export function dropDetector() {
+  if (!warmed) return
+  clearTimeout(warmed.timer)
+  warmed.worker.terminate()
+  warmed = null
+}
+
+/** The prepared worker if it is for these settings (a run takes it: it is no longer kept here), else null (a different one is ended). */
+function takeDetector(): Worker | null {
+  const w = warmed
+  if (!w) return null
+  clearTimeout(w.timer)
+  warmed = null
+  if (w.settings !== JSON.stringify(warmSettings())) { w.worker.terminate(); return null }
+  return w.worker
+}
+
 /**
  * Faces found in [file]: what the analyzing screen did, with no screen. [onProgress]: 0..1. With [hooks] (the editor's background detection) it runs as that screen did:
  * the touch and test tuning, the same-person grouping when it is on and the mobile-data rule allows its model, and the log lines the tests read.
@@ -120,9 +177,10 @@ export type FindHooks = {
 export function findFaces(file: File, sensitive: boolean, onProgress: (p: number) => void, signal?: AbortSignal, detect: { fast?: boolean; selfie?: boolean; sensitivity?: number } = {}, hooks?: FindHooks) {
   let unwatch: (() => void) | null = null
   let worker: Worker | null = null
+  if (hooks) editorRuns++
   const ruleSkip = () => { hooks?.onRuleSkip?.(); worker?.postMessage({ type: 'skipreid' }) }
   return run<{ analysis: Analysis; thumbs: (string | null)[]; ms: number; backend: string }, AnalyzeMessage>(
-    () => { releaseSpeechForExport(); return new Worker(new URL('../workers/analyze.worker.ts', import.meta.url), { type: 'module' }) },
+    () => { releaseSpeechForExport(); return (hooks ? takeDetector() : null) ?? new Worker(new URL('../workers/analyze.worker.ts', import.meta.url), { type: 'module' }) },
     (w) => {
       const req: AnalyzeRequest = { file, sensitive, fast: detect.fast, selfie: detect.selfie, sensitivity: detect.sensitivity, base: new URL('.', document.baseURI).href, backend: forcedBackend(), workers: Number(new URLSearchParams(location.search).get('workers')) || undefined, reid: groupWithDetection(), ...(hooks ? { touch: touchPrimary(), tune: tuneFromUrl() } : {}) }
       worker = w
@@ -159,7 +217,7 @@ export function findFaces(file: File, sensitive: boolean, onProgress: (p: number
       } else if (m.type === 'error') fail(new StepError(m.message, m.code))
     },
     signal,
-  ).finally(() => unwatch?.())
+  ).finally(() => { unwatch?.(); if (hooks) editorRuns-- })
 }
 
 /**

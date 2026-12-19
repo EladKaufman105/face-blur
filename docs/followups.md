@@ -335,3 +335,19 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - `onVisible` doesn't check `v.seeking`. [web] (PR #117 r2) — add `&& !v.seeking`.
 - The src-swallow hook in `previewcover.cjs` leaves `getAttribute('src')` null, so `reloadFails` resets every tick and the give-up path is never tested by it (step 10 uses a bad source instead). [web] (PR #117 r2) — reset only when `readyState >= 2`, or have the hook keep the attribute.
 - A user seek to exactly 0 (≤0.05 s) during retries is ignored (Editor.tsx:785 / metaHandler treat 0 as no time). [web] (PR #117 r3) — record user seeks explicitly (scrubTo, the fullscreen bar, a seeking listener while reloadBusy).
+## Web phone bar (PR #115): found in review round 1, not fixed in the PR
+
+- Beta, `sheet=0` editor at 320 px: the top bar overflows (scrollWidth 324). The `.exp-label` rule at styles.css ~1750 overrides the `@container` rules at ~877-880 that hid the label. [web] (PR #115 r1) — hide `.beta-mini` or collapse the label under ~340 px.
+- With the original view on and the guides menu open, `.orig-badge` (z 9) covers some guides-menu buttons. [web] (PR #115 r1) — `.screen:has(.orig-badge) .safe-float { top: 40px }`.
+- ⋮ menu keyboard: focus does not move into the menu on open, focus is lost after an item is activated, and `aria-haspopup` is paired with `role=group`. [web] (PR #115 r1)
+- The guides menu cannot be reopened while the guides are on (only off/on from ⋮), and it has no Escape. [web] (PR #115 r1)
+- Tests: sheet2.cjs and phonefeedback.cjs assert ≥40 px but the promise is 44; calm.cjs uses a fixed `waitForTimeout(600)`, a flake risk. [web] (PR #115 r1)
+- Stale docs: the parity.md "Home layout" row still mentions the six quick tools and the chip, and the removals should use `differs`, not `gap-app`; the sound.cjs:2 comment still mentions the MP3 tool. [web] (PR #115 r1)
+
+## PR #116 r1: not fixed in the PR
+
+- The prepared detector stays alive during an export, Whisper or translation (`Editor.tsx` ~210), and Safari has no `deviceMemory`. [web] (from #116) — drop it when the editor is hidden or when speech or translation starts.
+- A selfie run takes the prepared worker and never uses it (`templaterun.ts` ~183). [web] (from #116) — drop it for selfie instead.
+- A transient YuNet fetch failure during the preparation carries into the run as reduced (`analyze.worker.ts` `bootFor`). [web] (from #116) — boot again when the prepared YuNet bytes are null.
+- A YuNet worker can be orphaned when the GPU session creation throws (`detector.ts` ~188), and a stale prepared boot is not closed on a key mismatch (`analyze.worker.ts` ~137). [web] (from #116) — close both.
+- The `startup.lap` module global mixes the warm boot's marks into a run's marks. [web] (from #116) — cosmetic: give each boot its own lap function.

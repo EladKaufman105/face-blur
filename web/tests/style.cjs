@@ -4,6 +4,7 @@
 // export as in the preview, and kept with the project.
 // Run: node tests/style.cjs <url> <video with speech> <a font with Hebrew> <a font without> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 const fs = require('fs')
 const { execFileSync } = require('child_process')
 const [, , url, video, hebFont, latinFont, out] = process.argv
@@ -50,9 +51,7 @@ const layer = () => {
   try {
     await p.goto(url)
     await p.waitForTimeout(800)
-    const chooser = p.waitForEvent('filechooser')
-    await p.click('.tool >> nth=0')
-    await (await chooser).setFiles(video)
+    await F.pickIn(p, video, 'subs')
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
     await p.setInputFiles('.srt-import input', `${out}/in.srt`)
     await p.waitForSelector('.sub-style')
@@ -204,9 +203,7 @@ const layer = () => {
     await p.evaluate(() => localStorage.setItem('onit.watermark', JSON.stringify({ text: '@old', position: 'br', size: 1, opacity: 0.8, color: '#ffffff', look: 'shadow', weight: 700 })))
     await p.goto(url)
     await p.waitForTimeout(800)
-    const chooser2 = p.waitForEvent('filechooser')
-    await p.click('.tool >> nth=0')
-    await (await chooser2).setFiles(video)
+    await F.pickIn(p, video, 'subs')
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
     { const g = '.tabs button[data-g=picture]'; if ((await p.getAttribute(g, 'aria-selected')) !== 'true') await p.click(g) } await p.locator('.panel-head [data-sub=mark]').click({ timeout: 1500 }).catch(() => {})
     const legacy = await markFont()

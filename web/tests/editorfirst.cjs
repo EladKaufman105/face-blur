@@ -53,7 +53,7 @@ const fail = (m) => { throw new Error(m) }
     if (await p.$('.no-blur-warning')) fail('the export warns about faces with blur never on')
     await F.closeSheet(p)
     // The template sheet: each template with a line on what it turns on, and saving the settings.
-    await p.click('.template-btn')
+    await F.tapMenu(p, '.template-btn')
     await p.waitForSelector('.template-sheet .tpl-opt[data-tpl="look.clean"] .tpl-sum')
     const sum = await p.textContent('.tpl-opt[data-tpl="look.clean"] .tpl-sum')
     if (!sum.includes('טשטוש פנים') || !sum.includes('כתוביות')) fail('the template summary: ' + sum)

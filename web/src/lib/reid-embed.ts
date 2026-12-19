@@ -1,7 +1,7 @@
 // Face re-identification's embedding step, in the browser (docs/face-reid.md): a face crop -> YuNet's five landmarks in it -> the face
 // aligned on SFace's template -> SFace's 128 numbers. Both models run on WebAssembly in the thread that asks (the analysis worker), on
 // the device: no frame or crop is sent anywhere. The grouping itself is lib/reid.ts.
-import * as ort from 'onnxruntime-web/webgpu'
+import { loadOrt, ort, type InferenceSession } from './ort-api'
 import { iou } from './fusion'
 import { alignTransform, usable } from './reid'
 import type { Det } from './types'
@@ -65,13 +65,14 @@ export class FaceEmbedder {
   /** Crops tried, embedded, and the time spent (ms) in YuNet and in SFace: for the log line. */
   readonly stats = { tried: 0, embedded: 0, yunetMs: 0, sfaceMs: 0 }
 
-  private constructor(private sface: ort.InferenceSession, private yunet: ort.InferenceSession, private fixed: boolean) {}
+  private constructor(private sface: InferenceSession, private yunet: InferenceSession, private fixed: boolean) {}
 
   /**
    * [sface]: SFace's bytes. [yunet]: YuNet's, the one with the input's size open (yunet_full.onnx: a 160 px crop costs a few ms) or,
    * when that is not there, the 640 x 640 one ([fixed]: the crop in its top left corner).
    */
   static async create(sface: Uint8Array, yunet: Uint8Array, fixed: boolean): Promise<FaceEmbedder> {
+    await loadOrt()
     ort.env.wasm.numThreads = 1
     ort.env.logLevel = 'error'
     const opts = { executionProviders: ['wasm'] as ['wasm'], graphOptimizationLevel: 'all' as const }

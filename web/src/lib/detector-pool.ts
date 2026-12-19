@@ -23,11 +23,13 @@ export class DetectorPool {
 
   private constructor(private all: Worker[]) {}
 
-  /** [model], [yunet]: the fp32 RetinaFace's and YuNet's bytes, fetched once by the caller (the workers each build sessions from them; [yunet] null if it couldn't be had). */
-  static async create(model: Uint8Array, yunet: Uint8Array | null, n: number): Promise<DetectorPool> {
+  /** [modelBytes], [yunet]: the fp32 RetinaFace's and YuNet's bytes, fetched once by the caller (the model's may still be on its way) (the workers each build sessions from them; [yunet] null if it couldn't be had). */
+  static async create(modelBytes: Uint8Array | Promise<Uint8Array>, yunet: Uint8Array | null, n: number): Promise<DetectorPool> {
+    // The workers start first: their scripts and the runtime load while the model's bytes are still coming.
     const workers = Array.from({ length: n }, () => new Worker(new URL('../workers/detect.worker.ts', import.meta.url), { type: 'module' }))
     const pool = new DetectorPool(workers)
     try {
+      const model = await modelBytes
       await Promise.all(workers.map((w) => new Promise<void>((ok, fail) => {
         w.onmessage = (e: MessageEvent<DetectReply>) => {
           if (e.data.type === 'ready') {

@@ -65,16 +65,21 @@ const EN = 'This device is slow, so fewer frames were checked, at a smaller size
     if ((await notice(p)) !== HE) fail('the notice went away with a tab')
     // The export sheet's footer says it too (a safety net for a closed card): open and closed.
     for (const closed of [false, true]) {
-      if (closed) { await p.click('.dn-close'); await p.waitForSelector('.detect-chip.detect-reduced') }
+      if (closed) {
+        await p.click('.dn-close')
+        await p.waitForSelector('.dn-card.detect-reduced', { state: 'detached' })
+        // Closed means closed: nothing of the caveat stays in the editor (no chip); only the export sheet says it, below.
+        if (await p.$('.detect-chip, .alert-chip')) fail('a chip stays after the card was closed')
+        if ((await notice(p)) !== null) fail('the card is still there after it was closed')
+      }
       await p.click('.export-bar .btn.primary')
       await p.waitForSelector('.export-foot')
       const note = await p.$eval('.export-foot .export-detect-note', (e) => e.textContent).catch(() => null)
       if (!note || !note.includes(HE)) fail(`the export sheet does not repeat the reduced caveat (card ${closed ? 'closed' : 'open'}): ${note}`)
       await F.closeSheet(p)
     }
-    await p.click('.detect-chip.detect-reduced')
     await p.screenshot({ path: `${out}/1_reduced_he.png` })
-    console.log('reduced he:', await notice(p))
+    console.log('reduced he: closed with no chip, the export footer still says it')
 
     // English, on a phone: a line under the video, never over the picture (the page doesn't scroll).
     p = await open('en-US', 'yunet:1,side:640,rate:1.5,reduced:1', video, '.editor', true)
@@ -89,18 +94,19 @@ const EN = 'This device is slow, so fewer frames were checked, at a smaller size
     const sc = await F.shortCard(p, 'reduced')
     if (sc) fail('the reduced card on a short screen: ' + sc)
     await p.screenshot({ path: `${out}/2_reduced_en_phone.png` })
-    // Said once, with a title; the close button (48 px) collapses it to a chip that stays, and the chip opens it again.
+    // Said once, with a title; the close button (48 px) closes it for good (no chip), and the export sheet's footer still says it.
     const card = await p.$eval('.dn-card.detect-reduced', (e) => ({ title: e.querySelector('.dn-title').textContent, close: (({ width, height }) => [width, height])(e.querySelector('.dn-close').getBoundingClientRect()), label: e.querySelector('.dn-close').getAttribute('aria-label'), text: e.textContent }))
     if (card.title !== 'Partial detection' || card.label !== 'Close' || card.close[0] < 47.5 || card.close[1] < 47.5 || card.text.split(EN).length !== 2) fail('the notice card: ' + JSON.stringify(card))
     await p.click('.dn-close')
     await p.waitForSelector('.dn-card.detect-reduced', { state: 'detached' })
-    const chip = await p.$eval('.detect-chip.detect-reduced', (e) => ({ text: e.textContent.trim(), label: e.getAttribute('aria-label'), h: e.getBoundingClientRect().height }))
-    if (chip.text !== 'Partial detection' || !chip.label.includes(EN) || chip.h < 27) fail('the chip after closing: ' + JSON.stringify(chip))
-    await p.screenshot({ path: `${out}/2b_reduced_chip.png` })
-    await p.click('.detect-chip.detect-reduced')
-    await p.waitForSelector('.dn-card.detect-reduced')
-    if ((await notice(p)) !== EN) fail('the chip did not open the notice again')
-    console.log('reduced en (phone):', await notice(p), JSON.stringify(m))
+    if (await p.$('.detect-chip, .alert-chip')) fail('a chip stays on the phone after the card was closed')
+    await p.screenshot({ path: `${out}/2b_reduced_closed.png` })
+    await p.click('.export-bar .btn.primary')
+    await p.waitForSelector('.export-foot')
+    const foot = await p.$eval('.export-foot .export-detect-note', (e) => e.textContent).catch(() => null)
+    if (!foot || !foot.includes(EN)) fail('the export sheet (phone) does not say the reduced caveat after the card was closed: ' + foot)
+    await F.closeSheet(p)
+    console.log('reduced en (phone): closed, no chip, the export footer says it', JSON.stringify(m))
 
     // Hebrew, on a phone: the whole sentence (with what to do) is on the screen at 360x640 and 390x844.
     p = await open('he-IL', 'yunet:1,side:640,rate:1.5,reduced:1', video, '.editor', true)

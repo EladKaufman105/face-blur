@@ -140,7 +140,7 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
       // (The release build has it off, the beta on: this build's channel says which.)
       const beta = !!(await p2.$('.beta-mini'))
       if (!!(await p2.$('.tsheet')) !== beta) fail('the default is not the channel\'s (beta on, release off)')
-      await p2.click('.settings-open'); await p2.waitForSelector('.sheet-switch input', { state: 'attached' })
+      await F.tapMenu(p2, '.settings-open'); await p2.waitForSelector('.sheet-switch input', { state: 'attached' })
       const was = await p2.$eval('.sheet-switch input', (e) => e.checked)
       if (was !== beta) fail('the Settings switch does not show the default')
       await p2.click('.sheet-switch .switch'); await p2.waitForTimeout(200)

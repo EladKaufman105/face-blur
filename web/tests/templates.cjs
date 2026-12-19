@@ -8,6 +8,7 @@
 // reported as not done (that is checked; the subtitles themselves are tests/subs.cjs's).
 // Run: node tests/templates.cjs <url> <video with sound> <video> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 const fs = require('fs')
 const { execFileSync } = require('child_process')
 const [, , url, video1, video2, out] = process.argv
@@ -39,7 +40,7 @@ const [, , url, video1, video2, out] = process.argv
   try {
     // ---- the picker in the editor's Template sheet
     await ready(video1)
-    await p.click('.template-btn')
+    await F.tapMenu(p, '.template-btn')
     await p.waitForSelector('.template-sheet')
     const cards = await p.evaluate(() => [...document.querySelectorAll('.tpl-opt')].map((c) => [c.dataset.tpl, c.querySelector('.tpl-name')?.textContent ?? c.textContent]))
     console.log('options:', JSON.stringify(cards))
@@ -106,7 +107,7 @@ const [, , url, video1, video2, out] = process.argv
     if (stored.json.v !== 1 || stored.json.blur.mode !== 'PIXELATE' || stored.json.group !== 'LOOK' || typeof stored.json.subs.style !== 'string' || JSON.parse(stored.json.subs.style).font !== 'HEEBO' || !stored.json.subs.create) fail('the stored template is not in the app shape')
     await p.setInputFiles('.hero input[type=file]', video1)
     await p.waitForSelector('.editor .tabs')
-    await p.click('.template-btn')
+    await F.tapMenu(p, '.template-btn')
     await p.waitForSelector('.tpl-opt[data-tpl="look.clean"]')
     if (!(await p.$('.tpl-opt[data-tpl="look.clean"]'))) fail('the edited template is not in the sheet')
     // Restore the original.

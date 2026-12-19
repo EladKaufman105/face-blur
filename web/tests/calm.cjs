@@ -26,18 +26,17 @@ const fail = (m) => { throw new Error(m) }
       await p.waitForTimeout(500)
 
       // The toggles show when they are on (aria-pressed and a visible state).
-      const eye = '.top-row .blur-view, .top-row .safe-toggle'
-      // (The eye shows only with blurs; the safe-zone toggle with a known platform: the check is on whichever is there at the end.)
 
       await p.click('.status-on')
       await p.waitForFunction(() => document.querySelector('.status-strip')?.dataset.state === 'detecting', null, { timeout: 30000 })
-      // (The Export's fill fades out when it becomes disabled: read it when that is done.)
-      await p.waitForFunction(() => getComputedStyle(document.querySelector('.export-bar .btn.primary')).backgroundColor === 'rgba(0, 0, 0, 0)', null, { timeout: 5000 }).catch(() => {})
+      // (The Export's fill fades to a quiet tone when it becomes disabled: read it when that is done.)
+      await p.waitForTimeout(600)
       const s = await p.evaluate(() => {
         const st = document.querySelector('.status-strip'), r = st.getBoundingClientRect(), c = st.querySelector('.status-cancel').getBoundingClientRect(), tr = document.querySelector('.player > .transport').getBoundingClientRect(), v = document.querySelector('.player > .screen').getBoundingClientRect()
         const kids = [...st.children].map((e) => e.getBoundingClientRect())
         const ex = document.querySelector('.export-bar .btn.primary')
-        return { h: r.height, cancelH: c.height, mid: Math.abs((c.top + c.bottom) / 2 - (r.top + r.bottom) / 2), rows: new Set(kids.map((k) => Math.round(k.top + k.height / 2))).size, text: st.textContent, wider: document.documentElement.scrollWidth > innerWidth, strip: r.top, transportBottom: tr.bottom, transportTop: tr.top, videoBottom: v.bottom, exportDisabled: ex.getAttribute('aria-disabled') === 'true' && ex.getAttribute('aria-describedby') === 'export-why' && !!document.getElementById('export-why'), exportTitle: ex.title, bg: getComputedStyle(ex).backgroundColor }
+        const probe = document.createElement('i'); probe.style.background = 'var(--primary)'; document.body.appendChild(probe); const primaryBg = getComputedStyle(probe).backgroundColor; probe.remove()
+        return { h: r.height, cancelH: c.height, mid: Math.abs((c.top + c.bottom) / 2 - (r.top + r.bottom) / 2), rows: new Set(kids.map((k) => Math.round(k.top + k.height / 2))).size, text: st.textContent, wider: document.documentElement.scrollWidth > innerWidth, strip: r.top, transportBottom: tr.bottom, transportTop: tr.top, videoBottom: v.bottom, exportDisabled: ex.getAttribute('aria-disabled') === 'true' && ex.getAttribute('aria-describedby') === 'export-why' && !!document.getElementById('export-why'), exportTitle: ex.title, bg: getComputedStyle(ex).backgroundColor, primaryBg, ring: getComputedStyle(ex).boxShadow }
       })
       console.log(tag, 'detecting', JSON.stringify(s))
       if (s.h > 52 || s.rows !== 1) fail(`${tag}: the detecting strip is not one row: ` + JSON.stringify(s))
@@ -45,7 +44,7 @@ const fail = (m) => { throw new Error(m) }
       if (/בסיום|finishes/.test(s.text)) fail(`${tag}: the strip still carries the export hint: ` + s.text)
       if (!/\d+%/.test(s.text)) fail(`${tag}: no percentage in the strip`)
       if (s.transportTop < s.videoBottom - 1 || s.transportTop > s.videoBottom + 60 || s.strip < s.transportBottom - 1) fail(`${tag}: the transport is not attached to the video, with the strip under it: ` + JSON.stringify(s))
-      if (!s.exportDisabled || !s.exportTitle || s.bg !== 'rgba(0, 0, 0, 0)') fail(`${tag}: the export while detecting is not blocked, quiet and explained: ` + JSON.stringify(s))
+      if (!s.exportDisabled || !s.exportTitle || s.bg === s.primaryBg || s.ring !== 'none') fail(`${tag}: the export while detecting is not blocked, quiet (no filled primary, no ring) and explained: ` + JSON.stringify(s))
       if (s.wider) fail(`${tag}: sideways scroll`)
       // A tap on the disabled export says why.
       const ex = await p.$eval('.export-bar .btn.primary', (e) => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })
@@ -72,13 +71,18 @@ const fail = (m) => { throw new Error(m) }
       // The export is usable again and is the one filled button.
       const bg = await p.$eval('.export-bar .btn.primary', (e) => ({ off: e.disabled || e.getAttribute('aria-disabled') === 'true', bg: getComputedStyle(e).backgroundColor }))
       if (bg.off || bg.bg === 'rgba(0, 0, 0, 0)') fail(`${tag}: the export after detecting: ` + JSON.stringify(bg))
-      // A toggle in the top bar shows when it is on.
-      const tog = await p.$eval('.top-row .blur-view', (e) => ({ pressed: e.getAttribute('aria-pressed'), name: e.getAttribute('aria-label') })).catch(() => null)
+      // A toggle in the top bar's menu shows when it is on (a calm tint, no heavy ring).
+      const tog = await p.$eval(await F.inMenu(p, '.blur-view'), (e) => ({ pressed: e.getAttribute('aria-pressed'), name: e.getAttribute('aria-label') })).catch(() => null)
       if (!tog) fail(`${tag}: no view toggle in the top bar after detecting`)
       {
-        await p.click('.top-row .blur-view')
-        const on = await p.$eval('.top-row .blur-view', (e) => ({ pressed: e.getAttribute('aria-pressed'), shadow: getComputedStyle(e).boxShadow }))
-        if (on.pressed === tog.pressed || (on.pressed === 'true' && on.shadow === 'none')) fail(`${tag}: the view toggle has no visible on state: ` + JSON.stringify(on))
+        await F.tapMenu(p, '.blur-view')
+        const on = await p.$eval(await F.inMenu(p, '.blur-view'), (e) => ({ pressed: e.getAttribute('aria-pressed'), bg: getComputedStyle(e).backgroundColor, shadow: getComputedStyle(e).boxShadow }))
+        if (on.pressed === tog.pressed || (on.pressed === 'true' && on.bg === 'rgba(0, 0, 0, 0)')) fail(`${tag}: the view toggle has no visible on state: ` + JSON.stringify(on))
+        if (on.shadow !== 'none') fail(`${tag}: the view toggle's on state is a ring: ` + JSON.stringify(on))
+        await p.keyboard.press('Escape')
+        // The ⋮ button carries a dot while the original view is on (the red badge on the video says it too).
+        if (on.pressed === 'false' && !(await p.$('.top-more.dot'))) fail(`${tag}: no dot on the more button while the original is shown`)
+        await F.tapMenu(p, '.blur-view')
       }
 
       // ---- the done screen: the actions and the reminder are in view without scrolling, and there is no site header

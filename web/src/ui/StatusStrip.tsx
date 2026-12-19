@@ -6,7 +6,7 @@ export type BlurStatus =
   /** Never turned on: neutral, no warning. */
   | { kind: 'off' }
   /** Faces are being looked for (0..1). */
-  | { kind: 'detecting'; progress: number }
+  | { kind: 'detecting'; progress: number; /** The detector is still being made (its files and models load): nothing is found yet. */ preparing?: boolean }
   /** Blur is on and every face found is covered. */
   | { kind: 'ok'; blurred: number; total: number }
   /** Blur is on, and something is for the person to look at (persistent). */
@@ -26,7 +26,7 @@ export function StatusStrip({ status, onOn, onCancel, onFix, low, busy }: { stat
       {k === 'detecting' && <>
         <span class="ss-spin"><SpinnerLineIcon size={20} /></span>
         <bdi dir="ltr" class="ss-pct num">{Math.min(99, Math.floor(status.progress * 100))}%</bdi>
-        <span class="ss-text ss-det"><span class="ss-label">{t('מזהה פנים…')}</span></span>
+        <span class="ss-text ss-det"><span class="ss-label">{t('מזהה פנים…')}</span>{status.preparing && <span class="ss-hint">{t('טוען את מנוע הזיהוי…')}</span>}</span>
         <button class="ss-btn status-cancel" onClick={onCancel}>{t('ביטול')}</button></>}
       {k === 'ok' && <><ShieldLineIcon size={20} /><span class="ss-text">{t('מוגן: %d מתוך %d פנים מטושטשות', status.blurred, status.total)}</span></>}
       {k === 'check' && <><WarnLineIcon size={20} /><span class="ss-text">{status.text}</span><button class="ss-btn status-fix" disabled={busy} onClick={onFix}>{status.action}</button></>}

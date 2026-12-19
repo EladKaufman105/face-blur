@@ -3,6 +3,7 @@
 // choice that asks first. The words come from a saved project (a bleeped first word), as in maskwarn.cjs.
 // Run: node tests/srtsave.cjs <url> <video with speech> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 const fs = require('fs')
 const [, , url, video, out] = process.argv
 const A = `1\n00:00:01,000 --> 00:00:03,000\nשלום לכולם\n\n2\n00:00:04,000 --> 00:00:06,000\nהיום נדבר\n`
@@ -24,9 +25,7 @@ const WORDS = [['שלום', 1, 1.5], ['לכולם', 1.6, 2.5], ['היום', 4, 4
   try {
     await p.goto(url)
     await p.waitForTimeout(800)
-    const chooser = p.waitForEvent('filechooser')
-    await p.click('.tool >> nth=0')
-    await (await chooser).setFiles(video)
+    await F.pickIn(p, video, 'subs')
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
     await p.setInputFiles('.srt-import input', `${out}/a.srt`)
     await p.waitForSelector('.cue-list .clip')

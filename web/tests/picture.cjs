@@ -4,6 +4,7 @@
 // manual runs) on the whole video.
 // Run: [FULL=1] node tests/picture.cjs <url> <green screen> <1080p video> <shaky video> <video with people> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 const fs = require('fs')
 const { execFileSync } = require('child_process')
 const [, , url, green, wide, shaky, peopleVideo, out] = process.argv
@@ -27,9 +28,7 @@ const near = (a, b, tol) => a.every((v, i) => Math.abs(v - b[i]) <= tol)
   const open = async (file) => {
     await p.goto(url)
     await p.waitForTimeout(800)
-    const chooser = p.waitForEvent('filechooser')
-    await p.click('.tool[data-tool=picture]')
-    await (await chooser).setFiles(file)
+    await F.pickIn(p, file, 'picture')
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
     await p.waitForTimeout(800)
   }

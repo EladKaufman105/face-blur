@@ -7,6 +7,7 @@
 // The editor is the app's: the video on top, the open group's panel (its sub-tools as chips, one tool's controls) over the bar of groups.
 // Run: node tests/subsmobile.cjs <url> <video with speech> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 const fs = require('fs')
 const [, , url, video, out] = process.argv
 const SRT = `1\n00:00:00,500 --> 00:00:02,500\nשלום לכולם ברוכים הבאים\n\n2\n00:00:02,600 --> 00:00:05,000\nזה סרטון לדוגמה\n\n3\n00:00:05,100 --> 00:00:08,000\nעם כתוביות בעברית\n`
@@ -29,9 +30,7 @@ const SRT = `1\n00:00:00,500 --> 00:00:02,500\nשלום לכולם ברוכים 
   try {
     await p.goto(url)
     await p.waitForTimeout(800)
-    const chooser = p.waitForEvent('filechooser')
-    await p.click('.tool >> nth=0')
-    await (await chooser).setFiles(video)
+    await F.pickIn(p, video, 'subs')
     await p.waitForSelector('.editor .tabs', { timeout: 60000 })
     await p.waitForSelector('.subs-create')
 

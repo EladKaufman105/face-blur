@@ -2,7 +2,7 @@ import { peopleOf } from '../lib/reid'
 import '../lib/exportparity-en'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { t, duration } from '../i18n'
-import { canKeepAwake, useWakeLock } from '../lib/wakelock'
+import { useWakeLock } from '../lib/wakelock'
 import type { ExportMessage } from '../workers/export.worker'
 import type { FollowMessage, FollowRequest } from '../workers/follow.worker'
 import { exportRequest, type ExportJob } from '../lib/exportjob'
@@ -125,14 +125,14 @@ export function Exporting({ job, onBack, onNew, onEdit }: { job: ExportJob; onBa
             <div class="face-icon"><SaveIcon /></div>
             <div class="grow">
               <strong>{job.twoSteps ? t('שלב 2 מתוך 2 · מטשטש ושומר') : t('מייצא')}</strong>
-              <div class="small muted">{[t('עברו %s', duration(elapsed)), left !== null ? t('נותרו כ-%s', duration(left)) : ''].filter(Boolean).join(' · ')}</div>
+              <div class="small muted export-time">{left !== null ? t('%s · עוד כ-%s', duration(elapsed), duration(left)) : t('עברו %s', duration(elapsed))}</div>
             </div>
             {mp3 ? <div class="big-num">{pct}%</div> : <button type="button" class="big-num stats-toggle" aria-expanded={debug} onClick={() => setDebug((d) => !d)}>{pct}%</button>}
           </div>
           <div class="progress" style="margin:14px 0 12px"><div style={{ width: `${Math.max(2, pct)}%` }} /></div>
           {!mp3 && <ExportStatsPanel open={debug && !!stats} stats={stats} percent={pct} elapsedSec={elapsed} leftSec={left} />}
           <div class="row">
-            <div class="small muted grow">{canKeepAwake() ? t('השאר את הלשונית פתוחה עד הסוף. המסך יישאר דלוק.') : t('אל תסגור את הלשונית עד הסיום.')}</div>
+            <div class="small muted grow export-keep">{t('השאירו את הלשונית פתוחה')}</div>
             <button class="btn tonal" onClick={onBack}>{t('ביטול')}</button>
           </div>
         </div>

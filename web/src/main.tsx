@@ -2,7 +2,7 @@ import { render } from 'preact'
 import { RotateGate } from './ui/RotateGate'
 import { App } from './app'
 import { lang, setLang } from './i18n'
-import { applyPalette, applyTheme, palette, theme } from './theme'
+import { applyTheme, theme } from './theme'
 import './styles.css'
 
 // The app's font (Allo Hebrew, with weight and roundness axes), from the same file as Android.
@@ -34,7 +34,6 @@ startServiceWorker().catch(() => false).then((reloading) => {
   return Promise.race([loadLogo(), new Promise((r) => setTimeout(r, 1500))]).then(() => {
     setLang(lang.value)
     applyTheme(theme.value)
-    applyPalette(palette.value)
     render(<App />, document.getElementById('app')!)
     // The "turn your phone" screen is its own root beside the app (so the app can be made inert under it).
     const gate = document.createElement('div')

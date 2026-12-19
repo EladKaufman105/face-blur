@@ -1,6 +1,7 @@
 // Two fingers on the video resize the selected blur (as the app's pinch), in one undo step; the size slider in its bar follows.
 // Run: node tests/pinch.cjs <url> <video> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 const fs = require('fs')
 const [, , url, video, out] = process.argv
 const PHONE = { viewport: { width: 393, height: 852 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
@@ -16,9 +17,7 @@ const PHONE = { viewport: { width: 393, height: 852 }, deviceScaleFactor: 2, isM
   try {
     await p.goto(url)
     await p.waitForTimeout(1000)
-    const chooser = p.waitForEvent('filechooser')
-    await p.click('.tool[data-tool=sound]')
-    await (await chooser).setFiles(video)
+    await F.pickIn(p, video, 'sound')
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
     await p.waitForTimeout(1500)
     await p.tap('.tabs button[data-g=faces]')
