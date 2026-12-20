@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks'
 import { t } from '../i18n'
+import { reducedByMemory } from '../lib/lowmem'
 import { CloseIcon, WarnLineIcon } from './icons'
 
 /** The three caveats a detection can carry. */
@@ -7,7 +8,8 @@ export type NoticeKind = 'reduced' | 'fast' | 'selfie'
 
 /** What each says once: a short title, and one plain sentence of what happened and what to do. */
 function words(k: NoticeKind): { title: string; text: string } {
-  if (k === 'reduced') return { title: t('זיהוי חלקי'), text: t('המכשיר איטי, אז נבדקו פחות פריימים ובגודל קטן יותר. עברו על הסרטון ובדקו שכל הפנים מטושטשות.') }
+  // After the browser closed the page for memory the lighter pass says that (lib/lowmem.ts), not that the device is slow.
+  if (k === 'reduced') return { title: t('זיהוי חלקי'), text: reducedByMemory.value ? t('הדפדפן סגר את הדף בגלל זיכרון, אז הזיהוי רץ בגודל קטן יותר ובלי אריחים. עברו על הסרטון ובדקו שכל הפנים מטושטשות.') : t('המכשיר איטי, אז נבדקו פחות פריימים ובגודל קטן יותר. עברו על הסרטון ובדקו שכל הפנים מטושטשות.') }
   if (k === 'fast') return { title: t('זיהוי מהיר'), text: t('זיהוי מהיר מפספס פחות פנים מבעבר, אבל עלול לטשטש גם כמה דברים שאינם פנים. בקהל כדאי לבדוק את התוצאה בעורך לפני ששומרים או משתפים.') }
   return { title: t('מצב סלפי'), text: t('מצב סלפי מהיר מאוד, אבל מיועד לאדם אחד קרוב למצלמה. פנים קטנות או רחוקות ברקע עלולות לא להיטשטש. צפו בתוצאה לפני שמשתפים.') }
 }

@@ -25,7 +25,8 @@ import { releaseMedia } from './mediarelease'
 import type { AnalysisStats } from './analysis-stats'
 import { groupWithDetection } from './identity'
 import { effect } from '@preact/signals'
-import { heavy, lowLevel, noteDetectionOk, onSpeechStart, profileOf } from './lowmem'
+import { heavy, lowLevel, noteDetectionOk, onSpeechStart, profileOf, reducedByMemory } from './lowmem'
+import { endTask, setTask } from './tasks'
 
 /** A job that was stopped (skipped or cancelled). */
 export class Aborted extends Error {
@@ -180,10 +181,13 @@ function takeDetector(): Worker | null {
  */
 export async function findFaces(file: File, sensitive: boolean, onProgress: (p: number) => void, signal?: AbortSignal, detect: { fast?: boolean; selfie?: boolean; sensitivity?: number } = {}, hooks?: FindHooks) {
   // On a low-memory device (lib/lowmem.ts) faces and speech take turns: each is a runtime with a heap of its own.
-  const free = await heavy(signal).catch(() => { throw new Aborted() })
+  const waitId = 'heavy-wait'
+  const free = await heavy(signal, undefined, (w) => { if (w) setTask({ id: waitId, kind: 'faces', label: t('מחכה לסיום זיהוי הדיבור…'), progress: null }); else endTask(waitId) }).catch(() => { throw new Aborted() })
   try {
     const res = await findFacesNow(file, sensitive, onProgress, signal, detect, hooks)
     // A detection that ended well: a device that was stepped down after a kill gets the normal profile again.
+    // A level 2 run (after a kill) that came out reduced says why on its notice: the memory.
+    reducedByMemory.value = lowLevel() === 2 && !!res.analysis.reduced
     noteDetectionOk()
     return res
   } finally {

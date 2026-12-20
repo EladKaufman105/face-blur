@@ -10,6 +10,7 @@ import type { SubsMessage, SubsRequest } from '../workers/subs.worker'
 import { isNoise, repairWordTimes, type Word } from './subtitles'
 import { isMemoryError } from './memerr'
 import { heavy, iosDevice, speechStarting } from './lowmem'
+import { endTask, setTask } from './tasks'
 
 /** What the person picks: "fast" (small, light on a phone) or "better" (bigger, slower, more exact). */
 /** "hebrew": the Hebrew model asked for by name (the only way a phone gets it: it is big). */
@@ -181,7 +182,7 @@ export const hebrew = (language: string | null) => language === 'hebrew' || lang
  */
 export function effectiveQuality(q: Quality, d: Device, language: string | null): Quality {
   // An iPhone or iPad never runs the Hebrew model: a 'hebrew' choice kept from before is the small one there.
-  if (q === 'hebrew' && iosDevice()) return 'fast'
+  if (q === 'hebrew' && iosDevice()) return 'better'
   return q === 'hebrew' && (!hebrew(language) || !d.weak) ? 'better' : q
 }
 
@@ -561,7 +562,10 @@ export async function transcribeFile(
   // A prepared detector goes first; a low-memory device then waits for a face detection still running (one heavy job at a time, lib/lowmem.ts).
   speechStarting()
   let free: () => void
-  try { free = await heavy(opts.signal) } catch { throw new SpeechAborted() }
+  const waitId = 'heavy-wait'
+  try {
+    free = await heavy(opts.signal, undefined, (w) => { if (w) setTask({ id: waitId, kind: 'speech', label: t('מחכה לסיום זיהוי הפנים…'), progress: null }); else endTask(waitId) })
+  } catch { throw new SpeechAborted() }
   speechStarting()
   try {
     return await transcribeNow(file, language, opts)
