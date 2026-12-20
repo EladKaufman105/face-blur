@@ -181,8 +181,8 @@ export const hebrew = (language: string | null) => language === 'hebrew' || lang
  * that model already, it is "better" too (the chip that shows as chosen).
  */
 export function effectiveQuality(q: Quality, d: Device, language: string | null): Quality {
-  // An iPhone or iPad never runs the Hebrew model: a 'hebrew' choice kept from before is the small one there.
-  if (q === 'hebrew' && iosDevice()) return 'better'
+  // An iPhone or iPad never runs the Hebrew model: a 'hebrew' choice kept from before is "faster" there (Whisper base, about 81 MB; "better" would be Whisper small, about 253 MB: three times the memory for the people who are crashing).
+  if (q === 'hebrew' && iosDevice()) return 'fast'
   return q === 'hebrew' && (!hebrew(language) || !d.weak) ? 'better' : q
 }
 
@@ -562,9 +562,9 @@ export async function transcribeFile(
   // A prepared detector goes first; a low-memory device then waits for a face detection still running (one heavy job at a time, lib/lowmem.ts).
   speechStarting()
   let free: () => void
-  const waitId = 'heavy-wait'
+  const waitId = 'wait-speech'
   try {
-    free = await heavy(opts.signal, undefined, (w) => { if (w) setTask({ id: waitId, kind: 'speech', label: t('מחכה לסיום זיהוי הפנים…'), progress: null }); else endTask(waitId) })
+    free = await heavy(opts.signal, undefined, (w, cancel) => { if (w) setTask({ id: waitId, kind: 'speech', label: t('מחכה לסיום זיהוי הפנים…'), progress: null, waiting: true, onCancel: cancel }); else endTask(waitId) })
   } catch { throw new SpeechAborted() }
   speechStarting()
   try {

@@ -22,6 +22,8 @@ type Props = {
   noBlur?: boolean
   /** The detection was lighter (reduced, fast or selfie): faces may be missed, so the footer says so once more before exporting, closed card or not. */
   lighter?: NoticeKind[]
+  /** Why the detection was reduced, when it was (the footer gives the same reason as the card). */
+  reducedBy?: import('../lib/reducedby').ReducedBy
   /** Faces were never searched for to the end (cancelled, failed, not finished, or never run): only the blurs added by hand are applied. */
   unsearched?: boolean
   /** The source is HDR (the export is in standard colours). null until it's known. */
@@ -162,7 +164,7 @@ export function ExportSheet(p: Props) {
           )}
           {p.noBlur && o.format !== 'mp3' && <p class="small no-blur-warning" role="alert" style="margin:0;color:var(--danger-text);font-weight:700">{t('אין טשטוש פעיל: הפנים בסרטון לא יטושטשו.')}</p>}
           {p.unsearched && !p.noBlur && o.format !== 'mp3' && <p class="small unsearched-warning" role="alert" style="margin:0;color:var(--danger-text);font-weight:700">{t('הפנים בסרטון לא נסרקו: רק הטשטושים שהוספת יטושטשו.')}</p>}
-          {!p.noBlur && !p.unsearched && o.format !== 'mp3' && (p.lighter ?? []).map((k) => <p class={'small export-detect-note detect-' + k} role="note" style="margin:0;color:var(--danger-text);font-weight:700">{noticeTitle(k)}: {noticeText(k)}</p>)}
+          {!p.noBlur && !p.unsearched && o.format !== 'mp3' && (p.lighter ?? []).map((k) => <p class={'small export-detect-note detect-' + k} role="note" style="margin:0;color:var(--danger-text);font-weight:700">{noticeTitle(k)}: {noticeText(k, p.reducedBy)}</p>)}
           <button class="btn primary export-go" disabled={blocked} onClick={p.onGo}><SaveIcon /> {o.format === 'mp3' ? t('שמור MP3') : p.action ?? t('ייצא')}</button>
         </div>
       </div>

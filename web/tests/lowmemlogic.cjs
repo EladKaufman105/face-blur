@@ -48,6 +48,15 @@ const p1 = M.profileOf(1), p2 = M.profileOf(2)
 if (p1.workers !== 1 || !p1.noSpare || !p1.freeCheck) fail('level 1: one detector, no spare, the check gives its session back')
 if (p1.capSide !== 0 || p1.noTiles) fail('level 1 never lowers what is found (no side cap, tiles as asked)')
 if (p2.workers !== 1 || !p2.noSpare || p2.capSide !== 640 || !p2.noTiles) fail('level 2: a smaller pass and no tiles (the detection is then marked reduced by the worker)')
+// Why a detection was reduced.
+const R = await import('./src/lib/reducedby.ts')
+if (R.reducedBy(false, false) !== undefined || R.reducedBy(true, false) !== 'memory' || R.reducedBy(false, true) !== 'slow' || R.reducedBy(true, true) !== 'both') fail('reducedBy')
+if (R.joinReducedBy('memory', 'slow') !== 'both' || R.joinReducedBy(undefined, 'slow') !== 'slow' || R.joinReducedBy('both', undefined) !== 'both' || R.joinReducedBy() !== undefined) fail('joinReducedBy never loses a reason')
+// A waiting task is never the lead line while another task runs (its Cancel stays in view), and a wait can be cancelled by its own Cancel.
+const T = await import('./src/lib/tasks.ts')
+const lead = T.sortedTasks([{ id: 'wait-faces', kind: 'faces', label: 'w', progress: null, waiting: true }, { id: 'speech', kind: 'speech', label: 's', progress: 0.1, onCancel() {} }])
+if (lead[0].id !== 'speech') fail('the running job leads, the waiting one follows: ' + lead.map((x) => x.id))
+if (T.sortedTasks([{ id: 'a', kind: 'speech', label: 'a', progress: null, waiting: true }, { id: 'b', kind: 'faces', label: 'b', progress: null, waiting: true }])[0].id !== 'b') fail('two waiting tasks keep the usual order')
 // One heavy job at a time.
 const order = []
 const waitEvents = []
@@ -78,6 +87,19 @@ const d = await dP
 if (!dGot) fail('the line goes on after a cancel')
 d()
 if (M.heavyJobs() !== 0) fail('all released: ' + M.heavyJobs())
+// A wait ended by the strip's own Cancel (no signal from the editor) leaves the line.
+{
+  const first = await M.heavy(undefined, true)
+  let cancel
+  const ev = []
+  const w = M.heavy(undefined, true, (waiting, c) => { ev.push(waiting); if (waiting) cancel = c }).then(() => 'got', () => 'aborted')
+  await new Promise((r) => setTimeout(r, 10))
+  if (!cancel) fail('the waiting job is given a cancel')
+  cancel()
+  if ((await w) !== 'aborted') fail('its own Cancel ends the wait')
+  if (ev.join() !== 'true,false') fail('the wait is reported over: ' + ev.join())
+  first()
+}
 // A normal device never waits.
 const x = await M.heavy(undefined, false), y = await M.heavy(undefined, false)
 x(); y()
