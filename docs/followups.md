@@ -423,3 +423,13 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - A change of the preview's size (the box it fills crossing a 160 px step) empties the canvases at the commit: one frame of black, and a snapshot taken in that window is black. [web] (from #129) — resize the canvases in the same task that redraws them (set `width` in `draw`, not through the JSX attribute).
 - `layerClean.move` caches the picture's transform for the one canvas element it knows; a canvas that is mounted again (a remount of the picture) would keep the old transform until it changes. [web] (from #129) — reset `layerClean` when `canvas.current` changes.
 - `iosplay.cjs` once saw 1280 px canvases when `.view` measured 0 at the first render; the size now falls back to the last measured width (then the window's), but the cause of the 0 (a hidden editor at the moment of the first draw?) is not found. [web] (from #129) — log the `.view` size when a canvas is over the cap.
+- `CutTab.tsx:78`: the "סיים כאן (%s שנ׳)" label still uses the lagging `p.time` (display only; the cut itself uses the player's time). [web] (from #129) — show the length from `p.now()`.
+- `Editor.tsx:166`: before the picture is measured the size falls back to the window's width, which on a wide desktop is 1280 until the first measure. [web] (from #129) — harmless (one draw), or start from the first measure.
+- PR #127's `obscure()` writes the frame texture: it must write through `uploadSrc` (or call `invalidateFrame()` after) so the frame cache never names a frame the texture does not hold. [web] (from #129)
+
+## #128 (low-memory profile): found in review, not fixed in the PR
+
+- `markAnalysis` is set before `findFaces` waits in `heavy()`, so a kill while the face job only waits for a speech job (and an iOS background eviction) counts as a detection kill and steps the next run down. [web] (from #128) — mark when the wait is over, and clear the note when the page goes to the background.
+- A good level 2 run clears the kill flag, so a device where level 1 is killed alternates kill and success; a selfie run that ends well clears it too. [web] (from #128) — decay the count (one step down per good run) instead of clearing, and only a Normal/Extended/Fast run counts.
+- `deviceMemory` is rounded and capped by browsers: most 6 GB Android phones and 4 GB laptops are in the profile (more detections marked partial, never silently). [web] (from #128) — decide whether the 4 GB rule should be iOS-only plus the kill flag.
+- `SpeechUi.tsx:60`: with the automatic language `spokenLanguage()` is the app's language, so the iOS Hebrew note shows for an English video on a Hebrew UI. [web] (from #128) — show it only when Hebrew was chosen, or say "Automatic is Hebrew here".
