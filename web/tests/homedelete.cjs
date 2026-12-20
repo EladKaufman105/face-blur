@@ -155,7 +155,6 @@ const [, , url, out] = process.argv
       await p.waitForSelector('.undo-toast')
       await p.evaluate(() => document.querySelector('#project-card-p1 .project-open').click())
       await p.waitForTimeout(500)
-      if (!(await inDb(p)).meta.includes('p3') && false) fail('unreachable')
       if (!(await gone(p, 'p3', 8000))) fail('a delete is lost when a project is opened meanwhile')
       await p.context().close()
     }
@@ -276,6 +275,50 @@ const [, , url, out] = process.argv
         if (th.p2) fail(`${view}: a project with blurs shows an unstamped (old) picture`)
         if (!th.p1 || !th.p4) fail(`${view}: a project with its stamped blurs, or with no edits, lost its picture: ${JSON.stringify(th)}`)
       }
+      await p.context().close()
+    }
+    // ---- two windows on the same storage: another window's home must not delete what the first can still Undo; a dead window's delete is finished when due
+    {
+      const ctx = await b.newContext({ timezoneId: 'Asia/Jerusalem', viewport: { width: 390, height: 844 }, locale: 'he-IL' })
+      const a = await ctx.newPage()
+      a.on('pageerror', (e) => errors.push(e.message))
+      await open(a)
+      await trash(a, 'p5'); await a.click('.delete-yes')
+      await a.waitForSelector('.undo-toast')
+      const w2 = await ctx.newPage()
+      w2.on('pageerror', (e) => errors.push(e.message))
+      await w2.goto(url)
+      await w2.waitForSelector('.project')
+      await w2.waitForTimeout(800)
+      if (!(await inDb(w2)).meta.includes('p5')) fail('another window deleted a project that still waits for its Undo')
+      if ((await ids(w2)).includes('p5')) fail('the second window lists a project the first has deleted (waiting for Undo)')
+      await a.click('.undo-toast button')
+      await w2.waitForFunction(() => !!document.getElementById('project-card-p5'), null, { timeout: 4000 }).catch(() => fail('the undone project does not show again in the second window'))
+      await a.waitForTimeout(12500)
+      if (!(await inDb(a)).meta.includes('p5')) fail('an undone project was deleted by the other window')
+      // The window that deleted is gone (no pagehide): its entry is finished by another window once due.
+      await a.close()
+      await w2.evaluate(() => localStorage.setItem('onit.pending-delete', JSON.stringify([{ id: 'p4', at: Date.now() - 3000, owner: 'dead' }])))
+      await w2.goto(url)
+      await w2.waitForSelector('.project')
+      if ((await ids(w2)).includes('p4')) fail('a project waiting to be deleted by a dead window is listed')
+      if (!(await inDb(w2)).meta.includes('p4')) fail('a young entry of a dead window was finished before it was due')
+      if (!(await gone(w2, 'p4', 12000))) fail('the dead window\'s delete was never finished')
+      await ctx.close()
+    }
+
+    // ---- opening a project that waits for its delete cancels the delete (the editor saves into it)
+    {
+      const p = await page({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'he-IL' })
+      await open(p)
+      await trash(p, 'p5'); await p.click('.delete-yes')
+      await p.waitForSelector('.undo-toast')
+      await p.evaluate(() => window.__onitOpenProject('p5'))
+      await p.waitForTimeout(500)
+      if (await p.$('.undo-toast')) fail('the toast stays after the project was opened')
+      await p.waitForTimeout(7000)
+      if (!(await inDb(p)).meta.includes('p5')) fail('a project opened while its delete waited was deleted')
+      if (await p.evaluate(() => localStorage.getItem('onit.pending-delete'))) fail('the entry stays after the project was opened')
       await p.context().close()
     }
     if (errors.length) fail('page errors: ' + errors.join(' | '))
