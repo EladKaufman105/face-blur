@@ -205,7 +205,7 @@ case "${1:?shard}" in
     # Memory on a phone (iPhone, WebKit): the ready screen's player is let go of when the analysis starts, the running analysis leaves a note that a killed page reads (told once on the home screen, with details), a reload on purpose does not, and a 4K 60 fps clip (made with ffmpeg) starts in Normal detection with no tiles and cancels cleanly.
     t iosmem.cjs "$U" $S/walk.mp4 $R/iosmem   # ~45
     # The low-memory profile (an iPhone's Safari and an iPad's desktop site by user agent; a 4 GB phone): one detector and no second set of workers, one analysis worker alive, frames and bitmaps closed (counted in the worker), the blur not fewer, a kill steps the next run down (smaller pass, said on the video) and a good run forgets it, subtitles never the Hebrew or large model on an iPhone.
-    t lowmem.cjs "$U" $S/walk.mp4 $R/lowmem   # ~120
+    t lowmem.cjs "$U" $S/walk.mp4 $R/lowmem $S/speech_en.mp4   # ~120
     # The offer to add ONIT to the home screen: a fake beforeinstallprompt on a phone shows the sheet and "הוספה" asks the browser; "לא עכשיו", Escape and back snooze it for 14 days; nothing on a computer, in the installed app, in an app's browser or in Chromium without its prompt; Safari on iPhone and iPad, and Firefox, show the steps (no media).
     t install.cjs "$U" $R/install   # ~75
     ;;
