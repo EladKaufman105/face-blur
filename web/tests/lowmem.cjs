@@ -157,6 +157,65 @@ const sep = url.includes('?') ? '&' : '?'
         await ctx.close()
       }
     }
+    // ---- subtitles queued behind a face detection: the wait task's own Cancel brings the panel and the strip back to idle (never stuck "running")
+    if (!ONLY || ONLY === 'wait') {
+      const { ctx, p } = await open('iphone', null, '', 'en-US', (route) => route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' } }))
+      await F.pickIn(p, video, 'faces')
+      await F.runDetect(p, { wait: false })
+      await p.waitForSelector('.status-strip .ss-label', { timeout: 30000 })
+      await F.openTab(p, 'subs')
+      await p.waitForSelector('.subs-create')
+      await p.click('text=צור כתוביות')
+      const waitRow = async () => {
+        if (!(await p.$('.task-list .task-row'))) { const more = await p.$('.ss-more'); if (more) await more.click().catch(() => {}) }
+        return p.$('.task-row:has-text("מחכה")')
+      }
+      let row = null
+      for (let i = 0; i < 100 && !row; i++) { row = await waitRow(); if (!row) await p.waitForTimeout(200) }
+      ok(!!row, 'the queued subtitles show a wait task in the strip')
+      if (row) {
+        await (await row.$('.status-cancel')).click()
+        await p.waitForTimeout(800)
+        ok(!(await p.evaluate(() => /מחכה/.test(document.querySelector('.status-strip')?.textContent ?? ''))), 'cancelling the wait clears the wait task from the strip')
+        ok(!!(await p.$('.subs-create')) && !(await p.$('.subs-run, .speech-run, .subs-progress')), 'the subtitles panel is back to idle after the wait is cancelled')
+        ok(await p.evaluate(() => !/יוצר כתוביות|מכין את הקול|מתחיל/.test(document.querySelector('.editor')?.textContent ?? '')), 'no subtitles step is left running')
+      }
+      await ctx.close()
+    }
+    // ---- the same in a template's run: its subtitles wait behind the detection, the wait's Cancel ends the template step (not "creating subtitles" for ever)
+    if (!ONLY || ONLY === 'wait') {
+      const { ctx, p } = await open('iphone', null, '', 'he-IL', (route) => route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' } }))
+      await p.goto(url)
+      await p.waitForTimeout(800)
+      await p.evaluate(async () => {
+        const row = { v: 1, id: 'tpwait', name: 'כתוביות', group: 'USER', blur: { none: true }, subs: { create: true, language: 'en', translate: false, burn: 'ORIGINAL', saveSrt: false } }
+        const name = (await indexedDB.databases()).map((d) => d.name).find((n) => /templates/.test(n))
+        const db = await new Promise((res, rej) => { const r = indexedDB.open(name); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+        await new Promise((res) => { const t = db.transaction('user', 'readwrite'); t.objectStore('user').put({ json: row, at: Date.now() }, row.id); t.oncomplete = res })
+        db.close()
+      })
+      await p.reload()
+      await p.waitForTimeout(800)
+      await F.pickIn(p, video, 'faces')
+      await F.runDetect(p, { wait: false })
+      await p.waitForSelector('.status-strip .ss-label', { timeout: 30000 })
+      await F.applyTemplate(p, 'tpwait')
+      if (await p.waitForSelector('.speech-ask', { timeout: 20000 }).catch(() => null)) await p.click('.speech-go')
+      let row = null
+      for (let i = 0; i < 100 && !row; i++) {
+        if (!(await p.$('.task-list .task-row'))) { const more = await p.$('.ss-more'); if (more) await more.click().catch(() => {}) }
+        row = await p.$('.task-row:has-text("מחכה")')
+        if (!row) await p.waitForTimeout(200)
+      }
+      ok(!!row, 'the template\'s queued subtitles show a wait task in the strip')
+      if (row) {
+        await (await row.$('.status-cancel')).click()
+        await p.waitForTimeout(800)
+        ok(!(await p.evaluate(() => /יוצר כתוביות/.test(document.querySelector('.tpl-step')?.textContent ?? ''))), 'the template does not stay at "creating subtitles" after the wait is cancelled')
+        ok(await p.evaluate(() => [...document.querySelectorAll('.tpl-note')].some((e) => /בוטלה/.test(e.textContent))), 'the template says it was cancelled')
+      }
+      await ctx.close()
+    }
   } catch (e) {
     fail(String(e && e.stack || e))
   }

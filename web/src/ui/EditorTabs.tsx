@@ -531,7 +531,11 @@ export function SubtitlesTab({ srtCues, onLost, onAttention, onBusy, hidden, par
       if (made.length && !isHidden.current) onSeek(Math.min(...made.map((c) => c.start)) + 0.01)
       setRun(null)
     } catch (e) {
-      if (e instanceof SpeechAborted || ctl.current !== c) return
+      if (e instanceof SpeechAborted || ctl.current !== c) {
+        // The wait task's own Cancel ended the queued run (not this panel's): back to idle.
+        if (ctl.current === c && !c.signal.aborted) { ctl.current = null; setRun(null) }
+        return
+      }
       attention()
       setRun({ stage: 'error', message: (e as any)?.code === 'no-audio' ? t('לסרטון אין פס קול.') : String((e as Error)?.message ?? e) })
     }

@@ -115,8 +115,10 @@ export async function heavy(signal?: AbortSignal, on = lowMemory(), onWait?: (wa
   if (!on) return () => {}
   // The wait can be ended by its own Cancel too (the strip's), as well as by [signal].
   const own = new AbortController()
-  signal?.addEventListener('abort', () => own.abort(), { once: true })
-  if (signal?.aborted) own.abort()
+  const outer = signal
+  const fromOuter = () => own.abort()
+  outer?.addEventListener('abort', fromOuter, { once: true })
+  if (outer?.aborted) own.abort()
   signal = own.signal
   // [onWait] hears of a job that has to wait for the other one (so the strip can say so instead of sitting at 0%), and when it stops waiting.
   const waits = heavyBusy > 0
@@ -138,6 +140,7 @@ export async function heavy(signal?: AbortSignal, on = lowMemory(), onWait?: (wa
     if (!gone) { gone = true; heavyBusy--; before.then(release) }
     throw e
   } finally {
+    outer?.removeEventListener('abort', fromOuter)
     if (waits) onWait?.(false, () => {})
   }
   return free

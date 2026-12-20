@@ -133,7 +133,7 @@ export function mergeFlags(old: Analysis, fresh: Analysis, mode: RerunMode): Pic
   return {
     lowConfidence: Math.max(old.lowConfidence ?? 0, fresh.lowConfidence ?? 0) || undefined,
     reduced: flag(old.reduced, fresh.reduced),
-    reducedBy: joinReducedBy(old.reducedBy, fresh.reducedBy),
+    reducedBy: joinReducedBy(old.reducedBy ?? (old.reduced ? 'slow' : undefined), fresh.reducedBy ?? (fresh.reduced ? 'slow' : undefined)),
     fast: flag(old.fast, fresh.fast),
     selfie: flag(old.selfie, fresh.selfie),
     sensitive: flag(old.sensitive, fresh.sensitive),

@@ -1091,7 +1091,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             }
           }
         } catch (e) {
-          if (e instanceof Aborted) return
+          if (e instanceof Aborted) {
+            // The wait task's own Cancel ends only the queued step: the template is cancelled with it.
+            if (!ctl.signal.aborted && tplCtl.current === ctl) { ctl.abort(); setTplRun({ step: null, progress: 1, notes: [t('התבנית בוטלה')] }) }
+            return
+          }
           notes.push((e as any)?.code === 'no-audio' ? t('לסרטון אין פס קול.') : t('הכתוביות לא נוצרו: %s', String((e as Error)?.message ?? e).slice(0, 160)))
           // A stuck or failed recognition can be run again from the subtitles tab.
         }

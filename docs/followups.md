@@ -433,3 +433,8 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - A good level 2 run clears the kill flag, so a device where level 1 is killed alternates kill and success; a selfie run that ends well clears it too. [web] (from #128) — decay the count (one step down per good run) instead of clearing, and only a Normal/Extended/Fast run counts.
 - `deviceMemory` is rounded and capped by browsers: most 6 GB Android phones and 4 GB laptops are in the profile (more detections marked partial, never silently). [web] (from #128) — decide whether the 4 GB rule should be iOS-only plus the kill flag.
 - `SpeechUi.tsx:60`: with the automatic language `spokenLanguage()` is the app's language, so the iOS Hebrew note shows for an English video on a Hebrew UI. [web] (from #128) — show it only when Hebrew was chosen, or say "Automatic is Hebrew here".
+
+## #131 (low-memory notices): found in review, not fixed in the PR
+
+- `analyze.worker.ts`: a reduction "forced for a test" (localhost only) is counted as slow in `reducedBy`. [web] (from #131) — give it its own reason or leave it out of the count.
+- `lowmem.cjs`: the export-footer check compares only the first 40 characters of the card text, so a change later in the sentence would not fail it. [web] (from #131) — compare the whole text.
