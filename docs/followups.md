@@ -409,3 +409,10 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - `i18n.ts:412`: `'חתוך את כל המשפט'` is no longer used. [web] (from #124) — delete the key.
 - `lineedit.cjs` and the comment in `web-tests.sh` say the SRT is checked "before and after" a text edit, but it is checked only after; the test also never checks that the mask warning is visible in the line editor. [web] (from #124) — check the SRT before the edit too, and a warning case (an edit that may show the bleeped word).
 - The line editor has no translation field and no "translation hidden" note (the subtitle list has both). [web] (from #124) — show the translation textarea and the `trHidden` note in the line editor.
+
+## #127 (play while faces are searched for): nits of review round 1
+
+- `web/src/ui/Editor.tsx`: the label "Still finding faces here" is a `role="status"`; it is announced again each time playback crosses `until`. Make it a plain element (the strip says the detection runs).
+- `web/tests/phonefeedback.cjs` no longer checks that the label is on one line (it checked the play hint's); `playdet.cjs` could assert it.
+- The timeline's filmstrip and the face thumbnails are raw frames during a detection (as before this PR); the filmstrip could be blurred with the same cover.
+- A re-run after a first search that found 0 faces shows raw frames while it runs (the video counts as searched): decide whether that should be covered like a first search.

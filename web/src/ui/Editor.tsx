@@ -704,20 +704,39 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const shield = (v: HTMLVideoElement): { cover: boolean; faces: Ellipse[] } | null => {
     if (!live.current.detecting || analyzedRef.current) return null
     const p = prov.current
-    if (!p || !frameFinal(p, Math.max(state.current.mediaTime, v.currentTime))) return { cover: true, faces: [] }
-    const i = frameAt(p.times, state.current.mediaTime)
+    const at = Math.max(state.current.mediaTime, v.currentTime)
+    if (!p || !frameFinal(p, at)) return { cover: true, faces: [] }
+    const i = frameAt(p.times, at)
+    const cv = p.cover
+    // (A frame the safety cover does not hold is not shown: it is covered.)
+    if (cv && i + 1 >= cv.start.length) return { cover: true, faces: [] }
     const faces: Ellipse[] = []
     for (const tr of p.tracks) {
       const b = trackBox(tr, i)
       if (b) faces.push(ellipseFor(b, W, H, state.current.look.padding))
     }
+    if (cv) for (let k = cv.start[i]; k < cv.start[i + 1]; k++) faces.push(ellipseFor([cv.boxes[k * 4], cv.boxes[k * 4 + 1], cv.boxes[k * 4 + 2], cv.boxes[k * 4 + 3]], W, H, state.current.look.padding))
     return { cover: false, faces }
+  }
+  /** A first detection is running and the player's time is past what is final: the canvas goes dark now (no frame of it is drawn). True when it did. */
+  const coverAtOnce = (v: HTMLVideoElement): boolean => {
+    if (!live.current.detecting || analyzedRef.current || !renderer.current) return false
+    if (frameFinal(prov.current, Math.max(state.current.mediaTime, v.currentTime))) return false
+    const cv = canvas.current
+    if (!cv) return false
+    try { renderer.current.blank(cv.width, cv.height) } catch { return false }
+    coveredNow.current = true
+    drawnKey.current = drawnKey.current ? { ...drawnKey.current, cover: true, prov: prov.current } : drawnKey.current
+    setCovered(true)
+    return true
   }
   const draw = () => {
     const v = video.current, c = canvas.current
     if (!v || !c) return
     if (previewDown.current) return
     if (v.readyState < 2) {
+      // (A seek into frames the faces of which are not found yet: the picture drawn before is not the one that is wanted, it is covered at once, with no frame to draw.)
+      if (coverAtOnce(v)) return
       // The frame is gone: the picture drawn before stays while it is the one the faces and the eye now ask for; if they changed since, it is covered at once.
       markStale()
       drawLayers(frameAt(state.current.times, state.current.mediaTime))
@@ -954,7 +973,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       setPlaying(false)
       scheduler.stop()
     }
-    const onSeeking = () => { scheduler.stop(); setStalled(false) }
+    const onSeeking = () => { scheduler.stop(); setStalled(false); coverAtOnce(v) }
     const onSeekedPlaying = () => { if (!v.paused) scheduler.start(state.current.sfx, v.currentTime, state.current.voiceBuf) }
     v.addEventListener('play', onPlay)
     v.addEventListener('pause', onPause)
@@ -1456,7 +1475,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         onReady: (v) => { setDetVideo(v); detStarted.current = performance.now() },
         onStats: setDetStats,
         // The faces found so far: the frames that are final by now play blurred, the rest stay covered (see [shield]); drawn again at once (a paused picture would wait).
-        onPartial: (p) => { if (rerunAbort.current === ctl) { prov.current = p; if (location.hostname === 'localhost') (window as any).__onitUntil = p.until; redraw() } },
+        // (Only a first search: a run on faces searched before keeps their blurs, and nothing is made for the picture.)
+        ...(analyzedRef.current ? {} : { onPartial: (p) => { if (rerunAbort.current === ctl) { prov.current = p; if (location.hostname === 'localhost') (window as any).__onitUntil = p.until; redraw() } } }),
         onGrouping: setDetGrouping,
         onControl: (c) => { skipGrouping.current = c.skipGrouping },
         onRuleSkip: () => { runGroups.current = false },

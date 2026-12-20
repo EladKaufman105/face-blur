@@ -22,11 +22,11 @@ const strip = (p) => p.evaluate(() => { const s = document.querySelector('.statu
   fs.mkdirSync(out, { recursive: true })
   const b = await chromium.launch()
   const logs = []
-  const page = async () => {
+  const page = async (tune = '') => {
     const p = await (await b.newContext({ viewport: { width: 1366, height: 860 }, locale: 'he-IL' })).newPage()
     p.on('console', (m) => logs.push(`[${m.type()}] ${m.text()}`))
     p.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`))
-    await p.goto(url)
+    await p.goto(tune ? url + (url.includes('?') ? '&' : '?') + 'detect=' + tune : url)
     await p.waitForTimeout(800)
     return p
   }
@@ -177,7 +177,8 @@ const strip = (p) => p.evaluate(() => { const s = document.querySelector('.statu
     console.log('4: undoing the first detection is "not searched" (export warns), redo is protected again, with no blur by hand it is blocked (never off), the export warns')
 
     // ---- 5. detect again (Add) with nothing new, then Undo: still "not searched"
-    p = await page()
+    // (The detection pinned, so the second one finds what the first did: a speed that shifts what is found makes "nothing new" a matter of luck.)
+    p = await page('side:640,rate:10')
     await F.openEditor(p, video)
     await F.openFaces(p)
     await p.click('.add-blur')

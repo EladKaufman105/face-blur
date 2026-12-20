@@ -190,7 +190,7 @@ export function findFaces(file: File, sensitive: boolean, onProgress: (p: number
       return (hooks && !detect.selfie ? takeDetector() : null) ?? new Worker(new URL('../workers/analyze.worker.ts', import.meta.url), { type: 'module' })
     },
     (w) => {
-      const req: AnalyzeRequest = { file, sensitive, fast: detect.fast, selfie: detect.selfie, sensitivity: detect.sensitivity, base: new URL('.', document.baseURI).href, backend: forcedBackend(), workers: Number(new URLSearchParams(location.search).get('workers')) || undefined, reid: groupWithDetection(), ...(hooks ? { touch: touchPrimary(), tune: tuneFromUrl() } : {}) }
+      const req: AnalyzeRequest = { file, ...(hooks?.onPartial ? { partial: true } : {}), sensitive, fast: detect.fast, selfie: detect.selfie, sensitivity: detect.sensitivity, base: new URL('.', document.baseURI).href, backend: forcedBackend(), workers: Number(new URLSearchParams(location.search).get('workers')) || undefined, reid: groupWithDetection(), ...(hooks ? { touch: touchPrimary(), tune: tuneFromUrl() } : {}) }
       worker = w
       hooks?.onControl?.({ skipGrouping: () => w.postMessage({ type: 'skipreid' }) })
       // While the run goes the rule is watched: if it says wait (mobile data under "Wi-Fi only", offline, turned off) the grouping is skipped and its fetch aborted.
@@ -208,7 +208,7 @@ export function findFaces(file: File, sensitive: boolean, onProgress: (p: number
         if (m.total === 0 && m.done === 0) { if (groupWithDetection()) worker?.postMessage({ type: 'goreid' }); else ruleSkip() }
         hooks?.onGrouping?.(Math.min(99, Math.floor((m.done / Math.max(1, m.total)) * 100)))
       } else if (m.type === 'partial') {
-        hooks?.onPartial?.({ times: m.times, tracks: m.tracks, until: m.until })
+        hooks?.onPartial?.({ times: m.times, tracks: m.tracks, cover: m.cover, until: m.until })
       } else if (m.type === 'progress') {
         onProgress(Math.min(1, m.done / Math.max(1, m.total)))
         hooks?.onStats?.(m.stats, m.backend)

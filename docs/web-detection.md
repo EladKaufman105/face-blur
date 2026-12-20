@@ -410,16 +410,20 @@ line; the default detection's boxes unchanged).
 The video plays (and seeks) while a first search runs, on a phone too. It used to be locked on a touch device (the decoder, a phone decodes once at a time) and showed the unsearched,
 raw picture meanwhile. Now the preview never shows a frame whose faces are not final (`W/ui/Editor.tsx` `shield`, `W/lib/partial.ts`, `W/lib/renderer.ts` `obscure`):
 
-- **What is shown.** The analysis worker posts the faces found so far every second or more (`partial` messages: the frames' times and tracks; less often the more the tracking costs).
-  The tracks are the tracker's own, made twice over the detections so far: as the result makes them, and again with every tracklet counted as a face (`track(..., loose)`), so a
-  face the whole video accepts only later (its evidence is still to come) is blurred already; both are drawn, with the lower thresholds and extra detections of a sensitivity or of
-  Extended when the run has them. The result never has a blur they lack (`web/tests/partialtracks.cjs`: 300 random scenes, every frame older than the open tail).
-- **What is covered.** A frame is shown only if its time is at or before `until`: the time of the newest frame all of whose earlier detections are in (a pool answers in any order: the
-  oldest detection still on its way holds it back), less the open tail `OPEN_TAIL_S` (1.7 s: the longest way a later detection reaches back, the 1.2 s of two tracks joined, plus 0.5 s;
-  `lib/tracker.ts`). Every other frame is drawn by `BlurRenderer.obscure`: the coarsest mip levels, about 5 blocks across, darkened, with the label "Still finding faces here". The frame's
-  time is the later of the player's time and the last frame callback's, so a frame that lags or runs ahead is never taken as the older one. The covered picture also stays while a frame is gone
-  (a seek, buffering); after the run the picture is the result's. No raw frame reaches the canvas: before the first answer everything is covered, from the moment the run starts.
-- **Where it applies.** A first search only (nothing found before). A run on a video that has faces already (Run detection again) keeps the blurs it has, as before. The eye's original view,
+- **What is shown.** The analysis worker posts the faces found so far every second or more (`partial` messages: the frames' times, tracks and cover; less often the more it costs), on a first
+  search only. The tracks are made by `finalTracks` (`W/lib/partial.ts`), the one function the worker also calls for the result, in every mode (normal, fast, extended, a sensitivity above 0, selfie),
+  over the detections so far, at the frame rate the result tracks with: the median gap of the container's own frame times (`containerFps`, read before the first frame is decoded; the result uses it too,
+  so a variable frame rate cannot move it while frames arrive). A safety cover (`coverBoxes`) is drawn too: every raw detection of any level (weak extras below the thresholds included) where it is, held
+  a little, and for every pair of detections a track could join (within the link gap in frames, no cut between, near enough for the link gate and its velocity guess or the merge and absorb distances,
+  a size ratio the tracker accepts) the box between them, all grown by 80%. A later link, a face accepted only later, a weak extra that takes a link, are therefore inside it: the result's boxes are
+  interpolations of such pairs (then smoothed). Over-blurring the preview is by design, under-blurring never (`web/tests/partialtracks.cjs`: the final ellipse is inside the union of the preview's, in every
+  mode, at a constant and a variable frame rate, with strays and weak detections in dropouts, and the review's four scenes; mutations of the cover, the tail and the join rule fail it).
+- **What is covered.** A frame is shown only if its time is at or before `until`: the newest frame all of whose earlier detections are in (a pool answers in any order: the oldest detection still on
+  its way holds it back), less the open tail (`openTailFrames`, `lib/tracker.ts`: the link gap, 2 sigma of the size smoothing, in frames at the result's frame rate with a 15% margin; about 2 s).
+  Every other frame is drawn by `BlurRenderer.obscure`: the coarsest mip levels, about 5 blocks across, darkened, with the label "Still finding faces here". The frame's time is the later of the
+  player's time and the last frame callback's, so a frame that lags or runs ahead is never taken as the older one. The covered picture also stays while a frame is gone (a seek, buffering); after the
+  run the picture is the result's. No raw frame reaches the canvas: before the first answer everything is covered, from the moment the run starts.
+- **Where it applies.** A first search only (the video was never searched). A run on a searched video (Run detection again, even one that found no face) keeps the blurs it has and the raw picture, as before; nothing is made for the preview there. The eye's original view,
   the export (blocked until the detection ends) and the result are unchanged. The player has no picture-in-picture (`disablePictureInPicture`).
 - **Cost.** While faces are searched for the preview is drawn at most every 66 ms (`DETECT_DRAW_MS`); the video, its sound and its time run at full speed. The numbers are in the PR.
 - **Limits.** A phone whose decoder cannot decode twice stalls the player: the existing "playback stopped while faces were searched for" notice with Try again says so. The thumbnails on the timeline

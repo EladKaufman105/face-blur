@@ -284,10 +284,7 @@ export class BlurRenderer {
     const useOff = bgOn && needMips && this.ensureOffscreen(w, h)
     if (!bgOn) this.freeOffscreen()
     const srcMips = needMips && !useOff
-    gl.bindTexture(gl.TEXTURE_2D, this.src)
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source)
+    this.uploadSource(source)
     this.srcW = w
     this.srcH = h
     if (srcMips) gl.generateMipmap(gl.TEXTURE_2D)
@@ -327,6 +324,30 @@ export class BlurRenderer {
     this.drawFaces(faces, look, w, h)
   }
 
+  /** The canvas as one dark picture, with nothing of any frame (the frame to cover is not there yet: a seek). */
+  blank(w: number, h: number) {
+    const gl = this.gl
+    if (!(w >= 1) || !(h >= 1)) return
+    if (this.canvas.width !== w || this.canvas.height !== h) {
+      this.canvas.width = w
+      this.canvas.height = h
+    }
+    gl.disable(gl.BLEND)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    gl.viewport(0, 0, w, h)
+    gl.clearColor(0.06, 0.06, 0.07, 1)
+    gl.clear(gl.COLOR_BUFFER_BIT)
+  }
+
+  /** The one place the frame goes into the source texture (draw and obscure both): a cache of what is uploaded is kept right here. */
+  private uploadSource(source: TexImageSource) {
+    const gl = this.gl
+    gl.bindTexture(gl.TEXTURE_2D, this.src)
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source)
+  }
+
   /**
    * Draws [source] (the whole frame, w x h) as a few dark blocks and nothing else: no face, no text, no edge of anything can be made out (the frame's faces are not
    * found yet). Nothing of the frame reaches the canvas at its own size: the canvas is written once, from the coarsest mip levels.
@@ -338,10 +359,7 @@ export class BlurRenderer {
       this.canvas.width = w
       this.canvas.height = h
     }
-    gl.bindTexture(gl.TEXTURE_2D, this.src)
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source)
+    this.uploadSource(source)
     gl.generateMipmap(gl.TEXTURE_2D)
     this.params(gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR)
     this.srcW = w
