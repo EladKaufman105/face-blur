@@ -417,3 +417,9 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - The whole sound is read to one 16 kHz mono buffer (64 KB a second: 2 MB for 33 s, 38 MB for ten minutes). Fine for a phone's clips; a very long video would need windows read on demand. [web]
 - Settings > Models still lets an iPhone download the Hebrew pack (763 MB); it never runs there. [web] — hide the pack on iOS or say so on its row.
 - The low-memory profile's frame decode is mediabunny's own (at most 4 frames queued); a shallower queue would need a library option. [web]
+
+## iPhone playback (#129, `fix/web-ios-playback`)
+
+- A change of the preview's size (the box it fills crossing a 160 px step) empties the canvases at the commit: one frame of black, and a snapshot taken in that window is black. [web] (from #129) — resize the canvases in the same task that redraws them (set `width` in `draw`, not through the JSX attribute).
+- `layerClean.move` caches the picture's transform for the one canvas element it knows; a canvas that is mounted again (a remount of the picture) would keep the old transform until it changes. [web] (from #129) — reset `layerClean` when `canvas.current` changes.
+- `iosplay.cjs` once saw 1280 px canvases when `.view` measured 0 at the first render; the size now falls back to the last measured width (then the window's), but the cause of the 0 (a hidden editor at the moment of the first draw?) is not found. [web] (from #129) — log the `.view` size when a canvas is over the cap.

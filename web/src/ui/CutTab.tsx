@@ -13,6 +13,8 @@ type Props = {
   onCuts: (r: Range[]) => void
   duration: number
   time: number
+  /** The player's own time, now (the `time` lags a playing video by up to a tenth of a second). */
+  now?: () => number
   cues: Cue[]
   words: Word[]
   /** The subtitles' text edited, the bleeped words (a line is edited, cut and bleeped one word at a time). */
@@ -65,11 +67,12 @@ export function CutTab(p: Props) {
       <h4 class="caption">{t('ידני')}</h4>
       <div class="row wrap">
         {p.cutStart === null ? (
-          <button class="btn tonal cut-start" onClick={() => { p.onPause(); p.onCutStart(p.time) }}>{t('התחל חיתוך כאן')}</button>
+          <button class="btn tonal cut-start" onClick={() => { p.onPause(); p.onCutStart(p.now ? p.now() : p.time) }}>{t('התחל חיתוך כאן')}</button>
         ) : (
           <>
             <button class="btn primary cut-end" onClick={() => {
-              const a = Math.min(p.cutStart!, p.time), b = Math.max(p.cutStart!, p.time)
+              const at = p.now ? p.now() : p.time
+              const a = Math.min(p.cutStart!, at), b = Math.max(p.cutStart!, at)
               p.onCutStart(null)
               if (b - a >= 0.04) p.onCuts(addCut(p.cuts, a, b))
             }}>{t('סיים כאן (%s שנ׳)', Math.abs(p.time - p.cutStart).toFixed(1))}</button>

@@ -39,7 +39,7 @@ async function run(b, logs, name, w, h) {
   await p.waitForTimeout(600)
   const cdp = await ctx.newCDPSession(p)
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: THROTTLE })
-  await p.evaluate(() => { window.__long.length = 0; window.__onitRenders = 0; window.__onitDraws = 0 })
+  await p.evaluate(() => { window.__long.length = 0; window.__onitRenderCount = 0; window.__onitDrawCount = 0 })
   await p.click('.transport .round')
   await p.waitForFunction(() => !document.querySelector('video').paused, null, { timeout: 10000 })
   const r = await p.evaluate((secs) => new Promise((res) => {
@@ -48,7 +48,7 @@ async function run(b, logs, name, w, h) {
     setTimeout(() => {
       const wall = (performance.now() - w0) / 1000
       const layers = [...document.querySelectorAll('.view canvas')].map((x) => [x.width, x.height])
-      res({ media: v.currentTime - t0, wall, decoded: v.getVideoPlaybackQuality().totalVideoFrames - q0, renders: window.__onitRenders, draws: window.__onitDraws, long: window.__long.slice(), layers, paused: v.paused, stalled: !!document.querySelector('.preview-stalled'), cover: !!document.querySelector('.preview-cover') })
+      res({ media: v.currentTime - t0, wall, decoded: v.getVideoPlaybackQuality().totalVideoFrames - q0, renders: window.__onitRenderCount, draws: window.__onitDrawCount, long: window.__long.slice(), layers, paused: v.paused, stalled: !!document.querySelector('.preview-stalled'), cover: !!document.querySelector('.preview-cover') })
     }, secs * 1000)
   }), SECS)
   await ctx.close()

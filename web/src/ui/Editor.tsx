@@ -138,7 +138,7 @@ const count = (name: string) => { if (location.hostname === 'localhost') { const
 const testHooks = { stallMs: (big: boolean): number => hook('__onitStallMs') ?? (big ? STALL_BIG_MS : STALL_MS), goneMs: (): number => hook('__onitGoneMs') ?? GONE_MS, reloadMs: (): number => hook('__onitReloadMs') ?? RELOAD_WAIT_MS, backoff: (n: number): number => hook('__onitBackoffMs') ?? RELOAD_BACKOFF_MS[Math.min(n, RELOAD_BACKOFF_MS.length - 1)], failPreview: () => location.hostname === 'localhost' && (window as any).__onitFailPreview === true, coarse: (): boolean | null => (location.hostname === 'localhost' && typeof (window as any).__onitCoarse === 'boolean' ? (window as any).__onitCoarse : null) }
 
 export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClose, initialTab: initTab, hidden = false, project }: Props) {
-  count('__onitRenders')
+  count('__onitRenderCount')
   const initialTab: EditorTab = initTab ?? 'faces'
   // A project opened again starts as it was left.
   const saved = project?.state ?? null
@@ -160,7 +160,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const { times, width: W, height: H } = an
   /** The preview is drawn at the size the picture fills on the screen (at most 1280 px on its long side, and 2 px for each CSS pixel: see previewSide; a 4K frame is never drawn on canvases of its own size); its coordinates stay the video's (W x H), scaled by PS. */
   const [viewW, setViewW] = useState(0)
-  const PS = Math.min(1, previewSide(Math.max(viewW, (viewW * H) / Math.max(W, 1)), devicePixelRatio) / Math.max(W, H, 1))
+  // (Not measured yet, or hidden with no width: the last width it had, else the window's: never the biggest size for a box nobody has seen.)
+  const lastViewW = useRef(0)
+  if (viewW > 0) lastViewW.current = viewW
+  const boxW = viewW || lastViewW.current || innerWidth
+  const PS = Math.min(1, previewSide(Math.max(boxW, (boxW * H) / Math.max(W, 1)), devicePixelRatio) / Math.max(W, H, 1))
   const PW = Math.max(1, Math.round(W * PS)), PH = Math.max(1, Math.round(H * PS))
   const [selected, setSelected] = useState<number | null>(null)
   const [adding, setAdding] = useState(false)
@@ -730,7 +734,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     if (!renderer.current) {
       try { renderer.current = new BlurRenderer(c) } catch { failPreview(); return }
     }
-    count('__onitDraws')
+    count('__onitDrawCount')
     const i = frameAt(state.current.times, state.current.mediaTime)
     const r = renderer.current
     // The background (behind the people, or a screen's color).
@@ -744,7 +748,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     r.setBackgroundImage(bg.fill === 'image' ? bgImage.current : null, bg.image)
     const shown = state.current.blurView || state.current.full ? facesAt(i, false) : []
     try {
-      r.draw(v, PW, PH, PS < 1 ? shown.map((e) => ({ ...e, cx: e.cx * PS, cy: e.cy * PS, rx: e.rx * PS, ry: e.ry * PS })) : shown, state.current.look, frameKey ?? (v.paused && !v.seeking ? v.currentTime : undefined))
+      r.draw(v, PW, PH, PS < 1 ? shown.map((e) => ({ ...e, cx: e.cx * PS, cy: e.cy * PS, rx: e.rx * PS, ry: e.ry * PS })) : shown, state.current.look, frameKey)
       const gl = (r as any).gl as WebGL2RenderingContext | undefined
       if (gl && (gl.isContextLost() || (testHooks.failPreview && testHooks.failPreview()))) throw new Error('the preview renderer is not drawing')
     } catch { failPreview(); return }
@@ -944,6 +948,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         draw()
       }
     }, 500)
+    // A frame is known by the time the player presented it (a frame callback's): a seek, a new source or Play makes the picture in the GPU's texture unknown.
+    const forget = () => renderer.current?.invalidateFrame()
+    for (const e of ['seeking', 'emptied', 'play', 'loadstart']) v.addEventListener(e, forget)
     v.addEventListener('seeked', onSeeked)
     v.addEventListener('loadeddata', onMeta)
     // The sound effects play along, from wherever the video starts.
@@ -984,6 +991,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       v.removeEventListener('emptied', markStale)
       try { (v as any).cancelVideoFrameCallback?.(vfc) } catch {}
       v.removeEventListener('seeked', onSeeked)
+      for (const e of ['seeking', 'emptied', 'play', 'loadstart']) v.removeEventListener(e, forget)
       v.removeEventListener('loadeddata', onMeta)
     }
   }, [url])
@@ -2388,6 +2396,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             onCuts={setCutsH}
             duration={dur}
             time={time}
+            now={() => video.current?.currentTime ?? time}
             cues={cues}
             words={words}
             onCues={setCuesH}
@@ -2769,7 +2778,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
               <strong>{sfxName(selectedClip.sound)}</strong>
               <input type="range" min={0} max={2} step={0.05} value={selectedClip.gain} aria-label={t('עוצמה')} onInput={(e) => updateSfx(selectedClip.id, { gain: Number((e.currentTarget as HTMLInputElement).value) })} />
               <span class="muted small" dir="ltr">{Math.round(selectedClip.gain * 100)}%</span>
-              <button class="btn ghost small-btn" onClick={() => updateSfx(selectedClip.id, { at: time })}>{t('העבר לכאן')}</button>
+              <button class="btn ghost small-btn" onClick={() => updateSfx(selectedClip.id, { at: video.current?.currentTime ?? time })}>{t('העבר לכאן')}</button>
               <button class="icon-btn" aria-label={t('מחק')} onClick={() => { setSfxH(sfx.filter((c) => c.id !== selectedClip.id)); setSelectedSfx(null) }}><CloseIcon size={18} /></button>
             </div>
           )}
@@ -2811,6 +2820,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           duration={dur}
           time={time}
           follow={clock.current}
+          playing={playing}
           times={times}
           tracks={tracks}
           off={off}

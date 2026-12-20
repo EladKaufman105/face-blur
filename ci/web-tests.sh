@@ -78,6 +78,8 @@ case "${1:?shard}" in
     node tests/watchdog.cjs   # 1
     # The size the preview is drawn at: the box it fills on the screen at most 2 px per CSS pixel (never an iPhone's 3x), steps of 160, 640 to 1280 (pure, no browser).
     node tests/previewsize.cjs   # 1
+    # The renderer's frame cache (a frame with the same key is not uploaded again) never names a frame the texture does not hold: invalidated, unkeyed and changed keys upload (pure, a fake GL).
+    node tests/framecache.cjs   # 1
     # The network rule for downloads (the app's NetworkPolicy.decide): mobile data asks or waits over the limit, Wi-Fi only, Download now; an unknown size is over any limit and is not printed as a size (pure, no browser).
     node tests/netrule.cjs   # 1
     # Cutting and masking share one alignment of tokens to words (seeded random cuts, bleeps and text edits).
