@@ -2458,7 +2458,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       return [{
         id: an.reduced ? 'detect-reduced' : an.fast ? 'detect-fast' : 'detect-selfie',
         line: noticeLine(kinds[0]) + more,
-        body: <NoticeWhy kinds={kinds} />,
+        body: <NoticeWhy kinds={kinds} by={an.reducedBy} />,
         onClose: () => setClosedNotes((c) => [...c.filter((x) => !kinds.includes(x)), ...kinds]),
       }]
     })() : []),
@@ -2671,7 +2671,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           {narrow && <div class="export-bar"><button ref={moreBtn} class={'icon-btn top-more' + (moreDot ? ' dot' : '')} aria-haspopup="true" aria-expanded={moreOpen} aria-label={t('עוד')} title={t('עוד')} onClick={() => (moreOpen ? closeMore() : openMore())}><MoreIcon size={22} /></button>{exportBtn}</div>}
         </div>
         {moreMenu}
-        {an.reduced && !narrow && <DetectionNotice closed={closedNotes} onToggle={toggleNote} />}
+        {an.reduced && !narrow && <DetectionNotice by={an.reducedBy} closed={closedNotes} onToggle={toggleNote} />}
         {an.fast && !narrow && <DetectionNotice fast closed={closedNotes} onToggle={toggleNote} />}
         {an.selfie && !narrow && <DetectionNotice selfie closed={closedNotes} onToggle={toggleNote} />}
         <div ref={screenBox} class={'screen' + (adding ? ' adding' : '') + (selected !== null ? ' sel' : '') + (full ? ' fs' : '')} onPointerDown={full ? undefined : onScreenDown} onPointerMove={full ? undefined : onScreenMove} onPointerUp={full ? undefined : onScreenUp} onPointerCancel={full ? undefined : (e) => { press.current = null; touches.current.delete(e.pointerId); if (touches.current.size < 2) pinch.current = null }}>
@@ -2704,7 +2704,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           {fullOpen.value && <ModelToast />}
         </div>
         {/* The detection's caveats on a phone without the tool sheet: lines under the strip, never a pill over the picture. */}
-        {(an.reduced || an.fast || an.selfie) && narrow && !pillsInStrip && !full && <DetectionNotice reduced={!!an.reduced} fast={!!an.fast} selfie={!!an.selfie} closed={closedNotes} onToggle={toggleNote} />}
+        {(an.reduced || an.fast || an.selfie) && narrow && !pillsInStrip && !full && <DetectionNotice reduced={!!an.reduced} by={an.reducedBy} fast={!!an.fast} selfie={!!an.selfie} closed={closedNotes} onToggle={toggleNote} />}
         <div class="transport">
           <div class="step-group" dir="ltr">
             <button class="icon-btn frame-prev" onClick={() => stepFrame(-1)} aria-label={t('פריים קודם')} title={t('פריים קודם')}><ChevronLeftIcon size={26} /></button>
@@ -2923,6 +2923,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         hasCues={cues.length > 0}
         noBlur={blurOn && enabled.length === 0}
         unsearched={unsearched}
+        reducedBy={an.reducedBy}
         lighter={[...(an.reduced ? ['reduced' as const] : []), ...(an.fast ? ['fast' as const] : []), ...(an.selfie ? ['selfie' as const] : [])]}
         hdr={srcInfo?.hdr ?? null}
         hasTranslation={cues.some((c) => c.tr !== undefined)}

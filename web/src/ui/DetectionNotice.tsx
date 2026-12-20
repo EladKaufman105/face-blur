@@ -1,15 +1,23 @@
 import { useEffect, useState } from 'preact/hooks'
 import { t } from '../i18n'
-import { reducedByMemory } from '../lib/lowmem'
+import type { ReducedBy } from '../lib/reducedby'
 import { CloseIcon, WarnLineIcon } from './icons'
 
 /** The three caveats a detection can carry. */
 export type NoticeKind = 'reduced' | 'fast' | 'selfie'
 
 /** What each says once: a short title, and one plain sentence of what happened and what to do. */
-function words(k: NoticeKind): { title: string; text: string } {
+/** What happened to a reduced detection, by its reason (the card, the alert's body and the export footer all say the same): the whole sentence, and the short one. */
+export function reducedWhy(by?: ReducedBy): { text: string; short: string } {
+  const check = t('עברו על הסרטון ובדקו שכל הפנים מטושטשות.')
+  if (by === 'memory') { const s = t('הדפדפן סגר את הדף בגלל זיכרון, אז הזיהוי רץ בגודל קטן יותר ובלי אריחים.'); return { short: s, text: `${s} ${check}` } }
+  if (by === 'both') { const s = t('הדפדפן סגר את הדף בגלל זיכרון, והמכשיר גם איטי, אז נבדקו פחות פריימים, בגודל קטן יותר ובלי אריחים.'); return { short: s, text: `${s} ${check}` } }
+  return { short: t('המכשיר איטי, אז נבדקו פחות פריימים ובגודל קטן יותר.'), text: t('המכשיר איטי, אז נבדקו פחות פריימים ובגודל קטן יותר. עברו על הסרטון ובדקו שכל הפנים מטושטשות.') }
+}
+
+function words(k: NoticeKind, by?: ReducedBy): { title: string; text: string } {
   // After the browser closed the page for memory the lighter pass says that (lib/lowmem.ts), not that the device is slow.
-  if (k === 'reduced') return { title: t('זיהוי חלקי'), text: reducedByMemory.value ? t('הדפדפן סגר את הדף בגלל זיכרון, אז הזיהוי רץ בגודל קטן יותר ובלי אריחים. עברו על הסרטון ובדקו שכל הפנים מטושטשות.') : t('המכשיר איטי, אז נבדקו פחות פריימים ובגודל קטן יותר. עברו על הסרטון ובדקו שכל הפנים מטושטשות.') }
+  if (k === 'reduced') return { title: t('זיהוי חלקי'), text: reducedWhy(by).text }
   if (k === 'fast') return { title: t('זיהוי מהיר'), text: t('זיהוי מהיר מפספס פחות פנים מבעבר, אבל עלול לטשטש גם כמה דברים שאינם פנים. בקהל כדאי לבדוק את התוצאה בעורך לפני ששומרים או משתפים.') }
   return { title: t('מצב סלפי'), text: t('מצב סלפי מהיר מאוד, אבל מיועד לאדם אחד קרוב למצלמה. פנים קטנות או רחוקות ברקע עלולות לא להיטשטש. צפו בתוצאה לפני שמשתפים.') }
 }
@@ -19,11 +27,11 @@ function words(k: NoticeKind): { title: string; text: string } {
  * sentence and a close button. Closed with its button, it is gone from the editor (no chip). The export sheet's footer repeats it (ExportSheet `lighter`), whether the card was closed or not.
  * [reduced] (by default, unless [fast] or [selfie]): detection ran lighter.
  */
-export function DetectionNotice({ fast, selfie, reduced = !fast && !selfie, closed = [], onToggle }: { fast?: boolean; selfie?: boolean; reduced?: boolean; closed?: NoticeKind[]; onToggle?: (k: NoticeKind, close: boolean) => void }) {
+export function DetectionNotice({ fast, selfie, reduced = !fast && !selfie, by, closed = [], onToggle }: { fast?: boolean; selfie?: boolean; reduced?: boolean; by?: ReducedBy; closed?: NoticeKind[]; onToggle?: (k: NoticeKind, close: boolean) => void }) {
   const kinds: NoticeKind[] = [...(reduced ? ['reduced' as const] : []), ...(fast ? ['fast' as const] : []), ...(selfie ? ['selfie' as const] : [])]
   return (
     <>
-      {kinds.map((k) => <Notice kind={k} closed={closed.includes(k)} onToggle={onToggle} />)}
+      {kinds.map((k) => <Notice kind={k} by={by} closed={closed.includes(k)} onToggle={onToggle} />)}
     </>
   )
 }
@@ -42,8 +50,8 @@ function useShortScreen(): boolean {
   return short
 }
 
-function Notice({ kind, closed, onToggle }: { kind: NoticeKind; closed: boolean; onToggle?: (k: NoticeKind, close: boolean) => void }) {
-  const { title, text } = words(kind)
+function Notice({ kind, by, closed, onToggle }: { kind: NoticeKind; by?: ReducedBy; closed: boolean; onToggle?: (k: NoticeKind, close: boolean) => void }) {
+  const { title, text } = words(kind, by)
   // On a short screen (see styles.css) the card shows the one short line; a tap on it opens the whole sentence (never cut: it is either whole or one tap away).
   const [open, setOpen] = useState(false)
   const short = useShortScreen()
@@ -66,13 +74,13 @@ export function noticeLine(k: NoticeKind): string {
 }
 export const noticeTitle = (k: NoticeKind) => words(k).title
 /** The whole sentence, for the export sheet's footer. */
-export const noticeText = (k: NoticeKind) => words(k).text
+export const noticeText = (k: NoticeKind, by?: ReducedBy) => words(k, by).text
 
 /** What happened, once, for the line to open to (the caveats that apply, each as it is said elsewhere). */
-export function NoticeWhy({ kinds }: { kinds: NoticeKind[] }) {
+export function NoticeWhy({ kinds, by }: { kinds: NoticeKind[]; by?: ReducedBy }) {
   return (
     <>
-      {kinds.map((k) => <p class={'small dn-why detect-' + k} style="margin:0">{k === 'reduced' ? t('המכשיר איטי, אז נבדקו פחות פריימים ובגודל קטן יותר.') : words(k).text}</p>)}
+      {kinds.map((k) => <p class={'small dn-why detect-' + k} style="margin:0">{k === 'reduced' ? reducedWhy(by).short : words(k).text}</p>)}
     </>
   )
 }

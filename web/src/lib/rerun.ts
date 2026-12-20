@@ -10,6 +10,7 @@
 import type { Analysis, Det, Track } from './types'
 import { SAME_FACE_IOU, sameFace } from './sensitivity.ts'
 import { iou } from './fusion.ts'
+import { joinReducedBy } from './reducedby.ts'
 import { nextPerson } from './reid.ts'
 
 export type RerunMode = 'add' | 'replace'
@@ -124,14 +125,15 @@ export function mergeRerun(existing: Track[], off: ReadonlySet<number>, found: T
  * Replace: the new run's own. Add: the stricter of the two (a notice either run had stays), and the
  * higher sensitivity. Never fewer warnings than the blurs deserve.
  */
-export function mergeFlags(old: Analysis, fresh: Analysis, mode: RerunMode): Pick<Analysis, 'lowConfidence' | 'reduced' | 'fast' | 'selfie' | 'sensitive' | 'sensitivity'> {
+export function mergeFlags(old: Analysis, fresh: Analysis, mode: RerunMode): Pick<Analysis, 'lowConfidence' | 'reduced' | 'reducedBy' | 'fast' | 'selfie' | 'sensitive' | 'sensitivity'> {
   if (mode === 'replace') {
-    return { lowConfidence: fresh.lowConfidence, reduced: fresh.reduced, fast: fresh.fast, selfie: fresh.selfie, sensitive: fresh.sensitive, sensitivity: fresh.sensitivity }
+    return { lowConfidence: fresh.lowConfidence, reduced: fresh.reduced, reducedBy: fresh.reducedBy, fast: fresh.fast, selfie: fresh.selfie, sensitive: fresh.sensitive, sensitivity: fresh.sensitivity }
   }
   const flag = (a?: boolean, b?: boolean) => (a || b ? true : undefined)
   return {
     lowConfidence: Math.max(old.lowConfidence ?? 0, fresh.lowConfidence ?? 0) || undefined,
     reduced: flag(old.reduced, fresh.reduced),
+    reducedBy: joinReducedBy(old.reducedBy, fresh.reducedBy),
     fast: flag(old.fast, fresh.fast),
     selfie: flag(old.selfie, fresh.selfie),
     sensitive: flag(old.sensitive, fresh.sensitive),

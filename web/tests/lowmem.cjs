@@ -116,6 +116,14 @@ const sep = url.includes('?') ? '&' : '?'
       ok(logs.some((l) => /low-memory profile: level 2, 1 detector\(s\), no spare workers true, side cap 640, tiles off/.test(l)), 'after a kill: level 2, a 640 px pass, no tiles: ' + logs.filter((l) => /low-memory/.test(l)).join(' | '))
       ok(logs.some((l) => /detection reduced: low-memory profile after the browser closed the page/.test(l)), 'the lighter pass is marked reduced')
       ok(/זיכרון/.test((await reducedText(p)) ?? ''), 'the video shows the reduced-detection note, and it gives the memory as the reason (never silent)')
+      // The reason is kept on the analysis, so the card and the export sheet's footer say the same thing (the memory, and the slowness too if the pace also lowered it).
+      const card = (await reducedText(p)) ?? ''
+      await p.click('.export-bar .btn.primary')
+      await p.waitForSelector('.export-foot')
+      const foot = (await p.$eval('.export-foot .export-detect-note', (e) => e.textContent).catch(() => null)) ?? ''
+      ok(/זיכרון/.test(foot) && foot.includes(card.replace(/\s+/g, ' ').slice(0, 40)), 'the export sheet gives the same reason as the card: ' + foot.slice(0, 120))
+      ok(/המכשיר גם איטי/.test(card) === /המכשיר גם איטי/.test(foot), 'card and footer agree on whether it was slow too')
+      await F.closeSheet(p)
       ok((await p.evaluate(() => localStorage.getItem('onit.lowmem.killed'))) === null, 'a detection that ended well forgets the kill')
       // A new visit: level 1 again.
       const logs2 = []
@@ -139,11 +147,11 @@ const sep = url.includes('?') ? '&' : '?'
         const s = await p.evaluate(() => ({ hebChip: !!document.querySelector('.speech-quality [data-q=hebrew]'), offer: !!document.querySelector('.hebrew-offer'), note: !!document.querySelector('.speech-lowmem'), on: document.querySelector('.speech-quality .chip.on')?.dataset.q ?? null }))
         if (kind === 'iphone') {
           ok(!s.hebChip && !s.offer && s.note, 'iPhone: no Hebrew chip, no offer, a note says why: ' + JSON.stringify(s))
-          ok(s.on === 'better', 'iPhone: a kept Hebrew choice is "better quality" (Whisper small): ' + s.on)
+          ok(s.on === 'fast', 'iPhone: a kept Hebrew choice is "faster" (Whisper base, the lightest): ' + s.on)
           await p.click('text=צור כתוביות')
           const t0 = Date.now()
           while (Date.now() - t0 < 40000 && !hubSeen.some((h) => h.startsWith('iphone '))) await p.waitForTimeout(200)
-          ok(hubSeen.some((h) => h.startsWith('iphone ') && /whisper-small_timestamped/.test(h)), 'iPhone: the model asked of the Hub is Whisper small (a request really happens): ' + hubSeen.filter((h) => h.startsWith('iphone')).slice(0, 3).join(' ') + ' | ' + slogs.filter((l) => /subs|error/i.test(l)).slice(0, 4).join(' | '))
+          ok(hubSeen.some((h) => h.startsWith('iphone ') && /whisper-base_timestamped/.test(h)), 'iPhone: the model asked of the Hub is Whisper base (a request really happens): ' + hubSeen.filter((h) => h.startsWith('iphone')).slice(0, 3).join(' ') + ' | ' + slogs.filter((l) => /subs|error/i.test(l)).slice(0, 4).join(' | '))
           ok(!hubSeen.some((h) => h.startsWith('iphone ') && /instush|ivrit|large/.test(h)), 'iPhone: the Hebrew and large models are never asked for')
         } else ok(s.hebChip && !s.note, 'a 4 GB Android phone keeps its Hebrew choice and has no iPhone note: ' + JSON.stringify(s))
         await ctx.close()
