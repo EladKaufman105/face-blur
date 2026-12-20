@@ -11,6 +11,7 @@ import { CutMap } from '../lib/cutmap'
 import { DEFAULT_EXPORT } from '../lib/exportopts'
 import { cutCues, toSrt } from '../lib/subtitles'
 import { releaseSpeechForExport } from '../lib/speech'
+import { dropDetector } from '../lib/templaterun'
 import { friendlyExport, technical } from '../lib/errors'
 import { ErrorDetails } from './ErrorReport'
 import { ExportHistory, type ExportStats } from '../lib/export-stats'
@@ -35,6 +36,7 @@ export function Exporting({ job, onBack, onNew, onEdit }: { job: ExportJob; onBa
 
   useEffect(() => {
     releaseSpeechForExport()
+    dropDetector() // a detector prepared ahead and never used gives its memory back before the export
     const worker = new Worker(new URL('../workers/export.worker.ts', import.meta.url), { type: 'module' })
     // The stats' last minute: new for each export.
     let history: ExportHistory | null = null

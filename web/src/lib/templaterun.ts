@@ -152,7 +152,7 @@ export function prepareDetector(): boolean {
   }
 }
 
-/** Ends a prepared detector nobody took (the editor closed, or the wait ran out). */
+/** Ends a prepared detector nobody took (the editor closed, the wait ran out, or something that needs the memory starts: an export, the speech recognition, a picture pass, a selfie run). */
 export function dropDetector() {
   if (!warmed) return
   clearTimeout(warmed.timer)
@@ -180,7 +180,12 @@ export function findFaces(file: File, sensitive: boolean, onProgress: (p: number
   if (hooks) editorRuns++
   const ruleSkip = () => { hooks?.onRuleSkip?.(); worker?.postMessage({ type: 'skipreid' }) }
   return run<{ analysis: Analysis; thumbs: (string | null)[]; ms: number; backend: string }, AnalyzeMessage>(
-    () => { releaseSpeechForExport(); return (hooks ? takeDetector() : null) ?? new Worker(new URL('../workers/analyze.worker.ts', import.meta.url), { type: 'module' }) },
+    () => {
+      releaseSpeechForExport()
+      // A selfie run has its own small detector and never uses the prepared one (RetinaFace and YuNet): ended, so that its memory is free for the run.
+      if (detect.selfie) dropDetector()
+      return (hooks && !detect.selfie ? takeDetector() : null) ?? new Worker(new URL('../workers/analyze.worker.ts', import.meta.url), { type: 'module' })
+    },
     (w) => {
       const req: AnalyzeRequest = { file, sensitive, fast: detect.fast, selfie: detect.selfie, sensitivity: detect.sensitivity, base: new URL('.', document.baseURI).href, backend: forcedBackend(), workers: Number(new URLSearchParams(location.search).get('workers')) || undefined, reid: groupWithDetection(), ...(hooks ? { touch: touchPrimary(), tune: tuneFromUrl() } : {}) }
       worker = w
@@ -225,6 +230,8 @@ export function findFaces(file: File, sensitive: boolean, onProgress: (p: number
  * recognition and how far). When the model isn't in the browser yet the person is asked first.
  */
 export async function transcribe(file: File, language: string | null, onStatus: (s: SpeechStatus) => void, signal?: AbortSignal) {
+  // The speech model needs the memory: a detector prepared ahead and waiting is ended (turning blur on later makes its own, as before it was prepared).
+  dropDetector()
   try {
     const plan = await confirmSpeech(signal, language)
     if (!plan) throw new StepError(t('הורדת המודל לא אושרה'), 'declined')
@@ -259,7 +266,7 @@ export function processSound(file: File, voice: VoiceFx, clean: Cleanup, signal?
 /** One pass over the video: the camera's motion and cuts, and ([people]) where the people are. */
 export function picturePass(file: File, times: Float64Array, people: boolean, onProgress: (p: number) => void, signal?: AbortSignal) {
   return run<{ times: Float64Array; fps: number; motion: Float32Array; cuts: number[]; masks: PeopleMasks | null }, PictureMessage>(
-    () => { releaseSpeechForExport(); return new Worker(new URL('../workers/picture.worker.ts', import.meta.url), { type: 'module' }) },
+    () => { releaseSpeechForExport(); dropDetector(); return new Worker(new URL('../workers/picture.worker.ts', import.meta.url), { type: 'module' }) },
     (w) => {
       const req: PictureRequest = { file, times, people, model: new URL('models/people.onnx', document.baseURI).href, backend: forcedBackend() }
       w.postMessage(req)
@@ -276,7 +283,7 @@ export function picturePass(file: File, times: Float64Array, people: boolean, on
 /** The export of [job]. [onFrame]: a small picture of a frame just made, now and then (the caller closes it). */
 export function exportVideo(job: ExportJob, onProgress: (p: number) => void, onFrame?: (b: ImageBitmap) => void, signal?: AbortSignal) {
   return run<{ blob: Blob; ms: number }, ExportMessage>(
-    () => { releaseSpeechForExport(); return new Worker(new URL('../workers/export.worker.ts', import.meta.url), { type: 'module' }) },
+    () => { releaseSpeechForExport(); dropDetector(); return new Worker(new URL('../workers/export.worker.ts', import.meta.url), { type: 'module' }) },
     (w) => {
       exportRequest(job).then(({ req, transfer }) => { if (!signal?.aborted) w.postMessage(req, transfer) }).catch((e) => w.onerror?.(new ErrorEvent('error', { message: String(e?.message ?? e) })))
     },

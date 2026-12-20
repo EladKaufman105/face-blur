@@ -14,6 +14,7 @@ import { canTranslate, guessLang, LANG_NAMES, translateAll } from '../lib/transl
 import { MAX_SPEAKERS } from '../lib/speakers'
 import { SpeakerDot, SpeakersCard } from './Speakers'
 import { VOICES, type VoiceFx } from '../lib/voice'
+import { dropDetector } from '../lib/templaterun'
 import { autoLabel, currentPlan, grantSpeech, offlineModelText, langChoice, mbOf, probeDevice, setLangChoice, SpeechAborted, transcribeFile, type SpeechStatus } from '../lib/speech'
 import { HebrewOfferCard, QualityChoice, useSpeechPlan, useSpeechTask } from './SpeechUi'
 import { TaskPointer } from './StatusStrip'
@@ -494,6 +495,7 @@ export function SubtitlesTab({ srtCues, onLost, onAttention, onBusy, hidden, par
       const plan = currentPlan(d, lang)
       // Pressing "create subtitles" is the go-ahead: the size was shown above the button.
       grantSpeech(plan)
+      dropDetector() // a detector prepared ahead and waiting gives its memory back to the speech model
       const r = await transcribeFile(file, lang, { plan, onStatus: (s) => { if (ctl.current === c) setRun(s) }, signal: c.signal })
       if (ctl.current !== c) return
       const now = live.current

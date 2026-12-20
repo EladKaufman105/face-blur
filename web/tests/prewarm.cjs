@@ -4,6 +4,8 @@
 //     ("warm: ready"), and the strip stays off (no search was started, no blur is reported);
 //  2. "Turn on" takes that detector ("prepared detector taken"): detection is ready within a moment of the click, and not one more request for the models or the runtime before it is ready (the grouping's own model comes at the end);
 //  3. turned on at once, before the detector is made: the strip says it is loading the engine (not "detecting faces"), then detects, with each file still fetched once;
+//  5. the prepared detector gives its memory back when something that needs it starts (an export, a selfie run which has its own detector): its worker is ended,
+//     and a run turned on afterwards still works (makes its own);
 //  4. never protecting without the whole model pack: with RetinaFace's file refused, the prepared detector fails, turning blur on is blocked ("not finished"), never "protected".
 // Run: node tests/prewarm.cjs <url> <video with faces> <out dir>
 const { chromium } = require('playwright')
@@ -91,6 +93,34 @@ const MODEL = /\/models\/(retinaface_fp32|yunet)\.onnx$|\/ort-wasm[^/]*\.wasm$/
       if (/טוען את מנוע הזיהוי/.test((await strip(p)).text)) fail('the loading line stayed after detection')
       if (count(reqs, 'retinaface_fp32') !== 1 || count(reqs, 'yunet') !== 1) fail('a model was fetched more than once: ' + reqs.join())
       console.log('turned on early: "loading the engine" shown while it is made, each model fetched once')
+      await ctx.close()
+    }
+    // ---- 5. the prepared detector ends when an export or a selfie run starts (its memory is wanted), and blur still turns on afterwards
+    for (const what of ['export', 'selfie']) {
+      const { ctx, p, logs } = await open(async (pg) => {
+        pg.__workers = []
+        pg.on('worker', (w) => { const o = { url: w.url(), closed: false }; w.on('close', () => { o.closed = true }); pg.__workers.push(o) })
+      })
+      await waitLog(logs, /warm: ready/, `${what}: the detector prepared`)
+      const analyze = () => p.__workers.filter((w) => w.url.includes('analyze.worker'))
+      if (analyze().length !== 1 || analyze()[0].closed) fail(`${what}: expected one live prepared detector, got ${JSON.stringify(analyze())}`)
+      if (what === 'export') {
+        await p.click('.export-bar .btn.primary')
+        await p.waitForSelector('.export-go', { timeout: 15000 })
+        await p.click('.export-go')
+      } else {
+        await F.chooseDetect(p, { mode: 'selfie' })
+        await p.click('.detect-faces')
+      }
+      for (let i = 0; i < 100 && !analyze()[0].closed; i++) await p.waitForTimeout(100)
+      if (!analyze()[0].closed) fail(`${what}: the prepared detector was not ended when ${what === 'export' ? 'the export' : 'the selfie run'} started`)
+      if (has(logs, /prepared detector taken/)) fail(`${what}: the run took the prepared detector`)
+      if (what === 'selfie') {
+        await F.waitDetected(p)
+        const st = await strip(p)
+        if (st.state === 'detecting' || st.state === 'off') fail(`selfie: the run ended as "${st.state}"`)
+      }
+      console.log(`${what}: the prepared detector is ended when it starts`)
       await ctx.close()
     }
     // ---- 4. no model pack, no protection

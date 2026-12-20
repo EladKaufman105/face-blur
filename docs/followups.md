@@ -23,9 +23,6 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - The web's tiled Extended has not run on WebGPU (the test browser has no adapter): its tile shapes compile shaders, the second decoder's memory on a phone, and the GPU's tile faces vs the CPU's are unmeasured. [web] (from the small-faces PR, nits N4 and N9) — run Extended once on a device with WebGPU, and on a phone, before the next release: faces found, time, memory.
 - SFace has not yet run on a real phone (only compiled and unit-tested; the e2e does not run it). A false merge on the device would unblur a bystander when one person tile is turned off. [app] (from #79) — measure speed and cosine against the web on a device, and check no wrong merges. Needs a device.
 - On the tablet and in the no-sheet layouts the app's people-background block is only the timed notice (4 to 10 s), so it can go while the block still holds; the web keeps an alert for as long as it holds. [app] (from #93) — show the block as a held alert there too.
-- The web strip does not bring a privacy gate back into view when the alert that pushed it out goes away (the app does). [web] (from #93) — mirror it in `AlertStrip.tsx` if a case shows up (web strong items are privacy or failures, so none is known).
-- The web strip loses a pending gate if a minor alert arrives before the rAF; the gate stays in view but is no longer brought into view. [web] (from #73) — keep the pending gate across the rAF.
-- A mask warning headline is taller than the strip at 320x568 in English at 40 px with the keyboard up. [web] (from #75) — let the strip scroll to the headline, or cap the headline's font there.
 
 ## Editor & sheet layout
 
@@ -346,16 +343,12 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 
 ## PR #116 r1: not fixed in the PR
 
-- The prepared detector stays alive during an export, Whisper or translation (`Editor.tsx` ~210), and Safari has no `deviceMemory`. [web] (from #116) — drop it when the editor is hidden or when speech or translation starts.
-- A selfie run takes the prepared worker and never uses it (`templaterun.ts` ~183). [web] (from #116) — drop it for selfie instead.
 - A transient YuNet fetch failure during the preparation carries into the run as reduced (`analyze.worker.ts` `bootFor`). [web] (from #116) — boot again when the prepared YuNet bytes are null.
 - A YuNet worker can be orphaned when the GPU session creation throws (`detector.ts` ~188), and a stale prepared boot is not closed on a key mismatch (`analyze.worker.ts` ~137). [web] (from #116) — close both.
 - The `startup.lap` module global mixes the warm boot's marks into a run's marks. [web] (from #116) — cosmetic: give each boot its own lap function.
 
 ## #118
 
-- Heights 641–800 that `pins.cjs` does not cover still overflow with all three cards and both caveats (he/en 360x660 and 360x740 "both", he 375x667 "both" with the timeline): the bar of groups ends 3–56 px below the screen and the page scrolls; at 360x740 the `max-height: 700px` rules stop applying. [web] (from #118) — add 360x740 and 360x660 "both" rows to `pins.cjs` and fix the layout.
-- With 17 px text (accessibility scaling) at 360x740, and en 390x844, card 2 or 3 sits below the screen (reachable by scrolling). [web] (from #118) — the privacy cards should stay in view.
 - `styles.css` (end, the alert-cards block): with cards and no panel the timeline gets `flex: 1 1 0` and shares the room with the video, so the video changes size when switching between the panel and the timeline (against the comment near line 857). [web] (from #118) — give the timeline a basis that does not count in the video column's minimum.
 - `styles.css` (end, the alert-cards block): the side has `max-height: none` and `min-height: 0` and the cards cannot shrink, so the contents run past the side's box and the page scrolls instead of the cards scrolling inside. [web] (from #118) — add a comment; the old comment near lines 926–928 now says the opposite.
 
@@ -372,7 +365,6 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - (#119, round 2) The old `.player > .task-list` selector in `styles.css` (~1310) matched nothing once the list moved into the strip; it is gone now, but check for other selectors that name the list as a child of `.player`. [web] (from #119)
 - Escape on the "+N" list also reaches the editor's own Escape handlers (it may deselect a blur or close the panel). [web] (from #119) — stop the event when the list is open.
 - The raised "playback resumes" pill (`.play-hint`, bottom 28 px) overlaps `.preview-stalled` (the overlap is older than #119: the pill was already over it at 10 px). [web] (from #119) — stack them or hide the pill while the stall notice shows.
-- **Priority (privacy-adjacent).** `StatusStrip.tsx` `placeList`: `maxHeight = Math.max(48, b - a)` and the fallback `free[0] ?? [lo, hi]` draw the "+N" list even when no free band of 48 px exists (for example a landscape phone with the keyboard up), and it could then cover a privacy element. [web] (from #119, round 3) — do not open the list (or drop the minimum) when no band fits.
 - The "+N" list can land over the top bar (Export, back) or the tool panel (it closes on an outside tap). [web] (from #119, round 3)
 - When the "+N" list scrolls, its first row can show cut at the top edge (tool sheet off, 360x560). [web] (from #119, round 3)
 - `setInterval(go, 400)` re-places the list while it is open, so changes show up to 400 ms late. [web] (from #119, round 3) — use a `ResizeObserver` on the strips instead.
@@ -389,3 +381,16 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - The snapshot retry rewrites the project's state up to 30 times over 45 s and bumps its last-edited time. [web] (from #121) — retry only the picture, without touching `updated`.
 - `homedelete.cjs`: "come back: still hidden, still undoable" after opening a project meanwhile is not tested. [web] (from #121)
 - Two windows write the tombstone list with a read-modify-write on localStorage, which is not atomic (two deletes in the same millisecond can drop an entry; the entry's project then stays). [web] (from #121)
+- `projectdelete.ts` `writeTombs`/`dropTomb` read-modify-write: a stale write from another window can re-add an entry that Undo just removed, so other windows delete the project 11 s after the original delete despite Undo. [web] (from #121)
+- Delete, Undo, delete again: another window's old timer finds the entry too young and sets no new timer, so the project stays hidden there and is not finished if the owner dies (the next load or storage event finishes it). [web] (from #121)
+- If the owner's `deleteProject` throws, the toast and Undo stay but another window deletes after 11 s, so a later Undo seems to work while the project is gone. [web] (from #121)
+- If localStorage writes fail, no entry is written and the owner's re-check cancels every delete (the card comes back after 6 s). [web] (from #121)
+
+## #122
+
+- The squeeze's steps do not shrink in the stated order: at 360x740 with both caveats at 130% and the panel open the video is 0 px while the panel keeps 148 px by its flex basis, the page scrolls 14 px and the bar of groups is at 720 to 754 of 740 (fragile on font metrics). [web] (from #122)
+- The alert strip's bring-back fires on any alert going away, not only the one that pushed the gate out (the app's rule is the same wording, `docs/parity.md` says "both"). [web] (from #122) — decide whether to tie it to the pusher on both platforms.
+- `pickBring` prefers the topmost waiting arrival, not the newest. [web] (from #122)
+- `sheet.cjs` (cap-new-alert, the "alert only went away" check) was relaxed to allow the bring-back move. [web] (from #122) — dispatch a wheel or touch event on the strip before it, to keep the strict check.
+- Tapping the Faces group while Whisper runs starts preparing the detector again (`Editor.tsx` `pickGroup`). [web] (from #122) — skip preparing while speech runs.
+- The squeeze forces up to 4 layouts per DOM change while cards are up, and takes step 1 at normal text with 3 cards at 360x640. [web] (from #122)
