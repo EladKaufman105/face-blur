@@ -64,6 +64,7 @@ import { SaveTemplate } from './SaveTemplate'
 import { DetectionNotice, NoticeWhy, noticeLine, type NoticeKind } from './DetectionNotice'
 import { AlertStrip, type AlertItem } from './AlertStrip'
 import { useSqueeze } from '../lib/squeeze'
+import { previewSide } from '../lib/previewsize'
 import { RerunAsk, RerunSheet } from './RerunSheet'
 import { StatusStrip, type BlurStatus } from './StatusStrip'
 import { blursFaces, TemplateSheet } from './TemplateSheet'
@@ -115,7 +116,8 @@ function maskKey(m: PeopleMasks, k: number): string {
 /** Width of a new blur when there's no face under the tap, in frame widths (as in the app). */
 const NEW_BLUR = 0.12
 /** The preview's long side in px: a 4K phone video is drawn at this size, not whole (three 4K canvases and a 33 MB upload a frame stall a phone). */
-const PREVIEW_SIDE = 1280
+/** While the video plays, the rest of the editor (the clock, the cue lists, the panels) learns its time this often; the picture and the timeline's playhead follow every frame. */
+const TIME_TICK_MS = 100
 /** A playing video that shows no progress (neither its time nor a decoded frame) for this long has stalled; a 4K clip gets longer (a phone's decoder takes seconds to start one). */
 const STALL_MS = 5000
 const STALL_BIG_MS = 10000
@@ -131,9 +133,12 @@ const RELOAD_TRIES = 4
 const STALL_REVIVES = 2
 /** For the tests, on localhost only: a page that sets window.__onitFailPreview makes the preview renderer fail; __onitStallMs, __onitGoneMs, __onitReloadMs and __onitBackoffMs shorten the waits. */
 const hook = (name: string): number | null => (location.hostname === 'localhost' && typeof (window as any)[name] === 'number' ? (window as any)[name] : null)
+/** A test counter on the page (renders of the editor, frames drawn): only on localhost. */
+const count = (name: string) => { if (location.hostname === 'localhost') { const w = window as any; w[name] = (w[name] | 0) + 1 } }
 const testHooks = { stallMs: (big: boolean): number => hook('__onitStallMs') ?? (big ? STALL_BIG_MS : STALL_MS), goneMs: (): number => hook('__onitGoneMs') ?? GONE_MS, reloadMs: (): number => hook('__onitReloadMs') ?? RELOAD_WAIT_MS, backoff: (n: number): number => hook('__onitBackoffMs') ?? RELOAD_BACKOFF_MS[Math.min(n, RELOAD_BACKOFF_MS.length - 1)], failPreview: () => location.hostname === 'localhost' && (window as any).__onitFailPreview === true, coarse: (): boolean | null => (location.hostname === 'localhost' && typeof (window as any).__onitCoarse === 'boolean' ? (window as any).__onitCoarse : null) }
 
 export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClose, initialTab: initTab, hidden = false, project }: Props) {
+  count('__onitRenderCount')
   const initialTab: EditorTab = initTab ?? 'faces'
   // A project opened again starts as it was left.
   const saved = project?.state ?? null
@@ -153,8 +158,13 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   // Faces searched for (a video opened from a tool has frame times only once a blur is added).
   const [analyzed, setAnalyzed] = useState(saved?.analyzed ?? analysis.times.length > 0)
   const { times, width: W, height: H } = an
-  /** The preview is drawn at most PREVIEW_SIDE px on its long side (a 4K frame is never uploaded whole to the GPU, nor drawn on three 4K canvases); its coordinates stay the video's (W x H), scaled by PS. */
-  const PS = Math.min(1, PREVIEW_SIDE / Math.max(W, H, 1))
+  /** The preview is drawn at the size the picture fills on the screen (at most 1280 px on its long side, and 2 px for each CSS pixel: see previewSide; a 4K frame is never drawn on canvases of its own size); its coordinates stay the video's (W x H), scaled by PS. */
+  const [viewW, setViewW] = useState(0)
+  // (Not measured yet, or hidden with no width: the last width it had, else the window's: never the biggest size for a box nobody has seen.)
+  const lastViewW = useRef(0)
+  if (viewW > 0) lastViewW.current = viewW
+  const boxW = viewW || lastViewW.current || innerWidth
+  const PS = Math.min(1, previewSide(Math.max(boxW, (boxW * H) / Math.max(W, 1)), devicePixelRatio) / Math.max(W, H, 1))
   const PW = Math.max(1, Math.round(W * PS)), PH = Math.max(1, Math.round(H * PS))
   const [selected, setSelected] = useState<number | null>(null)
   const [adding, setAdding] = useState(false)
@@ -275,7 +285,6 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const url = useMemo(() => URL.createObjectURL(file), [file])
   // How wide the exported frame is on screen: the safe zone's floating chooser is as wide as it (at most 122 px).
   const viewBox = useRef<HTMLDivElement>(null)
-  const [viewW, setViewW] = useState(0)
   useEffect(() => {
     const el = viewBox.current
     if (!el || typeof ResizeObserver === 'undefined') return
@@ -568,12 +577,25 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     if (c) { c.width = PW; c.height = PH }
     draw()
   }
+  /** The two layers over the picture hold nothing (nothing is cleared and drawn again for a frame that has nothing to show on them). */
+  const layerClean = useRef({ rings: false, top: false, move: '' })
   /** When the frames last came from the player (a playing video draws each one itself). */
   const lastFrameAt = useRef(0)
   /** Draws the picture again after a change (the look, the faces, the guides, the eye): at once when the player is paused, or playing with no frames arriving (a stalled one), else with the next frame. */
   const redraw = () => {
     const v = video.current
     if (v?.paused || (v && v.readyState < 2) || performance.now() - lastFrameAt.current > 250) draw()
+  }
+  /** The time the editor shows. While the video plays, a frame moves the timeline's playhead at once (clock.follow, straight on the DOM) but tells the editor's state only every TIME_TICK_MS: a render of the whole editor per frame is what made a phone play at half speed. */
+  const clock = useRef<{ follow: ((t: number) => void) | null; at: number }>({ follow: null, at: 0 })
+  const pushTime = (t: number) => {
+    const c = clock.current
+    c.follow?.(t)
+    const v = video.current
+    const now = performance.now()
+    if (v && !v.paused && !v.seeking && now - c.at < TIME_TICK_MS) return
+    c.at = now
+    setTime(t)
   }
   /** The layers over the picture (the rings, the subtitle, the watermark, the guides): they need no video frame, so they are drawn when the frame is gone too (a bleeped word is masked at once). */
   const drawLayers = (i: number) => {
@@ -583,24 +605,37 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     const st = state.current.steadied
     const k = st ? Math.min(i, st.sx.length - 1) : 0
     const move = st ? `scale(${st.zoom}) translate(${(st.sx[k] * 100).toFixed(3)}%, ${(st.sy[k] * 100).toFixed(3)}%)` : ''
-    c.style.transform = move
+    // (Written only when it changed: a style write on every frame makes the browser compute the styles of the picture again.)
+    if (layerClean.current.move !== move) {
+      layerClean.current.move = move
+      c.style.transform = move
+      if (rings.current) rings.current.style.transform = move
+    }
     const rg = rings.current
     if (rg) {
-      rg.style.transform = move
-      if (rg.width !== PW || rg.height !== PH) { rg.width = PW; rg.height = PH }
+      if (rg.width !== PW || rg.height !== PH) { rg.width = PW; rg.height = PH; layerClean.current.rings = false }
     }
     // Faces the user un-blurred: a dashed ring, so they can be tapped back on.
     const o = rings.current
     const top = overlay.current
     if (o && top) {
-      if (top.width !== PW || top.height !== PH) { top.width = PW; top.height = PH }
+      if (top.width !== PW || top.height !== PH) { top.width = PW; top.height = PH; layerClean.current.top = false }
+      const unblurred = facesAt(i, true)
+      const sel = state.current.tracks.find((tr) => tr.id === state.current.selected)
+      const se = sel ? ellipseOf(sel, i) : null
+      // A layer with nothing on it and nothing to draw is left alone (a playing frame does not clear and compose two empty canvases).
+      const wantRings = unblurred.length > 0 || !state.current.blurView || !!se
       const ctx = o.getContext('2d')!
-      ctx.setTransform(PS, 0, 0, PS, 0, 0)
-      ctx.clearRect(0, 0, W, H)
+      if (wantRings || !layerClean.current.rings) {
+        ctx.setTransform(PS, 0, 0, PS, 0, 0)
+        ctx.clearRect(0, 0, W, H)
+      }
+      layerClean.current.rings = !wantRings
+      if (wantRings) {
       ctx.setLineDash([W / 120, W / 160])
       ctx.lineWidth = Math.max(2, W / 400)
       ctx.strokeStyle = 'rgba(255,255,255,0.85)'
-      for (const e of facesAt(i, true)) {
+      for (const e of unblurred) {
         ctx.beginPath()
         ctx.ellipse(e.cx, e.cy, e.rx, e.ry, 0, 0, Math.PI * 2)
         ctx.stroke()
@@ -632,8 +667,6 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         }
       }
       // The selected blur: a solid ring.
-      const sel = state.current.tracks.find((tr) => tr.id === state.current.selected)
-      const se = sel ? ellipseOf(sel, i) : null
       if (se) {
         ctx.lineWidth = Math.max(3, W / 260)
         ctx.strokeStyle = '#ffc53d'
@@ -641,14 +674,23 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         ctx.ellipse(se.cx, se.cy, se.rx, se.ry, 0, 0, Math.PI * 2)
         ctx.stroke()
       }
+      }
       // Over the picture: the exported frame (when it's cut to a shape), and in it the watermark
       // and the subtitle, where they'll be.
       const tc = top.getContext('2d')!
-      tc.setTransform(PS, 0, 0, PS, 0, 0)
-      tc.clearRect(0, 0, W, H)
       const [cw, ch] = state.current.crop
+      const m = state.current.mark
+      const cue = cueAt(state.current.cues, state.current.mediaTime)
+      // (The full-screen preview is the export: with the subtitles not burned in, none is shown.)
+      const showCue = !!cue && (state.current.burn || !state.current.full)
+      const wantTop = cw < 0.999 || ch < 0.999 || watermarkOn(m) || showCue || (state.current.safeOn && !state.current.full)
+      if (wantTop || !layerClean.current.top) {
+        tc.setTransform(PS, 0, 0, PS, 0, 0)
+        tc.clearRect(0, 0, W, H)
+      }
+      layerClean.current.top = !wantTop
       let fx = 0, fy = 0, fw = W, fh = H
-      if (cw < 0.999 || ch < 0.999) {
+      if (wantTop && (cw < 0.999 || ch < 0.999)) {
         const fp = state.current.framePath
         const q = fp ? Math.min(i, fp.x.length - 1) : 0
         const [x, y, w, h] = viewRect(W, H, [cw, ch], fp ? [fp.x[q], fp.y[q]] : [0.5, 0.5], 0, 0, 1)
@@ -662,13 +704,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           tc.strokeRect(fx, fy, fw, fh)
         }
       }
+      if (wantTop) {
       tc.save()
       tc.translate(fx, fy)
-      const m = state.current.mark
       if (watermarkOn(m)) drawWatermark(tc, m, fw, fh, m.image ? logo.current : null)
-      const cue = cueAt(state.current.cues, state.current.mediaTime)
-      // (The full-screen preview is the export: with the subtitles not burned in, none is shown.)
-      if (cue && (state.current.burn || !state.current.full)) {
+      if (cue && showCue) {
         const st = state.current.subStyle
         const text = state.current.subStyle.maskBleeped === false ? cue.text : maskCue(cue, state.current.words, state.current.bleeped, state.current.orphans)
         const blocks = shownText(cue, text, st.show, st.maskBleeped !== false).split('\n')
@@ -678,9 +718,10 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       tc.restore()
       // The safe zone's mock of a platform's screens, over everything and only here (never in the export).
       if (state.current.safeOn && !state.current.full && fw >= 2 && fh >= 2) drawSafeZone(tc, safe.current.platform, zoneNow(), fx, fy, fw, fh, state.current.safePill && !matchMedia('(max-height: 479px)').matches ? Math.max(0, SAFE_PILL_RESERVED * (W / (viewBox.current?.clientWidth || W)) - fy) : 0, state.current.safeMirror)
+      }
     }
   }
-  const draw = () => {
+  const draw = (frameKey?: number) => {
     const v = video.current, c = canvas.current
     if (!v || !c) return
     if (previewDown.current) return
@@ -693,6 +734,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     if (!renderer.current) {
       try { renderer.current = new BlurRenderer(c) } catch { failPreview(); return }
     }
+    count('__onitDrawCount')
     const i = frameAt(state.current.times, state.current.mediaTime)
     const r = renderer.current
     // The background (behind the people, or a screen's color).
@@ -706,7 +748,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     r.setBackgroundImage(bg.fill === 'image' ? bgImage.current : null, bg.image)
     const shown = state.current.blurView || state.current.full ? facesAt(i, false) : []
     try {
-      r.draw(v, PW, PH, PS < 1 ? shown.map((e) => ({ ...e, cx: e.cx * PS, cy: e.cy * PS, rx: e.rx * PS, ry: e.ry * PS })) : shown, state.current.look)
+      r.draw(v, PW, PH, PS < 1 ? shown.map((e) => ({ ...e, cx: e.cx * PS, cy: e.cy * PS, rx: e.rx * PS, ry: e.ry * PS })) : shown, state.current.look, frameKey)
       const gl = (r as any).gl as WebGL2RenderingContext | undefined
       if (gl && (gl.isContextLost() || (testHooks.failPreview && testHooks.failPreview()))) throw new Error('the preview renderer is not drawing')
     } catch { failPreview(); return }
@@ -715,10 +757,20 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     drawLayers(i)
   }
 
+  /** The newest draw: the player's callbacks (set up once per video) call it, so a change of the preview's size (PS, PW, PH) reaches them. */
+  const drawRef = useRef(draw)
+  drawRef.current = draw
+  // The picture's size changed (the box it fills, the screen): its canvases were emptied, so it is drawn again at once.
+  useEffect(() => {
+    const v = video.current
+    if (v && v.readyState >= 2 && renderer.current) draw()
+  }, [PW, PH])
+
   // Draw every new frame while playing, and after each seek.
   useEffect(() => {
     const v = video.current
     if (!v) return
+    const draw = (frameKey?: number) => drawRef.current(frameKey)
     let stop = false
     const hasVfc = 'requestVideoFrameCallback' in v
     // Playing, the cut stretches are jumped over: once per cut (not again while the jump is under
@@ -743,8 +795,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         if (!skipCut(meta.mediaTime)) {
           state.current.mediaTime = meta.mediaTime
           lastFrameAt.current = performance.now()
-          draw()
-          setTime(meta.mediaTime)
+          draw(meta.mediaTime)
+          pushTime(meta.mediaTime)
         }
       } finally {
         vfc = (v as any).requestVideoFrameCallback(onFrame)
@@ -757,7 +809,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         state.current.mediaTime = v.currentTime
         lastFrameAt.current = performance.now()
         draw()
-        setTime(v.currentTime)
+        pushTime(v.currentTime)
       }
       raf = requestAnimationFrame(loop)
     }
@@ -881,7 +933,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         if (now - lastFrameAt.current > 800 && v.readyState >= 2) {
           state.current.mediaTime = v.currentTime
           draw()
-          setTime(v.currentTime)
+          pushTime(v.currentTime)
           if (hasVfc) { try { (v as any).cancelVideoFrameCallback?.(vfc) } catch {} vfc = (v as any).requestVideoFrameCallback(onFrame) }
         }
         return
@@ -896,6 +948,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         draw()
       }
     }, 500)
+    // A frame is known by the time the player presented it (a frame callback's): a seek, a new source or Play makes the picture in the GPU's texture unknown.
+    const forget = () => renderer.current?.invalidateFrame()
+    for (const e of ['seeking', 'emptied', 'play', 'loadstart']) v.addEventListener(e, forget)
     v.addEventListener('seeked', onSeeked)
     v.addEventListener('loadeddata', onMeta)
     // The sound effects play along, from wherever the video starts.
@@ -908,6 +963,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       if (ownPause) ownPause = false
       else reviveGen.current++
       setPlaying(false)
+      // (The clock shows where it stopped: the last frames were not all told to the editor.)
+      setTime(v.currentTime)
       scheduler.stop()
     }
     const onSeeking = () => { scheduler.stop(); setStalled(false) }
@@ -934,6 +991,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       v.removeEventListener('emptied', markStale)
       try { (v as any).cancelVideoFrameCallback?.(vfc) } catch {}
       v.removeEventListener('seeked', onSeeked)
+      for (const e of ['seeking', 'emptied', 'play', 'loadstart']) v.removeEventListener(e, forget)
       v.removeEventListener('loadeddata', onMeta)
     }
   }, [url])
@@ -2338,6 +2396,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             onCuts={setCutsH}
             duration={dur}
             time={time}
+            now={() => video.current?.currentTime ?? time}
             cues={cues}
             words={words}
             onCues={setCuesH}
@@ -2726,7 +2785,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
               <strong>{sfxName(selectedClip.sound)}</strong>
               <input type="range" min={0} max={2} step={0.05} value={selectedClip.gain} aria-label={t('עוצמה')} onInput={(e) => updateSfx(selectedClip.id, { gain: Number((e.currentTarget as HTMLInputElement).value) })} />
               <span class="muted small" dir="ltr">{Math.round(selectedClip.gain * 100)}%</span>
-              <button class="btn ghost small-btn" onClick={() => updateSfx(selectedClip.id, { at: time })}>{t('העבר לכאן')}</button>
+              <button class="btn ghost small-btn" onClick={() => updateSfx(selectedClip.id, { at: video.current?.currentTime ?? time })}>{t('העבר לכאן')}</button>
               <button class="icon-btn" aria-label={t('מחק')} onClick={() => { setSfxH(sfx.filter((c) => c.id !== selectedClip.id)); setSelectedSfx(null) }}><CloseIcon size={18} /></button>
             </div>
           )}
@@ -2767,6 +2826,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           file={file}
           duration={dur}
           time={time}
+          follow={clock.current}
+          playing={playing}
           times={times}
           tracks={tracks}
           off={off}
