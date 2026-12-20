@@ -980,9 +980,9 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
   .editor.tablet .player > .tl { flex: 0 1 var(--slot-h); }
 }
 
-/* A phone's alert cards (bleeps lost, a subtitle that may show a bleeped word, a failed sound step) on a screen under 700 px high: the buttons beside the text, not under it,
+/* A phone's alert cards (bleeps lost, a subtitle that may show a bleeped word, a failed sound step) on a screen under 920 px high (the usual phones, with the browser's bars; they were once 700): the buttons beside the text, not under it,
    so that all three at once, whole, leave the panel room on 360x640 and 360x560. */
-@media (max-width: 600px) and (max-height: 700px) {
+@media (max-width: 600px) and (max-height: 920px) {
   .editor.narrow .side > :is(.lost-bleeps, .mask-warn, .sound-error) { display: flex; align-items: center; gap: 6px; padding: 4px 8px; flex: 0 0.05 auto !important; }
   .editor.narrow .side > :is(.lost-bleeps, .mask-warn, .sound-error) > p { flex: 1 1 0; min-width: 0; font-size: 13px; line-height: 1.25; }
   .editor.narrow .side > :is(.lost-bleeps, .mask-warn, .sound-error) > .row { flex: none; gap: 4px; flex-wrap: nowrap; }
@@ -1276,6 +1276,7 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .editor.narrow:has(.side > :is(.sound-error, .tpl-run, .lost-bleeps, .mask-warn)) .player > .dn-card > svg { display: none; }
 .editor.narrow:has(.side > :is(.sound-error, .tpl-run, .lost-bleeps, .mask-warn)) .player > .dn-card { padding-inline-start: 12px; }
 @media (max-height: 520px) { .editor.narrow .player > .dn-card { font-size: 12px; line-height: 14px; } .editor.narrow .player > .dn-card .dn-body { padding-block: 1px; } }
+.editor.tsheet > .alert-strip[data-tight] .alert-line { font-size: 18px !important; line-height: 1.2 !important; min-height: 0; }
 .alert-chev { flex: none; display: grid; place-items: center; }
 .alert-line:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
 .alert-more { display: grid; gap: 6px; padding: 0 10px 8px; font-size: 13px; line-height: 1.3; max-height: max(72px, 14dvh); overflow-y: auto; }
@@ -1868,3 +1869,24 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .editor.narrow:not(.tsheet):has(.player > .status-strip.task):has(.player > .status-strip:not(.task)) { --strip-extra: 56px; --panel-cut: 104px; }
 .editor.narrow:not(.tsheet):has(.player > .status-strip.task):not(:has(.player > .status-strip:not(.task))) { --strip-extra: 8px; --panel-cut: 8px; }
 .editor.narrow:not(.tsheet):is(:has(.player > .status-strip.task):has(.player > .status-strip:not(.task)), :has(.player > .status-strip.task)) > .side > .panel { flex-basis: calc(var(--slot-h) - var(--panel-cut, 0px)); min-height: calc(200px - var(--panel-cut, 0px)); }
+
+/* Alert cards and a detection caveat on a phone between 641 and 920 px high (the ones above stop at 640): the same closing of gaps and 12 px caveat lines, so that the cards, the bar of groups and
+   the panel or the timeline all fit with the page not scrolling at 360x660, 360x740 and 390x844 with both caveats; the panel keeps what is left (no fixed height here). */
+@media (max-width: 600px) and (min-height: 641px) and (max-height: 920px) {
+  .editor.narrow:has(.side > .sound-error, .side > .tpl-run, .side > .lost-bleeps, .side > .mask-warn):has(.player > .detect-reduced, .player > .detect-fast, .player > .detect-selfie) .player { gap: 0; }
+  .editor.narrow:has(.side > .sound-error, .side > .tpl-run, .side > .lost-bleeps, .side > .mask-warn):has(.player > .detect-reduced, .player > .detect-fast, .player > .detect-selfie) .player > .status-strip { margin-top: 0; }
+  .editor.narrow:has(.side > .sound-error, .side > .tpl-run, .side > .lost-bleeps, .side > .mask-warn):has(.player > .detect-reduced, .player > .detect-fast, .player > .detect-selfie) .player > :is(.detect-reduced, .detect-fast, .detect-selfie):not(.dn-card) { font-size: 12px !important; line-height: 14px !important; max-height: none !important; padding-block: 1px !important; }
+  .editor.narrow:has(.side > .sound-error, .side > .tpl-run, .side > .lost-bleeps, .side > .mask-warn):has(.player > .detect-reduced, .player > .detect-fast, .player > .detect-selfie) .player > .tl { min-height: 80px; }
+  .editor.narrow:has(.side > .sound-error, .side > .tpl-run, .side > .lost-bleeps, .side > .mask-warn):has(.player > .detect-reduced, .player > .detect-fast, .player > .detect-selfie) > .side { max-height: none; flex-shrink: 0; }
+}
+
+/* The squeeze (lib/squeeze.ts): the alert cards are up and the page still scrolls at the text size and screen this phone has, so the layout gives up room step by step
+   (1: the timeline and the panel keep less, 2: the timeline and the video keep almost nothing, 3: the panel too) until the cards, the bar of groups and the rest are in view.
+   (`:not(#sq)` outranks the long `:has()` rules above, which say what the cards and the caveats need when nothing is squeezed.) Privacy first: a card is never cut or scrolled away to keep a timeline whole. The steps go back when the cards go away or the screen changes. */
+.editor.narrow:not(#sq)[data-squeeze] .player > .tl { min-height: 40px !important; }
+.editor.narrow:not(#sq)[data-squeeze] .side > .panel { min-height: 48px !important; }
+.editor.narrow:not(#sq)[data-squeeze="2"] .player > .tl, .editor.narrow:not(#sq)[data-squeeze="3"] .player > .tl { min-height: 0 !important; }
+.editor.narrow:not(#sq)[data-squeeze="2"] .player > .screen, .editor.narrow:not(#sq)[data-squeeze="3"] .player > .screen { min-height: 24px !important; }
+.editor.narrow:not(#sq)[data-squeeze="2"] .side > .panel { min-height: 36px !important; }
+.editor.narrow:not(#sq)[data-squeeze="3"] .side > .panel { min-height: 0 !important; }
+.editor.narrow:not(#sq)[data-squeeze="3"] .player > .screen { min-height: 0 !important; }

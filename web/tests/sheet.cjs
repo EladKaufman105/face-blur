@@ -14,7 +14,8 @@
 //    one alert (its buttons), the snaps shrink to fit it and the video still keeps its minimum;
 //  - the nested scrolls are gone: no sideways scroller in the sheet's body.
 //  - the strip at its cap, at large text (26 and 40 px): no row squashed, the strip scrolls as a whole, its first row whole at scroll 0, privacy first;
-//    an alert that comes in at a strip scrolled to its end is brought into view (first or second, whole), and one that only goes away does not move the strip.
+//    an alert that comes in at a strip scrolled to its end is brought into view (first or second, whole), and one that only goes away does not move the strip (except to bring back a gate that an arrival pushed out of view);
+//    a headline taller than the strip (320x568, 40 px) takes a smaller font so that it is whole.
 // Run: node tests/sheet.cjs <url> <video with faces> <out dir> [snaps|alerts|alerts2|alerts3|cap|all]   (the parts are in three shards; `all` runs them in one)
 const { chromium } = require('playwright')
 const F = require('./flow.cjs')
@@ -326,7 +327,7 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
     // The strip at its cap, at a large text size (26 px, then 40 px a line): a failed voice change, the people background's block and the reduced-detection
     // notice (the keyboard up), in the order privacy first. The strip scrolls as a whole: no row is squashed (scrollHeight <= clientHeight), the strip has a
     // scroll range, and the first row is whole at scroll 0.
-    if (CAP) for (const [vp, locale] of [[{ width: 360, height: 560 }, 'he-IL'], [{ width: 360, height: 560 }, 'en-US'], [{ width: 360, height: 640 }, 'en-US']]) {
+    if (CAP) for (const [vp, locale] of [[{ width: 360, height: 560 }, 'he-IL'], [{ width: 360, height: 560 }, 'en-US'], [{ width: 360, height: 640 }, 'en-US'], [{ width: 320, height: 568 }, 'en-US']]) {
       const tag = `${vp.width}x${vp.height} ${locale.slice(0, 2)} cap`
       const p = await open(b, vp, locale, '&sheet=1', { audioFail: true, reducedDetect: true })
       if (await p.$('.panel-done')) { await p.click('.panel-done'); await settle(p) }
@@ -352,15 +353,17 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
           const s = document.querySelector('.editor > .alert-strip')
           const sr = s.getBoundingClientRect()
           const rows = [...s.querySelectorAll('.alert-row')].map((x) => { const b = x.getBoundingClientRect(); return { id: x.className.split(' ')[1], squashed: x.scrollHeight > x.clientHeight + 0.5, top: b.top, bottom: b.bottom } })
-          return { scrollH: s.scrollHeight, clientH: s.clientHeight, top: sr.top, bottom: sr.bottom, rows }
+          // (A headline taller than the strip could never be seen whole, whatever the scroll: the strip then takes a smaller font for its headlines, data-tight.)
+          return { scrollH: s.scrollHeight, clientH: s.clientHeight, top: sr.top, bottom: sr.bottom, rows, tight: s.hasAttribute('data-tight'), tallest: Math.max(...[...s.querySelectorAll('.alert-line')].map((l) => l.offsetHeight)) }
         })
+        if (r.tallest > r.clientH + 0.5) fail(`${tag} ${px}px: a headline (${r.tallest} px) is taller than the strip (${r.clientH} px)`)
         const sq = r.rows.filter((x) => x.squashed).map((x) => x.id)
         if (sq.length) fail(`${tag} ${px}px: a row is squashed (its text is clipped): ${sq.join()}`)
-        if (r.scrollH <= r.clientH + 1) fail(`${tag} ${px}px: the strip has no scroll range (${r.clientH} of ${r.scrollH}): it is not at its cap`)
+        if (r.scrollH <= r.clientH + 1 && !r.tight) fail(`${tag} ${px}px: the strip has no scroll range (${r.clientH} of ${r.scrollH}): it is not at its cap`)
         if (r.rows[0].top < r.top - 0.5 || r.rows[0].bottom > r.bottom + 0.5) fail(`${tag} ${px}px: the first row is not whole at scroll 0`)
         const m = await measure(p)
         if (m.sheet.h < 55 || m.sheet.bottom > m.vh + 0.5) fail(`${tag} ${px}px: the sheet is ${m.sheet.h} px / off the screen`)
-        console.log(tag, px, JSON.stringify({ strip: `${r.clientH}/${r.scrollH}`, rows: r.rows.length, sheet: Math.round(m.sheet.h) }))
+        console.log(tag, px, JSON.stringify({ strip: `${r.clientH}/${r.scrollH}`, tight: r.tight, rows: r.rows.length, sheet: Math.round(m.sheet.h) }))
         await st.evaluate((e) => e.remove())
       }
       await p.context().close()
@@ -419,6 +422,20 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
       if (r.rows[0].id !== 'mask-warn') fail(`${tag}: the first row is ${r.rows[0].id}, not the mask warning`)
       if (r.scrollTop !== 0 || !r.rows[0].whole) fail(`${tag}: the mask warning is not in view (scrollTop ${r.scrollTop})`)
       if (r.rows.some((x) => x.id === 'sound-error')) fail(`${tag}: the sound failure came before the signal`)
+      // The mask warning (a privacy gate) took the people block (a gate too) out of view; when the warning goes away (the text is put back), the people block is brought back
+      // into view, as the app does, not left where the strip was scrolled. Then the warning comes again, and the flow goes on.
+      if (r.rows.find((x) => x.id === 'people-block')?.whole) fail(`${tag}: the people block is still whole in view: nothing pushed out (nothing to bring back): ${JSON.stringify(r)}`)
+      await p.fill('.panel-body textarea.cue-text >> nth=0', 'שלום לכולם ברוכים הבאים')
+      await p.waitForFunction(() => !document.querySelector('.alert-row.mask-warn'), null, { timeout: 5000 })
+      await p.waitForTimeout(700)
+      r = await strip()
+      if (!r.rows.find((x) => x.id === 'people-block')?.whole) fail(`${tag}: the gate that the mask warning pushed out of view is not back after the warning went away: ${JSON.stringify(r)}`)
+      await p.evaluate(() => { const s = document.querySelector('.editor > .alert-strip'); s.scrollTop = s.scrollHeight })
+      await p.fill('.panel-body textarea.cue-text >> nth=0', 'ברכה לכולם ועוד')
+      await p.waitForSelector('.alert-row.mask-warn', { timeout: 5000 })
+      await p.waitForTimeout(600)
+      r = await strip()
+      if (r.rows[0].id !== 'mask-warn' || r.scrollTop !== 0 || !r.rows[0].whole) fail(`${tag}: the mask warning is not in view when it comes again (scrollTop ${r.scrollTop})`)
       // The sound failure arrives second.
       p.__releaseSound()
       await p.waitForSelector('.alert-strip .sound-error', { timeout: 30000 })
@@ -435,7 +452,9 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
       await p.waitForFunction(() => !document.querySelector('.alert-row.mask-warn'), null, { timeout: 5000 })
       await p.waitForTimeout(600)
       r = await strip()
-      if (r.scrollTop <= 0 || r.scrollTop < Math.min(t0 - 5, r.max) - 1) fail(`${tag}: the strip moved when an alert only went away (${t0} -> ${r.scrollTop} of ${r.max})`)
+      // (The strip does not go back to its start. It moves only to bring back a gate that an arrival had pushed out of view, as the app does: then a gate is the first row whole in view.)
+      const firstWhole = r.rows.find((x) => x.whole)
+      if (r.scrollTop <= 0 || (r.scrollTop < Math.min(t0 - 5, r.max) - 1 && !['sound-error', 'people-block'].includes(firstWhole?.id))) fail(`${tag}: the strip moved when an alert only went away (${t0} -> ${r.scrollTop} of ${r.max}, first row whole: ${firstWhole?.id})`)
       await p.context().close()
     }
     // The selected subtitle's bar (a tap on a subtitle of the timeline) takes room like the strip: it sits under the timeline, above the strip and the sheet, and the sheet keeps its peek.

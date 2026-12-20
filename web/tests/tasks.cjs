@@ -245,6 +245,69 @@ const measure = (p) => p.evaluate((TOKEN) => {
       console.log('ok   stabilize: Cancel in the strip puts the level back')
     }
 
+    // ---- 3d. the "+N" list never covers a privacy element, and does not open at all where no band of the screen is free of them (lib/freeband.ts):
+    // (a) every band covered (a privacy element over the whole screen is put in): "+N" opens nothing; take it away and "+N" opens the list;
+    // (b) a phone on its side (740x300) and a phone with the keyboard-high screen (360x320): "+N" either opens a list that covers no privacy element and is on the screen, or nothing.
+    {
+      const PRIV = '.player > .detect-reduced, .player > .detect-fast, .player > .detect-selfie, .player > .dn-card, .player > .status-strip:not(.task):not(.detecting), .editor > .alert-strip, .editor > .side > .sound-error, .editor > .side > .tpl-run, .editor > .side > .lost-bleeps, .editor > .side > .mask-warn, .view .orig-badge, .view .preview-cover, .view .preview-stalled'
+      const setMany = (pg, lang) => pg.evaluate(([L]) => {
+        for (const [id, kind] of [['x', 'speech'], ['y', 'sound'], ['z', 'download']]) window.onitTasks.setTask({ id, kind, label: L[kind], progress: kind === 'sound' ? null : 0.3, onCancel: kind === 'sound' ? undefined : () => {} })
+      }, [LABEL[lang]])
+      const listState = (pg) => pg.evaluate((PRIV) => {
+        const list = document.querySelector('.task-list')
+        const more = document.querySelector('.status-strip[data-task] .ss-more')
+        const out = { list: !!list, expanded: more?.getAttribute('aria-expanded') ?? null, hidden: false, off: false, over: [] }
+        if (!list) return out
+        const r = list.getBoundingClientRect()
+        out.hidden = getComputedStyle(list).visibility === 'hidden' || r.height === 0
+        out.off = r.top < -0.5 || r.bottom > innerHeight + 0.5 || r.left < -0.5 || r.right > innerWidth + 0.5
+        for (const e of document.querySelectorAll(PRIV)) { const b = e.getBoundingClientRect(); if (b.height > 0 && b.width > 0 && Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top) > 1) out.over.push(e.className.toString().slice(0, 30)) }
+        return out
+      }, PRIV)
+      for (const lang of ['he', 'en']) {
+        // (a)
+        {
+          const ctx = await context(360, 640, lang)
+          p = await open(ctx, faces)
+          await setMany(p, lang)
+          await p.waitForSelector('.status-strip[data-task=speech]')
+          await p.evaluate(() => { const d = document.createElement('div'); d.className = 'alert-strip cover-all'; d.style.cssText = 'position:fixed;left:0;right:0;top:0;bottom:0;pointer-events:none;background:transparent'; document.querySelector('.editor').appendChild(d) })
+          await p.click('.status-strip[data-task] .ss-more')
+          await p.waitForTimeout(700)
+          let st = await listState(p)
+          if (st.list || st.expanded !== 'false') fail(`${lang} 3d (a): the list opened with no free band: ${JSON.stringify(st)}`)
+          await p.evaluate(() => document.querySelector('.cover-all').remove())
+          await p.click('.status-strip[data-task] .ss-more')
+          await p.waitForSelector('.task-list .task-row', { timeout: 3000 }).catch(() => fail(`${lang} 3d (a): the list does not open once a band is free`))
+          st = await listState(p)
+          if (st.hidden || st.off || st.over.length) fail(`${lang} 3d (a): the list is ${JSON.stringify(st)}`)
+          // The cover comes back while the list is open: the list goes.
+          await p.evaluate(() => { const d = document.createElement('div'); d.className = 'alert-strip cover-all'; d.style.cssText = 'position:fixed;left:0;right:0;top:0;bottom:0;pointer-events:none;background:transparent'; document.querySelector('.editor').appendChild(d) })
+          await p.waitForSelector('.task-list', { state: 'detached', timeout: 3000 }).catch(() => fail(`${lang} 3d (a): the list stays over a privacy element that came up`))
+          await ctx.close()
+        }
+        // (b) a phone with the keyboard up: the screen stays upright, the window shrinks (as Android's resizes-content does; a phone on its side has the rotate gate instead).
+        for (const [w, h, kb] of [[360, 640, 300], [360, 640, 380], [412, 915, 560]]) {
+          const ctx = await context(w, h, lang)
+          p = await open(ctx, faces)
+          await setMany(p, lang)
+          await p.waitForSelector('.status-strip[data-task=speech]')
+          const cdp = await p.context().newCDPSession(p)
+          await cdp.send('Emulation.setDeviceMetricsOverride', { width: w, height: h - kb, deviceScaleFactor: 2, mobile: true, screenWidth: w, screenHeight: h, screenOrientation: { type: 'portraitPrimary', angle: 0 } })
+          await p.waitForTimeout(800)
+          if (!(await p.$('.status-strip[data-task] .ss-more'))) { console.log(`ok   ${lang} ${w}x${h - kb}: no "+N" button at this height`); await ctx.close(); continue }
+          await p.click('.status-strip[data-task] .ss-more')
+          await p.waitForTimeout(700)
+          const st = await listState(p)
+          if (st.list && (st.hidden || st.off || st.over.length)) fail(`${lang} 3d (b) ${w}x${h - kb}: the list is open but wrong: ${JSON.stringify(st)}`)
+          if (!st.list && st.expanded !== 'false') fail(`${lang} 3d (b) ${w}x${h - kb}: no list but the button says it is open: ${JSON.stringify(st)}`)
+          console.log(`ok   ${lang} ${w}x${h - kb}: the "+N" list ${st.list ? 'opens clear of the privacy elements' : 'does not open (no free band)'}`)
+          await ctx.close()
+        }
+      }
+      console.log('ok   the "+N" list and the free band')
+    }
+
     // ---- 4. reduced motion: the icon stands still and only breathes
     {
       const ctx = await context(390, 844, 'he', { reducedMotion: 'reduce' })

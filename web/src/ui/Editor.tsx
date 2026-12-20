@@ -63,6 +63,7 @@ import { releaseSpeechForExport } from '../lib/speech'
 import { SaveTemplate } from './SaveTemplate'
 import { DetectionNotice, NoticeWhy, noticeLine, type NoticeKind } from './DetectionNotice'
 import { AlertStrip, type AlertItem } from './AlertStrip'
+import { useSqueeze } from '../lib/squeeze'
 import { RerunAsk, RerunSheet } from './RerunSheet'
 import { StatusStrip, type BlurStatus } from './StatusStrip'
 import { blursFaces, TemplateSheet } from './TemplateSheet'
@@ -959,6 +960,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     pictureWorker.current?.terminate()
     video.current?.pause()
     releaseSpeechForExport() // a phone gives the speech model's memory back first
+    dropDetector()
     const w = new Worker(new URL('../workers/picture.worker.ts', import.meta.url), { type: 'module' })
     pictureWorker.current = w
     setPicBusy({ what: people ? 'people' : 'motion', progress: 0 })
@@ -2467,6 +2469,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   /** Alert cards are up (the mask warning, lost bleeps, a failed sound step, the people block, a template running): a quiet strip (off, protected) gives its room to them on a short phone; a strip with something to look at never does. */
   const cardsUp = maskWarned.length > 0 || lostBleeps > 0 || !!soundFail || peopleBlocked || !!(tplRun && (tplBusy || tplRun.notes.length > 0))
   const alertKey = alertItems.map((a) => a.id).join()
+  // The old phone layout: with the alert cards up and the page still taller than the screen, the layout squeezes (the timeline, the panel, the video give up their minimum) until the cards, the bar of groups and the rest are in view.
+  useSqueeze(edRef, !sheet && narrow && !hidden)
   // What the stage's other parts take (with the gap above each): the alert strip, and a selected blur's bar under the timeline.
   useEffect(() => {
     const ed = edRef.current

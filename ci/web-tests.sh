@@ -83,6 +83,8 @@ case "${1:?shard}" in
     node tests/cutsnap.cjs
     # The alert strip's rule for what is not a privacy gate: it never takes any of a gate in view out of view (pure, no browser).
     node tests/stripscroll.cjs   # 1
+    # The "+N" task list's room: the tallest band of the screen that no privacy element covers, and no list when no band is 48 px tall (pure, no browser).
+    node tests/freeband.cjs   # 1
     # Masking an edited subtitle: the shared vectors (shared/vectors/subs/align.json), which the app's AlignVectorsTest runs too (pure, no browser).
     node tests/alignvec.cjs   # 1
     # The keyboard's height (--kb) and which screens let it resize the layout viewport: a phone yes, a tablet no (its layout follows the viewport's height and orientation).
@@ -169,7 +171,7 @@ case "${1:?shard}" in
     # Where it was filmed and on what phone don't go out with the export.
     t privacy.cjs "$U" $S/speech_two.mp4 $R/privacy   # 13
     # The phone editor's tool sheet, the alert strip at its cap: three alerts (a failed voice change, the people background's block, the reduced-detection notice; privacy first) with the keyboard up at 26 and 40 px text, 360x560 (he, en) and 360x640: no row squashed, the strip scrolls as a whole, its first row whole at scroll 0.
-    t sheet.cjs "$U" $S/speech_two.mp4 $R/sheetcap cap   # ~220 (70 + 60 + 50 + 40: the cap screens, the alerts that come in at a scrolled strip, the selected subtitle's bar, the pills that move into the strip)
+    t sheet.cjs "$U" $S/speech_two.mp4 $R/sheetcap cap   # ~270 (70 + 60 + 50 + 40: the cap screens, the alerts that come in at a scrolled strip, the selected subtitle's bar, the pills that move into the strip)
     ;;
   4) # about 515 s (FULL=1: more; with modeldl.cjs ~10, install.cjs ~75, tasks.cjs ~110 estimated)
     # The app installs as a full-screen app (no browser bar), each channel as an app of its own: standalone, a relative start_url and scope, ids that differ, the 192, 512 and maskable icons as real PNGs, the service worker (the built release; web.yml checks the beta's build the same way before it publishes).

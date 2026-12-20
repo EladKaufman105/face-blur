@@ -20,7 +20,11 @@ const SIZES = [[360, 640], [390, 844], [412, 915], [360, 560], [360, 560, 'fast 
   // The same on the taller phones with both caveats (a slow machine shows both: this is what CI's runner shows, a fast one shows one).
   [390, 844, 'both'], [390, 844, 'both', 'strip'], [412, 915, 'both'], [412, 915, 'both', 'strip'], [360, 640, 'both'],
   // And with every line of text wider (a fallback font wider than the app's, as on a machine without it): the layout must not depend on how many lines the font makes of a text.
-  [390, 844, 'both', '', 'wide'], [390, 844, 'both', 'strip', 'wide'], [412, 915, 'both', '', 'wide']]
+  [390, 844, 'both', '', 'wide'], [390, 844, 'both', 'strip', 'wide'], [412, 915, 'both', '', 'wide'],
+  // The heights between 641 and 800 (a phone's usual screen less the browser's bars), both caveats, with and without the strip, with the panel and with the timeline.
+  [360, 660, 'both'], [360, 660, 'both', 'strip'], [375, 667, 'both'], [375, 667, 'both', 'strip'], [360, 700, 'both'], [360, 740, 'both'], [360, 740, 'both', 'strip'], [360, 800, 'both'],
+  // The same with the text scaled to 130% (the phone's large-text setting: 13 px becomes 17 px).
+  [360, 740, 'both', '', 'big'], [390, 844, 'both', '', 'big'], [390, 844, 'both', 'strip', 'big'], [412, 915, 'both', '', 'big']]
 const TEXT = {
   he: {
     lost: '3 מילים מצופצפות לא נמצאו בכתוביות החדשות, ולכן הן לא מצופצפות. בטל את הפעולה או צפצף אותן שוב.',
@@ -46,7 +50,8 @@ const TEXT = {
   fs.mkdirSync(out, { recursive: true })
   const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] })
   const logs = []
-  const fail = (m) => { throw new Error(m) }
+  // (PINS_SOFT=1: a development run that lists every failure instead of stopping at the first.)
+  const fail = (m) => { if (process.env.PINS_SOFT) { console.log('SOFT ' + m.slice(0, 400)); return } throw new Error(m) }
   let p
   try {
     for (const lang of ['he', 'en']) {
@@ -76,6 +81,19 @@ const TEXT = {
         const side = document.querySelector('.side')
         for (const h of html) { const d = document.createElement('div'); d.innerHTML = h; const e = d.firstElementChild; e.classList.add('inj-alert'); side.appendChild(e) }
       }, html)
+      // The phone's large-text setting, as 130% on every size of text in the app (what it does to px text in Chrome): set again after anything is drawn, from the size the text had.
+      let big = false
+      const scaleText = () => p.evaluate((on) => {
+        for (const e of document.querySelectorAll('#app *')) {
+          if (e.dataset.fs0 === undefined) { if (!on) continue; e.dataset.fs0 = '' }
+          e.style.removeProperty('font-size')
+          if (!on) { delete e.dataset.fs0; continue }
+          e.dataset.fs0 = getComputedStyle(e).fontSize
+        }
+        if (on) for (const e of document.querySelectorAll('#app *')) { if (e.dataset.fs0) e.style.setProperty('font-size', (parseFloat(e.dataset.fs0) * 1.3) + 'px', 'important') }
+        // (A change of the text size from outside the page is a change of the window's layout: the squeeze looks again.)
+        dispatchEvent(new Event('resize'))
+      }, big)
       const openPanel = async (open) => {
         const isOpen = !!(await p.$('.panel:not([hidden])'))
         if (open && !isOpen) await p.click('.tabs button[data-g=faces]')
@@ -84,9 +102,10 @@ const TEXT = {
       }
 
       for (const [w, h, variant, withStrip, wide] of SIZES) {
-        const tag = `${lang} ${w}x${h}${variant ? ' ' + variant : ''}${withStrip ? ' strip' : ''}${wide ? ' wide' : ''}`
+        const tag = `${lang} ${w}x${h}${variant ? ' ' + variant : ''}${withStrip ? ' strip' : ''}${wide ? ' ' + wide : ''}`
+        if (process.env.PINS_ONLY && !new RegExp(process.env.PINS_ONLY).test(tag)) continue
         await p.setViewportSize({ width: w, height: h })
-        await p.evaluate((on) => { document.getElementById('pins-wide')?.remove(); if (on) { const st = document.createElement('style'); st.id = 'pins-wide'; st.textContent = '* { letter-spacing: 0.06em !important; }'; document.head.append(st) } }, !!wide)
+        await p.evaluate((on) => { document.getElementById('pins-wide')?.remove(); if (on) { const st = document.createElement('style'); st.id = 'pins-wide'; st.textContent = '* { letter-spacing: 0.06em !important; }'; document.head.append(st) } }, wide === 'wide')
         // The layout is measured with the fonts in: a font that arrives later changes how many lines a text takes.
         await p.evaluate(() => document.fonts.ready)
         await p.waitForTimeout(300)
@@ -114,6 +133,9 @@ const TEXT = {
         }
         for (const panelOpen of [true, false]) {
           await openPanel(panelOpen)
+          big = wide === 'big'
+          await scaleText()
+          await p.waitForTimeout(150)
           const what = `${tag} ${panelOpen ? 'panel open' : 'timeline'}`
 
           // 1. The detection notices: under the video (never over the picture), the timeline (when it shows) below them.
@@ -126,29 +148,34 @@ const TEXT = {
           // 2. The alert cards, all three at once: nothing off the screen, nothing over anything else, the page does not scroll.
           for (const [scenario, html] of [['the three alert cards', cards(T)], ['a template running and the bleeps card', [tplCard(T), cards(T)[0]]]]) {
           await setAlerts(html)
+          await scaleText()
           await p.evaluate(() => document.fonts.ready)
           await p.waitForTimeout(250)
           const q = await p.evaluate(() => {
             const r = (s) => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, vis: getComputedStyle(e).visibility !== 'hidden' && b.height > 0 } }
-            return { vh: innerHeight, vw: innerWidth, screen: r('.screen'), transport: r('.transport'), tl: r('.tl'), panel: r('.panel:not([hidden])'), tabs: r('.side > .tabs'), cards: [...document.querySelectorAll('.inj-alert')].map((e) => { const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right } }), scrollH: document.documentElement.scrollHeight, scrollW: document.documentElement.scrollWidth }
+            return { vh: innerHeight, vw: innerWidth, screen: r('.screen'), transport: r('.transport'), tl: r('.tl'), panel: r('.panel:not([hidden])'), tabs: r('.side > .tabs'), cards: [...document.querySelectorAll('.inj-alert')].map((e) => { const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right } }), scrollH: document.documentElement.scrollHeight, scrollW: document.documentElement.scrollWidth, squeeze: Number(document.querySelector('.editor').dataset.squeeze || 0) }
           })
           const aw = `${what} with ${scenario}`
-          if (q.scrollH > q.vh + 1 || q.scrollW > q.vw + 1) fail(`${aw}: the page scrolls (${q.scrollW}x${q.scrollH} in ${q.vw}x${q.vh}) ` + JSON.stringify(await p.evaluate(() => [...document.querySelectorAll('.editor > *, .player > *, .side > *')].map((e) => [e.className.toString().slice(0, 22), Math.round(e.getBoundingClientRect().top), Math.round(e.getBoundingClientRect().bottom)]))))
+          if (q.scrollH > q.vh + 1 || q.scrollW > q.vw + 1) fail(`${aw}: the page scrolls (${q.scrollW}x${q.scrollH} in ${q.vw}x${q.vh}, squeeze step ${q.squeeze}) ` + JSON.stringify(await p.evaluate(() => [...document.querySelectorAll('.editor > *, .player > *, .side > *')].map((e) => [e.className.toString().slice(0, 22), Math.round(e.getBoundingClientRect().top), Math.round(e.getBoundingClientRect().bottom)]))))
           if (q.tabs && q.tabs.bottom > q.vh + 0.5) fail(`${aw}: the bar of groups is off the screen ` + JSON.stringify(await p.evaluate(() => [...document.querySelectorAll('.player > *, .side > *')].map((e) => [e.className.toString().slice(0, 22), Math.round(e.getBoundingClientRect().top), Math.round(e.getBoundingClientRect().bottom), e.scrollHeight, e.clientHeight]))))
           inView(q.tabs, aw + ': the bar of groups', q.vh, q.vw)
           inView(q.screen, aw + ': the video', q.vh, q.vw)
-          if (q.screen.bottom - q.screen.top < 40) fail(`${aw}: the video is ${Math.round(q.screen.bottom - q.screen.top)} px tall`)
+          // The squeeze (lib/squeeze.ts) is the last resort for a large text: the cards, the bar of groups and the rest in view first, the timeline, the video and the panel give up their minimum step by step. Normal text never needs it.
+          if (q.squeeze && wide !== 'big') fail(`${aw}: the layout had to squeeze (step ${q.squeeze}) at normal text`)
+          const sq = q.squeeze
+          if (process.env.PINS_DBG) console.log('DBG', aw, JSON.stringify(await p.evaluate(() => { const g = (s) => { const e = document.querySelector(s); if (!e) return null; const c = getComputedStyle(e); return [c.minHeight, c.height, c.flex, c.display].join(' ') }; return { ed: document.querySelector('.editor').dataset.squeeze, screen: g('.player > .screen'), player: g('.player'), side: g('.editor > .side'), tl: g('.player > .tl'), panel: g('.side > .panel') } })))
+          if (q.screen.bottom - q.screen.top < (sq >= 3 ? 0 : sq === 2 ? 24 : 40)) fail(`${aw}: the video is ${Math.round(q.screen.bottom - q.screen.top)} px tall`)
           for (const [i, c] of q.cards.entries()) inView(c, `${aw}: card ${i + 1}`, q.vh, q.vw)
           const first = q.cards[0], last = q.cards[q.cards.length - 1]
           if (first.top < q.transport.bottom - 1) fail(`${aw}: the cards are over the transport (${Math.round(first.top)} < ${Math.round(q.transport.bottom)}) ` + JSON.stringify(await p.evaluate(() => [...document.querySelectorAll('.player > *, .side > *')].map((e) => [e.className.toString().slice(0, 22), Math.round(e.getBoundingClientRect().top), Math.round(e.getBoundingClientRect().bottom), getComputedStyle(e).minHeight]))))
           if (last.bottom > q.tabs.top + 1) fail(`${aw}: the cards are over the bar of groups`)
           if (panelOpen) {
             inView(q.panel, aw + ': the panel', q.vh, q.vw)
-            if (q.panel.bottom - q.panel.top < (q.vh <= 560 ? 36 : 76)) fail(`${aw}: the panel is ${Math.round(q.panel.bottom - q.panel.top)} px tall`)
+            if (q.panel.bottom - q.panel.top < (sq >= 3 ? 0 : sq === 2 ? 36 : sq === 1 ? 48 : q.vh <= 560 ? 36 : 76)) fail(`${aw}: the panel is ${Math.round(q.panel.bottom - q.panel.top)} px tall`)
             if (q.panel.top < last.bottom - 1 || q.panel.bottom > q.tabs.top + 1) fail(`${aw}: the panel overlaps a card or the bar of groups`)
           } else {
             inView(q.tl, aw + ': the timeline', q.vh, q.vw)
-            if (q.tl.bottom - q.tl.top < (q.vh <= 560 ? 50 : 76)) fail(`${aw}: the timeline is ${Math.round(q.tl.bottom - q.tl.top)} px tall`)
+            if (q.tl.bottom - q.tl.top < (sq >= 2 ? 0 : sq === 1 ? 40 : q.vh <= 560 ? 50 : 76)) fail(`${aw}: the timeline is ${Math.round(q.tl.bottom - q.tl.top)} px tall`)
             if (q.tl.bottom > first.top + 1) fail(`${aw}: the timeline overlaps the cards ` + JSON.stringify(await p.evaluate(() => [...document.querySelectorAll('.player > *, .side > *')].map((e) => [e.className.toString().slice(0, 22), Math.round(e.getBoundingClientRect().top), Math.round(e.getBoundingClientRect().bottom)]))))
           }
           // Whole: a card's text and its buttons are not clipped (a card that scrolls inside itself hides a warning).
@@ -159,6 +186,8 @@ const TEXT = {
           }
         }
 
+        big = false
+        await scaleText()
         if (withStrip) { await openPanel(true); await p.click('.panel .face >> nth=0'); await p.waitForTimeout(200) }
         if (variant) { console.log('ok  ', tag); continue }
         // 3. The export sheet: the warning, the gates and the button inside the viewport, in the footer and not in the scroll.

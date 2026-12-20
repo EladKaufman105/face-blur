@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { t } from '../i18n'
+import { listBand, type Band } from '../lib/freeband'
 import { sortedTasks, TASK_GROUP, tasks, type Task } from '../lib/tasks'
 import { FacesLineIcon, ShieldAlertIcon, ShieldLineIcon, WarnLineIcon } from './icons'
 import { TaskIcon } from './TaskIcon'
@@ -21,31 +22,22 @@ export type BlurStatus =
 /** What the "+N" list must never cover: the caveat lines, a warning, the alert strip and its cards, the badge and the covers of the picture. */
 const PRIVACY = '.player > .detect-reduced, .player > .detect-fast, .player > .detect-selfie, .player > .dn-card, .player > .status-strip:not(.task):not(.detecting), .editor > .alert-strip, .editor > .side > .sound-error, .editor > .side > .tpl-run, .editor > .side > .lost-bleeps, .editor > .side > .mask-warn, .view .orig-badge, .view .preview-cover, .view .preview-stalled'
 
-/** Puts the list (position: fixed) in the tallest free band of the screen: not over any privacy element, nor over its own strip. */
-function placeList(list: HTMLElement, strip: HTMLElement) {
+/** Puts the list (position: fixed) in the tallest free band of the screen: not over any privacy element, nor over its own strip. False (and the list hidden) when no band is tall enough: it must not open then. */
+function placeList(list: HTMLElement, strip: HTMLElement): boolean {
   const sr = strip.getBoundingClientRect()
-  const lo = 4, hi = innerHeight - 4
-  let free: [number, number][] = [[lo, hi]]
-  const cut = (a: number, b: number) => {
-    const next: [number, number][] = []
-    for (const [x, y] of free) {
-      if (b <= x || a >= y) { next.push([x, y]); continue }
-      if (a > x) next.push([x, a])
-      if (b < y) next.push([b, y])
-    }
-    free = next
-  }
-  cut(sr.top - 2, sr.bottom + 2)
+  const cuts: Band[] = [[sr.top - 2, sr.bottom + 2]]
   for (const el of document.querySelectorAll(PRIVACY)) {
     const r = (el as HTMLElement).getBoundingClientRect()
-    if (r.height > 0 && r.width > 0) cut(r.top - 2, r.bottom + 2)
+    if (r.height > 0 && r.width > 0) cuts.push([r.top - 2, r.bottom + 2])
   }
-  free.sort((a, b) => (b[1] - b[0]) - (a[1] - a[0]))
-  const [a, b] = free[0] ?? [lo, hi]
+  const band = listBand(4, innerHeight - 4, cuts)
+  if (!band) { list.style.visibility = 'hidden'; return false }
+  list.style.visibility = ''
   list.style.left = sr.left + 'px'
   list.style.width = sr.width + 'px'
-  list.style.top = a + 'px'
-  list.style.maxHeight = Math.max(48, b - a) + 'px'
+  list.style.top = band[0] + 'px'
+  list.style.maxHeight = (band[1] - band[0]) + 'px'
+  return true
 }
 
 /** One task as a line of the strip: its animated icon in its feature's color, the big percent (none when it has none), what it does, and Cancel. */
@@ -86,7 +78,8 @@ export function StatusStrip({ status, onOn, onCancel, onFix, low, busy, hideStat
   // (Placed again when the screen changes under it: a resize, a task coming or going.)
   useLayoutEffect(() => {
     if (!shown) return
-    const go = () => { if (listRef.current && stripRef.current) placeList(listRef.current, stripRef.current) }
+    // (No band tall enough: the list closes instead of covering a privacy element; the strip's "+N" can be tapped again when there is room.)
+    const go = () => { if (listRef.current && stripRef.current && !placeList(listRef.current, stripRef.current)) setOpen(false) }
     go()
     addEventListener('resize', go)
     const id = setInterval(go, 400)
