@@ -1890,3 +1890,13 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .editor.narrow:not(#sq)[data-squeeze="2"] .side > .panel { min-height: 36px !important; }
 .editor.narrow:not(#sq)[data-squeeze="3"] .side > .panel { min-height: 0 !important; }
 .editor.narrow:not(#sq)[data-squeeze="3"] .player > .screen { min-height: 0 !important; }
+.editor.narrow:not(#sq)[data-squeeze] > .side { max-height: none !important; flex-shrink: 0 !important; }
+.editor.narrow:not(#sq)[data-squeeze] .side > :is(.sound-error, .tpl-run, .lost-bleeps, .mask-warn) { flex-shrink: 0 !important; overflow: visible !important; max-height: none !important; }
+/* The last step: the play controls and the labels of the bar of groups go, and the bar of groups is lower, so that three cards at a large text fit on a 640 px screen. */
+.editor.narrow:not(#sq)[data-squeeze="3"] .player > .transport { display: none !important; }
+.editor.narrow:not(#sq)[data-squeeze="3"] .side > .tabs button { min-height: 36px !important; }
+.editor.narrow:not(#sq)[data-squeeze="3"] .side > .tabs button .pill-ic { display: none !important; }
+.editor.narrow:not(#sq)[data-squeeze="3"] .player > .top-row { height: 48px !important; min-height: 48px !important; }
+.editor.narrow:not(#sq)[data-squeeze="3"] > .side { gap: 0 !important; padding-bottom: 0 !important; }
+.editor.narrow:not(#sq)[data-squeeze="3"] .side > .tabs { padding: 0 !important; }
+.editor.narrow:not(#sq)[data-squeeze="3"] .side > .tabs button { min-height: 32px !important; }

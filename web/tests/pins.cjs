@@ -24,7 +24,7 @@ const SIZES = [[360, 640], [390, 844], [412, 915], [360, 560], [360, 560, 'fast 
   // The heights between 641 and 800 (a phone's usual screen less the browser's bars), both caveats, with and without the strip, with the panel and with the timeline.
   [360, 660, 'both'], [360, 660, 'both', 'strip'], [375, 667, 'both'], [375, 667, 'both', 'strip'], [360, 700, 'both'], [360, 740, 'both'], [360, 740, 'both', 'strip'], [360, 800, 'both'],
   // The same with the text scaled to 130% (the phone's large-text setting: 13 px becomes 17 px).
-  [360, 740, 'both', '', 'big'], [390, 844, 'both', '', 'big'], [390, 844, 'both', 'strip', 'big'], [412, 915, 'both', '', 'big']]
+  [360, 740, 'both', '', 'big'], [390, 844, 'both', '', 'big'], [390, 844, 'both', 'strip', 'big'], [412, 915, 'both', '', 'big'], [360, 640, 'both', '', 'big'], [360, 560, 'both', '', 'big']]
 const TEXT = {
   he: {
     lost: '3 מילים מצופצפות לא נמצאו בכתוביות החדשות, ולכן הן לא מצופצפות. בטל את הפעולה או צפצף אותן שוב.',
@@ -153,7 +153,7 @@ const TEXT = {
           await p.waitForTimeout(250)
           const q = await p.evaluate(() => {
             const r = (s) => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, vis: getComputedStyle(e).visibility !== 'hidden' && b.height > 0 } }
-            return { vh: innerHeight, vw: innerWidth, screen: r('.screen'), transport: r('.transport'), tl: r('.tl'), panel: r('.panel:not([hidden])'), tabs: r('.side > .tabs'), cards: [...document.querySelectorAll('.inj-alert')].map((e) => { const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right } }), scrollH: document.documentElement.scrollHeight, scrollW: document.documentElement.scrollWidth, squeeze: Number(document.querySelector('.editor').dataset.squeeze || 0) }
+            return { vh: innerHeight, vw: innerWidth, screen: r('.screen'), transport: r('.transport'), tl: r('.tl'), panel: r('.panel:not([hidden])'), tabs: r('.side > .tabs'), cards: [...document.querySelectorAll('.inj-alert')].map((e) => { const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right } }), scrollH: document.documentElement.scrollHeight, scrollW: document.documentElement.scrollWidth, squeeze: Number(document.querySelector('.editor').dataset.squeeze || 0), playerBottom: Math.max(0, ...[...document.querySelectorAll('.player > *')].filter((e) => !e.classList.contains('ctx-bar') && getComputedStyle(e).position !== 'absolute' && getComputedStyle(e).visibility !== 'hidden' && e.offsetHeight > 0).map((e) => e.getBoundingClientRect().bottom)) }
           })
           const aw = `${what} with ${scenario}`
           if (q.scrollH > q.vh + 1 || q.scrollW > q.vw + 1) fail(`${aw}: the page scrolls (${q.scrollW}x${q.scrollH} in ${q.vw}x${q.vh}, squeeze step ${q.squeeze}) ` + JSON.stringify(await p.evaluate(() => [...document.querySelectorAll('.editor > *, .player > *, .side > *')].map((e) => [e.className.toString().slice(0, 22), Math.round(e.getBoundingClientRect().top), Math.round(e.getBoundingClientRect().bottom)]))))
@@ -167,7 +167,7 @@ const TEXT = {
           if (q.screen.bottom - q.screen.top < (sq >= 3 ? 0 : sq === 2 ? 24 : 40)) fail(`${aw}: the video is ${Math.round(q.screen.bottom - q.screen.top)} px tall`)
           for (const [i, c] of q.cards.entries()) inView(c, `${aw}: card ${i + 1}`, q.vh, q.vw)
           const first = q.cards[0], last = q.cards[q.cards.length - 1]
-          if (first.top < q.transport.bottom - 1) fail(`${aw}: the cards are over the transport (${Math.round(first.top)} < ${Math.round(q.transport.bottom)}) ` + JSON.stringify(await p.evaluate(() => [...document.querySelectorAll('.player > *, .side > *')].map((e) => [e.className.toString().slice(0, 22), Math.round(e.getBoundingClientRect().top), Math.round(e.getBoundingClientRect().bottom), getComputedStyle(e).minHeight]))))
+          if (first.top < Math.max(q.transport.bottom, q.playerBottom) - 1) fail(`${aw}: the cards are over the transport (${Math.round(first.top)} < ${Math.round(q.transport.bottom)}) ` + JSON.stringify(await p.evaluate(() => [...document.querySelectorAll('.player > *, .side > *')].map((e) => [e.className.toString().slice(0, 22), Math.round(e.getBoundingClientRect().top), Math.round(e.getBoundingClientRect().bottom), getComputedStyle(e).minHeight]))))
           if (last.bottom > q.tabs.top + 1) fail(`${aw}: the cards are over the bar of groups`)
           if (panelOpen) {
             inView(q.panel, aw + ': the panel', q.vh, q.vw)

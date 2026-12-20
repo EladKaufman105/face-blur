@@ -25,7 +25,18 @@ export function useSqueeze(ref: { current: HTMLElement | null }, enabled: boolea
       ed.removeAttribute('data-squeeze')
       if (ed.querySelector(CARDS)) {
         const d = document.documentElement
-        while (d.scrollHeight > innerHeight + 1 && level < MAX_SQUEEZE) { level++; ed.setAttribute('data-squeeze', String(level)) }
+        // Too tall: the page scrolls, or the cards run over the video's column (the side is capped by its own max-height) or are cut inside themselves.
+        const crowded = () => {
+          if (d.scrollHeight > innerHeight + 1) return true
+          const side = ed.querySelector('.editor > .side') as HTMLElement | null
+          const player = ed.querySelector('.player') as HTMLElement | null
+          if (!side || !player) return false
+          const cards = [...side.querySelectorAll(':scope > .sound-error, :scope > .tpl-run, :scope > .lost-bleeps, :scope > .mask-warn')] as HTMLElement[]
+          const ph = [...player.children].filter((c) => !c.classList.contains('ctx-bar') && getComputedStyle(c).position !== 'absolute' && (c as HTMLElement).offsetHeight > 0)
+          const pb = Math.max(...ph.map((c) => c.getBoundingClientRect().bottom), 0)
+          return cards.some((c) => c.getBoundingClientRect().top < pb - 1 || c.scrollHeight > c.clientHeight + 1)
+        }
+        while (crowded() && level < MAX_SQUEEZE) { level++; ed.setAttribute('data-squeeze', String(level)) }
       }
     }
     const later = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(run) }
