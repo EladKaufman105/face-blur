@@ -50,16 +50,19 @@ if (p1.capSide !== 0 || p1.noTiles) fail('level 1 never lowers what is found (no
 if (p2.workers !== 1 || !p2.noSpare || p2.capSide !== 640 || !p2.noTiles) fail('level 2: a smaller pass and no tiles (the detection is then marked reduced by the worker)')
 // One heavy job at a time.
 const order = []
-const a = await M.heavy(undefined, true)
+const waitEvents = []
+const a = await M.heavy(undefined, true, (w) => waitEvents.push('a' + w))
 order.push('a')
+if (waitEvents.length) fail('the first job never waits')
 let bGot = false
-const bP = M.heavy(undefined, true).then((f) => { bGot = true; order.push('b'); return f })
+const bP = M.heavy(undefined, true, (w) => waitEvents.push('b' + w)).then((f) => { bGot = true; order.push('b'); return f })
 await new Promise((r) => setTimeout(r, 30))
 if (bGot) fail('the second heavy job waits')
 if (M.heavyJobs() !== 2) fail('two in the line: ' + M.heavyJobs())
 a()
 const b = await bP
 if (order.join() !== 'a,b') fail('in order')
+if (waitEvents.join() !== 'btrue,bfalse') fail('the waiting job says it waits, then that it stopped: ' + waitEvents.join())
 // A cancel leaves the line, and the next one is not blocked by it.
 const ctl = new AbortController()
 const cP = M.heavy(ctl.signal, true).then(() => 'got', () => 'aborted')

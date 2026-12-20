@@ -417,3 +417,10 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - The whole sound is read to one 16 kHz mono buffer (64 KB a second: 2 MB for 33 s, 38 MB for ten minutes). Fine for a phone's clips; a very long video would need windows read on demand. [web]
 - Settings > Models still lets an iPhone download the Hebrew pack (763 MB); it never runs there. [web] — hide the pack on iOS or say so on its row.
 - The low-memory profile's frame decode is mediabunny's own (at most 4 frames queued); a shallower queue would need a library option. [web]
+
+## #128 (low-memory profile): found in review, not fixed in the PR
+
+- `markAnalysis` is set before `findFaces` waits in `heavy()`, so a kill while the face job only waits for a speech job (and an iOS background eviction) counts as a detection kill and steps the next run down. [web] (from #128) — mark when the wait is over, and clear the note when the page goes to the background.
+- A good level 2 run clears the kill flag, so a device where level 1 is killed alternates kill and success; a selfie run that ends well clears it too. [web] (from #128) — decay the count (one step down per good run) instead of clearing, and only a Normal/Extended/Fast run counts.
+- `deviceMemory` is rounded and capped by browsers: most 6 GB Android phones and 4 GB laptops are in the profile (more detections marked partial, never silently). [web] (from #128) — decide whether the 4 GB rule should be iOS-only plus the kill flag.
+- `SpeechUi.tsx:60`: with the automatic language `spokenLanguage()` is the app's language, so the iOS Hebrew note shows for an English video on a Hebrew UI. [web] (from #128) — show it only when Hebrew was chosen, or say "Automatic is Hebrew here".
