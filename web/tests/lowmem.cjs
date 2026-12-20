@@ -4,11 +4,11 @@
 // ?leakcount=1), and the blur is the same (the faces found are not fewer, or the video says it is reduced); a page the browser closed under a detection (the note it left,
 // no pagehide) makes the next run step down (a smaller pass, said on the video as the reduced detection) and the flag goes after one that ends well; subtitles never run
 // the Hebrew or the large model on an iPhone (no Hebrew chip, no offer, a note, the model asked of the Hub is the small one) while a 4 GB Android phone keeps its Hebrew choice.
-// Run: node tests/lowmem.cjs <url with ?backend=wasm&coi=0> <video> <out dir>
+// Run: node tests/lowmem.cjs <url with ?backend=wasm&coi=0> <video> <out dir> <a video with sound, for the subtitles>
 const { chromium } = require('playwright')
 const F = require('./flow.cjs')
 const fs = require('fs')
-const [, , url, video, out] = process.argv
+const [, , url, video, out, speechVideo = video] = process.argv
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.1 Mobile/15E148 Safari/604.1'
 const IPAD_DESKTOP = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15'
 const ANDROID = 'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36'
@@ -102,7 +102,7 @@ const sep = url.includes('?') ? '&' : '?'
       // The blur is the same: the faces found are not fewer, or the video says the detection was reduced (never silent).
       const r = result(logs)
       const reduced = await reducedText(p)
-      ok(r && r.tracks >= 1 && (r.faces >= base.faces * 0.8 || reduced), `${kind}: the blur is as the computer's (${JSON.stringify(r)} against ${JSON.stringify(base)}, reduced note: ${reduced})`)
+      ok(r && r.tracks >= 1 && (r.faces >= base.faces * 0.95 || reduced), `${kind}: the blur is as the computer's (${JSON.stringify(r)} against ${JSON.stringify(base)}, reduced note: ${reduced})`)
       await ctx.close()
     }
     // ---- the browser closed the page under a detection: the next run steps down, said on the video; a good run forgets it
@@ -115,7 +115,7 @@ const sep = url.includes('?') ? '&' : '?'
       await detect(p)
       ok(logs.some((l) => /low-memory profile: level 2, 1 detector\(s\), no spare workers true, side cap 640, tiles off/.test(l)), 'after a kill: level 2, a 640 px pass, no tiles: ' + logs.filter((l) => /low-memory/.test(l)).join(' | '))
       ok(logs.some((l) => /detection reduced: low-memory profile after the browser closed the page/.test(l)), 'the lighter pass is marked reduced')
-      ok(!!(await reducedText(p)), 'the video shows the reduced-detection note (never silent)')
+      ok(/זיכרון/.test((await reducedText(p)) ?? ''), 'the video shows the reduced-detection note, and it gives the memory as the reason (never silent)')
       ok((await p.evaluate(() => localStorage.getItem('onit.lowmem.killed'))) === null, 'a detection that ended well forgets the kill')
       // A new visit: level 1 again.
       const logs2 = []
@@ -133,17 +133,17 @@ const sep = url.includes('?') ? '&' : '?'
       const prefs = () => { try { localStorage.setItem('onit.subs.hebrewModel', '1'); localStorage.setItem('onit.subs.quality', 'hebrew') } catch {} }
       for (const kind of ['iphone', 'android4']) {
         const { ctx, p, logs: slogs } = await open(kind, prefs, '', 'he-IL', (route) => { hubSeen.push(`${kind} ${new URL(route.request().url()).pathname}`); return route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' } }) })
-        await F.pickIn(p, video, 'subs')
+        await F.pickIn(p, speechVideo, 'subs')
         await p.waitForSelector('.subs-create')
         await p.waitForTimeout(1500)
         const s = await p.evaluate(() => ({ hebChip: !!document.querySelector('.speech-quality [data-q=hebrew]'), offer: !!document.querySelector('.hebrew-offer'), note: !!document.querySelector('.speech-lowmem'), on: document.querySelector('.speech-quality .chip.on')?.dataset.q ?? null }))
         if (kind === 'iphone') {
           ok(!s.hebChip && !s.offer && s.note, 'iPhone: no Hebrew chip, no offer, a note says why: ' + JSON.stringify(s))
-          ok(s.on === 'fast', 'iPhone: the small model is the chosen one: ' + s.on)
+          ok(s.on === 'better', 'iPhone: a kept Hebrew choice is "better quality" (Whisper small): ' + s.on)
           await p.click('text=צור כתוביות')
           const t0 = Date.now()
           while (Date.now() - t0 < 40000 && !hubSeen.some((h) => h.startsWith('iphone '))) await p.waitForTimeout(200)
-          ok(hubSeen.some((h) => h.startsWith('iphone ') && /whisper-base_timestamped/.test(h)), 'iPhone: the model asked of the Hub is Whisper base: ' + hubSeen.filter((h) => h.startsWith('iphone')).slice(0, 3).join(' ') + ' | ' + slogs.filter((l) => /subs|error/i.test(l)).slice(0, 4).join(' | '))
+          ok(hubSeen.some((h) => h.startsWith('iphone ') && /whisper-small_timestamped/.test(h)), 'iPhone: the model asked of the Hub is Whisper small (a request really happens): ' + hubSeen.filter((h) => h.startsWith('iphone')).slice(0, 3).join(' ') + ' | ' + slogs.filter((l) => /subs|error/i.test(l)).slice(0, 4).join(' | '))
           ok(!hubSeen.some((h) => h.startsWith('iphone ') && /instush|ivrit|large/.test(h)), 'iPhone: the Hebrew and large models are never asked for')
         } else ok(s.hebChip && !s.note, 'a 4 GB Android phone keeps its Hebrew choice and has no iPhone note: ' + JSON.stringify(s))
         await ctx.close()
