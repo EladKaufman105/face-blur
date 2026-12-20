@@ -73,7 +73,9 @@ const [, , url, video, out] = process.argv
     if (hidden === plain || asSaid !== plain) throw new Error('hiding bleeped words')
     // Cut by the text: the second word of the first sentence.
     await p.click('.tabs button[data-g=edit]')
-    await p.click('.cut-cue .word >> nth=1')
+    await p.click('.line-row >> nth=0')
+    await p.click('.line-ed .word >> nth=1')
+    await p.click('.act-cut')
     await p.waitForTimeout(300)
     const cut = Number(await p.getAttribute('.cut', 'data-total'))
     console.log('cut by the text:', cut.toFixed(2), 's')
