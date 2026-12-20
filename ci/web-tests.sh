@@ -89,8 +89,6 @@ case "${1:?shard}" in
     node tests/cutsnap.cjs
     # The alert strip's rule for what is not a privacy gate: it never takes any of a gate in view out of view (pure, no browser).
     node tests/stripscroll.cjs   # 1
-    # The "+N" task list's room: the tallest band of the screen that no privacy element covers, and no list when no band is 48 px tall (pure, no browser).
-    node tests/freeband.cjs   # 1
     # Masking an edited subtitle: the shared vectors (shared/vectors/subs/align.json), which the app's AlignVectorsTest runs too (pure, no browser).
     node tests/alignvec.cjs   # 1
     # The keyboard's height (--kb) and which screens let it resize the layout viewport: a phone yes, a tablet no (its layout follows the viewport's height and orientation).
@@ -270,6 +268,8 @@ case "${1:?shard}" in
     t project.cjs "$U" $S/speech_two.mp4 $R/project   # 15
     # Which speech model the subtitles tab offers (no download): ivrit.ai's for Hebrew, with its size; Whisper for the other languages.
     t subsplan.cjs "$U" $S/speech_two.mp4 $R/subsplan   # 15
+    # Phone feedback, third round: the speech model's choice is a list (one full-width option a row, the Hebrew model's warnings in lines of their own, nothing overlapping), the speaker count chips (the Automatic pill whole, equal circles), the timeline's filmstrip ending where the video ends; 360x640 and 390x844, he and en, both phone layouts.
+    t phonefb3.cjs "$U" $S/speech_two.mp4 $R/phonefb3   # ~90, estimated
     # The analysis stats panel: tiles and charts that update, more details, an (i), Copy details (the report, with the GPU, node placement, threads, isolation and detector pool).
     t stats.cjs "$U" $S/walk.mp4 $R/stats   # 14
     # The export's stats panel: a tap on the percentage opens tiles (encode speed, frames, blur per frame, encoder, time), details, (i), Copy; phone (he) and desktop (en); the pure history and report.

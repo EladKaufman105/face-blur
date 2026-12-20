@@ -2632,7 +2632,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   useEffect(() => {
     const ed = edRef.current
     if (!sheet || !ed || typeof ResizeObserver === 'undefined') { setAvailH(0); return }
-    const ro = new ResizeObserver(() => {
+    const measure = () => {
       const pad = parseFloat(getComputedStyle(ed).paddingBottom) || 0
       setAvailH(ed.clientHeight - pad)
       const a = alertRef.current
@@ -2640,15 +2640,22 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       const c = ed.querySelector('.player > .ctx-bar') as HTMLElement | null
       setCtxH(c ? c.offsetHeight : 0)
       // Every line under the video counts (a task, a warning, the list of tasks), with the gap above each but the first.
-      const ss = [...ed.querySelectorAll('.player > .status-strip')] as HTMLElement[]
+      // (The other tasks, expanded under "+N", are one capped, scrolling list in the flow: it counts with its own gap, as a strip does.)
+      const ss = [...ed.querySelectorAll('.player > .status-strip, .player > .task-list')] as HTMLElement[]
       const hs = ss.map((x) => x.offsetHeight).filter((h) => h > 0)
       setStripH(hs.reduce((a, h) => a + h, 0) + Math.max(0, hs.length - 1) * SHEET.gap)
       const hn = ed.querySelector('.first-hint') as HTMLElement | null
       setHintH(hn ? hn.offsetHeight : SHEET.hint)
-    })
+    }
+    const ro = new ResizeObserver(measure)
+    const watch = () => { for (const el of [alertRef.current, ed.querySelector('.player > .ctx-bar'), ...ed.querySelectorAll('.player > .status-strip, .player > .task-list'), ed.querySelector('.first-hint'), ed.querySelector('.player')]) if (el) ro.observe(el) }
     ro.observe(ed)
-    for (const el of [alertRef.current, ed.querySelector('.player > .ctx-bar'), ...ed.querySelectorAll('.player > .status-strip'), ed.querySelector('.first-hint'), ed.querySelector('.player')]) if (el) ro.observe(el)
-    return () => ro.disconnect()
+    watch()
+    // (The "+N" list opens and closes inside the player, at the stage's fixed height: no size changes to observe at first, so its coming or going is watched too.)
+    const player = ed.querySelector('.player')
+    const mo = typeof MutationObserver === 'undefined' || !player ? null : new MutationObserver(() => { watch(); measure() })
+    if (player) mo?.observe(player, { childList: true })
+    return () => { ro.disconnect(); mo?.disconnect() }
   // (The status strip is a new element whenever its state changes, and it may come after the first measure: the observer is set again with it, or its room would be left out of the layout.)
   }, [sheet, hidden, alertKey, !!selTrack, !!cueProps, kbUp, hint, panelOpen, blurStatus.kind, rerunProgress !== null])
   // The panel is open when the sheet is (a tool opened from elsewhere opens the sheet at the snap kept for the session).

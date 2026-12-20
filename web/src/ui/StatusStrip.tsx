@@ -1,6 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { t } from '../i18n'
-import { listBand, type Band } from '../lib/freeband'
 import { sortedTasks, TASK_GROUP, tasks, type Task } from '../lib/tasks'
 import { FacesLineIcon, ShieldAlertIcon, ShieldLineIcon, WarnLineIcon } from './icons'
 import { TaskIcon } from './TaskIcon'
@@ -19,25 +18,25 @@ export type BlurStatus =
   /** Blur is on, and faces would show in the export (persistent, with the one fix). */
   | { kind: 'blocked'; text: string; action: string }
 
-/** What the "+N" list must never cover: the caveat lines, a warning, the alert strip and its cards, the badge and the covers of the picture. */
-const PRIVACY = '.player > .detect-reduced, .player > .detect-fast, .player > .detect-selfie, .player > .dn-card, .player > .status-strip:not(.task):not(.detecting), .editor > .alert-strip, .editor > .side > .sound-error, .editor > .side > .tpl-run, .editor > .side > .lost-bleeps, .editor > .side > .mask-warn, .view .orig-badge, .view .preview-cover, .view .preview-stalled'
-
-/** Puts the list (position: fixed) in the tallest free band of the screen: not over any privacy element, nor over its own strip. False (and the list hidden) when no band is tall enough: it must not open then. */
-function placeList(list: HTMLElement, strip: HTMLElement): boolean {
-  const sr = strip.getBoundingClientRect()
-  const cuts: Band[] = [[sr.top - 2, sr.bottom + 2]]
-  for (const el of document.querySelectorAll(PRIVACY)) {
-    const r = (el as HTMLElement).getBoundingClientRect()
-    if (r.height > 0 && r.width > 0) cuts.push([r.top - 2, r.bottom + 2])
-  }
-  const band = listBand(4, innerHeight - 4, cuts)
-  if (!band) { list.style.visibility = 'hidden'; return false }
-  list.style.visibility = ''
-  list.style.left = sr.left + 'px'
-  list.style.width = sr.width + 'px'
-  list.style.top = band[0] + 'px'
-  list.style.maxHeight = (band[1] - band[0]) + 'px'
-  return true
+/**
+ * What the expanded list may not do: run the old phone layout's video column into the tool panel (0 when it fits; the tool-sheet layout is laid out from measured
+ * heights, so it never crowds there), or squeeze the editor's alert strip so that an alert is cut (the strip scrolls inside itself when it is too tall: a cut shows as
+ * more content than room). Both are read from the editor that holds this strip, not from the first one in the page.
+ */
+function crowd(from: Element | null): { overlap: number; cut: boolean } {
+  const ed = from?.closest('.editor') ?? null
+  if (!ed) return { overlap: 0, cut: false }
+  const al = ed.querySelector(':scope > .alert-strip') as HTMLElement | null
+  const cut = !!al && al.clientHeight > 0 && al.scrollHeight > al.clientHeight + 1
+  if (ed.classList.contains('tsheet')) return { overlap: 0, cut }
+  const side = ed.querySelector(':scope > .side') as HTMLElement | null
+  const player = ed.querySelector('.player') as HTMLElement | null
+  if (!side || !player) return { overlap: 0, cut }
+  const s = side.getBoundingClientRect(), pr = player.getBoundingClientRect()
+  if (!(s.left < pr.right && s.right > pr.left)) return { overlap: 0, cut }
+  const kids = [...player.children].filter((c) => getComputedStyle(c).position !== 'absolute' && (c as HTMLElement).offsetHeight > 0)
+  const bottom = Math.max(0, ...kids.map((c) => c.getBoundingClientRect().bottom))
+  return { overlap: Math.max(0, bottom - s.top) + Math.max(0, document.documentElement.scrollHeight - innerHeight), cut }
 }
 
 /** One task as a line of the strip: its animated icon in its feature's color, the big percent (none when it has none), what it does, and Cancel. */
@@ -73,17 +72,17 @@ export function StatusStrip({ status, onOn, onCancel, onFix, low, busy, hideStat
   const rest = detect ? list : list.slice(1)
   // The state's own line: kept whenever it has something to say (a warning), left out of the way when a task shows and it is only "off" or "protected".
   const shown = open && rest.length > 0
+  // On a short phone in the old layout the rows may not fit under a caveat, a warning and the panel: they would run into the panel (privacy lines out of view), so the list closes again instead (the same screen had no room before it opened).
+  const before = useRef(0)
   const stripRef = useRef<HTMLDivElement>(null)
-  const listRef = useRef<HTMLDivElement>(null)
-  // (Placed again when the screen changes under it: a resize, a task coming or going.)
-  useLayoutEffect(() => {
+  // (Watched while it is open, not once: an alert or a caveat coming up under an open list closes it as well.)
+  useEffect(() => {
     if (!shown) return
-    // (No band tall enough: the list closes instead of covering a privacy element; the strip's "+N" can be tapped again when there is room.)
-    const go = () => { if (listRef.current && stripRef.current && !placeList(listRef.current, stripRef.current)) setOpen(false) }
-    go()
-    addEventListener('resize', go)
-    const id = setInterval(go, 400)
-    return () => { removeEventListener('resize', go); clearInterval(id) }
+    const check = () => { const c = crowd(stripRef.current); if (c.cut || c.overlap > before.current + 1) setOpen(false) }
+    const id = setInterval(check, 250)
+    const first = setTimeout(check, 120)
+    addEventListener('resize', check)
+    return () => { clearInterval(id); clearTimeout(first); removeEventListener('resize', check) }
   }, [shown, rest.length])
   // The list closes by itself when nothing is left to list, with a tap outside it and with Escape (so it does not come back with the next two tasks).
   useEffect(() => { if (rest.length === 0) setOpen(false) }, [rest.length])
@@ -100,16 +99,17 @@ export function StatusStrip({ status, onOn, onCancel, onFix, low, busy, hideStat
     <>
       {lead && (
         <div ref={stripRef} class={'status-strip ' + (detect ? 'detecting' : 'task')} role="status" data-state={detect ? 'detecting' : 'task'} data-task={lead.kind} data-g={TASK_GROUP[lead.kind]} data-more={rest.length || undefined}>
-          <TaskLine task={lead} extra={rest.length} open={open && rest.length > 0} onToggle={() => setOpen(!open)} />
-          {shown && (
-            <div ref={listRef} class="task-list" role="list">
-              {rest.map((x) => (
-                <div class="task-row" role="listitem" data-task={x.kind} data-g={TASK_GROUP[x.kind]}>
-                  <TaskLine task={x} extra={0} />
-                </div>
-              ))}
+          <TaskLine task={lead} extra={rest.length} open={open && rest.length > 0} onToggle={() => { before.current = crowd(stripRef.current).overlap; setOpen(!open) }} />
+        </div>
+      )}
+      {/* The other tasks, stacked in the flow right under the main strip (never floating: they push what is below down and cover nothing). */}
+      {lead && shown && (
+        <div class="task-list" role="list">
+          {rest.map((x) => (
+            <div class="task-row" role="listitem" data-task={x.kind} data-g={TASK_GROUP[x.kind]}>
+              <TaskLine task={x} extra={0} />
             </div>
-          )}
+          ))}
         </div>
       )}
       {statusLine && (

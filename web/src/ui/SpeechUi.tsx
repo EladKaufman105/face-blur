@@ -49,16 +49,24 @@ export function QualityChoice({ cls, language = null }: { cls?: string; language
     Promise.all(sizes.map(planCached)).then((h) => { if (live) setHave(h) })
     return () => { live = false }
   }, [sizes.map((s) => s.repo + s.dtype).join(), modelsVersion.value])
+  const note = (q: Quality): string | null => (q === 'fast' ? 'קטן ומהיר, מתאים לרוב הסרטונים' : q === 'better' ? 'מדויק יותר, גדול ואיטי יותר' : 'הכי מדויק בעברית, צריך הרבה זיכרון')
+  // One option a row (radio style): name and size on one line, a short line under it, and a warning in its own full-width line under the chosen option.
   return (
-    <div class={'chips eq speech-quality ' + (cls ?? '')} role="radiogroup" aria-label={t('איכות הזיהוי')}>
+    <div class={'speech-quality qlist ' + (cls ?? '')} role="radiogroup" aria-label={t('איכות הזיהוי')}>
       {options.map(([q, label], k) => (
-        <button role="radio" aria-checked={plan.quality === q} data-q={q} class={'chip' + (plan.quality === q ? ' on' : '')} onClick={() => { setQuality(q); if (hebrew(spokenLanguage(language))) setHebrewModel(q === 'hebrew') }}>
-          {t(label)} · <span dir="ltr">{have[k] ? t('במכשיר') : `${mbOf(sizes[k])} MB`}</span>
-        </button>
+        <>
+          <button role="radio" aria-checked={plan.quality === q} data-q={q} class={'chip qopt' + (plan.quality === q ? ' on' : '')} onClick={() => { setQuality(q); if (hebrew(spokenLanguage(language))) setHebrewModel(q === 'hebrew') }}>
+            <span class="qr" aria-hidden="true" />
+            <span class="qname">{t(label)}</span>
+            <span class="qsize" dir="ltr">{have[k] ? t('במכשיר') : `${mbOf(sizes[k])} MB`}</span>
+            <span class="qdesc">{t(note(q)!)}</span>
+          </button>
+          {plan.quality === q && hebrewChoice && q === 'hebrew' && <p class="small speech-memory qwarn">{t('מודל העברית (ivrit.ai) גדול וצריך הרבה זיכרון. אם הדף נסגר או נתקע, בחרו "מהיר".')}</p>}
+          {plan.quality === q && slow && <p class="small speech-slow qwarn">{t('במכשיר הזה מודל העברית איטי: כמה דקות לכל חצי דקה של דיבור. "מהיר" מסיים הרבה יותר מהר.')}</p>}
+        </>
       ))}
-      {hebrewChoice && plan.quality === 'hebrew' && <p class="small speech-memory" style="flex-basis:100%;margin:6px 0 0;color:var(--primary)">{t('מודל העברית (ivrit.ai) גדול וצריך הרבה זיכרון. אם הדף נסגר או נתקע, בחרו "מהיר".')}</p>}
-      {low && hebrew(spokenLanguage(language)) && <p class="small speech-lowmem" style="flex-basis:100%;margin:6px 0 0;color:var(--primary)">{t('באייפון ובאייפד מודל העברית (ivrit.ai) גדול מדי לזיכרון של הדפדפן, והדף היה נסגר. הכתוביות רצות במודל הקטן, ובעברית יהיו בו יותר טעויות.')}</p>}
-      {slow && <p class="small speech-slow" style="flex-basis:100%;margin:6px 0 0;color:var(--primary)">{t('במכשיר הזה מודל העברית איטי: כמה דקות לכל חצי דקה של דיבור. "מהיר" מסיים הרבה יותר מהר.')}</p>}
+      {slow && !options.some(([q]) => q === plan.quality) && <p class="small speech-slow qwarn">{t('במכשיר הזה מודל העברית איטי: כמה דקות לכל חצי דקה של דיבור. "מהיר" מסיים הרבה יותר מהר.')}</p>}
+      {low && hebrew(spokenLanguage(language)) && <p class="small speech-lowmem qwarn" >{t('באייפון ובאייפד מודל העברית (ivrit.ai) גדול מדי לזיכרון של הדפדפן, והדף היה נסגר. הכתוביות רצות במודל הקטן, ובעברית יהיו בו יותר טעויות.')}</p>}
     </div>
   )
 }
