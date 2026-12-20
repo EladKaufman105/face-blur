@@ -282,7 +282,7 @@ case "${1:?shard}" in
     # The phone editor's tool sheet, the alert strip, part 2: the same at 360x560 (he and en).
     t sheet.cjs "$U" $S/speech_two.mp4 $R/sheetalerts2 alerts2   # ~170
     ;;
-  8) # about 540 s (255 + the alert strip, part 3, ~170 + homedelete.cjs ~130, estimated)
+  8) # about 570 s (255 + the alert strip, part 3, ~170 + homedelete.cjs ~130 + homestamp.cjs ~30, estimated)
     # Run detection again: the sheet, the question (Add / Replace, Remember my choice), Add and Replace each one undo step, no question once remembered, Settings > Remembered choices (Clear, Clear all, the empty state, in English), Stop leaving the blurs as they were, a Fast run's notice kept by Add.
     t rerun.cjs "$U" $S/walk.mp4 $R/rerun   # ~150
     # Privacy pins on a phone (360x640, 390x844, 412x915; he and en): the export sheet's warning, gates and button in its footer and inside the screen, the editor's alert cards never pushing the video, panel or groups off it, the detection notices on the video and not over the timeline.
@@ -291,6 +291,8 @@ case "${1:?shard}" in
     t sheet.cjs "$U" $S/speech_two.mp4 $R/sheetalerts3 alerts3   # ~170
     # The home screen's projects (no media): deleting asks in a bottom sheet that is whole at 360x640 and 390x844 (he, en), never under the bottom bar; the card fades out, "Project deleted" with Undo shows above the bar for 6 s; the records are deleted only then, on pagehide, or when another one is deleted, and a killed page finishes it on the next load; Undo restores in place; one tidy meta line by Intl; the grid and the list view; and the privacy rule (no picture for a project whose face blur never finished).
     t homedelete.cjs "$U" $R/homedelete   # ~130, estimated
+    # The home's picture of a project with face blur (privacy): stamped once the detection is done; an old picture with no stamp shows a placeholder; opening the project draws a new blurred one and stamps it.
+    t homestamp.cjs "$U" $S/classroom.mp4 $R/homestamp   # ~30, estimated
     ;;
   9) # about 620 s (320 + smallfaces.cjs ~300, estimated; sheet.cjs as a whole took 1072 s on CI: its parts are in shards 9, 10, 7, 8 and 3)
     # The phone editor's tool sheet (the flag on), the snaps: the pinned stage and the three snaps at 390x844, 360x740, 360x640 and 412x915, in he and en; the box checks, the handle, a drag, the keyboard.

@@ -3,7 +3,7 @@
 // 6 s, the records are really deleted only then (or when the page is hidden, or when another one is deleted; a killed page finishes it on
 // the next load), Undo brings the card back in place; the meta line is one tidy line by Intl (he "אתמול 18:29", en "Yesterday 6:29 PM";
 // the duration isolated, no "12/17/2026"), the actions are 44 px; the list view (one project a row, long names cut, the same delete);
-// and the privacy rule: a project whose face blur never finished shows no picture of its own (a placeholder), never a frame that may show a face.
+// and the privacy rule: a project whose face blur never finished, or that has blurs and a picture with no stamp (saved by an earlier build), shows a placeholder, never a frame that may show a face.
 // Run: node tests/homedelete.cjs <url> <out dir>
 const { chromium } = require('playwright')
 const fs = require('fs')
@@ -30,7 +30,7 @@ const [, , url, out] = process.argv
     const pic = (color) => { const c = document.createElement('canvas'); c.width = 160; c.height = 90; const g = c.getContext('2d'); g.fillStyle = color; g.fillRect(0, 0, 160, 90); g.fillStyle = '#fff'; g.beginPath(); g.arc(80, 45, 20, 0, 7); g.fill(); return c.toDataURL('image/jpeg', 0.7) }
     const base = { duration: 46, bytes: 297e6, detected: false, blurs: 0, cues: 0, bleeped: 0, voice: false, sounds: 0, background: false, cuts: 0, unfinished: false, thumb: null }
     const list = [
-      { id: 'p1', name: 'ראיון ברחוב', updated: times.y, ...base, detected: true, blurs: 7, thumb: pic('#246') },
+      { id: 'p1', name: 'ראיון ברחוב', updated: times.y, ...base, detected: true, blurs: 7, thumb: pic('#246'), thumbStamp: 1 },
       { id: 'p2', name: 'טיול בגליל עם שם ארוך מאוד מאוד שלא נכנס בשורה אחת של הכרטיס', updated: times.old, ...base, detected: true, blurs: 9, thumb: pic('#462') },
       { id: 'p3', name: 'חתונה של נועה', updated: times.lastYear, ...base, unfinished: true, thumb: pic('#a22') },
       { id: 'p4', name: 'סיור בשוק', updated: times.old - 1e6, ...base, thumb: pic('#555') },
@@ -272,7 +272,9 @@ const [, , url, out] = process.argv
         const th = await p.$$eval('.project[id^=project-card-]', (e) => Object.fromEntries(e.map((x) => [x.id.replace('project-card-', ''), !!x.querySelector('.pthumb img')])))
         console.log(view, 'pictures', JSON.stringify(th))
         if (th.p3) fail(`${view}: a project with unfinished face blur shows a picture (it may show a face)`)
-        if (!th.p1 || !th.p2 || !th.p4) fail(`${view}: a project with its blurs, or with no edits, lost its picture: ${JSON.stringify(th)}`)
+        // p2 has blurs and an old picture with no stamp (saved by an earlier build, maybe before the detection ended): a placeholder too.
+        if (th.p2) fail(`${view}: a project with blurs shows an unstamped (old) picture`)
+        if (!th.p1 || !th.p4) fail(`${view}: a project with its stamped blurs, or with no edits, lost its picture: ${JSON.stringify(th)}`)
       }
       await p.context().close()
     }

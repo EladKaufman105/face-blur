@@ -8,7 +8,7 @@ import { storageKey } from './channel'
 import { t } from '../i18n'
 import { Aborted, StepError, exportVideo, jobOf, processVideo, type Phase, type Processed } from './templaterun'
 import { hasProcessing, styleOf, type TemplateSettings } from './template'
-import { batchName, createProject, saveProject, deleteProject, summarize, type ProjectPicture, type ProjectState } from './projects'
+import { batchName, createProject, THUMB_STAMP, saveProject, deleteProject, summarize, type ProjectPicture, type ProjectState } from './projects'
 import { keepAwake } from './wakelock'
 import { cutCues, toSrt } from './subtitles'
 import { CutMap } from './cutmap'
@@ -323,7 +323,7 @@ async function processOne(b: Batch, item: BatchItem) {
     // (The same cues the video burns in: the cut words taken out, then what shows.)
     const srt = s.saveSrt && p.cues.length ? new Blob([toSrt(cutCues(job.cues, new CutMap(p.cuts)))], { type: 'application/x-subrip' }) : null
     item.output = { name: base + '.mp4', blob: r.blob, url, srt: srt ? { name: base + '.srt', url: URL.createObjectURL(srt) } : null }
-    if (id && thumb) saveProject(id, { thumb }, state).catch(() => {})
+    if (id && thumb) saveProject(id, { thumb, thumbStamp: THUMB_STAMP }, state).catch(() => {})
     // A video saved on its own (a template's "save straight") whose faces are to be checked isn't downloaded unasked: it waits in the list, flagged.
     if (b.autoDownload && !(item.lowConfidence && !b.folder)) download(item.output.url, item.output.name)
     item.progress = 1
