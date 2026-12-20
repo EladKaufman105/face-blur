@@ -120,6 +120,12 @@ const measure = (p) => p.evaluate((TOKEN) => {
       const rows = await p.evaluate(() => [...document.querySelectorAll('.task-list .task-row')].map((r) => { const b = r.getBoundingClientRect(); return { task: r.dataset.task, top: b.top, bottom: b.bottom, left: b.left, right: b.right, cancel: !!r.querySelector('.status-cancel'), rows: new Set([...r.children].map((e) => Math.round(e.getBoundingClientRect().top + e.getBoundingClientRect().height / 2))).size, vh: innerHeight, vw: innerWidth } }))
       if (rows.length !== 2) fail(`${tag}: ${rows.length} listed, wanted 2`)
       for (const r of rows) if (r.rows !== 1 || r.top < 0 || r.bottom > r.vh || r.left < -0.5 || r.right > r.vw + 0.5) fail(`${tag}: a listed row is off: ${JSON.stringify(r)}`)
+      // Stacked in the flow, one after the other, directly under the main strip (not floating, not in a far band).
+      const stk = await p.evaluate(() => { const st = document.querySelector('.status-strip[data-task]').getBoundingClientRect(); const l = document.querySelector('.task-list'); const lr = l.getBoundingClientRect(); return { stripBottom: st.bottom, stripL: st.left, stripR: st.right, pos: getComputedStyle(l).position, top: lr.top, left: lr.left, right: lr.right, inPlayer: !!l.closest('.player') && l.parentElement.classList.contains('player') } })
+      if (stk.pos === 'fixed' || stk.pos === 'absolute' || !stk.inPlayer) fail(`${tag}: the list floats (${stk.pos}) instead of sitting in the flow`)
+      if (stk.top < stk.stripBottom - 0.5 || stk.top - stk.stripBottom > 8) fail(`${tag}: the list is ${stk.top - stk.stripBottom}px under the main strip, not directly under it`)
+      if (Math.abs(stk.left - stk.stripL) > 1 || Math.abs(stk.right - stk.stripR) > 1) fail(`${tag}: the list is not as wide as the strip`)
+      for (let i = 1; i < rows.length; i++) if (rows[i].top < rows[i - 1].bottom - 0.5 || rows[i].top - rows[i - 1].bottom > 8) fail(`${tag}: the rows are not one after the other: ${JSON.stringify(rows)}`)
       if (!rows.find((r) => r.task === 'download')?.cancel) fail(`${tag}: the listed download has no Cancel`)
       if (rows.find((r) => r.task === 'sound')?.cancel) fail(`${tag}: the sound has a Cancel it cannot honour`)
       await p.click('.task-list .task-row[data-task=download] .status-cancel')
@@ -149,7 +155,7 @@ const measure = (p) => p.evaluate((TOKEN) => {
     }
     // ---- 3b. tasks next to a privacy warning (check / blocked), in both layouts (sheet=0, sheet=1), with the keyboard up and the "+N" list open:
     // nothing covers the warning, the warning covers nothing, everything is on the screen and the page does not scroll.
-    for (const lang of ['he', 'en']) for (const sheet of [1, 0]) for (const mode of (process.env.ONLY === 'c' ? [] : ['one', 'wide', 'list', 'kb'])) {
+    for (const lang of ['he', 'en']) for (const sheet of [1, 0]) for (const mode of (process.env.ONLY === 'c' ? [] : (process.env.MODES || 'one,wide,list,kb').split(','))) {
       if (mode === 'kb' && sheet === 0) continue
       const ctx = await context(360, 640, lang)
       p = await open(ctx, faces, `${base}${sep}taskdemo=1&sheet=${sheet}`)
@@ -192,13 +198,21 @@ const measure = (p) => p.evaluate((TOKEN) => {
       if (!r.got.warn) fail(`${tag}: the warning is not on the screen (${r.warnState})`)
       if (mode === 'kb' && r.got.task) fail(`${tag}: the task strip takes the room the alerts need with the keyboard up`)
       else if (mode !== 'kb' && !r.got.task) fail(`${tag}: no task strip`)
-      if (mode === 'list' && !r.got.list) fail(`${tag}: no list`)
+      // The list is always there with the tool sheet. In the old layout on this short screen it closes again where the caveat, the warning and the panel leave no room for its rows (nothing may run into the panel): then the button says closed.
+      if (mode === 'list' && !r.got.list) {
+        if (sheet === 1) fail(`${tag}: no list`)
+        const ex = await p.getAttribute('.status-strip[data-task] .ss-more', 'aria-expanded')
+        if (ex !== 'false') fail(`${tag}: no list but the button says it is open (${ex})`)
+        await ctx.close()
+        console.log(`ok   ${tag}: the list does not open where there is no room`)
+        continue
+      }
       const names = Object.keys(r.got)
       for (const k of names) { const b = r.got[k]; if (b.top < -0.5 || b.bottom > r.vh + 0.5 || b.left < -0.5 || b.right > r.vw + 0.5) fail(`${tag}: ${k} is off the screen ${JSON.stringify(b)}`) }
       // What may not touch the warning, the task strip and the list: each other, the video, the transport, the timeline, the alert strip, the tab row, the tool sheet.
       const must = ['warn', 'task', 'list'].filter((k) => r.got[k])
       for (const a of must) for (const k of names) {
-        if (k === a || (a === 'task' && k === 'list') || (a === 'list' && k === 'task') || (a === 'list' && ['screen', 'transport', 'side', 'tabs', 'tl'].includes(k))) continue
+        if (k === a || (a === 'task' && k === 'list') || (a === 'list' && k === 'task')) continue
         const A = r.got[a], B = r.got[k]
         if (Math.min(A.bottom, B.bottom) - Math.max(A.top, B.top) > 1 && Math.min(A.right, B.right) - Math.max(A.left, B.left) > 1) fail(`${tag}: ${a} ${JSON.stringify(A)} overlaps ${k} ${JSON.stringify(B)} :: ${JSON.stringify(r.got)}`)
       }
@@ -245,67 +259,43 @@ const measure = (p) => p.evaluate((TOKEN) => {
       console.log('ok   stabilize: Cancel in the strip puts the level back')
     }
 
-    // ---- 3d. the "+N" list never covers a privacy element, and does not open at all where no band of the screen is free of them (lib/freeband.ts):
-    // (a) every band covered (a privacy element over the whole screen is put in): "+N" opens nothing; take it away and "+N" opens the list;
-    // (b) a phone on its side (740x300) and a phone with the keyboard-high screen (360x320): "+N" either opens a list that covers no privacy element and is on the screen, or nothing.
-    {
-      const PRIV = '.player > .detect-reduced, .player > .detect-fast, .player > .detect-selfie, .player > .dn-card, .player > .status-strip:not(.task):not(.detecting), .editor > .alert-strip, .editor > .side > .sound-error, .editor > .side > .tpl-run, .editor > .side > .lost-bleeps, .editor > .side > .mask-warn, .view .orig-badge, .view .preview-cover, .view .preview-stalled'
-      const setMany = (pg, lang) => pg.evaluate(([L]) => {
+    // ---- 3d. the "+N" list is in the flow right under the main strip, whatever the screen: both layouts (sheet=0 and sheet=1), both phones, both languages, with a privacy caveat up (detection in Fast mode) and with it closed; the page's layout counts its height
+    // (the video gives it room: the strip's and the rows' sum is what the sheet layout subtracts), nothing is covered, nothing leaves the screen.
+    for (const lang of ['he', 'en']) for (const sheet of [1, 0]) for (const [w, h] of SIZES) {
+      const ctx = await context(w, h, lang)
+      p = await open(ctx, faces, `${base}${sep}taskdemo=1&sheet=${sheet}`)
+      await p.evaluate(([L]) => {
         for (const [id, kind] of [['x', 'speech'], ['y', 'sound'], ['z', 'download']]) window.onitTasks.setTask({ id, kind, label: L[kind], progress: kind === 'sound' ? null : 0.3, onCancel: kind === 'sound' ? undefined : () => {} })
       }, [LABEL[lang]])
-      const listState = (pg) => pg.evaluate((PRIV) => {
-        const list = document.querySelector('.task-list')
-        const more = document.querySelector('.status-strip[data-task] .ss-more')
-        const out = { list: !!list, expanded: more?.getAttribute('aria-expanded') ?? null, hidden: false, off: false, over: [] }
-        if (!list) return out
-        const r = list.getBoundingClientRect()
-        out.hidden = getComputedStyle(list).visibility === 'hidden' || r.height === 0
-        out.off = r.top < -0.5 || r.bottom > innerHeight + 0.5 || r.left < -0.5 || r.right > innerWidth + 0.5
-        for (const e of document.querySelectorAll(PRIV)) { const b = e.getBoundingClientRect(); if (b.height > 0 && b.width > 0 && Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top) > 1) out.over.push(e.className.toString().slice(0, 30)) }
-        return out
-      }, PRIV)
-      for (const lang of ['he', 'en']) {
-        // (a)
-        {
-          const ctx = await context(360, 640, lang)
-          p = await open(ctx, faces)
-          await setMany(p, lang)
-          await p.waitForSelector('.status-strip[data-task=speech]')
-          await p.evaluate(() => { const d = document.createElement('div'); d.className = 'alert-strip cover-all'; d.style.cssText = 'position:fixed;left:0;right:0;top:0;bottom:0;pointer-events:none;background:transparent'; document.querySelector('.editor').appendChild(d) })
-          await p.click('.status-strip[data-task] .ss-more')
-          await p.waitForTimeout(700)
-          let st = await listState(p)
-          if (st.list || st.expanded !== 'false') fail(`${lang} 3d (a): the list opened with no free band: ${JSON.stringify(st)}`)
-          await p.evaluate(() => document.querySelector('.cover-all').remove())
-          await p.click('.status-strip[data-task] .ss-more')
-          await p.waitForSelector('.task-list .task-row', { timeout: 3000 }).catch(() => fail(`${lang} 3d (a): the list does not open once a band is free`))
-          st = await listState(p)
-          if (st.hidden || st.off || st.over.length) fail(`${lang} 3d (a): the list is ${JSON.stringify(st)}`)
-          // The cover comes back while the list is open: the list goes.
-          await p.evaluate(() => { const d = document.createElement('div'); d.className = 'alert-strip cover-all'; d.style.cssText = 'position:fixed;left:0;right:0;top:0;bottom:0;pointer-events:none;background:transparent'; document.querySelector('.editor').appendChild(d) })
-          await p.waitForSelector('.task-list', { state: 'detached', timeout: 3000 }).catch(() => fail(`${lang} 3d (a): the list stays over a privacy element that came up`))
-          await ctx.close()
-        }
-        // (b) a phone with the keyboard up: the screen stays upright, the window shrinks (as Android's resizes-content does; a phone on its side has the rotate gate instead).
-        for (const [w, h, kb] of [[360, 640, 300], [360, 640, 380], [412, 915, 560]]) {
-          const ctx = await context(w, h, lang)
-          p = await open(ctx, faces)
-          await setMany(p, lang)
-          await p.waitForSelector('.status-strip[data-task=speech]')
-          const cdp = await p.context().newCDPSession(p)
-          await cdp.send('Emulation.setDeviceMetricsOverride', { width: w, height: h - kb, deviceScaleFactor: 2, mobile: true, screenWidth: w, screenHeight: h, screenOrientation: { type: 'portraitPrimary', angle: 0 } })
-          await p.waitForTimeout(800)
-          if (!(await p.$('.status-strip[data-task] .ss-more'))) { console.log(`ok   ${lang} ${w}x${h - kb}: no "+N" button at this height`); await ctx.close(); continue }
-          await p.click('.status-strip[data-task] .ss-more')
-          await p.waitForTimeout(700)
-          const st = await listState(p)
-          if (st.list && (st.hidden || st.off || st.over.length)) fail(`${lang} 3d (b) ${w}x${h - kb}: the list is open but wrong: ${JSON.stringify(st)}`)
-          if (!st.list && st.expanded !== 'false') fail(`${lang} 3d (b) ${w}x${h - kb}: no list but the button says it is open: ${JSON.stringify(st)}`)
-          console.log(`ok   ${lang} ${w}x${h - kb}: the "+N" list ${st.list ? 'opens clear of the privacy elements' : 'does not open (no free band)'}`)
-          await ctx.close()
-        }
+      await p.waitForSelector('.status-strip[data-task=speech]')
+      const tag = `${lang} ${w}x${h} sheet=${sheet} stacked`
+      const geo = () => p.evaluate(() => {
+        const rc = (e) => { const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right } }
+        const strip = document.querySelector('.status-strip[data-task]')
+        const rows = [...document.querySelectorAll('.task-list .task-row')].map(rc)
+        const others = ['.player .screen', '.player .transport', '.player .tl', '.editor > .side', '.editor .tabs', '.editor > .alert-strip'].map((s) => [s, document.querySelector(s)]).filter(([, e]) => e && e.getBoundingClientRect().height > 0).map(([s, e]) => [s, rc(e)])
+        return { strip: rc(strip), rows, others, vh: innerHeight, vw: innerWidth, scrolls: document.documentElement.scrollHeight > innerHeight + 1 || document.documentElement.scrollWidth > innerWidth + 1 }
+      })
+      const g0 = await geo()
+      await p.click('.status-strip[data-task] .ss-more')
+      await p.waitForSelector('.task-list .task-row')
+      await p.waitForTimeout(700)
+      const g1 = await geo()
+      if (g1.rows.length !== 2) fail(`${tag}: ${g1.rows.length} rows`)
+      if (g1.rows[0].top - g1.strip.bottom > 8 || g1.rows[0].top < g1.strip.bottom - 0.5) fail(`${tag}: the first row is not directly under the main strip: ${JSON.stringify(g1)}`)
+      for (const r of g1.rows) {
+        if (r.top < 0 || r.bottom > g1.vh + 0.5 || r.left < -0.5 || r.right > g1.vw + 0.5) fail(`${tag}: a row is off the screen ${JSON.stringify(r)}`)
+        for (const [name, o] of g1.others) if (Math.min(r.bottom, o.bottom) - Math.max(r.top, o.top) > 1 && Math.min(r.right, o.right) - Math.max(r.left, o.left) > 1) fail(`${tag}: a row overlaps ${name}: ${JSON.stringify({ r, o })}`)
       }
-      console.log('ok   the "+N" list and the free band')
+      if (g1.scrolls) fail(`${tag}: the page scrolls with the list open`)
+      // (In the sheet layout the video gives the rows their room: the stage is as tall as the screen, so the strip moves up with the video's bottom edge.)
+      if (g1.others.some(([n, o]) => n === '.player .screen' && o.bottom - o.top < 60)) fail(`${tag}: the video has no room left: ${JSON.stringify(g1.others)}`)
+      await p.screenshot({ path: `${out}/stacked_${lang}_${w}x${h}_sheet${sheet}.png` })
+      await p.waitForTimeout(200)
+      await p.keyboard.press('Escape')
+      await p.waitForSelector('.task-list', { state: 'detached', timeout: 3000 }).catch(() => fail(`${tag}: Escape does not close the list`))
+      await ctx.close()
+      console.log(`ok   ${tag}`)
     }
 
     // ---- 4. reduced motion: the icon stands still and only breathes

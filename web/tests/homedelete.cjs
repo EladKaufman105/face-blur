@@ -3,7 +3,7 @@
 // 6 s, the records are really deleted only then (or when the page is hidden, or when another one is deleted; a killed page finishes it on
 // the next load), Undo brings the card back in place; the meta line is one tidy line by Intl (he "אתמול 18:29", en "Yesterday 6:29 PM";
 // the duration isolated, no "12/17/2026"), the actions are 44 px; the list view (one project a row, long names cut, the same delete);
-// and the privacy rule: a project whose face blur never finished, or that has blurs and a picture with no stamp (saved by an earlier build), shows a placeholder, never a frame that may show a face.
+// and the privacy rule: a project whose face blur never finished shows a placeholder, and one that has blurs and a picture with no stamp (saved by an earlier build) shows a coarse stand-in made from the picture's pixels (12 px wide, never the frame that may show a face).
 // Run: node tests/homedelete.cjs <url> <out dir>
 const { chromium } = require('playwright')
 const fs = require('fs')
@@ -271,8 +271,22 @@ const [, , url, out] = process.argv
         const th = await p.$$eval('.project[id^=project-card-]', (e) => Object.fromEntries(e.map((x) => [x.id.replace('project-card-', ''), !!x.querySelector('.pthumb img')])))
         console.log(view, 'pictures', JSON.stringify(th))
         if (th.p3) fail(`${view}: a project with unfinished face blur shows a picture (it may show a face)`)
-        // p2 has blurs and an old picture with no stamp (saved by an earlier build, maybe before the detection ended): a placeholder too.
-        if (th.p2) fail(`${view}: a project with blurs shows an unstamped (old) picture`)
+        // p2 has blurs and an old picture with no stamp (saved by an earlier build, maybe before the detection ended): never the frame itself, but a coarse stand-in made from its pixels (not a black or empty tile).
+        if (!th.p2) fail(`${view}: a project with blurs and an old picture shows nothing (the owner saw a black tile)`)
+        const ob = await p.evaluate(async () => {
+          const detail = async (src) => { const im = new Image(); im.src = src; await im.decode(); const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; const g = c.getContext('2d'); g.drawImage(im, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data; let max = 0, lo = 255, hi = 0; for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width - 1; x++) { const i = (y * c.width + x) * 4; const l = (k) => 0.3 * d[k] + 0.59 * d[k + 1] + 0.11 * d[k + 2]; max = Math.max(max, Math.abs(l(i) - l(i + 4))); lo = Math.min(lo, l(i)); hi = Math.max(hi, l(i)) } return { w: im.naturalWidth, max, range: hi - lo } }
+          const img = document.querySelector('#project-card-p2 .pthumb img')
+          const db = await new Promise((res, rej) => { const r = indexedDB.open('onit-projects', 3); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+          const raw = await new Promise((res) => { const q = db.transaction('meta').objectStore('meta').get('p2'); q.onsuccess = () => res(q.result.thumb) })
+          db.close()
+          return { obscured: img.dataset.obscured === '1', same: img.src === raw, shown: await detail(img.src), original: await detail(raw) }
+        })
+        console.log(view, 'old picture', JSON.stringify(ob))
+        if (!ob.obscured || ob.same) fail(`${view}: the old picture of a project with blurs is the raw frame, not an obscured one: ${JSON.stringify(ob)}`)
+        if (ob.original.max < 80) fail(`${view}: the test's raw frame has no detail to compare (${ob.original.max})`)
+        if (ob.shown.w > 128) fail(`${view}: the stand-in is ${ob.shown.w} px wide, fine enough to show a face`)
+        if (ob.shown.max > ob.original.max / 3) fail(`${view}: the stand-in is not coarse (sharpest step ${ob.shown.max} against the frame's ${ob.original.max})`)
+        if (ob.shown.range < 5) fail(`${view}: the stand-in is flat, an empty tile (range ${ob.shown.range})`)
         if (!th.p1 || !th.p4) fail(`${view}: a project with its stamped blurs, or with no edits, lost its picture: ${JSON.stringify(th)}`)
       }
       await p.context().close()
