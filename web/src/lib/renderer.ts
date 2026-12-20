@@ -187,6 +187,17 @@ uniform sampler2D uSrc;
 out vec4 o;
 void main() { o = texture(uSrc, vec2(vUV.x, 1.0 - vUV.y)); }`
 
+// A frame that must show nothing of what is in it (faces not found yet): the coarsest mip levels, about OBSCURE_BLOCKS blocks across, darkened.
+const OBSCURE_FS = `#version 300 es
+precision highp float;
+in vec2 vUV;
+uniform sampler2D uSrc;
+uniform float uLod;
+out vec4 o;
+void main() { o = vec4(mix(textureLod(uSrc, vec2(vUV.x, 1.0 - vUV.y), uLod).rgb, vec3(0.07, 0.07, 0.09), 0.4), 1.0); }`
+/** How many blocks across the long side of an obscured frame: a face (a tenth of the frame at the most, as a close-up) is under one block. */
+export const OBSCURE_BLOCKS = 5
+
 type Prog = { p: WebGLProgram; u: Record<string, WebGLUniformLocation | null> }
 
 export class BlurRenderer {
@@ -200,6 +211,7 @@ export class BlurRenderer {
   private fbo: WebGLFramebuffer[] = []
   private fboTex: WebGLTexture[] = []
   private overlayProg: Prog
+  private obscureProg: Prog
   private overlayTex: WebGLTexture | null = null
   private srcW = 0
   private srcH = 0
@@ -240,6 +252,7 @@ export class BlurRenderer {
     this.gauss = this.program(VS, GAUSS_FS, ['uSrc', 'uDir', 'uSigma'])
     this.comp = this.program(COMP_VS, COMP_FS, ['uSrc', 'uBlur', 'uSrcSize', 'uRoi', 'uCanvas', 'uEll', 'uMode', 'uBlock', 'uAlpha'])
     this.overlayProg = this.program(VS, OVERLAY_FS, ['uSrc'])
+    this.obscureProg = this.program(VS, OBSCURE_FS, ['uSrc', 'uLod'])
     this.bgProg = this.program(VS, BG_FS, ['uSrc', 'uMask', 'uBg', 'uSource', 'uFill', 'uKeyChannel', 'uColor', 'uKey', 'uTol', 'uRadius', 'uBgMap', 'uMaskTexel', 'uFlipY'])
     this.src = gl.createTexture()!
     this.faceSrc = this.src
@@ -335,6 +348,51 @@ export class BlurRenderer {
     this.drawQuad(this.copy)
 
     this.drawFaces(faces, look, w, h)
+  }
+
+  /** The canvas as one dark picture, with nothing of any frame (the frame to cover is not there yet: a seek). */
+  blank(w: number, h: number) {
+    const gl = this.gl
+    if (!(w >= 1) || !(h >= 1)) return
+    if (this.canvas.width !== w || this.canvas.height !== h) {
+      this.canvas.width = w
+      this.canvas.height = h
+    }
+    gl.disable(gl.BLEND)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    gl.viewport(0, 0, w, h)
+    gl.clearColor(0.06, 0.06, 0.07, 1)
+    gl.clear(gl.COLOR_BUFFER_BIT)
+  }
+
+  /**
+   * Draws [source] (the whole frame, w x h) as a few dark blocks and nothing else: no face, no text, no edge of anything can be made out (the frame's faces are not
+   * found yet). Nothing of the frame reaches the canvas at its own size: the canvas is written once, from the coarsest mip levels.
+   */
+  obscure(source: TexImageSource, w: number, h: number) {
+    const gl = this.gl
+    if (!(w >= 1) || !(h >= 1)) return
+    if (this.canvas.width !== w || this.canvas.height !== h) {
+      this.canvas.width = w
+      this.canvas.height = h
+    }
+    gl.bindTexture(gl.TEXTURE_2D, this.src)
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+    // (Through the one writer, with no key: the frame cache is dropped, the next draw uploads its frame again.)
+    this.uploadSrc(source, w, h, true, undefined)
+    this.params(gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR)
+    gl.disable(gl.BLEND)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    gl.viewport(0, 0, w, h)
+    this.use(this.obscureProg)
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, this.src)
+    gl.uniform1i(this.obscureProg.u.uSrc, 0)
+    // The level where the texture's long side (the frame's own size, not the canvas's) is OBSCURE_BLOCKS texels.
+    const sw = (source as any).videoWidth || (source as any).width || w, sh = (source as any).videoHeight || (source as any).height || h
+    gl.uniform1f(this.obscureProg.u.uLod, Math.max(0, Math.log2(Math.max(sw, sh) / OBSCURE_BLOCKS)))
+    this.drawQuad(this.obscureProg)
   }
 
   /** The faces over the canvas, then the watermark. */

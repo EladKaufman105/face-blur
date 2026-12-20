@@ -47,7 +47,24 @@ class Tracklet {
 export const DET_THRESHOLD = DEFAULT_THRESHOLDS.cut
 // The other score thresholds (birth 0.45, strong 0.6, verified 0.5, short verified 0.9) are DEFAULT_THRESHOLDS (lib/sensitivity.ts).
 
-/** [thr]: the score thresholds, the defaults or lower ones for a sensitivity above 0 (lib/sensitivity.ts). */
+/**
+ * How many frames behind the newest detection the tracks are still open (lib/partial.ts: what the preview may show of a detection that is still running is older than this).
+ * A later detection can still change a frame within it: it links to a tracklet over a gap (MAX_GAP_S), joins two (LINK_GAP_S), absorbs a weak one (ABSORB_GAP_S), and every box is
+ * smoothed over its neighbours (a change reaches back 2 sigma again: a neighbour 2 sigma away has 14% of the weight, the cover grows every box by 80% and a size changes by 70% at most between two detections of a track). A track's end held EXTEND_S is inside the link gap. All of it in frames, as the tracker counts them at [fps].
+ */
+export const openTailFrames = (fps: number): number =>
+  Math.floor(Math.max(LINK_GAP_S, MAX_GAP_S, ABSORB_GAP_S) * fps) + 1 + Math.ceil(Math.max(2 * SIGMA_SIZE_S, 2 * SIGMA_POS_S) * fps + 0.5) + 2
+
+/** The tracker's own limits, in frames at [fps] (lib/partial.ts's cover of the frames a later detection can still change reads them). */
+export const trackerReach = (fps: number) => ({
+  linkFrames: Math.max(Math.floor(LINK_GAP_S * fps), Math.round(MAX_GAP_S * fps), Math.floor(ABSORB_GAP_S * fps)),
+  predFrames: Math.floor(0.3 * fps), holdFrames: Math.round(EXTEND_S * fps),
+  gate: GATE, gatePerS: GATE_PER_S, sizeRatio: SIZE_RATIO, absorbDist: ABSORB_DIST, mergeDist: 1.5,
+})
+
+/**
+ * [thr]: the score thresholds, the defaults or lower ones for a sensitivity above 0 (lib/sensitivity.ts).
+ */
 export function track(n: number, dets: Map<number, Det[]>, cuts: number[], fps: number, aspect: number, sensitive: boolean, thr: Readonly<Thresholds> = DEFAULT_THRESHOLDS): Track[] {
   if (n === 0) return []
   const bounds = [0, ...[...new Set(cuts.filter((c) => c > 0 && c < n))].sort((a, b) => a - b), n]

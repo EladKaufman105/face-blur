@@ -181,6 +181,7 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Bold, large Hebrew is wider in 1.006 (headlines +3%, display styles up to +7%); a one-line title near its limit may cut off earlier. [app] — check headings in the next beta's screenshots.
 - Size: the app's TTF grew from 1.33 MB to 1.89 MB (APK about +0.2 MB; the web app loads the TTF too, about +0.2 MB compressed). [app, web] — accepted for now.
 
+
 ## iPhone memory and the killed-page note (PR #102): found in review, not fixed in the PR
 
 - The Ready screen's first-frame grab (`grabFrame` in `TemplatePreview.tsx`, via `useFrame`) keeps loading its hidden `<video>` for up to 8 s after Blur is tapped. [web] — give `grabFrame` a cancel called from `useFrame`'s cleanup.
@@ -417,6 +418,20 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - `StatusStrip.tsx:30`: `al.clientHeight > 0` would miss an alert strip squeezed to 0. [web] (from #125) — check for an `.alert-row` instead.
 - `tasks.cjs` 3e "tasks then alert": `alertUp()` taps a face, which closes the list by itself, so the poll-close path is not exercised in CI. [web] (from #125) — raise the alert without a tap.
 - `homestamp.cjs`: the close-up thresholds depend on the 96 px output width. [web] (from #125) — measure the detail at the grid size instead.
+
+## #127 (play while faces are searched for): nits of review round 1
+
+- `web/src/ui/Editor.tsx`: the label "Still finding faces here" is a `role="status"`; it is announced again each time playback crosses `until`. Make it a plain element (the strip says the detection runs).
+- `web/tests/phonefeedback.cjs` no longer checks that the label is on one line (it checked the play hint's); `playdet.cjs` could assert it.
+- The timeline's filmstrip and the face thumbnails are raw frames during a detection (as before this PR); the filmstrip could be blurred with the same cover.
+- A re-run after a first search that found 0 faces shows raw frames while it runs (the video counts as searched): decide whether that should be covered like a first search.
+- The feature is off when `lowMemory()` (iOS, or deviceMemory <= 4): no preview is made and the player is locked, as before. Revisit once the iPhone memory is confirmed on a device.
+- GPU cost of the cover: its pairs join different people, so a frame has many ellipses (20 with 4 sitting, 72 with 8 sitting, 132 with 12 sitting, 228 with 8 walking), each about 4 GPU passes at 15 draws a second. Merge overlapping cover boxes of a frame into union rectangles before posting, or fall back to the blob at a lower pair count (priority).
+- The cover bridges between people in the preview (over-blur by design); `playdet.cjs` only checks frames with a single face.
+- Memory: the worker keeps all of `cache.out` for the run and the page keeps every chunk (8 walking: about 6.4 MB a minute on the page, 13 MB a minute in the worker). Drop the parts already sent from the worker; the page needs only the chunks near the playhead.
+- CPU per post grows with the crowd (470 ms for 40 moving faces on a desktop); the back-off is capped at 6 s. `coverAt` searches the chunks linearly (use a binary search).
+- On an iPhone the OS media controls can resume the locked player: the picture stays covered, it only adds decoder contention.
+- `containerFps` stops listing the packets only when the next packet arrives after 8 s (a packet that never comes keeps it waiting; the detection itself is not held, the preview stays covered).
 
 ## iPhone memory: the low-memory profile (`fix/web-ios-detect-memory`)
 

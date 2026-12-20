@@ -4,7 +4,7 @@
 //     in right-to-left), a ⋮ menu for the quiet actions (guides, view, template, settings), Export a filled pill with its word at the end edge;
 //     five buttons of 44 px, one row, nothing cut; a toggle that is on is a calm tint (no ring); the Export waiting for the detection is
 //     aria-disabled with its reason, and never a ring either;
-//  3. the play lock's hint is one line in a pill, centred over the video (never inside the round button), and the transport row is on one centre line;
+//  3. while the faces are searched for Play is on (no lock, no hint about it); the label "still finding faces here" over the covered picture is one line in a pill, centred over the video, and the transport row is on one centre line;
 //  4. the guides' menu is one clean group of equal round buttons, whole inside the stage; closing it keeps the guides on; only the grid button
 //     (in the ⋮ menu) turns them off;
 //  5. the export progress card's time line and keep-open note are one line each (no word alone on a second line), in tabular figures;
@@ -133,35 +133,35 @@ const sec = (n) => !process.env.SECTIONS || process.env.SECTIONS.split(',').incl
         await p.context().close()
       }
 
-      // ---- 3. the play lock's hint while the faces are searched for, and the transport row
+      // ---- 3. Play is on while the faces are searched for, the covered picture's label, and the transport row
       {
         const p = await open(w, h, lang, '&sheet=1')
         await F.pickIn(p, video)
         await F.runDetect(p, { wait: false })
-        await p.waitForSelector('.play-hint', { timeout: 30000 })
+        await p.waitForSelector('.preview-searching', { timeout: 30000 })
         await p.waitForTimeout(400)
         const m = await p.evaluate(() => {
           const r = (s) => { const e = document.querySelector(s); if (!e) return null; const x = e.getBoundingClientRect(); return { l: x.left, r: x.right, t: x.top, b: x.bottom, w: x.width, h: x.height, cx: (x.left + x.right) / 2, cy: (x.top + x.bottom) / 2 } }
-          const hint = document.querySelector('.play-hint')
+          const hint = document.querySelector('.preview-searching')
           const lh = parseFloat(getComputedStyle(hint).lineHeight)
           const round = document.querySelector('.transport .round')
           const row = ['.transport .frame-prev', '.transport .round', '.transport .frame-next', '.transport .time', '.transport .fs-open'].map(r)
           const ex = document.querySelector('.player > .top-row .export-bar .btn.primary')
           return {
-            hint: r('.play-hint'), lh, text: hint.textContent, screen: r('.player > .screen'), view: r('.player > .view, .screen .view'), round: r('.transport .round'),
+            hint: r('.preview-searching'), lh, text: hint.textContent, screen: r('.player > .screen'), view: r('.player > .view, .screen .view'), round: r('.transport .round'),
             hintInButton: !!hint.closest('button'), roundText: round.textContent.trim(), roundDisabled: round.disabled, roundCls: round.className, roundDesc: round.getAttribute('aria-describedby'),
             row, exportDisabled: ex.getAttribute('aria-disabled'), exportWhy: ex.getAttribute('aria-describedby'), exportBg: getComputedStyle(ex).backgroundColor, exportShadow: getComputedStyle(ex).boxShadow,
             vw: innerWidth, white: getComputedStyle(hint).whiteSpace, radius: getComputedStyle(hint).borderTopLeftRadius,
           }
         })
         const t3 = tag
-        if (m.hintInButton || m.roundText !== '') fail(`${t3}: the hint is inside the play button: ` + JSON.stringify([m.hintInButton, m.roundText]))
+        if (m.hintInButton || m.roundText !== '') fail(`${t3}: the label is inside the play button: ` + JSON.stringify([m.hintInButton, m.roundText]))
+        if (await p.$('.play-hint')) fail(`${t3}: the old play lock's hint is back`)
         if (m.hint.h > m.lh + 14) fail(`${t3}: the hint is not one line (${m.hint.h} px, line ${m.lh}): ${m.text}`)
-        if (m.white !== 'nowrap') fail(`${t3}: the hint may wrap (${m.white})`)
         if (m.hint.l < m.screen.l - 0.5 || m.hint.r > m.screen.r + 0.5 || m.hint.l < 0 || m.hint.r > m.vw) fail(`${t3}: the hint is cut or outside the video: ` + JSON.stringify([m.hint, m.screen]))
-        if (Math.abs(m.hint.cx - m.screen.cx) > 1.5) fail(`${t3}: the hint is not centred (${m.hint.cx} vs ${m.screen.cx})`)
+        if (Math.abs(m.hint.cx - m.screen.cx) > 1.5) fail(`${t3}: the label is not centred (${m.hint.cx} vs ${m.screen.cx})`)
         if (!(parseFloat(m.radius) >= m.hint.h / 2 - 0.5)) fail(`${t3}: the hint is not a pill`)
-        if (!m.roundDisabled || !m.roundCls.includes('locked') || m.roundDesc !== 'play-hint') fail(`${t3}: the play button does not look locked and say why: ` + JSON.stringify([m.roundDisabled, m.roundCls, m.roundDesc]))
+        if (m.roundDisabled || m.roundCls.includes('locked') || m.roundDesc) fail(`${t3}: the play button is locked while the faces are searched for: ` + JSON.stringify([m.roundDisabled, m.roundCls, m.roundDesc]))
         if (Math.abs(m.round.w - m.round.h) > 0.5 || m.round.w < 40) fail(`${t3}: the play button is not a round icon: ` + JSON.stringify(m.round))
         // One centre line for the step buttons, the play button, the time and the full-screen button.
         const cys = m.row.filter(Boolean).map((x) => x.cy)

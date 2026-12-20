@@ -1757,6 +1757,12 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .view .preview-cover .btn { white-space: nowrap; min-height: 0; padding: 6px 14px; }
 /* The small pill over the last picture while its frame loads (a seek, a slow 4K frame, a reload). */
 .view .preview-loading { position: absolute; z-index: 3; inset-inline: 0; inset-block-end: 44px; margin-inline: auto; width: max-content; max-width: calc(100% - 16px); display: flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: rgba(0,0,0,.62); color: #fff; font-size: 12px; pointer-events: none; }
+.screen > .play-hint { position: absolute; z-index: 3; left: 50%; bottom: 28px; transform: translateX(-50%); box-sizing: border-box; max-width: calc(100% - 16px); padding: 6px 14px; border-radius: 999px; background: rgb(0 0 0 / 0.72); color: #fff; font-size: 13px; line-height: 18px; white-space: nowrap; text-align: center; pointer-events: none; }
+.screen:has(> .toast) > .play-hint { bottom: 76px; }
+.round.locked { opacity: 0.45; border-style: dashed; }
+.view .preview-searching { white-space: nowrap; position: absolute; z-index: 3; inset: 0; margin: auto; width: max-content; height: max-content; max-width: calc(100% - 24px); display: flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; background: rgba(0,0,0,.66); color: #fff; font-size: 13px; line-height: 18px; text-align: center; pointer-events: none; }
+.view .preview-searching i { width: 12px; height: 12px; border-radius: 50%; border: 2px solid rgba(255,255,255,.35); border-top-color: #fff; animation: spin .9s linear infinite; flex: none; }
+@media (prefers-reduced-motion: reduce) { .view .preview-searching i { animation: none; } }
 .view .preview-loading i { width: 10px; height: 10px; border-radius: 50%; border: 2px solid rgba(255,255,255,.35); border-top-color: #fff; animation: spin .9s linear infinite; flex: none; }
 @media (prefers-reduced-motion: reduce) { .view .preview-loading i { animation: none; } }
 
@@ -1790,9 +1796,6 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 @media (hover: hover) { .menu-item:hover { background: var(--surface-2); } }
 
 /* ---- The play lock's hint: one line in a pill centred over the video (never inside the round button); the button itself only looks locked. */
-.screen > .play-hint { position: absolute; z-index: 3; left: 50%; bottom: 28px; transform: translateX(-50%); box-sizing: border-box; max-width: calc(100% - 16px); padding: 6px 14px; border-radius: 999px; background: rgb(0 0 0 / 0.72); color: #fff; font-size: 13px; line-height: 18px; white-space: nowrap; text-align: center; pointer-events: none; }
-.screen:has(> .toast) > .play-hint { bottom: 76px; }
-.round.locked { opacity: 0.45; border-style: dashed; }
 .transport { align-items: center; }
 .transport .time, .editor.narrow .transport .time { display: inline-flex; align-items: center; height: 44px; line-height: 1; }
 
