@@ -2389,6 +2389,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             time={time}
             cues={cues}
             words={words}
+            onCues={setCuesH}
+            bleeped={bleeped}
+            onBleeped={setBleepedH}
+            maskOn={subStyle.maskBleeped !== false}
+            onSeek={(at) => { const v = video.current; if (v) v.currentTime = at }}
             cutStart={cutStart}
             onCutStart={setCutStart}
             busy={cutBusy}

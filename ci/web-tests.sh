@@ -102,7 +102,7 @@ case "${1:?shard}" in
     # The note a running analysis leaves in the tab's session storage, so that a page the browser killed (WebKit does, silently, when a tab uses too much memory) is told on the home screen (pure, no browser).
     node tests/crashmark.cjs   # 1
     ;;
-  1) # about 445 s (274 + offline.cjs ~170)
+  1) # about 595 s (274 + offline.cjs ~170 + playdet.cjs ~150, estimated)
     # Face detection with YuNet: RetinaFace + YuNet at 960 px (in the detector workers, and as one detector with YuNet in its own worker) finds no fewer faces than the old web detector (RetinaFace alone, 640 px) on the same frames of the stress clip and the classroom.
     t detect.cjs "$U" $R/detect 1.5 $S/stress_cuts.mp4 $S/classroom.mp4   # 73
     # Templates (a built-in look applied, edited and restored, copied and deleted) and two videos
@@ -130,6 +130,8 @@ case "${1:?shard}" in
     t modelstore.cjs "$U" $R/modelstore   # ~6
     # The web app offline, only when asked ("Keep the app for offline"): nothing is cached before; on mobile data the question with the size, Wait for Wi-Fi, Download now fills the core only; then the test's own server is stopped and the page reloads from the cache (still isolated), finds faces, a model in the browser needs no request, one that isn't says so; a deploy (a changed copy of the build): online the page is the new build, its fill copies unchanged files, a file that never arrives keeps it incomplete, offline the older complete cache serves the older build whole (its page's chunk too), then the older cache goes. Uses web/dist directly (not the server on 4173) and the isolated page.
     t offline.cjs dist $S/walk.mp4 $S/speech_two.mp4 $R/offline   # ~170 (measured locally)
+    # The video plays while the faces are searched for (on a phone too): Play is on with no lock, the frames found play blurred as the finished detection blurs them, every other frame is dark blocks and the label "still finding faces here" (ahead of the detection, right after a seek ahead, while it plays on; never a raw frame), the export waits, no picture-in-picture, and the blur at the end is the blur of a run with no playback.
+    t playdet.cjs "$U1" $S/walk.mp4 $S/headpose.mp4 $S/classroom.mp4 $R/playdet   # ~150, estimated
     ;;
   2) # about 520 s (360 + blurwanted.cjs ~160, estimated)
     # Face blur is never reported as protecting what it did not search, and never silently turns off: a blur by hand with no search is a check and the export warns, a failed detection is blocked (the done screen claims nothing), a template with its own detection restarts a running one, a project reopened mid-detection is listed as unfinished and opens blocked.
@@ -271,7 +273,7 @@ case "${1:?shard}" in
     # Every face still blurred when the faces are grouped by the detection: stress_cuts exported with the grouping off and on (never asked: on), the two videos the same (encoder noise only) and blurred against the clip, the faces grouped with no tap.
     t reidexport.cjs "$U" $R/reidexport $S/stress_cuts.mp4   # ~300, estimated
     ;;
-  7) # about 594 s (229 + the alert strip, part 2, ~170 + playdet.cjs ~150, estimated; the alert strip took 570 s as one part with the reduced-notice screens)
+  7) # about 565 s (229 + the alert strip, part 2, ~170 + lineedit.cjs twice ~120, estimated; it took 570 s as one part with the reduced-notice screens)
     # Which frames get a detection, measured in the browser: a clip re-timed to 20, 24, 25 (WebM), 30 and 31 fps at the full rate (15 a second or the app's cadence), no notice; a tune under the need measured short.
     t gate.cjs "$U" $S/walk.mp4 $R/gate   # ~70 (110 measured locally)
     # Fast detection and the sensitivity: the Faces panel's modes, fast's warning and the slider; a fast run measured near 5 a second
@@ -285,8 +287,9 @@ case "${1:?shard}" in
     t selfie.cjs "$U" $S/headpose.mp4 $S/portrait_rot90.mp4 $S/classroom.mp4 $R/selfie   # ~60 (measured locally)
     # The phone editor's tool sheet, the alert strip, part 2: the same at 360x560 (he and en).
     t sheet.cjs "$U" $S/speech_two.mp4 $R/sheetalerts2 alerts2   # ~170
-    # The video plays while the faces are searched for (on a phone too): Play is on with no lock, the frames found play blurred as the finished detection blurs them, every other frame is dark blocks and the label "still finding faces here" (ahead of the detection, right after a seek ahead, while it plays on; never a raw frame), the export waits, no picture-in-picture, and the blur at the end is the blur of a run with no playback.
-    t playdet.cjs "$U1" $S/walk.mp4 $S/headpose.mp4 $S/classroom.mp4 $R/playdet   # ~150, estimated
+    # Editing the subtitles one line at a time (Edit group, by the text), both phones in Hebrew (dark): a list of compact lines, one line opened alone (the playhead jumps to it), its text edited, a word cut and brought back, bleeped and un-bleeped, the whole line cut; Back, Escape and the browser's back close it; the saved SRT drops a cut word and hides a bleeped one (before and after a text edit); 44 px targets, no sideways scroll, the edited line in view above a keyboard (a short viewport). The speech model is faked.
+    t lineedit.cjs "$U0" $S/speech_two.mp4 $R/lineedit0   # ~60, estimated
+    t lineedit.cjs "$U1" $S/speech_two.mp4 $R/lineedit1   # ~60, estimated
     ;;
   8) # about 620 s (255 + the alert strip, part 3, ~170 + homedelete.cjs ~180 + homestamp.cjs ~30, estimated)
     # Run detection again: the sheet, the question (Add / Replace, Remember my choice), Add and Replace each one undo step, no question once remembered, Settings > Remembered choices (Clear, Clear all, the empty state, in English), Stop leaving the blurs as they were, a Fast run's notice kept by Add.

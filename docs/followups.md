@@ -398,3 +398,14 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - **Priority (privacy-adjacent).** The squeeze's step 3 hides `.pill-ic`, including the subtitles group's alert or busy dot, so a subtitles error is not flagged on the bar of groups while the layout is squeezed. [web] (from #122, round 2) — keep the dot visible at step 3.
 - `squeeze.ts` `crowded()` ignores the selected subtitle's `.ctx-bar`, so card 1 covers it by about 41 px at step 3 (older than #122). [web] (from #122, round 2)
 - The last squeeze step leaves the video at 0 px and hides the play controls until a card goes. [web] (from #122, round 2) — usability: a smaller last step, or collapse something else first.
+
+## #124
+
+- **Priority (privacy-adjacent).** `LineEdit.tsx:134`: the line editor's mask warning can be partly out of view at a short viewport or with the keyboard up (sheet=0 at 360x640 it is under `.tabs`; at 390x844 a tab covers it; with sheet=1 its bottom 30 px are off screen); the editor-wide alert stays in view. [web] (from #124) — scroll the warning into view when it appears, or move it above the text box.
+- `LineEdit.tsx:93`: the window-capture Escape handler with `stopPropagation` closes the line instead of an export, speech or Rerun sheet that is open over it. [web] (from #124) — close the line only when no sheet or dialog is on top.
+- `LineEdit.tsx:89` and `:44`: an extra history entry stays when the line is closed other than through `close()` (a group switch, an undo that removes the line, the panel closing), and the delayed `history.back()` can close a line opened right after. [web] (from #124) — drop the entry on unmount, and ignore the `popstate` of our own `history.back()` (as for `DeleteSheet`).
+- `LineEdit.tsx:58`: a line with no recognised words never shows as struck in the list after "Cut the whole line". [web] (from #124) — decide "gone" from the line's span when it has no words.
+- `LineEdit.tsx:66`: the "!" mark on a row has no accessible label (only a `title`). [web] (from #124) — add `aria-label`, and one for the cut and bleep counts.
+- `i18n.ts:412`: `'חתוך את כל המשפט'` is no longer used. [web] (from #124) — delete the key.
+- `lineedit.cjs` and the comment in `web-tests.sh` say the SRT is checked "before and after" a text edit, but it is checked only after; the test also never checks that the mask warning is visible in the line editor. [web] (from #124) — check the SRT before the edit too, and a warning case (an edit that may show the bleeped word).
+- The line editor has no translation field and no "translation hidden" note (the subtitle list has both). [web] (from #124) — show the translation textarea and the `trHidden` note in the line editor.

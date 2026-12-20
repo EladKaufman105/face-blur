@@ -1,17 +1,12 @@
 import { useState } from 'preact/hooks'
 import { t, duration } from '../i18n'
-import { addCut, CUT_JOIN, covers, cutAt, cutTotal, uncut, type Range } from '../lib/cutmap'
-import { cueWi, type Cue, type Word } from '../lib/subtitles'
-import { CutIcon } from './icons'
+import { addCut, cutAt, cutTotal, uncut, type Range } from '../lib/cutmap'
+import { type Cue, type Word } from '../lib/subtitles'
+import { LineEdit, cueWords } from './LineEdit'
 
 import { wordSpan } from '../lib/subtitles'
 /** A spoken word's stretch (a word without a length gets the app's 80 ms): see [wordSpan] in the library. */
-export { wordSpan }
-
-/** The recognized words a subtitle shows. */
-export function cueWords(c: Cue, words: Word[]): Word[] {
-  return cueWi(c).map((k) => words[k]).filter((w): w is Word => !!w)
-}
+export { wordSpan, cueWords }
 
 type Props = {
   cuts: Range[]
@@ -20,6 +15,13 @@ type Props = {
   time: number
   cues: Cue[]
   words: Word[]
+  /** The subtitles' text edited, the bleeped words (a line is edited, cut and bleeped one word at a time). */
+  onCues: (c: Cue[], step?: boolean) => void
+  bleeped: Set<number>
+  onBleeped: (b: Set<number>) => void
+  /** Bleeped words are hidden in the subtitles. */
+  maskOn: boolean
+  onSeek: (at: number) => void
   cutStart: number | null
   onCutStart: (at: number | null) => void
   busy: boolean
@@ -38,12 +40,6 @@ export function CutTab(p: Props) {
   const [pause, setPause] = useState(0.8)
   const total = cutTotal(p.cuts)
   const here = cutAt(p.cuts, p.time)
-  const toggle = ([a, b]: Range) => p.onCuts(covers(p.cuts, a, b) ? uncut(p.cuts, a, b) : addCut(p.cuts, a, b, CUT_JOIN))
-  const cueSpan = (c: Cue): Range => {
-    const ws = cueWords(c, p.words)
-    const a = ws.length ? ws[0].start : c.start
-    return [a, Math.max(ws.length ? wordSpan(ws[ws.length - 1])[1] : c.end, a + 0.001)]
-  }
   return (
     <section class="card cut" data-total={total.toFixed(3)}>
       <h3 class="section-title">{t('חיתוך')}</h3>
@@ -98,27 +94,7 @@ export function CutTab(p: Props) {
         </>
       ) : (
         <>
-          <p class="small muted" style="margin:0">{t('הקש על מילה כדי לחתוך אותה מהסרטון, ושוב כדי להחזיר. המספריים חותכים משפט שלם.')}</p>
-          <div class="cut-cues">
-            {[...p.cues].sort((a, b) => a.start - b.start).map((c) => {
-              const ws = cueWords(c, p.words)
-              const span = cueSpan(c)
-              const all = covers(p.cuts, span[0], span[1])
-              return (
-                <div class="cut-cue">
-                  <button class={'icon-btn' + (all ? ' danger' : '')} aria-label={t('חתוך את כל המשפט')} title={t('חתוך את כל המשפט')} onClick={() => toggle(span)}><CutIcon size={19} /></button>
-                  <div class="word-chips" dir="auto">
-                    {ws.length > 0
-                      ? ws.map((w) => {
-                          const s = wordSpan(w)
-                          return <button class={'word' + (covers(p.cuts, s[0], s[1]) ? ' on' : '')} onClick={() => toggle(s)}>{w.text.trim()}</button>
-                        })
-                      : <button class={'word' + (all ? ' on' : '')} onClick={() => toggle(span)}>{c.text}</button>}
-                  </div>
-                </div>
-              )
-            })}
-          </div>
+          <LineEdit cues={p.cues} words={p.words} cuts={p.cuts} onCuts={p.onCuts} bleeped={p.bleeped} onBleeped={p.onBleeped} onCues={p.onCues} maskOn={p.maskOn} time={p.time} onSeek={p.onSeek} />
         </>
       )}
     </section>
