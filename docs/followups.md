@@ -368,3 +368,20 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - The "+N" list can land over the top bar (Export, back) or the tool panel (it closes on an outside tap). [web] (from #119, round 3)
 - When the "+N" list scrolls, its first row can show cut at the top edge (tool sheet off, 360x560). [web] (from #119, round 3)
 - `setInterval(go, 400)` re-places the list while it is open, so changes show up to 400 ms late. [web] (from #119, round 3) — use a `ResizeObserver` on the strips instead.
+
+## #121
+
+- The card briefly reappears when a delete finishes: `syncHidden()` runs before the list is read again. [web] (from #121) — filter the finished id out of the list state at once.
+- If `deleteProject` throws, the project stays hidden and the toast stays. [web] (from #121) — show it again with a message, or retry.
+- Undo during a `pagehide`-triggered commit still deletes (a window of milliseconds). [web] (from #121)
+- `DeleteSheet`: the async `popstate` of its own `history.back()` can close a sheet opened right after. [web] (from #121)
+- Focus after the confirm falls to the body; the toast's progress bar restarts at 6 s when the home comes back; the toast's z-index (35) is above sheets and pages. [web] (from #121)
+- `snapshot()` in `Editor.tsx` should check `drawnIsCurrent()` explicitly. [web] (from #121)
+- **Priority (privacy-adjacent).** `thumbStamp` is not tied to the picture: an old build in another tab could write an unstamped thumb under a kept stamp. [web] (from #121) — stamp with a hash of the picture (or store the picture and its stamp together).
+- The snapshot retry rewrites the project's state up to 30 times over 45 s and bumps its last-edited time. [web] (from #121) — retry only the picture, without touching `updated`.
+- `homedelete.cjs`: "come back: still hidden, still undoable" after opening a project meanwhile is not tested. [web] (from #121)
+- Two windows write the tombstone list with a read-modify-write on localStorage, which is not atomic (two deletes in the same millisecond can drop an entry; the entry's project then stays). [web] (from #121)
+- `projectdelete.ts` `writeTombs`/`dropTomb` read-modify-write: a stale write from another window can re-add an entry that Undo just removed, so other windows delete the project 11 s after the original delete despite Undo. [web] (from #121)
+- Delete, Undo, delete again: another window's old timer finds the entry too young and sets no new timer, so the project stays hidden there and is not finished if the owner dies (the next load or storage event finishes it). [web] (from #121)
+- If the owner's `deleteProject` throws, the toast and Undo stay but another window deletes after 11 s, so a later Undo seems to work while the project is gone. [web] (from #121)
+- If localStorage writes fail, no entry is written and the owner's re-check cancels every delete (the card comes back after 6 s). [web] (from #121)

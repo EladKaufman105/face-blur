@@ -1900,3 +1900,47 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .editor.narrow:not(#sq)[data-squeeze="3"] > .side { gap: 0 !important; padding-bottom: 0 !important; }
 .editor.narrow:not(#sq)[data-squeeze="3"] .side > .tabs { padding: 0 !important; }
 .editor.narrow:not(#sq)[data-squeeze="3"] .side > .tabs button { min-height: 32px !important; }
+/* ---- Projects: one tidy meta line, 44 px actions, grid or list, the delete sheet, the undo toast. */
+.project-when { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; line-height: 18px; }
+.project-when bdi { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.pw-sep { display: none; }
+.project.lead .project-when, .as-list .project-when { flex-direction: row; align-items: baseline; }
+.project.lead .project-when .pw-sep, .as-list .project-when .pw-sep { display: inline; white-space: pre; flex: none; }
+.project.lead .project-when bdi, .as-list .project-when bdi { display: inline; }
+.project-meta .project-acts .icon-btn { width: 44px; height: 44px; }
+[dir] .project-meta .project-acts { gap: 0; margin: 0; margin-block: -4px; margin-inline: 0 -10px; }
+.proj-head { align-items: center; gap: var(--space-2); }
+.view-toggle { display: inline-flex; flex: none; padding: 2px; border-radius: 999px; background: var(--surface-2); }
+.view-btn { width: 44px; height: 44px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); display: grid; place-items: center; cursor: pointer; }
+.view-btn[aria-pressed='true'] { background: var(--surface-3); color: var(--text); }
+.view-btn:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+/* List: one project a row, a small picture at the start, the actions at the end. */
+.project-list.as-list { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+.as-list .project.card:not(.batch-folder) { display: grid; grid-template-columns: 88px minmax(0, 1fr) auto; column-gap: var(--space-3); row-gap: 2px; align-items: center; padding: var(--space-2); background: var(--surface-2); border-radius: var(--radius-card); }
+.as-list .project-top, .as-list .project-info, .as-list .project-meta { display: contents; }
+.as-list .project-open { grid-column: 1; grid-row: 1 / span 3; width: 88px; align-self: center; }
+.as-list .project-name { grid-column: 2; grid-row: 1; display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; font-size: 15px; line-height: 22px; text-align: start; }
+.as-list .rename-row { grid-column: 2 / 4; grid-row: 1; }
+.as-list .project-when { grid-column: 2; grid-row: 2; }
+.as-list .project-acts, [dir] .as-list .project-meta .project-acts { grid-column: 3; grid-row: 1 / span 2; margin: 0; }
+.as-list .project-pills { grid-column: 2 / 4; grid-row: 3; }
+.as-list .folder-items { grid-template-columns: minmax(0, 1fr); }
+/* The card leaving (fade and collapse) and coming back. */
+.project.card.leaving { overflow: hidden; pointer-events: none; animation: card-out 260ms ease forwards; }
+@keyframes card-out { from { max-height: var(--h); opacity: 1; } to { max-height: 0; opacity: 0; transform: scale(0.96); padding-block: 0; } }
+.project.card.back { animation: card-in 300ms ease; }
+@keyframes card-in { from { opacity: 0; transform: scale(0.96); } }
+/* The delete question: a bottom sheet over everything (the bar included), safe area under it. */
+.bottom-back { z-index: 40; place-items: end center; padding: 0; }
+.delete-sheet { grid-template-rows: none; gap: var(--space-2); width: min(520px, 100%); max-height: 100dvh; overflow-y: auto; border-radius: var(--radius-sheet) var(--radius-sheet) 0 0; border-bottom: 0; padding: var(--space-5) var(--space-4) max(var(--space-4), env(safe-area-inset-bottom)); animation: inst-up var(--motion-panel) cubic-bezier(.2, .8, .2, 1); }
+.delete-sheet:focus { outline: none; }
+.delete-name { margin: 0; font: 700 16px/22px 'Allo Hebrew', system-ui, sans-serif; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.delete-body { margin: 0; font-size: 15px; line-height: 22px; }
+.delete-hint { margin: 0; }
+.delete-actions { display: grid; gap: var(--space-2); margin-top: var(--space-3); }
+.delete-actions .btn { width: 100%; min-height: 52px; justify-content: center; }
+@media (min-width: 600px) { .bottom-back { place-items: center; padding: var(--space-4); } .delete-sheet { border-radius: var(--radius-sheet); border-bottom: 1px solid var(--outline-soft); } }
+.undo-toast { overflow: hidden; z-index: 35; padding-inline: var(--space-4) var(--space-1); }
+.undo-bar { position: absolute; inset-inline-start: 0; bottom: 0; height: 3px; width: 100%; background: var(--text-2); opacity: 0.6; animation: undo-bar var(--undo-ms, 6s) linear forwards; }
+@keyframes undo-bar { to { width: 0; } }
+@media (prefers-reduced-motion: reduce) { .project.card.leaving, .project.card.back, .delete-sheet, .undo-bar { animation: none; } .undo-bar { display: none; } }

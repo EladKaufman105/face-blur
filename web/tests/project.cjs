@@ -150,7 +150,7 @@ const SRT = `1
     await p.click('.project .btn.tonal')
     await p.waitForFunction(() => document.querySelector('.project-name')?.textContent === 'הסרטון שלי')
     await p.click('.project-delete')
-    await p.click('.project-delete-yes')
+    await p.click('.delete-yes')
     await p.waitForFunction(() => document.querySelectorAll('.project').length === 0)
     console.log('renamed and deleted')
     console.log('PASS')

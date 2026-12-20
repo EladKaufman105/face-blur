@@ -64,3 +64,6 @@ export const SpinnerLineIcon = line(<path d="M21 12a9 9 0 11-6.2-8.55" />)
 export const BatchLineIcon = line(<><rect x="3" y="8" width="13" height="11" rx="2" /><path d="M8 5h11a2 2 0 012 2v9" /></>)
 
 export const MoreIcon = svg('M12 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm0 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z')
+
+export const GridViewIcon = svg('M4 4h6.5v6.5H4V4zm9.5 0H20v6.5h-6.5V4zM4 13.5h6.5V20H4v-6.5zm9.5 0H20V20h-6.5v-6.5z')
+export const ListViewIcon = svg('M4 5.5h16v3.2H4V5.5zm0 5.9h16v3.2H4v-3.2zm0 5.9h16v3.2H4v-3.2z')

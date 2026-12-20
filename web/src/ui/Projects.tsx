@@ -1,23 +1,33 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { ComponentChildren } from 'preact'
-import { t, duration } from '../i18n'
-import { deleteBatch, deleteProject, listProjects, renameBatch, renameProject, type ProjectMeta } from '../lib/projects'
+import { t, duration, lang } from '../i18n'
+import { deleteBatch, listProjects, renameBatch, renameProject, safeThumb, type ProjectMeta } from '../lib/projects'
+import { committed, finishLeftovers, hiddenIds, scheduleDelete, undoable, undoDelete, UNDO_MS } from '../lib/projectdelete'
+import { storageKey } from '../lib/channel'
 import { current as batchNow, version as batchVersion } from '../lib/batch'
-import { DeleteIcon, EditIcon, EditLineIcon, FacesLineIcon, LockIcon, PictureLineIcon, ShieldAlertIcon, SoundLineIcon, SubsLineIcon, WaveformIcon } from './icons'
+import { DeleteIcon, EditIcon, GridViewIcon, ListViewIcon, EditLineIcon, FacesLineIcon, LockIcon, PictureLineIcon, ShieldAlertIcon, SoundLineIcon, SubsLineIcon, WaveformIcon } from './icons'
 import './templates-en'
 
-/** "Today 14:05", "Yesterday 09:12" or a date. */
-function when(ms: number): string {
+/** The locale the text is formatted in: the app's language, not the browser's (a Hebrew app on an English phone is still 24 h, "17 בדצמ׳"). */
+const loc = () => (lang.value === 'en' ? 'en-US' : 'he-IL')
+
+/** "Today 18:29", "Yesterday 18:29", else the day ("17 Dec", "17 בדצמ׳"; with the year when it isn't this year). Formatted by Intl, in the app's language. */
+export function when(ms: number, now = new Date()): string {
   const d = new Date(ms)
-  const now = new Date()
-  const time = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+  const en = lang.value === 'en'
+  const time = new Intl.DateTimeFormat(loc(), { hour: en ? 'numeric' : '2-digit', minute: '2-digit', hour12: en }).format(d)
   const day = (x: Date) => x.toDateString()
   if (day(d) === day(now)) return t('היום') + ' ' + time
   const y = new Date(now)
   y.setDate(now.getDate() - 1)
   if (day(d) === day(y)) return t('אתמול') + ' ' + time
-  return d.toLocaleDateString()
+  return new Intl.DateTimeFormat(loc(), { day: 'numeric', month: 'short', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) }).format(d)
 }
+
+/** Grid or list, kept on this device. */
+type View = 'grid' | 'list'
+const readView = (): View => { try { return localStorage.getItem(storageKey('home-view')) === 'list' ? 'list' : 'grid' } catch { return 'grid' } }
+const reduced = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches } catch { return false } }
 
 type Pill = { icon: ((p: { size?: number }) => any) | null; text: string; color: string; kind: string }
 
@@ -49,9 +59,88 @@ function pills(p: ProjectMeta): Pill[] {
 }
 
 /** Element ids of a project's rename and delete controls (for focus and aria-controls). */
-const ids = (id: string) => ({ pencil: `project-rename-btn-${id}`, input: `project-rename-in-${id}`, trash: `project-delete-btn-${id}`, confirm: `project-confirm-${id}`, yes: `project-confirm-yes-${id}` })
+const ids = (id: string) => ({ card: `project-card-${id}`, pencil: `project-rename-btn-${id}`, input: `project-rename-in-${id}`, trash: `project-delete-btn-${id}`, confirm: `project-confirm-${id}`, yes: `project-confirm-yes-${id}` })
 
 const size = (bytes: number) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`)
+
+/** The delete question, a bottom sheet (a dialog on a wide screen): whole on the screen, over the bottom bar, never squeezed into a card. */
+function DeleteSheet({ p, onCancel, onConfirm }: { p: ProjectMeta; onCancel: () => void; onConfirm: () => void }) {
+  const sheet = useRef<HTMLDivElement>(null)
+  const cancel = useRef<HTMLButtonElement>(null)
+  const closed = useRef(false)
+  const pushed = useRef(false)
+  const close = (how: 'cancel' | 'back') => {
+    if (closed.current) return
+    closed.current = true
+    if (pushed.current && how !== 'back') { pushed.current = false; try { history.back() } catch {} }
+    onCancel()
+  }
+  const yes = () => {
+    if (closed.current) return
+    closed.current = true
+    if (pushed.current) { pushed.current = false; try { history.back() } catch {} }
+    onConfirm()
+  }
+  useEffect(() => {
+    cancel.current?.focus({ preventScroll: true })
+    try { history.pushState({ onitDelete: 1 }, ''); pushed.current = true } catch {}
+    const pop = () => { pushed.current = false; close('back') }
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); close('cancel') }
+      else if (e.key === 'Tab' && sheet.current) {
+        const b = [...sheet.current.querySelectorAll<HTMLElement>('button')]
+        if (!b.length) return
+        const i = b.indexOf(document.activeElement as HTMLElement)
+        if (e.shiftKey && i <= 0) { e.preventDefault(); b[b.length - 1].focus() }
+        else if (!e.shiftKey && i === b.length - 1) { e.preventDefault(); b[0].focus() }
+        else if (i < 0) { e.preventDefault(); b[0].focus() }
+      }
+    }
+    addEventListener('popstate', pop)
+    addEventListener('keydown', key, true)
+    return () => { removeEventListener('popstate', pop); removeEventListener('keydown', key, true) }
+  }, [])
+  return (
+    <div class="sheet-back bottom-back delete-back" onClick={(e) => { if (e.target === e.currentTarget) close('cancel') }}>
+      <div class="sheet delete-sheet" ref={sheet} role="alertdialog" aria-modal="true" aria-labelledby="del-title" aria-describedby="del-body" tabIndex={-1}>
+        <h2 id="del-title" class="sheet-title">{t('למחוק את הפרויקט?')}</h2>
+        <p class="delete-name"><bdi>{p.name}</bdi></p>
+        <p id="del-body" class="delete-body">{t('יפונו %s. הסרטון המקורי לא יימחק.', size(p.bytes))}</p>
+        <p class="small muted delete-hint">{t('אפשר לבטל כמה שניות אחרי המחיקה.')}</p>
+        <div class="delete-actions">
+          <button class="btn danger-btn delete-yes" onClick={yes}>{t('מחק')}</button>
+          <button class="btn ghost delete-no" ref={cancel} onClick={() => close('cancel')}>{t('ביטול')}</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** "Project deleted" with Undo, over the bottom bar (never under it). Gone when the time is up. */
+function UndoToast({ onUndo }: { onUndo: () => void }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const place = () => {
+      const el = ref.current
+      if (!el) return
+      // On a phone the pick button's bar is fixed to the bottom: the toast sits right above it.
+      const bar = document.querySelector('.home-start')
+      let b = 8
+      if (bar && innerWidth < 900) { const r = bar.getBoundingClientRect(); if (r.height > 0 && r.top < innerHeight) b = Math.round(innerHeight - r.top + 8) }
+      el.style.bottom = `max(${b}px, env(safe-area-inset-bottom))`
+    }
+    place()
+    addEventListener('resize', place)
+    return () => removeEventListener('resize', place)
+  }, [])
+  return (
+    <div class="snack undo-toast" ref={ref} role="status" aria-live="polite" style={{ '--undo-ms': `${UNDO_MS}ms` } as any}>
+      <span class="snack-text">{t('הפרויקט נמחק')}</span>
+      <button class="undo-btn" onClick={onUndo}>{t('בטל')}</button>
+      <span class="undo-bar" aria-hidden="true" />
+    </div>
+  )
+}
 
 /**
  * The projects, as in the app: every video opened is kept in the browser as it's edited, to be
@@ -61,7 +150,15 @@ export function ProjectsSection({ onOpen, emptyExtra }: { onOpen: (id: string) =
   const [list, setList] = useState<ProjectMeta[] | null>(null)
   const [all, setAll] = useState(false)
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null)
-  const [deleting, setDeleting] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState<ProjectMeta | null>(null)
+  const [view, setViewState] = useState<View>(readView)
+  const setView = (v: View) => { setViewState(v); try { localStorage.setItem(storageKey('home-view'), v) } catch {} }
+  // Cards on their way out (fade and collapse) and the one just brought back.
+  const [leaving, setLeaving] = useState<Map<string, number>>(new Map())
+  const [restored, setRestored] = useState<string | null>(null)
+  const hidden = hiddenIds.value
+  const doneTick = committed.value
+  void lang.value
   // A batch's folder: which are open, its rename and its delete confirmation.
   const [openFolders, setOpenFolders] = useState<Set<string>>(new Set())
   const [folderRename, setFolderRename] = useState<{ id: string; name: string } | null>(null)
@@ -71,11 +168,14 @@ export function ProjectsSection({ onOpen, emptyExtra }: { onOpen: (id: string) =
   void batchVersion.value
   const working = batchNow.value && !batchNow.value.finished ? batchNow.value.id : null
   useEffect(() => {
-    reload()
+    // What an earlier page left waiting to be deleted is finished before the list is read: no half-deleted project shows.
+    finishLeftovers().then(reload, reload)
     // Projects copied in from Settings (Import from ONIT in the beta).
     addEventListener('onit:projects', reload)
     return () => removeEventListener('onit:projects', reload)
   }, [])
+  // A delete finished (its records are gone): read the list again, so the project is not listed from the old read.
+  useEffect(() => { if (doneTick) reload() }, [doneTick])
   // Renaming and the delete confirm, one open at a time; focus goes into what opens and back to
   // its button when it closes (a second tap or Escape).
   const focusNext = useRef<string | null>(null)
@@ -91,18 +191,29 @@ export function ProjectsSection({ onOpen, emptyExtra }: { onOpen: (id: string) =
     setRenaming(open ? { id: p.id, name: p.name } : null)
     focusNext.current = open ? ids(p.id).input : ids(p.id).pencil
   }
-  const toggleDelete = (p: ProjectMeta) => {
-    const open = deleting !== p.id
-    setRenaming(null)
-    setDeleting(open ? p.id : null)
-    focusNext.current = open ? ids(p.id).yes : ids(p.id).trash
+  const askDelete = (p: ProjectMeta) => { setRenaming(null); setDeleting(p) }
+  const cancelDelete = (p: ProjectMeta) => { setDeleting(null); focusNext.current = ids(p.id).trash }
+  const doDelete = (p: ProjectMeta) => {
+    setDeleting(null)
+    const h = document.getElementById(ids(p.id).card)?.getBoundingClientRect().height ?? 0
+    scheduleDelete(p)
+    if (reduced() || !h) return
+    setLeaving((m) => new Map(m).set(p.id, h))
+    setTimeout(() => setLeaving((m) => { const n = new Map(m); n.delete(p.id); return n }), 280)
   }
-  if (!list) return null
+  const doUndo = (id: string) => {
+    undoDelete(id)
+    setRestored(id)
+    setTimeout(() => setRestored((r) => (r === id ? null : r)), 400)
+  }
+  // A project waiting to be deleted is out of the list (its card is still drawn while it fades out).
+  const visible = list?.filter((p) => !hidden.has(p.id) || leaving.has(p.id)) ?? null
+  if (!list || !visible) return null
   // The projects of a batch are one folder (by the batch's id), among the projects, by when it was last changed.
   type Folder = { kind: 'folder'; id: string; at: number; name?: string; items: ProjectMeta[]; updated: number }
   const folders = new Map<string, Folder>()
   const entries: ({ kind: 'project'; p: ProjectMeta; updated: number } | Folder)[] = []
-  for (const p of list) {
+  for (const p of visible) {
     if (!p.batch) { entries.push({ kind: 'project', p, updated: p.updated }); continue }
     let f = folders.get(p.batch.id)
     if (!f) { f = { kind: 'folder', id: p.batch.id, at: p.batch.at, name: p.batch.name, items: [], updated: 0 }; folders.set(f.id, f); entries.push(f) }
@@ -111,11 +222,11 @@ export function ProjectsSection({ onOpen, emptyExtra }: { onOpen: (id: string) =
   }
   entries.sort((a, b) => b.updated - a.updated)
   // The newest project (not a batch's folder) leads the list as the "continue" card, wide; the rest are a grid.
-  const lead = entries[0]?.kind === 'project' ? entries[0].p : null
+  const lead = view === 'grid' && entries[0]?.kind === 'project' ? entries[0].p : null
   const limit = lead ? 5 : 4
   const shown = all ? entries : entries.slice(0, limit)
   // Face blur asked for and never finished: the faces are NOT blurred, said at the top (the newest such project).
-  const unfinished = list.find((p) => p.unfinished) ?? null
+  const unfinished = visible.find((p) => p.unfinished) ?? null
   const folderName = (f: Folder) => f.name ?? new Date(f.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
   const folder = (f: Folder) => {
     const isOpen = openFolders.has(f.id)
@@ -125,7 +236,7 @@ export function ProjectsSection({ onOpen, emptyExtra }: { onOpen: (id: string) =
         <div class="project-top">
           <button class="folder-open" aria-expanded={isOpen} aria-label={folderName(f)} onClick={() => setOpenFolders((s) => { const n = new Set(s); if (n.has(f.id)) n.delete(f.id); else n.add(f.id); return n })}>
             <div class="folder-thumbs">
-              {f.items.slice(0, 4).map((p) => (p.thumb ? <img src={p.thumb} alt="" /> : <div class="ph" />))}
+              {f.items.slice(0, 4).map((p) => (safeThumb(p) ? <img src={safeThumb(p)!} alt="" /> : <div class="ph" />))}
             </div>
           </button>
           <div class="grow project-info">
@@ -172,13 +283,17 @@ export function ProjectsSection({ onOpen, emptyExtra }: { onOpen: (id: string) =
           <button class="btn sec home-alert-open" onClick={() => onOpen(unfinished.id)}>{t('פתח והמשך')}</button>
         </div>
       )}
-      {list.length > 0 && (
+      {visible.length > 0 && (
       <div class="row proj-head">
         <h3 class="section-title grow" style="margin:4px 0">{t('הפרויקטים שלי')}</h3>
         {entries.length > limit && <button class="btn ghost small-btn" onClick={() => setAll(!all)}>{all ? t('הצג פחות') : t('הצג הכל (%d)', entries.length)}</button>}
+        <div class="view-toggle" role="group" aria-label={t('תצוגת הפרויקטים')}>
+          <button class="view-btn view-grid" aria-pressed={view === 'grid'} aria-label={t('תצוגת רשת')} title={t('תצוגת רשת')} onClick={() => setView('grid')}><GridViewIcon size={20} /></button>
+          <button class="view-btn view-list" aria-pressed={view === 'list'} aria-label={t('תצוגת רשימה')} title={t('תצוגת רשימה')} onClick={() => setView('list')}><ListViewIcon size={20} /></button>
+        </div>
       </div>
       )}
-      {list.length === 0 ? (
+      {visible.length === 0 ? (
         <div class="home-empty">
           <strong class="home-empty-title">{t('עורך וידאו פרטי')}</strong>
           <p class="home-empty-lead">{t('הכל מעובד על המכשיר. שום דבר לא עולה לרשת.')}</p>
@@ -186,32 +301,37 @@ export function ProjectsSection({ onOpen, emptyExtra }: { onOpen: (id: string) =
         </div>
       ) : (
         <>
-          <div class="project-list">
+          <div class={'project-list' + (view === 'list' ? ' as-list' : '')}>
             {shown.map((e) => (e.kind === 'folder' ? folder(e) : card(e.p, e.p === lead)))}
           </div>
           <p class="privacy-line privacy-note"><LockIcon size={14} /> {t('הכל מעובד על המכשיר. שום דבר לא עולה לרשת.')}</p>
         </>
       )}
+      {deleting && <DeleteSheet p={deleting} onCancel={() => cancelDelete(deleting)} onConfirm={() => doDelete(deleting)} />}
+      {undoable.value && <UndoToast onUndo={() => doUndo(undoable.value!.id)} />}
     </section>
   )
 
-  /** One project's card: its picture with its main status on it (icon and word), the name, when, and its actions. */
+  /** One project's card: its picture with its main status on it (icon and word), the name, when, and its actions. In the list the status is a badge beside the name. */
   function card(p: ProjectMeta, isLead = false) {
     const [main, ...rest] = pills(p)
     const Main = main.icon
+    const asList = view === 'list'
+    const badges = asList ? [main, ...rest] : rest
+    const cls = 'project card with-pills' + (isLead ? ' lead' : '') + (leaving.has(p.id) ? ' leaving' : '') + (restored === p.id ? ' back' : '')
     return (
-      <div class={'project card with-pills' + (isLead ? ' lead' : '')}>
+      <div id={ids(p.id).card} class={cls} style={leaving.has(p.id) ? ({ '--h': `${leaving.get(p.id)}px` } as any) : undefined}>
         <button class="project-open" onClick={() => onOpen(p.id)} aria-label={`${p.name}, ${main.text}`}>
           <span class="pthumb">
-            {p.thumb ? <img src={p.thumb} alt="" /> : <span class="ph" />}
-            <span class={'ppill st' + (Main ? ' ic' : '')} data-kind={main.kind} style={{ '--c': main.color } as any}>{Main && <Main size={14} />}{main.text}</span>
+            {safeThumb(p) ? <img src={safeThumb(p)!} alt="" /> : <span class="ph" />}
+            {!asList && <span class={'ppill st' + (Main ? ' ic' : '')} data-kind={main.kind} style={{ '--c': main.color } as any}>{Main && <Main size={14} />}{main.text}</span>}
           </span>
         </button>
         <div class="project-top">
           <div class="grow project-info">
             {isLead && <span class="small muted">{t('המשך מאיפה שעצרת')}</span>}
             {renaming?.id === p.id ? (
-              <div class="row">
+              <div class="row rename-row">
                 <input id={ids(p.id).input} class="text-in rename-in" style="margin:0;padding:8px 10px" dir="auto" value={renaming.name} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); toggleRename(p) } }} aria-label={t('שם הפרויקט')} onInput={(e) => setRenaming({ id: p.id, name: (e.currentTarget as HTMLInputElement).value })} />
                 <button class="btn tonal small-btn" disabled={!renaming.name.trim()} onClick={async () => { await renameProject(p.id, renaming.name.trim()); setRenaming(null); focusNext.current = ids(p.id).pencil; reload() }}>{t('שמור')}</button>
               </div>
@@ -219,28 +339,20 @@ export function ProjectsSection({ onOpen, emptyExtra }: { onOpen: (id: string) =
               <button class="project-name" onClick={() => onOpen(p.id)}><bdi>{p.name}</bdi></button>
             )}
             <div class="project-meta">
-              <div class="small muted project-when grow"><bdi>{when(p.updated)}</bdi> · <bdi dir="ltr">{duration(p.duration)}</bdi></div>
-              {/* Rename toward the name, delete at the card's outer edge; a second tap closes either. */}
+              {/* When and how long: each in its own isolate (the time reads 18:29 whatever the language around it), one tidy line, or two in a half-width card. */}
+              <div class="small muted project-when"><bdi class="pw-date">{when(p.updated)}</bdi><span class="pw-sep" aria-hidden="true"> · </span><bdi class="pw-dur" dir="ltr">{duration(p.duration)}</bdi></div>
+              {/* Rename toward the name, delete at the card's outer edge. */}
               <div class="project-acts">
                 <button id={ids(p.id).pencil} class="icon-btn project-rename" aria-label={`${t('שנה שם')}: ${p.name}`} title={t('שנה שם')} aria-pressed={renaming?.id === p.id} aria-controls={ids(p.id).input} onClick={() => toggleRename(p)}><EditIcon size={20} /></button>
-                <button id={ids(p.id).trash} class="icon-btn danger project-delete" aria-label={`${t('מחק')}: ${p.name}`} title={t('מחק')} aria-expanded={deleting === p.id} aria-controls={ids(p.id).confirm} onClick={() => toggleDelete(p)}><DeleteIcon size={20} /></button>
+                <button id={ids(p.id).trash} class="icon-btn danger project-delete" aria-label={`${t('מחק')}: ${p.name}`} title={t('מחק')} aria-haspopup="dialog" onClick={() => askDelete(p)}><DeleteIcon size={20} /></button>
               </div>
             </div>
-            {deleting === p.id && (
-              <div id={ids(p.id).confirm} class="confirm" onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); toggleDelete(p) } }}>
-                <span class="small">{t('למחוק את הפרויקט? יפונו %s. הסרטון המקורי לא יימחק.', size(p.bytes))}</span>
-                <div class="row">
-                  <button id={ids(p.id).yes} class="btn small-btn danger-btn project-delete-yes" onClick={async () => { await deleteProject(p.id); setDeleting(null); reload() }}>{t('מחק')}</button>
-                  <button class="btn ghost small-btn" onClick={() => toggleDelete(p)}>{t('ביטול')}</button>
-                </div>
-              </div>
-            )}
           </div>
         </div>
         {/* What else it has, on a line of its own across the card. */}
-        {rest.length > 0 && (
+        {badges.length > 0 && (
           <div class="project-pills">
-            {rest.map(({ icon: Icon, text, color, kind }) => (
+            {badges.map(({ icon: Icon, text, color, kind }) => (
               <span class={Icon ? 'ppill ic' : 'ppill'} data-kind={kind} style={{ '--c': color } as any}>{Icon && <Icon size={13} />}{text}</span>
             ))}
           </div>

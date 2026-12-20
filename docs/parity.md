@@ -306,7 +306,10 @@ The web's Settings > Models against the app's `A/ui/ModelsUi.kt`, `A/models/Mode
 |---|---|---|---|---|
 | Save as you edit, reopen | Yes | Yes | same | |
 | Video storage | Not copied; URI permission, relink flow | Full copy in IndexedDB | exception | See Accepted exceptions |
-| Delete confirm with freed size | Yes | Yes | same | |
+| Delete confirm with freed size | Yes | A bottom sheet (name, space freed, the original video stays), whole on a phone and never under the bottom bar (`W/ui/Projects.tsx` `DeleteSheet`, `web/tests/homedelete.cjs`) | same | The question and the numbers are the same; only the web's presentation changed |
+| Delete with undo | Deletes at once | The card fades out and "Project deleted" with Undo shows for 6 s; the records are deleted after that, when the page is hidden or closed, or when another project is deleted; a killed page finishes it on the next load (`W/lib/projectdelete.ts`) | gap-app | Web only, owner's phone feedback (no visual response to a delete). The app follows in its own PR |
+| Projects as a grid or a list | A list | A grid (the default) or a list, one project a row; a toggle beside the heading, remembered on the device (`W/ui/Projects.tsx`) | gap-app | Web only, owner's request. The app has no grid |
+| Project picture with face blur (**privacy**) | Not checked in this PR | A picture is stamped (`thumbStamp`) when it is drawn from the blurred render after the detection. A project with blurs and an unstamped picture (every one saved by an earlier build, some taken before the detection ended) or with an unfinished detection shows a neutral placeholder, never the stored frame; the editor draws and stamps a new one when the project is opened with its detection done, and takes the stamp off when it can't draw one (`W/lib/projects.ts` `safeThumb`, `W/ui/Editor.tsx`, `web/tests/homestamp.cjs`) | gap-app | The app's list should be checked for the same rule |
 | Rename, folders, pills | Yes | Yes | same | |
 | Show more | Collapses | Collapses after 4 | same | |
 

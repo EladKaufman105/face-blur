@@ -24,6 +24,8 @@ export type ProjectMeta = {
   bytes: number
   /** A small picture of it (as edited, so faces are blurred). */
   thumb: string | null
+  /** [THUMB_STAMP] when [thumb] was drawn with the face blur applied (after the detection, from the blurred render). Missing in every picture saved before it existed: those may show a face. */
+  thumbStamp?: number
   /** Faces were searched for. */
   detected: boolean
   /** Face blur was asked for and the detection never finished (the faces are not blurred): the list says so. */
@@ -43,6 +45,18 @@ export type ProjectMeta = {
   /** Made by a batch: the projects of one batch are shown as one folder (named by [name], else by the time it started). */
   batch?: { id: string; at: number; name?: string }
 }
+
+/** The mark of a picture drawn with the blur applied (see [ProjectMeta.thumbStamp]). */
+export const THUMB_STAMP = 1
+
+/**
+ * The picture the list may show. A project with face blur (blurs, or a detection that never finished) shows its picture only when it
+ * is stamped: drawn after the detection, with the blur on. An unstamped one (every picture saved by an earlier build, some taken before the
+ * detection ended, so they can show a face the project blurs) and an unfinished one get a neutral placeholder; the editor draws a stamped one when
+ * the project is opened and the detection is done. A project with no face blur may show its frame.
+ */
+export const safeThumb = (m: Pick<ProjectMeta, 'thumb' | 'unfinished' | 'blurs' | 'thumbStamp'>): string | null =>
+  m.unfinished || (m.blurs > 0 && m.thumbStamp !== THUMB_STAMP) ? null : m.thumb
 
 /** What the projects' list shows of the edits, kept in the meta on every save. */
 export type ProjectSummary = Required<Pick<ProjectMeta, 'blurs' | 'cues' | 'detected' | 'unfinished' | 'bleeped' | 'voice' | 'sounds' | 'background' | 'cuts'>>
