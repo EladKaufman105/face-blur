@@ -372,3 +372,7 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - (#119, round 2) The old `.player > .task-list` selector in `styles.css` (~1310) matched nothing once the list moved into the strip; it is gone now, but check for other selectors that name the list as a child of `.player`. [web] (from #119)
 - Escape on the "+N" list also reaches the editor's own Escape handlers (it may deselect a blur or close the panel). [web] (from #119) — stop the event when the list is open.
 - The raised "playback resumes" pill (`.play-hint`, bottom 28 px) overlaps `.preview-stalled` (the overlap is older than #119: the pill was already over it at 10 px). [web] (from #119) — stack them or hide the pill while the stall notice shows.
+- **Priority (privacy-adjacent).** `StatusStrip.tsx` `placeList`: `maxHeight = Math.max(48, b - a)` and the fallback `free[0] ?? [lo, hi]` draw the "+N" list even when no free band of 48 px exists (for example a landscape phone with the keyboard up), and it could then cover a privacy element. [web] (from #119, round 3) — do not open the list (or drop the minimum) when no band fits.
+- The "+N" list can land over the top bar (Export, back) or the tool panel (it closes on an outside tap). [web] (from #119, round 3)
+- When the "+N" list scrolls, its first row can show cut at the top edge (tool sheet off, 360x560). [web] (from #119, round 3)
+- `setInterval(go, 400)` re-places the list while it is open, so changes show up to 400 ms late. [web] (from #119, round 3) — use a `ResizeObserver` on the strips instead.
