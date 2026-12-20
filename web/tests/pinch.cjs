@@ -26,7 +26,7 @@ const PHONE = { viewport: { width: 393, height: 852 }, deviceScaleFactor: 2, isM
     await p.tap('.add-blur')
     const box = await p.locator('.screen canvas >> nth=0').boundingBox()
     await p.touchscreen.tap(box.x + box.width * 0.62, box.y + box.height * 0.45)
-    await p.waitForFunction(() => Number(document.querySelector('.tl-face')?.dataset.b) > 6 && !document.querySelector('.ctx-bar .progress'), null, { timeout: 300000 })
+    await p.waitForFunction(() => Number(document.querySelector('.tl-face')?.dataset.b) > 6 && !document.querySelector('.status-strip[data-task="follow"]'), null, { timeout: 300000 })
     // The panel is in the timeline's place on a phone: close it, and select the blur from the timeline.
     if (await p.$('.panel:not([hidden])')) await p.tap('.panel-close')
     await p.waitForSelector('.tl-face', { timeout: 10000 })

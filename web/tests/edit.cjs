@@ -38,8 +38,8 @@ const PHONE = { viewport: { width: 393, height: 852 }, deviceScaleFactor: 2, isM
     const box = await p.locator('.screen canvas >> nth=0').boundingBox()
     const t0 = Date.now()
     await p.mouse.click(box.x + box.width * 0.62, box.y + box.height * 0.45)
-    await p.waitForSelector('.ctx-bar .progress', { timeout: 20000 }).catch(() => {})
-    await p.waitForFunction(() => !document.querySelector('.ctx-bar .progress'), null, { timeout: 300000 })
+    await p.waitForSelector('.status-strip[data-task="follow"]', { timeout: 20000 }).catch(() => {})
+    await p.waitForFunction(() => !document.querySelector('.status-strip[data-task="follow"]'), null, { timeout: 300000 })
     const followed = (Date.now() - t0) / 1000
     const msg = await toast()
     let f = await faces()

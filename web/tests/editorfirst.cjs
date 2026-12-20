@@ -69,7 +69,7 @@ const fail = (m) => { throw new Error(m) }
     await p.click('.status-on')
     await p.waitForFunction(() => document.querySelector('.status-strip')?.dataset.state === 'detecting', null, { timeout: 30000 })
     const det = await p.textContent('.status-strip')
-    if (!det.includes('מזהה פנים') || !det.includes('ביטול')) fail('the detecting strip says: ' + det)
+    if (!(det.includes('מזהה פנים') || det.includes('טוען את מנוע הזיהוי')) || !det.includes('ביטול')) fail('the detecting strip says: ' + det)
     // The export waits for it (never a partly blurred video), the other tools stay usable.
     if (!(await p.isDisabled('.export-bar .btn.primary'))) fail('export enabled while the faces are being found')
     await p.click('.tabs [data-g=sound]')

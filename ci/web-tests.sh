@@ -171,11 +171,13 @@ case "${1:?shard}" in
     # The phone editor's tool sheet, the alert strip at its cap: three alerts (a failed voice change, the people background's block, the reduced-detection notice; privacy first) with the keyboard up at 26 and 40 px text, 360x560 (he, en) and 360x640: no row squashed, the strip scrolls as a whole, its first row whole at scroll 0.
     t sheet.cjs "$U" $S/speech_two.mp4 $R/sheetcap cap   # ~220 (70 + 60 + 50 + 40: the cap screens, the alerts that come in at a scrolled strip, the selected subtitle's bar, the pills that move into the strip)
     ;;
-  4) # about 405 s (FULL=1: more; with modeldl.cjs ~10, install.cjs ~75)
+  4) # about 515 s (FULL=1: more; with modeldl.cjs ~10, install.cjs ~75, tasks.cjs ~110 estimated)
     # The app installs as a full-screen app (no browser bar), each channel as an app of its own: standalone, a relative start_url and scope, ids that differ, the 192, 512 and maskable icons as real PNGs, the service worker (the built release; web.yml checks the beta's build the same way before it publishes).
     t manifest.cjs dist release   # 1
     # The face detector is made ahead once face blur is wanted (a tap on the Faces group; nothing for someone who only edits): "Turn on" takes it at once, with no request for them; turned on before it is made the strip says the engine is loading; with the model refused the blur is blocked, never protected.
     t prewarm.cjs "$U" $S/walk.mp4 $R/prewarm   # ~40
+    # Every background task shows in the strip under the video (the face detection's place): each kind with its own icon and its feature's color in one line, the real engine loading, detection, speech (held model) and background removal with their Cancel, several at once as +N, reduced motion.
+    t tasks.cjs "$U" $S/walk.mp4 $S/speech_two.mp4 $S/classroom.mp4 $R/tasks   # ~110, estimated
     # The picture: a green screen, a 9:16 frame, a steadied camera, the people's background (on 6 s of their video; FULL=1: all of it).
     t picture.cjs "$U" $S/green_screen.mp4 $S/classroom.mp4 $S/walk.mp4 $S/speech_two.mp4 $R/picture   # ~60
     # The editor first: a picked video opens the editor, blur is one optional tool found in the background, the strip under the video, the template sheet, a calm export without blur and the download on the done screen.

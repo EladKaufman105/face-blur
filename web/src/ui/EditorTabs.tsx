@@ -15,7 +15,9 @@ import { MAX_SPEAKERS } from '../lib/speakers'
 import { SpeakerDot, SpeakersCard } from './Speakers'
 import { VOICES, type VoiceFx } from '../lib/voice'
 import { autoLabel, currentPlan, grantSpeech, offlineModelText, langChoice, mbOf, probeDevice, setLangChoice, SpeechAborted, transcribeFile, type SpeechStatus } from '../lib/speech'
-import { HebrewOfferCard, QualityChoice, SpeechProgress, useSpeechPlan } from './SpeechUi'
+import { HebrewOfferCard, QualityChoice, useSpeechPlan, useSpeechTask } from './SpeechUi'
+import { TaskPointer } from './StatusStrip'
+import { useTask } from '../lib/tasks'
 import { online } from '../lib/modeldl'
 import type { Cleanup } from '../lib/cleanup'
 
@@ -185,6 +187,7 @@ function TranslateCard({ cues, words, bleeped, maskOn, onCues, show, onShow, onB
   const from = guessLang(cues.map((c) => c.text).join(' '))
   const [to, setTo] = useState(from === 'en' ? 'he' : 'en')
   const [run, setRun] = useState<{ stage: 'download' | 'translate'; p: number } | null>(null)
+  useTask('translate', run ? { kind: 'translate', label: run.stage === 'download' ? t('מוריד את חבילת השפה…') : t('מתרגם…'), progress: run.p } : null)
   useEffect(() => { onBusy?.(run !== null) }, [run !== null])
   // The card going away (the subtitles were deleted, or an undo took them): no busy mark left behind, and the answer is not applied.
   const alive = useRef(true)
@@ -227,10 +230,7 @@ function TranslateCard({ cues, words, bleeped, maskOn, onCues, show, onShow, onB
             ))}
           </div>
           {run ? (
-            <div class="busy">
-              <span class="small">{run.stage === 'download' ? t('מוריד את חבילת השפה… %d%', Math.round(run.p * 100)) : t('מתרגם… %d%', Math.round(run.p * 100))}</span>
-              <div class="progress"><div style={{ width: `${Math.max(2, run.p * 100)}%` }} /></div>
-            </div>
+            <TaskPointer cls="translate-pointer" />
           ) : (
             <button class="btn tonal translate-go" onClick={go}>{translated ? t('תרגם שוב') : t('תרגם')}</button>
           )}
@@ -536,6 +536,7 @@ export function SubtitlesTab({ srtCues, onLost, onAttention, onBusy, hidden, par
   }
   /** Cancel ends the worker on the spot. */
   const cancel = () => { ctl.current?.abort(); ctl.current = null; setRun(null) }
+  useSpeechTask(run !== null && run.stage !== 'error' ? run : null, cancel)
   const set = (patch: Partial<SubStyle>) => onStyle({ ...styleNow.current, ...patch })
   const edit = (id: number, patch: Partial<Cue>) => onCues(cues.map((c) => (c.id === id ? { ...c, ...patch } : c)))
   // The file has every word as typed: with bleeped words it asks first.
@@ -715,7 +716,7 @@ export function SubtitlesTab({ srtCues, onLost, onAttention, onBusy, hidden, par
               <SpeechNote />
             </>
           )}
-          {busy && run && <SpeechProgress status={run} onCancel={cancel} />}
+          {busy && run && <TaskPointer cls="speech-pointer" />}
           {run?.stage === 'error' && (
             <div style="margin-top:10px">
               <p class="small subs-error" style="color:var(--primary);margin:0 0 8px">{t('משהו השתבש')}: {run.message}</p>
@@ -724,7 +725,7 @@ export function SubtitlesTab({ srtCues, onLost, onAttention, onBusy, hidden, par
           )}
         </section>
       )}
-      {show('make') && cues.length > 0 && busy && run && <section class="card"><SpeechProgress status={run} onCancel={cancel} /></section>}
+      {show('make') && cues.length > 0 && busy && run && <section class="card"><TaskPointer cls="speech-pointer" /></section>}
       {/* The looks, with a sample of each, show at once (also before the subtitles are made). */}
       {show('style') && <SubStyleCard file={file} style={style} onStyle={onStyle} />}
       {show('bleep') && cues.length > 0 && words.length > 0 && (

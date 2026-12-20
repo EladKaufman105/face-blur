@@ -2,6 +2,8 @@
 // before anything downloads), the progress of a job, and the question before a template downloads.
 import { useEffect, useState } from 'preact/hooks'
 import { t } from '../i18n'
+import { useTask } from '../lib/tasks'
+import { TaskPointer } from './StatusStrip'
 import { failText } from './Models'
 import { modelSize } from '../lib/modelstore'
 import { giveUpHebrew, hebrewBytes, showOffer, snoozedUntil, snoozeOffer, readyKnown, useHebrewModel, wantHebrew } from '../lib/hebrewoffer'
@@ -68,37 +70,36 @@ export function speechLine(s: SpeechStatus): { text: string; progress: number | 
   }
 }
 
-/** Seconds since [key] last changed (a counter proves a phase without a percent is alive). */
-function useElapsed(key: string): number {
+/** Seconds since [key] last changed (a counter proves a phase without a percent is alive); none counted while [key] is null. */
+function useElapsed(key: string | null): number {
   const [n, setN] = useState(0)
   useEffect(() => {
-    const t0 = Date.now()
     setN(0)
+    if (key === null) return
+    const t0 = Date.now()
     const id = setInterval(() => setN(Math.floor((Date.now() - t0) / 1000)), 1000)
     return () => clearInterval(id)
   }, [key])
   return n
 }
 
-/** A job's progress: its phase, a percent or (when there is none) a moving bar and the seconds so far, and Cancel. */
-export function SpeechProgress({ status, onCancel }: { status: SpeechStatus; onCancel?: () => void }) {
-  const line = speechLine(status)
-  const secs = useElapsed(status.stage)
-  const pct = line.progress === null ? null : Math.floor(line.progress * 100)
-  return (
-    <div class="speech-progress" style="display:grid;gap:10px">
-      <div class="row">
-        <strong class="grow">{line.text}</strong>
-        <span class="muted small" dir="ltr">
-          {status.stage === 'download' && status.total ? `${(status.loaded / 1e6).toFixed(0)} / ${(status.total / 1e6).toFixed(0)} MB` : pct !== null ? `${pct}%` : secs > 2 ? `${secs}s` : ''}
-        </span>
-      </div>
-      <div class={'progress' + (line.progress === null ? ' indet' : '')}><div style={line.progress === null ? undefined : { width: `${Math.max(2, (line.progress ?? 0) * 100)}%` }} /></div>
-      {'audio' in status && status.audio !== undefined && <span class="muted small speech-audio" dir="auto">{t('מכין את הקול…')} {Math.floor(status.audio * 100)}%</span>}
-      {status.stage === 'recognize' && status.win && status.win.n > 1 && <span class="muted small speech-win" dir="auto">{t('קטע %d מתוך %d (30 שניות כל אחד)', status.win.i, status.win.n)}</span>}
-      {onCancel && <button class="btn tonal speech-cancel" onClick={onCancel}>{t('ביטול')}</button>}
-    </div>
-  )
+/** What a job adds to its phase, short enough for the strip's line: the megabytes of a download, the part of the video being read, or (when there is no percent) the seconds so far. */
+function speechHint(s: SpeechStatus, secs: number): string | undefined {
+  if (s.stage === 'download' && s.total) return `\u2066${(s.loaded / 1e6).toFixed(0)} / ${(s.total / 1e6).toFixed(0)} MB\u2069`
+  if ((s.stage === 'load' || s.stage === 'download') && s.audio !== undefined && s.audio < 1) return `${t('קול')} ${Math.floor(s.audio * 100)}%`
+  if (s.stage === 'recognize' && s.win && s.win.n > 1) return t('קטע %d/%d', s.win.i, s.win.n)
+  if (speechLine(s).progress === null && secs > 2) return `\u2066${secs}s\u2069`
+  return undefined
+}
+
+/**
+ * A speech job as a task of the strip under the video (lib/tasks.ts): its phase, its percent (none while the model loads: the icon goes on moving), a short
+ * hint and Cancel. The subtitles' sheet only points there (<TaskPointer />).
+ */
+export function useSpeechTask(status: SpeechStatus | null, onCancel: () => void) {
+  const secs = useElapsed(status ? status.stage : null)
+  const line = status ? speechLine(status) : null
+  useTask('speech', status && line ? { kind: 'speech', label: line.text, hint: speechHint(status, secs), progress: line.progress, onCancel } : null)
 }
 
 /** The question before a template's subtitles download a model (shown over any screen). */
@@ -157,7 +158,6 @@ export function HebrewOfferCard() {
   const slow = d.probed && (d.weak || (hp.device === 'wasm' && hp.threads <= 1))
   const size = `\u2066${modelSize(hebrewBytes())}\u2069`
   const running = j && j.kind !== 'failed'
-  const det = j?.kind === 'downloading' && j.total > 0
   return (
     <div class="hebrew-offer" role="group" aria-label={t('מודל העברית')}>
       {!running && j?.kind !== 'failed' && (
@@ -181,15 +181,13 @@ export function HebrewOfferCard() {
       )}
       {running && (
         <>
-          <div class="row">
-            <span class="grow hebrew-offer-state">{j.kind === 'waiting' ? (j.wifi ? t('ממתין ל-Wi-Fi') : t('ממתין לרשת')) : j.kind === 'checking' ? t('בודק את המודל…') : t('מוריד את מודל העברית…')}</span>
-            {j.kind === 'downloading' && j.total > 0 && <span class="muted small hebrew-offer-bytes" dir="ltr">{modelSize(j.loaded)} / {modelSize(j.total)}</span>}
-          </div>
-          <div class={'progress' + (det ? '' : ' indet')} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={det ? Math.floor((j.loaded / j.total) * 100) : undefined}>
-            <div style={det ? { width: `${Math.max(2, Math.min(100, (j.loaded / j.total) * 100))}%` } : undefined} />
-          </div>
+          {j.kind === 'waiting' ? (
+            <div class="row">
+              <span class="grow hebrew-offer-state">{j.wifi ? t('ממתין ל-Wi-Fi') : t('ממתין לרשת')}</span>
+              <button class="btn tonal small-btn hebrew-offer-cancel" onClick={giveUpHebrew}>{t('ביטול')}</button>
+            </div>
+          ) : <TaskPointer cls="hebrew-offer-state" />}
           {mine && <p class="small muted" style="margin:0">{t('אפשר ליצור כתוביות כבר עכשיו עם המודל הנוכחי. כשההורדה תסתיים, מודל העברית ישמש בעברית.')}</p>}
-          <div class="actions"><button class="btn tonal small-btn hebrew-offer-cancel" onClick={giveUpHebrew}>{t('ביטול')}</button></div>
         </>
       )}
       {j?.kind === 'failed' && (

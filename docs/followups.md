@@ -351,3 +351,24 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - A transient YuNet fetch failure during the preparation carries into the run as reduced (`analyze.worker.ts` `bootFor`). [web] (from #116) — boot again when the prepared YuNet bytes are null.
 - A YuNet worker can be orphaned when the GPU session creation throws (`detector.ts` ~188), and a stale prepared boot is not closed on a key mismatch (`analyze.worker.ts` ~137). [web] (from #116) — close both.
 - The `startup.lap` module global mixes the warm boot's marks into a run's marks. [web] (from #116) — cosmetic: give each boot its own lap function.
+
+## #118
+
+- Heights 641–800 that `pins.cjs` does not cover still overflow with all three cards and both caveats (he/en 360x660 and 360x740 "both", he 375x667 "both" with the timeline): the bar of groups ends 3–56 px below the screen and the page scrolls; at 360x740 the `max-height: 700px` rules stop applying. [web] (from #118) — add 360x740 and 360x660 "both" rows to `pins.cjs` and fix the layout.
+- With 17 px text (accessibility scaling) at 360x740, and en 390x844, card 2 or 3 sits below the screen (reachable by scrolling). [web] (from #118) — the privacy cards should stay in view.
+- `styles.css` (end, the alert-cards block): with cards and no panel the timeline gets `flex: 1 1 0` and shares the room with the video, so the video changes size when switching between the panel and the timeline (against the comment near line 857). [web] (from #118) — give the timeline a basis that does not count in the video column's minimum.
+- `styles.css` (end, the alert-cards block): the side has `max-height: none` and `min-height: 0` and the cards cannot shrink, so the contents run past the side's box and the page scrolls instead of the cards scrolling inside. [web] (from #118) — add a comment; the old comment near lines 926–928 now says the opposite.
+
+## #119
+
+- `tasks.cjs` ran only with the tool sheet off at first; the sheet-on cases of the warning layout (360x640, keyboard up, "+N" list open) are in 3b now, but the other sizes (390x844, 412x915, 360x560) and the panel-closed state of the old layout are not covered. [web] (from #119) — add them.
+- With the keyboard up and alerts showing, the task strip (and its Cancel) is hidden so the alerts keep their room; a task cannot be cancelled while typing. [web] (from #119) — put a one-line task into the alert strip's header instead.
+- The "off" line and its "הפעל" button are hidden while any task runs (the warnings are not). [web] (from #119) — show the button inside the strip, or after the task.
+- The template task's hint repeats the percent (the big number and the hint). [web] (from #119) — drop the hint's percent.
+- The download task is always in the Subtitles colour, also for a face or sound model. [web] (from #119) — colour by the model's feature.
+- `role="status"` on the strip announces every percent tick to a screen reader. [web] (from #119) — make the number `aria-hidden` and announce the phase only.
+- `pins.cjs`: the template card's budgets are easier than the real card since its bar and Cancel went. [web] (from #119) — tighten the numbers.
+- The old layout (tool sheet off) gets room for a task's line from `--strip-extra` (56 / 8 px) and a smaller minimum for the panel, not from a measure like the tool sheet. [web] (from #119) — measure it there too.
+- (#119, round 2) The old `.player > .task-list` selector in `styles.css` (~1310) matched nothing once the list moved into the strip; it is gone now, but check for other selectors that name the list as a child of `.player`. [web] (from #119)
+- Escape on the "+N" list also reaches the editor's own Escape handlers (it may deselect a blur or close the panel). [web] (from #119) — stop the event when the list is open.
+- The raised "playback resumes" pill (`.play-hint`, bottom 28 px) overlaps `.preview-stalled` (the overlap is older than #119: the pill was already over it at 10 px). [web] (from #119) — stack them or hide the pill while the stall notice shows.
