@@ -21,9 +21,11 @@ const [, , url, out] = process.argv
     return p
   }
   const setLang = (p, l) => p.addInitScript((x) => { try { if (!localStorage.getItem('onit.lang')) localStorage.setItem('onit.lang', x) } catch {} }, l)
-  const at = (days, h, m) => { const d = new Date(); d.setDate(d.getDate() - days); d.setHours(h, m, 0, 0); return d.getTime() }
   // Synthetic projects (the meta only; a plain picture, drawn here). `thumb: true` gives it a picture.
-  const seed = (p, extra = []) => p.evaluate(async ({ times, extra }) => {
+  const seed = (p, extra = []) => p.evaluate(async ({ extra }) => {
+    // The days are worked out in the page (its time zone, Asia/Jerusalem), not in this process (CI runs in UTC).
+    const at = (days, h, m) => { const d = new Date(); d.setDate(d.getDate() - days); d.setHours(h, m, 0, 0); return d.getTime() }
+    const times = { y: at(1, 18, 29), old: at(9, 10, 5), lastYear: new Date(new Date().getFullYear() - 1, 11, 17, 9, 0).getTime() }
     const d = await new Promise((res, rej) => { const r = indexedDB.open('onit-projects', 3); r.onupgradeneeded = () => { for (const s of ['meta', 'state', 'picture', 'video', 'fonts', 'sounds']) if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s) }; r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
     const pic = (color) => { const c = document.createElement('canvas'); c.width = 160; c.height = 90; const g = c.getContext('2d'); g.fillStyle = color; g.fillRect(0, 0, 160, 90); g.fillStyle = '#fff'; g.beginPath(); g.arc(80, 45, 20, 0, 7); g.fill(); return c.toDataURL('image/jpeg', 0.7) }
     const base = { duration: 46, bytes: 297e6, detected: false, blurs: 0, cues: 0, bleeped: 0, voice: false, sounds: 0, background: false, cuts: 0, unfinished: false, thumb: null }
@@ -38,7 +40,7 @@ const [, , url, out] = process.argv
     ]
     await new Promise((res, rej) => { const t = d.transaction(['meta', 'video'], 'readwrite'); for (const m of list) { t.objectStore('meta').put({ ...m, created: m.updated }, m.id); t.objectStore('video').put(new File([new Uint8Array(10)], m.name + '.mp4'), m.id) } t.oncomplete = res; t.onerror = () => rej(t.error) })
     d.close()
-  }, { times: { y: at(1, 18, 29), old: at(9, 10, 5), lastYear: new Date(new Date().getFullYear() - 1, 11, 17, 9, 0).getTime() }, extra })
+  }, { extra })
   const inDb = (p) => p.evaluate(async () => {
     const d = await new Promise((res, rej) => { const r = indexedDB.open('onit-projects', 3); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
     const read = (s) => new Promise((res) => { const q = d.transaction(s).objectStore(s).getAllKeys(); q.onsuccess = () => res(q.result) })
@@ -186,7 +188,7 @@ const [, , url, out] = process.argv
         if (m.dur !== '0:46' || m.dir !== 'ltr') fail(`${lang}: the duration is not isolated LTR: ${JSON.stringify(m)}`)
         if (m.h > 40) fail(`${lang}: the meta takes ${m.h}px, more than two lines`)
       }
-      const old = lang === 'he' ? /^\d{1,2} ב[^\d]+$/ : /^[A-Z][a-z]{2} \d{1,2}$/
+      const old = lang === 'he' ? /^\d{1,2} ב[^\d]+( \d{4})?$/ : /^[A-Z][a-z]{2} \d{1,2}(, \d{4})?$/
       if (!old.test(byId.p2.date)) fail(`${lang}: an older day reads "${byId.p2.date}"`)
       if (!/\d{4}/.test(byId.p3.date)) fail(`${lang}: a day of last year has no year: ${byId.p3.date}`)
       for (const sel of ['.project-rename', '.project-delete']) {
