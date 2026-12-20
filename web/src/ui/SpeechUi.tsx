@@ -62,6 +62,7 @@ export function QualityChoice({ cls, language = null }: { cls?: string; language
           {plan.quality === q && slow && <p class="small speech-slow qwarn">{t('במכשיר הזה מודל העברית איטי: כמה דקות לכל חצי דקה של דיבור. "מהיר" מסיים הרבה יותר מהר.')}</p>}
         </>
       ))}
+      {slow && !options.some(([q]) => q === plan.quality) && <p class="small speech-slow qwarn">{t('במכשיר הזה מודל העברית איטי: כמה דקות לכל חצי דקה של דיבור. "מהיר" מסיים הרבה יותר מהר.')}</p>}
     </div>
   )
 }

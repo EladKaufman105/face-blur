@@ -409,3 +409,7 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - `i18n.ts:412`: `'חתוך את כל המשפט'` is no longer used. [web] (from #124) — delete the key.
 - `lineedit.cjs` and the comment in `web-tests.sh` say the SRT is checked "before and after" a text edit, but it is checked only after; the test also never checks that the mask warning is visible in the line editor. [web] (from #124) — check the SRT before the edit too, and a warning case (an edit that may show the bleeped word).
 - The line editor has no translation field and no "translation hidden" note (the subtitle list has both). [web] (from #124) — show the translation textarea and the `trHidden` note in the line editor.
+
+## #125
+
+- The faces "Found N faces / Undo" toast can cover the last task row when the "+N" list is open with several rows. [web] (from #125)

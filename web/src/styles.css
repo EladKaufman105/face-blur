@@ -857,7 +857,8 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .tabs .dot.busy { animation: dot-busy 1s ease-in-out infinite alternate; }
 @keyframes dot-busy { from { opacity: 1; transform: scale(1); } to { opacity: 0.35; transform: scale(1.4); } }
 @media (prefers-reduced-motion: reduce) { .tabs .dot.busy { animation: none; } }
-.tabs .dot { animation: none; position: absolute; top: 3px; inset-inline-end: 8px; width: 6px; height: 6px; border-radius: 50%; background: var(--g); }
+.tabs .dot:not(.alert):not(.busy) { animation: none; }
+.tabs .dot { position: absolute; top: 3px; inset-inline-end: 8px; width: 6px; height: 6px; border-radius: 50%; background: var(--g); }
 
 /* The editor on a phone, as the app's: the video and the timeline on top, the open group's panel
    (a bar of its sub-tools and one tool's controls, of a fixed height) over the bar of groups. */
@@ -1844,7 +1845,7 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .ss-more:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 /* The other tasks (StatusStrip.tsx): compact rows stacked in the flow right under the main strip, one after the other, never floating (they push what is below down). */
 .status-strip.task, .status-strip.detecting { position: relative; }
-.task-list { display: grid; gap: var(--space-1); flex: none; }
+.task-list { display: grid; gap: var(--space-1); flex: none; max-height: calc(2 * 40px + var(--space-1)); overflow-y: auto; overscroll-behavior: contain; }
 .editor .task-list { margin-top: var(--space-1); }
 .task-row { display: flex; align-items: center; gap: 6px; min-height: 40px; box-sizing: border-box; padding-inline: 12px; background: var(--surface); border-radius: var(--radius-card); color: var(--tc); white-space: nowrap; font: var(--text-label); font-size: 13px; line-height: 18px; }
 .task-row svg { flex: none; }

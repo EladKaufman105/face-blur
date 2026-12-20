@@ -242,6 +242,50 @@ const measure = (p) => p.evaluate((TOKEN) => {
       console.log(`ok   ${tag}`)
     }
 
+    // ---- 3e. many tasks (9) with the "+N" list open and a privacy alert: the list is capped (two rows, scrolling inside), and whatever happens (the alert is already up when it opens, or comes up under the open list) the alert strip is whole
+    // (nothing cut, its rows on the screen), the caveat stays on the screen, the video keeps room; in the old layout the list may close again where there is no room.
+    for (const sheet of [1, 0]) for (const alertFirst of [true, false]) {
+      const ctx = await context(360, 640, 'he')
+      p = await open(ctx, faces, `${base}${sep}taskdemo=1&sheet=${sheet}`)
+      await F.chooseDetect(p, { mode: 'fast' })
+      await p.click('.detect-faces')
+      await F.waitDetected(p, 600000)
+      const tag = `he 360x640 sheet=${sheet} ${alertFirst ? 'alert then tasks' : 'tasks then alert'}`
+      const nine = () => p.evaluate(() => { const K = ['speech', 'sound', 'download', 'translate', 'speakers', 'background', 'motion', 'template', 'engine']; K.forEach((kind, i) => window.onitTasks.setTask({ id: 'm' + i, kind, label: '…' + kind, progress: 0.2 + i / 20, onCancel: () => {} })) })
+      const alertUp = async () => { await p.click('.panel .face >> nth=0'); await p.waitForFunction(() => ['check', 'blocked'].includes(document.querySelector('.status-strip:not(.task):not(.detecting)')?.dataset.state)) }
+      if (alertFirst) await alertUp()
+      await nine()
+      await p.waitForSelector('.status-strip[data-task]')
+      await p.click('.status-strip[data-task] .ss-more')
+      await p.waitForSelector('.task-list .task-row')
+      if (!alertFirst) await alertUp()
+      await p.waitForTimeout(1500)
+      const r = await p.evaluate(() => {
+        const rc = (e) => { const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, h: b.height } }
+        const al = document.querySelector('.editor > .alert-strip')
+        const list = document.querySelector('.task-list')
+        const rowH = list ? [...list.querySelectorAll('.task-row')].length : 0
+        return {
+          list: list ? { ...rc(list), scrolls: list.scrollHeight > list.clientHeight + 1, rows: rowH } : null,
+          alert: al && al.getBoundingClientRect().height > 0 ? { ...rc(al), cut: al.scrollHeight > al.clientHeight + 1, rows: [...al.querySelectorAll('.alert-row')].map(rc) } : null,
+          caveats: [...document.querySelectorAll('.player > .detect-reduced, .player > .detect-fast, .player > .detect-selfie')].filter((e) => e.getBoundingClientRect().height > 0).map(rc),
+          warn: document.querySelector('.status-strip:not(.task):not(.detecting)') ? rc(document.querySelector('.status-strip:not(.task):not(.detecting)')) : null,
+          screenH: document.querySelector('.player .screen')?.getBoundingClientRect().height ?? 0, vh: innerHeight, scrolls: document.documentElement.scrollHeight > innerHeight + 1,
+        }
+      })
+      if (r.list && r.list.h > 2 * 40 + 8 + 1) fail(`${tag}: the open list is ${r.list.h}px, not capped at two rows: ${JSON.stringify(r.list)}`)
+      if (r.alert) {
+        if (r.alert.cut) fail(`${tag}: the alert strip is cut (${JSON.stringify(r.alert)})`)
+        for (const row of r.alert.rows) if (row.h < 20 || row.top < r.alert.top - 1 || row.bottom > r.alert.bottom + 1 || row.bottom > r.vh + 0.5) fail(`${tag}: an alert row is out of view ${JSON.stringify({ row, alert: r.alert })}`)
+      }
+      for (const c of r.caveats) if (c.top < -0.5 || c.bottom > r.vh + 0.5) fail(`${tag}: a caveat is off the screen ${JSON.stringify(c)}`)
+      if (r.warn && (r.warn.top < -0.5 || r.warn.bottom > r.vh + 0.5)) fail(`${tag}: the warning is off the screen ${JSON.stringify(r.warn)}`)
+      if (r.list && r.screenH < 40) fail(`${tag}: the video has no room with the list open (${r.screenH}px)`)
+      if (r.list && sheet === 1 && r.scrolls) fail(`${tag}: the page scrolls`)
+      await ctx.close()
+      console.log(`ok   ${tag}: ${r.list ? 'list open, capped, alerts whole' : 'list closed (no room), alerts whole'}`)
+    }
+
     // ---- 3c. cancelling the camera-motion measurement from the strip puts the stabilize level back to none (as the card's Cancel did)
     {
       const ctx = await context(390, 844, 'he')

@@ -2496,8 +2496,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       const c = ed.querySelector('.player > .ctx-bar') as HTMLElement | null
       setCtxH(c ? c.offsetHeight : 0)
       // Every line under the video counts (a task, a warning, the list of tasks), with the gap above each but the first.
-      // (The other tasks, expanded under "+N", are rows in the flow: each row counts with its own gap, as a strip does.)
-      const ss = [...ed.querySelectorAll('.player > .status-strip, .player > .task-list > .task-row')] as HTMLElement[]
+      // (The other tasks, expanded under "+N", are one capped, scrolling list in the flow: it counts with its own gap, as a strip does.)
+      const ss = [...ed.querySelectorAll('.player > .status-strip, .player > .task-list')] as HTMLElement[]
       const hs = ss.map((x) => x.offsetHeight).filter((h) => h > 0)
       setStripH(hs.reduce((a, h) => a + h, 0) + Math.max(0, hs.length - 1) * SHEET.gap)
       const hn = ed.querySelector('.first-hint') as HTMLElement | null

@@ -64,7 +64,7 @@ export const needsObscuring = (m: Pick<ProjectMeta, 'thumb' | 'unfinished' | 'bl
 
 const obscured = new Map<string, Promise<string>>()
 /**
- * A privacy-safe stand-in for a picture that may show a face: the pixels themselves are made coarse (12 px wide, then enlarged with smoothing and blurred), so no face is
+ * A privacy-safe stand-in for a picture that may show a face: the pixels themselves are made coarse (5 px wide, then enlarged and blurred), so no face is
  * identifiable even at full size. The original frame is only decoded off-screen here, never put in the page. Works on the pixels, not with a CSS filter on the image.
  */
 export function obscureThumb(src: string): Promise<string> {
@@ -74,23 +74,24 @@ export function obscureThumb(src: string): Promise<string> {
       const im = new Image()
       im.onload = () => {
         try {
-          const w = 12
+          // A 5 px wide grid (a face that fills the frame is a few blocks), enlarged, then blurred with a radius of 1/8 of the width over an extended edge (no clear edge left).
+          const w = 5
           const h = Math.max(1, Math.round((w * im.naturalHeight) / Math.max(1, im.naturalWidth)))
           const small = document.createElement('canvas')
           small.width = w; small.height = h
-          small.getContext('2d')!.drawImage(im, 0, 0, w, h)
-          const big = document.createElement('canvas')
-          big.width = 96; big.height = h * 8
-          const g = big.getContext('2d')!
-          g.imageSmoothingEnabled = true
-          g.imageSmoothingQuality = 'high'
-          g.drawImage(small, 0, 0, big.width, big.height)
-          // A second pass over the pixels (a canvas filter, applied while drawing: the result is a new picture).
+          const sg = small.getContext('2d')!
+          sg.imageSmoothingEnabled = true
+          sg.imageSmoothingQuality = 'high'
+          sg.drawImage(im, 0, 0, w, h)
+          const W = 96, H = Math.max(12, Math.round((W * im.naturalHeight) / Math.max(1, im.naturalWidth)))
           const out = document.createElement('canvas')
-          out.width = big.width; out.height = big.height
+          out.width = W; out.height = H
           const o = out.getContext('2d')!
-          o.filter = 'blur(5px)'
-          o.drawImage(big, 0, 0)
+          o.imageSmoothingEnabled = true
+          o.imageSmoothingQuality = 'high'
+          const m = 24
+          o.filter = `blur(${W / 8}px)`
+          o.drawImage(small, -m, -m, W + 2 * m, H + 2 * m)
           res(out.toDataURL('image/jpeg', 0.6))
         } catch (e) { rej(e) }
       }

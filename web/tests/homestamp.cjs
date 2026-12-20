@@ -61,6 +61,35 @@ const [, , url, video, out] = process.argv
     if (ob.w > 128 || ob.max > 60 || ob.range < 5) fail('the stand-in is not a coarse picture: ' + JSON.stringify(ob))
     if (await p.$$eval('.project img', (e, o) => e.some((x) => x.src === o), oldPic)) fail('the old picture is in the page')
     await p.screenshot({ path: `${out}/old_picture_obscured.png` })
+    // A close-up: a face that fills the whole frame (skin, eyes, brows, nose, mouth, stubble lines) must not be recognisable either: almost no structure left, at the home's sizes.
+    const closePic = await p.evaluate(async () => {
+      const c = document.createElement('canvas'); c.width = 160; c.height = 90; const g = c.getContext('2d')
+      g.fillStyle = '#222'; g.fillRect(0, 0, 160, 90)
+      g.fillStyle = '#e0b090'; g.beginPath(); g.ellipse(80, 46, 58, 60, 0, 0, 7); g.fill()
+      g.fillStyle = '#fff'; for (const x of [58, 102]) { g.beginPath(); g.ellipse(x, 36, 11, 6, 0, 0, 7); g.fill() }
+      g.fillStyle = '#123'; for (const x of [58, 102]) { g.beginPath(); g.arc(x, 36, 4, 0, 7); g.fill() }
+      g.fillStyle = '#421'; g.fillRect(44, 24, 28, 3); g.fillRect(88, 24, 28, 3)
+      g.strokeStyle = '#a66'; g.lineWidth = 2; g.beginPath(); g.moveTo(80, 40); g.lineTo(74, 60); g.lineTo(86, 60); g.stroke()
+      g.fillStyle = '#a22'; g.fillRect(62, 70, 36, 5)
+      const pic = c.toDataURL('image/jpeg', 0.8)
+      const d = await new Promise((res, rej) => { const r = indexedDB.open('onit-projects', 3); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+      await new Promise((res) => { const t = d.transaction('meta', 'readwrite'); const s = t.objectStore('meta'); const q = s.getAll(); q.onsuccess = () => { for (const m of q.result) { delete m.thumbStamp; m.thumb = pic; s.put(m, m.id) } }; t.oncomplete = res })
+      d.close()
+      return pic
+    })
+    await p.reload()
+    await p.waitForSelector('.project .pthumb img[data-obscured]')
+    const cl = await p.evaluate(async (closePic) => {
+      const load = async (src) => { const im = new Image(); im.src = src; await im.decode(); const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; const g = c.getContext('2d'); g.drawImage(im, 0, 0); return g.getImageData(0, 0, c.width, c.height).data }
+      const img = document.querySelector('.project .pthumb img')
+      const W = img.naturalWidth, d = await load(img.src)
+      const L = (i) => 0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2]
+      let max = 0, sum = 0, n = 0
+      for (let i = 0; i + 4 < d.length; i += 4) { if (((i / 4) % W) === W - 1) continue; const g = Math.abs(L(i) - L(i + 4)); max = Math.max(max, g); sum += g; n++ }
+      return { same: img.src === closePic, w: W, max, mean: sum / n }
+    }, closePic)
+    console.log('close-up shown as', JSON.stringify(cl))
+    if (cl.same || cl.w > 128 || cl.max > 8 || cl.mean > 2) fail('a close-up face is still too detailed in the stand-in: ' + JSON.stringify(cl))
     // Opened again with its detection done: a new picture, stamped, from the blurred render; the home shows it.
     await p.click('.project-open')
     await p.waitForSelector('.editor .tabs', { timeout: 60000 })
