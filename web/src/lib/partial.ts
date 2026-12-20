@@ -260,7 +260,7 @@ export function coverBoxes(o: { n: number; dets: Map<number, Det[]>; extra?: Map
       const l = grid.get(key)
       if (l) l.push(c); else grid.set(key, [c])
     }
-    for (const k of mergeShapes(kept)) out.push(k[0], k[1], k[2], k[3])
+    for (const k of kept.length > MAX_SHAPES ? mergeShapes(kept) : kept) out.push(k[0], k[1], k[2], k[3])
   }
   // The chunk: the frames made in this call (the cache keeps no boxes: what is posted is not kept in the worker).
   cache.last = f - 1

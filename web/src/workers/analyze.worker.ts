@@ -496,7 +496,7 @@ async function analyze({ file, partial: wantPartial, sensitive, fast: fastAsked,
     const cost = performance.now() - t0
     lastPartial = performance.now()
     partialEvery = Math.min(6000, Math.max(1000, cost * 25))
-    if (p.tracks.length > 12 || cost > 150) withTracks = false
+    if (p.tracks.length > 12 || cost > 400) withTracks = false
   }
   // Which frames get a detection: the rate a second on a fixed schedule (lib/pace.ts), and every
   // frame develop's gate (at most 15 a second, or the nominal rate when sensitive) would have taken
@@ -936,7 +936,7 @@ async function analyzeSelfie(file: File, sensitivity: number, base: string, t0: 
         if (p) post({ type: 'partial', times: p.times, tracks: p.tracks, cover: p.cover, until: p.until }, [p.times.buffer, ...p.tracks.map((x) => x.boxes.buffer), ...(p.cover ? [p.cover.start.buffer, p.cover.boxes.buffer] : [])])
         lastPartial = performance.now()
         partialEvery = Math.min(6000, Math.max(1000, (lastPartial - now) * 25))
-        if (p && (p.tracks.length > 12 || lastPartial - now > 150)) withTracks = false
+        if (p && (p.tracks.length > 12 || lastPartial - now > 400)) withTracks = false
       }
     }
   }
