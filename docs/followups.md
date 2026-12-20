@@ -394,3 +394,7 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - `sheet.cjs` (cap-new-alert, the "alert only went away" check) was relaxed to allow the bring-back move. [web] (from #122) — dispatch a wheel or touch event on the strip before it, to keep the strict check.
 - Tapping the Faces group while Whisper runs starts preparing the detector again (`Editor.tsx` `pickGroup`). [web] (from #122) — skip preparing while speech runs.
 - The squeeze forces up to 4 layouts per DOM change while cards are up, and takes step 1 at normal text with 3 cards at 360x640. [web] (from #122)
+- The squeeze's step 3 shrinks the alert cards' buttons to 28 px, below the 44 px target. [web] (from #122, round 2)
+- **Priority (privacy-adjacent).** The squeeze's step 3 hides `.pill-ic`, including the subtitles group's alert or busy dot, so a subtitles error is not flagged on the bar of groups while the layout is squeezed. [web] (from #122, round 2) — keep the dot visible at step 3.
+- `squeeze.ts` `crowded()` ignores the selected subtitle's `.ctx-bar`, so card 1 covers it by about 41 px at step 3 (older than #122). [web] (from #122, round 2)
+- The last squeeze step leaves the video at 0 px and hides the play controls until a card goes. [web] (from #122, round 2) — usability: a smaller last step, or collapse something else first.
