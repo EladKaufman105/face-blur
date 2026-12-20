@@ -24,7 +24,7 @@ const SIZES = [[360, 640], [390, 844], [412, 915], [360, 560], [360, 560, 'fast 
   // The heights between 641 and 800 (a phone's usual screen less the browser's bars), both caveats, with and without the strip, with the panel and with the timeline.
   [360, 660, 'both'], [360, 660, 'both', 'strip'], [375, 667, 'both'], [375, 667, 'both', 'strip'], [360, 700, 'both'], [360, 740, 'both'], [360, 740, 'both', 'strip'], [360, 800, 'both'],
   // The same with the text scaled to 130% (the phone's large-text setting: 13 px becomes 17 px).
-  [360, 740, 'both', '', 'big'], [390, 844, 'both', '', 'big'], [390, 844, 'both', 'strip', 'big'], [412, 915, 'both', '', 'big'], [360, 640, 'both', '', 'big'], [360, 560, 'both', '', 'big']]
+  [360, 740, 'both', '', 'big'], [390, 844, 'both', '', 'big'], [390, 844, 'both', 'strip', 'big'], [412, 915, 'both', '', 'big'], [360, 640, 'both', '', 'big'], [360, 640, 'both', 'strip', 'big'], [360, 560, 'both', '', 'big']]
 const TEXT = {
   he: {
     lost: '3 מילים מצופצפות לא נמצאו בכתוביות החדשות, ולכן הן לא מצופצפות. בטל את הפעולה או צפצף אותן שוב.',
@@ -238,6 +238,21 @@ const TEXT = {
       if (k.card.top < k.screen.bottom - 1 && k.card.top < k.bar.bottom - 1) fail(`${kw}: the card is over the video or its bar`)
       if (k.panel.top < k.card.bottom - 1 || k.panel.bottom > k.tabs.top + 1) fail(`${kw}: the panel overlaps the card or the bar of groups`)
       console.log(`ok   ${lang} 360x420`)
+      // A tablet (the panel beside the video): one alert card, normal text. The squeeze is for the phone's stacked layout only: the play controls stay, nothing is squeezed, the card is in view.
+      for (const [w, h] of [[1024, 768], [900, 1000]]) {
+        await p.setViewportSize({ width: w, height: h })
+        await setAlerts([cards(T)[0]])
+        await p.evaluate(() => document.fonts.ready)
+        await p.waitForTimeout(800)
+        const tb = await p.evaluate(() => { const r = (s) => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, h: b.height } }; return { vh: innerHeight, vw: innerWidth, tablet: document.querySelector('.editor')?.classList.contains('tablet'), squeeze: document.querySelector('.editor').dataset.squeeze ?? null, transport: r('.transport'), card: r('.inj-alert') } })
+        const tw = `${lang} ${w}x${h} tablet with one alert card`
+        if (!tb.tablet) fail(`${tw}: not the tablet layout`)
+        if (tb.squeeze) fail(`${tw}: the layout squeezed (step ${tb.squeeze})`)
+        if (!tb.transport || tb.transport.h < 30) fail(`${tw}: the play controls are gone ${JSON.stringify(tb.transport)}`)
+        inView(tb.card, tw + ': the card', tb.vh, tb.vw)
+        await setAlerts([])
+        console.log(`ok   ${tw}`)
+      }
       await p.context().close()
     }
     // The viewport meta: an upright phone lets the keyboard shrink the layout (resizes-content), a phone on its side and a tablet (600 px both ways, held either way) does not: its layout

@@ -1883,23 +1883,23 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 /* The squeeze (lib/squeeze.ts): the alert cards are up and the page still scrolls at the text size and screen this phone has, so the layout gives up room step by step
    (1: the timeline and the panel keep less, 2: the timeline and the video keep almost nothing, 3: the panel too) until the cards, the bar of groups and the rest are in view.
    (`:not(#sq)` outranks the long `:has()` rules above, which say what the cards and the caveats need when nothing is squeezed.) Privacy first: a card is never cut or scrolled away to keep a timeline whole. The steps go back when the cards go away or the screen changes. */
-.editor.narrow:not(#sq)[data-squeeze] .player > .tl { min-height: 40px !important; }
-.editor.narrow:not(#sq)[data-squeeze] .side > .panel { min-height: 48px !important; }
-.editor.narrow:not(#sq)[data-squeeze="2"] .player > .tl, .editor.narrow:not(#sq)[data-squeeze="3"] .player > .tl { min-height: 0 !important; }
-.editor.narrow:not(#sq)[data-squeeze="2"] .player > .screen, .editor.narrow:not(#sq)[data-squeeze="3"] .player > .screen { min-height: 24px !important; }
-.editor.narrow:not(#sq)[data-squeeze="2"] .side > .panel { min-height: 36px !important; }
-.editor.narrow:not(#sq)[data-squeeze="3"] .side > .panel { min-height: 0 !important; }
-.editor.narrow:not(#sq)[data-squeeze="3"] .player > .screen { min-height: 0 !important; }
-.editor.narrow:not(#sq)[data-squeeze] > .side { max-height: none !important; flex-shrink: 0 !important; }
-.editor.narrow:not(#sq)[data-squeeze] .side > :is(.sound-error, .tpl-run, .lost-bleeps, .mask-warn) { flex-shrink: 0 !important; overflow: visible !important; max-height: none !important; }
+.editor.narrow:not(.tablet):not(#sq)[data-squeeze] .player > .tl { min-height: 40px !important; }
+.editor.narrow:not(.tablet):not(#sq)[data-squeeze] .side > .panel { min-height: 48px !important; }
+.editor.narrow:not(.tablet):not(#sq)[data-squeeze="2"] .player > .tl, .editor.narrow:not(.tablet):not(#sq)[data-squeeze="3"] .player > .tl { min-height: 0 !important; }
+.editor.narrow:not(.tablet):not(#sq)[data-squeeze="2"] .player > .screen, .editor.narrow:not(.tablet):not(#sq)[data-squeeze="3"] .player > .screen { min-height: 24px !important; }
+.editor.narrow:not(.tablet):not(#sq)[data-squeeze="2"] .side > .panel { min-height: 36px !important; }
+.editor.narrow:not(.tablet):not(#sq)[data-squeeze="3"] .side > .panel { min-height: 0 !important; }
+.editor.narrow:not(.tablet):not(#sq)[data-squeeze="3"] .player > .screen { min-height: 0 !important; }
+.editor.narrow:not(.tablet):not(#sq)[data-squeeze] > .side { max-height: none !important; flex-shrink: 0 !important; }
+.editor.narrow:not(.tablet):not(#sq)[data-squeeze] .side > :is(.sound-error, .tpl-run, .lost-bleeps, .mask-warn) { flex-shrink: 0 !important; overflow: visible !important; max-height: none !important; }
 /* The last step: the play controls and the labels of the bar of groups go, and the bar of groups is lower, so that three cards at a large text fit on a 640 px screen. */
-.editor.narrow:not(#sq)[data-squeeze="3"] .player > .transport { display: none !important; }
-.editor.narrow:not(#sq)[data-squeeze="3"] .side > .tabs button { min-height: 36px !important; }
-.editor.narrow:not(#sq)[data-squeeze="3"] .side > .tabs button .pill-ic { display: none !important; }
-.editor.narrow:not(#sq)[data-squeeze="3"] .player > .top-row { height: 48px !important; min-height: 48px !important; }
-.editor.narrow:not(#sq)[data-squeeze="3"] > .side { gap: 0 !important; padding-bottom: 0 !important; }
-.editor.narrow:not(#sq)[data-squeeze="3"] .side > .tabs { padding: 0 !important; }
-.editor.narrow:not(#sq)[data-squeeze="3"] .side > .tabs button { min-height: 32px !important; }
+.editor.narrow:not(.tablet):not(#sq)[data-squeeze="3"] .player > .transport { display: none !important; }
+.editor.narrow:not(.tablet):not(#sq)[data-squeeze="3"] .side > .tabs button { min-height: 36px !important; }
+.editor.narrow:not(.tablet):not(#sq)[data-squeeze="3"] .side > .tabs button .pill-ic { display: none !important; }
+.editor.narrow:not(.tablet):not(#sq)[data-squeeze="3"] .player > .top-row { height: 48px !important; min-height: 48px !important; }
+.editor.narrow:not(.tablet):not(#sq)[data-squeeze="3"] > .side { gap: 0 !important; padding-bottom: 0 !important; }
+.editor.narrow:not(.tablet):not(#sq)[data-squeeze="3"] .side > .tabs { padding: 0 !important; }
+.editor.narrow:not(.tablet):not(#sq)[data-squeeze="3"] .side > .tabs button { min-height: 32px !important; }
 /* ---- Projects: one tidy meta line, 44 px actions, grid or list, the delete sheet, the undo toast. */
 .project-when { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; line-height: 18px; }
 .project-when bdi { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
@@ -1944,3 +1944,6 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .undo-bar { position: absolute; inset-inline-start: 0; bottom: 0; height: 3px; width: 100%; background: var(--text-2); opacity: 0.6; animation: undo-bar var(--undo-ms, 6s) linear forwards; }
 @keyframes undo-bar { to { width: 0; } }
 @media (prefers-reduced-motion: reduce) { .project.card.leaving, .project.card.back, .delete-sheet, .undo-bar { animation: none; } .undo-bar { display: none; } }
+.editor.narrow:not(.tablet):not(#sq)[data-squeeze="3"] .side > :is(.sound-error, .tpl-run, .lost-bleeps, .mask-warn) { padding-block: 1px !important; gap: 0 !important; }
+.editor.narrow:not(.tablet):not(#sq)[data-squeeze="3"] .side > :is(.sound-error, .tpl-run, .lost-bleeps, .mask-warn) p { line-height: 1.1 !important; }
+.editor.narrow:not(.tablet):not(#sq)[data-squeeze="3"] .side > :is(.sound-error, .tpl-run, .lost-bleeps, .mask-warn) .btn { min-height: 28px !important; padding-block: 0 !important; }

@@ -385,3 +385,12 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Delete, Undo, delete again: another window's old timer finds the entry too young and sets no new timer, so the project stays hidden there and is not finished if the owner dies (the next load or storage event finishes it). [web] (from #121)
 - If the owner's `deleteProject` throws, the toast and Undo stay but another window deletes after 11 s, so a later Undo seems to work while the project is gone. [web] (from #121)
 - If localStorage writes fail, no entry is written and the owner's re-check cancels every delete (the card comes back after 6 s). [web] (from #121)
+
+## #122
+
+- The squeeze's steps do not shrink in the stated order: at 360x740 with both caveats at 130% and the panel open the video is 0 px while the panel keeps 148 px by its flex basis, the page scrolls 14 px and the bar of groups is at 720 to 754 of 740 (fragile on font metrics). [web] (from #122)
+- The alert strip's bring-back fires on any alert going away, not only the one that pushed the gate out (the app's rule is the same wording, `docs/parity.md` says "both"). [web] (from #122) — decide whether to tie it to the pusher on both platforms.
+- `pickBring` prefers the topmost waiting arrival, not the newest. [web] (from #122)
+- `sheet.cjs` (cap-new-alert, the "alert only went away" check) was relaxed to allow the bring-back move. [web] (from #122) — dispatch a wheel or touch event on the strip before it, to keep the strict check.
+- Tapping the Faces group while Whisper runs starts preparing the detector again (`Editor.tsx` `pickGroup`). [web] (from #122) — skip preparing while speech runs.
+- The squeeze forces up to 4 layouts per DOM change while cards are up, and takes step 1 at normal text with 3 cards at 360x640. [web] (from #122)

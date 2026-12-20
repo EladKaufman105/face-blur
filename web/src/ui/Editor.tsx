@@ -2478,7 +2478,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const cardsUp = maskWarned.length > 0 || lostBleeps > 0 || !!soundFail || peopleBlocked || !!(tplRun && (tplBusy || tplRun.notes.length > 0))
   const alertKey = alertItems.map((a) => a.id).join()
   // The old phone layout: with the alert cards up and the page still taller than the screen, the layout squeezes (the timeline, the panel, the video give up their minimum) until the cards, the bar of groups and the rest are in view.
-  useSqueeze(edRef, !sheet && narrow && !hidden)
+  useSqueeze(edRef, !sheet && phone && !tablet && !hidden)
   // What the stage's other parts take (with the gap above each): the alert strip, and a selected blur's bar under the timeline.
   useEffect(() => {
     const ed = edRef.current
