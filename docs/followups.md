@@ -181,6 +181,7 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Bold, large Hebrew is wider in 1.006 (headlines +3%, display styles up to +7%); a one-line title near its limit may cut off earlier. [app] — check headings in the next beta's screenshots.
 - Size: the app's TTF grew from 1.33 MB to 1.89 MB (APK about +0.2 MB; the web app loads the TTF too, about +0.2 MB compressed). [app, web] — accepted for now.
 
+
 ## iPhone memory and the killed-page note (PR #102): found in review, not fixed in the PR
 
 - The Ready screen's first-frame grab (`grabFrame` in `TemplatePreview.tsx`, via `useFrame`) keeps loading its hidden `<video>` for up to 8 s after Blur is tapped. [web] — give `grabFrame` a cancel called from `useFrame`'s cleanup.
@@ -416,3 +417,11 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - `web/tests/phonefeedback.cjs` no longer checks that the label is on one line (it checked the play hint's); `playdet.cjs` could assert it.
 - The timeline's filmstrip and the face thumbnails are raw frames during a detection (as before this PR); the filmstrip could be blurred with the same cover.
 - A re-run after a first search that found 0 faces shows raw frames while it runs (the video counts as searched): decide whether that should be covered like a first search.
+
+## iPhone memory: the low-memory profile (`fix/web-ios-detect-memory`)
+
+- Not run on a real iPhone: the profile is checked in Chromium with an iPhone / iPad user agent (CPU path). The GPU path on iOS 26's WebGPU (the detector's GPU buffers, the check's CPU session, the spare workers) can only be measured on a device. [web] Needs device. — read the stats line and the device report on an iPhone 16 Pro with a 33 s 1080p clip; the page's `low-memory profile:` log line says the level.
+- No checkpoint: a page the browser closed under a detection starts again from the beginning (at the lighter level 2). Resuming from the faces found so far needs the detection to save its tracks as it goes. [web] — save the finished frames' detections to IndexedDB every N seconds, offer "continue" on the home screen.
+- The whole sound is read to one 16 kHz mono buffer (64 KB a second: 2 MB for 33 s, 38 MB for ten minutes). Fine for a phone's clips; a very long video would need windows read on demand. [web]
+- Settings > Models still lets an iPhone download the Hebrew pack (763 MB); it never runs there. [web] — hide the pack on iOS or say so on its row.
+- The low-memory profile's frame decode is mediabunny's own (at most 4 frames queued); a shallower queue would need a library option. [web]

@@ -1,0 +1,134 @@
+// The low-memory profile: what the web app does on an iPhone or iPad (WebKit closes a tab that uses too much memory, without a word) and on any
+// device that says it has 4 GB or less. It changes how much runs at once, never what is found: one detector, no second set of detectors started
+// beside the GPU's, the GPU-vs-CPU check's CPU session given back, one heavy job (faces or speech) at a time, no big speech models. A page the
+// browser closed under a detection (crashmark.ts) steps down once more (level 2): a smaller fine pass, no tiles, said on the video as the
+// reduced detection ("partial detection"), never silently. Pure apart from the storage and the navigator it is given (tests/lowmem.cjs).
+import { storageKey } from './channel.ts'
+
+/** 0: normal device. 1: low-memory profile. 2: the page was closed by the browser under a detection (stepped down further). */
+export type LowLevel = 0 | 1 | 2
+
+export interface Env {
+  ua: string
+  maxTouchPoints: number
+  /** navigator.deviceMemory (Chromium only; WebKit and Firefox don't give it). */
+  deviceMemory?: number
+}
+
+/** An iPhone or iPad, also an iPad whose Safari asks for the desktop site (its user agent says Macintosh; only a touch screen tells). */
+export function isIOS(e: Env): boolean {
+  return /iPhone|iPad|iPod/.test(e.ua) || (/Macintosh/.test(e.ua) && e.maxTouchPoints > 1)
+}
+
+/** Whether the profile applies: iOS / iPadOS, or a device that reports 4 GB or less. */
+export function lowMemoryEnv(e: Env): boolean {
+  return isIOS(e) || (e.deviceMemory !== undefined && e.deviceMemory <= 4)
+}
+
+/** The page's own environment (tests can pin it with ?lowmem=0|1|2 on localhost). */
+function env(): Env {
+  const n = navigator as any
+  return { ua: n.userAgent ?? '', maxTouchPoints: n.maxTouchPoints ?? 0, deviceMemory: typeof n.deviceMemory === 'number' ? n.deviceMemory : undefined }
+}
+
+const KILLED = 'lowmem.killed'
+const store = (): Storage | null => { try { return typeof localStorage === 'undefined' ? null : localStorage } catch { return null } }
+
+/** How many times in a row the browser closed the page under a detection on this device (0 after a detection that ended well). */
+export function killedCount(s: Pick<Storage, 'getItem'> | null = store()): number {
+  try {
+    const n = Number(s?.getItem(storageKey(KILLED)))
+    return Number.isFinite(n) && n > 0 ? Math.min(9, Math.floor(n)) : 0
+  } catch { return 0 }
+}
+
+/** The browser closed the page under a detection (crashmark.ts found its note): the next runs on this device use the lighter level. */
+export function noteKilled(s: Pick<Storage, 'getItem' | 'setItem'> | null = store()): void {
+  try { s?.setItem(storageKey(KILLED), String(killedCount(s) + 1)) } catch {}
+}
+
+/** A detection ended well: the device is trusted with the normal profile again. */
+export function noteDetectionOk(s: Pick<Storage, 'removeItem' | 'getItem'> | null = store()): void {
+  try { if (killedCount(s) > 0) s?.removeItem(storageKey(KILLED)) } catch {}
+}
+
+/** The level for [e] (pure): 0 normal; 1 the profile; 2 the profile after a kill. A device that is not low-memory but was killed also steps down. */
+export function levelOf(e: Env, killed: number): LowLevel {
+  if (killed > 0) return 2
+  return lowMemoryEnv(e) ? 1 : 0
+}
+
+/** For tests on localhost only: ?lowmem=0|1|2 pins the level. */
+function pinned(): LowLevel | null {
+  try {
+    if (location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') return null
+    const v = new URLSearchParams(location.search).get('lowmem')
+    return v === '0' ? 0 : v === '1' ? 1 : v === '2' ? 2 : null
+  } catch { return null }
+}
+
+/** An iPhone or iPad right now (speech: the big models are never run there). Not the 4 GB rule: an Android phone keeps its Hebrew model. */
+export const iosDevice = (): boolean => isIOS(env())
+
+/** The level on this device now. */
+export function lowLevel(): LowLevel {
+  return pinned() ?? levelOf(env(), killedCount())
+}
+
+/** The profile applies (level 1 or 2). */
+export const lowMemory = (): boolean => lowLevel() > 0
+
+/** What a level means for a detection (the analysis worker reads it from the request: it has no storage). */
+export interface DetectProfile {
+  /** CPU detectors side by side. */
+  workers: number
+  /** The GPU is never left for a second set of detectors started beside it (the spare pool). */
+  noSpare: boolean
+  /** The GPU-vs-CPU check gives its CPU session back once it ends. */
+  freeCheck: boolean
+  /** The fine pass's longest side is capped here (px; 0: not capped); a cap makes the detection reduced (said on the video). */
+  capSide: number
+  /** Extended's tiles (and their second decode) are off: the detection is reduced (said on the video). */
+  noTiles: boolean
+}
+
+export function profileOf(level: LowLevel): DetectProfile | null {
+  if (level === 0) return null
+  return { workers: 1, noSpare: true, freeCheck: true, capSide: level === 2 ? 640 : 0, noTiles: level === 2 }
+}
+
+// ------------------------------------------------------------------ one heavy job at a time
+
+/**
+ * Faces and speech are each a runtime with its own heap of hundreds of MB: on a low-memory device they take turns. [heavy] waits until
+ * the other one is done (not at all on another device), and returns the release. A cancel ([signal]) leaves the line.
+ */
+/** What a speech job ends before it starts (templaterun.ts registers the prepared detector's end here: this file imports nothing of the workers' jobs). */
+const speechStarts: (() => void)[] = []
+export const onSpeechStart = (fn: () => void) => { speechStarts.push(fn) }
+export const speechStarting = () => speechStarts.forEach((f) => f())
+
+let heavyTail: Promise<void> = Promise.resolve()
+let heavyBusy = 0
+export function heavyJobs(): number { return heavyBusy }
+export async function heavy(signal?: AbortSignal, on = lowMemory()): Promise<() => void> {
+  if (!on) return () => {}
+  const before = heavyTail
+  let release!: () => void
+  heavyTail = new Promise<void>((r) => { release = r })
+  let gone = false
+  const free = () => { if (!gone) { gone = true; heavyBusy--; release() } }
+  heavyBusy++
+  try {
+    await new Promise<void>((ok, no) => {
+      before.then(ok)
+      signal?.addEventListener('abort', () => no(new Error('aborted')), { once: true })
+      if (signal?.aborted) no(new Error('aborted'))
+    })
+  } catch (e) {
+    // Out of the line, but the ones behind still wait for the ones before it.
+    if (!gone) { gone = true; heavyBusy--; before.then(release) }
+    throw e
+  }
+  return free
+}
