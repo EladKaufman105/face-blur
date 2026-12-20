@@ -97,6 +97,8 @@ case "${1:?shard}" in
     node tests/orient.cjs   # 1
     # The note a running analysis leaves in the tab's session storage, so that a page the browser killed (WebKit does, silently, when a tab uses too much memory) is told on the home screen (pure, no browser).
     node tests/crashmark.cjs   # 1
+    # The low-memory profile (iPhone and iPad also with the desktop site, 4 GB or less): who gets it, the step down after a kill and the flag that remembers it, what each level changes (never what is found at level 1), and one heavy job (faces or speech) at a time (pure, no browser).
+    node tests/lowmemlogic.cjs   # 1
     ;;
   1) # about 445 s (274 + offline.cjs ~170)
     # Face detection with YuNet: RetinaFace + YuNet at 960 px (in the detector workers, and as one detector with YuNet in its own worker) finds no fewer faces than the old web detector (RetinaFace alone, 640 px) on the same frames of the stress clip and the classroom.
@@ -196,6 +198,8 @@ case "${1:?shard}" in
     t hebmodel.cjs "$U" $S/speech_two.mp4 $R/hebmodel   # ~60
     # Memory on a phone (iPhone, WebKit): the ready screen's player is let go of when the analysis starts, the running analysis leaves a note that a killed page reads (told once on the home screen, with details), a reload on purpose does not, and a 4K 60 fps clip (made with ffmpeg) starts in Normal detection with no tiles and cancels cleanly.
     t iosmem.cjs "$U" $S/walk.mp4 $R/iosmem   # ~45
+    # The low-memory profile (an iPhone's Safari and an iPad's desktop site by user agent; a 4 GB phone): one detector and no second set of workers, one analysis worker alive, frames and bitmaps closed (counted in the worker), the blur not fewer, a kill steps the next run down (smaller pass, said on the video) and a good run forgets it, subtitles never the Hebrew or large model on an iPhone.
+    t lowmem.cjs "$U" $S/walk.mp4 $R/lowmem   # ~120
     # The offer to add ONIT to the home screen: a fake beforeinstallprompt on a phone shows the sheet and "הוספה" asks the browser; "לא עכשיו", Escape and back snooze it for 14 days; nothing on a computer, in the installed app, in an app's browser or in Chromium without its prompt; Safari on iPhone and iPad, and Firefox, show the steps (no media).
     t install.cjs "$U" $R/install   # ~75
     ;;

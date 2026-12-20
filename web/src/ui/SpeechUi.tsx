@@ -6,6 +6,7 @@ import { useTask } from '../lib/tasks'
 import { TaskPointer } from './StatusStrip'
 import { failText } from './Models'
 import { modelSize } from '../lib/modelstore'
+import { iosDevice } from '../lib/lowmem'
 import { giveUpHebrew, hebrewBytes, showOffer, snoozedUntil, snoozeOffer, readyKnown, useHebrewModel, wantHebrew } from '../lib/hebrewoffer'
 import { jobs, readyPacks, refreshReady, question } from '../lib/modeldl'
 import { answerSpeechAsk, packPlan, setHebrewModel, device, gpuFailed, hebrew, spokenLanguage, mbOf, planCached, planFor, modelsVersion, probeDevice, qualityChoice, setQuality, speechAsk, defaultQuality, type Quality, type SpeechPlan, type SpeechStatus } from '../lib/speech'
@@ -34,7 +35,9 @@ export function QualityChoice({ cls, language = null }: { cls?: string; language
   const options: [Quality, string][] = [['fast', 'מהיר'], ['better', 'איכות טובה יותר']]
   // On a phone or another weak device the Hebrew model (ivrit.ai) is its own choice, named, with a warning:
   // it needs a lot of memory, so "better quality" there stays the small multilingual model.
-  const hebrewChoice = d.weak && hebrew(spokenLanguage(language))
+  // (Not on an iPhone or iPad: it never runs it, see lib/lowmem.ts.)
+  const low = iosDevice()
+  const hebrewChoice = d.weak && hebrew(spokenLanguage(language)) && !low
   if (hebrewChoice) options.push(['hebrew', 'מודל עברית'])
   const sizes = options.map(([q]) => planFor(q, d, gpuFailed.value, spokenLanguage(language), false))
   const [have, setHave] = useState<boolean[]>([false, false, false])
@@ -63,6 +66,7 @@ export function QualityChoice({ cls, language = null }: { cls?: string; language
         </>
       ))}
       {slow && !options.some(([q]) => q === plan.quality) && <p class="small speech-slow qwarn">{t('במכשיר הזה מודל העברית איטי: כמה דקות לכל חצי דקה של דיבור. "מהיר" מסיים הרבה יותר מהר.')}</p>}
+      {low && hebrew(spokenLanguage(language)) && <p class="small speech-lowmem qwarn" >{t('באייפון ובאייפד מודל העברית (ivrit.ai) גדול מדי לזיכרון של הדפדפן, והדף היה נסגר. הכתוביות רצות במודל הקטן, ובעברית יהיו בו יותר טעויות.')}</p>}
     </div>
   )
 }
@@ -159,7 +163,7 @@ export function HebrewOfferCard() {
     // The card's own download only: one from Settings > Models (or its failure) does not bring back a snoozed card.
     inProgress: !!j && mine, snoozedUntil: snoozedUntil.value, now: Date.now(),
   }
-  if (!readyKnown.value) return null
+  if (!readyKnown.value || iosDevice()) return null
   if (!showOffer({ ...base, downloaded: readyPacks.value.includes('ivrit') })) return null
   const d = device.value
   const hp = packPlan('ivrit', d)

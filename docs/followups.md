@@ -413,3 +413,15 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 ## #125
 
 - The faces "Found N faces / Undo" toast can cover the last task row when the "+N" list is open with several rows. [web] (from #125)
+- `StatusStrip.tsx:82`: the 250 ms poll leaves up to ~200 ms where the alert strip is clipped before the open "+N" list closes. [web] (from #125) — a ResizeObserver on `.alert-strip` for an immediate close.
+- `StatusStrip.tsx:30`: `al.clientHeight > 0` would miss an alert strip squeezed to 0. [web] (from #125) — check for an `.alert-row` instead.
+- `tasks.cjs` 3e "tasks then alert": `alertUp()` taps a face, which closes the list by itself, so the poll-close path is not exercised in CI. [web] (from #125) — raise the alert without a tap.
+- `homestamp.cjs`: the close-up thresholds depend on the 96 px output width. [web] (from #125) — measure the detail at the grid size instead.
+
+## iPhone memory: the low-memory profile (`fix/web-ios-detect-memory`)
+
+- Not run on a real iPhone: the profile is checked in Chromium with an iPhone / iPad user agent (CPU path). The GPU path on iOS 26's WebGPU (the detector's GPU buffers, the check's CPU session, the spare workers) can only be measured on a device. [web] Needs device. — read the stats line and the device report on an iPhone 16 Pro with a 33 s 1080p clip; the page's `low-memory profile:` log line says the level.
+- No checkpoint: a page the browser closed under a detection starts again from the beginning (at the lighter level 2). Resuming from the faces found so far needs the detection to save its tracks as it goes. [web] — save the finished frames' detections to IndexedDB every N seconds, offer "continue" on the home screen.
+- The whole sound is read to one 16 kHz mono buffer (64 KB a second: 2 MB for 33 s, 38 MB for ten minutes). Fine for a phone's clips; a very long video would need windows read on demand. [web]
+- Settings > Models still lets an iPhone download the Hebrew pack (763 MB); it never runs there. [web] — hide the pack on iOS or say so on its row.
+- The low-memory profile's frame decode is mediabunny's own (at most 4 frames queued); a shallower queue would need a library option. [web]
