@@ -44,6 +44,13 @@ export type ProjectMeta = {
   batch?: { id: string; at: number; name?: string }
 }
 
+/**
+ * The picture the list may show. A project whose face blur was asked for and never finished has NO picture: the faces in
+ * it are not blurred yet, and a picture of it could show one (older builds took the picture before the detection ended).
+ * A neutral placeholder is shown instead. Projects without face blur (nothing asked) may show their frame.
+ */
+export const safeThumb = (m: Pick<ProjectMeta, 'thumb' | 'unfinished'>): string | null => (m.unfinished ? null : m.thumb)
+
 /** What the projects' list shows of the edits, kept in the meta on every save. */
 export type ProjectSummary = Required<Pick<ProjectMeta, 'blurs' | 'cues' | 'detected' | 'unfinished' | 'bleeped' | 'voice' | 'sounds' | 'background' | 'cuts'>>
 

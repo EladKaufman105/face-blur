@@ -1107,6 +1107,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const snapshot = (): string | null | undefined => {
     const c = canvas.current
     if (!c || !c.width) return null
+    // Face blur asked for and not done (the detection is running, or was cut short): the frame would show the faces as they are. No picture is kept
+    // (the list shows a neutral one), and an earlier picture is dropped too.
+    if (blurWanted && !analyzed) return null
     if (previewDown.current || stale.current.now) return undefined
     const outlines = !state.current.blurView
     try {
