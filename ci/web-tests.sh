@@ -78,6 +78,10 @@ case "${1:?shard}" in
     node tests/watchdog.cjs   # 1
     # The faces found so far, for the preview that plays while the faces are searched for: at any point of a run, every frame the preview may show (older than the tracker's open tail) has at least the blur the finished detection gives it (random scenes: motion, dropouts, weak faces, false alarms, cuts, any frame rate, sensitivity and extra detections; pure, no browser).
     node tests/partialtracks.cjs   # 5
+    # The size the preview is drawn at: the box it fills on the screen at most 2 px per CSS pixel (never an iPhone's 3x), steps of 160, 640 to 1280 (pure, no browser).
+    node tests/previewsize.cjs   # 1
+    # The renderer's frame cache (a frame with the same key is not uploaded again) never names a frame the texture does not hold: invalidated, unkeyed and changed keys upload (pure, a fake GL).
+    node tests/framecache.cjs   # 1
     # The network rule for downloads (the app's NetworkPolicy.decide): mobile data asks or waits over the limit, Wi-Fi only, Download now; an unknown size is over any limit and is not printed as a size (pure, no browser).
     node tests/netrule.cjs   # 1
     # Cutting and masking share one alignment of tokens to words (seeded random cuts, bleeps and text edits).
@@ -148,6 +152,8 @@ case "${1:?shard}" in
     t playback.cjs "$U1" $S/walk.mp4 $R/playback   # ~100
     # The preview keeps playing on a phone (Android Chrome, a 4K clip, a throttled CPU): the source video is a real full-size element under the picture (decoded and presented, never seen, not even with the picture hidden), a gone frame leaves the blurred picture with a small pill and not the black cover (the cover stays for a picture the eye or the faces changed under), a slow start and a page in the background are not stalls, a reload that makes no frame is tried again by itself.
     t previewcover.cjs "$U1" $S/walk.mp4 $R/previewcover   # ~130
+    # The preview plays smoothly on an iPhone's numbers (390 px wide at a device pixel ratio of 3, the CPU 4x slower, a 1080p and a small 30 fps clip with faces, blurred): the picture's canvases are drawn at no more than 2 px for each CSS pixel (800 px, not the screen's 1170 or 1280), the media clock keeps up with the wall clock, the editor's root is rendered at most about ten times a second (not for every frame).
+    t iosplay.cjs "$U1" $S/walk.mp4 $R/iosplay   # ~150, estimated
     # A mouse drags the timeline on a desktop (1280x800): the filmstrip and the ruler scrub, a click seeks.
     t timelinedrag.cjs "$U" $R/timelinedrag   # ~15
     # Fast detection, the hybrid, on the crowded classroom clip: YuNet's stream really runs (its counter is above 0) and the hybrid finds at least as many face tracks as the old Fast (the fused pass alone) on the same clip; a stream pinned under its target says reduced.
