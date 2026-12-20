@@ -19,6 +19,10 @@ type Props = {
   file: File
   duration: number
   time: number
+  /** The editor's clock: the playhead follows every frame through it, straight on the scroller, while [time] (state) is told a few times a second. */
+  /** Playing: the frames move the playhead (follow), the slower `time` must not step it back. */
+  playing?: boolean
+  follow?: { follow: ((t: number) => void) | null }
   times: Float64Array
   tracks: Track[]
   off: Set<number>
@@ -146,16 +150,19 @@ export function Timeline(p: Props) {
   }, [p.file, step])
 
   // Follow the video, unless the user is moving the timeline.
-  useEffect(() => {
+  const followTo = (t: number) => {
     const el = scroller.current
     if (!el || pps === 0 || performance.now() < userUntil.current) return
-    const x = p.time * pps
+    const x = t * pps
     // (A scroller with no width, hidden, cannot scroll: it follows again when it has one.)
     if (Math.abs(el.scrollLeft - x) > 0.5) {
       lastSet.current = Math.round(x)
       el.scrollLeft = x
     }
-  }, [p.time, pps, viewW])
+  }
+  useEffect(() => { if (!p.playing) followTo(p.time) }, [p.time, pps, viewW, p.playing])
+  // A playing video moves the playhead every frame without a render of the editor (the frames' time arrives here directly).
+  if (p.follow) p.follow.follow = followTo
 
   const onScroll = () => {
     const el = scroller.current
