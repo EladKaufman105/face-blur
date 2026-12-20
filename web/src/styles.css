@@ -1865,6 +1865,6 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 }
 
 /* The old layout (no tool sheet) counts one line under the video in its fixed numbers: a task's line (48 px, and the warning's own beside it) takes its room off the tool panel, so nothing is pushed over anything. */
-.editor.narrow:not(.tsheet):has(.player > .status-strip.task):has(.player > .status-strip:not(.task)) { --strip-extra: 56px; }
-.editor.narrow:not(.tsheet):has(.player > .status-strip.task):not(:has(.player > .status-strip:not(.task))) { --strip-extra: 8px; }
-.editor.narrow:not(.tsheet):is(:has(.player > .status-strip.task):has(.player > .status-strip:not(.task)), :has(.player > .status-strip.task)) > .side > .panel { flex-basis: calc(var(--slot-h) - var(--strip-extra, 0px)); min-height: calc(200px - var(--strip-extra, 0px)); }
+.editor.narrow:not(.tsheet):has(.player > .status-strip.task):has(.player > .status-strip:not(.task)) { --strip-extra: 56px; --panel-cut: 104px; }
+.editor.narrow:not(.tsheet):has(.player > .status-strip.task):not(:has(.player > .status-strip:not(.task))) { --strip-extra: 8px; --panel-cut: 8px; }
+.editor.narrow:not(.tsheet):is(:has(.player > .status-strip.task):has(.player > .status-strip:not(.task)), :has(.player > .status-strip.task)) > .side > .panel { flex-basis: calc(var(--slot-h) - var(--panel-cut, 0px)); min-height: calc(200px - var(--panel-cut, 0px)); }

@@ -149,7 +149,7 @@ const measure = (p) => p.evaluate((TOKEN) => {
     }
     // ---- 3b. tasks next to a privacy warning (check / blocked), in both layouts (sheet=0, sheet=1), with the keyboard up and the "+N" list open:
     // nothing covers the warning, the warning covers nothing, everything is on the screen and the page does not scroll.
-    for (const lang of ['he', 'en']) for (const sheet of [1, 0]) for (const mode of (process.env.ONLY === 'c' ? [] : ['one', 'list', 'kb'])) {
+    for (const lang of ['he', 'en']) for (const sheet of [1, 0]) for (const mode of (process.env.ONLY === 'c' ? [] : ['one', 'wide', 'list', 'kb'])) {
       if (mode === 'kb' && sheet === 0) continue
       const ctx = await context(360, 640, lang)
       p = await open(ctx, faces, `${base}${sep}taskdemo=1&sheet=${sheet}`)
@@ -158,10 +158,12 @@ const measure = (p) => p.evaluate((TOKEN) => {
       await F.waitDetected(p, 600000)
       await p.click('.panel .face >> nth=0')
       await p.waitForFunction(() => ['check', 'blocked'].includes(document.querySelector('.status-strip:not(.task)')?.dataset.state))
+      // (wide: a wider font than the one here, as on a CI machine: the cards above grow)
+      if (mode === 'wide') await p.addStyleTag({ content: '* { letter-spacing: 0.06em !important }' })
       await p.evaluate(([L, many]) => {
         window.onitTasks.setTask({ id: 'x', kind: 'speech', label: L.speech, progress: 0.1, onCancel: () => {} })
         if (many) { window.onitTasks.setTask({ id: 'y', kind: 'sound', label: L.sound, progress: null }); window.onitTasks.setTask({ id: 'z', kind: 'download', label: L.download, progress: 0.3, onCancel: () => {} }) }
-      }, [LABEL[lang], mode !== 'one'])
+      }, [LABEL[lang], mode === 'list' || mode === 'kb'])
       await p.waitForSelector('.status-strip[data-task=speech]')
       if (mode === 'list') { await p.click('.status-strip[data-task] .ss-more'); await p.waitForSelector('.task-list .task-row') }
       if (mode === 'kb') {
