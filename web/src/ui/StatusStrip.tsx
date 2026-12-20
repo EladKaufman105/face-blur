@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks'
 import { t } from '../i18n'
 import { sortedTasks, TASK_GROUP, tasks, type Task } from '../lib/tasks'
 import { FacesLineIcon, ShieldAlertIcon, ShieldLineIcon, WarnLineIcon } from './icons'
@@ -50,13 +50,24 @@ export function StatusStrip({ status, onOn, onCancel, onFix, low, busy, hideStat
   const lead = detect ?? list[0] ?? null
   const rest = detect ? list : list.slice(1)
   // The state's own line: kept whenever it has something to say (a warning), left out of the way when a task shows and it is only "off" or "protected".
+  const shown = open && rest.length > 0
+  // The list closes by itself when nothing is left to list, with a tap outside it and with Escape (so it does not come back with the next two tasks).
+  useEffect(() => { if (rest.length === 0) setOpen(false) }, [rest.length])
+  useEffect(() => {
+    if (!shown) return
+    const away = (e: Event) => { const el = e.target as Element | null; if (!el?.closest?.('.task-list, .ss-more')) setOpen(false) }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    document.addEventListener('pointerdown', away, true)
+    document.addEventListener('keydown', esc)
+    return () => { document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', esc) }
+  }, [shown])
   const statusLine = !hideStatus && k !== 'detecting' && !(lead && (k === 'off' || k === 'ok'))
   return (
     <>
       {lead && (
         <div class={'status-strip ' + (detect ? 'detecting' : 'task')} role="status" data-state={detect ? 'detecting' : 'task'} data-task={lead.kind} data-g={TASK_GROUP[lead.kind]} data-more={rest.length || undefined}>
           <TaskLine task={lead} extra={rest.length} open={open && rest.length > 0} onToggle={() => setOpen(!open)} />
-          {open && rest.length > 0 && (
+          {shown && (
             <div class="task-list" role="list">
               {rest.map((x) => (
                 <div class="task-row" role="listitem" data-task={x.kind} data-g={TASK_GROUP[x.kind]}>

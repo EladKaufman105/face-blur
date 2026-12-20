@@ -1874,7 +1874,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const startDetect = () => { if (following) return; void startRerun(detectChoice, 'add') }
   useWakeLock(rerunProgress !== null)
   // The other background tasks, in the strip under the video (the detection is the strip's own state).
-  useTask('picture', picBusy ? (picBusy.what === 'people' ? { kind: 'background', label: t('מזהה אנשים…'), progress: picBusy.progress, onCancel: cancelPicture } : { kind: 'motion', label: t('מודד את תנועת המצלמה…'), progress: picBusy.progress, onCancel: cancelPicture }) : null)
+  useTask('picture', picBusy ? (picBusy.what === 'people' ? { kind: 'background', label: t('מזהה אנשים…'), progress: picBusy.progress, onCancel: cancelPicture } : { kind: 'motion', label: t('מודד את תנועת המצלמה…'), progress: picBusy.progress, onCancel: () => { cancelPicture(); if (!picture) setSteadyLevel(0) } }) : null)
   useTask('follow', following ? { kind: 'follow', label: t('עוקב אחרי הפנים…'), progress: following.progress, onCancel: cancelFollow } : null)
   useTask('template', tplRun && tplBusy ? { kind: 'template', label: t('מחיל את התבנית…'), hint: tplRun.step ?? undefined, progress: tplRun.step !== null && !tplRun.indet ? tplRun.progress : null, onCancel: tplRun.step !== null ? cancelTpl : undefined } : null)
   // The sound being made (a voice change, bleeps, cleanup): shown once it takes a moment, so a slider moved never makes the strip flicker.
@@ -2478,13 +2478,15 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       setAlertH(a ? a.offsetHeight : 0)
       const c = ed.querySelector('.player > .ctx-bar') as HTMLElement | null
       setCtxH(c ? c.offsetHeight : 0)
-      const ss = ed.querySelector('.status-strip') as HTMLElement | null
-      setStripH(ss ? ss.offsetHeight : 0)
+      // Every line under the video counts (a task, a warning, the list of tasks), with the gap above each but the first.
+      const ss = [...ed.querySelectorAll('.player > .status-strip')] as HTMLElement[]
+      const hs = ss.map((x) => x.offsetHeight).filter((h) => h > 0)
+      setStripH(hs.reduce((a, h) => a + h, 0) + Math.max(0, hs.length - 1) * SHEET.gap)
       const hn = ed.querySelector('.first-hint') as HTMLElement | null
       setHintH(hn ? hn.offsetHeight : SHEET.hint)
     })
     ro.observe(ed)
-    for (const el of [alertRef.current, ed.querySelector('.player > .ctx-bar'), ed.querySelector('.status-strip'), ed.querySelector('.first-hint'), ed.querySelector('.player')]) if (el) ro.observe(el)
+    for (const el of [alertRef.current, ed.querySelector('.player > .ctx-bar'), ...ed.querySelectorAll('.player > .status-strip'), ed.querySelector('.first-hint'), ed.querySelector('.player')]) if (el) ro.observe(el)
     return () => ro.disconnect()
   // (The status strip is a new element whenever its state changes, and it may come after the first measure: the observer is set again with it, or its room would be left out of the layout.)
   }, [sheet, hidden, alertKey, !!selTrack, !!cueProps, kbUp, hint, panelOpen, blurStatus.kind, rerunProgress !== null])

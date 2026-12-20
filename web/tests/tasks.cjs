@@ -61,6 +61,7 @@ const measure = (p) => p.evaluate((TOKEN) => {
     return pg
   }
   try {
+    if (!process.env.ONLY) {
     // ---- 1. each kind, injected: icon, color, one line
     for (const lang of ['he', 'en']) for (const [w, h] of SIZES) {
       const ctx = await context(w, h, lang)
@@ -143,6 +144,96 @@ const measure = (p) => p.evaluate((TOKEN) => {
       if (!both.includes('task') || !both.some((s) => s === 'check' || s === 'blocked')) fail('a task hides the warning: ' + both)
       await ctx.close()
       console.log('ok   a task never hides a warning')
+    }
+
+    }
+    // ---- 3b. tasks next to a privacy warning (check / blocked), in both layouts (sheet=0, sheet=1), with the keyboard up and the "+N" list open:
+    // nothing covers the warning, the warning covers nothing, everything is on the screen and the page does not scroll.
+    for (const lang of ['he', 'en']) for (const sheet of [1, 0]) for (const mode of (process.env.ONLY === 'c' ? [] : ['one', 'list', 'kb'])) {
+      if (mode === 'kb' && sheet === 0) continue
+      const ctx = await context(360, 640, lang)
+      p = await open(ctx, faces, `${base}${sep}taskdemo=1&sheet=${sheet}`)
+      await F.chooseDetect(p, { mode: 'fast' })
+      await p.click('.detect-faces')
+      await F.waitDetected(p, 600000)
+      await p.click('.panel .face >> nth=0')
+      await p.waitForFunction(() => ['check', 'blocked'].includes(document.querySelector('.status-strip:not(.task)')?.dataset.state))
+      await p.evaluate(([L, many]) => {
+        window.onitTasks.setTask({ id: 'x', kind: 'speech', label: L.speech, progress: 0.1, onCancel: () => {} })
+        if (many) { window.onitTasks.setTask({ id: 'y', kind: 'sound', label: L.sound, progress: null }); window.onitTasks.setTask({ id: 'z', kind: 'download', label: L.download, progress: 0.3, onCancel: () => {} }) }
+      }, [LABEL[lang], mode !== 'one'])
+      await p.waitForSelector('.status-strip[data-task=speech]')
+      if (mode === 'list') { await p.click('.status-strip[data-task] .ss-more'); await p.waitForSelector('.task-list .task-row') }
+      if (mode === 'kb') {
+        // A text field in the sheet with the focus and the keyboard's room taken off the screen (as sheet.cjs does).
+        await p.evaluate(() => { const t = document.createElement('textarea'); t.className = 'kb-probe'; document.querySelector('.side .panel').appendChild(t); t.focus() })
+        const c = await p.context().newCDPSession(p)
+        await c.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 640 - 300, deviceScaleFactor: 2, mobile: true, screenWidth: 360, screenHeight: 640, screenOrientation: { type: 'portraitPrimary', angle: 0 } })
+        await p.waitForTimeout(1200)
+      }
+      await p.waitForTimeout(500)
+      const tag = `${lang} 360x640 sheet=${sheet} ${mode} warning`
+      const r = await p.evaluate(() => {
+        const rect = (el) => { const b = el.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, h: b.height } }
+        const vis = (el) => el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden' && el.getBoundingClientRect().height > 0
+        const all = {
+          warn: document.querySelector('.status-strip:not(.task):not(.detecting)'),
+          task: document.querySelector('.status-strip.task'), list: document.querySelector('.task-list'), alert: document.querySelector('.editor > .alert-strip'),
+          screen: document.querySelector('.player .screen'), transport: document.querySelector('.player .transport'), tl: document.querySelector('.player .tl'),
+          side: document.querySelector('.editor > .side'), tabs: document.querySelector('.editor .tabs'),
+        }
+        const got = {}
+        for (const k of Object.keys(all)) if (vis(all[k])) got[k] = rect(all[k])
+        return { got, vh: innerHeight, vw: innerWidth, scrolls: document.documentElement.scrollHeight > innerHeight + 1 || document.documentElement.scrollWidth > innerWidth + 1, warnState: all.warn?.dataset.state ?? null }
+      })
+      if (!r.got.warn) fail(`${tag}: the warning is not on the screen (${r.warnState})`)
+      if (mode === 'kb' && r.got.task) fail(`${tag}: the task strip takes the room the alerts need with the keyboard up`)
+      else if (mode !== 'kb' && !r.got.task) fail(`${tag}: no task strip`)
+      if (mode === 'list' && !r.got.list) fail(`${tag}: no list`)
+      const names = Object.keys(r.got)
+      for (const k of names) { const b = r.got[k]; if (b.top < -0.5 || b.bottom > r.vh + 0.5 || b.left < -0.5 || b.right > r.vw + 0.5) fail(`${tag}: ${k} is off the screen ${JSON.stringify(b)}`) }
+      // What may not touch the warning, the task strip and the list: each other, the video, the transport, the timeline, the alert strip, the tab row, the tool sheet.
+      const must = ['warn', 'task', 'list'].filter((k) => r.got[k])
+      for (const a of must) for (const k of names) {
+        if (k === a || (a === 'task' && k === 'list') || (a === 'list' && k === 'task') || (a === 'list' && (k === 'screen' || k === 'transport'))) continue
+        const A = r.got[a], B = r.got[k]
+        if (Math.min(A.bottom, B.bottom) - Math.max(A.top, B.top) > 1 && Math.min(A.right, B.right) - Math.max(A.left, B.left) > 1) fail(`${tag}: ${a} ${JSON.stringify(A)} overlaps ${k} ${JSON.stringify(B)} :: ${JSON.stringify(r.got)}`)
+      }
+      if (r.scrolls) fail(`${tag}: the page scrolls`)
+      if (mode === 'list') {
+        // Escape closes the list, and it stays closed when the tasks end and two come again.
+        await p.waitForTimeout(200) // (the listeners are set after the paint)
+        await p.keyboard.press('Escape')
+        await p.waitForSelector('.task-list', { state: 'detached', timeout: 3000 }).catch(() => fail(`${tag}: Escape does not close the list`))
+        await p.click('.status-strip[data-task] .ss-more'); await p.waitForSelector('.task-list'); await p.waitForTimeout(200)
+        await p.evaluate(() => { window.__ev = []; for (const t of ['pointerdown', 'mousedown', 'touchstart', 'click']) window.addEventListener(t, (e) => window.__ev.push(t + ':' + e.target.tagName), true) })
+        await p.mouse.click(5, 5) // a tap outside
+        await p.waitForSelector('.task-list', { state: 'detached', timeout: 3000 }).catch(async () => fail(`${tag}: a tap outside does not close the list ${await p.evaluate(() => window.__ev.join())}`))
+        await p.click('.status-strip[data-task] .ss-more'); await p.waitForSelector('.task-list')
+        await p.evaluate(() => { for (const id of ['x', 'y', 'z']) window.onitTasks.endTask(id) })
+        await p.evaluate(() => { for (const [id, kind] of [['a', 'speech'], ['b', 'sound']]) window.onitTasks.setTask({ id, kind, label: '…', progress: 0.2 }) })
+        await p.waitForSelector('.status-strip[data-task]')
+        if (await p.$('.task-list')) fail(`${tag}: the list opens by itself with the next tasks`)
+      }
+      await ctx.close()
+      console.log(`ok   ${tag}`)
+    }
+
+    // ---- 3c. cancelling the camera-motion measurement from the strip puts the stabilize level back to none (as the card's Cancel did)
+    {
+      const ctx = await context(390, 844, 'he')
+      p = await open(ctx, faces)
+      await p.click('.tabs [data-g=edit]'); await p.waitForTimeout(400)
+      if (await p.$('.panel-head [data-sub=steady]')) { await p.click('.panel-head [data-sub=steady]'); await p.waitForTimeout(300) }
+      await p.click('.stabilize button >> nth=1')
+      await p.waitForSelector('.status-strip[data-task=motion]', { timeout: 30000 })
+      await p.click('.status-strip[data-task=motion] .status-cancel')
+      await p.waitForSelector('.status-strip[data-task=motion]', { state: 'detached', timeout: 10000 })
+      await p.waitForTimeout(300)
+      const on = await p.$$eval('.stabilize button', (b) => b.map((x, i) => (x.classList.contains('on') ? i : -1)).filter((i) => i >= 0))
+      if (on.length !== 1 || on[0] !== 0) fail('stabilize: the level is still on after Cancel in the strip: ' + on)
+      await ctx.close()
+      console.log('ok   stabilize: Cancel in the strip puts the level back')
     }
 
     // ---- 4. reduced motion: the icon stands still and only breathes

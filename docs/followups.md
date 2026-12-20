@@ -358,3 +358,14 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - With 17 px text (accessibility scaling) at 360x740, and en 390x844, card 2 or 3 sits below the screen (reachable by scrolling). [web] (from #118) — the privacy cards should stay in view.
 - `styles.css` (end, the alert-cards block): with cards and no panel the timeline gets `flex: 1 1 0` and shares the room with the video, so the video changes size when switching between the panel and the timeline (against the comment near line 857). [web] (from #118) — give the timeline a basis that does not count in the video column's minimum.
 - `styles.css` (end, the alert-cards block): the side has `max-height: none` and `min-height: 0` and the cards cannot shrink, so the contents run past the side's box and the page scrolls instead of the cards scrolling inside. [web] (from #118) — add a comment; the old comment near lines 926–928 now says the opposite.
+
+## #119
+
+- `tasks.cjs` ran only with the tool sheet off at first; the sheet-on cases of the warning layout (360x640, keyboard up, "+N" list open) are in 3b now, but the other sizes (390x844, 412x915, 360x560) and the panel-closed state of the old layout are not covered. [web] (from #119) — add them.
+- With the keyboard up and alerts showing, the task strip (and its Cancel) is hidden so the alerts keep their room; a task cannot be cancelled while typing. [web] (from #119) — put a one-line task into the alert strip's header instead.
+- The "off" line and its "הפעל" button are hidden while any task runs (the warnings are not). [web] (from #119) — show the button inside the strip, or after the task.
+- The template task's hint repeats the percent (the big number and the hint). [web] (from #119) — drop the hint's percent.
+- The download task is always in the Subtitles colour, also for a face or sound model. [web] (from #119) — colour by the model's feature.
+- `role="status"` on the strip announces every percent tick to a screen reader. [web] (from #119) — make the number `aria-hidden` and announce the phase only.
+- `pins.cjs`: the template card's budgets are easier than the real card since its bar and Cancel went. [web] (from #119) — tighten the numbers.
+- The old layout (tool sheet off) gets room for a task's line from `--strip-extra` (56 / 8 px) and a smaller minimum for the panel, not from a measure like the tool sheet. [web] (from #119) — measure it there too.
