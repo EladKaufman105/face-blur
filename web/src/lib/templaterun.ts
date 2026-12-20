@@ -22,6 +22,7 @@ import { exportOptionsOf, hasProcessing, styleOf, type TemplateSettings } from '
 import { t } from '../i18n'
 import { translateCues, translateNote } from './translate'
 import { releaseMedia } from './mediarelease'
+import type { Provisional } from './partial'
 import type { AnalysisStats } from './analysis-stats'
 import { groupWithDetection } from './identity'
 import { effect } from '@preact/signals'
@@ -98,7 +99,7 @@ function tuneFromUrl(): AnalyzeRequest['tune'] {
   const q = new URLSearchParams(location.search).get('detect')
   if (!q) return undefined
   const kv = Object.fromEntries(q.split(',').map((p) => p.split(':')))
-  return { yunet: kv.yunet !== '0', ...(Number(kv.side) ? { side: Number(kv.side) } : {}), ...(Number(kv.rate) ? { rate: Number(kv.rate) } : {}), ...(Number(kv.ynrate) ? { ynrate: Number(kv.ynrate) } : {}), ...(kv.stream === '0' ? { stream: false } : {}), reid: kv.reid === '1', ...(kv.reduced === '1' ? { reduced: true } : {}), ...(kv.dump === '1' ? { dump: true } : {}), ...(kv.tiles === '0' ? { tiles: false } : {}), ...(kv.nativefail !== undefined && Number.isFinite(Number(kv.nativefail)) ? { nativefail: Number(kv.nativefail) } : {}), ...(kv.nativehang !== undefined && Number.isFinite(Number(kv.nativehang)) ? { nativehang: Number(kv.nativehang) } : {}) }
+  return { yunet: kv.yunet !== '0', ...(Number(kv.side) ? { side: Number(kv.side) } : {}), ...(Number(kv.rate) ? { rate: Number(kv.rate) } : {}), ...(Number(kv.ynrate) ? { ynrate: Number(kv.ynrate) } : {}), ...(kv.stream === '0' ? { stream: false } : {}), reid: kv.reid === '1', ...(kv.reduced === '1' ? { reduced: true } : {}), ...(kv.dump === '1' ? { dump: true } : {}), ...(kv.tiles === '0' ? { tiles: false } : {}), ...(Number(kv.delay) > 0 ? { delay: Number(kv.delay) } : {}), ...(kv.nofps === '1' ? { nofps: true } : {}), ...(kv.nativefail !== undefined && Number.isFinite(Number(kv.nativefail)) ? { nativefail: Number(kv.nativefail) } : {}), ...(kv.nativehang !== undefined && Number.isFinite(Number(kv.nativehang)) ? { nativehang: Number(kv.nativehang) } : {}) }
 }
 
 /** What the editor shows of a detection while it runs (the batch passes none). */
@@ -107,6 +108,8 @@ export type FindHooks = {
   onReady?: (video: { width: number; height: number; fps: number; duration: number }, backend: string) => void
   /** The detection's live numbers (the stats panel). */
   onStats?: (stats: AnalysisStats, backend: string) => void
+  /** The faces found so far (lib/partial.ts), now and then: what the preview that plays during the detection may show (frames up to [until] seconds, blurred as these tracks say; the rest covered). */
+  onPartial?: (p: Provisional) => void
   /** The faces found are being compared to find the same person: its percent. */
   onGrouping?: (pct: number) => void
   /** The running detection's handle: [skipGrouping] ends only the grouping step (the faces found stay, ungrouped). */
@@ -206,7 +209,7 @@ function findFacesNow(file: File, sensitive: boolean, onProgress: (p: number) =>
       return (hooks && !detect.selfie ? takeDetector() : null) ?? new Worker(new URL('../workers/analyze.worker.ts', import.meta.url), { type: 'module' })
     },
     (w) => {
-      const req: AnalyzeRequest = { file, sensitive, fast: detect.fast, selfie: detect.selfie, sensitivity: detect.sensitivity, base: new URL('.', document.baseURI).href, backend: forcedBackend(), workers: Number(new URLSearchParams(location.search).get('workers')) || undefined, reid: groupWithDetection(), low: profileOf(lowLevel()) ? lowLevel() : undefined, leak: new URLSearchParams(location.search).get('leakcount') === '1' && ['localhost', '127.0.0.1'].includes(location.hostname) ? true : undefined, ...(hooks ? { touch: touchPrimary(), tune: tuneFromUrl() } : {}) }
+      const req: AnalyzeRequest = { file, ...(hooks?.onPartial ? { partial: true } : {}), sensitive, fast: detect.fast, selfie: detect.selfie, sensitivity: detect.sensitivity, base: new URL('.', document.baseURI).href, backend: forcedBackend(), workers: Number(new URLSearchParams(location.search).get('workers')) || undefined, reid: groupWithDetection(), low: profileOf(lowLevel()) ? lowLevel() : undefined, leak: new URLSearchParams(location.search).get('leakcount') === '1' && ['localhost', '127.0.0.1'].includes(location.hostname) ? true : undefined, ...(hooks ? { touch: touchPrimary(), tune: tuneFromUrl() } : {}) }
       worker = w
       hooks?.onControl?.({ skipGrouping: () => w.postMessage({ type: 'skipreid' }) })
       // While the run goes the rule is watched: if it says wait (mobile data under "Wi-Fi only", offline, turned off) the grouping is skipped and its fetch aborted.
@@ -223,6 +226,8 @@ function findFacesNow(file: File, sensitive: boolean, onProgress: (p: number) =>
         // "Grouping begins" (0 of 0): the rule is asked again now, before the model is fetched.
         if (m.total === 0 && m.done === 0) { if (groupWithDetection()) worker?.postMessage({ type: 'goreid' }); else ruleSkip() }
         hooks?.onGrouping?.(Math.min(99, Math.floor((m.done / Math.max(1, m.total)) * 100)))
+      } else if (m.type === 'partial') {
+        hooks?.onPartial?.({ times: m.times, tracks: m.tracks, cover: m.cover, until: m.until })
       } else if (m.type === 'progress') {
         onProgress(Math.min(1, m.done / Math.max(1, m.total)))
         hooks?.onStats?.(m.stats, m.backend)

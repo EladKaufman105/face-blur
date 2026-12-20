@@ -405,6 +405,37 @@ Tests: `web/tests/tiles.cjs` (pure: the plan, flat tiles, the mapping, "the tile
 Extended at 100% blurs at least 10 of 12 where it blurred 1; at 0% at least 8; no box of the run without tiles lost or moved; the stats
 line; the default detection's boxes unchanged).
 
+## Playing while the faces are searched for
+
+The video plays (and seeks) while a first search runs, on a phone too. It used to be locked on a touch device (the decoder, a phone decodes once at a time) and showed the unsearched,
+raw picture meanwhile. Now the preview never shows a frame whose faces are not final (`W/ui/Editor.tsx` `shield`, `W/lib/partial.ts`, `W/lib/renderer.ts` `obscure`):
+
+- **What is shown.** The analysis worker posts the faces found so far every second or more (`partial` messages: the frames' times, tracks and cover; less often the more it costs), on a first
+  search only. The tracks are made by `finalTracks` (`W/lib/partial.ts`), the one function the worker also calls for the result, in every mode (normal, fast, extended, a sensitivity above 0, selfie),
+  over the detections so far, at the frame rate the result tracks with: the median gap of the container's own frame times (`containerFps`, read beside the detection; the result uses it too,
+  so a variable frame rate cannot move it while frames arrive). A safety cover (`coverBoxes`) is drawn too: every raw detection of any level (weak extras below the thresholds included) where it is, held
+  a little, and for EVERY pair of detections one before and one after the frame within the link gap (in frames) with no cut between: the box between them, whatever their distance, speed or size
+  (the tracker's gates are not read, so a pan that speeds up or a face found much later cannot take a link out of it), all grown by 80%; a frame with over 400 pairs is one ellipse around them (a crowd).
+  Detections of one place are thinned first. A later link, a face accepted only later, a weak extra that takes a link, are therefore inside it: the result's boxes are interpolations of such pairs (then
+  smoothed). Over-blurring the preview is by design, under-blurring never (`web/tests/partialtracks.cjs`: the final ellipse is inside the union of the preview's, in every mode, at a constant and a
+  variable frame rate, with strays and weak detections in dropouts, accelerating pans up to 2.5 face widths a frame, and the review's scenes; mutations of the cover, the tail and the join rule fail it).
+  The cover is posted in chunks (only the frames made since the last post; `Cover.from`), and the page keeps the chunks. The container's frame rate is read beside the detection, not in front of it:
+  until it is known (and for good if the packet list fails or takes over 8 s) nothing is posted and every frame stays covered (`tests/playdet.cjs` run C: `?detect=nofps:1`).
+  On a low-memory device (an iPhone, `lib/lowmem.ts`) the player is locked while the faces are searched for, as before this change, and no preview is made.
+- **What is covered.** A frame is shown only if its time is at or before `until`: the newest frame all of whose earlier detections are in (a pool answers in any order: the oldest detection still on
+  its way holds it back), less the open tail (`openTailFrames`, `lib/tracker.ts`: the link gap, 2 sigma of the size smoothing, in frames at the result's frame rate with a 15% margin; about 2 s).
+  Every other frame is drawn by `BlurRenderer.obscure`: the coarsest mip levels, about 5 blocks across, darkened, with the label "Still finding faces here". The frame's time is the later of the
+  player's time and the last frame callback's, so a frame that lags or runs ahead is never taken as the older one. The covered picture also stays while a frame is gone (a seek, buffering); after the
+  run the picture is the result's. No raw frame reaches the canvas: before the first answer everything is covered, from the moment the run starts.
+- **Where it applies.** A first search only (the video was never searched). A run on a searched video (Run detection again, even one that found no face) keeps the blurs it has and the raw picture, as before; nothing is made for the preview there. The eye's original view,
+  the export (blocked until the detection ends) and the result are unchanged. The player has no picture-in-picture (`disablePictureInPicture`).
+- **Cost.** While faces are searched for the preview is drawn at most every 66 ms (`DETECT_DRAW_MS`); the video, its sound and its time run at full speed. The numbers are in the PR.
+- **Limits.** A phone whose decoder cannot decode twice stalls the player: the existing "playback stopped while faces were searched for" notice with Try again says so. The thumbnails on the timeline
+  and in the faces list are pictures of frames, as they always were.
+
+Tests: `web/tests/playdet.cjs` (a phone: Play on, time moves, covered ahead of the detection and right after a seek ahead with no raw frame in dozens of samples, the draw log, the found frames equal the
+finished detection's, the same blur as a run with no playback), `web/tests/partialtracks.cjs` (pure).
+
 ## Offline
 
 Detection needs no network: the face, selfie, people and speaker models are files of the site, and the runtime (WebAssembly, workers) too. With "Keep the app for offline" on (Settings > Models; also set by "Download all for offline"), the service worker (`web/public/sw.js`) keeps the app's files, so a page loaded once opens with the network off and finds faces as usual. `web/tests/offline.cjs` checks it against its own server, which it stops: the page reloads from the cache and detects on `walk.mp4`.

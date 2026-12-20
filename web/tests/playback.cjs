@@ -56,10 +56,9 @@ const fail = (m) => { throw new Error(m) }
     await p.evaluate(() => { window.__onitStallMs = 1e9 })
     await p.click('.status-on')
     await p.waitForFunction(() => document.querySelector('.status-strip')?.dataset.state === 'detecting', null, { timeout: 30000 })
-    // A phone decodes once at a time: while the faces are found the player rests, Play is off and says why.
-    if (!(await p.evaluate(() => document.querySelector('video').paused))) fail('the player plays while the faces are being found on a touch device')
-    if (!(await p.isDisabled('.transport .round'))) fail('Play is on while the faces are being found')
-    if (!(await p.$('.play-hint'))) fail('no hint on why Play is off')
+    // Play is on while the faces are found (tests/playdet.cjs plays it and checks the picture), the old lock and its hint are gone.
+    if (await p.isDisabled('.transport .round')) fail('Play is off while the faces are being found')
+    if (await p.$('.play-hint')) fail('the old play lock hint is back')
     await p.evaluate(async () => { const v = document.querySelector('video'); v.currentTime = 3; await new Promise((r) => v.addEventListener('seeked', r, { once: true })); v.pause(); window.__freeze = 3; window.__paused = false })
     await F.waitDetected(p)
     if ((await F.state(p)) === 'blocked') fail('the detection was blocked')

@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import { BETA, storageKey } from '../lib/channel'
 import { t, duration, lang } from '../i18n'
 import { BlurRenderer, ellipseFor, type Ellipse } from '../lib/renderer'
+import { addCover, coverAt, frameFinal, type Cover, type Provisional } from '../lib/partial'
 import { frameAt, loadLook, saveLook, trackBox, type Analysis, type BlurMode, type Look, type Track } from '../lib/types'
 import type { ExportJob } from './Exporting'
 import { TemplateIcon, AddIcon, BackIcon, ChevronDownIcon, ChevronUpIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, FullscreenIcon, FullscreenExitIcon, EyeOffIcon, TuneIcon, VisibleIcon, EditLineIcon, FacesLineIcon, PictureLineIcon, SafeAreaIcon, SettingsIcon, PauseIcon, PlayIcon, RedoIcon, SaveIcon, SoundLineIcon, SubsLineIcon, UndoIcon, MoreIcon } from './icons'
@@ -73,6 +74,7 @@ import { isLowConfidence } from '../lib/lowconf'
 import { modeOf } from '../lib/sensitivity'
 import { mergeFlags, mergeRerun, resample, RERUN_KEY, sameFrames, type RerunMode } from '../lib/rerun'
 import { getChoice, rememberChoice } from '../lib/choices'
+import { lowMemory } from '../lib/lowmem'
 import { allowRotate, backToPortrait, fullOpen, gateShown } from '../lib/orient'
 import { ModelToast } from './Models'
 import { SHEET, SNAP_NAME, timelineFull, alertMax, densityFor, keepSnap, keptSnap, keyboardLayout, nearest, sheetFlag, sheetLayout, snapHeight, snapsOf, tlHeight, type Density, type SheetLayout, type SheetSnap } from '../lib/sheet'
@@ -131,11 +133,13 @@ const RELOAD_BACKOFF_MS = [1500, 4000, 10000]
 const RELOAD_TRIES = 4
 /** A playing video that stalls again and again is loaded again this many times by itself, then paused and said so. */
 const STALL_REVIVES = 2
+/** While the faces are found the preview is drawn at most this often (about 15 a second): the video plays on, its sound and time too, but the detection keeps the phone's cores and GPU. A frame not drawn leaves the picture before it (blurred or covered, as it was drawn). */
+const DETECT_DRAW_MS = 66
 /** For the tests, on localhost only: a page that sets window.__onitFailPreview makes the preview renderer fail; __onitStallMs, __onitGoneMs, __onitReloadMs and __onitBackoffMs shorten the waits. */
 const hook = (name: string): number | null => (location.hostname === 'localhost' && typeof (window as any)[name] === 'number' ? (window as any)[name] : null)
 /** A test counter on the page (renders of the editor, frames drawn): only on localhost. */
 const count = (name: string) => { if (location.hostname === 'localhost') { const w = window as any; w[name] = (w[name] | 0) + 1 } }
-const testHooks = { stallMs: (big: boolean): number => hook('__onitStallMs') ?? (big ? STALL_BIG_MS : STALL_MS), goneMs: (): number => hook('__onitGoneMs') ?? GONE_MS, reloadMs: (): number => hook('__onitReloadMs') ?? RELOAD_WAIT_MS, backoff: (n: number): number => hook('__onitBackoffMs') ?? RELOAD_BACKOFF_MS[Math.min(n, RELOAD_BACKOFF_MS.length - 1)], failPreview: () => location.hostname === 'localhost' && (window as any).__onitFailPreview === true, coarse: (): boolean | null => (location.hostname === 'localhost' && typeof (window as any).__onitCoarse === 'boolean' ? (window as any).__onitCoarse : null) }
+const testHooks = { stallMs: (big: boolean): number => hook('__onitStallMs') ?? (big ? STALL_BIG_MS : STALL_MS), goneMs: (): number => hook('__onitGoneMs') ?? GONE_MS, reloadMs: (): number => hook('__onitReloadMs') ?? RELOAD_WAIT_MS, backoff: (n: number): number => hook('__onitBackoffMs') ?? RELOAD_BACKOFF_MS[Math.min(n, RELOAD_BACKOFF_MS.length - 1)], detectDrawMs: (): number => hook('__onitDetectDrawMs') ?? DETECT_DRAW_MS, failPreview: () => location.hostname === 'localhost' && (window as any).__onitFailPreview === true }
 
 export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClose, initialTab: initTab, hidden = false, project }: Props) {
   count('__onitRenderCount')
@@ -535,12 +539,16 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const [staleOut, setStaleOut] = useState(false)
   /** The frame is gone for a moment (a seek, a slow 4K frame, a reload): the last picture stays (it was drawn with the same blur) and a small pill says it loads. */
   const [loading, setLoading] = useState(false)
-  const drawnKey = useRef<{ tracks: unknown; off: unknown; blurView: boolean; full: boolean; look: Look; cues: unknown; words: unknown; bleeped: unknown; mask: unknown; masks: unknown; bg: unknown } | null>(null)
+  const drawnKey = useRef<{ cover: boolean; prov: unknown; tracks: unknown; off: unknown; blurView: boolean; full: boolean; look: Look; cues: unknown; words: unknown; bleeped: unknown; mask: unknown; masks: unknown; bg: unknown } | null>(null)
   const stale = useRef({ now: false, drawn: false, timer: 0 as any })
   /** The picture on the canvas was drawn with what the faces and the eye say now (or with more blur than the look now says): it may stay while the frame is gone. */
   const drawnIsCurrent = (): boolean => {
     const d = drawnKey.current, k = state.current
     if (!d) return false
+    // A covered picture shows nothing of the frame: it has the most blur there is, and may stay while the detection runs (once it is over, the picture it stands for is the faces').
+    if (d.cover) return live.current.detecting && !analyzedRef.current
+    // The faces found so far moved on since it was drawn (a first detection): it may lack a blur they have now.
+    if (d.prov !== prov.current) return false
     if (d.tracks !== k.tracks || d.off !== k.off || d.blurView !== k.blurView || d.full !== k.full) return false
     // What the picture hides besides the faces: the bleeped words (in the subtitles) and the person mask / background. A change here is one the kept picture lacks.
     if (d.cues !== k.cues || d.words !== k.words || d.bleeped !== k.bleeped || d.mask !== k.subStyle.maskBleeped || d.masks !== k.masks || d.bg !== k.background) return false
@@ -565,7 +573,18 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   }
   /** A reload of the player (revive) is current while its number is the latest: any pause by the person, an export or a new reload cancels it. */
   const reviveGen = useRef(0)
-  const live = useRef({ hidden: false, detecting: false, coarse: false })
+  const live = useRef({ hidden: false, detecting: false, locked: false })
+  /**
+   * The faces found so far by a first detection that is still running (lib/partial.ts), and the version of them. The video plays meanwhile: a frame is shown only when
+   * its time is at or before [until] (it is blurred by these tracks, as the finished detection will blur it), and every other frame is drawn as a few dark blocks
+   * (BlurRenderer.obscure), never as it is. Null before the first answer: everything is covered.
+   */
+  const prov = useRef<Provisional | null>(null)
+  /** The safety cover of the faces found so far: the chunks the run posted (lib/partial.ts). */
+  const provCover = useRef<Cover[]>([])
+  /** The picture on the canvas is the covered one (its faces are not found yet): for the label, and no picture of a face is taken from it. */
+  const [covered, setCovered] = useState(false)
+  const coveredNow = useRef(false)
   const retryPreview = () => {
     previewDown.current = false
     renderer.current = null
@@ -721,11 +740,48 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       }
     }
   }
+  /**
+   * What a first detection that is still running allows the picture to show (null: no such detection, the picture is as ever). [cover]: the frame is drawn as dark blocks only
+   * (its faces are not found yet, or may still change); else [faces]: the blurs of the frames found so far, which the frame is drawn with, as the finished detection will draw it.
+   * The frame's time is the latest of the player's (its time, and the last frame's own): a frame that lags or runs ahead of the other is never taken as the older one.
+   */
+  const shield = (v: HTMLVideoElement): { cover: boolean; faces: Ellipse[] } | null => {
+    if (!live.current.detecting || analyzedRef.current) return null
+    const p = prov.current
+    const at = Math.max(state.current.mediaTime, v.currentTime)
+    if (!p || !frameFinal(p, at)) return { cover: true, faces: [] }
+    // (The frame drawn is the one of the last frame callback: its boxes are by its own time; the later time of the player only decides whether it may be shown.)
+    const i = frameAt(p.times, state.current.mediaTime)
+    const cv = p.until === Infinity ? null : coverAt(provCover.current, i)
+    // (A frame the safety cover does not hold is not shown: it is covered.)
+    if (p.until !== Infinity && !cv) return { cover: true, faces: [] }
+    const faces: Ellipse[] = []
+    for (const tr of p.tracks) {
+      const b = trackBox(tr, i)
+      if (b) faces.push(ellipseFor(b, W, H, state.current.look.padding))
+    }
+    if (cv) for (let k = 0; k + 3 < cv.length; k += 4) faces.push(ellipseFor([cv[k], cv[k + 1], cv[k + 2], cv[k + 3]], W, H, state.current.look.padding))
+    return { cover: false, faces }
+  }
+  /** A first detection is running and the player's time is past what is final: the canvas goes dark now (no frame of it is drawn). True when it did. */
+  const coverAtOnce = (v: HTMLVideoElement): boolean => {
+    if (!live.current.detecting || analyzedRef.current || !renderer.current) return false
+    if (frameFinal(prov.current, Math.max(state.current.mediaTime, v.currentTime))) return false
+    const cv = canvas.current
+    if (!cv) return false
+    try { renderer.current.blank(cv.width, cv.height) } catch { return false }
+    coveredNow.current = true
+    drawnKey.current = drawnKey.current ? { ...drawnKey.current, cover: true, prov: prov.current } : drawnKey.current
+    setCovered(true)
+    return true
+  }
   const draw = (frameKey?: number) => {
     const v = video.current, c = canvas.current
     if (!v || !c) return
     if (previewDown.current) return
     if (v.readyState < 2) {
+      // (A seek into frames the faces of which are not found yet: the picture drawn before is not the one that is wanted, it is covered at once, with no frame to draw.)
+      if (coverAtOnce(v)) return
       // The frame is gone: the picture drawn before stays while it is the one the faces and the eye now ask for; if they changed since, it is covered at once.
       markStale()
       drawLayers(frameAt(state.current.times, state.current.mediaTime))
@@ -746,13 +802,22 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       r.setMask(masks.w, masks.h, k >= 0 ? maskAt(masks, k) : null, maskKey(masks, k))
     } else r.setMask(1, 1, null, null)
     r.setBackgroundImage(bg.fill === 'image' ? bgImage.current : null, bg.image)
-    const shown = state.current.blurView || state.current.full ? facesAt(i, false) : []
+    const sh = shield(v)
+    // (With a detection still running, its own faces are blurred whatever the view says: the outline view shows outlines of the blurs there are, not a face nobody has searched for.)
+    const shown = sh ? [...(state.current.blurView || state.current.full ? facesAt(i, false) : []), ...sh.faces] : state.current.blurView || state.current.full ? facesAt(i, false) : []
     try {
-      r.draw(v, PW, PH, PS < 1 ? shown.map((e) => ({ ...e, cx: e.cx * PS, cy: e.cy * PS, rx: e.rx * PS, ry: e.ry * PS })) : shown, state.current.look, frameKey)
+      if (sh?.cover) r.obscure(v, PW, PH)
+      else r.draw(v, PW, PH, PS < 1 ? shown.map((e) => ({ ...e, cx: e.cx * PS, cy: e.cy * PS, rx: e.rx * PS, ry: e.ry * PS })) : shown, state.current.look, frameKey)
       const gl = (r as any).gl as WebGL2RenderingContext | undefined
       if (gl && (gl.isContextLost() || (testHooks.failPreview && testHooks.failPreview()))) throw new Error('the preview renderer is not drawing')
     } catch { failPreview(); return }
-    drawnKey.current = { tracks: state.current.tracks, off: state.current.off, blurView: state.current.blurView, full: state.current.full, look: state.current.look, cues: state.current.cues, words: state.current.words, bleeped: state.current.bleeped, mask: state.current.subStyle.maskBleeped, masks: state.current.masks, bg: state.current.background }
+    const cov = !!sh?.cover
+    coveredNow.current = cov
+    // (A test's log of what was drawn and what the guard knew, on localhost only: tests/playdet.cjs sets window.__onitDraws.)
+    const dlog = location.hostname === 'localhost' ? (window as any).__onitDraws : null
+    if (dlog) dlog.push({ t: state.current.mediaTime, ct: v.currentTime, cover: cov, until: sh ? prov.current?.until ?? null : null, guard: !!sh })
+    setCovered((c) => (c === cov ? c : cov))
+    drawnKey.current = { cover: cov, prov: prov.current, tracks: state.current.tracks, off: state.current.off, blurView: state.current.blurView, full: state.current.full, look: state.current.look, cues: state.current.cues, words: state.current.words, bleeped: state.current.bleeped, mask: state.current.subStyle.maskBleeped, masks: state.current.masks, bg: state.current.background }
     markFresh()
     drawLayers(i)
   }
@@ -793,6 +858,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       // Registered again whatever happens in the drawing: one exception must not end the frames for good.
       try {
         if (!skipCut(meta.mediaTime)) {
+          // (Not drawn: the one before stays. The frame's own time is read again with the next one; every guard of the picture reads the player's time too.)
+          if (live.current.detecting && !v.paused && !v.seeking && performance.now() - lastFrameAt.current < testHooks.detectDrawMs()) return
           state.current.mediaTime = meta.mediaTime
           lastFrameAt.current = performance.now()
           draw(meta.mediaTime)
@@ -867,7 +934,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         // (A seek the person made while it loaded is the time the player starts at: it wins over the one asked for.)
         try { v.currentTime = v.currentTime > 0.05 ? v.currentTime : t } catch {}
         if (my !== reviveGen.current) return
-        if (resume && !live.current.hidden && !(live.current.detecting && live.current.coarse)) v.play().catch(() => {})
+        if (resume && !live.current.hidden && !(live.current.detecting && live.current.locked)) v.play().catch(() => {})
       }
       v.addEventListener('loadedmetadata', metaHandler)
       clearTimeout(reloadTimer)
@@ -967,7 +1034,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       setTime(v.currentTime)
       scheduler.stop()
     }
-    const onSeeking = () => { scheduler.stop(); setStalled(false) }
+    const onSeeking = () => { scheduler.stop(); setStalled(false); coverAtOnce(v) }
     const onSeekedPlaying = () => { if (!v.paused) scheduler.start(state.current.sfx, v.currentTime, state.current.voiceBuf) }
     v.addEventListener('play', onPlay)
     v.addEventListener('pause', onPause)
@@ -1456,6 +1523,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     runChoice.current = choice
     setBlurWanted(true)
     setRerunToast(null)
+    // From here the picture is covered where the faces are not found yet (a first search; with faces found before, their blurs stay as they were): set now, not at the next render.
+    prov.current = null
+    provCover.current = []
+    live.current.detecting = true
+    redraw()
     setRerunProgress(0)
     setDetFail(null)
     // Whether this run groups the faces by itself (it does unless the person turned that off or the rule waits for Wi-Fi).
@@ -1469,6 +1541,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       const res = await findFaces(file, choice.mode === 'extended', setRerunProgress, ctl.signal, { fast: choice.mode === 'fast', selfie: choice.mode === 'selfie', sensitivity: choice.sensitivity }, {
         onReady: (v) => { setDetVideo(v); detStarted.current = performance.now() },
         onStats: setDetStats,
+        // The faces found so far: the frames that are final by now play blurred, the rest stay covered (see [shield]); drawn again at once (a paused picture would wait).
+        // (Only a first search: a run on faces searched before keeps their blurs, and nothing is made for the picture.)
+        ...(analyzedRef.current || lowMemory() ? {} : { onPartial: (p) => { if (rerunAbort.current === ctl) { if (p.cover) provCover.current = addCover(provCover.current, p.cover); prov.current = p; if (location.hostname === 'localhost') (window as any).__onitUntil = p.until; redraw() } } }),
         onGrouping: setDetGrouping,
         onControl: (c) => { skipGrouping.current = c.skipGrouping },
         onRuleSkip: () => { runGroups.current = false },
@@ -1486,6 +1561,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       // (A run another one took over from leaves everything to that one.)
       if (rerunAbort.current === ctl) {
         clearAnalysis()
+        prov.current = null
+        provCover.current = []
+        live.current.detecting = false
         setDetGrouping(null)
         skipGrouping.current = null
         rerunAbort.current = null
@@ -1581,7 +1659,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   /** A square picture of [box] on the frame shown, for the blurs' list. */
   const grabThumb = (box: Box): string | null => {
     const v = video.current
-    if (!v || v.readyState < 2 || !v.videoWidth) return null
+    // (Never from a frame whose faces are not found yet: its picture is covered, and so is the face it would keep.)
+    if (!v || v.readyState < 2 || !v.videoWidth || coveredNow.current) return null
     const c = document.createElement('canvas')
     c.width = c.height = 160
     const ctx = c.getContext('2d')!
@@ -1807,15 +1886,17 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     setNotice(t('נחתכו %d מילות מילוי', added))
   }
 
-  /** A phone (touch) decodes the video once at a time: while the faces are found the player rests, and plays again when the detection ends. */
-  const coarse = testHooks.coarse() ?? (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches)
-  const playLocked = coarse && rerunProgress !== null
+  /** The video plays while the faces are found (on a phone too); a first detection's picture is covered where it has no faces yet, see [shield]. Not on a low-memory device (an iPhone: the profile of lib/lowmem.ts): its player rests while the faces are found, and plays again when the detection ends. */
+  const playLocked = lowMemory() && rerunProgress !== null
   live.current.hidden = hidden
   live.current.detecting = rerunProgress !== null
-  live.current.coarse = coarse
+  live.current.locked = playLocked
+  // The detection began or ended (finished, stopped, failed): the picture is drawn again now (a paused one would keep the covered or the unsearched one).
   useEffect(() => {
     if (playLocked) { reviveGen.current++; video.current?.pause() }
   }, [playLocked])
+  const detectSeen = useRef(false)
+  useEffect(() => { if (!detectSeen.current) { detectSeen.current = true; return } redraw() }, [rerunProgress === null])
   useEffect(() => { if (hidden) reviveGen.current++ }, [hidden])
   /** The timeline scrubs the video live: one seek at a time, the latest wanted time wins (a 4K seek takes long; the picture is drawn with the blur from each frame that arrives). */
   const scrubSeek = useRef({ at: -1, busy: false })
@@ -2738,11 +2819,12 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         {an.fast && !narrow && <DetectionNotice fast closed={closedNotes} onToggle={toggleNote} />}
         {an.selfie && !narrow && <DetectionNotice selfie closed={closedNotes} onToggle={toggleNote} />}
         <div ref={screenBox} class={'screen' + (adding ? ' adding' : '') + (selected !== null ? ' sel' : '') + (full ? ' fs' : '')} onPointerDown={full ? undefined : onScreenDown} onPointerMove={full ? undefined : onScreenMove} onPointerUp={full ? undefined : onScreenUp} onPointerCancel={full ? undefined : (e) => { press.current = null; touches.current.delete(e.pointerId); if (touches.current.size < 2) pinch.current = null }}>
-          <div class="view" ref={viewBox} style={{ aspectRatio: `${W} / ${H}`, width: `min(100%, calc(var(--screen-h) * ${(W / H).toFixed(4)}))` }}>
+          <div class="view" ref={viewBox} data-covered={covered ? '1' : undefined} style={{ aspectRatio: `${W} / ${H}`, width: `min(100%, calc(var(--screen-h) * ${(W / H).toFixed(4)}))` }}>
             <canvas ref={canvas} width={PW} height={PH} />
             <canvas ref={rings} class="layer rings" width={PW} height={PH} />
             <canvas ref={overlay} class="layer" width={PW} height={PH} />
-            {loading && !stalled && !previewOut && !staleOut && <div class="preview-loading" role="status"><i aria-hidden="true" />{t('התמונה נטענת…')}</div>}
+            {covered && !previewOut && !staleOut && <div class="preview-searching" role="status"><i aria-hidden="true" />{t('עדיין מחפש פנים כאן')}</div>}
+            {loading && !covered && !stalled && !previewOut && !staleOut && <div class="preview-loading" role="status"><i aria-hidden="true" />{t('התמונה נטענת…')}</div>}
             {!blurView && !full && tracks.length > 0 && !previewOut && !staleOut && <div class="orig-badge" role="status">{t('מקור: הפנים לא מטושטשות')}</div>}
             {stalled && !previewOut && <div class="preview-stalled" role="status"><span>{rerunProgress !== null ? t('הנגינה נעצרה בזמן הזיהוי') : t('הנגינה נעצרה: הסרטון כבד למכשיר')}</span><button class="btn" onClick={() => { const v = video.current; if (v) { setStalled(false); revive.current(true) } }}>{t('נסה שוב')}</button></div>}
             {previewOut && <div class="preview-cover" role="alert"><span>{t('התצוגה המקדימה לא זמינה: הפנים לא מוצגות')}</span><button class="btn" onClick={retryPreview}>{t('נסה שוב')}</button></div>}
@@ -2750,7 +2832,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           </div>
           {safeAvailable && !full && <SafeZoneBar open={safeOn && safeMenu} platform={safePlatform} mirrored={safeMirror} onPick={choosePlatform} onMirror={setSafeMirror} onClose={() => setSafeMenu(false)} />}
           {playLocked && !playing && <div class="play-hint" id="play-hint" role="status">{t('הנגינה תחזור בסיום הזיהוי')}</div>}
-          <video ref={video} src={url} playsInline preload="auto" style={{ aspectRatio: `${W} / ${H}`, width: `min(100%, calc(var(--screen-h) * ${(W / H).toFixed(4)}))` }} />
+          <video ref={video} src={url} playsInline preload="auto" disablePictureInPicture disableRemotePlayback style={{ aspectRatio: `${W} / ${H}`, width: `min(100%, calc(var(--screen-h) * ${(W / H).toFixed(4)}))` }} />
           {full && (
             <div class={'fs-chrome' + (chromeOn || !playing ? '' : ' idle')} onPointerMove={poke} onClick={poke}>
               <button class="icon-btn fs-exit" onClick={(e) => { e.stopPropagation(); closeFull() }} aria-label={t('צא ממסך מלא')} title={t('צא ממסך מלא') + ' (Esc)'}><FullscreenExitIcon size={24} /></button>

@@ -76,6 +76,8 @@ case "${1:?shard}" in
     # The mask check warns on under 3% of small edits that keep the bleeped word hidden.
     node tests/warnrate.cjs   # 1
     node tests/watchdog.cjs   # 1
+    # The faces found so far, for the preview that plays while the faces are searched for: at any point of a run, every frame the preview may show (older than the tracker's open tail) has at least the blur the finished detection gives it (random scenes: motion, dropouts, weak faces, false alarms, cuts, any frame rate, sensitivity and extra detections; pure, no browser).
+    node tests/partialtracks.cjs   # 5
     # The size the preview is drawn at: the box it fills on the screen at most 2 px per CSS pixel (never an iPhone's 3x), steps of 160, 640 to 1280 (pure, no browser).
     node tests/previewsize.cjs   # 1
     # The renderer's frame cache (a frame with the same key is not uploaded again) never names a frame the texture does not hold: invalidated, unkeyed and changed keys upload (pure, a fake GL).
@@ -106,7 +108,7 @@ case "${1:?shard}" in
     # The low-memory profile (iPhone and iPad also with the desktop site, 4 GB or less): who gets it, the step down after a kill and the flag that remembers it, what each level changes (never what is found at level 1), and one heavy job (faces or speech) at a time (pure, no browser).
     node tests/lowmemlogic.cjs   # 1
     ;;
-  1) # about 445 s (274 + offline.cjs ~170)
+  1) # about 595 s (274 + offline.cjs ~170 + playdet.cjs ~150, estimated)
     # Face detection with YuNet: RetinaFace + YuNet at 960 px (in the detector workers, and as one detector with YuNet in its own worker) finds no fewer faces than the old web detector (RetinaFace alone, 640 px) on the same frames of the stress clip and the classroom.
     t detect.cjs "$U" $R/detect 1.5 $S/stress_cuts.mp4 $S/classroom.mp4   # 73
     # Templates (a built-in look applied, edited and restored, copied and deleted) and two videos
@@ -134,6 +136,8 @@ case "${1:?shard}" in
     t modelstore.cjs "$U" $R/modelstore   # ~6
     # The web app offline, only when asked ("Keep the app for offline"): nothing is cached before; on mobile data the question with the size, Wait for Wi-Fi, Download now fills the core only; then the test's own server is stopped and the page reloads from the cache (still isolated), finds faces, a model in the browser needs no request, one that isn't says so; a deploy (a changed copy of the build): online the page is the new build, its fill copies unchanged files, a file that never arrives keeps it incomplete, offline the older complete cache serves the older build whole (its page's chunk too), then the older cache goes. Uses web/dist directly (not the server on 4173) and the isolated page.
     t offline.cjs dist $S/walk.mp4 $S/speech_two.mp4 $R/offline   # ~170 (measured locally)
+    # The video plays while the faces are searched for (on a phone too): Play is on with no lock, the frames found play blurred as the finished detection blurs them, every other frame is dark blocks and the label "still finding faces here" (ahead of the detection, right after a seek ahead, while it plays on; never a raw frame), the export waits, no picture-in-picture, and the blur at the end is the blur of a run with no playback.
+    t playdet.cjs "$U1" $S/walk.mp4 $S/headpose.mp4 $S/classroom.mp4 $R/playdet   # ~150, estimated
     ;;
   2) # about 520 s (360 + blurwanted.cjs ~160, estimated)
     # Face blur is never reported as protecting what it did not search, and never silently turns off: a blur by hand with no search is a check and the export warns, a failed detection is blocked (the done screen claims nothing), a template with its own detection restarts a running one, a project reopened mid-detection is listed as unfinished and opens blocked.
