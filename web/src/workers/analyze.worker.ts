@@ -20,6 +20,7 @@ import { TILE_DECODE_SIDE, paceLowersDetection, tilePlan } from '../lib/tiles'
 import { BLAZEFACE_MODEL, BlazeFaceDetector } from '../lib/blazeface-detector'
 import type { Det, Track } from '../lib/types'
 import { profileOf, type LowLevel } from '../lib/lowmem'
+import { reducedBy, type ReducedBy } from '../lib/reducedby'
 import { installLeakCount, leakText } from '../lib/leakcount'
 
 export type AnalyzeRequest = { file: File; sensitive: boolean; /** Fast detection (the hybrid: YuNet at full size 15 a second + the fused pass 2.5 a second; [sensitive] wins). */ fast?: boolean; /** Selfie detection (BlazeFace on every frame; [sensitive] and [fast] win). */ selfie?: boolean; /** 0..1: more faces blurred, never fewer (lib/sensitivity.ts). */ sensitivity?: number; base: string; backend?: 'webgpu' | 'wasm'; /** How many CPU detectors to run side by side (default: by core count). */ workers?: number; /** The device's main pointer is touch (a phone or tablet, even when its browser asks for the desktop site): the pool is sized as for a phone. */ touch?: boolean; /** For tests on localhost only (the page's ?detect=yunet:0,side:640,rate:5): detection pinned to these settings, no pacing. A tune weaker than the default marks the video reduced, with the thresholds as they are. */ tune?: Tune; /** The low-memory profile's level (lib/lowmem.ts; absent: 0, a normal device): one detector, no spare set of workers, a lighter pass after a kill. */ low?: LowLevel; /** For tests on localhost only (?leakcount=1): counts the bitmaps and video frames this worker leaves open. */ leak?: boolean; /** The faces are grouped into people as the last step of the detection (the model, 38.7 MB, is fetched once). Without it they are not, and no model is fetched: the page leaves it out when the person turned grouping off or the mobile-data rule says wait for Wi-Fi. */ reid?: boolean }
@@ -29,7 +30,7 @@ export type AnalyzeMessage =
   | { type: 'warmed' }
   | { type: 'ready'; backend: string; width: number; height: number; duration: number; fps: number }
   | { type: 'progress'; done: number; total: number; preview?: ImageBitmap; dets?: Det[]; faces: number; backend: string; stats: AnalysisStats }
-  | { type: 'done'; times: Float64Array; width: number; height: number; fps: number; tracks: Track[]; cuts: number[]; lowConfidence: number; /** Detection ran lighter than the app's (see lib/pace.ts). */ reduced: boolean; /** Fast detection ran (its notice, a batch's flag). */ fast: boolean; /** Selfie detection ran (its notice, a batch's flag). */ selfie: boolean; /** Extended detection ran. */ sensitive: boolean; sensitivity: number; thumbs: (ImageBitmap | null)[]; backend: string; ms: number; /** The crops the faces can be grouped from later (lib/reid-run.ts). */ reidPlan?: { id: number; frame: number; box: [number, number, number, number] }[] }
+  | { type: 'done'; /** Why it was reduced (lib/lowmem.ts). */ reducedBy?: ReducedBy; times: Float64Array; width: number; height: number; fps: number; tracks: Track[]; cuts: number[]; lowConfidence: number; /** Detection ran lighter than the app's (see lib/pace.ts). */ reduced: boolean; /** Fast detection ran (its notice, a batch's flag). */ fast: boolean; /** Selfie detection ran (its notice, a batch's flag). */ selfie: boolean; /** Extended detection ran. */ sensitive: boolean; sensitivity: number; thumbs: (ImageBitmap | null)[]; backend: string; ms: number; /** The crops the faces can be grouped from later (lib/reid-run.ts). */ reidPlan?: { id: number; frame: number; box: [number, number, number, number] }[] }
   | { type: 'reid'; done: number; total: number }
   | { type: 'error'; code: string; message: string }
   | { type: 'log'; message: string }
@@ -325,7 +326,10 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   let reduced = false
   // `reduced`: lighter than the app's (the notice, the flag). Then the score thresholds drop too, except in a test's pinned tune.
   let lowThr = false
-  const reduce = (why: string) => {
+  // Why it was reduced: the low-memory profile after a kill (memory), or the pace and the rest (slow).
+  let byMemory = false, bySlow = false
+  const reduce = (why: string, memory = false) => {
+    if (memory) byMemory = true; else bySlow = true
     if (!reduced) log(`detection reduced: ${why}`)
     reduced = true
     if (!tune || tune.reduced) {
@@ -346,8 +350,8 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   }
   if (tune?.reduced) reduce('forced for a test')
   // After the browser closed the page under a detection: the lighter pass is said on the video (never silently).
-  if (prof?.capSide) reduce(`low-memory profile after the browser closed the page: ${prof.capSide} px`)
-  if (prof?.noTiles && sensitive) reduce('low-memory profile after the browser closed the page: no tiles')
+  if (prof?.capSide) reduce(`low-memory profile after the browser closed the page: ${prof.capSide} px`, true)
+  if (prof?.noTiles && sensitive) reduce('low-memory profile after the browser closed the page: no tiles', true)
   // The YuNet stream's stride: a whole number of frames (see lib/hybrid.ts), judged against the target's; a test's pin only ever weaker.
   const streamPace = new StreamPace(nominalFps)
   const streamTimer = new StreamTimer()
@@ -726,7 +730,7 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   const reidPlan = planOf(tracks, dets, width, height)
   if (wantReid) tracks = await groupPeople(video, tracks, dets, times, width, height, base)
   const thumbs = await makeThumbs(video, tracks, times, width, height)
-  const msg: AnalyzeMessage = { type: 'done', times: Float64Array.from(times), width, height, fps, tracks, cuts: cutList, lowConfidence: lowConfidenceTracks(tracks, dets), reduced, fast, selfie: false, reidPlan, sensitive: mode === 'extended', sensitivity, thumbs, backend: backendNow(), ms: performance.now() - t0 }
+  const msg: AnalyzeMessage = { type: 'done', times: Float64Array.from(times), width, height, fps, tracks, cuts: cutList, lowConfidence: lowConfidenceTracks(tracks, dets), reduced, reducedBy: reducedBy(byMemory, bySlow), fast, selfie: false, reidPlan, sensitive: mode === 'extended', sensitivity, thumbs, backend: backendNow(), ms: performance.now() - t0 }
   post(msg, [msg.times.buffer, ...tracks.map((t) => t.boxes.buffer), ...thumbs.filter((b): b is ImageBitmap => !!b)])
 }
 

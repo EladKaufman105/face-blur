@@ -116,6 +116,14 @@ const sep = url.includes('?') ? '&' : '?'
       ok(logs.some((l) => /low-memory profile: level 2, 1 detector\(s\), no spare workers true, side cap 640, tiles off/.test(l)), 'after a kill: level 2, a 640 px pass, no tiles: ' + logs.filter((l) => /low-memory/.test(l)).join(' | '))
       ok(logs.some((l) => /detection reduced: low-memory profile after the browser closed the page/.test(l)), 'the lighter pass is marked reduced')
       ok(/זיכרון/.test((await reducedText(p)) ?? ''), 'the video shows the reduced-detection note, and it gives the memory as the reason (never silent)')
+      // The reason is kept on the analysis, so the card and the export sheet's footer say the same thing (the memory, and the slowness too if the pace also lowered it).
+      const card = (await reducedText(p)) ?? ''
+      await p.click('.export-bar .btn.primary')
+      await p.waitForSelector('.export-foot')
+      const foot = (await p.$eval('.export-foot .export-detect-note', (e) => e.textContent).catch(() => null)) ?? ''
+      ok(/זיכרון/.test(foot) && foot.includes(card.replace(/\s+/g, ' ').slice(0, 40)), 'the export sheet gives the same reason as the card: ' + foot.slice(0, 120))
+      ok(/המכשיר גם איטי/.test(card) === /המכשיר גם איטי/.test(foot), 'card and footer agree on whether it was slow too')
+      await F.closeSheet(p)
       ok((await p.evaluate(() => localStorage.getItem('onit.lowmem.killed'))) === null, 'a detection that ended well forgets the kill')
       // A new visit: level 1 again.
       const logs2 = []
@@ -139,15 +147,74 @@ const sep = url.includes('?') ? '&' : '?'
         const s = await p.evaluate(() => ({ hebChip: !!document.querySelector('.speech-quality [data-q=hebrew]'), offer: !!document.querySelector('.hebrew-offer'), note: !!document.querySelector('.speech-lowmem'), on: document.querySelector('.speech-quality .chip.on')?.dataset.q ?? null }))
         if (kind === 'iphone') {
           ok(!s.hebChip && !s.offer && s.note, 'iPhone: no Hebrew chip, no offer, a note says why: ' + JSON.stringify(s))
-          ok(s.on === 'better', 'iPhone: a kept Hebrew choice is "better quality" (Whisper small): ' + s.on)
+          ok(s.on === 'fast', 'iPhone: a kept Hebrew choice is "faster" (Whisper base, the lightest): ' + s.on)
           await p.click('text=צור כתוביות')
           const t0 = Date.now()
           while (Date.now() - t0 < 40000 && !hubSeen.some((h) => h.startsWith('iphone '))) await p.waitForTimeout(200)
-          ok(hubSeen.some((h) => h.startsWith('iphone ') && /whisper-small_timestamped/.test(h)), 'iPhone: the model asked of the Hub is Whisper small (a request really happens): ' + hubSeen.filter((h) => h.startsWith('iphone')).slice(0, 3).join(' ') + ' | ' + slogs.filter((l) => /subs|error/i.test(l)).slice(0, 4).join(' | '))
+          ok(hubSeen.some((h) => h.startsWith('iphone ') && /whisper-base_timestamped/.test(h)), 'iPhone: the model asked of the Hub is Whisper base (a request really happens): ' + hubSeen.filter((h) => h.startsWith('iphone')).slice(0, 3).join(' ') + ' | ' + slogs.filter((l) => /subs|error/i.test(l)).slice(0, 4).join(' | '))
           ok(!hubSeen.some((h) => h.startsWith('iphone ') && /instush|ivrit|large/.test(h)), 'iPhone: the Hebrew and large models are never asked for')
         } else ok(s.hebChip && !s.note, 'a 4 GB Android phone keeps its Hebrew choice and has no iPhone note: ' + JSON.stringify(s))
         await ctx.close()
       }
+    }
+    // ---- subtitles queued behind a face detection: the wait task's own Cancel brings the panel and the strip back to idle (never stuck "running")
+    if (!ONLY || ONLY === 'wait') {
+      const { ctx, p } = await open('iphone', null, '', 'en-US', (route) => route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' } }))
+      await F.pickIn(p, video, 'faces')
+      await F.runDetect(p, { wait: false })
+      await p.waitForSelector('.status-strip .ss-label', { timeout: 30000 })
+      await F.openTab(p, 'subs')
+      await p.waitForSelector('.subs-create')
+      await p.click('text=צור כתוביות')
+      const waitRow = async () => {
+        if (!(await p.$('.task-list .task-row'))) { const more = await p.$('.ss-more'); if (more) await more.click().catch(() => {}) }
+        return p.$('.task-row:has-text("מחכה")')
+      }
+      let row = null
+      for (let i = 0; i < 100 && !row; i++) { row = await waitRow(); if (!row) await p.waitForTimeout(200) }
+      ok(!!row, 'the queued subtitles show a wait task in the strip')
+      if (row) {
+        await (await row.$('.status-cancel')).click()
+        await p.waitForTimeout(800)
+        ok(!(await p.evaluate(() => /מחכה/.test(document.querySelector('.status-strip')?.textContent ?? ''))), 'cancelling the wait clears the wait task from the strip')
+        ok(!!(await p.$('.subs-create')) && !(await p.$('.subs-run, .speech-run, .subs-progress')), 'the subtitles panel is back to idle after the wait is cancelled')
+        ok(await p.evaluate(() => !/יוצר כתוביות|מכין את הקול|מתחיל/.test(document.querySelector('.editor')?.textContent ?? '')), 'no subtitles step is left running')
+      }
+      await ctx.close()
+    }
+    // ---- the same in a template's run: its subtitles wait behind the detection, the wait's Cancel ends the template step (not "creating subtitles" for ever)
+    if (!ONLY || ONLY === 'wait') {
+      const { ctx, p } = await open('iphone', null, '', 'he-IL', (route) => route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' } }))
+      await p.goto(url)
+      await p.waitForTimeout(800)
+      await p.evaluate(async () => {
+        const row = { v: 1, id: 'tpwait', name: 'כתוביות', group: 'USER', blur: { none: true }, subs: { create: true, language: 'en', translate: false, burn: 'ORIGINAL', saveSrt: false } }
+        const name = (await indexedDB.databases()).map((d) => d.name).find((n) => /templates/.test(n))
+        const db = await new Promise((res, rej) => { const r = indexedDB.open(name); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+        await new Promise((res) => { const t = db.transaction('user', 'readwrite'); t.objectStore('user').put({ json: row, at: Date.now() }, row.id); t.oncomplete = res })
+        db.close()
+      })
+      await p.reload()
+      await p.waitForTimeout(800)
+      await F.pickIn(p, video, 'faces')
+      await F.runDetect(p, { wait: false })
+      await p.waitForSelector('.status-strip .ss-label', { timeout: 30000 })
+      await F.applyTemplate(p, 'tpwait')
+      if (await p.waitForSelector('.speech-ask', { timeout: 20000 }).catch(() => null)) await p.click('.speech-go')
+      let row = null
+      for (let i = 0; i < 100 && !row; i++) {
+        if (!(await p.$('.task-list .task-row'))) { const more = await p.$('.ss-more'); if (more) await more.click().catch(() => {}) }
+        row = await p.$('.task-row:has-text("מחכה")')
+        if (!row) await p.waitForTimeout(200)
+      }
+      ok(!!row, 'the template\'s queued subtitles show a wait task in the strip')
+      if (row) {
+        await (await row.$('.status-cancel')).click()
+        await p.waitForTimeout(800)
+        ok(!(await p.evaluate(() => /יוצר כתוביות/.test(document.querySelector('.tpl-step')?.textContent ?? ''))), 'the template does not stay at "creating subtitles" after the wait is cancelled')
+        ok(await p.evaluate(() => [...document.querySelectorAll('.tpl-note')].some((e) => /בוטלה/.test(e.textContent))), 'the template says it was cancelled')
+      }
+      await ctx.close()
     }
   } catch (e) {
     fail(String(e && e.stack || e))
