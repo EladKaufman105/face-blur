@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { addEnglish, t, duration } from '../i18n'
 import { importReleaseProjects, listReleaseProjects, ReleaseTooNew, type ReleaseProject } from '../lib/import-release'
+import { safeThumb } from '../lib/projects'
 import { CloseIcon } from './icons'
 
 const EN_BETA: Record<string, string> = {
@@ -141,7 +142,7 @@ function ImportSheet({ onClose, onDone, onCopied }: { onClose: () => void; onDon
                 {list.map((p) => (
                   <label class={'project card import-item' + (p.video ? '' : ' import-missing')}>
                     <input type="checkbox" checked={picked.has(p.id)} disabled={busy || !p.video} onChange={() => toggle(p.id)} aria-label={p.name} />
-                    {p.thumb ? <img src={p.thumb} alt="" /> : <div class="ph" />}
+                    {safeThumb(p) ? <img src={safeThumb(p)!} alt="" /> : <div class="ph" />}
                     <div class="grow project-info">
                       <strong class="project-name"><bdi>{p.name}</bdi></strong>
                       <div class="small muted">{p.video ? <bdi dir="ltr">{duration(p.duration)}</bdi> : t('הסרטון שלו חסר, אי אפשר לייבא')}</div>

@@ -36,7 +36,7 @@ import { BackgroundCard, FrameCard, StabilizeCard, type PictureBusy } from './Pi
 import { maskAt, maskIndex, NO_BACKGROUND, type Background, type PeopleMasks } from '../lib/background'
 import { ASPECT_RATIO, cropFraction, reframePath, steady, viewRect } from '../lib/camera'
 import type { PictureMessage, PictureRequest } from '../workers/picture.worker'
-import { createProject, saveProject, summarize, type ProjectPicture, type ProjectState } from '../lib/projects'
+import { createProject, saveProject, THUMB_STAMP, summarize, type ProjectPicture, type ProjectState } from '../lib/projects'
 import { reserveCueIds, wordsToCues } from '../lib/subtitles'
 import { speakerColor } from '../lib/speakers'
 import { reserveClipIds } from './EditorTabs'
@@ -1099,6 +1099,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       .catch(() => { storageFull.current = true; setNotice(t('אין מקום לשמור את הפרויקט בדפדפן. אפשר להמשיך לערוך ולייצא.')) })
   }, [])
   const [projectTick, setProjectTick] = useState(0)
+  const thumbRetries = useRef(0)
   /**
    * A small picture of the video as edited (faces blurred), for the projects' list. Always with the blur: with the blur view
    * on outlines the preview holds the faces as they are, so the frame is drawn blurred for the picture and then as it was.
@@ -1107,6 +1108,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const snapshot = (): string | null | undefined => {
     const c = canvas.current
     if (!c || !c.width) return null
+    // Face blur asked for and not done (the detection is running, or was cut short): the frame would show the faces as they are. No picture is kept
+    // (the list shows a neutral one), and an earlier picture is dropped too.
+    if (blurWanted && !analyzed) return null
     if (previewDown.current || stale.current.now) return undefined
     const outlines = !state.current.blurView
     try {
@@ -1142,7 +1146,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       const pic = savedPicture.current !== picture ? picture : undefined
       savedPicture.current = picture
       const thumb = snapshot()
-      saveProject(id, { duration: dur, ...(thumb !== undefined ? { thumb } : {}), ...summarize(state) }, state, pic).catch(() => {
+      // The picture is stamped as drawn with the blur applied. When it can't be drawn now (the video isn't ready) the stamp is taken off: the list
+      // shows a placeholder, never a frame taken before the blurs it holds were applied, and the picture is tried again shortly.
+      const stamp = thumb === undefined ? { thumbStamp: 0 } : thumb ? { thumbStamp: THUMB_STAMP } : { thumbStamp: 0 }
+      if (thumb === undefined && thumbRetries.current < 30) { thumbRetries.current++; setTimeout(() => setProjectTick((n) => n + 1), 1500) } else if (thumb !== undefined) thumbRetries.current = 0
+      saveProject(id, { duration: dur, ...(thumb !== undefined ? { thumb } : {}), ...stamp, ...summarize(state) }, state, pic).catch(() => {
         storageFull.current = true
         setNotice(t('אין מקום לשמור את הפרויקט בדפדפן. אפשר להמשיך לערוך ולייצא.'))
       })

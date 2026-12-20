@@ -6,6 +6,7 @@ import { Editor, type EditorTab } from './ui/Editor'
 import { Exporting, type ExportJob } from './ui/Exporting'
 import { LockIcon, SettingsIcon } from './ui/icons'
 import { loadProject, type ProjectPicture, type ProjectState } from './lib/projects'
+import { cancelDeleteFor } from './lib/projectdelete'
 import { takeShared } from './lib/share'
 import { BETA } from './lib/channel'
 import { BetaName } from './ui/Beta'
@@ -61,6 +62,8 @@ export function App() {
   // A project opened again: the video and what was done to it, from the browser's storage.
   const openProject = async (id: string) => {
     if (!supported()) return
+    // A delete of it waiting for its Undo is cancelled first: the editor saves into these records.
+    cancelDeleteFor(id)
     const p = await loadProject(id).catch(() => null)
     if (!p) { setScreen({ name: 'home', error: t('לא ניתן לפתוח את הפרויקט') }); return }
     const analysis = p.state?.analysis ?? { times: new Float64Array(0), width: 0, height: 0, fps: 30, tracks: [] }
@@ -72,6 +75,8 @@ export function App() {
     }
     setScreen({ name: 'editor', file: p.file, analysis, thumbs: [], info: p.state?.detectInfo ?? '', project: { id, state: p.state, picture: p.picture, name: p.meta.name } })
   }
+  // For the tests, on localhost only: opens a project as a tap on its card does.
+  try { if (location.hostname === 'localhost') (window as any).__onitOpenProject = openProject } catch {}
   // A video picked (the home screen's button, a dropped file, a shared one): the editor opens at once, no questions and no face detection first.
   // Faces are looked for only when the person turns blur on there (Faces), or applies a template with blur: in the background.
   const pick = (file: File) => { void openVideo(file) }
