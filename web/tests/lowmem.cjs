@@ -1,0 +1,157 @@
+// The low-memory profile in the browser (an iPhone's Safari simulated by its user agent, a touch screen and no deviceMemory; Chromium runs the detection on the
+// CPU here): on an iPhone and an iPad that asks for the desktop site (a Mac user agent and touch points) face detection runs with one detector and no second set of
+// workers, never more than one analysis worker alive (the prepared one is the one a run takes), the frames and bitmaps it makes are closed (counted in the worker:
+// ?leakcount=1), and the blur is the same (the faces found are not fewer, or the video says it is reduced); a page the browser closed under a detection (the note it left,
+// no pagehide) makes the next run step down (a smaller pass, said on the video as the reduced detection) and the flag goes after one that ends well; subtitles never run
+// the Hebrew or the large model on an iPhone (no Hebrew chip, no offer, a note, the model asked of the Hub is the small one) while a 4 GB Android phone keeps its Hebrew choice.
+// Run: node tests/lowmem.cjs <url with ?backend=wasm&coi=0> <video> <out dir>
+const { chromium } = require('playwright')
+const F = require('./flow.cjs')
+const fs = require('fs')
+const [, , url, video, out] = process.argv
+const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.1 Mobile/15E148 Safari/604.1'
+const IPAD_DESKTOP = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15'
+const ANDROID = 'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36'
+let failed = false
+const fail = (m) => { console.log('FAIL', m); failed = true }
+const ok = (c, m) => { if (!c) fail(m); else console.log('ok', m) }
+const sep = url.includes('?') ? '&' : '?'
+
+;(async () => {
+  fs.mkdirSync(out, { recursive: true })
+  const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] })
+  // [kind]: 'iphone' | 'ipad' | 'android4' | 'desktop'. WebKit gives no deviceMemory; the workers the page makes are counted.
+  const open = async (kind, init, query = '', locale = 'en-US', route = null) => {
+    const ua = kind === 'iphone' ? IPHONE : kind === 'ipad' ? IPAD_DESKTOP : kind === 'android4' ? ANDROID : undefined
+    const ctx = await b.newContext({ viewport: kind === 'ipad' ? { width: 1180, height: 820 } : { width: 393, height: 852 }, deviceScaleFactor: 2, isMobile: kind !== 'desktop' && kind !== 'ipad', hasTouch: kind !== 'desktop', locale, ...(ua ? { userAgent: ua } : {}) })
+    await ctx.addInitScript((k) => {
+      const nav = (name, v) => Object.defineProperty(navigator, name, { get: () => v, configurable: true })
+      if (k === 'iphone' || k === 'ipad') { nav('deviceMemory', undefined); nav('maxTouchPoints', 5); nav('hardwareConcurrency', 6) }
+      if (k === 'android4') { nav('deviceMemory', 4); nav('hardwareConcurrency', 8) }
+      const W = window.Worker
+      window.__workers = []
+      window.Worker = class extends W {
+        constructor(u, o) { super(u, o); const rec = { url: String(u), alive: true }; window.__workers.push(rec); const t = this.terminate.bind(this); this.terminate = () => { rec.alive = false; t() } }
+      }
+      window.__maxAnalyze = 0
+      setInterval(() => { window.__maxAnalyze = Math.max(window.__maxAnalyze, window.__workers.filter((w) => w.alive && /analyze\.worker/.test(w.url)).length) }, 50)
+    }, kind)
+    if (init) await ctx.addInitScript(init)
+    if (route) await ctx.route(/huggingface\.co|\.hf\.co/, route)
+    const p = await ctx.newPage()
+    const logs = []
+    p.on('console', (m) => logs.push(m.text()))
+    p.on('pageerror', (e) => logs.push('[pageerror] ' + e.message))
+    await p.goto(url + sep + 'leakcount=1' + query)
+    return { ctx, p, logs }
+  }
+  const detect = async (p) => {
+    await F.openEditor(p, video)
+    await F.runDetect(p)
+  }
+  const result = (logs) => {
+    const m = logs.map((l) => /result detections (\d+), faces (\d+), tracks (\d+)/.exec(l)).filter(Boolean).pop()
+    return m ? { detections: +m[1], faces: +m[2], tracks: +m[3] } : null
+  }
+  const reducedText = (p) => p.evaluate(() => document.querySelector('.dn-card.detect-reduced .dn-text')?.textContent?.trim() ?? null)
+  const ONLY = process.env.ONLY || ''
+  try {
+    // ---- a computer: no profile, as before (the control)
+    let base
+    if (!ONLY) {
+      const { ctx, p, logs } = await open('desktop')
+      await detect(p)
+      ok(!logs.some((l) => /low-memory profile/.test(l)), 'a computer has no low-memory profile')
+      base = result(logs)
+      ok(base && base.tracks > 0, 'the control finds faces: ' + JSON.stringify(base))
+      await ctx.close()
+    }
+    // ---- an iPhone and an iPad with the desktop site: one detector, no spare workers, frames closed, the same blur
+    for (const kind of ONLY ? [] : ['iphone', 'ipad']) {
+      const { ctx, p, logs } = await open(kind)
+      // An iPad asking for the desktop site: the profile is chosen and the run starts with it (the frames' counts and the blur are checked on the iPhone's whole run).
+      if (kind === 'ipad') {
+        await F.openEditor(p, video)
+        await F.runDetect(p, { wait: false })
+        for (let i = 0; i < 300 && !logs.some((l) => /low-memory profile/.test(l)); i++) await p.waitForTimeout(200)
+        ok(logs.some((l) => /low-memory profile: level 1, 1 detector\(s\), no spare workers true/.test(l)), 'ipad (the desktop site): level 1, one detector, no spare workers')
+        ok(!logs.some((l) => /detector wasm fp32 x\d/.test(l)), 'ipad: no pool of detector workers')
+        ok((await p.evaluate(() => window.__workers.filter((w) => /analyze\.worker/.test(w.url)).length)) === 1, 'ipad: one analysis worker')
+        await ctx.close()
+        continue
+      }
+      await detect(p)
+      ok(logs.some((l) => /low-memory profile: level 1, 1 detector\(s\), no spare workers true, side cap none, tiles as asked/.test(l)), `${kind}: level 1, one detector, no spare workers, nothing lowered: ` + logs.filter((l) => /low-memory/.test(l)).join(' | '))
+      ok(!logs.some((l) => /detector wasm fp32 x\d/.test(l)), `${kind}: no pool of detector workers`)
+      ok(!logs.some((l) => /detection moved to the CPU workers/.test(l)), `${kind}: the GPU is never left for a second set of workers`)
+      const maxA = await p.evaluate(() => window.__maxAnalyze)
+      ok(maxA === 1, `${kind}: one analysis worker alive at a time (the prepared one is the one the run takes): ${maxA}`)
+      const made = await p.evaluate(() => window.__workers.filter((w) => /analyze\.worker/.test(w.url)).length)
+      ok(made === 1, `${kind}: one analysis worker made for the whole run (no second detector prepared beside it): ${made}`)
+      const leak = logs.map((l) => /leak: bitmaps open (\d+) \(peak (\d+), made (\d+)\), frames open (\d+) \(peak (\d+), made (\d+)\)/.exec(l)).filter(Boolean).pop()
+      ok(!!leak, `${kind}: the frame counter reported`)
+      if (leak) {
+        const [bo, bp, bm, fo, fp, fm] = leak.slice(1).map(Number)
+        console.log(`${kind}: bitmaps open ${bo} (peak ${bp}, made ${bm}), frames open ${fo} (peak ${fp}, made ${fm})`)
+        ok(bm > 10, `${kind}: the counter saw the bitmaps (${bm} made)`)
+        ok(bo <= 3, `${kind}: every ImageBitmap is closed or handed on at the end (${bo} open)`)
+        ok(bp <= 6, `${kind}: never more than 6 bitmaps at once (${bp})`)
+        ok(fo <= 6 && fp <= 12, `${kind}: video frames are closed as they are used (open ${fo}, peak ${fp}, made ${fm})`)
+        ok(fm > 20, `${kind}: the counter saw the decoder's frames (${fm} made)`)
+      }
+      // The blur is the same: the faces found are not fewer, or the video says the detection was reduced (never silent).
+      const r = result(logs)
+      const reduced = await reducedText(p)
+      ok(r && r.tracks >= 1 && (r.faces >= base.faces * 0.8 || reduced), `${kind}: the blur is as the computer's (${JSON.stringify(r)} against ${JSON.stringify(base)}, reduced note: ${reduced})`)
+      await ctx.close()
+    }
+    // ---- the browser closed the page under a detection: the next run steps down, said on the video; a good run forgets it
+    if (!ONLY) {
+      const note = () => { if (!sessionStorage.getItem('lowmem.seen')) { sessionStorage.setItem('lowmem.seen', '1'); sessionStorage.setItem('onit.analysis.running', JSON.stringify({ at: Date.now() - 18000, mode: 'normal', mb: 65.9 })) } }
+      const { ctx, p, logs } = await open('iphone', note)
+      await p.waitForSelector('.card.error')
+      ok(/הפעם הזיהוי יעבוד בהגדרה קלה יותר/.test(await p.textContent('.card.error')), 'the home screen says the next run is lighter')
+      ok((await p.evaluate(() => localStorage.getItem('onit.lowmem.killed'))) === '1', 'the kill is remembered on the device')
+      await detect(p)
+      ok(logs.some((l) => /low-memory profile: level 2, 1 detector\(s\), no spare workers true, side cap 640, tiles off/.test(l)), 'after a kill: level 2, a 640 px pass, no tiles: ' + logs.filter((l) => /low-memory/.test(l)).join(' | '))
+      ok(logs.some((l) => /detection reduced: low-memory profile after the browser closed the page/.test(l)), 'the lighter pass is marked reduced')
+      ok(!!(await reducedText(p)), 'the video shows the reduced-detection note (never silent)')
+      ok((await p.evaluate(() => localStorage.getItem('onit.lowmem.killed'))) === null, 'a detection that ended well forgets the kill')
+      // A new visit: level 1 again.
+      const logs2 = []
+      p.on('console', (m) => logs2.push(m.text()))
+      await p.goto(url + sep + 'leakcount=1')
+      await F.openEditor(p, video)
+      await F.runDetect(p, { wait: false })
+      for (let i = 0; i < 300 && !logs2.some((l) => /low-memory profile/.test(l)); i++) await p.waitForTimeout(200)
+      ok(logs2.some((l) => /low-memory profile: level 1,/.test(l)), 'the next visit is back at level 1')
+      await ctx.close()
+    }
+    // ---- subtitles: never the Hebrew or the large model on an iPhone
+    if (!ONLY || ONLY === 'subs') {
+      const hubSeen = []
+      const prefs = () => { try { localStorage.setItem('onit.subs.hebrewModel', '1'); localStorage.setItem('onit.subs.quality', 'hebrew') } catch {} }
+      for (const kind of ['iphone', 'android4']) {
+        const { ctx, p, logs: slogs } = await open(kind, prefs, '', 'he-IL', (route) => { hubSeen.push(`${kind} ${new URL(route.request().url()).pathname}`); return route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' } }) })
+        await F.pickIn(p, video, 'subs')
+        await p.waitForSelector('.subs-create')
+        await p.waitForTimeout(1500)
+        const s = await p.evaluate(() => ({ hebChip: !!document.querySelector('.speech-quality [data-q=hebrew]'), offer: !!document.querySelector('.hebrew-offer'), note: !!document.querySelector('.speech-lowmem'), on: document.querySelector('.speech-quality .chip.on')?.dataset.q ?? null }))
+        if (kind === 'iphone') {
+          ok(!s.hebChip && !s.offer && s.note, 'iPhone: no Hebrew chip, no offer, a note says why: ' + JSON.stringify(s))
+          ok(s.on === 'fast', 'iPhone: the small model is the chosen one: ' + s.on)
+          await p.click('text=צור כתוביות')
+          const t0 = Date.now()
+          while (Date.now() - t0 < 40000 && !hubSeen.some((h) => h.startsWith('iphone '))) await p.waitForTimeout(200)
+          ok(hubSeen.some((h) => h.startsWith('iphone ') && /whisper-base_timestamped/.test(h)), 'iPhone: the model asked of the Hub is Whisper base: ' + hubSeen.filter((h) => h.startsWith('iphone')).slice(0, 3).join(' ') + ' | ' + slogs.filter((l) => /subs|error/i.test(l)).slice(0, 4).join(' | '))
+          ok(!hubSeen.some((h) => h.startsWith('iphone ') && /instush|ivrit|large/.test(h)), 'iPhone: the Hebrew and large models are never asked for')
+        } else ok(s.hebChip && !s.note, 'a 4 GB Android phone keeps its Hebrew choice and has no iPhone note: ' + JSON.stringify(s))
+        await ctx.close()
+      }
+    }
+  } catch (e) {
+    fail(String(e && e.stack || e))
+  }
+  await b.close()
+  process.exit(failed ? 1 : 0)
+})()

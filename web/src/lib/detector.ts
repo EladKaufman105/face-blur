@@ -115,6 +115,9 @@ export class FaceDetector {
   private extraMs = 0
   readonly stats: DetectStats = { detections: 0, pre: 0, inf: 0, dec: 0, coarse: 0, coarseRuns: 0, check: 0, verify: 0, nms: 0, yunetFaces: 0, tiles: 0, tileMs: 0 }
 
+  /** The GPU-vs-CPU check gives its CPU session back when it ends (the low-memory profile). */
+  freeCheck = false
+
   /** The float32 model's bytes (the analysis' CPU workers start from them when detection moves off the GPU). */
   get fp32Bytes(): Uint8Array {
     return this.model32
@@ -538,6 +541,11 @@ export class FaceDetector {
   /** The check is over (the faces agreed and were timed, or the GPU is left). */
   private endCheck() {
     this.checking = false
+    // The low-memory profile: the check's CPU session (a second copy of the model and its heap beside the GPU's) is given back once the GPU is trusted.
+    if (this.freeCheck && this.gpu && this.cpu) {
+      this.cpu.release().catch(() => {})
+      this.cpu = null
+    }
     if (this.probeLater) {
       this.probeLater = false
       this.probePlacement()

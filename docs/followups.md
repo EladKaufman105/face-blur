@@ -409,3 +409,11 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - `i18n.ts:412`: `'חתוך את כל המשפט'` is no longer used. [web] (from #124) — delete the key.
 - `lineedit.cjs` and the comment in `web-tests.sh` say the SRT is checked "before and after" a text edit, but it is checked only after; the test also never checks that the mask warning is visible in the line editor. [web] (from #124) — check the SRT before the edit too, and a warning case (an edit that may show the bleeped word).
 - The line editor has no translation field and no "translation hidden" note (the subtitle list has both). [web] (from #124) — show the translation textarea and the `trHidden` note in the line editor.
+
+## iPhone memory: the low-memory profile (`fix/web-ios-detect-memory`)
+
+- Not run on a real iPhone: the profile is checked in Chromium with an iPhone / iPad user agent (CPU path). The GPU path on iOS 26's WebGPU (the detector's GPU buffers, the check's CPU session, the spare workers) can only be measured on a device. [web] Needs device. — read the stats line and the device report on an iPhone 16 Pro with a 33 s 1080p clip; the page's `low-memory profile:` log line says the level.
+- No checkpoint: a page the browser closed under a detection starts again from the beginning (at the lighter level 2). Resuming from the faces found so far needs the detection to save its tracks as it goes. [web] — save the finished frames' detections to IndexedDB every N seconds, offer "continue" on the home screen.
+- The whole sound is read to one 16 kHz mono buffer (64 KB a second: 2 MB for 33 s, 38 MB for ten minutes). Fine for a phone's clips; a very long video would need windows read on demand. [web]
+- Settings > Models still lets an iPhone download the Hebrew pack (763 MB); it never runs there. [web] — hide the pack on iOS or say so on its row.
+- The low-memory profile's frame decode is mediabunny's own (at most 4 frames queued); a shallower queue would need a library option. [web]
