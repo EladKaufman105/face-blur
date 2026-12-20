@@ -47,13 +47,24 @@ class Tracklet {
 export const DET_THRESHOLD = DEFAULT_THRESHOLDS.cut
 // The other score thresholds (birth 0.45, strong 0.6, verified 0.5, short verified 0.9) are DEFAULT_THRESHOLDS (lib/sensitivity.ts).
 
-/** [thr]: the score thresholds, the defaults or lower ones for a sensitivity above 0 (lib/sensitivity.ts). */
-export function track(n: number, dets: Map<number, Det[]>, cuts: number[], fps: number, aspect: number, sensitive: boolean, thr: Readonly<Thresholds> = DEFAULT_THRESHOLDS): Track[] {
+/**
+ * How far behind the newest detection the tracks are still open, in seconds: what the preview may show of a detection that is still running is older than this.
+ * A later detection can still change a frame within it: it links to a tracklet over a gap (MAX_GAP_S), joins two (LINK_GAP_S), absorbs a weak one (ABSORB_GAP_S),
+ * a track's end is held (EXTEND_S) and every box is smoothed over 3 sigma of its neighbours; and half a second more, for the frames' own jitter.
+ */
+export const OPEN_TAIL_S = Math.max(MAX_GAP_S, LINK_GAP_S, ABSORB_GAP_S, EXTEND_S, 3 * SIGMA_POS_S, 3 * SIGMA_SIZE_S) + 0.5
+
+/**
+ * [thr]: the score thresholds, the defaults or lower ones for a sensitivity above 0 (lib/sensitivity.ts).
+ * [loose]: for the preview of a detection that is still running (never for a result): every tracklet counts as a face, whatever evidence it has. A tracklet that the
+ * whole video would later accept is therefore already there (it is accepted at some point, and from its first detection on); the tracks only ever cover more.
+ */
+export function track(n: number, dets: Map<number, Det[]>, cuts: number[], fps: number, aspect: number, sensitive: boolean, thr: Readonly<Thresholds> = DEFAULT_THRESHOLDS, loose = false): Track[] {
   if (n === 0) return []
   const bounds = [0, ...[...new Set(cuts.filter((c) => c > 0 && c < n))].sort((a, b) => a - b), n]
   const all: Tracklet[] = []
   for (let s = 0; s < bounds.length - 1; s++) all.push(...link(bounds[s], bounds[s + 1], dets, fps, aspect, thr))
-  const accepted = merge(all.filter((t) => accept(t, sensitive, thr)), all, fps)
+  const accepted = merge(all.filter((t) => loose || accept(t, sensitive, thr)), all, fps)
   return accepted.map((t, id) => {
     const filled = fill(t, fps, aspect)
     const keys = [...filled.keys()].sort((a, b) => a - b)

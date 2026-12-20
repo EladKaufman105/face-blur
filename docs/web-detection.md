@@ -405,6 +405,29 @@ Tests: `web/tests/tiles.cjs` (pure: the plan, flat tiles, the mapping, "the tile
 Extended at 100% blurs at least 10 of 12 where it blurred 1; at 0% at least 8; no box of the run without tiles lost or moved; the stats
 line; the default detection's boxes unchanged).
 
+## Playing while the faces are searched for
+
+The video plays (and seeks) while a first search runs, on a phone too. It used to be locked on a touch device (the decoder, a phone decodes once at a time) and showed the unsearched,
+raw picture meanwhile. Now the preview never shows a frame whose faces are not final (`W/ui/Editor.tsx` `shield`, `W/lib/partial.ts`, `W/lib/renderer.ts` `obscure`):
+
+- **What is shown.** The analysis worker posts the faces found so far every second or more (`partial` messages: the frames' times and tracks; less often the more the tracking costs).
+  The tracks are the tracker's own, made twice over the detections so far: as the result makes them, and again with every tracklet counted as a face (`track(..., loose)`), so a
+  face the whole video accepts only later (its evidence is still to come) is blurred already; both are drawn, with the lower thresholds and extra detections of a sensitivity or of
+  Extended when the run has them. The result never has a blur they lack (`web/tests/partialtracks.cjs`: 300 random scenes, every frame older than the open tail).
+- **What is covered.** A frame is shown only if its time is at or before `until`: the time of the newest frame all of whose earlier detections are in (a pool answers in any order: the
+  oldest detection still on its way holds it back), less the open tail `OPEN_TAIL_S` (1.7 s: the longest way a later detection reaches back, the 1.2 s of two tracks joined, plus 0.5 s;
+  `lib/tracker.ts`). Every other frame is drawn by `BlurRenderer.obscure`: the coarsest mip levels, about 5 blocks across, darkened, with the label "Still finding faces here". The frame's
+  time is the later of the player's time and the last frame callback's, so a frame that lags or runs ahead is never taken as the older one. The covered picture also stays while a frame is gone
+  (a seek, buffering); after the run the picture is the result's. No raw frame reaches the canvas: before the first answer everything is covered, from the moment the run starts.
+- **Where it applies.** A first search only (nothing found before). A run on a video that has faces already (Run detection again) keeps the blurs it has, as before. The eye's original view,
+  the export (blocked until the detection ends) and the result are unchanged. The player has no picture-in-picture (`disablePictureInPicture`).
+- **Cost.** While faces are searched for the preview is drawn at most every 66 ms (`DETECT_DRAW_MS`); the video, its sound and its time run at full speed. The numbers are in the PR.
+- **Limits.** A phone whose decoder cannot decode twice stalls the player: the existing "playback stopped while faces were searched for" notice with Try again says so. The thumbnails on the timeline
+  and in the faces list are pictures of frames, as they always were.
+
+Tests: `web/tests/playdet.cjs` (a phone: Play on, time moves, covered ahead of the detection and right after a seek ahead with no raw frame in dozens of samples, the draw log, the found frames equal the
+finished detection's, the same blur as a run with no playback), `web/tests/partialtracks.cjs` (pure).
+
 ## Offline
 
 Detection needs no network: the face, selfie, people and speaker models are files of the site, and the runtime (WebAssembly, workers) too. With "Keep the app for offline" on (Settings > Models; also set by "Download all for offline"), the service worker (`web/public/sw.js`) keeps the app's files, so a page loaded once opens with the network off and finds faces as usual. `web/tests/offline.cjs` checks it against its own server, which it stops: the page reloads from the cache and detects on `walk.mp4`.
