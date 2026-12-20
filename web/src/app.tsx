@@ -25,6 +25,7 @@ import { CrashDialog } from './ui/ErrorReport'
 import { releaseMedia } from './lib/mediarelease'
 import { technical } from './lib/errors'
 import { takeInterrupted } from './lib/crashmark'
+import { noteKilled } from './lib/lowmem'
 
 type Screen =
   | { name: 'home'; error?: string; details?: string }
@@ -37,7 +38,9 @@ export function App() {
   const [screen, setScreen] = useState<Screen>(() => {
     const n = takeInterrupted()
     if (!n) return { name: 'home' }
-    return { name: 'home', error: t('הדפדפן סגר את הדף באמצע זיהוי הפנים, כנראה כי נגמר הזיכרון במכשיר. סגור לשוניות ואפליקציות אחרות, השאר את המסך דלוק ונסה שוב. אם זה חוזר, נסה סרטון קצר יותר או ברזולוציה נמוכה יותר.'), details: technical(`face detection interrupted: the page was closed while it ran (${n.mode}, ${n.mb} MB video, started ${new Date(n.at).toISOString()})`, 'page closed by the browser') }
+    // The next detections on this device use the lighter, low-memory pass until one ends well (lib/lowmem.ts).
+    noteKilled()
+    return { name: 'home', error: t('הדפדפן סגר את הדף באמצע זיהוי הפנים, כנראה כי נגמר הזיכרון במכשיר. סגור לשוניות ואפליקציות אחרות, השאר את המסך דלוק ונסה שוב: הפעם הזיהוי יעבוד בהגדרה קלה יותר, וזה יסומן כזיהוי חלקי. אם זה חוזר, נסה סרטון קצר יותר או ברזולוציה נמוכה יותר.'), details: technical(`face detection interrupted: the page was closed while it ran (${n.mode}, ${n.mb} MB video, started ${new Date(n.at).toISOString()})`, 'page closed by the browser') }
   })
   // Exporting keeps the editor (and everything in it) underneath, for "back to editing".
   const [job, setJob] = useState<ExportJob | null>(null)

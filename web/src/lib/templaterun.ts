@@ -25,6 +25,7 @@ import { releaseMedia } from './mediarelease'
 import type { AnalysisStats } from './analysis-stats'
 import { groupWithDetection } from './identity'
 import { effect } from '@preact/signals'
+import { heavy, lowLevel, noteDetectionOk, onSpeechStart, profileOf } from './lowmem'
 
 /** A job that was stopped (skipped or cancelled). */
 export class Aborted extends Error {
@@ -126,7 +127,7 @@ let editorRuns = 0
 const WARM_KEEP_MS = 5 * 60_000
 
 /** The settings a run is started with that the prepared detector depends on (the worker only takes it for the same ones). */
-const warmSettings = () => ({ base: new URL('.', document.baseURI).href, backend: forcedBackend() as 'wasm' | 'webgpu' | undefined, workers: Number(new URLSearchParams(location.search).get('workers')) || undefined, touch: touchPrimary(), yunet: tuneFromUrl()?.yunet !== false })
+const warmSettings = () => ({ base: new URL('.', document.baseURI).href, backend: forcedBackend() as 'wasm' | 'webgpu' | undefined, workers: Number(new URLSearchParams(location.search).get('workers')) || undefined, touch: touchPrimary(), yunet: tuneFromUrl()?.yunet !== false, low: lowLevel() })
 
 /** Whether the device can spare the memory for a detector that waits (a small phone starts it when asked, as before). */
 function canPrepare(): boolean {
@@ -152,6 +153,9 @@ export function prepareDetector(): boolean {
   }
 }
 
+// Speech starting (a low-memory device waits for a running detection first, see lowmem.ts' heavy): a detector prepared ahead is ended, whichever screen asked.
+onSpeechStart(() => dropDetector())
+
 /** Ends a prepared detector nobody took (the editor closed, the wait ran out, or something that needs the memory starts: an export, the speech recognition, a picture pass, a selfie run). */
 export function dropDetector() {
   if (!warmed) return
@@ -174,7 +178,20 @@ function takeDetector(): Worker | null {
  * Faces found in [file]: what the analyzing screen did, with no screen. [onProgress]: 0..1. With [hooks] (the editor's background detection) it runs as that screen did:
  * the touch and test tuning, the same-person grouping when it is on and the mobile-data rule allows its model, and the log lines the tests read.
  */
-export function findFaces(file: File, sensitive: boolean, onProgress: (p: number) => void, signal?: AbortSignal, detect: { fast?: boolean; selfie?: boolean; sensitivity?: number } = {}, hooks?: FindHooks) {
+export async function findFaces(file: File, sensitive: boolean, onProgress: (p: number) => void, signal?: AbortSignal, detect: { fast?: boolean; selfie?: boolean; sensitivity?: number } = {}, hooks?: FindHooks) {
+  // On a low-memory device (lib/lowmem.ts) faces and speech take turns: each is a runtime with a heap of its own.
+  const free = await heavy(signal).catch(() => { throw new Aborted() })
+  try {
+    const res = await findFacesNow(file, sensitive, onProgress, signal, detect, hooks)
+    // A detection that ended well: a device that was stepped down after a kill gets the normal profile again.
+    noteDetectionOk()
+    return res
+  } finally {
+    free()
+  }
+}
+
+function findFacesNow(file: File, sensitive: boolean, onProgress: (p: number) => void, signal?: AbortSignal, detect: { fast?: boolean; selfie?: boolean; sensitivity?: number } = {}, hooks?: FindHooks) {
   let unwatch: (() => void) | null = null
   let worker: Worker | null = null
   if (hooks) editorRuns++
@@ -187,7 +204,7 @@ export function findFaces(file: File, sensitive: boolean, onProgress: (p: number
       return (hooks && !detect.selfie ? takeDetector() : null) ?? new Worker(new URL('../workers/analyze.worker.ts', import.meta.url), { type: 'module' })
     },
     (w) => {
-      const req: AnalyzeRequest = { file, sensitive, fast: detect.fast, selfie: detect.selfie, sensitivity: detect.sensitivity, base: new URL('.', document.baseURI).href, backend: forcedBackend(), workers: Number(new URLSearchParams(location.search).get('workers')) || undefined, reid: groupWithDetection(), ...(hooks ? { touch: touchPrimary(), tune: tuneFromUrl() } : {}) }
+      const req: AnalyzeRequest = { file, sensitive, fast: detect.fast, selfie: detect.selfie, sensitivity: detect.sensitivity, base: new URL('.', document.baseURI).href, backend: forcedBackend(), workers: Number(new URLSearchParams(location.search).get('workers')) || undefined, reid: groupWithDetection(), low: profileOf(lowLevel()) ? lowLevel() : undefined, leak: new URLSearchParams(location.search).get('leakcount') === '1' && ['localhost', '127.0.0.1'].includes(location.hostname) ? true : undefined, ...(hooks ? { touch: touchPrimary(), tune: tuneFromUrl() } : {}) }
       worker = w
       hooks?.onControl?.({ skipGrouping: () => w.postMessage({ type: 'skipreid' }) })
       // While the run goes the rule is watched: if it says wait (mobile data under "Wi-Fi only", offline, turned off) the grouping is skipped and its fetch aborted.

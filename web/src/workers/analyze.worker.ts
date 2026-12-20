@@ -19,10 +19,12 @@ import { combineTracks, modeOf, quantize, selfieThreshold, thresholds, widen, ty
 import { TILE_DECODE_SIDE, paceLowersDetection, tilePlan } from '../lib/tiles'
 import { BLAZEFACE_MODEL, BlazeFaceDetector } from '../lib/blazeface-detector'
 import type { Det, Track } from '../lib/types'
+import { profileOf, type LowLevel } from '../lib/lowmem'
+import { installLeakCount, leakText } from '../lib/leakcount'
 
-export type AnalyzeRequest = { file: File; sensitive: boolean; /** Fast detection (the hybrid: YuNet at full size 15 a second + the fused pass 2.5 a second; [sensitive] wins). */ fast?: boolean; /** Selfie detection (BlazeFace on every frame; [sensitive] and [fast] win). */ selfie?: boolean; /** 0..1: more faces blurred, never fewer (lib/sensitivity.ts). */ sensitivity?: number; base: string; backend?: 'webgpu' | 'wasm'; /** How many CPU detectors to run side by side (default: by core count). */ workers?: number; /** The device's main pointer is touch (a phone or tablet, even when its browser asks for the desktop site): the pool is sized as for a phone. */ touch?: boolean; /** For tests on localhost only (the page's ?detect=yunet:0,side:640,rate:5): detection pinned to these settings, no pacing. A tune weaker than the default marks the video reduced, with the thresholds as they are. */ tune?: Tune; /** The faces are grouped into people as the last step of the detection (the model, 38.7 MB, is fetched once). Without it they are not, and no model is fetched: the page leaves it out when the person turned grouping off or the mobile-data rule says wait for Wi-Fi. */ reid?: boolean }
+export type AnalyzeRequest = { file: File; sensitive: boolean; /** Fast detection (the hybrid: YuNet at full size 15 a second + the fused pass 2.5 a second; [sensitive] wins). */ fast?: boolean; /** Selfie detection (BlazeFace on every frame; [sensitive] and [fast] win). */ selfie?: boolean; /** 0..1: more faces blurred, never fewer (lib/sensitivity.ts). */ sensitivity?: number; base: string; backend?: 'webgpu' | 'wasm'; /** How many CPU detectors to run side by side (default: by core count). */ workers?: number; /** The device's main pointer is touch (a phone or tablet, even when its browser asks for the desktop site): the pool is sized as for a phone. */ touch?: boolean; /** For tests on localhost only (the page's ?detect=yunet:0,side:640,rate:5): detection pinned to these settings, no pacing. A tune weaker than the default marks the video reduced, with the thresholds as they are. */ tune?: Tune; /** The low-memory profile's level (lib/lowmem.ts; absent: 0, a normal device): one detector, no spare set of workers, a lighter pass after a kill. */ low?: LowLevel; /** For tests on localhost only (?leakcount=1): counts the bitmaps and video frames this worker leaves open. */ leak?: boolean; /** The faces are grouped into people as the last step of the detection (the model, 38.7 MB, is fetched once). Without it they are not, and no model is fetched: the page leaves it out when the person turned grouping off or the mobile-data rule says wait for Wi-Fi. */ reid?: boolean }
 /** Prepare the detector ahead of a run (the models, the runtime, the workers, the sessions): the run that follows with the same settings starts from it. */
-export type AnalyzeWarm = { type: 'warm'; base: string; backend?: 'webgpu' | 'wasm'; workers?: number; touch: boolean; yunet: boolean }
+export type AnalyzeWarm = { type: 'warm'; base: string; backend?: 'webgpu' | 'wasm'; workers?: number; touch: boolean; yunet: boolean; low?: LowLevel }
 export type AnalyzeMessage =
   | { type: 'warmed' }
   | { type: 'ready'; backend: string; width: number; height: number; duration: number; fps: number }
@@ -55,7 +57,7 @@ let reidGo: (() => void) | null = null
 const REID_BUDGET_MS = 120_000
 
 /** What the detection needs before the video matters: the models' bytes, the runtime, the workers and sessions. */
-type BootOpts = { base: string; backend?: 'webgpu' | 'wasm'; workers?: number; touch: boolean; yunet: boolean }
+type BootOpts = { base: string; backend?: 'webgpu' | 'wasm'; workers?: number; touch: boolean; yunet: boolean; low?: LowLevel }
 type Boot = {
   cores: number
   memory: number | undefined
@@ -70,7 +72,7 @@ type Boot = {
   ynWorker: YunetWorker | null
   detector: FaceDetector | null
 }
-const bootKey = (o: BootOpts) => JSON.stringify([o.base, o.backend ?? null, o.workers ?? null, o.touch, o.yunet])
+const bootKey = (o: BootOpts) => JSON.stringify([o.base, o.backend ?? null, o.workers ?? null, o.touch, o.yunet, o.low ?? 0])
 
 /**
  * The detector as the first frame needs it: on the GPU one detector in this thread; on the CPU, where a detection is a long single-thread
@@ -84,8 +86,10 @@ async function boot(o: BootOpts, lap: (what: string) => void): Promise<Boot> {
   // Detectors side by side on the CPU: one per core but two (see devicediag.ts' poolSize: memory, phones).
   const memory = (self.navigator as any)?.deviceMemory as number | undefined
   const mobile = /Android|iPhone|iPad|Mobile/i.test(self.navigator?.userAgent ?? '') || (self.navigator as any)?.userAgentData?.mobile === true || touch === true
-  const poolWanted = wantedPool(cores, memory, mobile)
-  const asked = workers !== undefined ? Math.min(8, Math.max(1, Math.round(workers))) : undefined
+  const prof = profileOf(o.low ?? 0)
+  // The low-memory profile: one detector (each worker holds a runtime and a heap of 140 to 350 MB), and never a second set started beside the GPU's.
+  const poolWanted = prof ? prof.workers : wantedPool(cores, memory, mobile)
+  const asked = workers !== undefined ? Math.min(8, Math.max(1, Math.round(workers))) : prof ? prof.workers : undefined
   const poolSize = asked ?? poolWanted
   // When detection leaves the GPU the workers take over only with cores for them (4 or more): on two cores a detector with
   // YuNet in a worker of its own (the two overlap) measured faster than two workers (each runs YuNet after RetinaFace).
@@ -147,8 +151,8 @@ const warmLap = (what: string) => log(`t+${(performance.now() - t00).toFixed(0)}
 self.onmessage = async (e: MessageEvent<AnalyzeRequest | AnalyzeWarm | { type: 'probe' } | { type: 'skipreid' } | { type: 'goreid' }>) => {
   if ('type' in e.data) {
     if (e.data.type === 'warm') {
-      const { base, backend, workers, touch, yunet } = e.data
-      const o: BootOpts = { base, backend, workers, touch, yunet }
+      const { base, backend, workers, touch, yunet, low } = e.data
+      const o: BootOpts = { base, backend, workers, touch, yunet, low }
       const ready = boot(o, warmLap)
       ready.then(() => { warmLap('ready'); post({ type: 'warmed' }) }, () => {})
       warm = { key: bootKey(o), ready }
@@ -167,7 +171,9 @@ self.onmessage = async (e: MessageEvent<AnalyzeRequest | AnalyzeWarm | { type: '
   }
 }
 
-async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, sensitivity: sensAsked, base, backend, workers, touch, tune, reid }: AnalyzeRequest) {
+async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, sensitivity: sensAsked, base, backend, workers, touch, tune, reid, low, leak }: AnalyzeRequest) {
+  if (leak) installLeakCount()
+  const prof = profileOf(low ?? 0)
   // Grouping runs when the page asked for it (on by default unless the person turned it off, and the mobile-data rule lets the 38.7 MB model be fetched) and a test's tune can still turn it off.
   const wantReid = reid === true && tune?.reid !== false
   const t0 = performance.now()
@@ -197,7 +203,7 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   log(`stats ${nominalFps} fps; isolated ${(self as any).crossOriginIsolated}`)
   lap('packet stats')
   // The detector, as far as it can be had before the video matters (it may have been prepared when the editor opened, see boot).
-  const boo = await bootFor({ base, backend, workers, touch: touch === true, yunet: tune?.yunet !== false }, lap)
+  const boo = await bootFor({ base, backend, workers, touch: touch === true, yunet: tune?.yunet !== false, low }, lap)
   const { cores, memory, poolWanted, cpuOnly, fallbackPool, yunet, startPool } = boo
   const gpu = (self.navigator as any)?.gpu
   // Fast detection's stream: YuNet at the frame's full size (the same weights, input left open: models/yunet_full.onnx).
@@ -215,6 +221,8 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   const ynMake = async () => (ynWorker ??= yunet ? await YunetWorker.create(yunet) : null)
   let detector: FaceDetector | null = boo.detector
   lap('detector created')
+  if (prof) log(`low-memory profile: level ${low}, ${pool?.size ?? 1} detector(s), no spare workers ${prof.noSpare}, side cap ${prof.capSide || 'none'}, tiles ${prof.noTiles ? 'off' : 'as asked'}`)
+  if (prof?.freeCheck && detector) detector.freeCheck = true
   // The GPU-vs-CPU check compares the GPU with the detectors the CPU would run side by side (speedGate decides).
   if (detector) {
     const gpuDet = detector
@@ -265,11 +273,12 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   await detector?.settleCpu(ynMake)
   lap('cpu session / yunet')
   if (tune?.side && detector) detector.side = tune.side
+  else if (prof?.capSide && detector) detector.side = Math.min(detector.side, prof.capSide)
   // Fast detection on the CPU: the fine pass at 640 px from the start (the app's LOW_SIDE), on frames decoded at 960 (crops see those).
   else if (fast && detector && detector.backend === 'wasm') detector.side = LOW_SIDE
   if (sensitivity > 0) detector?.setSensitivity(sensitivity)
   // Extended detection's tiles (lib/tiles.ts): wanted unless a test pins the side or turns them off; dropped for the clip if the device can't keep up or they fail.
-  let tilingOn = sensitive && !tune?.side && tune?.tiles !== false
+  let tilingOn = sensitive && !tune?.side && tune?.tiles !== false && !prof?.noTiles
   if (detector) detector.tiling = tilingOn
   const backendNow = () => detector?.backend ?? 'wasm'
   // Why detection isn't on the GPU, for the stats panel.
@@ -283,7 +292,7 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   // Frames are decoded at the detector's starting size (it may lower it later): the app's 1280 px
   // on the GPU, 960 px on the CPU.
   // Fast detection: the frames' full size is the app's 1280 px (the YuNet stream runs on them as they are; the fused pass shrinks them to its own side).
-  const startSide = tune?.side ?? (fast ? GPU_SIDE : detector?.side) ?? (cpuOnly || pool ? CPU_SIDE : GPU_SIDE)
+  const startSide = Math.min(prof?.capSide || Infinity, tune?.side ?? (fast ? GPU_SIDE : detector?.side) ?? (cpuOnly || pool ? CPU_SIDE : GPU_SIDE))
   const side = Math.min(Math.max(width, height), startSide)
   const s = side / Math.max(width, height)
   const iw = Math.max(32, Math.round(width * s / 32) * 32)
@@ -336,6 +345,9 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
     reduce('no YuNet stream')
   }
   if (tune?.reduced) reduce('forced for a test')
+  // After the browser closed the page under a detection: the lighter pass is said on the video (never silently).
+  if (prof?.capSide) reduce(`low-memory profile after the browser closed the page: ${prof.capSide} px`)
+  if (prof?.noTiles && sensitive) reduce('low-memory profile after the browser closed the page: no tiles')
   // The YuNet stream's stride: a whole number of frames (see lib/hybrid.ts), judged against the target's; a test's pin only ever weaker.
   const streamPace = new StreamPace(nominalFps)
   const streamTimer = new StreamTimer()
@@ -348,7 +360,7 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   if (tune && (Math.min(long, tune.side ?? startSide) < Math.min(long, defaultSide) || (tune.rate ?? maxRate) < Math.min(maxRate, nominalFps))) reduce('a weaker tune')
   const spent: number[] = []
 
-  const sink = new CanvasSink(video, { width: iw, height: ih, fit: 'fill', poolSize: 3 })
+  const sink = new CanvasSink(video, { width: iw, height: ih, fit: 'fill', poolSize: prof ? 2 : 3 })
   // Extended detection also runs a frame bigger than the fine pass in tiles at its own size (lib/tiles.ts). The default detection's frames (above) stay exactly as they
   // always were; the tiles read a second decode of the same video at the frame's own size (at most TILE_DECODE_SIDE), beside it, and nothing else does. A pinned side
   // (a test) has no tiles, and tiles:0 turns them off (it is not marked reduced: it is a test's baseline, the old Extended).
@@ -534,7 +546,8 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   let speedDecided = false
   const speedGate = async () => {
     const d = detector
-    if (speedDecided || !d || d.backend !== 'webgpu' || !d.speed || !speedWin || tune) return
+    // (The low-memory profile never starts a second set of detectors beside the GPU: the pace's own reduced mode says it if the GPU is too slow.)
+    if (speedDecided || !d || d.backend !== 'webgpu' || !d.speed || !speedWin || tune || prof?.noSpare) return
     speedDecided = true
     const { w, side, rate: r } = speedWin
     speedWin = null
@@ -677,6 +690,7 @@ async function analyze({ file, sensitive, fast: fastAsked, selfie: selfieAsked, 
   for (const [i, y] of pendingStream) dets.set(i, y)
   cover = meter.result(true)
   if (cover.short && !reduced) reduce(measuredText(cover))
+  if (leak) log(leakText())
   log(`frames ${times.length}, detections ${spent.length}, detect avg ${(detectMs / Math.max(1, spent.length)).toFixed(0)} ms, decode wait ${decodeWait.toFixed(0)} ms, side ${fineSide}, rate ${rate.toFixed(1)}, reduced ${reduced}`)
   log(`stats ${summary(statsNow())}`)
   let faces50 = 0

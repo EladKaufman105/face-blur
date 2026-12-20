@@ -9,6 +9,7 @@ import { stalled } from './watchdog'
 import type { SubsMessage, SubsRequest } from '../workers/subs.worker'
 import { isNoise, repairWordTimes, type Word } from './subtitles'
 import { isMemoryError } from './memerr'
+import { heavy, iosDevice, speechStarting } from './lowmem'
 
 /** What the person picks: "fast" (small, light on a phone) or "better" (bigger, slower, more exact). */
 /** "hebrew": the Hebrew model asked for by name (the only way a phone gets it: it is big). */
@@ -151,6 +152,8 @@ export function setHebrewModel(on: boolean) {
 export const ivritOnDevice = signal(false)
 
 export function defaultQuality(d: Device, language: string | null = null): Quality {
+  // iPhone and iPad (the low-memory profile): the small multilingual model, never the Hebrew or the large one (lib/lowmem.ts).
+  if (iosDevice()) return 'fast'
   // Once the Hebrew model is on the device it is the default for Hebrew (a phone too: the person got it on purpose).
   if (hebrew(language ?? spokenLanguage(null)) && ivritOnDevice.value) return d.weak ? 'hebrew' : 'better'
   // The Hebrew model is the default only where it runs well: a page with threads (cross-origin isolated) or a big graphics processor.
@@ -177,6 +180,8 @@ export const hebrew = (language: string | null) => language === 'hebrew' || lang
  * that model already, it is "better" too (the chip that shows as chosen).
  */
 export function effectiveQuality(q: Quality, d: Device, language: string | null): Quality {
+  // An iPhone or iPad never runs the Hebrew model: a 'hebrew' choice kept from before is the small one there.
+  if (q === 'hebrew' && iosDevice()) return 'fast'
   return q === 'hebrew' && (!hebrew(language) || !d.weak) ? 'better' : q
 }
 
@@ -186,6 +191,8 @@ function modelFor(q: Quality, d: Device, language: string | null): ModelKey {
   // Only Hebrew ever gets the Hebrew model. "Better quality" in Hebrew is that model, but not on a phone or
   // another weak device (it needs a lot of memory): there it is only the choice named "Hebrew model"
   // ('hebrew'), so a stored "better" never becomes it.
+  // iPhone and iPad never get the big models (the Hebrew one is 760 MB and a runtime of its own: a tab that WebKit closes).
+  if (iosDevice()) return q === 'fast' ? 'base' : 'small'
   if (hebrew(language) && (q === 'hebrew' || (q === 'better' && !d.weak))) return 'ivrit'
   if (d.weak) return q === 'fast' ? 'base' : 'small'
   return q === 'fast' ? 'small' : 'large'
@@ -198,7 +205,7 @@ export const gpuFailed = signal(false)
 export function planFor(choice: Quality, d: Device, forceCpu = gpuFailed.value, language: string | null = spokenLanguage(null), useHebrewFlag = true): SpeechPlan {
   // The Hebrew model taken from the offer: Hebrew only (a weak device shows it as its named choice, a computer as "better quality").
   // [useHebrewFlag] false: the plan of [choice] itself (the quality chips' own sizes), not the one the flag overrides it with.
-  if (useHebrewFlag && hebrewModelChoice.value && hebrew(language) && !forcedModel()) {
+  if (useHebrewFlag && hebrewModelChoice.value && hebrew(language) && !forcedModel() && !iosDevice()) {
     const q: Quality = d.weak ? 'hebrew' : 'better'
     return planForModel(q, 'ivrit', d, forceCpu, false)
   }
@@ -547,7 +554,23 @@ function takeWarm(plan: SpeechPlan): Worker | null {
  * that errors or hangs is left for the CPU once, but only for a CPU model that is already in the
  * browser: otherwise the job fails and the person chooses (and agrees to the download) again.
  */
-export function transcribeFile(
+export async function transcribeFile(
+  file: File, language: string | null,
+  opts: { plan: SpeechPlan; onStatus: (s: SpeechStatus) => void; signal?: AbortSignal },
+): Promise<{ words: Word[]; plan: SpeechPlan }> {
+  // A prepared detector goes first; a low-memory device then waits for a face detection still running (one heavy job at a time, lib/lowmem.ts).
+  speechStarting()
+  let free: () => void
+  try { free = await heavy(opts.signal) } catch { throw new SpeechAborted() }
+  speechStarting()
+  try {
+    return await transcribeNow(file, language, opts)
+  } finally {
+    free()
+  }
+}
+
+function transcribeNow(
   file: File, language: string | null,
   opts: { plan: SpeechPlan; onStatus: (s: SpeechStatus) => void; signal?: AbortSignal },
 ): Promise<{ words: Word[]; plan: SpeechPlan }> {
@@ -572,7 +595,8 @@ export function transcribeFile(
     document.addEventListener('resume', alive)
     const stop = (keep?: SpeechPlan) => {
       window.clearInterval(timer)
-      if (worker && keep) keepWarm(worker, keep)
+      // (A low-memory device gives the model back at once: it is never kept warm.)
+      if (worker && keep && !iosDevice()) keepWarm(worker, keep)
       else worker?.terminate()
       worker = null
     }
