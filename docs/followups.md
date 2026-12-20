@@ -369,3 +369,6 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - `role="status"` on the strip announces every percent tick to a screen reader. [web] (from #119) — make the number `aria-hidden` and announce the phase only.
 - `pins.cjs`: the template card's budgets are easier than the real card since its bar and Cancel went. [web] (from #119) — tighten the numbers.
 - The old layout (tool sheet off) gets room for a task's line from `--strip-extra` (56 / 8 px) and a smaller minimum for the panel, not from a measure like the tool sheet. [web] (from #119) — measure it there too.
+- (#119, round 2) The old `.player > .task-list` selector in `styles.css` (~1310) matched nothing once the list moved into the strip; it is gone now, but check for other selectors that name the list as a child of `.player`. [web] (from #119)
+- Escape on the "+N" list also reaches the editor's own Escape handlers (it may deselect a blur or close the panel). [web] (from #119) — stop the event when the list is open.
+- The raised "playback resumes" pill (`.play-hint`, bottom 28 px) overlaps `.preview-stalled` (the overlap is older than #119: the pill was already over it at 10 px). [web] (from #119) — stack them or hide the pill while the stall notice shows.

@@ -1307,7 +1307,7 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .editor.tsheet.ts-kb .ts-groups, .editor.tsheet.ts-kb .transport, .editor.tsheet.ts-kb .ts-handle { display: none; }
 .editor.tsheet.ts-kb > .side > .panel { display: flex; }
 /* (A background task's strip steps aside while the keyboard is up and alerts are showing: the alerts, privacy first, take that room. The task goes on and shows again with the keyboard down.) */
-.editor.tsheet.ts-kb:has(> .alert-strip .alert-row) .player > :is(.status-strip.task, .task-list) { display: none; }
+.editor.tsheet.ts-kb:has(> .alert-strip .alert-row) .player > .status-strip.task { display: none; }
 /* (With the keyboard up the field takes the sheet: the panel's header gives way, the keyboard's own button closes it.) */
 .editor.tsheet.ts-kb .panel-head { display: none; }
 /* Where the layout viewport does not shrink with the keyboard (Safari), --kb (from visualViewport) is taken off the editor's room. */
@@ -1804,9 +1804,9 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .ss-more { flex: none; min-width: 40px; min-height: 28px; margin-block: 0; padding: 0 8px; border: 1px solid currentColor; border-radius: 999px; background: none; color: var(--tc, var(--c-faces)); font: 800 13px/1 'Allo Hebrew', system-ui, sans-serif; cursor: pointer; }
 .ss-more[aria-expanded='true'] { background: color-mix(in srgb, var(--tc, var(--c-faces)) 18%, transparent); }
 .ss-more:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
-/* opens UPWARD over the video and the transport: never over the warning under the strip, the alerts or the tool sheet (privacy first) */
+/* placed by StatusStrip.tsx (placeList) in the tallest band free of every privacy element (caveats, warning, alerts, badge) */
 .status-strip.task, .status-strip.detecting { position: relative; }
-.task-list { position: absolute; inset-inline: 0; bottom: calc(100% + 4px); z-index: 9; display: grid; padding: 2px var(--space-4); background: var(--surface); border: 1px solid var(--outline-soft); border-radius: var(--radius-card); box-shadow: 0 6px 18px rgb(0 0 0 / 0.28); }
+.task-list { position: fixed; z-index: 9; overflow-y: auto; display: grid; padding: 2px var(--space-4); background: var(--surface); border: 1px solid var(--outline-soft); border-radius: var(--radius-card); box-shadow: 0 6px 18px rgb(0 0 0 / 0.28); }
 .task-row { display: flex; align-items: center; gap: var(--space-2); min-height: 48px; color: var(--tc); white-space: nowrap; }
 .task-row + .task-row { border-top: 1px solid var(--outline-soft); }
 .task-row .ss-text { flex: 1; min-width: 0; color: var(--text); }

@@ -186,7 +186,8 @@ const measure = (p) => p.evaluate((TOKEN) => {
         }
         const got = {}
         for (const k of Object.keys(all)) if (vis(all[k])) got[k] = rect(all[k])
-        return { got, vh: innerHeight, vw: innerWidth, scrolls: document.documentElement.scrollHeight > innerHeight + 1 || document.documentElement.scrollWidth > innerWidth + 1, warnState: all.warn?.dataset.state ?? null }
+        const priv = [...document.querySelectorAll('.editor > .alert-strip, .alert-row, .player > .detect-reduced, .player > .detect-fast, .player > .detect-selfie, .player > .dn-card, .view .orig-badge, .view .preview-cover, .view .preview-stalled, .editor > .side > .sound-error, .editor > .side > .tpl-run, .editor > .side > .lost-bleeps, .editor > .side > .mask-warn')].filter(vis).map((x) => ({ cls: x.className, ...rect(x) }))
+        return { priv, got, vh: innerHeight, vw: innerWidth, scrolls: document.documentElement.scrollHeight > innerHeight + 1 || document.documentElement.scrollWidth > innerWidth + 1, warnState: all.warn?.dataset.state ?? null }
       })
       if (!r.got.warn) fail(`${tag}: the warning is not on the screen (${r.warnState})`)
       if (mode === 'kb' && r.got.task) fail(`${tag}: the task strip takes the room the alerts need with the keyboard up`)
@@ -197,9 +198,15 @@ const measure = (p) => p.evaluate((TOKEN) => {
       // What may not touch the warning, the task strip and the list: each other, the video, the transport, the timeline, the alert strip, the tab row, the tool sheet.
       const must = ['warn', 'task', 'list'].filter((k) => r.got[k])
       for (const a of must) for (const k of names) {
-        if (k === a || (a === 'task' && k === 'list') || (a === 'list' && k === 'task') || (a === 'list' && (k === 'screen' || k === 'transport'))) continue
+        if (k === a || (a === 'task' && k === 'list') || (a === 'list' && k === 'task') || (a === 'list' && ['screen', 'transport', 'side', 'tabs', 'tl'].includes(k))) continue
         const A = r.got[a], B = r.got[k]
         if (Math.min(A.bottom, B.bottom) - Math.max(A.top, B.top) > 1 && Math.min(A.right, B.right) - Math.max(A.left, B.left) > 1) fail(`${tag}: ${a} ${JSON.stringify(A)} overlaps ${k} ${JSON.stringify(B)} :: ${JSON.stringify(r.got)}`)
+      }
+      if (mode !== 'kb' && !r.priv.some((x) => /detect-/.test(x.cls))) fail(`${tag}: no detection caveat on the screen to check against`)
+      // The list (and the task strip and the warning) never touch a privacy line: the caveats, the badge, the alert cards.
+      for (const a of ['list', 'task', 'warn']) if (r.got[a]) for (const q of r.priv) {
+        const A = r.got[a]
+        if (Math.min(A.bottom, q.bottom) - Math.max(A.top, q.top) > 1) fail(`${tag}: ${a} ${JSON.stringify(A)} covers the privacy line ${q.cls} ${JSON.stringify(q)}`)
       }
       if (r.scrolls) fail(`${tag}: the page scrolls`)
       if (mode === 'list') {

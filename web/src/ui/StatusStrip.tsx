@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { t } from '../i18n'
 import { sortedTasks, TASK_GROUP, tasks, type Task } from '../lib/tasks'
 import { FacesLineIcon, ShieldAlertIcon, ShieldLineIcon, WarnLineIcon } from './icons'
@@ -17,6 +17,36 @@ export type BlurStatus =
   | { kind: 'check'; text: string; action: string }
   /** Blur is on, and faces would show in the export (persistent, with the one fix). */
   | { kind: 'blocked'; text: string; action: string }
+
+/** What the "+N" list must never cover: the caveat lines, a warning, the alert strip and its cards, the badge and the covers of the picture. */
+const PRIVACY = '.player > .detect-reduced, .player > .detect-fast, .player > .detect-selfie, .player > .dn-card, .player > .status-strip:not(.task):not(.detecting), .editor > .alert-strip, .editor > .side > .sound-error, .editor > .side > .tpl-run, .editor > .side > .lost-bleeps, .editor > .side > .mask-warn, .view .orig-badge, .view .preview-cover, .view .preview-stalled'
+
+/** Puts the list (position: fixed) in the tallest free band of the screen: not over any privacy element, nor over its own strip. */
+function placeList(list: HTMLElement, strip: HTMLElement) {
+  const sr = strip.getBoundingClientRect()
+  const lo = 4, hi = innerHeight - 4
+  let free: [number, number][] = [[lo, hi]]
+  const cut = (a: number, b: number) => {
+    const next: [number, number][] = []
+    for (const [x, y] of free) {
+      if (b <= x || a >= y) { next.push([x, y]); continue }
+      if (a > x) next.push([x, a])
+      if (b < y) next.push([b, y])
+    }
+    free = next
+  }
+  cut(sr.top - 2, sr.bottom + 2)
+  for (const el of document.querySelectorAll(PRIVACY)) {
+    const r = (el as HTMLElement).getBoundingClientRect()
+    if (r.height > 0 && r.width > 0) cut(r.top - 2, r.bottom + 2)
+  }
+  free.sort((a, b) => (b[1] - b[0]) - (a[1] - a[0]))
+  const [a, b] = free[0] ?? [lo, hi]
+  list.style.left = sr.left + 'px'
+  list.style.width = sr.width + 'px'
+  list.style.top = a + 'px'
+  list.style.maxHeight = Math.max(48, b - a) + 'px'
+}
 
 /** One task as a line of the strip: its animated icon in its feature's color, the big percent (none when it has none), what it does, and Cancel. */
 function TaskLine({ task, extra, onToggle, open }: { task: Task; extra: number; onToggle?: () => void; open?: boolean }) {
@@ -51,6 +81,17 @@ export function StatusStrip({ status, onOn, onCancel, onFix, low, busy, hideStat
   const rest = detect ? list : list.slice(1)
   // The state's own line: kept whenever it has something to say (a warning), left out of the way when a task shows and it is only "off" or "protected".
   const shown = open && rest.length > 0
+  const stripRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+  // (Placed again when the screen changes under it: a resize, a task coming or going.)
+  useLayoutEffect(() => {
+    if (!shown) return
+    const go = () => { if (listRef.current && stripRef.current) placeList(listRef.current, stripRef.current) }
+    go()
+    addEventListener('resize', go)
+    const id = setInterval(go, 400)
+    return () => { removeEventListener('resize', go); clearInterval(id) }
+  }, [shown, rest.length])
   // The list closes by itself when nothing is left to list, with a tap outside it and with Escape (so it does not come back with the next two tasks).
   useEffect(() => { if (rest.length === 0) setOpen(false) }, [rest.length])
   useEffect(() => {
@@ -65,10 +106,10 @@ export function StatusStrip({ status, onOn, onCancel, onFix, low, busy, hideStat
   return (
     <>
       {lead && (
-        <div class={'status-strip ' + (detect ? 'detecting' : 'task')} role="status" data-state={detect ? 'detecting' : 'task'} data-task={lead.kind} data-g={TASK_GROUP[lead.kind]} data-more={rest.length || undefined}>
+        <div ref={stripRef} class={'status-strip ' + (detect ? 'detecting' : 'task')} role="status" data-state={detect ? 'detecting' : 'task'} data-task={lead.kind} data-g={TASK_GROUP[lead.kind]} data-more={rest.length || undefined}>
           <TaskLine task={lead} extra={rest.length} open={open && rest.length > 0} onToggle={() => setOpen(!open)} />
           {shown && (
-            <div class="task-list" role="list">
+            <div ref={listRef} class="task-list" role="list">
               {rest.map((x) => (
                 <div class="task-row" role="listitem" data-task={x.kind} data-g={TASK_GROUP[x.kind]}>
                   <TaskLine task={x} extra={0} />
