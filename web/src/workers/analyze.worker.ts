@@ -76,12 +76,19 @@ async function containerFps(video: InputVideoTrack, nominal: number, fail = fals
     const ts: number[] = []
     let stop = false
     const list = (async () => { for await (const p of new EncodedPacketSink(video).packets(undefined, undefined, { metadataOnly: true })) { if (stop) return; ts.push(p.timestamp) } })()
-    const timer = setTimeout(() => { stop = true }, 8000)
-    try { await list } finally { clearTimeout(timer) }
-    // (Stopped by the time limit: a part of the list is no frame rate.)
-    return !stop && ts.length > 1 ? trackFps(ts, ts.length, nominal) : null
+    // (The time limit is a timer of its own: a packet that never comes does not hold the answer back.)
+    let timer = 0
+    const slow = new Promise<'slow'>((res) => { timer = setTimeout(() => res('slow'), 8000) as unknown as number })
+    list.catch(() => {})
+    const r = await Promise.race([list.then(() => 'done' as const), slow])
+    clearTimeout(timer)
+    if (r === 'slow') { stop = true; return null }
+    return ts.length > 1 ? trackFps(ts, ts.length, nominal) : null
   } catch { return null }
 }
+
+/** The most a post may spend on the preview's cover (ms): in a crowd the rest is made by the next posts, and the frames it has not reached stay covered. */
+const COVER_BUDGET_MS = 80
 
 /** What the detection needs before the video matters: the models' bytes, the runtime, the workers and sessions. */
 type BootOpts = { base: string; backend?: 'webgpu' | 'wasm'; workers?: number; touch: boolean; yunet: boolean; low?: LowLevel }
@@ -475,18 +482,21 @@ async function analyze({ file, partial: wantPartial, sensitive, fast: fastAsked,
   // newest frame it may show back; the tracks are made again now and then, less often the more they cost.
   const open = new Set<number>()
   const coverCache = newCoverCache()
+  // The tight tracks are made while they are few and cheap: in a crowd (or a long run) the cover alone is posted, which holds every blur the tracks would (the page draws no tracks there).
+  let withTracks = true
   let lastPartial = 0, partialEvery = 1000
   const postPartial = (complete: boolean) => {
     if (!wantPartial || knownFps === null) return
     const t0 = performance.now()
     let fr = times.length - 1
     for (const k of open) { if (dets.has(k)) open.delete(k); else fr = Math.min(fr, k - 1) }
-    const p = partialTracks({ times, dets, extra: extraDets, cuts: cutList, frontier: complete ? times.length - 1 : fr, fps: knownFps, aspect: height / width, sensitive, sensitivity }, coverCache)
+    const p = partialTracks({ times, dets, extra: extraDets, cuts: cutList, frontier: complete ? times.length - 1 : fr, fps: knownFps, aspect: height / width, sensitive, sensitivity, budgetMs: COVER_BUDGET_MS, withTracks }, coverCache)
     if (!p) return
     post({ type: 'partial', times: p.times, tracks: p.tracks, cover: p.cover, until: p.until }, [p.times.buffer, ...p.tracks.map((x) => x.boxes.buffer), ...(p.cover ? [p.cover.start.buffer, p.cover.boxes.buffer] : [])])
     const cost = performance.now() - t0
     lastPartial = performance.now()
     partialEvery = Math.min(6000, Math.max(1000, cost * 25))
+    if (p.tracks.length > 12 || cost > 150) withTracks = false
   }
   // Which frames get a detection: the rate a second on a fixed schedule (lib/pace.ts), and every
   // frame develop's gate (at most 15 a second, or the nominal rate when sensitive) would have taken
@@ -872,6 +882,8 @@ async function analyzeSelfie(file: File, sensitivity: number, base: string, t0: 
   let lastPost = 0
   let lastDets: Det[] = []
   const coverCache = newCoverCache()
+  // The tight tracks are made while they are few and cheap: in a crowd (or a long run) the cover alone is posted, which holds every blur the tracks would (the page draws no tracks there).
+  let withTracks = true
   let lastPartial = 0, partialEvery = 1000
   let found = 0, withFace = 0
   let decodeWait = 0, detectMs = 0, cutMs = 0
@@ -920,10 +932,11 @@ async function analyzeSelfie(file: File, sensitivity: number, base: string, t0: 
       post({ type: 'progress', done: i + 1, total: Math.max(total, i + 1), preview, dets: lastDets, faces: found, backend: 'wasm', stats: history.add(snapshot()) }, [preview])
       if (wantPartial && knownFps !== null && now - lastPartial > partialEvery) {
         // (This detector answers frame by frame: every frame up to this one is in.)
-        const p = partialTracks({ times, dets, extra: extraDets, cuts: cutList, frontier: i, fps: knownFps, aspect: height / width, sensitive: false, sensitivity, selfie: true }, coverCache)
+        const p = partialTracks({ times, dets, extra: extraDets, cuts: cutList, frontier: i, fps: knownFps, aspect: height / width, sensitive: false, sensitivity, selfie: true, budgetMs: COVER_BUDGET_MS, withTracks }, coverCache)
         if (p) post({ type: 'partial', times: p.times, tracks: p.tracks, cover: p.cover, until: p.until }, [p.times.buffer, ...p.tracks.map((x) => x.boxes.buffer), ...(p.cover ? [p.cover.start.buffer, p.cover.boxes.buffer] : [])])
         lastPartial = performance.now()
         partialEvery = Math.min(6000, Math.max(1000, (lastPartial - now) * 25))
+        if (p && (p.tracks.length > 12 || lastPartial - now > 150)) withTracks = false
       }
     }
   }

@@ -136,6 +136,8 @@ const STALL_REVIVES = 2
 /** While the faces are found the preview is drawn at most this often (about 15 a second): the video plays on, its sound and time too, but the detection keeps the phone's cores and GPU. A frame not drawn leaves the picture before it (blurred or covered, as it was drawn). */
 const DETECT_DRAW_MS = 66
 /** For the tests, on localhost only: a page that sets window.__onitFailPreview makes the preview renderer fail; __onitStallMs, __onitGoneMs, __onitReloadMs and __onitBackoffMs shorten the waits. */
+/** The most ellipses the preview draws on a frame of a first search (the cover's, and the tracks' with them while that many or fewer): each is a blur pass. */
+const MAX_DRAWN = 16
 const hook = (name: string): number | null => (location.hostname === 'localhost' && typeof (window as any)[name] === 'number' ? (window as any)[name] : null)
 /** A test counter on the page (renders of the editor, frames drawn): only on localhost. */
 const count = (name: string) => { if (location.hostname === 'localhost') { const w = window as any; w[name] = (w[name] | 0) + 1 } }
@@ -756,11 +758,14 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     // (A frame the safety cover does not hold is not shown: it is covered.)
     if (p.until !== Infinity && !cv) return { cover: true, faces: [] }
     const faces: Ellipse[] = []
+    // The cover alone holds every blur the result will have (tests/partialtracks.cjs); the tracks are the tighter blur drawn with it where there are few: a crowd costs the cover's few shapes only.
+    const tight: Ellipse[] = []
     for (const tr of p.tracks) {
       const b = trackBox(tr, i)
-      if (b) faces.push(ellipseFor(b, W, H, state.current.look.padding))
+      if (b) tight.push(ellipseFor(b, W, H, state.current.look.padding))
     }
     if (cv) for (let k = 0; k + 3 < cv.length; k += 4) faces.push(ellipseFor([cv[k], cv[k + 1], cv[k + 2], cv[k + 3]], W, H, state.current.look.padding))
+    if (!cv || faces.length + tight.length <= MAX_DRAWN) faces.push(...tight)
     return { cover: false, faces }
   }
   /** A first detection is running and the player's time is past what is final: the canvas goes dark now (no frame of it is drawn). True when it did. */
