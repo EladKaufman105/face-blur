@@ -26,7 +26,7 @@ import type { Provisional } from './partial'
 import type { AnalysisStats } from './analysis-stats'
 import { groupWithDetection } from './identity'
 import { effect } from '@preact/signals'
-import { heavy, lowLevel, noteDetectionOk, onSpeechStart, profileOf, reducedByMemory } from './lowmem'
+import { heavy, lowLevel, noteDetectionOk, onSpeechStart, profileOf } from './lowmem'
 import { endTask, setTask } from './tasks'
 
 /** A job that was stopped (skipped or cancelled). */
@@ -184,13 +184,11 @@ function takeDetector(): Worker | null {
  */
 export async function findFaces(file: File, sensitive: boolean, onProgress: (p: number) => void, signal?: AbortSignal, detect: { fast?: boolean; selfie?: boolean; sensitivity?: number } = {}, hooks?: FindHooks) {
   // On a low-memory device (lib/lowmem.ts) faces and speech take turns: each is a runtime with a heap of its own.
-  const waitId = 'heavy-wait'
-  const free = await heavy(signal, undefined, (w) => { if (w) setTask({ id: waitId, kind: 'faces', label: t('מחכה לסיום זיהוי הדיבור…'), progress: null }); else endTask(waitId) }).catch(() => { throw new Aborted() })
+  const waitId = 'wait-faces'
+  const free = await heavy(signal, undefined, (w, cancel) => { if (w) setTask({ id: waitId, kind: 'faces', label: t('מחכה לסיום זיהוי הדיבור…'), progress: null, waiting: true, onCancel: cancel }); else endTask(waitId) }).catch(() => { throw new Aborted() })
   try {
     const res = await findFacesNow(file, sensitive, onProgress, signal, detect, hooks)
     // A detection that ended well: a device that was stepped down after a kill gets the normal profile again.
-    // A level 2 run (after a kill) that came out reduced says why on its notice: the memory.
-    reducedByMemory.value = lowLevel() === 2 && !!res.analysis.reduced
     noteDetectionOk()
     return res
   } finally {
@@ -244,7 +242,7 @@ function findFacesNow(file: File, sensitive: boolean, onProgress: (p: number) =>
           b.close()
           return c.toDataURL('image/jpeg', 0.85)
         })
-        ok({ analysis: { times: m.times, width: m.width, height: m.height, fps: m.fps, tracks: m.tracks, cuts: m.cuts, lowConfidence: m.lowConfidence, reduced: m.reduced, fast: m.fast, selfie: m.selfie, sensitive: m.sensitive, sensitivity: m.sensitivity, reidPlan: m.reidPlan }, thumbs, ms: m.ms, backend: m.backend })
+        ok({ analysis: { times: m.times, width: m.width, height: m.height, fps: m.fps, tracks: m.tracks, cuts: m.cuts, lowConfidence: m.lowConfidence, reduced: m.reduced, reducedBy: m.reducedBy, fast: m.fast, selfie: m.selfie, sensitive: m.sensitive, sensitivity: m.sensitivity, reidPlan: m.reidPlan }, thumbs, ms: m.ms, backend: m.backend })
       } else if (m.type === 'error') fail(new StepError(m.message, m.code))
     },
     signal,

@@ -29,6 +29,8 @@ export type Task = {
   hint?: string
   /** 0..1, or null when there is no percent (the strip shows no number and the icon keeps moving). */
   progress: number | null
+  /** Waiting for another job to finish (low-memory devices run one heavy job at a time): never the lead line while another task runs, so that one's Cancel stays in view. */
+  waiting?: boolean
   /** Stops the task. A task with no way to stop (the sound being processed) has none and shows no Cancel. */
   onCancel?: () => void
 }
@@ -37,7 +39,7 @@ export const tasks = signal<Task[]>([])
 
 /** The tasks, the leading one first. */
 export function sortedTasks(list: Task[]): Task[] {
-  return [...list].sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind))
+  return [...list].sort((a, b) => (a.waiting ? 1 : 0) - (b.waiting ? 1 : 0) || ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind))
 }
 
 export function setTask(task: Task) {
@@ -45,7 +47,7 @@ export function setTask(task: Task) {
   const i = cur.findIndex((x) => x.id === task.id)
   if (i < 0) { tasks.value = [...cur, task]; return }
   const o = cur[i]
-  if (o.kind === task.kind && o.label === task.label && o.hint === task.hint && o.progress === task.progress && o.onCancel === task.onCancel) return
+  if (o.kind === task.kind && o.label === task.label && o.hint === task.hint && o.progress === task.progress && o.onCancel === task.onCancel && o.waiting === task.waiting) return
   const next = cur.slice()
   next[i] = task
   tasks.value = next

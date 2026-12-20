@@ -3,7 +3,6 @@
 // beside the GPU's, the GPU-vs-CPU check's CPU session given back, one heavy job (faces or speech) at a time, no big speech models. A page the
 // browser closed under a detection (crashmark.ts) steps down once more (level 2): a smaller fine pass, no tiles, said on the video as the
 // reduced detection ("partial detection"), never silently. Pure apart from the storage and the navigator it is given (tests/lowmem.cjs).
-import { signal } from '@preact/signals'
 import { storageKey } from './channel.ts'
 
 /** 0: normal device. 1: low-memory profile. 2: the page was closed by the browser under a detection (stepped down further). */
@@ -112,11 +111,18 @@ export const speechStarting = () => speechStarts.forEach((f) => f())
 let heavyTail: Promise<void> = Promise.resolve()
 let heavyBusy = 0
 export function heavyJobs(): number { return heavyBusy }
-export async function heavy(signal?: AbortSignal, on = lowMemory(), onWait?: (waiting: boolean) => void): Promise<() => void> {
+export async function heavy(signal?: AbortSignal, on = lowMemory(), onWait?: (waiting: boolean, cancel: () => void) => void): Promise<() => void> {
   if (!on) return () => {}
+  // The wait can be ended by its own Cancel too (the strip's), as well as by [signal].
+  const own = new AbortController()
+  const outer = signal
+  const fromOuter = () => own.abort()
+  outer?.addEventListener('abort', fromOuter, { once: true })
+  if (outer?.aborted) own.abort()
+  signal = own.signal
   // [onWait] hears of a job that has to wait for the other one (so the strip can say so instead of sitting at 0%), and when it stops waiting.
   const waits = heavyBusy > 0
-  if (waits) onWait?.(true)
+  if (waits) onWait?.(true, () => own.abort())
   const before = heavyTail
   let release!: () => void
   heavyTail = new Promise<void>((r) => { release = r })
@@ -134,10 +140,9 @@ export async function heavy(signal?: AbortSignal, on = lowMemory(), onWait?: (wa
     if (!gone) { gone = true; heavyBusy--; before.then(release) }
     throw e
   } finally {
-    if (waits) onWait?.(false)
+    outer?.removeEventListener('abort', fromOuter)
+    if (waits) onWait?.(false, () => {})
   }
   return free
 }
 
-/** The latest finished detection was lighter because of memory (level 2 after a kill): the reduced notice says that, not "the device is slow". */
-export const reducedByMemory = signal(false)
