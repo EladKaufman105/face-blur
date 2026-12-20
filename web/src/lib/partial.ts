@@ -14,8 +14,26 @@ import type { Det, Track } from './types'
 
 /** The boxes (cx, cy, w, h as fractions of the frame, 4 floats each) the preview must blur on top of the tracks, by frame: frame f has boxes [start[f], start[f+1]). */
 export interface Cover {
+  /** The first frame of this chunk (a run posts its cover in chunks: only the frames made since the last post; 0 starts it again). */
+  from: number
+  /** Frame from+k has boxes [start[k], start[k+1]); the chunk holds start.length - 1 frames. */
   start: Int32Array
   boxes: Float32Array
+}
+
+/** The cover's boxes of frame [f] in the chunks of a run (null: no chunk holds the frame, it is not final: the preview covers it whole). */
+export function coverAt(chunks: readonly Cover[] | null, f: number): Float32Array | null {
+  if (!chunks) return null
+  for (let c = chunks.length - 1; c >= 0; c--) {
+    const ch = chunks[c], k = f - ch.from
+    if (k >= 0 && k + 1 < ch.start.length) return ch.boxes.subarray(ch.start[k] * 4, ch.start[k + 1] * 4)
+  }
+  return null
+}
+
+/** The chunks of one run: a chunk that starts at frame 0 starts the cover again. */
+export function addCover(chunks: Cover[], c: Cover): Cover[] {
+  return c.from === 0 ? [c] : [...chunks, c]
 }
 
 export interface Provisional {
@@ -83,59 +101,42 @@ export function finalTracks(o: FinalIn): Track[] {
 const GROW = 1.8
 const MARGIN_FPS = 1.15
 
-interface Pt { f: number; x: number; y: number; w: number; h: number; size: number; v: number }
+interface Pt { f: number; x: number; y: number; w: number; h: number; size: number }
 
-/** What a run keeps of its cover between two calls: the frames up to [last] are final (they read detections up to the link gap after them, all in), so they are made once. */
-export interface CoverCache { fps: number; floor: number; last: number; start: number[]; out: number[] }
-export const newCoverCache = (): CoverCache => ({ fps: 0, floor: 0, last: -1, start: [], out: [] })
+/** What a run keeps of its cover between two calls: the frames up to [last] are final (they read detections up to the link gap after them, all in), so they are made once; [sent]: posted. */
+export interface CoverCache { fps: number; floor: number; last: number; sent: number; start: number[]; out: number[] }
+export const newCoverCache = (): CoverCache => ({ fps: 0, floor: 0, last: -1, sent: -1, start: [], out: [] })
+
+/** The most pairs one frame is made of before it is covered by one blob over all of them (a crowd). */
+const MAX_PAIRS = 400
 
 /**
- * The cover of frames 0..[last]: for each frame, the boxes (grown) of every detection within the tracker's hold of it, and, for every pair of detections one before and one after
- * the frame that a track could join (within the link gap, no cut between, near enough for the link gate with its velocity guess, or the merge and absorb distances, a size
- * ratio the tracker accepts), the box between them at the frame. Detections of the same place are thinned first (the later one stands for the earlier before the frame, the
- * earlier for the later after it: the growth covers the little they differ), a box inside a bigger one of the same frame is dropped. [floor]: the lowest score of any detection
- * the result can use. With a [cache], only the frames after the cache's are made.
+ * The cover of frames 0..[last]: for each frame, the boxes (grown) of every detection within the tracker's hold of it, and for EVERY pair of detections, one before and one
+ * after the frame, within the link gap (in frames) and with no cut between them, the box between them at the frame: whatever their distance, speed or size (the tracker's
+ * own gates are not read: a pan that speeds up, a face that is found much later, nothing of the kind can take a link out of the cover). Detections of the same place are thinned
+ * first (the later one stands for the earlier before the frame, the earlier for the later after it: the growth covers the little they differ); a box inside a bigger one of the
+ * same frame is dropped; a frame with more than MAX_PAIRS pairs is covered by one ellipse around all of them. [floor]: the lowest score of any detection the result can use.
+ * With a [cache], only the frames after the cache's are made, and only the frames not posted yet are returned (a chunk).
  */
 export function coverBoxes(o: { n: number; dets: Map<number, Det[]>; extra?: Map<number, Det[]>; cuts: number[]; fps: number; aspect: number; last: number; floor: number }, cache: CoverCache = newCoverCache()): Cover {
   const { n, aspect, floor } = o
-  if (cache.fps !== o.fps || cache.floor !== floor) { cache.fps = o.fps; cache.floor = floor; cache.last = -1; cache.start = []; cache.out = [] }
+  if (cache.fps !== o.fps || cache.floor !== floor) { cache.fps = o.fps; cache.floor = floor; cache.last = -1; cache.sent = -1; cache.start = []; cache.out = [] }
   const reach = trackerReach(o.fps * MARGIN_FPS)
   const gap = reach.linkFrames + 1, hold = reach.holdFrames + 2
   const cuts = [...new Set(o.cuts.filter((c) => c > 0 && c < n))].sort((a, b) => a - b)
   const shot = (f: number) => { let s = 0; for (const c of cuts) { if (c <= f) s = c; else break } return s }
   const from = cache.last + 1
-  const lo = Math.max(0, from - 2 * gap - 1), hi = Math.min(n - 1, o.last + gap)
+  const lo = Math.max(0, from - gap), hi = Math.min(n - 1, o.last + gap)
   const pts: Pt[][] = Array.from({ length: n }, () => [])
   const add = (m: Map<number, Det[]> | undefined) => {
     if (!m) return
     for (const [i, ds] of m) {
       if (i < lo || i > hi) continue
-      for (const d of ds) if (d.score >= floor) pts[i].push({ f: i, x: d.cx, y: d.cy * aspect, w: d.w, h: d.h * aspect, size: Math.max(d.w, d.h * aspect), v: -1 })
+      for (const d of ds) if (d.score >= floor) pts[i].push({ f: i, x: d.cx, y: d.cy * aspect, w: d.w, h: d.h * aspect, size: Math.max(d.w, d.h * aspect) })
     }
   }
   add(o.dets)
   add(o.extra)
-  // The fastest way a detection came to be (the tracker predicts the next position from the last two of a tracklet, at most predFrames ahead): from the detections before it a link could come from.
-  const speed = (a: Pt): number => {
-    if (a.v >= 0) return a.v
-    let v = 0
-    for (let j = Math.max(lo, a.f - reach.linkFrames); j < a.f; j++) {
-      for (const p of pts[j]) {
-        const dist = Math.hypot(a.x - p.x, a.y - p.y)
-        if (dist <= p.size * (reach.gate + reach.gatePerS * ((a.f - j) / (o.fps * MARGIN_FPS))) * 2) v = Math.max(v, dist / (a.f - j))
-      }
-    }
-    return (a.v = v)
-  }
-  const joins = (a: Pt, b: Pt): boolean => {
-    const k = b.f - a.f
-    const gs = k / o.fps
-    const dist = Math.hypot(b.x - a.x, b.y - a.y)
-    const link = a.size * (reach.gate + reach.gatePerS * gs) + speed(a) * Math.min(k, reach.predFrames) + 0.1 * a.size
-    const lim = Math.max(link, reach.mergeDist * a.size, reach.absorbDist * a.size) * 1.25
-    const r = Math.max(a.w, b.w) / Math.max(1e-6, Math.min(a.w, b.w))
-    return dist <= lim && r < reach.sizeRatio * 1.25
-  }
   // Two detections of the same place: the growth (0.4 of a size on each side) covers what the one differs from the other.
   const near = (p: Pt, q: Pt) => Math.hypot(p.x - q.x, p.y - q.y) < 0.25 * Math.max(p.size, q.size) && Math.max(p.w, q.w) / Math.max(1e-6, Math.min(p.w, q.w)) < 1.15
   const thin = (list: Pt[], latestFirst: boolean) => {
@@ -170,11 +171,18 @@ export function coverBoxes(o: { n: number; dets: Map<number, Det[]>; extra?: Map
     }
     for (const p of thin(hs, true)) cand.push([p.x, p.y / aspect, p.w * GROW, (p.h / aspect) * GROW])
     const ta = thin(A, true), tb = thin(B, false)
-    for (const a of ta) {
-      for (const b of tb) {
-        if (b.f - a.f > gap || !joins(a, b)) continue
-        const t = (f - a.f) / (b.f - a.f)
-        cand.push([a.x + (b.x - a.x) * t, (a.y + (b.y - a.y) * t) / aspect, (a.w + (b.w - a.w) * t) * GROW, ((a.h + (b.h - a.h) * t) / aspect) * GROW])
+    if (ta.length * tb.length > MAX_PAIRS) {
+      // A crowd: one ellipse around the boxes of all of them (the ellipse of a rectangle's corners is the rectangle grown by the square root of 2).
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity
+      for (const p of [...ta, ...tb]) { x0 = Math.min(x0, p.x - (p.w * GROW) / 2); x1 = Math.max(x1, p.x + (p.w * GROW) / 2); y0 = Math.min(y0, p.y - (p.h * GROW) / 2); y1 = Math.max(y1, p.y + (p.h * GROW) / 2) }
+      cand.push([(x0 + x1) / 2, (y0 + y1) / 2 / aspect, (x1 - x0) * Math.SQRT2, ((y1 - y0) / aspect) * Math.SQRT2])
+    } else {
+      for (const a of ta) {
+        for (const b of tb) {
+          if (b.f - a.f > gap) continue
+          const t = (f - a.f) / (b.f - a.f)
+          cand.push([a.x + (b.x - a.x) * t, (a.y + (b.y - a.y) * t) / aspect, (a.w + (b.w - a.w) * t) * GROW, ((a.h + (b.h - a.h) * t) / aspect) * GROW])
+        }
       }
     }
     // The biggest first; one inside a kept one is not needed (a grid of the kept ones finds the neighbours).
@@ -197,10 +205,16 @@ export function coverBoxes(o: { n: number; dets: Map<number, Det[]>; extra?: Map
     for (const k of kept) cache.out.push(k[0], k[1], k[2], k[3])
   }
   cache.last = Math.max(cache.last, Math.min(o.last, n - 1))
-  const start = new Int32Array(cache.last + 2)
-  for (let f = 0; f <= cache.last; f++) start[f] = cache.start[f]
-  start[cache.last + 1] = cache.out.length / 4
-  return { start, boxes: Float32Array.from(cache.out) }
+  // The chunk: the frames not posted yet.
+  const first = cache.sent + 1
+  const frames = Math.max(0, cache.last - first + 1)
+  const base = frames ? cache.start[first] : cache.out.length / 4
+  const start = new Int32Array(frames + 1)
+  for (let k = 0; k < frames; k++) start[k] = cache.start[first + k] - base
+  start[frames] = cache.out.length / 4 - base
+  const boxes = Float32Array.from(cache.out.slice(base * 4))
+  cache.sent = cache.last
+  return { from: first, start, boxes }
 }
 
 /**

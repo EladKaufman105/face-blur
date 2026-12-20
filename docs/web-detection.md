@@ -412,12 +412,16 @@ raw picture meanwhile. Now the preview never shows a frame whose faces are not f
 
 - **What is shown.** The analysis worker posts the faces found so far every second or more (`partial` messages: the frames' times, tracks and cover; less often the more it costs), on a first
   search only. The tracks are made by `finalTracks` (`W/lib/partial.ts`), the one function the worker also calls for the result, in every mode (normal, fast, extended, a sensitivity above 0, selfie),
-  over the detections so far, at the frame rate the result tracks with: the median gap of the container's own frame times (`containerFps`, read before the first frame is decoded; the result uses it too,
+  over the detections so far, at the frame rate the result tracks with: the median gap of the container's own frame times (`containerFps`, read beside the detection; the result uses it too,
   so a variable frame rate cannot move it while frames arrive). A safety cover (`coverBoxes`) is drawn too: every raw detection of any level (weak extras below the thresholds included) where it is, held
-  a little, and for every pair of detections a track could join (within the link gap in frames, no cut between, near enough for the link gate and its velocity guess or the merge and absorb distances,
-  a size ratio the tracker accepts) the box between them, all grown by 80%. A later link, a face accepted only later, a weak extra that takes a link, are therefore inside it: the result's boxes are
-  interpolations of such pairs (then smoothed). Over-blurring the preview is by design, under-blurring never (`web/tests/partialtracks.cjs`: the final ellipse is inside the union of the preview's, in every
-  mode, at a constant and a variable frame rate, with strays and weak detections in dropouts, and the review's four scenes; mutations of the cover, the tail and the join rule fail it).
+  a little, and for EVERY pair of detections one before and one after the frame within the link gap (in frames) with no cut between: the box between them, whatever their distance, speed or size
+  (the tracker's gates are not read, so a pan that speeds up or a face found much later cannot take a link out of it), all grown by 80%; a frame with over 400 pairs is one ellipse around them (a crowd).
+  Detections of one place are thinned first. A later link, a face accepted only later, a weak extra that takes a link, are therefore inside it: the result's boxes are interpolations of such pairs (then
+  smoothed). Over-blurring the preview is by design, under-blurring never (`web/tests/partialtracks.cjs`: the final ellipse is inside the union of the preview's, in every mode, at a constant and a
+  variable frame rate, with strays and weak detections in dropouts, accelerating pans up to 2.5 face widths a frame, and the review's scenes; mutations of the cover, the tail and the join rule fail it).
+  The cover is posted in chunks (only the frames made since the last post; `Cover.from`), and the page keeps the chunks. The container's frame rate is read beside the detection, not in front of it:
+  until it is known (and for good if the packet list fails or takes over 8 s) nothing is posted and every frame stays covered (`tests/playdet.cjs` run C: `?detect=nofps:1`).
+  On a low-memory device (an iPhone, `lib/lowmem.ts`) the player is locked while the faces are searched for, as before this change, and no preview is made.
 - **What is covered.** A frame is shown only if its time is at or before `until`: the newest frame all of whose earlier detections are in (a pool answers in any order: the oldest detection still on
   its way holds it back), less the open tail (`openTailFrames`, `lib/tracker.ts`: the link gap, 2 sigma of the size smoothing, in frames at the result's frame rate with a 15% margin; about 2 s).
   Every other frame is drawn by `BlurRenderer.obscure`: the coarsest mip levels, about 5 blocks across, darkened, with the label "Still finding faces here". The frame's time is the later of the

@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import { BETA, storageKey } from '../lib/channel'
 import { t, duration, lang } from '../i18n'
 import { BlurRenderer, ellipseFor, type Ellipse } from '../lib/renderer'
-import { frameFinal, type Provisional } from '../lib/partial'
+import { addCover, coverAt, frameFinal, type Cover, type Provisional } from '../lib/partial'
 import { frameAt, loadLook, saveLook, trackBox, type Analysis, type BlurMode, type Look, type Track } from '../lib/types'
 import type { ExportJob } from './Exporting'
 import { TemplateIcon, AddIcon, BackIcon, ChevronDownIcon, ChevronUpIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, FullscreenIcon, FullscreenExitIcon, EyeOffIcon, TuneIcon, VisibleIcon, EditLineIcon, FacesLineIcon, PictureLineIcon, SafeAreaIcon, SettingsIcon, PauseIcon, PlayIcon, RedoIcon, SaveIcon, SoundLineIcon, SubsLineIcon, UndoIcon, MoreIcon } from './icons'
@@ -73,6 +73,7 @@ import { isLowConfidence } from '../lib/lowconf'
 import { modeOf } from '../lib/sensitivity'
 import { mergeFlags, mergeRerun, resample, RERUN_KEY, sameFrames, type RerunMode } from '../lib/rerun'
 import { getChoice, rememberChoice } from '../lib/choices'
+import { lowMemory } from '../lib/lowmem'
 import { allowRotate, backToPortrait, fullOpen, gateShown } from '../lib/orient'
 import { ModelToast } from './Models'
 import { SHEET, SNAP_NAME, timelineFull, alertMax, densityFor, keepSnap, keptSnap, keyboardLayout, nearest, sheetFlag, sheetLayout, snapHeight, snapsOf, tlHeight, type Density, type SheetLayout, type SheetSnap } from '../lib/sheet'
@@ -563,13 +564,15 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   }
   /** A reload of the player (revive) is current while its number is the latest: any pause by the person, an export or a new reload cancels it. */
   const reviveGen = useRef(0)
-  const live = useRef({ hidden: false, detecting: false })
+  const live = useRef({ hidden: false, detecting: false, locked: false })
   /**
    * The faces found so far by a first detection that is still running (lib/partial.ts), and the version of them. The video plays meanwhile: a frame is shown only when
    * its time is at or before [until] (it is blurred by these tracks, as the finished detection will blur it), and every other frame is drawn as a few dark blocks
    * (BlurRenderer.obscure), never as it is. Null before the first answer: everything is covered.
    */
   const prov = useRef<Provisional | null>(null)
+  /** The safety cover of the faces found so far: the chunks the run posted (lib/partial.ts). */
+  const provCover = useRef<Cover[]>([])
   /** The picture on the canvas is the covered one (its faces are not found yet): for the label, and no picture of a face is taken from it. */
   const [covered, setCovered] = useState(false)
   const coveredNow = useRef(false)
@@ -706,16 +709,17 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     const p = prov.current
     const at = Math.max(state.current.mediaTime, v.currentTime)
     if (!p || !frameFinal(p, at)) return { cover: true, faces: [] }
-    const i = frameAt(p.times, at)
-    const cv = p.cover
+    // (The frame drawn is the one of the last frame callback: its boxes are by its own time; the later time of the player only decides whether it may be shown.)
+    const i = frameAt(p.times, state.current.mediaTime)
+    const cv = p.until === Infinity ? null : coverAt(provCover.current, i)
     // (A frame the safety cover does not hold is not shown: it is covered.)
-    if (cv && i + 1 >= cv.start.length) return { cover: true, faces: [] }
+    if (p.until !== Infinity && !cv) return { cover: true, faces: [] }
     const faces: Ellipse[] = []
     for (const tr of p.tracks) {
       const b = trackBox(tr, i)
       if (b) faces.push(ellipseFor(b, W, H, state.current.look.padding))
     }
-    if (cv) for (let k = cv.start[i]; k < cv.start[i + 1]; k++) faces.push(ellipseFor([cv.boxes[k * 4], cv.boxes[k * 4 + 1], cv.boxes[k * 4 + 2], cv.boxes[k * 4 + 3]], W, H, state.current.look.padding))
+    if (cv) for (let k = 0; k + 3 < cv.length; k += 4) faces.push(ellipseFor([cv[k], cv[k + 1], cv[k + 2], cv[k + 3]], W, H, state.current.look.padding))
     return { cover: false, faces }
   }
   /** A first detection is running and the player's time is past what is final: the canvas goes dark now (no frame of it is drawn). True when it did. */
@@ -878,7 +882,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         // (A seek the person made while it loaded is the time the player starts at: it wins over the one asked for.)
         try { v.currentTime = v.currentTime > 0.05 ? v.currentTime : t } catch {}
         if (my !== reviveGen.current) return
-        if (resume && !live.current.hidden) v.play().catch(() => {})
+        if (resume && !live.current.hidden && !(live.current.detecting && live.current.locked)) v.play().catch(() => {})
       }
       v.addEventListener('loadedmetadata', metaHandler)
       clearTimeout(reloadTimer)
@@ -1459,6 +1463,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     setRerunToast(null)
     // From here the picture is covered where the faces are not found yet (a first search; with faces found before, their blurs stay as they were): set now, not at the next render.
     prov.current = null
+    provCover.current = []
     live.current.detecting = true
     redraw()
     setRerunProgress(0)
@@ -1476,7 +1481,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         onStats: setDetStats,
         // The faces found so far: the frames that are final by now play blurred, the rest stay covered (see [shield]); drawn again at once (a paused picture would wait).
         // (Only a first search: a run on faces searched before keeps their blurs, and nothing is made for the picture.)
-        ...(analyzedRef.current ? {} : { onPartial: (p) => { if (rerunAbort.current === ctl) { prov.current = p; if (location.hostname === 'localhost') (window as any).__onitUntil = p.until; redraw() } } }),
+        ...(analyzedRef.current || lowMemory() ? {} : { onPartial: (p) => { if (rerunAbort.current === ctl) { if (p.cover) provCover.current = addCover(provCover.current, p.cover); prov.current = p; if (location.hostname === 'localhost') (window as any).__onitUntil = p.until; redraw() } } }),
         onGrouping: setDetGrouping,
         onControl: (c) => { skipGrouping.current = c.skipGrouping },
         onRuleSkip: () => { runGroups.current = false },
@@ -1495,6 +1500,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       if (rerunAbort.current === ctl) {
         clearAnalysis()
         prov.current = null
+        provCover.current = []
         live.current.detecting = false
         setDetGrouping(null)
         skipGrouping.current = null
@@ -1818,10 +1824,15 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     setNotice(t('נחתכו %d מילות מילוי', added))
   }
 
-  /** The video plays while the faces are found (on a phone too); a first detection's picture is covered where it has no faces yet, see [shield]. */
+  /** The video plays while the faces are found (on a phone too); a first detection's picture is covered where it has no faces yet, see [shield]. Not on a low-memory device (an iPhone: the profile of lib/lowmem.ts): its player rests while the faces are found, and plays again when the detection ends. */
+  const playLocked = lowMemory() && rerunProgress !== null
   live.current.hidden = hidden
   live.current.detecting = rerunProgress !== null
+  live.current.locked = playLocked
   // The detection began or ended (finished, stopped, failed): the picture is drawn again now (a paused one would keep the covered or the unsearched one).
+  useEffect(() => {
+    if (playLocked) { reviveGen.current++; video.current?.pause() }
+  }, [playLocked])
   const detectSeen = useRef(false)
   useEffect(() => { if (!detectSeen.current) { detectSeen.current = true; return } redraw() }, [rerunProgress === null])
   useEffect(() => { if (hidden) reviveGen.current++ }, [hidden])
@@ -1848,6 +1859,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const playPause = () => {
     const v = video.current
     if (!v) return
+    if (v.paused && playLocked) return
     if (v.paused) v.play().catch(() => {})
     else v.pause()
   }
@@ -1872,7 +1884,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         case ' ': e.preventDefault(); playPause(); break
         case 'k': case 'K': v.pause(); break
         case 'j': case 'J': v.currentTime = Math.max(0, v.currentTime - 2); break
-        case 'l': case 'L': if (v.paused) v.play().catch(() => {}); else v.currentTime = Math.min(end, v.currentTime + 2); break
+        case 'l': case 'L': if (v.paused) { if (!playLocked) v.play().catch(() => {}) } else v.currentTime = Math.min(end, v.currentTime + 2); break
         case 'ArrowLeft': e.preventDefault(); stepFrame(-1); break
         case 'ArrowRight': e.preventDefault(); stepFrame(1); break
         case '-': case '_': timelineControls.zoom?.(1 / 1.5); break
@@ -2756,6 +2768,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             {staleOut && !previewOut && <div class="preview-cover" role="alert"><span>{t('התמונה נטענת מחדש: הפנים לא מוצגות')}</span><button class="btn" onClick={() => { const v = video.current; if (v) revive.current(!v.paused) }}>{t('נסה שוב')}</button></div>}
           </div>
           {safeAvailable && !full && <SafeZoneBar open={safeOn && safeMenu} platform={safePlatform} mirrored={safeMirror} onPick={choosePlatform} onMirror={setSafeMirror} onClose={() => setSafeMenu(false)} />}
+          {playLocked && !playing && <div class="play-hint" id="play-hint" role="status">{t('הנגינה תחזור בסיום הזיהוי')}</div>}
           <video ref={video} src={url} playsInline preload="auto" disablePictureInPicture disableRemotePlayback style={{ aspectRatio: `${W} / ${H}`, width: `min(100%, calc(var(--screen-h) * ${(W / H).toFixed(4)}))` }} />
           {full && (
             <div class={'fs-chrome' + (chromeOn || !playing ? '' : ' idle')} onPointerMove={poke} onClick={poke}>
@@ -2777,7 +2790,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         <div class="transport">
           <div class="step-group" dir="ltr">
             <button class="icon-btn frame-prev" onClick={() => stepFrame(-1)} aria-label={t('פריים קודם')} title={t('פריים קודם')}><ChevronLeftIcon size={26} /></button>
-            <button class="round" onClick={playPause} aria-label={playing ? t('השהה') : t('נגן')}>{playing ? <PauseIcon size={26} /> : <PlayIcon size={26} />}</button>
+            <button class={'round' + (playLocked && !playing ? ' locked' : '')} onClick={playPause} disabled={playLocked && !playing} aria-describedby={playLocked && !playing ? 'play-hint' : undefined} aria-label={playing ? t('השהה') : t('נגן')}>{playing ? <PauseIcon size={26} /> : <PlayIcon size={26} />}</button>
             <button class="icon-btn frame-next" onClick={() => stepFrame(1)} aria-label={t('פריים הבא')} title={t('פריים הבא')}><ChevronRightIcon size={26} /></button>
           </div>
           <span class="time">{duration(time)} / {duration(dur)}</span>

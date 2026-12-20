@@ -35,7 +35,7 @@ export type AnalyzeMessage =
   | { type: 'error'; code: string; message: string }
   | { type: 'log'; message: string }
 
-export type Tune = { yunet?: boolean; side?: number; rate?: number; /** Fast detection's YuNet stream pinned to this many a second (no pacing); under the target it is reduced. */ ynrate?: number; /** false: Fast detection without its YuNet stream, as Fast was before the hybrid (the fused pass at 5 a second): the baseline of the hybrid's test. */ stream?: boolean; /** false: the faces are not grouped into people (the test of grouping compares the blurs with and without it). */ reid?: boolean; /** As if the device were too slow: the reduced mode from the start (the notice, the flag, the lower thresholds). */ reduced?: boolean; /** The second decode (the tiles' frames) throws after this many frames: a test's hook. */ nativefail?: number; /** The second decode never answers after this many frames: a test's hook (the 5 s wait). */ nativehang?: number; /** Waits this many ms after every frame (a test that must act while the detection runs, tests/playdet.cjs). */ delay?: number; /** Logs every frame's final boxes (tests/smallfaces.cjs reads them). */ dump?: boolean; /** false: Extended detection without its tiles (the baseline of tests/smallfaces.cjs). */ tiles?: boolean }
+export type Tune = { /** A test's: the container's frame rate is not known (the preview stays covered). */ nofps?: boolean; yunet?: boolean; side?: number; rate?: number; /** Fast detection's YuNet stream pinned to this many a second (no pacing); under the target it is reduced. */ ynrate?: number; /** false: Fast detection without its YuNet stream, as Fast was before the hybrid (the fused pass at 5 a second): the baseline of the hybrid's test. */ stream?: boolean; /** false: the faces are not grouped into people (the test of grouping compares the blurs with and without it). */ reid?: boolean; /** As if the device were too slow: the reduced mode from the start (the notice, the flag, the lower thresholds). */ reduced?: boolean; /** The second decode (the tiles' frames) throws after this many frames: a test's hook. */ nativefail?: number; /** The second decode never answers after this many frames: a test's hook (the 5 s wait). */ nativehang?: number; /** Waits this many ms after every frame (a test that must act while the detection runs, tests/playdet.cjs). */ delay?: number; /** Logs every frame's final boxes (tests/smallfaces.cjs reads them). */ dump?: boolean; /** false: Extended detection without its tiles (the baseline of tests/smallfaces.cjs). */ tiles?: boolean }
 
 /** The measures for a log line: "D 15.0/s (window min 14.6, need 12.0, 30 windows, 0 short), G 2 frames 0.083 s, cuts 3 (0 missed), S 960 px, YuNet on". */
 const coverageText = (c: Coverage, side: number, yunet: boolean) =>
@@ -66,14 +66,19 @@ function postFinalTracks(times: number[], tracks: Track[]) {
 
 /**
  * The frame rate the result tracks with, from the container's own frame times: known before the first frame is decoded, so the preview's tracks (lib/partial.ts) and the result's
- * count the tracker's limits in frames the same way (a variable frame rate's median would move as frames arrive). Null when the packets can't be listed: the decoded frames' median then.
+ * count the tracker's limits in frames the same way (a variable frame rate's median would move as frames arrive). It runs beside the detection, never in front of it: until it is
+ * known the preview is covered whole. Null when the packets can't be listed (or take over 8 s): the result takes the decoded frames' median, and the preview stays covered to the end.
  */
-async function containerFps(video: InputVideoTrack, nominal: number): Promise<number | null> {
+async function containerFps(video: InputVideoTrack, nominal: number, fail = false): Promise<number | null> {
+  if (fail) return null
   try {
     const ts: number[] = []
-    const list = (async () => { for await (const p of new EncodedPacketSink(video).packets(undefined, undefined, { metadataOnly: true })) ts.push(p.timestamp) })()
-    await Promise.race([list, new Promise<void>((_, no) => setTimeout(() => no(new Error('slow')), 8000))])
-    return ts.length > 1 ? trackFps(ts, ts.length, nominal) : null
+    let stop = false
+    const list = (async () => { for await (const p of new EncodedPacketSink(video).packets(undefined, undefined, { metadataOnly: true })) { if (stop) return; ts.push(p.timestamp) } })()
+    const timer = setTimeout(() => { stop = true }, 8000)
+    try { await list } finally { clearTimeout(timer) }
+    // (Stopped by the time limit: a part of the list is no frame rate.)
+    return !stop && ts.length > 1 ? trackFps(ts, ts.length, nominal) : null
   } catch { return null }
 }
 
@@ -219,7 +224,8 @@ async function analyze({ file, partial: wantPartial, sensitive, fast: fastAsked,
   lap('duration')
   const stats = await video.computePacketStats(120)
   const nominalFps = stats.averagePacketRate > 0 ? stats.averagePacketRate : 30
-  const knownFps = await containerFps(video, nominalFps)
+  let knownFps: number | null = null
+  const knownDone = containerFps(video, nominalFps, tune?.nofps === true).then((v) => (knownFps = v))
   const total = Math.max(1, Math.round(duration * nominalFps))
 
   log(`stats ${nominalFps} fps; isolated ${(self as any).crossOriginIsolated}`)
@@ -467,11 +473,11 @@ async function analyze({ file, partial: wantPartial, sensitive, fast: fastAsked,
   const coverCache = newCoverCache()
   let lastPartial = 0, partialEvery = 1000
   const postPartial = (complete: boolean) => {
-    if (!wantPartial) return
+    if (!wantPartial || knownFps === null) return
     const t0 = performance.now()
     let fr = times.length - 1
     for (const k of open) { if (dets.has(k)) open.delete(k); else fr = Math.min(fr, k - 1) }
-    const p = partialTracks({ times, dets, extra: extraDets, cuts: cutList, frontier: complete ? times.length - 1 : fr, fps: knownFps ?? trackFps(times, times.length, nominalFps), aspect: height / width, sensitive, sensitivity }, coverCache)
+    const p = partialTracks({ times, dets, extra: extraDets, cuts: cutList, frontier: complete ? times.length - 1 : fr, fps: knownFps, aspect: height / width, sensitive, sensitivity }, coverCache)
     if (!p) return
     post({ type: 'partial', times: p.times, tracks: p.tracks, cover: p.cover, until: p.until }, [p.times.buffer, ...p.tracks.map((x) => x.boxes.buffer), ...(p.cover ? [p.cover.start.buffer, p.cover.boxes.buffer] : [])])
     const cost = performance.now() - t0
@@ -739,7 +745,7 @@ async function analyze({ file, partial: wantPartial, sensitive, fast: fastAsked,
   let faces50 = 0
   for (const ds of dets.values()) faces50 += ds.filter((d) => d.score >= 0.5).length
   const n = times.length
-  const fps = knownFps ?? trackFps(times, n, nominalFps)
+  const fps = (await knownDone) ?? trackFps(times, n, nominalFps)
   // The result's tracks: the one pipeline of lib/partial.ts, that the preview runs over the detections so far.
   let tracks = finalTracks({ n, dets, extra: extraDets, cuts: cutList, fps, aspect: height / width, sensitive, sensitivity })
   // Fast detection's YuNet stream (a counter above 0 means YuNet really ran at the frame's full size): its runs, the faces in them, its stride, its size.
@@ -753,7 +759,7 @@ async function analyze({ file, partial: wantPartial, sensitive, fast: fastAsked,
   if (tune?.dump) log(`dump ${JSON.stringify({ width, height, iw, ih, side: ranSide(), frames: Array.from({ length: n }, (_, f) => tracks.filter((t) => f >= t.first && f < t.first + t.boxes.length / 4).map((t) => Array.from(t.boxes.subarray((f - t.first) * 4, (f - t.first) * 4 + 4)).map((v) => Math.round(v * 1e5) / 1e5))) })}`)
   const reidPlan = planOf(tracks, dets, width, height)
   // The result's own tracks, for the preview while the faces are grouped (the grouping only says who is who; it never changes a box).
-  if (wantReid && wantPartial) postFinalTracks(times, tracks)
+  if (wantReid && wantPartial && knownFps !== null) postFinalTracks(times, tracks)
   if (wantReid) tracks = await groupPeople(video, tracks, dets, times, width, height, base)
   const thumbs = await makeThumbs(video, tracks, times, width, height)
   const msg: AnalyzeMessage = { type: 'done', times: Float64Array.from(times), width, height, fps, tracks, cuts: cutList, lowConfidence: lowConfidenceTracks(tracks, dets), reduced, fast, selfie: false, reidPlan, sensitive: mode === 'extended', sensitivity, thumbs, backend: backendNow(), ms: performance.now() - t0 }
@@ -839,7 +845,8 @@ async function analyzeSelfie(file: File, sensitivity: number, base: string, t0: 
   log(`video ${width}x${height} ${duration}s ${video.codec}`)
   const stats = await video.computePacketStats(120)
   const nominalFps = stats.averagePacketRate > 0 ? stats.averagePacketRate : 30
-  const knownFps = await containerFps(video, nominalFps)
+  let knownFps: number | null = null
+  const knownDone = containerFps(video, nominalFps).then((v) => (knownFps = v))
   const total = Math.max(1, Math.round(duration * nominalFps))
   const r = await fetch(base + 'models/' + BLAZEFACE_MODEL)
   if (!r.ok) return post({ type: 'error', code: 'model', message: `${BLAZEFACE_MODEL}: ${r.status}` })
@@ -907,9 +914,9 @@ async function analyzeSelfie(file: File, sensitivity: number, base: string, t0: 
       const ps = Math.min(1, 480 / Math.max(iw, ih))
       const preview = await createImageBitmap(canvas, { resizeWidth: Math.round(iw * ps), resizeHeight: Math.round(ih * ps) })
       post({ type: 'progress', done: i + 1, total: Math.max(total, i + 1), preview, dets: lastDets, faces: found, backend: 'wasm', stats: history.add(snapshot()) }, [preview])
-      if (wantPartial && now - lastPartial > partialEvery) {
+      if (wantPartial && knownFps !== null && now - lastPartial > partialEvery) {
         // (This detector answers frame by frame: every frame up to this one is in.)
-        const p = partialTracks({ times, dets, extra: extraDets, cuts: cutList, frontier: i, fps: knownFps ?? trackFps(times, times.length, nominalFps), aspect: height / width, sensitive: false, sensitivity, selfie: true }, coverCache)
+        const p = partialTracks({ times, dets, extra: extraDets, cuts: cutList, frontier: i, fps: knownFps, aspect: height / width, sensitive: false, sensitivity, selfie: true }, coverCache)
         if (p) post({ type: 'partial', times: p.times, tracks: p.tracks, cover: p.cover, until: p.until }, [p.times.buffer, ...p.tracks.map((x) => x.boxes.buffer), ...(p.cover ? [p.cover.start.buffer, p.cover.boxes.buffer] : [])])
         lastPartial = performance.now()
         partialEvery = Math.min(6000, Math.max(1000, (lastPartial - now) * 25))
@@ -918,14 +925,14 @@ async function analyzeSelfie(file: File, sensitivity: number, base: string, t0: 
   }
   detector.release()
   const n = times.length
-  const fps = knownFps ?? trackFps(times, n, nominalFps)
+  const fps = (await knownDone) ?? trackFps(times, n, nominalFps)
   let tracks = finalTracks({ n, dets, extra: extraDets, cuts: cutList, fps, aspect: height / width, sensitive: false, sensitivity, selfie: true })
   const rate = n / Math.max(1e-3, (times[n - 1] ?? 0) - (times[0] ?? 0) + 1 / fps)
   log(`selfie frames ${n}, with a face ${withFace}, most faces on a frame ${found}, detect avg ${(detectMs / Math.max(1, n)).toFixed(1)} ms, decode wait ${decodeWait.toFixed(0)} ms`)
   log(`stats ${summary(history.add(snapshot()))}`)
   log(`result detections ${dets.size}, faces ${[...dets.values()].reduce((a, d) => a + d.length, 0)}, tracks ${tracks.length}, reduced false, yunet 0; D ${rate.toFixed(2)}/s, S 192 px; mode selfie, sensitivity ${sensitivity}, extra ${[...extraDets.values()].reduce((a, e) => a + e.length, 0)}`)
   const reidPlan = planOf(tracks, dets, width, height)
-  if (wantReid && wantPartial) postFinalTracks(times, tracks)
+  if (wantReid && wantPartial && knownFps !== null) postFinalTracks(times, tracks)
   if (wantReid) tracks = await groupPeople(video, tracks, dets, times, width, height, base)
   const thumbs = await makeThumbs(video, tracks, times, width, height)
   const msg: AnalyzeMessage = { type: 'done', times: Float64Array.from(times), width, height, fps, tracks, cuts: cutList, lowConfidence: lowConfidenceTracks(tracks, dets), reduced: false, fast: false, selfie: true, reidPlan, sensitive: false, sensitivity, thumbs, backend: 'wasm', ms: performance.now() - t0 }

@@ -47,14 +47,14 @@ const mean = (a, b, idx) => { let d = 0; for (const i of idx) d += Math.abs(a[i]
   const logs = []
   // The detection is pinned (as the other tests pin it: a result the same every run) and waits 70 ms a frame, so there is time to play, seek and look while it runs.
   const U = url + (url.includes('?') ? '&' : '?') + 'detect=side:640,rate:10,delay:70'
-  const open = async () => {
+  const open = async (tune = '') => {
     const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'he-IL', colorScheme: 'dark' })
     await ctx.route(/huggingface\.co|\.hf\.co/, (r) => r.abort())
     await ctx.addInitScript(() => { window.__onitDraws = [] })
     const p = await ctx.newPage()
     p.on('console', (m) => logs.push(`[${m.type()}] ${m.text()}`))
     p.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`))
-    await p.goto(U)
+    await p.goto(U + tune)
     await p.waitForTimeout(800)
     await F.openEditor(p, clip)
     await p.waitForFunction(() => document.querySelector('.view canvas')?.width > 0 && document.querySelector('video')?.readyState >= 2, null, { timeout: 30000 })
@@ -201,6 +201,24 @@ const mean = (a, b, idx) => { let d = 0; for (const i of idx) d += Math.abs(a[i]
     }
     console.log('B: the blur after a detection played over is the blur of one with no playback')
     await q.context().close()
+    // ================= run C: the container's frame rate is not known (the packet list failed or took too long): no frame is ever shown before the detection ends
+    const w = await open(',nofps:1')
+    await w.click('.status-on')
+    await w.waitForFunction(() => document.querySelector('.status-strip')?.dataset.state === 'detecting', null, { timeout: 30000 })
+    await w.evaluate(() => { window.__onitDraws.length = 0 })
+    await seek(w, 0)
+    await w.click('.transport .round')
+    await w.waitForTimeout(4000)
+    for (const t of [0.5, 2, 5]) { await seek(w, t); const s = await snap(w); if (!s.covered || s.cvE > 0.4 * s.rawE) fail('without the frame rate the picture at ' + t + ' s is not covered: ' + JSON.stringify({ ...s, cv: 0, raw: 0 })) }
+    if (await w.evaluate(() => window.__onitUntil !== undefined)) fail('a preview was made without the frame rate')
+    if ((await F.state(w)) !== 'detecting') fail('the detection ended before the check (the test needs a longer run)')
+    const shown = await w.evaluate(() => window.__onitDraws.filter((d) => d.guard && !d.cover).length)
+    if (shown) fail('a frame was shown without the frame rate: ' + shown)
+    await F.waitDetected(w)
+    await w.waitForTimeout(600)
+    if (await w.$('.view[data-covered]')) fail('the picture stays covered after the detection (no frame rate)')
+    console.log('C: without the container frame rate every frame stays covered to the end')
+    await w.context().close()
     console.log('playdet: ok')
   } catch (e) {
     console.log(logs.slice(-30).join('\n'))

@@ -753,6 +753,7 @@ const EN: Record<string, string> = {
   'אזור בטוח': 'Safe zone',
   'התמונה נטענת…': 'Loading picture…',
   'עוד': 'More',
+  'הנגינה תחזור בסיום הזיהוי': 'Playback resumes when detection finishes',
   'עדיין מחפש פנים כאן': 'Still finding faces here',
   'הנגינה נעצרה בזמן הזיהוי': 'Playback stopped while faces are being found',
   'התמונה נטענת מחדש: הפנים לא מוצגות': 'Picture reloading: faces are not shown',

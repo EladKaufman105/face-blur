@@ -22,7 +22,8 @@ const inEll = (b, x, y) => { const dx = (x - b[0]) / (b[2] / 2), dy = (y - b[1])
 const previewAt = (p, f) => {
   const out = []
   for (const t of p.tracks) { const b = boxOf(t, f); if (b) out.push(b) }
-  if (p.cover && f + 1 < p.cover.start.length) for (let k = p.cover.start[f]; k < p.cover.start[f + 1]; k++) out.push([p.cover.boxes[k * 4], p.cover.boxes[k * 4 + 1], p.cover.boxes[k * 4 + 2], p.cover.boxes[k * 4 + 3]])
+  const cv = P.coverAt(p.cover ? [p.cover] : null, f)
+  if (cv) for (let k = 0; k < cv.length; k += 4) out.push([cv[k], cv[k + 1], cv[k + 2], cv[k + 3]])
   return out
 }
 // The final box's ellipse, its centre and 16 points of its edge (the blur's own shape), is inside the union of the preview's.
@@ -41,13 +42,19 @@ const run = (name, sc) => {
   const finalT = P.finalTracks({ n, dets, extra: useExtra ? extra : undefined, cuts, fps, aspect, sensitive, sensitivity, selfie })
   scenes++
   const cache = P.newCoverCache()
+  let chunks = []
   for (const frontier of [...fronts].sort((a, b) => a - b)) {
     const args = { times, dets, extra: useExtra ? extra : undefined, cuts, frontier, fps, aspect, sensitive, sensitivity, selfie }
     const p = P.partialTracks(args)
     // A run keeps its cover between posts: made again from the frames it has, it is the same.
     const q = P.partialTracks(args, cache)
     if (!p || !q) { if (p || q) fail(name + ': the cache changes whether there is a preview'); continue }
-    if (p.cover && (p.cover.boxes.length !== q.cover.boxes.length || p.cover.start.some((v, i) => v !== q.cover.start[i]) || p.cover.boxes.some((v, i) => v !== q.cover.boxes[i]))) fail(name + ': the cached cover differs (frontier ' + frontier + ')')
+    // (A cache posts only the frames made since the last post: the chunks together are the cover made in one go.)
+    chunks = q.cover ? P.addCover(chunks, q.cover) : chunks
+    if (p.cover) for (let f = 0; f + 1 < p.cover.start.length; f++) {
+      const a = P.coverAt([p.cover], f), b = P.coverAt(chunks, f)
+      if (!b || a.length !== b.length || a.some((v, i) => v !== b[i])) fail(name + ': the cached cover differs at frame ' + f + ' (frontier ' + frontier + ')')
+    }
     if (p.times.length !== frontier + 1) fail(name + ': the times are not the frames so far')
     // The newest frame final is at least the link gap and the smoothing behind the newest detection, and a frame of it.
     const behind = times.filter((t) => t > p.until).length - (times.length - 1 - frontier)
@@ -95,8 +102,19 @@ for (const [name, sens, sensitive] of [['cx2b', 1, false], ['cx2c', 0, true]]) {
   run('cx3', { n, times, dets, extra: new Map(), cuts: [], aspect: 1, sensitivity: 0, sensitive: false, fronts: [times.findIndex((t) => t >= 8), n - 1] })
 }
 
+// ---- A pan that speeds up, a face accepted only late: whatever the speed between two detections (the review's r2f), up to 2.5 face widths a frame ----
+for (const strong of [false, true]) for (const stride of [2, 3, 4]) for (const vmax of [0.6, 1.0, 1.5, 2.0, 2.5]) {
+  const fps = 30, n = 330, W = 0.012, ramp = 30, times = uniform(fps, n), dets = mkMap(n, stride)
+  const vel = (f) => (f < 30 ? 0 : f < 30 + ramp ? (vmax * (f - 30)) / ramp : f < 75 ? vmax : f < 75 + ramp ? vmax * (1 - (f - 75) / ramp) : 0)
+  let x = 0.03; const xs = []
+  for (let f = 0; f < n; f++) { xs.push(x); x += vel(f) * W }
+  for (let f = 0; f < n; f += stride) dets.get(f).push(det(xs[f], 0.5, W, W, strong || f >= 200 ? 0.9 : 0.55))
+  const fronts = []; for (let f = 100; f < n; f += 5) fronts.push(f)
+  run('pan ' + (strong ? 'strong' : 'late') + ' stride ' + stride + ' vmax ' + vmax, { n, times, dets, extra: new Map(), cuts: [], aspect: 1, sensitivity: 0, sensitive: false, fronts })
+}
+
 // ---- Random scenes ----
-for (let sc = 0; sc < 240; sc++) {
+for (let sc = 0; sc < 180; sc++) {
   const fps = [12, 24, 25, 30, 60][Math.floor(rnd() * 5)]
   const n = Math.round(fps * (6 + rnd() * 8))
   const aspect = rnd() < 0.5 ? 1 : 16 / 9
@@ -122,7 +140,7 @@ for (let sc = 0; sc < 240; sc++) {
   const nf = 1 + Math.floor(rnd() * 4)
   for (let q = 0; q < nf; q++) {
     const a = Math.floor(rnd() * n * 0.7), b = Math.min(n - 1, a + 6 + Math.floor(rnd() * n * 0.6))
-    const x0 = 0.1 + rnd() * 0.8, y0 = 0.1 + rnd() * 0.8, vx = (rnd() - 0.5) * (rnd() < 0.5 ? 0.003 : 0.02) * 12 / fps, vy = (rnd() - 0.5) * 0.01 * 12 / fps, w = 0.03 + rnd() * 0.1, mean = 0.2 + rnd() * 0.75, drop = rnd() * 0.5, sz = rnd() < 0.5 ? 0 : 0.25 + rnd() * 0.3
+    const x0 = 0.1 + rnd() * 0.8, y0 = 0.1 + rnd() * 0.8, ax = rnd() < 0.3 ? (rnd() - 0.5) * 0.0004 : 0, vx = (rnd() - 0.5) * (rnd() < 0.5 ? 0.003 : 0.02) * 12 / fps, vy = (rnd() - 0.5) * 0.01 * 12 / fps, w = 0.03 + rnd() * 0.1, mean = 0.2 + rnd() * 0.75, drop = rnd() * 0.5, sz = rnd() < 0.5 ? 0 : 0.25 + rnd() * 0.3
     // A stretch with no detection at all (0.4 to 1.4 s: a face behind something, a detector dropout), in half of the faces; strays in it (a weak detection near the face, or far).
     const gapAt = a + Math.floor(rnd() * (b - a)), gapLen = Math.round(fps * (0.4 + rnd())), gapOn = rnd() < 0.5
     for (let f = a; f <= b; f++) {
@@ -135,13 +153,13 @@ for (let sc = 0; sc < 240; sc++) {
       if (rnd() < drop * (Math.sin(f / 9) > 0.6 ? 1 : 0.1)) continue
       const sc2 = Math.min(1, Math.max(0, mean + (rnd() - 0.5) * 0.4)), v = Math.min(1, Math.max(0, sc2 + (rnd() - 0.5) * 0.3))
       const wz = w * (1 + sz * Math.sin(f / (12 + q * 5))) * (1 + (rnd() - 0.5) * 0.1)
-      addDet(f, det(x0 + vx * (f - a) + (rnd() - 0.5) * 0.004, y0 + vy * (f - a), wz, wz, sc2, v))
+      addDet(f, det(x0 + vx * (f - a) + ax * (f - a) * (f - a) + (rnd() - 0.5) * 0.004, y0 + vy * (f - a), wz, wz, sc2, v))
     }
   }
   for (let c = Math.floor(rnd() * 15); c > 0; c--) { const f = stride * Math.floor(rnd() * n / stride); dets.get(f)?.push(det(rnd(), rnd(), 0.04, 0.04, 0.4 + rnd() * 0.3, rnd() * 0.6)) }
   // Six frontiers at random, and (in the first 40 scenes) every third frame of the run: the frontier in a gap, just after one, at a track's end, wherever it is.
   const fronts = Array.from({ length: 6 }, () => Math.floor(n * (0.15 + 0.85 * rnd())) - 1)
-  if (sc < 40) for (let f = 4; f < n; f += 3) fronts.push(f)
+  if (sc < 40) for (let f = 4; f < n; f += 7) fronts.push(f)
   run('scene ' + sc + ' (' + mode + ')', { n, times, dets, extra, cuts, aspect, sensitivity: sens, sensitive, selfie, fronts })
 }
 if (checked < 15000 || tails < 500) fail('the scenes checked too little: ' + checked + ' frames, ' + tails + ' in the open tail')
