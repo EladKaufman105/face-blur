@@ -188,6 +188,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   // The detection's live numbers for the stats panel (a tap on its percentage; ?debug opens it from the start), the same-person grouping, and why it failed (blur is then NOT on: said in the strip until it runs).
   const [detStats, setDetStats] = useState<AnalysisStats | null>(null)
   const [detVideo, setDetVideo] = useState<VideoFacts | null>(null)
+  // Which of the engine's two preparation steps the run is at (0: not heard yet).
+  const [detStep, setDetStep] = useState(0)
   const [detGrouping, setDetGrouping] = useState<number | null>(null)
   /** Ends only the grouping step of the running detection (Cancel while it compares faces): the faces found stay, ungrouped. */
   const skipGrouping = useRef<(() => void) | null>(null)
@@ -1537,13 +1539,14 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     setDetFail(null)
     // Whether this run groups the faces by itself (it does unless the person turned that off or the rule waits for Wi-Fi).
     runGroups.current = groupWithDetection()
-    setDetStats(null); setDetVideo(null); setDetGrouping(null)
+    setDetStats(null); setDetVideo(null); setDetGrouping(null); setDetStep(0)
     detStarted.current = performance.now()
     // A note in the tab's storage while this runs: a page the browser closes under it is told on the home screen (lib/crashmark.ts).
     installAnalysisMark()
     markAnalysis({ at: Date.now(), mode: choice.mode, mb: Math.round(file.size / 1e5) / 10 })
     try {
       const res = await findFaces(file, choice.mode === 'extended', setRerunProgress, ctl.signal, { fast: choice.mode === 'fast', selfie: choice.mode === 'selfie', sensitivity: choice.sensitivity }, {
+        onStep: setDetStep,
         onReady: (v) => { setDetVideo(v); detStarted.current = performance.now() },
         onStats: setDetStats,
         // The faces found so far: the frames that are final by now play blurred, the rest stay covered (see [shield]); drawn again at once (a paused picture would wait).
@@ -2018,7 +2021,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const blurOn = analyzed || tracks.length > 0 || rerunProgress !== null || blurWanted
   /** Blur was asked for (or failed) and the faces were never searched for to the end: the faces are NOT blurred, whatever blurs there are by hand. */
   const unfinished = !analyzed && rerunProgress === null && (!!detFail || blurWanted)
-  const blurStatus: BlurStatus = rerunProgress !== null ? { kind: 'detecting', progress: detGrouping !== null ? detGrouping / 100 : rerunProgress, preparing: detGrouping === null && detVideo === null, grouping: detGrouping !== null }
+  const blurStatus: BlurStatus = rerunProgress !== null ? { kind: 'detecting', progress: detGrouping !== null ? detGrouping / 100 : rerunProgress, preparing: detGrouping === null && detVideo === null, step: detStep, grouping: detGrouping !== null }
     : unfinished ? { kind: 'blocked', text: tracks.length > 0 ? t('הזיהוי לא הסתיים: רק הטשטושים שהוספת פעילים') : detFail ? t('הפנים לא מטושטשות: זיהוי הפנים נכשל') : t('הזיהוי לא הסתיים: הפנים לא מטושטשות'), action: detFail && tracks.length === 0 ? t('נסה שוב') : t('זהה פנים מחדש') }
     : !blurOn ? { kind: 'off' }
     : enabled.length === 0 ? { kind: 'blocked', text: tracks.length === 0 ? t('לא נמצאו פנים. אם יש פנים בסרטון, הוסף טשטוש ידנית.') : t('אין טשטוש פעיל: הפנים בסרטון לא יטושטשו.'), action: tracks.length === 0 ? t('הוסף טשטוש') : t('הפעל הכל') }
