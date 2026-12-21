@@ -31,6 +31,9 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 - At 320x568 with the keyboard up and a 40 px font, the focused field is 4 px taller than the sheet's 56 px floor. [web] (from #75) — raise the floor by 4 px there, or shrink the field's padding.
 
+- After a deliberate Stop, or when detection always fails on a video, the home alert and the coarse picture stay for good, even once every face is blurred by hand. [app] (from #153) — a "continue without detection" action (the background-detection stage should add it).
+- "Open and continue" on the home alert only opens the project; detection must be started again by hand. [app] (from #153) — start it by itself (the background-detection stage).
+
 ## Alert strip
 
 - With the keyboard down, the largest font and many alerts, the strip can take the whole video and timeline area (it does scroll). [both] (from #73) — needs the owner's decision: cap the strip's share of the stage.
