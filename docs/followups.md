@@ -426,12 +426,8 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - The timeline's filmstrip and the face thumbnails are raw frames during a detection (as before this PR); the filmstrip could be blurred with the same cover.
 - A re-run after a first search that found 0 faces shows raw frames while it runs (the video counts as searched): decide whether that should be covered like a first search.
 - The feature is off when `lowMemory()` (iOS, or deviceMemory <= 4): no preview is made and the player is locked, as before. Revisit once the iPhone memory is confirmed on a device.
-- GPU cost of the cover: its pairs join different people, so a frame has many ellipses (20 with 4 sitting, 72 with 8 sitting, 132 with 12 sitting, 228 with 8 walking), each about 4 GPU passes at 15 draws a second. Merge overlapping cover boxes of a frame into union rectangles before posting, or fall back to the blob at a lower pair count (priority).
 - The cover bridges between people in the preview (over-blur by design); `playdet.cjs` only checks frames with a single face.
-- Memory: the worker keeps all of `cache.out` for the run and the page keeps every chunk (8 walking: about 6.4 MB a minute on the page, 13 MB a minute in the worker). Drop the parts already sent from the worker; the page needs only the chunks near the playhead.
-- CPU per post grows with the crowd (470 ms for 40 moving faces on a desktop); the back-off is capped at 6 s. `coverAt` searches the chunks linearly (use a binary search).
 - On an iPhone the OS media controls can resume the locked player: the picture stays covered, it only adds decoder contention.
-- `containerFps` stops listing the packets only when the next packet arrives after 8 s (a packet that never comes keeps it waiting; the detection itself is not held, the preview stays covered).
 
 ## iPhone memory: the low-memory profile (`fix/web-ios-detect-memory`)
 
@@ -463,3 +459,9 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - `lowmem.cjs`: the export-footer check compares only the first 40 characters of the card text, so a change later in the sentence would not fail it. [web] (from #131) — compare the whole text.
 - `lowmem.cjs` "wait" subtitles case: `!(await p.$('.subs-run, .speech-run, .subs-progress'))` may match no real selector (so it always passes), and `.subs-create` being present only proves idle if it is hidden while a run is going. [web] (from #131) — assert on the real running element (or that the create button is enabled again and the strip has no speech task).
 - `lowmem.cjs` both "wait" cases (subtitles and template) depend on the `walk.mp4` detection still running when the subtitles are queued; on a fast runner it could finish first and the wait task never shows (flaky). [web] (from #131) — pin the detection's pace in the test (a `?detect` pace option or a delayed model route).
+
+## #133 (lighter preview in crowds): found in review, not fixed in the PR
+
+- Over-blur area during a first search: one face blurs 3.1% of the frame where the result blurs 0.5%; six sitting faces 19% where the result blurs 2.8% (the cover is wide by design and a crowded frame is merged into bigger shapes). [web] (from #133) — tighten the cover's growth or merge less once the tracks are final for the frame; `playdet.cjs` only asserts "at least as blurred".
+- A crowd's cover can fall behind: 80 ms of cover per post and a post at least every 2 s, so `until` lags and the picture stays covered longer than needed. [web] (from #133) — post the cover more often when the budget cut it short, or make it cheaper per frame.
+- `finalTracks` has no time budget: tracks are only switched off after a post that took more than 400 ms (the next posts). [web] (from #133) — give the tracker a budget, or estimate the cost before the first slow post.

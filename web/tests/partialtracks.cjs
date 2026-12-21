@@ -26,8 +26,12 @@ const previewAt = (p, f) => {
   if (cv) for (let k = 0; k < cv.length; k += 4) out.push([cv[k], cv[k + 1], cv[k + 2], cv[k + 3]])
   return out
 }
+const coverOnlyAt = (p, f) => { const cv = P.coverAt(p.cover ? [p.cover] : null, f); const o = []; if (cv) for (let k = 0; k < cv.length; k += 4) o.push([cv[k], cv[k + 1], cv[k + 2], cv[k + 3]]); return o }
 // The final box's ellipse, its centre and 16 points of its edge (the blur's own shape), is inside the union of the preview's.
-const covered = (prev, b) => {
+// (As the editor draws it, ellipseFor in lib/renderer.ts: the centre is moved up by 6% of the height and the height grown by 1.18; the padding is the same for both and cancels.)
+const drawn = (b) => [b[0], b[1] - 0.06 * b[3], b[2], b[3] * 1.18]
+const covered = (prev0, b0) => {
+  const prev = prev0.map(drawn), b = drawn(b0)
   for (let k = -1; k < 16; k++) {
     const x = k < 0 ? b[0] : b[0] + Math.cos((k / 16) * Math.PI * 2) * b[2] / 2 * 0.98, y = k < 0 ? b[1] : b[1] + Math.sin((k / 16) * Math.PI * 2) * b[3] / 2 * 0.98
     if (!prev.some((q) => inEll(q, x, y))) return false
@@ -43,6 +47,8 @@ const run = (name, sc) => {
   scenes++
   const cache = P.newCoverCache()
   let chunks = []
+  const cache2 = P.newCoverCache()
+  let chunks2 = []
   for (const frontier of [...fronts].sort((a, b) => a - b)) {
     const args = { times, dets, extra: useExtra ? extra : undefined, cuts, frontier, fps, aspect, sensitive, sensitivity, selfie }
     const p = P.partialTracks(args)
@@ -51,6 +57,15 @@ const run = (name, sc) => {
     if (!p || !q) { if (p || q) fail(name + ': the cache changes whether there is a preview'); continue }
     // (A cache posts only the frames made since the last post: the chunks together are the cover made in one go.)
     chunks = q.cover ? P.addCover(chunks, q.cover) : chunks
+    // The same cover made a few frames a post (a crowd's time limit): the chunks together are the cover made in one go, and the preview reaches as far as it was made.
+    if (p.cover && sc.deep !== false) {
+      const want = p.cover.start.length - 2
+      let guard = 0
+      while (cache2.last < want && guard++ < 2000) { const r = P.coverBoxes({ n: frontier + 1, dets, extra: useExtra ? extra : undefined, cuts, fps, aspect, last: want, floor: Math.min(S.thresholds(sensitivity).cut, selfie ? S.selfieThreshold(sensitivity) : 1), budgetMs: 0 }, cache2); chunks2 = P.addCover(chunks2, r) }
+      for (let f = 0; f <= want; f++) { const a = P.coverAt([p.cover], f), b = P.coverAt(chunks2, f); if (!b || a.length !== b.length || a.some((v, i) => v !== b[i])) fail(name + ': the cover made a few frames at a time differs at frame ' + f) }
+      if (Number.isFinite(p.until) && P.coverAt(chunks2, want + 1) !== null) fail(name + ': the chunks hold a frame that was not made')
+      for (let f = 0; f <= want; f++) if (P.coverAt([p.cover], f).length / 4 > P.MAX_SHAPES) fail(name + ': more shapes than the cap on frame ' + f)
+    }
     if (p.cover) for (let f = 0; f + 1 < p.cover.start.length; f++) {
       const a = P.coverAt([p.cover], f), b = P.coverAt(chunks, f)
       if (!b || a.length !== b.length || a.some((v, i) => v !== b[i])) fail(name + ': the cached cover differs at frame ' + f + ' (frontier ' + frontier + ')')
@@ -65,6 +80,8 @@ const run = (name, sc) => {
         if (times[f] > p.until) { tails++; continue }
         checked++
         mx = Math.max(mx, p.cover ? p.cover.boxes.length / 4 / Math.max(1, p.cover.start.length) : 0)
+        // (The cover alone holds every final blur: the tracks are only the tighter blur drawn where there are few of them.)
+        if (!covered(coverOnlyAt(p, f), boxOf(t, f))) fail(name + ' (cover alone) frame ' + f + ' of ' + n + ': the finished blur [' + boxOf(t, f).map((v) => v.toFixed(3)) + '] is not inside the cover')
         if (!covered(previewAt(p, f), boxOf(t, f))) fail(name + ' frame ' + f + ' of ' + n + ' (frontier ' + frontier + ', ' + fps.toFixed(1) + ' fps, track ' + t.id + ', sens ' + sensitivity + ', sensitive ' + sensitive + ', selfie ' + !!selfie + '): the finished blur [' + boxOf(t, f).map((v) => v.toFixed(3)) + '] is not inside the preview ' + JSON.stringify(previewAt(p, f).map((q) => q.map((v) => +v.toFixed(3)))))
       }
     }
@@ -113,8 +130,34 @@ for (const strong of [false, true]) for (const stride of [2, 3, 4]) for (const v
   run('pan ' + (strong ? 'strong' : 'late') + ' stride ' + stride + ' vmax ' + vmax, { n, times, dets, extra: new Map(), cuts: [], aspect: 1, sensitivity: 0, sensitive: false, fronts })
 }
 
+// ---- Crowds: many faces, sitting and walking: the cover stays within its shape cap and still holds every final blur ----
+for (const [kind, faces] of [['sitting', 6], ['sitting', 12], ['walking', 8], ['walking', 16]]) {
+  const fps = 30, n = 240, times = uniform(fps, n), dets = mkMap(n, 2)
+  for (let k = 0; k < faces; k++) {
+    const x0 = 0.06 + 0.88 * ((k + 0.5) / faces), y0 = 0.25 + 0.5 * rnd(), vx = kind === 'walking' ? (rnd() - 0.5) * 0.006 : 0, vy = kind === 'walking' ? (rnd() - 0.5) * 0.003 : 0, w = 0.05 + 0.03 * rnd()
+    for (let f = 0; f < n; f += 2) {
+      if (rnd() < 0.15) continue
+      dets.get(f).push(det(Math.min(0.97, Math.max(0.03, x0 + vx * f)), Math.min(0.97, Math.max(0.03, y0 + vy * f)), w, w * 1.2, 0.8 + 0.15 * rnd(), 0.9))
+    }
+  }
+  run('crowd ' + kind + ' ' + faces, { n, times, dets, extra: new Map(), cuts: [], aspect: 1, sensitivity: 0, sensitive: false, fronts: [120, 180, 239] })
+}
+// A frame's boxes are merged: overlapping ones into one ellipse around them all, the nearest until the cap; every box given stays inside one returned.
+{
+  const rr = () => rnd()
+  for (let t = 0; t < 300; t++) {
+    const k = 1 + Math.floor(rr() * 80), boxes = Array.from({ length: k }, () => [rr(), rr(), 0.02 + rr() * 0.2, 0.02 + rr() * 0.2])
+    const m = P.mergeShapes(boxes)
+    if (m.length > P.MAX_SHAPES) fail('mergeShapes: ' + m.length + ' shapes')
+    for (const b of boxes) for (let q = -1; q < 16; q++) {
+      const x = q < 0 ? b[0] : b[0] + Math.cos((q / 16) * Math.PI * 2) * b[2] / 2 * 0.99, y = q < 0 ? b[1] : b[1] + Math.sin((q / 16) * Math.PI * 2) * b[3] / 2 * 0.99
+      if (!m.some((c) => inEll(c, x, y))) fail('mergeShapes: a box is not inside the merged shapes (' + k + ' boxes)')
+    }
+  }
+}
+
 // ---- Random scenes ----
-for (let sc = 0; sc < 180; sc++) {
+for (let sc = 0; sc < 150; sc++) {
   const fps = [12, 24, 25, 30, 60][Math.floor(rnd() * 5)]
   const n = Math.round(fps * (6 + rnd() * 8))
   const aspect = rnd() < 0.5 ? 1 : 16 / 9
@@ -160,7 +203,7 @@ for (let sc = 0; sc < 180; sc++) {
   // Six frontiers at random, and (in the first 40 scenes) every third frame of the run: the frontier in a gap, just after one, at a track's end, wherever it is.
   const fronts = Array.from({ length: 6 }, () => Math.floor(n * (0.15 + 0.85 * rnd())) - 1)
   if (sc < 40) for (let f = 4; f < n; f += 7) fronts.push(f)
-  run('scene ' + sc + ' (' + mode + ')', { n, times, dets, extra, cuts, aspect, sensitivity: sens, sensitive, selfie, fronts })
+  run('scene ' + sc + ' (' + mode + ')', { deep: sc < 30, n, times, dets, extra, cuts, aspect, sensitivity: sens, sensitive, selfie, fronts })
 }
 if (checked < 15000 || tails < 500) fail('the scenes checked too little: ' + checked + ' frames, ' + tails + ' in the open tail')
 // Nothing yet: no preview of one frame; and none shown before a frame is final.

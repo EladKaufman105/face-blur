@@ -419,7 +419,11 @@ raw picture meanwhile. Now the preview never shows a frame whose faces are not f
   Detections of one place are thinned first. A later link, a face accepted only later, a weak extra that takes a link, are therefore inside it: the result's boxes are interpolations of such pairs (then
   smoothed). Over-blurring the preview is by design, under-blurring never (`web/tests/partialtracks.cjs`: the final ellipse is inside the union of the preview's, in every mode, at a constant and a
   variable frame rate, with strays and weak detections in dropouts, accelerating pans up to 2.5 face widths a frame, and the review's scenes; mutations of the cover, the tail and the join rule fail it).
-  The cover is posted in chunks (only the frames made since the last post; `Cover.from`), and the page keeps the chunks. The container's frame rate is read beside the detection, not in front of it:
+  A frame's cover boxes are merged before posting (`mergeShapes`): overlapping ones become one ellipse around them all (the rectangle grown by the square root of 2, so it holds each), and the nearest
+  are joined until at most 12 are left, so a crowd costs a few blur passes, not one per pair. The cover alone holds every blur of the result (asserted in `partialtracks.cjs`); the page draws the tight
+  tracks with it only while the two together are 16 ellipses or fewer, and the worker stops making the tracks once they are over 12 or a post is slow. A post spends at most 80 ms on the cover; the frames
+  it did not reach stay covered until the next one (`until` stops where the cover does).
+  The cover is posted in chunks (only the frames made since the last post; `Cover.from`); the worker keeps none of it, the page keeps the chunks (found by a binary search). The container's frame rate is read beside the detection, not in front of it:
   until it is known (and for good if the packet list fails or takes over 8 s) nothing is posted and every frame stays covered (`tests/playdet.cjs` run C: `?detect=nofps:1`).
   On a low-memory device (an iPhone, `lib/lowmem.ts`) the player is locked while the faces are searched for, as before this change, and no preview is made.
 - **What is covered.** A frame is shown only if its time is at or before `until`: the newest frame all of whose earlier detections are in (a pool answers in any order: the oldest detection still on
