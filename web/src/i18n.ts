@@ -764,6 +764,7 @@ const EN: Record<string, string> = {
   'עוד': 'More',
   'הנגינה תחזור בסיום הזיהוי': 'Playback resumes when detection finishes',
   'עדיין מחפש פנים כאן': 'Still finding faces here',
+  'עדיין מחפש פנים · הנגינה תחזור בסיום': 'Still finding faces · playback resumes when done',
   'הנגינה נעצרה בזמן הזיהוי': 'Playback stopped while faces are being found',
   'התמונה נטענת מחדש: הפנים לא מוצגות': 'Picture reloading: faces are not shown',
   'מקור: הפנים לא מטושטשות': 'Original: faces not blurred',
