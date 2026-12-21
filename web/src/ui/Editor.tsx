@@ -19,6 +19,7 @@ import { trackLast } from '../lib/types'
 import { BlurBar } from './BlurBar'
 import { CutBar } from './CutBar'
 import { CueBar, CueSidePanel } from './CueBar'
+import { NoticeToast } from './NoticeToast'
 import { SafeZoneBar, SAFE_PILL_RESERVED } from './SafeZoneBar'
 import { EditorBrand } from './EditorBrand'
 import { appliesTo, easeOut, GLIDE_MS, mixZone, zoneOf, type Platform, type Zone } from '../lib/safezone'
@@ -2644,19 +2645,18 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       setAlertH(a ? a.offsetHeight : 0)
       const c = ed.querySelector('.player > .ctx-bar') as HTMLElement | null
       setCtxH(c ? c.offsetHeight : 0)
-      // Every line under the video counts (a task, a warning, the list of tasks), with the gap above each but the first.
-      // (The other tasks, expanded under "+N", are one capped, scrolling list in the flow: it counts with its own gap, as a strip does.)
-      const ss = [...ed.querySelectorAll('.player > .status-strip, .player > .task-list')] as HTMLElement[]
+      // Every line under the video counts (a task, a warning), with the gap above each but the first. (Several tasks are stacked cards in one strip: one line.)
+      const ss = [...ed.querySelectorAll('.player > .status-strip')] as HTMLElement[]
       const hs = ss.map((x) => x.offsetHeight).filter((h) => h > 0)
       setStripH(hs.reduce((a, h) => a + h, 0) + Math.max(0, hs.length - 1) * SHEET.gap)
       const hn = ed.querySelector('.first-hint') as HTMLElement | null
       setHintH(hn ? hn.offsetHeight : SHEET.hint)
     }
     const ro = new ResizeObserver(measure)
-    const watch = () => { for (const el of [alertRef.current, ed.querySelector('.player > .ctx-bar'), ...ed.querySelectorAll('.player > .status-strip, .player > .task-list'), ed.querySelector('.first-hint'), ed.querySelector('.player')]) if (el) ro.observe(el) }
+    const watch = () => { for (const el of [alertRef.current, ed.querySelector('.player > .ctx-bar'), ...ed.querySelectorAll('.player > .status-strip'), ed.querySelector('.first-hint'), ed.querySelector('.player')]) if (el) ro.observe(el) }
     ro.observe(ed)
     watch()
-    // (The "+N" list opens and closes inside the player, at the stage's fixed height: no size changes to observe at first, so its coming or going is watched too.)
+    // (A strip comes and goes inside the player, at the stage's fixed height: its coming or going is watched too.)
     const player = ed.querySelector('.player')
     const mo = typeof MutationObserver === 'undefined' || !player ? null : new MutationObserver(() => { watch(); measure() })
     if (player) mo?.observe(player, { childList: true })
@@ -3052,10 +3052,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       </aside>
     </main>
     {rerunToast && rerunProgress === null && histCount.current === rerunToast.token && !full && (
-      <div class="snack rerun-toast" role="status" style={snackLift !== null ? `bottom:${snackLift}px` : undefined} onPointerDown={(e) => e.stopPropagation()}>
-        <span class="snack-text">{rerunToast.text}</span>
-        <button class="rerun-undo" onClick={() => { setRerunToast(null); undo() }}>{t('בטל')}</button>
-      </div>
+      <NoticeToast text={rerunToast.text} lift={snackLift} onUndo={() => { setRerunToast(null); undo() }} onDismiss={() => setRerunToast(null)} />
     )}
     {tplSheet && <TemplateSheet onApply={applyTpl} onSave={() => { setTplSheet(false); setSaveTpl(true) }} onClose={() => setTplSheet(false)} />}
     {saveTpl && (

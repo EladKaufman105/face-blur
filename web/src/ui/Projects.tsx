@@ -222,8 +222,8 @@ export function ProjectsSection({ onOpen, emptyExtra }: { onOpen: (id: string) =
     f.updated = Math.max(f.updated, p.updated)
   }
   entries.sort((a, b) => b.updated - a.updated)
-  // The newest project (not a batch's folder) leads the list as the "continue" card, wide; the rest are a grid.
-  const lead = view === 'grid' && entries[0]?.kind === 'project' ? entries[0].p : null
+  // The newest project (not a batch's folder) leads the list as the "continue" card, large, in the grid and in the list; the rest are square pictures in a grid or rows.
+  const lead = entries[0]?.kind === 'project' ? entries[0].p : null
   const limit = lead ? 5 : 4
   const shown = all ? entries : entries.slice(0, limit)
   // Face blur asked for and never finished: the faces are NOT blurred, said at the top (the newest such project).
@@ -317,7 +317,7 @@ export function ProjectsSection({ onOpen, emptyExtra }: { onOpen: (id: string) =
   function card(p: ProjectMeta, isLead = false) {
     const [main, ...rest] = pills(p)
     const Main = main.icon
-    const asList = view === 'list'
+    const asList = view === 'list' && !isLead
     const badges = asList ? [main, ...rest] : rest
     const cls = 'project card with-pills' + (isLead ? ' lead' : '') + (leaving.has(p.id) ? ' leaving' : '') + (restored === p.id ? ' back' : '')
     return (
@@ -340,8 +340,8 @@ export function ProjectsSection({ onOpen, emptyExtra }: { onOpen: (id: string) =
               <button class="project-name" onClick={() => onOpen(p.id)}><bdi>{p.name}</bdi></button>
             )}
             <div class="project-meta">
-              {/* When and how long: each in its own isolate (the time reads 18:29 whatever the language around it), one tidy line, or two in a half-width card. */}
-              <div class="small muted project-when"><bdi class="pw-date">{when(p.updated)}</bdi><span class="pw-sep" aria-hidden="true"> · </span><bdi class="pw-dur" dir="ltr">{duration(p.duration)}</bdi></div>
+              {/* When and how long: each in its own isolate (the time reads 18:29 whatever the language around it), one tidy line, or two short lines in a half-width card; a part that does not fit is left out, never cut in the middle. */}
+              <div class="small muted project-when"><bdi class="pw-date">{when(p.updated)}</bdi><span class="pw-tail"><span class="pw-sep" aria-hidden="true"> · </span><bdi class="pw-dur" dir="ltr">{duration(p.duration)}</bdi></span></div>
               {/* Rename toward the name, delete at the card's outer edge. */}
               <div class="project-acts">
                 <button id={ids(p.id).pencil} class="icon-btn project-rename" aria-label={`${t('שנה שם')}: ${p.name}`} title={t('שנה שם')} aria-pressed={renaming?.id === p.id} aria-controls={ids(p.id).input} onClick={() => toggleRename(p)}><EditIcon size={20} /></button>
