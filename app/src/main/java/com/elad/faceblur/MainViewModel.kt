@@ -752,10 +752,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         startAutosave(ctrl)
     }
 
-    /** The project's picture as the editor is now: the video's frame with the blurs over it (none while faces are still being found). */
+    /** The project's picture as the editor is now: the video's frame and the blurs over it ([ProjectStore.save] decides what of it is stored). */
     private fun pictureOf(ctrl: EditorController) = ProjectPicture(
         ctrl.session.info.thumbnail,
-        if (ctrl.findFacesProgress == null && !ctrl.session.faceBlurPending) thumbCover(ctrl.model, ctrl.session.settings.padding) else null,
+        thumbCover(ctrl.model, ctrl.session.settings.padding),
     )
 
     /** "Find faces" ran in a subtitles-only project: its analysis is saved again, then the edits. */

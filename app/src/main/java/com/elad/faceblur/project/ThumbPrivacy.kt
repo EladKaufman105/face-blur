@@ -13,11 +13,53 @@ import kotlin.math.roundToInt
  * for and not finished) never shows an unblurred frame: the web's rule (`safeThumb`, lib/projects.ts).
  */
 
-/** The stamp a picture gets when it was drawn with the project's blurs over it, after the detection. */
-const val THUMB_STAMP = 1
+/**
+ * The stamp a picture gets when it was drawn with the project's blurs over it, after the detection.
+ * (1 was given by a rule that let a blur starting later vouch for the first frame: no longer trusted.)
+ */
+const val THUMB_STAMP = 2
 
-/** How many of the video's first frames' blurs are covered on the picture: a face found a moment late is covered too. */
+/** Kept in place of a stamp: the file holds a coarse picture, or there is none. */
+internal const val THUMB_COARSE = -1
+
+/** How many of the video's first frames' blurs are covered on the picture, as extra cover around the first one. */
 internal const val THUMB_FRAMES = 30
+
+/** A blur that starts this soon after the picture's frame (time 0) still counts as covering it. */
+private const val THUMB_LEAD_US = 150_000L
+
+/** What a save does with thumb.jpg. */
+enum class ThumbWrite {
+    /** The frame with every blur on it: stamped. */
+    COVERED,
+
+    /** A picture too coarse to see a face in. */
+    COARSE,
+
+    /** The frame as it is: only without blurs and with no detection waiting. */
+    REAL,
+
+    /** No file. */
+    NONE,
+
+    /** The file as it is (no blurs, and no frame to draw). */
+    KEEP,
+}
+
+/**
+ * The picture file never holds a bare or partly covered frame once the project has a blur (on or
+ * off) or a detection that has not finished. [complete]: see [ThumbCover]; null: no cover was made.
+ */
+fun thumbWrite(blurs: Int, pending: Boolean, hasFrame: Boolean, complete: Boolean?): ThumbWrite = when {
+    pending -> if (hasFrame) ThumbWrite.COARSE else ThumbWrite.NONE
+    blurs > 0 -> when {
+        !hasFrame || complete == null -> ThumbWrite.NONE
+        complete -> ThumbWrite.COVERED
+        else -> ThumbWrite.COARSE
+    }
+    hasFrame && complete != null -> ThumbWrite.REAL
+    else -> ThumbWrite.KEEP
+}
 
 enum class ThumbUse {
     /** The stored picture as it is. */
@@ -40,19 +82,22 @@ fun thumbUse(blurs: Int, thumbStamp: Int, unfinished: Boolean): ThumbUse = when 
 data class ThumbEllipse(val cx: Float, val cy: Float, val rx: Float, val ry: Float)
 
 /**
- * The blurs to draw on the picture. [complete]: every blur that is turned on has a box in the video's
- * first frames, so all of them are on the picture. Only such a picture may be stamped.
+ * The blurs to draw on the picture. [complete]: every blur that is turned on has a box on the
+ * picture's own frame (or within [THUMB_LEAD_US] of it). Only such a picture may be stamped.
  */
 class ThumbCover(val faces: List<ThumbEllipse>, val complete: Boolean)
 
 /**
- * The blurs of the video's first frames (what the export covers there). Not complete when a blur that
- * is on has no box there (a face that comes in later, a trimmed blur, one added by hand further on),
- * or when the project has blurs and all are turned off: the picture may then show a face as it is.
+ * The blurs of the video's first frames. The picture is the frame at time 0, so it is not complete
+ * when a blur that is on has no box there or right after (a face that comes in later, a trimmed
+ * blur, one added by hand further on), or when the project has blurs and all are turned off. Boxes
+ * later in the first [THUMB_FRAMES] frames are only extra cover.
  */
 fun thumbCover(model: EditModel, padding: Float): ThumbCover {
     val on = model.tracks.filter { !it.off }
-    val complete = if (on.isEmpty()) model.tracks.isEmpty() else on.all { t -> (0 until THUMB_FRAMES).any { model.boxAt(t, it) != null } }
+    val start = model.times.firstOrNull() ?: 0L
+    val lead = (0 until model.frameCount).takeWhile { model.times[it] - start <= THUMB_LEAD_US }
+    val complete = if (on.isEmpty()) model.tracks.isEmpty() else on.all { t -> lead.any { model.boxAt(t, it) != null } }
     val faces = (0 until THUMB_FRAMES).flatMap { model.shapesAt(it, padding) }.map { ThumbEllipse(it.cx, it.cy, it.rx, it.ry) }.distinct()
     return ThumbCover(faces, complete)
 }

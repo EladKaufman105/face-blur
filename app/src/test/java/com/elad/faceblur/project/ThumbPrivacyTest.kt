@@ -14,6 +14,23 @@ class ThumbPrivacyTest {
     }
 
     @Test
+    fun theFileNeverGetsABareFrameOnceThereIsABlurOrAWaitingDetection() {
+        for (blurs in 0..2) for (pending in listOf(false, true)) for (frame in listOf(false, true)) for (complete in listOf(null, false, true)) {
+            val w = thumbWrite(blurs, pending, frame, complete)
+            val case = "$blurs $pending $frame $complete -> $w"
+            if (blurs > 0 || pending) assertTrue(case, w == ThumbWrite.COVERED || w == ThumbWrite.COARSE || w == ThumbWrite.NONE)
+            if (w == ThumbWrite.COVERED) assertTrue(case, !pending && frame && complete == true)
+        }
+        assertEquals(ThumbWrite.COVERED, thumbWrite(1, false, true, true))
+        assertEquals(ThumbWrite.COARSE, thumbWrite(1, false, true, false))
+        assertEquals(ThumbWrite.COARSE, thumbWrite(0, true, true, true))
+        assertEquals(ThumbWrite.NONE, thumbWrite(1, false, true, null))
+        assertEquals(ThumbWrite.NONE, thumbWrite(1, false, false, true))
+        assertEquals(ThumbWrite.REAL, thumbWrite(0, false, true, true))
+        assertEquals(ThumbWrite.KEEP, thumbWrite(0, false, false, true))
+    }
+
+    @Test
     fun anUnfinishedDetectionNeverShowsAPicture() {
         for (blurs in 0..2) for (stamp in 0..THUMB_STAMP) assertEquals(ThumbUse.PLACEHOLDER, thumbUse(blurs, stamp, unfinished = true))
     }
