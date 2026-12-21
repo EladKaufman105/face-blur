@@ -26,7 +26,7 @@ import type { Provisional } from './partial'
 import type { AnalysisStats } from './analysis-stats'
 import { groupWithDetection } from './identity'
 import { effect } from '@preact/signals'
-import { heavy, heavyJobs, lowLevel, lowMemory, noteDetectionOk, onSpeechStart, profileOf } from './lowmem'
+import { bgRunning, heavy, heavyJobs, lowLevel, lowMemory, noteDetectionOk, onQuiet, onSpeechStart, profileOf } from './lowmem'
 import { endTask, setTask } from './tasks'
 
 /** A job that was stopped (skipped or cancelled). */
@@ -128,6 +128,8 @@ export type FindHooks = {
  * after [WARM_KEEP_MS]. Only the detector is prepared: no video is read and nothing is detected before the person asks.
  */
 let warmed: { worker: Worker; timer: number; settings: string } | null = null
+/** A low-memory device that waits for the filmstrip to end before it prepares (the listener, so that it waits once). */
+let retryWarm: (() => void) | null = null
 /** The editor's face detections that are running: nothing is prepared then (that run makes its own detector). */
 let editorRuns = 0
 const WARM_KEEP_MS = 5 * 60_000
@@ -146,8 +148,15 @@ function canPrepare(): boolean {
 /** Starts preparing the detector (once; nothing if it is being or already is). Returns whether it started. */
 export function prepareDetector(): boolean {
   if (warmed || editorRuns > 0 || typeof Worker === 'undefined' || !canPrepare()) return false
-  // A low-memory device runs one heavy job at a time (lowmem.ts): no detector is made beside a running speech job.
-  if (lowMemory() && heavyJobs() > 0) return false
+  if (lowMemory()) {
+    // A low-memory device prepares only when nothing else heavy runs: not beside a speech recognition or a face detection (that run makes its own detector), and after the
+    // filmstrip has been made (then it tries again).
+    if (heavyJobs() > 0) return false
+    if (bgRunning('thumbs')) {
+      if (!retryWarm) retryWarm = onQuiet(() => { if (!bgRunning('thumbs')) { retryWarm?.(); retryWarm = null; prepareDetector() } })
+      return false
+    }
+  }
   try {
     const worker = new Worker(new URL('../workers/analyze.worker.ts', import.meta.url), { type: 'module' })
     const w = warmSettings()
@@ -167,6 +176,7 @@ onSpeechStart(() => { if (lowMemory()) dropDetector() })
 
 /** Ends a prepared detector nobody took (the editor closed, the wait ran out, or something that needs the memory starts: an export, the speech recognition, a picture pass, a selfie run). */
 export function dropDetector() {
+  if (retryWarm) { retryWarm(); retryWarm = null }
   if (!warmed) return
   clearTimeout(warmed.timer)
   warmed.worker.terminate()
