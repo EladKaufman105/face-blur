@@ -133,4 +133,20 @@ object Tags {
 
     /** A panel's tab in its group's panel. */
     fun tab(panel: EditorPanel) = "tab." + panel.name.lowercase()
+
+    const val HOME_DOCK = "home.dock"
+    const val HOME_ALERT = "home.unfinished"
+    const val HOME_SHOW_ALL = "home.showAll"
+    const val HOME_GRID = "home.grid"
+    const val HOME_LIST = "home.list"
+    const val HOME_UNDO = "home.undo"
+    const val HOME_UNDO_BUTTON = "home.undo.button"
+    const val PROJECT_CARD = "home.project"
+    const val PROJECT_FOLDER = "home.folder"
+    const val DELETE_CONFIRM = "home.delete.yes"
+    const val RENAME_FIELD = "home.rename"
+    const val SETTINGS_PAGE = "settings.page"
+    const val SETTINGS_BACK = "settings.back"
+    const val SETTINGS_TEMPLATES = "settings.templates"
+    const val OPEN_WITHOUT_BLUR = "ready.noBlurEditor"
 }

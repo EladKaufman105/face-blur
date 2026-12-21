@@ -605,6 +605,26 @@ private fun CheckRow(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ModelsSettingsSheet(onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = Space.XL)
+                .padding(bottom = Space.XL)
+                .navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(Space.L),
+        ) {
+            Text(t("מודלים"), style = AppType.Title)
+            ModelsSettingsContent()
+        }
+    }
+}
+
+/** The models on the device: how much they take, the download rule, and each one's download or removal (the Settings sub-page). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ModelsSettingsContent() {
     val ctx = LocalContext.current
     val d = rememberDownloads()
     LaunchedEffect(Unit) { TranslationPacks.refresh() }
@@ -619,54 +639,42 @@ internal fun ModelsSettingsSheet(onDismiss: () -> Unit) {
     val all = available.filter { statuses[it]?.installed != Installed.PENDING }.sumOf { statuses[it]?.pack?.bytes ?: 0L }
     val missing = available.filter { statuses[it]?.downloadable == true }
     val free = remember(statuses) { runCatching { StatFs(ctx.filesDir.path).availableBytes }.getOrDefault(0L) }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = Space.XL)
-                .padding(bottom = Space.XL)
-                .navigationBarsPadding()
-                .testTag(Tags.MODELS_SCREEN),
-            verticalArrangement = Arrangement.spacedBy(Space.L),
-        ) {
-            Text(t("מודלים"), style = AppType.Title)
-            Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
-                Row {
-                    Text(t("בשימוש: %s").format(modelSize(used)), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                    Text(t("פנוי במכשיר: %s").format(modelSize(free)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                LinearProgressIndicator(progress = { if (all > 0) (used.toFloat() / all).coerceIn(0f, 1f) else 0f }, modifier = Modifier.fillMaxWidth())
-                FilledTonalButton(
-                    onClick = { requestPacks(ctx, d, missing) },
-                    enabled = missing.isNotEmpty() && d.net != Net.NONE,
-                ) {
-                    Icon(AppIcons.Download, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(Space.S))
-                    Text(t("הורד את החסרים · %s").format(modelSize(missing.sumOf { statuses[it]?.pack?.bytes ?: 0L })))
-                }
-                if (d.net == Net.NONE) Text(t("אין חיבור לאינטרנט"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+    Column(Modifier.fillMaxWidth().testTag(Tags.MODELS_SCREEN), verticalArrangement = Arrangement.spacedBy(Space.L)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
+            Row {
+                Text(t("בשימוש: %s").format(modelSize(used)), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                Text(t("פנוי במכשיר: %s").format(modelSize(free)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            NetworkRuleControl(d.prefs.rule, d::updateRule)
-            HorizontalDivider()
-            for (id in available) {
-                val s = statuses[id] ?: continue
-                PackRow(s, offline = d.net == Net.NONE,
-                    onDownload = { requestPacks(ctx, d, listOf(id)) },
-                    onCancel = { d.cancel(id) },
-                    onNow = { d.downloadNow(id) },
-                    onDelete = { deleting = id },
-                    onLicence = { licenceOf = id },
-                )
-                HorizontalDivider()
+            LinearProgressIndicator(progress = { if (all > 0) (used.toFloat() / all).coerceIn(0f, 1f) else 0f }, modifier = Modifier.fillMaxWidth())
+            FilledTonalButton(
+                onClick = { requestPacks(ctx, d, missing) },
+                enabled = missing.isNotEmpty() && d.net != Net.NONE,
+            ) {
+                Icon(AppIcons.Download, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(Space.S))
+                Text(t("הורד את החסרים · %s").format(modelSize(missing.sumOf { statuses[it]?.pack?.bytes ?: 0L })))
             }
-            TranslationRow(d, onDelete = { deletingTranslation = true })
-            Text(
-                t("כל מודל נבדק (גודל ו-SHA-256) לפני שהוא נשמר, ומודל זיהוי הפנים גם לפני כל שימוש. מודל שנמחק יבקש הורדה מחדש בכלי שלו."),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (d.net == Net.NONE) Text(t("אין חיבור לאינטרנט"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
+        NetworkRuleControl(d.prefs.rule, d::updateRule)
+        HorizontalDivider()
+        for (id in available) {
+            val s = statuses[id] ?: continue
+            PackRow(s, offline = d.net == Net.NONE,
+                onDownload = { requestPacks(ctx, d, listOf(id)) },
+                onCancel = { d.cancel(id) },
+                onNow = { d.downloadNow(id) },
+                onDelete = { deleting = id },
+                onLicence = { licenceOf = id },
+            )
+            HorizontalDivider()
+        }
+        TranslationRow(d, onDelete = { deletingTranslation = true })
+        Text(
+            t("כל מודל נבדק (גודל ו-SHA-256) לפני שהוא נשמר, ומודל זיהוי הפנים גם לפני כל שימוש. מודל שנמחק יבקש הורדה מחדש בכלי שלו."),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
     licenceOf?.let { id ->
         val infos = LicenceText.group(d.store.registry[id].files)

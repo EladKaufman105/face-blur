@@ -1,0 +1,181 @@
+package com.elad.faceblur.ui
+
+import android.graphics.Bitmap
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.elad.faceblur.i18n.I18n
+import com.elad.faceblur.i18n.Lang
+import com.elad.faceblur.project.ProjectMeta
+import com.elad.faceblur.prefs.ThemeMode
+import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.After
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Screenshots of the home screen, its sheets and the settings page (the real composables, with
+ * made-up projects and pictures), in app/build/shots: CI prints them in its log.
+ */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34])
+class HomeShotsTest {
+    @get:Rule val rule = createComposeRule()
+
+    @After fun reset() { I18n.lang = Lang.HE }
+
+    private fun shot(name: String, hebrew: Boolean = true, light: Boolean = false, content: @Composable () -> Unit) {
+        I18n.lang = if (hebrew) Lang.HE else Lang.EN
+        rule.setContent {
+            FaceBlurTheme(if (light) ThemeMode.LIGHT else ThemeMode.DARK) {
+                CompositionLocalProvider(LocalLayoutDirection provides if (hebrew) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                    Surface(color = MaterialTheme.colorScheme.background) { content() }
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.onRoot().captureRoboImage("build/shots/$name.png")
+    }
+
+    private fun picture(p: ProjectMeta): ImageBitmap? {
+        if (p.unfinished) return null
+        val b = Bitmap.createBitmap(320, 180, Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(b)
+        val hue = (p.name.hashCode() and 0xffff) % 360f
+        val paint = Paint().apply {
+            shader = LinearGradient(0f, 0f, 320f, 180f, android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.6f, 0.7f)), android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.6f, 0.25f)), Shader.TileMode.CLAMP)
+        }
+        c.drawPaint(paint)
+        paint.shader = null
+        paint.color = android.graphics.Color.LTGRAY
+        c.drawCircle(120f, 80f, 30f, paint)
+        c.drawCircle(220f, 90f, 22f, paint)
+        return b.asImageBitmap()
+    }
+
+    private val day = 86_400_000L
+
+    private fun projects(hebrew: Boolean, unfinished: Boolean = false, folder: Boolean = false): List<ProjectMeta> {
+        val now = System.currentTimeMillis()
+        val names = if (hebrew) {
+            listOf("ראיון ברחוב", "טיול בגליל עם שם ארוך מאוד מאוד שלא נכנס", "סיור בשוק", "חתונה של נועה", "ים", "אסיפת הורים", "שיעור")
+        } else {
+            listOf("Street interview", "A trip up north with a very long name that does not fit", "Market tour", "Noa's wedding", "The sea", "Parents meeting", "Lesson")
+        }
+        return listOfNotNull(
+            project("a", names[0], now, blurs = 7, cues = 12),
+            project("b", names[1], now - day, blurs = 9),
+            if (folder) project("f1", "v1", now - day - 1, blurs = 2, batch = "x") else null,
+            if (folder) project("f2", "v2", now - day - 2, batch = "x") else null,
+            project("c", names[2], now - 9 * day),
+            project("d", names[3], now - 9 * day - 1, unfinished = unfinished),
+            project("e", names[4], now - 400 * day, removed = 3),
+            project("g", names[5], now - 401 * day),
+        )
+    }
+
+    @Composable
+    private fun Home(
+        projects: List<ProjectMeta>,
+        list: Boolean = false,
+        wide: Boolean = false,
+        undo: String? = null,
+        beta: Boolean = false,
+    ) = HomeLayout(
+        projects, wide, beta, list, ProjectActions(), onPick = {}, onBatch = {}, onSettings = {},
+        undoable = undo, picture = { picture(it) },
+    )
+
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun emptyHeSmall() = shot("01-home-he-360x640-empty") { Home(emptyList()) }
+
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun emptyEnSmall() = shot("02-home-en-360x640-empty", hebrew = false) { Home(emptyList(), beta = true) }
+
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun gridHeSmall() = shot("03-home-he-360x640-grid") { Home(projects(true)) }
+
+    @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    @Test fun gridHe() = shot("04-home-he-412x915-grid") { Home(projects(true, unfinished = true)) }
+
+    @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    @Test fun listHe() = shot("05-home-he-412x915-list") { Home(projects(true, unfinished = true), list = true) }
+
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun gridEnSmall() = shot("06-home-en-360x640-grid", hebrew = false) { Home(projects(false)) }
+
+    @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    @Test fun listEn() = shot("07-home-en-412x915-list", hebrew = false) { Home(projects(false), list = true) }
+
+    @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    @Test fun gridHeLight() = shot("08-home-he-412x915-light", light = true) { Home(projects(true, unfinished = true), beta = true) }
+
+    @Config(qualifiers = "w360dp-h915dp-xhdpi")
+    @Test fun folderHe() = shot("09-home-he-360x915-folder") { Home(projects(true, folder = true)) }
+
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun undoHe() {
+        rule.mainClock.autoAdvance = false
+        shot("10-home-he-360x640-undo") { Home(projects(true), undo = "a") }
+    }
+
+    @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
+    @Test fun tabletHe() = shot("11-home-he-1280x800", ) { Home(projects(true, unfinished = true), wide = true) }
+
+    @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
+    @Test fun tabletEnEmpty() = shot("12-home-en-1280x800-empty", hebrew = false) { Home(emptyList(), wide = true) }
+
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun deleteSheet() = shot("13-delete-sheet-he-360") {
+        Column(Modifier.padding(Space.XL)) {
+            DeleteSheetBody("למחוק את הפרויקט?", "ראיון ברחוב", "יפונו " + projectSize(3_000_000) + ". הסרטון המקורי לא יימחק.", "אפשר לבטל כמה שניות אחרי המחיקה.", {}, {})
+        }
+    }
+
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun renameSheet() = shot("14-rename-sheet-en-360", hebrew = false) {
+        Column(Modifier.padding(Space.XL)) { RenameSheetBody("Project name", "Street interview", {}, {}) }
+    }
+
+    @Composable
+    private fun Settings(hebrew: Boolean, wide: Boolean, sheet: Boolean? = true) =
+        SettingsFrame(if (hebrew) "הגדרות" else "Settings", wide, onBack = {}) {
+            SettingsBody(
+                SettingsState(if (hebrew) Lang.HE else Lang.EN, ThemeMode.DARK, sheet, if (hebrew) "שואלים בכל פעם" else "Asked every time", "2.0"),
+                SettingsActions(),
+            )
+        }
+
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun settingsHeSmall() = shot("15-settings-he-360x640") { Settings(true, false) }
+
+    @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    @Test fun settingsHe() = shot("16-settings-he-412x915") { Settings(true, false) }
+
+    @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    @Test fun settingsEnLight() = shot("17-settings-en-412x915-light", hebrew = false, light = true) { Settings(false, false) }
+
+    @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
+    @Test fun settingsTablet() = shot("18-settings-he-1280x800") { Settings(true, true, sheet = null) }
+
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun openWithoutBlur() = shot("19-ready-open-without-blur-he") { OpenWithoutBlur {} }
+}

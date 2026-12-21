@@ -10,7 +10,9 @@ import com.elad.faceblur.pipeline.Watermark
 import com.elad.faceblur.pipeline.Settings
 import com.elad.faceblur.pipeline.VideoInfo
 import com.elad.faceblur.prefs.AppPrefs
+import com.elad.faceblur.project.ProjectPicture
 import com.elad.faceblur.project.ProjectStore
+import com.elad.faceblur.project.thumbFaces
 import com.elad.faceblur.project.projectFields
 import com.elad.faceblur.subs.ModelManager
 import com.elad.faceblur.template.TemplateRunner
@@ -120,7 +122,8 @@ object BatchRunner {
                 .put("batchId", batch.id)
                 .put("batchAt", batch.startedAt)
             val edits0 = c.model.exportState()
-            withContext(Dispatchers.IO) { ProjectStore.create(ctx, id, analysis, info.thumbnail, first, edits0) }
+            val picture = ProjectPicture(info.thumbnail, thumbFaces(c.model, sess.settings.padding))
+            withContext(Dispatchers.IO) { ProjectStore.create(ctx, id, analysis, picture, first, edits0) }
             item.projectId = id
 
             // The template's processing.
@@ -208,7 +211,8 @@ object BatchRunner {
     private suspend fun saveProject(ctx: Context, id: String, c: EditorController, batch: Batch, export: com.elad.faceblur.pipeline.ExportOptions) {
         val fields: JSONObject = c.projectFields(batch.settings.subStyle, export)
         val edits = c.model.exportState()
-        withContext(Dispatchers.IO) { ProjectStore.save(ctx, id, fields, edits) }
+        val picture = ProjectPicture(c.session.info.thumbnail, thumbFaces(c.model, c.session.settings.padding))
+        withContext(Dispatchers.IO) { ProjectStore.save(ctx, id, fields, edits, picture) }
     }
 
     /**

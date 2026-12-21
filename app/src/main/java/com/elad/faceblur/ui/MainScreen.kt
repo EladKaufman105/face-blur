@@ -46,7 +46,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
@@ -71,7 +70,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -80,6 +78,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -93,7 +92,6 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.elad.faceblur.LivePreview
 import com.elad.faceblur.MainViewModel
-import com.elad.faceblur.QuickTool
 import com.elad.faceblur.batch.BatchMath
 import com.elad.faceblur.batch.BatchState
 import com.elad.faceblur.UiState
@@ -103,19 +101,11 @@ import kotlin.math.roundToInt
 
 @Composable
 fun MainScreen(vm: MainViewModel) {
-    // What the picked video is for: blurring (and the settings screen), subtitles only, or a
-    // saved project whose video went missing.
-    var pickFor by rememberSaveable { mutableStateOf<QuickTool?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        if (vm.state is UiState.Relink) vm.relink(uri) else vm.load(uri, pickFor)
+        if (vm.state is UiState.Relink) vm.relink(uri) else vm.load(uri)
     }
     val pick = {
-        pickFor = null
-        if (!vm.blockedByBatch()) picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
-    }
-    val pickTool = { tool: QuickTool ->
-        pickFor = tool
         if (!vm.blockedByBatch()) picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
     }
     val batchPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(BatchMath.MAX_VIDEOS)) { uris ->
@@ -128,6 +118,8 @@ fun MainScreen(vm: MainViewModel) {
     var showTemplates by remember { mutableStateOf(false) }
     // The manager was open when a template was opened for editing: it comes back after.
     var backToManager by remember { mutableStateOf(false) }
+    // The settings page, over whatever is on screen (kept while a template is edited from it).
+    var showSettings by rememberSaveable { mutableStateOf(false) }
 
     // "Download on mobile data?" and "model ready", over every screen (the editor's too).
     ModelQuestionHost()
@@ -205,24 +197,11 @@ fun MainScreen(vm: MainViewModel) {
         }
         return
     }
-    var showSettings by remember { mutableStateOf(false) }
-    var showModels by remember { mutableStateOf(false) }
-    var showRemembered by remember { mutableStateOf(false) }
-    if (showSettings) {
-        AppSettingsSheet(
-            vm.prefs, { showSettings = false },
-            onTemplates = { showSettings = false; showTemplates = true },
-            onModels = { showSettings = false; showModels = true },
-            onRemembered = { showSettings = false; showRemembered = true },
-        )
-    }
-    if (showRemembered) RememberedChoicesSheet(vm.prefs, onDismiss = { showRemembered = false })
-    if (showModels) ModelsSettingsSheet(onDismiss = { showModels = false })
     // First launch: "ONIT's models", once (after older versions' files were checked, so it marks
     // what's already there), on the home screen; not when every model is already on the device.
     var introClosed by rememberSaveable { mutableStateOf(false) }
     val everythingThere = vm.modelStore.statuses.values.all { it.usable || it.installed == com.elad.faceblur.models.Installed.PENDING }
-    if (!introClosed && !vm.downloads.prefs.introSeen && vm.modelStore.migrated && state is UiState.Empty && !everythingThere) {
+    if (!introClosed && !vm.downloads.prefs.introSeen && vm.modelStore.migrated && state is UiState.Empty && !showSettings && !everythingThere) {
         ModelsIntroSheet(onDismiss = { introClosed = true })
     }
     if (showTemplates) {
@@ -236,25 +215,18 @@ fun MainScreen(vm: MainViewModel) {
     }
     vm.crashReport?.let { report -> CrashDialog(report, onClose = vm::dismissCrash) }
 
-    val light = MaterialTheme.colorScheme.isLight
-    val glow = if (light) Color(0xFFFFD9E2) else Brand.Night
     // A tablet (or a phone on its side): two columns, content not stretched across the screen.
     val wide = isWide()
-    Scaffold(containerColor = MaterialTheme.colorScheme.background) { insets ->
+    Box(if (showSettings) Modifier.clearAndSetSemantics {} else Modifier) {
+    if (state is UiState.Empty) {
+        HomeRoute(vm, onPick = pick, onBatch = pickBatch, onSettings = { showSettings = true })
+    } else Scaffold(containerColor = MaterialTheme.colorScheme.background) { insets ->
         Column(
             Modifier
                 .fillMaxSize()
-                .drawBehind {
-                    // A soft glow of the logo's night blue behind the header.
-                    drawCircle(
-                        Brush.radialGradient(listOf(glow.copy(alpha = if (light) 0.7f else 0.55f), Color.Transparent), Offset(size.width * 0.8f, 0f), size.width * 0.95f),
-                        size.width * 0.95f,
-                        Offset(size.width * 0.8f, 0f),
-                    )
-                }
                 .padding(insets),
         ) {
-            Box(Modifier.padding(start = if (wide) Space.XL else Space.L, end = if (wide) Space.XL else Space.L, top = Space.L)) { Header(onSettings = { showSettings = true }) }
+            Box(Modifier.padding(horizontal = if (wide) Space.XL else Space.L)) { Header(onSettings = { showSettings = true }) }
             AnimatedContent(
                 targetState = state,
                 contentKey = { it::class },
@@ -284,7 +256,7 @@ fun MainScreen(vm: MainViewModel) {
                     verticalArrangement = Arrangement.spacedBy(Space.L),
                 ) {
                     when (s) {
-                        UiState.Empty -> HomeContent(vm, wide, onPick = pick, onTool = pickTool, onBatch = pickBatch)
+                        UiState.Empty -> Unit
                         is UiState.Relink -> MessageCard(
                             title = t("הסרטון של הפרויקט לא נמצא"),
                             body = if (s.wrong) t("זה לא אותו סרטון (האורך שונה). בחר את הסרטון המקורי של \"%s\".").format(s.project.name)
@@ -367,6 +339,10 @@ fun MainScreen(vm: MainViewModel) {
                 }
             }
         }
+    }
+    }
+    if (showSettings) {
+        SettingsRoute(vm.prefs, onClose = { showSettings = false }, onTemplates = { showTemplates = true })
     }
 }
 

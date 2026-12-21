@@ -37,7 +37,12 @@ import android.os.Looper
 import com.elad.faceblur.audio.AudioEdit
 import com.elad.faceblur.edit.SplitRule
 import com.elad.faceblur.project.ProjectMeta
+import com.elad.faceblur.project.DeleteUndo
+import com.elad.faceblur.project.ProjectPicture
 import com.elad.faceblur.project.ProjectStore
+import com.elad.faceblur.project.Tombstones
+import com.elad.faceblur.project.UNDO_MS
+import com.elad.faceblur.project.thumbFaces
 import com.elad.faceblur.project.projectFields
 import com.elad.faceblur.subs.SubtitleStyle
 import com.elad.faceblur.subs.SpeechModel
@@ -68,7 +73,6 @@ import java.io.File
 import java.util.concurrent.Executors
 
 /** Where a quick tool on the home screen takes the video: the editor, without face detection. */
-enum class QuickTool { SUBTITLES, BACKGROUND, SOUND, MP3 }
 
 /**
  * What the progress screen shows: a small copy of the frame being processed, and faces found on it.
@@ -270,7 +274,61 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** The delete that can still be undone (the toast); null: none. */
+    var undoable by mutableStateOf<String?>(null)
+        private set
+    private var undoTimer: Job? = null
+
+    private val deletes = DeleteUndo(
+        object : Tombstones {
+            private val sp = app.getSharedPreferences("pending-delete", android.content.Context.MODE_PRIVATE)
+            override fun read(): Set<String> = sp.getStringSet("ids", null)?.toSet().orEmpty()
+            override fun write(ids: Set<String>) { sp.edit().putStringSet("ids", ids).commit() }
+        },
+    ) { id, gone ->
+        val context = getApplication<Application>()
+        saver.execute {
+            // Never the open project.
+            val open = id == projectId
+            if (!open) runCatching { ProjectStore.delete(context, id) }
+            val left = !open && ProjectStore.dir(context, id).exists()
+            main.post {
+                if (!left) gone()
+                refreshProjects()
+            }
+        }
+    }
+
+    /** Hides the project now and erases it after [UNDO_MS], unless [undoDelete]. The video itself is never touched. */
+    fun requestDelete(id: String) {
+        if (id == projectId) return
+        val p = projects.firstOrNull { it.id == id } ?: return
+        if (lockedByBatch(p.batchId)) return
+        projects = projects.filter { it.id != id }
+        deletes.schedule(id)
+        undoable = id
+        undoTimer?.cancel()
+        undoTimer = viewModelScope.launch {
+            delay(UNDO_MS)
+            commitDeletes()
+        }
+    }
+
+    fun undoDelete() {
+        undoTimer?.cancel()
+        undoable = null
+        if (deletes.undo()) refreshProjects()
+    }
+
+    /** The delete waiting for an undo happens now (the time is up, or the app left the screen). */
+    fun commitDeletes() {
+        undoTimer?.cancel()
+        undoable = null
+        deletes.commit()
+    }
+
     init {
+        deletes.finishLeftovers()
         refreshProjects()
         // Nothing is downloaded here: every model comes after the user's tap (first-launch sheet,
         // a feature's "download to use" card, or Settings › Models).
@@ -284,7 +342,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val n = ++listing
         viewModelScope.launch {
             val list = withContext(Dispatchers.IO) { ProjectStore.list(getApplication()) }
-            if (n == listing) projects = list
+            if (n == listing) {
+                val hidden = deletes.hidden()
+                projects = list.filter { it.id !in hidden }
+            }
             // Saved before project.json kept what the list shows: kept now (not the open one, its
             // saves keep it), so listing doesn't read their edits again.
             val app = getApplication<Application>()
@@ -666,14 +727,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             .put("subtitlesOnly", s.subtitlesOnly)
             .put("analysisMs", s.analysisMs)
         val edits = ctrl.model.exportState()
+        val picture = pictureOf(ctrl)
         val app = getApplication<Application>()
         saver.execute {
-            runCatching { ProjectStore.create(app, id, s.analysis, s.info.thumbnail, json, edits) }
+            runCatching { ProjectStore.create(app, id, s.analysis, picture, json, edits) }
                 .onFailure { android.util.Log.w("ONIT", "project not saved", it) }
             main.post { refreshProjects() }
         }
         startAutosave(ctrl)
     }
+
+    /** The project's picture as the editor is now: the video's frame with the blurs over it (none while faces are still being found). */
+    private fun pictureOf(ctrl: EditorController) = ProjectPicture(
+        ctrl.session.info.thumbnail,
+        if (ctrl.findFacesProgress == null) thumbFaces(ctrl.model, ctrl.session.settings.padding) else null,
+    )
 
     /** "Find faces" ran in a subtitles-only project: its analysis is saved again, then the edits. */
     private fun persistFaces(ctrl: EditorController) {
@@ -682,11 +750,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val analysis = ctrl.session.analysis
         val fields = ctrl.projectFields(subtitleStyle, sessionExport)
         val edits = ctrl.model.exportState()
+        // Called as the detection ends, so its blurs are all there (the progress is not cleared yet).
+        val picture = ProjectPicture(ctrl.session.info.thumbnail, thumbFaces(ctrl.model, ctrl.session.settings.padding))
         // The edits (with the blurs) first, then the new analysis and the "no longer subtitles only" flag:
         // a kill between the two leaves blurs that are saved, never a project that looks done but has none.
         saver.execute {
             runCatching {
-                ProjectStore.save(app, id, fields, edits)
+                ProjectStore.save(app, id, fields, edits, picture)
                 ProjectStore.replaceAnalysis(app, id, analysis)
             }.onFailure { android.util.Log.w("ONIT", "project not saved", it) }
             main.post { if (state !is UiState.Editing) refreshProjects() }
@@ -712,9 +782,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (ctrl == null) return
         val fields = ctrl.projectFields(subtitleStyle, sessionExport)
         val edits = ctrl.model.exportState()
+        val picture = pictureOf(ctrl)
         val app = getApplication<Application>()
         saver.execute {
-            runCatching { ProjectStore.save(app, id, fields, edits) }
+            runCatching { ProjectStore.save(app, id, fields, edits, picture) }
                 .onFailure { android.util.Log.w("ONIT", "project not saved", it) }
             main.post { if (state !is UiState.Editing) refreshProjects() }
         }
@@ -728,6 +799,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openProject(id: String) {
         if (state is UiState.Working || blockedByBatch()) return
+        // A project being opened is not deleted from under its editor.
+        deletes.cancel(id)
+        if (undoable == id) undoable = null
         closeSession()
         resetTemplate()
         state = UiState.Loading
@@ -892,8 +966,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         refreshProjects()
     }
 
-    /** @param tool go straight to the editor on that tool (no face detection). */
-    fun load(uri: Uri, tool: QuickTool? = null) {
+    fun load(uri: Uri) {
         if (state is UiState.Working || blockedByBatch()) return
         closeSession()
         resetTemplate()
@@ -903,25 +976,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 UiState.Ready(withContext(Dispatchers.IO) { VideoInfo.probe(getApplication(), uri) })
             } catch (e: Exception) {
                 UiState.Failed(null, e.message ?: t("לא ניתן לפתוח את הסרטון"))
-            }
-            if (tool == QuickTool.MP3 && state is UiState.Ready) convertMp3() else if (tool != null && state is UiState.Ready) startTool(tool)
-        }
-    }
-
-    /** The video's sound as an MP3 in Download/ONIT (stage 3 of the progress screen). */
-    fun convertMp3() {
-        val info = currentInfo() ?: return
-        closeSession()
-        state = UiState.Working(info, 3, 0f)
-        job = viewModelScope.launch {
-            guard(info, onCancel = { closeSession(); UiState.Ready(info) }) {
-                val base = info.name.substringBeforeLast('.') + "_" + java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date())
-                val r = withContext(Dispatchers.IO) {
-                    com.elad.faceblur.audio.Mp3Export.convert(getApplication(), info.uri, base, isActive = { isActive }) { p ->
-                        viewModelScope.launch(Dispatchers.Main) { if (state is UiState.Working) state = UiState.Working(info, 3, p) }
-                    }
-                }
-                state = UiState.AudioDone(info, r)
             }
         }
     }
@@ -944,7 +998,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // off ("save straight") the video is saved from there, not opened for editing.
         val route = com.elad.faceblur.template.StartRoute.of(tpl?.blurOff == true, save = !review)
         if (route == com.elad.faceblur.template.StartRoute.Route.EDIT_NO_BLUR || route == com.elad.faceblur.template.StartRoute.Route.SAVE_NO_BLUR) {
-            startTool(null, tpl, save = route == com.elad.faceblur.template.StartRoute.Route.SAVE_NO_BLUR)
+            startWithoutBlur(tpl, save = route == com.elad.faceblur.template.StartRoute.Route.SAVE_NO_BLUR)
             return
         }
         closeSession()
@@ -995,15 +1049,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Subtitles without blurring: the editor on the video's frames, no face detection. */
-    fun startSubtitles() = startTool(QuickTool.SUBTITLES)
-
     /**
-     * The editor on the video's frames, without face detection, open on [tool] (none: no panel).
-     * With a [template] (from the Ready screen) its processing is applied; with [save], and
-     * no tool, the video is then saved without opening the editor.
+     * The editor on the video's frames, without face detection (the Ready screen, or a template with
+     * no face blur). With a [template] its processing is applied; with [save] the video is then
+     * saved without opening the editor.
      */
-    fun startTool(tool: QuickTool?, template: TemplateSettings? = null, save: Boolean = false) {
+    fun startWithoutBlur(template: TemplateSettings? = null, save: Boolean = false) {
         val info = currentInfo() ?: return
         if (blockedByBatch()) return
         closeSession()
@@ -1014,18 +1065,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val session = EditSession(info, Settings(mode, strength, padding, sensitive, fast, sensitivity, selfie), analysis, 0, subtitlesOnly = true)
                 val ctrl = EditorController(session, editorScope, getApplication(), models, prefs)
                 ctrl.previewAvailable = false
-                when (tool) {
-                    QuickTool.SUBTITLES -> ctrl.subsSheet = true
-                    QuickTool.BACKGROUND -> ctrl.bgPanel = true
-                    QuickTool.SOUND -> ctrl.voicePanel = true
-                    QuickTool.MP3, null -> Unit
-                }
                 editor = ctrl
                 ctrl.projectIdOf = { projectId }
                 ctrl.attachSubtitleJob()
                 beginProject(ctrl)
                 val processing = template?.takeIf { it.hasProcessing }
-                if (template != null && tool == null && save) {
+                if (template != null && save) {
                     if (processing != null) {
                         state = UiState.Working(info, 4, 0f, subsOnly = true, auto = true)
                         TemplateRunner.applyProcessing(ctrl, processing)
@@ -1205,6 +1250,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         closeSession()
+        commitDeletes()
         saver.shutdown()
     }
 

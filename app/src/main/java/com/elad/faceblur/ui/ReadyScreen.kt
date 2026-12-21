@@ -85,6 +85,8 @@ internal fun ReadyContent(vm: MainViewModel, s: UiState.Ready, wide: Boolean, on
                 Text(if (blurOff) t("או: שמור ישר, בלי עורך") else t("או: טשטש ושמור ישר, בלי עורך"))
             }
             if (blurOff) NoBlurWarning(t("הפנים לא יטושטשו בסרטון הזה: בתבנית הזו אין טשטוש פנים."), Modifier.testTag(Tags.NO_BLUR_WARNING))
+            // The editor without face detection (subtitles, sound, cuts, MP3): its export warns that nothing is blurred.
+            if (!blurOff) OpenWithoutBlur { vm.startWithoutBlur() }
         }
     }
     val picker: @Composable () -> Unit = {
@@ -125,6 +127,21 @@ internal fun ReadyContent(vm: MainViewModel, s: UiState.Ready, wide: Boolean, on
             // As the web's: a template with no blur says so before saving.
             noBlur = blurOff,
         )
+    }
+}
+
+/** The way into the editor with no face detection, and what that means. */
+@Composable
+internal fun OpenWithoutBlur(onOpen: () -> Unit) {
+    TextButton(onClick = onOpen, modifier = Modifier.fillMaxWidth().testTag(Tags.OPEN_WITHOUT_BLUR)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(t("פתח בעורך"))
+            Text(
+                t("פותח את העורך ישר, בלי זיהוי פנים"),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
