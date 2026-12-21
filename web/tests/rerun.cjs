@@ -73,7 +73,7 @@ const [, , url, video, out] = process.argv
     await p.click('.add-blur')
     const box = await p.locator('.screen canvas >> nth=0').boundingBox()
     await p.mouse.click(box.x + box.width * 0.06, box.y + box.height * 0.08)
-    await p.waitForFunction(() => !document.querySelector('.status-strip[data-task="follow"]'), null, { timeout: 300000 })
+    await p.waitForFunction(() => !document.querySelector('.status-strip[data-task="follow"], .status-strip .ts-card[data-task="follow"]'), null, { timeout: 300000 })
     let c = await counts()
     if (c.manual !== 1) fail('no manual blur: ' + JSON.stringify(c))
     const before = c

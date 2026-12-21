@@ -365,6 +365,21 @@ const measure = (p) => p.evaluate((TOKEN) => {
       await p.keyboard.press('Home')
       await p.waitForTimeout(400)
       await p.screenshot({ path: `${out}/stack_${lang}_${w}x${h}_sheet${sheet}.png` })
+      // A screen reader hears the front task (a polite live region); the editor's shortcuts stay out of a focused stack (arrows do not step the video, Space does not play it).
+      const said = await p.$eval('.status-strip.stack .sr-only', (e) => ({ live: e.getAttribute('aria-live'), role: e.getAttribute('role'), text: e.textContent }))
+      if (said.live !== 'polite' || !said.text.includes(LABEL[lang].speech.replace('…', ''))) fail(`${tag}: the live region ${JSON.stringify(said)}`)
+      await p.focus('.status-strip.stack')
+      const vid = () => p.evaluate(() => { const v = document.querySelector('video'); return { t: v.currentTime, paused: v.paused } })
+      const v0 = await vid()
+      await p.keyboard.press('ArrowRight'); await p.keyboard.press('ArrowLeft'); await p.keyboard.press('ArrowDown'); await p.keyboard.press('Space')
+      await p.waitForTimeout(300)
+      const v1 = await vid()
+      if (Math.abs(v1.t - v0.t) > 0.05 || v1.paused !== v0.paused) fail(`${tag}: the keys of the stack reached the video ${JSON.stringify([v0, v1])}`)
+      // A task that blocks the export (the detection engine) comes in front, whichever card was shown.
+      await p.keyboard.press('End')
+      await p.evaluate(() => window.onitTasks.setTask({ id: 'eng', kind: 'engine', label: 'טוען…', progress: null, onCancel: () => {} }))
+      await p.waitForFunction(() => document.querySelector('.status-strip.stack')?.dataset.task === 'engine' && document.querySelector('.status-strip.stack')?.dataset.i === '0', null, { timeout: 3000 }).catch(() => fail(`${tag}: a higher-priority task did not come to the front`))
+      await p.evaluate(() => window.onitTasks.endTask('eng'))
       // Each task ends: the stack goes down to one card with no dots, then a plain strip.
       await p.evaluate(() => { window.onitTasks.endTask('y'); window.onitTasks.endTask('z') })
       await p.waitForSelector('.status-strip.stack', { state: 'detached', timeout: 3000 }).catch(() => fail(`${tag}: the stack stays with one task`))
