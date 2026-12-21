@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { t } from '../i18n'
 import { sortedTasks, TASK_GROUP, tasks, type Task } from '../lib/tasks'
 import { FacesLineIcon, ShieldAlertIcon, ShieldLineIcon, WarnLineIcon } from './icons'
@@ -35,8 +35,6 @@ function TaskLine({ task }: { task: Task }) {
 const SWIPE = 24
 /** The height of one card (px): the strip's height, which never changes with the number of tasks. */
 const CARD_H = 48
-/** A vertical move this long (px) that the browser took over as a scroll is still a swipe. */
-const CANCEL_SWIPE = 8
 
 /**
  * Several tasks at once: stacked cards in the one strip, one on top of the other, as an iPhone's Smart Stack. A swipe on the strip (up or down, or sideways) brings the next
@@ -45,15 +43,18 @@ const CANCEL_SWIPE = 8
  */
 function TaskStack({ cards, lead }: { cards: Task[]; lead: boolean }) {
   const [curId, setCurId] = useState(cards[0].id)
-  // A task that comes in front of the others (the face detection starts, or the leading one ends and another leads) is brought to the front: it blocks the export, so it is never behind.
+  // A task that blocks the export (the face detection, its engine) coming to lead is brought to the front, so it is never behind; another change of the lead leaves the card the person looks at.
   const leadId = useRef(cards[0].id)
-  if (leadId.current !== cards[0].id) { leadId.current = cards[0].id; setCurId(cards[0].id) }
+  if (leadId.current !== cards[0].id) { leadId.current = cards[0].id; if (cards[0].kind === 'faces' || cards[0].kind === 'engine') setCurId(cards[0].id) }
   const found = cards.findIndex((c) => c.id === curId)
   const i = found < 0 ? 0 : found
   const cur = cards[i]
   const n = cards.length
-  const go = (to: number) => { const k = Math.max(0, Math.min(n - 1, to)); setCurId(cards[k].id) }
-  const next = () => setCurId(cards[(i + 1) % n].id)
+  // Whether the focus was inside the cards when the card changed: it is gone to the page by the time the new card is drawn (the card it was in went inert), so it is noted here and given back to the strip after the draw.
+  const refocus = useRef(false)
+  const note = () => { const a = document.activeElement; refocus.current = !!a && !!trackRef.current?.contains(a) }
+  const go = (to: number) => { const k = Math.max(0, Math.min(n - 1, to)); note(); setCurId(cards[k].id) }
+  const next = () => { note(); setCurId(cards[(i + 1) % n].id) }
   const rtl = () => getComputedStyle(viewRef.current ?? document.documentElement).direction === 'rtl'
   const viewRef = useRef<HTMLDivElement>(null)
   const trackRef = useRef<HTMLDivElement>(null)
@@ -80,8 +81,8 @@ function TaskStack({ cards, lead }: { cards: Task[]; lead: boolean }) {
     const end = (u: PointerEvent) => {
       removeEventListener('pointermove', move); removeEventListener('pointerup', end); removeEventListener('pointercancel', end)
       track?.classList.remove('dragging'); track?.style.removeProperty('--dy')
-      // (A vertical move may be taken by the browser as a page scroll (touch-action: pan-y): its pointercancel then still counts as the swipe it was.)
-      if (u.type === 'pointercancel' && Math.abs(dy) < CANCEL_SWIPE) return
+      // (A vertical move the browser took as a page scroll (touch-action: pan-y) ends in a pointercancel: that is the page's scroll, not a change of card.)
+      if (u.type === 'pointercancel') return
       const vertical = Math.abs(dy) >= Math.abs(dx)
       const d = vertical ? dy : dx
       if (Math.abs(d) < SWIPE) return
@@ -104,10 +105,11 @@ function TaskStack({ cards, lead }: { cards: Task[]; lead: boolean }) {
     else if (k === 'Home') { e.preventDefault(); go(0) }
     else if (k === 'End') { e.preventDefault(); go(n - 1) }
   }
-  // The card in front changed while the focus was in a card that is inert now (its Cancel): the focus moves to the stack, not to the page.
-  useEffect(() => {
-    const a = document.activeElement
-    if (a && a !== document.body && trackRef.current?.contains(a) && !a.closest('.ts-card.cur')) stripRef.current?.focus({ preventScroll: true })
+  // The card in front changed while the focus was in a card that is inert now (its Cancel): the focus goes to the strip, not to the page.
+  useLayoutEffect(() => {
+    if (!refocus.current) return
+    refocus.current = false
+    stripRef.current?.focus({ preventScroll: true })
   }, [i, curId])
   // The strip takes both swipe directions (touch-action none) where the page does not scroll (the tool-sheet layout); where the page does scroll, only the sideways swipe is the strip's and a vertical drag
   // from the strip scrolls the page (touch-action pan-y), so the strip never blocks it. (Read by the browser at the start of a touch, so it is set ahead, with the layout.)
@@ -115,8 +117,10 @@ function TaskStack({ cards, lead }: { cards: Task[]; lead: boolean }) {
     const fit = () => { const v = viewRef.current; if (v) v.style.touchAction = document.documentElement.scrollHeight > innerHeight + 1 ? 'pan-y' : 'none' }
     fit()
     addEventListener('resize', fit)
-    const id = setInterval(fit, 500)
-    return () => { removeEventListener('resize', fit); clearInterval(id) }
+    // (The page's height changes with the layout around the strip: watched, not polled.)
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit)
+    for (const el of [document.documentElement, document.body, stripRef.current?.closest('.editor'), stripRef.current?.closest('.player')]) if (el) ro?.observe(el)
+    return () => { removeEventListener('resize', fit); ro?.disconnect() }
   }, [])
   // What a screen reader hears: the front task, and its progress in steps of 10 % (not every percent).
   const pct = cur.progress === null ? null : Math.min(99, Math.floor(cur.progress * 100))

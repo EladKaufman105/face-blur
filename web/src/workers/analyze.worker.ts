@@ -39,7 +39,7 @@ export type AnalyzeMessage =
   | { type: 'error'; code: string; message: string }
   | { type: 'log'; message: string }
 
-export type Tune = { /** A test's: the container's frame rate is not known (the preview stays covered). */ nofps?: boolean; yunet?: boolean; side?: number; rate?: number; /** Fast detection's YuNet stream pinned to this many a second (no pacing); under the target it is reduced. */ ynrate?: number; /** false: Fast detection without its YuNet stream, as Fast was before the hybrid (the fused pass at 5 a second): the baseline of the hybrid's test. */ stream?: boolean; /** false: the faces are not grouped into people (the test of grouping compares the blurs with and without it). */ reid?: boolean; /** As if the device were too slow: the reduced mode from the start (the notice, the flag, the lower thresholds). */ reduced?: boolean; /** The second decode (the tiles' frames) throws after this many frames: a test's hook. */ nativefail?: number; /** The second decode never answers after this many frames: a test's hook (the 5 s wait). */ nativehang?: number; /** Waits this many ms after every frame (a test that must act while the detection runs, tests/playdet.cjs). */ delay?: number; /** Logs every frame's final boxes (tests/smallfaces.cjs reads them). */ dump?: boolean; /** false: Extended detection without its tiles (the baseline of tests/smallfaces.cjs). */ tiles?: boolean }
+export type Tune = { /** A test's: the container's frame rate is not known (the preview stays covered). */ nofps?: boolean; yunet?: boolean; side?: number; rate?: number; /** Fast detection's YuNet stream pinned to this many a second (no pacing); under the target it is reduced. */ ynrate?: number; /** false: Fast detection without its YuNet stream, as Fast was before the hybrid (the fused pass at 5 a second): the baseline of the hybrid's test. */ stream?: boolean; /** false: the faces are not grouped into people (the test of grouping compares the blurs with and without it). */ reid?: boolean; /** As if the device were too slow: the reduced mode from the start (the notice, the flag, the lower thresholds). */ reduced?: boolean; /** The second decode (the tiles' frames) throws after this many frames: a test's hook. */ nativefail?: number; /** The second decode never answers after this many frames: a test's hook (the 5 s wait). */ nativehang?: number; /** Waits this many ms after every frame (a test that must act while the detection runs, tests/playdet.cjs). */ delay?: number; /** Logs every frame's final boxes (tests/smallfaces.cjs reads them). */ dump?: boolean; /** false: Extended detection without its tiles (the baseline of tests/smallfaces.cjs). */ tiles?: boolean; /** The verify batch always at its biggest size (true) or at the size it needs (false), whatever the session: the test of tests/lowmem.cjs that the padding changes nothing. */ padverify?: boolean }
 
 /** The measures for a log line: "D 15.0/s (window min 14.6, need 12.0, 30 windows, 0 short), G 2 frames 0.083 s, cuts 3 (0 missed), S 960 px, YuNet on". */
 const coverageText = (c: Coverage, side: number, yunet: boolean) =>
@@ -248,6 +248,7 @@ async function analyze({ file, partial: wantPartial, sensitive, fast: fastAsked,
   log(`stats ${nominalFps} fps; isolated ${(self as any).crossOriginIsolated}`)
   lap('packet stats')
   // The detector, as far as it can be had before the video matters (it may have been prepared when the editor opened, see boot).
+  FaceDetector.padVerifyTest = tune?.padverify ?? null
   const boo = await bootFor({ base, backend, workers, touch: touch === true, yunet: tune?.yunet !== false, low }, lap)
   step(2) // (a detector prepared ahead was made before this run listened: its steps are over)
   const { cores, memory, poolWanted, cpuOnly, fallbackPool, yunet, startPool } = boo
@@ -766,6 +767,7 @@ async function analyze({ file, partial: wantPartial, sensitive, fast: fastAsked,
   if (leak) log(leakText())
   log(`frames ${times.length}, detections ${spent.length}, detect avg ${(detectMs / Math.max(1, spent.length)).toFixed(0)} ms, decode wait ${decodeWait.toFixed(0)} ms, side ${fineSide}, rate ${rate.toFixed(1)}, reduced ${reduced}`)
   log(`stats ${summary(statsNow())}`)
+  if (detector && prof) log(`input shapes ${detector.shapesRun.size}: ${[...detector.shapesRun].map(([k, v]) => `${k} x${v}`).join(', ')}`)
   let faces50 = 0
   for (const ds of dets.values()) faces50 += ds.filter((d) => d.score >= 0.5).length
   const n = times.length
