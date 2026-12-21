@@ -387,7 +387,7 @@ function SpeechNote() {
 /** Bleeped words that the new subtitles had no word for, with the words and bleeps they were found for (a later change makes them stale). */
 export type LostBleeps = { n: number; words: Word[]; bleeped: Set<number> }
 
-export function SubtitlesTab({ panelOpen = true, focusList = 0, cuts, onCuts, srtCues, onLost, onAttention, onBusy, hidden, part, onPart, file, cues, onCues, words, onReplace, bleeped, onBleeped, tone, onTone, style, onStyle, time, onSeek, videoLength }: {
+export function SubtitlesTab({ panelOpen = true, focusList = 0, openFold = 0, cuts, onCuts, srtCues, onLost, onAttention, onBusy, hidden, part, onPart, file, cues, onCues, words, onReplace, bleeped, onBleeped, tone, onTone, style, onStyle, time, onSeek, videoLength }: {
   /** The video's length (s), so the last subtitle never stays past it; 0 or left out: not known. */
   videoLength?: number
   /** The video's cuts: a line's words are cut from the video here too (one list to edit, cut and bleep subtitle words). */
@@ -396,6 +396,8 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, cuts, onCuts, sr
   panelOpen?: boolean
   /** Counts up when the editor wants the list in view (Edit > By text opens it). */
   focusList?: number
+  /** Counts up when the editor wants the bleep fold open (the export sheet's link). */
+  openFold?: number
   /** On a phone: the sub-tool shown ('make', 'list' or 'style'; the bleep settings are a section of the list); on a wide screen all of them. */
   part?: 'make' | 'list' | 'style'; onPart?: (p: 'list') => void
   /** [step]: a change of its own for undo (not merged with the typing around it). */
@@ -647,14 +649,17 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, cuts, onCuts, sr
   // The bleep settings: one small section at the top of the list (the list is the only place that lists the lines). Always there with subtitles
   // that have words; marked while words are bleeped; opened on its own when bleeped words have no subtitle left, so they are never out of view.
   const [bleepOpen, setBleepOpen] = useState(false)
+  const foldRef = useRef<HTMLDetailsElement>(null)
   useEffect(() => { if (orphans.length > 0) setBleepOpen(true) }, [orphans.length > 0])
+  useEffect(() => { if (openFold > 0) { setBleepOpen(true); setTimeout(() => foldRef.current?.scrollIntoView({ block: 'start' }), 50) } }, [openFold])
   const bleepCount = bleeped.size === 1 ? t('מילה אחת') : bleeped.size > 1 ? t('%d מילים', bleeped.size) : ''
   const bleepSet = (words.length > 0 || bleeped.size > 0) && (
-    <details class={'bleep-set' + (bleeped.size > 0 ? ' has' : '')} open={bleepOpen} onToggle={(e) => setBleepOpen((e.currentTarget as HTMLDetailsElement).open)}>
+    <details ref={foldRef} class={'bleep-set' + (bleeped.size > 0 ? ' has' : '')} open={bleepOpen} onToggle={(e) => setBleepOpen((e.currentTarget as HTMLDetailsElement).open)}>
       <summary>
         <WaveformIcon size={18} />
         <span class="bleep-title">{t('צפצוף\u200E')}</span>
         {bleepCount && <span class="bleep-count">{bleepCount}</span>}
+        {style.maskBleeped === false && <span class="bleep-shown-badge" role="status">{t('מוצגות בכתוביות')}</span>}
         {orphans.length > 0 && <span class="bleep-orph-badge" role="status">{t('%d בלי כתובית', orphans.length)}</span>}
       </summary>
       <div class="bleep-body">
@@ -782,10 +787,11 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, cuts, onCuts, sr
                 ))}
               </div>
               {bleeped.size > 0 && (
-                <p class="small" style="margin:12px 0 0;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                  {bleeped.size === 1 ? t('מילה אחת מצופצפת. בכתוביות חדשות יצופצפו המילים שבאותו זמן.') : t('%d מילים מצופצפות. בכתוביות חדשות יצופצפו המילים שבאותו זמן.', bleeped.size)}
-                  <button class="btn ghost" onClick={() => onBleeped(new Set())}>{t('נקה')}</button>
-                </p>
+                <div style="margin:12px 0 0;display:grid;gap:8px">
+                  <p class="small" style="margin:0">{bleeped.size === 1 ? t('מילה אחת מצופצפת. בכתוביות חדשות יצופצפו המילים שבאותו זמן.') : t('%d מילים מצופצפות. בכתוביות חדשות יצופצפו המילים שבאותו זמן.', bleeped.size)}</p>
+                  {/* Bleeps with no subtitles at all stay reachable: the same fold as the list's (the sound, restore or remove, clear). */}
+                  {bleepSet}
+                </div>
               )}
               <HebrewOfferCard />
               <button class="btn primary subs-create" style="width:100%;margin-top:14px" onClick={start}>{t('צור כתוביות')}</button>
