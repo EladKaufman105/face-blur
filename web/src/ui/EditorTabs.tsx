@@ -591,6 +591,16 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, cuts, onCuts, sr
   const listRef = useRef<HTMLElement>(null)
   useEffect(() => { if (focusList > 0) listRef.current?.scrollIntoView({ block: 'start' }) }, [focusList])
   const [warnFull, setWarnFull] = useState(false)
+  // A line that opens starts with its warning short (an expanded one is taller than a short body with the keyboard up).
+  useEffect(() => { setWarnFull(false) }, [openId])
+  // After Escape the focus goes back to the line's row, so the keyboard user is where they were.
+  const refocusRow = useRef<number | null>(null)
+  useEffect(() => {
+    if (openId !== null || refocusRow.current === null) return
+    const id = refocusRow.current
+    refocusRow.current = null
+    ;(listRef.current?.querySelector(`[data-cue="${id}"] .line-row`) as HTMLElement | null)?.focus()
+  }, [openId])
   // An SRT replaces the subtitles: with some there (or bleeped words, which go with them) it asks first.
   const [pendingImport, setPendingImport] = useState<Cue[] | null>(null)
   const [importErr, setImportErr] = useState<string | null>(null)
@@ -796,7 +806,7 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, cuts, onCuts, sr
               const trP = trHidden && <p class="small muted cue-tr-hidden" style="margin:4px 0 0">{t('התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. תרגם שוב כדי לקבל תרגום מהטקסט המוסתר.')}</p>
               if (!isOpen) {
                 return (
-                  <div key={c.id} class={'clip closed' + (now ? ' now' : '')}>
+                  <div key={c.id} data-cue={c.id} class={'clip closed' + (now ? ' now' : '')}>
                     <div class="line-wrap">
                       {speakers > 1 && <SpeakerDot speaker={c.speaker} color={style.color} chosen={style.speakerColors} max={Math.min(MAX_SPEAKERS, speakers + 1)} onChange={(sp) => onCues(cues.map((x) => (x.id === c.id ? { ...x, speaker: sp } : x)), true)} />}
                       <LineRow c={c} words={words} cuts={cuts} bleeped={bleeped} covered={covered} warn={!!warn} now={now} onOpen={() => { setOpenId(c.id); if (!now) onSeek(c.start + 0.01) }} />
@@ -807,7 +817,12 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, cuts, onCuts, sr
                 )
               }
               return (
-              <div key={c.id} class={'clip open' + (now ? ' now' : '')} role="group" aria-label={t('עריכת שורה')} onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); setOpenId(null) } }}>
+              <div key={c.id} class={'clip open' + (now ? ' now' : '')} role="group" aria-label={t('עריכת שורה')} onKeyDown={(e) => {
+                // Escape closes the line (and the focus goes back to its row), unless it was for a popup inside the line, or already handled.
+                if (e.key !== 'Escape' || e.defaultPrevented) return
+                if ((e.target as Element).closest('[role=menu],[role=listbox],[role=dialog],[role=alertdialog],details[open]')) return
+                e.preventDefault(); e.stopPropagation(); refocusRow.current = c.id; setOpenId(null)
+              }}>
                 {warnP}
                 <div class="line-ed-head">
                   <button class="btn ghost small-btn line-back" aria-expanded="true" onClick={() => setOpenId(null)}>{t('סגור')}</button>

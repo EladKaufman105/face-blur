@@ -418,8 +418,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   // True from the moment the wanted sound (voice change, bleeps, cleanup) differs from the
   // processed one until the matching result arrives: it starts true, and the effect below clears it.
   const [voiceBusy, setVoiceBusy] = useState(true)
-  /** The sound step failed: [hard] when a voice change or bleeps are asked for (then nothing can be exported). */
+  /** Counts up when the editor wants the subtitles list in view (Edit > By text opens it). */
   const [listFocus, setListFocus] = useState(0)
+  /** The sound step failed: [hard] when a voice change or bleeps are asked for (then nothing can be exported). */
   const [soundFail, setSoundFail] = useState<{ hard: boolean } | null>(null)
   /** The worker has the current settings' request and has not answered or failed (so a late answer can still come). */
   const [soundInflight, setSoundInflight] = useState(false)
