@@ -25,7 +25,7 @@ import kotlin.math.roundToInt
 fun StabilizePanel(ctrl: EditorController) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth()) {
-            PanelHeader(t("ייצוב"), MaterialTheme.colorScheme.onSurface, { ctrl.stabilizePanel = false })
+            PanelHeader(t("ייצוב"), Feature.EDIT.tint, { ctrl.stabilizePanel = false })
             Column(
                 Modifier
                     .fillMaxWidth()

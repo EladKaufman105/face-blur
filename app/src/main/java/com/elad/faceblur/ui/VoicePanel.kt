@@ -2,6 +2,7 @@ package com.elad.faceblur.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -16,15 +17,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,7 +82,7 @@ private fun SfxTab(ctrl: EditorController) {
     val mine = remember(userVersion) { SfxLibrary.user(context) }
     var category by rememberSaveable { mutableStateOf(SfxCategory.TRANSITIONS) }
     val sounds = if (category == SfxCategory.MINE) mine else SfxLibrary.builtins.filter { it.category == category }
-    Column(Modifier.fillMaxWidth().then(panelBody(less = MinTouch))) {
+    Column(Modifier.fillMaxWidth().then(panelBody())) {
         // The categories wrap (no sideways scroller inside the sheet's page).
         FlowRow(
             Modifier
@@ -160,112 +158,81 @@ private fun SfxTab(ctrl: EditorController) {
 }
 
 /**
- * The sound: a voice change for anonymity and words bleeped out (picked from the subtitles).
- * Heard live in the player and applied at export.
+ * The sound, in three tabs (the panel's header): cleaning it up, changing the voice for anonymity,
+ * and sound effects. Heard live in the player and applied at export. (Bleeped words are in Subtitles > Text.)
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun VoicePanel(ctrl: EditorController) {
     @Suppress("UNUSED_VARIABLE") val v = ctrl.version
     val a = ctrl.audio
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-            PanelHeader(t("סאונד"), Feature.SOUND.color, { SfxPlayer.stop(); ctrl.voicePanel = false })
-            Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(selected = ctrl.soundTab == 0, onClick = { ctrl.soundTab = 0 }, label = { Text(t("אפקטים קוליים")) })
-                FilterChip(selected = ctrl.soundTab == 1, onClick = { ctrl.soundTab = 1 }, label = { Text(t("קול וצפצופים")) })
-            }
-            if (ctrl.soundTab == 0) {
-                SfxTab(ctrl)
-            } else Column(
-                Modifier
-                    .fillMaxWidth()
-                    .then(panelBody(less = MinTouch))
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Caption(t("ניקוי קול"))
-                Text(t("הסרת רעשי רקע"), style = MaterialTheme.typography.titleSmall)
-                Text(t("מזגן, רוח, תנועה, זמזום. נשמע מיד בנגן."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Segments(
-                    listOf(0 to t("כבוי"), 1 to t("קל"), 2 to t("בינוני"), 3 to t("חזק")),
-                    a.denoise,
-                ) { ctrl.setDenoise(it) }
-                CleanupRow(t("שיפור קול"), t("קול ברור ואחיד: בלי רעמים נמוכים, מילים חדות יותר, עוצמה מאוזנת"), a.enhance, true) { ctrl.setEnhance(it) }
-                CleanupRow(
-                    t("עוצמה לרשתות"),
-                    if (ctrl.loudnessBusy) t("מודד את העוצמה…")
-                    else if (a.loud) t("מיושר לעוצמה של הרשתות (%s), בלי עיוות").format(ltr("%+.1f dB".format(a.gainDb)))
-                    else t("כמו שטיקטוק, אינסטגרם ויוטיוב מצפים"),
-                    a.loud, !ctrl.loudnessBusy,
-                ) { ctrl.setLoud(it) }
-                HorizontalDivider()
-                Caption(t("שינוי קול"))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (fx in VoiceFx.entries) {
-                        FilterChip(
-                            selected = a.voice == fx,
-                            onClick = { ctrl.changeAudio(a.copy(voice = fx)) },
-                            label = { Text(voiceLabel(fx)) },
-                        )
-                    }
-                }
-                Text(
-                    t("שינוי קול מקשה לזהות את הדובר, אבל לא מבטיח אנונימיות מלאה."),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                HorizontalDivider()
-                Caption(t("צפצוף מילים"))
-                val hasCues = ctrl.model.cues.isNotEmpty()
-                if (!hasCues) {
-                    Text(
-                        t("כדי לצפצף מילים צריך קודם כתוביות: הן מסמנות מתי כל מילה נאמרת."),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Column(Modifier.fillMaxWidth().padding(bottom = Space.S)) {
+            PanelHeader(t("סאונד"), Feature.SOUND.tint, { SfxPlayer.stop(); ctrl.voicePanel = false })
+            when (ctrl.soundTab) {
+                SoundTab.SFX.index -> SfxTab(ctrl)
+                SoundTab.VOICE.index -> SoundBody { VoiceTab(a.voice) { ctrl.changeAudio(a.copy(voice = it)) } }
+                else -> SoundBody {
+                    CleanupTab(
+                        denoise = a.denoise, enhance = a.enhance, loud = a.loud, gainDb = a.gainDb, measuring = ctrl.loudnessBusy,
+                        onDenoise = { ctrl.setDenoise(it) }, onEnhance = { ctrl.setEnhance(it) }, onLoud = { ctrl.setLoud(it) },
                     )
-                    FilledTonalButton(onClick = { ctrl.voicePanel = false; ctrl.subsSheet = true }) { Text(t("צור כתוביות")) }
-                } else {
-                    val n = ctrl.bleepedCount
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            when (n) {
-                                0 -> t("אין מילים מצופצפות")
-                                1 -> t("מילה אחת מצופצפת")
-                                else -> t("%d מילים מצופצפות").format(n)
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (n > 0) TextButton(onClick = ctrl::clearBleeps) { Text(t("נקה")) }
-                        FilledTonalButton(onClick = {
-                            ctrl.voicePanel = false
-                            ctrl.bleepMode = true
-                            ctrl.listEditor = true
-                        }) {
-                            Icon(AppIcons.Mute, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(t("בחר מילים"))
-                        }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(t("במקום המילה"), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                        FilterChip(selected = a.tone, onClick = { ctrl.changeAudio(a.copy(tone = true)) }, label = { Text(t("צפצוף")) })
-                        Spacer(Modifier.width(6.dp))
-                        FilterChip(selected = !a.tone, onClick = { ctrl.changeAudio(a.copy(tone = false)) }, label = { Text(t("שקט")) })
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(t("הסתר אותן גם בכתוביות"), style = MaterialTheme.typography.bodyMedium)
-                            Text("****", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Switch(checked = a.maskWords, onCheckedChange = { ctrl.changeAudio(a.copy(maskWords = it)) })
-                    }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun SoundBody(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .then(panelBody())
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = Space.L, vertical = Space.S),
+        verticalArrangement = Arrangement.spacedBy(Space.M),
+        content = content,
+    )
+}
+
+@Composable
+internal fun CleanupTab(
+    denoise: Int,
+    enhance: Boolean,
+    loud: Boolean,
+    gainDb: Float,
+    measuring: Boolean,
+    onDenoise: (Int) -> Unit,
+    onEnhance: (Boolean) -> Unit,
+    onLoud: (Boolean) -> Unit,
+) {
+    Text(t("הסרת רעשי רקע"), style = MaterialTheme.typography.titleSmall)
+    Text(t("מזגן, רוח, תנועה, זמזום. נשמע מיד בנגן."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Segments(listOf(0 to t("כבוי"), 1 to t("קל"), 2 to t("בינוני"), 3 to t("חזק")), denoise, onDenoise)
+    CleanupRow(t("שיפור קול"), t("קול ברור ואחיד: בלי רעמים נמוכים, מילים חדות יותר, עוצמה מאוזנת"), enhance, true, onEnhance)
+    CleanupRow(
+        t("עוצמה לרשתות"),
+        if (measuring) t("מודד את העוצמה…")
+        else if (loud) t("מיושר לעוצמה של הרשתות (%s), בלי עיוות").format(ltr("%+.1f dB".format(gainDb)))
+        else t("כמו שטיקטוק, אינסטגרם ויוטיוב מצפים"),
+        loud, !measuring, onLoud,
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun VoiceTab(voice: VoiceFx, onVoice: (VoiceFx) -> Unit) {
+    Caption(t("שינוי קול"))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.S)) {
+        for (fx in VoiceFx.entries) {
+            FilterChip(selected = voice == fx, onClick = { onVoice(fx) }, label = { Text(voiceLabel(fx)) })
+        }
+    }
+    Text(
+        t("שינוי קול מקשה לזהות את הדובר, אבל לא מבטיח אנונימיות מלאה."),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 /** A switch with a title and a line about it. */

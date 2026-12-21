@@ -1,5 +1,7 @@
 package com.elad.faceblur.ui
 
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -11,6 +13,17 @@ internal object AppIcons {
     private fun icon(name: String, path: String) = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
         .addPath(pathData = addPathNodes(path), fill = SolidColor(Color.Black))
         .build()
+
+    /** A group's line icon, as the web's (`line` in web/src/ui/icons.tsx): stroke 1.75 on the 24 grid, round caps and joins. */
+    private fun line(name: String, path: String) = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
+        .addPath(pathData = addPathNodes(path), stroke = SolidColor(Color.Black), strokeLineWidth = 1.75f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
+        .build()
+
+    val FacesLine = line("faces_line", "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0M8 14c1 1.5 2.4 2 4 2s3-.5 4-2M9 10h.01M15 10h.01")
+    val EditLine = line("edit_line", "M3 6a3 3 0 1 0 6 0a3 3 0 1 0 -6 0M3 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0M8.5 8L20 19M8.5 16L20 5")
+    val PictureLine = line("picture_line", "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2H5a2 2 0 0 1 -2 -2V6a2 2 0 0 1 2 -2zM7.5 10a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0M21 16l-5-5-9 9")
+    val SubsLine = line("subs_line", "M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2H5a2 2 0 0 1 -2 -2V7a2 2 0 0 1 2 -2zM7 11h4M13 11h4M7 15h2M12 15h5")
+    val SoundLine = line("sound_line", "M4 9v6h4l5 4V5L8 9H4zM17 9a4 4 0 0 1 0 6M19.5 6.5a8 8 0 0 1 0 11")
 
     /** music_note (the chooser's glyph for the vertical-video platform with a sound disc) */
     val MusicNote = icon("music_note", MockGlyphs.NOTE)
@@ -37,6 +50,7 @@ internal object AppIcons {
     val Videos = icon("video_library", "M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-8 12.5v-9l6 4.5-6 4.5z")
 
     /** grid_on (the safe area drawn over the picture) */
+    val Template = icon("template", "M17 3H7c-1.1 0-1.99.9-1.99 2L5 21l7-3 7 3V5c0-1.1-.9-2-2-2z")
     val SafeArea = icon("safe_area", "M3 3v18h18V3H3zm6 16H5v-4h4v4zm0-6H5V9h4v4zm0-6H5V5h4v2zm6 12h-4v-4h4v4zm0-6h-4V9h4v4zm0-6h-4V5h4v2zm4 12h-2v-4h2v4zm0-6h-2V9h2v4zm0-6h-2V5h2v2z")
 
     /** tune */

@@ -212,7 +212,7 @@ private fun Cell.value(s: AnalysisStats, small: SpanStyle): AnnotatedString = bu
                 when (l.mode) {
                     "fast" -> t("מהיר")
                     "selfie" -> t("סלפי")
-                    "extended" -> t("מורחב")
+                    "extended" -> t("מעמיק")
                     else -> t("רגיל")
                 },
             )

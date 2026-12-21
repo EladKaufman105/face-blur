@@ -92,6 +92,13 @@ object Tags {
     const val ADD_BLUR = "tool.addBlur"
     const val PANEL_CLOSE = "panel.close"
     const val PANEL_DONE = "panel.done"
+    const val SUB_FINE = "subs.fine"
+    const val FACE_LOOK = "faces.look"
+    const val BLEEP_FOLD = "subs.bleep"
+    const val BLEEP_PICK = "subs.bleep.pick"
+    const val TOP_MORE = "editor.more"
+    const val TOP_VIEW = "editor.more.view"
+    const val TOP_TEMPLATE = "editor.more.template"
 
     /** The alert strip (between the timeline and the tool sheet), one alert in it and its opened text. */
     const val ALERT_STRIP = "alert.strip"

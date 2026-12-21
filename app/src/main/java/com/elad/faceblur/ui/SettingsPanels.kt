@@ -1,6 +1,7 @@
 package com.elad.faceblur.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -107,7 +108,7 @@ internal fun <T> Segments(options: List<Pair<T, String>>, selected: T, onSelect:
             .fillMaxWidth()
             .height(44.dp)
             .clip(shape)
-            .background(colors.surfaceContainerHighest)
+            .background(colors.surfaceContainerHigh)
             .padding(Space.XS),
     ) {
         val w = maxWidth / options.size.coerceAtLeast(1)
@@ -120,7 +121,8 @@ internal fun <T> Segments(options: List<Pair<T, String>>, selected: T, onSelect:
                     .width(w)
                     .fillMaxHeight()
                     .clip(shape)
-                    .background(colors.primaryContainer),
+                    .background(colors.surfaceContainer)
+                    .border(1.dp, colors.outline, shape),
             )
         }
         Row(Modifier.fillMaxSize().selectableGroup()) {
@@ -132,16 +134,16 @@ internal fun <T> Segments(options: List<Pair<T, String>>, selected: T, onSelect:
                         .fillMaxHeight()
                         .clip(shape)
                         .selectable(selected = sel, role = Role.RadioButton, onClick = { onSelect(v) })
-                        .padding(horizontal = Space.S),
+                        .padding(horizontal = 2.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         label,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
-                        color = if (sel) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                        fontWeight = FontWeight.Bold,
+                        color = if (sel) colors.onSurface else colors.onSurfaceVariant,
                     )
                 }
             }
@@ -324,11 +326,14 @@ fun ExportSheet(
     maskWarn: Int = 0,
     /** How many subtitles the automatic .srt files will leave out (they may show a bleeped word); 0: none, or no .srt is saved. */
     srtLeftOut: Int = 0,
+    /** The detection was fast or selfie: faces may be missed, so the footer says so once more before exporting. */
+    fast: Boolean = false,
+    selfie: Boolean = false,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         ExportSheetBody(
             info, options, onChange, onExport, hasSubs, hasTranslation, action, onEditWatermark, onSaveTemplate,
-            audioOnly, onAudioOnly, noBlur, maskWarn = maskWarn, srtLeftOut = srtLeftOut,
+            audioOnly, onAudioOnly, noBlur, maskWarn = maskWarn, srtLeftOut = srtLeftOut, fast = fast, selfie = selfie,
         )
     }
 }
@@ -357,6 +362,8 @@ fun ExportSheetBody(
     /** Subtitles that may show a bleeped word: the video's export waits for the box below to be ticked (as the web's). */
     maskWarn: Int = 0,
     srtLeftOut: Int = 0,
+    fast: Boolean = false,
+    selfie: Boolean = false,
 ) {
     var maskOk by remember { mutableStateOf(false) }
     val gated = maskWarn > 0 && !audioOnly
@@ -418,6 +425,11 @@ fun ExportSheetBody(
                         modifier = Modifier.testTag(Tags.SRT_LEFT_OUT_NOTE),
                     )
                 }
+                // What a lighter detection may have missed, once more before the video leaves (the web's footer).
+                if (!noBlur && !audioOnly) {
+                    if (fast) ExportDetectionNote(t("זיהוי מהיר"), t("זיהוי מהיר מפספס פחות פנים מבעבר, אבל עלול לטשטש גם כמה דברים שאינם פנים. בקהל כדאי לבדוק את התוצאה בעורך לפני ששומרים או משתפים."), "export.fastNote")
+                    if (selfie) ExportDetectionNote(t("מצב סלפי"), t("מצב סלפי מהיר מאוד, אבל מיועד לאדם אחד קרוב למצלמה. פנים קטנות או רחוקות ברקע עלולות לא להיטשטש. צפו בתוצאה לפני שמשתפים."), "export.selfieNote")
+                }
                 if (noBlur && !audioOnly) NoBlurWarning(t("אין טשטוש פעיל: הפנים בסרטון לא יטושטשו."), Modifier.testTag(Tags.NO_BLUR_WARNING))
                 // The one place the video leaves the editor: the brand's main button.
                 GradientButton(if (audioOnly) t("שמור MP3") else action, onExport, Modifier.fillMaxWidth().testTag(Tags.EXPORT_GO), icon = EditorIcons.ExportIcon, enabled = !gated || maskOk)
@@ -464,6 +476,17 @@ internal fun maskWarnText(n: Int, export: Boolean): String = when {
     else -> t("ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותן: תקן את הטקסט, או צפצף את המילה שוב.").format(n)
 }
 
+@Composable
+private fun ExportDetectionNote(title: String, text: String, tag: String) {
+    Text(
+        "$title: $text",
+        style = MaterialTheme.typography.bodySmall,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.error,
+        modifier = Modifier.testTag(tag),
+    )
+}
+
 /** A slider with what its two ends mean under it. */
 @Composable
 internal fun SliderRow(
@@ -473,10 +496,15 @@ internal fun SliderRow(
     value: Float,
     range: ClosedFloatingPointRange<Float>,
     onDone: (() -> Unit)? = null,
+    /** The value in words, at the title's end. */
+    valueText: String? = null,
     onChange: (Float) -> Unit,
 ) {
     Column {
-        Text(title, style = MaterialTheme.typography.titleSmall)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            if (valueText != null) Text(valueText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         Slider(value = value, onValueChange = onChange, valueRange = range, onValueChangeFinished = onDone)
         Row {
             Text(low, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -511,9 +539,9 @@ internal fun BlurLookControls(
             )
         }
         if (mode != com.elad.faceblur.effects.BlurMode.SOLID) {
-            SliderRow(t("עוצמה"), t("עדין"), t("חזק"), strength, 0f..1f, onDone, onStrength)
+            SliderRow(t("עוצמה"), t("עדין"), t("חזק"), strength, 0f..1f, onDone, onChange = onStrength)
         }
-        SliderRow(t("גודל האזור סביב הפנים"), t("צמוד"), t("רחב"), padding, 1.2f..2.0f, onDone, onPadding)
+        SliderRow(t("גודל האזור סביב הפנים"), t("צמוד"), t("רחב"), padding, 1.2f..2.0f, onDone, onChange = onPadding)
     }
 }
 
@@ -536,7 +564,7 @@ internal fun DetectionControls(
                     listOf(
                         com.elad.faceblur.analysis.DetectMode.FAST to t("מהיר"),
                         com.elad.faceblur.analysis.DetectMode.NORMAL to t("רגיל"),
-                        com.elad.faceblur.analysis.DetectMode.EXTENDED to t("מורחב"),
+                        com.elad.faceblur.analysis.DetectMode.EXTENDED to t("מעמיק"),
                         com.elad.faceblur.analysis.DetectMode.SELFIE to t("סלפי"),
                     ),
                     detect,
@@ -552,7 +580,7 @@ internal fun DetectionControls(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 com.elad.faceblur.analysis.DetectMode.EXTENDED -> Text(
-                    t("בודק כל פריים ומטשטש גם פנים שהמערכת פחות בטוחה בהן. מפספס פחות, אבל עלול לטשטש גם דברים מיותרים, ואיטי יותר."),
+                    t("בודק כל פריים ומטשטש גם פנים שהמערכת פחות בטוחה בהן. מפספס פחות, אבל עלול לטשטש גם דברים מיותרים, ואיטי יותר: בסרטון גדול הוא בודק כל פריים גם בחלקים כדי למצוא פנים קטנות ורחוקות, וזה לוקח כמה פעמים יותר זמן."),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -560,11 +588,12 @@ internal fun DetectionControls(
         }
         Column(Modifier.testTag(Tags.SENSITIVITY), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
             // Steps of 5%: the same values come back from a template.
-            SliderRow(t("רגישות"), t("רגילה"), t("הכי רגישה"), sensitivity, 0f..1f) {
+            val pct = kotlin.math.round(sensitivity * 100f).toInt()
+            SliderRow(t("מידת זהירות"), t("רגילה"), t("הכי רגישה"), sensitivity, 0f..1f, valueText = if (pct > 0) ltr("$pct%") else t("רגילה")) {
                 onSensitivity(kotlin.math.round(it * 20f) / 20f)
             }
             Text(
-                t("רגישות גבוהה יותר מטשטשת גם פנים שהמערכת פחות בטוחה בהן, ולכן עלולה לטשטש גם דברים שאינם פנים. היא אף פעם לא מטשטשת פחות מהרגיל."),
+                t("זהירות גבוהה יותר מטשטשת גם פנים שהמערכת פחות בטוחה בהן, ולכן עלולה לטשטש גם דברים שאינם פנים. היא אף פעם לא מטשטשת פחות מהרגיל."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -612,8 +641,8 @@ internal fun detectionSummary(detect: com.elad.faceblur.analysis.DetectMode, sen
         com.elad.faceblur.analysis.DetectMode.FAST -> t("זיהוי מהיר")
         com.elad.faceblur.analysis.DetectMode.SELFIE -> t("זיהוי סלפי")
         com.elad.faceblur.analysis.DetectMode.NORMAL -> t("זיהוי רגיל")
-        com.elad.faceblur.analysis.DetectMode.EXTENDED -> t("זיהוי מורחב")
+        com.elad.faceblur.analysis.DetectMode.EXTENDED -> t("זיהוי מעמיק")
     }
     val pct = kotlin.math.round(sensitivity * 100f).toInt()
-    return if (pct > 0) name + " · " + t("רגישות %d%%").format(pct) else name
+    return if (pct > 0) name + " · " + t("מידת זהירות %d%%").format(pct) else name
 }

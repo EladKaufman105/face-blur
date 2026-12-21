@@ -314,7 +314,7 @@ fun WatermarkPreview(w: Watermark, frame: Bitmap?, aspect: Float, modifier: Modi
 @Composable
 fun WatermarkPanel(w: Watermark, onChange: (Watermark) -> Unit, onDone: () -> Unit) {
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)) {
-        PanelHeader(t("סימן מים"), MaterialTheme.colorScheme.onSurface, onDone)
+        PanelHeader(t("סימן מים"), Feature.BACKGROUND.tint, onDone)
         Column(
             Modifier
                 .fillMaxWidth()

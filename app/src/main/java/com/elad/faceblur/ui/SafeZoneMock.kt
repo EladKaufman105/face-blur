@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
@@ -322,13 +323,13 @@ internal fun SafeMirrorButton(on: Boolean, onChange: (Boolean) -> Unit, modifier
     val label = t("מראה: אפליקציה מימין לשמאל")
     Box(
         modifier
-            .size(32.dp)
+            .size(44.dp)
             .clip(CircleShape)
-            .background(if (on) Color.White else Color.Black.copy(alpha = 0.55f))
-            .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
             .toggleable(value = on, role = Role.Switch, onValueChange = onChange)
             .semantics { contentDescription = label }
-            .testTag(Tags.SAFE_ZONE + ".mirror"),
+            .testTag(Tags.SAFE_ZONE + ".mirror")
+            .padding(2.dp)
+            .background(if (on) Color.White else Color.Transparent, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.size(18.dp)) {

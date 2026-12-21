@@ -179,7 +179,7 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
     // In the timeline's place on a phone, beside the video on a tablet: like the other panels.
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
       Column(Modifier.fillMaxWidth()) {
-        PanelHeader(t("כתוביות"), Feature.SUBTITLES.color, { ctrl.subsSheet = false })
+        PanelHeader(t("כתוביות"), Feature.SUBTITLES.tint, { ctrl.subsSheet = false })
         Column(
             Modifier
                 .fillMaxWidth()
@@ -223,6 +223,8 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
             if (models != null && prog == null) ctrl.resumeInfo?.let { Box(Modifier.padding(horizontal = 20.dp)) { ResumeCard(ctrl, it) } }
             // Or subtitles from a file.
             if (!busy) Box(Modifier.padding(horizontal = 20.dp)) { SrtImportButton(ctrl) }
+            // Bleeped words with no lines left to show them: their settings stay reachable (they are still bleeped in the sound).
+            if (count == 0 && ctrl.model.bleeps.isNotEmpty()) BleepSettings(ctrl, picking = null, modifier = Modifier.padding(horizontal = 20.dp))
 
             if (count > 0) {
                 SubsectionTitle(t("עריכה"))

@@ -183,6 +183,17 @@ class EditorController(
     var previewAvailable by mutableStateOf(true)
     /** Draw the platform's safe zone over the preview (a view aid for vertical frames; never in the export). */
     var safeZoneOn by mutableStateOf(false)
+    /** The guides' menu (the platforms, mirror, close) is open over the video; closing it keeps the guides on. */
+    var safeMenu by mutableStateOf(false)
+    private var safeMenuSeen = false
+
+    /** The guides button: see [guidesAfterTap]. */
+    fun tapGuides() {
+        val after = guidesAfterTap(safeZoneOn, safeMenuSeen)
+        safeZoneOn = after
+        safeMenu = after
+        safeMenuSeen = true
+    }
     /** The platform whose zone is drawn. */
     var safePlatform by mutableStateOf(
         runCatching { com.elad.faceblur.template.Platform.valueOf(prefs?.safePlatform.orEmpty()) }.getOrDefault(com.elad.faceblur.template.Platform.TIKTOK),
@@ -1668,8 +1679,8 @@ class EditorController(
 
     // ------------------------------------------------------------------ sound effects
 
-    /** The sound effects panel tab is showing (else the voice tab). */
-    var soundTab by mutableIntStateOf(0)
+    /** The sound panel's tab: 2 cleanup (the first), 1 voice, 0 sound effects (see ui.SoundTab). */
+    var soundTab by mutableIntStateOf(2)
     var selectedSfxId by mutableStateOf<Int?>(null)
         private set
     val selectedSfx get() = selectedSfxId?.let { model.sfxClip(it) }
@@ -2342,3 +2353,10 @@ enum class EditorPanel { BLUR, SUBTITLES, LIST, STYLE, VOICE, BACKGROUND, WATERM
 
 /** Whether the live blur is what the player shows: available, and its GPU effect has not failed here (effects level 2 is the plain video). */
 internal fun liveBlurRunning(previewAvailable: Boolean, effectsLevel: Int) = previewAvailable && effectsLevel < 2
+
+
+/**
+ * Whether the guides are on after a tap on their button (their menu opens with them). Turning them off is this button's alone; but guides
+ * that came on with the project, their menu not yet seen, get the menu first.
+ */
+internal fun guidesAfterTap(on: Boolean, menuSeen: Boolean): Boolean = !on || !menuSeen
