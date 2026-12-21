@@ -34,6 +34,11 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - Find and replace is inside an item of the subtitle list, so text typed in it is lost when it scrolls away. [app] (from #154) — keep it in `rememberSaveable` or above the list.
 - Back closing the open guides' menu has no test. [app] (from #154) — add it to `EditorScreenTest`.
 
+- The context bar's snap goes to the nearest button even near the end, so letting go just before the end can cut the last button again. [app] (from #154, round 2) — snap to the nearer of the button and `maxValue`.
+- The fade behind the timeline's lane icons and the filmstrip's placeholder use the old background color, a slightly darker patch on the new card. [app] (from #154, round 2) — use the card's color for the fade and one step lighter for the placeholder.
+- An editor screen saved by the version before #154 holds the old group enum; if Android keeps saved state across an app update, reading it could throw once. [app] (from #154, round 2) — keep the old constants as a legacy type, or check on a phone that an update starts the app fresh. Needs device.
+- With guides restored from a project, on the old phone editor with a panel open, the first tap on the guides' row shows nothing until the panel closes. [app] (from #154, round 2) — close the panel or draw the menu over it.
+
 ## Alert strip
 
 - With the keyboard down, the largest font and many alerts, the strip can take the whole video and timeline area (it does scroll). [both] (from #73) — needs the owner's decision: cap the strip's share of the stage.
