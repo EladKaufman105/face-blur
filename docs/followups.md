@@ -475,3 +475,9 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - The editor's `audio.worker` (made per file for the voice change and the bleeps) is alive from the start of the editor and holds its runtime while a detection or a speech recognition runs. [web] — create it on the first sound request on a low-memory device.
 - Other workers started by the person (people finder, camera-motion measure, speaker split, the sound's processing, the cut-silence pass) are not behind `heavy()`: on an iPhone they can still run beside a detection. [web] — put each behind `heavy()` or disable the buttons while one runs.
 - The memory of the speech model on a real iPhone (Whisper base's download, ORT wasm and the audio decode) is not measured; the headless run has no Hub access. [web] — measure on a device (Safari's Web Inspector), then decide whether level 2 should apply to the first detection after a speech run.
+
+## iPhone detection memory (`fix/web-ios-detect-mem-2`)
+
+- `detector.ts` `run`/`runOn` make a new `Float32Array(3*w*h)` and a new `getImageData` per detection (~15 MB, ~15 times a second): GC churn, not a measured peak. [web] — reuse one buffer per shape (not while two runs can overlap: the check's CPU session and the GPU's).
+- Not measured: the memory of the WebGPU path on a real iPhone (headless Chromium runs the CPU/wasm path), so the table in the PR is the wasm path's. [web] — measure with Safari's Web Inspector on a device; the detector's GPU buffers and the WebGPU runtime (JSEP) are not in it.
+- The second decoder of Extended's tiles (`nativeSink`) is cut to a pool of 2 on the profile, not removed; a lower tile decode size on the profile would need the coverage plan to say it is partial. [web]

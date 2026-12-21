@@ -7,6 +7,7 @@
 // with YuNet (OpenCV Zoo, 2023mar), the same models, decoding and fusion as the Android app, run
 // with ONNX Runtime Web (RetinaFace on WebGPU when the browser has it, else WebAssembly; YuNet,
 // a 230 KB model, on WebAssembly, in a worker of its own when it has one).
+import { cpuOpts } from './ort-lean'
 import { loadOrt, ort, type InferenceSession } from './ort-api'
 import type { Det } from './types'
 import { CLEAR, RF_THRESHOLD, RF_THRESHOLD_REDUCED, YUNET_THRESHOLD, YUNET_THRESHOLD_REDUCED, fuse, iou, nmsIou } from './fusion'
@@ -273,6 +274,14 @@ export class FaceDetector {
     this.yn = null
   }
 
+  /** Everything this detector holds (the GPU session too): the faces are all found and the memory goes to the next step (the people grouping). It runs nothing after this. */
+  async releaseAll() {
+    this.release()
+    const g = this.gpu
+    this.gpu = null
+    await g?.release().catch(() => {})
+  }
+
   /** The CPU session being made (one at a time: a second caller waits for it). */
   private cpuMaking: Promise<Session> | null = null
 
@@ -286,7 +295,7 @@ export class FaceDetector {
     if (this.cpuMaking) return this.cpuMaking
     let p!: Promise<Session>
     p = (async () => {
-      const s = await ort.InferenceSession.create(this.model32, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' })
+      const s = await ort.InferenceSession.create(this.model32, cpuOpts({ executionProviders: ['wasm'], graphOptimizationLevel: 'all' as const }))
       // Given back while it was being made (the workers took over, the check ended): the session is not kept.
       if (this.cpuMaking !== p) { s.release().catch(() => {}); throw new Error('the CPU session was released') }
       this.cpu = s

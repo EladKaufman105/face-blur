@@ -145,27 +145,43 @@ export function Timeline(p: Props) {
     return onQuiet(sync)
   }, [])
   const stripDone = useRef('')
+  const stripUrls = useRef<string[]>([])
+  // The strip is for this file's metadata and step (a File object made again for the same file is the same strip).
+  const stripKey = `${p.file.name}|${p.file.size}|${p.file.lastModified}|${step}`
+  const fileNow = useRef(p.file)
+  fileNow.current = p.file
+  const revokeStrip = () => { stripUrls.current.forEach((u) => URL.revokeObjectURL(u)); stripUrls.current = [] }
+  // The frames' addresses are given back when the file or the step changes and when the timeline goes (a strip that was made whole keeps them until then).
+  useEffect(() => () => { revokeStrip(); stripDone.current = '' }, [stripKey])
   useEffect(() => {
-    const key = `${p.file.name}|${p.file.size}|${p.file.lastModified}|${step}`
-    if (!quiet || stripDone.current === key) return
-    setThumbs([])
-    const w = new Worker(new URL('../workers/thumbs.worker.ts', import.meta.url), { type: 'module' })
-    const urls: string[] = []
+    if (!quiet || stripDone.current === stripKey) return
     const low = lowMemory()
+    // (The state may be a render behind a heavy job that has just begun: that job's own workers come first.)
+    if (low && heavyJobs() > 0) return
+    setThumbs([])
+    revokeStrip()
+    const w = new Worker(new URL('../workers/thumbs.worker.ts', import.meta.url), { type: 'module' })
     if (low) bgBegin('thumbs')
     // (Ended at once, in the same tick a heavy job starts: the re-render that follows comes too late to be ahead of that job's own workers.)
     const off = low ? onQuiet(() => { if (heavyJobs() > 0) w.terminate() }) : null
+    const end = (done: boolean) => { if (done) stripDone.current = stripKey; off?.(); w.terminate(); if (low) bgEnd('thumbs') }
     w.onmessage = (e: MessageEvent<ThumbsMessage>) => {
-      if (e.data.type !== 'thumb') { stripDone.current = key; off?.(); w.terminate(); if (low) bgEnd('thumbs'); return }
+      if (e.data.type !== 'thumb') { end(true); return }
       const url = URL.createObjectURL(e.data.blob)
-      urls.push(url)
+      stripUrls.current.push(url)
       const item = { t: e.data.t, url }
       setThumbs((list) => [...list, item])
     }
-    const req: ThumbsRequest = { file: p.file, step, height: 64 }
+    // (A worker that fails leaves the strip as it is, and the other background work free to go on.)
+    w.onerror = () => end(true)
+    const req: ThumbsRequest = { file: fileNow.current, step, height: 64 }
     w.postMessage(req)
-    return () => { off?.(); w.terminate(); if (low) bgEnd('thumbs'); if (stripDone.current !== key) urls.forEach((u) => URL.revokeObjectURL(u)) }
-  }, [p.file, step, quiet])
+    return () => {
+      end(false)
+      // A strip that was stopped half way is shown no more (its frames' addresses are given back, the next run makes it again).
+      if (stripDone.current !== stripKey) { revokeStrip(); setThumbs([]) }
+    }
+  }, [stripKey, quiet])
 
   // Follow the video, unless the user is moving the timeline.
   const followTo = (t: number) => {

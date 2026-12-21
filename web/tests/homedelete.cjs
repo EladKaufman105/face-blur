@@ -216,7 +216,7 @@ const [, , url, out] = process.argv
       await p.reload()
       await p.waitForSelector('.project-list.as-list', { timeout: 10000 })
       await showAll(p)
-      const rows = await p.$$eval('.project-list > .project', (e) => e.map((x) => { const r = x.getBoundingClientRect(); const n = x.querySelector('.project-name'); const t = x.querySelector('.pthumb').getBoundingClientRect(); const a = x.querySelector('.project-acts').getBoundingClientRect(); const nn = n.getBoundingClientRect(); return { id: x.id, top: r.top, h: r.height, left: r.left, right: r.right, nameH: nn.height, cut: n.scrollWidth > n.clientWidth || n.querySelector('bdi').getBoundingClientRect().width > n.clientWidth + 1, thumbW: t.width, thumbL: t.left, thumbR: t.right, aL: a.left, aR: a.right, nameL: nn.left, nameR: nn.right } }))
+      const rows = await p.$$eval('.project-list > .project:not(.lead)', (e) => e.map((x) => { const r = x.getBoundingClientRect(); const n = x.querySelector('.project-name'); const t = x.querySelector('.pthumb').getBoundingClientRect(); const a = x.querySelector('.project-acts').getBoundingClientRect(); const nn = n.getBoundingClientRect(); return { id: x.id, top: r.top, h: r.height, left: r.left, right: r.right, nameH: nn.height, cut: n.scrollWidth > n.clientWidth || n.querySelector('bdi').getBoundingClientRect().width > n.clientWidth + 1, thumbW: t.width, thumbL: t.left, thumbR: t.right, aL: a.left, aR: a.right, nameL: nn.left, nameR: nn.right } }))
       console.log(tag, JSON.stringify(rows.map((r) => [r.id, Math.round(r.h), Math.round(r.nameH), r.cut])))
       if (rows.length < 5) fail(`${tag}: rows ${rows.length}`)
       const rtl = lang === 'he'

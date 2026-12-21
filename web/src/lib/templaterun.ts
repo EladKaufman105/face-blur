@@ -153,7 +153,11 @@ export function prepareDetector(): boolean {
     // filmstrip has been made (then it tries again).
     if (heavyJobs() > 0) return false
     if (bgRunning('thumbs')) {
-      if (!retryWarm) retryWarm = onQuiet(() => { if (!bgRunning('thumbs')) { retryWarm?.(); retryWarm = null; prepareDetector() } })
+      // (When the filmstrip ends it may start again in the same tick, for another step: look again a moment later, and keep waiting if it runs.)
+      if (!retryWarm) retryWarm = onQuiet(() => {
+        if (bgRunning('thumbs')) return
+        setTimeout(() => { if (!retryWarm || bgRunning('thumbs')) return; retryWarm(); retryWarm = null; prepareDetector() }, 100)
+      })
       return false
     }
   }

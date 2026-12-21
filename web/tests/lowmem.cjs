@@ -6,6 +6,13 @@
 // the Hebrew or the large model on an iPhone (no Hebrew chip, no offer, a note, the model asked of the Hub is the small one) while a 4 GB Android phone keeps its Hebrew choice.
 // Run: node tests/lowmem.cjs <url with ?backend=wasm&coi=0> <video> <out dir> <a video with sound, for the subtitles>
 const { chromium } = require('playwright')
+// The task cards are stacked in one strip (ui/StatusStrip.tsx): the card with [text] is brought to the front with the dots, then it is the one to act on.
+const frontCard = async (p, text) => {
+  const c = await p.$(`.ts-card:has-text("${text}")`)
+  if (!c) return null
+  for (let k = 0; k < 8 && !(await c.evaluate((e) => e.classList.contains('cur'))); k++) { await p.click('.status-strip.stack .ss-pager'); await p.waitForTimeout(120) }
+  return c
+}
 const F = require('./flow.cjs')
 const fs = require('fs')
 const [, , url, video, out, speechVideo = video] = process.argv
@@ -88,6 +95,11 @@ const sep = url.includes('?') ? '&' : '?'
       ok(maxA === 1, `${kind}: one analysis worker alive at a time (the prepared one is the one the run takes): ${maxA}`)
       const made = await p.evaluate(() => window.__workers.filter((w) => /analyze\.worker/.test(w.url)).length)
       ok(made === 1, `${kind}: one analysis worker made for the whole run (no second detector prepared beside it): ${made}`)
+      // One WebAssembly runtime for the detection: YuNet runs in the analysis worker, not in a worker of its own; and the grouping still ran after the detector was given back.
+      const yn = await p.evaluate(() => window.__workers.filter((w) => /yunet\.worker/.test(w.url)).length)
+      ok(yn === 0, `${kind}: no YuNet worker (a second runtime): ${yn}`)
+      ok(!logs.some((l) => /YuNet in a worker/.test(l)), `${kind}: the log does not say YuNet is in a worker`)
+      ok(logs.some((l) => /reid \d+ tracks -> \d+ people/.test(l)), `${kind}: the same-person grouping still ran after the detector was released`)
       const leak = logs.map((l) => /leak: bitmaps open (\d+) \(peak (\d+), made (\d+)\), frames open (\d+) \(peak (\d+), made (\d+)\)/.exec(l)).filter(Boolean).pop()
       ok(!!leak, `${kind}: the frame counter reported`)
       if (leak) {
@@ -187,10 +199,7 @@ const sep = url.includes('?') ? '&' : '?'
       await F.openTab(p, 'subs')
       await p.waitForSelector('.subs-create')
       await p.click('text=צור כתוביות')
-      const waitRow = async () => {
-        if (!(await p.$('.task-list .task-row'))) { const more = await p.$('.ss-more'); if (more) await more.click().catch(() => {}) }
-        return p.$('.task-row:has-text("מחכה")')
-      }
+      const waitRow = () => frontCard(p, 'מחכה')
       let row = null
       for (let i = 0; i < 100 && !row; i++) { row = await waitRow(); if (!row) await p.waitForTimeout(200) }
       ok(!!row, 'the queued subtitles show a wait task in the strip')
@@ -224,8 +233,7 @@ const sep = url.includes('?') ? '&' : '?'
       if (await p.waitForSelector('.speech-ask', { timeout: 20000 }).catch(() => null)) await p.click('.speech-go')
       let row = null
       for (let i = 0; i < 100 && !row; i++) {
-        if (!(await p.$('.task-list .task-row'))) { const more = await p.$('.ss-more'); if (more) await more.click().catch(() => {}) }
-        row = await p.$('.task-row:has-text("מחכה")')
+        row = await frontCard(p, 'מחכה')
         if (!row) await p.waitForTimeout(200)
       }
       ok(!!row, 'the template\'s queued subtitles show a wait task in the strip')
