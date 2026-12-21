@@ -238,7 +238,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   useEffect(() => () => rerunAbort.current?.abort(), [])
   // The face detector is made ahead (its files, the runtime, the sessions take a while on a phone) once the person shows they want face blur: the editor opened by the Face blur tool, or a tap on the Faces group. Never otherwise (nothing face-related loads for someone who only edits), and never reads the video.
   useEffect(() => {
-    // (A low-memory device prepares it on a tap on the Faces group only: an editor that opened on the Faces panel and sits there holds no idle detector.)
+    // (A low-memory device prepares it on a tap on the Faces group only (pickGroup below), and ends it 30 s after it is ready if no run took it: an editor that opened on the Faces panel and sits there holds no idle detector. The comment above is for the other devices.)
     if (initTab === 'faces' && !analyzedRef.current && !lowMemory()) prepareDetector()
     return dropDetector
   }, [])

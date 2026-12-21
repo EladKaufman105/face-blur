@@ -99,7 +99,7 @@ function tuneFromUrl(): AnalyzeRequest['tune'] {
   const q = new URLSearchParams(location.search).get('detect')
   if (!q) return undefined
   const kv = Object.fromEntries(q.split(',').map((p) => p.split(':')))
-  return { yunet: kv.yunet !== '0', ...(Number(kv.side) ? { side: Number(kv.side) } : {}), ...(Number(kv.rate) ? { rate: Number(kv.rate) } : {}), ...(Number(kv.ynrate) ? { ynrate: Number(kv.ynrate) } : {}), ...(kv.stream === '0' ? { stream: false } : {}), reid: kv.reid === '1', ...(kv.reduced === '1' ? { reduced: true } : {}), ...(kv.dump === '1' ? { dump: true } : {}), ...(kv.tiles === '0' ? { tiles: false } : {}), ...(Number(kv.delay) > 0 ? { delay: Number(kv.delay) } : {}), ...(kv.nofps === '1' ? { nofps: true } : {}), ...(kv.nativefail !== undefined && Number.isFinite(Number(kv.nativefail)) ? { nativefail: Number(kv.nativefail) } : {}), ...(kv.nativehang !== undefined && Number.isFinite(Number(kv.nativehang)) ? { nativehang: Number(kv.nativehang) } : {}) }
+  return { yunet: kv.yunet !== '0', ...(Number(kv.side) ? { side: Number(kv.side) } : {}), ...(Number(kv.rate) ? { rate: Number(kv.rate) } : {}), ...(Number(kv.ynrate) ? { ynrate: Number(kv.ynrate) } : {}), ...(kv.stream === '0' ? { stream: false } : {}), reid: kv.reid === '1', ...(kv.reduced === '1' ? { reduced: true } : {}), ...(kv.dump === '1' ? { dump: true } : {}), ...(kv.tiles === '0' ? { tiles: false } : {}), ...(Number(kv.delay) > 0 ? { delay: Number(kv.delay) } : {}), ...(kv.nofps === '1' ? { nofps: true } : {}), ...(kv.padverify === '1' || kv.padverify === '0' ? { padverify: kv.padverify === '1' } : {}), ...(kv.nativefail !== undefined && Number.isFinite(Number(kv.nativefail)) ? { nativefail: Number(kv.nativefail) } : {}), ...(kv.nativehang !== undefined && Number.isFinite(Number(kv.nativehang)) ? { nativehang: Number(kv.nativehang) } : {}) }
 }
 
 /** What the editor shows of a detection while it runs (the batch passes none). */
@@ -131,8 +131,10 @@ let retryWarm: (() => void) | null = null
 /** The editor's face detections that are running: nothing is prepared then (that run makes its own detector). */
 let editorRuns = 0
 const WARM_KEEP_MS = 5 * 60_000
-/** A low-memory device keeps a detector nobody took for this long only (an idle one holds ~125 MB of the tab: its models, the runtime and the sessions). */
+/** A low-memory device keeps a READY detector nobody took for this long only (an idle one holds ~125 MB of the tab: its models, the runtime and the sessions). */
 const LOW_WARM_KEEP_MS = 30_000
+/** The most a low-memory device waits for a detector to become ready before it ends it (the 'warmed' message starts the shorter keep above). */
+const LOW_WARM_CAP_MS = 120_000
 
 /** The settings a run is started with that the prepared detector depends on (the worker only takes it for the same ones). */
 const warmSettings = () => ({ base: new URL('.', document.baseURI).href, backend: forcedBackend() as 'wasm' | 'webgpu' | undefined, workers: Number(new URLSearchParams(location.search).get('workers')) || undefined, touch: touchPrimary(), yunet: tuneFromUrl()?.yunet !== false, low: lowLevel() })
@@ -164,10 +166,18 @@ export function prepareDetector(): boolean {
   try {
     const worker = new Worker(new URL('../workers/analyze.worker.ts', import.meta.url), { type: 'module' })
     const w = warmSettings()
-    worker.onmessage = (e: MessageEvent<AnalyzeMessage>) => { if (e.data.type === 'log' && location.hostname === 'localhost') console.log('ONIT analyze:', e.data.message) }
+    const low = lowMemory()
+    worker.onmessage = (e: MessageEvent<AnalyzeMessage>) => {
+      if (e.data.type === 'log' && location.hostname === 'localhost') console.log('ONIT analyze:', e.data.message)
+      // A low-memory device keeps a prepared detector idle for [LOW_WARM_KEEP_MS] from the moment it is READY (making it can take most of a minute on a phone); until then only the longer cap above runs.
+      if (e.data.type === 'warmed' && low && warmed?.worker === worker) {
+        clearTimeout(warmed.timer)
+        warmed.timer = window.setTimeout(dropDetector, LOW_WARM_KEEP_MS)
+      }
+    }
     worker.onerror = (e) => { e.preventDefault(); dropDetector() }
     worker.postMessage({ type: 'warm', ...w } satisfies AnalyzeWarm)
-    warmed = { worker, timer: window.setTimeout(dropDetector, lowMemory() ? LOW_WARM_KEEP_MS : WARM_KEEP_MS), settings: JSON.stringify(w) }
+    warmed = { worker, timer: window.setTimeout(dropDetector, low ? LOW_WARM_CAP_MS : WARM_KEEP_MS), settings: JSON.stringify(w) }
     return true
   } catch {
     return false
