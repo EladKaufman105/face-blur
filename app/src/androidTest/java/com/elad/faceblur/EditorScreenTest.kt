@@ -972,9 +972,11 @@ class EditorScreenTest {
             vm.prefs.updateThemeMode(ThemeMode.DARK)
             vm.prefs.updateExport(ExportOptions())
         }
-        // Close the settings sheet, then watch the analysis: the live frame with faces found.
+        // Close the settings page, then watch the analysis: the live frame with faces found.
         for (attempt in 0 until 4) {
-            if (rule.onAllNodes(isRoot()).fetchSemanticsNodes().size == 1) break
+            if (rule.onAllNodes(isRoot()).fetchSemanticsNodes().size == 1 &&
+                rule.onAllNodes(androidx.compose.ui.test.hasTestTag(Tags.SETTINGS_PAGE)).fetchSemanticsNodes().isEmpty()
+            ) break
             inst.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
             rule.waitForIdle()
             Thread.sleep(500)
