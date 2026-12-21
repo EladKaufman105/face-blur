@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -69,7 +70,7 @@ internal fun <T> OptionRows(
                     .selectable(selected = on, enabled = enabled, role = Role.RadioButton) { onSelect(o.value) },
             ) {
                 Row(Modifier.heightIn(min = MinTouch).padding(horizontal = Space.M, vertical = Space.S), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = on, onClick = null, enabled = enabled)
+                    RadioButton(selected = on, onClick = null, enabled = enabled, colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.onSurface))
                     Column(Modifier.weight(1f).padding(start = Space.M)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(Space.S), verticalAlignment = Alignment.CenterVertically) {
                             Text(o.name, style = AppType.Body, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
