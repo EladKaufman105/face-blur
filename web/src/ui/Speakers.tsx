@@ -55,10 +55,10 @@ export function SpeakersCard({ file, cues, onCues, color, chosen, onBusy, onAtte
       ) : (
         <>
           <h4 class="caption">{t('כמה מדברים בסרטון?')}</h4>
-          <div class="chips eq speaker-count">
-            <button class={'chip' + (count === null ? ' on' : '')} onClick={() => setCount(null)}>{t('אוטומטי')}</button>
+          <div class="chips speaker-count" role="group" aria-label={t('כמה מדברים בסרטון?')}>
+            <button class={'chip spk-auto' + (count === null ? ' on' : '')} onClick={() => setCount(null)}>{t('אוטומטי')}</button>
             {Array.from({ length: MAX_SPEAKERS - 1 }, (_, k) => k + 2).map((n) => (
-              <button class={'chip' + (count === n ? ' on' : '')} onClick={() => setCount(n)}><bdi dir="ltr">{n}</bdi></button>
+              <button class={'chip spk-n' + (count === n ? ' on' : '')} onClick={() => setCount(n)}><bdi dir="ltr">{n}</bdi></button>
             ))}
           </div>
           <button class="btn tonal speakers-go" onClick={start}>{found.size > 0 ? t('זהה שוב') : t('זהה דוברים')}</button>

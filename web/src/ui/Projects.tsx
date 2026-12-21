@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { ComponentChildren } from 'preact'
 import { t, duration, lang } from '../i18n'
-import { deleteBatch, listProjects, renameBatch, renameProject, safeThumb, type ProjectMeta } from '../lib/projects'
+import { ThumbImg } from './ProjectThumb'
+import { deleteBatch, listProjects, renameBatch, renameProject, type ProjectMeta } from '../lib/projects'
 import { committed, finishLeftovers, hiddenIds, scheduleDelete, undoable, undoDelete, UNDO_MS } from '../lib/projectdelete'
 import { storageKey } from '../lib/channel'
 import { current as batchNow, version as batchVersion } from '../lib/batch'
@@ -236,7 +237,7 @@ export function ProjectsSection({ onOpen, emptyExtra }: { onOpen: (id: string) =
         <div class="project-top">
           <button class="folder-open" aria-expanded={isOpen} aria-label={folderName(f)} onClick={() => setOpenFolders((s) => { const n = new Set(s); if (n.has(f.id)) n.delete(f.id); else n.add(f.id); return n })}>
             <div class="folder-thumbs">
-              {f.items.slice(0, 4).map((p) => (safeThumb(p) ? <img src={safeThumb(p)!} alt="" /> : <div class="ph" />))}
+              {f.items.slice(0, 4).map((p) => <ThumbImg p={p} div />)}
             </div>
           </button>
           <div class="grow project-info">
@@ -323,7 +324,7 @@ export function ProjectsSection({ onOpen, emptyExtra }: { onOpen: (id: string) =
       <div id={ids(p.id).card} class={cls} style={leaving.has(p.id) ? ({ '--h': `${leaving.get(p.id)}px` } as any) : undefined}>
         <button class="project-open" onClick={() => onOpen(p.id)} aria-label={`${p.name}, ${main.text}`}>
           <span class="pthumb">
-            {safeThumb(p) ? <img src={safeThumb(p)!} alt="" /> : <span class="ph" />}
+            <ThumbImg p={p} />
             {!asList && <span class={'ppill st' + (Main ? ' ic' : '')} data-kind={main.kind} style={{ '--c': main.color } as any}>{Main && <Main size={14} />}{main.text}</span>}
           </span>
         </button>

@@ -569,6 +569,10 @@ self.onmessage = async () => { const n = Number(await (await fetch('/__run')).te
         await grp(p, 'faces')
         await p.waitForSelector(busyDot, { state: 'attached', timeout: 5000 }).catch(() => fail('no busy mark while the subtitles are made'))
         await p.waitForSelector(busyDot, { state: 'detached', timeout: 30000 }).catch(() => fail('the busy mark stays after the recognition'))
+        // The recognition is done: the mark on the Subtitles group no longer blinks (a still dot at most, for the subtitles it holds).
+        await p.waitForTimeout(400)
+        const dots = await p.$$eval('.tabs [data-g=subs] .dot', (e) => e.map((x) => ({ anim: getComputedStyle(x).animationName, cls: x.className })))
+        if (dots.some((d) => d.anim !== 'none')) fail('the dot on the Subtitles group keeps blinking after the subtitles were made: ' + JSON.stringify(dots))
         await p.waitForSelector('.lost-bleeps', { state: 'visible', timeout: 5000 }).catch(() => fail('the lost-bleeps notice is not seen in the other group the recognition ended in'))
         // the export sheet says it too
         await p.click('.export-bar .btn.primary')

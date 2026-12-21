@@ -58,6 +58,52 @@ export const THUMB_STAMP = 1
 export const safeThumb = (m: Pick<ProjectMeta, 'thumb' | 'unfinished' | 'blurs' | 'thumbStamp'>): string | null =>
   m.unfinished || (m.blurs > 0 && m.thumbStamp !== THUMB_STAMP) ? null : m.thumb
 
+/** A project with face blur whose picture has no stamp (saved by an earlier build, maybe before the detection ended): the list shows it only [obscureThumb]ed. */
+export const needsObscuring = (m: Pick<ProjectMeta, 'thumb' | 'unfinished' | 'blurs' | 'thumbStamp'>): boolean =>
+  !!m.thumb && !m.unfinished && m.blurs > 0 && m.thumbStamp !== THUMB_STAMP
+
+const obscured = new Map<string, Promise<string>>()
+/**
+ * A privacy-safe stand-in for a picture that may show a face: the pixels themselves are made coarse (5 px wide, then enlarged and blurred), so no face is
+ * identifiable even at full size. The original frame is only decoded off-screen here, never put in the page. Works on the pixels, not with a CSS filter on the image.
+ */
+export function obscureThumb(src: string): Promise<string> {
+  let r = obscured.get(src)
+  if (!r) {
+    r = new Promise<string>((res, rej) => {
+      const im = new Image()
+      im.onload = () => {
+        try {
+          // A 5 px wide grid (a face that fills the frame is a few blocks), enlarged, then blurred with a radius of 1/8 of the width over an extended edge (no clear edge left).
+          const w = 5
+          const h = Math.max(1, Math.round((w * im.naturalHeight) / Math.max(1, im.naturalWidth)))
+          const small = document.createElement('canvas')
+          small.width = w; small.height = h
+          const sg = small.getContext('2d')!
+          sg.imageSmoothingEnabled = true
+          sg.imageSmoothingQuality = 'high'
+          sg.drawImage(im, 0, 0, w, h)
+          const W = 96, H = Math.max(12, Math.round((W * im.naturalHeight) / Math.max(1, im.naturalWidth)))
+          const out = document.createElement('canvas')
+          out.width = W; out.height = H
+          const o = out.getContext('2d')!
+          o.imageSmoothingEnabled = true
+          o.imageSmoothingQuality = 'high'
+          const m = 24
+          o.filter = `blur(${W / 8}px)`
+          o.drawImage(small, -m, -m, W + 2 * m, H + 2 * m)
+          res(out.toDataURL('image/jpeg', 0.6))
+        } catch (e) { rej(e) }
+      }
+      im.onerror = () => rej(new Error('thumb'))
+      im.src = src
+    })
+    obscured.set(src, r)
+    r.catch(() => obscured.delete(src))
+  }
+  return r
+}
+
 /** What the projects' list shows of the edits, kept in the meta on every save. */
 export type ProjectSummary = Required<Pick<ProjectMeta, 'blurs' | 'cues' | 'detected' | 'unfinished' | 'bleeped' | 'voice' | 'sounds' | 'background' | 'cuts'>>
 

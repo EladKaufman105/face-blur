@@ -304,8 +304,9 @@ export function Timeline(p: Props) {
             ))}
           </div>
           <div class="tl-lane tl-strip">
-            {thumbs.map((th) => (
-              <div class="tl-thumb" style={{ left: `${x(th.t)}px`, width: `${step * pps + 1}px`, backgroundImage: `url(${th.url})` }} />
+            {/* The last tile is cropped at the video's end (the tracks' end and the end line): the strip never runs on past the duration. */}
+            {thumbs.filter((th) => th.t < dur).map((th) => (
+              <div class="tl-thumb" style={{ left: `${x(th.t)}px`, width: `${Math.max(1, Math.min(step * pps + 1, (dur - th.t) * pps))}px`, backgroundImage: `url(${th.url})` }} />
             ))}
           </div>
           {p.cues.length > 0 && (

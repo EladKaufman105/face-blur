@@ -411,6 +411,14 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - `lineedit.cjs` and the comment in `web-tests.sh` say the SRT is checked "before and after" a text edit, but it is checked only after; the test also never checks that the mask warning is visible in the line editor. [web] (from #124) — check the SRT before the edit too, and a warning case (an edit that may show the bleeped word).
 - The line editor has no translation field and no "translation hidden" note (the subtitle list has both). [web] (from #124) — show the translation textarea and the `trHidden` note in the line editor.
 
+## #125
+
+- The faces "Found N faces / Undo" toast can cover the last task row when the "+N" list is open with several rows. [web] (from #125)
+- `StatusStrip.tsx:82`: the 250 ms poll leaves up to ~200 ms where the alert strip is clipped before the open "+N" list closes. [web] (from #125) — a ResizeObserver on `.alert-strip` for an immediate close.
+- `StatusStrip.tsx:30`: `al.clientHeight > 0` would miss an alert strip squeezed to 0. [web] (from #125) — check for an `.alert-row` instead.
+- `tasks.cjs` 3e "tasks then alert": `alertUp()` taps a face, which closes the list by itself, so the poll-close path is not exercised in CI. [web] (from #125) — raise the alert without a tap.
+- `homestamp.cjs`: the close-up thresholds depend on the 96 px output width. [web] (from #125) — measure the detail at the grid size instead.
+
 ## #127 (play while faces are searched for): nits of review round 1
 
 - `web/src/ui/Editor.tsx`: the label "Still finding faces here" is a `role="status"`; it is announced again each time playback crosses `until`. Make it a plain element (the strip says the detection runs).
