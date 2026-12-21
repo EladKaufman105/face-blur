@@ -593,7 +593,7 @@ export async function transcribeFile(
   try {
     return await transcribeNow(file, language, { ...opts, onStatus })
   } finally {
-    if (crumbs) { crumbs.end(); clearAnalysis() }
+    if (crumbs) { crumbs.end(); clearAnalysis(undefined, 'speech') }
     free()
   }
 }

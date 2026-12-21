@@ -1551,13 +1551,15 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     runGroups.current = groupWithDetection()
     setDetStats(null); setDetVideo(null); setDetGrouping(null); setDetStep(0)
     detStarted.current = performance.now()
-    // A note in the tab's storage while this runs: a page the browser closes under it is told on the home screen (lib/crashmark.ts).
-    installAnalysisMark()
-    // The browser closed the page under the last detection: this one runs lighter (lib/lowmem.ts level 2), said before it starts.
-    if (killedCount() > 0) setNotice(t('בפעם הקודמת הדפדפן סגר את הדף. נשתמש במצב קל יותר.'))
-    markAnalysis({ at: Date.now(), mode: choice.mode, mb: Math.round(file.size / 1e5) / 10 })
     try {
       const res = await findFaces(file, choice.mode === 'extended', setRerunProgress, ctl.signal, { fast: choice.mode === 'fast', selfie: choice.mode === 'selfie', sensitivity: choice.sensitivity }, {
+        // A note in the tab's storage while this runs, made once the detection really starts (not while it waits for the subtitles): a page the browser closes under it is told on the home screen (lib/crashmark.ts).
+        onStart: () => {
+          installAnalysisMark()
+          // The browser closed the page under the last detection: this one runs lighter (lib/lowmem.ts level 2), said before it starts.
+          if (killedCount() > 0) setNotice(t('בפעם הקודמת הדפדפן סגר את הדף. נשתמש במצב קל יותר.'))
+          markAnalysis({ at: Date.now(), mode: choice.mode, mb: Math.round(file.size / 1e5) / 10 })
+        },
         onStep: setDetStep,
         onReady: (v) => { setDetVideo(v); detStarted.current = performance.now() },
         onStats: setDetStats,

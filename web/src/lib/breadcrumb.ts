@@ -127,6 +127,7 @@ export function crumbWriter(info: { at: number; mode: string; mb: number; level:
       last = t
       saveCrumb({ sid: pageId, at: info.at, upd: t, mode: info.mode, mb: info.mb, level: info.level, backend: cur.backend ?? '?', phase: cur.phase!, frame: cur.frame, n: cur.n, p: cur.p, t: cur.t, side: cur.side, rate: cur.rate, workers: cur.workers, chk: cur.chk, ver: cur.ver, til: cur.til, el: Math.max(0, (t - info.at) / 1000), mem: memoryMB() }, s)
     },
-    end() { clearCrumb(s) },
+    // Only the record this job wrote (a record of another job that took the line since is left).
+    end() { const c = readCrumb(s); if (!c || (c.at === info.at && c.sid === pageId)) clearCrumb(s) },
   }
 }

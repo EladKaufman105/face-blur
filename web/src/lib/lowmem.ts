@@ -32,6 +32,9 @@ function env(): Env {
   return { ua: n.userAgent ?? '', maxTouchPoints: n.maxTouchPoints ?? 0, deviceMemory: typeof n.deviceMemory === 'number' ? n.deviceMemory : undefined }
 }
 
+/** This device is a low-memory one (iPhone, iPad, 4 GB or less), whatever the level: what only such devices do (breadcrumbs, the orphan check) never touches the others. */
+export const lowMemoryDevice = (): boolean => lowMemoryEnv(env())
+
 const KILLED = 'lowmem.killed'
 const store = (): Storage | null => { try { return typeof localStorage === 'undefined' ? null : localStorage } catch { return null } }
 

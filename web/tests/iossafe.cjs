@@ -186,6 +186,37 @@ const NOTE = 'בפעם הקודמת הדפדפן סגר את הדף. נשתמש 
       ok((await q.evaluate(() => localStorage.getItem('onit.lowmem.killed'))) === null, 'a kill under the subtitles does not step the face detection down')
       await o.close()
     }
+    // ---- a computer (and any device that is not low-memory): a breadcrumb nobody touched is NOT a kill (a quit with no pagehide, or another tab's record), and it is left alone
+    {
+      const c = JSON.stringify({ sid: 'deadpage', at: Date.now() - 65000, upd: Date.now() - 60000, mode: 'normal', mb: 40, backend: 'webgpu', level: 0, phase: 'detect loop', frame: 120, el: 12 })
+      const ctx = await b.newContext({ viewport: { width: 1280, height: 860 } })
+      await ctx.addInitScript((x) => { if (!sessionStorage.getItem('iossafe.seen')) { sessionStorage.setItem('iossafe.seen', '1'); localStorage.setItem('onit.crumb', x) } }, c)
+      const p = await ctx.newPage()
+      await p.goto(url + sep + 'leakcount=1')
+      await p.waitForTimeout(1200)
+      ok(!(await p.$('.card.error')) && (await p.evaluate(() => localStorage.getItem('onit.lowmem.killed'))) === null && (await p.evaluate(() => localStorage.getItem('onit.crumb'))) !== null, 'a stale breadcrumb on a computer is no kill, shows nothing and is not deleted')
+      await ctx.close()
+    }
+    // ---- subtitles hold the line, then a detection is asked for: the detection has no note while it waits (and the subtitles' note is not overwritten); each job has its own note
+    {
+      const { ctx, p } = await open('iphone', null, '', () => { /* the model never comes: the job stays in its loading phase */ })
+      await F.pickIn(p, speechVideo, 'subs')
+      await p.waitForSelector('.subs-create')
+      await p.click('text=צור כתוביות')
+      const keys = () => p.evaluate(() => ({ speech: sessionStorage.getItem('onit.analysis.speech'), faces: sessionStorage.getItem('onit.analysis.running') }))
+      let k = await keys()
+      for (let i = 0; i < 50 && !k.speech; i++) { await p.waitForTimeout(100); k = await keys() }
+      ok(!!k.speech && JSON.parse(k.speech).mode === 'speech' && !k.faces, 'the subtitles running: their own note only')
+      await F.runDetect(p, { wait: false })
+      await p.waitForTimeout(2500)
+      k = await keys()
+      ok(!!k.speech && !k.faces, 'a detection waiting for the subtitles leaves no note (it is not running) and does not overwrite the subtitles\' note: ' + JSON.stringify(k))
+      // The subtitles are cancelled: the detection gets the line, makes its own note, and the subtitles' end took nothing of it.
+      await p.evaluate(() => document.querySelector('.ts-card[data-task=speech] .status-cancel, .status-strip[data-task=speech] .status-cancel')?.click())
+      for (let i = 0; i < 100 && !k.faces; i++) { await p.waitForTimeout(100); k = await keys() }
+      ok(!!k.faces && !k.speech && JSON.parse(k.faces).mode !== 'speech', 'after the subtitles end the detection runs with its own note (the subtitles\' end did not clear it): ' + JSON.stringify(k))
+      await ctx.close()
+    }
   } finally {
     await b.close()
   }

@@ -26,7 +26,7 @@ import { releaseMedia } from './lib/mediarelease'
 import { technical } from './lib/errors'
 import { takeInterrupted } from './lib/crashmark'
 import { crumbText, orphanCrumb, takeCrumb } from './lib/breadcrumb'
-import { noteKilled } from './lib/lowmem'
+import { lowMemoryDevice, noteKilled } from './lib/lowmem'
 
 type Screen =
   | { name: 'home'; error?: string; details?: string }
@@ -39,7 +39,9 @@ export function App() {
   const [screen, setScreen] = useState<Screen>(() => {
     // The tab's note, or (when the tab's storage was lost) the breadcrumb of a page that is gone: both mean the browser closed the page under a detection.
     const note = takeInterrupted()
-    const crumb = note ? takeCrumb() : orphanCrumb()
+    // (The breadcrumb must be of that very run; and a record with no note is a closed page only on a low-memory device: on a computer or an Android phone a quit with no pagehide, or a second tab's record, is not a kill.)
+    let crumb = note ? takeCrumb() : lowMemoryDevice() ? orphanCrumb() : null
+    if (note && crumb && Math.abs(crumb.at - note.at) > 10_000) crumb = null
     const n = note ?? (crumb ? { at: crumb.at, mode: crumb.mode, mb: crumb.mb } : null)
     if (!n) return { name: 'home' }
     const where = crumb ? crumbText(crumb) : 'no breadcrumb was kept'

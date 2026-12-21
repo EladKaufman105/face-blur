@@ -27,7 +27,7 @@ import type { AnalysisStats } from './analysis-stats'
 import { groupWithDetection } from './identity'
 import { effect } from '@preact/signals'
 import { crumbWriter } from './breadcrumb'
-import { bgRunning, detectBackend, heavy, heavyJobs, lowLevel, lowMemory, noteDetectionOk, onQuiet, onSpeechStart, profileOf } from './lowmem'
+import { bgRunning, detectBackend, lowMemoryDevice, heavy, heavyJobs, lowLevel, lowMemory, noteDetectionOk, onQuiet, onSpeechStart, profileOf } from './lowmem'
 import { endTask, setTask } from './tasks'
 
 /** A job that was stopped (skipped or cancelled). */
@@ -105,6 +105,8 @@ function tuneFromUrl(): AnalyzeRequest['tune'] {
 
 /** What the editor shows of a detection while it runs (the batch passes none). */
 export type FindHooks = {
+  /** The detection holds the heavy-job line and is about to run (after any wait for subtitles). */
+  onStart?: () => void
   /** The engine's preparation: step [n] of 2 (files, start). */
   onStep?: (n: number) => void
   /** The video is read and the model loaded. */
@@ -219,6 +221,8 @@ export async function findFaces(file: File, sensitive: boolean, onProgress: (p: 
   const waitId = 'wait-faces'
   const free = await heavy(signal, undefined, (w, cancel) => { if (w) setTask({ id: waitId, kind: 'faces', label: t('מחכה לסיום זיהוי הדיבור…'), progress: null, waiting: true, onCancel: cancel }); else endTask(waitId) }).catch(() => { throw new Aborted() })
   try {
+    // The line is held: now (not while waiting for it) the page notes that a detection runs (lib/crashmark.ts).
+    hooks?.onStart?.()
     const res = await findFacesNow(file, sensitive, onProgress, signal, detect, hooks)
     // A detection that ended well: a device that was stepped down after a kill gets the normal profile again.
     noteDetectionOk()
@@ -234,7 +238,7 @@ function findFacesNow(file: File, sensitive: boolean, onProgress: (p: number) =>
   if (hooks) editorRuns++
   const ruleSkip = () => { hooks?.onRuleSkip?.(); worker?.postMessage({ type: 'skipreid' }) }
   // Where the detection is, kept in the browser's storage for a report if the page is closed under it (lib/breadcrumb.ts; the editor's runs only).
-  const crumbs = hooks ? crumbWriter({ at: Date.now(), mode: detect.selfie ? 'selfie' : detect.fast ? 'fast' : sensitive ? 'extended' : 'normal', mb: Math.round(file.size / 1e5) / 10, level: lowLevel() }) : null
+  const crumbs = hooks && lowMemoryDevice() ? crumbWriter({ at: Date.now(), mode: detect.selfie ? 'selfie' : detect.fast ? 'fast' : sensitive ? 'extended' : 'normal', mb: Math.round(file.size / 1e5) / 10, level: lowLevel() }) : null
   crumbs?.update({ phase: 'boot', backend: detectBackend() ?? 'auto' })
   return run<{ analysis: Analysis; thumbs: (string | null)[]; ms: number; backend: string }, AnalyzeMessage>(
     () => {
