@@ -375,6 +375,20 @@ const measure = (p) => p.evaluate((TOKEN) => {
       await p.waitForTimeout(300)
       const v1 = await vid()
       if (Math.abs(v1.t - v0.t) > 0.05 || v1.paused !== v0.paused) fail(`${tag}: the keys of the stack reached the video ${JSON.stringify([v0, v1])}`)
+      // The focus in a card's Cancel stays on the stack when the card changes (it does not fall to the page).
+      await p.keyboard.press('Home')
+      await p.focus('.status-strip.stack .ts-card.cur .status-cancel')
+      await p.keyboard.press('ArrowDown')
+      await p.waitForTimeout(200)
+      const fo = await p.evaluate(() => ({ strip: document.activeElement === document.querySelector('.status-strip.stack'), tag: document.activeElement?.tagName }))
+      if (!fo.strip) fail(`${tag}: the focus left the stack when the card changed (${fo.tag})`)
+      // A lead change that does not block the export leaves the card the person looks at (here the last one); the engine, which does, comes in front.
+      await p.keyboard.press('End')
+      await p.evaluate(() => window.onitTasks.setTask({ id: 'tpl', kind: 'template', label: 'תבנית…', progress: null }))
+      await p.waitForTimeout(300)
+      const kept = await p.evaluate(() => document.querySelector('.status-strip.stack')?.dataset.task)
+      if (kept !== 'download') fail(`${tag}: a task that does not block the export took the front (${kept})`)
+      await p.evaluate(() => window.onitTasks.endTask('tpl'))
       // A task that blocks the export (the detection engine) comes in front, whichever card was shown.
       await p.keyboard.press('End')
       await p.evaluate(() => window.onitTasks.setTask({ id: 'eng', kind: 'engine', label: 'טוען…', progress: null, onCancel: () => {} }))

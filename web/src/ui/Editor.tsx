@@ -3062,7 +3062,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       </aside>
     </main>
     {rerunToast && rerunProgress === null && histCount.current === rerunToast.token && !full && (
-      <NoticeToast text={rerunToast.text} lift={snackLift} onUndo={() => { setRerunToast(null); undo() }} onDismiss={() => { const mine = rerunToast; setRerunToast((cur) => (cur === mine ? null : cur)) }} />
+      <NoticeToast key={rerunToast.token} text={rerunToast.text} lift={snackLift} onUndo={() => { setRerunToast(null); undo() }} onDismiss={() => { const mine = rerunToast; setRerunToast((cur) => (cur === mine ? null : cur)) }} />
     )}
     {tplSheet && <TemplateSheet onApply={applyTpl} onSave={() => { setTplSheet(false); setSaveTpl(true) }} onClose={() => setTplSheet(false)} />}
     {saveTpl && (
