@@ -1,0 +1,101 @@
+package com.elad.faceblur.ui
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.elad.faceblur.edit.EditorPanel
+import com.elad.faceblur.template.Platform
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+
+/** The editor's bars: the top bar and its ⋮ menu, the tabs, the bleep section and the guides' menu. */
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [34], qualifiers = "w360dp-h640dp-xhdpi")
+class EditorBarsTest {
+    @get:Rule val rule = createComposeRule()
+
+    @Test fun theTopBarIsOneRowAndItsMenuHoldsTheQuietTools() {
+        val pressed = ArrayList<String>()
+        rule.setContent {
+            EditorTheme {
+                EditorTopBar(
+                    TopBarState(canUndo = true, canRedo = true, guidesOn = false, blurView = true, hasBlurs = true, template = true),
+                    onBack = { pressed += "back" }, onUndo = { pressed += "undo" }, onRedo = { pressed += "redo" }, onExport = { pressed += "export" },
+                    onGuides = { pressed += "guides" }, onView = { pressed += "view" }, onTemplate = { pressed += "template" },
+                )
+            }
+        }
+        val boxes = listOf(Tags.BACK, Tags.UNDO, Tags.REDO, Tags.TOP_MORE, Tags.EXPORT).map { rule.onNodeWithTag(it).getBoundsInRoot() }
+        for (b in boxes) {
+            assertTrue("a button is off the row: $b", b.left >= 0.dp && b.right <= 360.dp && b.top < 56.dp)
+            assertTrue("a button is under 44 dp: $b", b.bottom - b.top >= 44.dp && b.right - b.left >= 44.dp)
+        }
+        for (tag in listOf(Tags.BACK, Tags.UNDO, Tags.REDO, Tags.EXPORT)) rule.onNodeWithTag(tag).performClick()
+        for (tag in listOf(Tags.SAFE_ZONE, Tags.TOP_VIEW, Tags.TOP_TEMPLATE)) {
+            rule.onNodeWithTag(Tags.TOP_MORE).performClick()
+            rule.onNodeWithTag(tag).performClick()
+        }
+        assertEquals(listOf("back", "undo", "redo", "export", "guides", "view", "template"), pressed)
+    }
+
+    @Test fun aTabPicksItsPanel() {
+        val tabs = tabsOf(ToolGroup.PICTURE, false)
+        var current by mutableStateOf(tabs[0])
+        rule.setContent { EditorTheme { GroupTabs(tabs, current, Feature.BACKGROUND.color) { current = it } } }
+        rule.onNodeWithTag(Tags.tab(EditorPanel.WATERMARK)).performClick()
+        rule.waitForIdle()
+        assertEquals(EditorPanel.WATERMARK, current.panel)
+        rule.onNodeWithTag(Tags.tab(EditorPanel.WATERMARK)).assertIsSelected()
+    }
+
+    @Test fun theGroupBarSaysWhichGroupWasTapped() {
+        var tapped: ToolGroup? = null
+        rule.setContent { EditorTheme { GroupBar(ToolGroup.FACES, emptySet(), emptyMap(), enabled = true, vertical = false) { tapped = it } } }
+        rule.onNodeWithTag(Tags.group("FACES")).assertIsSelected()
+        rule.onNodeWithTag(Tags.group("SOUND")).performClick()
+        assertEquals(ToolGroup.SOUND, tapped)
+    }
+
+    @Test fun theBleepSectionOpensAndClears() {
+        var cleared = false
+        var picking by mutableStateOf(false)
+        rule.setContent {
+            EditorTheme { BleepFold(2, tone = true, maskWords = true, picking = picking, onPicking = { picking = it }, onTone = {}, onMaskWords = {}, onClear = { cleared = true }) }
+        }
+        rule.onNodeWithTag(Tags.BLEEP_PICK).assertDoesNotExist()
+        rule.onNodeWithTag(Tags.BLEEP_FOLD).performClick()
+        rule.onNodeWithTag(Tags.BLEEP_PICK).performClick()
+        rule.waitForIdle()
+        assertTrue(picking)
+        rule.onNodeWithText(com.elad.faceblur.i18n.t("נקה")).performClick()
+        assertTrue(cleared)
+    }
+
+    @Test fun theGuidesMenuHasEqualRoundButtonsAndCloses() {
+        var platform = Platform.TIKTOK
+        var mirrored by mutableStateOf(false)
+        var closed = false
+        rule.setContent { EditorTheme { SafeZoneBar(platform, { platform = it }, mirrored, { mirrored = it }, { closed = true }) } }
+        val boxes = Platform.entries.map { rule.onNodeWithTag(Tags.SAFE_ZONE + "." + it.name).getBoundsInRoot() } +
+            listOf(Tags.SAFE_ZONE + ".mirror", Tags.SAFE_ZONE + ".close").map { rule.onNodeWithTag(it).getBoundsInRoot() }
+        assertEquals(1, boxes.map { (it.right - it.left).value.toInt() to (it.bottom - it.top).value.toInt() }.toSet().size)
+        rule.onNodeWithTag(Tags.SAFE_ZONE + ".REELS").performClick()
+        rule.onNodeWithTag(Tags.SAFE_ZONE + ".mirror").performClick()
+        rule.onNodeWithTag(Tags.SAFE_ZONE + ".close").performClick()
+        assertEquals(Platform.REELS, platform)
+        assertTrue(mirrored)
+        assertTrue(closed)
+    }
+}

@@ -54,7 +54,7 @@ fun CutPanel(ctrl: EditorController) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth()) {
             // Undo and redo are in the editor's top bar, always in view.
-            PanelHeader(t("חיתוך"), MaterialTheme.colorScheme.onSurface, { ctrl.cutPanel = false; ctrl.cutStartMs = null })
+            PanelHeader(t("חיתוך"), Feature.EDIT.tint, { ctrl.cutPanel = false; ctrl.cutStartMs = null })
             Column(
                 Modifier
                     .fillMaxWidth()

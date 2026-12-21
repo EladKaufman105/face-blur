@@ -45,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -70,6 +71,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import com.elad.faceblur.i18n.t
@@ -321,7 +323,7 @@ internal enum class TlLane { BLUR, SUBS, SFX, SOUND }
 /**
  * The phone editor's pinned stage and tool sheet. Top to bottom, nothing over anything: the top bar, the video (what is left, at least its
  * minimum), the transport, the timeline (three densities), what takes its own room ([stageExtra]: the selected clip's bar; [alert]: the
- * alert strip, only with an alert), the sheet (a handle row with "Bigger" and "Smaller", the six groups, then the open group's panel).
+ * alert strip, only with an alert), the sheet (a handle row with "Bigger" and "Smaller", the five groups, then the open group's panel).
  * The groups and the sheet's body follow the reading direction; the vertical gestures and the chevrons never mirror.
  */
 @Composable
@@ -341,6 +343,8 @@ internal fun PhoneSheetLayout(
     stageExtra: @Composable () -> Unit = {},
     /** Called when the sheet comes to rest at peek (the panel it showed while closing is gone for good). */
     onRestAtPeek: () -> Unit = {},
+    /** The grabber's color: the open group's (unspecified: the outline). */
+    gripColor: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified,
 ) {
     val density = LocalDensity.current
     BoxWithConstraints(modifier.fillMaxSize().testTag("sheet.root")) {
@@ -432,8 +436,7 @@ internal fun PhoneSheetLayout(
             // The sheet: its header (the handle row and the groups) is dragged; its body only scrolls.
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainer,
-                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-                tonalElevation = 3.dp,
+                shape = RoundedCornerShape(topStart = Radius.Sheet, topEnd = Radius.Sheet),
                 modifier = Modifier.align(Alignment.CenterHorizontally).widthIn(max = SheetSpec.MAX_WIDTH.dp).fillMaxWidth().height(sheetH.dp).testTag("sheet.sheet"),
             ) {
                 Column(Modifier.fillMaxSize()) {
@@ -458,7 +461,7 @@ internal fun PhoneSheetLayout(
                         ),
                     ) {
                         // (With the keyboard up the handle row and the panel's header give way: the field takes the sheet.)
-                        if (!keyboard) HandleRow(state, layout, snapNow, keyboard)
+                        if (!keyboard) HandleRow(state, layout, snapNow, keyboard, gripColor)
                         if (!keyboard) Box(Modifier.fillMaxWidth().height(SheetSpec.GROUPS.dp).testTag("sheet.groups")) { groups() }
                     }
                     // The body stays while the sheet glides down to peek (pos > 0), so closing is the reverse of opening.
@@ -501,7 +504,7 @@ internal fun reducedMotion(): Boolean {
 
 /** The handle row: a grip (a tap goes between peek and the snap kept for the session) and the "Bigger" and "Smaller" buttons, all at least 44 dp. */
 @Composable
-private fun HandleRow(state: SheetState, layout: SheetLayout, snapNow: SheetSnap, keyboard: Boolean) {
+private fun HandleRow(state: SheetState, layout: SheetLayout, snapNow: SheetSnap, keyboard: Boolean, gripColor: androidx.compose.ui.graphics.Color) {
     val snaps = layout.snaps()
     val step: (Int) -> Unit = { d ->
         val i = snaps.indexOf(snapNow)
@@ -540,7 +543,7 @@ private fun HandleRow(state: SheetState, layout: SheetLayout, snapNow: SheetSnap
                 .testTag("sheet.grip"),
             contentAlignment = Alignment.Center,
         ) {
-            Box(Modifier.size(width = 36.dp, height = 4.dp).clip(RoundedCornerShape(2.dp)).background(MaterialTheme.colorScheme.outline))
+            Box(Modifier.size(width = 36.dp, height = 4.dp).clip(RoundedCornerShape(2.dp)).background(gripColor.takeOrElse { MaterialTheme.colorScheme.outline }))
         }
         if (!keyboard) {
             Row(Modifier.align(Alignment.CenterEnd).padding(end = Space.XS)) {
@@ -564,11 +567,11 @@ private fun SizeButton(icon: androidx.compose.ui.graphics.vector.ImageVector, la
     }
 }
 
-/** The six groups as the sheet's header row (the same buttons as the tablet's rail and the old group bar). */
+/** The five groups as the sheet's header row (the same buttons as the tablet's rail and the old group bar). */
 @Composable
-internal fun SheetGroupRow(current: ToolGroup?, on: Set<ToolGroup>, enabled: Boolean = true, onGroup: (ToolGroup) -> Unit) {
-    Row(Modifier.fillMaxSize().padding(horizontal = Space.XS), verticalAlignment = Alignment.CenterVertically) {
-        for (g in ToolGroup.entries) GroupButton(g, on = g in on, current = g == current, enabled = enabled, modifier = Modifier.weight(1f)) { onGroup(g) }
+internal fun SheetGroupRow(current: ToolGroup?, on: Set<ToolGroup>, enabled: Boolean = true, counts: Map<ToolGroup, Int> = emptyMap(), onGroup: (ToolGroup) -> Unit) {
+    Row(Modifier.fillMaxSize().selectableGroup().padding(horizontal = Space.XS), verticalAlignment = Alignment.CenterVertically) {
+        for (g in ToolGroup.entries) GroupButton(g, on = g in on, current = g == current, enabled = enabled, modifier = Modifier.weight(1f), count = counts[g] ?: 0) { onGroup(g) }
     }
 }
 
