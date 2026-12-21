@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from 'preact/hooks'
 import type { ComponentChildren } from 'preact'
 
 /** The least width (px) of one action of a context bar when its CSS says nothing (--act-base): its label (12 px, one line) fits whole. */
-const BASE_DEFAULT = 74
+const BASE_DEFAULT = 80
 
 /**
  * The actions of a context bar (a selected subtitle, blur, cut): equal-width buttons in one row. Where they all fit, they share the row equally; where they do not, the row
