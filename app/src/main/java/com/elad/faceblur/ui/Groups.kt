@@ -96,11 +96,11 @@ internal val ToolGroup.label: String
 
 internal val ToolGroup.icon: ImageVector
     get() = when (this) {
-        ToolGroup.FACES -> AppIcons.Face
-        ToolGroup.EDIT -> EditorIcons.Cut
-        ToolGroup.PICTURE -> AppIcons.Background
-        ToolGroup.SUBTITLES -> EditorIcons.Subtitles
-        ToolGroup.SOUND -> AppIcons.Voice
+        ToolGroup.FACES -> AppIcons.FacesLine
+        ToolGroup.EDIT -> AppIcons.EditLine
+        ToolGroup.PICTURE -> AppIcons.PictureLine
+        ToolGroup.SUBTITLES -> AppIcons.SubsLine
+        ToolGroup.SOUND -> AppIcons.SoundLine
     }
 
 internal fun groupOf(p: EditorPanel): ToolGroup = when (p) {

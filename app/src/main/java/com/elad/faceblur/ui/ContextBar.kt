@@ -1,5 +1,10 @@
 package com.elad.faceblur.ui
 
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.math.abs
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -149,10 +154,11 @@ internal fun ContextBar(content: ContextBarContent, onClose: () -> Unit, modifie
         modifier = modifier.fillMaxWidth(),
     ) {
         Row(Modifier.padding(start = Space.S, end = Space.XS), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(width = 4.dp, height = 32.dp).clip(RoundedCornerShape(2.dp)).background(if (content.feature == Feature.SUBTITLES) content.feature.tint else MaterialTheme.colorScheme.primary))
+            // The clip's name in its group's color (no stripe).
             Text(
                 content.name,
                 style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp),
+                color = content.feature.tint,
                 maxLines = 1,
                 modifier = Modifier.padding(start = Space.XS, end = Space.XS),
             )
@@ -161,10 +167,19 @@ internal fun ContextBar(content: ContextBarContent, onClose: () -> Unit, modifie
                 val slot = contextSlot(maxWidth.value, count, 72f).dp
                 val scroll = rememberScrollState()
                 val slotPx = with(LocalDensity.current) { slot.toPx() }
-                // Left alone between two buttons, the row settles on one.
-                LaunchedEffect(scroll.isScrollInProgress) {
-                    if (!scroll.isScrollInProgress && scroll.value > 0 && scroll.value < scroll.maxValue) {
-                        scroll.animateScrollTo((scroll.value / slotPx).roundToInt().times(slotPx).roundToInt(), tween(Motion.STATE))
+                // Left alone between two buttons, the row settles on one. One watcher, not keyed on the scrolling itself: its own glide
+                // is a scroll too, and would restart it. At the far end the row stays (the last button is whole there).
+                LaunchedEffect(scroll, slotPx) {
+                    snapshotFlow { scroll.isScrollInProgress }.collect { moving ->
+                        if (moving || scroll.value >= scroll.maxValue) return@collect
+                        val target = ((scroll.value / slotPx).roundToInt() * slotPx).roundToInt().coerceAtMost(scroll.maxValue)
+                        if (abs(target - scroll.value) <= 1) return@collect
+                        try {
+                            scroll.animateScrollTo(target, tween(Motion.STATE))
+                        } catch (e: CancellationException) {
+                            // A finger took the row over: the watcher goes on (and stops here only if the bar is gone).
+                            coroutineContext.ensureActive()
+                        }
                     }
                 }
                 val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl

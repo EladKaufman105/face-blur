@@ -1,5 +1,18 @@
 package com.elad.faceblur.ui
 
+import kotlin.math.roundToInt
+import kotlin.math.abs
+import com.elad.faceblur.edit.guidesAfterTap
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -122,5 +135,62 @@ class EditorBarsTest {
         assertEquals(Platform.REELS, platform)
         assertTrue(mirrored)
         assertTrue(closed)
+    }
+
+    @Test fun theContextBarSettlesOnAButtonAndStillTakesTaps() {
+        var splits = 0
+        var deletes = 0
+        val actions = listOf("Properties", "Split", "Forward", "Back", "Delete").map { name ->
+            ContextAction(name, AppIcons.Tune) {
+                if (name == "Split") splits++
+                if (name == "Delete") deletes++
+            }
+        }
+        rule.setContent { EditorTheme { ContextBar(ContextBarContent(Feature.FACES, "Faces", actions), {}) } }
+        fun scroll() = rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange))
+        fun range() = scroll().fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange]
+        val slot = rule.onNodeWithText("Split").fetchSemanticsNode().size.width.toFloat()
+        // Dragged slowly (no fling) to between two buttons: the row glides to one and comes to rest.
+        scroll().performTouchInput { swipe(center, center - Offset(slot * 0.8f, 0f), durationMillis = 1000) }
+        rule.waitForIdle()
+        val at = range().value()
+        assertTrue("the row did not move", at > 0f)
+        assertTrue("the row rests between two buttons: $at of $slot", abs(at - (at / slot).roundToInt() * slot) <= 2f)
+        rule.onNodeWithText("Split").performScrollTo()
+        rule.waitForIdle()
+        rule.onNodeWithText("Split").performClick()
+        rule.onNodeWithText("Delete").performScrollTo()
+        rule.waitForIdle()
+        rule.onNodeWithText("Delete").performClick()
+        rule.waitForIdle()
+        assertEquals(1 to 1, splits to deletes)
+    }
+
+    @Test fun clipTextIsReadableOnEveryLane() {
+        var text = Color.Unspecified
+        var card = Color.Unspecified
+        rule.setContent {
+            EditorTheme {
+                text = MaterialTheme.colorScheme.onSurface
+                card = MaterialTheme.colorScheme.surfaceContainerHigh
+            }
+        }
+        rule.waitForIdle()
+        // A clip's fill is the same when it is selected (the selection is an edge and handles); quieter clips are darker.
+        for (lane in listOf(Feature.FACES, Feature.SUBTITLES, Feature.SOUND)) {
+            for (alpha in listOf(1f, 0.35f, 0.3f)) {
+                val fill = clipFill(lane.color, alpha).compositeOver(card)
+                val ratio = (text.luminance() + 0.05f) / (fill.luminance() + 0.05f)
+                assertTrue("$lane at $alpha: $ratio", ratio >= 4.5f)
+            }
+        }
+    }
+
+    @Test fun theGuidesButtonOpensTheMenuOfGuidesThatCameOnWithTheProject() {
+        // Off: on. On and seen: off. On from a saved project, not yet seen: the menu first.
+        assertTrue(guidesAfterTap(on = false, menuSeen = false))
+        assertTrue(guidesAfterTap(on = false, menuSeen = true))
+        assertTrue(!guidesAfterTap(on = true, menuSeen = true))
+        assertTrue(guidesAfterTap(on = true, menuSeen = false))
     }
 }

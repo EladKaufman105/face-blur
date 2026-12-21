@@ -1,5 +1,9 @@
 package com.elad.faceblur.ui
 
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
 import android.net.Uri
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -39,5 +43,25 @@ class ExportSheetFitTest {
             val b = rule.onNodeWithTag(tag).getBoundsInRoot()
             assertTrue("$tag is at ${b.top}..${b.bottom}, past the 640 dp screen", b.bottom <= 640.dp && b.top >= 0.dp)
         }
+    }
+
+    /** What a fast or selfie detection may have missed is said again where the video leaves; not where no blur goes out anyway. */
+    @Test
+    fun theFooterRepeatsWhatFastAndSelfieDetectionMayMiss() {
+        val info = VideoInfo(Uri.parse("file:///x.mp4"), "x.mp4", 1920, 1080, 0, 20_000L, 8_000_000, false, 30f, null, "video/avc")
+        var noBlur by mutableStateOf(false)
+        rule.setContent {
+            EditorTheme {
+                ExportSheetBody(
+                    info, ExportOptions(), {}, onExport = {}, hasSubs = false, hasTranslation = false, action = "Export",
+                    onEditWatermark = null, onSaveTemplate = null, audioOnly = false, onAudioOnly = null, noBlur = noBlur,
+                    fast = true, selfie = true,
+                )
+            }
+        }
+        for (tag in listOf("export.fastNote", "export.selfieNote")) rule.onNodeWithTag(tag).assertIsDisplayed()
+        noBlur = true
+        rule.waitForIdle()
+        for (tag in listOf("export.fastNote", "export.selfieNote")) rule.onNodeWithTag(tag).assertDoesNotExist()
     }
 }
