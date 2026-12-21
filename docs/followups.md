@@ -34,6 +34,10 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - After a deliberate Stop, or when detection always fails on a video, the home alert and the coarse picture stay for good, even once every face is blurred by hand. [app] (from #153) — a "continue without detection" action (the background-detection stage should add it).
 - "Open and continue" on the home alert only opens the project; detection must be started again by hand. [app] (from #153) — start it by itself (the background-detection stage).
 
+- With one blur on and another turned off, the project's picture shows the turned-off face, as the export does; the `thumbWrite` comment and the parity row say "on or off". [app] (from #153, round 3) — fix the wording.
+- A project's first blur added less than 1.5 s before leaving: Home could load the old plain picture before the final save deletes it, if the save queue is busy just then. [app] (from #153, round 3) — mark the card "no picture" in `projects` when the session closes.
+- `ProjectStore.delete()` doesn't take `jsonLock`, so the one-time rewrite of an old picture could leave a remnant of a folder being erased; a kill in `writeJpeg` can leave `thumb.jpg.tmp`. [app] (from #153, round 3) — delete under the lock, and the tmp with the picture.
+
 ## Alert strip
 
 - With the keyboard down, the largest font and many alerts, the strip can take the whole video and timeline area (it does scroll). [both] (from #73) — needs the owner's decision: cap the strip's share of the stage.
