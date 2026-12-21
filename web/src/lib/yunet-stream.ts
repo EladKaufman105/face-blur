@@ -31,8 +31,9 @@ export class YunetStream {
   }
 
   /** The stream from the full-size model's bytes, or null if no runtime for it can be made (the analysis says so: reduced). */
-  static async create(model: Uint8Array): Promise<YunetStream | null> {
-    const w = await YunetWorker.create(model, true)
+  static async create(model: Uint8Array, inThread = false): Promise<YunetStream | null> {
+    // [inThread] (the low-memory profile): no worker of its own, which is a second WebAssembly runtime and heap; the thread's runs take turns (the fallback below).
+    const w = inThread ? null : await YunetWorker.create(model, true)
     if (w) return new YunetStream(model, w, null)
     try {
       return new YunetStream(model, null, await YunetFull.create(model))
