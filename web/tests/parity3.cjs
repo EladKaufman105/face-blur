@@ -128,7 +128,7 @@ const SRT = `1\n00:00:01,000 --> 00:00:03,000\nשלום לכולם\n\n2\n00:00:0
     const box = await p.locator('.screen canvas >> nth=0').boundingBox()
     await p.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.4)
     await p.waitForSelector('.status-strip[data-task="follow"]', { timeout: 20000 }).catch(() => {})
-    await p.waitForFunction(() => !document.querySelector('.status-strip[data-task="follow"]'), null, { timeout: 300000 })
+    await p.waitForFunction(() => !document.querySelector('.status-strip[data-task="follow"], .status-strip .ts-card[data-task="follow"]'), null, { timeout: 300000 })
     if ((await p.$$('.tl-face')).length !== 1) fail('no blur added')
     await p.keyboard.press('Escape')
     await p.evaluate(() => { const v = document.querySelector('video'); v.pause(); v.currentTime = 5.04 })
