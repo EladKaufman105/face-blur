@@ -472,7 +472,6 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Discoverability on a 360 px screen: the subtitle bar shows about 2.5 buttons and the blur bar about 2.5 of 7 (the edge fade and the partly visible next button are the only hint that the row scrolls). [web] — ask the owner whether that is clear enough or the bars should become two rows.
 ## iPhone detection memory (`fix/web-ios-detect-mem-2`)
 
-- `detector.ts` `run`/`runOn` make a new `Float32Array(3*w*h)` and a new `getImageData` per detection (~15 MB, ~15 times a second): GC churn, not a measured peak. [web] — reuse one buffer per shape, but only once the GPU-vs-CPU check (which runs a CPU and a GPU session on the same frame at once) has a buffer of its own: a shared one would be written under a run that has not read it yet.
 - Not measured: the memory of the WebGPU path on a real iPhone (headless Chromium runs the CPU/wasm path), so the table in the PR is the wasm path's. [web] — measure with Safari's Web Inspector on a device; the detector's GPU buffers and the WebGPU runtime (JSEP) are not in it.
 - The second decoder of Extended's tiles (`nativeSink`) is cut to a pool of 2 on the profile, not removed; a lower tile decode size on the profile would need the coverage plan to say it is partial. [web]
 
@@ -481,3 +480,9 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - `preload="auto"` on the preview `<video>` was not changed to `metadata` on the profile: headless Chromium showed no difference (the element is played and seeked at once anyway), and Safari's first-frame behaviour with `metadata` cannot be tried here. [web] — try on a device (Web Inspector's memory timeline) before changing it.
 - The filmstrip on the profile shows each key frame for its stretch (a clip with a long GOP gets few distinct pictures). [web] — a denser strip would need a decode of every frame of the stretch, which is what was cut.
 - Fast mode's YuNet stream and the normal detection now run YuNet in the analysis thread on the profile: slower per frame (the pace may mark the video reduced sooner, said as always). [web] — measure on a device whether the GPU path (where YuNet used to overlap RetinaFace) still keeps its pace.
+
+## iPhone GPU memory (`fix/web-ios-mem-4`)
+
+- `getImageData` still returns a new `ImageData` (the frame's bytes, w*h*4) on every detection: the canvas API cannot read into a given buffer. [web] — read from a `VideoFrame`/`ImageBitmap` with `copyTo` into one buffer, or let the GPU path take the canvas as `ImageBitmapSource` (a WebGPU external texture) instead of a Float32Array.
+- The padded verify batch (12 crops) is 12x the work of a single-face check when it runs on the GPU; on a frame with one uncertain face it is wasted work (a few ms there). [web] — measure on a device whether two shapes (1 and 12) beat one.
+- Only a real iPhone confirms whether one verify shape (and fixed buffers) lowers the GPU process's memory: the shapes and the CPU path's memory were measured, not Safari's GPU memory. [web]

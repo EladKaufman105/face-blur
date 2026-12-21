@@ -169,6 +169,23 @@ const sep = url.includes('?') ? '&' : '?'
         await ctx.close()
       }
     }
+    // ---- the verify batch padded to one size (what a GPU session on the profile does) changes no result: the same boxes on every frame, with and without; the input shapes of the run are reported
+    if (!ONLY || ONLY === 'pad') {
+      const run = async (pad) => {
+        const { ctx, p, logs } = await open('iphone', null, `&detect=padverify:${pad},dump:1`)
+        await detect(p)
+        const dump = logs.map((l) => /dump (\{.*\})$/.exec(l)).filter(Boolean).pop()
+        const shapes = logs.map((l) => /input shapes (\d+): (.*)$/.exec(l)).filter(Boolean).pop()
+        await ctx.close()
+        return { dump: dump ? dump[1] : null, shapes: shapes ? shapes[2] : null, n: shapes ? +shapes[1] : -1 }
+      }
+      const a = await run(0), b = await run(1)
+      console.log('input shapes, verify at its size:', a.n, a.shapes, '| padded:', b.n, b.shapes)
+      ok(!!a.dump && a.dump === b.dump, 'the verify batch padded or not gives the same boxes on every frame')
+      ok(a.n > 0 && b.n > 0 && b.n <= a.n, 'the shapes are reported, and padding never adds one')
+      const vs = (x) => (x.shapes || '').split(', ').filter((k) => /^\d+x3x192x192/.test(k))
+      ok(vs(b).length <= 1, 'padded: at most one verify shape: ' + vs(b).join(' '))
+    }
     // ---- what the editor holds before any work (an iPhone): no sound worker until a voice change or a bleep asks for it, no detector prepared until a tap on the Faces group (and
     // none kept idle for more than ~30 s), the filmstrip made from key frames (still a full strip).
     if (!ONLY || ONLY === 'open') {
@@ -184,8 +201,8 @@ const sep = url.includes('?') ? '&' : '?'
       await F.openTab(p, 'faces')
       for (let i = 0; i < 100 && !(await names()).some((w) => w.n === 'analyze'); i++) await p.waitForTimeout(200)
       ok((await names()).some((w) => w.n === 'analyze'), 'a tap on the Faces group prepares the detector')
-      for (let i = 0; i < 80 && (await names()).some((w) => w.n === 'analyze' && w.alive); i++) await p.waitForTimeout(500)
-      ok(!(await names()).some((w) => w.n === 'analyze' && w.alive), 'an unused prepared detector is ended after about 30 s')
+      for (let i = 0; i < 160 && (await names()).some((w) => w.n === 'analyze' && w.alive); i++) await p.waitForTimeout(500)
+      ok(!(await names()).some((w) => w.n === 'analyze' && w.alive), 'an unused prepared detector is ended about 30 s after it is ready')
       await ctx.close()
     }
     // ---- faces and subtitles started together on an iPhone: strictly one after the other. The filmstrip's decoder, the prepared detector, the analysis worker and the

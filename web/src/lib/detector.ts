@@ -7,7 +7,7 @@
 // with YuNet (OpenCV Zoo, 2023mar), the same models, decoding and fusion as the Android app, run
 // with ONNX Runtime Web (RetinaFace on WebGPU when the browser has it, else WebAssembly; YuNet,
 // a 230 KB model, on WebAssembly, in a worker of its own when it has one).
-import { cpuOpts } from './ort-lean'
+import { cpuOpts, lean } from './ort-lean'
 import { loadOrt, ort, type InferenceSession } from './ort-api'
 import type { Det } from './types'
 import { CLEAR, RF_THRESHOLD, RF_THRESHOLD_REDUCED, YUNET_THRESHOLD, YUNET_THRESHOLD_REDUCED, fuse, iou, nmsIou } from './fusion'
@@ -569,10 +569,14 @@ export class FaceDetector {
   /** Sets [dets]' verify scores: each re-detected on a square crop twice its size, 192 px. */
   private async verify(frame: OffscreenCanvas, dets: Det[], direct = false) {
     if (dets.length === 0) return
-    // Batch sizes rounded up, so the GPU compiles a handful of shapes, not one per face count.
-    const n = [1, 2, 4, 8, 12].find((b) => b >= dets.length)!
+    // Batch sizes rounded up, so the GPU compiles a handful of shapes, not one per face count. The low-memory profile on the GPU always runs the biggest batch (the empty slots are
+    // black crops, their answers are never read): one shape, so the session makes its buffers and shaders once instead of once per size it meets.
+    const sizes = [1, 2, 4, 8, 12]
+    const pad = (FaceDetector.padVerifyTest ?? (lean.on && !!this.gpu)) && dets.length <= sizes[sizes.length - 1]
+    const n = pad ? sizes[sizes.length - 1] : sizes.find((b) => b >= dets.length)!
     const S = VERIFY_SIDE, px = S * S
-    const input = new Float32Array(n * 3 * px)
+    const lend = this.lend('verify', n * 3 * px, true)
+    const input = lend.buf
     const w = frame.width, h = frame.height
     const ctx = this.crop.getContext('2d', { willReadFrequently: true })!
     dets.forEach((d, k) => {
@@ -583,7 +587,12 @@ export class FaceDetector {
       ctx.drawImage(frame, cx - r, cy - r, 2 * r, 2 * r, 0, 0, S, S)
       fill(input, k * 3 * px, ctx.getImageData(0, 0, S, S).data, px)
     })
-    const [loc, conf] = direct ? await this.inferOn(this.gpu ?? await this.cpuSession(), input, [n, 3, S, S]) : await this.infer(input, [n, 3, S, S])
+    let loc: Float32Array, conf: Float32Array
+    try {
+      ;[loc, conf] = direct ? await this.inferOn(this.gpu ?? await this.cpuSession(), input, [n, 3, S, S]) : await this.infer(input, [n, 3, S, S])
+    } finally {
+      lend.done()
+    }
     const per = loc.length / n
     dets.forEach((d, k) => {
       let best = 0
@@ -604,10 +613,16 @@ export class FaceDetector {
     const t0 = performance.now()
     // A tile's pixels were read for its flat check already ([tilePx]); a tile's run never moves the default detection off the GPU (a failure ends the tiles, see tilePass).
     const px = tilePx ?? c.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, w, h).data
-    const input = new Float32Array(3 * w * h)
+    const lend = this.lend('main', 3 * w * h)
+    const input = lend.buf
     fill(input, 0, px, w * h)
     const t1 = performance.now()
-    const [loc, conf] = tilePx ? await this.inferOn(this.gpu ?? await this.cpuSession(), input, [1, 3, h, w]) : await this.infer(input, [1, 3, h, w])
+    let loc: Float32Array, conf: Float32Array
+    try {
+      ;[loc, conf] = tilePx ? await this.inferOn(this.gpu ?? await this.cpuSession(), input, [1, 3, h, w]) : await this.infer(input, [1, 3, h, w])
+    } finally {
+      lend.done()
+    }
     const t2 = performance.now()
     const dets = this.decode(loc, conf, w, h, threshold, minBox)
     if (pool) {
@@ -626,9 +641,16 @@ export class FaceDetector {
   private async runOn(session: Session, c: OffscreenCanvas, threshold: number, minBox: number): Promise<Det[]> {
     const w = c.width, h = c.height
     const px = c.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, w, h).data
-    const input = new Float32Array(3 * w * h)
+    // (The check's own run: its buffer is its own, so it can overlap the GPU's run of the same frame.)
+    const lend = this.lend('check', 3 * w * h)
+    const input = lend.buf
     fill(input, 0, px, w * h)
-    const [loc, conf] = await this.inferOn(session, input, [1, 3, h, w])
+    let loc: Float32Array, conf: Float32Array
+    try {
+      ;[loc, conf] = await this.inferOn(session, input, [1, 3, h, w])
+    } finally {
+      lend.done()
+    }
     return this.decode(loc, conf, w, h, threshold, minBox)
   }
 
@@ -644,8 +666,27 @@ export class FaceDetector {
     return this.inferOn(await this.cpuSession(), input, dims)
   }
 
+  /** Test only (?detect=padverify:1|0): the verify batch is padded to its biggest size whatever the session; null: by the profile and the GPU. */
+  static padVerifyTest: boolean | null = null
+  /** Every input shape this detector ran (on any session), with how many runs: the report's "input shapes" line. */
+  readonly shapesRun = new Map<string, number>()
+  /** The input buffers a low-memory profile reuses, one per use (the main run, the check's CPU run, the verify batch): a buffer lent out is never lent again before it is given back (then a new one is made for that use). */
+  private lent = new Map<string, { buf: Float32Array; busy: boolean }>()
+  /** [len] floats for [use]: a new array on a normal device; on the profile the use's own array, reused (zeroed only when [zero]); [done] gives it back. Always exactly [len] long (a tensor's data must be). */
+  private lend(use: string, len: number, zero = false): { buf: Float32Array; done: () => void } {
+    if (!lean.on) return { buf: new Float32Array(len), done() {} }
+    let slot = this.lent.get(use)
+    if (slot?.busy) return { buf: new Float32Array(len), done() {} }
+    if (!slot || slot.buf.length < len) { slot = { buf: new Float32Array(len), busy: false }; this.lent.set(use, slot) }
+    else if (zero) slot.buf.fill(0, 0, len)
+    const mine = slot
+    mine.busy = true
+    return { buf: mine.buf.length === len ? mine.buf : mine.buf.subarray(0, len), done() { mine.busy = false } }
+  }
+
   private async inferOn(session: Session, input: Float32Array, dims: number[]): Promise<[Float32Array, Float32Array]> {
     const t = new ort.Tensor('float32', input, dims)
+    this.shapesRun.set(dims.join('x'), (this.shapesRun.get(dims.join('x')) ?? 0) + 1)
     // A WebGPU session compiles its shaders for each shape it sees: that first run is far slower than the next ones.
     if (session === this.gpu) {
       const key = dims.join('x')
