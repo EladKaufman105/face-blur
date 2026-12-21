@@ -28,6 +28,12 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 - At 320x568 with the keyboard up and a 40 px font, the focused field is 4 px taller than the sheet's 56 px floor. [web] (from #75) — raise the floor by 4 px there, or shrink the field's padding.
 
+- On a phone the outlines view (blur preview off) shows only as a dot on the ⋮ button; the web has a red "Original" label on the picture. [app] (from #154) — add the label (planned with the background-detection stage).
+- At font scale 1.3 and up on 360 dp some labels probably end in an ellipsis: "Thorough" in the four-way detection control, "Subtitles" in the group bar, "Background" in the tabs. [app] (from #154) — check on a phone, then step the label's size down before cutting it.
+- The Sound group no longer says where bleeps are now (Subtitles > Text). [app] (from #154) — add one quiet line that opens it, if the owner misses it.
+- Find and replace is inside an item of the subtitle list, so text typed in it is lost when it scrolls away. [app] (from #154) — keep it in `rememberSaveable` or above the list.
+- Back closing the open guides' menu has no test. [app] (from #154) — add it to `EditorScreenTest`.
+
 ## Alert strip
 
 - With the keyboard down, the largest font and many alerts, the strip can take the whole video and timeline area (it does scroll). [both] (from #73) — needs the owner's decision: cap the strip's share of the stage.
