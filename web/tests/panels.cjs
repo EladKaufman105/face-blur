@@ -557,7 +557,7 @@ self.onmessage = async () => { const n = Number(await (await fetch('/__run')).te
         const p = await openToolPhone(true)
         await p.click('.subs-create')
         await p.waitForSelector('.panel-head [data-sub=list]', { timeout: 20000 })
-        await p.click('.panel-head [data-sub=bleep]')
+        await p.click('.panel-head [data-sub=list]')
         await p.click('.panel-body .cue-list .line-row >> nth=0')
         await p.click('.clip.open .word >> nth=1')
         await p.click('.act-beep')

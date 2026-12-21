@@ -142,7 +142,7 @@ const oneRow = async (p, label) => {
       const p = await open(b, [390, 850], { locale, words: true })
       await grp(p, 'subs')
       await p.click('.subs-create')
-      await p.waitForSelector('.panel-head [data-sub=bleep]', { timeout: 20000 })
+      await p.waitForSelector('.panel-head [data-sub=list]', { timeout: 20000 })
       for (const w of [360, 390, 412]) {
         await p.setViewportSize({ width: w, height: 800 })
         await p.waitForTimeout(500)
@@ -154,7 +154,7 @@ const oneRow = async (p, label) => {
             await oneRow(p, `${locale} ${w} ${g}/${sub}`)
             if (g === 'subs' && sub === 'style') for (const sp of await p.$$eval('.subtabs.inner [data-sub]', (e) => e.map((x) => x.dataset.sub))) { await p.click(`.subtabs.inner [data-sub=${sp}]`); await oneRow(p, `${locale} ${w} style/${sp}`) }
           }
-          if (g === 'subs') { const n = await p.$$eval('.panel-head [data-sub]', (e) => e.length); if (n !== 4) fail('subs tools: ' + n); console.log(locale, w, 'subs: 4 chips on one row') }
+          if (g === 'subs') { const n = await p.$$eval('.panel-head [data-sub]', (e) => e.length); if (n !== 3) fail('subs tools: ' + n); if (await p.$('.panel-head [data-sub=bleep]')) fail('a second bleep tab'); console.log(locale, w, 'subs: 3 chips on one row') }
         }
       }
       if (locale === 'en-US') { await p.setViewportSize({ width: 390, height: 850 }); await grp(p, 'subs'); await p.click('.panel-head [data-sub=make]'); await p.screenshot({ path: `${out}/phone_en_subs.png` }) }

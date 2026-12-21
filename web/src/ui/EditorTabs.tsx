@@ -6,7 +6,7 @@ import { decodeSound, forgetSfx, MAX_IMPORT_SEC, previewSfx, sfxName, SFX_GROUPS
 import { NO_WATERMARK, normalizeWatermark, POSITIONS, type Watermark, type WatermarkLook } from '../lib/watermark'
 import { fontFamily, SUB_COLORS, SUB_FONTS } from '../lib/substyle'
 import { FontAxes } from './FontAxes'
-import { AddIcon, CloseIcon, CutIcon, DeleteIcon, MergeIcon, PlayIcon } from './icons'
+import { AddIcon, CloseIcon, CutIcon, DeleteIcon, MergeIcon, PlayIcon, WaveformIcon } from './icons'
 import { deleteSound, listSounds, saveSound } from '../lib/projects'
 import { LANGUAGES, isNoise, maskCue, maskWarning, mergeCues, newCueId, orphansOf, parseSrt, bleepSpan, repairWordTimes, withCovered, unownedIn, splitCue, toSrt, trVisible, wordsToCues, type Cue, type SubShow, type SubStyle, type Word } from '../lib/subtitles'
 import { SubStyleCard } from './SubStyleCard'
@@ -396,8 +396,8 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, cuts, onCuts, sr
   panelOpen?: boolean
   /** Counts up when the editor wants the list in view (Edit > By text opens it). */
   focusList?: number
-  /** On a phone: the sub-tool shown ('make', 'list' or 'style'); on a wide screen all of them. */
-  part?: 'make' | 'list' | 'bleep' | 'style'; onPart?: (p: 'list') => void
+  /** On a phone: the sub-tool shown ('make', 'list' or 'style'; the bleep settings are a section of the list); on a wide screen all of them. */
+  part?: 'make' | 'list' | 'style'; onPart?: (p: 'list') => void
   /** [step]: a change of its own for undo (not merged with the typing around it). */
   file: File; cues: Cue[]; onCues: (c: Cue[], step?: boolean) => void; words: Word[]
   /** The subtitles, their words and the bleeped words replaced together, as one undo step. */
@@ -422,7 +422,7 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, cuts, onCuts, sr
   styleNow.current = style
   const [kids, setKids] = useState({ spk: false, tr: false })
   const setKid = (k: 'spk' | 'tr', b: boolean) => setKids((o) => (o[k] === b ? o : { ...o, [k]: b }))
-  const show = (k: 'make' | 'list' | 'bleep' | 'style') => !part || part === k
+  const show = (k: 'make' | 'list' | 'style') => !part || part === k
   const [findOpen, setFindOpen] = useState(false)
   const [find, setFind] = useState('')
   const [repl, setRepl] = useState('')
@@ -587,7 +587,7 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, cuts, onCuts, sr
     listRef.current?.querySelector('.clip.open')?.scrollIntoView({ block: warnAtOpen.current ? 'start' : 'nearest' })
   }, [openId])
   // Quick bleep is a mode of one visit: it goes off when the panel closes, the group changes or another tool opens.
-  useEffect(() => { if (!panelOpen || hidden || (part && part !== 'list' && part !== 'bleep')) setQuickBeep(false) }, [panelOpen, hidden, part])
+  useEffect(() => { if (!panelOpen || hidden || (part && part !== 'list')) setQuickBeep(false) }, [panelOpen, hidden, part])
   const listRef = useRef<HTMLElement>(null)
   useEffect(() => { if (focusList > 0) listRef.current?.scrollIntoView({ block: 'start' }) }, [focusList])
   const [warnFull, setWarnFull] = useState(false)
@@ -643,6 +643,44 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, cuts, onCuts, sr
         </div>
       )}
     </>
+  )
+  // The bleep settings: one small section at the top of the list (the list is the only place that lists the lines). Always there with subtitles
+  // that have words; marked while words are bleeped; opened on its own when bleeped words have no subtitle left, so they are never out of view.
+  const [bleepOpen, setBleepOpen] = useState(false)
+  useEffect(() => { if (orphans.length > 0) setBleepOpen(true) }, [orphans.length > 0])
+  const bleepCount = bleeped.size === 1 ? t('מילה אחת') : bleeped.size > 1 ? t('%d מילים', bleeped.size) : ''
+  const bleepSet = (words.length > 0 || bleeped.size > 0) && (
+    <details class={'bleep-set' + (bleeped.size > 0 ? ' has' : '')} open={bleepOpen} onToggle={(e) => setBleepOpen((e.currentTarget as HTMLDetailsElement).open)}>
+      <summary>
+        <WaveformIcon size={18} />
+        <span class="bleep-title">{t('צפצוף\u200E')}</span>
+        {bleepCount && <span class="bleep-count">{bleepCount}</span>}
+        {orphans.length > 0 && <span class="bleep-orph-badge" role="status">{t('%d בלי כתובית', orphans.length)}</span>}
+      </summary>
+      <div class="bleep-body">
+        <p class="small muted" style="margin:0">{t('כדי לצפצף מילה: הקש על שורה בטקסט, ואז על המילה. היא תוחלף בצפצוף או בשקט.')}</p>
+        <h4 class="caption" style="margin:0">{t('במקום המילה')}</h4>
+        <div class="seg bleep-tone" style="grid-template-columns:1fr 1fr">
+          <button class={tone ? 'on' : ''} onClick={() => onTone(true)}>{t('צפצוף')}</button>
+          <button class={!tone ? 'on' : ''} onClick={() => onTone(false)}>{t('שקט')}</button>
+        </div>
+        <SwitchRow cls="mask-subs" title={t('הסתר אותן גם בכתוביות')} text="****" on={style.maskBleeped !== false} onChange={(on) => onStyle({ ...style, maskBleeped: on })} />
+        {orphans.length > 0 && (
+          <div class="small orphan-bleeps" style="display:grid;gap:8px">
+            <span>{orphans.length === 1 ? t('מילה מצופצפת אחת היא בלי כתובית, והיא נשארת מצופצפת בסאונד.') : t('%d מילים מצופצפות הן בלי כתובית, והן נשארות מצופצפות בסאונד.', orphans.length)}</span>
+            <div class="chips orphan-words">
+              {orphans.map((k) => (
+                <button key={k} class="chip orphan-word" title={t('החזר את המילה')} aria-label={t('החזר את המילה') + ': ' + (words[k]?.text ?? '')} onClick={() => onBleeped(new Set([...bleeped].filter((x) => x !== k)))}>
+                  <bdi>{words[k]?.text ?? ''}</bdi> <bdi dir="ltr" class="muted">{duration(words[k]?.start ?? 0)}</bdi> ✕
+                </button>
+              ))}
+            </div>
+            <button class="btn ghost small-btn orphan-clear" onClick={() => onBleeped(new Set([...bleeped].filter((k) => !orphans.includes(k))))}>{t('הסר את הצפצופים האלה')}</button>
+          </div>
+        )}
+        {bleeped.size > 0 && <div class="actions"><button class="btn ghost small-btn bleep-clear" onClick={() => onBleeped(new Set())}>{t('נקה')}</button></div>}
+      </div>
+    </details>
   )
   // Saving the subtitles as an SRT file: always in view with the list, not folded away. The main action is the file as exported (bleeped words hidden).
   const srtBlock = (
@@ -766,29 +804,11 @@ export function SubtitlesTab({ panelOpen = true, focusList = 0, cuts, onCuts, sr
       {show('make') && cues.length > 0 && busy && run && <section class="card"><TaskPointer cls="speech-pointer" /></section>}
       {/* The looks, with a sample of each, show at once (also before the subtitles are made). */}
       {show('style') && <SubStyleCard file={file} style={style} onStyle={onStyle} />}
-      {show('bleep') && cues.length > 0 && words.length > 0 && (
-                <section class="card bleep">
-                  <h3 class="section-title keep">{t('צפצוף מילים')} <span class="small muted" style="font-weight:500;margin-inline-start:auto">{bleeped.size === 1 ? t('מילה אחת') : bleeped.size > 1 ? t('%d מילים', bleeped.size) : ''}</span></h3>
-                  <p class="small muted" style="margin:0 0 10px">{t('כדי לצפצף מילה: הקש על שורה בטקסט, ואז על המילה. היא תוחלף בצפצוף או בשקט.')}</p>
-                  {bleeped.size > 0 && <div class="actions"><button class="btn ghost" onClick={() => onBleeped(new Set())}>{t('נקה')}</button></div>}
-                  {orphans.length > 0 && (
-                    <p class="small orphan-bleeps" style="margin:8px 0 0;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                      {orphans.length === 1 ? t('מילה מצופצפת אחת היא בלי כתובית, והיא נשארת מצופצפת בסאונד.') : t('%d מילים מצופצפות הן בלי כתובית, והן נשארות מצופצפות בסאונד.', orphans.length)}
-                      <button class="btn ghost small-btn orphan-clear" onClick={() => onBleeped(new Set([...bleeped].filter((k) => !orphans.includes(k))))}>{t('הסר את הצפצופים האלה')}</button>
-                    </p>
-                  )}
-                  <h4 class="caption">{t('במקום המילה')}</h4>
-                  <div class="seg" style="grid-template-columns:1fr 1fr">
-                    <button class={tone ? 'on' : ''} onClick={() => onTone(true)}>{t('צפצוף')}</button>
-                    <button class={!tone ? 'on' : ''} onClick={() => onTone(false)}>{t('שקט')}</button>
-                  </div>
-                  <SwitchRow cls="mask-subs" title={t('הסתר אותן גם בכתוביות')} text="****" on={style.maskBleeped !== false} onChange={(on) => onStyle({ ...style, maskBleeped: on })} />
-                </section>
-              )}
-      {(show('list') || part === 'bleep') && cues.length > 0 && (
+      {show('list') && cues.length > 0 && (
         <section class="card cue-list" ref={listRef} data-cut={cutTotal(cuts).toFixed(3)}>
           <h3 class="section-title keep">{t('הטקסט')} <span class="small muted" style="font-weight:500;margin-inline-start:auto">{cues.length}</span></h3>
           <p class="small muted" style="margin:0">{t('הקש על שורה כדי לערוך אותה, לחתוך או לצפצף מילים.')}</p>
+          {bleepSet}
           {srtBlock}
           {listNote && <p class="small" style="margin:0;color:var(--primary)">{listNote}</p>}
           <div class="clips">
