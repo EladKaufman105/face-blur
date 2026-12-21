@@ -232,10 +232,10 @@ class EditorController(
      * (they never pile up). Each also has its own flag below, for the code that opens and closes it.
      */
     var panel by mutableStateOf<EditorPanel?>(null)
+        private set
 
     /** A newly picked video starts playing once its editor is up (as the web does); a reopened project does not. */
     var autoPlay = false
-        private set
     private fun showPanel(p: EditorPanel, open: Boolean) {
         val was = panel
         panel = if (open) p else if (panel == p) null else panel
@@ -381,7 +381,7 @@ class EditorController(
         if (!playing) refresher()
     }
 
-    private fun rebuildPreview() {
+    fun rebuildPreview() {
         val p = preview ?: return
         val a = session.analysis
         p.timeline = FaceTimeline.build(
