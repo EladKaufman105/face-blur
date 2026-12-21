@@ -169,6 +169,25 @@ const sep = url.includes('?') ? '&' : '?'
         await ctx.close()
       }
     }
+    // ---- what the editor holds before any work (an iPhone): no sound worker until a voice change or a bleep asks for it, no detector prepared until a tap on the Faces group (and
+    // none kept idle for more than ~30 s), the filmstrip made from key frames (still a full strip).
+    if (!ONLY || ONLY === 'open') {
+      const { ctx, p } = await open('iphone')
+      await F.pickIn(p, video, 'sound')
+      await p.waitForTimeout(4000)
+      const names = () => p.evaluate(() => window.__workers.map((w) => ({ n: (/(audio|analyze|thumbs)\.worker/.exec(w.url) || [])[1], alive: w.alive })).filter((w) => w.n))
+      let ws = await names()
+      ok(!ws.some((w) => w.n === 'audio'), 'no sound worker at the editor\'s opening: ' + JSON.stringify(ws))
+      ok(!ws.some((w) => w.n === 'analyze'), 'no detector prepared while the person has not touched the Faces group: ' + JSON.stringify(ws))
+      const thumbs = await p.evaluate(() => document.querySelectorAll('.tl-thumb').length)
+      ok(thumbs >= 2, 'the filmstrip is there (key frames): ' + thumbs)
+      await F.openTab(p, 'faces')
+      for (let i = 0; i < 100 && !(await names()).some((w) => w.n === 'analyze'); i++) await p.waitForTimeout(200)
+      ok((await names()).some((w) => w.n === 'analyze'), 'a tap on the Faces group prepares the detector')
+      for (let i = 0; i < 80 && (await names()).some((w) => w.n === 'analyze' && w.alive); i++) await p.waitForTimeout(500)
+      ok(!(await names()).some((w) => w.n === 'analyze' && w.alive), 'an unused prepared detector is ended after about 30 s')
+      await ctx.close()
+    }
     // ---- faces and subtitles started together on an iPhone: strictly one after the other. The filmstrip's decoder, the prepared detector, the analysis worker and the
     // speech worker are never alive at the same time (the page is closed by the browser when they pile up).
     if (!ONLY || ONLY === 'seq') {
