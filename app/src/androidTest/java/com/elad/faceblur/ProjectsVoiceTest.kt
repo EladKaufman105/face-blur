@@ -230,15 +230,15 @@ class ProjectsVoiceTest {
         rule.runOnIdle { ctrl.deselect() }
         rule.runOnIdle {
             ctrl.voicePanel = false
-            ctrl.bleepMode = true
             ctrl.listEditor = true
+            ctrl.openLineId = ctrl.model.cues.firstOrNull()?.id
         }
         rule.waitForIdle()
         Thread.sleep(1000)
         shot("11b_bleep_words.png")
         rule.runOnIdle {
             ctrl.listEditor = false
-            ctrl.bleepMode = false
+            ctrl.openLineId = null
         }
 
         // Export with the deep voice and the beep: the beep is at 1 kHz where the word was.

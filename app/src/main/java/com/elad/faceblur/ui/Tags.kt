@@ -95,7 +95,6 @@ object Tags {
     const val SUB_FINE = "subs.fine"
     const val FACE_LOOK = "faces.look"
     const val BLEEP_FOLD = "subs.bleep"
-    const val BLEEP_PICK = "subs.bleep.pick"
     const val TOP_MORE = "editor.more"
     const val TOP_GUIDES = "editor.more.guides"
     const val TOP_VIEW = "editor.more.view"
@@ -143,4 +142,32 @@ object Tags {
 
     /** A panel's tab in its group's panel. */
     fun tab(panel: EditorPanel) = "tab." + panel.name.lowercase()
+
+    // Subtitles > Text: the lines, the open line and its words.
+    const val LINE_LIST = "subs.list"
+    fun line(id: Int) = "subs.line.$id"
+    const val LINE_OPEN = "subs.line.open"
+    const val LINE_CLOSE = "subs.line.close"
+    const val LINE_TEXT = "subs.line.text"
+    const val LINE_TRANSLATION = "subs.line.translation"
+    const val LINE_CUT = "subs.line.cut"
+    const val LINE_SPLIT = "subs.line.split"
+    const val LINE_MERGE = "subs.line.merge"
+    const val LINE_DELETE = "subs.line.delete"
+    const val LINE_WARN = "subs.line.warn"
+    const val LINE_ADD = "subs.line.add"
+    fun word(k: Int) = "subs.word.$k"
+    const val QUICK_BLEEP = "subs.quickBleep"
+    const val ACT_CUT = "subs.word.cut"
+    const val ACT_BEEP = "subs.word.beep"
+    const val SRT_EDIT = "subs.srtEdit"
+    const val BLEEP_MASK = "subs.bleep.mask"
+    const val BLEEP_CLEAR = "subs.bleep.clear"
+    fun orphan(k: Int) = "subs.bleep.orphan.$k"
+    const val ORPHANS_CLEAR = "subs.bleep.orphans.clear"
+    const val CUT_OPEN_LIST = "cut.openList"
+    const val EXPORT_BLEEPS = "export.bleeps"
+    fun speechModel(name: String) = "speech.model.$name"
+    fun speechTier(name: String) = "speech.tier.$name"
+    fun speakerCount(n: Int?) = "speakers.count.${n ?: "auto"}"
 }

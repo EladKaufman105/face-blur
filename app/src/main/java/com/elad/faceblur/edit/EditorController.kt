@@ -216,7 +216,8 @@ class EditorController(
         val was = panel
         panel = if (open) p else if (panel == p) null else panel
         if (was != panel) {
-            if (was == EditorPanel.LIST) bleepMode = false
+            // Quick bleep is a mode of one visit to the list.
+            if (was == EditorPanel.LIST) quickBleep = false
             if (was == EditorPanel.VOICE) SfxPlayer.stop()
         }
     }
@@ -286,8 +287,12 @@ class EditorController(
     var voicePanel: Boolean
         get() = panel == EditorPanel.VOICE
         set(v) = showPanel(EditorPanel.VOICE, v)
-    /** The subtitle list shows words to tap and bleep (instead of text to edit). */
-    var bleepMode by mutableStateOf(false)
+    /** The line of the subtitles list that is open for editing (kept here: it stays open over a layout change and a visit elsewhere). */
+    var openLineId by mutableStateOf<Int?>(null)
+    /** The bleep settings at the top of the list are open. */
+    var bleepFoldOpen by mutableStateOf(false)
+    /** In the open line every tap on a word bleeps it (or takes its bleep off); it stays on from line to line. */
+    var quickBleep by mutableStateOf(false)
     /** Bleeps and robot sound for the player, rebuilt on changes (read on the audio thread). */
     @Volatile var voiceDsp: VoiceDsp? = null
         private set
@@ -1269,6 +1274,17 @@ class EditorController(
         sync()
     }
 
+    /** Cuts the recording's word [k], or brings it back (a chip of an open line). */
+    fun toggleCutRecorded(k: Int) {
+        model.toggleCutRecorded(k)
+        sync()
+    }
+
+    fun toggleCutLine(id: Int) {
+        model.toggleCutLine(id)
+        sync()
+    }
+
     fun startCutHere() {
         pauser()
         cutStartMs = nowMs
@@ -1725,16 +1741,30 @@ class EditorController(
 
     /** Bleeps spoken word [i] of subtitle [id] or puts it back. */
     fun toggleBleep(id: Int, i: Int) {
-        val was = model.cue(id)?.let { i in model.soundBleepedWords(it) } == true
-        val on = model.toggleBleep(id, i)
+        val c = model.cue(id) ?: return
+        val k = model.wordOfToken(c, i) ?: return
+        toggleBleepWord(k)
+    }
+
+    /** Bleeps the recording's word [k] or puts it back. Returns true when it stays bleeped because a neighbour's bleep covers it. */
+    fun toggleBleepWord(k: Int): Boolean {
+        val was = k in model.bleepedSet()
+        val on = model.toggleBleepWord(k)
         sync()
         // Tapped off, but a neighbour's bleep covers the word: it stays bleeped.
-        if (was && on) { notice = t("המילה מצופצפת כי הצפצוף של מילה סמוכה מכסה אותה."); return }
+        if (was && on) return true
         if (on && audio.voice == VoiceFx.NONE && model.bleeps.size == 1) notice = t("המילה תצפצף בייצוא. אפשר לשמוע בנגן.")
+        return false
     }
 
     fun clearBleeps() {
         model.clearBleeps()
+        sync()
+    }
+
+    /** Takes the bleeps of these words off (one undo step). */
+    fun unbleepWords(ks: List<Int>) {
+        model.unbleepWords(ks)
         sync()
     }
 
@@ -1758,10 +1788,11 @@ class EditorController(
         return if (audio.maskWords) model.maskWarned() else emptyList()
     }
 
-    /** Selects the first subtitle that may show a bleeped word and goes to it. */
+    /** Selects the first subtitle that may show a bleeped word and goes to it (with the list open: opens that line). */
     fun goToMaskWarned() {
         val c = maskWarned.minByOrNull { it.startMs } ?: return
-        selectCue(c.id)
+        // With the list open the line opens in it (selecting it would put its properties in the list's place on a tablet).
+        if (listEditor) openLineId = c.id else selectCue(c.id)
         seek(frameAt(cueRelUs(c.startMs + 10)))
     }
 
@@ -1770,6 +1801,9 @@ class EditorController(
 
     /** Words hidden in the subtitles (by time, or by the text of a bleeped word). */
     val hiddenCount get() = model.cues.sumOf { model.bleepedWords(it).size }
+
+    /** The unmasked copy for editing: every subtitle and word as typed, at its own time (only ever saved after asking). */
+    fun srtEditFiles(): List<com.elad.faceblur.subs.Srt.SrtFile> = com.elad.faceblur.subs.Srt.files(model.cues.sortedBy { it.startMs })
 
     /** The .srt files the export would save now (the same text, hidden words and times), one per language. */
     fun srtFiles(): List<com.elad.faceblur.subs.Srt.SrtFile> = com.elad.faceblur.subs.Srt.files(model.srtCues(audio.maskWords))

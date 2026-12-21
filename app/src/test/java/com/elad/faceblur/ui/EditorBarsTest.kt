@@ -12,6 +12,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.elad.faceblur.edit.EditorPanel
+import com.elad.faceblur.i18n.t
 import com.elad.faceblur.template.Platform
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -73,16 +74,37 @@ class EditorBarsTest {
 
     @Test fun theBleepSectionOpensAndClears() {
         var cleared = false
-        var picking by mutableStateOf(false)
+        var removed = false
+        var restored: Int? = null
+        var tone by mutableStateOf(true)
+        var maskWords by mutableStateOf(true)
+        var open by mutableStateOf(false)
         rule.setContent {
-            EditorTheme { BleepFold(2, tone = true, maskWords = true, picking = picking, onPicking = { picking = it }, onTone = {}, onMaskWords = {}, onClear = { cleared = true }) }
+            EditorTheme {
+                BleepFold(
+                    count = 2, tone = tone, maskWords = maskWords, orphans = listOf(OrphanWord(7, "סוד", 4_000)), open = open,
+                    onOpen = { open = it }, onTone = { tone = it }, onMaskWords = { maskWords = it }, onRestore = { restored = it },
+                    onRemoveOrphans = { removed = true }, onClear = { cleared = true },
+                )
+            }
         }
-        rule.onNodeWithTag(Tags.BLEEP_PICK).assertDoesNotExist()
+        // Closed: nothing of the settings, but the section says what it holds (also that a word has no subtitle).
+        rule.onNodeWithTag(Tags.BLEEP_MASK).assertDoesNotExist()
+        rule.onNodeWithTag(Tags.BLEEP_CLEAR).assertDoesNotExist()
+        rule.onNodeWithText(t("%d בלי כתובית").format(1), substring = true).assertExists()
         rule.onNodeWithTag(Tags.BLEEP_FOLD).performClick()
-        rule.onNodeWithTag(Tags.BLEEP_PICK).performClick()
         rule.waitForIdle()
-        assertTrue(picking)
-        rule.onNodeWithText(com.elad.faceblur.i18n.t("נקה")).performClick()
+        assertTrue(open)
+        rule.onNodeWithText(t("שקט")).performClick()
+        rule.onNodeWithTag(Tags.BLEEP_MASK).performClick()
+        rule.onNodeWithTag(Tags.orphan(7)).performClick()
+        rule.onNodeWithTag(Tags.ORPHANS_CLEAR).performClick()
+        rule.onNodeWithTag(Tags.BLEEP_CLEAR).performClick()
+        rule.waitForIdle()
+        assertEquals(false, tone)
+        assertEquals(false, maskWords)
+        assertEquals(7, restored)
+        assertTrue(removed)
         assertTrue(cleared)
     }
 
