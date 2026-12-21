@@ -6,6 +6,13 @@
 // the Hebrew or the large model on an iPhone (no Hebrew chip, no offer, a note, the model asked of the Hub is the small one) while a 4 GB Android phone keeps its Hebrew choice.
 // Run: node tests/lowmem.cjs <url with ?backend=wasm&coi=0> <video> <out dir> <a video with sound, for the subtitles>
 const { chromium } = require('playwright')
+// The task cards are stacked in one strip (ui/StatusStrip.tsx): the card with [text] is brought to the front with the dots, then it is the one to act on.
+const frontCard = async (p, text) => {
+  const c = await p.$(`.ts-card:has-text("${text}")`)
+  if (!c) return null
+  for (let k = 0; k < 8 && !(await c.evaluate((e) => e.classList.contains('cur'))); k++) { await p.click('.status-strip.stack .ss-pager'); await p.waitForTimeout(120) }
+  return c
+}
 const F = require('./flow.cjs')
 const fs = require('fs')
 const [, , url, video, out, speechVideo = video] = process.argv
@@ -31,7 +38,7 @@ const sep = url.includes('?') ? '&' : '?'
       const W = window.Worker
       window.__workers = []
       window.Worker = class extends W {
-        constructor(u, o) { super(u, o); const rec = { url: String(u), alive: true }; window.__workers.push(rec); const t = this.terminate.bind(this); this.terminate = () => { rec.alive = false; t() } }
+        constructor(u, o) { super(u, o); const rec = { url: String(u), alive: true, a: performance.now(), z: 0 }; window.__workers.push(rec); const t = this.terminate.bind(this); this.terminate = () => { if (rec.alive) rec.z = performance.now(); rec.alive = false; t() } }
       }
       window.__maxAnalyze = 0
       setInterval(() => { window.__maxAnalyze = Math.max(window.__maxAnalyze, window.__workers.filter((w) => w.alive && /analyze\.worker/.test(w.url)).length) }, 50)
@@ -157,6 +164,27 @@ const sep = url.includes('?') ? '&' : '?'
         await ctx.close()
       }
     }
+    // ---- faces and subtitles started together on an iPhone: strictly one after the other. The filmstrip's decoder, the prepared detector, the analysis worker and the
+    // speech worker are never alive at the same time (the page is closed by the browser when they pile up).
+    if (!ONLY || ONLY === 'seq') {
+      // (The filmstrip's decode starts late here, so that a detection started at once meets it still running: the clips are short and it would end first.)
+      const slowStrip = () => { const W = window.Worker; window.Worker = class extends W { constructor(u, o) { super(u, o); if (/thumbs\.worker/.test(String(u))) { const post = this.postMessage.bind(this); this.postMessage = (m, t) => { setTimeout(() => post(m, t), 6000) } } } } }
+      const { ctx, p } = await open('iphone', slowStrip, '', 'en-US', (route) => route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' } }))
+      await F.pickIn(p, video, 'faces')
+      await F.runDetect(p, { wait: false })
+      await F.openTab(p, 'subs')
+      await p.waitForSelector('.subs-create')
+      await p.click('text=צור כתוביות')
+      await F.waitDetected(p, 240000)
+      for (let i = 0; i < 100 && !(await p.evaluate(() => window.__workers.some((w) => /subs\.worker/.test(w.url)))); i++) await p.waitForTimeout(200)
+      await p.waitForTimeout(1500)
+      const ws = await p.evaluate(() => window.__workers.map((w) => ({ n: (/(thumbs|analyze|subs|detect|yunet|placement)\.worker/.exec(w.url) || [])[1], a: w.a, z: w.z || performance.now() })).filter((w) => w.n))
+      const over = []
+      for (let i = 0; i < ws.length; i++) for (let j = i + 1; j < ws.length; j++) if (ws[i].n !== ws[j].n && ['thumbs', 'analyze', 'subs'].includes(ws[i].n) && ['thumbs', 'analyze', 'subs'].includes(ws[j].n) && ws[i].a < ws[j].z - 50 && ws[j].a < ws[i].z - 50) over.push(`${ws[i].n}+${ws[j].n}`)
+      ok(ws.some((w) => w.n === 'analyze') && ws.some((w) => w.n === 'subs'), 'both jobs ran (a worker for each): ' + ws.map((w) => w.n).join(','))
+      ok(over.length === 0, 'the filmstrip, the analysis and the speech workers never overlap: ' + over.join(' ') + ' | ' + ws.map((w) => `${w.n} ${Math.round(w.a)}..${Math.round(w.z)}`).join(' '))
+      await ctx.close()
+    }
     // ---- subtitles queued behind a face detection: the wait task's own Cancel brings the panel and the strip back to idle (never stuck "running")
     if (!ONLY || ONLY === 'wait') {
       const { ctx, p } = await open('iphone', null, '', 'en-US', (route) => route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' } }))
@@ -166,10 +194,7 @@ const sep = url.includes('?') ? '&' : '?'
       await F.openTab(p, 'subs')
       await p.waitForSelector('.subs-create')
       await p.click('text=צור כתוביות')
-      const waitRow = async () => {
-        if (!(await p.$('.task-list .task-row'))) { const more = await p.$('.ss-more'); if (more) await more.click().catch(() => {}) }
-        return p.$('.task-row:has-text("מחכה")')
-      }
+      const waitRow = () => frontCard(p, 'מחכה')
       let row = null
       for (let i = 0; i < 100 && !row; i++) { row = await waitRow(); if (!row) await p.waitForTimeout(200) }
       ok(!!row, 'the queued subtitles show a wait task in the strip')
@@ -203,8 +228,7 @@ const sep = url.includes('?') ? '&' : '?'
       if (await p.waitForSelector('.speech-ask', { timeout: 20000 }).catch(() => null)) await p.click('.speech-go')
       let row = null
       for (let i = 0; i < 100 && !row; i++) {
-        if (!(await p.$('.task-list .task-row'))) { const more = await p.$('.ss-more'); if (more) await more.click().catch(() => {}) }
-        row = await p.$('.task-row:has-text("מחכה")')
+        row = await frontCard(p, 'מחכה')
         if (!row) await p.waitForTimeout(200)
       }
       ok(!!row, 'the template\'s queued subtitles show a wait task in the strip')

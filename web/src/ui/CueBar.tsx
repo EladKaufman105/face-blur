@@ -4,6 +4,7 @@ import { MAX_SPEAKERS } from '../lib/speakers'
 import type { Cue } from '../lib/subtitles'
 import { CloseIcon, CutIcon, DeleteIcon, EditIcon, EndHereIcon, MergeIcon, StartHereIcon } from './icons'
 import { SpeakerDot } from './Speakers'
+import { CtxActs } from './CtxActs'
 
 type Props = {
   cue: Cue
@@ -118,12 +119,13 @@ export function CueSidePanel(p: Props) {
  */
 export function CueBar(p: Props) {
   const c = p.cue
-  const act = (label: string, Icon: (q: { size?: number }) => any, onClick: () => void, cls = '') => (
-    <button class={'ctx-act ' + cls} onClick={onClick} title={label}>
+  const act = (label: string, Icon: (q: { size?: number }) => any, onClick: () => void, cls = '', name = label) => (
+    <button class={'ctx-act ' + cls} onClick={onClick} title={name} aria-label={name}>
       <Icon size={20} />
       <span>{label}</span>
     </button>
   )
+  // (The label on the button is the short one, the whole is its name for a screen reader and its tooltip.)
   const merge = p.hasNext ? t('מזג עם הבאה') : t('מזג עם הקודמת')
   const props = <CueFields {...p} cls={p.sheet ? 'in-sheet' : ''} />
   // A phone's sheet: closed with Esc as well, and the text field is where the focus goes.
@@ -143,14 +145,14 @@ export function CueBar(p: Props) {
           <strong class="small">{t('כתובית')}</strong>
           <span class="small muted num cue-bar-times" dir="ltr">{stamp(c.start)} – {stamp(c.end)}</span>
         </div>
-        <div class="ctx-acts">
+        <CtxActs>
           {act(t('התחלה כאן'), StartHereIcon, p.onStart, 'cue-start')}
           {act(t('סוף כאן'), EndHereIcon, p.onEnd, 'cue-end')}
           {act(t('פצל'), CutIcon, p.onSplit, 'cue-split')}
-          {(p.hasNext || p.hasPrev) && act(merge, MergeIcon, p.onMerge, 'cue-merge')}
+          {(p.hasNext || p.hasPrev) && act(t('מזג'), MergeIcon, p.onMerge, 'cue-merge', merge)}
           {!p.noEdit && act(t('ערוך טקסט'), EditIcon, () => p.onOpen(!p.open), 'cue-edit')}
           {act(t('מחק'), DeleteIcon, p.onDelete, 'danger cue-delete')}
-        </div>
+        </CtxActs>
         <button class="icon-btn" aria-label={t('סגור')} title={t('סגור') + ' (Esc)'} onClick={p.onClose}><CloseIcon size={18} /></button>
       </div>
       {p.open && !p.sheet && props}
