@@ -2833,7 +2833,6 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             <canvas ref={canvas} width={PW} height={PH} />
             <canvas ref={rings} class="layer rings" width={PW} height={PH} />
             <canvas ref={overlay} class="layer" width={PW} height={PH} />
-            {covered && !previewOut && !staleOut && <div class="preview-searching" role="status"><i aria-hidden="true" />{t('עדיין מחפש פנים כאן')}</div>}
             {loading && !covered && !stalled && !previewOut && !staleOut && <div class="preview-loading" role="status"><i aria-hidden="true" />{t('התמונה נטענת…')}</div>}
             {!blurView && !full && tracks.length > 0 && !previewOut && !staleOut && <div class="orig-badge" role="status">{t('מקור: הפנים לא מטושטשות')}</div>}
             {stalled && !previewOut && <div class="preview-stalled" role="status"><span>{rerunProgress !== null ? t('הנגינה נעצרה בזמן הזיהוי') : t('הנגינה נעצרה: הסרטון כבד למכשיר')}</span><button class="btn" onClick={() => { const v = video.current; if (v) { setStalled(false); revive.current(true) } }}>{t('נסה שוב')}</button></div>}
@@ -2841,7 +2840,10 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             {staleOut && !previewOut && <div class="preview-cover" role="alert"><span>{t('התמונה נטענת מחדש: הפנים לא מוצגות')}</span><button class="btn" onClick={() => { const v = video.current; if (v) revive.current(!v.paused) }}>{t('נסה שוב')}</button></div>}
           </div>
           {safeAvailable && !full && <SafeZoneBar open={safeOn && safeMenu} platform={safePlatform} mirrored={safeMirror} onPick={choosePlatform} onMirror={setSafeMirror} onClose={() => setSafeMenu(false)} />}
-          {playLocked && !playing && <div class="play-hint" id="play-hint" role="status">{t('הנגינה תחזור בסיום הזיהוי')}</div>}
+          {/* One notice for the player box (not the video's rectangle: a narrow portrait video would cut it): the covered picture's label, with the play lock's hint in it when both apply. */}
+          {covered && !previewOut && !staleOut
+            ? <div class="preview-searching" id={playLocked && !playing ? 'play-hint' : undefined} role="status"><i aria-hidden="true" /><span>{playLocked && !playing ? t('עדיין מחפש פנים · הנגינה תחזור בסיום') : t('עדיין מחפש פנים כאן')}</span></div>
+            : playLocked && !playing && <div class="play-hint" id="play-hint" role="status">{t('הנגינה תחזור בסיום הזיהוי')}</div>}
           <video ref={video} src={url} playsInline preload="auto" disablePictureInPicture disableRemotePlayback style={{ aspectRatio: `${W} / ${H}`, width: `min(100%, calc(var(--screen-h) * ${(W / H).toFixed(4)}))` }} />
           {full && (
             <div class={'fs-chrome' + (chromeOn || !playing ? '' : ' idle')} onPointerMove={poke} onClick={poke}>
