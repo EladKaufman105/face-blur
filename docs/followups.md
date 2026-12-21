@@ -499,3 +499,28 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Escape's `closest('[role=menu],…,details[open]')` check climbs past the line. [web] — limit it to inside `e.currentTarget`.
 - About 9px of the open line shows under the stuck warning in peek (the min body height or the fade). [web]
 - `lineedit.cjs` has a no-op line `rows2[2].evaluate(e=>e.isConnected)`. [web] — remove it or assert on it.
+
+## #150 (bleep fold): found in review, not fixed in the PR
+
+- A `setTimeout(50)` waits for the fold's scroll (EditorTabs.tsx). [web] — wait for the layout (a frame or the fold's own event) instead.
+- The export sheet shows an empty bleeps row when `lostBleeps > 0` and `bleepN === 0` (ExportSheet.tsx). [web] — hide the row or say what was lost.
+- `foldOpen` has no doc comment (Editor.tsx). [web] — add one.
+
+## #151 (iPhone safe detection, breadcrumbs): found in review, not fixed in the PR
+
+- The orphan check can mistake a live second tab for a dead page: the crumb has no heartbeat in the silent phases (grouping and the SFace download, thumbs, CPU session create, the selfie pass, speech session create drops its tick), and Safari suspends background tabs. [web] — touch the crumb from a timer in `crumbWriter` while a job runs.
+- `takeCrumb()` and the pagehide `clearCrumb()` can remove another live tab's crumb (localStorage is shared). [web] — only take or clear a crumb of this page (`sid`), or one the note's `at` matches.
+- The "בפעם הקודמת הדפדפן סגר את הדף" notice shows on probation runs 2 and 3 and on Selfie runs. [web] — show it once, and not for a mode that does not step down.
+- `noteDetectionOk()` counts any good run, Selfie and batch included, toward the three needed on iOS. [web] — count only runs at the lighter level in a mode that was stepped down.
+- `noGpu()`'s reason says "forced with ?backend=wasm" on iOS; the speech crumb hard-codes level 1 and the first plan's backend. [web] — say that iOS never uses the GPU, and take the level and backend from the job.
+- The iOS device report's placement probe and the people-background segmentation (`templaterun.ts` `forcedBackend`) still use WebGPU on iOS. [web] — decide whether they too go to the CPU there.
+- iOS detection is now the standard CPU one (960 px, Fast 640) instead of the GPU's 1280: expect more pace-reduced "partial" cards on an iPhone. [web] — look at the reports from real devices.
+- `Editor.tsx`'s `clearAnalysis()` on unmount could be `clearAnalysisIf(noteAt)`. [web]
+- The subtitles' sound is still decoded into one buffer, not in chunks (a long video holds all of it). [web] — decode and recognize in windows.
+- The memory of detection followed by subtitles was not measured (Hugging Face is blocked in the sandbox). [web] — measure with the iPhone user agent where the model can be fetched, and on a real iPhone.
+- The breadcrumb's `word()` lets `/` and `:` through. [web] — allow only letters, digits, space, `.`, `+` and `-`.
+
+## Flaky tests seen on PR checks (#151)
+
+- `subsflow.cjs` "the progress is still shown after Cancel"; `sheet.cjs` (shard 3) "cap-new-alert"; `exportstats.cjs` (clipboard). [web] — find the race in each.
+- A single `keyboard.press('Escape')` right after a sheet shows can be lost (its key handler is attached a moment later): `bleepfold.cjs` and `lineedit.cjs` now use `F.closeSheet`. [web] — check the other tests that press Escape at once (`grep "keyboard.press('Escape')" web/tests`) for the same pattern.
