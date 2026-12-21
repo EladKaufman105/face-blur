@@ -1,5 +1,7 @@
 package com.elad.faceblur.ui
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -115,7 +117,8 @@ fun PanelHeader(title: String, color: Color, onDone: () -> Unit, actions: @Compo
         if (tabs != null && hasTabs) {
             GroupTabs(tabs.tabs, tabs.current, tabs.color, Modifier.weight(1f), tabs.onSelect)
         } else {
-            SectionTitle(title, color, Modifier.weight(1f))
+            // The web's `.panel-title`: the name in the group's color, no stripe.
+            Text(title, style = MaterialTheme.typography.titleMedium, color = color, modifier = Modifier.weight(1f).semantics { heading() })
         }
         actions()
         val hide = LocalPanelHide.current
