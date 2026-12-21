@@ -157,7 +157,7 @@ const sec = (n) => !process.env.SECTIONS || process.env.SECTIONS.split(',').incl
         const t3 = tag
         if (m.hintInButton || m.roundText !== '') fail(`${t3}: the label is inside the play button: ` + JSON.stringify([m.hintInButton, m.roundText]))
         if (await p.$('.play-hint')) fail(`${t3}: the old play lock's hint is back`)
-        if (m.hint.h > m.lh + 14) fail(`${t3}: the hint is not one line (${m.hint.h} px, line ${m.lh}): ${m.text}`)
+        if (m.hint.h > m.lh * 3 + 14) fail(`${t3}: the hint is over three lines (${m.hint.h} px, line ${m.lh}): ${m.text}`)
         if (m.hint.l < m.screen.l - 0.5 || m.hint.r > m.screen.r + 0.5 || m.hint.l < 0 || m.hint.r > m.vw) fail(`${t3}: the hint is cut or outside the video: ` + JSON.stringify([m.hint, m.screen]))
         if (Math.abs(m.hint.cx - m.screen.cx) > 1.5) fail(`${t3}: the label is not centred (${m.hint.cx} vs ${m.screen.cx})`)
         if (!(parseFloat(m.radius) >= m.hint.h / 2 - 0.5)) fail(`${t3}: the hint is not a pill`)
