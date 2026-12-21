@@ -172,9 +172,9 @@ export function Timeline(p: Props) {
       const item = { t: e.data.t, url }
       setThumbs((list) => [...list, item])
     }
-    // (A worker that fails leaves the strip as it is, and the other background work free to go on.)
+    // (A worker that fails leaves the strip as it is, and the other background work free to go on. A failed strip counts as finished: it is not tried again for this file and step.)
     w.onerror = () => end(true)
-    const req: ThumbsRequest = { file: fileNow.current, step, height: 64 }
+    const req: ThumbsRequest = { file: fileNow.current, step, height: 64, ...(low ? { keyframes: true } : {}) }
     w.postMessage(req)
     return () => {
       end(false)

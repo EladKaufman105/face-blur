@@ -238,7 +238,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   useEffect(() => () => rerunAbort.current?.abort(), [])
   // The face detector is made ahead (its files, the runtime, the sessions take a while on a phone) once the person shows they want face blur: the editor opened by the Face blur tool, or a tap on the Faces group. Never otherwise (nothing face-related loads for someone who only edits), and never reads the video.
   useEffect(() => {
-    if (initTab === 'faces' && !analyzedRef.current) prepareDetector()
+    // (A low-memory device prepares it on a tap on the Faces group only: an editor that opened on the Faces panel and sits there holds no idle detector.)
+    if (initTab === 'faces' && !analyzedRef.current && !lowMemory()) prepareDetector()
     return dropDetector
   }, [])
   useEffect(() => {
@@ -419,6 +420,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   // processed one until the matching result arrives: it starts true, and the effect below clears it.
   const [voiceBusy, setVoiceBusy] = useState(true)
   /** The sound step failed: [hard] when a voice change or bleeps are asked for (then nothing can be exported). */
+  const [listFocus, setListFocus] = useState(0)
   const [soundFail, setSoundFail] = useState<{ hard: boolean } | null>(null)
   /** The worker has the current settings' request and has not answered or failed (so a late answer can still come). */
   const [soundInflight, setSoundInflight] = useState(false)
@@ -1348,8 +1350,12 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   // The voice change and the bleeps, processed in a worker (the sound is decoded once). Each
   // request has a number, and only the latest one's answer counts.
   const audioSeq = useRef(0)
-  const audioWorker = useMemo(() => new Worker(new URL('../workers/audio.worker.ts', import.meta.url), { type: 'module' }), [file, audioTry])
-  useEffect(() => () => audioWorker.terminate(), [audioWorker])
+  // (The worker is made at the first request on a low-memory device: an editor that only looks at the video holds no sound runtime. Elsewhere it is made at once, as before.)
+  const audio = useMemo(() => {
+    let w: Worker | null = null
+    return { get: () => (w ??= new Worker(new URL('../workers/audio.worker.ts', import.meta.url), { type: 'module' })), end: () => { w?.terminate(); w = null } }
+  }, [file, audioTry])
+  useEffect(() => { if (!lowMemory()) audio.get(); return audio.end }, [audio])
   // A layout effect, so the sound counts as busy before the changed settings are ever painted.
   useLayoutEffect(() => {
     const seq = ++audioSeq.current
@@ -1362,6 +1368,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       return
     }
     setVoiceBusy(true)
+    const audioWorker = audio.get()
     const hard = voice !== 'none' || bleeped.size > 0
     const failed = (over = true) => {
       if (audioSeq.current !== seq) return
@@ -1411,7 +1418,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       watchdog = setTimeout(() => failed(false), silentMs)
     }, 250)
     return () => { clearTimeout(timer); clearTimeout(watchdog) }
-  }, [voice, bleeped, tone, words, clean, audioWorker])
+  }, [voice, bleeped, tone, words, clean, audio])
 
   const needsAudio = voice !== 'none' || bleeped.size > 0
   /** The sound isn't ready to be exported: still processing, or a voice change (or bleeps) without its processed sound. */
@@ -2491,7 +2498,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             now={() => video.current?.currentTime ?? time}
             cues={cues}
             words={words}
-            onOpenLines={() => { setTab('subs'); setPanelOpen(true); setSubTab({ ...subTab, subs: 'list' }); setTimeout(() => document.querySelector('.cue-list')?.scrollIntoView({ block: 'start' }), 350) }}
+            onOpenLines={() => { setTab('subs'); setPanelOpen(true); setSubTab({ ...subTab, subs: 'list' }); setListFocus((n) => n + 1) }}
             cutStart={cutStart}
             onCutStart={setCutStart}
             busy={cutBusy}
@@ -2513,6 +2520,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         {(tab === 'subs' || subsSeen.current) && (
           <div class="subs-keep" hidden={tab !== 'subs'}>
           <SubtitlesTab
+            panelOpen={panelOpen}
+            focusList={listFocus}
             cuts={cuts}
             onCuts={setCutsH}
             srtCues={() => cutCues(exportedCues(), cutMap)}
