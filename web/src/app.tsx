@@ -25,7 +25,8 @@ import { CrashDialog } from './ui/ErrorReport'
 import { releaseMedia } from './lib/mediarelease'
 import { technical } from './lib/errors'
 import { takeInterrupted } from './lib/crashmark'
-import { noteKilled } from './lib/lowmem'
+import { crumbText, orphanCrumb, takeCrumb } from './lib/breadcrumb'
+import { iosDevice, noteKilled } from './lib/lowmem'
 
 type Screen =
   | { name: 'home'; error?: string; details?: string }
@@ -36,11 +37,21 @@ type Screen =
 export function App() {
   // A page the browser closed in the middle of finding faces (WebKit does it silently when a tab uses too much memory) starts here: the home screen says so.
   const [screen, setScreen] = useState<Screen>(() => {
-    const n = takeInterrupted()
+    // The tab's note, or (when the tab's storage was lost) the breadcrumb of a page that is gone: both mean the browser closed the page under a detection.
+    const note = takeInterrupted()
+    // (The breadcrumb must be of that very run; and a record with no note is a closed page only on an iPhone or iPad: on a computer or an Android phone a quit with no pagehide, or a second tab's record, is not a kill.)
+    let crumb = note ? takeCrumb() : iosDevice() ? orphanCrumb() : null
+    if (note && crumb && Math.abs(crumb.at - note.at) > 10_000) crumb = null
+    const n = note ?? (crumb ? { at: crumb.at, mode: crumb.mode, mb: crumb.mb } : null)
     if (!n) return { name: 'home' }
-    // The next detections on this device use the lighter, low-memory pass until one ends well (lib/lowmem.ts).
+    const where = crumb ? crumbText(crumb) : 'no breadcrumb was kept'
+    // Subtitles (an iPhone or iPad only): the same, said for the subtitles; the face detection's level is not touched.
+    if (n.mode === 'speech') {
+      return { name: 'home', error: t('הדפדפן סגר את הדף באמצע יצירת הכתוביות, כנראה כי נגמר הזיכרון במכשיר. סגור לשוניות ואפליקציות אחרות, השאר את המסך דלוק ונסה שוב. אם זה חוזר, נסה סרטון קצר יותר.'), details: technical(`subtitles interrupted: the page was closed while they ran (${n.mb} MB video, started ${new Date(n.at).toISOString()})\n${where}`, 'page closed by the browser') }
+    }
+    // The next detections on this device use the lighter, low-memory pass until some end well (lib/lowmem.ts).
     noteKilled()
-    return { name: 'home', error: t('הדפדפן סגר את הדף באמצע זיהוי הפנים, כנראה כי נגמר הזיכרון במכשיר. סגור לשוניות ואפליקציות אחרות, השאר את המסך דלוק ונסה שוב: הפעם הזיהוי יעבוד בהגדרה קלה יותר, וזה יסומן כזיהוי חלקי. אם זה חוזר, נסה סרטון קצר יותר או ברזולוציה נמוכה יותר.'), details: technical(`face detection interrupted: the page was closed while it ran (${n.mode}, ${n.mb} MB video, started ${new Date(n.at).toISOString()})`, 'page closed by the browser') }
+    return { name: 'home', error: t('הדפדפן סגר את הדף באמצע זיהוי הפנים, כנראה כי נגמר הזיכרון במכשיר. סגור לשוניות ואפליקציות אחרות, השאר את המסך דלוק ונסה שוב: הפעם הזיהוי יעבוד בהגדרה קלה יותר, וזה יסומן כזיהוי חלקי. אם זה חוזר, נסה סרטון קצר יותר או ברזולוציה נמוכה יותר.'), details: technical(`face detection interrupted: the page was closed while it ran (${n.mode}, ${n.mb} MB video, started ${new Date(n.at).toISOString()})\n${where}`, 'page closed by the browser') }
   })
   // Exporting keeps the editor (and everything in it) underneath, for "back to editing".
   const [job, setJob] = useState<ExportJob | null>(null)

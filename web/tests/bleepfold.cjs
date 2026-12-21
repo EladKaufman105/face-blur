@@ -74,7 +74,7 @@ self.onmessage = () => { self.postMessage({ type: 'audio' }); setTimeout(() => s
       await p.click(`${set} .mask-subs .switch`)
       await openExport()
       if (!(await p.isVisible('.export-sheet .export-bleeps strong'))) fail(tag + ': the sheet does not say the bleeped words are shown')
-      await p.keyboard.press('Escape')
+      await F.closeSheet(p)   // (the key handler is attached a moment after the sheet shows: one Escape pressed at once can be lost)
       await p.waitForSelector('.export-sheet', { state: 'detached' })
       await p.click(`${set} .mask-subs .switch`)
       // ---- bleeps with no subtitles: delete them all; the fold is still reachable (Create tool), the bleep still counts, restore and clear work

@@ -31,6 +31,8 @@ export type AnalyzeMessage =
   | { type: 'warmed' }
   /** Where the engine's preparation is: 1 loading its files, 2 starting it (the runtime and its sessions; the long step) (of 2). The strip says it, so a long preparation is not a 0% that does not move. */
   | { type: 'step'; n: 1 | 2 }
+  /** Where the run is, for the breadcrumb the page keeps (lib/breadcrumb.ts): numbers and words only. */
+  | { type: 'crumb'; c: { phase: string; backend?: string; frame?: number; t?: number; side?: number; rate?: number; workers?: number; chk?: number; ver?: number; til?: number } }
   | { type: 'ready'; backend: string; width: number; height: number; duration: number; fps: number }
   | { type: 'progress'; done: number; total: number; preview?: ImageBitmap; dets?: Det[]; faces: number; backend: string; stats: AnalysisStats }
   | { type: 'done'; /** Why it was reduced (lib/lowmem.ts). */ reducedBy?: ReducedBy; times: Float64Array; width: number; height: number; fps: number; tracks: Track[]; cuts: number[]; lowConfidence: number; /** Detection ran lighter than the app's (see lib/pace.ts). */ reduced: boolean; /** Fast detection ran (its notice, a batch's flag). */ fast: boolean; /** Selfie detection ran (its notice, a batch's flag). */ selfie: boolean; /** Extended detection ran. */ sensitive: boolean; sensitivity: number; thumbs: (ImageBitmap | null)[]; backend: string; ms: number; /** The crops the faces can be grouped from later (lib/reid-run.ts). */ reidPlan?: { id: number; frame: number; box: [number, number, number, number] }[] }
@@ -50,6 +52,7 @@ const measuredText = (c: Coverage) =>
 const post = (m: AnalyzeMessage, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(m, transfer)
 const log = (message: string) => post({ type: 'log', message })
 const step = (n: 1 | 2) => post({ type: 'step', n })
+const crumb = (c: Extract<AnalyzeMessage, { type: 'crumb' }>['c']) => post({ type: 'crumb', c })
 
 /** The device report's placement probe (FaceDetector.probePlacement), asked for when the stats panel opens. */
 let probe: (() => void) | null = null
@@ -226,7 +229,8 @@ async function analyze({ file, partial: wantPartial, sensitive, fast: fastAsked,
   log('start')
   step(1)
   /** Start-up timing marks: "t+<ms since start> <step>" (the log shows them; tests/startup.cjs prints them). */
-  const lap = (what: string) => log(`t+${(performance.now() - t0).toFixed(0)} ${what}`)
+  const lap = (what: string) => { log(`t+${(performance.now() - t0).toFixed(0)} ${what}`); if (!looping) crumb({ phase: what.slice(0, 40) }) }
+  let looping = false
   startup.lap = lap
   // Selfie: BlazeFace alone on every frame, its own (much simpler) pass.
   if (mode === 'selfie') return analyzeSelfie(file, sensitivity, base, t0, wantReid, wantPartial === true)
@@ -268,6 +272,7 @@ async function analyze({ file, partial: wantPartial, sensitive, fast: fastAsked,
   const ynMake = prof ? null : async () => (ynWorker ??= yunet ? await YunetWorker.create(yunet) : null)
   let detector: FaceDetector | null = boo.detector
   lap('detector created')
+  crumb({ phase: 'detector created', backend: boo.detector?.backend ?? (boo.pool ? 'wasm' : '?') })
   if (prof) log(`low-memory profile: level ${low}, ${pool?.size ?? 1} detector(s), no spare workers ${prof.noSpare}, side cap ${prof.capSide || 'none'}, tiles ${prof.noTiles ? 'off' : 'as asked'}`)
   if (prof?.freeCheck && detector) detector.freeCheck = true
   // The GPU-vs-CPU check compares the GPU with the detectors the CPU would run side by side (speedGate decides).
@@ -335,6 +340,8 @@ async function analyze({ file, partial: wantPartial, sensitive, fast: fastAsked,
   log(`detector ${backendNow()} ${precision}${pool ? ' x' + pool.size : ''}${ynWorker ? ', YuNet in a worker' : ''}${stream ? ', YuNet stream' : ''} ${(performance.now() - t0).toFixed(0)} ms`)
   lap('ready')
   post({ type: 'ready', backend: backendNow(), width, height, duration, fps: nominalFps })
+  looping = true
+  crumb({ phase: 'detect loop', backend: backendNow() })
 
   // Frames are decoded at the detector's starting size (it may lower it later): the app's 1280 px
   // on the GPU, 960 px on the CPU.
@@ -488,6 +495,7 @@ async function analyze({ file, partial: wantPartial, sensitive, fast: fastAsked,
   // A sensitivity above 0: the faces only the lower thresholds find, per frame (lib/sensitivity.ts).
   const extraDets = new Map<number, Det[]>()
   let lastPost = 0
+  let lastCrumb = 0
   let lastDets: Det[] = []
   // The faces so far for the preview that plays while this runs (lib/partial.ts): the frames whose detection was handed over and has not come back (a pool answers in any order) hold the
   // newest frame it may show back; the tracks are made again now and then, less often the more they cost.
@@ -735,6 +743,11 @@ async function analyze({ file, partial: wantPartial, sensitive, fast: fastAsked,
       }
       if (tune?.delay) await new Promise((r) => setTimeout(r, tune.delay))
       const now = performance.now()
+      if (now - lastCrumb > 500) {
+        lastCrumb = now
+        const st = allStats()
+        crumb({ phase: 'detect loop', backend: backendNow(), frame: i, t: wc.timestamp, side: fineSide, rate, workers: (pool?.size ?? 1) + (ynWorker ? 1 : 0) + (stream && !stream.dead ? 1 : 0), chk: st.check, ver: st.verify, til: st.tileMs })
+      }
       if (now - lastPost > 250) {
         if (lastPost === 0) lap('first frame detected')
         lastPost = now
@@ -749,6 +762,7 @@ async function analyze({ file, partial: wantPartial, sensitive, fast: fastAsked,
     await closeNative()
     throw err
   }
+  crumb({ phase: 'drain', backend: backendNow() })
   try {
     await closeNative()
     if (pool) await pool.drain()
@@ -789,9 +803,13 @@ async function analyze({ file, partial: wantPartial, sensitive, fast: fastAsked,
   // What the result says of the detector, taken before it is let go.
   const finalBackend = backendNow()
   // The low-memory profile: the detector's sessions are given back before the grouping loads SFace and YuNet (WebAssembly's memory never shrinks: the next step reuses what the detector held, instead of adding to it).
+  crumb({ phase: 'release detector', backend: finalBackend })
   if (prof) await detector?.releaseAll()
+  crumb({ phase: 'grouping', backend: finalBackend })
   if (wantReid) tracks = await groupPeople(video, tracks, dets, times, width, height, base)
+  crumb({ phase: 'thumbs', backend: finalBackend })
   const thumbs = await makeThumbs(video, tracks, times, width, height)
+  crumb({ phase: 'done', backend: finalBackend })
   const msg: AnalyzeMessage = { type: 'done', times: Float64Array.from(times), width, height, fps, tracks, cuts: cutList, lowConfidence: lowConfidenceTracks(tracks, dets), reduced, reducedBy: reducedBy(byMemory, bySlow), fast, selfie: false, reidPlan, sensitive: mode === 'extended', sensitivity, thumbs, backend: finalBackend, ms: performance.now() - t0 }
   post(msg, [msg.times.buffer, ...tracks.map((t) => t.boxes.buffer), ...thumbs.filter((b): b is ImageBitmap => !!b)])
 }
