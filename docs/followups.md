@@ -403,7 +403,6 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 ## #135
 
 - Desktop lost typing in every row: a line must be opened (a tap) before its text can be typed. [web] (from #135) — decide if a wide screen keeps text boxes.
-- No keyboard way to close an open line (Escape). [web] (from #135) — Escape scoped to the panel, not captured globally.
 
 ## #125
 

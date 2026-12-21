@@ -420,6 +420,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   // processed one until the matching result arrives: it starts true, and the effect below clears it.
   const [voiceBusy, setVoiceBusy] = useState(true)
   /** The sound step failed: [hard] when a voice change or bleeps are asked for (then nothing can be exported). */
+  const [listFocus, setListFocus] = useState(0)
   const [soundFail, setSoundFail] = useState<{ hard: boolean } | null>(null)
   /** The worker has the current settings' request and has not answered or failed (so a late answer can still come). */
   const [soundInflight, setSoundInflight] = useState(false)
@@ -2496,7 +2497,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             now={() => video.current?.currentTime ?? time}
             cues={cues}
             words={words}
-            onOpenLines={() => { setTab('subs'); setPanelOpen(true); setSubTab({ ...subTab, subs: 'list' }); setTimeout(() => document.querySelector('.cue-list')?.scrollIntoView({ block: 'start' }), 350) }}
+            onOpenLines={() => { setTab('subs'); setPanelOpen(true); setSubTab({ ...subTab, subs: 'list' }); setListFocus((n) => n + 1) }}
             cutStart={cutStart}
             onCutStart={setCutStart}
             busy={cutBusy}
@@ -2518,6 +2519,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         {(tab === 'subs' || subsSeen.current) && (
           <div class="subs-keep" hidden={tab !== 'subs'}>
           <SubtitlesTab
+            panelOpen={panelOpen}
+            focusList={listFocus}
             cuts={cuts}
             onCuts={setCutsH}
             srtCues={() => cutCues(exportedCues(), cutMap)}
