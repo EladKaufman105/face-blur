@@ -70,7 +70,8 @@ const NO = 'backend=wasm&coi=0'
         await p.waitForTimeout(3000)
         const txt = await p.evaluate(() => document.querySelector('.status-strip')?.textContent.replace(/\s+/g, ' ') ?? '')
         console.log('low-memory, the detection behind the speech:', txt)
-        const n = await p.evaluate(() => (document.querySelectorAll('.status-strip, .task-list')[0]?.parentElement?.textContent.match(/מחכה לסיום זיהוי הדיבור/g) ?? []).length)
+        // Visible cards only: the screen-reader line (.sr-only) repeats the front card's text on purpose.
+        const n = await p.evaluate(() => [...document.querySelectorAll('.status-strip .ss-label, .task-list .ss-label')].filter((e) => !e.closest('.sr-only') && /מחכה לסיום זיהוי הדיבור/.test(e.textContent)).length)
         if (n > 1) fail('the wait is said twice: ' + n)
         if (/טוען את מנוע הזיהוי/.test(txt)) fail('the strip says "loading the engine" while the detection waits for the speech: ' + txt)
         if (!/מחכה לסיום זיהוי הדיבור/.test(txt)) fail('the strip does not say it waits for the speech: ' + txt)
