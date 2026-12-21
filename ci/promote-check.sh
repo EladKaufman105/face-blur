@@ -89,6 +89,7 @@ PIPELINE=(
   'ci/test_version.sh'
   'ci/test_pipeline_only.sh'
   'ci/gradle-annotate.sh'
+  'ci/print-shots.py'
   'CLAUDE.md'
   'CONTRIBUTING.md'
   'README.md'
