@@ -3,6 +3,7 @@ package com.elad.faceblur.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -138,7 +139,7 @@ class EditorGroupsShotsTest {
     private fun Bar(wide: Boolean = false) = EditorTopBar(barState(wide), {}, {}, {}, {}, {}, {}, {})
 
     @Composable
-    private fun Video(modifier: Modifier, content: @Composable () -> Unit = {}) {
+    private fun Video(modifier: Modifier, content: @Composable BoxScope.() -> Unit = {}) {
         Box(modifier.fillMaxWidth().background(Color.Black), contentAlignment = Alignment.TopCenter) {
             Box(Modifier.align(Alignment.Center).size(90.dp, 160.dp).background(Color(0xFF39404F)))
             content()
