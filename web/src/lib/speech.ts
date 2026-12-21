@@ -10,6 +10,8 @@ import type { SubsMessage, SubsRequest } from '../workers/subs.worker'
 import { isNoise, repairWordTimes, type Word } from './subtitles'
 import { isMemoryError } from './memerr'
 import { heavy, iosDevice, speechStarting } from './lowmem'
+import { crumbWriter } from './breadcrumb'
+import { clearAnalysis, installAnalysisMark, markAnalysis } from './crashmark'
 import { endTask, setTask } from './tasks'
 
 /** What the person picks: "fast" (small, light on a phone) or "better" (bigger, slower, more exact). */
@@ -101,7 +103,8 @@ export function probeDevice(): Promise<Device> {
     let gpu: Device['gpu'] = null
     try {
       const adapter: any = await Promise.race([
-        (navigator as any).gpu?.requestAdapter?.() ?? null,
+        // (An iPhone or iPad never uses the GPU for subtitles, so it is not asked for an adapter either.)
+        iosDevice() ? null : (navigator as any).gpu?.requestAdapter?.() ?? null,
         new Promise((r) => setTimeout(() => r(null), 4000)),
       ])
       if (adapter) {
@@ -282,6 +285,8 @@ export const preloading = new Set<string>()
 export function wasmThreads(_d: Device = device.value): number {
   const forced = Number(param('threads'))
   if (forced >= 1) return Math.min(16, Math.floor(forced))
+  // An iPhone or iPad: one thread (each thread is a worker with a heap of its own).
+  if (iosDevice()) return 1
   if (typeof crossOriginIsolated === 'undefined' || !crossOriginIsolated) return 1
   if (threadsFailed) return 1
   const n = Math.max(1, Math.min(4, Math.ceil((navigator.hardwareConcurrency || 2) / 2)))
@@ -567,9 +572,28 @@ export async function transcribeFile(
     free = await heavy(opts.signal, undefined, (w, cancel) => { if (w) setTask({ id: waitId, kind: 'speech', label: t('מחכה לסיום זיהוי הפנים…'), progress: null, waiting: true, onCancel: cancel }); else endTask(waitId) })
   } catch { throw new SpeechAborted() }
   speechStarting()
+  // An iPhone or iPad: the note and the breadcrumb of a page the browser closes under the subtitles too (lib/crashmark.ts, lib/breadcrumb.ts): where it was is in the crash report.
+  let onStatus = opts.onStatus
+  let crumbs: ReturnType<typeof crumbWriter> | null = null
+  if (iosDevice()) {
+    installAnalysisMark()
+    const at = Date.now(), mb = Math.round(file.size / 1e5) / 10
+    markAnalysis({ at, mode: 'speech', mb })
+    crumbs = crumbWriter({ at, mode: 'speech', mb, level: 1 })
+    crumbs.update({ phase: 'speech start', backend: opts.plan.device, workers: 1, n: undefined, frame: undefined, p: undefined })
+    onStatus = (s) => {
+      if (s.stage === 'audio') crumbs!.update({ phase: 'speech audio decode', p: s.progress })
+      else if (s.stage === 'download') crumbs!.update({ phase: 'speech model download', p: s.progress })
+      else if (s.stage === 'load') crumbs!.update({ phase: 'speech session create' })
+      else if (s.stage === 'recognize') crumbs!.update({ phase: 'speech recognize', p: s.progress, frame: s.win?.i, n: s.win?.n })
+      else crumbs!.update({ phase: 'speech fallback' })
+      opts.onStatus(s)
+    }
+  }
   try {
-    return await transcribeNow(file, language, opts)
+    return await transcribeNow(file, language, { ...opts, onStatus })
   } finally {
+    if (crumbs) { crumbs.end(); clearAnalysis() }
     free()
   }
 }
@@ -753,7 +777,7 @@ function transcribeNow(
       // model loads with threads, an uncaught error is that (download errors come as messages).
       w.onerror = (e) => failOrFallback(plan.device === 'wasm' && plan.threads > 1 && (phase === 'load' || phase === 'download') ? 'threads' : 'failed', e.message || 'error')
       w.onmessageerror = () => failOrFallback('failed', 'error')
-      const req: SubsRequest = { file, language: lang, repo: plan.repo, revision: plan.revision, device: plan.device, encDtype: plan.encDtype, dtype: plan.dtype, threads: plan.threads }
+      const req: SubsRequest = { file, language: lang, repo: plan.repo, revision: plan.revision, device: plan.device, encDtype: plan.encDtype, dtype: plan.dtype, threads: plan.threads, ...(iosDevice() ? { lean: true } : {}) }
       w.postMessage(req)
     }
     // No connection: a model that is in the browser runs from there; one that is not says so (nothing waits for a network that is not there).

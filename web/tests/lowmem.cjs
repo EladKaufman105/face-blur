@@ -123,7 +123,7 @@ const sep = url.includes('?') ? '&' : '?'
       const { ctx, p, logs } = await open('iphone', note)
       await p.waitForSelector('.card.error')
       ok(/הפעם הזיהוי יעבוד בהגדרה קלה יותר/.test(await p.textContent('.card.error')), 'the home screen says the next run is lighter')
-      ok((await p.evaluate(() => localStorage.getItem('onit.lowmem.killed'))) === '1', 'the kill is remembered on the device')
+      ok((await p.evaluate(() => localStorage.getItem('onit.lowmem.killed'))) === '3', 'the kill is remembered on the device (an iPhone: three good runs to forget it)')
       await detect(p)
       ok(logs.some((l) => /low-memory profile: level 2, 1 detector\(s\), no spare workers true, side cap 640, tiles off/.test(l)), 'after a kill: level 2, a 640 px pass, no tiles: ' + logs.filter((l) => /low-memory/.test(l)).join(' | '))
       ok(logs.some((l) => /detection reduced: low-memory profile after the browser closed the page/.test(l)), 'the lighter pass is marked reduced')
@@ -136,15 +136,15 @@ const sep = url.includes('?') ? '&' : '?'
       ok(/זיכרון/.test(foot) && foot.includes(card.replace(/\s+/g, ' ').slice(0, 40)), 'the export sheet gives the same reason as the card: ' + foot.slice(0, 120))
       ok(/המכשיר גם איטי/.test(card) === /המכשיר גם איטי/.test(foot), 'card and footer agree on whether it was slow too')
       await F.closeSheet(p)
-      ok((await p.evaluate(() => localStorage.getItem('onit.lowmem.killed'))) === null, 'a detection that ended well forgets the kill')
-      // A new visit: level 1 again.
+      ok((await p.evaluate(() => localStorage.getItem('onit.lowmem.killed'))) === '2', 'on an iPhone one detection that ended well takes one off the kill count (three are needed)')
+      // A new visit: still the lighter level, until the good runs are three.
       const logs2 = []
       p.on('console', (m) => logs2.push(m.text()))
       await p.goto(url + sep + 'leakcount=1')
       await F.openEditor(p, video)
       await F.runDetect(p, { wait: false })
       for (let i = 0; i < 300 && !logs2.some((l) => /low-memory profile/.test(l)); i++) await p.waitForTimeout(200)
-      ok(logs2.some((l) => /low-memory profile: level 1,/.test(l)), 'the next visit is back at level 1')
+      ok(logs2.some((l) => /low-memory profile: level 2,/.test(l)), 'the next visit is still at level 2')
       await ctx.close()
     }
     // ---- subtitles: never the Hebrew or the large model on an iPhone

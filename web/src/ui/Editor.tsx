@@ -75,7 +75,7 @@ import { isLowConfidence } from '../lib/lowconf'
 import { modeOf } from '../lib/sensitivity'
 import { mergeFlags, mergeRerun, resample, RERUN_KEY, sameFrames, type RerunMode } from '../lib/rerun'
 import { getChoice, rememberChoice } from '../lib/choices'
-import { lowMemory } from '../lib/lowmem'
+import { killedCount, lowMemory } from '../lib/lowmem'
 import { allowRotate, backToPortrait, fullOpen, gateShown } from '../lib/orient'
 import { ModelToast } from './Models'
 import { SHEET, SNAP_NAME, timelineFull, alertMax, densityFor, keepSnap, keptSnap, keyboardLayout, nearest, sheetFlag, sheetLayout, snapHeight, snapsOf, tlHeight, type Density, type SheetLayout, type SheetSnap } from '../lib/sheet'
@@ -1553,6 +1553,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     detStarted.current = performance.now()
     // A note in the tab's storage while this runs: a page the browser closes under it is told on the home screen (lib/crashmark.ts).
     installAnalysisMark()
+    // The browser closed the page under the last detection: this one runs lighter (lib/lowmem.ts level 2), said before it starts.
+    if (killedCount() > 0) setNotice(t('בפעם הקודמת הדפדפן סגר את הדף. נשתמש במצב קל יותר.'))
     markAnalysis({ at: Date.now(), mode: choice.mode, mb: Math.round(file.size / 1e5) / 10 })
     try {
       const res = await findFaces(file, choice.mode === 'extended', setRerunProgress, ctl.signal, { fast: choice.mode === 'fast', selfie: choice.mode === 'selfie', sensitivity: choice.sensitivity }, {

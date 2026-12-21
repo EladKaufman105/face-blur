@@ -2,6 +2,7 @@
 // when it is broken. Run: node tests/crashmark.cjs
 const { execFileSync } = require('child_process')
 const script = `
+globalThis.__CHANNEL__ = 'release'
 const M = await import('./src/lib/crashmark.ts')
 const fail = (m) => { console.log(JSON.stringify({ fail: m })); process.exit(0) }
 const mem = () => { const d = new Map(); return { getItem: (k) => (d.has(k) ? d.get(k) : null), setItem: (k, v) => void d.set(k, String(v)), removeItem: (k) => void d.delete(k), d } }

@@ -26,7 +26,8 @@ import type { Provisional } from './partial'
 import type { AnalysisStats } from './analysis-stats'
 import { groupWithDetection } from './identity'
 import { effect } from '@preact/signals'
-import { bgRunning, heavy, heavyJobs, lowLevel, lowMemory, noteDetectionOk, onQuiet, onSpeechStart, profileOf } from './lowmem'
+import { crumbWriter } from './breadcrumb'
+import { bgRunning, detectBackend, heavy, heavyJobs, lowLevel, lowMemory, noteDetectionOk, onQuiet, onSpeechStart, profileOf } from './lowmem'
 import { endTask, setTask } from './tasks'
 
 /** A job that was stopped (skipped or cancelled). */
@@ -139,7 +140,7 @@ const LOW_WARM_KEEP_MS = 30_000
 const LOW_WARM_CAP_MS = 120_000
 
 /** The settings a run is started with that the prepared detector depends on (the worker only takes it for the same ones). */
-const warmSettings = () => ({ base: new URL('.', document.baseURI).href, backend: forcedBackend() as 'wasm' | 'webgpu' | undefined, workers: Number(new URLSearchParams(location.search).get('workers')) || undefined, touch: touchPrimary(), yunet: tuneFromUrl()?.yunet !== false, low: lowLevel() })
+const warmSettings = () => ({ base: new URL('.', document.baseURI).href, backend: detectBackend(), workers: Number(new URLSearchParams(location.search).get('workers')) || undefined, touch: touchPrimary(), yunet: tuneFromUrl()?.yunet !== false, low: lowLevel() })
 
 /** Whether the device can spare the memory for a detector that waits (a small phone starts it when asked, as before). */
 function canPrepare(): boolean {
@@ -232,6 +233,9 @@ function findFacesNow(file: File, sensitive: boolean, onProgress: (p: number) =>
   let worker: Worker | null = null
   if (hooks) editorRuns++
   const ruleSkip = () => { hooks?.onRuleSkip?.(); worker?.postMessage({ type: 'skipreid' }) }
+  // Where the detection is, kept in the browser's storage for a report if the page is closed under it (lib/breadcrumb.ts; the editor's runs only).
+  const crumbs = hooks ? crumbWriter({ at: Date.now(), mode: detect.selfie ? 'selfie' : detect.fast ? 'fast' : sensitive ? 'extended' : 'normal', mb: Math.round(file.size / 1e5) / 10, level: lowLevel() }) : null
+  crumbs?.update({ phase: 'boot', backend: detectBackend() ?? 'auto' })
   return run<{ analysis: Analysis; thumbs: (string | null)[]; ms: number; backend: string }, AnalyzeMessage>(
     () => {
       releaseSpeechForExport()
@@ -240,7 +244,7 @@ function findFacesNow(file: File, sensitive: boolean, onProgress: (p: number) =>
       return (hooks && !detect.selfie ? takeDetector() : null) ?? new Worker(new URL('../workers/analyze.worker.ts', import.meta.url), { type: 'module' })
     },
     (w) => {
-      const req: AnalyzeRequest = { file, ...(hooks?.onPartial ? { partial: true } : {}), sensitive, fast: detect.fast, selfie: detect.selfie, sensitivity: detect.sensitivity, base: new URL('.', document.baseURI).href, backend: forcedBackend(), workers: Number(new URLSearchParams(location.search).get('workers')) || undefined, reid: groupWithDetection(), low: profileOf(lowLevel()) ? lowLevel() : undefined, leak: new URLSearchParams(location.search).get('leakcount') === '1' && ['localhost', '127.0.0.1'].includes(location.hostname) ? true : undefined, ...(hooks ? { touch: touchPrimary(), tune: tuneFromUrl() } : {}) }
+      const req: AnalyzeRequest = { file, ...(hooks?.onPartial ? { partial: true } : {}), sensitive, fast: detect.fast, selfie: detect.selfie, sensitivity: detect.sensitivity, base: new URL('.', document.baseURI).href, backend: detectBackend(), workers: Number(new URLSearchParams(location.search).get('workers')) || undefined, reid: groupWithDetection(), low: profileOf(lowLevel()) ? lowLevel() : undefined, leak: new URLSearchParams(location.search).get('leakcount') === '1' && ['localhost', '127.0.0.1'].includes(location.hostname) ? true : undefined, ...(hooks ? { touch: touchPrimary(), tune: tuneFromUrl() } : {}) }
       worker = w
       hooks?.onControl?.({ skipGrouping: () => w.postMessage({ type: 'skipreid' }) })
       // While the run goes the rule is watched: if it says wait (mobile data under "Wi-Fi only", offline, turned off) the grouping is skipped and its fetch aborted.
@@ -251,6 +255,8 @@ function findFacesNow(file: File, sensitive: boolean, onProgress: (p: number) =>
     (m, ok, fail) => {
       if (m.type === 'log') {
         if (hooks) console.log('ONIT analyze:', m.message)
+      } else if (m.type === 'crumb') {
+        crumbs?.update(m.c)
       } else if (m.type === 'step') {
         hooks?.onStep?.(m.n)
       } else if (m.type === 'ready') {
@@ -279,7 +285,7 @@ function findFacesNow(file: File, sensitive: boolean, onProgress: (p: number) =>
       } else if (m.type === 'error') fail(new StepError(m.message, m.code))
     },
     signal,
-  ).finally(() => { unwatch?.(); if (hooks) editorRuns-- })
+  ).finally(() => { unwatch?.(); crumbs?.end(); if (hooks) editorRuns-- })
 }
 
 /**

@@ -105,6 +105,8 @@ case "${1:?shard}" in
     node tests/crashmark.cjs   # 1
     # The low-memory profile (iPhone and iPad also with the desktop site, 4 GB or less): who gets it, the step down after a kill and the flag that remembers it, what each level changes (never what is found at level 1), and one heavy job (faces or speech) at a time (pure, no browser).
     node tests/lowmemlogic.cjs   # 1
+    # The breadcrumb of a running detection or subtitles job (written at once for a new phase and at most once a second inside one, numbers and words only, read back after a kill into the crash report's line, a page that is gone told from a second tab; pure, no browser).
+    node tests/breadcrumb.cjs   # 1
     ;;
   1) # about 595 s (274 + offline.cjs ~170 + playdet.cjs ~150, estimated)
     # Face detection with YuNet: RetinaFace + YuNet at 960 px (in the detector workers, and as one detector with YuNet in its own worker) finds no fewer faces than the old web detector (RetinaFace alone, 640 px) on the same frames of the stress clip and the classroom.
@@ -183,7 +185,7 @@ case "${1:?shard}" in
     # The phone editor's tool sheet, the alert strip at its cap: three alerts (a failed voice change, the people background's block, the reduced-detection notice; privacy first) with the keyboard up at 26 and 40 px text, 360x560 (he, en) and 360x640: no row squashed, the strip scrolls as a whole, its first row whole at scroll 0.
     t sheet.cjs "$U" $S/speech_two.mp4 $R/sheetcap cap   # ~270 (70 + 60 + 50 + 40: the cap screens, the alerts that come in at a scrolled strip, the selected subtitle's bar, the pills that move into the strip)
     ;;
-  4) # about 515 s (FULL=1: more; with modeldl.cjs ~10, install.cjs ~75, tasks.cjs ~110 estimated)
+  4) # about 640 s (+ iossafe.cjs ~120, estimated; FULL=1: more; with modeldl.cjs ~10, install.cjs ~75, tasks.cjs ~110 estimated)
     # The app installs as a full-screen app (no browser bar), each channel as an app of its own: standalone, a relative start_url and scope, ids that differ, the 192, 512 and maskable icons as real PNGs, the service worker (the built release; web.yml checks the beta's build the same way before it publishes).
     t manifest.cjs dist release   # 1
     # The face detector is made ahead once face blur is wanted (a tap on the Faces group; nothing for someone who only edits): "Turn on" takes it at once, with no request for them; turned on before it is made the strip says the engine is loading; with the model refused the blur is blocked, never protected.
@@ -212,6 +214,8 @@ case "${1:?shard}" in
     t iosmem.cjs "$U" $S/walk.mp4 $R/iosmem   # ~45
     # The low-memory profile (an iPhone's Safari and an iPad's desktop site by user agent; a 4 GB phone): one detector and no second set of workers, one analysis worker alive, frames and bitmaps closed (counted in the worker), the blur not fewer, a kill steps the next run down (smaller pass, said on the video) and a good run forgets it, subtitles never the Hebrew or large model on an iPhone.
     t lowmem.cjs "$U" $S/walk.mp4 $R/lowmem $S/speech_en.mp4   # ~120
+    # An iPhone's safe mode (WebGPU present in the mock, no ?backend in the address): detection on the CPU path and never the GPU, nothing lowered, the same blur as a computer's CPU run, no worker left when it ends, a breadcrumb kept (and none after a good run), the crash report saying where a closed page was (also the subtitles'), the kill remembered for three good runs, the lighter-mode note before the next run, level 2 marked partial.
+    t iossafe.cjs "$U" $S/walk.mp4 $R/iossafe $S/speech_en.mp4   # ~120
     # The offer to add ONIT to the home screen: a fake beforeinstallprompt on a phone shows the sheet and "הוספה" asks the browser; "לא עכשיו", Escape and back snooze it for 14 days; nothing on a computer, in the installed app, in an app's browser or in Chromium without its prompt; Safari on iPhone and iPad, and Firefox, show the steps (no media).
     t install.cjs "$U" $R/install   # ~75
     ;;

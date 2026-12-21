@@ -2,7 +2,9 @@
 // a word: the page just loads again, on the home screen, as if nothing had happened. So the analysis leaves a note in the tab's
 // session storage while it runs and takes it out when it ends (done, failed, cancelled) or the page is left on purpose (pagehide). A
 // note still there when the page starts means the page was closed under the analysis: the home screen says so (and what to try).
-// Nothing is sent anywhere; the note never leaves the tab. Pure apart from the storage it is given (tests/crashmark.cjs).
+// (lib/breadcrumb.ts keeps where it was, for the report.) Nothing is sent anywhere; the note never leaves the tab. Pure apart from the storage it is given (tests/crashmark.cjs).
+
+import { clearCrumb } from './breadcrumb.ts'
 
 const KEY = 'onit.analysis.running'
 
@@ -52,5 +54,5 @@ let installed = false
 export function installAnalysisMark(): void {
   if (installed || typeof addEventListener === 'undefined') return
   installed = true
-  addEventListener('pagehide', () => clearAnalysis())
+  addEventListener('pagehide', () => { clearAnalysis(); clearCrumb() })
 }

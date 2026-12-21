@@ -27,6 +27,7 @@ export function lowMemoryEnv(e: Env): boolean {
 
 /** The page's own environment (tests can pin it with ?lowmem=0|1|2 on localhost). */
 function env(): Env {
+  if (typeof navigator === 'undefined') return { ua: '', maxTouchPoints: 0 }
   const n = navigator as any
   return { ua: n.userAgent ?? '', maxTouchPoints: n.maxTouchPoints ?? 0, deviceMemory: typeof n.deviceMemory === 'number' ? n.deviceMemory : undefined }
 }
@@ -43,13 +44,22 @@ export function killedCount(s: Pick<Storage, 'getItem'> | null = store()): numbe
 }
 
 /** The browser closed the page under a detection (crashmark.ts found its note): the next runs on this device use the lighter level. */
-export function noteKilled(s: Pick<Storage, 'getItem' | 'setItem'> | null = store()): void {
-  try { s?.setItem(storageKey(KILLED), String(killedCount(s) + 1)) } catch {}
+export function noteKilled(s: Pick<Storage, 'getItem' | 'setItem'> | null = store(), ios: boolean = isIOS(env())): void {
+  // An iPhone or iPad is trusted again only after IOS_GOOD_RUNS detections that ended well (one good run at the lighter level proved little: the next run, back at the normal one, was closed again).
+  try { s?.setItem(storageKey(KILLED), String(Math.min(9, Math.max(killedCount(s) + 1, ios ? IOS_GOOD_RUNS : 1)))) } catch {}
 }
+/** Detections that must end well after a kill, on an iPhone or iPad, before the normal profile comes back. */
+export const IOS_GOOD_RUNS = 3
 
 /** A detection ended well: the device is trusted with the normal profile again. */
-export function noteDetectionOk(s: Pick<Storage, 'removeItem' | 'getItem'> | null = store()): void {
-  try { if (killedCount(s) > 0) s?.removeItem(storageKey(KILLED)) } catch {}
+export function noteDetectionOk(s: Pick<Storage, 'removeItem' | 'getItem'> & Partial<Pick<Storage, 'setItem'>> | null = store(), ios: boolean = isIOS(env())): void {
+  try {
+    const n = killedCount(s)
+    if (n <= 0) return
+    // On an iPhone or iPad each good run takes one off; elsewhere one good run forgets the kill.
+    if (ios && n > 1 && s?.setItem) s.setItem(storageKey(KILLED), String(n - 1))
+    else s?.removeItem(storageKey(KILLED))
+  } catch {}
 }
 
 /** The level for [e] (pure): 0 normal; 1 the profile; 2 the profile after a kill. A device that is not low-memory but was killed also steps down. */
@@ -69,6 +79,18 @@ function pinned(): LowLevel | null {
 
 /** An iPhone or iPad right now (speech: the big models are never run there). Not the 4 GB rule: an Android phone keeps its Hebrew model. */
 export const iosDevice = (): boolean => isIOS(env())
+
+/**
+ * The backend face detection runs on: an iPhone or iPad never uses WebGPU for it (Safari closes the tab, without a word, and the GPU's buffers can't be measured there):
+ * the plain WebAssembly path, one thread, the same frame size and rate as any CPU (960 px; nothing is lowered, so nothing is marked partial). A page address with
+ * ?backend=wasm|webgpu still decides (to compare on a device). Pure (tests/lowmemlogic.cjs).
+ */
+export function detectBackendOf(e: Env, search: string): 'wasm' | 'webgpu' | undefined {
+  const b = new URLSearchParams(search).get('backend')
+  if (b === 'wasm' || b === 'webgpu') return b
+  return isIOS(e) ? 'wasm' : undefined
+}
+export const detectBackend = (): 'wasm' | 'webgpu' | undefined => detectBackendOf(env(), location.search)
 
 /** The level on this device now. */
 export function lowLevel(): LowLevel {
