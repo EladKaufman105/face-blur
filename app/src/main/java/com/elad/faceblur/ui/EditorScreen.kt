@@ -217,9 +217,12 @@ private val STRIP = 44.dp
 private val ManualOutline = Color(0xFFB5EEFF)
 private const val CLIP_FILL = 0.34f
 
+/** A clip's fill over the timeline's card; its text and its selected edge are `onSurface`. */
+internal fun clipFill(tint: Color, alpha: Float = 1f): Color = tint.copy(alpha = CLIP_FILL * alpha)
+
 /** A clip of a timeline lane, as the web's; a blur added by hand has a dashed edge. */
 private fun DrawScope.clipBox(tint: Color, topLeft: Offset, size: Size, corner: Float, alpha: Float = 1f, dashed: Boolean = false) {
-    drawRoundRect(tint.copy(alpha = CLIP_FILL * alpha), topLeft, size, CornerRadius(corner))
+    drawRoundRect(clipFill(tint, alpha), topLeft, size, CornerRadius(corner))
     val line = 1.dp.toPx()
     drawRoundRect(
         tint.copy(alpha = alpha),
@@ -229,6 +232,9 @@ private fun DrawScope.clipBox(tint: Color, topLeft: Offset, size: Size, corner: 
         style = Stroke(line, pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())) else null),
     )
 }
+
+/** A phone's video stage and timeline, as the web's: a rounded card with a narrow side gutter. */
+internal fun Modifier.stageCard(): Modifier = padding(horizontal = Space.S).clip(RoundedCornerShape(Radius.Card))
 
 /**
  * Blur editor laid out like a video editor: the player on top (with the real blur applied, or
@@ -324,11 +330,7 @@ fun EditorScreen(
             onUndo = ctrl::undo,
             onRedo = ctrl::redo,
             onExport = { ctrl.pauser(); exportSheet = true },
-            // Turning the guides on opens their menu; turning them off is this button's alone.
-            onGuides = {
-                ctrl.safeZoneOn = !ctrl.safeZoneOn
-                ctrl.safeMenu = ctrl.safeZoneOn
-            },
+            onGuides = ctrl::tapGuides,
             onView = ctrl::togglePreview,
             onTemplate = { ctrl.pauser(); onSaveTemplate?.invoke() },
             onProperties = { hidden = false },
@@ -344,8 +346,12 @@ fun EditorScreen(
     // privacy notices in the alert strip under it, never here), what belongs to the selected clip, and the groups of tools.
     val timelineArea: @Composable (Boolean, Dp?) -> Unit = { bar, fill ->
         Box(Modifier.fillMaxWidth().testTag(Tags.TIMELINE)) {
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Timeline(ctrl, busy, subStyle, thumbs, zoom, fill, bottomInset = if (bar && barShown) ContextBarRoom else 0.dp)
+            // A phone's timeline is a rounded card; the tablet's runs edge to edge.
+            val card = if (bar) Modifier.stageCard().background(MaterialTheme.colorScheme.surfaceContainerHigh) else Modifier
+            Box(card) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Timeline(ctrl, busy, subStyle, thumbs, zoom, fill, bottomInset = if (bar && barShown) ContextBarRoom else 0.dp)
+                }
             }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (bar) {
@@ -497,7 +503,8 @@ fun EditorScreen(
     val showsProps = propsOpen && selecting
     // The group the sheet reopens with from peek: the last one that was open (Faces to begin with).
     // (Saved by name: a name from the six groups of an older version still opens.)
-    var lastGroupName by rememberSaveable { mutableStateOf(ToolGroup.FACES.name) }
+    // (Its own key: a state saved by a build that kept the old enum here is never read back as this.)
+    var lastGroupName by rememberSaveable(key = "editor.lastGroupName") { mutableStateOf(ToolGroup.FACES.name) }
     LaunchedEffect(ctrl.panel) { ctrl.panel?.let { lastGroupName = groupOf(it).name } }
     LaunchedEffect(ctrl.panel, showsProps) {
         if (ctrl.panel == null && !showsProps) sheet.snap = SheetSnap.PEEK
@@ -525,14 +532,17 @@ fun EditorScreen(
             state = sheet,
             keyboard = keyboard,
             topBar = topBar,
-            video = { m -> if (!ctrl.fullPreview) videoArea(m, export, subStyle, VideoUse.EDIT) },
+            video = { m -> if (!ctrl.fullPreview) videoArea(m.stageCard(), export, subStyle, VideoUse.EDIT) },
             transport = { CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { Transport(ctrl, busy, zoom) } },
             timeline = { dens, _ ->
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    Timeline(
-                        ctrl, busy, subStyle, thumbs, zoom, dens = dens, openLane = lane, fitRows = true,
-                        onTap = { if (!keyboard) { if (ctrl.panel == null && !showsProps) openGroup(savedGroup(lastGroupName)); sheet.set(SheetSnap.HALF) } },
-                    )
+                val card = MaterialTheme.colorScheme.surfaceContainerHigh
+                Box(Modifier.fillMaxSize().stageCard().background(card)) {
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Timeline(
+                            ctrl, busy, subStyle, thumbs, zoom, dens = dens, openLane = lane, fitRows = true,
+                            onTap = { if (!keyboard) { if (ctrl.panel == null && !showsProps) openGroup(savedGroup(lastGroupName)); sheet.set(SheetSnap.HALF) } },
+                        )
+                    }
                 }
             },
             stageExtra = {
@@ -586,7 +596,7 @@ fun EditorScreen(
     ) {
         topBar()
         val phoneShows: Any? = if (propsOpen && selecting) PROPS else ctrl.panel
-        if (!ctrl.fullPreview) videoArea(Modifier.weight(1f), export, subStyle, if (phoneShows != null) VideoUse.EDIT_WITH_PANEL else VideoUse.EDIT)
+        if (!ctrl.fullPreview) videoArea(Modifier.weight(1f).stageCard(), export, subStyle, if (phoneShows != null) VideoUse.EDIT_WITH_PANEL else VideoUse.EDIT)
         // The privacy notices: full width under the video, above the timeline (never in the video's own, maybe narrow, frame).
         EditorAlertStrip(ctrl)
 
@@ -669,6 +679,8 @@ private fun EditorVideoArea(ctrl: EditorController, export: ExportOptions, subSt
     val menu = chooser && ctrl.safeZoneOn && ctrl.safeMenu &&
         SafeZone.appliesTo(export.aspect, ctrl.session.info.displayWidth, ctrl.session.info.displayHeight)
     var menuBounds by remember { mutableStateOf(Rect.Zero) }
+    // Back closes the menu first (the guides stay on).
+    BackHandler(enabled = menu) { ctrl.safeMenu = false }
     Box(
         modifier.fillMaxWidth().background(Color.Black)
             // A touch anywhere else on the stage closes the guides' menu (the guides stay on; the touch still does its own thing).
@@ -1596,10 +1608,11 @@ private fun Timeline(
             }
         }
 
+        val clipText = colors.onSurface.toArgb()
         // Subtitles.
         if (g.subsTop >= 0) {
             textPaint.textSize = 11.dp.toPx()
-            textPaint.color = android.graphics.Color.WHITE
+            textPaint.color = clipText
             val selCue = ctrl.selectedCueId
             for (c in ctrl.model.cues) {
                 val x0 = g.cueX0(c)
@@ -1620,12 +1633,12 @@ private fun Timeline(
                     }
                 }
                 if (c.id == selCue) {
-                    drawRoundRect(Color.White, Offset(x0, y), Size(x1 - x0, subsH), CornerRadius(5.dp.toPx()), style = Stroke(2.dp.toPx()))
+                    drawRoundRect(colors.onSurface, Offset(x0, y), Size(x1 - x0, subsH), CornerRadius(5.dp.toPx()), style = Stroke(2.dp.toPx()))
                     for (left in listOf(true, false)) {
                         val hl = if (left) x0 - handleW else x1
-                        drawRoundRect(Color.White, Offset(hl, y - 3.dp.toPx()), Size(handleW, subsH + 6.dp.toPx()), CornerRadius(3.dp.toPx()))
+                        drawRoundRect(colors.onSurface, Offset(hl, y - 3.dp.toPx()), Size(handleW, subsH + 6.dp.toPx()), CornerRadius(3.dp.toPx()))
                         val gx = hl + handleW / 2
-                        drawLine(Color(0xFF333333), Offset(gx, y + subsH * 0.3f), Offset(gx, y + subsH * 0.7f), 1.5.dp.toPx())
+                        drawLine(colors.surface, Offset(gx, y + subsH * 0.3f), Offset(gx, y + subsH * 0.7f), 1.5.dp.toPx())
                     }
                 }
             }
@@ -1641,7 +1654,7 @@ private fun Timeline(
         // Sound effects.
         if (g.sfxTop >= 0) {
             textPaint.textSize = 10.dp.toPx()
-            textPaint.color = android.graphics.Color.WHITE
+            textPaint.color = clipText
             val selSfx = ctrl.selectedSfxId
             for (c in ctrl.model.sfx) {
                 val x0 = g.sfxX0(c)
@@ -1655,14 +1668,14 @@ private fun Timeline(
                         drawContext.canvas.nativeCanvas.drawText(label, max(x0, 0f) + 5.dp.toPx(), y + sfxH / 2 + textPaint.textSize / 2.8f, textPaint)
                     }
                 }
-                if (c.id == selSfx) drawRoundRect(Color.White, Offset(x0, y), Size(x1 - x0, sfxH), CornerRadius(4.dp.toPx()), style = Stroke(2.dp.toPx()))
+                if (c.id == selSfx) drawRoundRect(colors.onSurface, Offset(x0, y), Size(x1 - x0, sfxH), CornerRadius(4.dp.toPx()), style = Stroke(2.dp.toPx()))
             }
         }
 
         // Blur clips.
         clipRect(top = rowsTop - 6.dp.toPx(), bottom = size.height) {
             textPaint.textSize = 11.dp.toPx()
-            textPaint.color = android.graphics.Color.WHITE
+            textPaint.color = clipText
             val selId = ctrl.selectedId
             rows.forEachIndexed { r, row ->
                 val y = g.rowY(r)
@@ -1680,18 +1693,18 @@ private fun Timeline(
                     val tw = textPaint.measureText(text)
                     val lx = min(max(x0, 0f) + pad, x1 - pad - tw)
                     if (lx >= x0 + pad - 0.5f) {
-                        textPaint.color = android.graphics.Color.WHITE
+                        textPaint.color = clipText
                         drawContext.canvas.nativeCanvas.drawText(
                             text, lx, y + rowH / 2 + textPaint.textSize / 2.8f, textPaint,
                         )
                     }
                     if (sel) {
-                        drawRoundRect(Color.White, Offset(x0, y), Size(x1 - x0, rowH), CornerRadius(5.dp.toPx()), style = Stroke(2.dp.toPx()))
+                        drawRoundRect(colors.onSurface, Offset(x0, y), Size(x1 - x0, rowH), CornerRadius(5.dp.toPx()), style = Stroke(2.dp.toPx()))
                         for (left in listOf(true, false)) {
                             val hl = if (left) x0 - handleW else x1
-                            drawRoundRect(Color.White, Offset(hl, y - 3.dp.toPx()), Size(handleW, rowH + 6.dp.toPx()), CornerRadius(3.dp.toPx()))
+                            drawRoundRect(colors.onSurface, Offset(hl, y - 3.dp.toPx()), Size(handleW, rowH + 6.dp.toPx()), CornerRadius(3.dp.toPx()))
                             val gx = hl + handleW / 2
-                            drawLine(Color(0xFF333333), Offset(gx, y + rowH * 0.3f), Offset(gx, y + rowH * 0.7f), 1.5.dp.toPx())
+                            drawLine(colors.surface, Offset(gx, y + rowH * 0.3f), Offset(gx, y + rowH * 0.7f), 1.5.dp.toPx())
                         }
                     }
                 }

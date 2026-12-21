@@ -97,11 +97,8 @@ object Tags {
     const val BLEEP_FOLD = "subs.bleep"
     const val BLEEP_PICK = "subs.bleep.pick"
     const val TOP_MORE = "editor.more"
-    const val TOP_GUIDES = "editor.more.guides"
     const val TOP_VIEW = "editor.more.view"
     const val TOP_TEMPLATE = "editor.more.template"
-    const val TOP_SETTINGS = "editor.more.settings"
-    const val SAFE_PILL = "editor.safeZone.pill"
 
     /** The alert strip (between the timeline and the tool sheet), one alert in it and its opened text. */
     const val ALERT_STRIP = "alert.strip"
