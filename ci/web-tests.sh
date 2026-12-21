@@ -326,6 +326,8 @@ case "${1:?shard}" in
     t reidwifi.cjs "$U" $R/reidwifi $S/stress_cuts.mp4   # ~200, estimated
     # The owner's phone feedback at 360x640 and 390x844, he and en: no quick-tools row on the home, the editor's top bar (back, undo and redo, a ⋮ menu, Export a filled pill), the play lock's one-line hint, the guides' menu (closing it keeps the guides) and the export card's one-line texts, and no orphan row in any segmented control.
     t phonefeedback.cjs "$U1" $S/walk.mp4 $S/stress_cuts.mp4 $S/speech_en.mp4 $R/phonefeedback   # ~200, estimated
+    # The notice over the player while faces are searched for fits the player box (320/360/390 px, he/en, portrait and landscape, low-memory lock on and off, wide letters); synthetic video.
+    t detectlabel.cjs "$U1" $R/detectlabel   # ~120, estimated
     ;;
   subs) # Whisper's model downloads from Hugging Face: its own job, only when subtitle code changes. The small one (whisper-base, 77 MB on the CPU) is forced: the phone path, and quick. The page is isolated here (threads), as on the site.
     t subs.cjs "http://localhost:4173/?backend=wasm&subsmodel=base" $S/speech_en.mp4 $R/subs   # 60
