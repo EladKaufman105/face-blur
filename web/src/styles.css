@@ -2008,4 +2008,4 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 
 /* The open line's mask warning: one line, stuck to the top of what scrolls (the panel, or the page), never under the keyboard or the tabs. */
 .clip.open .open-warn { position: sticky; top: 0; z-index: 3; margin: 0; padding: 3px 8px; font-size: 12px; line-height: 1.3; color: var(--on-primary); background: var(--primary); border-radius: 8px; }
-.clip.open :is(button, textarea, .word-chips) { scroll-margin-top: 48px; }
+.clip.open:has(.open-warn) :is(button, textarea, .word-chips) { scroll-margin-top: 40px; }
