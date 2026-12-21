@@ -6,6 +6,7 @@ import { peopleOf } from '../lib/reid'
 import type { Cue } from '../lib/subtitles'
 import type { Range } from '../lib/cutmap'
 import type { ThumbsMessage, ThumbsRequest } from '../workers/thumbs.worker'
+import { bgBegin, bgEnd, heavyJobs, lowMemory, onQuiet } from '../lib/lowmem'
 
 /**
  * The timeline, as in the app: a fixed playhead in the middle and lanes under it (the video's
@@ -134,11 +135,28 @@ export function Timeline(p: Props) {
   }, [viewW, p.duration])
 
   // The filmstrip, decoded once in a worker.
+  // (On a low-memory device it is a second decoder of the whole video: it waits while a face detection or a speech recognition runs, is ended when one starts, and starts again
+  // from the first frame when they are done. A strip that was made whole stays.)
+  const [quiet, setQuiet] = useState(() => !lowMemory() || heavyJobs() === 0)
   useEffect(() => {
+    if (!lowMemory()) return
+    const sync = () => setQuiet(heavyJobs() === 0)
+    sync()
+    return onQuiet(sync)
+  }, [])
+  const stripDone = useRef('')
+  useEffect(() => {
+    const key = `${p.file.name}|${p.file.size}|${p.file.lastModified}|${step}`
+    if (!quiet || stripDone.current === key) return
+    setThumbs([])
     const w = new Worker(new URL('../workers/thumbs.worker.ts', import.meta.url), { type: 'module' })
     const urls: string[] = []
+    const low = lowMemory()
+    if (low) bgBegin('thumbs')
+    // (Ended at once, in the same tick a heavy job starts: the re-render that follows comes too late to be ahead of that job's own workers.)
+    const off = low ? onQuiet(() => { if (heavyJobs() > 0) w.terminate() }) : null
     w.onmessage = (e: MessageEvent<ThumbsMessage>) => {
-      if (e.data.type !== 'thumb') { w.terminate(); return }
+      if (e.data.type !== 'thumb') { stripDone.current = key; off?.(); w.terminate(); if (low) bgEnd('thumbs'); return }
       const url = URL.createObjectURL(e.data.blob)
       urls.push(url)
       const item = { t: e.data.t, url }
@@ -146,8 +164,8 @@ export function Timeline(p: Props) {
     }
     const req: ThumbsRequest = { file: p.file, step, height: 64 }
     w.postMessage(req)
-    return () => { w.terminate(); urls.forEach((u) => URL.revokeObjectURL(u)) }
-  }, [p.file, step])
+    return () => { off?.(); w.terminate(); if (low) bgEnd('thumbs'); if (stripDone.current !== key) urls.forEach((u) => URL.revokeObjectURL(u)) }
+  }, [p.file, step, quiet])
 
   // Follow the video, unless the user is moving the timeline.
   const followTo = (t: number) => {

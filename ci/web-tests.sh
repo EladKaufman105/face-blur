@@ -326,7 +326,7 @@ case "${1:?shard}" in
     t sheet.cjs "$U" $S/speech_two.mp4 $R/sheetalerts alerts   # ~280
     # Grouping never blocks or delays the blur (stress_cuts): "Wi-Fi only" on mobile data detects without grouping, every blur there, the export open and no model fetched, the panel says "Grouping into people runs on Wi-Fi", and Wi-Fi coming groups by itself; Cancel while the faces are compared keeps them blurred and ungrouped, opens the export and is not retried.
     t reidwifi.cjs "$U" $R/reidwifi $S/stress_cuts.mp4   # ~200, estimated
-    # The owner's phone feedback at 360x640 and 390x844, he and en: no quick-tools row on the home, the editor's top bar (back, undo and redo, a ⋮ menu, Export a filled pill), the play lock's one-line hint, the guides' menu (closing it keeps the guides) and the export card's one-line texts, and no orphan row in any segmented control.
+    # The owner's phone feedback at 360x640 and 390x844, he and en: no quick-tools row on the home, the editor's top bar (back, undo and redo, a ⋮ menu, Export a filled pill), the covered picture's label (and the play lock's hint in it, up to three lines), the guides' menu (closing it keeps the guides) and the export card's one-line texts, and no orphan row in any segmented control.
     t phonefeedback.cjs "$U1" $S/walk.mp4 $S/stress_cuts.mp4 $S/speech_en.mp4 $R/phonefeedback   # ~200, estimated
     # The notice over the player while faces are searched for fits the player box (320/360/390 px, he/en, portrait and landscape, low-memory lock on and off, wide letters); synthetic video.
     t detectlabel.cjs "$U1" $R/detectlabel   # ~120, estimated

@@ -100,6 +100,22 @@ if (M.heavyJobs() !== 0) fail('all released: ' + M.heavyJobs())
   if (ev.join() !== 'true,false') fail('the wait is reported over: ' + ev.join())
   first()
 }
+// Background work (the filmstrip, the prepared detector) hears every start and end of a heavy job and of a named background job.
+{
+  let pings = 0
+  const off = M.onQuiet(() => { pings++ })
+  const a = await M.heavy(undefined, true)
+  if (pings !== 1 || M.heavyJobs() !== 1) fail('a heavy job starting is heard: ' + pings)
+  a()
+  if (pings !== 2 || M.heavyJobs() !== 0) fail('a heavy job ending is heard: ' + pings)
+  M.bgBegin('thumbs'); M.bgBegin('thumbs')
+  if (!M.bgRunning('thumbs') || pings !== 3) fail('a background job is named once: ' + pings)
+  M.bgEnd('thumbs'); M.bgEnd('thumbs')
+  if (M.bgRunning('thumbs') || pings !== 4) fail('and ends once: ' + pings)
+  off()
+  M.bgBegin('x'); M.bgEnd('x')
+  if (pings !== 4) fail('a listener that left hears nothing')
+}
 // A normal device never waits.
 const x = await M.heavy(undefined, false), y = await M.heavy(undefined, false)
 x(); y()

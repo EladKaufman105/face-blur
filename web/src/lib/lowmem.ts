@@ -111,6 +111,21 @@ export const speechStarting = () => speechStarts.forEach((f) => f())
 let heavyTail: Promise<void> = Promise.resolve()
 let heavyBusy = 0
 export function heavyJobs(): number { return heavyBusy }
+
+// ------------------------------------------------------------------ background work that gives way to a heavy job
+
+/**
+ * The filmstrip (a second decoder of the whole video) and the detector prepared ahead (the models and the runtime, hundreds of MB) are not jobs the person asked for,
+ * and on a low-memory device they must never run beside a face detection or a speech recognition (an iPhone's tab is closed when they pile up), nor beside each other.
+ * [bgBegin]/[bgEnd] name what runs; [onQuiet] hears every change (a job started or ended, a background job begun or ended).
+ */
+const bg = new Set<string>()
+const quietListeners = new Set<() => void>()
+const ping = () => { quietListeners.forEach((f) => { try { f() } catch { /* a listener's failure is its own */ } }) }
+export const onQuiet = (f: () => void) => { quietListeners.add(f); return () => { quietListeners.delete(f) } }
+export const bgBegin = (name: string) => { if (!bg.has(name)) { bg.add(name); ping() } }
+export const bgEnd = (name: string) => { if (bg.delete(name)) ping() }
+export const bgRunning = (name: string) => bg.has(name)
 export async function heavy(signal?: AbortSignal, on = lowMemory(), onWait?: (waiting: boolean, cancel: () => void) => void): Promise<() => void> {
   if (!on) return () => {}
   // The wait can be ended by its own Cancel too (the strip's), as well as by [signal].
@@ -127,8 +142,9 @@ export async function heavy(signal?: AbortSignal, on = lowMemory(), onWait?: (wa
   let release!: () => void
   heavyTail = new Promise<void>((r) => { release = r })
   let gone = false
-  const free = () => { if (!gone) { gone = true; heavyBusy--; release() } }
+  const free = () => { if (!gone) { gone = true; heavyBusy--; release(); ping() } }
   heavyBusy++
+  ping()
   try {
     await new Promise<void>((ok, no) => {
       before.then(ok)
@@ -137,7 +153,7 @@ export async function heavy(signal?: AbortSignal, on = lowMemory(), onWait?: (wa
     })
   } catch (e) {
     // Out of the line, but the ones behind still wait for the ones before it.
-    if (!gone) { gone = true; heavyBusy--; before.then(release) }
+    if (!gone) { gone = true; heavyBusy--; before.then(release); ping() }
     throw e
   } finally {
     outer?.removeEventListener('abort', fromOuter)

@@ -38,7 +38,7 @@ const sep = url.includes('?') ? '&' : '?'
       const W = window.Worker
       window.__workers = []
       window.Worker = class extends W {
-        constructor(u, o) { super(u, o); const rec = { url: String(u), alive: true }; window.__workers.push(rec); const t = this.terminate.bind(this); this.terminate = () => { rec.alive = false; t() } }
+        constructor(u, o) { super(u, o); const rec = { url: String(u), alive: true, a: performance.now(), z: 0 }; window.__workers.push(rec); const t = this.terminate.bind(this); this.terminate = () => { if (rec.alive) rec.z = performance.now(); rec.alive = false; t() } }
       }
       window.__maxAnalyze = 0
       setInterval(() => { window.__maxAnalyze = Math.max(window.__maxAnalyze, window.__workers.filter((w) => w.alive && /analyze\.worker/.test(w.url)).length) }, 50)
@@ -163,6 +163,27 @@ const sep = url.includes('?') ? '&' : '?'
         } else ok(s.hebChip && !s.note, 'a 4 GB Android phone keeps its Hebrew choice and has no iPhone note: ' + JSON.stringify(s))
         await ctx.close()
       }
+    }
+    // ---- faces and subtitles started together on an iPhone: strictly one after the other. The filmstrip's decoder, the prepared detector, the analysis worker and the
+    // speech worker are never alive at the same time (the page is closed by the browser when they pile up).
+    if (!ONLY || ONLY === 'seq') {
+      // (The filmstrip's decode starts late here, so that a detection started at once meets it still running: the clips are short and it would end first.)
+      const slowStrip = () => { const W = window.Worker; window.Worker = class extends W { constructor(u, o) { super(u, o); if (/thumbs\.worker/.test(String(u))) { const post = this.postMessage.bind(this); this.postMessage = (m, t) => { setTimeout(() => post(m, t), 6000) } } } } }
+      const { ctx, p } = await open('iphone', slowStrip, '', 'en-US', (route) => route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' } }))
+      await F.pickIn(p, video, 'faces')
+      await F.runDetect(p, { wait: false })
+      await F.openTab(p, 'subs')
+      await p.waitForSelector('.subs-create')
+      await p.click('text=צור כתוביות')
+      await F.waitDetected(p, 240000)
+      for (let i = 0; i < 100 && !(await p.evaluate(() => window.__workers.some((w) => /subs\.worker/.test(w.url)))); i++) await p.waitForTimeout(200)
+      await p.waitForTimeout(1500)
+      const ws = await p.evaluate(() => window.__workers.map((w) => ({ n: (/(thumbs|analyze|subs|detect|yunet|placement)\.worker/.exec(w.url) || [])[1], a: w.a, z: w.z || performance.now() })).filter((w) => w.n))
+      const over = []
+      for (let i = 0; i < ws.length; i++) for (let j = i + 1; j < ws.length; j++) if (ws[i].n !== ws[j].n && ['thumbs', 'analyze', 'subs'].includes(ws[i].n) && ['thumbs', 'analyze', 'subs'].includes(ws[j].n) && ws[i].a < ws[j].z - 50 && ws[j].a < ws[i].z - 50) over.push(`${ws[i].n}+${ws[j].n}`)
+      ok(ws.some((w) => w.n === 'analyze') && ws.some((w) => w.n === 'subs'), 'both jobs ran (a worker for each): ' + ws.map((w) => w.n).join(','))
+      ok(over.length === 0, 'the filmstrip, the analysis and the speech workers never overlap: ' + over.join(' ') + ' | ' + ws.map((w) => `${w.n} ${Math.round(w.a)}..${Math.round(w.z)}`).join(' '))
+      await ctx.close()
     }
     // ---- subtitles queued behind a face detection: the wait task's own Cancel brings the panel and the strip back to idle (never stuck "running")
     if (!ONLY || ONLY === 'wait') {
