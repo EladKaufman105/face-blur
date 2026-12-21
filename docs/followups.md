@@ -461,6 +461,8 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - `partialtracks.cjs`: the comment "the padding is the same for both and cancels" is not exact (the 6% upward shift of `ellipseFor` does not scale with the padding), and the coverage check runs at padding 1, below the UI minimum of 1.1. [web] (from #133) — run the coverage checks at 1.1 and 2.4 as well, and fix the comment.
 - `playdet.cjs`: the one-sided 90% per-pixel check misses an offset under about 0.4 of a radius, a frame index off by 1-4 and an uncovered slice under 10% of the face region. Reach, measured by mutation: blur shifted by 0.5 radius fails, frame index +8 fails, frame index +2 passes (lowest frame 91%). [web] (from #133) — add a stricter check for small offsets and for the frame index (for example compare the drawn ellipse boxes against the final tracks' at the same frame).
 
+- #138: `calm.cjs` no longer checks the strip's layout during the engine phase (it waits for the faces step before measuring); add a layout check of the "טוען את מנוע הזיהוי… n/2" line to `engstart.cjs` if cheap.
+- #138: a device with no `deviceMemory` that is not iOS (Firefox on Android) counts as normal, so a CPU-only warm pool can sit beside Whisper there.
 ## iPhone crash 2 (`fix/web-ios-crash-2`: the filmstrip and the prepared detector give way to faces and speech)
 
 - The editor's `audio.worker` (made per file for the voice change and the bleeps) is alive from the start of the editor and holds its runtime while a detection or a speech recognition runs. [web] — create it on the first sound request on a low-memory device.

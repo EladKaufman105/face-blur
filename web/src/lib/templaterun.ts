@@ -104,6 +104,8 @@ function tuneFromUrl(): AnalyzeRequest['tune'] {
 
 /** What the editor shows of a detection while it runs (the batch passes none). */
 export type FindHooks = {
+  /** The engine's preparation: step [n] of 2 (files, start). */
+  onStep?: (n: number) => void
   /** The video is read and the model loaded. */
   onReady?: (video: { width: number; height: number; fps: number; duration: number }, backend: string) => void
   /** The detection's live numbers (the stats panel). */
@@ -185,7 +187,8 @@ export function prepareDetector(): boolean {
 }
 
 // Speech starting (a low-memory device waits for a running detection first, see lowmem.ts' heavy): a detector prepared ahead is ended, whichever screen asked.
-onSpeechStart(() => dropDetector())
+// (Only on a low-memory device, where faces and speech take turns: elsewhere both fit, and the engine made ahead stays for the person who turns blur on next.)
+onSpeechStart(() => { if (lowMemory()) dropDetector() })
 
 /** Ends a prepared detector nobody took (the editor closed, the wait ran out, or something that needs the memory starts: an export, the speech recognition, a picture pass, a selfie run). */
 export function dropDetector() {
@@ -248,6 +251,8 @@ function findFacesNow(file: File, sensitive: boolean, onProgress: (p: number) =>
     (m, ok, fail) => {
       if (m.type === 'log') {
         if (hooks) console.log('ONIT analyze:', m.message)
+      } else if (m.type === 'step') {
+        hooks?.onStep?.(m.n)
       } else if (m.type === 'ready') {
         hooks?.onReady?.({ width: m.width, height: m.height, fps: m.fps, duration: m.duration }, m.backend)
       } else if (m.type === 'reid') {
@@ -283,7 +288,7 @@ function findFacesNow(file: File, sensitive: boolean, onProgress: (p: number) =>
  */
 export async function transcribe(file: File, language: string | null, onStatus: (s: SpeechStatus) => void, signal?: AbortSignal) {
   // The speech model needs the memory: a detector prepared ahead and waiting is ended (turning blur on later makes its own, as before it was prepared).
-  dropDetector()
+  if (lowMemory()) dropDetector()
   try {
     const plan = await confirmSpeech(signal, language)
     if (!plan) throw new StepError(t('הורדת המודל לא אושרה'), 'declined')

@@ -10,7 +10,7 @@ export type BlurStatus =
   /** Never turned on: neutral, no warning. */
   | { kind: 'off' }
   /** Faces are being looked for (0..1). */
-  | { kind: 'detecting'; progress: number; /** The detector is still being made (its files and models load): nothing is found yet. */ preparing?: boolean; /** The last step, finding which faces are the same person: progress is its own. */ grouping?: boolean }
+  | { kind: 'detecting'; progress: number; /** The detector is still being made (its files and models load): nothing is found yet. */ preparing?: boolean; /** Which of its two steps (1..2; 0: not known yet). */ step?: number; /** The last step, finding which faces are the same person: progress is its own. */ grouping?: boolean }
   /** Blur is on and every face found is covered. */
   | { kind: 'ok'; blurred: number; total: number }
   /** Blur is on, and something is for the person to look at (persistent). */
@@ -156,11 +156,15 @@ function TaskStack({ cards, lead }: { cards: Task[]; lead: boolean }) {
 export function StatusStrip({ status, onOn, onCancel, onFix, low, busy, hideStatus }: { status: BlurStatus; onOn: () => void; onCancel: () => void; onFix: () => void; low?: boolean; /** A blur is being tracked: the buttons wait (as the Faces panel's Detect does). */ busy?: boolean; /** The state's own line is shown elsewhere (the phone's alert strip): only the tasks show here. */ hideStatus?: boolean }) {
   const k = status.kind
   const list = sortedTasks(tasks.value)
+  // A low-memory device runs faces and speech one after the other (lib/lowmem.ts): while the detection waits for the speech, the strip says that, not "loading the engine".
+  const waitsForSpeech = list.some((x) => x.id === 'wait-faces')
   const detect: Task | null = k === 'detecting'
-    ? { id: 'detect', kind: status.preparing ? 'engine' : 'faces', label: status.preparing ? t('טוען את מנוע הזיהוי…') : status.grouping ? t('משווה פנים…') : t('מזהה פנים…'), progress: status.progress, onCancel }
+    ? { id: 'detect', kind: status.preparing ? 'engine' : 'faces', label: status.preparing ? (waitsForSpeech ? t('מחכה לסיום זיהוי הדיבור…') : status.step ? t('טוען את מנוע הזיהוי… %d/2', status.step) : t('טוען את מנוע הזיהוי…')) : status.grouping ? t('משווה פנים…') : t('מזהה פנים…'), progress: status.preparing ? null : status.progress, onCancel }
     : null
+  const sayingWait = waitsForSpeech && status.kind === 'detecting' && !!status.preparing
   // The face detection leads (it blocks the export); the other tasks are cards behind it, in the order of lib/tasks.ts.
-  const cards = detect ? [detect, ...list] : list
+  // (The wait is said by the detect line itself: its own task is not a card again.)
+  const cards = detect ? [detect, ...list.filter((x) => !(sayingWait && x.id === 'wait-faces'))] : list
   const lead = cards[0] ?? null
   // The state's own line: kept whenever it has something to say (a warning), left out of the way when a task shows and it is only "off" or "protected".
   const statusLine = !hideStatus && k !== 'detecting' && !(lead && (k === 'off' || k === 'ok'))
