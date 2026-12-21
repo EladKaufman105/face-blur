@@ -52,6 +52,7 @@ class HomeScreenTest {
     private var locked by mutableStateOf<String?>(null)
 
     @Before fun english() { I18n.lang = Lang.EN }
+    private var accept = true
     @After fun reset() { I18n.lang = Lang.HE }
 
     private fun show() {
@@ -61,7 +62,7 @@ class HomeScreenTest {
                     projects, wide = false, beta = false, list = list,
                     actions = ProjectActions(
                         onOpen = { calls += "open $it" },
-                        onDelete = { calls += "delete $it" },
+                        onDelete = { calls += "delete $it"; accept },
                         onRename = { id, name -> calls += "rename $id $name" },
                         onList = { list = it },
                     ),
@@ -116,6 +117,31 @@ class HomeScreenTest {
         rule.onNodeWithTag(Tags.DELETE_CONFIRM).performClick()
         rule.waitForIdle()
         assertEquals(listOf("delete p0"), calls)
+    }
+
+    /** A refused delete (a batch started meanwhile) leaves the card as it was, with its actions. */
+    @Test
+    fun aRefusedDeleteLeavesTheCard() {
+        accept = false
+        show()
+        rule.onNodeWithContentDescription("Delete: video 0").performScrollTo().performClick()
+        rule.onNodeWithTag(Tags.DELETE_CONFIRM).performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("delete p0"), calls)
+        rule.onNodeWithContentDescription("Delete: video 0").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun aLockedBatchsProjectsHaveNoActions() {
+        locked = "b"
+        projects = listOf(project("x", "in batch", 5, batch = "b"), project("y", "also", 4, batch = "b"))
+        show()
+        rule.onNodeWithTag(Tags.PROJECT_FOLDER).performClick()
+        rule.waitForIdle()
+        assertEquals(2, rule.onAllNodesWithTag(Tags.PROJECT_CARD).fetchSemanticsNodes().size)
+        for (word in listOf("Delete", "Rename")) {
+            assertEquals(0, rule.onAllNodes(androidx.compose.ui.test.hasContentDescription(word, substring = true)).fetchSemanticsNodes().size)
+        }
     }
 
     @Test

@@ -39,9 +39,23 @@ fun thumbUse(blurs: Int, thumbStamp: Int, unfinished: Boolean): ThumbUse = when 
 /** A blur on the picture: centre and radii, as parts of the upright frame's width and height. */
 data class ThumbEllipse(val cx: Float, val cy: Float, val rx: Float, val ry: Float)
 
-/** The blurs of the video's first frames (what the export covers there; a blur turned off covers nothing). */
-fun thumbFaces(model: EditModel, padding: Float): List<ThumbEllipse> =
-    (0 until THUMB_FRAMES).flatMap { model.shapesAt(it, padding) }.map { ThumbEllipse(it.cx, it.cy, it.rx, it.ry) }.distinct()
+/**
+ * The blurs to draw on the picture. [complete]: every blur that is turned on has a box in the video's
+ * first frames, so all of them are on the picture. Only such a picture may be stamped.
+ */
+class ThumbCover(val faces: List<ThumbEllipse>, val complete: Boolean)
+
+/**
+ * The blurs of the video's first frames (what the export covers there). Not complete when a blur that
+ * is on has no box there (a face that comes in later, a trimmed blur, one added by hand further on),
+ * or when the project has blurs and all are turned off: the picture may then show a face as it is.
+ */
+fun thumbCover(model: EditModel, padding: Float): ThumbCover {
+    val on = model.tracks.filter { !it.off }
+    val complete = if (on.isEmpty()) model.tracks.isEmpty() else on.all { t -> (0 until THUMB_FRAMES).any { model.boxAt(t, it) != null } }
+    val faces = (0 until THUMB_FRAMES).flatMap { model.shapesAt(it, padding) }.map { ThumbEllipse(it.cx, it.cy, it.rx, it.ry) }.distinct()
+    return ThumbCover(faces, complete)
+}
 
 private const val CELLS = 4
 private const val GROW = 1.15f

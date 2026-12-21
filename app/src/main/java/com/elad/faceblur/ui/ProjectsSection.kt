@@ -98,7 +98,8 @@ private const val FOLDED = 4
 internal class ProjectActions(
     val onOpen: (String) -> Unit = {},
     val onRename: (String, String) -> Unit = { _, _ -> },
-    val onDelete: (String) -> Unit = {},
+    /** False: refused (a batch is running), the project stays. */
+    val onDelete: (String) -> Boolean = { true },
     val onRenameFolder: (String, String) -> Unit = { _, _ -> },
     val onDeleteFolder: (String) -> Unit = {},
     val onList: (Boolean) -> Unit = {},
@@ -153,13 +154,16 @@ internal fun ProjectsSection(
             LaunchedEffect(leaving == p.id) {
                 if (leaving == p.id) {
                     fade.animateTo(0f, tween(Motion.PANEL))
+                    // Refused: the card comes back.
+                    if (!actions.onDelete(p.id)) fade.snapTo(1f)
                     leaving = null
-                    actions.onDelete(p.id)
                 }
             }
             ProjectCard(
                 p, shape, picture(p), modifier.alpha(fade.value), leadHeight,
                 onOpen = { actions.onOpen(p.id) }, onRename = { renaming = p }, onDelete = { deleting = p },
+                // A project of the batch being processed can't be renamed or deleted yet.
+                locked = p.batchId != null && p.batchId == lockedBatchId,
             )
         }
     }
@@ -318,7 +322,7 @@ private fun ProjectsHeading(list: Boolean, onList: (Boolean) -> Unit, more: Bool
 private fun ViewButton(icon: ImageVector, label: String, on: Boolean, tag: String, onClick: () -> Unit) {
     Box(
         Modifier
-            .size(MinTouch - Space.XS)
+            .size(MinTouch)
             .clip(CircleShape)
             .background(if (on) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent)
             .selectable(on, role = Role.Tab, onClick = onClick)
@@ -407,10 +411,10 @@ private fun CardActions(name: String, onRename: (() -> Unit), onDelete: () -> Un
     val rename = t("שנה שם") + ": " + name
     val delete = t("מחק") + ": " + name
     Row {
-        IconButton(onClick = onRename, modifier = Modifier.size(MinTouch - Space.XS)) {
+        IconButton(onClick = onRename, modifier = Modifier.size(MinTouch)) {
             Icon(Icons.Filled.Edit, rename, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        IconButton(onClick = onDelete, modifier = Modifier.size(MinTouch - Space.XS)) {
+        IconButton(onClick = onDelete, modifier = Modifier.size(MinTouch)) {
             Icon(Icons.Filled.Delete, delete, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -439,10 +443,11 @@ private fun ProjectCard(
     onOpen: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
+    locked: Boolean,
 ) {
     val pills = projectPills(p)
     val main = pills.first()
-    val description = p.name + ", " + main.text
+    val description = (listOf(p.name, whenText(p.updated), durationText(p.durationMs)) + pills.map { it.text }).joinToString(", ")
     val boxed = shape != CardShape.SQUARE
     val corner = MaterialTheme.shapes.medium
     val base = modifier
@@ -463,7 +468,7 @@ private fun ProjectCard(
                 Text(p.name, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     WhenAndLength(p, Modifier.weight(1f))
-                    CardActions(p.name, onRename, onDelete)
+                    if (!locked) CardActions(p.name, onRename, onDelete)
                 }
             }
             if (pills.size > 1) Pills(pills.drop(1))
@@ -482,7 +487,7 @@ private fun ProjectCard(
                         Text(whenText(p.updated), style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(ltr(durationText(p.durationMs)), style = style, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                     }
-                    CardActions(p.name, onRename, onDelete)
+                    if (!locked) CardActions(p.name, onRename, onDelete)
                 }
             }
             if (pills.size > 1) Pills(pills.drop(1))
@@ -495,7 +500,7 @@ private fun ProjectCard(
                 WhenAndLength(p)
                 Pills(pills)
             }
-            CardActions(p.name, onRename, onDelete)
+            if (!locked) CardActions(p.name, onRename, onDelete)
         }
     }
 }
@@ -523,6 +528,8 @@ private fun FolderCard(
     progress: Float?,
 ) {
     val name = folderName(f)
+    val videos = tn(f.items.size, "סרטון אחד", "%d סרטונים") + " · " + whenText(f.items.maxOf { it.updated })
+    val description = "$name, $videos"
     val shape = MaterialTheme.shapes.medium
     Column(
         Modifier
@@ -530,7 +537,7 @@ private fun FolderCard(
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .clickable(onClick = onToggle)
-            .semantics { contentDescription = name }
+            .semantics { contentDescription = description }
             .padding(Space.S)
             .testTag(Tags.PROJECT_FOLDER),
         verticalArrangement = Arrangement.spacedBy(Space.S),
@@ -552,7 +559,7 @@ private fun FolderCard(
             Column(Modifier.weight(1f)) {
                 Text(name, style = AppType.Heading, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
-                    tn(f.items.size, "סרטון אחד", "%d סרטונים") + " · " + whenText(f.items.maxOf { it.updated }),
+                    videos,
                     style = AppType.Body.copy(fontSize = 13.sp, lineHeight = 18.sp).tnum(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

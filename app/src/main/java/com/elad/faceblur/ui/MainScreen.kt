@@ -106,12 +106,17 @@ fun MainScreen(vm: MainViewModel) {
         if (vm.state is UiState.Relink) vm.relink(uri) else vm.load(uri)
     }
     val pick = {
+        // A delete waiting for its Undo happens first, so it can't take back the access to what is picked now.
+        vm.commitDeletes()
         if (!vm.blockedByBatch()) picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
     }
     val batchPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(BatchMath.MAX_VIDEOS)) { uris ->
         if (uris.isNotEmpty()) vm.pickedForBatch(uris)
     }
-    val pickBatch = { if (!vm.blockedByBatch()) batchPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }
+    val pickBatch = {
+        vm.commitDeletes()
+        if (!vm.blockedByBatch()) batchPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+    }
     val state = vm.state
     val working = state is UiState.Working
     var saveTemplate by remember { mutableStateOf(false) }

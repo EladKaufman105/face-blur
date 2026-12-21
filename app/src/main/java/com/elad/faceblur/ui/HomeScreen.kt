@@ -94,6 +94,7 @@ internal fun HomeRoute(vm: MainViewModel, onPick: () -> Unit, onBatch: () -> Uni
         lockedBatchId = vm.runningBatchId,
         batchProgress = batch?.progress ?: 0f,
         undoable = vm.undoable,
+        undoMs = vm.undoMs,
         onUndo = vm::undoDelete,
         banner = if (batch != null) ({ BatchBanner(batch, vm::showBatch) }) else null,
     )
@@ -119,6 +120,7 @@ internal fun HomeLayout(
     batchProgress: Float = 0f,
     /** The project whose delete can still be undone. */
     undoable: String? = null,
+    undoMs: Long = UNDO_MS,
     onUndo: () -> Unit = {},
     banner: (@Composable () -> Unit)? = null,
     picture: @Composable (ProjectMeta) -> ImageBitmap? = { rememberProjectPicture(it) },
@@ -136,7 +138,7 @@ internal fun HomeLayout(
                     Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(Space.XL), Alignment.TopCenter) {
                         StartColumn(batchRunning, onPick, onBatch, Modifier.widthIn(max = 440.dp))
                     }
-                    UndoSlot(undoable, onUndo)
+                    UndoSlot(undoable, undoMs, onUndo)
                 } else {
                     Row(Modifier.weight(1f).padding(horizontal = Space.XL), horizontalArrangement = Arrangement.spacedBy(Space.XXL)) {
                         Column(Modifier.width(360.dp).verticalScroll(rememberScrollState()).padding(vertical = Space.L)) {
@@ -150,7 +152,7 @@ internal fun HomeLayout(
                                 banner?.invoke()
                                 if (projects.isNotEmpty()) section()
                             }
-                            UndoSlot(undoable, onUndo)
+                            UndoSlot(undoable, undoMs, onUndo)
                         }
                     }
                 }
@@ -174,7 +176,7 @@ internal fun HomeLayout(
                         Spacer(Modifier.height(Space.XS))
                     }
                 }
-                UndoSlot(undoable, onUndo)
+                UndoSlot(undoable, undoMs, onUndo)
                 Dock(batchRunning, onPick, onBatch)
             }
         }
@@ -292,15 +294,15 @@ private fun StartColumn(batchRunning: Boolean, onPick: () -> Unit, onBatch: () -
 }
 
 @Composable
-private fun UndoSlot(undoable: String?, onUndo: () -> Unit) {
-    if (undoable != null) key(undoable) { UndoToast(onUndo) }
+private fun UndoSlot(undoable: String?, ms: Long, onUndo: () -> Unit) {
+    if (undoable != null) key(undoable) { UndoToast(ms, onUndo) }
 }
 
 /** "Project deleted" with Undo, above the dock, with the time left as a bar. */
 @Composable
-private fun UndoToast(onUndo: () -> Unit) {
+private fun UndoToast(ms: Long, onUndo: () -> Unit) {
     val left = remember { Animatable(1f) }
-    LaunchedEffect(Unit) { left.animateTo(0f, tween(UNDO_MS.toInt(), easing = LinearEasing)) }
+    LaunchedEffect(Unit) { left.animateTo(0f, tween(ms.toInt(), easing = LinearEasing)) }
     // The bar empties toward the start of the line.
     val start = if (LocalLayoutDirection.current == LayoutDirection.Rtl) 1f else 0f
     Surface(

@@ -86,7 +86,8 @@ internal fun ReadyContent(vm: MainViewModel, s: UiState.Ready, wide: Boolean, on
             }
             if (blurOff) NoBlurWarning(t("הפנים לא יטושטשו בסרטון הזה: בתבנית הזו אין טשטוש פנים."), Modifier.testTag(Tags.NO_BLUR_WARNING))
             // The editor without face detection (subtitles, sound, cuts, MP3): its export warns that nothing is blurred.
-            if (!blurOff) OpenWithoutBlur { vm.startWithoutBlur() }
+            // A chosen template's processing still runs, without the blur.
+            if (!blurOff) OpenWithoutBlur { vm.startWithoutBlur(vm.templateSettings) }
         }
     }
     val picker: @Composable () -> Unit = {

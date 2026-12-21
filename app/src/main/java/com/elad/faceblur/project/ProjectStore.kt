@@ -74,10 +74,10 @@ class ProjectMeta(
 )
 
 /**
- * The picture to store with a project: the video's frame and the blurs over it. [faces] null: the
+ * The picture to store with a project: the video's frame and the blurs over it. [cover] null: the
  * detection is not done, so no picture can be drawn yet.
  */
-class ProjectPicture(val frame: Bitmap?, val faces: List<ThumbEllipse>?)
+class ProjectPicture(val frame: Bitmap?, val cover: ThumbCover?)
 
 /** A project read back: its settings (JSON), the analysis, and the edits. */
 class LoadedProject(val meta: ProjectMeta, val json: JSONObject, val analysis: AnalysisResult, val edits: EditState?)
@@ -222,9 +222,9 @@ object ProjectStore {
         atomic(File(d, "edits.bin")) { writeEdits(it, edits) }
         // What the list shows, so listing reads project.json only.
         val counts = countsOf(edits)
-        // Stamped only when it was drawn with blurs: a stamp never vouches for a bare frame.
+        // Stamped only when every blur that is on was drawn on it: a stamp never vouches for a bare face.
         val drawn = picture != null && writePicture(context, id, picture)
-        val stamp = if (drawn && edits.tracks.isNotEmpty()) THUMB_STAMP else 0
+        val stamp = if (drawn && picture?.cover?.complete == true && edits.tracks.isNotEmpty()) THUMB_STAMP else 0
         synchronized(jsonLock) {
             val json = runCatching { readJson(d) }.getOrElse { JSONObject() }
             for (k in fields.keys()) json.put(k, fields.get(k))
@@ -237,10 +237,10 @@ object ProjectStore {
         }
     }
 
-    /** True when [picture] was drawn (with its blurs) and written. */
+    /** True when [picture] was drawn (with the blurs it has) and written. */
     private fun writePicture(context: Context, id: String, picture: ProjectPicture): Boolean {
         val bmp = picture.frame ?: return false
-        val faces = picture.faces ?: return false
+        val faces = picture.cover?.faces ?: return false
         return runCatching {
             val s = 320f / maxOf(bmp.width, bmp.height)
             val small = if (s < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * s).toInt().coerceAtLeast(1), (bmp.height * s).toInt().coerceAtLeast(1), true) else bmp
@@ -310,9 +310,12 @@ object ProjectStore {
         }
     }
 
-    /** Deletes every project of batch [batchId] (the videos saved in the gallery stay). Returns how many. */
-    fun deleteBatch(context: Context, batchId: String): Int {
-        val ids = batchMembers(context, batchId)
+    /**
+     * Deletes every project of batch [batchId] (the videos saved in the gallery stay), except [keep]:
+     * the ones already waiting for their own delete, which can still be undone. Returns how many.
+     */
+    fun deleteBatch(context: Context, batchId: String, keep: Set<String> = emptySet()): Int {
+        val ids = batchMembers(context, batchId).filter { it !in keep }
         for (id in ids) delete(context, id)
         return ids.size
     }

@@ -22,6 +22,7 @@ import com.elad.faceblur.pipeline.Settings
 import com.elad.faceblur.pipeline.VideoInfo
 import com.elad.faceblur.pipeline.Watermark
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -42,7 +43,7 @@ import com.elad.faceblur.project.ProjectPicture
 import com.elad.faceblur.project.ProjectStore
 import com.elad.faceblur.project.Tombstones
 import com.elad.faceblur.project.UNDO_MS
-import com.elad.faceblur.project.thumbFaces
+import com.elad.faceblur.project.thumbCover
 import com.elad.faceblur.project.projectFields
 import com.elad.faceblur.subs.SubtitleStyle
 import com.elad.faceblur.subs.SpeechModel
@@ -71,8 +72,6 @@ import com.elad.faceblur.analysis.StatsSnapshot
 import com.elad.faceblur.effects.Background
 import java.io.File
 import java.util.concurrent.Executors
-
-/** Where a quick tool on the home screen takes the video: the editor, without face detection. */
 
 /**
  * What the progress screen shows: a small copy of the frame being processed, and faces found on it.
@@ -277,13 +276,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The delete that can still be undone (the toast); null: none. */
     var undoable by mutableStateOf<String?>(null)
         private set
+    /** How long Undo is offered: longer for who told the system they need more time to read and act. */
+    var undoMs by mutableStateOf(UNDO_MS)
+        private set
     private var undoTimer: Job? = null
 
     private val deletes = DeleteUndo(
         object : Tombstones {
             private val sp = app.getSharedPreferences("pending-delete", android.content.Context.MODE_PRIVATE)
-            override fun read(): Set<String> = sp.getStringSet("ids", null)?.toSet().orEmpty()
-            override fun write(ids: Set<String>) { sp.edit().putStringSet("ids", ids).commit() }
+            private var ids: Set<String>? = null
+            override fun read(): Set<String> = ids ?: sp.getStringSet("ids", null)?.toSet().orEmpty().also { ids = it }
+            // Written off the main thread, on the queue that erases: the id is on disk before its project goes.
+            override fun write(ids: Set<String>) {
+                this.ids = ids
+                val edit = sp.edit().putStringSet("ids", ids)
+                if (saver.isShutdown) edit.apply() else saver.execute { edit.commit() }
+            }
         },
     ) { id, gone ->
         val context = getApplication<Application>()
@@ -300,18 +308,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Hides the project now and erases it after [UNDO_MS], unless [undoDelete]. The video itself is never touched. */
-    fun requestDelete(id: String) {
-        if (id == projectId) return
-        val p = projects.firstOrNull { it.id == id } ?: return
-        if (lockedByBatch(p.batchId)) return
+    fun requestDelete(id: String): Boolean {
+        if (id == projectId) return false
+        val p = projects.firstOrNull { it.id == id } ?: return false
+        if (lockedByBatch(p.batchId)) return false
         projects = projects.filter { it.id != id }
         deletes.schedule(id)
         undoable = id
         undoTimer?.cancel()
+        undoMs = getApplication<Application>().getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+            ?.getRecommendedTimeoutMillis(
+                UNDO_MS.toInt(),
+                android.view.accessibility.AccessibilityManager.FLAG_CONTENT_TEXT or android.view.accessibility.AccessibilityManager.FLAG_CONTENT_CONTROLS,
+            )?.toLong() ?: UNDO_MS
         undoTimer = viewModelScope.launch {
-            delay(UNDO_MS)
+            delay(undoMs)
             commitDeletes()
         }
+        return true
     }
 
     fun undoDelete() {
@@ -439,6 +453,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Videos picked from the gallery for a batch (up to [BatchMath.MAX_VIDEOS] in all; more can be added on the setup screen). */
     fun pickedForBatch(uris: List<Uri>) {
         if (uris.isEmpty() || state is UiState.Working || blockedByBatch()) return
+        commitDeletes()
         val existing = (state as? UiState.BatchSetup)?.videos.orEmpty()
         if (existing.isEmpty()) {
             closeSession()
@@ -740,18 +755,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The project's picture as the editor is now: the video's frame with the blurs over it (none while faces are still being found). */
     private fun pictureOf(ctrl: EditorController) = ProjectPicture(
         ctrl.session.info.thumbnail,
-        if (ctrl.findFacesProgress == null) thumbFaces(ctrl.model, ctrl.session.settings.padding) else null,
+        if (ctrl.findFacesProgress == null && !ctrl.session.faceBlurPending) thumbCover(ctrl.model, ctrl.session.settings.padding) else null,
     )
 
     /** "Find faces" ran in a subtitles-only project: its analysis is saved again, then the edits. */
     private fun persistFaces(ctrl: EditorController) {
         val id = projectId ?: return
+        if (ctrl !== editor) return
         val app = getApplication<Application>()
         val analysis = ctrl.session.analysis
         val fields = ctrl.projectFields(subtitleStyle, sessionExport)
         val edits = ctrl.model.exportState()
         // Called as the detection ends, so its blurs are all there (the progress is not cleared yet).
-        val picture = ProjectPicture(ctrl.session.info.thumbnail, thumbFaces(ctrl.model, ctrl.session.settings.padding))
+        val picture = ProjectPicture(ctrl.session.info.thumbnail, thumbCover(ctrl.model, ctrl.session.settings.padding))
         // The edits (with the blurs) first, then the new analysis and the "no longer subtitles only" flag:
         // a kill between the two leaves blurs that are saved, never a project that looks done but has none.
         saver.execute {
@@ -765,6 +781,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun startAutosave(ctrl: EditorController) {
         ctrl.onFacesFound = { persistFaces(ctrl) }
+        ctrl.onFindFaces = {
+            if (ctrl === editor) {
+                saveProject(ctrl)
+                // The queue runs in order: once an empty task has run, the save before it has.
+                withContext(saver.asCoroutineDispatcher()) {}
+            }
+        }
         autosave?.cancel()
         autosave = viewModelScope.launch {
             snapshotFlow { listOf(ctrl.version, ctrl.audio, ctrl.split, subtitleStyle, sessionExport, ctrl.background, ctrl.masksReady, ctrl.session.settings, ctrl.stabilizeLevel, ctrl.translateTo, ctrl.safeZoneOn, ctrl.safePlatform, ctrl.safeMirrored) }
@@ -845,6 +868,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             )
             val session = EditSession(info, settings, loaded.analysis, j.optLong("analysisMs"), j.optBoolean("subtitlesOnly"))
             loaded.edits?.let { session.model.restore(it) }
+            session.faceBlurPending = j.optBoolean("faceBlurPending")
             val dir = ProjectStore.dir(app, id)
             session.projectDir = dir
             session.masks = withContext(Dispatchers.IO) { MaskStore.open(File(dir, "masks.bin"), File(dir, "masks.bin.idx")) }
@@ -898,6 +922,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun relink(uri: Uri) {
         if (blockedByBatch()) return
         val project = (state as? UiState.Relink)?.project ?: return
+        commitDeletes()
         state = UiState.Loading
         viewModelScope.launch {
             val app = getApplication<Application>()
@@ -930,9 +955,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteBatchFolder(batchId: String) {
         if (lockedByBatch(batchId)) return
         val app = getApplication<Application>()
+        // A project of the folder whose Undo is showing stays: its own delete decides, so Undo really brings it back.
+        val keep = deletes.hidden()
         projects = projects.filter { it.batchId != batchId }
         saver.execute {
-            runCatching { ProjectStore.deleteBatch(app, batchId) }
+            runCatching { ProjectStore.deleteBatch(app, batchId, keep) }
             main.post { refreshProjects() }
         }
     }
@@ -968,6 +995,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun load(uri: Uri) {
         if (state is UiState.Working || blockedByBatch()) return
+        // A delete still waiting happens first: erasing it later could take back the access to a video picked again.
+        commitDeletes()
         closeSession()
         resetTemplate()
         state = UiState.Loading
@@ -1231,6 +1260,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         autosave?.cancel()
         autosave = null
         editor?.let { saveProject(it) }
+        // "Find faces" stops with the editor (the project keeps saying it is not finished).
+        editor?.cancelFindFaces()
         // An editor with no project to come back to: its decoded sound (the original voice) is not kept.
         editor?.markClosed()
         if (projectId == null) editor?.let { e ->

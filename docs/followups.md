@@ -26,6 +26,9 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## Editor & sheet layout
 
+- The palettes other than ONIT are still in `ui/Theme.kt`, though the app always uses ONIT. [app] (from #153) — delete them and the `palette` parameter.
+- `MainViewModel.deleteProject` and `ModelsSettingsSheet` are no longer used by the app, only by tests. [app] (from #153) — move the tests to `requestDelete` and `ModelsSettingsContent`, then delete them.
+
 - At 320x568 with the keyboard up and a 40 px font, the focused field is 4 px taller than the sheet's 56 px floor. [web] (from #75) — raise the floor by 4 px there, or shrink the field's padding.
 
 ## Alert strip

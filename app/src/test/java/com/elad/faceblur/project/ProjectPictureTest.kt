@@ -27,7 +27,9 @@ import java.util.TreeMap
 class ProjectPictureTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val frame = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
-    private val face = listOf(ThumbEllipse(0.5f, 0.5f, 0.2f, 0.2f))
+    private val face = ThumbCover(listOf(ThumbEllipse(0.5f, 0.5f, 0.2f, 0.2f)), complete = true)
+
+    private val none = ThumbCover(emptyList(), complete = true)
 
     private fun json() = JSONObject().put("uri", Uri.parse("file:///x.mp4").toString()).put("name", "x")
     private fun edits(blurs: Int) = EditState(
@@ -58,17 +60,44 @@ class ProjectPictureTest {
     }
 
     @Test
+    fun aPictureThatMissesABlurIsKeptButNeverStamped() {
+        val partly = ThumbCover(face.faces, complete = false)
+        ProjectStore.create(context, "s", analysis(), ProjectPicture(frame, partly), json(), edits(2))
+        assertEquals(0, meta("s").thumbStamp)
+        // The stand-in is made from it.
+        assertNotNull(ProjectStore.listPicture(context, meta("s")))
+    }
+
+    @Test
+    fun aFoldersDeleteLeavesTheOneWaitingForItsUndo() {
+        for (id in listOf("a", "b", "c")) ProjectStore.create(context, id, analysis(), ProjectPicture(frame, none), json().put("batchId", "B"), edits(0))
+        assertEquals(2, ProjectStore.deleteBatch(context, "B", setOf("b")))
+        assertEquals(listOf("b"), ProjectStore.list(context).map { it.id })
+    }
+
+    @Test
+    fun aFinishedDetectionTakesTheMarkOff() {
+        ProjectStore.create(context, "t", analysis(), ProjectPicture(frame, none), json().put("faceBlurPending", true), edits(0))
+        assertEquals(true, meta("t").unfinished)
+        // Saves that don't say keep it; a detection that finished says false.
+        ProjectStore.save(context, "t", JSONObject(), edits(0))
+        assertEquals(true, meta("t").unfinished)
+        ProjectStore.save(context, "t", JSONObject().put("faceBlurPending", false), edits(0))
+        assertEquals(false, meta("t").unfinished)
+    }
+
+    @Test
     fun aPictureWithoutBlursIsNeverStamped() {
-        ProjectStore.create(context, "q", analysis(), ProjectPicture(frame, emptyList()), json(), edits(0))
+        ProjectStore.create(context, "q", analysis(), ProjectPicture(frame, none), json(), edits(0))
         assertEquals(0, meta("q").thumbStamp)
         assertNotNull(ProjectStore.listPicture(context, meta("q")))
     }
 
     @Test
     fun anUnfinishedDetectionIsReadFromTheProjectAndShowsNoPicture() {
-        ProjectStore.create(context, "r", analysis(), ProjectPicture(frame, emptyList()), json(), edits(0))
+        ProjectStore.create(context, "r", analysis(), ProjectPicture(frame, none), json(), edits(0))
         assertEquals(false, meta("r").unfinished)
-        ProjectStore.save(context, "r", JSONObject().put("faceBlurPending", true), edits(0), ProjectPicture(frame, emptyList()))
+        ProjectStore.save(context, "r", JSONObject().put("faceBlurPending", true), edits(0), ProjectPicture(frame, none))
         assertEquals(true, meta("r").unfinished)
         assertNull(ProjectStore.listPicture(context, meta("r")))
     }
