@@ -23,7 +23,7 @@ const [, , url, video, out] = process.argv
   const fail = (m) => { throw new Error(m) }
   const list = () => p.evaluate(() => [...document.querySelectorAll('.faces .face')].map((e) => e.title))
   const counts = async () => { const l = await list(); return { manual: l.filter((x) => x.startsWith('טשטוש')).length, auto: l.filter((x) => x.startsWith('פנים')).length, all: l.length } }
-  const toast = () => p.evaluate(() => document.querySelector('.rerun-toast span')?.textContent ?? '')
+  const toast = () => p.evaluate(() => document.querySelector('.rerun-toast .snack-text')?.textContent ?? '')
   const idle = () => p.waitForFunction(() => !document.querySelector('.rerun-progress'), null, { timeout: 600000 })
   const asked = () => p.$('.rerun-ask')
   /** Opens the sheet and runs [mode] at [sens]. Resolves once the progress shows (the question, if any, is answered by the caller). */

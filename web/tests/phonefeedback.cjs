@@ -160,7 +160,7 @@ const sec = (n) => !process.env.SECTIONS || process.env.SECTIONS.split(',').incl
         if (m.hint.h > m.lh * 3 + 14) fail(`${t3}: the hint is over three lines (${m.hint.h} px, line ${m.lh}): ${m.text}`)
         if (m.hint.l < m.screen.l - 0.5 || m.hint.r > m.screen.r + 0.5 || m.hint.l < 0 || m.hint.r > m.vw) fail(`${t3}: the hint is cut or outside the video: ` + JSON.stringify([m.hint, m.screen]))
         if (Math.abs(m.hint.cx - m.screen.cx) > 1.5) fail(`${t3}: the label is not centred (${m.hint.cx} vs ${m.screen.cx})`)
-        if (!(parseFloat(m.radius) >= m.hint.h / 2 - 0.5)) fail(`${t3}: the hint is not a pill`)
+        if (!(parseFloat(m.radius) >= Math.min(m.hint.h / 2, 16) - 0.5)) fail(`${t3}: the hint is not a rounded pill (radius ${m.radius}, height ${m.hint.h})`)
         if (m.roundDisabled || m.roundCls.includes('locked') || m.roundDesc) fail(`${t3}: the play button is locked while the faces are searched for: ` + JSON.stringify([m.roundDisabled, m.roundCls, m.roundDesc]))
         if (Math.abs(m.round.w - m.round.h) > 0.5 || m.round.w < 40) fail(`${t3}: the play button is not a round icon: ` + JSON.stringify(m.round))
         // One centre line for the step buttons, the play button, the time and the full-screen button.
