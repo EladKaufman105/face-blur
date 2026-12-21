@@ -17,6 +17,8 @@ fun EditorController.projectFields(style: SubtitleStyle, export: ExportOptions? 
     .put("frame", frame)
     // Face detection asked for and not finished: every save says so until one finishes (see [detectMarked]).
     .put("faceBlurPending", session.faceBlurPending)
+    // Faces never looked for (or the first detection was undone): the project never reads as searched.
+    .put("subtitlesOnly", session.subtitlesOnly)
     .put("background", background.toJson())
     .put("stabilize", stabilizeLevel)
     .put("settings", session.settings.let { st -> JSONObject().put("mode", st.mode.name).put("strength", st.strength.toDouble()).put("padding", st.padding.toDouble()).put("sensitive", st.sensitive).put("fast", st.fast).put("sensitivity", st.sensitivity.toDouble()).also { j -> if (st.selfie) j.put("selfie", true) } })

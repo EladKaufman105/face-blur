@@ -319,6 +319,8 @@ fun ExportSheet(
     onAudioOnly: ((Boolean) -> Unit)? = null,
     /** In the editor: no blur is on, so the faces in the video stay as they are. */
     noBlur: Boolean = false,
+    /** In the editor: the faces were never searched; only the blurs placed by hand hide anything. */
+    unsearched: Boolean = false,
     /**
      * How many subtitles may show a bleeped word (the editor passes `ctrl.maskWarned.size`, see [com.elad.faceblur.edit.EditModel.maskWarned]):
      * with any, a box in the footer must be ticked before Export goes. The template, batch and save-straight sheets have no bleeps: 0.
@@ -333,7 +335,7 @@ fun ExportSheet(
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         ExportSheetBody(
             info, options, onChange, onExport, hasSubs, hasTranslation, action, onEditWatermark, onSaveTemplate,
-            audioOnly, onAudioOnly, noBlur, maskWarn = maskWarn, srtLeftOut = srtLeftOut, fast = fast, selfie = selfie,
+            audioOnly, onAudioOnly, noBlur, maskWarn = maskWarn, srtLeftOut = srtLeftOut, fast = fast, selfie = selfie, unsearched = unsearched,
         )
     }
 }
@@ -359,6 +361,7 @@ fun ExportSheetBody(
     onAudioOnly: ((Boolean) -> Unit)?,
     noBlur: Boolean,
     modifier: Modifier = Modifier,
+    unsearched: Boolean = false,
     /** Subtitles that may show a bleeped word: the video's export waits for the box below to be ticked (as the web's). */
     maskWarn: Int = 0,
     srtLeftOut: Int = 0,
@@ -430,6 +433,7 @@ fun ExportSheetBody(
                     if (fast) ExportDetectionNote(t("זיהוי מהיר"), t("זיהוי מהיר מפספס פחות פנים מבעבר, אבל עלול לטשטש גם כמה דברים שאינם פנים. בקהל כדאי לבדוק את התוצאה בעורך לפני ששומרים או משתפים."), "export.fastNote")
                     if (selfie) ExportDetectionNote(t("מצב סלפי"), t("מצב סלפי מהיר מאוד, אבל מיועד לאדם אחד קרוב למצלמה. פנים קטנות או רחוקות ברקע עלולות לא להיטשטש. צפו בתוצאה לפני שמשתפים."), "export.selfieNote")
                 }
+                if (unsearched && !noBlur && !audioOnly) NoBlurWarning(t("הפנים בסרטון לא נסרקו: רק הטשטושים שהוספת יטושטשו."), Modifier.testTag(Tags.NO_BLUR_WARNING))
                 if (noBlur && !audioOnly) NoBlurWarning(t("אין טשטוש פעיל: הפנים בסרטון לא יטושטשו."), Modifier.testTag(Tags.NO_BLUR_WARNING))
                 // The one place the video leaves the editor: the brand's main button.
                 GradientButton(if (audioOnly) t("שמור MP3") else action, onExport, Modifier.fillMaxWidth().testTag(Tags.EXPORT_GO), icon = EditorIcons.ExportIcon, enabled = !gated || maskOk)

@@ -1,5 +1,10 @@
 package com.elad.faceblur.ui
 
+import com.elad.faceblur.edit.blurStatusOf
+import com.elad.faceblur.edit.StripFix
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.LocalView
 import com.elad.faceblur.i18n.t
 import com.elad.faceblur.template.Platform
 import com.elad.faceblur.template.SafeZone
@@ -258,6 +263,11 @@ fun EditorScreen(
     onSaveTemplate: (() -> Unit)? = null,
     /** The export writes the automatic .srt files (a project's own export options do; a plain editor export forces them off, see [ExportOptions.forEditorExport]). */
     srtSaved: Boolean = true,
+    /** The top bar's "Template": the template sheet (without it, "save as template"). */
+    onTemplates: (() -> Unit)? = null,
+    /** The one-time "all the tools are down here" card is due (a phone, a video just picked). */
+    hint: Boolean = false,
+    onHintSeen: () -> Unit = {},
 ) {
     // (One box around the editor and its full-screen preview, which covers it.)
     Box(Modifier.fillMaxSize()) {
@@ -276,7 +286,42 @@ fun EditorScreen(
         }
     }
     @Suppress("UNUSED_VARIABLE") val version = ctrl.version
-    val busy = ctrl.trackingProgress != null || ctrl.findFacesProgress != null
+    // A face detection runs beside the editing and locks nothing but what truly conflicts with it (export, and, on a first
+    // search, playing and placing blurs on a picture that is covered).
+    val busy = ctrl.trackingProgress != null
+    val detecting = ctrl.findFacesProgress != null
+    val facts = ctrl.blurFacts()
+    val statusLine: @Composable () -> Unit = {
+        StatusStrip(blurStatusOf(facts), { fix ->
+            when (fix) {
+                StripFix.DETECT -> {
+                    ctrl.findFaces()
+                    // Waiting for its model: the faces panel has the "download to use" card.
+                    if (ctrl.awaitingPack != null) ctrl.openPanel(EditorPanel.BLUR)
+                }
+                StripFix.STOP -> ctrl.cancelFindFaces()
+                StripFix.ENABLE_ALL -> ctrl.setAllBlursOff(false)
+                StripFix.ADD_BLUR -> { ctrl.pauser(); ctrl.addMode = true }
+                StripFix.OPEN_FACES -> ctrl.openPanel(EditorPanel.BLUR)
+            }
+        })
+    }
+    // The model the detection waits for has arrived: it starts by itself.
+    val modelsHere = LocalContext.current
+    val waiting = ctrl.awaitingPack
+    val arrived = waiting != null && remember(modelsHere) { com.elad.faceblur.models.ModelStore.get(modelsHere) }.statuses[waiting]?.usable == true
+    LaunchedEffect(waiting, arrived) { if (arrived) ctrl.packArrived() }
+    // The screen stays on while faces are looked for.
+    val screen = LocalView.current
+    DisposableEffect(detecting) {
+        if (detecting) screen.keepScreenOn = true
+        onDispose { if (detecting) screen.keepScreenOn = false }
+    }
+    // Opening any tool is the hint's end too.
+    LaunchedEffect(ctrl.panel) { if (ctrl.panel != null) onHintSeen() }
+    val hintCard: @Composable () -> Unit = {
+        if (hint && ctrl.panel == null && LocalConfiguration.current.screenHeightDp >= 640) EditorHint(onHintSeen)
+    }
     // The filmstrip is loaded once per editor: the timeline leaves the screen while a panel is open.
     val context = LocalContext.current
     val stripSize = with(LocalDensity.current) { STRIP.roundToPx() }
@@ -316,13 +361,13 @@ fun EditorScreen(
                 title = ctrl.session.info.name.substringBeforeLast('.'),
                 canUndo = ctrl.model.canUndo && !busy,
                 canRedo = ctrl.model.canRedo && !busy,
-                exportEnabled = !busy && ctrl.segmentProgress == null,
+                exportEnabled = !busy && !detecting && ctrl.segmentProgress == null,
                 // Where a platform's own screens cover the picture (only drawn here, not in the export).
                 guidesOn = if (safeZoneAvailable) ctrl.safeZoneOn else null,
                 // The real blur in the player, or outlines only.
                 blurView = if (ctrl.previewAvailable && !busy) ctrl.previewOn else null,
                 hasBlurs = ctrl.model.tracks.isNotEmpty(),
-                template = onSaveTemplate != null,
+                template = onTemplates != null || onSaveTemplate != null,
                 wide = isWide(),
                 showProperties = hidden && selecting && isWide(),
             ),
@@ -332,7 +377,7 @@ fun EditorScreen(
             onExport = { ctrl.pauser(); exportSheet = true },
             onGuides = ctrl::tapGuides,
             onView = ctrl::togglePreview,
-            onTemplate = { ctrl.pauser(); onSaveTemplate?.invoke() },
+            onTemplate = { ctrl.pauser(); (onTemplates ?: onSaveTemplate)?.invoke() },
             onProperties = { hidden = false },
         )
     }
@@ -423,7 +468,7 @@ fun EditorScreen(
         // The panel can be closed (the video gets the room); any tool opens it again.
         LaunchedEffect(ctrl.panel) { if (ctrl.panel != null) hidden = false }
         val hide = { hidden = true; ctrl.closePanel() }
-        val shown = ctrl.panel ?: if (ctrl.session.subtitlesOnly) EditorPanel.SUBTITLES else EditorPanel.BLUR
+        val shown = ctrl.panel ?: EditorPanel.BLUR
         val a = ctrl.session.analysis
         val aspect = if (a.uprightH > 0) a.uprightW.toFloat() / a.uprightH else 16f / 9f
         val side: @Composable (Modifier) -> Unit = { modifier ->
@@ -457,6 +502,7 @@ fun EditorScreen(
                         Row(Modifier.weight(1f)) {
                             Column(Modifier.width(videoW).fillMaxHeight()) {
                                 if (!ctrl.fullPreview) videoArea(Modifier.weight(1f), export, subStyle, VideoUse.EDIT)
+                                statusLine()
                                 EditorAlertStrip(ctrl)
                             }
                             Column(Modifier.weight(1f).fillMaxHeight()) {
@@ -478,6 +524,7 @@ fun EditorScreen(
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         topBar()
                         if (!ctrl.fullPreview) videoArea(Modifier.weight(1f), export, subStyle, VideoUse.EDIT)
+                        statusLine()
                         EditorAlertStrip(ctrl)
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { Transport(ctrl, busy, zoom) }
                         timelineArea(false, null)
@@ -532,6 +579,7 @@ fun EditorScreen(
             state = sheet,
             keyboard = keyboard,
             topBar = topBar,
+            status = statusLine,
             video = { m -> if (!ctrl.fullPreview) videoArea(m.stageCard(), export, subStyle, VideoUse.EDIT) },
             transport = { CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { Transport(ctrl, busy, zoom) } },
             timeline = { dens, _ ->
@@ -546,6 +594,7 @@ fun EditorScreen(
                 }
             },
             stageExtra = {
+                hintCard()
                 // The bar's room grows and shrinks with it (not at once when its fade ends): the sheet's layout follows the strip and the bar, so a
                 // step in their height would step the stage.
                 AnimatedVisibility(
@@ -597,11 +646,13 @@ fun EditorScreen(
         topBar()
         val phoneShows: Any? = if (propsOpen && selecting) PROPS else ctrl.panel
         if (!ctrl.fullPreview) videoArea(Modifier.weight(1f).stageCard(), export, subStyle, if (phoneShows != null) VideoUse.EDIT_WITH_PANEL else VideoUse.EDIT)
+        statusLine()
         // The privacy notices: full width under the video, above the timeline (never in the video's own, maybe narrow, frame).
         EditorAlertStrip(ctrl)
 
         // Video controls and timelines run left to right even in a Hebrew UI.
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { Transport(ctrl, busy, zoom) }
+        hintCard()
 
         // The timeline and its tools, or a panel in their place; they slide in when switching.
         AnimatedContent(
@@ -648,7 +699,8 @@ fun EditorScreen(
             onSaveTemplate = onSaveTemplate?.let { save -> { exportSheet = false; save() } },
             audioOnly = audioOnly,
             onAudioOnly = onAudioOnly,
-            noBlur = ctrl.model.blursOn == 0,
+            noBlur = facts.warnNoBlur,
+            unsearched = facts.warnUnsearched,
             maskWarn = ctrl.maskWarned.size,
             srtLeftOut = if (srtSaved) ctrl.srtLeftOut else 0,
             fast = ctrl.session.settings.fast && !ctrl.session.subtitlesOnly,
@@ -823,6 +875,16 @@ private fun VideoWithOverlay(
             player.release()
         }
     }
+    // Nothing plays while the first search runs; a newly picked video otherwise starts by itself, once.
+    LaunchedEffect(player, ctrl.firstSearch) {
+        if (ctrl.firstSearch) {
+            ctrl.autoPlay = false
+            ctrl.pauser()
+        } else if (ctrl.autoPlay) {
+            ctrl.autoPlay = false
+            ctrl.starter()
+        }
+    }
     // Fallback clock while playing, in case the player doesn't report rendered frames.
     LaunchedEffect(player, ctrl.playing) {
         if (!ctrl.playing) return@LaunchedEffect
@@ -847,6 +909,11 @@ private fun VideoWithOverlay(
             modifier = Modifier.fillMaxSize(),
         )
         Overlay(ctrl, subs, style, frameShape, watermark, Modifier.fillMaxSize(), pill = chooser && ctrl.safeZoneOn && ctrl.safeMenu, full = full)
+        if (ctrl.firstSearch) {
+            SearchingCover()
+        } else if (ctrl.model.tracks.any { !it.off } && !(ctrl.previewAvailable && (ctrl.previewOn || full))) {
+            OriginalNotice(Modifier.align(Alignment.TopCenter))
+        }
     }
 }
 
@@ -874,12 +941,15 @@ private class PlayerSync(
         player.setVideoFrameMetadataListener(this)
         ctrl.seeker = { seekTo(it) }
         ctrl.pauser = { ctrl.cancelSkip(); player.pause() }
-        ctrl.starter = {
+        ctrl.starter = start@{
+            // Nothing plays while the first search runs: the picture is covered.
+            if (ctrl.firstSearch) return@start
             if (player.playbackState == Player.STATE_ENDED) seekTo(ctrl.firstKeptFrame())
             else ctrl.resumeFrame().let { if (it != ctrl.frame) seekTo(it) }
             player.play()
         }
-        ctrl.playToggler = {
+        ctrl.playToggler = toggle@{
+            if (ctrl.firstSearch) return@toggle
             if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) {
                 ctrl.cancelSkip()
                 player.pause()
@@ -1254,13 +1324,15 @@ private fun Transport(ctrl: EditorController, busy: Boolean, zoom: TimelineZoom)
             val playSource = remember { MutableInteractionSource() }
             Surface(
                 onClick = { ctrl.playToggler() },
-                enabled = !busy,
+                enabled = !busy && !ctrl.firstSearch,
                 shape = CircleShape,
                 color = Color.Transparent,
-                contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (busy) 0.38f else 1f),
+                contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (busy || ctrl.firstSearch) 0.38f else 1f),
                 border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
                 interactionSource = playSource,
-                modifier = Modifier.size(44.dp).pressScale(playSource).testTag(Tags.PLAY),
+                modifier = Modifier.size(44.dp).pressScale(playSource).testTag(Tags.PLAY).then(
+                    if (ctrl.firstSearch) Modifier.semantics { stateDescription = t("הנגינה תחזור בסיום הזיהוי") } else Modifier,
+                ),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     // The icon turns as it changes between play and pause.

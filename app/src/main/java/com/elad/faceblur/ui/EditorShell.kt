@@ -86,8 +86,6 @@ internal fun EditorMessages(ctrl: EditorController, modifier: Modifier = Modifie
     ) {
         if (ctrl.addMode) {
             Banner(t("הקש על הפנים שצריך לטשטש"), action = t("ביטול")) { ctrl.addMode = false }
-        } else if (ctrl.model.tracks.isEmpty() && !ctrl.session.subtitlesOnly && ctrl.notice == null && ctrl.panel == null) {
-            Banner(t("לא זוהו פנים"), action = t("הוסף טשטוש")) { ctrl.pauser(); ctrl.addMode = true }
         }
         ctrl.notice?.let { msg ->
             LaunchedEffect(msg) {
@@ -116,9 +114,6 @@ internal fun EditorMessages(ctrl: EditorController, modifier: Modifier = Modifie
         }
         ctrl.trackingProgress?.let { p ->
             ProgressPill(t("עוקב אחרי הפנים…"), p, ctrl::cancelTracking)
-        }
-        ctrl.findFacesProgress?.let { p ->
-            ProgressPill(t("מזהה פנים… %d%%").format((p * 100).roundToInt()), p, ctrl::cancelFindFaces)
         }
         if (!ctrl.subsSheet) {
             ctrl.speakersProgress?.let { p -> ProgressPill(t("מזהה דוברים…"), p, ctrl::cancelSpeakers) }
@@ -243,7 +238,8 @@ internal fun AddBlurButton(ctrl: EditorController, busy: Boolean) {
             // On a phone the panel makes way for the video.
             if (!ctrl.sidePanels) ctrl.blurPanel = false
         },
-        enabled = !busy,
+        // (On a first search the picture is covered: nothing to tap on.)
+        enabled = !busy && !ctrl.firstSearch,
         modifier = Modifier.testTag(Tags.ADD_BLUR),
     ) {
         Icon(Icons.Filled.Add, null, Modifier.size(18.dp))

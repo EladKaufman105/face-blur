@@ -120,6 +120,7 @@ fun MainScreen(vm: MainViewModel) {
     val state = vm.state
     val working = state is UiState.Working
     var saveTemplate by remember { mutableStateOf(false) }
+    var templateSheet by remember { mutableStateOf(false) }
     var showTemplates by remember { mutableStateOf(false) }
     // The manager was open when a template was opened for editing: it comes back after.
     var backToManager by remember { mutableStateOf(false) }
@@ -184,10 +185,23 @@ fun MainScreen(vm: MainViewModel) {
                 subStyle = vm.subtitleStyle,
                 onSubStyleChange = vm::changeSubStyle,
                 onSaveTemplate = { saveTemplate = true },
+                onTemplates = { templateSheet = true },
+                hint = vm.hintPending,
+                onHintSeen = vm::dismissHint,
                 srtSaved = vm.sessionExport?.saveSrt == true,
                 audioOnly = vm.exportAudioOnly,
                 onAudioOnly = { vm.exportAudioOnly = it },
             )
+            if (templateSheet) {
+                val ctrl = state.editor
+                TemplateSheet(
+                    (vm.templates.user + vm.templates.builtIns).map { templateRow(it) },
+                    missingFor = { vm.templateMissingPacks(ctrl, it) },
+                    onApply = { vm.applyTemplate(ctrl, it) },
+                    onSave = { saveTemplate = true },
+                    onDismiss = { templateSheet = false },
+                )
+            }
             if (saveTemplate) {
                 val inUse = remember(state.editor) { vm.categoriesInUse(state.editor) }
                 SaveTemplateDialog(
@@ -256,7 +270,7 @@ fun MainScreen(vm: MainViewModel) {
                 ) {
                 Column(
                     Modifier
-                        .widthIn(max = if (!wide) (if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600) 680.dp else androidx.compose.ui.unit.Dp.Unspecified) else if (s is UiState.Empty || s is UiState.Ready || s is UiState.Done) 1200.dp else 760.dp)
+                        .widthIn(max = if (!wide) (if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600) 680.dp else androidx.compose.ui.unit.Dp.Unspecified) else if (s is UiState.Empty || s is UiState.Done) 1200.dp else 760.dp)
                         .fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(Space.L),
                 ) {
@@ -272,7 +286,6 @@ fun MainScreen(vm: MainViewModel) {
                         UiState.Loading -> Box(Modifier.fillMaxWidth().height(220.dp), Alignment.Center) {
                             LogoMark(64.dp)
                         }
-                        is UiState.Ready -> ReadyContent(vm, s, wide, onReplace = pick)
                         is UiState.Working, is UiState.Editing -> Unit
                         is UiState.BatchSetup -> BatchSetupContent(vm, s, onAddMore = pickBatch, onBack = vm::reset)
                         UiState.BatchRun -> {
@@ -287,19 +300,6 @@ fun MainScreen(vm: MainViewModel) {
                             onHome = vm::reset,
                             onNew = { vm.reset(); pick() },
                         )
-                        is UiState.NoFaces -> {
-                            VideoCard(s.info, onReplace = pick)
-                            MessageCard(
-                                title = t("לא זוהו פנים בסרטון"),
-                                body = t("אם יש בסרטון פנים קטנות, רחוקות או מוסתרות חלקית, נסה שוב עם זיהוי מעמיק, או סמן אותן ידנית.") + (s.note?.let { "\n\n" + it } ?: ""),
-                                primary = if (s.canEdit) t("סמן טשטוש ידנית") to vm::edit else t("נסה עם זיהוי מעמיק") to vm::retrySensitive,
-                                secondary = if (s.canEdit) t("נסה עם זיהוי מעמיק") to vm::retrySensitive else t("חזרה") to vm::backToSettings,
-                                icon = AppIcons.Face,
-                                color = Feature.FACES.tint,
-                            )
-                            if (s.fast) FastDetectionWarning()
-                            if (s.selfie) SelfieDetectionWarning()
-                        }
                         is UiState.AudioDone -> {
                             val context = androidx.compose.ui.platform.LocalContext.current
                             MessageCard(
@@ -332,7 +332,7 @@ fun MainScreen(vm: MainViewModel) {
                                 secondary = when {
                                     s.canEdit && !s.retry -> null
                                     s.canEdit -> t("חזרה לעריכה") to vm::edit
-                                    s.info != null -> t("חזרה להגדרות") to vm::backToSettings
+                                    s.info != null -> t("חזרה") to vm::reset
                                     else -> null
                                 },
                                 details = s.details,
@@ -612,11 +612,7 @@ private fun DoneCard(state: UiState.Done, onEdit: (() -> Unit)?, srtCtrl: Editor
             } else if (state.selfie) {
                 SelfieDetectionWarning()
             } else Text(
-                if (state.subsOnly) {
-                    t("כדאי לעבור על הכתוביות לפני פרסום: זיהוי דיבור ותרגום אוטומטיים עלולים לטעות.")
-                } else {
-                    t("כדאי לעבור על הסרטון לפני פרסום: זיהוי אוטומטי עלול לפספס פנים מסובבות, מוסתרות או קטנות מאוד.")
-                },
+                com.elad.faceblur.edit.doneNote(saysFaces = !state.subsOnly, hasWords = srtCtrl?.model?.cues?.isNotEmpty() == true),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

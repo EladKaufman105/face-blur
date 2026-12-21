@@ -7,6 +7,18 @@ import com.elad.faceblur.edit.EditorPanel
  * language and when a label is reworded.
  */
 object Tags {
+    const val STATUS_STRIP = "editor.status"
+    const val STATUS_FIX = "editor.statusFix"
+    const val SEARCHING_COVER = "editor.searching"
+    const val ORIGINAL_NOTICE = "editor.original"
+    const val EDITOR_HINT = "editor.hint"
+    const val EDITOR_HINT_OK = "editor.hint.ok"
+    const val TEMPLATE_SHEET = "editor.templates"
+    const val TEMPLATE_ROW_NONE = "editor.templates.none"
+    fun templateRow(id: String) = "editor.templates.$id"
+    const val TEMPLATE_APPLY = "editor.templates.apply"
+    const val TEMPLATE_SAVE = "editor.templates.save"
+    const val DROP_BLUR = "faces.dropBlur"
     const val SETTINGS = "home.settings"
     const val PICK_VIDEO = "home.pick"
     const val BATCH = "home.batch"

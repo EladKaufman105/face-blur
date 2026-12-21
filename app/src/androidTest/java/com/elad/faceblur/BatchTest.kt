@@ -197,14 +197,30 @@ class BatchTest {
         }
     }
 
-    /** Choosing a template is for one video: the user's own export options and subtitle look are not written. */
+    /** Applying a template is for one video: the user's own export options and subtitle look are not written. */
     @Test
     fun templateDoesNotChangeTheUsersOwnSettings() {
         val inst = InstrumentationRegistry.getInstrumentation()
         val app = inst.targetContext.applicationContext as android.app.Application
-        inst.runOnMainSync {
-            val vm = MainViewModel(app)
-            // The user's own template with a 720p export (the built-in looks leave the export alone).
+        val name = inst.context.assets.list("samples")?.firstOrNull { it.endsWith(".mp4") } ?: return
+        val src = java.io.File(app.cacheDir, "tpl_$name")
+        inst.context.assets.open("samples/$name").use { i -> src.outputStream().use { i.copyTo(it) } }
+        fun <T> main(block: () -> T): T {
+            var r: Any? = null
+            inst.runOnMainSync { r = block() }
+            @Suppress("UNCHECKED_CAST")
+            return r as T
+        }
+        fun await(what: String, cond: () -> Boolean) {
+            val t0 = System.currentTimeMillis()
+            while (!main(cond)) {
+                check(System.currentTimeMillis() - t0 < 60_000) { "timed out: $what" }
+                Thread.sleep(100)
+            }
+        }
+        val vm = main { MainViewModel(app) }
+        // The user's own template with a 720p export (the built-in looks leave the export alone).
+        val id = main {
             val id = vm.templates.newId()
             vm.templates.save(
                 com.elad.faceblur.template.Template(
@@ -213,17 +229,25 @@ class BatchTest {
                     export = com.elad.faceblur.template.ExportPart(shortSide = 720),
                 ),
             )
-            try {
-                val exportBefore = vm.prefs.export
-                val styleBefore = vm.prefs.subStyle
-                vm.chooseTemplates(com.elad.faceblur.template.TemplateChoice(id))
-                assertEquals("the template's resolution is used for this video", 720, vm.exportOptions.shortSide)
-                assertEquals("the user's own export options are untouched", exportBefore, vm.prefs.export)
-                assertEquals("the user's own subtitle look is untouched", styleBefore, vm.prefs.subStyle)
-                vm.chooseTemplates(com.elad.faceblur.template.TemplateChoice())
-                assertEquals(exportBefore, vm.exportOptions)
-                assertEquals(styleBefore, vm.subtitleStyle)
-            } finally {
+            id
+        }
+        try {
+            val exportBefore = main { vm.prefs.export }
+            val styleBefore = main { vm.prefs.subStyle }
+            inst.runOnMainSync { vm.load(android.net.Uri.fromFile(src)) }
+            await("editor") { vm.state is com.elad.faceblur.UiState.Editing }
+            inst.runOnMainSync { vm.applyTemplate((vm.state as com.elad.faceblur.UiState.Editing).editor, id) }
+            await("applied") { vm.exportOptions.shortSide == 720 }
+            assertEquals("the user's own export options are untouched", exportBefore, main { vm.prefs.export })
+            assertEquals("the user's own subtitle look is untouched", styleBefore, main { vm.prefs.subStyle })
+            inst.runOnMainSync { vm.closeEditor() }
+            inst.runOnMainSync { vm.load(android.net.Uri.fromFile(src)) }
+            await("another editor") { vm.state is com.elad.faceblur.UiState.Editing }
+            assertEquals(exportBefore, main { vm.exportOptions })
+            assertEquals(styleBefore, main { vm.subtitleStyle })
+        } finally {
+            inst.runOnMainSync {
+                vm.closeEditor()
                 vm.templates.delete(id)
             }
         }

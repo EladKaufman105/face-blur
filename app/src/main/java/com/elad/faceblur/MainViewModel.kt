@@ -82,16 +82,13 @@ class LivePreview(val frame: android.graphics.Bitmap, val faces: List<com.elad.f
 sealed interface UiState {
     data object Empty : UiState
     data object Loading : UiState
-    data class Ready(val info: VideoInfo) : UiState
     /**
-     * @param stage 0 preparing, 1 analysis, 2 export.
+     * @param stage 0 preparing, 1 analysis, 2 export, 3 MP3.
      * @param auto the export follows the analysis on its own (two steps in one go).
      */
     data class Working(val info: VideoInfo, val stage: Int, val progress: Float, val subsOnly: Boolean = false, val auto: Boolean = false) : UiState
     data class Editing(val info: VideoInfo, val editor: EditorController) : UiState
     data class Done(val info: VideoInfo, val result: Outcome.Saved, val canEdit: Boolean, val subsOnly: Boolean = false, /** The faces were found with fast detection: its warning stays on the result. */ val fast: Boolean = false, /** The same for selfie detection. */ val selfie: Boolean = false) : UiState
-    /** [note]: what the template's processing could not do (shown beside the message). */
-    data class NoFaces(val info: VideoInfo, val canEdit: Boolean, val note: String? = null, /** Found with fast detection: its warning shows here too. */ val fast: Boolean = false, /** The same for selfie detection. */ val selfie: Boolean = false) : UiState
     /** A saved project whose video can't be read any more: pick it again. [wrong]: the last pick was another video. */
     data class Relink(val project: ProjectMeta, val wrong: Boolean = false) : UiState
     /**
@@ -112,11 +109,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var stateValue by mutableStateOf<UiState>(UiState.Empty)
     var state: UiState
         get() = stateValue
-        private set(v) {
-            stateValue = v
-            // A template saved while a video was open is taken again once the Ready screen is back.
-            if (v is UiState.Ready) refreshStaleTemplate()
-        }
+        private set(v) { stateValue = v }
 
     var mode by mutableStateOf(BlurMode.BLUR)
     var strength by mutableStateOf(0.6f)
@@ -137,9 +130,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             fast = v == com.elad.faceblur.analysis.DetectMode.FAST
             selfie = v == com.elad.faceblur.analysis.DetectMode.SELFIE
         }
-    /** Open the editor between analysis and export. */
-    var review by mutableStateOf(true)
-
     /** Language, theme and export choices (persisted). */
     val prefs = AppPrefs(app)
 
@@ -156,18 +146,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The user's templates (and the built-in looks, in [BuiltInTemplates]). */
     val templates = TemplateStore(app)
 
-    /** What is chosen for the next video: the user's template or a built-in look (none: nothing). */
-    var templateChoice by mutableStateOf(TemplateChoice())
-        private set
-
-    /** What the chosen templates set, to apply to the next video (null: no template chosen). */
-    var templateSettings by mutableStateOf<TemplateSettings?>(null)
-        private set
-    /** The settings before any template was chosen (a template lays over these). */
-    private var templateBase: TemplateSettings? = null
-
     /**
-     * The export options of this video alone (a chosen template's, or a reopened project's). Null:
+     * The export options of this video alone (an applied template's, or a reopened project's). Null:
      * the user's own, in [prefs]. A template never writes to [prefs]: later videos stay as they were.
      */
     var sessionExport by mutableStateOf<com.elad.faceblur.pipeline.ExportOptions?>(null)
@@ -211,15 +191,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return true
     }
 
-    /** Forgets the template chosen for the last video: its blur look comes back, its export and subtitle look go. */
-    private fun resetTemplate() {
-        templateBase?.let { b -> mode = b.mode; strength = b.strength; padding = b.padding; sensitive = b.sensitive; fast = b.fast; selfie = b.selfie; sensitivity = b.sensitivity }
-        templateBase = null
-        templateChoice = TemplateChoice()
-        templateSettings = null
-        subsOverride = null
+    /** The next video starts with the user's own export options and subtitle look. */
+    private fun resetSessionLook() {
         sessionExport = null
         sessionSubStyle = null
+    }
+
+    /** The one-time hint ("all the tools are down here") is due in the open editor: a video just picked, never a reopened project. */
+    var hintPending by mutableStateOf(false)
+        private set
+
+    fun dismissHint() {
+        if (!hintPending) return
+        hintPending = false
+        prefs.hintSeen()
     }
 
     private var job: Job? = null
@@ -387,7 +372,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The user's own say on creating subtitles for the template chosen (null: as the template says). Reset when another is chosen. */
     private var batchSubsOverride: Boolean? = null
-    private var subsOverride: Boolean? = null
 
     private fun TemplateSettings.withSubs(o: Boolean?) = if (o == null) this else copy(createSubs = o)
 
@@ -424,15 +408,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         recomputeBatch()
     }
 
-    /** Turns subtitle creation on or off for the next video (the template had it the other way). */
-    fun setTemplateSubtitles(on: Boolean) {
-        subsOverride = on
-        templateSettings = templateSettings?.copy(createSubs = on)?.fitted()
-        refreshDownloadPacks()
-    }
-
-    /** The settings a template is laid over (for the previews): before any template was chosen. */
-    fun previewBase(): TemplateSettings = templateBase ?: currentSettings()
+    /** The settings a batch's template is laid over (and the previews). */
+    fun previewBase(): TemplateSettings = currentSettings()
 
     private fun recomputeBatch() {
         // A batch never inherits the weaker detections (fast, selfie) chosen for one video: only a template can make a batch use them.
@@ -457,7 +434,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val existing = (state as? UiState.BatchSetup)?.videos.orEmpty()
         if (existing.isEmpty()) {
             closeSession()
-            resetTemplate()
+            resetSessionLook()
             batchChoice = TemplateChoice()
             batchSubsOverride = null
             recomputeBatch()
@@ -488,29 +465,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The packs the batch needs and doesn't have (it doesn't start without them). */
     val batchMissingPacks: List<com.elad.faceblur.models.PackId> get() = batchSettings.packsOnThisPhone().filter { !packReady(it) }
-
-    /**
-     * The packs the next video needs and doesn't have: the faces unless the template has no face
-     * blur, and what the template's processing needs (people background, subtitles).
-     */
-    val missingPacks: List<com.elad.faceblur.models.PackId>
-        // Selfie mode's pack follows the mode chosen on the screen (the template's choice may have been changed there).
-        get() = ((templateSettings?.packsOnThisPhone() ?: listOf(com.elad.faceblur.models.PackId.FACES))
-            .filter { it != com.elad.faceblur.models.PackId.SELFIE && !(selfieWanted && it == com.elad.faceblur.models.PackId.FACES) } +
-            (if (selfieWanted) listOf(com.elad.faceblur.models.PackId.SELFIE) else emptyList())).filter { !packReady(it) }
-
-    /** Selfie detection is chosen and the video's face blur uses it. */
-    private val selfieWanted: Boolean
-        get() = detectMode == com.elad.faceblur.analysis.DetectMode.SELFIE && templateSettings?.blurOff != true
-
-    /** Selfie detection can't run: its pack is missing. */
-    val selfieMissing: Boolean get() = selfieWanted && !packReady(com.elad.faceblur.models.PackId.SELFIE)
-
-    /** The next video's template needs a model that isn't on the phone beside the faces (subtitles, people). */
-    val templateNeedsModel: Boolean get() = missingPacks.any { it != com.elad.faceblur.models.PackId.FACES }
-
-    /** Face blur can't run: its pack is missing (and the template, if any, blurs faces). */
-    val facesMissing: Boolean get() = templateSettings?.blurOff != true && detectMode != com.elad.faceblur.analysis.DetectMode.SELFIE && !packReady(com.elad.faceblur.models.PackId.FACES)
 
     /** Starts the batch in a foreground service (it goes on with the screen off) and shows its queue. */
     fun startBatch() {
@@ -591,72 +545,68 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         newTemplateDraft = null
     }
 
-    /** A template was saved or restored: if it is the one chosen, its settings are taken again. */
+    /** A template was saved or restored: a batch being set up with it takes its settings again. */
     fun templateSaved(tpl: Template) {
         if (batchChoice.id == tpl.id) chooseBatchTemplates(batchChoice)
-        if (templateChoice.id != tpl.id) return
-        // Back on the Ready screen after a cancelled automatic run, the run's project is still open but
-        // can't be reached from here: save and close it (with its own export), so the template applies again.
-        if (stateValue is UiState.Ready && (editor != null || projectId != null)) closeSession()
-        // A video that is open (working, in the editor, done) keeps its own export and settings: the template
-        // is taken again only when the Ready screen is back.
-        if (templateIsInUse()) templateStale = true else chooseTemplates(templateChoice)
     }
 
-    private var templateStale = false
-
-    private fun templateIsInUse() = projectId != null || editor != null || when (stateValue) {
-        is UiState.Empty, is UiState.Loading, is UiState.Ready, is UiState.BatchSetup, is UiState.BatchRun -> false
-        else -> true
-    }
-
-    private fun refreshStaleTemplate() {
-        if (!templateStale || projectId != null || editor != null) return
-        templateStale = false
-        if (templateChoice.id != null) chooseTemplates(templateChoice)
-    }
-
-    /** The settings as they stand now (the Ready screen's), for a template to lay over. */
+    /** The settings as they stand now, for a batch's template to lay over. */
     private fun currentSettings() = TemplateSettings(
         mode = mode, strength = strength, padding = padding, sensitive = sensitive, fast = fast, selfie = selfie, sensitivity = sensitivity,
         translate = prefs.subsTranslate, subStyle = prefs.subStyle, export = prefs.export,
     )
 
-    /**
-     * Chooses the templates for the next video: the settings fill in from them (the blur's look,
-     * the subtitle look, the export), and their processing runs after the analysis.
-     */
-    fun chooseTemplates(choice: TemplateChoice) {
-        val templateChoiceBefore = templateChoice
-        templateStale = false
-        templateChoice = choice
-        val ids = idsOf(choice)
-        if (ids.isEmpty()) {
-            // Back to what it was before.
-            resetTemplate()
-            return
-        }
-        val base = templateBase ?: currentSettings().also { templateBase = it }
-        val notes = ArrayList<String>()
-        val chosen = ids.mapNotNull { templates.find(it) }.map { templates.usable(it, notes) }
-        if (choice != templateChoiceBefore) subsOverride = null
-        val s = applyAll(base, chosen).withSubs(subsOverride).fitted()
-        applyToScreen(s)
-        templateSettings = s
-        refreshDownloadPacks()
+    /** The packs applying template [id] to [ctrl] needs, beside the faces (subtitles, people), and doesn't have. */
+    fun templateMissingPacks(ctrl: EditorController, id: String): List<com.elad.faceblur.models.PackId> {
+        val tpl = templates.find(id) ?: return emptyList()
+        return templateSteps(ctrl, tpl).packsOnThisPhone()
+            .filter { it != com.elad.faceblur.models.PackId.FACES && it != com.elad.faceblur.models.PackId.SELFIE && !packReady(it) }
     }
 
-    private fun applyToScreen(s: TemplateSettings) {
-        mode = s.mode
-        strength = s.strength
-        padding = s.padding
-        sensitive = s.sensitive
-        fast = s.fast && !s.sensitive
-        selfie = s.selfie && !s.sensitive && !s.fast
-        sensitivity = s.sensitivity
+    /**
+     * What applying [tpl] to the open video comes to: the video as it is, with the template's parts over it. Only what the template
+     * asks for runs (subtitles, cuts, background and steadying start off in the base, so none is done again by itself).
+     */
+    private fun templateSteps(ctrl: EditorController, tpl: Template): TemplateSettings {
+        val base = settingsOf(ctrl).copy(
+            blurOff = false, createSubs = false, cutSilences = false, cutFillers = false,
+            background = com.elad.faceblur.effects.Background(), stabilize = 0,
+        )
+        return applyAll(base, listOf(tpl)).fitted()
+    }
+
+    /**
+     * The template sheet's "apply": the look comes into the open video, its face detection (if it blurs) starts in the background
+     * beside the editing, and its other steps run. A template without face blur never takes blur away.
+     */
+    fun applyTemplate(ctrl: EditorController, id: String) {
+        val found = templates.find(id) ?: return
+        val notes = ArrayList<String>()
+        val tpl = templates.usable(found, notes)
+        val s = templateSteps(ctrl, tpl)
         // Only for this video: the user's own export options and subtitle look stay as they are.
-        sessionExport = s.export
-        sessionSubStyle = s.subStyle
+        if (tpl.export != null) sessionExport = s.export
+        if (tpl.subs != null) sessionSubStyle = s.subStyle
+        editorScope.launch {
+            val dir = ctrl.session.projectDir
+            sessionExport?.let { e ->
+                if (dir != null && e.watermark.logo != null) {
+                    sessionExport = withContext(Dispatchers.IO) { runCatching { e.copy(watermark = Watermark.withOwnCopy(e.watermark, dir)) }.getOrDefault(e) }
+                }
+            }
+            if (ctrl !== editor) return@launch
+            if (tpl.blursFaces) {
+                val now = ctrl.session.settings
+                ctrl.session.settings = Settings(s.mode, s.strength, s.padding, now.sensitive, now.fast, now.sensitivity, now.selfie)
+                ctrl.rebuildPreview()
+                ctrl.detectWith(s.detect, s.sensitivity)
+                // The model is not on the phone yet: its "download to use" card is in the faces panel.
+                if (ctrl.awaitingPack != null) ctrl.openPanel(com.elad.faceblur.edit.EditorPanel.BLUR)
+            }
+            saveProject(ctrl)
+            if (s.hasProcessing) applyTemplateAsync(ctrl, s)
+            else notes.firstOrNull()?.let { ctrl.notice = it }
+        }
     }
 
     /** The editor's current choices as settings (for "Save as template"). */
@@ -781,6 +731,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun startAutosave(ctrl: EditorController) {
         ctrl.onFacesFound = { persistFaces(ctrl) }
+        ctrl.onBlurChanged = { if (ctrl === editor) saveProject(ctrl) }
         ctrl.onFindFaces = {
             if (ctrl === editor) {
                 saveProject(ctrl)
@@ -790,7 +741,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         autosave?.cancel()
         autosave = viewModelScope.launch {
-            snapshotFlow { listOf(ctrl.version, ctrl.audio, ctrl.split, subtitleStyle, sessionExport, ctrl.background, ctrl.masksReady, ctrl.session.settings, ctrl.stabilizeLevel, ctrl.translateTo, ctrl.safeZoneOn, ctrl.safePlatform, ctrl.safeMirrored) }
+            snapshotFlow { listOf(ctrl.version, ctrl.audio, ctrl.split, subtitleStyle, sessionExport, ctrl.background, ctrl.masksReady, ctrl.session.settings, ctrl.stabilizeLevel, ctrl.translateTo, ctrl.safeZoneOn, ctrl.safePlatform, ctrl.safeMirrored, ctrl.session.blurWanted) }
                 .drop(1)
                 .collectLatest {
                     delay(1500)
@@ -820,13 +771,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (editor == null && ProjectStore.exists(getApplication(), id)) openProject(id)
     }
 
-    fun openProject(id: String) {
+    /** Opens a saved project. [resume]: an unfinished face detection starts again by itself ("open and continue"). */
+    fun openProject(id: String, resume: Boolean = false) {
         if (state is UiState.Working || blockedByBatch()) return
         // A project being opened is not deleted from under its editor.
         deletes.cancel(id)
         if (undoable == id) undoable = null
+        job?.cancel()
         closeSession()
-        resetTemplate()
+        resetSessionLook()
+        hintPending = false
         state = UiState.Loading
         job = viewModelScope.launch {
             val app = getApplication<Application>()
@@ -868,12 +822,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             )
             val session = EditSession(info, settings, loaded.analysis, j.optLong("analysisMs"), j.optBoolean("subtitlesOnly"))
             loaded.edits?.let { session.model.restore(it) }
-            session.faceBlurPending = j.optBoolean("faceBlurPending")
+            session.blurWanted = j.optBoolean("faceBlurPending") || !session.subtitlesOnly
             val dir = ProjectStore.dir(app, id)
             session.projectDir = dir
             session.masks = withContext(Dispatchers.IO) { MaskStore.open(File(dir, "masks.bin"), File(dir, "masks.bin.idx")) }
             val ctrl = EditorController(session, editorScope, app, models, prefs)
-            if (session.subtitlesOnly) ctrl.previewAvailable = false
             // A project made from a template (it has its own export) keeps the template's export and
             // subtitle look for this session only; the user's own settings stay as they are.
             val style = j.optString("style").takeIf { it.isNotBlank() }?.let { SubtitleStyle.fromJson(it) }
@@ -905,6 +858,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             projectId = id
             startAutosave(ctrl)
             state = UiState.Editing(info, ctrl)
+            if (resume && session.faceBlurPending) ctrl.findFaces()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -993,122 +947,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         refreshProjects()
     }
 
+    /** A video was picked (or shared): the editor opens on it at once, with no face detection (face blur is turned on from there). */
     fun load(uri: Uri) {
         if (state is UiState.Working || blockedByBatch()) return
         // A delete still waiting happens first: erasing it later could take back the access to a video picked again.
         commitDeletes()
+        job?.cancel()
         closeSession()
-        resetTemplate()
+        resetSessionLook()
+        hintPending = false
         state = UiState.Loading
-        viewModelScope.launch {
-            state = try {
-                UiState.Ready(withContext(Dispatchers.IO) { VideoInfo.probe(getApplication(), uri) })
+        job = viewModelScope.launch {
+            val info = try {
+                withContext(Dispatchers.IO) { VideoInfo.probe(getApplication(), uri) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                UiState.Failed(null, e.message ?: t("לא ניתן לפתוח את הסרטון"))
+                state = UiState.Failed(null, e.message ?: t("לא ניתן לפתוח את הסרטון"))
+                return@launch
             }
-        }
-    }
-
-    fun start() {
-        val info = currentInfo() ?: return
-        if (blockedByBatch()) return
-        val tpl = templateSettings
-        // Face blur never starts without the whole face pack (the Ready screen offers the download).
-        if (tpl?.blurOff != true && detectMode != com.elad.faceblur.analysis.DetectMode.SELFIE && !modelStore.isUsable(com.elad.faceblur.models.PackId.FACES)) {
-            android.widget.Toast.makeText(getApplication(), t("כדי לטשטש פנים צריך את מודל זיהוי הפנים"), android.widget.Toast.LENGTH_LONG).show()
-            return
-        }
-        // Selfie detection never starts without its model, and never falls back to another detector.
-        if (selfieMissing) {
-            android.widget.Toast.makeText(getApplication(), t("כדי להשתמש במצב סלפי צריך את מודל הסלפי"), android.widget.Toast.LENGTH_LONG).show()
-            return
-        }
-        // A template with no face blur: the editor's frames without face detection; with the editor
-        // off ("save straight") the video is saved from there, not opened for editing.
-        val route = com.elad.faceblur.template.StartRoute.of(tpl?.blurOff == true, save = !review)
-        if (route == com.elad.faceblur.template.StartRoute.Route.EDIT_NO_BLUR || route == com.elad.faceblur.template.StartRoute.Route.SAVE_NO_BLUR) {
-            startWithoutBlur(tpl, save = route == com.elad.faceblur.template.StartRoute.Route.SAVE_NO_BLUR)
-            return
-        }
-        closeSession()
-        val settings = Settings(mode, strength, padding, sensitive, fast, sensitivity, selfie)
-        val auto = !review
-        livePreview = null
-        state = UiState.Working(info, 1, 0f, auto = auto)
-        job = viewModelScope.launch {
-            guard(info, onCancel = { closeSession(); UiState.Ready(info) }) {
-                val processor = FaceBlurProcessor(getApplication())
-                val t0 = SystemClock.elapsedRealtime()
-                // The stats panel's last minute: new for each run.
-                val history = StatsHistory()
-                val analysis = processor.analyze(
-                    info, settings,
-                    onPreview = { frame, dets, acc, snap -> showLive(frame, dets.filter { it.score >= 0.5f }.map { it.box }, acc == "gpu", snap, history) },
-                ) { p -> state = UiState.Working(info, 1, p, auto = auto) }
-                val session = EditSession(info, settings, analysis, SystemClock.elapsedRealtime() - t0)
-                if (info.durationMs > 0) prefs.analysisRatio = session.analysisMs.toFloat() / info.durationMs
-                val ctrl = EditorController(session, editorScope, getApplication(), models, prefs)
-                editor = ctrl
-                ctrl.projectIdOf = { projectId }
-                ctrl.attachSubtitleJob()
-                beginProject(ctrl)
-                val processing = tpl?.takeIf { it.hasProcessing }
-                if (review) {
-                    state = UiState.Editing(info, ctrl)
-                    if (processing != null) applyTemplateAsync(ctrl, processing)
-                } else {
-                    var failure: String? = null
-                    if (processing != null) {
-                        state = UiState.Working(info, 4, 0f, auto = true)
-                        failure = TemplateRunner.applyProcessing(ctrl, processing).failures.firstOrNull()
-                    }
-                    // No faces and nothing the template really changed: no copy of the same video is saved.
-                    val changed = tpl != null && (TemplateRunner.changesVideo(ctrl, tpl) || TemplateRunner.exportChangesVideo(getApplication(), tpl.export))
-                    if (session.model.tracks.isEmpty() && !changed) {
-                        state = UiState.NoFaces(info, canEdit = true, note = failure, fast = settings.fast, selfie = settings.selfie)
-                    } else if (settings.fast || settings.selfie) {
-                        // Fast and selfie detection may have missed a face: never saved unseen. The editor
-                        // opens (its notice says why) and the video is saved from there, as the web app's check screen.
-                        state = UiState.Editing(info, ctrl)
-                    } else {
-                        render(ctrl, auto = true)
-                    }
-                }
-            }
-        }
-    }
-
-    /**
-     * The editor on the video's frames, without face detection (the Ready screen, or a template with
-     * no face blur). With a [template] its processing is applied; with [save] the video is then
-     * saved without opening the editor.
-     */
-    fun startWithoutBlur(template: TemplateSettings? = null, save: Boolean = false) {
-        val info = currentInfo() ?: return
-        if (blockedByBatch()) return
-        closeSession()
-        state = UiState.Working(info, 0, 0f)
-        job = viewModelScope.launch {
-            guard(info, onCancel = { closeSession(); UiState.Ready(info) }) {
+            guard(info, onCancel = { state }) {
                 val analysis = withContext(Dispatchers.IO) { FaceBlurProcessor.framesOnly(getApplication(), info) }
                 val session = EditSession(info, Settings(mode, strength, padding, sensitive, fast, sensitivity, selfie), analysis, 0, subtitlesOnly = true)
                 val ctrl = EditorController(session, editorScope, getApplication(), models, prefs)
-                ctrl.previewAvailable = false
                 editor = ctrl
                 ctrl.projectIdOf = { projectId }
                 ctrl.attachSubtitleJob()
                 beginProject(ctrl)
-                val processing = template?.takeIf { it.hasProcessing }
-                if (template != null && save) {
-                    if (processing != null) {
-                        state = UiState.Working(info, 4, 0f, subsOnly = true, auto = true)
-                        TemplateRunner.applyProcessing(ctrl, processing)
-                    }
-                    render(ctrl, auto = true)
-                } else {
-                    state = UiState.Editing(info, ctrl)
-                    if (processing != null) applyTemplateAsync(ctrl, processing)
-                }
+                ctrl.autoPlay = true
+                hintPending = !prefs.wasHintSeen
+                state = UiState.Editing(info, ctrl)
             }
         }
     }
@@ -1126,7 +994,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val ctrl = editor ?: return
         if (blockedByBatch()) return
         // While faces are being found the blurs are not all there yet: nothing is exported then.
-        if (ctrl.findFacesProgress != null) return
+        if (ctrl.findFacesProgress != null) {
+            ctrl.notice = t("הייצוא יתאפשר כשזיהוי הפנים יסתיים")
+            return
+        }
         ctrl.pauser()
         ctrl.cancelTracking()
         ctrl.cancelSubtitles()
@@ -1189,13 +1060,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val s = ctrl.session
         // Never save without a people background that is set up (also for templates and batches).
         if (com.elad.faceblur.edit.MaskPolicy.exportBlocked(ctrl.background, ctrl.peopleMasksOk)) throw com.elad.faceblur.pipeline.MissingMasksException()
+        // Nothing is saved while faces are being found (every way here, whatever asked for it).
+        check(ctrl.findFacesProgress == null)
         // What the screens after it need, read before the work starts.
         val subsOnly = s.subtitlesOnly
         if (!auto) livePreview = null
         exportStats = null
         val counters = com.elad.faceblur.pipeline.ExportCounters()
         val history = com.elad.faceblur.pipeline.ExportHistory()
-        state = UiState.Working(s.info, 2, 0f, subsOnly, auto)
+        // The progress screen speaks of subtitles only where that is what is being made.
+        val words = subsOnly && ctrl.model.cues.isNotEmpty()
+        state = UiState.Working(s.info, 2, 0f, words, auto)
         saveProject(ctrl)
         // An export from the editor does not save .srt files by itself (there is no switch): "Save subtitles (SRT)"
         // is an action of the subtitles panel and of the done screen. A template's choice (also after editing the video) is kept.
@@ -1210,7 +1085,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 counters = counters,
                 sound = ctrl.decodedSound,
             ) { p ->
-                state = UiState.Working(s.info, 2, p, subsOnly, auto)
+                state = UiState.Working(s.info, 2, p, words, auto)
                 // The progress comes about every half second: the counters are read with it.
                 history.add(counters.snapshot(android.os.SystemClock.elapsedRealtime()))?.let { exportStats = it }
             }
@@ -1236,17 +1111,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun cancel() {
         job?.cancel()
         job = null
-    }
-
-    fun backToSettings() {
-        val info = currentInfo() ?: return
-        closeSession()
-        state = UiState.Ready(info)
-    }
-
-    fun retrySensitive() {
-        backToSettings()
-        detectMode = com.elad.faceblur.analysis.DetectMode.EXTENDED
     }
 
     fun reset() {
@@ -1283,16 +1147,5 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         closeSession()
         commitDeletes()
         saver.shutdown()
-    }
-
-    private fun currentInfo(): VideoInfo? = when (val s = state) {
-        is UiState.Ready -> s.info
-        is UiState.Working -> s.info
-        is UiState.Editing -> s.info
-        is UiState.Done -> s.info
-        is UiState.NoFaces -> s.info
-        is UiState.Failed -> s.info
-        is UiState.AudioDone -> s.info
-        else -> null
     }
 }

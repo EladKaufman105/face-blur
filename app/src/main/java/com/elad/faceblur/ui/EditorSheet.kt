@@ -340,6 +340,8 @@ internal fun PhoneSheetLayout(
     groups: @Composable () -> Unit,
     body: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    /** The status line right under the video (with the keyboard up it gives its room, as the transport does). */
+    status: @Composable () -> Unit = {},
     /** The full timeline's height now (it is taller with a subtitle or a sound lane). */
     tlFull: Dp = SheetSpec.TL_FULL.dp,
     stageExtra: @Composable () -> Unit = {},
@@ -355,7 +357,9 @@ internal fun PhoneSheetLayout(
         // The strip's and the selected clip's bar's heights (the bar is under the strip, outside its scroll: its height comes out of the strip's cap, as on the web).
         val stripH = remember { mutableFloatStateOf(0f) }
         val barH = remember { mutableFloatStateOf(0f) }
-        val layout = sheetLayout(h, extraH.floatValue, tlFull.value)
+        // The status line's (one row until it is measured, so the first frame does not jump).
+        val statusH = remember { mutableFloatStateOf(SheetSpec.TRANSPORT) }
+        val layout = sheetLayout(h, extraH.floatValue + statusH.floatValue, tlFull.value)
         val snapNow = if (layout.half == null && state.snap == SheetSnap.HALF) SheetSnap.FULL else state.snap
         val kb = if (keyboard) keyboardLayout(h, extraH.floatValue) else null
         val reduced = reducedMotion()
@@ -393,16 +397,19 @@ internal fun PhoneSheetLayout(
         androidx.compose.runtime.LaunchedEffect(restAtPeek) { if (restAtPeek) onRestAtPeek() }
         val topNow = kb?.top ?: SheetSpec.TOP
         // The video's minimum gives way where the strip and the rest leave no more: it is never forced past what the stage has.
-        val videoMin = kb?.videoMin ?: min(layout.videoMin, max(0f, h - SheetSpec.TOP - SheetSpec.TRANSPORT - tlH - extraH.floatValue - sheetH))
+        val videoMin = kb?.videoMin ?: min(layout.videoMin, max(0f, h - SheetSpec.TOP - SheetSpec.TRANSPORT - tlH - extraH.floatValue - statusH.floatValue - sheetH))
         val alertMaxBase = SheetSpec.alertMax(h, keyboard)
         // (A tall bar on a short screen with the keyboard up leaves the strip a floor: its first headline.)
-        val alertMaxDp = max(alertMaxBase - barH.floatValue, min(alertMaxBase, SheetSpec.STRIP_FLOOR))
+        val alertMaxDp = max(alertMaxBase - barH.floatValue - (if (keyboard) 0f else statusH.floatValue), min(alertMaxBase, SheetSpec.STRIP_FLOOR))
 
         Column(Modifier.fillMaxSize()) {
             // The top bar gives way last, whole (with the keyboard up, after the video, and only where the strip and the sheet's floor leave it no room).
             if (topNow >= SheetSpec.TOP) topBar()
             Box(Modifier.weight(1f).fillMaxWidth().heightIn(min = videoMin.dp).testTag("sheet.video")) { video(Modifier.fillMaxSize()) }
-            if (!keyboard) Box(Modifier.testTag("sheet.transport")) { transport() }
+            if (!keyboard) {
+                Box(Modifier.fillMaxWidth().testTag("sheet.status").onSizeChanged { statusH.floatValue = with(density) { it.height.toDp().value } }) { status() }
+                Box(Modifier.testTag("sheet.transport")) { transport() }
+            }
             Box(Modifier.fillMaxWidth().height(tlH.dp).clipToBounds().testTag("sheet.timeline")) { timeline(dens, tlH.dp) }
             // The alert strip: no height when it has nothing to show. A headline is never cut: where the strip alone is taller than the room it
             // may have ([alertMaxDp]: the cap less the selected clip's bar under it) it scrolls as a whole. The strip's scroll and viewport are read

@@ -179,5 +179,4 @@ class HomeShotsTest {
     @Test fun settingsTablet() = shot("18-settings-he-1280x800") { Settings(true, true, sheet = null) }
 
     @Config(qualifiers = "w360dp-h640dp-xhdpi")
-    @Test fun openWithoutBlur() = shot("19-ready-open-without-blur-he") { OpenWithoutBlur {} }
 }
