@@ -1952,8 +1952,11 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .project-when bdi { display: block; max-width: 100%; white-space: normal; font-variant-numeric: tabular-nums; }
 .pw-tail { display: contents; }
 .pw-sep { display: none; }
-.project.lead .project-when, .as-list .project-when { flex-direction: row; flex-wrap: wrap; align-items: baseline; height: 18px; overflow: hidden; }
-.project.lead .project-when bdi, .as-list .project-when bdi { display: inline; white-space: nowrap; flex: none; }
+.project.lead .project-when, .as-list .project-when { flex-direction: row; flex-wrap: wrap; align-items: baseline; row-gap: 100px; max-height: 36px; overflow: hidden; }
+/* (The duration wraps to a second flex line, 100 px down, and is clipped away whole; the date, wrapping inside itself if it must, stays within the two lines.) */
+.project.lead .project-when .pw-date, .as-list .project-when .pw-date { white-space: normal; flex: 0 1 auto; min-width: 0; }
+.project.lead .project-when bdi, .as-list .project-when bdi { display: inline; white-space: nowrap; }
+.project.lead .project-when .pw-dur, .as-list .project-when .pw-dur { flex: none; }
 .project.lead .project-when .pw-tail, .as-list .project-when .pw-tail { display: inline-flex; white-space: nowrap; flex: none; }
 .project.lead .project-when .pw-sep, .as-list .project-when .pw-sep { display: inline; white-space: pre; flex: none; }
 .project-meta .project-acts .icon-btn { width: 44px; height: 44px; }
@@ -2012,7 +2015,7 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .ts-card[data-g='picture'] { --tc: var(--c-picture); }
 .ts-card[data-g='edit'] { --tc: var(--c-edit); }
 .status-strip.stack:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
-.ts-view { flex: 1; min-width: 0; height: 48px; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+.ts-view { flex: 1; min-width: 0; height: 48px; overflow: hidden; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 .ts-track { transform: translateY(calc(var(--i, 0) * -48px + var(--dy, 0px))); transition: transform 220ms cubic-bezier(.2, .8, .2, 1); }
 .ts-track.dragging { transition: none; }
 .ts-card { display: flex; align-items: center; gap: 6px; height: 48px; box-sizing: border-box; color: var(--tc, var(--c-faces)); min-width: 0; }
@@ -2036,3 +2039,4 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 
 /* The subtitle's bar has the shortest labels (Start here, End here, Split, Merge, Edit text, Delete): narrower buttons, so that more of them are in view. */
 .cue-bar .ctx-acts { --act-base: 70px; }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

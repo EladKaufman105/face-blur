@@ -238,7 +238,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   useEffect(() => () => rerunAbort.current?.abort(), [])
   // The face detector is made ahead (its files, the runtime, the sessions take a while on a phone) once the person shows they want face blur: the editor opened by the Face blur tool, or a tap on the Faces group. Never otherwise (nothing face-related loads for someone who only edits), and never reads the video.
   useEffect(() => {
-    if (initTab === 'faces' && !analyzedRef.current) prepareDetector()
+    // (A low-memory device prepares it on a tap on the Faces group only (pickGroup below), and ends it 30 s after it is ready if no run took it: an editor that opened on the Faces panel and sits there holds no idle detector. The comment above is for the other devices.)
+    if (initTab === 'faces' && !analyzedRef.current && !lowMemory()) prepareDetector()
     return dropDetector
   }, [])
   useEffect(() => {
@@ -1350,8 +1351,12 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   // The voice change and the bleeps, processed in a worker (the sound is decoded once). Each
   // request has a number, and only the latest one's answer counts.
   const audioSeq = useRef(0)
-  const audioWorker = useMemo(() => new Worker(new URL('../workers/audio.worker.ts', import.meta.url), { type: 'module' }), [file, audioTry])
-  useEffect(() => () => audioWorker.terminate(), [audioWorker])
+  // (The worker is made at the first request on a low-memory device: an editor that only looks at the video holds no sound runtime. Elsewhere it is made at once, as before.)
+  const audio = useMemo(() => {
+    let w: Worker | null = null
+    return { get: () => (w ??= new Worker(new URL('../workers/audio.worker.ts', import.meta.url), { type: 'module' })), end: () => { w?.terminate(); w = null } }
+  }, [file, audioTry])
+  useEffect(() => { if (!lowMemory()) audio.get(); return audio.end }, [audio])
   // A layout effect, so the sound counts as busy before the changed settings are ever painted.
   useLayoutEffect(() => {
     const seq = ++audioSeq.current
@@ -1364,6 +1369,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       return
     }
     setVoiceBusy(true)
+    const audioWorker = audio.get()
     const hard = voice !== 'none' || bleeped.size > 0
     const failed = (over = true) => {
       if (audioSeq.current !== seq) return
@@ -1413,7 +1419,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       watchdog = setTimeout(() => failed(false), silentMs)
     }, 250)
     return () => { clearTimeout(timer); clearTimeout(watchdog) }
-  }, [voice, bleeped, tone, words, clean, audioWorker])
+  }, [voice, bleeped, tone, words, clean, audio])
 
   const needsAudio = voice !== 'none' || bleeped.size > 0
   /** The sound isn't ready to be exported: still processing, or a voice change (or bleeps) without its processed sound. */
@@ -1938,6 +1944,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   // − and + (the timeline's zoom), 1 to 5 (the groups), Delete (the selected sound).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return // (a control that took the key, as the task stack's arrows, keeps it)
       const el = e.target as HTMLElement | null
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return
       if (hidden) return
@@ -3056,7 +3063,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       </aside>
     </main>
     {rerunToast && rerunProgress === null && histCount.current === rerunToast.token && !full && (
-      <NoticeToast text={rerunToast.text} lift={snackLift} onUndo={() => { setRerunToast(null); undo() }} onDismiss={() => setRerunToast(null)} />
+      <NoticeToast key={rerunToast.token} text={rerunToast.text} lift={snackLift} onUndo={() => { setRerunToast(null); undo() }} onDismiss={() => { const mine = rerunToast; setRerunToast((cur) => (cur === mine ? null : cur)) }} />
     )}
     {tplSheet && <TemplateSheet onApply={applyTpl} onSave={() => { setTplSheet(false); setSaveTpl(true) }} onClose={() => setTplSheet(false)} />}
     {saveTpl && (
