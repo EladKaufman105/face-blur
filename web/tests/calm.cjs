@@ -29,6 +29,8 @@ const fail = (m) => { throw new Error(m) }
 
       await p.click('.status-on')
       await p.waitForFunction(() => document.querySelector('.status-strip')?.dataset.state === 'detecting', null, { timeout: 30000 })
+      // (The engine's own steps show no percent: the percent is read once the faces are being found.)
+      await p.waitForSelector('.status-strip[data-task=faces]', { timeout: 60000 })
       // (The Export's fill fades to a quiet tone when it becomes disabled: read it when that is done.)
       await p.waitForTimeout(600)
       const s = await p.evaluate(() => {
