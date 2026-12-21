@@ -569,10 +569,17 @@ export function SubtitlesTab({ cuts, onCuts, srtCues, onLost, onAttention, onBus
   useEffect(() => { onBusy?.(anyBusy) }, [anyBusy])
   // The subtitle being edited (its actions show; the video shows it too).
   const [openId, setOpenId] = useState<number | null>(null)
-  const warnSeen = useRef<Element | null>(null)
-  const openFields = useRef<HTMLElement | null>(null)
+  const [quickBeep, setQuickBeep] = useState(false)
   // The line is gone (deleted, undone): nothing stays open.
   useEffect(() => { if (openId !== null && !cues.some((c) => c.id === openId)) setOpenId(null) }, [openId, cues])
+  // An opened line comes into view; one with the mask warning goes to the top of what scrolls, where its warning (stuck there) is whole.
+  const openCueNow = openId === null ? undefined : cues.find((c) => c.id === openId)
+  const openWarned = !!openCueNow && style.maskBleeped !== false && maskWarning(openCueNow, words, bleeped, orphans)
+  useEffect(() => {
+    if (openId === null) return
+    const el = document.querySelector('.cue-list .clip.open')
+    el?.scrollIntoView({ block: openWarned ? 'start' : 'nearest' })
+  }, [openId, openWarned])
   // An SRT replaces the subtitles: with some there (or bleeped words, which go with them) it asks first.
   const [pendingImport, setPendingImport] = useState<Cue[] | null>(null)
   const [importErr, setImportErr] = useState<string | null>(null)
@@ -771,11 +778,14 @@ export function SubtitlesTab({ cuts, onCuts, srtCues, onLost, onAttention, onBus
               const trHidden = maskOn && !!c.tr && !trVisible(c, maskCue(c, words, bleeped, orphans))
               const now = time >= c.start && time < c.end
               // The mask warning stays visible whether the line is open or not (open: above the text, so a keyboard never hides it).
-              const warnP = warn && <p class="small cue-mask-warn" role="alert" ref={(el) => { if (el && isOpen && el !== warnSeen.current) { warnSeen.current = el; el.scrollIntoView({ block: 'nearest' }) } }} style="margin:4px 0 0;color:var(--primary)">{t('מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.')}</p>
+              const warnP = warn && (isOpen
+                // Open line: a short one-line warning, stuck to the top of what scrolls, so no keyboard, tab bar or scroll ever hides it.
+                ? <p class="small cue-mask-warn open-warn" role="alert">{t('מילה מצופצפת עלולה להיראות. תקן את הטקסט או צפצף שוב.')}</p>
+                : <p class="small cue-mask-warn" role="alert" style="margin:4px 0 0;color:var(--primary)">{t('מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.')}</p>)
               const trP = trHidden && <p class="small muted cue-tr-hidden" style="margin:4px 0 0">{t('התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. תרגם שוב כדי לקבל תרגום מהטקסט המוסתר.')}</p>
               if (!isOpen) {
                 return (
-                  <div class={'clip closed' + (now ? ' now' : '')}>
+                  <div key={c.id} class={'clip closed' + (now ? ' now' : '')}>
                     <div class="line-wrap">
                       {speakers > 1 && <SpeakerDot speaker={c.speaker} color={style.color} chosen={style.speakerColors} max={Math.min(MAX_SPEAKERS, speakers + 1)} onChange={(sp) => onCues(cues.map((x) => (x.id === c.id ? { ...x, speaker: sp } : x)), true)} />}
                       <LineRow c={c} words={words} cuts={cuts} bleeped={bleeped} covered={covered} warn={!!warn} now={now} onOpen={() => { setOpenId(c.id); if (!now) onSeek(c.start + 0.01) }} />
@@ -786,15 +796,15 @@ export function SubtitlesTab({ cuts, onCuts, srtCues, onLost, onAttention, onBus
                 )
               }
               return (
-              <div class={'clip open' + (now ? ' now' : '')} role="group" aria-label={t('עריכת שורה')}>
+              <div key={c.id} class={'clip open' + (now ? ' now' : '')} role="group" aria-label={t('עריכת שורה')}>
+                {warnP}
                 <div class="line-ed-head">
                   <button class="btn ghost small-btn line-back" aria-expanded="true" onClick={() => setOpenId(null)}>{t('סגור')}</button>
                   <button class="time-btn" onClick={() => onSeek(c.start + 0.01)} dir="ltr">{duration(c.start)}</button>
                   {speakers > 1 && <SpeakerDot speaker={c.speaker} color={style.color} chosen={style.speakerColors} max={Math.min(MAX_SPEAKERS, speakers + 1)} onChange={(sp) => onCues(cues.map((x) => (x.id === c.id ? { ...x, speaker: sp } : x)), true)} />}
                   <CutAllButton c={c} words={words} cuts={cuts} onCuts={onCuts} />
                 </div>
-                <div class="cue-fields" ref={(el) => { if (el && openFields.current !== el) openFields.current = el }}>
-                  {warnP}
+                <div class="cue-fields">
                   <textarea
                     class="cue-text line-input"
                     dir="auto"
@@ -802,9 +812,9 @@ export function SubtitlesTab({ cuts, onCuts, srtCues, onLost, onAttention, onBus
                     aria-label={t('טקסט השורה')}
                     value={c.text}
                     onFocus={(e) => {
-                      const g = openFields.current ?? (e.currentTarget as HTMLTextAreaElement)
-                      // Room above the export bar and the keyboard: the warning and the text in the middle of what shows.
-                      setTimeout(() => g.scrollIntoView({ block: 'center', behavior: 'smooth' }), 300)
+                      const g = e.currentTarget as HTMLTextAreaElement
+                      // Room above the export bar and the keyboard (the warning stays stuck above the text, see .open-warn).
+                      setTimeout(() => g.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 300)
                     }}
                     ref={fitText}
                     onInput={(e) => { const el = e.currentTarget as HTMLTextAreaElement; caret.current.set(c.id, el.selectionStart); fitText(el); edit(c.id, { text: el.value }) }}
@@ -817,7 +827,7 @@ export function SubtitlesTab({ cuts, onCuts, srtCues, onLost, onAttention, onBus
                   )}
                 </div>
                 {trP}
-                <WordPicker c={c} words={words} cuts={cuts} onCuts={onCuts} bleeped={bleeped} onBleeped={onBleeped} covered={covered} />
+                <WordPicker quick={quickBeep} onQuick={setQuickBeep} c={c} words={words} cuts={cuts} onCuts={onCuts} bleeped={bleeped} onBleeped={onBleeped} covered={covered} />
                 <div class="cue-acts">
                   <button class="btn tonal small-btn cue-split" onClick={() => splitAt(c)}><CutIcon size={18} /> {t('פצל כאן')}</button>
                   <button class="btn tonal small-btn cue-merge" onClick={() => mergeNext(c)}><MergeIcon size={18} /> {t('חבר עם הבאה')}</button>

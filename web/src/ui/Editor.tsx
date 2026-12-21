@@ -2489,7 +2489,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             now={() => video.current?.currentTime ?? time}
             cues={cues}
             words={words}
-            onOpenLines={() => { setTab('subs'); setPanelOpen(true); setSubTab({ ...subTab, subs: 'list' }) }}
+            onOpenLines={() => { setTab('subs'); setPanelOpen(true); setSubTab({ ...subTab, subs: 'list' }); setTimeout(() => document.querySelector('.cue-list')?.scrollIntoView({ block: 'start' }), 350) }}
             cutStart={cutStart}
             onCutStart={setCutStart}
             busy={cutBusy}

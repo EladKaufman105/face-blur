@@ -65,12 +65,13 @@ export function CutAllButton({ c, words, cuts, onCuts }: { c: Cue; words: Word[]
  * bleep removed). "Quick bleep" turns every tap into a bleep, to hide several words fast. The words' times and bleeps never change
  * with the text; cutting and bleeping work on the spoken words.
  */
-export function WordPicker({ c, words, cuts, onCuts, bleeped, onBleeped, covered }: {
+export function WordPicker({ c, words, cuts, onCuts, bleeped, onBleeped, covered, quick, onQuick }: {
+  /** Quick bleep is kept by the list, so it stays on from one line to the next. */
+  quick: boolean; onQuick: (b: boolean) => void
   c: Cue; words: Word[]; cuts: Range[]; onCuts: (r: Range[]) => void; bleeped: Set<number>; onBleeped: (b: Set<number>) => void; covered: Set<number>
 }) {
   const [sel, setSel] = useState<number | null>(null)
   const [note, setNote] = useState<string | null>(null)
-  const [quick, setQuick] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const ws = cueWi(c)
   const k = sel !== null && ws.includes(sel) && words[sel] ? sel : null
@@ -94,7 +95,7 @@ export function WordPicker({ c, words, cuts, onCuts, bleeped, onBleeped, covered
     <div class="word-pick" ref={root}>
       <div class="word-pick-head">
         <span class="small muted grow">{quick ? t('צפצוף מהיר: כל נגיעה במילה מצפצפת אותה או מבטלת את הצפצוף.') : t('בחר מילה כדי לחתוך אותה מהסרטון או לצפצף אותה. עריכת הטקסט לא משנה את המילים ולא את הצפצופים.')}</span>
-        <button class={'chip quick-beep' + (quick ? ' on' : '')} aria-pressed={quick} onClick={() => { setQuick(!quick); setSel(null); setNote(null) }}>♪ {t('צפצוף מהיר')}</button>
+        <button class={'chip quick-beep' + (quick ? ' on' : '')} aria-pressed={quick} onClick={() => { onQuick(!quick); setSel(null); setNote(null) }}>♪ {t('צפצוף מהיר')}</button>
       </div>
       <div class="word-chips" dir="auto">
         {ws.map((i) => (words[i] ? (

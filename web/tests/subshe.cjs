@@ -84,6 +84,12 @@ const PIN = 'c71eadaca74c0923a06632bdaeb7413ff9cff4cf'
     await p.click('.cue-list .line-row >> nth=0')
     const words = await p.evaluate(() => [...document.querySelectorAll('.clip.open .word')].length)
     if (words < 1) fail('no word to bleep in the first line: ' + words)
+    // Later lines carry their words too (not only the first): open the last one and a middle one.
+    for (const i of [Math.floor(lines / 2), lines - 1]) {
+      await p.click(`.cue-list .clip >> nth=${i} >> .line-row`)
+      const n = await p.evaluate(() => document.querySelectorAll('.clip.open .word').length)
+      if (n < 1) fail(`line ${i} has no words to bleep`)
+    }
     await p.screenshot({ path: `${out}/subs_he_${label}.png` })
     await p.close()
   }

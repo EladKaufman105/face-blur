@@ -2005,3 +2005,7 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .editor.narrow:not(.tablet):not(#sq)[data-squeeze="3"] .side > :is(.sound-error, .tpl-run, .lost-bleeps, .mask-warn) { padding-block: 1px !important; gap: 0 !important; }
 .editor.narrow:not(.tablet):not(#sq)[data-squeeze="3"] .side > :is(.sound-error, .tpl-run, .lost-bleeps, .mask-warn) p { line-height: 1.1 !important; }
 .editor.narrow:not(.tablet):not(#sq)[data-squeeze="3"] .side > :is(.sound-error, .tpl-run, .lost-bleeps, .mask-warn) .btn { min-height: 28px !important; padding-block: 0 !important; }
+
+/* The open line's mask warning: one line, stuck to the top of what scrolls (the panel, or the page), never under the keyboard or the tabs. */
+.clip.open .open-warn { position: sticky; top: 0; z-index: 3; margin: 0; padding: 3px 8px; font-size: 12px; line-height: 1.3; color: var(--on-primary); background: var(--primary); border-radius: 8px; }
+.clip.open :is(button, textarea, .word-chips) { scroll-margin-top: 48px; }

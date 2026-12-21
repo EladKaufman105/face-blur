@@ -400,6 +400,11 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - `squeeze.ts` `crowded()` ignores the selected subtitle's `.ctx-bar`, so card 1 covers it by about 41 px at step 3 (older than #122). [web] (from #122, round 2)
 - The last squeeze step leaves the video at 0 px and hides the play controls until a card goes. [web] (from #122, round 2) — usability: a smaller last step, or collapse something else first.
 
+## #135
+
+- Desktop lost typing in every row: a line must be opened (a tap) before its text can be typed. [web] (from #135) — decide if a wide screen keeps text boxes.
+- No keyboard way to close an open line (Escape). [web] (from #135) — Escape scoped to the panel, not captured globally.
+
 ## #125
 
 - The faces "Found N faces / Undo" toast can cover the last task row when the "+N" list is open with several rows. [web] (from #125)

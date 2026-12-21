@@ -404,6 +404,7 @@ const EN: Record<string, string> = {
   'כדי לחתוך לפי הטקסט צריך קודם כתוביות: הן מסמנות מתי כל מילה נאמרת.': 'To cut by text you need subtitles first: they mark when each word is said.',
   'בדוק את הכתובית': 'Check this subtitle',
   'עריכת שורה': 'Edit line',
+  'מילה מצופצפת עלולה להיראות. תקן את הטקסט או צפצף שוב.': 'A bleeped word may show. Fix the text or bleep it again.',
   'מילה אחת נחתכה': 'One word cut',
   '%d מילים נחתכו': '%d words cut',
   'מילה אחת מצופצפת': 'One word bleeped',

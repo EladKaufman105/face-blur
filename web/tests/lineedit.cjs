@@ -126,6 +126,10 @@ self.onmessage = () => { self.postMessage({ type: 'audio' }); setTimeout(() => s
       await p.click('.act-cut')
       await p.waitForTimeout(250)
       const cutOne = await total()
+      // privacy before the text is edited: the SRT already hides the bleeped word and drops the cut one
+      s = await srt()
+      if (s.includes('סודות') || !s.includes('****') || /\bנדבר\b/.test(s)) fail(tag + ': the SRT before the text edit: ' + s)
+      await p.waitForSelector('.clip.open')
       await p.fill('.clip.open .line-input', 'היום נדבר על סודות גדולים מאוד')
       await p.waitForTimeout(300)
       if ((await p.$$('.clip.open .word.beep')).length !== 1) fail(tag + ': a text edit changed the bleeps')
@@ -154,10 +158,30 @@ self.onmessage = () => { self.postMessage({ type: 'audio' }); setTimeout(() => s
       await p.setViewportSize({ width: vw, height: Math.max(vw + 40, vh - 300) })
       await p.focus('.clip.open .line-input')
       await p.waitForTimeout(1200)
-      const wr = await p.evaluate(() => { const w = document.querySelector('.clip.open .cue-mask-warn').getBoundingClientRect(), x = document.querySelector('.clip.open .line-input').getBoundingClientRect(); return { wt: w.top, wb: w.bottom, tt: x.top, tb: x.bottom, vh: innerHeight } })
-      await p.screenshot({ path: `${out}/shots/${tag}-warn-keyboard.png` })
-      console.log(JSON.stringify(wr))
-      if (wr.wt < 0 || wr.tb > wr.vh || wr.wb > wr.vh) fail(tag + ': the warning or the text is out of view with the keyboard: ' + JSON.stringify(wr))
+      // the warning is whole inside what scrolls (the panel's body or the page) and nothing covers it, with the list scrolled either way
+      const seen = () => p.evaluate(() => {
+        const w = document.querySelector('.clip.open .cue-mask-warn'), r = w.getBoundingClientRect()
+        const sc = w.closest('.panel-body') || document.documentElement
+        const b = sc === document.documentElement ? { top: 0, bottom: innerHeight } : sc.getBoundingClientRect()
+        const hits = [0.1, 0.5, 0.9].flatMap((fx) => [0.25, 0.75].map((fy) => document.elementFromPoint(r.left + r.width * fx, r.top + r.height * fy)))
+        return { top: r.top, bottom: r.bottom, bt: b.top, bb: b.bottom, covered: hits.filter((e) => !e || !w.contains(e)).length, tb: document.querySelector('.clip.open .line-input').getBoundingClientRect().bottom, vh: innerHeight }
+      })
+      for (const where of ['keyboard', 'scrolled down 40', 'reopened']) {
+        if (where === 'reopened') { await p.evaluate(() => document.activeElement && document.activeElement.blur()); await p.setViewportSize({ width: vw, height: vh }); await p.waitForTimeout(800); await p.$eval('.line-back', (e) => { e.scrollIntoView({ block: 'nearest' }); e.click() });   // (in page: the sheet leaves a body shorter than the warning and the bar together)
+           await p.waitForSelector('.clip.open', { state: 'detached', timeout: 4000 }); await p.click('.cue-list .line-row >> nth=1'); await p.waitForSelector('.clip.open .cue-mask-warn', { timeout: 3000 }) }
+        else if (where !== 'keyboard') await p.evaluate((down) => { const sc = document.querySelector('.clip.open').closest('.panel-body') || document.scrollingElement; sc.scrollTop += 40 }, true)
+        await p.waitForTimeout(400)
+        const wr = await seen()
+        if (where === 'keyboard') await p.screenshot({ path: `${out}/shots/${tag}-warn-keyboard.png` })
+        console.log(where, JSON.stringify(wr))
+        // (A sheet at its peek snap leaves a body under 50 px: no warning fits in it, and the sheet is dragged up to read anything. The keyboard cases above are the short ones that matter.)
+        if (where === 'reopened' && wr.bb - wr.bt < 50) continue
+        if (wr.top < wr.bt - 1 || wr.bottom > wr.bb + 1 || wr.bottom > wr.vh || wr.covered > 0) fail(tag + ': the warning is not whole and uncovered (' + where + '): ' + JSON.stringify(wr))
+      }
+      await p.focus('.clip.open .line-input')
+      await p.waitForTimeout(1000)
+      const w2 = await seen()
+      if (w2.bb - w2.bt >= 50 && (w2.covered > 0 || w2.top < w2.bt - 1 || w2.tb > w2.vh)) fail(tag + ': after focusing the text: ' + JSON.stringify(w2))
       // saving the SRT asks first with a subtitle that may show a bleeped word (privacy gate stays)
       await p.setViewportSize({ width: vw, height: vh })
       await p.click('.srt-save')
@@ -197,13 +221,14 @@ self.onmessage = () => { self.postMessage({ type: 'audio' }); setTimeout(() => s
       s = await srt()
       if (s.includes('שלום') || s.includes('ברוכים')) fail(tag + ': a quick-bleeped word is in the SRT')
       await p.click('.cue-list .line-row >> nth=0')
-      await p.click('.quick-beep')
+      if ((await p.getAttribute('.quick-beep', 'aria-pressed')) !== 'true') fail(tag + ': quick bleep did not stay on for the next line')
       await p.click('.clip.open .word >> nth=0')
       await p.click('.clip.open .word >> nth=2')
       if (await p.$('.clip.open .word.beep')) fail(tag + ': quick bleep did not remove the bleeps')
       await p.click('.line-back')
       // ---- remove the bleep from its word: the SRT shows the word again
       await p.click('.cue-list .line-row >> nth=1')
+      await p.click('.quick-beep')   // (quick bleep off again)
       await p.click('.clip.open .word >> nth=3')
       await p.click('.act-beep')
       await p.waitForTimeout(300)
