@@ -37,7 +37,15 @@ const SRT = `1
   const logs = []
   p.on('console', (m) => logs.push(`[${m.type()}] ${m.text()}`))
   p.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`))
-  const cues = () => p.evaluate(() => [...document.querySelectorAll('.cue-list .clip')].map((c) => [...c.querySelectorAll('textarea')].map((x) => x.value).join(' / ')))
+  // (The list shows compact rows; only the open line has text boxes.)
+  const cues = () => p.evaluate(() => [...document.querySelectorAll('.cue-list .clip')].map((c) => {
+    const ta = [...c.querySelectorAll('textarea')]
+    if (ta.length) return ta.map((x) => x.value).join(' / ')
+    const x = c.querySelector('.line-text')?.textContent ?? ''
+    const tr = c.querySelector('.line-tr')?.textContent
+    return (x === '…' ? '' : x) + (tr ? ' / ' + tr : '')
+  }))
+  const openLine = async (i) => { if (!(await p.$(`.cue-list .clip >> nth=${i} >> .line-back`))) await p.click(`.cue-list .clip >> nth=${i} >> .line-row`) }
   const seek = async (t) => { await p.evaluate((t) => { const v = document.querySelector('video'); v.pause(); v.currentTime = t }, t); await p.waitForTimeout(400) }
   try {
     await p.goto(url)
@@ -52,9 +60,11 @@ const SRT = `1
     if ((await cues()).length !== 3) throw new Error('SRT import')
 
     // Split the first after two words, join it back.
+    await openLine(0)
     await p.evaluate(() => { const el = document.querySelector('.cue-list .cue-text'); el.focus(); el.setSelectionRange(10, 10); el.dispatchEvent(new Event('select', { bubbles: true })) })
     await p.click('.cue-split >> nth=0')
     const split = await cues()
+    await openLine(0)
     await p.click('.cue-merge >> nth=0')
     const joined = await cues()
     console.log('split:', JSON.stringify(split.slice(0, 2)), '→ joined:', joined[0])
@@ -74,15 +84,15 @@ const SRT = `1
     await p.click('.cue-add')
     const added = (await cues()).length
     // A subtitle's actions show on the one being edited: tap it first.
-    await p.click('.cue-list .cue-text >> nth=3')
+    await openLine(3)
     await p.click('.cue-delete')
     console.log('added →', added, 'deleted →', (await cues()).length)
     if (added !== 4 || (await cues()).length !== 3) throw new Error('add / delete')
 
     // Translated, shown with the text; undone and redone.
     await p.click('.translate-go')
-    await p.waitForSelector('.cue-tr')
-    const tr = await p.evaluate(() => [...document.querySelectorAll('.cue-tr')].map((x) => x.value))
+    await p.waitForSelector('.line-tr')
+    const tr = await p.evaluate(() => [...document.querySelectorAll('.line-tr')].map((x) => x.textContent))
     const both = await p.evaluate(() => document.querySelector('.sub-show .on')?.textContent)
     console.log('translated:', JSON.stringify(tr), '· shown:', both)
     if (tr.length !== 3 || !tr[0].startsWith('[en]')) throw new Error('translation')
@@ -90,9 +100,9 @@ const SRT = `1
     await p.screenshot({ path: `${out}/1_translated.png` })
     await p.mouse.click(5, 5)
     await p.keyboard.press('Control+z'); await p.waitForTimeout(300)
-    const undone = await p.evaluate(() => document.querySelectorAll('.cue-tr').length)
+    const undone = await p.evaluate(() => document.querySelectorAll('.line-tr').length)
     await p.keyboard.press('Control+Shift+z'); await p.waitForTimeout(300)
-    const redone = await p.evaluate(() => document.querySelectorAll('.cue-tr').length)
+    const redone = await p.evaluate(() => document.querySelectorAll('.line-tr').length)
     console.log('undo translation →', undone, 'redo →', redone)
     if (undone !== 0 || redone !== 3) throw new Error('undo / redo of the translation')
 

@@ -22,7 +22,7 @@ const WORDS = [['שלום', 1, 1.5], ['לכולם', 1.6, 2.5], ['היום', 4, 4
   p.on('console', (m) => logs.push(`[${m.type()}] ${m.text()}`))
   p.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`))
   const fail = (m) => { throw new Error(m) }
-  const cues = () => p.evaluate(() => [...document.querySelectorAll('.cue-list .cue-text')].map((x) => x.value))
+  const cues = () => F.cueTexts(p)
   const bleepCount = () => p.evaluate(() => document.querySelector('.card.bleep .section-title span')?.textContent ?? null)
   const openMore = () => p.evaluate(() => { document.querySelector('details.subs-more').open = true })
   try {
@@ -83,23 +83,27 @@ const WORDS = [['שלום', 1, 1.5], ['לכולם', 1.6, 2.5], ['היום', 4, 4
     await p.setInputFiles('.srt-import input', `${out}/b.srt`)
     await p.waitForSelector('.srt-confirm')
     await p.click('.srt-confirm-yes')
-    await p.waitForFunction(() => document.querySelectorAll('.cue-list .cue-text').length === 2)
+    await p.waitForFunction(() => document.querySelectorAll('.cue-list .clip').length === 2)
     if ((await cues()).join() !== 'קובץ חדש,עוד שורה') fail('not replaced: ' + (await cues()))
     if (await p.$('.card.bleep')) fail('the words stay after the replacement')
     await p.mouse.click(5, 5)
     await p.keyboard.press('Control+z')
-    await p.waitForFunction(() => document.querySelectorAll('.cue-list .cue-text').length === 3)
+    await p.waitForFunction(() => document.querySelectorAll('.cue-list .clip').length === 3)
     if ((await cues()).join() !== 'שלום לכולם,היום נדבר,תודה רבה') fail('undo: the subtitles did not come back')
     if (!(await bleepCount())?.includes('מילה אחת')) fail('undo: the bleeped word did not come back: ' + (await bleepCount()))
     // And the words: the word chips are there again.
-    await p.click('.card.bleep .actions .btn')
-    if ((await p.$$('.word-chips .word')).length !== 6) fail('undo: the words did not come back')
-    if ((await p.$$('.word-chips .word.on')).length !== 1) fail('undo: the bleep is not on its word')
+    let nWords = 0, nBeep = 0
+    for (let i = 0; i < 3; i++) {
+      await p.click(`.cue-list .clip >> nth=${i} >> .line-row`)
+      nWords += (await p.$$('.clip.open .word')).length
+      nBeep += (await p.$$('.clip.open .word.beep')).length
+    }
+    if (nWords !== 6) fail('undo: the words did not come back')
+    if (nBeep !== 1) fail('undo: the bleep is not on its word')
     // Redo goes again.
-    await p.click('.card.bleep .actions .btn')
     await p.mouse.click(5, 5)
     await p.keyboard.press('Control+Shift+z')
-    await p.waitForFunction(() => document.querySelectorAll('.cue-list .cue-text').length === 2)
+    await p.waitForFunction(() => document.querySelectorAll('.cue-list .clip').length === 2)
     console.log('PASS')
   } catch (e) {
     await p.screenshot({ path: `${out}/failure.png` }).catch(() => {})

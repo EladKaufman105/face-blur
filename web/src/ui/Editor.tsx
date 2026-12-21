@@ -2493,11 +2493,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             now={() => video.current?.currentTime ?? time}
             cues={cues}
             words={words}
-            onCues={setCuesH}
-            bleeped={bleeped}
-            onBleeped={setBleepedH}
-            maskOn={subStyle.maskBleeped !== false}
-            onSeek={(at) => { const v = video.current; if (v) v.currentTime = at }}
+            onOpenLines={() => { setTab('subs'); setPanelOpen(true); setSubTab({ ...subTab, subs: 'list' }); setTimeout(() => document.querySelector('.cue-list')?.scrollIntoView({ block: 'start' }), 350) }}
             cutStart={cutStart}
             onCutStart={setCutStart}
             busy={cutBusy}
@@ -2519,6 +2515,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         {(tab === 'subs' || subsSeen.current) && (
           <div class="subs-keep" hidden={tab !== 'subs'}>
           <SubtitlesTab
+            cuts={cuts}
+            onCuts={setCutsH}
             srtCues={() => cutCues(exportedCues(), cutMap)}
             onBusy={setSubsBusy}
             onLost={setLost}
