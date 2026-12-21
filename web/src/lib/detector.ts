@@ -152,9 +152,10 @@ export class FaceDetector {
 
   /**
    * [base]: the folder with retinaface_fp32.onnx, retinaface_fp16.onnx and yunet.onnx; [fp32], [yunet]: those models' bytes if already loaded.
+   * [warmCheck]: the GPU check's CPU session is started at once (false on the low-memory profile: it is made when the first frame needs it, as before, and given back when the check ends).
    * [ynMake]: starts YuNet in a worker of its own (from [yunet]); this thread's YuNet is then made only if that fails (one YuNet runtime, not two, on a phone short of memory). [poolNext]: the CPU workers take over if detection ends up on the CPU (no CPU session or YuNet worker is made for that case).
    */
-  static async create(base: string, force?: Backend, fp32?: Uint8Array, yunet?: Uint8Array | null, ynMake?: (() => Promise<YunetWorker | null>) | null, poolNext = false): Promise<FaceDetector> {
+  static async create(base: string, force?: Backend, fp32?: Uint8Array, yunet?: Uint8Array | null, ynMake?: (() => Promise<YunetWorker | null>) | null, poolNext = false, warmCheck = true): Promise<FaceDetector> {
     // One thread: ORT's thread pool can't start from inside a bundled module worker (WebGPU is
     // the fast path anyway).
     // Only a thread that may use the GPU takes the bigger runtime (one with no WebGPU, no adapter or a forced CPU never needs it).
@@ -198,7 +199,7 @@ export class FaceDetector {
             g.gpuDiag = diag
             g.gpuModel = model
             // The check's CPU session (the first frames are compared with it) is made now, beside the GPU's first run and the video's first frame, not in front of the first result.
-            g.warmCpu()
+            if (warmCheck) g.warmCpu()
             await g.startYunet(await ynStart)
             return g
           }

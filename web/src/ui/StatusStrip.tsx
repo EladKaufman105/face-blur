@@ -70,8 +70,10 @@ export function StatusStrip({ status, onOn, onCancel, onFix, low, busy, hideStat
   const detect: Task | null = k === 'detecting'
     ? { id: 'detect', kind: status.preparing ? 'engine' : 'faces', label: status.preparing ? (waitsForSpeech ? t('מחכה לסיום זיהוי הדיבור…') : status.step ? t('טוען את מנוע הזיהוי… %d/2', status.step) : t('טוען את מנוע הזיהוי…')) : status.grouping ? t('משווה פנים…') : t('מזהה פנים…'), progress: status.preparing ? null : status.progress, onCancel }
     : null
+  const sayingWait = waitsForSpeech && status.kind === 'detecting' && !!status.preparing
   const lead = detect ?? list[0] ?? null
-  const rest = detect ? list : list.slice(1)
+  // (The wait is said by the detect line itself: its own task is not listed again under "+N".)
+  const rest = detect ? list.filter((x) => !(sayingWait && x.id === 'wait-faces')) : list.slice(1)
   // The state's own line: kept whenever it has something to say (a warning), left out of the way when a task shows and it is only "off" or "protected".
   const shown = open && rest.length > 0
   // On a short phone in the old layout the rows may not fit under a caveat, a warning and the panel: they would run into the panel (privacy lines out of view), so the list closes again instead (the same screen had no room before it opened).

@@ -167,7 +167,7 @@ async function boot(o: BootOpts, lap: (what: string) => void): Promise<Boot> {
   let ynStart: Promise<YunetWorker | null> | null = null
   const ynMake = () => (ynStart ??= (async () => (ynWorker ??= yunet ? await YunetWorker.create(yunet) : null))())
   // Workers to start if detection ends on the CPU (a software adapter, a GPU that failed): then this detector makes no CPU session or YuNet worker.
-  const detector = pool ? null : await FaceDetector.create(base + 'models/', cpuOnly ? 'wasm' : backend, await rfP, yunet, ynMake, fallbackPool > 1 && !poolTried).catch((e) => { ynWorker?.close(); throw e })
+  const detector = pool ? null : await FaceDetector.create(base + 'models/', cpuOnly ? 'wasm' : backend, await rfP, yunet, ynMake, fallbackPool > 1 && !poolTried, !prof).catch((e) => { ynWorker?.close(); throw e })
   return { cores, memory, poolWanted, cpuOnly, poolSize, fallbackPool, yunet, startPool, pool, poolTried, ynWorker, detector }
 }
 
@@ -246,6 +246,7 @@ async function analyze({ file, partial: wantPartial, sensitive, fast: fastAsked,
   lap('packet stats')
   // The detector, as far as it can be had before the video matters (it may have been prepared when the editor opened, see boot).
   const boo = await bootFor({ base, backend, workers, touch: touch === true, yunet: tune?.yunet !== false, low }, lap)
+  step(2) // (a detector prepared ahead was made before this run listened: its steps are over)
   const { cores, memory, poolWanted, cpuOnly, fallbackPool, yunet, startPool } = boo
   const gpu = (self.navigator as any)?.gpu
   // Fast detection's stream: YuNet at the frame's full size (the same weights, input left open: models/yunet_full.onnx).

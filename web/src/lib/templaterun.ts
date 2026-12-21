@@ -26,7 +26,7 @@ import type { Provisional } from './partial'
 import type { AnalysisStats } from './analysis-stats'
 import { groupWithDetection } from './identity'
 import { effect } from '@preact/signals'
-import { heavy, lowLevel, lowMemory, noteDetectionOk, onSpeechStart, profileOf } from './lowmem'
+import { heavy, heavyJobs, lowLevel, lowMemory, noteDetectionOk, onSpeechStart, profileOf } from './lowmem'
 import { endTask, setTask } from './tasks'
 
 /** A job that was stopped (skipped or cancelled). */
@@ -104,9 +104,9 @@ function tuneFromUrl(): AnalyzeRequest['tune'] {
 
 /** What the editor shows of a detection while it runs (the batch passes none). */
 export type FindHooks = {
-  /** The video is read and the model loaded. */
   /** The engine's preparation: step [n] of 2 (files, start). */
   onStep?: (n: number) => void
+  /** The video is read and the model loaded. */
   onReady?: (video: { width: number; height: number; fps: number; duration: number }, backend: string) => void
   /** The detection's live numbers (the stats panel). */
   onStats?: (stats: AnalysisStats, backend: string) => void
@@ -146,6 +146,8 @@ function canPrepare(): boolean {
 /** Starts preparing the detector (once; nothing if it is being or already is). Returns whether it started. */
 export function prepareDetector(): boolean {
   if (warmed || editorRuns > 0 || typeof Worker === 'undefined' || !canPrepare()) return false
+  // A low-memory device runs one heavy job at a time (lowmem.ts): no detector is made beside a running speech job.
+  if (lowMemory() && heavyJobs() > 0) return false
   try {
     const worker = new Worker(new URL('../workers/analyze.worker.ts', import.meta.url), { type: 'module' })
     const w = warmSettings()

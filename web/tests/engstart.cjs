@@ -54,7 +54,11 @@ const NO = 'backend=wasm&coi=0'
       await p.click('text=צור כתוביות')
       await p.waitForSelector('.status-strip[data-task=speech]', { timeout: 20000 })
       await p.waitForTimeout(1500)
+      const warmsBefore = logs.filter((x) => /warm: adapter/.test(x)).length
       await F.openFaces(p)
+      await p.waitForTimeout(1500)
+      // A low-memory device makes no detector beside a running speech job (the Faces group opened again prepares nothing).
+      if (low === 1 && logs.filter((x) => /warm: adapter/.test(x)).length !== warmsBefore) fail('a detector was prepared while the speech job ran (low-memory)')
       const t0 = Date.now()
       await p.click('.detect-faces')
       if (low === 0) {
@@ -66,6 +70,8 @@ const NO = 'backend=wasm&coi=0'
         await p.waitForTimeout(3000)
         const txt = await p.evaluate(() => document.querySelector('.status-strip')?.textContent.replace(/\s+/g, ' ') ?? '')
         console.log('low-memory, the detection behind the speech:', txt)
+        const n = await p.evaluate(() => (document.querySelectorAll('.status-strip, .task-list')[0]?.parentElement?.textContent.match(/מחכה לסיום זיהוי הדיבור/g) ?? []).length)
+        if (n > 1) fail('the wait is said twice: ' + n)
         if (/טוען את מנוע הזיהוי/.test(txt)) fail('the strip says "loading the engine" while the detection waits for the speech: ' + txt)
         if (!/מחכה לסיום זיהוי הדיבור/.test(txt)) fail('the strip does not say it waits for the speech: ' + txt)
         if (logs.some((x) => /first frame detected/.test(x))) fail('detection ran beside a speech download on a low-memory device (they take turns there)')
