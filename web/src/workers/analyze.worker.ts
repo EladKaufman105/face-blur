@@ -29,6 +29,8 @@ export type AnalyzeRequest = { file: File; /** The page shows the faces found so
 export type AnalyzeWarm = { type: 'warm'; base: string; backend?: 'webgpu' | 'wasm'; workers?: number; touch: boolean; yunet: boolean; low?: LowLevel }
 export type AnalyzeMessage =
   | { type: 'warmed' }
+  /** Where the engine's preparation is: 1 loading its files, 2 starting it (the runtime and its sessions; the long step) (of 2). The strip says it, so a long preparation is not a 0% that does not move. */
+  | { type: 'step'; n: 1 | 2 }
   | { type: 'ready'; backend: string; width: number; height: number; duration: number; fps: number }
   | { type: 'progress'; done: number; total: number; preview?: ImageBitmap; dets?: Det[]; faces: number; backend: string; stats: AnalysisStats }
   | { type: 'done'; /** Why it was reduced (lib/lowmem.ts). */ reducedBy?: ReducedBy; times: Float64Array; width: number; height: number; fps: number; tracks: Track[]; cuts: number[]; lowConfidence: number; /** Detection ran lighter than the app's (see lib/pace.ts). */ reduced: boolean; /** Fast detection ran (its notice, a batch's flag). */ fast: boolean; /** Selfie detection ran (its notice, a batch's flag). */ selfie: boolean; /** Extended detection ran. */ sensitive: boolean; sensitivity: number; thumbs: (ImageBitmap | null)[]; backend: string; ms: number; /** The crops the faces can be grouped from later (lib/reid-run.ts). */ reidPlan?: { id: number; frame: number; box: [number, number, number, number] }[] }
@@ -47,6 +49,7 @@ const measuredText = (c: Coverage) =>
 
 const post = (m: AnalyzeMessage, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(m, transfer)
 const log = (message: string) => post({ type: 'log', message })
+const step = (n: 1 | 2) => post({ type: 'step', n })
 
 /** The device report's placement probe (FaceDetector.probePlacement), asked for when the stats panel opens. */
 let probe: (() => void) | null = null
@@ -141,6 +144,8 @@ async function boot(o: BootOpts, lap: (what: string) => void): Promise<Boot> {
   lap('adapter')
   const yunet = await yunetP
   lap('yunet bytes')
+  // Both files are here (the RetinaFace's may still be on its way: the workers start while it comes): the engine starts.
+  rfP.then(() => step(2), () => {})
   const startPool = async (model: Uint8Array) => {
     try {
       return await DetectorPool.create(model, yunet, poolSize)
@@ -165,7 +170,7 @@ async function boot(o: BootOpts, lap: (what: string) => void): Promise<Boot> {
   // (The low-memory profile runs YuNet in this thread: a worker of its own is a second WebAssembly runtime and heap.)
   const ynMake = prof ? null : () => (ynStart ??= (async () => (ynWorker ??= yunet ? await YunetWorker.create(yunet) : null))())
   // Workers to start if detection ends on the CPU (a software adapter, a GPU that failed): then this detector makes no CPU session or YuNet worker.
-  const detector = pool ? null : await FaceDetector.create(base + 'models/', cpuOnly ? 'wasm' : backend, await rfP, yunet, ynMake, fallbackPool > 1 && !poolTried).catch((e) => { ynWorker?.close(); throw e })
+  const detector = pool ? null : await FaceDetector.create(base + 'models/', cpuOnly ? 'wasm' : backend, await rfP, yunet, ynMake, fallbackPool > 1 && !poolTried, !prof).catch((e) => { ynWorker?.close(); throw e })
   return { cores, memory, poolWanted, cpuOnly, poolSize, fallbackPool, yunet, startPool, pool, poolTried, ynWorker, detector }
 }
 
@@ -219,6 +224,7 @@ async function analyze({ file, partial: wantPartial, sensitive, fast: fastAsked,
   const fast = mode === 'fast'
   const sensitivity = quantize(sensAsked ?? 0)
   log('start')
+  step(1)
   /** Start-up timing marks: "t+<ms since start> <step>" (the log shows them; tests/startup.cjs prints them). */
   const lap = (what: string) => log(`t+${(performance.now() - t0).toFixed(0)} ${what}`)
   startup.lap = lap
@@ -244,6 +250,7 @@ async function analyze({ file, partial: wantPartial, sensitive, fast: fastAsked,
   // The detector, as far as it can be had before the video matters (it may have been prepared when the editor opened, see boot).
   FaceDetector.padVerifyTest = tune?.padverify ?? null
   const boo = await bootFor({ base, backend, workers, touch: touch === true, yunet: tune?.yunet !== false, low }, lap)
+  step(2) // (a detector prepared ahead was made before this run listened: its steps are over)
   const { cores, memory, poolWanted, cpuOnly, fallbackPool, yunet, startPool } = boo
   const gpu = (self.navigator as any)?.gpu
   // Fast detection's stream: YuNet at the frame's full size (the same weights, input left open: models/yunet_full.onnx).

@@ -830,6 +830,7 @@ const EN: Record<string, string> = {
   'עצור': 'Stop',
   'מזהה פנים…': 'Detecting faces…',
   'טוען את מנוע הזיהוי…': 'Loading engine…',
+  'טוען את מנוע הזיהוי… %d/2': 'Loading engine… %d/2',
   'זיהוי הפנים נכשל': 'Finding the faces failed',
   'מה לעשות בטשטושים הקיימים?': 'What to do with the existing blurs?',
   'יש %d טשטושים בסרטון.': 'There are %d blurs in this video.',

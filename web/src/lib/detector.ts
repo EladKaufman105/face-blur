@@ -153,13 +153,16 @@ export class FaceDetector {
 
   /**
    * [base]: the folder with retinaface_fp32.onnx, retinaface_fp16.onnx and yunet.onnx; [fp32], [yunet]: those models' bytes if already loaded.
+   * [warmCheck]: the GPU check's CPU session is started at once (false on the low-memory profile: it is made when the first frame needs it, as before, and given back when the check ends).
    * [ynMake]: starts YuNet in a worker of its own (from [yunet]); this thread's YuNet is then made only if that fails (one YuNet runtime, not two, on a phone short of memory). [poolNext]: the CPU workers take over if detection ends up on the CPU (no CPU session or YuNet worker is made for that case).
    */
-  static async create(base: string, force?: Backend, fp32?: Uint8Array, yunet?: Uint8Array | null, ynMake?: (() => Promise<YunetWorker | null>) | null, poolNext = false): Promise<FaceDetector> {
+  static async create(base: string, force?: Backend, fp32?: Uint8Array, yunet?: Uint8Array | null, ynMake?: (() => Promise<YunetWorker | null>) | null, poolNext = false, warmCheck = true): Promise<FaceDetector> {
     // One thread: ORT's thread pool can't start from inside a bundled module worker (WebGPU is
     // the fast path anyway).
     // Only a thread that may use the GPU takes the bigger runtime (one with no WebGPU, no adapter or a forced CPU never needs it).
+    startup.lap('create: begin')
     await loadOrt(force !== 'wasm' && (navigator as any).gpu ? 'webgpu' : 'wasm')
+    startup.lap('create: ort module loaded')
     ort.env.wasm.numThreads = 1
     ort.env.logLevel = 'error'
     const load = async (name: string) => {
@@ -196,6 +199,8 @@ export class FaceDetector {
             const g = new FaceDetector(s, model32, half ? 'fp16' : 'fp32', ynBytes)
             g.gpuDiag = diag
             g.gpuModel = model
+            // The check's CPU session (the first frames are compared with it) is made now, beside the GPU's first run and the video's first frame, not in front of the first result.
+            if (warmCheck) g.warmCpu()
             await g.startYunet(await ynStart)
             return g
           }
@@ -223,6 +228,7 @@ export class FaceDetector {
     await this.cpuSession()
     startup.lap('settleCpu: wasm session')
     if (!this.ynWorker && !this.yn) await this.startYunet(await ynStart)
+    startup.lap('settleCpu: yunet')
   }
 
   /** The GPU session's model (fp16 or fp32), for the placement probe. */
@@ -263,6 +269,7 @@ export class FaceDetector {
   release() {
     this.cpu?.release().catch(() => {})
     this.cpu = null
+    this.cpuMaking = null
     this.yn?.release()
     this.yn = null
   }
@@ -275,9 +282,29 @@ export class FaceDetector {
     await g?.release().catch(() => {})
   }
 
-  private async cpuSession(): Promise<Session> {
-    this.cpu ??= await ort.InferenceSession.create(this.model32, cpuOpts({ executionProviders: ['wasm'], graphOptimizationLevel: 'all' as const }))
-    return this.cpu
+  /** The CPU session being made (one at a time: a second caller waits for it). */
+  private cpuMaking: Promise<Session> | null = null
+
+  /** Starts the CPU session without waiting for it (a failure shows when it is used). */
+  warmCpu() {
+    this.cpuSession().catch(() => {})
+  }
+
+  private cpuSession(): Promise<Session> {
+    if (this.cpu) return Promise.resolve(this.cpu)
+    if (this.cpuMaking) return this.cpuMaking
+    let p!: Promise<Session>
+    p = (async () => {
+      const s = await ort.InferenceSession.create(this.model32, cpuOpts({ executionProviders: ['wasm'], graphOptimizationLevel: 'all' as const }))
+      // Given back while it was being made (the workers took over, the check ended): the session is not kept.
+      if (this.cpuMaking !== p) { s.release().catch(() => {}); throw new Error('the CPU session was released') }
+      this.cpu = s
+      this.cpuMaking = null
+      return s
+    })()
+    p.catch(() => { if (this.cpuMaking === p) this.cpuMaking = null })
+    this.cpuMaking = p
+    return p
   }
 
   /** YuNet in this thread (always WebAssembly: the model is tiny); null if it can't be had. */
@@ -551,9 +578,10 @@ export class FaceDetector {
   private endCheck() {
     this.checking = false
     // The low-memory profile: the check's CPU session (a second copy of the model and its heap beside the GPU's) is given back once the GPU is trusted.
-    if (this.freeCheck && this.gpu && this.cpu) {
-      this.cpu.release().catch(() => {})
+    if (this.freeCheck && this.gpu && (this.cpu || this.cpuMaking)) {
+      this.cpu?.release().catch(() => {})
       this.cpu = null
+      this.cpuMaking = null
     }
     if (this.probeLater) {
       this.probeLater = false
