@@ -423,6 +423,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const [voiceBusy, setVoiceBusy] = useState(true)
   /** Counts up when the editor wants the subtitles list in view (Edit > By text opens it). */
   const [listFocus, setListFocus] = useState(0)
+  const [foldOpen, setFoldOpen] = useState(0)
   /** The sound step failed: [hard] when a voice change or bleeps are asked for (then nothing can be exported). */
   const [soundFail, setSoundFail] = useState<{ hard: boolean } | null>(null)
   /** The worker has the current settings' request and has not answered or failed (so a late answer can still come). */
@@ -2526,6 +2527,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
           <SubtitlesTab
             panelOpen={panelOpen}
             focusList={listFocus}
+            openFold={foldOpen}
             cuts={cuts}
             onCuts={setCutsH}
             srtCues={() => cutCues(exportedCues(), cutMap)}
@@ -3100,6 +3102,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         burnLang={subStyle.show ?? 'src'}
         onBurnLang={(v) => setSubStyle((s) => ({ ...s, show: v }))}
         lostBleeps={lostBleeps}
+        bleepN={bleeped.size}
+        bleepShown={subStyle.maskBleeped === false}
+        onOpenBleeps={() => { setExportOpen(false); setTab('subs'); setPanelOpen(true); setSubTab({ ...subTab, subs: cues.length > 0 ? 'list' : 'make' }); setFoldOpen((n) => n + 1) }}
         maskWarn={maskWarned.length}
         options={exportOpts}
         onChange={setExportOpts}

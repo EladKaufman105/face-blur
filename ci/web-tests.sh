@@ -287,7 +287,7 @@ case "${1:?shard}" in
     # Every face still blurred when the faces are grouped by the detection: stress_cuts exported with the grouping off and on (never asked: on), the two videos the same (encoder noise only) and blurred against the clip, the faces grouped with no tap.
     t reidexport.cjs "$U" $R/reidexport $S/stress_cuts.mp4   # ~300, estimated
     ;;
-  7) # about 645 s (229 + the alert strip, part 2, ~170 + lineedit.cjs twice ~120 + bleepset.cjs twice ~80, estimated; it took 570 s as one part with the reduced-notice screens)
+  7) # about 705 s (229 + the alert strip, part 2, ~170 + lineedit.cjs twice ~120 + bleepset.cjs twice ~80 + bleepfold.cjs twice ~60, estimated; it took 570 s as one part with the reduced-notice screens)
     # Which frames get a detection, measured in the browser: a clip re-timed to 20, 24, 25 (WebM), 30 and 31 fps at the full rate (15 a second or the app's cadence), no notice; a tune under the need measured short.
     t gate.cjs "$U" $S/walk.mp4 $R/gate   # ~70 (110 measured locally)
     # Fast detection and the sensitivity: the Faces panel's modes, fast's warning and the slider; a fast run measured near 5 a second
@@ -307,6 +307,9 @@ case "${1:?shard}" in
     # One place for the subtitle lines: no Bleep tab and no second list or text box in any tool or group; the bleep settings (the sound, hiding in the subtitles, clear, the bleeps with no subtitle) are a fold at the top of the list, both phones, he and en, dark; the tool sheet off and on.
     t bleepset.cjs "$U0" $S/speech_two.mp4 $R/bleepset0   # ~40, estimated
     t bleepset.cjs "$U1" $S/speech_two.mp4 $R/bleepset1   # ~40, estimated
+    # The bleep fold's polish: bleeps with no subtitles stay reachable (Create tool), "shown in subtitles" in the closed fold when hiding is off, the export sheet's link opens the fold.
+    t bleepfold.cjs "$U0" $S/speech_two.mp4 $R/bleepfold0   # ~30, estimated
+    t bleepfold.cjs "$U1" $S/speech_two.mp4 $R/bleepfold1   # ~30, estimated
     ;;
   8) # about 620 s (255 + the alert strip, part 3, ~170 + homedelete.cjs ~180 + homestamp.cjs ~30, estimated)
     # Run detection again: the sheet, the question (Add / Replace, Remember my choice), Add and Replace each one undo step, no question once remembered, Settings > Remembered choices (Clear, Clear all, the empty state, in English), Stop leaving the blurs as they were, a Fast run's notice kept by Add.

@@ -35,6 +35,10 @@ type Props = {
   onBurnLang?: (s: 'src' | 'tr' | 'both') => void
   /** Bleeped words the subtitles no longer have (they would be heard): said before exporting. */
   lostBleeps?: number
+  /** Bleeped words, whether the subtitles hide them, and the link to the bleep settings (the Subtitles text tool, the fold open). */
+  bleepN?: number
+  bleepShown?: boolean
+  onOpenBleeps?: () => void
   /** Subtitles that may show a bleeped word (its text was edited): exporting asks first. */
   maskWarn?: number
   options: ExportOptions
@@ -155,6 +159,12 @@ export function ExportSheet(p: Props) {
         </div>
         {/* The footer never scrolls (its warnings and gates can't be scrolled away): what the export must say first, then the button. */}
         <div class="export-foot">
+          {((p.bleepN ?? 0) > 0 || (p.lostBleeps ?? 0) > 0) && p.onOpenBleeps && (
+            <div class="row export-bleeps" style="gap:8px;align-items:center">
+              <span class="small grow">{(p.bleepN ?? 0) === 0 ? '' : p.bleepN === 1 ? t('מילה אחת מצופצפת') : t('%d מילים מצופצפות', p.bleepN ?? 0)}{p.bleepShown && (p.bleepN ?? 0) > 0 ? <strong style="color:var(--primary)"> · {t('מוצגות בכתוביות')}</strong> : null}</span>
+              <button class="btn ghost small-btn export-bleeps-open" onClick={p.onOpenBleeps}>{t('הגדרות צפצוף')}</button>
+            </div>
+          )}
           {(p.lostBleeps ?? 0) > 0 && <p class="small lost-note" role="note" style="margin:0;color:var(--primary)">{p.lostBleeps === 1 ? t('מילה מצופצפת אחת לא נמצאה בכתוביות החדשות ולא תצופצף') : t('%d מילים מצופצפות לא נמצאו בכתוביות החדשות ולא יצופצפו', p.lostBleeps ?? 0)}</p>}
           {(p.maskWarn ?? 0) > 0 && carries && (
             <label class="small mask-warn-note confirm" role="alert" style="margin:0;display:flex;gap:8px;align-items:flex-start">

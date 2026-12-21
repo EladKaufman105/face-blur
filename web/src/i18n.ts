@@ -339,10 +339,12 @@ const EN: Record<string, string> = {
   // ONIT 2.0: the groups of tools, undo and redo, the keyboard, the theme.
   'בצע שוב': 'Redo',
   'בטל': 'Undo',
-  // The web UI redesign, phase 1: undo is "בטל פעולה", cancel is "ביטול"; the Brand group became the Picture group's watermark tab; bleeps are their own tab.
+  // The web UI redesign, phase 1: undo is "בטל פעולה", cancel is "ביטול"; the Brand group became the Picture group's watermark tab; the bleep settings are a fold in the subtitles list.
   'בטל פעולה': 'Undo',
   'צפצוף\u200E': 'Bleeps',
   '%d בלי כתובית': '%d without a subtitle',
+  'מוצגות בכתוביות': 'Shown in subtitles',
+  'הגדרות צפצוף': 'Bleep settings',
   'החזר את המילה': 'Restore the word',
   'קיצורי מקלדת': 'Keyboard shortcuts',
   'ניגון ועצירה': 'Play and pause',
