@@ -472,6 +472,9 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 ## Phone feedback 4 (`fix/web-phone-feedback-4`, cleanup `fix/web-stack-cleanup`)
 
 - Discoverability on a 360 px screen: the subtitle bar shows about 2.5 buttons and the blur bar about 2.5 of 7 (the edge fade and the partly visible next button are the only hint that the row scrolls). [web] — ask the owner whether that is clear enough or the bars should become two rows.
+- #147: `follow` (tracking a face) is not brought to the front of the task stack; only `faces` and `engine` are. [web]
+- #147: focus still falls to the page when the lead jumps to faces/engine while focus is on a Cancel button, and when the focused card's task ends with 3 or more tasks left. [web] — note the focus before the change and put it on the new front card.
+- #147: the touch-action ResizeObserver watches the borders of html, body, `.editor` and `.player`; it may miss overflow inside a fixed-height html in the sheet layout. [web] — check on a phone in the sheet layout.
 ## iPhone detection memory (`fix/web-ios-detect-mem-2`)
 
 - Not measured: the memory of the WebGPU path on a real iPhone (headless Chromium runs the CPU/wasm path), so the table in the PR is the wasm path's. [web] — measure with Safari's Web Inspector on a device; the detector's GPU buffers and the WebGPU runtime (JSEP) are not in it.
@@ -488,3 +491,12 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - `getImageData` still returns a new `ImageData` (the frame's bytes, w*h*4) on every detection: the canvas API cannot read into a given buffer. [web] — read from a `VideoFrame`/`ImageBitmap` with `copyTo` into one buffer, or let the GPU path take the canvas as `ImageBitmapSource` (a WebGPU external texture) instead of a Float32Array.
 - The padded verify batch (12 crops) is 12x the work of a single-face check when it runs on the GPU; on a frame with one uncertain face it is wasted work (a few ms there). [web] — measure on a device whether two shapes (1 and 12) beat one.
 - Only a real iPhone confirms whether one verify shape (and fixed buffers) lowers the GPU process's memory: the shapes and the CPU path's memory were measured, not Safari's GPU memory. [web]
+- #146: the `pad` test covers only the CPU path. On the GPU a different batch size can change fp16 results slightly (a borderline verify score could flip). [web] — measure on a device.
+- #146: no test compares buffer reuse on vs off (the same boxes per frame). [web]
+- #146: the verify comment says "black crops", but after mean subtraction they are flat mid-grey. [web] — fix the comment.
+
+## #145 (line edit): found in review, not fixed in the PR
+
+- Escape's `closest('[role=menu],…,details[open]')` check climbs past the line. [web] — limit it to inside `e.currentTarget`.
+- About 9px of the open line shows under the stuck warning in peek (the min body height or the fade). [web]
+- `lineedit.cjs` has a no-op line `rows2[2].evaluate(e=>e.isConnected)`. [web] — remove it or assert on it.
