@@ -74,6 +74,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.elad.faceblur.i18n.I18n
@@ -143,6 +144,8 @@ internal fun ProjectsSection(
     val entries = remember(projects) { groupByBatch(projects, { it.batchId }, { it.updated }, { it.created }) }
     val lead = (entries.firstOrNull() as? ProjectEntry.Single)?.item
     val limit = if (lead != null) FOLDED + 1 else FOLDED
+    // The large card's picture is taller where there is room (a tablet).
+    var leadHeight by remember { mutableStateOf(140.dp) }
 
     val card: @Composable (ProjectMeta, CardShape, Modifier) -> Unit = { p, shape, modifier ->
         key(p.id) {
@@ -155,7 +158,7 @@ internal fun ProjectsSection(
                 }
             }
             ProjectCard(
-                p, shape, picture(p), modifier.alpha(fade.value),
+                p, shape, picture(p), modifier.alpha(fade.value), leadHeight,
                 onOpen = { actions.onOpen(p.id) }, onRename = { renaming = p }, onDelete = { deleting = p },
             )
         }
@@ -165,6 +168,7 @@ internal fun ProjectsSection(
         projects.firstOrNull { it.unfinished }?.let { p -> UnfinishedAlert(p.name) { actions.onOpen(p.id) } }
         ProjectsHeading(list, actions.onList, more = if (entries.size > limit) all else null, count = entries.size) { all = !all }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
+            leadHeight = if (maxWidth >= 600.dp) 200.dp else 140.dp
             val columns = if (list) 1 else (maxWidth / 200.dp).toInt().coerceIn(2, 5)
             val grid: @Composable (List<ProjectMeta>) -> Unit = { items ->
                 Column(verticalArrangement = Arrangement.spacedBy(if (list) Space.S else Space.L)) {
@@ -424,12 +428,14 @@ private fun WhenAndLength(p: ProjectMeta, modifier: Modifier = Modifier) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ProjectCard(
     p: ProjectMeta,
     shape: CardShape,
     image: ImageBitmap?,
     modifier: Modifier,
+    leadHeight: Dp,
     onOpen: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
@@ -449,7 +455,7 @@ private fun ProjectCard(
     when (shape) {
         CardShape.LEAD -> Column(base.padding(Space.M), verticalArrangement = Arrangement.spacedBy(Space.S)) {
             Box {
-                Picture(image, p, Modifier.fillMaxWidth().height(140.dp))
+                Picture(image, p, Modifier.fillMaxWidth().height(leadHeight))
                 Pill(main, Modifier.align(Alignment.BottomStart).padding(Space.S))
             }
             Column {
@@ -469,8 +475,9 @@ private fun ProjectCard(
             }
             Column {
                 Text(p.name, style = AppType.Heading, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
+                // The actions beside the date, or under it where the card is too narrow for both: the date is never broken.
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(Modifier.align(Alignment.CenterVertically)) {
                         val style = AppType.Body.copy(fontSize = 13.sp, lineHeight = 18.sp).tnum()
                         Text(whenText(p.updated), style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(ltr(durationText(p.durationMs)), style = style, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)

@@ -51,6 +51,8 @@ class HomeShotsTest {
                 }
             }
         }
+        // The logo's opening motion ends before the picture is taken.
+        rule.mainClock.advanceTimeBy(2000)
         rule.waitForIdle()
         rule.onRoot().captureRoboImage("build/shots/$name.png")
     }
