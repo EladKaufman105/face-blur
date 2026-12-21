@@ -95,6 +95,11 @@ const sep = url.includes('?') ? '&' : '?'
       ok(maxA === 1, `${kind}: one analysis worker alive at a time (the prepared one is the one the run takes): ${maxA}`)
       const made = await p.evaluate(() => window.__workers.filter((w) => /analyze\.worker/.test(w.url)).length)
       ok(made === 1, `${kind}: one analysis worker made for the whole run (no second detector prepared beside it): ${made}`)
+      // One WebAssembly runtime for the detection: YuNet runs in the analysis worker, not in a worker of its own; and the grouping still ran after the detector was given back.
+      const yn = await p.evaluate(() => window.__workers.filter((w) => /yunet\.worker/.test(w.url)).length)
+      ok(yn === 0, `${kind}: no YuNet worker (a second runtime): ${yn}`)
+      ok(!logs.some((l) => /YuNet in a worker/.test(l)), `${kind}: the log does not say YuNet is in a worker`)
+      ok(logs.some((l) => /reid \d+ tracks -> \d+ people/.test(l)), `${kind}: the same-person grouping still ran after the detector was released`)
       const leak = logs.map((l) => /leak: bitmaps open (\d+) \(peak (\d+), made (\d+)\), frames open (\d+) \(peak (\d+), made (\d+)\)/.exec(l)).filter(Boolean).pop()
       ok(!!leak, `${kind}: the frame counter reported`)
       if (leak) {

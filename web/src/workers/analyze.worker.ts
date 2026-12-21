@@ -19,6 +19,7 @@ import { modeOf, quantize, type DetectMode } from '../lib/sensitivity'
 import { TILE_DECODE_SIDE, paceLowersDetection, tilePlan } from '../lib/tiles'
 import { BLAZEFACE_MODEL, BlazeFaceDetector } from '../lib/blazeface-detector'
 import type { Det, Track } from '../lib/types'
+import { lean } from '../lib/ort-lean'
 import { profileOf, type LowLevel } from '../lib/lowmem'
 import { reducedBy, type ReducedBy } from '../lib/reducedby'
 import { installLeakCount, leakText } from '../lib/leakcount'
@@ -121,6 +122,7 @@ async function boot(o: BootOpts, lap: (what: string) => void): Promise<Boot> {
   const memory = (self.navigator as any)?.deviceMemory as number | undefined
   const mobile = /Android|iPhone|iPad|Mobile/i.test(self.navigator?.userAgent ?? '') || (self.navigator as any)?.userAgentData?.mobile === true || touch === true
   const prof = profileOf(o.low ?? 0)
+  lean.on = !!prof
   // The low-memory profile: one detector (each worker holds a runtime and a heap of 140 to 350 MB), and never a second set started beside the GPU's.
   const poolWanted = prof ? prof.workers : wantedPool(cores, memory, mobile)
   const asked = workers !== undefined ? Math.min(8, Math.max(1, Math.round(workers))) : prof ? prof.workers : undefined
@@ -160,7 +162,8 @@ async function boot(o: BootOpts, lap: (what: string) => void): Promise<Boot> {
   }
   let ynWorker: YunetWorker | null = null
   let ynStart: Promise<YunetWorker | null> | null = null
-  const ynMake = () => (ynStart ??= (async () => (ynWorker ??= yunet ? await YunetWorker.create(yunet) : null))())
+  // (The low-memory profile runs YuNet in this thread: a worker of its own is a second WebAssembly runtime and heap.)
+  const ynMake = prof ? null : () => (ynStart ??= (async () => (ynWorker ??= yunet ? await YunetWorker.create(yunet) : null))())
   // Workers to start if detection ends on the CPU (a software adapter, a GPU that failed): then this detector makes no CPU session or YuNet worker.
   const detector = pool ? null : await FaceDetector.create(base + 'models/', cpuOnly ? 'wasm' : backend, await rfP, yunet, ynMake, fallbackPool > 1 && !poolTried).catch((e) => { ynWorker?.close(); throw e })
   return { cores, memory, poolWanted, cpuOnly, poolSize, fallbackPool, yunet, startPool, pool, poolTried, ynWorker, detector }
@@ -254,7 +257,7 @@ async function analyze({ file, partial: wantPartial, sensitive, fast: fastAsked,
   // while RetinaFace does (else, or if that worker fails, in this thread, after it). The pool's
   // detectors (all the cores busy already) run it in theirs.
   let ynWorker: YunetWorker | null = boo.ynWorker
-  const ynMake = async () => (ynWorker ??= yunet ? await YunetWorker.create(yunet) : null)
+  const ynMake = prof ? null : async () => (ynWorker ??= yunet ? await YunetWorker.create(yunet) : null)
   let detector: FaceDetector | null = boo.detector
   lap('detector created')
   if (prof) log(`low-memory profile: level ${low}, ${pool?.size ?? 1} detector(s), no spare workers ${prof.noSpare}, side cap ${prof.capSide || 'none'}, tiles ${prof.noTiles ? 'off' : 'as asked'}`)
@@ -408,7 +411,7 @@ async function analyze({ file, partial: wantPartial, sensitive, fast: fastAsked,
   // The second decode only when the tiles will need it: a frame bigger than the main one, and a plan that cuts tiles from it at the fine pass's side now. A clip that fits the fine pass
   // keeps the tiles on with no second decode: the plan decides each frame from the detector's side then (empty while the GPU runs it whole; if the GPU is left for the CPU's
   // smaller side, the tiles are cut from the main frame).
-  const nativeSink = tilingOn && Math.max(nw, nh) > Math.max(iw, ih) && tilePlan(nw, nh, fineSide).length > 0 ? new CanvasSink(video, { width: nw, height: nh, fit: 'fill', poolSize: 3 }) : null
+  const nativeSink = tilingOn && Math.max(nw, nh) > Math.max(iw, ih) && tilePlan(nw, nh, fineSide).length > 0 ? new CanvasSink(video, { width: nw, height: nh, fit: 'fill', poolSize: prof ? 2 : 3 }) : null
   // The second decode, pulled frame by frame beside the first. A failure or a hang of it (no answer in NATIVE_WAIT_MS) ends the tiles for the clip, said once: the default
   // detection goes on as it is. A frame of it is matched to the main frame by its time (behind: skipped, ahead: held for the next main frame).
   const NATIVE_WAIT_MS = 5000, NATIVE_FIRST_WAIT_MS = 15000
@@ -774,9 +777,13 @@ async function analyze({ file, partial: wantPartial, sensitive, fast: fastAsked,
   const reidPlan = planOf(tracks, dets, width, height)
   // The result's own tracks, for the preview while the faces are grouped (the grouping only says who is who; it never changes a box).
   if (wantReid && wantPartial && knownFps !== null) postFinalTracks(times, tracks)
+  // What the result says of the detector, taken before it is let go.
+  const finalBackend = backendNow()
+  // The low-memory profile: the detector's sessions are given back before the grouping loads SFace and YuNet (WebAssembly's memory never shrinks: the next step reuses what the detector held, instead of adding to it).
+  if (prof) await detector?.releaseAll()
   if (wantReid) tracks = await groupPeople(video, tracks, dets, times, width, height, base)
   const thumbs = await makeThumbs(video, tracks, times, width, height)
-  const msg: AnalyzeMessage = { type: 'done', times: Float64Array.from(times), width, height, fps, tracks, cuts: cutList, lowConfidence: lowConfidenceTracks(tracks, dets), reduced, reducedBy: reducedBy(byMemory, bySlow), fast, selfie: false, reidPlan, sensitive: mode === 'extended', sensitivity, thumbs, backend: backendNow(), ms: performance.now() - t0 }
+  const msg: AnalyzeMessage = { type: 'done', times: Float64Array.from(times), width, height, fps, tracks, cuts: cutList, lowConfidence: lowConfidenceTracks(tracks, dets), reduced, reducedBy: reducedBy(byMemory, bySlow), fast, selfie: false, reidPlan, sensitive: mode === 'extended', sensitivity, thumbs, backend: finalBackend, ms: performance.now() - t0 }
   post(msg, [msg.times.buffer, ...tracks.map((t) => t.boxes.buffer), ...thumbs.filter((b): b is ImageBitmap => !!b)])
 }
 

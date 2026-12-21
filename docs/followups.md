@@ -477,3 +477,8 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 ## Phone feedback 4 (`fix/web-phone-feedback-4`, cleanup `fix/web-stack-cleanup`)
 
 - Discoverability on a 360 px screen: the subtitle bar shows about 2.5 buttons and the blur bar about 2.5 of 7 (the edge fade and the partly visible next button are the only hint that the row scrolls). [web] — ask the owner whether that is clear enough or the bars should become two rows.
+## iPhone detection memory (`fix/web-ios-detect-mem-2`)
+
+- `detector.ts` `run`/`runOn` make a new `Float32Array(3*w*h)` and a new `getImageData` per detection (~15 MB, ~15 times a second): GC churn, not a measured peak. [web] — reuse one buffer per shape (not while two runs can overlap: the check's CPU session and the GPU's).
+- Not measured: the memory of the WebGPU path on a real iPhone (headless Chromium runs the CPU/wasm path), so the table in the PR is the wasm path's. [web] — measure with Safari's Web Inspector on a device; the detector's GPU buffers and the WebGPU runtime (JSEP) are not in it.
+- The second decoder of Extended's tiles (`nativeSink`) is cut to a pool of 2 on the profile, not removed; a lower tile decode size on the profile would need the coverage plan to say it is partial. [web]
