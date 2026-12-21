@@ -175,7 +175,7 @@ const NOTE = 'בפעם הקודמת הדפדפן סגר את הדף. נשתמש 
       const c = JSON.stringify({ sid: 'dead', at: Date.now() - 20000, upd: Date.now() - 1000, mode: 'speech', mb: 2, backend: 'wasm', level: 1, phase: 'speech recognize', frame: 3, n: 7, p: 0.4, workers: 1, el: 19 })
       const n = JSON.stringify({ at: Date.now() - 20000, mode: 'speech', mb: 2 })
       const o = await b.newContext({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true, userAgent: IPHONE, locale: 'en-US' })
-      await o.addInitScript((a) => { Object.defineProperty(navigator, 'maxTouchPoints', { get: () => 5, configurable: true }); if (!sessionStorage.getItem('iossafe.seen')) { sessionStorage.setItem('iossafe.seen', '1'); sessionStorage.setItem('onit.analysis.running', a[1]); localStorage.setItem('onit.crumb', a[0]) } }, [c, n])
+      await o.addInitScript((a) => { Object.defineProperty(navigator, 'maxTouchPoints', { get: () => 5, configurable: true }); if (!sessionStorage.getItem('iossafe.seen')) { sessionStorage.setItem('iossafe.seen', '1'); sessionStorage.setItem('onit.analysis.speech', a[1]); localStorage.setItem('onit.crumb', a[0]) } }, [c, n])
       const q = await o.newPage()
       await q.goto(url + sep + 'leakcount=1')
       await q.waitForSelector('.card.error')
@@ -215,6 +215,52 @@ const NOTE = 'בפעם הקודמת הדפדפן סגר את הדף. נשתמש 
       await p.evaluate(() => document.querySelector('.ts-card[data-task=speech] .status-cancel, .status-strip[data-task=speech] .status-cancel')?.click())
       for (let i = 0; i < 100 && !k.faces; i++) { await p.waitForTimeout(100); k = await keys() }
       ok(!!k.faces && !k.speech && JSON.parse(k.faces).mode !== 'speech', 'after the subtitles end the detection runs with its own note (the subtitles\' end did not clear it): ' + JSON.stringify(k))
+      await ctx.close()
+    }
+    // ---- subtitles running, then the page is left on purpose (a reload fires pagehide): no note stays, so no false "the browser closed the page" card
+    {
+      const { ctx, p } = await open('iphone', null, '', () => { /* the model never comes */ })
+      await F.pickIn(p, speechVideo, 'subs')
+      await p.waitForSelector('.subs-create')
+      await p.click('text=צור כתוביות')
+      for (let i = 0; i < 50 && !(await p.evaluate(() => sessionStorage.getItem('onit.analysis.speech'))); i++) await p.waitForTimeout(100)
+      ok(!!(await p.evaluate(() => sessionStorage.getItem('onit.analysis.speech'))), 'the subtitles left their note')
+      await p.reload()
+      await p.waitForTimeout(1200)
+      ok(!(await p.$('.card.error')) && (await p.evaluate(() => sessionStorage.getItem('onit.analysis.speech'))) === null && (await p.evaluate(() => localStorage.getItem('onit.crumb'))) === null, 'a reload on purpose under the subtitles leaves no note, no breadcrumb and no report')
+      await ctx.close()
+    }
+    // ---- a detection replaced by another while the subtitles wait behind it: the replaced run's note goes with its place in the line, and while the subtitles run only theirs is there
+    {
+      const { ctx, p } = await open('iphone', null, '', () => { /* the model never comes */ })
+      // A template with another detection mode (Fast), put in the template store before the editor opens.
+      await p.evaluate(async () => {
+        const row = { v: 1, id: 'tpiossafe', name: 'iossafe', group: 'USER', blur: { none: false, mode: 'BLUR', strength: 0.5, padding: 0.2, sensitive: false, fast: true, selfie: false, sensitivity: 0 } }
+        const name = (await indexedDB.databases()).map((d) => d.name).find((n) => /templates/.test(n))
+        const db = await new Promise((res, rej) => { const r = indexedDB.open(name); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+        await new Promise((res) => { const t = db.transaction('user', 'readwrite'); t.objectStore('user').put({ json: row, at: Date.now() }, row.id); t.oncomplete = res })
+        db.close()
+      })
+      await p.reload()
+      await p.waitForTimeout(800)
+      await F.pickIn(p, speechVideo, 'faces')
+      const keys = () => p.evaluate(() => ({ speech: sessionStorage.getItem('onit.analysis.speech'), faces: sessionStorage.getItem('onit.analysis.running') }))
+      await F.runDetect(p, { wait: false })
+      let k = await keys()
+      for (let i = 0; i < 100 && !k.faces; i++) { await p.waitForTimeout(100); k = await keys() }
+      ok(!!k.faces && !k.speech && JSON.parse(k.faces).mode === 'normal', 'detection A (Normal) runs with its note')
+      // The subtitles are asked for and queue behind A; then a template with another mode stops A and starts it again as Fast (queued behind the subtitles).
+      await F.openTab(p, 'subs')
+      await p.waitForSelector('.subs-create')
+      await p.click('text=צור כתוביות')
+      if (await p.waitForSelector('.speech-ask', { timeout: 3000 }).catch(() => null)) await p.click('.speech-go')
+      await p.waitForTimeout(800)
+      await F.applyTemplate(p, 'tpiossafe')
+      for (let i = 0; i < 150; i++) { k = await keys(); if (k.speech && !k.faces) break; await p.waitForTimeout(100) }
+      ok(!!k.speech && !k.faces && JSON.parse(k.speech).mode === 'speech', 'A was replaced: its note is gone and only the subtitles\' is there while they run: ' + JSON.stringify(k))
+      await p.waitForTimeout(1500)
+      k = await keys()
+      ok(!!k.speech && !k.faces, 'and it stays so while the replacing detection waits behind the subtitles: ' + JSON.stringify(k))
       await ctx.close()
     }
   } finally {

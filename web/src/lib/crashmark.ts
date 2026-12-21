@@ -33,6 +33,14 @@ export function markAnalysis(n: RunNote, s = store()): void {
   try { s?.setItem(keyOf(n.mode === 'speech' ? 'speech' : 'faces'), JSON.stringify(n)) } catch {}
 }
 
+/** The note of the run that started at [at], if it is still the one there (a run that took the line since keeps its own). */
+export function clearAnalysisIf(at: number, s = store(), job: 'faces' | 'speech' = 'faces'): void {
+  try {
+    const raw = s?.getItem(keyOf(job))
+    if (raw && (JSON.parse(raw) as Partial<RunNote>).at === at) s!.removeItem(keyOf(job))
+  } catch {}
+}
+
 /** The analysis ended or the page is left on purpose: no note. */
 export function clearAnalysis(s = store(), job: 'faces' | 'speech' = 'faces'): void {
   try { s?.removeItem(keyOf(job)) } catch {}
@@ -63,5 +71,5 @@ let installed = false
 export function installAnalysisMark(): void {
   if (installed || typeof addEventListener === 'undefined') return
   installed = true
-  addEventListener('pagehide', () => { clearAnalysis(); clearCrumb() })
+  addEventListener('pagehide', () => { clearAnalysis(undefined, 'faces'); clearAnalysis(undefined, 'speech'); clearCrumb() })
 }

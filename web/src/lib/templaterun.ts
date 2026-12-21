@@ -107,6 +107,8 @@ function tuneFromUrl(): AnalyzeRequest['tune'] {
 export type FindHooks = {
   /** The detection holds the heavy-job line and is about to run (after any wait for subtitles). */
   onStart?: () => void
+  /** The detection lets go of the heavy-job line (ended, failed or cancelled; also a run another one replaced): its crash note goes with the line, before the next job takes it. */
+  onEnd?: () => void
   /** The engine's preparation: step [n] of 2 (files, start). */
   onStep?: (n: number) => void
   /** The video is read and the model loaded. */
@@ -220,14 +222,18 @@ export async function findFaces(file: File, sensitive: boolean, onProgress: (p: 
   // On a low-memory device (lib/lowmem.ts) faces and speech take turns: each is a runtime with a heap of its own.
   const waitId = 'wait-faces'
   const free = await heavy(signal, undefined, (w, cancel) => { if (w) setTask({ id: waitId, kind: 'faces', label: t('מחכה לסיום זיהוי הדיבור…'), progress: null, waiting: true, onCancel: cancel }); else endTask(waitId) }).catch(() => { throw new Aborted() })
+  let started = false
   try {
     // The line is held: now (not while waiting for it) the page notes that a detection runs (lib/crashmark.ts).
+    started = true
     hooks?.onStart?.()
     const res = await findFacesNow(file, sensitive, onProgress, signal, detect, hooks)
     // A detection that ended well: a device that was stepped down after a kill gets the normal profile again.
     noteDetectionOk()
     return res
   } finally {
+    // The note's life is the line's: gone before the next job (the subtitles) takes it.
+    if (started) hooks?.onEnd?.()
     free()
   }
 }
