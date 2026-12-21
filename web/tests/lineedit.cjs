@@ -286,7 +286,7 @@ self.onmessage = () => { self.postMessage({ type: 'audio' }); setTimeout(() => s
       await p.waitForFunction(() => !document.querySelector('.open-warn'))
       await p.click('.export-bar .btn.primary')
       await p.waitForSelector('.export-go')
-      await p.keyboard.press('Escape')
+      await F.closeSheet(p)   // (the sheet's key handler is attached a moment after it shows: one Escape pressed at once can be lost)
       await p.waitForSelector('.export-go', { state: 'detached' })
       if (!(await p.$('.clip.open'))) fail(tag + ': Escape for the export sheet closed the line too')
       // Escape from a popup inside the line does not close the line
