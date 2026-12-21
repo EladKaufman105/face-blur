@@ -117,7 +117,7 @@ class LineEditShotsTest {
     private fun line(id: Int, ms: Long, he: String, en: String, cut: Int = 0, beep: Int = 0, gone: Boolean = false, warn: Boolean = false) =
         LineData(id, ms, he, en, cut, beep, gone, warn, translationHidden = warn, speaker = 0)
 
-    private fun lines() = listOf(
+    private fun sampleLines() = listOf(
         line(1, 1_000, "שלום לכולם, ברוכים הבאים לסרטון הזה שבו נדבר על כמה דברים", "Hello everyone, welcome to this video"),
         line(2, 4_200, "היום נצלם את החצר", "Today we film the yard", cut = 1, beep = 1),
         line(3, 9_000, "הקטע הזה לא בסרטון", "This part is not in the video", cut = 4, gone = true),
@@ -163,7 +163,7 @@ class LineEditShotsTest {
     @Composable
     private fun Lines() = Panel(t("הטקסט")) {
         ListTop(5, shows = false, bleeped = true, busy = false, {}, {}) { Bleeps(open = false) }
-        lines().forEach { LineRow(it, now = it.id == 2, onOpen = {}) }
+        sampleLines().forEach { LineRow(it, now = it.id == 2, onOpen = {}) }
     }
 
     @Composable
@@ -174,7 +174,7 @@ class LineEditShotsTest {
                 Scene.OPEN -> Panel(t("הטקסט")) {
                     OpenLineWarning(2)
                     OpenLine(openData(warn = true), quick = false, actions)
-                    LineRow(lines()[2], now = false, onOpen = {})
+                    LineRow(sampleLines()[2], now = false, onOpen = {})
                 }
                 Scene.WORD -> Panel(t("הטקסט")) {
                     OpenLine(openData(warn = false), quick = false, actions)
