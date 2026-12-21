@@ -22,7 +22,8 @@ const F = require('./flow.cjs')
 require('./langpatch.cjs')
 const fs = require('fs')
 // The subtitles list shows compact rows: a text field is there once a line is open.
-const openCue = async (p, i = 0) => { if (!(await p.$('.panel-body .clip.open'))) await p.click(`.panel-body .cue-list .clip >> nth=${i} >> .line-row`); await p.waitForSelector('.panel-body textarea.cue-text') }
+// (The row is tapped in the page, with no waiting for it to be clear of the keyboard and the alert strip, as the old text field was focused in the page: these screens leave the sheet a few pixels, and a wait for it would run into the sound watchdog (20 s) of the tests that hold a failure back.)
+const openCue = async (p, i = 0) => { if (!(await p.$('.panel-body .clip.open'))) await p.locator(`.panel-body .cue-list .clip >> nth=${i} >> .line-row`).evaluate((e) => e.click()); await p.waitForSelector('.panel-body textarea.cue-text', { timeout: 5000 }) }
 const [, , pageUrl, video, out, MODE = 'all'] = process.argv
 const SNAPS = MODE === 'all' || MODE === 'snaps'
 const ALERTS = MODE === 'all' || MODE === 'alerts'

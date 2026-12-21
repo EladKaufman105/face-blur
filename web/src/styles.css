@@ -513,6 +513,8 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .line-marks .mark.beep { background: var(--amber); color: #1b1b1b; }
 .line-marks .mark.warn { background: var(--primary); color: var(--on-primary); }
 .clip.open { gap: var(--space-2); scroll-margin-top: 8px; scroll-margin-bottom: 120px; }
+.line-wrap { display: flex; align-items: center; gap: 6px; }
+.line-wrap .line-row { flex: 1; min-width: 0; width: auto; }
 .clip.closed { padding: 0; background: none; gap: 0; }
 .clip.closed.now { outline: none; }
 .clip.closed .cue-mask-warn, .clip.closed .cue-tr-hidden { padding-inline: 4px; }

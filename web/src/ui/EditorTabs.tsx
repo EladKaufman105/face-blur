@@ -776,7 +776,10 @@ export function SubtitlesTab({ cuts, onCuts, srtCues, onLost, onAttention, onBus
               if (!isOpen) {
                 return (
                   <div class={'clip closed' + (now ? ' now' : '')}>
-                    <LineRow c={c} words={words} cuts={cuts} bleeped={bleeped} covered={covered} warn={!!warn} now={now} onOpen={() => { setOpenId(c.id); if (!now) onSeek(c.start + 0.01) }} />
+                    <div class="line-wrap">
+                      {speakers > 1 && <SpeakerDot speaker={c.speaker} color={style.color} chosen={style.speakerColors} max={Math.min(MAX_SPEAKERS, speakers + 1)} onChange={(sp) => onCues(cues.map((x) => (x.id === c.id ? { ...x, speaker: sp } : x)), true)} />}
+                      <LineRow c={c} words={words} cuts={cuts} bleeped={bleeped} covered={covered} warn={!!warn} now={now} onOpen={() => { setOpenId(c.id); if (!now) onSeek(c.start + 0.01) }} />
+                    </div>
                     {warnP}
                     {trP}
                   </div>
