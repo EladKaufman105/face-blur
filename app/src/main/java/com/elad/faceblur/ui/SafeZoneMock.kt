@@ -325,11 +325,11 @@ internal fun SafeMirrorButton(on: Boolean, onChange: (Boolean) -> Unit, modifier
         modifier
             .size(44.dp)
             .clip(CircleShape)
-            .padding(2.dp)
-            .background(if (on) Color.White else Color.Transparent, CircleShape)
             .toggleable(value = on, role = Role.Switch, onValueChange = onChange)
             .semantics { contentDescription = label }
-            .testTag(Tags.SAFE_ZONE + ".mirror"),
+            .testTag(Tags.SAFE_ZONE + ".mirror")
+            .padding(2.dp)
+            .background(if (on) Color.White else Color.Transparent, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.size(18.dp)) {

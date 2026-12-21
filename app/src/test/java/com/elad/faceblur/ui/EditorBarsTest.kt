@@ -37,10 +37,13 @@ class EditorBarsTest {
                 )
             }
         }
-        val boxes = listOf(Tags.BACK, Tags.UNDO, Tags.REDO, Tags.TOP_MORE, Tags.EXPORT).map { rule.onNodeWithTag(it).getBoundsInRoot() }
-        for (b in boxes) {
-            assertTrue("a button is off the row: $b", b.left >= 0.dp && b.right <= 360.dp && b.top < 56.dp)
-            assertTrue("a button is under 44 dp: $b", b.bottom - b.top >= 44.dp && b.right - b.left >= 44.dp)
+        for (tag in listOf(Tags.BACK, Tags.UNDO, Tags.REDO, Tags.TOP_MORE, Tags.EXPORT)) {
+            val b = rule.onNodeWithTag(tag).getBoundsInRoot()
+            assertTrue("$tag is off the row: $b", b.left >= 0.dp && b.right <= 360.dp && b.top < 56.dp)
+            // The area that answers a touch (an icon button draws 40 dp inside its 48).
+            val touch = rule.onNodeWithTag(tag).fetchSemanticsNode().touchBoundsInRoot
+            val min = with(rule.density) { 44.dp.toPx() }
+            assertTrue("$tag is under 44 dp: $touch", touch.height >= min && touch.width >= min)
         }
         for (tag in listOf(Tags.BACK, Tags.UNDO, Tags.REDO, Tags.EXPORT)) rule.onNodeWithTag(tag).performClick()
         for (tag in listOf(Tags.SAFE_ZONE, Tags.TOP_VIEW, Tags.TOP_TEMPLATE)) {

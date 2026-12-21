@@ -138,7 +138,7 @@ internal fun EditorTopBar(
                 contentPadding = PaddingValues(horizontal = if (iconOnly) Space.M else Space.L),
                 modifier = Modifier.padding(end = Space.XS).heightIn(min = 44.dp).widthIn(min = 48.dp).testTag(Tags.EXPORT),
             ) {
-                Icon(EditorIcons.ExportIcon, if (iconOnly) exportLabel else null, Modifier.size(18.dp))
+                Icon(AppIcons.Download, if (iconOnly) exportLabel else null, Modifier.size(18.dp))
                 if (!iconOnly) {
                     Spacer(Modifier.width(Space.S))
                     Text(exportLabel, style = exportStyle, maxLines = 1)

@@ -1,5 +1,7 @@
 package com.elad.faceblur.ui
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
 import android.content.Context
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -570,7 +572,15 @@ private fun SizeButton(icon: androidx.compose.ui.graphics.vector.ImageVector, la
 /** The five groups as the sheet's header row (the same buttons as the tablet's rail and the old group bar). */
 @Composable
 internal fun SheetGroupRow(current: ToolGroup?, on: Set<ToolGroup>, enabled: Boolean = true, counts: Map<ToolGroup, Int> = emptyMap(), onGroup: (ToolGroup) -> Unit) {
-    Row(Modifier.fillMaxSize().selectableGroup().padding(horizontal = Space.XS), verticalAlignment = Alignment.CenterVertically) {
+    // A hairline between the groups and the open one's tabs, as the web's.
+    val line = MaterialTheme.colorScheme.outlineVariant
+    Row(
+        Modifier.fillMaxSize()
+            .drawBehind { if (current != null) drawLine(line, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }
+            .selectableGroup()
+            .padding(horizontal = Space.XS),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         for (g in ToolGroup.entries) GroupButton(g, on = g in on, current = g == current, enabled = enabled, modifier = Modifier.weight(1f), count = counts[g] ?: 0) { onGroup(g) }
     }
 }

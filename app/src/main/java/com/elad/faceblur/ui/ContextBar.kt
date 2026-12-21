@@ -149,7 +149,7 @@ internal fun ContextBar(content: ContextBarContent, onClose: () -> Unit, modifie
         modifier = modifier.fillMaxWidth(),
     ) {
         Row(Modifier.padding(start = Space.S, end = Space.XS), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(width = 4.dp, height = 32.dp).clip(RoundedCornerShape(2.dp)).background(content.feature.tint))
+            Box(Modifier.size(width = 4.dp, height = 32.dp).clip(RoundedCornerShape(2.dp)).background(if (content.feature == Feature.SUBTITLES) content.feature.tint else MaterialTheme.colorScheme.primary))
             Text(
                 content.name,
                 style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp),

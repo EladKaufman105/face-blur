@@ -1,5 +1,8 @@
 package com.elad.faceblur.ui
 
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material3.MaterialTheme
@@ -122,7 +125,13 @@ fun PanelHeader(title: String, color: Color, onDone: () -> Unit, actions: @Compo
             IconButton(onClick = hide, modifier = Modifier.testTag(Tags.PANEL_CLOSE)) { Icon(Icons.Filled.Close, t("סגור את הפאנל")) }
         }
         if (!side || inSheet) {
-            TextButton(onClick = if (inSheet && hide != null) hide else onDone, modifier = Modifier.testTag(Tags.PANEL_DONE)) {
+            // The web's quiet pill (`.panel-done`).
+            FilledTonalButton(
+                onClick = if (inSheet && hide != null) hide else onDone,
+                colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface),
+                contentPadding = PaddingValues(horizontal = Space.M),
+                modifier = Modifier.padding(start = Space.XS).heightIn(min = 44.dp).testTag(Tags.PANEL_DONE),
+            ) {
                 Text(t("סיום"), maxLines = 1)
             }
         }
