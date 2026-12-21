@@ -299,7 +299,7 @@ case "${1:?shard}" in
     t selfie.cjs "$U" $S/headpose.mp4 $S/portrait_rot90.mp4 $S/classroom.mp4 $R/selfie   # ~60 (measured locally)
     # The phone editor's tool sheet, the alert strip, part 2: the same at 360x560 (he and en).
     t sheet.cjs "$U" $S/speech_two.mp4 $R/sheetalerts2 alerts2   # ~170
-    # Editing the subtitles one line at a time (Edit group, by the text), both phones in Hebrew (dark): a list of compact lines, one line opened alone (the playhead jumps to it), its text edited, a word cut and brought back, bleeped and un-bleeped, the whole line cut; Back, Escape and the browser's back close it; the saved SRT drops a cut word and hides a bleeped one (before and after a text edit); 44 px targets, no sideways scroll, the edited line in view above a keyboard (a short viewport). The speech model is faked.
+    # The one page that edits subtitle words (Subtitles list; Edit > By text only opens it), both phones in Hebrew (dark): compact rows, one line opened alone (the playhead jumps to it), its text edited, a word cut and brought back, bleeped, quick-bleeped and un-bleeped, the whole line cut (also a line with no words); the saved SRT (before and after a text edit), the picture's subtitle and the mask warning (above the text, in view with the keyboard up) keep a bleeped word hidden
     t lineedit.cjs "$U0" $S/speech_two.mp4 $R/lineedit0   # ~60, estimated
     t lineedit.cjs "$U1" $S/speech_two.mp4 $R/lineedit1   # ~60, estimated
     ;;

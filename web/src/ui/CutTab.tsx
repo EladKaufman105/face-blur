@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks'
 import { t, duration } from '../i18n'
 import { addCut, cutAt, cutTotal, uncut, type Range } from '../lib/cutmap'
 import { type Cue, type Word } from '../lib/subtitles'
-import { LineEdit, cueWords } from './LineEdit'
+import { cueWords } from './LineEdit'
 
 import { wordSpan } from '../lib/subtitles'
 /** A spoken word's stretch (a word without a length gets the app's 80 ms): see [wordSpan] in the library. */
@@ -17,13 +17,8 @@ type Props = {
   now?: () => number
   cues: Cue[]
   words: Word[]
-  /** The subtitles' text edited, the bleeped words (a line is edited, cut and bleeped one word at a time). */
-  onCues: (c: Cue[], step?: boolean) => void
-  bleeped: Set<number>
-  onBleeped: (b: Set<number>) => void
-  /** Bleeped words are hidden in the subtitles. */
-  maskOn: boolean
-  onSeek: (at: number) => void
+  /** Opens the Subtitles group's list: the one place to edit a line, cut a word and bleep it. */
+  onOpenLines: () => void
   cutStart: number | null
   onCutStart: (at: number | null) => void
   busy: boolean
@@ -97,7 +92,8 @@ export function CutTab(p: Props) {
         </>
       ) : (
         <>
-          <LineEdit cues={p.cues} words={p.words} cuts={p.cuts} onCuts={p.onCuts} bleeped={p.bleeped} onBleeped={p.onBleeped} onCues={p.onCues} maskOn={p.maskOn} time={p.time} onSeek={p.onSeek} />
+          <p class="small muted" style="margin:0">{t('לחיתוך או לצפצוף של מילה או של שורה: פתח את רשימת הכתוביות, הקש על שורה ואז על מילה.')}</p>
+          <button class="btn tonal cut-lines" onClick={p.onOpenLines}>{t('פתח את רשימת הכתוביות')}</button>
         </>
       )}
     </section>
