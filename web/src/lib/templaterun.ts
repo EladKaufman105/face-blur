@@ -133,6 +133,8 @@ let retryWarm: (() => void) | null = null
 /** The editor's face detections that are running: nothing is prepared then (that run makes its own detector). */
 let editorRuns = 0
 const WARM_KEEP_MS = 5 * 60_000
+/** A low-memory device keeps a detector nobody took for this long only (an idle one holds ~125 MB of the tab: its models, the runtime and the sessions). */
+const LOW_WARM_KEEP_MS = 30_000
 
 /** The settings a run is started with that the prepared detector depends on (the worker only takes it for the same ones). */
 const warmSettings = () => ({ base: new URL('.', document.baseURI).href, backend: forcedBackend() as 'wasm' | 'webgpu' | undefined, workers: Number(new URLSearchParams(location.search).get('workers')) || undefined, touch: touchPrimary(), yunet: tuneFromUrl()?.yunet !== false, low: lowLevel() })
@@ -167,7 +169,7 @@ export function prepareDetector(): boolean {
     worker.onmessage = (e: MessageEvent<AnalyzeMessage>) => { if (e.data.type === 'log' && location.hostname === 'localhost') console.log('ONIT analyze:', e.data.message) }
     worker.onerror = (e) => { e.preventDefault(); dropDetector() }
     worker.postMessage({ type: 'warm', ...w } satisfies AnalyzeWarm)
-    warmed = { worker, timer: window.setTimeout(dropDetector, WARM_KEEP_MS), settings: JSON.stringify(w) }
+    warmed = { worker, timer: window.setTimeout(dropDetector, lowMemory() ? LOW_WARM_KEEP_MS : WARM_KEEP_MS), settings: JSON.stringify(w) }
     return true
   } catch {
     return false

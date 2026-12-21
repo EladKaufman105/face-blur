@@ -403,7 +403,6 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 ## #135
 
 - Desktop lost typing in every row: a line must be opened (a tap) before its text can be typed. [web] (from #135) — decide if a wide screen keeps text boxes.
-- No keyboard way to close an open line (Escape). [web] (from #135) — Escape scoped to the panel, not captured globally.
 
 ## #125
 
@@ -470,8 +469,17 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Other workers started by the person (people finder, camera-motion measure, speaker split, the sound's processing, the cut-silence pass) are not behind `heavy()`: on an iPhone they can still run beside a detection. [web] — put each behind `heavy()` or disable the buttons while one runs.
 - The memory of the speech model on a real iPhone (Whisper base's download, ORT wasm and the audio decode) is not measured; the headless run has no Hub access. [web] — measure on a device (Safari's Web Inspector), then decide whether level 2 should apply to the first detection after a speech run.
 
+## Phone feedback 4 (`fix/web-phone-feedback-4`, cleanup `fix/web-stack-cleanup`)
+
+- Discoverability on a 360 px screen: the subtitle bar shows about 2.5 buttons and the blur bar about 2.5 of 7 (the edge fade and the partly visible next button are the only hint that the row scrolls). [web] — ask the owner whether that is clear enough or the bars should become two rows.
 ## iPhone detection memory (`fix/web-ios-detect-mem-2`)
 
-- `detector.ts` `run`/`runOn` make a new `Float32Array(3*w*h)` and a new `getImageData` per detection (~15 MB, ~15 times a second): GC churn, not a measured peak. [web] — reuse one buffer per shape (not while two runs can overlap: the check's CPU session and the GPU's).
+- `detector.ts` `run`/`runOn` make a new `Float32Array(3*w*h)` and a new `getImageData` per detection (~15 MB, ~15 times a second): GC churn, not a measured peak. [web] — reuse one buffer per shape, but only once the GPU-vs-CPU check (which runs a CPU and a GPU session on the same frame at once) has a buffer of its own: a shared one would be written under a run that has not read it yet.
 - Not measured: the memory of the WebGPU path on a real iPhone (headless Chromium runs the CPU/wasm path), so the table in the PR is the wasm path's. [web] — measure with Safari's Web Inspector on a device; the detector's GPU buffers and the WebGPU runtime (JSEP) are not in it.
 - The second decoder of Extended's tiles (`nativeSink`) is cut to a pool of 2 on the profile, not removed; a lower tile decode size on the profile would need the coverage plan to say it is partial. [web]
+
+## iPhone editor memory (`fix/web-ios-mem-3`)
+
+- `preload="auto"` on the preview `<video>` was not changed to `metadata` on the profile: headless Chromium showed no difference (the element is played and seeked at once anyway), and Safari's first-frame behaviour with `metadata` cannot be tried here. [web] — try on a device (Web Inspector's memory timeline) before changing it.
+- The filmstrip on the profile shows each key frame for its stretch (a clip with a long GOP gets few distinct pictures). [web] — a denser strip would need a decode of every frame of the stretch, which is what was cut.
+- Fast mode's YuNet stream and the normal detection now run YuNet in the analysis thread on the profile: slower per frame (the pace may mark the video reduced sooner, said as always). [web] — measure on a device whether the GPU path (where YuNet used to overlap RetinaFace) still keeps its pace.

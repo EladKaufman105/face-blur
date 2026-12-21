@@ -330,7 +330,7 @@ async function analyze({ file, partial: wantPartial, sensitive, fast: fastAsked,
   // Why detection isn't on the GPU, for the stats panel.
   const noGpu = () => detector?.fellBack ?? leftGpu ?? (backend === 'wasm' ? 'forced with ?backend=wasm' : !gpu ? 'no WebGPU in this browser' : 'no WebGPU adapter')
   // Fast detection's YuNet stream, in a worker of its own (else here). None: Fast goes back to its old 5 a second and says reduced.
-  let stream: YunetStream | null = yunetFull ? await YunetStream.create(yunetFull) : null
+  let stream: YunetStream | null = yunetFull ? await YunetStream.create(yunetFull, !!prof) : null
   log(`detector ${backendNow()} ${precision}${pool ? ' x' + pool.size : ''}${ynWorker ? ', YuNet in a worker' : ''}${stream ? ', YuNet stream' : ''} ${(performance.now() - t0).toFixed(0)} ms`)
   lap('ready')
   post({ type: 'ready', backend: backendNow(), width, height, duration, fps: nominalFps })

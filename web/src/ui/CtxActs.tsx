@@ -10,6 +10,7 @@ const BASE_DEFAULT = 80
  */
 export function CtxActs({ children }: { children: ComponentChildren }) {
   const ref = useRef<HTMLDivElement>(null)
+  const run = useRef<() => void>(() => {})
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
@@ -36,11 +37,14 @@ export function CtxActs({ children }: { children: ComponentChildren }) {
       }
       edges()
     }
+    run.current = size
     size()
     el.addEventListener('scroll', edges, { passive: true })
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(size)
     ro?.observe(el)
     return () => { el.removeEventListener('scroll', edges); ro?.disconnect() }
-  })
+  }, [])
+  // The buttons may change with every render (a Merge that comes or goes): measured again, with no new listeners.
+  useLayoutEffect(() => { run.current() })
   return <div class="ctx-acts" ref={ref}>{children}</div>
 }
