@@ -140,7 +140,8 @@ class EditorGroupsShotsTest {
 
     @Composable
     private fun Video(modifier: Modifier, content: @Composable BoxScope.() -> Unit = {}) {
-        Box(modifier.fillMaxWidth().background(Color.Black), contentAlignment = Alignment.TopCenter) {
+        // The real card of the phone's stage (`stageCard`); the picture in it is a block.
+        Box(modifier.stageCard().fillMaxWidth().background(Color.Black), contentAlignment = Alignment.TopCenter) {
             Box(Modifier.align(Alignment.Center).size(90.dp, 160.dp).background(Color(0xFF39404F)))
             content()
         }
@@ -223,7 +224,7 @@ class EditorGroupsShotsTest {
                         }
                     },
                     transport = { Box(Modifier.fillMaxWidth().height(48.dp).background(MaterialTheme.colorScheme.surfaceContainerLow)) },
-                    timeline = { _, _ -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLowest)) },
+                    timeline = { _, _ -> Box(Modifier.fillMaxSize().stageCard().background(MaterialTheme.colorScheme.surfaceContainerHigh)) },
                     alert = {},
                     stageExtra = { contextFor(s)?.let { ContextBar(it, {}, Modifier.padding(horizontal = Space.S, vertical = Space.XS)) } },
                     gripColor = if (open) group.tint else Color.Unspecified,
