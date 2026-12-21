@@ -387,11 +387,15 @@ function SpeechNote() {
 /** Bleeped words that the new subtitles had no word for, with the words and bleeps they were found for (a later change makes them stale). */
 export type LostBleeps = { n: number; words: Word[]; bleeped: Set<number> }
 
-export function SubtitlesTab({ cuts, onCuts, srtCues, onLost, onAttention, onBusy, hidden, part, onPart, file, cues, onCues, words, onReplace, bleeped, onBleeped, tone, onTone, style, onStyle, time, onSeek, videoLength }: {
+export function SubtitlesTab({ panelOpen = true, focusList = 0, cuts, onCuts, srtCues, onLost, onAttention, onBusy, hidden, part, onPart, file, cues, onCues, words, onReplace, bleeped, onBleeped, tone, onTone, style, onStyle, time, onSeek, videoLength }: {
   /** The video's length (s), so the last subtitle never stays past it; 0 or left out: not known. */
   videoLength?: number
   /** The video's cuts: a line's words are cut from the video here too (one list to edit, cut and bleep subtitle words). */
   cuts: Range[]; onCuts: (r: Range[]) => void
+  /** The tool panel is open (a phone's closes: quick bleep is turned off with it). */
+  panelOpen?: boolean
+  /** Counts up when the editor wants the list in view (Edit > By text opens it). */
+  focusList?: number
   /** On a phone: the sub-tool shown ('make', 'list' or 'style'); on a wide screen all of them. */
   part?: 'make' | 'list' | 'bleep' | 'style'; onPart?: (p: 'list') => void
   /** [step]: a change of its own for undo (not merged with the typing around it). */
@@ -573,13 +577,20 @@ export function SubtitlesTab({ cuts, onCuts, srtCues, onLost, onAttention, onBus
   // The line is gone (deleted, undone): nothing stays open.
   useEffect(() => { if (openId !== null && !cues.some((c) => c.id === openId)) setOpenId(null) }, [openId, cues])
   // An opened line comes into view; one with the mask warning goes to the top of what scrolls, where its warning (stuck there) is whole.
+  // (Only when a line opens: not again as its warning comes and goes while the text is typed, which would move the text box under the fingers.)
   const openCueNow = openId === null ? undefined : cues.find((c) => c.id === openId)
   const openWarned = !!openCueNow && style.maskBleeped !== false && maskWarning(openCueNow, words, bleeped, orphans)
+  const warnAtOpen = useRef(false)
+  warnAtOpen.current = openWarned
   useEffect(() => {
     if (openId === null) return
-    const el = document.querySelector('.cue-list .clip.open')
-    el?.scrollIntoView({ block: openWarned ? 'start' : 'nearest' })
-  }, [openId, openWarned])
+    listRef.current?.querySelector('.clip.open')?.scrollIntoView({ block: warnAtOpen.current ? 'start' : 'nearest' })
+  }, [openId])
+  // Quick bleep is a mode of one visit: it goes off when the panel closes, the group changes or another tool opens.
+  useEffect(() => { if (!panelOpen || hidden || (part && part !== 'list' && part !== 'bleep')) setQuickBeep(false) }, [panelOpen, hidden, part])
+  const listRef = useRef<HTMLElement>(null)
+  useEffect(() => { if (focusList > 0) listRef.current?.scrollIntoView({ block: 'start' }) }, [focusList])
+  const [warnFull, setWarnFull] = useState(false)
   // An SRT replaces the subtitles: with some there (or bleeped words, which go with them) it asks first.
   const [pendingImport, setPendingImport] = useState<Cue[] | null>(null)
   const [importErr, setImportErr] = useState<string | null>(null)
@@ -765,7 +776,7 @@ export function SubtitlesTab({ cuts, onCuts, srtCues, onLost, onAttention, onBus
                 </section>
               )}
       {(show('list') || part === 'bleep') && cues.length > 0 && (
-        <section class="card cue-list" data-cut={cutTotal(cuts).toFixed(3)}>
+        <section class="card cue-list" ref={listRef} data-cut={cutTotal(cuts).toFixed(3)}>
           <h3 class="section-title keep">{t('הטקסט')} <span class="small muted" style="font-weight:500;margin-inline-start:auto">{cues.length}</span></h3>
           <p class="small muted" style="margin:0">{t('הקש על שורה כדי לערוך אותה, לחתוך או לצפצף מילים.')}</p>
           {srtBlock}
@@ -780,7 +791,7 @@ export function SubtitlesTab({ cuts, onCuts, srtCues, onLost, onAttention, onBus
               // The mask warning stays visible whether the line is open or not (open: above the text, so a keyboard never hides it).
               const warnP = warn && (isOpen
                 // Open line: a short one-line warning, stuck to the top of what scrolls, so no keyboard, tab bar or scroll ever hides it.
-                ? <p class="small cue-mask-warn open-warn" role="alert">{t('מילה מצופצפת עלולה להיראות. תקן את הטקסט או צפצף שוב.')}</p>
+                ? <p class={'small cue-mask-warn open-warn' + (warnFull ? ' full' : '')} role="alert" tabIndex={0} aria-label={t('מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.')} title={t('מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.')} onClick={() => setWarnFull(!warnFull)}>{warnFull ? t('מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.') : t('מילה מצופצפת עלולה להיראות. תקן את הטקסט או צפצף שוב.')}</p>
                 : <p class="small cue-mask-warn" role="alert" style="margin:4px 0 0;color:var(--primary)">{t('מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.')}</p>)
               const trP = trHidden && <p class="small muted cue-tr-hidden" style="margin:4px 0 0">{t('התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. תרגם שוב כדי לקבל תרגום מהטקסט המוסתר.')}</p>
               if (!isOpen) {
@@ -796,7 +807,7 @@ export function SubtitlesTab({ cuts, onCuts, srtCues, onLost, onAttention, onBus
                 )
               }
               return (
-              <div key={c.id} class={'clip open' + (now ? ' now' : '')} role="group" aria-label={t('עריכת שורה')}>
+              <div key={c.id} class={'clip open' + (now ? ' now' : '')} role="group" aria-label={t('עריכת שורה')} onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); setOpenId(null) } }}>
                 {warnP}
                 <div class="line-ed-head">
                   <button class="btn ghost small-btn line-back" aria-expanded="true" onClick={() => setOpenId(null)}>{t('סגור')}</button>

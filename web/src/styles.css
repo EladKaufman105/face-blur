@@ -1998,7 +1998,8 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .editor.narrow:not(.tablet):not(#sq)[data-squeeze="3"] .side > :is(.sound-error, .tpl-run, .lost-bleeps, .mask-warn) .btn { min-height: 28px !important; padding-block: 0 !important; }
 
 /* The open line's mask warning: one line, stuck to the top of what scrolls (the panel, or the page), never under the keyboard or the tabs. */
-.clip.open .open-warn { position: sticky; top: 0; z-index: 3; margin: 0; padding: 3px 8px; font-size: 12px; line-height: 1.3; color: var(--on-primary); background: var(--primary); border-radius: 8px; }
+.clip.open .open-warn { position: sticky; top: -8px; z-index: 3; margin: 0; padding: 11px 8px 3px; font-size: 12px; line-height: 1.3; color: var(--on-primary); background: var(--primary); border-radius: 0 0 8px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.clip.open .open-warn.full { white-space: normal; }
 .clip.open:has(.open-warn) :is(button, textarea, .word-chips) { scroll-margin-top: 40px; }
 
 /* ---- Several tasks: stacked cards in the one strip (ui/StatusStrip.tsx TaskStack), as an iPhone's Smart Stack. The strip keeps its one row (48 px) whatever the number of tasks: a swipe
