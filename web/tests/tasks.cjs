@@ -1,12 +1,13 @@
 // Every background task shows in one place: the strip under the video (the one face detection has), as one line: an animated icon in its feature's color,
-// the big percent (none when the task has none), what it does, "+N" when others run too, and Cancel.
+// the big percent (none when the task has none), what it does, Cancel; with several tasks the strip is a stack of cards to swipe between (one row, no layout change).
 //  1. each kind of task (injected through ?taskdemo) shows with its own icon class and its feature's color, in one line at 360x640 and 390x844, in Hebrew and English;
 //  2. the real tasks: loading the detection engine, face detection (Cancel works), speech recognition (the sheet only points to the strip; Cancel works), background removal;
-//  3. several tasks at once: one strip with the leading task and "+N", the others listed under it, each with its own Cancel; a warning (check, blocked) is never hidden by a task;
+//  3. several tasks at once: one strip, stacked cards (the leading task on top), a swipe (up, down, sideways), the dots or the arrow keys bring the next, each with its own Cancel, the strip keeps its height and nothing moves; a tap elsewhere changes nothing; a warning (check, blocked) is never hidden by a task;
 //  4. reduced motion: the icon stands still and only breathes.
 // Run: node tests/tasks.cjs <url> <video with faces> <video with speech> <video with people> <out dir>
 const { chromium } = require('playwright')
 const F = require('./flow.cjs')
+const { swipe } = require('./touch.cjs')
 require('./langpatch.cjs')
 const fs = require('fs')
 const [, , base, faces, speech, peopleVideo, out] = process.argv
@@ -27,7 +28,7 @@ const measure = (p) => p.evaluate((TOKEN) => {
   const st = document.querySelector('.status-strip[data-task]')
   if (!st) return null
   const r = st.getBoundingClientRect()
-  const kids = [...st.children].filter((e) => !e.classList.contains('task-list')).map((e) => e.getBoundingClientRect())
+  const kids = [...st.children].map((e) => e.getBoundingClientRect())
   const lab = st.querySelector('.ss-label')
   const ic = st.querySelector('.task-ic')
   const probe = document.createElement('i'); probe.style.color = `var(${TOKEN[st.dataset.g]})`; document.body.appendChild(probe)
@@ -37,7 +38,7 @@ const measure = (p) => p.evaluate((TOKEN) => {
     right: r.right, left: r.left, vw: innerWidth, wider: document.documentElement.scrollWidth > innerWidth,
     cut: lab ? lab.scrollWidth > lab.clientWidth + 1 : null, text: lab?.textContent ?? '', pct: st.querySelector('.ss-pct')?.textContent ?? null,
     icon: ic?.getAttribute('class') ?? null, iconColor: ic ? getComputedStyle(ic).color : null, want,
-    cancel: !!st.querySelector('.status-cancel'), more: st.querySelector('.ss-more')?.textContent ?? null,
+    cancel: !!st.querySelector('.status-cancel'), count: st.dataset.count ?? null,
   }
 }, TOKEN)
 
@@ -113,25 +114,22 @@ const measure = (p) => p.evaluate((TOKEN) => {
       const m = await measure(p)
       const tag = `${lang} ${w}x${h} several`
       if (m.task !== 'speech') fail(`${tag}: the leading task is ${m.task}, wanted speech`)
-      if (m.more !== '+2') fail(`${tag}: the count is "${m.more}"`)
+      if (m.count !== '3') fail(`${tag}: the count is "${m.count}"`)
       if (m.rows !== 1 || m.h > 52 || m.wider) fail(`${tag}: ${JSON.stringify(m)}`)
-      await p.click('.status-strip[data-task] .ss-more')
-      await p.waitForSelector('.task-list .task-row')
-      const rows = await p.evaluate(() => [...document.querySelectorAll('.task-list .task-row')].map((r) => { const b = r.getBoundingClientRect(); return { task: r.dataset.task, top: b.top, bottom: b.bottom, left: b.left, right: b.right, cancel: !!r.querySelector('.status-cancel'), rows: new Set([...r.children].map((e) => Math.round(e.getBoundingClientRect().top + e.getBoundingClientRect().height / 2))).size, vh: innerHeight, vw: innerWidth } }))
-      if (rows.length !== 2) fail(`${tag}: ${rows.length} listed, wanted 2`)
-      for (const r of rows) if (r.rows !== 1 || r.top < 0 || r.bottom > r.vh || r.left < -0.5 || r.right > r.vw + 0.5) fail(`${tag}: a listed row is off: ${JSON.stringify(r)}`)
-      // Stacked in the flow, one after the other, directly under the main strip (not floating, not in a far band).
-      const stk = await p.evaluate(() => { const st = document.querySelector('.status-strip[data-task]').getBoundingClientRect(); const l = document.querySelector('.task-list'); const lr = l.getBoundingClientRect(); return { stripBottom: st.bottom, stripL: st.left, stripR: st.right, pos: getComputedStyle(l).position, top: lr.top, left: lr.left, right: lr.right, inPlayer: !!l.closest('.player') && l.parentElement.classList.contains('player') } })
-      if (stk.pos === 'fixed' || stk.pos === 'absolute' || !stk.inPlayer) fail(`${tag}: the list floats (${stk.pos}) instead of sitting in the flow`)
-      if (stk.top < stk.stripBottom - 0.5 || stk.top - stk.stripBottom > 8) fail(`${tag}: the list is ${stk.top - stk.stripBottom}px under the main strip, not directly under it`)
-      if (Math.abs(stk.left - stk.stripL) > 1 || Math.abs(stk.right - stk.stripR) > 1) fail(`${tag}: the list is not as wide as the strip`)
-      for (let i = 1; i < rows.length; i++) if (rows[i].top < rows[i - 1].bottom - 0.5 || rows[i].top - rows[i - 1].bottom > 8) fail(`${tag}: the rows are not one after the other: ${JSON.stringify(rows)}`)
-      if (!rows.find((r) => r.task === 'download')?.cancel) fail(`${tag}: the listed download has no Cancel`)
-      if (rows.find((r) => r.task === 'sound')?.cancel) fail(`${tag}: the sound has a Cancel it cannot honour`)
-      await p.click('.task-list .task-row[data-task=download] .status-cancel')
-      if (JSON.stringify(await p.evaluate(() => window.__c)) !== '["c"]') fail(`${tag}: the listed Cancel did not reach its task`)
-      await p.click('.status-strip[data-task] .status-cancel')
-      if (JSON.stringify(await p.evaluate(() => window.__c)) !== '["c","a"]') fail(`${tag}: the leading Cancel did not reach its task`)
+      const cur = () => p.evaluate(() => { const st = document.querySelector('.status-strip.stack'); return { i: Number(st.dataset.i), task: st.dataset.task, cardCancel: !!st.querySelector('.ts-card.cur .status-cancel') } })
+      // The first card leads; its own Cancel reaches its own task.
+      if ((await cur()).i !== 0) fail(`${tag}: the stack does not start on the leading task`)
+      await p.click('.status-strip.stack .ts-card.cur .status-cancel')
+      if (JSON.stringify(await p.evaluate(() => window.__c)) !== '["a"]') fail(`${tag}: the leading Cancel did not reach its task`)
+      // (The cancelled one is still a card in this demo: it is not removed by the page.) Then the sound (no Cancel it cannot honour), then the download.
+      await p.click('.status-strip.stack .ss-pager')
+      let c = await cur()
+      if (c.i !== 1 || c.task !== 'sound' || c.cardCancel) fail(`${tag}: the second card is ${JSON.stringify(c)}`)
+      await p.click('.status-strip.stack .ss-pager')
+      c = await cur()
+      if (c.i !== 2 || c.task !== 'download' || !c.cardCancel) fail(`${tag}: the third card is ${JSON.stringify(c)}`)
+      await p.click('.status-strip.stack .ts-card.cur .status-cancel')
+      if (JSON.stringify(await p.evaluate(() => window.__c)) !== '["a","c"]') fail(`${tag}: the listed Cancel did not reach its task`)
       await ctx.close()
       console.log(`ok   ${lang} ${w}x${h}: several tasks`)
     }
@@ -155,7 +153,7 @@ const measure = (p) => p.evaluate((TOKEN) => {
     }
     // ---- 3b. tasks next to a privacy warning (check / blocked), in both layouts (sheet=0, sheet=1), with the keyboard up and the "+N" list open:
     // nothing covers the warning, the warning covers nothing, everything is on the screen and the page does not scroll.
-    for (const lang of ['he', 'en']) for (const sheet of [1, 0]) for (const mode of (process.env.ONLY === 'c' ? [] : (process.env.MODES || 'one,wide,list,kb').split(','))) {
+    for (const lang of ['he', 'en']) for (const sheet of [1, 0]) for (const mode of (process.env.ONLY && process.env.ONLY !== 'b' ? [] : (process.env.MODES || 'one,wide,stack,kb').split(','))) {
       if (mode === 'kb' && sheet === 0) continue
       const ctx = await context(360, 640, lang)
       p = await open(ctx, faces, `${base}${sep}taskdemo=1&sheet=${sheet}`)
@@ -169,9 +167,9 @@ const measure = (p) => p.evaluate((TOKEN) => {
       await p.evaluate(([L, many]) => {
         window.onitTasks.setTask({ id: 'x', kind: 'speech', label: L.speech, progress: 0.1, onCancel: () => {} })
         if (many) { window.onitTasks.setTask({ id: 'y', kind: 'sound', label: L.sound, progress: null }); window.onitTasks.setTask({ id: 'z', kind: 'download', label: L.download, progress: 0.3, onCancel: () => {} }) }
-      }, [LABEL[lang], mode === 'list' || mode === 'kb'])
+      }, [LABEL[lang], mode === 'stack' || mode === 'kb'])
       await p.waitForSelector('.status-strip[data-task=speech]')
-      if (mode === 'list') { await p.click('.status-strip[data-task] .ss-more'); await p.waitForSelector('.task-list .task-row') }
+      if (mode === 'stack') { await p.waitForSelector('.status-strip.stack'); await swipe(p, '.status-strip.stack .ts-view', 0, -40); if ((await p.getAttribute('.status-strip.stack', 'data-i')) !== '1') fail(`${tag}: the swipe did not bring the next card`) }
       if (mode === 'kb') {
         // A text field in the sheet with the focus and the keyboard's room taken off the screen (as sheet.cjs does).
         await p.evaluate(() => { const t = document.createElement('textarea'); t.className = 'kb-probe'; document.querySelector('.side .panel').appendChild(t); t.focus() })
@@ -186,7 +184,7 @@ const measure = (p) => p.evaluate((TOKEN) => {
         const vis = (el) => el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden' && el.getBoundingClientRect().height > 0
         const all = {
           warn: document.querySelector('.status-strip:not(.task):not(.detecting)'),
-          task: document.querySelector('.status-strip.task'), list: document.querySelector('.task-list'), alert: document.querySelector('.editor > .alert-strip'),
+          task: document.querySelector('.status-strip.task'), alert: document.querySelector('.editor > .alert-strip'),
           screen: document.querySelector('.player .screen'), transport: document.querySelector('.player .transport'), tl: document.querySelector('.player .tl'),
           side: document.querySelector('.editor > .side'), tabs: document.querySelector('.editor .tabs'),
         }
@@ -198,53 +196,39 @@ const measure = (p) => p.evaluate((TOKEN) => {
       if (!r.got.warn) fail(`${tag}: the warning is not on the screen (${r.warnState})`)
       if (mode === 'kb' && r.got.task) fail(`${tag}: the task strip takes the room the alerts need with the keyboard up`)
       else if (mode !== 'kb' && !r.got.task) fail(`${tag}: no task strip`)
-      // The list is always there with the tool sheet. In the old layout on this short screen it closes again where the caveat, the warning and the panel leave no room for its rows (nothing may run into the panel): then the button says closed.
-      if (mode === 'list' && !r.got.list) {
-        if (sheet === 1) fail(`${tag}: no list`)
-        const ex = await p.getAttribute('.status-strip[data-task] .ss-more', 'aria-expanded')
-        if (ex !== 'false') fail(`${tag}: no list but the button says it is open (${ex})`)
-        await ctx.close()
-        console.log(`ok   ${tag}: the list does not open where there is no room`)
-        continue
-      }
       const names = Object.keys(r.got)
       for (const k of names) { const b = r.got[k]; if (b.top < -0.5 || b.bottom > r.vh + 0.5 || b.left < -0.5 || b.right > r.vw + 0.5) fail(`${tag}: ${k} is off the screen ${JSON.stringify(b)}`) }
       // What may not touch the warning, the task strip and the list: each other, the video, the transport, the timeline, the alert strip, the tab row, the tool sheet.
-      const must = ['warn', 'task', 'list'].filter((k) => r.got[k])
+      const must = ['warn', 'task'].filter((k) => r.got[k])
       for (const a of must) for (const k of names) {
-        if (k === a || (a === 'task' && k === 'list') || (a === 'list' && k === 'task')) continue
+        if (k === a) continue
         const A = r.got[a], B = r.got[k]
         if (Math.min(A.bottom, B.bottom) - Math.max(A.top, B.top) > 1 && Math.min(A.right, B.right) - Math.max(A.left, B.left) > 1) fail(`${tag}: ${a} ${JSON.stringify(A)} overlaps ${k} ${JSON.stringify(B)} :: ${JSON.stringify(r.got)}`)
       }
       if (mode !== 'kb' && !r.priv.some((x) => /detect-/.test(x.cls))) fail(`${tag}: no detection caveat on the screen to check against`)
-      // The list (and the task strip and the warning) never touch a privacy line: the caveats, the badge, the alert cards.
-      for (const a of ['list', 'task', 'warn']) if (r.got[a]) for (const q of r.priv) {
+      // The task strip (and the warning) never touch a privacy line: the caveats, the badge, the alert cards.
+      for (const a of ['task', 'warn']) if (r.got[a]) for (const q of r.priv) {
         const A = r.got[a]
         if (Math.min(A.bottom, q.bottom) - Math.max(A.top, q.top) > 1) fail(`${tag}: ${a} ${JSON.stringify(A)} covers the privacy line ${q.cls} ${JSON.stringify(q)}`)
       }
       if (r.scrolls) fail(`${tag}: the page scrolls`)
-      if (mode === 'list') {
-        // Escape closes the list, and it stays closed when the tasks end and two come again.
-        await p.waitForTimeout(200) // (the listeners are set after the paint)
-        await p.keyboard.press('Escape')
-        await p.waitForSelector('.task-list', { state: 'detached', timeout: 3000 }).catch(() => fail(`${tag}: Escape does not close the list`))
-        await p.click('.status-strip[data-task] .ss-more'); await p.waitForSelector('.task-list'); await p.waitForTimeout(200)
-        await p.evaluate(() => { window.__ev = []; for (const t of ['pointerdown', 'mousedown', 'touchstart', 'click']) window.addEventListener(t, (e) => window.__ev.push(t + ':' + e.target.tagName), true) })
-        await p.mouse.click(5, 5) // a tap outside
-        await p.waitForSelector('.task-list', { state: 'detached', timeout: 3000 }).catch(async () => fail(`${tag}: a tap outside does not close the list ${await p.evaluate(() => window.__ev.join())}`))
-        await p.click('.status-strip[data-task] .ss-more'); await p.waitForSelector('.task-list')
-        await p.evaluate(() => { for (const id of ['x', 'y', 'z']) window.onitTasks.endTask(id) })
-        await p.evaluate(() => { for (const [id, kind] of [['a', 'speech'], ['b', 'sound']]) window.onitTasks.setTask({ id, kind, label: '…', progress: 0.2 }) })
-        await p.waitForSelector('.status-strip[data-task]')
-        if (await p.$('.task-list')) fail(`${tag}: the list opens by itself with the next tasks`)
+      if (mode === 'stack') {
+        // A tap anywhere else (the video, the corner, the tabs) changes nothing: the stack stays on its card, and the strip keeps its place and its height.
+        const before = r.got.task
+        await p.mouse.click(5, 5)
+        await p.touchscreen.tap(r.got.screen ? (r.got.screen.left + r.got.screen.right) / 2 : 180, r.got.screen ? (r.got.screen.top + r.got.screen.bottom) / 2 : 100)
+        await p.waitForTimeout(400)
+        if ((await p.getAttribute('.status-strip.stack', 'data-i')) !== '1') fail(`${tag}: a tap elsewhere moved the stack`)
+        const after = await p.evaluate(() => { const b = document.querySelector('.status-strip.stack').getBoundingClientRect(); return { top: b.top, bottom: b.bottom } })
+        if (Math.abs(after.top - before.top) > 1 || Math.abs(after.bottom - before.bottom) > 1) fail(`${tag}: the strip moved ${JSON.stringify({ before, after })}`)
       }
       await ctx.close()
       console.log(`ok   ${tag}`)
     }
 
-    // ---- 3e. many tasks (9) with the "+N" list open and a privacy alert: the list is capped (two rows, scrolling inside), and whatever happens (the alert is already up when it opens, or comes up under the open list) the alert strip is whole
-    // (nothing cut, its rows on the screen), the caveat stays on the screen, the video keeps room; in the old layout the list may close again where there is no room.
-    for (const sheet of [1, 0]) for (const alertFirst of [true, false]) {
+    // ---- 3e. many tasks (9) stacked in one strip and a privacy alert: the strip keeps its one row (48 px), and whatever happens (the alert is already up when the tasks come, or comes up under the stack) the alert strip is whole
+    // (nothing cut, its rows on the screen), the caveat stays on the screen, the video keeps its room.
+    for (const sheet of (process.env.ONLY && process.env.ONLY !== 'e' ? [] : [1, 0])) for (const alertFirst of [true, false]) {
       const ctx = await context(360, 640, 'he')
       p = await open(ctx, faces, `${base}${sep}taskdemo=1&sheet=${sheet}`)
       await F.chooseDetect(p, { mode: 'fast' })
@@ -255,38 +239,38 @@ const measure = (p) => p.evaluate((TOKEN) => {
       const alertUp = async () => { await p.click('.panel .face >> nth=0'); await p.waitForFunction(() => ['check', 'blocked'].includes(document.querySelector('.status-strip:not(.task):not(.detecting)')?.dataset.state)) }
       if (alertFirst) await alertUp()
       await nine()
-      await p.waitForSelector('.status-strip[data-task]')
-      await p.click('.status-strip[data-task] .ss-more')
-      await p.waitForSelector('.task-list .task-row')
+      await p.waitForSelector('.status-strip.stack')
       if (!alertFirst) await alertUp()
-      await p.waitForTimeout(1500)
+      await swipe(p, '.status-strip.stack .ts-view', 0, -40)
+      await p.waitForTimeout(1200)
       const r = await p.evaluate(() => {
         const rc = (e) => { const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, h: b.height } }
         const al = document.querySelector('.editor > .alert-strip')
-        const list = document.querySelector('.task-list')
-        const rowH = list ? [...list.querySelectorAll('.task-row')].length : 0
+        const st = document.querySelector('.status-strip.stack')
         return {
-          list: list ? { ...rc(list), scrolls: list.scrollHeight > list.clientHeight + 1, rows: rowH } : null,
+          stack: st ? { ...rc(st), n: Number(st.dataset.count), i: Number(st.dataset.i), dots: st.querySelectorAll('.pg-dots i').length, num: st.querySelector('.pg-num')?.textContent ?? null } : null,
           alert: al && al.getBoundingClientRect().height > 0 ? { ...rc(al), cut: al.scrollHeight > al.clientHeight + 1, rows: [...al.querySelectorAll('.alert-row')].map(rc) } : null,
           caveats: [...document.querySelectorAll('.player > .detect-reduced, .player > .detect-fast, .player > .detect-selfie')].filter((e) => e.getBoundingClientRect().height > 0).map(rc),
           warn: document.querySelector('.status-strip:not(.task):not(.detecting)') ? rc(document.querySelector('.status-strip:not(.task):not(.detecting)')) : null,
           screenH: document.querySelector('.player .screen')?.getBoundingClientRect().height ?? 0, vh: innerHeight, scrolls: document.documentElement.scrollHeight > innerHeight + 1,
         }
       })
-      if (r.list && r.list.h > 2 * 40 + 8 + 1) fail(`${tag}: the open list is ${r.list.h}px, not capped at two rows: ${JSON.stringify(r.list)}`)
+      if (!r.stack || r.stack.n !== 9 || r.stack.i !== 1) fail(`${tag}: the stack is ${JSON.stringify(r.stack)}`)
+      if (r.stack.h > 52) fail(`${tag}: nine tasks make the strip ${r.stack.h}px high, not one row`)
+      if (r.stack.dots !== 0 || r.stack.num !== '2/9') fail(`${tag}: nine tasks show ${r.stack.dots} dots and "${r.stack.num}", wanted the count "2/9"`)
       if (r.alert) {
         if (r.alert.cut) fail(`${tag}: the alert strip is cut (${JSON.stringify(r.alert)})`)
         for (const row of r.alert.rows) if (row.h < 20 || row.top < r.alert.top - 1 || row.bottom > r.alert.bottom + 1 || row.bottom > r.vh + 0.5) fail(`${tag}: an alert row is out of view ${JSON.stringify({ row, alert: r.alert })}`)
       }
       for (const c of r.caveats) if (c.top < -0.5 || c.bottom > r.vh + 0.5) fail(`${tag}: a caveat is off the screen ${JSON.stringify(c)}`)
       if (r.warn && (r.warn.top < -0.5 || r.warn.bottom > r.vh + 0.5)) fail(`${tag}: the warning is off the screen ${JSON.stringify(r.warn)}`)
-      if (r.list && r.screenH < 40) fail(`${tag}: the video has no room with the list open (${r.screenH}px)`)
-      if (r.list && sheet === 1 && r.scrolls) fail(`${tag}: the page scrolls`)
+      if (r.screenH < 40) fail(`${tag}: the video has no room with the stack (${r.screenH}px)`)
+      if (sheet === 1 && r.scrolls) fail(`${tag}: the page scrolls`)
       await ctx.close()
-      console.log(`ok   ${tag}: ${r.list ? 'list open, capped, alerts whole' : 'list closed (no room), alerts whole'}`)
+      console.log(`ok   ${tag}: the stack is one row, alerts whole`)
     }
 
-    // ---- 3c. cancelling the camera-motion measurement from the strip puts the stabilize level back to none (as the card's Cancel did)
+    if (!process.env.ONLY || process.env.ONLY === 'c') // ---- 3c. cancelling the camera-motion measurement from the strip puts the stabilize level back to none (as the card's Cancel did)
     {
       const ctx = await context(390, 844, 'he')
       p = await open(ctx, faces)
@@ -303,43 +287,104 @@ const measure = (p) => p.evaluate((TOKEN) => {
       console.log('ok   stabilize: Cancel in the strip puts the level back')
     }
 
-    // ---- 3d. the "+N" list is in the flow right under the main strip, whatever the screen: both layouts (sheet=0 and sheet=1), both phones, both languages, with a privacy caveat up (detection in Fast mode) and with it closed; the page's layout counts its height
-    // (the video gives it room: the strip's and the rows' sum is what the sheet layout subtracts), nothing is covered, nothing leaves the screen.
-    for (const lang of ['he', 'en']) for (const sheet of [1, 0]) for (const [w, h] of SIZES) {
+    // ---- 3d. the task stack: three tasks as cards one on top of the other, in the flow under the video, in both layouts (sheet=0 and sheet=1), both phones, both languages. A swipe up or down, a swipe sideways, a tap on the dots and the
+    // arrow keys bring the next or the previous card; each card has its own icon, percent and Cancel; the strip's height and everything around it stay exactly where they were (no layout jump, the video does not shrink or grow); a tap
+    // elsewhere changes nothing; nothing is covered or off the screen; roles and labels are those of a carousel.
+    for (const lang of ['he', 'en']) for (const sheet of [1, 0]) for (const [w, h] of (process.env.ONLY && process.env.ONLY !== 'stack' ? [] : SIZES)) {
       const ctx = await context(w, h, lang)
       p = await open(ctx, faces, `${base}${sep}taskdemo=1&sheet=${sheet}`)
-      await p.evaluate(([L]) => {
-        for (const [id, kind] of [['x', 'speech'], ['y', 'sound'], ['z', 'download']]) window.onitTasks.setTask({ id, kind, label: L[kind], progress: kind === 'sound' ? null : 0.3, onCancel: kind === 'sound' ? undefined : () => {} })
-      }, [LABEL[lang]])
-      await p.waitForSelector('.status-strip[data-task=speech]')
-      const tag = `${lang} ${w}x${h} sheet=${sheet} stacked`
+      const tag = `${lang} ${w}x${h} sheet=${sheet} stack`
       const geo = () => p.evaluate(() => {
-        const rc = (e) => { const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right } }
+        const rc = (e) => { const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, h: b.height } }
         const strip = document.querySelector('.status-strip[data-task]')
-        const rows = [...document.querySelectorAll('.task-list .task-row')].map(rc)
         const others = ['.player .screen', '.player .transport', '.player .tl', '.editor > .side', '.editor .tabs', '.editor > .alert-strip'].map((s) => [s, document.querySelector(s)]).filter(([, e]) => e && e.getBoundingClientRect().height > 0).map(([s, e]) => [s, rc(e)])
-        return { strip: rc(strip), rows, others, vh: innerHeight, vw: innerWidth, scrolls: document.documentElement.scrollHeight > innerHeight + 1 || document.documentElement.scrollWidth > innerWidth + 1 }
+        return { strip: rc(strip), others, vh: innerHeight, vw: innerWidth, scrolls: document.documentElement.scrollHeight > innerHeight + 1 || document.documentElement.scrollWidth > innerWidth + 1 }
       })
-      const g0 = await geo()
-      await p.click('.status-strip[data-task] .ss-more')
-      await p.waitForSelector('.task-list .task-row')
+      await p.evaluate(() => window.onitTasks.setTask({ id: 'x', kind: 'speech', label: 'מזהה דיבור…', progress: 0.3, onCancel: () => {} }))
+      await p.waitForSelector('.status-strip[data-task=speech]')
+      await p.waitForTimeout(500)
+      const g0 = await geo() // one task: the reference for every height
+      await p.evaluate(([L]) => {
+        window.__c = []
+        for (const [id, kind] of [['y', 'sound'], ['z', 'download']]) window.onitTasks.setTask({ id, kind, label: L[kind], progress: kind === 'sound' ? null : 0.3, onCancel: kind === 'sound' ? undefined : () => window.__c.push(id) })
+        window.onitTasks.setTask({ id: 'x', kind: 'speech', label: L.speech, progress: 0.3, onCancel: () => window.__c.push('x') })
+      }, [LABEL[lang]])
+      await p.waitForSelector('.status-strip.stack')
       await p.waitForTimeout(700)
-      const g1 = await geo()
-      if (g1.rows.length !== 2) fail(`${tag}: ${g1.rows.length} rows`)
-      if (g1.rows[0].top - g1.strip.bottom > 8 || g1.rows[0].top < g1.strip.bottom - 0.5) fail(`${tag}: the first row is not directly under the main strip: ${JSON.stringify(g1)}`)
-      for (const r of g1.rows) {
-        if (r.top < 0 || r.bottom > g1.vh + 0.5 || r.left < -0.5 || r.right > g1.vw + 0.5) fail(`${tag}: a row is off the screen ${JSON.stringify(r)}`)
-        for (const [name, o] of g1.others) if (Math.min(r.bottom, o.bottom) - Math.max(r.top, o.top) > 1 && Math.min(r.right, o.right) - Math.max(r.left, o.left) > 1) fail(`${tag}: a row overlaps ${name}: ${JSON.stringify({ r, o })}`)
+      const same = (a, b, what) => {
+        if (Math.abs(a.strip.h - b.strip.h) > 0.5 || Math.abs(a.strip.top - b.strip.top) > 0.5) fail(`${tag}: ${what}: the strip changed ${JSON.stringify([a.strip, b.strip])}`)
+        for (const [n, o] of a.others) { const q = b.others.find(([m]) => m === n)?.[1]; if (!q || Math.abs(q.top - o.top) > 0.5 || Math.abs(q.bottom - o.bottom) > 0.5) fail(`${tag}: ${what}: ${n} moved ${JSON.stringify([o, q])}`) }
+        if (a.others.length !== b.others.length) fail(`${tag}: ${what}: a part of the screen came or went`)
       }
-      if (g1.scrolls) fail(`${tag}: the page scrolls with the list open`)
-      // (In the sheet layout the video gives the rows their room: the stage is as tall as the screen, so the strip moves up with the video's bottom edge.)
-      if (g1.others.some(([n, o]) => n === '.player .screen' && o.bottom - o.top < 60)) fail(`${tag}: the video has no room left: ${JSON.stringify(g1.others)}`)
-      await p.screenshot({ path: `${out}/stacked_${lang}_${w}x${h}_sheet${sheet}.png` })
-      await p.waitForTimeout(200)
-      await p.keyboard.press('Escape')
-      await p.waitForSelector('.task-list', { state: 'detached', timeout: 3000 }).catch(() => fail(`${tag}: Escape does not close the list`))
+      const g1 = await geo()
+      same(g0, g1, 'three tasks against one') // no layout jump when the second task comes
+      if (g1.scrolls) fail(`${tag}: the page scrolls`)
+      const info = () => p.evaluate(() => { const st = document.querySelector('.status-strip.stack'); return { i: Number(st.dataset.i), n: Number(st.dataset.count), task: st.dataset.task, role: st.getAttribute('role'), rd: st.getAttribute('aria-roledescription'), label: st.getAttribute('aria-label'), dots: [...st.querySelectorAll('.pg-dots i')].map((d) => d.classList.contains('on')), pager: st.querySelector('.ss-pager')?.getAttribute('aria-label'), cards: [...st.querySelectorAll('.ts-card')].map((c) => ({ cur: c.classList.contains('cur'), hidden: c.getAttribute('aria-hidden'), inert: c.inert, label: c.getAttribute('aria-label'), rd: c.getAttribute('aria-roledescription'), cancel: !!c.querySelector('.status-cancel'), pct: c.querySelector('.ss-pct')?.textContent ?? null, ic: !!c.querySelector('.task-ic') })) } })
+      let n = await info()
+      if (n.role !== 'group' || n.rd !== (lang === 'he' ? 'קרוסלה' : 'carousel') || !n.label) fail(`${tag}: not a carousel group ${JSON.stringify(n)}`)
+      if (n.n !== 3 || n.dots.length !== 3 || n.dots.join() !== 'true,false,false' || n.i !== 0 || n.task !== 'speech') fail(`${tag}: start ${JSON.stringify(n)}`)
+      if (n.cards.length !== 3 || n.cards.some((c, k) => c.cur !== (k === 0) || (k > 0 && (c.hidden !== 'true' || !c.inert)) || !c.label || !c.rd || !c.ic)) fail(`${tag}: cards ${JSON.stringify(n.cards)}`)
+      if (n.cards[0].pct !== '30%' || !n.cards[0].cancel || n.cards[1].cancel || !n.cards[2].cancel || n.cards[1].pct !== null) fail(`${tag}: each card has its own percent and Cancel ${JSON.stringify(n.cards)}`)
+      if (!/3/.test(n.pager ?? '')) fail(`${tag}: the pager has no name for the count: ${n.pager}`)
+      const sw = lang === 'he' ? 1 : -1 // sideways: toward the start of the line is the next card (left in English, right in Hebrew)
+      // up: next, down: previous, sideways both ways
+      await swipe(p, '.status-strip.stack .ts-view', 0, -40); n = await info(); if (n.i !== 1 || n.task !== 'sound') fail(`${tag}: a swipe up gave ${JSON.stringify(n)}`)
+      same(g0, await geo(), 'after a swipe up')
+      await swipe(p, '.status-strip.stack .ts-view', 0, 40); n = await info(); if (n.i !== 0) fail(`${tag}: a swipe down gave ${n.i}`)
+      await swipe(p, '.status-strip.stack .ts-view', 60 * sw, 0); n = await info(); if (n.i !== 1) fail(`${tag}: a swipe sideways (next) gave ${n.i}`)
+      await swipe(p, '.status-strip.stack .ts-view', -60 * sw, 0); n = await info(); if (n.i !== 0) fail(`${tag}: a swipe sideways (back) gave ${n.i}`)
+      await swipe(p, '.status-strip.stack .ts-view', 0, 40); n = await info(); if (n.i !== 0) fail(`${tag}: a swipe down on the first card moved it to ${n.i}`)
+      await swipe(p, '.status-strip.stack .ts-view', 0, -8); n = await info(); if (n.i !== 0) fail(`${tag}: a tiny move changed the card to ${n.i}`)
+      // The dots (the pager) bring the next card, then wrap around; the arrow keys do as well.
+      await p.tap('.status-strip.stack .ss-pager'); n = await info(); if (n.i !== 1) fail(`${tag}: the dots gave ${n.i}`)
+      await p.tap('.status-strip.stack .ss-pager'); await p.tap('.status-strip.stack .ss-pager'); n = await info(); if (n.i !== 0) fail(`${tag}: the dots do not wrap (${n.i})`)
+      await p.focus('.status-strip.stack')
+      await p.keyboard.press('ArrowDown'); n = await info(); if (n.i !== 1) fail(`${tag}: ArrowDown gave ${n.i}`)
+      await p.keyboard.press('End'); n = await info(); if (n.i !== 2 || n.dots.join() !== 'false,false,true') fail(`${tag}: End gave ${JSON.stringify(n)}`)
+      await p.keyboard.press(lang === 'he' ? 'ArrowRight' : 'ArrowLeft'); n = await info(); if (n.i !== 1) fail(`${tag}: the arrow toward the start gave ${n.i}`)
+      await p.keyboard.press('ArrowUp'); await p.keyboard.press('Home'); n = await info(); if (n.i !== 0) fail(`${tag}: Home gave ${n.i}`)
+      // A tap on the page elsewhere changes nothing (it never closes or moves the stack).
+      await p.tap('.status-strip.stack .ss-pager')
+      const at = await geo()
+      await p.mouse.click(4, 4)
+      await p.touchscreen.tap(w / 2, g1.others.find(([nm]) => nm === '.player .screen')[1].top + 20)
+      await p.touchscreen.tap(w / 2, g1.strip.top - 6)
+      await p.waitForTimeout(400)
+      n = await info(); if (n.i !== 1 || n.n !== 3) fail(`${tag}: a tap elsewhere changed the stack ${JSON.stringify(n)}`)
+      same(g0, await geo(), 'after taps elsewhere')
+      // A card's own Cancel (the download, third) reaches its own task and no other.
+      await p.focus('.status-strip.stack')
+      await p.keyboard.press('End')
+      await p.click('.status-strip.stack .ts-card.cur .status-cancel')
+      if (JSON.stringify(await p.evaluate(() => window.__c)) !== '["z"]') fail(`${tag}: the Cancel of the third card reached ${JSON.stringify(await p.evaluate(() => window.__c))}`)
+      // Cards in the strip: the percent, label and Cancel of the shown card fit the row.
+      const m = await measure(p)
+      if (m.rows !== 1 || m.h > 52 || m.wider || m.left < -0.5 || m.right > m.vw + 0.5) fail(`${tag}: the strip is not one row in the screen ${JSON.stringify(m)}`)
+      const gl = await geo()
+      for (const [name, o] of gl.others) if (Math.min(gl.strip.bottom, o.bottom) - Math.max(gl.strip.top, o.top) > 1 && Math.min(gl.strip.right, o.right) - Math.max(gl.strip.left, o.left) > 1) fail(`${tag}: the strip overlaps ${name}`)
+      await p.keyboard.press('Home')
+      await p.waitForTimeout(400)
+      await p.screenshot({ path: `${out}/stack_${lang}_${w}x${h}_sheet${sheet}.png` })
+      // Each task ends: the stack goes down to one card with no dots, then a plain strip.
+      await p.evaluate(() => { window.onitTasks.endTask('y'); window.onitTasks.endTask('z') })
+      await p.waitForSelector('.status-strip.stack', { state: 'detached', timeout: 3000 }).catch(() => fail(`${tag}: the stack stays with one task`))
+      if ((await p.getAttribute('.status-strip[data-task]', 'data-task')) !== 'speech') fail(`${tag}: the last task is not the one left`)
       await ctx.close()
       console.log(`ok   ${tag}`)
+    }
+
+    // ---- 3f. reduced motion: the stack changes card at once (no slide)
+    {
+      const ctx = await context(390, 844, 'he', { reducedMotion: 'reduce' })
+      p = await open(ctx, faces)
+      await p.evaluate(() => { for (const [id, kind] of [['a', 'speech'], ['b', 'sound']]) window.onitTasks.setTask({ id, kind, label: '…', progress: 0.2 }) })
+      await p.waitForSelector('.status-strip.stack')
+      const d = await p.evaluate(() => getComputedStyle(document.querySelector('.ts-track')).transitionDuration)
+      if (!(parseFloat(d) <= 0.01)) fail(`reduced motion: the stack slides (${d})`)
+      await swipe(p, '.status-strip.stack .ts-view', 0, -40, { wait: 50 })
+      if ((await p.getAttribute('.status-strip.stack', 'data-i')) !== '1') fail('reduced motion: no card change')
+      await ctx.close()
+      console.log('ok   reduced motion: the stack does not slide')
     }
 
     // ---- 4. reduced motion: the icon stands still and only breathes
@@ -355,7 +400,7 @@ const measure = (p) => p.evaluate((TOKEN) => {
     }
 
     // ---- 2. the real tasks, in Hebrew and English at 390x844
-    for (const lang of ['he', 'en']) {
+    for (const lang of (process.env.ONLY && process.env.ONLY !== 'real' ? [] : ['he', 'en'])) {
       // The engine loads: its file is held back, so "Turn on" comes before the detector is made.
       {
         const ctx = await context(390, 844, lang)

@@ -2,7 +2,11 @@
 import { addEnglish } from '../i18n'
 
 addEnglish({
-  'עוד %d משימות ברקע': '%d more tasks running',
+  'משימות ברקע': 'Background tasks',
+  'קרוסלה': 'carousel',
+  'משימה': 'task',
+  'משימה %d מתוך %d': 'Task %d of %d',
+  'המשימה הבאה (%d מתוך %d)': 'Next task (%d of %d)',
   'ההתקדמות מוצגת מתחת לסרטון': 'Progress is shown under the video',
   'משווה פנים…': 'Comparing faces…',
   'קטע %d/%d': 'Part %d/%d',

@@ -270,6 +270,8 @@ case "${1:?shard}" in
     t subsplan.cjs "$U" $S/speech_two.mp4 $R/subsplan   # 15
     # Phone feedback, third round: the speech model's choice is a list (one full-width option a row, the Hebrew model's warnings in lines of their own, nothing overlapping), the speaker count chips (the Automatic pill whole, equal circles), the timeline's filmstrip ending where the video ends; 360x640 and 390x844, he and en, both phone layouts.
     t phonefb3.cjs "$U" $S/speech_two.mp4 $R/phonefb3   # ~90, estimated
+    # Phone feedback, round 4: square home pictures and the list's lead card, whole dates, the context bars' equal buttons and scroll hint, the faces notice's colour, × and swipe.
+    t phonefb4.cjs "$U" $S/walk.mp4 $S/speech_two.mp4 $R/phonefb4   # ~150, estimated
     # The analysis stats panel: tiles and charts that update, more details, an (i), Copy details (the report, with the GPU, node placement, threads, isolation and detector pool).
     t stats.cjs "$U" $S/walk.mp4 $R/stats   # 14
     # The export's stats panel: a tap on the percentage opens tiles (encode speed, frames, blur per frame, encoder, time), details, (i), Copy; phone (he) and desktop (en); the pure history and report.

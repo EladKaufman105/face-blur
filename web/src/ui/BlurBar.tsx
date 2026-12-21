@@ -1,6 +1,7 @@
 import { t } from '../i18n'
 import { MAX_SCALE, MIN_SCALE } from '../lib/tracks'
 import type { Track } from '../lib/types'
+import { CtxActs } from './CtxActs'
 import { CloseIcon, CutIcon, DeleteIcon, EndHereIcon, FaceIcon, ForwardIcon, RewindIcon, StartHereIcon, VisibleIcon } from './icons'
 
 type Props = {
@@ -38,7 +39,7 @@ export function BlurBar(p: Props) {
     )
   }
   const act = (label: string, Icon: (q: { size?: number }) => any, onClick: () => void, cls = '') => (
-    <button class={'ctx-act ' + cls} onClick={onClick} title={label}>
+    <button class={'ctx-act ' + cls} onClick={onClick} title={label} aria-label={label}>
       <Icon size={20} />
       <span>{label}</span>
     </button>
@@ -47,7 +48,7 @@ export function BlurBar(p: Props) {
     <div class="ctx-bar" role="toolbar" aria-label={p.label}>
       <span class="ctx-color" />
       <strong class="small ctx-name">{p.label}</strong>
-      <div class="ctx-acts">
+      <CtxActs>
         {act(p.off ? t('טשטש') : t('הצג'), p.off ? FaceIcon : VisibleIcon, p.onToggle, 'blur-toggle')}
         {act(t('פצל'), CutIcon, p.onSplit, 'blur-split')}
         {(p.segments ?? 1) > 1 && p.onSeparate && act(t('הפרד'), FaceIcon, p.onSeparate, 'blur-separate')}
@@ -60,7 +61,7 @@ export function BlurBar(p: Props) {
           <input type="range" min={MIN_SCALE} max={MAX_SCALE} step={0.05} value={p.track.scale ?? 1} aria-label={t('גודל')} onInput={(e) => p.onScale(Number((e.currentTarget as HTMLInputElement).value))} />
         </label>
         {act(t('מחק'), DeleteIcon, p.onDelete, 'danger blur-delete')}
-      </div>
+      </CtxActs>
       <button class="icon-btn" aria-label={t('סגור')} title={t('סגור') + ' (Esc)'} onClick={p.onClose}><CloseIcon size={18} /></button>
     </div>
   )
