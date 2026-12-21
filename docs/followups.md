@@ -473,3 +473,7 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - The editor's `audio.worker` (made per file for the voice change and the bleeps) is alive from the start of the editor and holds its runtime while a detection or a speech recognition runs. [web] — create it on the first sound request on a low-memory device.
 - Other workers started by the person (people finder, camera-motion measure, speaker split, the sound's processing, the cut-silence pass) are not behind `heavy()`: on an iPhone they can still run beside a detection. [web] — put each behind `heavy()` or disable the buttons while one runs.
 - The memory of the speech model on a real iPhone (Whisper base's download, ORT wasm and the audio decode) is not measured; the headless run has no Hub access. [web] — measure on a device (Safari's Web Inspector), then decide whether level 2 should apply to the first detection after a speech run.
+
+## Phone feedback 4 (`fix/web-phone-feedback-4`, cleanup `fix/web-stack-cleanup`)
+
+- Discoverability on a 360 px screen: the subtitle bar shows about 2.5 buttons and the blur bar about 2.5 of 7 (the edge fade and the partly visible next button are the only hint that the row scrolls). [web] — ask the owner whether that is clear enough or the bars should become two rows.

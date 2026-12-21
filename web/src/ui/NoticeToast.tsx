@@ -1,4 +1,4 @@
-import { useRef } from 'preact/hooks'
+import { useEffect, useRef } from 'preact/hooks'
 import { t } from '../i18n'
 import { CloseIcon, FacesLineIcon } from './icons'
 
@@ -13,6 +13,9 @@ const reduced = () => { try { return matchMedia('(prefers-reduced-motion: reduce
 export function NoticeToast({ text, lift, onUndo, onDismiss }: { text: string; lift: number | null; onUndo: () => void; onDismiss: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
   const gone = useRef(false)
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  // (This notice only: when it is gone for another reason its own timer does not dismiss the next one.)
+  useEffect(() => () => clearTimeout(timer.current), [])
   const dismiss = (dir: number) => {
     if (gone.current) return
     gone.current = true
@@ -21,7 +24,7 @@ export function NoticeToast({ text, lift, onUndo, onDismiss }: { text: string; l
     el.style.transition = 'transform 160ms ease-in, opacity 160ms'
     el.style.transform = `translateX(${dir * 120}%)`
     el.style.opacity = '0'
-    setTimeout(onDismiss, 170)
+    timer.current = setTimeout(onDismiss, 170)
   }
   const down = (e: PointerEvent) => {
     if ((e.target as Element).closest('button')) return
@@ -44,7 +47,7 @@ export function NoticeToast({ text, lift, onUndo, onDismiss }: { text: string; l
     addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end)
   }
   return (
-    <div ref={ref} class="snack notice-toast rerun-toast" role="status" style={lift !== null ? `bottom:${lift}px` : undefined} onPointerDown={(e) => { e.stopPropagation(); down(e) }}>
+    <div ref={ref} class="snack notice-toast rerun-toast" role="status" style={lift !== null ? { bottom: `${lift}px` } : undefined} onPointerDown={(e) => { e.stopPropagation(); down(e) }}>
       <span class="nt-ic" aria-hidden="true"><FacesLineIcon size={20} /></span>
       <span class="snack-text">{text}</span>
       <button class="rerun-undo" onClick={onUndo}>{t('בטל')}</button>
