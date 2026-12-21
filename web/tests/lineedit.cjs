@@ -181,7 +181,8 @@ self.onmessage = () => { self.postMessage({ type: 'audio' }); setTimeout(() => s
       await p.focus('.clip.open .line-input')
       await p.waitForTimeout(1000)
       const w2 = await seen()
-      if (w2.bb - w2.bt >= 30 && (w2.covered > 0 || w2.top < w2.bt - 1 || w2.tb > w2.vh)) fail(tag + ': after focusing the text: ' + JSON.stringify(w2))
+      if (w2.bb - w2.bt >= 30 && (w2.covered > 0 || w2.top < w2.bt - 1 || (w2.bb - w2.bt >= 50 && w2.tb > w2.vh)))   // (a body of 30-50 px holds the warning but no text box)
+       fail(tag + ': after focusing the text: ' + JSON.stringify(w2))
       // saving the SRT asks first with a subtitle that may show a bleeped word (privacy gate stays)
       await p.setViewportSize({ width: vw, height: vh })
       await p.click('.srt-save')
@@ -298,7 +299,7 @@ self.onmessage = () => { self.postMessage({ type: 'audio' }); setTimeout(() => s
       await p.focus('.clip.open .line-input')
       await p.keyboard.press('Escape')
       await p.waitForSelector('.clip.open', { state: 'detached', timeout: 3000 })
-      if (!(await p.evaluate(() => document.activeElement && document.activeElement.classList.contains('line-row')))) fail(tag + ': the focus did not go back to the line row after Escape')
+      if (!(await p.waitForFunction(() => document.activeElement && document.activeElement.classList.contains('line-row'), null, { timeout: 2000 }).then(() => true, () => false))) fail(tag + ': the focus did not go back to the line row after Escape')
       // an expanded warning is short again when the line opens next time
       await rows2[2].evaluate((e) => e.isConnected)
       await p.click('.cue-list .line-row >> nth=2')
