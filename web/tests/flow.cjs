@@ -172,4 +172,15 @@ async function shortCard(p, kind) {
   return msg
 }
 
-module.exports = { pickIn, openTab, inMenu, tapMenu, menuAttr, shortCard, cardCut, closeSheet, applyTemplate, state, openEditor, openFaces, chooseDetect, waitDetected, runDetect, startBlur }
+/**
+ * The subtitles list's texts, in order: a line's text box when it is open, else its row's text. (The list shows compact rows; only the open
+ * line has a text box.) An empty line reads '' (its row shows an ellipsis).
+ */
+const cueTexts = (p) => p.evaluate(() => [...document.querySelectorAll('.cue-list .clip')].map((c) => {
+  const ta = c.querySelector('textarea.cue-text:not(.cue-tr)')
+  if (ta) return ta.value
+  const t = c.querySelector('.line-text')?.textContent ?? ''
+  return t === '…' ? '' : t
+}))
+
+module.exports = { cueTexts, pickIn, openTab, inMenu, tapMenu, menuAttr, shortCard, cardCut, closeSheet, applyTemplate, state, openEditor, openFaces, chooseDetect, waitDetected, runDetect, startBlur }

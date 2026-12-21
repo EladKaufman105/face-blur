@@ -21,6 +21,8 @@ const { chromium } = require('playwright')
 const F = require('./flow.cjs')
 require('./langpatch.cjs')
 const fs = require('fs')
+// The subtitles list shows compact rows: a text field is there once a line is open.
+const openCue = async (p, i = 0) => { if (!(await p.$('.panel-body .clip.open'))) await p.click(`.panel-body .cue-list .clip >> nth=${i} >> .line-row`); await p.waitForSelector('.panel-body textarea.cue-text') }
 const [, , pageUrl, video, out, MODE = 'all'] = process.argv
 const SNAPS = MODE === 'all' || MODE === 'snaps'
 const ALERTS = MODE === 'all' || MODE === 'alerts'
@@ -212,6 +214,7 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
       await p.click('.tabs button[data-g=subs]'); await settle(p)
       await p.setInputFiles('.srt-import input', `${out}/in.srt`); await p.waitForTimeout(800)
       await p.click('.panel-head [data-sub=list]'); await p.waitForTimeout(300)
+      await openCue(p)
       const ta = await p.$('.panel-body textarea.cue-text')
       if (!ta) fail(tag + ': no subtitle text field')
       const before = snapOf(await measure(p))
@@ -298,6 +301,7 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
       await p.click('.tabs button[data-g=subs]'); await settle(p)
       await p.setInputFiles('.srt-import input', `${out}/in.srt`); await p.waitForTimeout(800)
       await p.click('.panel-head [data-sub=list]'); await p.waitForTimeout(300)
+      await openCue(p)
       await (await p.$('.panel-body textarea.cue-text')).focus()
       const kbpx = vp.height >= 800 ? Math.round(vp.height * 0.36) : 300
       await keyboardUp(p, vp, kbpx); await p.waitForTimeout(1200)
@@ -340,6 +344,7 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
       await p.click('.tabs button[data-g=subs]'); await settle(p)
       await p.setInputFiles('.srt-import input', `${out}/in.srt`); await p.waitForTimeout(800)
       await p.click('.panel-head [data-sub=list]'); await p.waitForTimeout(300)
+      await openCue(p)
       await (await p.$('.panel-body textarea.cue-text')).focus()
       await keyboardUp(p, vp, 300); await p.waitForTimeout(1200)
       // Privacy first: the failed sound step, the people block, then the detection reminder.
@@ -402,6 +407,7 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
       await p.click('.panel-body .chip >> nth=1') // (the failure waits for the signal below)
       await p.click('.tabs button[data-g=subs]'); await settle(p)
       await p.click('.panel-head [data-sub=list]'); await p.waitForTimeout(300)
+      await openCue(p)
       await (await p.$('.panel-body textarea.cue-text')).focus()
       await keyboardUp(p, vp, 300); await p.waitForTimeout(1200)
       await p.addStyleTag({ content: '.alert-line{font-size:40px !important;line-height:1.3 !important}' }); await p.waitForTimeout(900)
@@ -415,6 +421,7 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
       if (r.max < 20) fail(`${tag}: the strip is not at its cap (${r.max})`)
       await p.evaluate(() => { const s = document.querySelector('.editor > .alert-strip'); s.scrollTop = s.scrollHeight })
       // The first subtitle is edited so that its bleeped word is gone: the mask warning comes in at the top.
+      await openCue(p)
       await p.fill('.panel-body textarea.cue-text >> nth=0', 'ברכה לכולם ועוד')
       await p.waitForSelector('.alert-row.mask-warn', { timeout: 5000 })
       await p.waitForTimeout(600)
@@ -425,12 +432,14 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
       // The mask warning (a privacy gate) took the people block (a gate too) out of view; when the warning goes away (the text is put back), the people block is brought back
       // into view, as the app does, not left where the strip was scrolled. Then the warning comes again, and the flow goes on.
       if (r.rows.find((x) => x.id === 'people-block')?.whole) fail(`${tag}: the people block is still whole in view: nothing pushed out (nothing to bring back): ${JSON.stringify(r)}`)
+      await openCue(p)
       await p.fill('.panel-body textarea.cue-text >> nth=0', 'שלום לכולם ברוכים הבאים')
       await p.waitForFunction(() => !document.querySelector('.alert-row.mask-warn'), null, { timeout: 5000 })
       await p.waitForTimeout(700)
       r = await strip()
       if (!r.rows.find((x) => x.id === 'people-block')?.whole) fail(`${tag}: the gate that the mask warning pushed out of view is not back after the warning went away: ${JSON.stringify(r)}`)
       await p.evaluate(() => { const s = document.querySelector('.editor > .alert-strip'); s.scrollTop = s.scrollHeight })
+      await openCue(p)
       await p.fill('.panel-body textarea.cue-text >> nth=0', 'ברכה לכולם ועוד')
       await p.waitForSelector('.alert-row.mask-warn', { timeout: 5000 })
       await p.waitForTimeout(600)
@@ -448,6 +457,7 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
       // The mask warning goes away (the text is put back): the strip does not go back to its start.
       await p.evaluate(() => { const s = document.querySelector('.editor > .alert-strip'); s.scrollTop = s.scrollHeight })
       const t0 = (await strip()).scrollTop
+      await openCue(p)
       await p.fill('.panel-body textarea.cue-text >> nth=0', 'שלום לכולם ברוכים הבאים')
       await p.waitForFunction(() => !document.querySelector('.alert-row.mask-warn'), null, { timeout: 5000 })
       await p.waitForTimeout(600)
@@ -492,6 +502,7 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
       await p.setInputFiles('.srt-import input', `${out}/in.srt`); await p.waitForTimeout(800)
       await p.click('.panel-head [data-sub=list]'); await p.waitForTimeout(300)
       await p.addStyleTag({ content: '.alert-line{font-size:26px !important;line-height:1.3 !important}' }); await p.waitForTimeout(600)
+      await openCue(p)
       await (await p.$('.panel-body textarea.cue-text')).focus()
       await keyboardUp(p, vp, 300); await p.waitForTimeout(1500)
       const r = await p.evaluate(() => {

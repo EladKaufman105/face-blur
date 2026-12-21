@@ -50,14 +50,14 @@ const PIN = 'c71eadaca74c0923a06632bdaeb7413ff9cff4cf'
     await p.click('text=צור כתוביות')
     let last = ''
     while (Date.now() - t0 < 45 * 60000) {
-      if (await p.$('.cue-text')) break
+      if (await p.$('.cue-list .line-row')) break
       const err = await p.evaluate(() => document.querySelector('.card p[style*="primary"]')?.textContent)
       if (err) fail(err)
       const s = await p.evaluate(() => [...document.querySelectorAll('.card strong, .card .small')].map((e) => e.textContent).join(' | ').slice(0, 160))
       if (s !== last) { console.log(label, ((Date.now() - t0) / 1000).toFixed(1), 's', s); last = s }
       await p.waitForTimeout(1000)
     }
-    const cues = await p.evaluate(() => [...document.querySelectorAll('.cue-text')].map((e) => e.value))
+    const cues = await require('./flow.cjs').cueTexts(p)
     const ran = logs.filter((l) => l.startsWith(`[${label}]`) && l.includes('ONIT subs:'))
     for (const l of ran) console.log(l)
     console.log(label, 'subtitles', ((Date.now() - t0) / 1000).toFixed(1), 's:', cues.length, 'cues')
@@ -71,16 +71,19 @@ const PIN = 'c71eadaca74c0923a06632bdaeb7413ff9cff4cf'
     await p.evaluate(() => document.querySelectorAll('details.subs-more, details.sub-fine').forEach((d) => { d.open = true }))
     await p.click('.split-by button >> nth=0')
     await p.click('.split-cues .chip >> text=/^1$/')
-    const starts = await p.evaluate(() => [...document.querySelectorAll('.cue-list .time-btn')].map((e) => e.textContent.trim()))
+    const starts = await p.evaluate(() => [...document.querySelectorAll('.cue-list .line-time')].map((e) => e.textContent.trim()))
       .then((l) => l.map((s) => { const m = /^(\d+):(\d+)(?:\.(\d))?/.exec(s); return m ? Number(m[1]) * 60 + Number(m[2]) + Number(m[3] ?? 0) / 10 : NaN }))
     console.log(label, 'word starts:', JSON.stringify(starts), 'clip', dur.toFixed(1), 's')
     if (starts.length < 6 || starts.some(Number.isNaN)) fail('too few timed words: ' + starts.length)
     for (let i = 1; i < starts.length; i++) if (starts[i] < starts[i - 1]) fail('the word starts do not rise: ' + JSON.stringify(starts))
     if (starts[starts.length - 1] - starts[0] < dur * 0.4) fail(`the words are not spread over the clip (${starts[0]} to ${starts[starts.length - 1]} of ${dur}s)`)
     if (starts[starts.length - 1] > dur + 0.5) fail('a word starts after the clip ends')
-    await p.click('button:text-is("בחר מילים")')
-    const words = await p.evaluate(() => [...document.querySelectorAll('.word-chips .word')].length)
-    if (words < 6) fail('too few words to bleep: ' + words)
+    // One word to a line: a line opens with that word to bleep (the list itself shows no chips).
+    const lines = await p.evaluate(() => document.querySelectorAll('.cue-list .line-row').length)
+    if (lines < 6) fail('too few lines to bleep words in: ' + lines)
+    await p.click('.cue-list .line-row >> nth=0')
+    const words = await p.evaluate(() => [...document.querySelectorAll('.clip.open .word')].length)
+    if (words < 1) fail('no word to bleep in the first line: ' + words)
     await p.screenshot({ path: `${out}/subs_he_${label}.png` })
     await p.close()
   }

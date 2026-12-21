@@ -8,8 +8,10 @@ import { fontFamily, SUB_COLORS, SUB_FONTS } from '../lib/substyle'
 import { FontAxes } from './FontAxes'
 import { AddIcon, CloseIcon, CutIcon, DeleteIcon, MergeIcon, PlayIcon } from './icons'
 import { deleteSound, listSounds, saveSound } from '../lib/projects'
-import { LANGUAGES, cueWi, isNoise, maskCue, maskWarning, mergeCues, newCueId, orphansOf, parseSrt, bleepSpan, repairWordTimes, withCovered, unownedIn, splitCue, toSrt, trVisible, wordsToCues, type Cue, type SubShow, type SubStyle, type Word } from '../lib/subtitles'
+import { LANGUAGES, isNoise, maskCue, maskWarning, mergeCues, newCueId, orphansOf, parseSrt, bleepSpan, repairWordTimes, withCovered, unownedIn, splitCue, toSrt, trVisible, wordsToCues, type Cue, type SubShow, type SubStyle, type Word } from '../lib/subtitles'
 import { SubStyleCard } from './SubStyleCard'
+import { CutAllButton, LineRow, WordPicker } from './LineEdit'
+import { cutTotal, type Range } from '../lib/cutmap'
 import { canTranslate, guessLang, LANG_NAMES, translateAll } from '../lib/translate'
 import { MAX_SPEAKERS } from '../lib/speakers'
 import { SpeakerDot, SpeakersCard } from './Speakers'
@@ -385,9 +387,11 @@ function SpeechNote() {
 /** Bleeped words that the new subtitles had no word for, with the words and bleeps they were found for (a later change makes them stale). */
 export type LostBleeps = { n: number; words: Word[]; bleeped: Set<number> }
 
-export function SubtitlesTab({ srtCues, onLost, onAttention, onBusy, hidden, part, onPart, file, cues, onCues, words, onReplace, bleeped, onBleeped, tone, onTone, style, onStyle, time, onSeek, videoLength }: {
+export function SubtitlesTab({ cuts, onCuts, srtCues, onLost, onAttention, onBusy, hidden, part, onPart, file, cues, onCues, words, onReplace, bleeped, onBleeped, tone, onTone, style, onStyle, time, onSeek, videoLength }: {
   /** The video's length (s), so the last subtitle never stays past it; 0 or left out: not known. */
   videoLength?: number
+  /** The video's cuts: a line's words are cut from the video here too (one list to edit, cut and bleep subtitle words). */
+  cuts: Range[]; onCuts: (r: Range[]) => void
   /** On a phone: the sub-tool shown ('make', 'list' or 'style'); on a wide screen all of them. */
   part?: 'make' | 'list' | 'bleep' | 'style'; onPart?: (p: 'list') => void
   /** [step]: a change of its own for undo (not merged with the typing around it). */
@@ -415,10 +419,6 @@ export function SubtitlesTab({ srtCues, onLost, onAttention, onBusy, hidden, par
   const [kids, setKids] = useState({ spk: false, tr: false })
   const setKid = (k: 'spk' | 'tr', b: boolean) => setKids((o) => (o[k] === b ? o : { ...o, [k]: b }))
   const show = (k: 'make' | 'list' | 'bleep' | 'style') => !part || part === k
-  const [bleepMode, setBleepMode] = useState(false)
-  // On a phone the word picking belongs to the bleep tool: the list shows plain text again when it is left.
-  useEffect(() => { if (part && part !== 'bleep') setBleepMode(false) }, [part])
-  const bleeping = bleepMode && (!part || part === 'bleep')
   const [findOpen, setFindOpen] = useState(false)
   const [find, setFind] = useState('')
   const [repl, setRepl] = useState('')
@@ -429,6 +429,7 @@ export function SubtitlesTab({ srtCues, onLost, onAttention, onBusy, hidden, par
   const sorted = [...cues].sort((a, b) => a.start - b.start)
   // Bleeped words that no subtitle has any more (its subtitle was deleted): they stay bleeped in the sound until removed.
   const orphans = useMemo(() => orphansOf(cues, bleeped), [cues, bleeped])
+  const covered = useMemo(() => withCovered(words, bleeped), [words, bleeped])
   const speakers = cues.reduce((m, c) => Math.max(m, c.speaker ?? 0), 0)
   const replaceAll = () => {
     let n = 0
@@ -568,13 +569,16 @@ export function SubtitlesTab({ srtCues, onLost, onAttention, onBusy, hidden, par
   useEffect(() => { onBusy?.(anyBusy) }, [anyBusy])
   // The subtitle being edited (its actions show; the video shows it too).
   const [openId, setOpenId] = useState<number | null>(null)
+  const warnSeen = useRef<Element | null>(null)
+  const openFields = useRef<HTMLElement | null>(null)
+  // The line is gone (deleted, undone): nothing stays open.
+  useEffect(() => { if (openId !== null && !cues.some((c) => c.id === openId)) setOpenId(null) }, [openId, cues])
   // An SRT replaces the subtitles: with some there (or bleeped words, which go with them) it asks first.
   const [pendingImport, setPendingImport] = useState<Cue[] | null>(null)
   const [importErr, setImportErr] = useState<string | null>(null)
   const applyImport = (list: Cue[]) => {
     setPendingImport(null)
     setOpenId(null)
-    setBleepMode(false)
     onReplace(list, [], new Set())
     onSeek(Math.min(...list.map((c) => c.start)) + 0.01)
     onPart?.('list')
@@ -680,7 +684,7 @@ export function SubtitlesTab({ srtCues, onLost, onAttention, onBusy, hidden, par
       {part && importSrt}
       <TranslateCard cues={cues} words={words} bleeped={bleeped} maskOn={style.maskBleeped !== false} onCues={onCues} show={style.show ?? 'src'} onShow={(v) => set({ show: v })} onBusy={(b) => setKid('tr', b)} onAttention={attention} />
       <SpeakersCard file={file} cues={cues} onCues={onCues} color={style.color} chosen={style.speakerColors} onBusy={(b) => setKid('spk', b)} onAttention={attention} />
-      <button class="btn ghost" onClick={() => { onReplace([], words, bleeped); setOpenId(null); setBleepMode(false); setPendingImport(null) }}>{t('מחק כתוביות')}</button>
+      <button class="btn ghost" onClick={() => { onReplace([], words, bleeped); setOpenId(null); setPendingImport(null) }}>{t('מחק כתוביות')}</button>
     </>
   )
   const more = part ? (
@@ -737,11 +741,8 @@ export function SubtitlesTab({ srtCues, onLost, onAttention, onBusy, hidden, par
       {show('bleep') && cues.length > 0 && words.length > 0 && (
                 <section class="card bleep">
                   <h3 class="section-title keep">{t('צפצוף מילים')} <span class="small muted" style="font-weight:500;margin-inline-start:auto">{bleeped.size === 1 ? t('מילה אחת') : bleeped.size > 1 ? t('%d מילים', bleeped.size) : ''}</span></h3>
-                  <p class="small muted" style="margin:0 0 10px">{t('בחר מילים בטקסט, והן יוחלפו בצפצוף או בשקט.')}</p>
-                  <div class="actions">
-                    <button class={'btn ' + (bleepMode ? 'primary' : 'tonal')} onClick={() => setBleepMode(!bleepMode)}>{bleepMode ? t('סיום') : t('בחר מילים')}</button>
-                    {bleeped.size > 0 && <button class="btn ghost" onClick={() => onBleeped(new Set())}>{t('נקה')}</button>}
-                  </div>
+                  <p class="small muted" style="margin:0 0 10px">{t('כדי לצפצף מילה: הקש על שורה בטקסט, ואז על המילה. היא תוחלף בצפצוף או בשקט.')}</p>
+                  {bleeped.size > 0 && <div class="actions"><button class="btn ghost" onClick={() => onBleeped(new Set())}>{t('נקה')}</button></div>}
                   {orphans.length > 0 && (
                     <p class="small orphan-bleeps" style="margin:8px 0 0;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
                       {orphans.length === 1 ? t('מילה מצופצפת אחת היא בלי כתובית, והיא נשארת מצופצפת בסאונד.') : t('%d מילים מצופצפות הן בלי כתובית, והן נשארות מצופצפות בסאונד.', orphans.length)}
@@ -757,72 +758,68 @@ export function SubtitlesTab({ srtCues, onLost, onAttention, onBusy, hidden, par
                 </section>
               )}
       {(show('list') || part === 'bleep') && cues.length > 0 && (
-        <section class="card cue-list">
+        <section class="card cue-list" data-cut={cutTotal(cuts).toFixed(3)}>
           <h3 class="section-title keep">{t('הטקסט')} <span class="small muted" style="font-weight:500;margin-inline-start:auto">{cues.length}</span></h3>
-          <p class="small muted" style="margin:0">{t('הקש על כתובית כדי לערוך אותה.')}</p>
+          <p class="small muted" style="margin:0">{t('הקש על שורה כדי לערוך אותה, לחתוך או לצפצף מילים.')}</p>
           {srtBlock}
           {listNote && <p class="small" style="margin:0;color:var(--primary)">{listNote}</p>}
           <div class="clips">
             {sorted.map((c) => {
               const isOpen = openId === c.id
               const maskOn = style.maskBleeped !== false
-              const covered = withCovered(words, bleeped)
               const warn = maskOn && maskWarning(c, words, bleeped, orphans)
               const trHidden = maskOn && !!c.tr && !trVisible(c, maskCue(c, words, bleeped, orphans))
-              return (
-              <div class={'clip' + (time >= c.start && time < c.end ? ' now' : '') + (isOpen ? ' open' : '')}>
-                <div class="row">
-                  <div class="cue-meta">
-                    <button class="time-btn" onClick={() => onSeek(c.start + 0.01)} dir="ltr">{duration(c.start)}</button>
-                    {speakers > 1 && <SpeakerDot speaker={c.speaker} color={style.color} chosen={style.speakerColors} max={Math.min(MAX_SPEAKERS, speakers + 1)} onChange={(sp) => onCues(cues.map((x) => (x.id === c.id ? { ...x, speaker: sp } : x)), true)} />}
+              const now = time >= c.start && time < c.end
+              // The mask warning stays visible whether the line is open or not (open: above the text, so a keyboard never hides it).
+              const warnP = warn && <p class="small cue-mask-warn" role="alert" ref={(el) => { if (el && isOpen && el !== warnSeen.current) { warnSeen.current = el; el.scrollIntoView({ block: 'nearest' }) } }} style="margin:4px 0 0;color:var(--primary)">{t('מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.')}</p>
+              const trP = trHidden && <p class="small muted cue-tr-hidden" style="margin:4px 0 0">{t('התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. תרגם שוב כדי לקבל תרגום מהטקסט המוסתר.')}</p>
+              if (!isOpen) {
+                return (
+                  <div class={'clip closed' + (now ? ' now' : '')}>
+                    <LineRow c={c} words={words} cuts={cuts} bleeped={bleeped} covered={covered} warn={!!warn} now={now} onOpen={() => { setOpenId(c.id); if (!now) onSeek(c.start + 0.01) }} />
+                    {warnP}
+                    {trP}
                   </div>
-                  {bleeping && words.length > 0 ? (
-                    <div class="word-chips" dir="auto">
-                      {cueWi(c).map((k) => (words[k] ? (
-                        <button class={'word' + (bleeped.has(k) || covered.has(k) ? ' on' : '')} onClick={() => {
-                          // On only because a neighbour's bleep covers it: the tap does not add it (nor can it take it off).
-                          if (!bleeped.has(k) && covered.has(k)) { setListNote(t('המילה מצופצפת כי הצפצוף של מילה סמוכה מכסה אותה.')); return }
-                          const n = new Set(bleeped)
-                          if (n.has(k)) n.delete(k)
-                          else n.add(k)
-                          onBleeped(n)
-                        }}>{words[k].text.trim()}</button>
-                      ) : null))}
-                    </div>
-                  ) : (
-                    <div class="cue-fields">
-                      <textarea
-                        class="cue-text"
-                        dir="auto"
-                        rows={isOpen ? 2 : 1}
-                        value={c.text}
-                        onFocus={(e) => {
-                          const el = e.currentTarget as HTMLTextAreaElement
-                          if (openId !== c.id) { setOpenId(c.id); if (!(time >= c.start && time < c.end)) onSeek(c.start + 0.01) }
-                          // Room above the export bar and the keyboard: the subtitle in the middle of what shows.
-                          setTimeout(() => el.scrollIntoView({ block: 'center', behavior: 'smooth' }), 300)
-                        }}
-                        ref={fitText}
-                        onInput={(e) => { const el = e.currentTarget as HTMLTextAreaElement; caret.current.set(c.id, el.selectionStart); fitText(el); edit(c.id, { text: el.value }) }}
-                        onSelect={(e) => caret.current.set(c.id, (e.currentTarget as HTMLTextAreaElement).selectionStart)}
-                        onClick={(e) => caret.current.set(c.id, (e.currentTarget as HTMLTextAreaElement).selectionStart)}
-                        onKeyUp={(e) => caret.current.set(c.id, (e.currentTarget as HTMLTextAreaElement).selectionStart)}
-                      />
-                      {c.tr !== undefined && (
-                        <textarea class="cue-text cue-tr" dir="auto" rows={isOpen ? 2 : 1} aria-label={t('תרגום')} placeholder={t('תרגום')} value={c.tr} ref={fitText} onFocus={() => setOpenId(c.id)} onInput={(e) => { fitText(e.currentTarget as HTMLTextAreaElement); edit(c.id, { tr: (e.currentTarget as HTMLTextAreaElement).value }) }} />
-                      )}
-                    </div>
+                )
+              }
+              return (
+              <div class={'clip open' + (now ? ' now' : '')} role="group" aria-label={t('עריכת שורה')}>
+                <div class="line-ed-head">
+                  <button class="btn ghost small-btn line-back" aria-expanded="true" onClick={() => setOpenId(null)}>{t('סגור')}</button>
+                  <button class="time-btn" onClick={() => onSeek(c.start + 0.01)} dir="ltr">{duration(c.start)}</button>
+                  {speakers > 1 && <SpeakerDot speaker={c.speaker} color={style.color} chosen={style.speakerColors} max={Math.min(MAX_SPEAKERS, speakers + 1)} onChange={(sp) => onCues(cues.map((x) => (x.id === c.id ? { ...x, speaker: sp } : x)), true)} />}
+                  <CutAllButton c={c} words={words} cuts={cuts} onCuts={onCuts} />
+                </div>
+                <div class="cue-fields" ref={(el) => { if (el && openFields.current !== el) openFields.current = el }}>
+                  {warnP}
+                  <textarea
+                    class="cue-text line-input"
+                    dir="auto"
+                    rows={2}
+                    aria-label={t('טקסט השורה')}
+                    value={c.text}
+                    onFocus={(e) => {
+                      const g = openFields.current ?? (e.currentTarget as HTMLTextAreaElement)
+                      // Room above the export bar and the keyboard: the warning and the text in the middle of what shows.
+                      setTimeout(() => g.scrollIntoView({ block: 'center', behavior: 'smooth' }), 300)
+                    }}
+                    ref={fitText}
+                    onInput={(e) => { const el = e.currentTarget as HTMLTextAreaElement; caret.current.set(c.id, el.selectionStart); fitText(el); edit(c.id, { text: el.value }) }}
+                    onSelect={(e) => caret.current.set(c.id, (e.currentTarget as HTMLTextAreaElement).selectionStart)}
+                    onClick={(e) => caret.current.set(c.id, (e.currentTarget as HTMLTextAreaElement).selectionStart)}
+                    onKeyUp={(e) => caret.current.set(c.id, (e.currentTarget as HTMLTextAreaElement).selectionStart)}
+                  />
+                  {c.tr !== undefined && (
+                    <textarea class="cue-text cue-tr" dir="auto" rows={2} aria-label={t('תרגום')} placeholder={t('תרגום')} value={c.tr} ref={fitText} onInput={(e) => { fitText(e.currentTarget as HTMLTextAreaElement); edit(c.id, { tr: (e.currentTarget as HTMLTextAreaElement).value }) }} />
                   )}
                 </div>
-                {warn && <p class="small cue-mask-warn" role="alert" style="margin:4px 0 0;color:var(--primary)">{t('מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות. בדוק אותה: תקן את הטקסט, או צפצף את המילה שוב.')}</p>}
-                {trHidden && <p class="small muted cue-tr-hidden" style="margin:4px 0 0">{t('התרגום לא מוצג בסרטון: הוא עלול להציג מילה מצופצפת. תרגם שוב כדי לקבל תרגום מהטקסט המוסתר.')}</p>}
-                {isOpen && !bleeping && (
-                  <div class="cue-acts">
-                    <button class="btn tonal small-btn cue-split" onClick={() => splitAt(c)}><CutIcon size={18} /> {t('פצל כאן')}</button>
-                    <button class="btn tonal small-btn cue-merge" onClick={() => mergeNext(c)}><MergeIcon size={18} /> {t('חבר עם הבאה')}</button>
-                    <button class="btn ghost small-btn cue-delete" onClick={() => { setOpenId(null); onCues(cues.filter((x) => x.id !== c.id), true) }}><DeleteIcon size={18} /> {t('מחק')}</button>
-                  </div>
-                )}
+                {trP}
+                <WordPicker c={c} words={words} cuts={cuts} onCuts={onCuts} bleeped={bleeped} onBleeped={onBleeped} covered={covered} />
+                <div class="cue-acts">
+                  <button class="btn tonal small-btn cue-split" onClick={() => splitAt(c)}><CutIcon size={18} /> {t('פצל כאן')}</button>
+                  <button class="btn tonal small-btn cue-merge" onClick={() => mergeNext(c)}><MergeIcon size={18} /> {t('חבר עם הבאה')}</button>
+                  <button class="btn ghost small-btn cue-delete" onClick={() => { setOpenId(null); onCues(cues.filter((x) => x.id !== c.id), true) }}><DeleteIcon size={18} /> {t('מחק')}</button>
+                </div>
               </div>
               )
             })}
