@@ -451,3 +451,9 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - `lowmem.cjs`: the export-footer check compares only the first 40 characters of the card text, so a change later in the sentence would not fail it. [web] (from #131) — compare the whole text.
 - `lowmem.cjs` "wait" subtitles case: `!(await p.$('.subs-run, .speech-run, .subs-progress'))` may match no real selector (so it always passes), and `.subs-create` being present only proves idle if it is hidden while a run is going. [web] (from #131) — assert on the real running element (or that the create button is enabled again and the strip has no speech task).
 - `lowmem.cjs` both "wait" cases (subtitles and template) depend on the `walk.mp4` detection still running when the subtitles are queued; on a fast runner it could finish first and the wait task never shows (flaky). [web] (from #131) — pin the detection's pace in the test (a `?detect` pace option or a delayed model route).
+
+## #133 (lighter preview in crowds): found in review, not fixed in the PR
+
+- Over-blur area during a first search: one face blurs 3.1% of the frame where the result blurs 0.5%; six sitting faces 19% where the result blurs 2.8% (the cover is wide by design and a crowded frame is merged into bigger shapes). [web] (from #133) — tighten the cover's growth or merge less once the tracks are final for the frame; `playdet.cjs` only asserts "at least as blurred".
+- A crowd's cover can fall behind: 80 ms of cover per post and a post at least every 2 s, so `until` lags and the picture stays covered longer than needed. [web] (from #133) — post the cover more often when the budget cut it short, or make it cheaper per frame.
+- `finalTracks` has no time budget: tracks are only switched off after a post that took more than 400 ms (the next posts). [web] (from #133) — give the tracker a budget, or estimate the cost before the first slow post.

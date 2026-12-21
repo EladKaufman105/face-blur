@@ -28,7 +28,10 @@ const previewAt = (p, f) => {
 }
 const coverOnlyAt = (p, f) => { const cv = P.coverAt(p.cover ? [p.cover] : null, f); const o = []; if (cv) for (let k = 0; k < cv.length; k += 4) o.push([cv[k], cv[k + 1], cv[k + 2], cv[k + 3]]); return o }
 // The final box's ellipse, its centre and 16 points of its edge (the blur's own shape), is inside the union of the preview's.
-const covered = (prev, b) => {
+// (As the editor draws it, ellipseFor in lib/renderer.ts: the centre is moved up by 6% of the height and the height grown by 1.18; the padding is the same for both and cancels.)
+const drawn = (b) => [b[0], b[1] - 0.06 * b[3], b[2], b[3] * 1.18]
+const covered = (prev0, b0) => {
+  const prev = prev0.map(drawn), b = drawn(b0)
   for (let k = -1; k < 16; k++) {
     const x = k < 0 ? b[0] : b[0] + Math.cos((k / 16) * Math.PI * 2) * b[2] / 2 * 0.98, y = k < 0 ? b[1] : b[1] + Math.sin((k / 16) * Math.PI * 2) * b[3] / 2 * 0.98
     if (!prev.some((q) => inEll(q, x, y))) return false

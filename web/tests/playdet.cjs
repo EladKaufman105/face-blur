@@ -177,11 +177,12 @@ const mean = (a, b, idx) => { let d = 0; for (const i of idx) d += Math.abs(a[i]
       // Blurred in the finished picture (it differs from the frame there), and the provisional picture is the same there and everywhere.
       const inR = mean(pr.cv, pr.raw, R)
       if (inR < 4) fail(`${t} s: the face is not blurred in the picture drawn during the detection (${inR.toFixed(1)} from the frame; ${R.length} px)`)
-      const all = mean(pr.cv, f.cv, Array.from({ length: f.W * f.H }, (_, i) => i))
-      // (The picture drawn during the detection blurs at least what the result does; a frame with many cover shapes is merged into a few bigger ones, so it may blur a little more.)
-      if (all > 25) fail(`${t} s: the picture drawn during the detection is not the finished one (mean step ${all.toFixed(2)})`)
-      const inRFinal = mean(pr.cv, f.cv, R)
-      if (inRFinal > 30) fail(`${t} s: the blurred face differs from the finished one (${inRFinal.toFixed(1)})`)
+      // One-sided, per pixel: where the finished picture is blurred (it differs from the frame), the picture drawn during the detection differs from the frame at least half as much,
+      // on 90% of the pixels (the edge of an ellipse is feathered). More blur is allowed (a crowded frame is merged into bigger shapes); less blur, an offset blur or the wrong frame is not.
+      let ok = 0
+      for (const i of R) if (Math.abs(pr.cv[i] - pr.raw[i]) >= 0.5 * Math.abs(f.cv[i] - f.raw[i])) ok++
+      console.log(`   ${t} s: ${(100 * ok / R.length).toFixed(0)}% of ${R.length} px blurred as much`)
+      if (ok < 0.9 * R.length) fail(`${t} s: the blur drawn during the detection is not at least the finished one (${(100 * ok / R.length).toFixed(0)}% of ${R.length} px as blurred)`)
     }
     if (withFace < 2) fail('the clip shows too few faces to judge the blur (' + withFace + ')')
     console.log(`A: ${withFace} found frames drawn during the detection equal the finished detection's`)
