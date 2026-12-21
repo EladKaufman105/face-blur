@@ -1,6 +1,7 @@
 // YuNet (OpenCV Zoo, 2023mar; the app's own file), the second face detector, on WebAssembly: in
 // the detector's thread, or in a worker of its own (lib/yunet-worker.ts) so that it runs while
 // RetinaFace works.
+import { cpuOpts } from './ort-lean'
 import { loadOrt, ort, type InferenceSession, type Tensor } from './ort-api'
 import type { Det } from './types'
 import { YUNET_SIDE, decodeYunet } from './fusion'
@@ -30,7 +31,7 @@ export class Yunet {
     await loadOrt()
     ort.env.wasm.numThreads = 1
     ort.env.logLevel = 'error'
-    return new Yunet(await ort.InferenceSession.create(model, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' }))
+    return new Yunet(await ort.InferenceSession.create(model, cpuOpts({ executionProviders: ['wasm'], graphOptimizationLevel: 'all' as const })))
   }
 
   /** Its faces on [frame] (the app runs it at 640 px at most), as fractions of the frame; scores from [threshold]. Throws if the model fails to run. */
@@ -79,7 +80,7 @@ export class YunetFull {
     await loadOrt()
     ort.env.wasm.numThreads = 1
     ort.env.logLevel = 'error'
-    return new YunetFull(await ort.InferenceSession.create(model, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' }))
+    return new YunetFull(await ort.InferenceSession.create(model, cpuOpts({ executionProviders: ['wasm'], graphOptimizationLevel: 'all' as const })))
   }
 
   /** Its faces on [frame] at its own size, as fractions of the frame; scores from [threshold]. Throws if the model fails to run. */
