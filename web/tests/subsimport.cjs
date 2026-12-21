@@ -23,7 +23,7 @@ const WORDS = [['שלום', 1, 1.5], ['לכולם', 1.6, 2.5], ['היום', 4, 4
   p.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`))
   const fail = (m) => { throw new Error(m) }
   const cues = () => F.cueTexts(p)
-  const bleepCount = () => p.evaluate(() => document.querySelector('.card.bleep .section-title span')?.textContent ?? null)
+  const bleepCount = () => p.evaluate(() => document.querySelector('.cue-list .bleep-set .bleep-count')?.textContent ?? null)
   const openMore = () => p.evaluate(() => { document.querySelector('details.subs-more').open = true })
   try {
     await p.goto(url)
@@ -56,7 +56,7 @@ const WORDS = [['שלום', 1, 1.5], ['לכולם', 1.6, 2.5], ['היום', 4, 4
     await p.click('.tabs button[data-g=subs]')
     await p.waitForSelector('.cue-list .clip')
     if ((await cues()).length !== 3) fail('the project was not opened with its subtitles')
-    if (!(await p.$('.card.bleep'))) fail('no words in the project')
+    if (!(await p.$('.cue-list .bleep-set'))) fail('no words in the project')
     if (!(await bleepCount())?.includes('מילה אחת')) fail('the bleeped word is not there: ' + (await bleepCount()))
     await openMore()
 
@@ -85,7 +85,7 @@ const WORDS = [['שלום', 1, 1.5], ['לכולם', 1.6, 2.5], ['היום', 4, 4
     await p.click('.srt-confirm-yes')
     await p.waitForFunction(() => document.querySelectorAll('.cue-list .clip').length === 2)
     if ((await cues()).join() !== 'קובץ חדש,עוד שורה') fail('not replaced: ' + (await cues()))
-    if (await p.$('.card.bleep')) fail('the words stay after the replacement')
+    if (await p.$('.bleep-set')) fail('the words stay after the replacement')
     await p.mouse.click(5, 5)
     await p.keyboard.press('Control+z')
     await p.waitForFunction(() => document.querySelectorAll('.cue-list .clip').length === 3)

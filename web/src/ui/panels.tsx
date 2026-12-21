@@ -40,7 +40,7 @@ export type SubCtx = { hasCues: boolean; hasWords: boolean; hasFaces: boolean }
 
 /**
  * The tabs of a group: one row, 2 to 4 of them, never more (a group with nothing to pick from has none, and shows its one panel).
- * Faces has none (its look is a collapsed section), Picture has the watermark as its third, Subtitles has the bleeped words as their own.
+ * Faces has none (its look is a collapsed section), Picture has the watermark as its third, Subtitles has the bleeped words in a section of its list.
  */
 export function subsOf(group: string, c: SubCtx): Sub[] {
   switch (group) {
@@ -48,8 +48,7 @@ export function subsOf(group: string, c: SubCtx): Sub[] {
     case 'edit': return [['cut', 'חיתוך'], ['steady', 'ייצוב']]
     // 'רקע\u200E' (an invisible left-to-right mark after it) is its own translation key: plain 'רקע' is the subtitle "Box" in English, here it reads "Background" (the same trick as in Projects).
     case 'picture': return [['bg', 'רקע\u200E'], ['frame', 'פורמט'], ['mark', 'סימן מים']]
-    // 'צפצוף\u200E' is its own key too: the plain word is the beep tone's name ("Beep"), the tab reads "Bleeps".
-    case 'subs': return [['make', 'יצירה'], ...(c.hasCues ? [['list', 'טקסט'] as Sub] : []), ...(c.hasCues && c.hasWords ? [['bleep', 'צפצוף\u200E'] as Sub] : []), ['style', 'עיצוב']]
+    case 'subs': return [['make', 'יצירה'], ...(c.hasCues ? [['list', 'טקסט'] as Sub] : []), ['style', 'עיצוב']]
     case 'sound': return [['clean', 'ניקוי'], ['voice', 'קול'], ['sfx', 'אפקטים']]
     default: return []
   }

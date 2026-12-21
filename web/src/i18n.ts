@@ -252,7 +252,6 @@ const EN: Record<string, string> = {
   'השתק': 'Mute',
   'מעבד את הקול…': 'Processing the voice…',
   'שינוי קול מקשה לזהות את הדובר, אבל לא מבטיח אנונימיות מלאה.': "A voice change makes the speaker harder to recognize, but doesn't guarantee full anonymity.",
-  'צפצוף מילים': 'Bleep words',
   'המילה מצופצפת כי הצפצוף של מילה סמוכה מכסה אותה.': "The word is bleeped because a neighbouring word's bleep covers it.",
   '%d מילים': '%d words',
   'סיום': 'Done',
@@ -343,6 +342,8 @@ const EN: Record<string, string> = {
   // The web UI redesign, phase 1: undo is "בטל פעולה", cancel is "ביטול"; the Brand group became the Picture group's watermark tab; bleeps are their own tab.
   'בטל פעולה': 'Undo',
   'צפצוף\u200E': 'Bleeps',
+  '%d בלי כתובית': '%d without a subtitle',
+  'החזר את המילה': 'Restore the word',
   'קיצורי מקלדת': 'Keyboard shortcuts',
   'ניגון ועצירה': 'Play and pause',
   'אחורה, עצירה, קדימה': 'Back, pause, forward',

@@ -73,6 +73,7 @@ const WORDS = [['שלום', 1, 1.5], ['לכולם', 1.6, 2.5], ['היום', 4, 4
 
     // With the mask off the main action would show the bleeped word: it asks first, as the unmasked choice does, and the
     // unmasked choice (the same file) is not offered twice.
+    await F.openBleep(p)
     await p.click('.mask-subs .switch')
     await p.waitForTimeout(300)
     if (await p.$('.srt-download')) fail('the unmasked choice is offered next to a main action that is unmasked too')

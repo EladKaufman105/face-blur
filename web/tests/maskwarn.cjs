@@ -116,7 +116,7 @@ const WORDS = [['שלום', 1, 1.5], ['לכולם', 1.6, 2.5], ['היום', 4, 4
     await p.waitForSelector('.toast')
     if (!/מצופצפת/.test(await p.textContent('.toast'))) fail('no notice of the bleep that stays: ' + (await p.textContent('.toast')))
     await tap('.tabs button[data-g=subs]')
-    await p.click('.panel-head [data-sub=bleep]').catch(() => {})
+    await p.click('.panel-head [data-sub=list]').catch(() => {})
     await p.waitForSelector('.orphan-bleeps', { timeout: 5000 })
     await p.click('.orphan-clear')
     await p.waitForSelector('.orphan-bleeps', { state: 'detached' })

@@ -183,4 +183,12 @@ const cueTexts = (p) => p.evaluate(() => [...document.querySelectorAll('.cue-lis
   return t === '…' ? '' : t
 }))
 
-module.exports = { cueTexts, pickIn, openTab, inMenu, tapMenu, menuAttr, shortCard, cardCut, closeSheet, applyTemplate, state, openEditor, openFaces, chooseDetect, waitDetected, runDetect, startBlur }
+/** The bleep settings are a fold at the top of the subtitles list (the list is the only place with the lines): opens it (the list tool first, on a phone). */
+async function openBleep(p) {
+  if (await p.$('.panel-head [data-sub=list]')) await p.click('.panel-head [data-sub=list]')
+  await p.waitForSelector('.cue-list .bleep-set')
+  if (!(await p.$('.bleep-set[open]'))) await p.click('.bleep-set > summary')
+  await p.waitForSelector('.bleep-set[open] .mask-subs')
+}
+
+module.exports = { openBleep, cueTexts, pickIn, openTab, inMenu, tapMenu, menuAttr, shortCard, cardCut, closeSheet, applyTemplate, state, openEditor, openFaces, chooseDetect, waitDetected, runDetect, startBlur }

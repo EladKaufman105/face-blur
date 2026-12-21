@@ -2258,7 +2258,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const lostBleeps = lost && lost.words === words && lost.bleeped === bleeped ? lost.n : 0
   // The subtitles tab's own tool (the one the Subtitles group has open), whichever group is open now.
   const subsList = subsOf('subs', { hasCues: cues.length > 0, hasWords: words.length > 0, hasFaces: false })
-  const subsPart = (subTab.subs && subsList.some(([id]) => id === subTab.subs) ? subTab.subs : subsList[0][0]) as 'make' | 'list' | 'bleep' | 'style'
+  const subsPart = (subTab.subs && subsList.some(([id]) => id === subTab.subs) ? subTab.subs : subsList[0][0]) as 'make' | 'list' | 'style'
   // One panel body serves every group and tool: each opens at its top.
   useLayoutEffect(() => { bodyRef.current?.scrollTo(0, 0) }, [tab, part])
   /** Whether a sub-tool's controls show: all of them on a wide screen, the open one on a phone. */

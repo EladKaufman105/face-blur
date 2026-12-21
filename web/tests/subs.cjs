@@ -64,6 +64,7 @@ const [, , url, video, out] = process.argv
     await p.click('.act-beep')
     await p.waitForTimeout(800)
     const hidden = await layer()
+    await F.openBleep(p)
     await p.click('.mask-subs .switch')
     await p.waitForTimeout(500)
     const asSaid = await layer()

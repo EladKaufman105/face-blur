@@ -230,7 +230,7 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Accent palettes (Settings) can still recolor the primary button; the redesign has one palette (coral). [web] — phase 3 (settings): remove the picker, keep dark / light / system.
 - The group bar is 60 px (`SHEET.groups`, shared with the app's `EditorSheet.kt`), the redesign says 64. [both] — change both constants together when the app follows.
 - Alert rows, the coral text links and a few cards still use the old coral accent for emphasis (`.alert-row.strong`, `.model-state.used`, ...); the redesign uses warning / danger colors with an icon. [web] — phase 2 (status strip) and 3.
-- The export sheet still carries its own watermark and bleep summary rows as before; the read-only links to the Picture > Watermark and Subtitles > Bleeps tabs are phase 2. [web]
+- The export sheet still carries its own watermark and bleep summary rows as before; the read-only links to the Picture > Watermark tab and the Subtitles list's bleep fold are phase 2. [web]
 - The app has no 5-group bar, group palette or single tab row yet (rows `gap-app` in `docs/parity.md`). [app] — the follow-up PR.
 - Web, from PR #109 review: phone Faces panel order (the faces list sits below the "Add blur" card; render the list first). [web]
 - Web, PR #109: light-theme face badge contrast is 2.49:1 (`.face .badge`; use #fff in light). [web]
@@ -471,7 +471,6 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 
 ## Phone feedback 4 (`fix/web-phone-feedback-4`, cleanup `fix/web-stack-cleanup`)
 
-- Discoverability on a 360 px screen: the subtitle bar shows about 2.5 buttons and the blur bar about 2.5 of 7 (the edge fade and the partly visible next button are the only hint that the row scrolls). [web] — ask the owner whether that is clear enough or the bars should become two rows.
 - #147: `follow` (tracking a face) is not brought to the front of the task stack; only `faces` and `engine` are. [web]
 - #147: focus still falls to the page when the lead jumps to faces/engine while focus is on a Cancel button, and when the focused card's task ends with 3 or more tasks left. [web] — note the focus before the change and put it on the new front card.
 - #147: the touch-action ResizeObserver watches the borders of html, body, `.editor` and `.player`; it may miss overflow inside a fixed-height html in the sheet layout. [web] — check on a phone in the sheet layout.
