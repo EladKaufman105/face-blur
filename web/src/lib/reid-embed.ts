@@ -1,6 +1,7 @@
 // Face re-identification's embedding step, in the browser (docs/face-reid.md): a face crop -> YuNet's five landmarks in it -> the face
 // aligned on SFace's template -> SFace's 128 numbers. Both models run on WebAssembly in the thread that asks (the analysis worker), on
 // the device: no frame or crop is sent anywhere. The grouping itself is lib/reid.ts.
+import { cpuOpts } from './ort-lean'
 import { loadOrt, ort, type InferenceSession } from './ort-api'
 import { iou } from './fusion'
 import { alignTransform, usable } from './reid'
@@ -75,7 +76,7 @@ export class FaceEmbedder {
     await loadOrt()
     ort.env.wasm.numThreads = 1
     ort.env.logLevel = 'error'
-    const opts = { executionProviders: ['wasm'] as ['wasm'], graphOptimizationLevel: 'all' as const }
+    const opts = cpuOpts({ executionProviders: ['wasm'] as ['wasm'], graphOptimizationLevel: 'all' as const })
     return new FaceEmbedder(await ort.InferenceSession.create(sface, opts), await ort.InferenceSession.create(yunet, opts), fixed)
   }
 
