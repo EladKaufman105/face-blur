@@ -584,7 +584,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             saveProject(ctrl)
         }
         templateJob?.cancel()
+        ctrl.templateRunning = true
         templateJob = editorScope.launch {
+            val me = coroutineContext[Job]
+            try {
             val dir = ctrl.session.projectDir
             sessionExport?.let { e ->
                 if (dir != null && e.watermark.logo != null) {
@@ -605,6 +608,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             saveProject(ctrl)
             if (s.hasProcessing) applyTemplateAsync(ctrl, s, missing)
             else (missing ?: notes.firstOrNull())?.let { ctrl.notice = it }
+            } finally {
+                // (A template applied over this one keeps it on.)
+                if (templateJob === me || templateJob?.isActive != true) ctrl.templateRunning = false
+            }
         }
     }
 
@@ -846,6 +853,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 when (val st = j.opt("stabilize")) { is Boolean -> if (st) 2 else 0; is Number -> st.toInt(); else -> 0 },
             )
             ctrl.changeTranslateTo(j.optString("translateTo").takeIf { it.isNotBlank() })
+            j.optJSONArray("grouped")?.let { a -> for (i in 0 until a.length()) ctrl.model.compared.add(a.optInt(i)) }
             // The safe zone's view aid, as it was left with this project (older projects have none: off).
             j.optJSONObject("safeZone")?.let { z ->
                 ctrl.safeZoneOn = z.optBoolean("on", false)
@@ -1005,6 +1013,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         ctrl.pauser()
         ctrl.cancelTracking()
         ctrl.cancelSubtitles()
+        // Nothing is grouped while an export runs, and no detector stays made beside it.
+        ctrl.endGroupingForNow()
+        ctrl.dropPreparedDetector()
         val info = ctrl.session.info
         if (exportAudioOnly) {
             exportMp3(ctrl)

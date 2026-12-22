@@ -655,6 +655,31 @@ class FaceAnalyzer private constructor(
         detectors += it
     }
 
+    /** Makes the detectors now, on the detection's own threads, so the first frames don't wait for them. Blocking; throws what making one throws. */
+    fun warm() {
+        val ready = java.util.concurrent.CountDownLatch(BASE_WORKERS)
+        val made = (0 until BASE_WORKERS).map {
+            pool.submit(
+                java.util.concurrent.Callable<Unit> {
+                    try {
+                        if (selfie) blaze() else detector()
+                    } finally {
+                        // Each waits for the others, so each thread makes its own.
+                        ready.countDown()
+                        ready.await()
+                    }
+                },
+            )
+        }
+        for (f in made) {
+            try {
+                f.get()
+            } catch (e: java.util.concurrent.ExecutionException) {
+                throw e.cause ?: e
+            }
+        }
+    }
+
     /** Waits until every frame handed to the workers is done. */
     private fun drain() {
         val n = BASE_WORKERS + 1 + extraSlots

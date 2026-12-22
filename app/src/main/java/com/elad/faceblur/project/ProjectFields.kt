@@ -15,6 +15,8 @@ fun EditorController.projectFields(style: SubtitleStyle, export: ExportOptions? 
     .put("split", JSONObject().put("words", split.words).put("chars", split.chars))
     .put("audio", audio.toJson())
     .put("frame", frame)
+    // The blurs grouping into people already looked at (never grouped by itself again).
+    .also { o -> if (model.compared.isNotEmpty()) o.put("grouped", org.json.JSONArray(model.compared.sorted())) }
     // Face detection asked for and not finished: every save says so until one finishes (see [detectMarked]).
     .put("faceBlurPending", session.faceBlurPending)
     // Faces never looked for (or the first detection was undone): the project never reads as searched.

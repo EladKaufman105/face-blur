@@ -310,6 +310,9 @@ fun EditorScreen(
     val statusLine: @Composable () -> Unit = {
         if (status != null) StatusStrip(status, onStripFix)
     }
+    DetectorWatch(ctrl)
+    val groupingContext = LocalContext.current
+    GroupingWatch(ctrl, remember(groupingContext) { com.elad.faceblur.models.ModelDownloads.get(groupingContext) }.prefs.identityWanted)
     // The model the detection waits for has arrived: it starts by itself.
     val modelsHere = LocalContext.current
     val waiting = ctrl.awaitingPack

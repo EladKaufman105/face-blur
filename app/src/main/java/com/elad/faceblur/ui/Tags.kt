@@ -11,6 +11,8 @@ object Tags {
     const val STATUS_FIX = "editor.statusFix"
     const val SEARCHING_COVER = "editor.searching"
     const val SEARCHING_HERE = "editor.searching.here"
+    const val IDENTITY_SWITCH = "models.identity"
+    const val GROUPING_WIFI = "faces.grouping.wifi"
     const val ORIGINAL_NOTICE = "editor.original"
     const val EDITOR_HINT = "editor.hint"
     const val EDITOR_HINT_OK = "editor.hint.ok"

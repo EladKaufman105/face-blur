@@ -1567,6 +1567,11 @@ class EditModel(
 
     /** Pairs of blurs (by id) the person separated by hand: a later grouping never joins them again. */
     private val apart = HashSet<Long>()
+    /**
+     * Blurs (ids) a grouping already looked at, or the person stopped it on: they are never grouped again by themselves, so an undone
+     * grouping stays undone. Not part of the undo steps.
+     */
+    val compared = HashSet<Int>()
     private fun pair(a: Int, b: Int): Long = (min(a, b).toLong() shl 32) or max(a, b).toLong()
 
     /**
@@ -1583,10 +1588,12 @@ class EditModel(
         for (g in groups) {
             val ts = g.mapNotNull { id -> track(id) }.filter { !it.manual }
             // Only blurs that are a person of their own join (as on the web); two people already made are never joined by a run.
-            val free = ts.filter { members(lab.getValue(it.id)).size == 1 }
+            // A blur that is turned off stays on its own: an off face and a blurred one are never one person by a run.
+            val free = ts.filter { members(lab.getValue(it.id)).size == 1 && !it.off }
             if (free.isEmpty()) continue
             val multi = ts.map { lab.getValue(it.id) }.filter { members(it).size > 1 }.distinct()
-            var target: Int? = if (multi.size == 1) multi[0] else null
+            // Nor is a person with a stretch turned off joined by one: the free ones make a person of their own.
+            var target: Int? = if (multi.size == 1 && members(multi[0]).none { it.off }) multi[0] else null
             val placed = ArrayList<EditTrack>(if (target != null) members(target) else emptyList())
             for (t in free.sortedWith(compareBy<EditTrack> { it.start }.thenBy { it.id })) {
                 if (sameTime(listOf(t), placed) || placed.any { pair(t.id, it.id) in apart }) continue

@@ -169,7 +169,7 @@ internal fun modelSize(bytes: Long, approx: Boolean = false): String {
 private val ORDER = listOf(PackId.FACES, PackId.SELFIE, PackId.PEOPLE, PackId.SPEAKERS, PackId.IDENTITY, PackId.SPEECH_HE, PackId.SPEECH_HE_Q8, PackId.SPEECH_ANY, PackId.SPEECH_ANY_Q8, PackId.SPEECH_ANY_SMALL)
 
 @Composable
-private fun rememberDownloads(): ModelDownloads {
+internal fun rememberDownloads(): ModelDownloads {
     val ctx = LocalContext.current
     return remember { ModelDownloads.get(ctx) }
 }
@@ -658,6 +658,15 @@ internal fun ModelsSettingsContent() {
         }
         NetworkRuleControl(d.prefs.rule, d::updateRule)
         HorizontalDivider()
+        if (statuses[PackId.IDENTITY] != null) {
+            IdentitySwitch(d.prefs.identityWanted, { on ->
+                d.prefs.chooseIdentity(on)
+                // Off: never fetched. On, beside the face models: the tap fetches it, under the network rule.
+                if (!on) d.cancel(PackId.IDENTITY)
+                else if (statuses[PackId.FACES]?.usable == true) requestPacks(ctx, d, listOf(PackId.IDENTITY))
+            })
+            HorizontalDivider()
+        }
         for (id in available) {
             val s = statuses[id] ?: continue
             PackRow(s, offline = d.net == Net.NONE,
