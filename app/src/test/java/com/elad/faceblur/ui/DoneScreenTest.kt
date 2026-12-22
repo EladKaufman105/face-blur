@@ -26,7 +26,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
-import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -123,7 +123,8 @@ class DoneScreenTest {
         canEdit = true, subsOnly = subsOnly, fast = fast, selfie = selfie,
     )
 
-    private fun bottomOf(tag: String) = rule.onNodeWithTag(tag).getBoundsInRoot().bottom
+    // Unclipped: a line under the fold is clipped by the scroll and would otherwise report a bottom inside it.
+    private fun bottomOf(tag: String) = rule.onNodeWithTag(tag).getUnclippedBoundsInRoot().bottom
 
     @Test fun everyPrivacyLineIsOnTheFirstScreenWhole() {
         for (hebrew in listOf(true, false)) for (scale in listOf(1f, 1.3f, 1.5f)) {
@@ -143,7 +144,7 @@ class DoneScreenTest {
                 assertTrue("$hebrew $scale: the note ends at ${bottomOf(Tags.RESULT_NOTE)} for $view", bottomOf(Tags.RESULT_NOTE) <= Fold)
                 // The subtitle lines come after it, never between it and the title.
                 for (i in view.subtitles.indices) {
-                    val line = rule.onAllNodesWithTag(Tags.RESULT_SUBTITLES)[i].getBoundsInRoot()
+                    val line = rule.onAllNodesWithTag(Tags.RESULT_SUBTITLES)[i].getUnclippedBoundsInRoot()
                     assertTrue("$hebrew $scale: $view", line.top >= bottomOf(Tags.RESULT_NOTE))
                 }
                 for (fact in view.subtitles) rule.onNodeWithText(fact.text).assertExists()
@@ -226,7 +227,7 @@ class DoneScreenTest {
         return out.single().lineCount
     }
 
-    private fun bounds(tag: String) = rule.onNodeWithTag(tag).getBoundsInRoot()
+    private fun bounds(tag: String) = rule.onNodeWithTag(tag).getUnclippedBoundsInRoot()
 
     @Test fun theNameTheFactsAndTheQuietButtonsTakeOneLineEach() {
         val long = ResultView.Video("VID_20261222_101010_from_the_market_tour_blur_20261222_101500.mp4", 12_345_678, 2, false, emptyList(), ResultNote("note"))
@@ -259,8 +260,8 @@ class DoneScreenTest {
 
     @Test fun theDetailsLinkStartsWhereTheMessageDoes() {
         show(Shown(ResultView.Failed("message", "trace", retry = true)), hebrew = false)
-        val message = rule.onNodeWithText("message").getBoundsInRoot()
-        val link = rule.onNodeWithText(t("פרטים טכניים"), useUnmergedTree = true).getBoundsInRoot()
+        val message = rule.onNodeWithText("message").getUnclippedBoundsInRoot()
+        val link = rule.onNodeWithText(t("פרטים טכניים"), useUnmergedTree = true).getUnclippedBoundsInRoot()
         assertEquals(message.left.value, link.left.value, 0.5f)
         rule.onNodeWithTag(Tags.RESULT_DETAILS).assertHeightIsAtLeast(48.dp)
     }
@@ -347,6 +348,8 @@ class DoneScreenTest {
         rule.mainClock.autoAdvance = false
         fun press(node: SemanticsNodeInteraction) {
             node.performSemanticsAction(SemanticsActions.OnClick)
+            // The state change reaches the composition first, then time passes over it.
+            rule.waitForIdle()
             rule.mainClock.advanceTimeBy(500)
         }
         press(rule.onNode(picture))
