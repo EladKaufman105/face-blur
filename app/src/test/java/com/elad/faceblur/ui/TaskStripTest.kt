@@ -384,13 +384,14 @@ class TaskStripTest {
 
     private fun card(name: String, hebrew: Boolean, theme: ThemeMode = ThemeMode.DARK) {
         show(hebrew, theme = theme) { ProgressCard() }
+        shot(name)
         for (tag in listOf(Tags.WORK_TIME, Tags.WORK_NOTE)) {
             val out = mutableListOf<TextLayoutResult>()
             rule.onNodeWithTag(tag, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(out) }
-            assertEquals("one line", 1, out.first().lineCount)
-            assertFalse("whole", out.first().hasVisualOverflow)
+            assertEquals("one line: $tag", 1, out.first().lineCount)
+            val line = out.first()
+            assertFalse("cut: $tag ${line.size} ${line.multiParagraph.width} x ${line.multiParagraph.height}", line.hasVisualOverflow)
         }
-        shot(name)
     }
 
     @Test fun cardHe() = card("00-export-card-he-360x640", true)
