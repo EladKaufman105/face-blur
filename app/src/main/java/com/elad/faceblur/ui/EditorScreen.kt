@@ -303,6 +303,7 @@ fun EditorScreen(
                 if (ctrl.awaitingPack != null) ctrl.openPanel(EditorPanel.BLUR)
             }
             StripFix.STOP -> ctrl.cancelFindFaces()
+            StripFix.STOP_GROUPING -> ctrl.cancelGroupFaces()
             StripFix.ENABLE_ALL -> ctrl.setAllBlursOff(false)
             StripFix.ADD_BLUR -> { ctrl.pauser(); ctrl.addMode = true }
             StripFix.OPEN_FACES -> ctrl.openPanel(EditorPanel.BLUR)

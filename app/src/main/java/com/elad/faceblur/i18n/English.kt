@@ -1172,6 +1172,7 @@ internal val English: Map<String, String> = mapOf(
     "בלי טשטוש פנים" to "No face blur",
     "עדיין מחפש פנים · הנגינה תחזור בסיום" to "Still finding faces · playback resumes when done",
     "עדיין מחפש פנים כאן" to "Still finding faces here",
+    "משווה פנים…" to "Comparing faces…",
     "פנים אוחדו לאנשים. אפשר לבטל." to "Faces grouped into people. You can undo.",
     "האיחוד לאנשים יופעל כשיהיה Wi-Fi" to "Grouping into people runs on Wi-Fi",
     "איחוד אוטומטי של פנים של אותו אדם" to "Group the faces of one person automatically",

@@ -130,6 +130,16 @@ class BlurStatusTest {
 
     /** Left to the fast or selfie notice only where that is all the line would say: nothing that shows a face is ever left out. */
     @Test
+    fun comparingFacesStandsOnlyWhereEverythingIsBlurred() {
+        val done = BlurFacts(searched = true, wanted = true, blurs = 3, blursOn = 3, people = 3, peopleBlurred = 3, grouping = 0.4f)
+        assertEquals(BlurStatus.Grouping(0.4f), blurStatusOf(done))
+        // It never stands in for a line that says a face may show.
+        check(blurStatusOf(done.copy(peopleBlurred = 2)))
+        check(blurStatusOf(done.copy(lowConfidence = true)))
+        blocked(blurStatusOf(done.copy(blursOn = 0, peopleBlurred = 0)))
+    }
+
+    @Test
     fun onlyThePartialDetectionLineIsLeftToTheNotice() {
         val partial = BlurFacts(searched = true, wanted = true, blurs = 2, blursOn = 2, people = 2, peopleBlurred = 2, lowConfidence = true)
         assertTrue(saidByTheNotices(partial, lighter = true))

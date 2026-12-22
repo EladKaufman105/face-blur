@@ -43,6 +43,7 @@ internal fun StatusStrip(status: BlurStatus, onFix: (StripFix) -> Unit, modifier
         BlurStatus.Off -> Triple(t("טשטוש כבוי"), t("הפעל"), StripFix.DETECT)
         is BlurStatus.Detecting -> Triple(detectingText(status), t("ביטול"), StripFix.STOP)
         is BlurStatus.Ok -> Triple(t("מוגן: %d מתוך %d פנים מטושטשות").format(status.blurred, status.total), null, null)
+        is BlurStatus.Grouping -> Triple(t("משווה פנים…"), t("ביטול"), StripFix.STOP_GROUPING)
         is BlurStatus.Check -> Triple(status.text, status.action, status.fix)
         is BlurStatus.Blocked -> Triple(status.text, status.action, status.fix)
     }
@@ -51,12 +52,14 @@ internal fun StatusStrip(status: BlurStatus, onFix: (StripFix) -> Unit, modifier
         is BlurStatus.Check -> scheme.warn
         is BlurStatus.Blocked -> scheme.error
         is BlurStatus.Detecting -> Feature.FACES.tint
+        is BlurStatus.Grouping -> Feature.FACES.tint
         BlurStatus.Off -> scheme.onSurfaceVariant
     }
     val kind = when (status) {
         BlurStatus.Off -> "off"
         is BlurStatus.Detecting -> "detecting"
         is BlurStatus.Ok -> "ok"
+        is BlurStatus.Grouping -> "grouping"
         is BlurStatus.Check -> "check"
         is BlurStatus.Blocked -> "blocked"
     }
@@ -77,6 +80,7 @@ internal fun StatusStrip(status: BlurStatus, onFix: (StripFix) -> Unit, modifier
                     is BlurStatus.Detecting ->
                         if (status.preparing) CircularProgressIndicator(Modifier.size(18.dp), color = tint, strokeWidth = 2.dp)
                         else CircularProgressIndicator(progress = { status.progress }, modifier = Modifier.size(18.dp), color = tint, strokeWidth = 2.dp)
+                    is BlurStatus.Grouping -> CircularProgressIndicator(progress = { status.progress }, modifier = Modifier.size(18.dp), color = tint, strokeWidth = 2.dp)
                     BlurStatus.Off -> Icon(AppIcons.FacesLine, null, tint = tint, modifier = Modifier.size(20.dp))
                     is BlurStatus.Ok -> Icon(AppIcons.ShieldLine, null, tint = tint, modifier = Modifier.size(20.dp))
                     is BlurStatus.Check -> Icon(AppIcons.WarnLine, null, tint = tint, modifier = Modifier.size(20.dp))
@@ -84,10 +88,11 @@ internal fun StatusStrip(status: BlurStatus, onFix: (StripFix) -> Unit, modifier
                 }
             }
             // While it runs, how far it is stands out (and is not read over and over: the change of state is what is announced).
-            val percent = (status as? BlurStatus.Detecting)?.takeIf { !it.preparing }?.let { (it.progress * 100).toInt().coerceIn(0, 99) }
+            val part = (status as? BlurStatus.Detecting)?.takeIf { !it.preparing }?.progress ?: (status as? BlurStatus.Grouping)?.progress
+            val percent = part?.let { (it * 100).toInt().coerceIn(0, 99) }
             if (percent != null) Text("\u2066$percent%\u2069", style = MaterialTheme.typography.titleLarge, color = scheme.onSurface)
             Text(
-                if (percent != null) t("מזהה פנים…") else text,
+                if (status is BlurStatus.Detecting && percent != null) t("מזהה פנים…") else text,
                 style = MaterialTheme.typography.labelLarge,
                 color = scheme.onSurface,
                 modifier = Modifier

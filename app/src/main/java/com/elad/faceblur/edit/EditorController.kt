@@ -1687,6 +1687,7 @@ class EditorController(
             searched = searched,
             wanted = session.blurWanted,
             detecting = findFacesProgress,
+            grouping = peopleProgress,
             failed = session.detectFailed,
             blurs = model.tracks.size,
             blursOn = model.blursOn,

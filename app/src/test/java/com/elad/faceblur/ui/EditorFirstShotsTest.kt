@@ -77,6 +77,7 @@ class EditorFirstShotsTest {
         BlurFacts(searched = false, wanted = true, detecting = 0f),
         BlurFacts(searched = false, wanted = true, detecting = 0.42f),
         BlurFacts(searched = true, wanted = true, blurs = 3, blursOn = 3, people = 3, peopleBlurred = 3),
+        BlurFacts(searched = true, wanted = true, blurs = 3, blursOn = 3, people = 3, peopleBlurred = 3, grouping = 0.6f),
         BlurFacts(searched = true, wanted = true, blurs = 3, blursOn = 2, people = 3, peopleBlurred = 2),
         BlurFacts(searched = true, wanted = true, blurs = 3, blursOn = 3, people = 3, peopleBlurred = 3, lowConfidence = true),
         BlurFacts(searched = true, wanted = true),
