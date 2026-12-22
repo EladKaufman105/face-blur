@@ -1,5 +1,6 @@
 import XCTest
 import CoreGraphics
+@testable import ONIT
 
 /// Review round 2: the stabilizer's resources of the preview (B1), and a hand-placed blur that is still one frame long (B2, B3).
 final class ReviewFix2Tests: XCTestCase {
