@@ -417,10 +417,11 @@ internal fun PhoneSheetLayout(
         val alertMaxDp = max(alertMaxBase - barH.floatValue - (if (keyboard) 0f else statusH.floatValue), min(alertMaxBase, SheetSpec.STRIP_FLOOR))
 
         // The notice never covers the group buttons (the sheet's header) nor a warning: at peek it lies over the timeline, above
-        // the sheet (not at all where the timeline has no room for it); with the sheet open, over the panel's bottom edge.
+        // the sheet and the alert strip (not at all where the timeline has no room for it); with the sheet open, over the panel's bottom edge.
         val noticeLift = when {
             snapNow != SheetSnap.PEEK -> Space.S
-            tlH >= NOTICE_ROOM -> sheetH.dp + Space.S
+            // (Between the timeline and the sheet are the alert strip and the selected clip's bar: the notice stays above them.)
+            tlH >= NOTICE_ROOM -> (sheetH + extraH.floatValue).dp + Space.S
             else -> null
         }
         Column(Modifier.fillMaxSize()) {

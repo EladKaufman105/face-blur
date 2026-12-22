@@ -1018,7 +1018,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // Nor while a blur is being followed: it would be exported half followed (video and MP3 alike). The button is off then; this
         // holds for every other way here.
         if (ctrl.trackingProgress != null) {
-            ctrl.notice = t("עוקב אחרי הפנים…")
+            ctrl.notice = t("הייצוא יתאפשר כשהמעקב אחרי הפנים יסתיים")
             return
         }
         ctrl.pauser()

@@ -708,6 +708,7 @@ fun EditorScreen(
     }
     }
 
+    RerunNoticeTimer(ctrl)
     // The other layouts: the "faces found" notice at the bottom edge (the tool sheet places its own), over the group buttons never:
     // above the phone's bar, beside the tablet's rail; and not while typing, so no field is covered.
     if (!sheetOn && !imeVisible()) {

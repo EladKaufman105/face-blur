@@ -25,6 +25,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.getBoundsInRoot
@@ -42,6 +43,7 @@ import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.elad.faceblur.edit.BlurStatus
@@ -394,7 +396,7 @@ class TaskStripTest {
 
     /** The phone editor with several tasks under the video, a warning next to them, and the notice at the bottom. */
     @Composable
-    private fun Phone(warning: Boolean) {
+    private fun Phone(warning: Boolean, alert: Dp = 0.dp, bar: Dp = 0.dp) {
         val scheme = MaterialTheme.colorScheme
         val tasks = listOf(
             task(TaskKind.SPEECH, t("מזהה דיבור…"), 0.3f, hint = t("קטע %d/%d").format(2, 5)),
@@ -408,7 +410,8 @@ class TaskStripTest {
             video = { m -> Box(m.fillMaxWidth().stageCard().background(scheme.surfaceContainerLow)) },
             transport = { Box(Modifier.fillMaxWidth().height(48.dp).background(scheme.surface)) },
             timeline = { _, _ -> Box(Modifier.fillMaxSize().stageCard().background(scheme.surfaceContainerHigh)) },
-            alert = {},
+            alert = { if (alert > 0.dp) Box(Modifier.fillMaxWidth().height(alert).testTag("test.alert")) },
+            stageExtra = { if (bar > 0.dp) Box(Modifier.fillMaxWidth().height(bar).testTag("test.bar")) },
             groups = { SheetGroupRow(null, setOf(ToolGroup.SOUND), busy = setOf(ToolGroup.SUBTITLES)) {} },
             body = { Text("") },
             status = {
@@ -423,6 +426,18 @@ class TaskStripTest {
         show(hebrew) { Phone(warning) }
         rule.onNodeWithTag(Tags.GROUP_BUSY, useUnmergedTree = true).assertExists()
         shot(name)
+    }
+
+    /** At peek the notice lies over the timeline: never over a warning in the alert strip, nor over the selected clip's bar. */
+    @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    @Test fun theNoticeNeverCoversAnAlertOrTheClipBar() {
+        show { Phone(warning = false, alert = 64.dp, bar = 56.dp) }
+        rule.waitForIdle()
+        val notice = rule.onNodeWithTag(Tags.RERUN_UNDO).getBoundsInRoot()
+        for (tag in listOf("test.alert", "test.bar")) {
+            val box = rule.onNodeWithTag(tag, useUnmergedTree = true).getBoundsInRoot()
+            assertTrue("$tag $box under the notice $notice", notice.bottom <= box.top || notice.top >= box.bottom)
+        }
     }
 
     @Test fun phoneHe() = phone("00-task-phone-he-360x640", true)

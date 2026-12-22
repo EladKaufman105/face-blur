@@ -88,6 +88,7 @@ fun detectionTask(progress: Float, waitsForSpeech: Boolean = false, waitsForPeop
         when {
             preparing && waitsForSpeech -> t("מחכה לסיום זיהוי הדיבור…")
             preparing && waitsForPeople -> t("מחכה לסיום זיהוי האנשים…")
+            preparing && waitsForFollow -> t("מחכה לסיום המעקב אחרי הפנים…")
             preparing -> t("טוען את מנוע הזיהוי…")
             else -> t("מזהה פנים…")
         },

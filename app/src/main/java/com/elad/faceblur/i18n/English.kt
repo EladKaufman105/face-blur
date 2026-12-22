@@ -709,6 +709,8 @@ internal val English: Map<String, String> = mapOf(
     "מוריד… %d%%" to "Downloading… %d%%",
     "מחיל את התבנית" to "Applying the template",
     "מחכה לסיום זיהוי האנשים…" to "Waiting for people detection to finish…",
+    "מחכה לסיום המעקב אחרי הפנים…" to "Waiting for the face to be followed…",
+    "הייצוא יתאפשר כשהמעקב אחרי הפנים יסתיים" to "Export opens when following the face ends",
     "מחיל את התבנית…" to "Applying the template…",
     "מייצא" to "Exporting",
     "ממתין" to "Waiting",

@@ -49,16 +49,22 @@ private const val NOTICE_MS = 6000L
 /** How far a swipe goes before the notice is dismissed. */
 private val DISMISS = 56.dp
 
+/** The notice's time runs from when it comes, also where it has no room to show (a small timeline, the keyboard): it never turns up late. */
+@Composable
+internal fun RerunNoticeTimer(ctrl: EditorController) {
+    val toast = ctrl.rerunToast ?: return
+    LaunchedEffect(toast) {
+        delay(NOTICE_MS)
+        if (ctrl.rerunToast === toast) ctrl.rerunToast = null
+    }
+}
+
 /** "N faces found" with Undo, for as long as nothing else is edited. It floats at the bottom edge and moves nothing. */
 @Composable
 internal fun RerunNotice(ctrl: EditorController, modifier: Modifier = Modifier) {
     val toast = ctrl.rerunToast ?: return
     @Suppress("UNUSED_VARIABLE") val v = ctrl.version
     if (ctrl.model.version != toast.token) return
-    LaunchedEffect(toast) {
-        delay(NOTICE_MS)
-        if (ctrl.rerunToast === toast) ctrl.rerunToast = null
-    }
     NoticeToast(
         toast.text,
         onUndo = { ctrl.rerunToast = null; ctrl.undo() },
