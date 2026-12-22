@@ -4,10 +4,11 @@ import android.graphics.Bitmap
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
@@ -47,7 +48,8 @@ class HomeShotsTest {
         rule.setContent {
             FaceBlurTheme(if (light) ThemeMode.LIGHT else ThemeMode.DARK) {
                 CompositionLocalProvider(LocalLayoutDirection provides if (hebrew) LayoutDirection.Rtl else LayoutDirection.Ltr) {
-                    Surface(color = MaterialTheme.colorScheme.background) { content() }
+                    // As in the app: a plain background, no Surface (one would give the text a colour the app does not give it).
+                    Box(Modifier.background(MaterialTheme.colorScheme.background)) { content() }
                 }
             }
         }
