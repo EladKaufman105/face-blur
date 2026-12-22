@@ -118,7 +118,7 @@ class EditorFirstShotsTest {
             keyboard = false,
             topBar = { Box(Modifier.fillMaxWidth().height(48.dp).background(scheme.surface)) },
             video = { m ->
-                Box(m.fillMaxWidth().background(Color.Black), Alignment.Center) { Picture(9f / 16f) }
+                Box(m.fillMaxWidth().background(Color.Black), Alignment.Center) { Picture(9f / 16f); NotYetBlurred() }
             },
             transport = { Box(Modifier.fillMaxWidth().height(48.dp).background(scheme.surface)) },
             timeline = { _, h -> Box(Modifier.fillMaxWidth().height(h).background(scheme.surfaceContainerLow)) },
@@ -130,12 +130,10 @@ class EditorFirstShotsTest {
         )
     }
 
-    /** A stand-in for the video's own frame ([aspect]: width over height), with the label of a running search on it. */
+    /** A stand-in for the video's own frame ([aspect]: width over height). */
     @Composable
-    private fun Picture(aspect: Float, full: Boolean = false) {
-        Box(Modifier.aspectRatio(aspect).background(Brush.verticalGradient(listOf(Color(0xFFE8E2D0), Color(0xFF5B7A8C))))) {
-            NotYetBlurred(full)
-        }
+    private fun Picture(aspect: Float) {
+        Box(Modifier.aspectRatio(aspect).background(Brush.verticalGradient(listOf(Color(0xFFE8E2D0), Color(0xFF5B7A8C)))))
     }
 
     private fun phone(name: String, hebrew: Boolean) {
@@ -145,7 +143,8 @@ class EditorFirstShotsTest {
         val strip = rule.onNodeWithTag(Tags.STATUS_STRIP).getBoundsInRoot()
         assertTrue("the line is under the video, never over it", strip.top.value >= video.bottom.value - 0.5f)
         val label = rule.onNodeWithTag(Tags.NOT_YET_BLURRED).assertIsDisplayed().getBoundsInRoot()
-        assertTrue("the label is on the picture", label.top.value >= video.top.value && label.bottom.value <= video.bottom.value)
+        assertTrue("the label is on the video's stage", label.top.value >= video.top.value && label.bottom.value <= video.bottom.value)
+        assertTrue("two or three lines, a narrow video does not squeeze it", (label.bottom - label.top).value <= 80f && (label.right - label.left).value >= 200f)
     }
 
     @Test fun searchingHe() = phone("22-searching-he-360x640", true)
@@ -170,7 +169,7 @@ class EditorFirstShotsTest {
 
     /** A wide video on a narrow phone, and the full screen with its controls: the label is whole, at the top, clear of the bars. */
     private fun wide(name: String, hebrew: Boolean) {
-        show(hebrew) { Box(Modifier.fillMaxWidth().background(Color.Black)) { Picture(16f / 9f) } }
+        show(hebrew) { Box(Modifier.fillMaxWidth().background(Color.Black)) { Picture(16f / 9f); NotYetBlurred() } }
         rule.onNodeWithText(if (hebrew) "הפנים עוד לא טושטשו · הטשטוש יופיע בסיום" else "Faces aren't blurred yet · the blur appears when it's done").assertIsDisplayed()
         shot(name)
     }
@@ -182,7 +181,8 @@ class EditorFirstShotsTest {
     private fun full(name: String, hebrew: Boolean) {
         show(hebrew) {
             Box(Modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
-                Picture(9f / 16f, full = true)
+                Picture(9f / 16f)
+                NotYetBlurred(full = true)
                 FullPreviewControls(true, true, 0.25f, "0:03 / 0:12", {}, {}, {})
             }
         }

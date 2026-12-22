@@ -803,6 +803,11 @@ private fun EditorVideoArea(ctrl: EditorController, export: ExportOptions, subSt
         contentAlignment = Alignment.Center,
     ) {
         VideoWithOverlay(ctrl, export.subs, subStyle, export.aspect, export.watermark, chooser = chooser, full = full)
+        // For the whole of a first search, playing too: these are the video's own frames. On the stage, not on the picture's own
+        // rectangle: a narrow portrait video would cut it.
+        if (ctrl.firstSearch && !ctrl.searchPlayerFailed) {
+            NotYetBlurred(full, chooser = menu, subtitlesAtTop = export.subs != SubLang.NONE && subStyle.position < 0.3f)
+        }
         // Never over the timeline: the messages and progress pills at the foot. With the tool sheet they are the alert strip's cards instead
         // (one place, no copy on the video).
         if (!full && !LocalSheetEditor.current) EditorMessages(ctrl, Modifier.align(Alignment.BottomCenter).testTag(Tags.EDITOR_MESSAGES))
@@ -981,10 +986,8 @@ private fun VideoWithOverlay(
         // during the search has no picture to show.
         if ((ctrl.firstSearch && ctrl.searchPlayerFailed) || (ctrl.awaitingBlurredFrame && ctrl.previewAvailable && (ctrl.previewOn || full))) {
             SearchingCover(preparing = !ctrl.firstSearch)
-        } else if (ctrl.firstSearch) {
-            // For the whole search, playing too: these are the video's own frames. (It says more than the "original" label: only one shows.)
-            NotYetBlurred(full, chooser = chooser && ctrl.safeZoneOn && ctrl.safeMenu, subtitlesAtTop = subs != SubLang.NONE && style.position < 0.3f)
-        } else if (ctrl.model.tracks.any { !it.off } && !(ctrl.previewAvailable && (ctrl.previewOn || full))) {
+        } else if (!ctrl.firstSearch && ctrl.model.tracks.any { !it.off } && !(ctrl.previewAvailable && (ctrl.previewOn || full))) {
+            // (During a first search the stage says it instead, see [NotYetBlurred]: only one of the two shows.)
             OriginalNotice(Modifier.align(Alignment.TopCenter))
         }
     }

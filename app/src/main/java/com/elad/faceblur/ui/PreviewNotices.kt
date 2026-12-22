@@ -59,7 +59,7 @@ internal fun SearchingCover(modifier: Modifier = Modifier, /** The search is ove
 }
 
 /**
- * Over the picture for the whole of a first search, playing too: what is on screen is the video as it is, so it is never taken for a
+ * On the video's stage for the whole of a first search, playing too: what is on screen is the video as it is, so it is never taken for a
  * protected one. A dark pill that takes no touches.
  */
 @Composable
@@ -79,7 +79,7 @@ internal fun NotYetBlurredNotice(modifier: Modifier = Modifier) {
 }
 
 /**
- * Where [NotYetBlurredNotice] sits on the picture: at the top, under the safe zone's chooser ([chooser]) or the full screen's own
+ * Where [NotYetBlurredNotice] sits on the stage: at the top, under the safe zone's chooser ([chooser]) or the full screen's own
  * top bar ([full]); at the foot instead when the subtitles are at the top ([subtitlesAtTop]).
  */
 @Composable
@@ -93,7 +93,7 @@ internal fun BoxScope.NotYetBlurred(full: Boolean = false, chooser: Boolean = fa
         Modifier
             .align(if (subtitlesAtTop) Alignment.BottomCenter else Alignment.TopCenter)
             .then(if (full) Modifier.windowInsetsPadding(WindowInsets.safeDrawing) else Modifier)
-            .padding(start = Space.S, end = Space.S, top = if (subtitlesAtTop) 0.dp else top, bottom = if (subtitlesAtTop) (if (full) FullFootRoom else Space.S) else 0.dp),
+            .padding(start = Space.S, end = Space.S, top = if (subtitlesAtTop) 0.dp else top, bottom = if (subtitlesAtTop) (if (full) FullFootRoom else StageButtonRoom) else 0.dp),
     )
 }
 
@@ -101,6 +101,8 @@ private val NoticeDark = Color(0xCC000000)
 /** The full screen's bars: the exit button's at the top, play and seek at the foot. */
 private val FullBarRoom = 64.dp
 private val FullFootRoom = 72.dp
+/** The full-screen button on the stage's lower corner. */
+private val StageButtonRoom = 48.dp
 
 /** The preview shows the video without its blur (the blur view is off): said on the picture, in red. */
 @Composable
