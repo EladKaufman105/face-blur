@@ -134,6 +134,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.mutableFloatStateOf
@@ -297,8 +298,8 @@ fun EditorScreen(
         }
     }
     @Suppress("UNUSED_VARIABLE") val version = ctrl.version
-    // A face detection runs beside the editing and locks nothing but what truly conflicts with it (export, and, on a first
-    // search, playing and placing blurs on a picture that is covered).
+    // A face detection runs beside the editing and locks nothing but what truly conflicts with it (export, and playing on a first
+    // search of a low-memory phone).
     val busy = ctrl.trackingProgress != null
     val detecting = ctrl.findFacesProgress != null
     val facts = ctrl.blurFacts()
@@ -803,14 +804,21 @@ private fun EditorVideoArea(ctrl: EditorController, export: ExportOptions, subSt
         contentAlignment = Alignment.Center,
     ) {
         VideoWithOverlay(ctrl, export.subs, subStyle, export.aspect, export.watermark, chooser = chooser, full = full)
+        // For the whole of a first search, playing too: these are the video's own frames. On the stage, not on the picture's own
+        // rectangle: a narrow portrait video would cut it. Then whatever else is at the stage's top and foot is laid out with the label.
+        val noted = ctrl.firstSearch && !ctrl.searchPlayerFailed
         // Never over the timeline: the messages and progress pills at the foot. With the tool sheet they are the alert strip's cards instead
         // (one place, no copy on the video).
-        if (!full && !LocalSheetEditor.current) EditorMessages(ctrl, Modifier.align(Alignment.BottomCenter).testTag(Tags.EDITOR_MESSAGES))
-        if (menu) {
+        val messages = !full && !LocalSheetEditor.current
+        val guidesMenu: @Composable (Modifier) -> Unit = { m ->
             SafeZoneBar(
                 ctrl.safePlatform, { ctrl.chooseSafePlatform(it) }, ctrl.safeMirrored, { ctrl.safeMirrored = it }, { ctrl.safeMenu = false },
-                Modifier.align(Alignment.TopCenter).padding(top = SafeChooserTop).onGloballyPositioned { menuBounds = it.boundsInParent() },
+                m.onGloballyPositioned { menuBounds = it.boundsInParent() },
             )
+        }
+        if (!noted) {
+            if (messages) EditorMessages(ctrl, Modifier.align(Alignment.BottomCenter).testTag(Tags.EDITOR_MESSAGES))
+            if (menu) guidesMenu(Modifier.align(Alignment.TopCenter).padding(top = SafeChooserTop))
         }
         // The full-screen preview's button, on the stage's corner (in the bars beside a portrait video, over a corner of a wide one).
         if (!full) {
@@ -818,6 +826,19 @@ private fun EditorVideoArea(ctrl: EditorController, export: ExportOptions, subSt
                 onClick = { ctrl.fullPreview = true },
                 modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).size(40.dp).clip(CircleShape).background(Color(0x73000000)).testTag(Tags.FULL_OPEN),
             ) { Icon(EditorIcons.Fullscreen, t("מסך מלא"), tint = Color.White, modifier = Modifier.size(22.dp)) }
+        }
+        if (noted) {
+            NotYetBlurred(
+                full,
+                modifier = Modifier.matchParentSize(),
+                subtitlesAtTop = export.subs != SubLang.NONE && subStyle.position < 0.3f,
+                top = {
+                    if (menu) guidesMenu(Modifier)
+                    // (The full-screen preview's own notices, which it leaves to this column meanwhile.)
+                    if (full) FullPreviewNotices(ctrl)
+                },
+                foot = { if (messages) EditorMessages(ctrl, Modifier.testTag(Tags.EDITOR_MESSAGES)) },
+            )
         }
     }
 }
@@ -892,10 +913,7 @@ private fun VideoWithOverlay(
     val settings = ctrl.session.settings
     val aspect = if (analysis.uprightH > 0) analysis.uprightW.toFloat() / analysis.uprightH else 9f / 16f
     val times = ctrl.model.times
-    // (A search's guard is the source's from the start: it never draws a frame without it.)
-    val preview = remember(ctrl, ctrl.playerEpoch, ctrl.effectsLevel) {
-        PreviewSource(ctrl.searchGuard).also { it.padding = ctrl.padding }
-    }
+    val preview = remember(ctrl, ctrl.playerEpoch, ctrl.effectsLevel) { PreviewSource() }
     // Made again with fewer GPU effects if they fail on this device (see effectsLevel).
     val level = ctrl.effectsLevel
     val player = remember(ctrl, level, ctrl.playerEpoch) {
@@ -935,35 +953,22 @@ private fun VideoWithOverlay(
             player.release()
         }
     }
-    // The search's preview opens once this player has drawn a frame through the guard; until then the picture is covered.
-    var coveredHere by remember(player) { mutableStateOf(false) }
-    val searching = preview.guard != null && ctrl.firstSearch
-    LaunchedEffect(player, searching) {
-        if (!searching || !ctrl.previewAvailable) return@LaunchedEffect
-        val before = preview.guardedDraws
-        while (preview.guardedDraws == before) delay(50)
-        // A moment for the drawn frame to reach the screen.
-        delay(FRESH_FRAME_MS)
-        while (!ctrl.searchPlayerFailed) {
-            preview.positionUs = player.currentPosition * 1000
-            preview.padding = ctrl.padding
-            coveredHere = preview.covered
-            ctrl.searchPlayReady = true
-            delay(30)
-        }
-    }
-    DisposableEffect(player) { onDispose { ctrl.searchPlayReady = false } }
     // A newly picked video starts by itself, once; never while the first search runs.
     LaunchedEffect(player, ctrl.firstSearch) {
         if (ctrl.firstSearch) {
             ctrl.autoPlay = false
-            ctrl.pauser()
         } else if (ctrl.autoPlay) {
             ctrl.autoPlay = false
             ctrl.starter()
         }
     }
+    LaunchedEffect(player, ctrl.playLocked) { if (ctrl.playLocked) ctrl.pauser() }
     val screen = LocalLifecycleOwner.current
+    DisposableEffect(ctrl, screen) {
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) ctrl.leftScreen() }
+        screen.lifecycle.addObserver(observer)
+        onDispose { screen.lifecycle.removeObserver(observer) }
+    }
     LaunchedEffect(player, ctrl.coverSerial, screen) {
         // Asked again while no frame came (a redraw that was lost), only while the screen is up: the cover is never lifted by time.
         screen.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -998,12 +1003,12 @@ private fun VideoWithOverlay(
             modifier = Modifier.fillMaxSize(),
         )
         Overlay(ctrl, subs, style, frameShape, watermark, Modifier.fillMaxSize(), pill = chooser && ctrl.safeZoneOn && ctrl.safeMenu, full = full)
-        // Also after the faces come in, until a frame with them is drawn: never a bare frame under "protected".
-        if (ctrl.playLocked || (ctrl.awaitingBlurredFrame && ctrl.previewAvailable && (ctrl.previewOn || full))) {
+        // Also after the faces come in, until a frame with them is drawn: never a bare frame under "protected". A player that failed
+        // during the search has no picture to show.
+        if ((ctrl.firstSearch && ctrl.searchPlayerFailed) || (ctrl.awaitingBlurredFrame && ctrl.previewAvailable && (ctrl.previewOn || full))) {
             SearchingCover(preparing = !ctrl.firstSearch)
-        } else if (ctrl.firstSearch) {
-            if (coveredHere) SearchingHere(Modifier.align(Alignment.Center))
-        } else if (ctrl.model.tracks.any { !it.off } && !(ctrl.previewAvailable && (ctrl.previewOn || full))) {
+        } else if (!ctrl.firstSearch && ctrl.model.tracks.any { !it.off } && !(ctrl.previewAvailable && (ctrl.previewOn || full))) {
+            // (During a first search the stage says it instead, see [NotYetBlurred]: only one of the two shows.)
             OriginalNotice(Modifier.align(Alignment.TopCenter))
         }
     }
@@ -1089,7 +1094,7 @@ private class PlayerSync(
         ctrl.seeker = { seekTo(it) }
         ctrl.pauser = { ctrl.cancelSkip(); player.pause() }
         ctrl.starter = start@{
-            // Nothing plays while the picture is covered.
+            // Nothing plays while it is locked.
             if (ctrl.playLocked) return@start ctrl.sayPlayLocked()
             if (player.playbackState == Player.STATE_ENDED) seekTo(ctrl.firstKeptFrame())
             else ctrl.resumeFrame().let { if (it != ctrl.frame) seekTo(it) }
@@ -2011,21 +2016,19 @@ private fun Timeline(
             drawRect(CutShade.copy(alpha = 0.35f), Offset(xa, stripTop), Size(kotlin.math.abs(g.cx - x0), size.height - stripTop))
         }
 
-        // Lane labels at the start edge, over a fade so they read over the clips.
+        // Lane labels at the start edge, over a fade so they read over the clips. Only where there is a lane: an empty card has no patch.
         val labelW = 32.dp.toPx()
-        drawRect(
-            androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(colors.background, colors.background.copy(alpha = 0f)), 0f, labelW),
-            Offset(0f, stripTop + stripPx), Size(labelW, size.height - stripTop - stripPx),
-        )
+        val fade = androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(colors.background, colors.background.copy(alpha = 0f)), 0f, labelW)
         val icon = 14.dp.toPx()
-        fun lane(painter: androidx.compose.ui.graphics.painter.Painter, color: Color, top: Float, h: Float) {
+        fun lane(painter: androidx.compose.ui.graphics.painter.Painter, color: Color, top: Float, h: Float, /** How far down the lane's clips go. */ span: Float = h) {
+            drawRect(fade, Offset(0f, top), Size(labelW, span))
             translate(left = 6.dp.toPx(), top = top + (h - icon) / 2) {
                 with(painter) { draw(Size(icon, icon), colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(color)) }
             }
         }
         if (g.subsTop >= 0) lane(laneIcons[1], Feature.SUBTITLES.color, g.subsTop, subsH)
         if (g.sfxTop >= 0) lane(laneIcons[2], Feature.SOUND.color, g.sfxTop, sfxH)
-        if (rows.isNotEmpty()) lane(laneIcons[0], Feature.FACES.color, rowsTop, rowH)
+        if (rows.isNotEmpty()) lane(laneIcons[0], Feature.FACES.color, rowsTop, rowH, visibleRows * rowPitch)
 
         // Playhead.
         drawLine(Color.White, Offset(g.cx, 0f), Offset(g.cx, size.height), 2.dp.toPx())

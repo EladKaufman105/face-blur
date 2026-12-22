@@ -66,7 +66,6 @@ private class BlurProgram(
     private var quad: Quad? = null
     private var coverProg = 0
     private lateinit var coverU: Uniforms
-    private val hardArr = FloatArray(CHUNK)
 
     private var w = 0
     private var h = 0
@@ -289,7 +288,6 @@ private class BlurProgram(
                 slotArr[j * 4] = u0; slotArr[j * 4 + 1] = v0
                 slotArr[j * 4 + 2] = u1; slotArr[j * 4 + 3] = v1
                 alphaArr[j] = alpha[i]
-                hardArr[j] = if (faces[i].hard) 1f else 0f
             }
             GLES20.glUseProgram(compProg)
             Gl.bindTexture(0, base)
@@ -301,7 +299,6 @@ private class BlurProgram(
             GLES20.glUniform1i(compU["uMode"], mode.ordinal)
             GLES20.glUniform2f(compU["uMask"], MASK_INNER, MASK_OUTER)
             GLES20.glUniform1fv(compU["uAlpha"], count, alphaArr, 0)
-            GLES20.glUniform1fv(compU["uHard"], count, hardArr, 0)
             GLES20.glUniform4fv(compU["uFace"], count, faceArr, 0)
             GLES20.glUniform4fv(compU["uRot"], count, rotArr, 0)
             GLES20.glUniform4fv(compU["uSlot"], count, slotArr, 0)
@@ -445,7 +442,6 @@ uniform int uCount;
 uniform int uMode;
 uniform vec2 uMask;
 uniform float uAlpha[16];
-uniform float uHard[16];
 uniform vec4 uFace[16];
 uniform vec4 uRot[16];
 uniform vec4 uSlot[16];
@@ -474,15 +470,12 @@ void main() {
         if (uMode == 1) {
             // Mosaic: blocks anchored on the face center; a block is in if its center is.
             vec2 bd = (floor(d / r.w) + 0.5) * r.w;
-            // (A hard shape takes in every block that reaches into it.)
-            float edge = 1.0 + uHard[i] * 0.71 * r.w / min(f.z, f.w);
-            if (ellipseDist(bd, f, r) <= edge) col = mix(col, atlasAt(bd, r, uSlot[i]), fade);
+            if (ellipseDist(bd, f, r) <= 1.0) col = mix(col, atlasAt(bd, r, uSlot[i]), fade);
         } else if (uMode == 2) {
             float a = 1.0 - smoothstep(0.96, 1.02, ellipseDist(d, f, r));
             col = mix(col, vec3(0.0), a * fade);
         } else {
-            vec2 m = mix(uMask, vec2(1.0, 1.08), uHard[i]);
-            float a = 1.0 - smoothstep(m.x, m.y, ellipseDist(d, f, r));
+            float a = 1.0 - smoothstep(uMask.x, uMask.y, ellipseDist(d, f, r));
             if (a > 0.0) col = mix(col, atlasAt(d, r, uSlot[i]), a * fade);
         }
     }

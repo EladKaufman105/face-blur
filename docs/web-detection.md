@@ -407,38 +407,24 @@ line; the default detection's boxes unchanged).
 
 ## Playing while the faces are searched for
 
-The video plays (and seeks) while a first search runs, on a phone too. It used to be locked on a touch device (the decoder, a phone decodes once at a time) and showed the unsearched,
-raw picture meanwhile. Now the preview never shows a frame whose faces are not final (`W/ui/Editor.tsx` `shield`, `W/lib/partial.ts`, `W/lib/renderer.ts` `obscure`):
+The video plays (and seeks) while a first search runs, on a phone too, and the preview shows it as it was before the search: the original frames, with the blurs placed by hand, the subtitles,
+cuts, background and watermark. Nothing of the search is drawn until it is over; the faces found then come in all at once. This is the owner's decision (22 Dec 2026): during the search the
+editor shows the original, labelled; nothing unblurred can be exported (the export is blocked until the search ends). `W/ui/Editor.tsx`:
 
-- **What is shown.** The analysis worker posts the faces found so far every second or more (`partial` messages: the frames' times, tracks and cover; less often the more it costs), on a first
-  search only. The tracks are made by `finalTracks` (`W/lib/partial.ts`), the one function the worker also calls for the result, in every mode (normal, fast, extended, a sensitivity above 0, selfie),
-  over the detections so far, at the frame rate the result tracks with: the median gap of the container's own frame times (`containerFps`, read beside the detection; the result uses it too,
-  so a variable frame rate cannot move it while frames arrive). A safety cover (`coverBoxes`) is drawn too: every raw detection of any level (weak extras below the thresholds included) where it is, held
-  a little, and for EVERY pair of detections one before and one after the frame within the link gap (in frames) with no cut between: the box between them, whatever their distance, speed or size
-  (the tracker's gates are not read, so a pan that speeds up or a face found much later cannot take a link out of it), all grown by 80%; a frame with over 400 pairs is one ellipse around them (a crowd).
-  Detections of one place are thinned first. A later link, a face accepted only later, a weak extra that takes a link, are therefore inside it: the result's boxes are interpolations of such pairs (then
-  smoothed). Over-blurring the preview is by design, under-blurring never (`web/tests/partialtracks.cjs`: the final ellipse is inside the union of the preview's, in every mode, at a constant and a
-  variable frame rate, with strays and weak detections in dropouts, accelerating pans up to 2.5 face widths a frame, and the review's scenes; mutations of the cover, the tail and the join rule fail it).
-  A frame's cover boxes are merged before posting (`mergeShapes`): overlapping ones become one ellipse around them all (the rectangle grown by the square root of 2, so it holds each), and the nearest
-  are joined until at most 12 are left, so a crowd costs a few blur passes, not one per pair. The cover alone holds every blur of the result (asserted in `partialtracks.cjs`); the page draws the tight
-  tracks with it only while the two together are 16 ellipses or fewer, and the worker stops making the tracks once they are over 12 or a post is slow. A post spends at most 80 ms on the cover; the frames
-  it did not reach stay covered until the next one (`until` stops where the cover does).
-  The cover is posted in chunks (only the frames made since the last post; `Cover.from`); the worker keeps none of it, the page keeps the chunks (found by a binary search). The container's frame rate is read beside the detection, not in front of it:
-  until it is known (and for good if the packet list fails or takes over 8 s) nothing is posted and every frame stays covered (`tests/playdet.cjs` run C: `?detect=nofps:1`).
-  On a low-memory device (an iPhone, `lib/lowmem.ts`) the player is locked while the faces are searched for, as before this change, and no preview is made.
-- **What is covered.** A frame is shown only if its time is at or before `until`: the newest frame all of whose earlier detections are in (a pool answers in any order: the oldest detection still on
-  its way holds it back), less the open tail (`openTailFrames`, `lib/tracker.ts`: the link gap, 2 sigma of the size smoothing, in frames at the result's frame rate with a 15% margin; about 2 s).
-  Every other frame is drawn by `BlurRenderer.obscure`: the coarsest mip levels, about 5 blocks across, darkened, with the label "Still finding faces here". The frame's time is the later of the
-  player's time and the last frame callback's, so a frame that lags or runs ahead is never taken as the older one. The covered picture also stays while a frame is gone (a seek, buffering); after the
-  run the picture is the result's. No raw frame reaches the canvas: before the first answer everything is covered, from the moment the run starts.
-- **Where it applies.** A first search only (the video was never searched). A run on a searched video (Run detection again, even one that found no face) keeps the blurs it has and the raw picture, as before; nothing is made for the preview there. The eye's original view,
-  the export (blocked until the detection ends) and the result are unchanged. The player has no picture-in-picture (`disablePictureInPicture`).
-- **Cost.** While faces are searched for the preview is drawn at most every 66 ms (`DETECT_DRAW_MS`); the video, its sound and its time run at full speed. The numbers are in the PR.
-- **Limits.** A phone whose decoder cannot decode twice stalls the player: the existing "playback stopped while faces were searched for" notice with Try again says so. The thumbnails on the timeline
-  and in the faces list are pictures of frames, as they always were.
+- **The label.** "Faces aren't blurred yet · the blur appears when it's done" is on the picture for the whole of a first search, playing and full screen too (`.not-yet`: a polite status at the
+  top of the player box, at its foot when the subtitles are at the top; it takes no touches). It goes only once a frame has been drawn with what was found (`bare`), so there is no moment of
+  an original frame without it. The "original" label of the eye's view never shows beside it.
+- **The faces come in.** While the faces are grouped into people (after detection, still the same run) the worker's `found` message carries the result's own tracks (`lib/finaltracks.ts`,
+  the one function that makes them) and they are drawn at once, as the app shows its blurs before it groups. A video that was playing goes on playing. Without grouping they come with the result.
+- **Nothing kept.** No project picture is made from an unfinished search (`snapshot`).
+- **A low-memory device** (an iPhone, `lib/lowmem.ts`): the player is locked while the faces are searched for; the still picture is the original under the same label, with "Playback resumes
+  when detection finishes" as a line of the same pill.
+- **A run on a searched video** (Run detection again) keeps the blurs it has until the result replaces them; no label.
+- **Cost.** While faces are searched for the preview is drawn at most every 66 ms (`DETECT_DRAW_MS`); the video, its sound and its time run at full speed. The player has no picture-in-picture.
+  A phone whose decoder cannot decode twice stalls the player: the "playback stopped while faces were searched for" notice with Try again says so.
 
-Tests: `web/tests/playdet.cjs` (a phone: Play on, time moves, covered ahead of the detection and right after a seek ahead with no raw frame in dozens of samples, the draw log, the found frames equal the
-finished detection's, the same blur as a run with no playback), `web/tests/partialtracks.cjs` (pure).
+Tests: `web/tests/playdet.cjs` (a phone: Play on, the picture the video's own frame under the label, paused, playing, after seeks and in full screen; a hand blur kept; playing on into the blurs; no
+moment without the label and without the blurs; the same blur as a run with no playback; a stopped search), `web/tests/detectlabel.cjs` (the label's layout).
 
 ## Offline
 

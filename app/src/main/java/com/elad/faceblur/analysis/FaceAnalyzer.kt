@@ -137,8 +137,6 @@ class FaceAnalyzer private constructor(
      */
     var onPreview: ((Bitmap, List<Det>, String, StatsSnapshot) -> Unit)? = null
     private var lastPreview = 0L
-    /** Told about every frame and detection as they come, for the preview that plays meanwhile. */
-    var feed: SearchFeed? = null
     @Volatile private var lastDets: List<Det> = emptyList()
     private val preview = Mat()
     private val camera = CameraMotion()
@@ -284,7 +282,6 @@ class FaceAnalyzer private constructor(
         dets.clear()
         extraDets.clear()
         cuts.clear()
-        feed?.reset()
         detectEvery = baseEvery
         lite = false
         extraUsWindow.set(0)
@@ -396,8 +393,7 @@ class FaceAnalyzer private constructor(
             Imgproc.cvtColor(small, gray, Imgproc.COLOR_RGBA2GRAY)
         }
         frames?.append(gray)
-        val cut = cutDetector.isCut(gray)
-        if (cut) {
+        if (cutDetector.isCut(gray)) {
             cuts += idx
             camera.reset()
         }
@@ -406,17 +402,11 @@ class FaceAnalyzer private constructor(
         motion[2 * idx] = m[0]
         motion[2 * idx + 1] = m[1]
 
-        val detecting = full && detects(idx)
-        feed?.let {
-            if (it.slowMs > 0) Thread.sleep(it.slowMs)
-            it.size(uprightW, uprightH, rotation)
-            // Before the frame is known there: nothing from it on may pass for searched until its detection is in.
-            if (detecting) it.expect(idx)
-            it.frame(timeUs, m[0], m[1], cut)
-        }
+        // (A test's slow phone: the search is still running while it looks at the editor.)
+        if (slowFramesMs > 0) Thread.sleep(slowFramesMs)
 
         var waited = 0L
-        if (detecting) {
+        if (full && detects(idx)) {
             failure.get()?.let { throw it }
             // The worker gets its own copy (native, once); the frame's buffer is reused.
             val frame = Mat()
@@ -483,7 +473,6 @@ class FaceAnalyzer private constructor(
                             if (r.extras.isNotEmpty()) extraDets[idx] = r.extras
                             dets[idx] = r.faces
                             lastDets = r.faces
-                            feed?.found(idx, r.faces, r.extras)
                         }
                     } else if (gen == generation && !fusedFrame) {
                         // Fast mode, a frame only the YuNet stream runs on: YuNet at the frame's full size, no re-check.
@@ -496,7 +485,6 @@ class FaceAnalyzer private constructor(
                         if (gen == generation) {
                             dets[idx] = r
                             lastDets = r
-                            feed?.found(idx, r)
                         }
                     } else if (gen == generation) {
                         val d0 = SystemClock.elapsedRealtime()
@@ -523,7 +511,6 @@ class FaceAnalyzer private constructor(
                             if (det.lastExtras.isNotEmpty()) extraDets[idx] = det.lastExtras
                             dets[idx] = found
                             lastDets = found
-                            feed?.found(idx, found, det.lastExtras)
                             bigFace = fused.any { RetinaFaceDetector.isBig(it.box, frame.cols(), frame.rows()) }
                             follow(idx, fused)
                         }
@@ -751,6 +738,9 @@ class FaceAnalyzer private constructor(
     }
 
     companion object {
+        /** Tests only: each frame takes this much longer. */
+        @Volatile internal var slowFramesMs = 0L
+
         /**
          * An analyzer on the whole face pack, checked now (or [com.elad.faceblur.models.ModelMissing]).
          * The pack stays in use until close(); if making the analyzer fails, it is let go.

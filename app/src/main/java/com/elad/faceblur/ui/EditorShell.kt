@@ -187,8 +187,8 @@ internal fun AddBlurButton(ctrl: EditorController, busy: Boolean) {
             // On a phone the panel makes way for the video.
             if (!ctrl.sidePanels) ctrl.blurPanel = false
         },
-        // (On a first search the picture is covered: nothing to tap on.)
-        enabled = !busy && !ctrl.playLocked,
+        // With the search's player failed the cover takes the taps, so there is nowhere to place one until the search ends.
+        enabled = !busy && !ctrl.searchPlayerFailed,
         modifier = Modifier.testTag(Tags.ADD_BLUR),
     ) {
         Icon(Icons.Filled.Add, null, Modifier.size(18.dp))
