@@ -2,6 +2,7 @@ package com.elad.faceblur.edit
 
 import com.elad.faceblur.analysis.Box
 import com.elad.faceblur.analysis.Det
+import com.elad.faceblur.analysis.DetectTuning
 import com.elad.faceblur.analysis.OfflineTracker
 import com.elad.faceblur.subs.Align
 import com.elad.faceblur.subs.SpokenWord
@@ -483,12 +484,41 @@ class EditModel(
             return RerunMerge.Result(0, 0)
         }
         snapshot()
+        // What is taken out, as it was: its person, and whether a grouping looked at it.
+        val gone = there.filter { it.id in plan.removeIds }
+        val goneTracks = tracks.filter { it.id in plan.removeIds }.associateBy { it.id }
+        val grouped = tracks.groupBy { it.personKey }.filterValues { it.size > 1 }.keys
+        val heirs = HashMap<Int, MutableList<Int>>()
         tracks.removeAll { it.id in plan.removeIds }
-        plan.add.forEachIndexed { i, p -> tracks += EditTrack(nextId++, false, TreeMap(p), p.firstKey(), p.lastKey(), off = i in plan.addOff) }
+        plan.add.forEachIndexed { i, p ->
+            val off = i in plan.addOff
+            val id = nextId++
+            val track = EditTrack(id, false, TreeMap(p), p.firstKey(), p.lastKey(), off = off)
+            val same = gone.filter { it.shown.isNotEmpty() && DetectTuning.sameFace(it.shown, p) }
+            for (o in same) heirs.getOrPut(o.id) { ArrayList() }.add(id)
+            // The person goes over when all it replaces were that one person's; else nothing says whose it is, and a run by
+            // itself must not say either where one of them was looked at (an undone grouping would come back).
+            val persons = same.map { goneTracks.getValue(it.id).personKey.takeIf { k -> k in grouped } }.distinct()
+            val person = persons.singleOrNull()
+            if (person != null && same.all { it.off == off }) {
+                track.person = person
+            } else if (gone.any { o -> o.id in compared && p.any { (f, b) -> o.shown[f]?.let { meet(it, b) } == true } }) {
+                compared += id
+            }
+            tracks += track
+        }
+        // Pairs kept apart by hand stay apart.
+        for (pr in apart.toList()) {
+            val x = (pr shr 32).toInt()
+            val y = pr.toInt()
+            for (a in heirs[x] ?: listOf(x)) for (b in heirs[y] ?: listOf(y)) if (a != b) apart += pair(a, b)
+        }
         if (after != null) detection = after
         changed()
         return RerunMerge.Result(plan.add.size, plan.removeIds.size)
     }
+
+    private fun meet(a: Box, b: Box) = abs(a.cx - b.cx) * 2 < a.w + b.w && abs(a.cy - b.cy) * 2 < a.h + b.h
 
     /**
      * The detection becomes [after] with no undo step (an Add that changed no blurs). For Add it goes into every undo and redo step too
@@ -1501,6 +1531,15 @@ class EditModel(
         if (frame <= t.start || frame > t.end) return null
         snapshot()
         val b = t.copy().let { EditTrack(nextId++, it.manual, it.path, frame, it.end, it.scale, it.keys, it.off, true, it.person) }
+        // Halves made by hand (to show or hide one of them) are never joined by a run by itself, and keep what was kept apart.
+        compared += t.id
+        compared += b.id
+        for (p in apart.toList()) {
+            val x = (p shr 32).toInt()
+            val y = p.toInt()
+            if (x == t.id) apart += pair(b.id, y)
+            if (y == t.id) apart += pair(x, b.id)
+        }
         t.end = frame - 1
         t.edited = true
         tracks.add(tracks.indexOf(t) + 1, b)
@@ -1567,6 +1606,12 @@ class EditModel(
 
     /** Pairs of blurs (by id) the person separated by hand: a later grouping never joins them again. */
     private val apart = HashSet<Long>()
+    /**
+     * Blurs (ids) a grouping already looked at, the person stopped it on, or made by a split: no run by itself joins two of them, so
+     * an undone or stopped grouping stays so and two halves stay apart. The button still can. Saved with the project; not part of
+     * the undo steps.
+     */
+    val compared = HashSet<Int>()
     private fun pair(a: Int, b: Int): Long = (min(a, b).toLong() shl 32) or max(a, b).toLong()
 
     /**
@@ -1574,7 +1619,7 @@ class EditModel(
      * together and never a pair separated by hand (those stay apart); every person already made, by the first run or by hand, stays.
      * One undo step; false (and no step) when nothing joins.
      */
-    fun addPeople(groups: List<List<Int>>): Boolean {
+    fun addPeople(groups: List<List<Int>>, auto: Boolean = false): Boolean {
         val lab = HashMap<Int, Int>()
         for (t in tracks) lab[t.id] = t.personKey
         var fresh = nextPersonKey()
@@ -1583,13 +1628,17 @@ class EditModel(
         for (g in groups) {
             val ts = g.mapNotNull { id -> track(id) }.filter { !it.manual }
             // Only blurs that are a person of their own join (as on the web); two people already made are never joined by a run.
-            val free = ts.filter { members(lab.getValue(it.id)).size == 1 }
+            // A blur that is turned off stays on its own: an off face and a blurred one are never one person by a run.
+            val free = ts.filter { members(lab.getValue(it.id)).size == 1 && !it.off }
             if (free.isEmpty()) continue
             val multi = ts.map { lab.getValue(it.id) }.filter { members(it).size > 1 }.distinct()
-            var target: Int? = if (multi.size == 1) multi[0] else null
+            // Nor is a person with a stretch turned off joined by one: the free ones make a person of their own.
+            var target: Int? = if (multi.size == 1 && members(multi[0]).none { it.off }) multi[0] else null
             val placed = ArrayList<EditTrack>(if (target != null) members(target) else emptyList())
             for (t in free.sortedWith(compareBy<EditTrack> { it.start }.thenBy { it.id })) {
                 if (sameTime(listOf(t), placed) || placed.any { pair(t.id, it.id) in apart }) continue
+                // By itself a run never joins two blurs a grouping already looked at: an undone or stopped one stays so.
+                if (auto && t.id in compared && placed.any { it.id in compared }) continue
                 if (target == null) {
                     if (placed.isEmpty()) { placed += t; continue }
                     target = fresh++

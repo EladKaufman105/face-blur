@@ -166,6 +166,12 @@ class FaceBlurProcessor(private val context: Context) {
         onProgress: (Float) -> Unit,
     ): AnalysisResult = analyze(info, settings, onPreview, null, onProgress)
 
+    /** Told what [analyze] finds while it runs (the editor's preview that plays meanwhile). */
+    var searchFeed: com.elad.faceblur.analysis.SearchFeed? = null
+
+    /** A detector made ahead for exactly [analyze]'s settings; it takes it over (and closes it). */
+    var prepared: FaceAnalyzer? = null
+
     /** As above; [onStats] gets the pass's final counters (also logged), for comparing runs. */
     suspend fun analyze(
         info: VideoInfo,
@@ -175,8 +181,9 @@ class FaceBlurProcessor(private val context: Context) {
         onProgress: (Float) -> Unit,
     ): AnalysisResult {
         val analysisFile = temp("analysis")
-        val analyzer = withContext(Dispatchers.IO) { FaceAnalyzer(context, settings.detect, info.fps, settings.sensitivity) }
+        val analyzer = prepared?.also { prepared = null } ?: withContext(Dispatchers.IO) { FaceAnalyzer(context, settings.detect, info.fps, settings.sensitivity) }
         analyzer.onPreview = onPreview
+        analyzer.feed = searchFeed
         try {
             val detect = DetectEffect(
                 analyzer, info.rotation,

@@ -93,12 +93,24 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## Face grouping (re-ID)
 
-- The app groups faces only when a button is pressed. [app] (from #79) — group by itself after tracking when the `identity` pack is there, as the web does. Left: needs a device (SFace has not run on a phone) and the owner's decision.
+- A phone that already has the face pack gets the grouping model only by a tap. [app] — decide whether a detection may queue it on Wi-Fi.
+- The face pack's size on its card and in the first-launch sheet does not include the grouping model that is queued with it. [app] — say so there.
+
+## Playing while faces are searched for (app)
+
+- A video whose picture starts D after its sound stays blocked D longer during a first search (every reading of a frame's time must be final). [app] — drop the extra readings once the clocks are confirmed on phones.
+- `SearchFeed.slowMs` is a test's hook in shipped code (the playing test needs a search slow enough to check). [app] — replace it with a test-only analyzer hook.
+- The people background's masks are looked up by the player's frame time against the analysis's list; for a video that starts after its sound and was opened without a face search they may be off by the delay (unverified, older than this change). [app] — look them up by the frame's video time (`FrameClock.mediaOf`), as the faces are.
+- The timeline's filmstrip shows the video's own frames during a first search (as before this change). [both] — decide whether it should be covered too.
+- A video opened without a search places hand-made blurs with the file's rotation (`FaceBlurProcessor.framesOnly`), while a detection's result usually has rotation 0. [app] — check a hand-made blur on a portrait phone video before any search (not verified).
+- Not tried on a phone: the decoder load of playing while detecting, the cover's share of the picture on real footage, and the grouping's speed.
 - The web's Wi-Fi notice says grouping is "waiting", but nothing resumes it, and it also blocks when the model is already cached. [web] (from #79) — resume on Wi-Fi or reword it, and skip the check when the model is cached.
 
 ## Full-screen preview & cuts
 
-- None yet.
+- A cut can be jumped twice (a short hiccup that ends by itself): a seek aims at the middle of the gap before a frame, which can be equally far from both frames, and `frameAt` then picks the earlier one, inside the cut. [app] (from #158, round 4) — let ties go to the later frame, or aim at three quarters of the gap.
+- In recordings with long still stretches a seek lands up to half the gap before its frame, so Play there (or after a cut) starts with that much earlier sound, also sound that was cut (preview only). [app] (from #158, round 4) — limit the lead to about half a normal frame.
+- On Android 10, with a picture that starts after the sound, hand-made blurs and no face search: the frame list ends that much before the video does, so a blur set "to the end" misses the last moment, in the export as before and now in the preview too. [app] (from #158, round 4) — take the list's times from Media3 there as well.
 
 ## Safe zones
 

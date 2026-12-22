@@ -188,7 +188,7 @@ internal fun AddBlurButton(ctrl: EditorController, busy: Boolean) {
             if (!ctrl.sidePanels) ctrl.blurPanel = false
         },
         // (On a first search the picture is covered: nothing to tap on.)
-        enabled = !busy && !ctrl.firstSearch,
+        enabled = !busy && !ctrl.playLocked,
         modifier = Modifier.testTag(Tags.ADD_BLUR),
     ) {
         Icon(Icons.Filled.Add, null, Modifier.size(18.dp))

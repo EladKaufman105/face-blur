@@ -103,6 +103,12 @@ object BatchRunner {
             // Fast and selfie detection may miss a face: flagged for a look too, as the web app does.
             item.lowConfidence = !s.blurOff && (settings.fast || settings.selfie || BatchMath.lowConfidenceTracks(analysis.tracks, analysis.dets) > 0)
 
+            // The last step of its detection: the faces (blurred whatever comes of it) are grouped into people.
+            if (!s.blurOff) {
+                c.groupPending = true
+                c.groupAsLastStep()
+            }
+
             // The project exists from here on, so a failure later can still be opened in the editor.
             val id = ProjectStore.newId()
             projectId = id
