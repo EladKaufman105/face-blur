@@ -92,7 +92,7 @@ final class SubsSession: ObservableObject {
         }
         let n = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
             // Unless the system lets the work go on (App/BackgroundWork.swift).
-            if !BackgroundWork.shared.isHeld { self?.appWentToBackground() }
+            if !BackgroundWork.isHeld { self?.appWentToBackground() }
         }
         bag.append(n)
         let stopped = NotificationCenter.default.addObserver(forName: BackgroundWork.stopped, object: nil, queue: .main) { [weak self] _ in

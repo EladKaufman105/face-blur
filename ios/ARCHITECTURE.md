@@ -275,7 +275,7 @@ The system shows it as a Live Activity; progress (the mean of the tasks') and th
 task (`ActiveTask.paused`) does not count. The decisions are the pure `BackgroundRules`. A single video's export from
 the editor's sheet is not a `TaskCenter` task, so it does not ask for one.
 
-- `BackgroundWork.shared.isHeld`: entering the background pauses the batch and stops a recognition only when it is
+- `BackgroundWork.isHeld`: entering the background pauses the batch and stops a recognition only when it is
   false. `BackgroundWork.stopped` (the system or the person ended the task) does then what entering the background does.
 - **No GPU in the background.** `AppFront` is the thread-safe flag. Core ML models are `DualModel` (a `.cpuOnly` copy);
   whisper.cpp goes through `SubsRecognizerSwitch`; the render's Core Image frames use the software renderer

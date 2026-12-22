@@ -49,7 +49,7 @@ final class BatchRunner: ObservableObject {
         let nc = NotificationCenter.default
         notes.append(nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
-                if !BackgroundWork.shared.isHeld { self?.engine?.pause() }
+                if !BackgroundWork.isHeld { self?.engine?.pause() }
             }
         })
         notes.append(nc.addObserver(forName: BackgroundWork.stopped, object: nil, queue: .main) { [weak self] _ in

@@ -134,7 +134,7 @@ final class BackgroundWork {
 
     private nonisolated static let heldFlag = LockedFlag()
     /// The system is letting the work continue.
-    nonisolated var isHeld: Bool { return BackgroundWork.heldFlag.value }
+    nonisolated static var isHeld: Bool { return heldFlag.value }
 
     private var tasks: [ActiveTask] = []
     private var requestOut = false
