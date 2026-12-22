@@ -397,7 +397,16 @@ class HomeScreenTest {
         node.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(results)
         val r = results.single()
         val text = r.layoutInput.text.text
-        assertTrue("$what \"$text\": does not fit (${r.size})", !r.didOverflowWidth && !r.didOverflowHeight)
+        // Measured by the lines themselves: the result's own overflow flags compare the paragraph's
+        // room with the text's size, and so are set for any text narrower than its room.
+        assertTrue("$what \"$text\": more lines than allowed", !r.multiParagraph.didExceedMaxLines)
+        assertEquals("$what \"$text\": not all of it is laid out", text.length, r.getLineEnd(r.lineCount - 1))
+        for (i in 0 until r.lineCount) {
+            val wide = r.getLineRight(i) - r.getLineLeft(i)
+            assertTrue("$what \"$text\": line $i is $wide wide in ${node.size}", wide <= node.size.width + 1)
+        }
+        val tall = r.getLineBottom(r.lineCount - 1)
+        assertTrue("$what \"$text\": $tall tall in ${node.size}", tall <= node.size.height + 1)
         for (i in 0 until r.lineCount) assertTrue("$what \"$text\": line $i has an ellipsis", !r.isLineEllipsized(i))
         for (i in 0 until r.lineCount - 1) {
             val end = r.getLineEnd(i)
@@ -405,7 +414,6 @@ class HomeScreenTest {
         }
         val seen = node.boundsInRoot
         assertTrue("$what \"$text\": ${node.size} shows only $seen", seen.width >= node.size.width - 1 && seen.height >= node.size.height - 1)
-        assertTrue("$what \"$text\": laid out ${r.size}, given ${node.size}", r.size.width <= node.size.width + 1 && r.size.height <= node.size.height + 1)
     }
 
     /**
