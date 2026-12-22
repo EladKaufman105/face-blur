@@ -26,7 +26,7 @@ object Tags {
     const val GROUP_DOT = "editor.group.dot"
     const val GROUP_BUSY = "editor.group.busy"
     const val SEARCHING_COVER = "editor.searching"
-    const val SEARCHING_HERE = "editor.searching.here"
+    const val NOT_YET_BLURRED = "editor.notyetblurred"
     const val IDENTITY_SWITCH = "models.identity"
     const val GROUPING_WIFI = "faces.grouping.wifi"
     const val ORIGINAL_NOTICE = "editor.original"

@@ -3,6 +3,7 @@ package com.elad.faceblur.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,8 +16,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -44,7 +48,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * The editor-first screens on the JVM: the status line in each of its states, the cover over the picture while faces are first
+ * The editor-first screens on the JVM: the status line in each of its states, the label on the picture while faces are first
  * searched, the one-time hint and the template sheet (the real composables; the video and the timeline are stand-ins).
  * The pictures go to app/build/shots.
  */
@@ -114,7 +118,7 @@ class EditorFirstShotsTest {
             keyboard = false,
             topBar = { Box(Modifier.fillMaxWidth().height(48.dp).background(scheme.surface)) },
             video = { m ->
-                Box(m.fillMaxWidth().background(scheme.surfaceContainer), Alignment.Center) { SearchingCover() }
+                Box(m.fillMaxWidth().background(Color.Black), Alignment.Center) { Picture(9f / 16f) }
             },
             transport = { Box(Modifier.fillMaxWidth().height(48.dp).background(scheme.surface)) },
             timeline = { _, h -> Box(Modifier.fillMaxWidth().height(h).background(scheme.surfaceContainerLow)) },
@@ -126,12 +130,22 @@ class EditorFirstShotsTest {
         )
     }
 
+    /** A stand-in for the video's own frame ([aspect]: width over height), with the label of a running search on it. */
+    @Composable
+    private fun Picture(aspect: Float, full: Boolean = false) {
+        Box(Modifier.aspectRatio(aspect).background(Brush.verticalGradient(listOf(Color(0xFFE8E2D0), Color(0xFF5B7A8C))))) {
+            NotYetBlurred(full)
+        }
+    }
+
     private fun phone(name: String, hebrew: Boolean) {
         show(hebrew) { Phone() }
         shot(name)
         val video = rule.onNodeWithTag("sheet.video").getBoundsInRoot()
         val strip = rule.onNodeWithTag(Tags.STATUS_STRIP).getBoundsInRoot()
         assertTrue("the line is under the video, never over it", strip.top.value >= video.bottom.value - 0.5f)
+        val label = rule.onNodeWithTag(Tags.NOT_YET_BLURRED).assertIsDisplayed().getBoundsInRoot()
+        assertTrue("the label is on the picture", label.top.value >= video.top.value && label.bottom.value <= video.bottom.value)
     }
 
     @Test fun searchingHe() = phone("22-searching-he-360x640", true)
@@ -154,25 +168,33 @@ class EditorFirstShotsTest {
     @Config(qualifiers = "w412dp-h915dp-xhdpi")
     @Test fun templatesHeTall() { show { Sheet() }; shot("27-templates-he-412x915") }
 
-    /** The picture while the search runs and the preview plays: the frame it has not reached is blurred whole (drawn by the effect; a plain stand-in here) with the line over it. */
-    @Composable
-    private fun PlayingCovered() {
-        Box(Modifier.fillMaxWidth().height(360.dp).background(androidx.compose.ui.graphics.Color(0xFF1F1F1F)), Alignment.Center) {
-            SearchingHere()
+    /** A wide video on a narrow phone, and the full screen with its controls: the label is whole, at the top, clear of the bars. */
+    private fun wide(name: String, hebrew: Boolean) {
+        show(hebrew) { Box(Modifier.fillMaxWidth().background(Color.Black)) { Picture(16f / 9f) } }
+        rule.onNodeWithText(if (hebrew) "הפנים עוד לא טושטשו · הטשטוש יופיע בסיום" else "Faces aren't blurred yet · the blur appears when it's done").assertIsDisplayed()
+        shot(name)
+    }
+
+    @Test fun notYetBlurredWideHe() = wide("29-not-yet-blurred-wide-he-360x640", true)
+
+    @Test fun notYetBlurredWideEn() = wide("30-not-yet-blurred-wide-en-360x640", false)
+
+    private fun full(name: String, hebrew: Boolean) {
+        show(hebrew) {
+            Box(Modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
+                Picture(9f / 16f, full = true)
+                FullPreviewControls(true, true, 0.25f, "0:03 / 0:12", {}, {}, {})
+            }
         }
+        val label = rule.onNodeWithTag(Tags.NOT_YET_BLURRED).assertIsDisplayed().getBoundsInRoot()
+        val exit = rule.onNodeWithTag(Tags.FULL_EXIT).getBoundsInRoot()
+        assertTrue("under the exit button", label.top.value >= exit.bottom.value - 0.5f)
+        shot(name)
     }
 
-    @Test fun searchingHereHe() {
-        show { PlayingCovered() }
-        rule.onNodeWithText("עדיין מחפש פנים כאן").assertExists()
-        shot("29-searching-here-he-360x640")
-    }
+    @Test fun notYetBlurredFullHe() = full("31-not-yet-blurred-full-he-360x640", true)
 
-    @Test fun searchingHereEn() {
-        show(hebrew = false) { PlayingCovered() }
-        rule.onNodeWithText("Still finding faces here").assertExists()
-        shot("30-searching-here-en-360x640")
-    }
+    @Test fun notYetBlurredFullEn() = full("32-not-yet-blurred-full-en-360x640", false)
 
     @Config(qualifiers = "w360dp-h640dp-xhdpi")
     @Test fun originalNotice() {

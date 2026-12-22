@@ -1168,7 +1168,7 @@ internal val English: Map<String, String> = mapOf(
     "אפשר להמשיך לערוך. הזיהוי רץ ברקע על המכשיר, והייצוא יתאפשר כשהוא מסתיים." to "You can keep editing. Detection runs in the background on the device, and export is possible when it finishes.",
     "בלי טשטוש פנים" to "No face blur",
     "עדיין מחפש פנים · הנגינה תחזור בסיום" to "Still finding faces · playback resumes when done",
-    "עדיין מחפש פנים כאן" to "Still finding faces here",
+    "הפנים עוד לא טושטשו · הטשטוש יופיע בסיום" to "Faces aren't blurred yet · the blur appears when it's done",
     "פנים אוחדו לאנשים. אפשר לבטל." to "Faces grouped into people. You can undo.",
     "האיחוד לאנשים יופעל כשיהיה Wi-Fi" to "Grouping into people runs on Wi-Fi",
     "איחוד אוטומטי של פנים של אותו אדם" to "Group the faces of one person automatically",

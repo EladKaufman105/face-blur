@@ -2,6 +2,10 @@ package com.elad.faceblur.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -10,6 +14,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
@@ -24,8 +30,8 @@ import com.elad.faceblur.edit.detectingText
 import com.elad.faceblur.i18n.t
 
 /**
- * Over the whole picture while the first search runs: nothing of the frame shows, so a raw frame is never taken for a protected one.
- * It takes the touches too (a tap on what can't be seen places nothing).
+ * Over the whole picture where no frame may show: after a search until the frame with its blurs is drawn ([preparing]), and when the
+ * player failed during a search. It takes the touches too (a tap on what can't be seen places nothing).
  */
 @Composable
 internal fun SearchingCover(modifier: Modifier = Modifier, /** The search is over; the frame with its blurs is not drawn yet. */ preparing: Boolean = false) {
@@ -52,23 +58,49 @@ internal fun SearchingCover(modifier: Modifier = Modifier, /** The search is ove
     }
 }
 
-/** Over a frame the running search has not finished with (drawn blurred whole): why it is not clear. */
+/**
+ * Over the picture for the whole of a first search, playing too: what is on screen is the video as it is, so it is never taken for a
+ * protected one. A dark pill that takes no touches.
+ */
 @Composable
-internal fun SearchingHere(modifier: Modifier = Modifier) {
+internal fun NotYetBlurredNotice(modifier: Modifier = Modifier) {
     Text(
-        t("עדיין מחפש פנים כאן"),
+        t("הפנים עוד לא טושטשו · הטשטוש יופיע בסיום"),
         style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onSurface,
+        color = Color.White,
         textAlign = TextAlign.Center,
         modifier = modifier
-            .padding(Space.M)
             .clip(RoundedCornerShape(Radius.Card))
-            .background(MaterialTheme.colorScheme.surface)
+            .background(NoticeDark)
             .padding(horizontal = Space.M, vertical = Space.S)
             .semantics { liveRegion = LiveRegionMode.Polite }
-            .testTag(Tags.SEARCHING_HERE),
+            .testTag(Tags.NOT_YET_BLURRED),
     )
 }
+
+/**
+ * Where [NotYetBlurredNotice] sits on the picture: at the top, under the safe zone's chooser ([chooser]) or the full screen's own
+ * top bar ([full]); at the foot instead when the subtitles are at the top ([subtitlesAtTop]).
+ */
+@Composable
+internal fun BoxScope.NotYetBlurred(full: Boolean = false, chooser: Boolean = false, subtitlesAtTop: Boolean = false) {
+    val top = when {
+        chooser -> SafeChooserTop + SafeChooserHeight + Space.S
+        full -> FullBarRoom
+        else -> Space.S
+    }
+    NotYetBlurredNotice(
+        Modifier
+            .align(if (subtitlesAtTop) Alignment.BottomCenter else Alignment.TopCenter)
+            .then(if (full) Modifier.windowInsetsPadding(WindowInsets.safeDrawing) else Modifier)
+            .padding(start = Space.S, end = Space.S, top = if (subtitlesAtTop) 0.dp else top, bottom = if (subtitlesAtTop) (if (full) FullFootRoom else Space.S) else 0.dp),
+    )
+}
+
+private val NoticeDark = Color(0xCC000000)
+/** The full screen's bars: the exit button's at the top, play and seek at the foot. */
+private val FullBarRoom = 64.dp
+private val FullFootRoom = 72.dp
 
 /** The preview shows the video without its blur (the blur view is off): said on the picture, in red. */
 @Composable

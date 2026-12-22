@@ -76,8 +76,6 @@ case "${1:?shard}" in
     # The mask check warns on under 3% of small edits that keep the bleeped word hidden.
     node tests/warnrate.cjs   # 1
     node tests/watchdog.cjs   # 1
-    # The faces found so far, for the preview that plays while the faces are searched for: at any point of a run, every frame the preview may show (older than the tracker's open tail) has at least the blur the finished detection gives it (random scenes: motion, dropouts, weak faces, false alarms, cuts, any frame rate, sensitivity and extra detections; pure, no browser).
-    node tests/partialtracks.cjs   # 5
     # The size the preview is drawn at: the box it fills on the screen at most 2 px per CSS pixel (never an iPhone's 3x), steps of 160, 640 to 1280 (pure, no browser).
     node tests/previewsize.cjs   # 1
     # The renderer's frame cache (a frame with the same key is not uploaded again) never names a frame the texture does not hold: invalidated, unkeyed and changed keys upload (pure, a fake GL).
@@ -109,8 +107,6 @@ case "${1:?shard}" in
     node tests/breadcrumb.cjs   # 1
     ;;
   1) # about 595 s (274 + offline.cjs ~170 + playdet.cjs ~150, estimated)
-    # The soft cover of a frame whose faces are not found yet, over test pictures: at least 5.5% of the long side of blur at every size, no fine detail, colours and orientation kept, a dark fill where it fails.
-    t softcover.cjs   # [~5]
     # Face detection with YuNet: RetinaFace + YuNet at 960 px (in the detector workers, and as one detector with YuNet in its own worker) finds no fewer faces than the old web detector (RetinaFace alone, 640 px) on the same frames of the stress clip and the classroom.
     t detect.cjs "$U" $R/detect 1.5 $S/stress_cuts.mp4 $S/classroom.mp4   # 73
     # Templates (a built-in look applied, edited and restored, copied and deleted) and two videos
@@ -138,7 +134,7 @@ case "${1:?shard}" in
     t modelstore.cjs "$U" $R/modelstore   # ~6
     # The web app offline, only when asked ("Keep the app for offline"): nothing is cached before; on mobile data the question with the size, Wait for Wi-Fi, Download now fills the core only; then the test's own server is stopped and the page reloads from the cache (still isolated), finds faces, a model in the browser needs no request, one that isn't says so; a deploy (a changed copy of the build): online the page is the new build, its fill copies unchanged files, a file that never arrives keeps it incomplete, offline the older complete cache serves the older build whole (its page's chunk too), then the older cache goes. Uses web/dist directly (not the server on 4173) and the isolated page.
     t offline.cjs dist $S/walk.mp4 $S/speech_two.mp4 $R/offline   # ~170 (measured locally)
-    # The video plays while the faces are searched for (on a phone too): Play is on with no lock, the frames found play blurred as the finished detection blurs them, every other frame is under the soft cover with the label "still finding faces here" (ahead of the detection, right after a seek ahead, while it plays on; never a raw frame), the export waits, no picture-in-picture, and the blur at the end is the blur of a run with no playback.
+    # The video plays as usual while the faces are searched for (on a phone too): Play is on, the picture is the video's own frame (paused, playing, after a seek, full screen) under the label that the faces are not blurred yet, which is never absent until a frame is drawn with what was found; a hand blur added meanwhile is kept, the export waits, the video plays on when the search ends and the blur is the one of a run with no playback; a stopped search takes the label away.
     t playdet.cjs "$U1" $S/walk.mp4 $S/headpose.mp4 $S/classroom.mp4 $R/playdet   # ~150, estimated
     ;;
   2) # about 520 s (360 + blurwanted.cjs ~160, estimated)
@@ -340,9 +336,9 @@ case "${1:?shard}" in
     t sheet.cjs "$U" $S/speech_two.mp4 $R/sheetalerts alerts   # ~280
     # Grouping never blocks or delays the blur (stress_cuts): "Wi-Fi only" on mobile data detects without grouping, every blur there, the export open and no model fetched, the panel says "Grouping into people runs on Wi-Fi", and Wi-Fi coming groups by itself; Cancel while the faces are compared keeps them blurred and ungrouped, opens the export and is not retried.
     t reidwifi.cjs "$U" $R/reidwifi $S/stress_cuts.mp4   # ~200, estimated
-    # The owner's phone feedback at 360x640 and 390x844, he and en: no quick-tools row on the home, the editor's top bar (back, undo and redo, a ⋮ menu, Export a filled pill), the covered picture's label (and the play lock's hint in it, up to three lines), the guides' menu (closing it keeps the guides) and the export card's one-line texts, and no orphan row in any segmented control.
+    # The owner's phone feedback at 360x640 and 390x844, he and en: no quick-tools row on the home, the editor's top bar (back, undo and redo, a ⋮ menu, Export a filled pill), the label that the faces are not blurred yet (up to three lines), the guides' menu (closing it keeps the guides) and the export card's one-line texts, and no orphan row in any segmented control.
     t phonefeedback.cjs "$U1" $S/walk.mp4 $S/stress_cuts.mp4 $S/speech_en.mp4 $R/phonefeedback   # ~200, estimated
-    # The notice over the player while faces are searched for fits the player box (320/360/390 px, he/en, portrait and landscape, low-memory lock on and off, wide letters); synthetic video.
+    # The label over the player while faces are searched for ("not blurred yet") fits the player box, at its top, with a toast, in a short box and in full screen (320/360/390 px, he/en, portrait and landscape, low-memory lock on and off, wide letters); synthetic video.
     t detectlabel.cjs "$U1" $R/detectlabel   # ~120, estimated
     ;;
   subs) # Whisper's model downloads from Hugging Face: its own job, only when subtitle code changes. The small one (whisper-base, 77 MB on the CPU) is forced: the phone path, and quick. The page is isolated here (threads), as on the site.

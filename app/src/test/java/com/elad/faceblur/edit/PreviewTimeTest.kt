@@ -1,17 +1,13 @@
 package com.elad.faceblur.edit
 
 import com.elad.faceblur.analysis.Box
-import com.elad.faceblur.analysis.SearchFeed
 import com.elad.faceblur.track.FaceTimeline
 import com.elad.faceblur.track.FrameClock
-import com.elad.faceblur.track.SearchGuard
 import com.elad.faceblur.ui.redrawSeeks
 import com.elad.faceblur.ui.seekMs
 import java.util.TreeMap
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -90,31 +86,6 @@ class PreviewTimeTest {
     }
 
     @Test
-    fun `while the search runs a frame has the search's blur, wherever the editor's list starts`() {
-        // The search's frames start where the decoder's do; the list may start 100 or 133 ms earlier, later, or with them.
-        val start = 400_000L
-        for (list in longArrayOf(400_000, 300_000, 266_667, 533_332, 0)) {
-            val feed = SearchFeed(30f, 0f)
-            feed.size(720, 1280, 0)
-            for (i in 0 until 120) feed.frame(start + i * frameUs, 0f, 0f, false)
-            feed.advance()
-            val source = PreviewSource(SearchGuard(feed, list))
-            source.clock.handed(0, start)
-            var drawn = 0
-            for (k in 0 until 120) {
-                val media = start + k * frameUs
-                source.positionUs = media
-                source.clock.handed(media, media)
-                val got = source.guardedFacesAt(media) ?: continue
-                drawn++
-                val want = feed.shapesAt(longArrayOf(media), source.padding)!!
-                assertTrue("list $list frame $k", got.map { it.cx to it.cy }.containsAll(want.map { it.cx to it.cy }))
-            }
-            assertTrue("list $list: something is shown", drawn > 0)
-        }
-    }
-
-    @Test
     fun `a frame whose time is not known is covered, unless there is no blur at all`() {
         val times = LongArray(frames) { it * frameUs }
         val unknown = PreviewSource().also { it.timeline = timeline(times) }
@@ -167,27 +138,15 @@ class PreviewTimeTest {
     }
 
     @Test
-    fun `a covered frame is asked for once when the search reaches it, and not in a loop`() {
-        val feed = SearchFeed(30f, 0f)
-        feed.size(720, 1280, 0)
-        val source = PreviewSource(SearchGuard(feed, 0))
-        source.positionUs = 2_000_000
-        source.clock.handed(2_000_000, 2_000_000)
-        var n = 0
-        fun more(until: Int) {
-            while (n < until) feed.frame(n++ * frameUs, 0f, 0f, false)
-            feed.advance()
-        }
-        assertNull(source.guardedFacesAt(2_000_000))
-        more(30)
-        assertFalse("not there yet", source.redrawWanted())
-        more(150)
-        assertTrue(source.redrawWanted())
-        assertFalse("asked already", source.redrawWanted())
-        more(200)
-        assertTrue("still covered and more is final: once more", source.redrawWanted())
-        assertNotNull(source.guardedFacesAt(2_000_000))
-        more(250)
-        assertFalse("shown: nothing to ask for", source.redrawWanted())
+    fun `a timestamp the renderer never handed over is unknown`() {
+        val c = FrameClock()
+        assertNull(c.mediaOf(0))
+        c.handed(0, 5_000)
+        c.handed(33_000, 38_000)
+        assertEquals(5_000L, c.mediaOf(0))
+        assertNull(c.mediaOf(33_001))
+        for (i in 1..400) c.handed(1_000_000L + i, i.toLong())
+        assertNull("old ones are forgotten", c.mediaOf(33_000))
+        assertEquals(400L, c.mediaOf(1_000_400))
     }
 }

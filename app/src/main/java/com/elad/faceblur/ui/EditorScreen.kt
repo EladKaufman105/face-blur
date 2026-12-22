@@ -297,8 +297,8 @@ fun EditorScreen(
         }
     }
     @Suppress("UNUSED_VARIABLE") val version = ctrl.version
-    // A face detection runs beside the editing and locks nothing but what truly conflicts with it (export, and, on a first
-    // search, playing and placing blurs on a picture that is covered).
+    // A face detection runs beside the editing and locks nothing but what truly conflicts with it (export, and playing on a first
+    // search of a low-memory phone).
     val busy = ctrl.trackingProgress != null
     val detecting = ctrl.findFacesProgress != null
     val facts = ctrl.blurFacts()
@@ -892,10 +892,7 @@ private fun VideoWithOverlay(
     val settings = ctrl.session.settings
     val aspect = if (analysis.uprightH > 0) analysis.uprightW.toFloat() / analysis.uprightH else 9f / 16f
     val times = ctrl.model.times
-    // (A search's guard is the source's from the start: it never draws a frame without it.)
-    val preview = remember(ctrl, ctrl.playerEpoch, ctrl.effectsLevel) {
-        PreviewSource(ctrl.searchGuard).also { it.padding = ctrl.padding }
-    }
+    val preview = remember(ctrl, ctrl.playerEpoch, ctrl.effectsLevel) { PreviewSource() }
     // Made again with fewer GPU effects if they fail on this device (see effectsLevel).
     val level = ctrl.effectsLevel
     val player = remember(ctrl, level, ctrl.playerEpoch) {
@@ -935,34 +932,16 @@ private fun VideoWithOverlay(
             player.release()
         }
     }
-    // The search's preview opens once this player has drawn a frame through the guard; until then the picture is covered.
-    var coveredHere by remember(player) { mutableStateOf(false) }
-    val searching = preview.guard != null && ctrl.firstSearch
-    LaunchedEffect(player, searching) {
-        if (!searching || !ctrl.previewAvailable) return@LaunchedEffect
-        val before = preview.guardedDraws
-        while (preview.guardedDraws == before) delay(50)
-        // A moment for the drawn frame to reach the screen.
-        delay(FRESH_FRAME_MS)
-        while (!ctrl.searchPlayerFailed) {
-            preview.positionUs = player.currentPosition * 1000
-            preview.padding = ctrl.padding
-            coveredHere = preview.covered
-            ctrl.searchPlayReady = true
-            delay(30)
-        }
-    }
-    DisposableEffect(player) { onDispose { ctrl.searchPlayReady = false } }
     // A newly picked video starts by itself, once; never while the first search runs.
     LaunchedEffect(player, ctrl.firstSearch) {
         if (ctrl.firstSearch) {
             ctrl.autoPlay = false
-            ctrl.pauser()
         } else if (ctrl.autoPlay) {
             ctrl.autoPlay = false
             ctrl.starter()
         }
     }
+    LaunchedEffect(player, ctrl.playLocked) { if (ctrl.playLocked) ctrl.pauser() }
     val screen = LocalLifecycleOwner.current
     LaunchedEffect(player, ctrl.coverSerial, screen) {
         // Asked again while no frame came (a redraw that was lost), only while the screen is up: the cover is never lifted by time.
@@ -998,11 +977,13 @@ private fun VideoWithOverlay(
             modifier = Modifier.fillMaxSize(),
         )
         Overlay(ctrl, subs, style, frameShape, watermark, Modifier.fillMaxSize(), pill = chooser && ctrl.safeZoneOn && ctrl.safeMenu, full = full)
-        // Also after the faces come in, until a frame with them is drawn: never a bare frame under "protected".
-        if (ctrl.playLocked || (ctrl.awaitingBlurredFrame && ctrl.previewAvailable && (ctrl.previewOn || full))) {
+        // Also after the faces come in, until a frame with them is drawn: never a bare frame under "protected". A player that failed
+        // during the search has no picture to show.
+        if ((ctrl.firstSearch && ctrl.searchPlayerFailed) || (ctrl.awaitingBlurredFrame && ctrl.previewAvailable && (ctrl.previewOn || full))) {
             SearchingCover(preparing = !ctrl.firstSearch)
         } else if (ctrl.firstSearch) {
-            if (coveredHere) SearchingHere(Modifier.align(Alignment.Center))
+            // For the whole search, playing too: these are the video's own frames. (It says more than the "original" label: only one shows.)
+            NotYetBlurred(full, chooser = chooser && ctrl.safeZoneOn && ctrl.safeMenu, subtitlesAtTop = subs != SubLang.NONE && style.position < 0.3f)
         } else if (ctrl.model.tracks.any { !it.off } && !(ctrl.previewAvailable && (ctrl.previewOn || full))) {
             OriginalNotice(Modifier.align(Alignment.TopCenter))
         }
@@ -1089,7 +1070,7 @@ private class PlayerSync(
         ctrl.seeker = { seekTo(it) }
         ctrl.pauser = { ctrl.cancelSkip(); player.pause() }
         ctrl.starter = start@{
-            // Nothing plays while the picture is covered.
+            // Nothing plays while it is locked.
             if (ctrl.playLocked) return@start ctrl.sayPlayLocked()
             if (player.playbackState == Player.STATE_ENDED) seekTo(ctrl.firstKeptFrame())
             else ctrl.resumeFrame().let { if (it != ctrl.frame) seekTo(it) }

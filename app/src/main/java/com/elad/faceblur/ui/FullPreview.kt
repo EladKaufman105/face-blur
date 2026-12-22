@@ -101,12 +101,13 @@ internal fun FullPreview(ctrl: EditorController, video: @Composable (Modifier) -
         // A tap on the picture only shows or hides the controls (no blur is selected or added, nothing plays).
         Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { shown = !shown; touches++ } })
         // A notice (a failed effect, a message with its time) is seen here too: the strip under the editor is covered.
+        // (During a first search it sits under the label that says the faces are not blurred yet, never over it.)
         ctrl.notice?.let { msg ->
             Surface(
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
                 color = Color(0xE6202233),
                 contentColor = Color.White,
-                modifier = Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 56.dp, start = 16.dp, end = 16.dp).testTag(Tags.FULL_NOTICE),
+                modifier = Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = if (ctrl.firstSearch) 128.dp else 56.dp, start = 16.dp, end = 16.dp).testTag(Tags.FULL_NOTICE),
             ) { Text(msg.lineSequence().first(), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) }
         }
         // Where the live blur failed on this device the blurs are solid shapes: said once, top right (the notice of the failure says it too, then this waits).
