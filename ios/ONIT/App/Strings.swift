@@ -15,7 +15,7 @@ extension L {
     static let tables: [[String: String]] = [
         ShellStrings.en,
         FacesStrings.en,
-        // SubsStrings.en,
+        SubsStrings.en,
         SoundStrings.en,
         PictureStrings.en,
         CutStrings.en,

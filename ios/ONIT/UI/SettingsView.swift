@@ -96,6 +96,8 @@ struct SettingsView: View {
                             .foregroundColor(Pal.muted)
                     }
 
+                    SubsModelsSettings()   // Features/Subs: Settings > Models
+
                     section(L.s("אודות ONIT")) {
                         HStack(spacing: 12) {
                             OnitLogo(size: 40)

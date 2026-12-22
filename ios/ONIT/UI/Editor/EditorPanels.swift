@@ -8,7 +8,7 @@ enum EditorPanels {
     static func view(for group: EditorGroup, tab: EditorTab, model: EditorModel) -> some View {
         switch group {
         case .faces: FacesPanel(model: model, faces: model.faces)
-        case .subs: ComingSoonPanel(group: group, tab: tab)     // Features/Subs
+        case .subs: SubsPanel(model: model, tab: tab)           // Features/Subs
         case .sound: SoundPanel(model: model, session: model.sound, tab: tab) // Features/Sound
         case .picture: PicturePanel(model: model, tab: tab)     // Features/Picture
         case .edit: CutPanels(model: model, tab: tab)           // Features/Cut

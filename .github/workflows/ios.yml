@@ -61,6 +61,12 @@ jobs:
           mkdir -p ios/ONITTests/Media
           git archive FETCH_HEAD classroom.mp4 walk.mp4 headpose.mp4 portrait_rot90.mp4 | tar -x -C ios/ONITTests/Media
           ls -la ios/ONITTests/Media
+      - uses: actions/cache@v4
+        with:
+          path: ios/vendor/whisper.xcframework
+          key: whisper-xcframework-${{ hashFiles('ios/scripts/fetch-whisper.sh') }}
+      - name: whisper.cpp (speech recognition) as an XCFramework
+        run: bash ios/scripts/fetch-whisper.sh
       - name: XcodeGen
         run: |
           brew install xcodegen
@@ -129,6 +135,12 @@ jobs:
         run: |
           python -m pip install -q -r ios/scripts/requirements-models.txt
           python ios/scripts/convert_models.py
+      - uses: actions/cache@v4
+        with:
+          path: ios/vendor/whisper.xcframework
+          key: whisper-xcframework-${{ hashFiles('ios/scripts/fetch-whisper.sh') }}
+      - name: whisper.cpp (speech recognition) as an XCFramework
+        run: bash ios/scripts/fetch-whisper.sh
       - name: XcodeGen
         run: |
           brew install xcodegen

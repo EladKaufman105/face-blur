@@ -23,7 +23,7 @@ enum Features {
     /// The order is the order of the lanes and of the alerts.
     static let all: [FeatureHooks] = [
         FacesFeature(),
-        // SubsFeature(),
+        SubsFeature(),
         SoundFeature(),
         PictureFeature(),
         CutFeature(),
