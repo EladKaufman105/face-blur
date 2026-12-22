@@ -13,7 +13,10 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -397,7 +400,8 @@ class HomeScreenTest {
         list = true
         show()
         assertEquals(1, placed(Tags.editChip(PillKind.UNFINISHED)))
-        rule.onNodeWithText("Face detection didn't finish", useUnmergedTree = true).assertExists()
+        // In words on its chip (the alert at the top of the screen says them too).
+        rule.onNode(hasText("Face detection didn't finish") and hasAnyAncestor(hasTestTag(Tags.editChip(PillKind.UNFINISHED))), useUnmergedTree = true).assertExists()
         assertEquals(1, placed(Tags.HOME_EDITS_MORE))
         val icons = listOf(PillKind.BLURS, PillKind.SUBS, PillKind.BLEEPED, PillKind.VOICE, PillKind.SOUNDS, PillKind.BACKGROUND, PillKind.CUTS).sumOf { placed(Tags.editChip(it)) }
         assertTrue("$icons icons", icons in 1..6)

@@ -58,7 +58,8 @@ class ProjectPillsTest {
         assertEquals(7, editsThatFit(seven, 4, 26, 206))
         // One short: room is kept for "+N", so two chips make way, not one.
         assertEquals(5, editsThatFit(seven, 4, 26, 205))
-        assertEquals(3, editsThatFit(seven, 4, 26, 146))
+        assertEquals(4, editsThatFit(seven, 4, 26, 146))
+        assertEquals(3, editsThatFit(seven, 4, 26, 145))
         // A wide warning first: it stays, the icons give way.
         assertEquals(2, editsThatFit(listOf(170, 26, 26, 26), 4, 26, 236))
         assertEquals(0, editsThatFit(listOf(170, 26), 4, 26, 150))
