@@ -484,8 +484,11 @@ class EditModel(
 
     private fun current() = Snap(tracks.map { it.copy() }, cues.map { it.copy() }, TreeMap(bleeps), sfx.map { it.copy() }, TreeMap(removed), detection, words.toList(), apart.toSet())
 
-    private fun snapshot() {
-        undo.addLast(current())
+    private fun snapshot() = push(current())
+
+    /** One undo step back to [was] (taken before the change). */
+    private fun push(was: Snap) {
+        undo.addLast(was)
         while (undo.size > MAX_UNDO) undo.removeFirst()
         redo.clear()
     }
@@ -730,51 +733,84 @@ class EditModel(
     fun toggleBleep(id: Int, i: Int): Boolean {
         val c = cue(id) ?: return false
         val k = wordOfToken(c, i) ?: return false
+        return toggleBleepWord(k)
+    }
+
+    /**
+     * Bleeps the recording's word [k] out of the sound, or puts it back (one undo step). Returns whether it's bleeped now:
+     * a word that a neighbour's bleep covers stays bleeped.
+     */
+    fun toggleBleepWord(k: Int): Boolean {
         val w = words.getOrNull(k)?.t ?: return false
         // Whether it is bleeped goes by the word's own (mended) time; what a bleep covers is more (see [Subtitles.bleepSpanMsOf]).
         val (a, b) = Subtitles.bleepSpanMsOf(w)
         if (b <= a) return false
-        snapshot()
-        val on = !Subtitles.judgeCoversWord(bleeps, w)
-        if (on) {
-            // Merge with stretches it touches (or nearly: one beep over neighbouring words).
-            var s = a
-            var e = b
-            val hit = bleeps.entries.filter { (x, y) -> x <= e + BLEEP_JOIN_MS && y >= s - BLEEP_JOIN_MS }
-            for ((x, y) in hit) {
-                s = min(s, x)
-                e = max(e, y)
-                bleeps.remove(x)
-            }
-            bleeps[s] = e
-        } else {
-            // What comes out is the word's bleep span and the time the old bleep was made from (a bleep kept across a re-run with DTW times starts before the DTW span).
-            val wa = w.startMs
-            val wb = max(w.endMs, w.startMs + 80)
-            val ua = min(a, wa)
-            val ub = max(b, wb)
-            // The other words that are bleeped now: their whole bleep span is under the bleeps already (a word covered only by this
-            // word's bleep is not kept). "Bleeped" is as the editor counts it (Subtitles.judgeCoversWord).
-            val old = bleeps.entries.map { it.key to it.value }
-            fun under(x: Long, y: Long) = old.fold(0L) { n, (s0, e0) -> n + max(0L, min(e0, y) - max(s0, x)) } >= y - x
-            val keep = words.indices.filter { it != k }.map { words[it].t }
-                // A word with a trusted DTW span is kept when the editor counts it as bleeped (90% of its span under the bleeps); the others as on develop: their whole span.
-                .filter { t -> if (t.dtwTrusted && t.dtwStartMs >= 0 && t.dtwEndMs > t.dtwStartMs) Subtitles.judgeCoversWord(bleeps, t) else Subtitles.bleepSpanMsOf(t).let { (x, y) -> under(x, y) } }
-                .map { Subtitles.bleepSpanMsOf(it) }
-            // Take all this word's bleep out of every stretch, then give every kept word back its own, only where it was bleeped before
-            // (so un-bleeping never adds sound): a word is never un-bleeped by another's toggle. A word bleeped only because a
-            // neighbour's bleep covers it stays so, and the tap does not change it.
-            val hit = bleeps.entries.filter { (x, y) -> x < ub && y > ua }.map { it.key to it.value }
-            for ((x, y) in hit) {
-                bleeps.remove(x)
-                if (x < ua) bleeps[x] = ua
-                if (y > ub) bleeps[ub] = y
-            }
-            for ((x, y) in keep) for ((s0, e0) in old) addBleepPiece(max(x, s0), min(y, e0))
-        }
+        val was = current()
+        if (!Subtitles.judgeCoversWord(bleeps, w)) addBleepOf(a, b) else removeBleepOf(k)
+        // A word only a neighbour's bleep covers: the tap changes nothing, so it makes no undo step and keeps the redo.
+        if (bleeps == was.bleeps) return Subtitles.judgeCoversWord(bleeps, w)
+        push(was)
         changed()
         // What it is now: a word whose neighbour's bleep covers it is still bleeped after its own tap.
         return Subtitles.judgeCoversWord(bleeps, w)
+    }
+
+    /** Takes the bleeps of the words [ks] off in one undo step (the bleeped words that no subtitle holds: "remove these bleeps"). */
+    fun unbleepWords(ks: List<Int>) {
+        val on = ks.filter { k -> words.getOrNull(k)?.let { Subtitles.judgeCoversWord(bleeps, it.t) } == true }
+        if (on.isEmpty()) return
+        val was = current()
+        for (k in on) if (Subtitles.judgeCoversWord(bleeps, words[k].t)) removeBleepOf(k)
+        if (bleeps == was.bleeps) return
+        push(was)
+        changed()
+    }
+
+    /** The bleeped words that no subtitle holds (their places in [words]): they stay bleeped in the sound. */
+    fun orphanWords(): List<Int> = if (bleeps.isEmpty()) emptyList() else ctx().orphans.sorted()
+
+    private fun addBleepOf(a: Long, b: Long) {
+        // Merge with stretches it touches (or nearly: one beep over neighbouring words).
+        var s = a
+        var e = b
+        val hit = bleeps.entries.filter { (x, y) -> x <= e + BLEEP_JOIN_MS && y >= s - BLEEP_JOIN_MS }
+        for ((x, y) in hit) {
+            s = min(s, x)
+            e = max(e, y)
+            bleeps.remove(x)
+        }
+        bleeps[s] = e
+    }
+
+    private fun removeBleepOf(k: Int) {
+        val w = words[k].t
+        val (a, b) = Subtitles.bleepSpanMsOf(w)
+        // What comes out is the word's bleep span and the time the old bleep was made from (a bleep kept across a re-run with DTW times starts before the DTW span).
+        val wa = w.startMs
+        val wb = max(w.endMs, w.startMs + 80)
+        val ua = min(a, wa)
+        val ub = max(b, wb)
+        // The other words that are bleeped now: their whole bleep span is under the bleeps already (a word covered only by this
+        // word's bleep is not kept). "Bleeped" is as the editor counts it (Subtitles.judgeCoversWord).
+        val old = bleeps.entries.map { it.key to it.value }
+        fun under(x: Long, y: Long) = old.fold(0L) { n, (s0, e0) -> n + max(0L, min(e0, y) - max(s0, x)) } >= y - x
+        // Words in no subtitle with the very same stretch are the same sound: they don't keep each other (none could ever be restored).
+        val orphans = ctx().orphans
+        val twins = if (k in orphans) orphans.filter { Subtitles.bleepSpanMsOf(words[it].t) == (a to b) }.toSet() else emptySet()
+        val keep = words.indices.filter { it != k && it !in twins }.map { words[it].t }
+            // A word with a trusted DTW span is kept when the editor counts it as bleeped (90% of its span under the bleeps); the others as on develop: their whole span.
+            .filter { t -> if (t.dtwTrusted && t.dtwStartMs >= 0 && t.dtwEndMs > t.dtwStartMs) Subtitles.judgeCoversWord(bleeps, t) else Subtitles.bleepSpanMsOf(t).let { (x, y) -> under(x, y) } }
+            .map { Subtitles.bleepSpanMsOf(it) }
+        // Take all this word's bleep out of every stretch, then give every kept word back its own, only where it was bleeped before
+        // (so un-bleeping never adds sound): a word is never un-bleeped by another's toggle. A word bleeped only because a
+        // neighbour's bleep covers it stays so, and the tap does not change it.
+        val hit = bleeps.entries.filter { (x, y) -> x < ub && y > ua }.map { it.key to it.value }
+        for ((x, y) in hit) {
+            bleeps.remove(x)
+            if (x < ua) bleeps[x] = ua
+            if (y > ub) bleeps[ub] = y
+        }
+        for ((x, y) in keep) for ((s0, e0) in old) addBleepPiece(max(x, s0), min(y, e0))
     }
 
     /** Adds the stretch [a, b) to the bleeps, joined with those it overlaps or touches. */
@@ -952,18 +988,6 @@ class EditModel(
         }
     }
 
-    /** Spoken words of [c] cut out of the video (indices). */
-    fun cutWords(c: Cue): Set<Int> {
-        if (removed.isEmpty()) return emptySet()
-        val n = Subtitles.words(c.srcText).size
-        val out = HashSet<Int>()
-        for (i in 0 until n) {
-            val (a, b) = Subtitles.rawSpanMs(c, i)
-            if (cutCovers(a, b)) out += i
-        }
-        return out
-    }
-
     /** Cuts spoken word [i] of subtitle [id] out of the video, or puts it back. Returns whether it's cut now. */
     fun toggleCutWord(id: Int, i: Int): Boolean {
         val c = cue(id) ?: return false
@@ -976,12 +1000,50 @@ class EditModel(
         return on
     }
 
-    /** Cuts the whole of subtitle [id] (from its first word to its last), or puts it back. */
-    fun toggleCutCue(id: Int): Boolean {
+    /** The recording's word [k] as cutting takes it out: the times the recognizer gave it (the web's `wordSpan`); null: no such word. */
+    fun recordedSpanMs(k: Int): Pair<Long, Long>? = words.getOrNull(k)?.t?.let { it.rawStartMs to max(it.rawEndMs, it.rawStartMs + 80) }
+
+    /** Whether the recording's word [k] is cut out of the video. */
+    fun wordCut(k: Int): Boolean {
+        val (a, b) = recordedSpanMs(k) ?: return false
+        return cutCovers(a, b)
+    }
+
+    /** Cuts the recording's word [k] out of the video, or puts it back (one undo step). Returns whether it's cut now. */
+    fun toggleCutRecorded(k: Int): Boolean {
+        val (a, b) = recordedSpanMs(k) ?: return false
+        snapshot()
+        val on = !cutCovers(a, b)
+        if (on) addCut(a, b, CUT_JOIN_MS) else uncut(a, b)
+        changed()
+        return on
+    }
+
+    /** A subtitle's stretch: from its first spoken word to the end of its last (its own times when it has no words). */
+    private fun lineSpanMs(c: Cue): Pair<Long, Long> {
+        val spans = c.wi.orEmpty().mapNotNull { recordedSpanMs(it) }
+        val a = spans.firstOrNull()?.first ?: c.startMs
+        return a to max(spans.lastOrNull()?.second ?: c.endMs, a + 1)
+    }
+
+    /** The whole line is cut out: every word of it (a line with no recognized words: its own stretch). */
+    fun lineGone(c: Cue): Boolean {
+        if (removed.isEmpty()) return false
+        val ws = c.wi.orEmpty().filter { it in words.indices }
+        if (ws.isNotEmpty()) return ws.all { wordCut(it) }
+        return cutCovers(c.startMs, c.endMs)
+    }
+
+    /** Whether the line's whole stretch is cut: what "cut the whole line" turns into "bring back the whole line". */
+    fun lineCut(c: Cue): Boolean {
+        val (a, b) = lineSpanMs(c)
+        return cutCovers(a, b)
+    }
+
+    /** "Cut the whole line", or bring it back (one undo step). Returns whether it's cut now. */
+    fun toggleCutLine(id: Int): Boolean {
         val c = cue(id) ?: return false
-        val n = Subtitles.words(c.srcText).size
-        val a = if (n > 0) Subtitles.rawSpanMs(c, 0).first else c.startMs
-        val b = if (n > 0) max(Subtitles.rawSpanMs(c, n - 1).second, a + 1) else c.endMs
+        val (a, b) = lineSpanMs(c)
         snapshot()
         val on = !cutCovers(a, b)
         if (on) addCut(a, b, CUT_JOIN_MS) else uncut(a, b)
@@ -1280,7 +1342,27 @@ class EditModel(
         changed()
     }
 
-    /** Same without an undo step (typing; see [beginGesture]). */
+    /** The last typing: its subtitle, the model's [version] right after it and when. */
+    private var typedId = -1
+    private var typedVersion = -1
+    private var typedAtMs = 0L
+
+    /**
+     * Typing in a subtitle: keystrokes are one undo step, and a new step starts with [fresh] (the field got focus), in another
+     * subtitle, after anything else changed (a bleep, a cut, an undo or a redo: so undoing the typing never takes that with it,
+     * and no stale redo is left) and after a pause of [TYPING_PAUSE_MS] (the web's `record(true)`).
+     */
+    fun typeCueTexts(id: Int, spoken: String, translation: String, fresh: Boolean, nowMs: Long = System.nanoTime() / 1_000_000) {
+        val c = cue(id) ?: return
+        if (fresh || id != typedId || version != typedVersion || nowMs - typedAtMs > TYPING_PAUSE_MS) snapshot()
+        c.setTexts(spoken, translation)
+        changed()
+        typedId = id
+        typedVersion = version
+        typedAtMs = nowMs
+    }
+
+    /** Same without an undo step (see [beginGesture]). */
     fun setCueTexts(id: Int, spoken: String, translation: String) {
         val c = cue(id) ?: return
         c.setTexts(spoken, translation)
@@ -1659,8 +1741,10 @@ class EditModel(
         const val BLEEP_JOIN_MS = 250L
         /** Cut words closer than this are cut as one stretch (no blip of sound between them). */
         const val CUT_JOIN_MS = 160L
+        /** A pause in typing that starts a new undo step. */
+        const val TYPING_PAUSE_MS = 800L
         const val MIN_SCALE = 0.4f
         const val MAX_SCALE = 3f
-        private const val MAX_UNDO = 60
+        private const val MAX_UNDO = 100
     }
 }

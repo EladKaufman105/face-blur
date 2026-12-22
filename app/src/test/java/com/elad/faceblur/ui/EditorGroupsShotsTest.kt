@@ -173,8 +173,7 @@ class EditorGroupsShotsTest {
                 Scene.CLEANUP -> CleanupTab(denoise = 2, enhance = true, loud = false, gainDb = 0f, measuring = false, {}, {}, {})
                 Scene.VOICE -> VoiceTab(VoiceFx.NONE) {}
                 Scene.BLEEP, Scene.CUE_BAR -> {
-                    // Picking: the section is open.
-                    BleepFold(2, tone = true, maskWords = s == Scene.BLEEP, picking = true, {}, {}, {}, {})
+                    BleepFold(2, tone = true, maskWords = s == Scene.BLEEP, orphans = emptyList(), open = true, {}, {}, {}, {}, {}, {})
                     Text("0:01  שלום לכולם, ברוכים הבאים")
                 }
                 Scene.PICTURE -> Segments(listOf(0 to t("מקור"), 1 to "9:16", 2 to "1:1", 3 to "4:5"), 1) {}

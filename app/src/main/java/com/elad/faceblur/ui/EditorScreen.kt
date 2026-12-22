@@ -653,6 +653,17 @@ fun EditorScreen(
             srtLeftOut = if (srtSaved) ctrl.srtLeftOut else 0,
             fast = ctrl.session.settings.fast && !ctrl.session.subtitlesOnly,
             selfie = ctrl.session.settings.selfie && !ctrl.session.subtitlesOnly,
+            bleeped = bleepCount(ctrl),
+            bleepShown = !ctrl.audio.maskWords,
+            // The bleep settings are at the top of the subtitles list; with no line left, in Subtitles > Create.
+            onOpenBleeps = {
+                exportSheet = false
+                ctrl.pauser()
+                ctrl.deselect()
+                ctrl.openLineId = null
+                ctrl.showBleeps()
+                if (ctrl.model.cues.isNotEmpty()) ctrl.listEditor = true else ctrl.subsSheet = true
+            },
         )
     }
     // The full-screen preview: the same video, moved over the editor (it plays on, from the same time).

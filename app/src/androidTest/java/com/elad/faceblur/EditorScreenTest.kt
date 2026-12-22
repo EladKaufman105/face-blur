@@ -583,7 +583,7 @@ class EditorScreenTest {
         rule.runOnIdle {
             ctrl.importSubtitles(listOf(NewCue(0, 900, "a b SECRET", "", "he", listOf(TimedWord(0, 300), TimedWord(300, 600), TimedWord(600, 900)))))
             val id = ctrl.model.cues[0].id
-            ctrl.toggleBleep(id, 2)
+            ctrl.toggleBleepWord(ctrl.model.wordOfToken(ctrl.model.cue(id)!!, 2)!!)
             ctrl.selectCue(id)
             ctrl.editSelectedCueTexts("x y z w", "")
         }
@@ -693,7 +693,7 @@ class EditorScreenTest {
         rule.runOnIdle {
             ctrl.importSubtitles(listOf(NewCue(0, 900, "a b SECRET", "", "he", listOf(TimedWord(0, 300), TimedWord(300, 600), TimedWord(600, 900)))))
             val id = ctrl.model.cues[0].id
-            ctrl.toggleBleep(id, 2)
+            ctrl.toggleBleepWord(ctrl.model.wordOfToken(ctrl.model.cue(id)!!, 2)!!)
             ctrl.selectCue(id)
             ctrl.editSelectedCueTexts("x y z w", "")
         }
@@ -741,7 +741,7 @@ class EditorScreenTest {
         rule.runOnIdle {
             ctrl.importSubtitles(listOf(NewCue(0, 900, "a b SECRET", "", "he", listOf(TimedWord(0, 300), TimedWord(300, 600), TimedWord(600, 900)))))
             val id = ctrl.model.cues[0].id
-            ctrl.toggleBleep(id, 2)
+            ctrl.toggleBleepWord(ctrl.model.wordOfToken(ctrl.model.cue(id)!!, 2)!!)
             ctrl.selectCue(id)
             ctrl.editSelectedCueTexts("x y z w", "")
         }
