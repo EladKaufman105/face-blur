@@ -487,7 +487,7 @@ private fun LiveFrame(frame: android.graphics.Bitmap?, isLive: Boolean, label: S
                     Box(Modifier.size(7.dp).clip(RoundedCornerShape(50)).background(Brand.Coral))
                     Spacer(Modifier.width(Space.S))
                     Text(
-                        if (faces.isEmpty()) label else "$label · ${faces.size}",
+                        label,
                         style = MaterialTheme.typography.labelMedium,
                         color = Color.White,
                     )
