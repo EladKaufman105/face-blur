@@ -177,6 +177,4 @@ class HomeShotsTest {
 
     @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
     @Test fun settingsTablet() = shot("18-settings-he-1280x800") { Settings(true, true, sheet = null) }
-
-    @Config(qualifiers = "w360dp-h640dp-xhdpi")
 }
