@@ -35,6 +35,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -168,11 +169,14 @@ internal fun ResultVideo(playback: ResultPlayback, modifier: Modifier = Modifier
         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             val a = playback.aspect
             val w = if (maxWidth / maxHeight > a) maxHeight * a else maxWidth
-            AndroidView(
-                factory = { ctx -> TextureView(ctx).also { playback.show(it) } },
-                onRelease = { playback.hide(it) },
-                modifier = Modifier.size(w, w / a),
-            )
+            // A new player (another file) gets a new surface.
+            key(playback) {
+                AndroidView(
+                    factory = { ctx -> TextureView(ctx).also { playback.show(it) } },
+                    onRelease = { playback.hide(it) },
+                    modifier = Modifier.size(w, w / a),
+                )
+            }
         }
         if (playback.failed) {
             Text(t("לא הצלחתי להציג את הסרטון"), color = Color.White, style = MaterialTheme.typography.bodyMedium)
@@ -226,7 +230,7 @@ internal fun VideoControls(
                         Text(
                             mmss(positionMs) + " / " + mmss(durationMs),
                             color = Color.White,
-                            style = MaterialTheme.typography.labelMedium.tnum(),
+                            style = MaterialTheme.typography.bodyMedium.tnum(),
                             modifier = Modifier.padding(start = Space.M),
                         )
                     }
@@ -249,7 +253,7 @@ internal fun AudioControls(playing: Boolean, positionMs: Long, durationMs: Long,
         ) {
             PlayCircle(playing, onToggle, Modifier)
             SeekBar(positionMs, durationMs, onSeek, MaterialTheme.colorScheme.outlineVariant, Modifier.weight(1f).padding(horizontal = Space.M))
-            Text(mmss(positionMs) + " / " + mmss(durationMs), style = MaterialTheme.typography.labelMedium.tnum(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(mmss(positionMs) + " / " + mmss(durationMs), style = MaterialTheme.typography.bodyMedium.tnum(), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

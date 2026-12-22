@@ -90,7 +90,10 @@ internal fun AudioDoneRoute(s: UiState.AudioDone, onEdit: () -> Unit, onHome: ()
             ),
             modifier = modifier,
             wide = sideBySide(),
-        ) { AudioControls(playback.playing, playback.positionMs, playback.durationMs, playback::toggle, playback::seek, Modifier.fillMaxWidth()) }
+        ) {
+            // A sound that can't be played here: no player (it is saved all the same).
+            if (!playback.failed) AudioControls(playback.playing, playback.positionMs, playback.durationMs, playback::toggle, playback::seek, Modifier.fillMaxWidth())
+        }
     }
 }
 

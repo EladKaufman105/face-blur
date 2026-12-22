@@ -522,7 +522,7 @@ internal fun TechnicalDetails(details: String) {
     SelectionContainer {
         Text(
             details,
-            style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
+            style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier
                 .fillMaxWidth()

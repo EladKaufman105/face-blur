@@ -141,6 +141,14 @@ class DoneScreenShotsTest {
     @Test fun a22() = shot("22-he-360-light-mp3", audio, light = true)
     @Test fun a23() = shot("23-en-360-light-failed", failed, hebrew = false, light = true, after = openDetails)
 
+    @Test fun a24() = shot("32-en-360-noblur", video(faces = null), hebrew = false)
+    @Test fun a25() = shot("33-en-360-selfie", video(faces = 1, note = selfie), hebrew = false, aspect = 9f / 16f)
+    @Test fun a26() = shot("34-en-360-srt-masked", video(hdr = true, subtitles = saved), hebrew = false, aspect = 9f / 16f, srt = true)
+    @Test fun a27() = shot("35-en-360-srt-failed", video(subtitles = srtFailed), hebrew = false, srt = true)
+
+    @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    @Test fun b04() = shot("36-en-412-faces", video(), hebrew = false, aspect = 9f / 16f)
+
     @Config(qualifiers = "w412dp-h915dp-xhdpi")
     @Test fun b01() = shot("24-he-412-faces", video(), aspect = 9f / 16f)
 
