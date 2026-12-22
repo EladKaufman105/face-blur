@@ -37,7 +37,7 @@ import com.elad.faceblur.i18n.t
  * (As the web app's `StatusStrip`.) The text wraps and is never cut.
  */
 @Composable
-internal fun StatusStrip(status: BlurStatus, onFix: (StripFix) -> Unit, modifier: Modifier = Modifier, /** A blur is being followed: nothing that would start a detection is tapped. */ following: Boolean = false) {
+internal fun StatusStrip(status: BlurStatus, onFix: (StripFix) -> Unit, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     val (text, action, fix) = when (status) {
         BlurStatus.Off -> Triple(t("טשטוש כבוי"), t("הפעל"), StripFix.DETECT)
@@ -98,7 +98,6 @@ internal fun StatusStrip(status: BlurStatus, onFix: (StripFix) -> Unit, modifier
             if (action != null && fix != null) {
                 TextButton(
                     onClick = { onFix(fix) },
-                    enabled = !following || fix != StripFix.DETECT,
                     modifier = Modifier.heightIn(min = MinTouch).testTag(Tags.STATUS_FIX).then(
                         if (status == BlurStatus.Off) Modifier.semantics { contentDescription = t("הפעל טשטוש פנים") } else Modifier,
                     ),

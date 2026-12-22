@@ -308,7 +308,7 @@ fun EditorScreen(
     // What the line says now; null where the alert strip's own notice says it.
     val status = if (saidByTheNotices(facts, ctrl.session.settings.fast || ctrl.session.settings.selfie)) null else blurStatusOf(facts)
     val statusLine: @Composable () -> Unit = {
-        if (status != null) StatusStrip(status, onStripFix, following = busy)
+        if (status != null) StatusStrip(status, onStripFix)
     }
     // The model the detection waits for has arrived: it starts by itself.
     val modelsHere = LocalContext.current
@@ -924,7 +924,11 @@ private fun VideoWithOverlay(
         }
     }
     LaunchedEffect(player, ctrl.coverSerial) {
-        if (ctrl.awaitingBlurredFrame) sync.awaitBlurredFrame(ctrl.coverSerial)
+        // Asked again while no frame came (a redraw that was lost): the cover is never lifted by time.
+        while (ctrl.awaitingBlurredFrame) {
+            sync.awaitBlurredFrame(ctrl.coverSerial)
+            delay(REDRAW_AGAIN_MS)
+        }
     }
     // Fallback clock while playing, in case the player doesn't report rendered frames.
     LaunchedEffect(player, ctrl.playing) {
@@ -952,7 +956,7 @@ private fun VideoWithOverlay(
         Overlay(ctrl, subs, style, frameShape, watermark, Modifier.fillMaxSize(), pill = chooser && ctrl.safeZoneOn && ctrl.safeMenu, full = full)
         // Also after the faces come in, until a frame with them is drawn: never a bare frame under "protected".
         if (ctrl.playLocked || (ctrl.awaitingBlurredFrame && ctrl.previewAvailable && (ctrl.previewOn || full))) {
-            SearchingCover()
+            SearchingCover(preparing = !ctrl.firstSearch)
         } else if (ctrl.firstSearch) {
             if (coveredHere) SearchingHere(Modifier.align(Alignment.Center))
         } else if (ctrl.model.tracks.any { !it.off } && !(ctrl.previewAvailable && (ctrl.previewOn || full))) {
@@ -967,6 +971,8 @@ private fun VideoWithOverlay(
  * times; a seek that lands on a neighbouring frame is corrected and repeated.
  */
 private const val FRESH_FRAME_MS = 200L
+/** How long the cover waits for the redrawn frame before it asks the player again. */
+private const val REDRAW_AGAIN_MS = 3000L
 
 private class PlayerSync(
     private val player: ExoPlayer,

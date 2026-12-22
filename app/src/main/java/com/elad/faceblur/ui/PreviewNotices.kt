@@ -28,7 +28,7 @@ import com.elad.faceblur.i18n.t
  * It takes the touches too (a tap on what can't be seen places nothing).
  */
 @Composable
-internal fun SearchingCover(modifier: Modifier = Modifier) {
+internal fun SearchingCover(modifier: Modifier = Modifier, /** The search is over; the frame with its blurs is not drawn yet. */ preparing: Boolean = false) {
     Box(
         modifier
             .fillMaxSize()
@@ -38,7 +38,7 @@ internal fun SearchingCover(modifier: Modifier = Modifier) {
         Alignment.Center,
     ) {
         Text(
-            t("עדיין מחפש פנים · הנגינה תחזור בסיום"),
+            if (preparing) t("התמונה נטענת…") else t("עדיין מחפש פנים · הנגינה תחזור בסיום"),
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,

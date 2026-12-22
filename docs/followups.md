@@ -47,6 +47,7 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 ## Alert strip
 
 - With the keyboard down, the largest font and many alerts, the strip can take the whole video and timeline area (it does scroll). [both] (from #73) — needs the owner's decision: cap the strip's share of the stage.
+- With the keyboard up and text at 2x, two privacy cards (the bleeped-word warning and face blur's gate) do not both fit: the strip scrolls, and the gate can start below the fold. [app] (from #156, round 2) — bring the gate into view when it arrives, or merge the two headlines there.
 
 ## Subtitles & masking
 
@@ -113,6 +114,7 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 ## App-only
 
 - None yet.
+- A second template applied while the first one's subtitles are being made stops them without saying so. [app] (from #156, round 2) — say that the run was stopped and offer to continue it.
 
 ## CI & tests
 

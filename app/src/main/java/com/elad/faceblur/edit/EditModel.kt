@@ -515,7 +515,9 @@ class EditModel(
     fun takeDetection(fresh: EditModel, ran: RerunMerge.Detection? = null) {
         val same = sameFrames(times, fresh.times, fps)
         val before = current()
-        val manual = if (same) tracks.filter { it.manual } else tracks.filter { it.manual }.map { remapTrack(it, times, fresh.times, it.id) }
+        // (A blur the person changed, followed again for one, stays too: a detection only ever adds to the person's work.)
+        val own = tracks.filter { it.manual || it.edited }
+        val manual = if (same) own else own.map { remapTrack(it, times, fresh.times, it.id) }
         var next = nextId
         val found = fresh.tracks.map { t -> EditTrack(next++, false, TreeMap(t.path), t.start, t.end) }
         times = fresh.times
