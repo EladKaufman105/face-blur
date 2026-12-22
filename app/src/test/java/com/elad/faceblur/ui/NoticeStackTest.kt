@@ -12,6 +12,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -140,10 +141,14 @@ class NoticeStackTest {
     private var messages = 0
 
     private fun check(s: Stage, short: Boolean? = null) {
-        stage = s
-        // (A new text every time: one already up goes by its own time.)
-        ctrl.notice = if (s.message) "A message that is long enough to take two lines on a narrow stage, and more ${++messages}" else null
-        ctrl.addMode = s.adding
+        // (Set on the screen's own thread and told at once: the test's clock is held, and nothing else would take the change in.)
+        rule.runOnUiThread {
+            stage = s
+            // (A new text every time: one already up goes by its own time.)
+            ctrl.notice = if (s.message) "A message that is long enough to take two lines on a narrow stage, and more ${++messages}" else null
+            ctrl.addMode = s.adding
+            Snapshot.sendApplyNotifications()
+        }
         rule.mainClock.advanceTimeBy(1500)
         val box = bounds(STAGE)
         val label = bounds(Tags.NOT_YET_BLURRED)
@@ -151,7 +156,13 @@ class NoticeStackTest {
         val layouts = mutableListOf<TextLayoutResult>()
         rule.onNodeWithTag(Tags.NOT_YET_BLURRED).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val text = layouts.single()
-        assertFalse("$s: the label's text overflows", text.hasVisualOverflow)
+        // (By its lines: a one-line text that wraps its content is told as overflowing by a rounding.)
+        assertFalse("$s: the label's text is cut at its foot", text.didOverflowHeight)
+        for (line in 0 until text.lineCount) {
+            assertFalse("$s: the label's text is shortened", text.isLineEllipsized(line))
+            val wide = text.getLineRight(line) - text.getLineLeft(line)
+            assertTrue("$s: line $line of the label is wider than it: $wide in ${text.size}", wide <= text.size.width + 2f)
+        }
         val said = text.layoutInput.text.text
         val whole = if (I18n.lang == Lang.HE) "הפנים עוד לא טושטשו · הטשטוש יופיע בסיום" else "Faces aren't blurred yet · the blur appears when it's done"
         assertTrue("$s: \"$said\"", said == whole || said == whole.substringBefore(" · "))
@@ -184,7 +195,21 @@ class NoticeStackTest {
 
     private val fonts = listOf(1f, 1.3f, 1.5f, 2f)
 
-    private fun combinations(hebrew: Boolean) {
+    /** Temporary: what failed, as a picture, so it is seen in the log. */
+    private fun <T> told(name: String, block: () -> T): T = try {
+        block()
+    } catch (e: Throwable) {
+        val bitmap = android.graphics.Bitmap.createBitmap(720, 640, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bitmap)
+        canvas.drawColor(android.graphics.Color.WHITE)
+        val paint = android.graphics.Paint().apply { color = android.graphics.Color.BLACK; textSize = 22f }
+        (e.toString() + " @ " + e.stackTrace.firstOrNull { "NoticeStackTest" in it.className }).chunked(60).forEachIndexed { i, line -> canvas.drawText(line, 8f, 30f + 28f * i, paint) }
+        java.io.File("build/shots").mkdirs()
+        java.io.File("build/shots/00-failure-$name.png").outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        throw e
+    }
+
+    private fun combinations(hebrew: Boolean) = told("combos-$hebrew") {
         show(hebrew)
         for (font in fonts) for (height in listOf(72, 96, 120, 320)) for (low in listOf(false, true)) {
             for ((menu, message, adding) in listOf(Triple(false, false, false), Triple(true, false, false), Triple(false, true, false), Triple(false, false, true), Triple(true, true, true))) {
@@ -221,7 +246,8 @@ class NoticeStackTest {
     private fun worst(name: String, hebrew: Boolean, s: Stage) {
         stage = s
         show(hebrew)
-        check(s)
+        rule.onRoot().captureRoboImage("build/shots/$name.png")
+        told(name) { check(s) }
         rule.onRoot().captureRoboImage("build/shots/$name.png")
     }
 

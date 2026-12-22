@@ -184,8 +184,9 @@ const fail = (m) => { throw new Error(m) }
       if (wide) await p.addStyleTag({ content: '* { letter-spacing: 0.08em !important; word-spacing: 0.1em !important; }' })
       await p.click('.status-on')
       await p.waitForSelector('.screen .not-yet', { timeout: 30000 })
-      const short = () => p.addStyleTag({ content: '.screen { flex: none !important; height: 120px !important; min-height: 0 !important; --screen-h: 120px !important; }' })
-      const unshort = (h) => h.evaluate((e) => e.remove())
+      // (Set on the box itself: the editor's own rules for its smallest height are important too, and more exact.)
+      const short = () => p.evaluate(() => { const s = document.querySelector('.screen'); for (const [k, v] of [['flex', 'none'], ['height', '120px'], ['min-height', '0'], ['--screen-h', '120px']]) s.style.setProperty(k, v, 'important') })
+      const unshort = () => p.evaluate(() => { const s = document.querySelector('.screen'); for (const k of ['flex', 'height', 'min-height', '--screen-h']) s.style.removeProperty(k) })
       const full = async (on) => {
         if (on) { await p.click('.transport .fs-open'); await p.waitForSelector('.screen.fs', { timeout: 5000 }) }
         else { await p.click('.fs-exit'); await p.waitForSelector('.screen.fs', { state: 'detached', timeout: 5000 }) }
@@ -214,7 +215,7 @@ const fail = (m) => { throw new Error(m) }
         await message(p); await clear(p, T(at + 'a message'), ['toast'], o())
         await guides(true); await message(p); await clear(p, T(at + 'guides + a message'), ['guides', 'toast'], o())
         await adding(true); await message(p); await clear(p, T(at + 'add mode + guides + a message'), ['hint', 'toast'], o())
-        let st = await short(); await message(p); await clear(p, T(at + 'short: add mode + guides + a message'), ['hint'], o({ short: true })); await unshort(st)
+        await short(); await message(p); await clear(p, T(at + 'short: add mode + guides + a message'), ['hint'], o({ short: true })); await unshort()
         await adding(false)
         await guides(false)
         await full(true); await clear(p, T(at + 'full screen'), ['exit', 'bar'], o()); await full(false)
@@ -223,7 +224,7 @@ const fail = (m) => { throw new Error(m) }
       await run(false)
       await stall()
       await message(p); await clear(p, T('stall notice + a message'), ['stalled', 'toast'])
-      let st = await short(); await message(p); await clear(p, T('short: stall notice + a message'), [], { short: true }); await unshort(st)
+      await short(); await message(p); await clear(p, T('short: stall notice + a message'), [], { short: true }); await unshort()
       await full(true); await clear(p, T('full screen + stall notice'), ['stalled', 'exit', 'bar']); await full(false)
       // Subtitles at the top of the picture: the label goes to the foot, under the message and the stall notice.
       await F.openTab(p, 'subs')
@@ -239,7 +240,7 @@ const fail = (m) => { throw new Error(m) }
       const thaw = () => p.evaluate(() => { window.__freeze = undefined; window.__onitStallMs = undefined })
       await thaw(); await stall()
       await message(p); await clear(p, T('subtitles at the top + stall notice + a message'), ['stalled', 'toast'], { low: true })
-      let again = await short(); await message(p); await clear(p, T('subtitles at the top, short: stall notice + a message'), [], { low: true, short: true }); await unshort(again)
+      await short(); await message(p); await clear(p, T('subtitles at the top, short: stall notice + a message'), [], { low: true, short: true }); await unshort()
       await full(true); await clear(p, T('subtitles at the top, full screen + stall notice'), ['exit', 'bar'], { low: true }); await full(false)
       await thaw()
       await run(true)
