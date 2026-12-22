@@ -105,7 +105,7 @@ enum L {
         string(key, current)
     }
 
-    private static let table: [K: (he: String, en: String)] = [
+    static let table: [K: (he: String, en: String)] = [
         .appName: ("ONIT", "ONIT"),
         .aboutOnit: ("על ONIT", "About ONIT"),
         .addBlur: ("הוסף טשטוש", "Add blur"),

@@ -4,6 +4,7 @@ import SwiftUI
 struct ONITApp: App {
     @StateObject private var settings = AppSettings()
     @StateObject private var store = ProjectStore()
+    @StateObject private var tasks = TaskCenter()
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
@@ -11,6 +12,7 @@ struct ONITApp: App {
             RootView()
                 .environmentObject(settings)
                 .environmentObject(store)
+                .environmentObject(tasks)
                 .environment(\.layoutDirection, settings.layoutDirection)
                 .environment(\.locale, settings.language.locale)
                 .preferredColorScheme(settings.theme.colorScheme)
@@ -23,7 +25,7 @@ struct ONITApp: App {
     }
 }
 
-/// The navigation root: the home screen, and a project (analysis, then the editor) on top of it.
+/// The navigation root: the home screen, and a project (the editor, straight away) on top of it.
 struct RootView: View {
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var store: ProjectStore
@@ -50,4 +52,24 @@ struct RootView: View {
 struct ProjectRoute: Hashable {
     var id: UUID
     var openExport: Bool = false
+}
+
+/// Opens a project: straight in the editor. Finding the faces is a tool inside it, not a step before it.
+struct ProjectScreen: View {
+    let route: ProjectRoute
+    let close: () -> Void
+
+    @EnvironmentObject private var store: ProjectStore
+    @EnvironmentObject private var tasks: TaskCenter
+
+    var body: some View {
+        Group {
+            if let p = store.project(route.id) {
+                EditorView(project: p, store: store, tasks: tasks, openExport: route.openExport, close: close)
+            } else {
+                Color.clear.onAppear { close() }
+            }
+        }
+        .toolbar(.hidden, for: .navigationBar)
+    }
 }

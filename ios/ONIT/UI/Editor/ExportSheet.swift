@@ -12,6 +12,8 @@ struct ShareSheet: UIViewControllerRepresentable {
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
 
+/// Export: the choices, then the progress, then "your video is ready". The export is refused while any feature has a
+/// blocker (face blur turned on and not finished: its faces would show), and says why, with the fix.
 struct ExportSheet: View {
     @ObservedObject var model: EditorModel
     @EnvironmentObject private var settings: AppSettings
@@ -23,6 +25,8 @@ struct ExportSheet: View {
     @State private var loadedPrefs = false
     @State private var confirmNoBlur = false
     @State private var showShare = false
+    /// What was exported, for the done screen (the edit may have changed since).
+    @State private var done: ExportPlan?
 
     var body: some View {
         content
@@ -90,7 +94,7 @@ struct ExportSheet: View {
             Button(settings.t(.exportAction)) { begin() }
             Button(settings.t(.cancel), role: .cancel) {}
         } message: {
-            Text(settings.t(.noBlurWarning))
+            Text(L.s("אין טשטוש פעיל: הפנים בסרטון לא יטושטשו."))
         }
         .sheet(isPresented: $showShare) {
             if let url = exporter.outputURL {
@@ -101,22 +105,50 @@ struct ExportSheet: View {
 
     // MARK: Idle
 
+    private var plan: ExportPlan {
+        model.exportPlan(prefs: prefs)
+    }
+
     private var originalLabel: String {
-        let w = Int(model.size.width.rounded()), h = Int(model.size.height.rounded())
+        let size = RenderPipeline.outputSize(edit: model.edit, upright: model.uprightSize)
+        let w = Int(size.width.rounded()), h = Int(size.height.rounded())
         return settings.t(.originalSize, "\(w)×\(h)")
     }
 
+    private func banner(_ text: String, strong: Bool) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: strong ? "exclamationmark.shield.fill" : "exclamationmark.triangle.fill")
+                .foregroundColor(Pal.danger)
+            Text(text)
+                .font(.allo(14, .medium))
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
     private var options: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            if model.enabledCount == 0 {
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundColor(Pal.danger)
-                    Text(settings.t(.noBlurWarning))
-                        .font(.allo(14, .medium))
-                        .frame(maxWidth: .infinity, alignment: .leading)
+        let current = plan
+        return VStack(alignment: .leading, spacing: 18) {
+            ForEach(current.blockers) { b in
+                VStack(alignment: .leading, spacing: 10) {
+                    banner(b.message, strong: true)
+                    HStack(spacing: 8) {
+                        ForEach(b.actions) { act in
+                            Button(act.title) {
+                                dismiss()
+                                act.run(model)
+                            }
+                            .buttonStyle(SoftButtonStyle())
+                        }
+                    }
                 }
                 .padding(12)
                 .background(Pal.primarySoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .accessibilityIdentifier("export-blocked")
+            }
+            if current.blockers.isEmpty && model.edit.faces.blurActive && model.edit.faces.enabledCount == 0 {
+                banner(L.s("אין טשטוש פעיל: הפנים בסרטון לא יטושטשו."), strong: false)
+                    .padding(12)
+                    .background(Pal.primarySoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
 
             VStack(alignment: .leading, spacing: 8) {
@@ -146,21 +178,20 @@ struct ExportSheet: View {
                 .foregroundColor(Pal.muted)
 
             Button(settings.t(.exportAction)) {
-                if model.enabledCount == 0 { confirmNoBlur = true } else { begin() }
+                if model.edit.faces.blurActive && model.edit.faces.enabledCount == 0 { confirmNoBlur = true } else { begin() }
             }
             .buttonStyle(PrimaryButtonStyle())
+            .disabled(current.isBlocked)
+            .opacity(current.isBlocked ? 0.4 : 1)
+            .accessibilityIdentifier("export-go")
         }
     }
 
     private func begin() {
-        let tracks = model.tracks
-        let look = model.look
-        let times = model.times
-        let url = model.videoURL
-        let size = model.size
-        let chosen = prefs
+        let p = plan
+        done = p
         Task {
-            await exporter.start(videoURL: url, tracks: tracks, look: look, times: times, upright: size, prefs: chosen)
+            await exporter.start(plan: p)
         }
     }
 
@@ -199,15 +230,42 @@ struct ExportSheet: View {
         .padding(.top, 40)
     }
 
+    /// "Your video is ready": the name, the size and how many faces were blurred (0 shows the blur did nothing).
     private var doneView: some View {
-        VStack(spacing: 14) {
+        let p = done
+        let size = ByteCountFormatter.string(fromByteCount: exporter.outputBytes, countStyle: .file)
+        var facesText: String?
+        if let p = p, p.blurred {
+            facesText = p.faceCount == 1 ? L.s("פנים אחת") : L.s("%d פנים", p.faceCount)
+        }
+        return VStack(spacing: 14) {
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 52))
                 .foregroundColor(Pal.primary)
-            Text(settings.t(.videoReady))
+            Text(L.s("הסרטון מוכן"))
                 .font(.allo(20, .semibold, relativeTo: .title3))
+            HStack(spacing: 6) {
+                Text(p?.name ?? "")
+                    .lineLimit(1)
+                Text("·")
+                Text(size)
+                    .environment(\.layoutDirection, .leftToRight)
+                if let f = facesText {
+                    Text("·")
+                    Text(f)
+                        .accessibilityIdentifier("export-faces")
+                }
+            }
+            .font(.allo(14))
+            .foregroundColor(Pal.muted)
             Text(exporter.savedToPhotos ? settings.t(.savedToPhotos) : settings.t(.photosDenied))
                 .font(.allo(14))
+                .foregroundColor(Pal.muted)
+                .multilineTextAlignment(.center)
+            Text((p?.blurred ?? false)
+                 ? L.s("כדאי לעבור על הסרטון לפני פרסום: זיהוי אוטומטי עלול לפספס פנים מסובבות, מוסתרות או קטנות מאוד.")
+                 : L.s("כדאי לצפות בסרטון לפני שמפרסמים."))
+                .font(.allo(13))
                 .foregroundColor(Pal.muted)
                 .multilineTextAlignment(.center)
             Button {

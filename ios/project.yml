@@ -17,6 +17,8 @@ targets:
       # FaceRetina.mlmodelc / FaceYuNet.mlmodelc in the app bundle.
       - path: ONIT/Models/FaceRetina.mlpackage
       - path: ONIT/Models/FaceYuNet.mlpackage
+      - path: ONIT/Models/FaceYuNetFull.mlpackage
+      - path: ONIT/Models/FaceBlaze.mlpackage
       - path: ../app/src/main/assets/fonts/allo_hebrew.ttf
         buildPhase: resources
     info:

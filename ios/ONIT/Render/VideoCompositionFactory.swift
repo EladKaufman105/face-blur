@@ -2,23 +2,21 @@ import AVFoundation
 import CoreImage
 import CoreGraphics
 
-/// What the render handler reads for each frame: the tracks, the look and the frame times. It is
-/// read from AVFoundation's render threads and written from the main thread, so it is locked.
-/// Editing it changes the picture at once, with no new player item.
+/// What the render handler reads for each frame: the edit and the editor's view switch. It is read from
+/// AVFoundation's render threads and written from the main thread, so it is locked. Editing it changes the
+/// picture at once, with no new player item.
 final class RenderState {
     struct Snapshot {
-        var tracks: [Track]
-        var look: Look
-        var times: [Double]
-        /// false: show the video untouched (the editor's "outlines" view).
-        var blurEnabled: Bool
+        var edit: EditModel
+        /// true: show the video untouched (the editor's "outlines" view).
+        var outlinesOnly: Bool
     }
 
     private let lock = NSLock()
     private var snap: Snapshot
 
-    init(tracks: [Track], look: Look, times: [Double], blurEnabled: Bool = true) {
-        snap = Snapshot(tracks: tracks, look: look, times: times, blurEnabled: blurEnabled)
+    init(edit: EditModel, outlinesOnly: Bool = false) {
+        snap = Snapshot(edit: edit, outlinesOnly: outlinesOnly)
     }
 
     func snapshot() -> Snapshot {
@@ -27,45 +25,57 @@ final class RenderState {
         return snap
     }
 
-    func set(tracks: [Track]) {
+    func set(edit: EditModel) {
         lock.lock()
-        snap.tracks = tracks
+        snap.edit = edit
         lock.unlock()
     }
 
-    func set(look: Look) {
+    func set(outlinesOnly: Bool) {
         lock.lock()
-        snap.look = look
-        lock.unlock()
-    }
-
-    func set(blurEnabled: Bool) {
-        lock.lock()
-        snap.blurEnabled = blurEnabled
+        snap.outlinesOnly = outlinesOnly
         lock.unlock()
     }
 }
 
 enum VideoCompositionFactory {
-    /// A composition whose frames are the video's frames with the project's blurs drawn on them.
-    /// `outputSize` (the upright size, scaled) is for the export's resolution choice; nil keeps the
-    /// video's own size.
-    static func make(asset: AVAsset, state: RenderState, outputSize: CGSize? = nil) -> AVMutableVideoComposition {
+    /// A composition whose frames are the video's frames run through `chain`. `asset` is what the TimeMap's kept
+    /// ranges were assembled into (the source itself when nothing is cut). `outputSize` is the final picture's
+    /// size in pixels (the format, then the export's resolution); nil keeps the chain's own size.
+    static func make(asset: AVAsset, state: RenderState, timeMap: TimeMap,
+                     chain: [FrameEffect] = FrameEffectChain.standard(),
+                     outputSize: CGSize? = nil) -> AVMutableVideoComposition {
         let composition = AVMutableVideoComposition(asset: asset, applyingCIFiltersWithHandler: { request in
             let snap = state.snapshot()
             let source = request.sourceImage
             let extent = source.extent
             var out = source
-            if snap.blurEnabled, extent.width > 0, extent.height > 0 {
-                let time = CMTimeGetSeconds(request.compositionTime)
-                let frame = Analysis.frameAt(snap.times, time.isFinite ? time : 0)
-                out = FaceBlurRenderer.render(source: source, tracks: snap.tracks, frame: frame, look: snap.look)
+            if extent.width > 0, extent.height > 0, extent.width.isFinite {
+                let raw = CMTimeGetSeconds(request.compositionTime)
+                let time = raw.isFinite ? max(0, raw) : 0
+                let sourceTime = timeMap.sourceTime(forOutput: time)
+                let frame: Int
+                if let a = snap.edit.faces.analysis {
+                    frame = a.frame(at: sourceTime)
+                } else {
+                    frame = Int((sourceTime * 30).rounded(.down))
+                }
+                let ctx = FrameContext(time: time, sourceTime: sourceTime, frameIndex: frame,
+                                       uprightSize: extent.size, renderSize: request.renderSize,
+                                       edit: snap.edit, outlinesOnly: snap.outlinesOnly)
+                for stage in chain {
+                    out = stage.apply(out, context: ctx)
+                }
             }
-            // When the export is smaller than the source, the handler's output has to match the render size.
+            // The handler's output has to match the render size (a smaller export, a changed format).
             let rs = request.renderSize
-            if extent.width > 0, extent.height > 0, rs.width > 0, rs.height > 0 {
-                let sx = rs.width / extent.width
-                let sy = rs.height / extent.height
+            let e = out.extent
+            if e.width > 0, e.height > 0, e.width.isFinite, rs.width > 0, rs.height > 0 {
+                if abs(e.minX) > 0.001 || abs(e.minY) > 0.001 {
+                    out = out.transformed(by: CGAffineTransform(translationX: -e.minX, y: -e.minY))
+                }
+                let sx = rs.width / e.width
+                let sy = rs.height / e.height
                 if abs(sx - 1) > 0.002 || abs(sy - 1) > 0.002 {
                     out = out.transformed(by: CGAffineTransform(scaleX: sx, y: sy))
                 }

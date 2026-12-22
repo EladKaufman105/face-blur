@@ -17,7 +17,10 @@ struct ExportPrefs: Codable, Equatable {
     var codec: ExportCodec = .h264
 }
 
-/// One project: a video copied into the app, what the analysis found in it, and the user's edits.
+/// One project: a video copied into the app, and the user's edits (`edit`, one value: see Edit/EditModel.swift).
+/// Old files (before the edit model) have `analysis` and `look` at the top level: they are migrated on reading
+/// into `edit.faces`, with blur on (the user had asked for faces to be found), so an old project whose analysis
+/// never finished opens as pending and is not exported un-blurred.
 struct Project: Codable, Identifiable, Equatable {
     var id: UUID
     var name: String
@@ -30,14 +33,58 @@ struct Project: Codable, Identifiable, Equatable {
     /// Upright (display) size in pixels, from the file (the analysis has its own).
     var width: Int
     var height: Int
-    var analysis: Analysis?
-    var look: Look
+    var edit: EditModel
     var export: ExportPrefs
 
-    /// Enabled blurs: tracks the user did not turn off.
-    var activeTrackCount: Int {
-        analysis?.tracks.filter { !$0.off }.count ?? 0
+    init(id: UUID, name: String, created: Date, modified: Date, videoFile: String, duration: Double,
+         width: Int, height: Int, edit: EditModel, export: ExportPrefs) {
+        self.id = id
+        self.name = name
+        self.created = created
+        self.modified = modified
+        self.videoFile = videoFile
+        self.duration = duration
+        self.width = width
+        self.height = height
+        self.edit = edit
+        self.export = export
     }
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, created, modified, videoFile, duration, width, height, edit, export
+    }
+
+    /// Keys of the format before the edit model.
+    private enum LegacyKeys: String, CodingKey {
+        case analysis, look
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        videoFile = try c.decode(String.self, forKey: .videoFile)
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        let made = try c.decodeIfPresent(Date.self, forKey: .created) ?? Date()
+        created = made
+        modified = try c.decodeIfPresent(Date.self, forKey: .modified) ?? made
+        duration = try c.decodeIfPresent(Double.self, forKey: .duration) ?? 0
+        width = try c.decodeIfPresent(Int.self, forKey: .width) ?? 0
+        height = try c.decodeIfPresent(Int.self, forKey: .height) ?? 0
+        export = try c.decodeIfPresent(ExportPrefs.self, forKey: .export) ?? ExportPrefs()
+        if let e = try c.decodeIfPresent(EditModel.self, forKey: .edit) {
+            edit = e
+        } else {
+            let old = try decoder.container(keyedBy: LegacyKeys.self)
+            let analysis = try old.decodeIfPresent(Analysis.self, forKey: .analysis)
+            let look = try old.decodeIfPresent(Look.self, forKey: .look) ?? Look.default
+            var m = EditModel()
+            m.faces = FacesEdit(blurOn: true, analysis: analysis, look: look)
+            edit = m
+        }
+    }
+
+    /// Blurs that will be drawn (tracks the user did not turn off).
+    var blurCount: Int { edit.faces.enabledCount }
 }
 
 enum ProjectStoreError: Error {
@@ -116,18 +163,18 @@ final class ProjectStore: ObservableObject {
     /// consumed when it is in the temp folder. The file and AVFoundation work runs off the main
     /// thread; `projects` is only changed here, on the main actor.
     @MainActor
-    func importVideo(from url: URL, name: String) async throws -> Project {
+    func importVideo(from url: URL, name: String, look: Look = Look.default) async throws -> Project {
         let id = UUID()
         let dir = folder(id)
         let project = try await Task.detached(priority: .userInitiated) { () -> Project in
-            try await ProjectStore.importFiles(id: id, dir: dir, from: url, name: name)
+            try await ProjectStore.importFiles(id: id, dir: dir, from: url, name: name, look: look)
         }.value
         projects.insert(project, at: 0)
         return project
     }
 
     /// The disk side of an import. Touches no store state.
-    private static func importFiles(id: UUID, dir: URL, from url: URL, name: String) async throws -> Project {
+    private static func importFiles(id: UUID, dir: URL, from url: URL, name: String, look: Look) async throws -> Project {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var ext = url.pathExtension.lowercased()
         if ext.isEmpty { ext = "mov" }
@@ -143,9 +190,11 @@ final class ProjectStore: ObservableObject {
             let info = try await ProjectStore.readInfo(dest)
             await ProjectStore.writeThumb(video: dest, to: dir.appendingPathComponent("thumb.jpg"))
             let now = Date()
+            var edit = EditModel()
+            edit.faces.look = look
             let project = Project(id: id, name: name, created: now, modified: now, videoFile: fileName,
                                   duration: info.duration, width: info.width, height: info.height,
-                                  analysis: nil, look: Look.default, export: ExportPrefs())
+                                  edit: edit, export: ExportPrefs())
             try ProjectStore.write(project, to: dir.appendingPathComponent("project.json"))
             return project
         } catch {
@@ -193,6 +242,17 @@ final class ProjectStore: ObservableObject {
         if bumpModified { p.modified = Date() }
         projects[i] = p
         scheduleSave(p)
+    }
+
+    /// Writes the project's file now (not half a second later). For changes that must be on disk before
+    /// something else starts: the pending mark before a detection.
+    func saveNow(_ id: UUID) {
+        guard let p = project(id) else { return }
+        pending[id]?.cancel()
+        pending[id] = nil
+        latest[id] = nil
+        let url = folder(id).appendingPathComponent("project.json")
+        ioQueue.async { try? ProjectStore.write(p, to: url) }
     }
 
     func rename(_ id: UUID, to name: String) {

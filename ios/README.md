@@ -28,17 +28,21 @@ Set a development team in the target's Signing settings to run on a device.
 
 ```
 ios/
-  project.yml            XcodeGen spec (targets ONIT and ONITTests, scheme ONIT)
+  project.yml            XcodeGen spec (targets ONIT, ONITTests, ONITUITests, scheme ONIT)
+  ARCHITECTURE.md        the extension points and "how to add a feature"
   ONIT/
-    App/                 @main app, settings (language, theme, last look), the string table (L10n), palette and font
-    Core/                Model.swift (the data contract shared with the engine) and the track edits
+    App/                 @main app and navigation, settings, TaskCenter, the string tables (L10n, Strings, ShellStrings), palette and font
+    Core/                Model.swift (the data contract shared with the engine), the tracker, the track edits
     Engine/              the detection engine: models, tracker, Analyzer
     Gen/                 generated tables
+    Edit/                EditModel (the one Codable edit value), TimeMap, EditorAlert
+    Features/            one folder per feature: Faces (done), Subs, Sound, Picture, Cut (edit slots only); FeatureRegistry; Shared
     Projects/            ProjectStore: projects on disk (project.json, the video, thumb.jpg)
-    Render/              FaceBlurRenderer (CoreImage), VideoCompositionFactory, Exporter
-    UI/                  Home, analysis progress, editor (player, timeline, face chips, look), export sheet, settings
+    Render/              the render chain (FrameEffect, VideoCompositionFactory, RenderPipeline), AudioPlan, ExportPlan, Exporter, FaceBlurRenderer
+    UI/                  Home, Settings, and Editor/ (EditorView, EditorModel, groups, panels registry, timeline, strips, stage, export sheet)
     Resources/           Assets.xcassets (AppIcon, AccentColor), localized InfoPlist.strings
   ONITTests/             unit tests, Fixtures/ and Media/ (Media/*.mp4 is filled by CI)
+  ONITUITests/           the screenshot walk-through
 ```
 
 The face models are the web app's (`../models/retinaface_mv2.onnx`, `../models/face_detection_yunet_2023mar.onnx`),
@@ -48,18 +52,24 @@ The Allo Hebrew font is bundled from `../app/src/main/assets/fonts`.
 
 ## How it works
 
-1. A video is imported from Photos or Files and copied into
-   `Application Support/Projects/<uuid>/`, with a thumbnail and `project.json`.
-2. The engine (`Analyzer`) reads every frame time, detects faces about 15 times per second
-   and tracks them: a list of `Track`s, one box per frame. It runs once per project.
-3. The editor shows the video through an `AVVideoComposition` whose Core Image handler draws the
-   blurs (`FaceBlurRenderer`). The export uses the same composition, so the preview is what is
-   saved. If the analysis fails there is no editor and no export: a video is never exported
-   un-blurred without the user having seen the warning.
-4. Edits (turn a blur off, start/end/split, size, move, add by hand, look) are saved to
-   `project.json` about half a second after each change, and can be undone and redone.
+1. Home ("thumb": a header row, the projects above a dock with "Choose a video"). A video picked from Photos or
+   Files is copied into `Application Support/Projects/<uuid>/`, with a thumbnail and `project.json`, and
+   **opens straight in the editor**.
+2. The editor has five groups (Faces, Edit, Picture, Subtitles, Sound), a timeline, an alert strip and one status
+   strip for background tasks. Face blur is a tool: in the Faces group "Find faces" turns blur on and the
+   detection (`Analyzer`: every frame time, detections about 15 times per second, then the offline tracker) runs in
+   the BACKGROUND while the editor stays usable. Until it finishes, the project is marked pending and the export is
+   blocked (unless the user taps "No face blur"); a finished analysis is never overwritten by a stale run;
+   leaving the editor cancels a running detection.
+3. The picture is one `AVVideoComposition` whose Core Image handler runs the render chain (face blur today);
+   the preview and the export use the same one, so what you see is what you save. The export drops location and
+   device metadata and fails closed if any is left.
+4. Edits are one `EditModel` saved to `project.json` about half a second after each change; undo and redo are
+   snapshots of it. Old projects (before the edit model) are migrated on reading.
 
 ## Scope compared with the Android app
 
-Face blur only for now. Not yet on iOS: subtitles, voice change, speakers, sound effects,
-background replacement, templates, batch.
+Done: home, the editor shell, the Faces group (face blur: find, edit, look), export. The other four groups are
+wired panels that say "Coming soon on iPhone": subtitles, sound (voice change, bleeps, sound effects), picture
+(background, frame format, watermark), edit (cut, stabilize). Not yet: templates, batch ("Several videos").
+See `ARCHITECTURE.md` for how each plugs in.

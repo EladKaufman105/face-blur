@@ -4,10 +4,11 @@ import Combine
 import UIKit
 
 /// An AVPlayer for the editor: current time, play state and zero-tolerance seeking that does not
-/// pile up while the scrubber moves.
+/// pile up while the scrubber moves. Time is OUTPUT time (after the TimeMap's cuts); the item is replaced with
+/// `load` when the cuts or the audio plan change.
 final class PlayerController: ObservableObject {
     let player = AVPlayer()
-    let duration: Double
+    @Published private(set) var duration: Double
 
     @Published var time: Double = 0
     @Published var isPlaying = false
@@ -17,13 +18,13 @@ final class PlayerController: ObservableObject {
     private var seeking = false
     private var pendingSeek: Double?
 
-    init(asset: AVAsset, composition: AVVideoComposition, duration: Double) {
-        self.duration = duration
-        let item = AVPlayerItem(asset: asset)
-        item.videoComposition = composition
-        player.replaceCurrentItem(with: item)
+    private var endObserver: AnyCancellable?
+
+    init(media: PreparedMedia) {
+        duration = media.duration
         player.actionAtItemEnd = .pause
         player.isMuted = false
+        install(media)
 
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { [weak self] t in
             guard let self = self, !self.seeking else { return }
@@ -36,13 +37,30 @@ final class PlayerController: ObservableObject {
                 self?.isPlaying = (status != .paused)
             }
             .store(in: &bag)
-        NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime, object: item)
+    }
+
+    private func install(_ media: PreparedMedia) {
+        let item = AVPlayerItem(asset: media.asset)
+        item.videoComposition = media.videoComposition
+        item.audioMix = media.audioMix
+        player.replaceCurrentItem(with: item)
+        endObserver = NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime, object: item)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.player.pause()
                 self?.isPlaying = false
             }
-            .store(in: &bag)
+    }
+
+    /// Replaces what is played (new cuts or audio), keeping the playhead where it was (output time, clamped).
+    func load(_ media: PreparedMedia) {
+        let was = time
+        pause()
+        duration = media.duration
+        install(media)
+        seeking = false
+        pendingSeek = nil
+        seek(min(was, max(0, media.duration)))
     }
 
     deinit {

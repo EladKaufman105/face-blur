@@ -61,8 +61,13 @@ struct Analysis: Codable, Equatable {
     var cuts: [Int] = []
     /// Automatic blurs with weak evidence behind them (the "check the faces" hint).
     var lowConfidence: Int = 0
-    /// Detection mode it ran in ("normal" for now).
+    /// Detection mode it ran in (DetectMode.rawValue: "normal", "extended", "fast" or "selfie").
     var mode: String = "normal"
+    /// The sensitivity it ran at, 0...100 in steps of 5 (nil: 0; an Optional so that an older project file, which has no
+    /// such key, still decodes). Read it as `sensitivityPercent`.
+    var sensitivity: Int? = nil
+    /// Detection ran lighter than the app's (web: `reduced`). The iOS engine assumes the device keeps up and never sets it.
+    var reduced: Bool? = nil
 
     /// The frame shown at `time` (seconds): the last one that starts at or before it.
     func frame(at time: Double) -> Int {
@@ -114,6 +119,33 @@ enum AnalyzeError: Error {
     case readFailed(String)
 }
 
+/// How faces are looked for (web: lib/sensitivity.ts DetectMode; the raw values are those of the template and project JSON).
+enum DetectMode: String, Codable, CaseIterable {
+    /// The default: about 15 detections a second, RetinaFace + YuNet.
+    case normal
+    /// Every frame, weaker evidence, and a frame bigger than the fine pass also in tiles at its own size ("sensitive" on the web).
+    case extended
+    /// The hybrid: YuNet at the frame's full size on every n-th frame plus the fused pass 2.5 a second.
+    case fast
+    /// MediaPipe's BlazeFace full range on every frame, nothing else (a talking head).
+    case selfie
+}
+
+/// What the person chose under "Run detection" (web: mode + sensitivity of the analysis request).
+struct DetectOptions: Equatable {
+    var mode: DetectMode = .normal
+    /// 0...100 in steps of 5 (anything else is clamped and rounded to a step). 0 is the mode's own detection exactly.
+    var sensitivity: Int = 0
+
+    init(mode: DetectMode = .normal, sensitivity: Int = 0) {
+        self.mode = mode
+        self.sensitivity = sensitivity
+    }
+
+    /// The sensitivity on its steps of 5, within 0...100.
+    var quantized: Int { return Sensitivity.quantize(sensitivity) }
+}
+
 /// The engine's entry point (implemented in Engine/Analyzer.swift).
 protocol FaceAnalyzing: AnyObject {
     /// Analyses the video at `url` (a local file): every frame's time, detections at about 15 per
@@ -122,4 +154,27 @@ protocol FaceAnalyzing: AnyObject {
     func analyze(url: URL,
                  progress: @escaping (AnalyzeProgress) -> Void,
                  isCancelled: @escaping () -> Bool) async throws -> Analysis
+}
+
+/// An analyzer that takes the detection mode and sensitivity (Engine/Analyzer.swift). `FaceAnalyzing.analyze` is this with the default options.
+protocol ModeAnalyzing: FaceAnalyzing {
+    func analyze(url: URL,
+                 options: DetectOptions,
+                 progress: @escaping (AnalyzeProgress) -> Void,
+                 isCancelled: @escaping () -> Bool) async throws -> Analysis
+}
+
+extension Analysis {
+    /// The mode it ran in (an unknown or empty `mode` reads as normal).
+    var detectMode: DetectMode { return DetectMode(rawValue: mode) ?? .normal }
+    /// The sensitivity it ran at, 0...100.
+    var sensitivityPercent: Int { return sensitivity ?? 0 }
+    /// Fast detection ran (its notice, a batch's flag).
+    var ranFast: Bool { return detectMode == .fast }
+    /// Selfie detection ran (its notice, a batch's flag).
+    var ranSelfie: Bool { return detectMode == .selfie }
+    /// Extended detection ran.
+    var ranExtended: Bool { return detectMode == .extended }
+    /// The video's faces are worth another look (web lib/lowconf.ts isLowConfidence): some blur has no clear detection behind it, detection ran lighter than the app's, or fast or selfie ran.
+    var needsFaceCheck: Bool { return lowConfidence > 0 || (reduced ?? false) || ranFast || ranSelfie }
 }

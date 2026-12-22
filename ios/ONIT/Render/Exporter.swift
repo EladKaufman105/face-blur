@@ -28,6 +28,8 @@ final class ExportModel: ObservableObject {
     @Published var savedToPhotos = false
     /// Photos refused: the video is still there to share.
     @Published var photosDenied = false
+    /// The finished file's size in bytes (the done screen).
+    @Published var outputBytes: Int64 = 0
 
     private var session: AVAssetExportSession?
     private var timer: Timer?
@@ -50,6 +52,7 @@ final class ExportModel: ObservableObject {
         outputURL = nil
         savedToPhotos = false
         photosDenied = false
+        outputBytes = 0
         cancelRequested = false
     }
 
@@ -58,20 +61,35 @@ final class ExportModel: ObservableObject {
         outputURL = nil
     }
 
-    /// Runs the whole export. Messages for failures come back as `.failed` with an empty string
+    /// Runs the whole export of `plan`. Messages for failures come back as `.failed` with an empty string
     /// when the screen has its own text for it; the view maps `phase`.
-    @MainActor func start(videoURL: URL, tracks: [Track], look: Look, times: [Double], upright: CGSize, prefs: ExportPrefs) async {
+    /// Fail closed: a plan with blockers (face blur turned on and not finished ...), a plan whose audio cannot be
+    /// produced, or a kind that is not implemented, never writes a file.
+    @MainActor func start(plan: ExportPlan) async {
         guard !isBusy else { return }
         reset()
+        // The blockers are asked again here, from the plan's edit: a plan built before a feature's state changed
+        // (or by hand) is never trusted.
+        if let blocker = (plan.blockers + Features.exportBlockers(plan.edit)).first {
+            phase = .failed(blocker.message)
+            return
+        }
+        guard plan.kind == .video else {
+            phase = .failed("")
+            return
+        }
         phase = .exporting
         UIApplication.shared.isIdleTimerDisabled = true
         defer { UIApplication.shared.isIdleTimerDisabled = false }
 
-        guard let (session, out) = ExportModel.makeSession(videoURL: videoURL, tracks: tracks, look: look,
-                                                           times: times, upright: upright, prefs: prefs) else {
+        let made: (AVAssetExportSession, URL)
+        do {
+            made = try ExportModel.makeSession(plan: plan)
+        } catch {
             phase = .failed("")
             return
         }
+        let (session, out) = made
         self.session = session
 
         timer?.invalidate()
@@ -112,6 +130,8 @@ final class ExportModel: ObservableObject {
         }
         progress = 1
         outputURL = out
+        let attrs = try? FileManager.default.attributesOfItem(atPath: out.path)
+        outputBytes = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
         phase = .saving
         do {
             try await ExportModel.saveToPhotos(out)
@@ -122,28 +142,27 @@ final class ExportModel: ObservableObject {
         phase = .done
     }
 
-    /// Builds the export session: the blurs burned in and the source's metadata (GPS location, make,
-    /// model, software ...) left out.
-    static func makeSession(videoURL: URL, tracks: [Track], look: Look, times: [Double],
-                            upright: CGSize, prefs: ExportPrefs) -> (AVAssetExportSession, URL)? {
-        let asset = AVURLAsset(url: videoURL)
-        let state = RenderState(tracks: tracks, look: look, times: times, blurEnabled: true)
-        let size: CGSize? = prefs.resolution == .original
-            ? nil
-            : VideoCompositionFactory.exportSize(upright: upright, resolution: prefs.resolution)
-        let composition = VideoCompositionFactory.make(asset: asset, state: state, outputSize: size)
-
-        var preset = prefs.codec == .hevc ? AVAssetExportPresetHEVCHighestQuality : AVAssetExportPresetHighestQuality
-        let compatible = AVAssetExportSession.exportPresets(compatibleWith: asset)
+    /// Builds the export session: the render chain's picture, the audio plan, and the source's metadata (GPS
+    /// location, make, model, software ...) left out. Throws when the media cannot be prepared (the audio plan).
+    static func makeSession(plan: ExportPlan) throws -> (AVAssetExportSession, URL) {
+        let source = AVURLAsset(url: plan.sourceURL)
+        let state = RenderState(edit: plan.edit, outlinesOnly: false)
+        let media = try RenderPipeline.prepare(source: source, edit: plan.edit, sourceDuration: plan.sourceDuration,
+                                               state: state, upright: plan.uprightSize, renderSize: plan.renderSize)
+        var preset = plan.prefs.codec == .hevc ? AVAssetExportPresetHEVCHighestQuality : AVAssetExportPresetHighestQuality
+        let compatible = AVAssetExportSession.exportPresets(compatibleWith: media.asset)
         if !compatible.contains(preset) { preset = AVAssetExportPresetHighestQuality }
-        guard let session = AVAssetExportSession(asset: asset, presetName: preset) else { return nil }
-        let fileType: AVFileType = prefs.codec == .hevc ? .mov : .mp4
-        let ext = prefs.codec == .hevc ? "mov" : "mp4"
+        guard let session = AVAssetExportSession(asset: media.asset, presetName: preset) else {
+            throw ExportFailure.cannotCreateSession
+        }
+        let fileType: AVFileType = plan.prefs.codec == .hevc ? .mov : .mp4
+        let ext = plan.prefs.codec == .hevc ? "mov" : "mp4"
         let out = FileManager.default.temporaryDirectory.appendingPathComponent("ONIT-\(UUID().uuidString).\(ext)")
         try? FileManager.default.removeItem(at: out)
         session.outputURL = out
         session.outputFileType = session.supportedFileTypes.contains(fileType) ? fileType : .mov
-        session.videoComposition = composition
+        session.videoComposition = media.videoComposition
+        session.audioMix = media.audioMix
         session.shouldOptimizeForNetworkUse = true
         session.metadata = []
         session.metadataItemFilter = AVMetadataItemFilter.forSharing()

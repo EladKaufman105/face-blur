@@ -4,6 +4,11 @@
                                     per side (each side a multiple of 32), outputs loc / conf / landmarks
   ONIT/Models/FaceYuNet.mlpackage   YuNet (models/face_detection_yunet_2023mar.onnx), 640 x 640, outputs
                                     cls_* / obj_* / bbox_* / kps_*
+  ONIT/Models/FaceYuNetFull.mlpackage  the same YuNet with the input's height and width open (any multiple of 32 from
+                                    32 to 1920 px per side), for Fast detection's stream at the frame's full size
+                                    (web/scripts/yunet_dynamic.py makes the web's yunet_full.onnx the same way)
+  ONIT/Models/FaceBlaze.mlpackage   MediaPipe's BlazeFace full range (models/blazeface_full_range.onnx), 192 x 192,
+                                    outputs regressors (1 x 2304 x 16) / scores (1 x 2304 x 1, logits): Selfie detection
 
 Both float32 throughout, as the web's CPU path (no half precision: the scores must match the web's).
 Steps, each checked against ONNX Runtime on the model before it:
@@ -32,6 +37,9 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 OUT = os.path.join(ROOT, 'ios', 'ONIT', 'Models')
 RF_SRC = os.path.join(ROOT, 'models', 'retinaface_mv2.onnx')
 YN_SRC = os.path.join(ROOT, 'models', 'face_detection_yunet_2023mar.onnx')
+BZ_SRC = os.path.join(ROOT, 'models', 'blazeface_full_range.onnx')
+YNF_SIZES = [(640, 640), (736, 1280), (1280, 736), (448, 320), (32, 32)]
+BZ_SIZES = [(192, 192)]
 RF_SIZES = [(544, 960), (960, 544), (736, 960), (960, 960), (288, 480), (480, 288), (192, 192), (32, 64)]
 
 
@@ -118,31 +126,58 @@ def rand(shape, seed=0):
     return np.random.RandomState(seed).uniform(-123, 152, shape).astype(np.float32)
 
 
-def prepare(src, tmp, name, rf):
+def open_yunet(m):
+    """YuNet's graph is shape agnostic (Reshape takes -1, Resize scales by 2): the declared 640 x 640 input and the
+    outputs' anchor counts are made symbolic, as web/scripts/yunet_dynamic.py does. Weights and nodes are untouched."""
+    (inp,) = m.graph.input
+    dims = inp.type.tensor_type.shape.dim
+    assert [d.dim_value for d in dims] == [1, 3, 640, 640], 'expected the 640 x 640 YuNet'
+    dims[2].ClearField('dim_value'); dims[2].dim_param = 'height'
+    dims[3].ClearField('dim_value'); dims[3].dim_param = 'width'
+    for o in m.graph.output:
+        d = o.type.tensor_type.shape.dim[1]
+        d.ClearField('dim_value'); d.dim_param = 'anchors_' + o.name
+    del m.graph.value_info[:]
+    return m
+
+
+def prepare(src, tmp, name, rf, sizes=None, dynamic=False):
     m = widen(onnx.load(src))
     p1 = os.path.join(tmp, name + '_fp32.onnx'); onnx.save(m, p1)
     m = fold(m)
     p2 = os.path.join(tmp, name + '_fold.onnx'); onnx.save(m, p2)
-    sizes = RF_SIZES if rf else [(640, 640)]
+    sizes = sizes or (RF_SIZES if rf else [(640, 640)])
     if rf:
         m = upsample_x2(m)
+    if dynamic:
+        m = open_yunet(m)
     onnx.checker.check_model(m)
     p3 = os.path.join(tmp, name + '_ready.onnx'); onnx.save(m, p3)
     for k, (h, w) in enumerate(sizes):
         x = rand((1, 3, h, w), k)
+        if dynamic and (h, w) != (640, 640):
+            # The fixed 640 x 640 original can't run other sizes: the open graph is compared with the open graph of the
+            # folded model at 640 only (above); here it just has to run and give the anchors of its input.
+            names, got = ort_run(p3, x)
+            for n, a in zip(names, got):
+                stride = int(n.split('_')[-1]) if n.split('_')[-1].isdigit() else 0
+                if stride and a.shape[1] != (h // stride) * (w // stride):
+                    raise SystemExit(f'{name} {h}x{w}: {n} has {a.shape[1]} anchors')
+            continue
         ref = ort_run(p1, x)
         same(ref, ort_run(p2, x), f'{name} folded {h}x{w}')
         same(ref, ort_run(p3, x), f'{name} ready {h}x{w}')
     return p3
 
 
-def convert(path, name, rf):
+def convert(path, name, rf, kind=None):
+    kind = kind or ('rf' if rf else 'yn')
     import torch
     import coremltools as ct
     from onnx2torch import convert as to_torch
     model = to_torch(onnx.load(path)).eval()
-    shape = (1, 3, 544, 960) if rf else (1, 3, 640, 640)
-    x = rand(shape, 7)
+    shape = {'rf': (1, 3, 544, 960), 'yn': (1, 3, 640, 640), 'ynfull': (1, 3, 640, 640), 'blaze': (1, 3, 192, 192)}[kind]
+    x = rand(shape, 7) if kind != 'blaze' else np.random.RandomState(7).uniform(-1, 1, shape).astype(np.float32)
     names, ref = ort_run(path, x)
     with torch.no_grad():
         out = model(torch.from_numpy(x))
@@ -152,15 +187,19 @@ def convert(path, name, rf):
         if d > 1e-3:
             raise SystemExit(f'{name}: PyTorch differs from ONNX Runtime on {n} by {d}')
     traced = torch.jit.trace(model, torch.from_numpy(x))
-    if rf:
+    if kind == 'rf':
         inp = ct.TensorType(name='input', shape=(1, 3, ct.RangeDim(32, 1920, 544), ct.RangeDim(32, 1920, 960)))
+    elif kind == 'ynfull':
+        inp = ct.TensorType(name='input', shape=(1, 3, ct.RangeDim(32, 1920, 640), ct.RangeDim(32, 1920, 640)))
     else:
         inp = ct.TensorType(name='input', shape=shape)
     ml = ct.convert(traced, inputs=[inp], outputs=[ct.TensorType(name=n) for n in names],
                     convert_to='mlprogram', compute_precision=ct.precision.FLOAT32,
                     minimum_deployment_target=ct.target.iOS17)
-    ml.short_description = ('RetinaFace MobileNetV2 (yakhyo/retinaface-pytorch, MIT, WIDER FACE)' if rf
-                            else 'YuNet 2023mar (OpenCV Zoo, MIT)')
+    ml.short_description = {'rf': 'RetinaFace MobileNetV2 (yakhyo/retinaface-pytorch, MIT, WIDER FACE)',
+                            'yn': 'YuNet 2023mar (OpenCV Zoo, MIT)',
+                            'ynfull': 'YuNet 2023mar (OpenCV Zoo, MIT), any input size',
+                            'blaze': 'BlazeFace full range (MediaPipe, Apache-2.0)'}[kind]
     dst = os.path.join(OUT, name + '.mlpackage')
     if os.path.exists(dst):
         import shutil
@@ -170,16 +209,19 @@ def convert(path, name, rf):
     return dst
 
 
-def verify(mlpackage, src, rf):
+def verify(mlpackage, src, rf, kind=None, sizes=None):
     import coremltools as ct
+    kind = kind or ('rf' if rf else 'yn')
     ml = ct.models.MLModel(mlpackage, compute_units=ct.ComputeUnit.CPU_ONLY)
     fp32 = widen(onnx.load(src))
+    if kind == 'ynfull':
+        fp32 = open_yunet(fp32)
     tmp = tempfile.mkdtemp()
     p = os.path.join(tmp, 'ref.onnx'); onnx.save(fp32, p)
-    sizes = RF_SIZES if rf else [(640, 640)]
+    sizes = sizes or (RF_SIZES if rf else [(640, 640)])
     worst = 0.0
     for k, (h, w) in enumerate(sizes):
-        x = rand((1, 3, h, w), 100 + k)
+        x = rand((1, 3, h, w), 100 + k) if kind != 'blaze' else np.random.RandomState(100 + k).uniform(-1, 1, (1, 3, h, w)).astype(np.float32)
         names, ref = ort_run(p, x)
         got = ml.predict({'input': x})
         for n, a in zip(names, ref):
@@ -187,7 +229,8 @@ def verify(mlpackage, src, rf):
             d = float(np.abs(a - b).max())
             worst = max(worst, d)
             # Probabilities (conf, cls, obj) to 1e-3; box regressions to 2e-2 (their units: anchor fractions).
-            tol = 1e-3 if n in ('conf',) or n.startswith(('cls', 'obj')) else 2e-2
+            # BlazeFace: logits to 1e-3, box regressions (input pixels) to 5e-2.
+            tol = 1e-3 if n in ('conf', 'scores') or n.startswith(('cls', 'obj')) else (5e-2 if n == 'regressors' else 2e-2)
             if d > tol:
                 raise SystemExit(f'Core ML {os.path.basename(mlpackage)} {h}x{w}: {n} differs from ONNX Runtime by {d}')
     print(f'verified {os.path.basename(mlpackage)} against ONNX Runtime on {len(sizes)} sizes (largest difference {worst:.2e})')
@@ -198,9 +241,13 @@ def main():
     tmp = tempfile.mkdtemp()
     rf = convert(prepare(RF_SRC, tmp, 'FaceRetina', True), 'FaceRetina', True)
     yn = convert(prepare(YN_SRC, tmp, 'FaceYuNet', False), 'FaceYuNet', False)
+    ynf = convert(prepare(YN_SRC, tmp, 'FaceYuNetFull', False, YNF_SIZES, dynamic=True), 'FaceYuNetFull', False, 'ynfull')
+    bz = convert(prepare(BZ_SRC, tmp, 'FaceBlaze', False, BZ_SIZES), 'FaceBlaze', False, 'blaze')
     if '--verify' in sys.argv:
         verify(rf, RF_SRC, True)
         verify(yn, YN_SRC, False)
+        verify(ynf, YN_SRC, False, 'ynfull', YNF_SIZES)
+        verify(bz, BZ_SRC, False, 'blaze', BZ_SIZES)
 
 
 if __name__ == '__main__':

@@ -2,7 +2,8 @@ import SwiftUI
 
 #if DEBUG
 /// Debug-only launch switches for the screenshot UI tests (ONITUITests). Not compiled into Release.
-///   ONIT_DEMO_VIDEO=<absolute mp4 path>  import it as a new project at launch and open it
+///   ONIT_DEMO_VIDEO=<absolute mp4 path>  import it as a new project at launch; it opens straight in the editor
+///     (face blur is NOT turned on: the UI test does that, as a user does)
 ///   ONIT_LANG=he|en, ONIT_THEME=dark|light  force the settings for this run
 ///   ONIT_RESET=1  start with no projects
 enum DemoLaunch {

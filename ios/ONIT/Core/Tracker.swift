@@ -7,7 +7,7 @@
 import Foundation
 
 /// The score thresholds of the tracker (web/src/lib/sensitivity.ts Thresholds).
-struct DetectThresholds {
+struct DetectThresholds: Equatable {
     var cut: Float
     var birth: Float
     var strong: Float

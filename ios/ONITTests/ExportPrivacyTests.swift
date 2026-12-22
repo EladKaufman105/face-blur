@@ -76,9 +76,13 @@ final class ExportPrivacyTests: XCTestCase {
         let boxes: [Float] = (0..<frameCount).flatMap { _ in [Float(0.5), 0.5, 0.3, 0.3] }
         let track = Track(id: 1, first: 0, boxes: boxes, best: 0)
         let times = (0..<frameCount).map { Double($0) / 10.0 }
-        let made = ExportModel.makeSession(videoURL: src, tracks: [track], look: Look.default, times: times,
-                                           upright: CGSize(width: width, height: height), prefs: ExportPrefs())
-        let (session, out) = try XCTUnwrap(made)
+        var edit = EditModel()
+        let analysis = Analysis(times: times, width: width, height: height, fps: 10, tracks: [track])
+        edit.faces = FacesEdit(blurOn: true, analysis: analysis, look: Look.default)
+        let plan = ExportPlan.make(sourceURL: src, name: "test", edit: edit, prefs: ExportPrefs(),
+                                   uprightSize: CGSize(width: width, height: height), sourceDuration: 1)
+        XCTAssertTrue(plan.blockers.isEmpty)
+        let (session, out) = try ExportModel.makeSession(plan: plan)
         defer { try? FileManager.default.removeItem(at: out) }
 
         await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in

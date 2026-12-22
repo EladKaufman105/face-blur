@@ -48,7 +48,7 @@ struct SettingsView: View {
     private var content: some View {
         VStack(spacing: 0) {
             HStack {
-                Text(settings.t(.settings))
+                Text(L.s("הגדרות"))
                     .font(.allo(20, .semibold, relativeTo: .title3))
                 Spacer()
                 Button {
@@ -65,8 +65,8 @@ struct SettingsView: View {
             .padding(.bottom, 8)
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    card {
+                VStack(alignment: .leading, spacing: 24) {
+                    section(L.s("כללי")) {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(settings.t(.language)).font(.allo(15, .semibold))
                             Picker(settings.t(.language), selection: $settings.language) {
@@ -74,6 +74,7 @@ struct SettingsView: View {
                                 Text("English").tag(AppLanguage.en)
                             }
                             .pickerStyle(.segmented)
+                            .accessibilityIdentifier("settings-language")
                         }
                         VStack(alignment: .leading, spacing: 8) {
                             Text(settings.t(.appearance)).font(.allo(15, .semibold))
@@ -83,14 +84,23 @@ struct SettingsView: View {
                                 }
                             }
                             .pickerStyle(.segmented)
+                            .accessibilityIdentifier("settings-theme")
                         }
                     }
 
-                    card {
+                    section(L.s("נתונים ופרטיות")) {
+                        Label(settings.t(.onDeviceOnly), systemImage: "lock.fill")
+                            .font(.allo(14))
+                        Text(settings.t(.videoNeverLeaves))
+                            .font(.allo(14))
+                            .foregroundColor(Pal.muted)
+                    }
+
+                    section(L.s("אודות ONIT")) {
                         HStack(spacing: 12) {
                             OnitLogo(size: 40)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(settings.t(.aboutOnit)).font(.allo(16, .semibold))
+                                Text(settings.t(.appName)).font(.allo(16, .semibold))
                                 if !versionText.isEmpty {
                                     Text(settings.t(.versionLine, versionText))
                                         .font(.allo(12))
@@ -98,21 +108,21 @@ struct SettingsView: View {
                                 }
                             }
                         }
-                        Text(settings.t(.onDeviceOnly))
-                            .font(.allo(14))
-                        Text(settings.t(.videoNeverLeaves))
-                            .font(.allo(14))
-                            .foregroundColor(Pal.muted)
-                    }
-
-                    card {
-                        Text(settings.t(.licencesTitle)).font(.allo(16, .semibold))
-                        Text(settings.t(.licencesIntro))
-                            .font(.allo(13))
-                            .foregroundColor(Pal.muted)
-                        licenceGroup(settings.t(.licModels), models)
-                        licenceGroup(settings.t(.licLibraries), libraries)
-                        licenceGroup(settings.t(.licFonts), fonts)
+                        DisclosureGroup {
+                            VStack(alignment: .leading, spacing: 14) {
+                                Text(settings.t(.licencesIntro))
+                                    .font(.allo(13))
+                                    .foregroundColor(Pal.muted)
+                                licenceGroup(settings.t(.licModels), models)
+                                licenceGroup(settings.t(.licLibraries), libraries)
+                                licenceGroup(settings.t(.licFonts), fonts)
+                            }
+                            .padding(.top, 8)
+                        } label: {
+                            Text(settings.t(.licencesTitle)).font(.allo(16, .semibold))
+                        }
+                        .tint(Pal.muted)
+                        .accessibilityIdentifier("settings-licences")
                     }
                 }
                 .padding(20)
@@ -122,13 +132,20 @@ struct SettingsView: View {
         .background(Pal.bg.ignoresSafeArea())
     }
 
-    private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            content()
+    /// A flat section: its heading, then its rows in one card (as the web's settings page).
+    private func section<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title)
+                .font(.allo(13, .semibold))
+                .foregroundColor(Pal.muted)
+                .padding(.horizontal, 4)
+            VStack(alignment: .leading, spacing: 16) {
+                content()
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Pal.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Pal.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
     private func licenceGroup(_ title: String, _ items: [LicenceEntry]) -> some View {
