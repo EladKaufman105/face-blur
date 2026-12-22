@@ -33,8 +33,10 @@ const [, , url, out] = process.argv
       const batch = { id: 'x', at: now - day }
       const all = { blurs: 6, cues: 16, cuts: 3, bleeped: 2, voice: true, sounds: 2, background: true }
       const nothing = { blurs: 0, cues: 0, detected: false }
-      const list = kind === 'mixed'
-        ? [make('lead', he ? 'ראיון ברחוב' : 'Street interview', 0, 1), make('none', '1000328672', day, 1, nothing), make('one', '1000326661', 2 * day, 2, { blurs: 6, cues: 0 }), make('three', '1000326170', 3 * day, 3, { blurs: 6, cues: 16, cuts: 1 }), make('all', '1000322156', 4 * day, 4, all), make('long', he ? 'טיול בגליל עם שם ארוך מאוד מאוד שלא נכנס בשורה אחת' : 'A trip up north with a very long name that does not fit on one line', 5 * day, 5), make('warn', he ? 'חתונה של נועה' : "Noa's wedding", 400 * day, 6, { ...all, unfinished: true })]
+      const mixed = [make('lead', he ? 'ראיון ברחוב' : 'Street interview', 0, 1), make('none', '1000328672', day, 1, nothing), make('one', '1000326661', 2 * day, 2, { blurs: 6, cues: 0 }), make('three', '1000326170', 3 * day, 3, { blurs: 6, cues: 16, cuts: 1 }), make('all', '1000322156', 4 * day, 4, all), make('long', he ? 'טיול בגליל עם שם ארוך מאוד מאוד שלא נכנס בשורה אחת' : 'A trip up north with a very long name that does not fit on one line', 5 * day, 5), make('warn', he ? 'חתונה של נועה' : "Noa's wedding", 400 * day, 6, { ...all, unfinished: true })]
+      const list = kind === 'mixed' ? mixed
+        : kind === 'warned' ? [...mixed, make('w0', he ? 'קטע 1' : 'Clip 1', 500 * day, 1, { batch }), make('w1', he ? 'קטע 2' : 'Clip 2', 500 * day + 1, 2, { ...all, unfinished: true, batch })]
+        : kind === 'days' ? [make('lead', 'newest', 0, 1), make('x', 'one', 60000, 2, { batch: { id: 'x', at: now - 60000 } }), make('y', 'two', 120000, 3, { batch: { id: 'y', at: now - 120000 } })]
         : kind === 'many'
         ? Array.from({ length: 25 }, (_, i) => make('m' + i, (he ? 'סרטון ' : 'Video ') + (i + 1), i * day, i))
         : [make('a', he ? 'ראיון ברחוב' : 'Street interview', 0, 1), ...Array.from({ length: 4 }, (_, i) => make('f' + i, (he ? 'קטע ' : 'Clip ') + (i + 1), day + i, i + 2, { batch })), make('z', he ? 'סיור בשוק' : 'Market tour', 3 * day, 7)]
@@ -149,7 +151,9 @@ const [, , url, out] = process.argv
       const cards = await p.$$eval('.project-list > .project:not(.lead)', (e) => e.map((x) => ({ id: x.id, h: x.getBoundingClientRect().height, lineH: x.querySelector('.project-pills').getBoundingClientRect().height, nameH: x.querySelector('.project-name').getBoundingClientRect().height, label: x.querySelector('.project-open').getAttribute('aria-label') })))
       const hs = cards.map((c) => c.h)
       if (cards.length !== 6 || Math.max(...hs) - Math.min(...hs) > 0.6) fail(`${tag}: heights ${JSON.stringify(cards.map((c) => [c.id, c.h]))}`)
-      if (cards.some((c) => c.lineH !== 26 || c.nameH > 30)) fail(`${tag}: a name or an edits line is not one line ${JSON.stringify(cards)}`)
+      // (The line grows, in every row alike, only where the warning takes a second line.)
+      const lineH = cards.map((c) => c.lineH)
+      if (Math.max(...lineH) - Math.min(...lineH) > 0.6 || (font === 1 && lineH[0] !== 26) || cards.some((c) => c.nameH > 30)) fail(`${tag}: a name or an edits line is not one line ${JSON.stringify(cards)}`)
       const every = cards.find((c) => c.id === 'project-card-all').label
       for (const word of lang === 'he' ? ['6 טשטושים', '16 כתוביות', '3 חיתוכים', 'שינוי קול', 'רקע'] : ['6 blurs', '16 subtitles', '3 cuts']) if (!every.includes(word)) fail(`${tag}: "${word}" is not read: ${every}`)
       // Icons alone (no numbers, no words) with the words as the tooltip; the warning keeps its words; "+N" counts what is left out.
@@ -173,6 +177,84 @@ const [, , url, out] = process.argv
       if (font === 1) await whole(p, `8_even_${tag}`)
       await p.context().close()
       console.log(`ok   even ${tag}`)
+    }
+
+    // ---- the unfinished warning is never cut, loose and in a folder, at every width and text size; the cards keep one height
+    for (const [w, h] of [[320, 640], [360, 640], [412, 915]]) for (const lang of ['he', 'en']) for (const view of ['grid', 'list']) {
+      const p = await page(w, h, lang)
+      await open(p, 'warned')
+      if (view === 'list') { await p.click('.view-list'); await p.waitForSelector('.project-list.as-list') }
+      await p.click('.show-more')
+      await p.click('.folder-name')
+      await p.waitForSelector('.folder-fold.open')
+      for (const font of [1, 1.3, 1.5, 2]) {
+        const tag = `${lang}_${w}_${view}_${font}`
+        // The text grows as with a large system font: its size and its line.
+        await p.evaluate((f) => {
+          let s = document.getElementById('grow')
+          if (!s) { s = document.createElement('style'); s.id = 'grow'; document.head.append(s) }
+          s.textContent = `.project-list .project-name { font-size: ${16 * f}px !important; line-height: ${22 * f}px !important; } .project-list .project-when, .project-list .project .ppill { font-size: ${13 * f}px !important; line-height: ${18 * f}px !important; } .project-list .edit-none { font-size: ${13 * f}px !important; }`
+          dispatchEvent(new Event('resize'))
+        }, font)
+        await p.waitForTimeout(350)
+        const got = await p.evaluate((view) => {
+          const sel = view === 'list' ? '.project-pills .ppill[data-kind=unfinished]' : '.ppill.st[data-kind=unfinished]'
+          return [...document.querySelectorAll('.project-list ' + sel)].map((chip) => {
+            const words = chip.querySelector('.edit-words, .st-words')
+            const box = chip.closest(view === 'list' ? '.project-pills' : '.pthumb').getBoundingClientRect()
+            const c = chip.getBoundingClientRect()
+            const text = words.firstChild
+            const bad = []
+            for (const e of [chip, words]) if (e.scrollWidth > e.clientWidth + 1 && e.clientWidth || e.scrollHeight > e.clientHeight + 1 && e.clientHeight) bad.push(`overflows ${e.className} ${e.scrollWidth}x${e.scrollHeight} in ${e.clientWidth}x${e.clientHeight}`)
+            if (c.left < box.left - 0.6 || c.right > box.right + 0.6 || c.top < box.top - 0.6 || c.bottom > box.bottom + 0.6) bad.push('outside its box ' + JSON.stringify([c, box]))
+            let at = 0
+            for (const word of text.textContent.split(' ')) {
+              const r = document.createRange(); r.setStart(text, at); r.setEnd(text, at + word.length); at += word.length + 1
+              const rects = [...r.getClientRects()]
+              if (new Set(rects.map((q) => Math.round(q.top))).size !== 1) bad.push('a word is broken: ' + word)
+              if (rects.some((q) => q.left < c.left - 0.6 || q.right > c.right + 0.6 || q.top < c.top - 2 || q.bottom > c.bottom + 2)) bad.push('text outside the chip: ' + word)
+            }
+            return { text: text.textContent, bad }
+          })
+        }, view)
+        if (got.length !== 2) fail(`${tag}: ${got.length} warnings, expected one loose and one in the folder`)
+        for (const g of got) if (g.bad.length) fail(`${tag}: "${g.text}": ${g.bad.join('; ')}`)
+        const short = lang === 'he' ? 'הפנים לא טושטשו' : 'Faces not blurred'
+        if (view === 'list' && got.some((g) => g.text !== short)) fail(`${tag}: "${got[0].text}" in a row`)
+        const hs = await p.$$eval('.project-list > .project:not(.lead):not(.batch-folder), .folder-items > .project', (e) => e.map((x) => [x.id.replace('project-card-', ''), Math.round((x.getBoundingClientRect().height - parseFloat(getComputedStyle(x).borderTopWidth)) * 10) / 10]))
+        if (hs.length !== 8) fail(`${tag}: ${hs.length} cards`)
+        for (const group of view === 'list' ? [hs] : [hs.slice(0, 6), hs.slice(6)]) if (Math.max(...group.map((x) => x[1])) - Math.min(...group.map((x) => x[1])) > 0.7) fail(`${tag}: heights ${JSON.stringify(hs)}`)
+        if (await sideways(p) > 0) fail(`${tag}: the page scrolls sideways`)
+        if ((font === 1 && w === 360) || (font >= 1.5 && w === 320)) await whole(p, `9_warned_${tag}`)
+      }
+      // The line is not read a second time: the card's name already says it all.
+      if (await p.$('.project-list .project-pills:not([aria-hidden=true])')) fail('an edits line is read twice')
+      await p.context().close()
+      console.log(`ok   warning ${lang} ${w} ${view}`)
+    }
+
+    // ---- two batches of one day are told apart by their names, on one line
+    for (const [w, lang] of [[320, 'he'], [320, 'en'], [360, 'he'], [360, 'en']]) {
+      const p = await page(w, 640, lang)
+      await open(p, 'days')
+      const names = await p.$$eval('.folder-name', (e) => e.map((x) => ({ text: x.textContent, h: x.getBoundingClientRect().height, cut: x.scrollWidth - x.clientWidth })))
+      if (names.length !== 2 || names[0].text === names[1].text || names.some((n) => n.cut > 0 || n.h > 30)) fail(`${lang} ${w}: folder names ${JSON.stringify(names)}`)
+      const meta = await p.$$eval('.folder-meta', (e) => e.map((x) => x.getBoundingClientRect().height))
+      if (w >= 360 && meta.some((m) => m > 24)) fail(`${lang} ${w}: the folder's second line wraps ${meta}`)
+      await whole(p, `10_days_${lang}_${w}`)
+      await p.context().close()
+    }
+
+    // ---- what "Show more" announced goes when a project is deleted
+    {
+      const p = await page(360, 640, 'en')
+      await open(p, 'many')
+      await p.click('.show-more')
+      await p.waitForFunction(() => document.querySelector('.show-more-row [role=status]').textContent)
+      await p.click('.project-delete')
+      await p.click('.delete-yes')
+      await p.waitForFunction(() => !document.querySelector('.show-more-row [role=status]').textContent)
+      await p.context().close()
     }
 
     // ---- reduced motion: the folder opens at once

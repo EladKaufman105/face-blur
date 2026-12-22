@@ -26,6 +26,16 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import com.elad.faceblur.project.ProjectEntry
 import com.elad.faceblur.i18n.I18n
 import com.elad.faceblur.i18n.Lang
 import com.elad.faceblur.prefs.Palette
@@ -265,11 +275,11 @@ class HomeScreenTest {
     fun aFoldersRenameAndDeleteDoNotOpenIt() {
         projects = withFolder(loose = 0)
         show()
-        rule.onNode(hasContentDescription("Rename: Batch of", substring = true)).performScrollTo().performClick()
+        rule.onNode(hasContentDescription("Rename: Batch ", substring = true)).performScrollTo().performClick()
         rule.onNodeWithTag(Tags.RENAME_FIELD).assertIsDisplayed()
         rule.onNodeWithText("Cancel").performClick()
         rule.waitForIdle()
-        rule.onNode(hasContentDescription("Delete: Batch of", substring = true)).performScrollTo().performClick()
+        rule.onNode(hasContentDescription("Delete: Batch ", substring = true)).performScrollTo().performClick()
         rule.onNodeWithTag(Tags.DELETE_CONFIRM).performClick()
         rule.waitForIdle()
         assertEquals(listOf("deleteFolder b"), calls)
@@ -375,6 +385,139 @@ class HomeScreenTest {
     @Test fun gridCardsAreOneHeightInEnglish() = sameHeights(hebrew = false, grid = true, font = 1f)
     @Test fun gridCardsAreOneHeightWithALargeFont() = sameHeights(hebrew = true, grid = true, font = 1.3f)
 
+    /** The mixed videos, and a batch's folder with an unfinished one inside. */
+    private fun withWarnings() = mixed() + listOf(
+        project("b0", "clip one", 800, blurs = 1, batch = "b"),
+        project("b1", "clip two", 799, blurs = 6, cues = 16, unfinished = true, batch = "b", more = true),
+    )
+
+    /** The text is all there: nothing cut, no ellipsis, no word broken in two, and no parent hiding part of it. */
+    private fun assertWhole(node: SemanticsNode, what: String) {
+        val results = ArrayList<TextLayoutResult>()
+        node.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(results)
+        val r = results.single()
+        val text = r.layoutInput.text.text
+        assertTrue("$what \"$text\": does not fit (${r.size})", !r.didOverflowWidth && !r.didOverflowHeight)
+        for (i in 0 until r.lineCount) assertTrue("$what \"$text\": line $i has an ellipsis", !r.isLineEllipsized(i))
+        for (i in 0 until r.lineCount - 1) {
+            val end = r.getLineEnd(i)
+            assertTrue("$what \"$text\": a word is broken", text[end - 1].isWhitespace() || text[end].isWhitespace())
+        }
+        val seen = node.boundsInRoot
+        assertTrue("$what \"$text\": ${node.size} shows only $seen", seen.width >= node.size.width - 1 && seen.height >= node.size.height - 1)
+        assertTrue("$what \"$text\": laid out ${r.size}, given ${node.size}", r.size.width <= node.size.width + 1 && r.size.height <= node.size.height + 1)
+    }
+
+    /**
+     * On a phone of this width, at every font size, in both languages, list and grid, loose and in an
+     * open folder: the unfinished warning and the dates are whole, and the cards keep one height.
+     */
+    private fun warningsAreWhole() {
+        projects = withWarnings()
+        var case by mutableStateOf(Triple(true, false, 1f))
+        rule.setContent {
+            val (hebrew, grid, font) = case
+            key(case) {
+                I18n.lang = if (hebrew) Lang.HE else Lang.EN
+                CompositionLocalProvider(
+                    LocalDensity provides Density(2f, font),
+                    LocalLayoutDirection provides if (hebrew) LayoutDirection.Rtl else LayoutDirection.Ltr,
+                ) {
+                    FaceBlurTheme {
+                        HomeLayout(
+                            projects, wide = false, beta = false, list = !grid, actions = ProjectActions(), onPick = {}, onBatch = {}, onSettings = {},
+                            picture = { null }, listState = HomeListState(extra = 30, open = setOf("b")),
+                        )
+                    }
+                }
+            }
+        }
+        for (hebrew in listOf(true, false)) for (grid in listOf(false, true)) for (font in listOf(1f, 1.3f, 1.5f, 2f)) {
+            case = Triple(hebrew, grid, font)
+            rule.waitForIdle()
+            val tag = "${if (hebrew) "he" else "en"} ${if (grid) "grid" else "list"} $font"
+            val chip = if (grid) Tags.HOME_PICTURE_WARNING else Tags.editChip(PillKind.UNFINISHED)
+            val warnings = rule.onAllNodes(
+                SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult) and (hasTestTag(chip) or hasAnyAncestor(hasTestTag(chip))),
+                useUnmergedTree = true,
+            ).fetchSemanticsNodes().filter { it.layoutInfo.isPlaced }
+            assertEquals("$tag: one loose, one in the folder", 2, warnings.size)
+            warnings.forEach { assertWhole(it, tag) }
+            val dates = projects.flatMap { listOf(whenText(it.updated, time = false), whenText(it.updated), numericDay(it.updated)) }.toSet()
+            val shown = dates.flatMap { rule.onAllNodes(hasText(it) and hasAnyAncestor(hasTestTag(Tags.PROJECT_CARD)), useUnmergedTree = true).fetchSemanticsNodes() }
+            assertEquals("$tag: every card has its date", projects.size, shown.size)
+            shown.forEach { assertWhole(it, tag) }
+            val heights = rule.onAllNodesWithTag(Tags.PROJECT_CARD).fetchSemanticsNodes().drop(1).map { it.size.height }
+            assertEquals("$tag: cards", 8, heights.size)
+            // Rows are one height, loose and in the folder. A folder's squares are narrower, so its cards are compared among themselves.
+            for (group in if (grid) listOf(heights.take(6), heights.drop(6)) else listOf(heights)) {
+                assertEquals("$tag: heights $heights", 1, group.distinct().size)
+            }
+        }
+    }
+
+    @Config(qualifiers = "w320dp-h3000dp-xhdpi")
+    @Test fun theWarningIsWholeAt320() = warningsAreWhole()
+
+    @Config(qualifiers = "w360dp-h3000dp-xhdpi")
+    @Test fun theWarningIsWholeAt360() = warningsAreWhole()
+
+    @Config(qualifiers = "w412dp-h3000dp-xhdpi")
+    @Test fun theWarningIsWholeAt412() = warningsAreWhole()
+
+    /** Two batches of one day: the default name is on one line, whole, and its time tells them apart. */
+    private fun folderNames(hebrew: Boolean, lines: Int) {
+        I18n.lang = if (hebrew) Lang.HE else Lang.EN
+        val now = System.currentTimeMillis()
+        projects = listOf(project("lead", "newest", now + 10_000_000), project("x", "one", now, batch = "x"), project("y", "two", now - 60_000, batch = "y"))
+        show()
+        val names = listOf(now, now - 60_000).map { at ->
+            folderName(ProjectEntry.Folder("f", listOf(project("p", "p", at, batch = "f")), at))
+        }
+        assertEquals(2, names.toSet().size)
+        for (name in names) {
+            val node = rule.onNodeWithText(name, useUnmergedTree = true).performScrollTo().fetchSemanticsNode()
+            assertWhole(node, "folder")
+            val results = ArrayList<TextLayoutResult>()
+            node.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(results)
+            assertEquals(name, lines, results.single().lineCount)
+        }
+    }
+
+    @Config(qualifiers = "w360dp-h800dp-xhdpi")
+    @Test fun folderNamesAreOneLineInHebrew() = folderNames(hebrew = true, lines = 1)
+
+    @Config(qualifiers = "w360dp-h800dp-xhdpi")
+    @Test fun folderNamesAreOneLineInEnglish() = folderNames(hebrew = false, lines = 1)
+
+    @Config(qualifiers = "w320dp-h800dp-xhdpi")
+    @Test fun folderNamesOfOneDayAreToldApartAt320() = folderNames(hebrew = false, lines = 1)
+
+    @Test
+    fun aDefaultFolderNameHasTheYearOnlyWhenItIsNotThisOne() {
+        val at = java.util.GregorianCalendar(2025, 11, 21, 14, 28).timeInMillis
+        val folder = ProjectEntry.Folder("f", listOf(project("p", "p", at, batch = "f")), at)
+        val then = java.util.GregorianCalendar(2025, 11, 30).timeInMillis
+        val later = java.util.GregorianCalendar(2026, 0, 2).timeInMillis
+        assertEquals("Batch Dec 21 · 14:28", folderName(folder, then))
+        assertEquals("Batch Dec 21, 2025 · 14:28", folderName(folder, later))
+        I18n.lang = Lang.HE
+        assertEquals("עיבוד 21.12 · 14:28", folderName(folder, then))
+        assertEquals("עיבוד 21.12.25 · 14:28", folderName(folder, later))
+    }
+
+    /** What was announced after "Show more" holds no longer once a project is deleted. */
+    @Test
+    fun theAnnouncementGoesWhenAProjectIsDeleted() {
+        projects = singles(20)
+        show()
+        more()
+        assertEquals(1, nodes(Tags.HOME_MORE_SAID))
+        projects = singles(19)
+        rule.waitForIdle()
+        assertEquals(0, nodes(Tags.HOME_MORE_SAID))
+    }
+
     /** How many nodes with [tag] are really placed (a chip with no room is composed but not placed). */
     private fun placed(tag: String) = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().count { it.layoutInfo.isPlaced }
 
@@ -403,7 +546,7 @@ class HomeScreenTest {
         show()
         assertEquals(1, placed(Tags.editChip(PillKind.UNFINISHED)))
         // In words on its chip (the alert at the top of the screen says them too).
-        rule.onNode(hasText("Face detection didn't finish") and hasAnyAncestor(hasTestTag(Tags.editChip(PillKind.UNFINISHED))), useUnmergedTree = true).assertExists()
+        rule.onNode(hasText("Faces not blurred") and hasAnyAncestor(hasTestTag(Tags.editChip(PillKind.UNFINISHED))), useUnmergedTree = true).assertExists()
         assertEquals(1, placed(Tags.HOME_EDITS_MORE))
         val icons = listOf(PillKind.BLURS, PillKind.SUBS, PillKind.BLEEPED, PillKind.VOICE, PillKind.SOUNDS, PillKind.BACKGROUND, PillKind.CUTS).sumOf { placed(Tags.editChip(it)) }
         assertTrue("$icons icons", icons in 1..6)

@@ -61,6 +61,15 @@ internal fun whenText(ms: Long, now: Long = System.currentTimeMillis(), time: Bo
     return format.format(Date(ms))
 }
 
+/** A day as numbers ("17.11.25"): where its words don't fit. */
+internal fun numericDay(ms: Long): String {
+    val c = Calendar.getInstance().apply { timeInMillis = ms }
+    return ltr(String.format(Locale.US, "%d.%d.%02d", c.get(Calendar.DAY_OF_MONTH), c.get(Calendar.MONTH) + 1, c.get(Calendar.YEAR) % 100))
+}
+
+internal fun thisYear(ms: Long, now: Long = System.currentTimeMillis()): Boolean =
+    Calendar.getInstance().apply { timeInMillis = ms }.get(Calendar.YEAR) == Calendar.getInstance().apply { timeInMillis = now }.get(Calendar.YEAR)
+
 internal fun durationText(ms: Long): String {
     val s = (ms + 500) / 1000
     return if (s >= 3600) String.format(Locale.US, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)

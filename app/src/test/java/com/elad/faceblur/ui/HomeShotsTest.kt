@@ -14,7 +14,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -45,11 +47,14 @@ class HomeShotsTest {
 
     @After fun reset() { I18n.lang = Lang.HE }
 
-    private fun shot(name: String, hebrew: Boolean = true, light: Boolean = false, before: () -> Unit = {}, content: @Composable () -> Unit) {
+    private fun shot(name: String, hebrew: Boolean = true, light: Boolean = false, before: () -> Unit = {}, font: Float = 1f, content: @Composable () -> Unit) {
         I18n.lang = if (hebrew) Lang.HE else Lang.EN
         rule.setContent {
             FaceBlurTheme(if (light) ThemeMode.LIGHT else ThemeMode.DARK) {
-                CompositionLocalProvider(LocalLayoutDirection provides if (hebrew) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides if (hebrew) LayoutDirection.Rtl else LayoutDirection.Ltr,
+                    LocalDensity provides Density(LocalDensity.current.density, font),
+                ) {
                     // As in the app: a plain background, no Surface (one would give the text a colour the app does not give it).
                     Box(Modifier.background(MaterialTheme.colorScheme.background)) { content() }
                 }
@@ -267,4 +272,27 @@ class HomeShotsTest {
 
     @Config(qualifiers = "w412dp-h1300dp-xhdpi")
     @Test fun evenListEn() = shot("35-even-list-en-412", hebrew = false) { Home(mixed(false), list = true, opened = HomeListState(extra = 10)) }
+
+    /** Unfinished videos loose and in an open folder, at large fonts: the warning is never cut. */
+    private fun warned(hebrew: Boolean): List<ProjectMeta> {
+        val now = System.currentTimeMillis()
+        return mixed(hebrew) + listOf(
+            project("w0", if (hebrew) "קטע 1" else "Clip 1", now - 500 * day, blurs = 1, batch = "x"),
+            project("w1", if (hebrew) "קטע 2" else "Clip 2", now - 500 * day - 1, blurs = 6, cues = 16, unfinished = true, batch = "x", more = true),
+        )
+    }
+
+    private val warnedState get() = HomeListState(extra = 30, open = setOf("x"))
+
+    @Config(qualifiers = "w320dp-h1900dp-xhdpi")
+    @Test fun warningListHe() = shot("36-warning-list-he-320-font15", font = 1.5f) { Home(warned(true), list = true, opened = warnedState) }
+
+    @Config(qualifiers = "w320dp-h2200dp-xhdpi")
+    @Test fun warningListEn() = shot("37-warning-list-en-320-font2", hebrew = false, font = 2f) { Home(warned(false), list = true, opened = warnedState) }
+
+    @Config(qualifiers = "w360dp-h1600dp-xhdpi")
+    @Test fun warningListEnUsual() = shot("38-warning-list-en-360", hebrew = false) { Home(warned(false), list = true, opened = warnedState) }
+
+    @Config(qualifiers = "w320dp-h3000dp-xhdpi")
+    @Test fun warningGridEn() = shot("39-warning-grid-en-320-font2", hebrew = false, font = 2f) { Home(warned(false), opened = warnedState) }
 }

@@ -103,9 +103,11 @@ export function editsThatFit(widths: number[], gap: number, more: number, room: 
  * What a project has, on exactly one line, so that every card is as tall as the next: an icon for each edit
  * ([worded]: the large card's words with their numbers). An unfinished face detection is first, in words, and never
  * left out; what doesn't fit is counted in a "+N" (where the warning leaves no room even for that, the warning stays
- * whole and alone). The words are the line's tooltip (and in the card button's name).
+ * whole and alone). The warning is never cut: it wraps to a second line where it has to; while any row on screen has
+ * it, every row keeps its place ([reserve]: the warning's words). The words are the line's tooltip (and in the card
+ * button's name, so the line itself is hidden from a screen reader).
  */
-function EditsLine({ list, worded, title }: { list: Pill[]; worded?: boolean; title: string }) {
+function EditsLine({ list, worded, title, reserve }: { list: Pill[]; worded?: boolean; title: string; reserve?: string }) {
   const ref = useRef<HTMLDivElement>(null)
   const fit = () => {
     const el = ref.current
@@ -131,17 +133,54 @@ function EditsLine({ list, worded, title }: { list: Pill[]; worded?: boolean; ti
     document.fonts?.ready.then(fit)
     return () => seen.disconnect()
   }, [])
-  return (
-    <div class="project-pills" title={title} ref={ref}>
+  const line = (
+    <div class="project-pills" title={title} ref={ref} aria-hidden="true">
       {list.map(({ icon: Icon, text, color, kind }) => {
         const style = { '--c': color } as any
         if (kind === 'none') return <span class="edit-none" data-kind={kind} key={kind}>{text}</span>
         if (worded || kind === 'unfinished') return <span class="ppill ic" data-kind={kind} key={kind} style={style}>{Icon && <Icon size={13} />}<span class="edit-words">{text}</span></span>
-        return <span class="edit-chip" data-kind={kind} key={kind} style={style} aria-hidden="true">{Icon && <Icon size={16} />}</span>
+        return <span class="edit-chip" data-kind={kind} key={kind} style={style}>{Icon && <Icon size={16} />}</span>
       })}
-      <span class="edit-more" dir="ltr" aria-hidden="true" hidden />
+      <span class="edit-more" dir="ltr" hidden />
     </div>
   )
+  // A list row: the warning's height is kept by an unseen copy of it, measured at the narrowest row's width, so all rows are one height.
+  return (
+    <div class="edit-cell">
+      {line}
+      {reserve && <div class="edit-reserve" aria-hidden="true"><span class="ppill ic"><ShieldAlertIcon size={13} /><span class="edit-words">{reserve}</span></span></div>}
+    </div>
+  )
+}
+
+/**
+ * The warning on a card's picture, in words, never cut: where the full words don't fit the picture (very large
+ * text on a narrow phone), the list's shorter ones without the icon.
+ */
+function PictureWarning({ pill }: { pill: Pill }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const fit = () => {
+    const el = ref.current
+    const box = el?.parentElement
+    if (!el || !box) return
+    el.classList.remove('short')
+    el.querySelector('.st-words')!.textContent = pill.text
+    if (el.offsetHeight + 12 <= box.clientHeight && el.scrollWidth <= el.clientWidth && el.offsetWidth + 12 <= box.clientWidth) return
+    el.classList.add('short')
+    el.querySelector('.st-words')!.textContent = t('הפנים לא טושטשו')
+  }
+  useLayoutEffect(fit)
+  useEffect(() => {
+    const box = ref.current?.parentElement
+    if (!box || typeof ResizeObserver === 'undefined') return
+    // The picture's size, and the words' own (a change of text size).
+    const seen = new ResizeObserver(fit)
+    seen.observe(box)
+    seen.observe(ref.current!)
+    document.fonts?.ready.then(fit)
+    return () => seen.disconnect()
+  }, [])
+  return <span ref={ref} class="ppill st ic" data-kind={pill.kind} style={{ '--c': pill.color } as any}><ShieldAlertIcon size={14} /><span class="st-words" /></span>
 }
 
 /** Element ids of a project's rename and delete controls (for focus and aria-controls). */
@@ -313,6 +352,9 @@ export function ProjectsSection({ onOpen, emptyExtra }: { onOpen: (id: string) =
   }
   // A project waiting to be deleted is out of the list (its card is still drawn while it fades out).
   const visible = list?.filter((p) => !hidden.has(p.id) || leaving.has(p.id)) ?? null
+  // What "Show more" announced holds no longer once a project is added or deleted.
+  const count = list?.filter((p) => !hidden.has(p.id)).length
+  useEffect(() => setSaid(''), [count])
   if (!list || !visible) return null
   // The projects of a batch are one folder (by the batch's id), among the projects, by when it was last changed.
   type Folder = { kind: 'folder'; id: string; at: number; name?: string; items: ProjectMeta[]; updated: number }
@@ -337,16 +379,25 @@ export function ProjectsSection({ onOpen, emptyExtra }: { onOpen: (id: string) =
     setExtra(next)
     setSaid(t('מוצגים %d מתוך %d', Math.min(entries.length, limit + next), entries.length))
   }
+  // While any list row on screen has the warning, every row keeps its place.
+  const warned = shown.some((e) => (e.kind === 'folder' ? openFolders.has(e.id) && e.items.some((p) => p.unfinished) : e.p !== lead && e.p.unfinished))
   // Face blur asked for and never finished: the faces are NOT blurred, said at the top (the newest such project).
   const unfinished = visible.find((p) => p.unfinished) ?? null
-  // The name a folder was given, or the batch's date and time, written as in the app.
+  // The name a folder was given, or the batch's day and time, written as in the app: short enough for one line, the year only when it isn't this one.
+  const two = (n: number) => String(n).padStart(2, '0')
+  const thisYear = (ms: number) => new Date(ms).getFullYear() === new Date().getFullYear()
   const folderName = (f: Folder) => {
     if (f.name) return f.name
     const d = new Date(f.at)
-    const two = (n: number) => String(n).padStart(2, '0')
-    const clock = `${two(d.getHours())}:${two(d.getMinutes())}`
-    if (lang.value === 'en') return t('עיבוד מ-%s', `${new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).format(d)}, ${clock}`)
-    return `${t('עיבוד')} ${d.getDate()}.${d.getMonth() + 1}.${two(d.getFullYear() % 100)} ${clock}`
+    const day = lang.value === 'en'
+      ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', ...(thisYear(f.at) ? {} : { year: 'numeric' }) }).format(d)
+      : `${d.getDate()}.${d.getMonth() + 1}` + (thisYear(f.at) ? '' : `.${two(d.getFullYear() % 100)}`)
+    return t('עיבוד %s', `${day} · ${two(d.getHours())}:${two(d.getMinutes())}`)
+  }
+  // The day alone (the name has the time); an earlier year's as numbers, to stay short.
+  const folderDay = (ms: number) => {
+    const d = new Date(ms)
+    return thisYear(ms) ? when(ms, new Date(), false) : `${d.getDate()}.${d.getMonth() + 1}.${two(d.getFullYear() % 100)}`
   }
   const folder = (f: Folder) => {
     const isOpen = openFolders.has(f.id)
@@ -360,6 +411,7 @@ export function ProjectsSection({ onOpen, emptyExtra }: { onOpen: (id: string) =
           <div class="folder-thumbs" aria-hidden="true">
             {f.items.slice(0, 4).map((p) => <ThumbImg p={p} div />)}
           </div>
+          {/* Two lines: the name across, then how many and when, beside the actions. */}
           <div class="grow project-info">
             {folderRename?.id === f.id ? (
               <div class="row folder-rename-row">
@@ -367,19 +419,22 @@ export function ProjectsSection({ onOpen, emptyExtra }: { onOpen: (id: string) =
                 <button class="btn tonal small-btn folder-rename-ok" disabled={!folderRename.name.trim()} onClick={async () => { await renameBatch(f.id, folderRename.name.trim()); setFolderRename(null); reload() }}>{t('שמור')}</button>
               </div>
             ) : (
-              <button class="project-name folder-name" aria-expanded={isOpen} aria-controls={items} aria-describedby={`folder-meta-${f.id}`} onClick={() => toggleFolder(f.id)}><bdi>{folderName(f)}</bdi></button>
+              <button class={'project-name folder-name' + (f.name ? ' given' : '')} aria-expanded={isOpen} aria-controls={items} aria-describedby={`folder-meta-${f.id}`} onClick={() => toggleFolder(f.id)}><bdi>{folderName(f)}</bdi></button>
             )}
-            <div class="small muted folder-meta" id={`folder-meta-${f.id}`}>
-              <span class="folder-count">{f.items.length === 1 ? t('סרטון אחד') : t('%d סרטונים', f.items.length)}</span>
-              <bdi class="folder-date">{when(f.updated)}</bdi>
+            <div class="folder-line">
+              <div class="small muted folder-meta" id={`folder-meta-${f.id}`}>
+                <span class="folder-count">{f.items.length === 1 ? t('סרטון אחד') : t('%d סרטונים', f.items.length)}</span>
+                <span class="folder-sep">{' · '}</span>
+                <bdi class="folder-date">{folderDay(f.updated)}</bdi>
+              </div>
+              {working !== f.id && (
+                <div class="project-acts">
+                  <button class="icon-btn folder-rename" aria-label={`${t('שנה שם')}: ${folderName(f)}`} title={t('שנה שם')} aria-pressed={folderRename?.id === f.id} onClick={() => { setFolderDelete(null); setFolderRename(folderRename?.id === f.id ? null : { id: f.id, name: folderName(f) }) }}><EditIcon size={20} /></button>
+                  <button class="icon-btn danger folder-delete" aria-label={`${t('מחק')}: ${folderName(f)}`} title={t('מחק')} aria-expanded={folderDelete === f.id} onClick={() => { setFolderRename(null); setFolderDelete(folderDelete === f.id ? null : f.id) }}><DeleteIcon size={20} /></button>
+                </div>
+              )}
             </div>
           </div>
-          {working !== f.id && (
-            <div class="project-acts">
-              <button class="icon-btn folder-rename" aria-label={`${t('שנה שם')}: ${folderName(f)}`} title={t('שנה שם')} aria-pressed={folderRename?.id === f.id} onClick={() => { setFolderDelete(null); setFolderRename(folderRename?.id === f.id ? null : { id: f.id, name: folderName(f) }) }}><EditIcon size={20} /></button>
-              <button class="icon-btn danger folder-delete" aria-label={`${t('מחק')}: ${folderName(f)}`} title={t('מחק')} aria-expanded={folderDelete === f.id} onClick={() => { setFolderRename(null); setFolderDelete(folderDelete === f.id ? null : f.id) }}><DeleteIcon size={20} /></button>
-            </div>
-          )}
           <span class="folder-chevron" aria-hidden="true" />
         </div>
         {working === f.id && (
@@ -457,6 +512,9 @@ export function ProjectsSection({ onOpen, emptyExtra }: { onOpen: (id: string) =
     const onPicture = !asList && (isLead || main.kind === 'unfinished')
     const badges = isLead || (!asList && main.kind === 'unfinished') ? rest : [main, ...rest]
     const words = [main, ...rest].map((x) => x.text).join(', ')
+    // A list row says the warning shorter; its name and tooltip keep the full words.
+    const short = t('הפנים לא טושטשו')
+    const line = asList ? badges.map((x) => (x.kind === 'unfinished' ? { ...x, text: short } : x)) : badges
     // A small card of the grid: the actions are a row of their own at its foot, always in the same place.
     const foot = !isLead && !asList
     // The actions: rename toward the name, delete at the card's outer edge. A project of the batch being processed can't be renamed or deleted yet (their place is kept).
@@ -474,7 +532,7 @@ export function ProjectsSection({ onOpen, emptyExtra }: { onOpen: (id: string) =
         <button class="project-open" onClick={() => onOpen(p.id)} aria-label={`${p.name}, ${words}`}>
           <span class="pthumb">
             <ThumbImg p={p} />
-            {onPicture && <span class={'ppill st' + (Main ? ' ic' : '')} data-kind={main.kind} style={{ '--c': main.color } as any}>{Main && <Main size={14} />}{main.text}</span>}
+            {onPicture && (main.kind === 'unfinished' ? <PictureWarning pill={main} /> : <span class={'ppill st' + (Main ? ' ic' : '')} data-kind={main.kind} style={{ '--c': main.color } as any}>{Main && <Main size={14} />}{main.text}</span>)}
           </span>
         </button>
         <div class="project-top">
@@ -496,7 +554,7 @@ export function ProjectsSection({ onOpen, emptyExtra }: { onOpen: (id: string) =
           </div>
         </div>
         {/* What else it has, on a line of its own across the card (a small card keeps the line also when there is nothing on it). */}
-        {(badges.length > 0 || foot) && <EditsLine list={badges} worded={isLead} title={words} />}
+        {(badges.length > 0 || foot) && <EditsLine list={line} worded={isLead} title={words} reserve={asList && warned ? short : undefined} />}
         {foot && <div class="project-foot">{acts}</div>}
       </div>
     )

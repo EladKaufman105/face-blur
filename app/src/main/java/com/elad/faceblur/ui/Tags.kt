@@ -197,6 +197,7 @@ object Tags {
     const val HOME_ALERT = "home.unfinished"
     const val HOME_EDITS_LINE = "home.editsLine"
     const val HOME_EDITS_MORE = "home.editsLine.more"
+    const val HOME_PICTURE_WARNING = "home.pictureWarning"
 
     /** One edit in a card's edits line. */
     internal fun editChip(kind: PillKind) = "home.edit." + kind.name.lowercase()

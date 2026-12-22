@@ -81,6 +81,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -92,6 +93,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -192,8 +194,9 @@ internal fun ProjectsSection(
     val limit = if (lead != null) FOLDED + 1 else FOLDED
     val shown = entries.take(limit + state.extra)
     val hidden = entries.size - shown.size
-    // What a screen reader is told after "Show more" / "Show less" (the new items come in above the button).
-    var said by remember { mutableStateOf("") }
+    // What a screen reader is told after "Show more" / "Show less" (the new items come in above the button);
+    // gone when a project is added or deleted, as its numbers no longer hold.
+    var said by remember(projects.size) { mutableStateOf("") }
     val heading = remember { BringIntoViewRequester() }
     var toHeading by remember { mutableIntStateOf(0) }
     LaunchedEffect(toHeading) {
@@ -206,7 +209,7 @@ internal fun ProjectsSection(
     // The large card's picture is taller where there is room (a tablet).
     var leadHeight by remember { mutableStateOf(140.dp) }
 
-    val card: @Composable (ProjectMeta, CardShape, Modifier, Boolean) -> Unit = { p, shape, modifier, inFolder ->
+    val card: @Composable (ProjectMeta, CardShape, Modifier, Boolean, RowFit) -> Unit = { p, shape, modifier, inFolder, fit ->
         key(p.id) {
             val fade = remember { Animatable(1f) }
             LaunchedEffect(leaving == p.id) {
@@ -223,6 +226,7 @@ internal fun ProjectsSection(
                 // A project of the batch being processed can't be renamed or deleted yet.
                 locked = p.batchId != null && p.batchId == lockedBatchId,
                 inFolder = inFolder,
+                fit = fit,
             )
         }
     }
@@ -233,6 +237,21 @@ internal fun ProjectsSection(
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             leadHeight = if (maxWidth >= 600.dp) 200.dp else 140.dp
             val columns = if (list) 1 else (maxWidth / 200.dp).toInt().coerceIn(2, 5)
+            // What every list row is told, so that all of them are one height.
+            val rows = shown.flatMapIndexed { i, e ->
+                when (e) {
+                    is ProjectEntry.Single -> if (i == 0 && lead != null) emptyList() else listOf(e.item)
+                    is ProjectEntry.Folder -> if (e.batchId in state.openFolders) e.items else emptyList()
+                }
+            }
+            val measurer = rememberTextMeasurer()
+            val dateStyle = AppType.Body.copy(fontSize = 13.sp, lineHeight = 18.sp).tnum()
+            // Beside the picture and the two actions, in the narrowest row (a folder's): where a date
+            // doesn't fit there, every row puts its date under the name and the actions, across.
+            val dateRoom = with(LocalDensity.current) { (maxWidth - Space.XS * 2 - Space.S * 2 - 64.dp - Space.M - MinTouch * 2).roundToPx() }
+            val stack = list && rows.any { measurer.measure(whenText(it.updated, time = false), dateStyle, softWrap = false).size.width > dateRoom }
+            val warned = list && rows.any { it.unfinished }
+            fun fit(inFolder: Boolean) = RowFit(stack, if (!warned) null else if (inFolder) 0.dp else Space.XS * 2)
             val grid: @Composable (List<ProjectMeta>, Boolean) -> Unit = { items, inFolder ->
                 // In a folder's card the rows have no card of their own: a thin line parts them.
                 val lines = inFolder && list
@@ -240,7 +259,7 @@ internal fun ProjectsSection(
                     for ((i, row) in items.chunked(columns).withIndex()) {
                         if (lines && i > 0) HorizontalDivider(Modifier.padding(horizontal = Space.S), color = MaterialTheme.colorScheme.outlineVariant)
                         Row(horizontalArrangement = Arrangement.spacedBy(Space.M)) {
-                            for (p in row) card(p, if (list) CardShape.ROW else CardShape.SQUARE, Modifier.weight(1f), inFolder)
+                            for (p in row) card(p, if (list) CardShape.ROW else CardShape.SQUARE, Modifier.weight(1f), inFolder, fit(inFolder))
                             repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
@@ -261,7 +280,7 @@ internal fun ProjectsSection(
                 if (together.isNotEmpty()) blocks.add(together.toList())
                 for (block in blocks) {
                     when (block) {
-                        is ProjectEntry.Single<*> -> card(lead!!, CardShape.LEAD, Modifier.fillMaxWidth(), false)
+                        is ProjectEntry.Single<*> -> card(lead!!, CardShape.LEAD, Modifier.fillMaxWidth(), false, RowFit())
                         is ProjectEntry.Folder<*> -> {
                             @Suppress("UNCHECKED_CAST")
                             val f = block as ProjectEntry.Folder<ProjectMeta>
@@ -421,6 +440,9 @@ private fun ViewButton(icon: ImageVector, label: String, on: Boolean, tag: Strin
 
 private enum class CardShape { LEAD, SQUARE, ROW }
 
+/** What a list row does so that all rows are one height: its date under the actions ([stackDate]), and a place for the warning ([reserve], as [EditsLine] takes it). */
+private class RowFit(val stackDate: Boolean = false, val reserve: Dp? = null)
+
 /** The picture, or the neutral placeholder. */
 @Composable
 private fun Picture(image: ImageBitmap?, p: ProjectMeta, modifier: Modifier) {
@@ -451,15 +473,25 @@ private fun CardActions(name: String, onRename: (() -> Unit), onDelete: () -> Un
     }
 }
 
-/** When and how long, on one line. Where it doesn't fit (a large system font) the length is left out whole, never cut. */
+/**
+ * When and how long, on one line. Nothing is cut: where it doesn't fit (a large system font) the
+ * length is left out whole, and a date too long even alone loses its time of day, then is written
+ * as numbers.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WhenAndLength(p: ProjectMeta, modifier: Modifier = Modifier, time: Boolean = false) {
     val style = AppType.Body.copy(fontSize = 13.sp, lineHeight = 18.sp).tnum()
     val color = MaterialTheme.colorScheme.onSurfaceVariant
-    FlowRow(modifier, maxLines = 1) {
-        Text(whenText(p.updated, time = time), style = style, color = color, maxLines = 1)
-        Text(" · " + ltr(durationText(p.durationMs)), style = style, color = color, maxLines = 1)
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(modifier) {
+        val room = constraints.maxWidth
+        fun fits(text: String) = measurer.measure(text, style, softWrap = false).size.width <= room
+        val date = whenText(p.updated, time = time).takeIf(::fits) ?: whenText(p.updated, time = false).takeIf(::fits) ?: numericDay(p.updated)
+        FlowRow(maxLines = 1) {
+            Text(date, style = style, color = color, maxLines = 1)
+            Text(" · " + ltr(durationText(p.durationMs)), style = style, color = color, maxLines = 1)
+        }
     }
 }
 
@@ -476,6 +508,7 @@ private fun ProjectCard(
     locked: Boolean,
     /** Inside a folder's card: no card of its own around a row. */
     inFolder: Boolean = false,
+    fit: RowFit = RowFit(),
 ) {
     val pills = projectPills(p)
     val main = pills.first()
@@ -513,10 +546,10 @@ private fun ProjectCard(
             if (pills.size > 1) EditsLine(pills.drop(1), worded = true)
         }
         CardShape.SQUARE -> Column(base, verticalArrangement = Arrangement.spacedBy(Space.S)) {
-            Box {
+            BoxWithConstraints {
                 Picture(image, p, Modifier.fillMaxWidth().aspectRatio(1f))
                 // Only the warning lies on the picture, in words: the edits are the line's icons, said once.
-                if (main.kind == PillKind.UNFINISHED) Pill(main, Modifier.align(Alignment.BottomStart).padding(Space.S))
+                if (main.kind == PillKind.UNFINISHED) PictureWarning(main, maxWidth, Modifier.align(Alignment.BottomStart))
             }
             Column {
                 Text(p.name, style = AppType.Heading, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -532,25 +565,33 @@ private fun ProjectCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(p.name, style = AppType.Heading, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        WhenAndLength(p)
+                        if (!fit.stackDate) WhenAndLength(p)
                     }
                     actions()
                 }
+                if (fit.stackDate) WhenAndLength(p)
                 // The edits' line runs under the actions too: the whole width beside the picture.
-                EditsLine(pills)
+                EditsLine(pills, row = true, reserve = fit.reserve)
             }
         }
     }
 }
 
-/** The folder's name: the one it was given, or the batch's date and time. */
-internal fun folderName(f: ProjectEntry.Folder<ProjectMeta>): String {
+/**
+ * The folder's name: the one it was given, or the batch's day and time ("Batch Dec 21 · 14:28"),
+ * short enough for one line, the year only when it isn't this one.
+ */
+internal fun folderName(f: ProjectEntry.Folder<ProjectMeta>, now: Long = System.currentTimeMillis()): String {
     f.items.firstNotNullOfOrNull { it.batchName }?.let { return it }
     val at = f.items.firstOrNull { it.batchAt > 0 }?.batchAt ?: f.items.minOf { it.created }
-    // English reads "Batch of Nov 24, 2026, 14:30"; Hebrew keeps its numeric date.
-    if (I18n.lang == Lang.EN) return t("עיבוד מ-%s").format(java.text.SimpleDateFormat("MMM d, yyyy, HH:mm", Locale.US).format(java.util.Date(at)))
     val c = Calendar.getInstance().apply { timeInMillis = at }
-    return t("עיבוד") + " " + String.format(Locale.US, "%d.%d.%02d %02d:%02d", c.get(Calendar.DAY_OF_MONTH), c.get(Calendar.MONTH) + 1, c.get(Calendar.YEAR) % 100, c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE))
+    val year = !thisYear(at, now)
+    val day = if (I18n.lang == Lang.EN) {
+        java.text.SimpleDateFormat(if (year) "MMM d, yyyy" else "MMM d", Locale.US).format(java.util.Date(at))
+    } else {
+        "${c.get(Calendar.DAY_OF_MONTH)}.${c.get(Calendar.MONTH) + 1}" + if (year) String.format(Locale.US, ".%02d", c.get(Calendar.YEAR) % 100) else ""
+    }
+    return t("עיבוד %s").format(day + String.format(Locale.US, " · %02d:%02d", c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE)))
 }
 
 /**
@@ -571,7 +612,11 @@ private fun FolderCard(
 ) {
     val name = folderName(f)
     val count = tn(f.items.size, "סרטון אחד", "%d סרטונים")
-    val date = whenText(f.items.maxOf { it.updated })
+    // The day alone (the name has the time); an earlier year's as numbers, to stay short.
+    val last = f.items.maxOf { it.updated }
+    val date = if (thisYear(last)) whenText(last, time = false) else numericDay(last)
+    // A given name is one line; the date and time are never cut (they tell two batches apart).
+    val given = f.items.any { it.batchName != null }
     val description = "$name, $count, $date"
     val stateText = if (open) t("התיקייה פתוחה") else t("התיקייה סגורה")
     val still = reducedMotion()
@@ -599,12 +644,12 @@ private fun FolderCard(
             verticalArrangement = Arrangement.spacedBy(Space.S),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.width(56.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(Modifier.width(48.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     for (row in 0 until 2) {
                         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                             for (col in 0 until 2) {
                                 val p = f.items.getOrNull(row * 2 + col)
-                                Box(Modifier.size(27.dp).clip(RoundedCornerShape(Space.XS)).background(MaterialTheme.colorScheme.surfaceContainerLowest)) {
+                                Box(Modifier.size(23.dp).clip(RoundedCornerShape(Space.XS)).background(MaterialTheme.colorScheme.surfaceContainerLowest)) {
                                     if (p != null) key(p.id) { picture(p)?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } }
                                 }
                             }
@@ -612,13 +657,14 @@ private fun FolderCard(
                     }
                 }
                 Spacer(Modifier.width(Space.M))
+                // Two lines: the name across, then how many and when, beside the actions.
                 Column(Modifier.weight(1f)) {
-                    Text(name, style = AppType.Heading, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    val style = AppType.Body.copy(fontSize = 13.sp, lineHeight = 18.sp).tnum()
-                    Text(count, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(date, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(name, style = AppType.Heading, fontWeight = FontWeight.Bold, maxLines = if (given) 1 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
+                    Row(Modifier.heightIn(min = MinTouch), verticalAlignment = Alignment.CenterVertically) {
+                        Text("$count · $date", Modifier.weight(1f), style = AppType.Body.copy(fontSize = 13.sp, lineHeight = 18.sp).tnum(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (progress == null) CardActions(name, onRename, onDelete)
+                    }
                 }
-                if (progress == null) CardActions(name, onRename, onDelete)
                 Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(24.dp).rotate(turn), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (progress != null) {

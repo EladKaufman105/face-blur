@@ -5,7 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -23,12 +23,15 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.elad.faceblur.i18n.t
 
 /** A round chip of the edits' line, and the icon in it (the web's sizes). */
 private val EditChip: Dp = 26.dp
@@ -62,7 +65,7 @@ private fun pillColor(k: PillKind): Color = when (k) {
 @Composable
 private fun soft(color: Color): Color = color.copy(alpha = 0.14f).compositeOver(MaterialTheme.colorScheme.surfaceContainerLow)
 
-/** One label: icon and word, on a solid mix of its color (it may lie over a picture, where it may wrap; [oneLine] for the edits' line). */
+/** One label: icon and word, on a solid mix of its color. Its words wrap; only the large card's worded edits are held to [oneLine] (never the warning). */
 @Composable
 internal fun Pill(spec: PillSpec, modifier: Modifier = Modifier, oneLine: Boolean = false) {
     val color = pillColor(spec.kind)
@@ -70,7 +73,7 @@ internal fun Pill(spec: PillSpec, modifier: Modifier = Modifier, oneLine: Boolea
         modifier
             .clip(RoundedCornerShape(Radius.Panel))
             .background(soft(color))
-            .padding(horizontal = Space.M - 2.dp, vertical = if (oneLine) 0.dp else Space.XS),
+            .padding(horizontal = Space.M - 2.dp, vertical = if (oneLine) 0.dp else 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.XS),
     ) {
@@ -82,7 +85,6 @@ internal fun Pill(spec: PillSpec, modifier: Modifier = Modifier, oneLine: Boolea
             fontWeight = FontWeight.SemiBold,
             maxLines = if (oneLine) 1 else Int.MAX_VALUE,
             overflow = TextOverflow.Ellipsis,
-            // (In the one line the text takes what it needs, and is cut only when the line has no more.)
             modifier = if (oneLine) Modifier else Modifier.weight(1f, fill = false),
         )
     }
@@ -110,28 +112,40 @@ internal fun editsThatFit(widths: List<Int>, gap: Int, more: Int, room: Int): In
 }
 
 /**
- * What a project has, on exactly one line, so that every card is as tall as the next: an icon for
- * each edit ([worded]: the large card's words with their numbers). An unfinished face detection is
- * first, in words, and never left out; what doesn't fit is counted in a "+N" (where the warning
- * leaves no room even for that, the warning stays whole and alone).
+ * What a project has, on one line: an icon for each edit ([worded]: the large card's words with
+ * their numbers). An unfinished face detection is first, in words, and never left out nor cut: a
+ * list row ([row]) says it shorter ("Faces not blurred"), and where even that doesn't fit it wraps
+ * to a second line. What doesn't fit beside it is counted in a "+N" (where the warning leaves no
+ * room even for that, it stays alone).
+ *
+ * Every row is one height: while any row on screen has the warning, each row keeps its place
+ * ([reserve]: how much wider this row is than the narrowest one, a folder's, so that all of them
+ * measure the warning at one width and keep one height).
  */
 @Composable
-internal fun EditsLine(pills: List<PillSpec>, modifier: Modifier = Modifier, worded: Boolean = false) {
+internal fun EditsLine(pills: List<PillSpec>, modifier: Modifier = Modifier, worded: Boolean = false, row: Boolean = false, reserve: Dp? = null) {
     val density = LocalDensity.current
     // The same on every card; it grows only with a very large system font.
-    val height = with(density) { maxOf(EditChip.roundToPx(), 17.sp.roundToPx()) }
+    val base = with(density) { maxOf(EditChip.roundToPx(), 17.sp.roundToPx()) }
     val moreWidth = with(density) { maxOf(EditChip.roundToPx(), 24.sp.roundToPx()) }
     val gap = with(density) { Space.XS.roundToPx() }
+    val short = t("הפנים לא טושטשו")
     SubcomposeLayout(modifier.fillMaxWidth().testTag(Tags.HOME_EDITS_LINE)) { constraints ->
         val room = constraints.maxWidth
         val warning = pills.firstOrNull()?.kind == PillKind.UNFINISHED
         val items = pills.mapIndexed { i, pill ->
-            subcompose(i) { Edit(pill, worded) }.first().measure(Constraints(maxWidth = room, maxHeight = height))
+            val spec = if (row && pill.kind == PillKind.UNFINISHED) pill.copy(text = short) else pill
+            subcompose(i) { Edit(spec, worded) }.first().measure(Constraints(maxWidth = room))
         }
+        // The warning's height in the narrowest row: only measured, never placed or read.
+        val kept = if (reserve == null) 0 else subcompose("reserve") {
+            Pill(PillSpec(PillKind.UNFINISHED, short), Modifier.clearAndSetSemantics {}.heightIn(min = EditChip))
+        }.first().measure(Constraints(maxWidth = (room - reserve.roundToPx()).coerceAtLeast(0))).height
+        val height = maxOf(base, kept, items.maxOfOrNull { it.height } ?: 0)
         val shown = maxOf(if (warning) 1 else 0, editsThatFit(items.map { it.width }, gap, moreWidth, room))
         val used = items.take(shown).sumOf { it.width + gap }
         val more = if (shown < items.size && used + moreWidth <= room) {
-            subcompose("more") { MoreChip(items.size - shown) }.first().measure(Constraints.fixed(moreWidth, height))
+            subcompose("more") { MoreChip(items.size - shown) }.first().measure(Constraints.fixed(moreWidth, base))
         } else {
             null
         }
@@ -155,8 +169,40 @@ private fun Edit(pill: PillSpec, worded: Boolean) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        worded || pill.kind == PillKind.UNFINISHED -> Pill(pill, Modifier.height(EditChip).testTag(Tags.editChip(pill.kind)), oneLine = true)
+        // The warning is a privacy alert: its words wrap, never cut.
+        pill.kind == PillKind.UNFINISHED -> Pill(pill, Modifier.heightIn(min = EditChip).testTag(Tags.editChip(pill.kind)))
+        worded -> Pill(pill, Modifier.heightIn(min = EditChip).testTag(Tags.editChip(pill.kind)), oneLine = true)
         else -> IconChip(pill.kind)
+    }
+}
+
+/**
+ * The warning on a small card's picture (a square of [side]), in words, never cut: where the full
+ * words don't fit it (a very large font on a narrow phone), the list's shorter ones without the icon.
+ */
+@Composable
+internal fun PictureWarning(spec: PillSpec, side: Dp, modifier: Modifier = Modifier) {
+    val measurer = rememberTextMeasurer()
+    val style = AppType.Body.copy(fontSize = 13.sp, lineHeight = 17.sp).tnum().copy(fontWeight = FontWeight.SemiBold)
+    val density = LocalDensity.current
+    val fits = with(density) {
+        // The pill's margin, padding, icon and the gap after it.
+        val width = (side - Space.S * 2 - (Space.M - 2.dp) * 2 - 14.dp - Space.XS).roundToPx()
+        val height = (side - Space.S * 2 - 4.dp).roundToPx()
+        width > 0 && spec.text.split(' ').all { measurer.measure(it, style, softWrap = false).size.width <= width } &&
+            measurer.measure(spec.text, style, constraints = Constraints(maxWidth = width)).size.height <= height
+    }
+    if (fits) {
+        Pill(spec, modifier.padding(Space.S).testTag(Tags.HOME_PICTURE_WARNING))
+    } else {
+        val color = pillColor(spec.kind)
+        Text(
+            t("הפנים לא טושטשו"),
+            color = color,
+            style = style,
+            modifier = modifier.padding(Space.XS).clip(RoundedCornerShape(Radius.Control)).background(soft(color))
+                .padding(horizontal = Space.XS, vertical = 2.dp).testTag(Tags.HOME_PICTURE_WARNING),
+        )
     }
 }
 
