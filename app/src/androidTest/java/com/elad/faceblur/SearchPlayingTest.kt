@@ -373,9 +373,12 @@ class SearchPlayingTest {
         val ctrl = open(f)
         waitFor(30_000, "a frame is drawn") { ctrl.preview?.clock?.startUs != null }
         steadyFrames(ctrl, "before a search")
+        val before = main { ctrl.preview }
         main { ctrl.findFaces() }
         waitFor(300_000, "searched") { ctrl.findFacesProgress == null && !ctrl.session.subtitlesOnly }
-        waitFor(30_000, "a frame is drawn after the search") { ctrl.preview?.clock?.startUs != null }
+        // The search's frames start later than the container's, so a new player takes over: it is the one to wait for. (The one
+        // before it shows the video's own picture until then, so a picture on screen does not tell them apart.)
+        waitFor(30_000, "a frame is drawn after the search") { ctrl.preview.let { it != null && it !== before && it.clock.startUs != null } }
         main {
             val drawn = ctrl.preview!!.clock.startUs
             val first = ctrl.model.times[0]
@@ -389,9 +392,12 @@ class SearchPlayingTest {
         for (k in listOf(12, 5, 20)) {
             main { ctrl.seek(k) }
             waitForPicture(ctrl, "$what: not sharp at $k")
+            val asked = main { seekMs(ctrl.model.times, k) }
+            // (A player just made seeks only once it has drawn its first frame, which may take a slow emulator a while.)
+            val t0 = System.currentTimeMillis()
+            while (position() != asked && System.currentTimeMillis() - t0 < 30_000) settle(100)
             settle(1_000)
             val at = position()
-            val asked = main { seekMs(ctrl.model.times, k) }
             if (at != asked) fail("$what: frame $k is at $asked ms, the player at $at")
             main { ctrl.refresher() }
             settle(1_000)
