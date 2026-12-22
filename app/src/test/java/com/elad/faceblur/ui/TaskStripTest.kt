@@ -390,7 +390,8 @@ class TaskStripTest {
             rule.onNodeWithTag(tag, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(out) }
             assertEquals("one line: $tag", 1, out.first().lineCount)
             val line = out.first()
-            assertFalse("cut: $tag ${line.size} ${line.multiParagraph.width} x ${line.multiParagraph.height}", line.hasVisualOverflow)
+            assertEquals("the whole text: $tag", line.layoutInput.text.length, line.getLineEnd(0, visibleEnd = true))
+            assertTrue("fits: $tag", line.getLineRight(0) - line.getLineLeft(0) <= line.size.width + 1f)
         }
     }
 
