@@ -14,6 +14,7 @@ targets:
           - Info.plist
           - Models
           - Resources/sfx
+          - "**/*.md"
       # The face models as Core ML (ios/scripts/convert_models.py writes them; git-ignored). Compiled into
       # FaceRetina.mlmodelc / FaceYuNet.mlmodelc in the app bundle.
       - path: ONIT/Models/FaceRetina.mlpackage
