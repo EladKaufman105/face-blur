@@ -250,7 +250,7 @@ class HomeShotsTest {
             project("a", if (hebrew) "ראיון ברחוב" else "Street interview", now, blurs = 7, cues = 12),
             project("b", "1000328672", now - day),
             project("c", "1000326661", now - 2 * day, blurs = 6, cues = 16, removed = 1),
-            project("d", if (hebrew) "טיול בגליל עם שם ארוך מאוד מאוד שלא נכנס" else "A trip up north with a very long name", now - 3 * day, blurs = 6, cues = 16, removed = 3).copy(bleeped = 2, voice = true, background = true),
+            project("d", if (hebrew) "טיול בגליל עם שם ארוך מאוד מאוד שלא נכנס" else "A trip up north with a very long name", now - 3 * day, blurs = 6, cues = 16, removed = 3, more = true),
             project("e", "1000326170", now - 4 * day, blurs = 2, unfinished = true),
             project("f", "1000322156", now - 400 * day, blurs = 1),
         )

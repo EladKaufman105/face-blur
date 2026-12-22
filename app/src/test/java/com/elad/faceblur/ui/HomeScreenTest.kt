@@ -47,8 +47,11 @@ internal fun project(
     removed: Int = 0,
     unfinished: Boolean = false,
     batch: String? = null,
+    /** Every other kind of edit too: bleeped words, a voice, sounds, a background. */
+    more: Boolean = false,
 ) = ProjectMeta(
     id, name, Uri.EMPTY, updated, updated, 46_000, false, blurs, cues, 3_000_000,
+    bleeped = if (more) 2 else 0, voice = more, sounds = if (more) 2 else 0, background = more,
     removed = removed, unfinished = unfinished, batchId = batch, batchAt = if (batch != null) updated else 0,
 )
 
@@ -332,7 +335,7 @@ class HomeScreenTest {
         project("none", "none", 900),
         project("one", "one", 899, blurs = 6),
         project("three", "three", 898, blurs = 6, cues = 16, removed = 1),
-        project("all", "all", 897, blurs = 6, cues = 16, removed = 3).copy(bleeped = 2, voice = true, sounds = 2, background = true),
+        project("all", "all", 897, blurs = 6, cues = 16, removed = 3, more = true),
         project("long", "a very long name that does not fit on one line of any card here at all", 896),
         project("warn", "unfinished", 895, blurs = 2, unfinished = true),
     )
@@ -373,7 +376,7 @@ class HomeScreenTest {
     private fun placed(tag: String) = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().count { it.layoutInfo.isPlaced }
 
     private fun everything(unfinished: Boolean = false) =
-        project("all", "all", 500, blurs = 6, cues = 16, removed = 3, unfinished = unfinished).copy(bleeped = 2, voice = true, sounds = 2, background = true)
+        project("all", "all", 500, blurs = 6, cues = 16, removed = 3, unfinished = unfinished, more = true)
 
     @Test
     fun everyKindOfEditFitsAsIconsInARow() {
