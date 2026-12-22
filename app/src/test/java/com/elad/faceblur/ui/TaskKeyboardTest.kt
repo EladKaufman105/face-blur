@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
@@ -30,6 +31,7 @@ import com.elad.faceblur.edit.blurStatusOf
 import com.elad.faceblur.effects.BlurMode
 import com.elad.faceblur.pipeline.Settings
 import com.elad.faceblur.pipeline.VideoInfo
+import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -98,6 +100,7 @@ class TaskKeyboardTest {
             rule.waitForIdle()
             rule.onNodeWithTag(Tags.BLUR_GATE).assertExists()
             rule.onNodeWithTag(Tags.taskAlert("follow") + ".action").performScrollTo().assertIsDisplayed()
+            rule.onRoot().captureRoboImage("build/shots/00-task-keyboard-font${(f * 10).toInt()}-he-360x640.png")
         }
         rule.onNodeWithTag(Tags.taskAlert("follow") + ".action").performClick()
         rule.runOnIdle { assertNull(ctrl.trackingProgress) }
