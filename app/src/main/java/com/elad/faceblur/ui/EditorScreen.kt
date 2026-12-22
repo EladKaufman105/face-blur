@@ -313,7 +313,6 @@ fun EditorScreen(
     val status = if (saidByTheNotices(facts, ctrl.session.settings.fast || ctrl.session.settings.selfie)) null else blurStatusOf(facts)
     // The strip under the video: that line and every background task (TaskStatus.kt).
     val statusLine: @Composable () -> Unit = { EditorStatusStrip(ctrl, facts, onStripFix) }
-    }
     // The model the detection waits for has arrived: it starts by itself.
     val modelsHere = LocalContext.current
     val waiting = ctrl.awaitingPack
