@@ -96,6 +96,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -594,6 +595,28 @@ internal fun folderName(f: ProjectEntry.Folder<ProjectMeta>, now: Long = System.
     return t("עיבוד %s").format(day + String.format(Locale.US, " · %02d:%02d", c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE)))
 }
 
+/** How many videos and when, beside the folder's actions; with very large text, where that would take three lines, above them. */
+@Composable
+private fun FolderLine(meta: String, actions: (@Composable () -> Unit)?) {
+    val style = AppType.Body.copy(fontSize = 13.sp, lineHeight = 18.sp).tnum()
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val room = constraints.maxWidth - if (actions == null) 0 else with(LocalDensity.current) { (MinTouch * 2).roundToPx() }
+        if (measurer.measure(meta, style, constraints = Constraints(maxWidth = room.coerceAtLeast(0))).lineCount <= 2) {
+            Row(Modifier.heightIn(min = MinTouch), verticalAlignment = Alignment.CenterVertically) {
+                Text(meta, Modifier.weight(1f), style = style, color = color)
+                actions?.invoke()
+            }
+        } else {
+            Column {
+                Text(meta, style = style, color = color)
+                actions?.invoke()
+            }
+        }
+    }
+}
+
 /**
  * A batch's folder, across the list: one card with the header (four of its pictures, its name, how
  * many videos, its actions and a chevron) and, when open, its videos inside it under a thin line.
@@ -660,10 +683,7 @@ private fun FolderCard(
                 // Two lines: the name across, then how many and when, beside the actions.
                 Column(Modifier.weight(1f)) {
                     Text(name, style = AppType.Heading, fontWeight = FontWeight.Bold, maxLines = if (given) 1 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
-                    Row(Modifier.heightIn(min = MinTouch), verticalAlignment = Alignment.CenterVertically) {
-                        Text("$count · $date", Modifier.weight(1f), style = AppType.Body.copy(fontSize = 13.sp, lineHeight = 18.sp).tnum(), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (progress == null) CardActions(name, onRename, onDelete)
-                    }
+                    FolderLine("$count · $date", if (progress == null) ({ CardActions(name, onRename, onDelete) }) else null)
                 }
                 Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(24.dp).rotate(turn), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
