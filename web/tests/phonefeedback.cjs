@@ -4,7 +4,7 @@
 //     in right-to-left), a ⋮ menu for the quiet actions (guides, view, template, settings), Export a filled pill with its word at the end edge;
 //     five buttons of 44 px, one row, nothing cut; a toggle that is on is a calm tint (no ring); the Export waiting for the detection is
 //     aria-disabled with its reason, and never a ring either;
-//  3. while the faces are searched for Play is on (no lock, no hint about it); the label "still finding faces here" over the covered picture is one line in a pill, centred over the video, and the transport row is on one centre line;
+//  3. while the faces are searched for Play is on (no lock, no hint about it); the label "the faces are not blurred yet" over the picture is a pill, centred over the video, and the transport row is on one centre line;
 //  4. the guides' menu is one clean group of equal round buttons, whole inside the stage; closing it keeps the guides on; only the grid button
 //     (in the ⋮ menu) turns them off;
 //  5. the export progress card's time line and keep-open note are one line each (no word alone on a second line), in tabular figures;
@@ -133,22 +133,22 @@ const sec = (n) => !process.env.SECTIONS || process.env.SECTIONS.split(',').incl
         await p.context().close()
       }
 
-      // ---- 3. Play is on while the faces are searched for, the covered picture's label, and the transport row
+      // ---- 3. Play is on while the faces are searched for, the label that they are not blurred yet, and the transport row
       {
         const p = await open(w, h, lang, '&sheet=1')
         await F.pickIn(p, video)
         await F.runDetect(p, { wait: false })
-        await p.waitForSelector('.preview-searching', { timeout: 30000 })
+        await p.waitForSelector('.not-yet', { timeout: 30000 })
         await p.waitForTimeout(400)
         const m = await p.evaluate(() => {
           const r = (s) => { const e = document.querySelector(s); if (!e) return null; const x = e.getBoundingClientRect(); return { l: x.left, r: x.right, t: x.top, b: x.bottom, w: x.width, h: x.height, cx: (x.left + x.right) / 2, cy: (x.top + x.bottom) / 2 } }
-          const hint = document.querySelector('.preview-searching')
+          const hint = document.querySelector('.not-yet')
           const lh = parseFloat(getComputedStyle(hint).lineHeight)
           const round = document.querySelector('.transport .round')
           const row = ['.transport .frame-prev', '.transport .round', '.transport .frame-next', '.transport .time', '.transport .fs-open'].map(r)
           const ex = document.querySelector('.player > .top-row .export-bar .btn.primary')
           return {
-            hint: r('.preview-searching'), lh, text: hint.textContent, screen: r('.player > .screen'), view: r('.player > .view, .screen .view'), round: r('.transport .round'),
+            hint: r('.not-yet'), lh, text: hint.textContent, screen: r('.player > .screen'), view: r('.player > .view, .screen .view'), round: r('.transport .round'),
             hintInButton: !!hint.closest('button'), roundText: round.textContent.trim(), roundDisabled: round.disabled, roundCls: round.className, roundDesc: round.getAttribute('aria-describedby'),
             row, exportDisabled: ex.getAttribute('aria-disabled'), exportWhy: ex.getAttribute('aria-describedby'), exportBg: getComputedStyle(ex).backgroundColor, exportShadow: getComputedStyle(ex).boxShadow,
             vw: innerWidth, white: getComputedStyle(hint).whiteSpace, radius: getComputedStyle(hint).borderTopLeftRadius,

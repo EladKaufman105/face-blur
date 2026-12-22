@@ -11,11 +11,7 @@ import kotlin.math.max
  * center normalized to width/height (top-left origin); half-axes as a fraction of the frame
  * WIDTH; roll angle in radians (image coordinates, y down); opacity 0..1 (fades at the ends).
  */
-class FaceShape(
-    val cx: Float, val cy: Float, val rx: Float, val ry: Float, val angle: Float, val alpha: Float,
-    /** Blurred at full strength all the way to its edge, with no soft rim (the search's cover, see [com.elad.faceblur.analysis.SearchFeed]). */
-    val hard: Boolean = false,
-)
+class FaceShape(val cx: Float, val cy: Float, val rx: Float, val ry: Float, val angle: Float, val alpha: Float)
 
 private class TrackSeries(
     val t: LongArray,

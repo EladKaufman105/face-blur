@@ -98,12 +98,10 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## Playing while faces are searched for (app)
 
-- A video whose picture starts D after its sound stays blocked D longer during a first search (every reading of a frame's time must be final). [app] — drop the extra readings once the clocks are confirmed on phones.
-- `SearchFeed.slowMs` is a test's hook in shipped code (the playing test needs a search slow enough to check). [app] — replace it with a test-only analyzer hook.
+- `FaceAnalyzer.slowFramesMs` is a test's hook in shipped code (the playing test needs a search slow enough to check). [app] — replace it with a test-only analyzer hook.
 - The people background's masks are looked up by the player's frame time against the analysis's list; for a video that starts after its sound and was opened without a face search they may be off by the delay (unverified, older than this change). [app] — look them up by the frame's video time (`FrameClock.mediaOf`), as the faces are.
-- The timeline's filmstrip shows the video's own frames during a first search (as before this change). [both] — decide whether it should be covered too.
 - A video opened without a search places hand-made blurs with the file's rotation (`FaceBlurProcessor.framesOnly`), while a detection's result usually has rotation 0. [app] — check a hand-made blur on a portrait phone video before any search (not verified).
-- Not tried on a phone: the decoder load of playing while detecting, the cover's share of the picture on real footage, and the grouping's speed.
+- Not tried on a phone: the decoder load of playing while detecting and the grouping's speed.
 - The web's Wi-Fi notice says grouping is "waiting", but nothing resumes it, and it also blocks when the model is already cached. [web] (from #79) — resume on Wi-Fi or reword it, and skip the check when the model is cached.
 
 ## Full-screen preview & cuts
@@ -457,13 +455,9 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 
 ## #127 (play while faces are searched for): nits of review round 1
 
-- `web/src/ui/Editor.tsx`: the label "Still finding faces here" is a `role="status"`; it is announced again each time playback crosses `until`. Make it a plain element (the strip says the detection runs).
-- `web/tests/phonefeedback.cjs` no longer checks that the label is on one line (it checked the play hint's); `playdet.cjs` could assert it.
-- The timeline's filmstrip and the face thumbnails are raw frames during a detection (as before this PR); the filmstrip could be blurred with the same cover.
-- A re-run after a first search that found 0 faces shows raw frames while it runs (the video counts as searched): decide whether that should be covered like a first search.
-- The feature is off when `lowMemory()` (iOS, or deviceMemory <= 4): no preview is made and the player is locked, as before. Revisit once the iPhone memory is confirmed on a device.
-- The cover bridges between people in the preview (over-blur by design); `playdet.cjs` only checks frames with a single face.
-- On an iPhone the OS media controls can resume the locked player: the picture stays covered, it only adds decoder contention.
+- A re-run after a first search that found 0 faces shows the original frames with no label (the video counts as searched; the status strip says a detection runs): decide whether it should be labelled like a first search. [both]
+- On an iPhone the OS media controls can resume the locked player: the original under its label, it only adds decoder contention. [web]
+- `containerFps` stops listing the packets only when the next packet arrives after 8 s (a packet that never comes keeps it waiting). [web]
 
 ## iPhone memory: the low-memory profile (`fix/web-ios-detect-memory`)
 
@@ -480,7 +474,6 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - `iosplay.cjs` once saw 1280 px canvases when `.view` measured 0 at the first render; the size now falls back to the last measured width (then the window's), but the cause of the 0 (a hidden editor at the moment of the first draw?) is not found. [web] (from #129) — log the `.view` size when a canvas is over the cap.
 - `CutTab.tsx:78`: the "סיים כאן (%s שנ׳)" label still uses the lagging `p.time` (display only; the cut itself uses the player's time). [web] (from #129) — show the length from `p.now()`.
 - `Editor.tsx:166`: before the picture is measured the size falls back to the window's width, which on a wide desktop is 1280 until the first measure. [web] (from #129) — harmless (one draw), or start from the first measure.
-- PR #127's `obscure()` writes the frame texture: it must write through `uploadSrc` (or call `invalidateFrame()` after) so the frame cache never names a frame the texture does not hold. [web] (from #129)
 
 ## #128 (low-memory profile): found in review, not fixed in the PR
 
@@ -498,11 +491,7 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 
 ## #133 (lighter preview in crowds): found in review, not fixed in the PR
 
-- Over-blur area during a first search: one face blurs 3.1% of the frame where the result blurs 0.5%; six sitting faces 19% where the result blurs 2.8% (the cover is wide by design and a crowded frame is merged into bigger shapes). [web] (from #133) — tighten the cover's growth or merge less once the tracks are final for the frame; `playdet.cjs` only asserts "at least as blurred".
-- A crowd's cover can fall behind: 80 ms of cover per post and a post at least every 2 s, so `until` lags and the picture stays covered longer than needed. [web] (from #133) — post the cover more often when the budget cut it short, or make it cheaper per frame.
 - `finalTracks` has no time budget: tracks are only switched off after a post that took more than 400 ms (the next posts). [web] (from #133) — give the tracker a budget, or estimate the cost before the first slow post.
-- `partialtracks.cjs`: the comment "the padding is the same for both and cancels" is not exact (the 6% upward shift of `ellipseFor` does not scale with the padding), and the coverage check runs at padding 1, below the UI minimum of 1.1. [web] (from #133) — run the coverage checks at 1.1 and 2.4 as well, and fix the comment.
-- `playdet.cjs`: the one-sided 90% per-pixel check misses an offset under about 0.4 of a radius, a frame index off by 1-4 and an uncovered slice under 10% of the face region. Reach, measured by mutation: blur shifted by 0.5 radius fails, frame index +8 fails, frame index +2 passes (lowest frame 91%). [web] (from #133) — add a stricter check for small offsets and for the frame index (for example compare the drawn ellipse boxes against the final tracks' at the same frame).
 
 - #138: `calm.cjs` no longer checks the strip's layout during the engine phase (it waits for the faces step before measuring); add a layout check of the "טוען את מנוע הזיהוי… n/2" line to `engstart.cjs` if cheap.
 - #138: a device with no `deviceMemory` that is not iOS (Firefox on Android) counts as normal, so a CPU-only warm pool can sit beside Whisper there.
@@ -568,3 +557,9 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - `subsflow.cjs` "the progress is still shown after Cancel"; `sheet.cjs` (shard 3) "cap-new-alert"; `exportstats.cjs` (clipboard). [web] — find the race in each.
 - A single `keyboard.press('Escape')` right after a sheet shows can be lost (its key handler is attached a moment later): `bleepfold.cjs` and `lineedit.cjs` now use `F.closeSheet`. [web] — check the other tests that press Escape at once (`grep "keyboard.press('Escape')" web/tests`) for the same pattern.
 - [web] The unmasked SRT download has the masked file's name (from #155): add `-unmasked`.
+
+## #161 (original video during the first search): found in review, not fixed in the PR
+
+- With the keyboard up in the layout without the tool sheet, the add-mode banner and the guides menu can be pushed off a very short stage (Back still leaves both). [app] — keep both within the stage.
+- Where the label has little room (an English 320 px phone, a short stage) it says only "Faces aren't blurred yet", without "the blur appears when it's done". [both] (round 2) — decide if that is fine.
+- `SearchPlayingTest`'s paused readings prove that the picture changed and settled, not which frame it is. [app] (round 3) — also check the player's position.

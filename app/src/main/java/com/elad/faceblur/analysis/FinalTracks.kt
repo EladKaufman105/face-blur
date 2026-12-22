@@ -3,8 +3,7 @@ package com.elad.faceblur.analysis
 import java.util.TreeMap
 
 /**
- * The finished detection's tracks, from everything the pass saw: the one pipeline of [FaceAnalyzer.result], pure so the test of
- * the preview's cover ([SearchFeed]) runs the very same code. The default tracks as they are; a sensitivity above 0 adds step by
+ * The finished detection's tracks, from everything the pass saw: the one pipeline of [FaceAnalyzer.result], pure. The default tracks as they are; a sensitivity above 0 adds step by
  * step the faces the lower thresholds make ([DetectTuning.widen]); extended detection at sensitivity 0 adds its tiles' faces.
  */
 object FinalTracks {
