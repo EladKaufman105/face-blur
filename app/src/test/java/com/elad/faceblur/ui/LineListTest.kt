@@ -90,6 +90,23 @@ class LineListTest {
         rule.onNodeWithTag(Tags.orphan(0)).assertExists()
     }
 
+    /** With hiding switched off a saved file asks and is named unmasked for any bleep, also when no subtitle's text holds the word any more (it was respelled). */
+    @Test fun aFileWithHidingOffIsUnmaskedForEveryBleep() {
+        val ctrl = controller()
+        show(ctrl)
+        val id = ctrl.model.cues.minBy { it.startMs }.id
+        tap(Tags.line(id))
+        tap(Tags.word(0))
+        tap(Tags.ACT_BEEP)
+        rule.runOnIdle { assertEquals(false, ctrl.srtShowsBleeps) }
+        type("other words")
+        rule.runOnIdle { ctrl.changeAudio(ctrl.audio.copy(maskWords = false)) }
+        rule.runOnIdle {
+            assertTrue(ctrl.srtShowsBleeps)
+            assertTrue(ctrl.srtSaveName.endsWith("-unmasked"))
+        }
+    }
+
     @Test fun theOpenLineClosesWhenItsSubtitleGoesAndOnBack() {
         val ctrl = controller()
         show(ctrl)

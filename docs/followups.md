@@ -44,6 +44,9 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - An editor screen saved by the version before #154 holds the old group enum; if Android keeps saved state across an app update, reading it could throw once. [app] (from #154, round 2) — keep the old constants as a legacy type, or check on a phone that an update starts the app fresh. Needs device.
 - With guides restored from a project, on the old phone editor with a panel open, the first tap on the guides' row shows nothing until the panel closes. [app] (from #154, round 2) — close the panel or draw the menu over it.
 
+- Reopening the subtitle list with a line left open and a bleep that has no subtitle scrolls to the top instead of the line. [app] (from #155, round 2) — on re-entry only open the fold; scroll for new ones or the export's link.
+- "Remove these bleeps" on two bleeps with no subtitle that overlap only partly can need two taps (it fails safe). [app] (from #155, round 2) — leave all of the chosen words out of `keep` in `unbleepWords`.
+
 ## Alert strip
 
 - With the keyboard down, the largest font and many alerts, the strip can take the whole video and timeline area (it does scroll). [both] (from #73) — needs the owner's decision: cap the strip's share of the stage.

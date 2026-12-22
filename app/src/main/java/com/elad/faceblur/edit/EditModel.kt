@@ -1745,6 +1745,6 @@ class EditModel(
         const val TYPING_PAUSE_MS = 800L
         const val MIN_SCALE = 0.4f
         const val MAX_SCALE = 3f
-        private const val MAX_UNDO = 60
+        private const val MAX_UNDO = 100
     }
 }

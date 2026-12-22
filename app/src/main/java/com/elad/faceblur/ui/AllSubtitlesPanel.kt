@@ -169,8 +169,11 @@ fun AllSubtitlesPanel(ctrl: EditorController, modifier: Modifier = Modifier, sty
     BleepWatch(ctrl)
     LaunchedEffect(ctrl.bleepReveal) {
         if (ctrl.bleepReveal) {
-            list.scrollToItem(0)
-            ctrl.bleepReveal = false
+            try {
+                list.scrollToItem(0)
+            } finally {
+                ctrl.bleepReveal = false
+            }
         }
     }
     // Back closes the open line first, then the panel.

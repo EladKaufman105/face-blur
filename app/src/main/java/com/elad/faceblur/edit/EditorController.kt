@@ -1826,9 +1826,6 @@ class EditorController(
     /** Words bleeped in all subtitles. */
     val bleepedCount get() = model.cues.sumOf { model.soundBleepedWords(it).size }
 
-    /** Words hidden in the subtitles (by time, or by the text of a bleeped word). */
-    val hiddenCount get() = model.cues.sumOf { model.bleepedWords(it).size }
-
     /** The unmasked copy for editing: every subtitle and word as typed, at its own time (only ever saved after asking). */
     fun srtEditFiles(): List<com.elad.faceblur.subs.Srt.SrtFile> = com.elad.faceblur.subs.Srt.files(model.cues.sortedBy { it.startMs })
 
@@ -1842,7 +1839,7 @@ class EditorController(
     }
 
     /** Bleeped words would be in the .srt files as they are: hiding them in the subtitles is switched off. */
-    val srtShowsBleeps get() = !audio.maskWords && hiddenCount > 0
+    val srtShowsBleeps get() = !audio.maskWords && model.bleeps.isNotEmpty()
 
     /** What the .srt files saved now are named by: the video's name. */
     val srtBaseName get() = session.info.name

@@ -169,9 +169,13 @@ internal fun BleepSettingsInPage(ctrl: EditorController, modifier: Modifier = Mo
     LaunchedEffect(ctrl.bleepReveal) {
         if (ctrl.bleepReveal) {
             // (After the page is laid out.)
-            withFrameNanos {}
-            requester.bringIntoView()
-            ctrl.bleepReveal = false
+            // (Asked for once: a finger that takes over the scroll ends the request too.)
+            try {
+                withFrameNanos {}
+                requester.bringIntoView()
+            } finally {
+                ctrl.bleepReveal = false
+            }
         }
     }
     BleepSettings(ctrl, modifier.bringIntoViewRequester(requester), hint = false)
