@@ -72,7 +72,7 @@ import com.elad.faceblur.project.UNDO_MS
 
 /** The home screen on the view model: see [HomeLayout]. */
 @Composable
-internal fun HomeRoute(vm: MainViewModel, onPick: () -> Unit, onBatch: () -> Unit, onSettings: () -> Unit) {
+internal fun HomeRoute(vm: MainViewModel, onPick: () -> Unit, onBatch: () -> Unit, onSettings: () -> Unit, listState: HomeListState = rememberHomeListState()) {
     val batch = BatchState.current
     HomeLayout(
         projects = vm.projects,
@@ -98,6 +98,7 @@ internal fun HomeRoute(vm: MainViewModel, onPick: () -> Unit, onBatch: () -> Uni
         undoMs = vm.undoMs,
         onUndo = vm::undoDelete,
         banner = if (batch != null) ({ BatchBanner(batch, vm::showBatch) }) else null,
+        listState = listState,
     )
 }
 
@@ -125,9 +126,10 @@ internal fun HomeLayout(
     onUndo: () -> Unit = {},
     banner: (@Composable () -> Unit)? = null,
     picture: @Composable (ProjectMeta) -> ImageBitmap? = { rememberProjectPicture(it) },
+    listState: HomeListState = rememberHomeListState(),
 ) {
     val section: @Composable () -> Unit = {
-        ProjectsSection(projects, actions, list, lockedBatchId, batchProgress, picture)
+        ProjectsSection(projects, actions, list, lockedBatchId, batchProgress, picture, listState)
         PrivacyNote()
     }
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {

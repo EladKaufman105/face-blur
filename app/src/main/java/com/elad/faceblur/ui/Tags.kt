@@ -195,7 +195,10 @@ object Tags {
 
     const val HOME_DOCK = "home.dock"
     const val HOME_ALERT = "home.unfinished"
-    const val HOME_SHOW_ALL = "home.showAll"
+    const val HOME_MORE = "home.more"
+    const val HOME_MORE_SAID = "home.more.said"
+    const val HOME_FOLDER_BOX = "home.folder.box"
+    const val HOME_FOLDER_ITEMS = "home.folder.items"
     const val HOME_GRID = "home.grid"
     const val HOME_LIST = "home.list"
     const val HOME_UNDO = "home.undo"

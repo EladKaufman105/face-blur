@@ -1,7 +1,16 @@
 package com.elad.faceblur.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,6 +32,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -31,9 +42,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -48,15 +61,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -67,10 +85,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -91,8 +112,31 @@ import kotlinx.coroutines.withContext
 import java.util.Calendar
 import java.util.Locale
 
-/** How many entries show before "Show all" (one more when the newest project leads as the large card). */
+/** How many entries show at first (one more when the newest project leads as the large card). */
 private const val FOLDED = 4
+
+/** How many more entries each tap on "Show more" brings (a batch's folder is one entry). */
+private const val MORE = 10
+
+/** What the person opened in the list: the entries brought by "Show more", and the open folders. */
+internal class HomeListState(extra: Int = 0, open: Set<String> = emptySet()) {
+    var extra by mutableIntStateOf(extra)
+    var openFolders by mutableStateOf(open)
+
+    companion object {
+        val Saver: Saver<HomeListState, Any> = listSaver(
+            save = { listOf<Any>(it.extra, ArrayList(it.openFolders)) },
+            restore = { saved ->
+                @Suppress("UNCHECKED_CAST")
+                HomeListState(saved[0] as Int, (saved[1] as List<String>).toSet())
+            },
+        )
+    }
+}
+
+/** Kept through a recreation; [MainScreen] also holds it while the editor is open. */
+@Composable
+internal fun rememberHomeListState(): HomeListState = rememberSaveable(saver = HomeListState.Saver) { HomeListState() }
 
 /** What the list of projects can ask for. */
 internal class ProjectActions(
@@ -125,6 +169,7 @@ internal fun rememberProjectPicture(p: ProjectMeta): ImageBitmap? {
  * a grid, or rows ([list]); a batch's projects are one folder. A project whose face detection never
  * finished is said at the top.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ProjectsSection(
     projects: List<ProjectMeta>,
@@ -135,22 +180,34 @@ internal fun ProjectsSection(
     /** How far that batch is (0..1). */
     batchProgress: Float = 0f,
     picture: @Composable (ProjectMeta) -> ImageBitmap? = { rememberProjectPicture(it) },
+    state: HomeListState = rememberHomeListState(),
 ) {
-    var all by rememberSaveable { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<ProjectMeta?>(null) }
     var deleting by remember { mutableStateOf<ProjectMeta?>(null) }
     var renamingFolder by remember { mutableStateOf<ProjectEntry.Folder<ProjectMeta>?>(null) }
     var deletingFolder by remember { mutableStateOf<ProjectEntry.Folder<ProjectMeta>?>(null) }
-    var openFolders by rememberSaveable { mutableStateOf(setOf<String>()) }
     // The card fading out before its delete.
     var leaving by remember { mutableStateOf<String?>(null) }
     val entries = remember(projects) { groupByBatch(projects, { it.batchId }, { it.updated }, { it.created }) }
     val lead = (entries.firstOrNull() as? ProjectEntry.Single)?.item
     val limit = if (lead != null) FOLDED + 1 else FOLDED
+    val shown = entries.take(limit + state.extra)
+    val hidden = entries.size - shown.size
+    // What a screen reader is told after "Show more" / "Show less" (the new items come in above the button).
+    var said by remember { mutableStateOf("") }
+    val heading = remember { BringIntoViewRequester() }
+    var toHeading by remember { mutableIntStateOf(0) }
+    LaunchedEffect(toHeading) {
+        if (toHeading > 0) {
+            // After the shorter list is laid out.
+            withFrameNanos {}
+            heading.bringIntoView()
+        }
+    }
     // The large card's picture is taller where there is room (a tablet).
     var leadHeight by remember { mutableStateOf(140.dp) }
 
-    val card: @Composable (ProjectMeta, CardShape, Modifier) -> Unit = { p, shape, modifier ->
+    val card: @Composable (ProjectMeta, CardShape, Modifier, Boolean) -> Unit = { p, shape, modifier, inFolder ->
         key(p.id) {
             val fade = remember { Animatable(1f) }
             LaunchedEffect(leaving == p.id) {
@@ -166,28 +223,31 @@ internal fun ProjectsSection(
                 onOpen = { actions.onOpen(p.id) }, onRename = { renaming = p }, onDelete = { deleting = p },
                 // A project of the batch being processed can't be renamed or deleted yet.
                 locked = p.batchId != null && p.batchId == lockedBatchId,
+                inFolder = inFolder,
             )
         }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
         projects.firstOrNull { it.unfinished }?.let { p -> UnfinishedAlert(p.name) { actions.onContinue(p.id) } }
-        ProjectsHeading(list, actions.onList, more = if (entries.size > limit) all else null, count = entries.size) { all = !all }
+        ProjectsHeading(list, actions.onList, Modifier.bringIntoViewRequester(heading))
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             leadHeight = if (maxWidth >= 600.dp) 200.dp else 140.dp
             val columns = if (list) 1 else (maxWidth / 200.dp).toInt().coerceIn(2, 5)
-            val grid: @Composable (List<ProjectMeta>) -> Unit = { items ->
-                Column(verticalArrangement = Arrangement.spacedBy(if (list) Space.S else Space.L)) {
-                    for (row in items.chunked(columns)) {
+            val grid: @Composable (List<ProjectMeta>, Boolean) -> Unit = { items, inFolder ->
+                // In a folder's card the rows have no card of their own: a thin line parts them.
+                val lines = inFolder && list
+                Column(verticalArrangement = Arrangement.spacedBy(if (lines) 0.dp else if (list) Space.S else Space.L)) {
+                    for ((i, row) in items.chunked(columns).withIndex()) {
+                        if (lines && i > 0) HorizontalDivider(Modifier.padding(horizontal = Space.S), color = MaterialTheme.colorScheme.outlineVariant)
                         Row(horizontalArrangement = Arrangement.spacedBy(Space.M)) {
-                            for (p in row) card(p, if (list) CardShape.ROW else CardShape.SQUARE, Modifier.weight(1f))
+                            for (p in row) card(p, if (list) CardShape.ROW else CardShape.SQUARE, Modifier.weight(1f), inFolder)
                             repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(if (list) Space.S else Space.L)) {
-                val shown = if (all) entries else entries.take(limit)
                 val together = ArrayList<ProjectMeta>()
                 // Projects between two folders (or the lead) are laid out together.
                 val blocks = ArrayList<Any>()
@@ -202,26 +262,57 @@ internal fun ProjectsSection(
                 if (together.isNotEmpty()) blocks.add(together.toList())
                 for (block in blocks) {
                     when (block) {
-                        is ProjectEntry.Single<*> -> card(lead!!, CardShape.LEAD, Modifier.fillMaxWidth())
+                        is ProjectEntry.Single<*> -> card(lead!!, CardShape.LEAD, Modifier.fillMaxWidth(), false)
                         is ProjectEntry.Folder<*> -> {
                             @Suppress("UNCHECKED_CAST")
                             val f = block as ProjectEntry.Folder<ProjectMeta>
                             key(f.batchId) {
-                                val open = f.batchId in openFolders
+                                val open = f.batchId in state.openFolders
                                 FolderCard(
                                     f, open, picture,
-                                    onToggle = { openFolders = if (open) openFolders - f.batchId else openFolders + f.batchId },
+                                    onToggle = { state.openFolders = if (open) state.openFolders - f.batchId else state.openFolders + f.batchId },
                                     onRename = { renamingFolder = f }, onDelete = { deletingFolder = f },
                                     progress = if (f.batchId == lockedBatchId) batchProgress else null,
-                                )
-                                if (open) grid(f.items.sortedBy { it.created })
+                                ) {
+                                    // A list row brings its own padding: both line up with the header's pictures.
+                                    Box(Modifier.padding(horizontal = if (list) Space.XS else Space.M, vertical = if (list) Space.XS else Space.M)) {
+                                        grid(f.items.sortedBy { it.created }, true)
+                                    }
+                                }
                             }
                         }
                         else -> {
                             @Suppress("UNCHECKED_CAST")
-                            grid(block as List<ProjectMeta>)
+                            grid(block as List<ProjectMeta>, false)
                         }
                     }
+                }
+            }
+        }
+        if (entries.size > limit) {
+            Column {
+                // Nothing to see: the live region a screen reader reads out.
+                if (said.isNotEmpty()) {
+                    val text = said
+                    Box(Modifier.size(1.dp).testTag(Tags.HOME_MORE_SAID).semantics { contentDescription = text; liveRegion = LiveRegionMode.Polite })
+                }
+                OutlinedButton(
+                    onClick = {
+                        if (hidden > 0) {
+                            state.extra += MORE
+                        } else {
+                            state.extra = 0
+                            toHeading++
+                        }
+                        said = t("מוצגים %d מתוך %d").format(minOf(entries.size, limit + state.extra), entries.size)
+                    },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = MinTouch).testTag(Tags.HOME_MORE),
+                ) {
+                    Text(
+                        if (hidden > 0) t("הצג עוד (%d)").format(hidden) else t("הצג פחות"),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
                 }
             }
         }
@@ -290,22 +381,16 @@ internal fun UnfinishedAlert(name: String, onOpen: () -> Unit) {
     }
 }
 
-/** "My projects", "Show all" when there are more, and the grid / list toggle. */
+/** "My projects" and the grid / list toggle. */
 @Composable
-private fun ProjectsHeading(list: Boolean, onList: (Boolean) -> Unit, more: Boolean?, count: Int, onMore: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+private fun ProjectsHeading(list: Boolean, onList: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
             t("הפרויקטים שלי"),
             style = AppType.Heading,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.weight(1f).semantics { heading() },
         )
-        if (more != null) {
-            TextButton(onClick = onMore, modifier = Modifier.heightIn(min = MinTouch).testTag(Tags.HOME_SHOW_ALL)) {
-                Text(if (more) t("הצג פחות") else t("הצג הכל (%d)").format(count), style = AppType.Body, color = MaterialTheme.colorScheme.onSurface)
-            }
-            Spacer(Modifier.width(Space.S))
-        }
         val description = t("תצוגת הפרויקטים")
         Row(
             Modifier
@@ -447,11 +532,13 @@ private fun ProjectCard(
     onRename: () -> Unit,
     onDelete: () -> Unit,
     locked: Boolean,
+    /** Inside a folder's card: no card of its own around a row. */
+    inFolder: Boolean = false,
 ) {
     val pills = projectPills(p)
     val main = pills.first()
     val description = (listOf(p.name, whenText(p.updated), durationText(p.durationMs)) + pills.map { it.text }).joinToString(", ")
-    val boxed = shape != CardShape.SQUARE
+    val boxed = shape == CardShape.LEAD || (shape == CardShape.ROW && !inFolder)
     val corner = MaterialTheme.shapes.medium
     val base = modifier
         .clip(corner)
@@ -518,7 +605,10 @@ internal fun folderName(f: ProjectEntry.Folder<ProjectMeta>): String {
     return t("עיבוד") + " " + String.format(Locale.US, "%d.%d.%02d %02d:%02d", c.get(Calendar.DAY_OF_MONTH), c.get(Calendar.MONTH) + 1, c.get(Calendar.YEAR) % 100, c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE))
 }
 
-/** A batch's folder, across the list: four of its pictures, its name, how many videos, and its actions. */
+/**
+ * A batch's folder, across the list: one card with the header (four of its pictures, its name, how
+ * many videos, its actions and a chevron) and, when open, its videos inside it under a thin line.
+ */
 @Composable
 private fun FolderCard(
     f: ProjectEntry.Folder<ProjectMeta>,
@@ -529,49 +619,75 @@ private fun FolderCard(
     onDelete: () -> Unit,
     /** Set while the batch is running: its progress shows, and it can't be renamed or deleted. */
     progress: Float?,
+    content: @Composable () -> Unit,
 ) {
     val name = folderName(f)
-    val videos = tn(f.items.size, "סרטון אחד", "%d סרטונים") + " · " + whenText(f.items.maxOf { it.updated })
-    val description = "$name, $videos"
+    val count = tn(f.items.size, "סרטון אחד", "%d סרטונים")
+    val date = whenText(f.items.maxOf { it.updated })
+    val description = "$name, $count, $date"
+    val stateText = if (open) t("התיקייה פתוחה") else t("התיקייה סגורה")
+    val still = reducedMotion()
+    val turn by animateFloatAsState(if (open) 180f else 0f, tween(if (still) 0 else Motion.STATE), label = "folder")
     val shape = MaterialTheme.shapes.medium
     Column(
         Modifier
             .fillMaxWidth()
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainer)
-            .clickable(onClick = onToggle)
-            .semantics { contentDescription = description }
-            .padding(Space.S)
-            .testTag(Tags.PROJECT_FOLDER),
-        verticalArrangement = Arrangement.spacedBy(Space.S),
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            .testTag(Tags.HOME_FOLDER_BOX),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.width(64.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                for (row in 0 until 2) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        for (col in 0 until 2) {
-                            val p = f.items.getOrNull(row * 2 + col)
-                            Box(Modifier.size(31.dp).clip(RoundedCornerShape(Space.XS)).background(MaterialTheme.colorScheme.surfaceContainerLowest)) {
-                                if (p != null) key(p.id) { picture(p)?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } }
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clickable(role = Role.Button, onClick = onToggle)
+                .semantics {
+                    contentDescription = description
+                    stateDescription = stateText
+                    if (open) collapse { onToggle(); true } else expand { onToggle(); true }
+                }
+                .testTag(Tags.PROJECT_FOLDER)
+                .padding(start = Space.M, top = Space.M, bottom = Space.M, end = Space.S),
+            verticalArrangement = Arrangement.spacedBy(Space.S),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.width(56.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    for (row in 0 until 2) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            for (col in 0 until 2) {
+                                val p = f.items.getOrNull(row * 2 + col)
+                                Box(Modifier.size(27.dp).clip(RoundedCornerShape(Space.XS)).background(MaterialTheme.colorScheme.surfaceContainerLowest)) {
+                                    if (p != null) key(p.id) { picture(p)?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } }
+                                }
                             }
                         }
                     }
                 }
+                Spacer(Modifier.width(Space.M))
+                Column(Modifier.weight(1f)) {
+                    Text(name, style = AppType.Heading, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    val style = AppType.Body.copy(fontSize = 13.sp, lineHeight = 18.sp).tnum()
+                    Text(count, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(date, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (progress == null) CardActions(name, onRename, onDelete)
+                Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(24.dp).rotate(turn), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Spacer(Modifier.width(Space.M))
-            Column(Modifier.weight(1f)) {
-                Text(name, style = AppType.Heading, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(
-                    videos,
-                    style = AppType.Body.copy(fontSize = 13.sp, lineHeight = 18.sp).tnum(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            if (progress != null) {
+                LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                Text(t("אי אפשר לשנות שם או למחוק בזמן שהעיבוד רץ"), style = AppType.Body, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (progress == null) CardActions(name, onRename, onDelete)
         }
-        if (progress != null) {
-            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-            Text(t("אי אפשר לשנות שם או למחוק בזמן שהעיבוד רץ"), style = AppType.Body, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // The card grows downward from its header.
+        AnimatedVisibility(
+            open,
+            enter = if (still) EnterTransition.None else expandVertically(tween(Motion.PANEL), expandFrom = Alignment.Top) + fadeIn(tween(Motion.PANEL)),
+            exit = if (still) ExitTransition.None else shrinkVertically(tween(Motion.STATE), shrinkTowards = Alignment.Top) + fadeOut(tween(Motion.CONTENT)),
+        ) {
+            Column(Modifier.fillMaxWidth().testTag(Tags.HOME_FOLDER_ITEMS)) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                content()
+            }
         }
     }
 }

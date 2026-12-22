@@ -8,7 +8,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -62,8 +68,9 @@ class HomeScreenTest {
     private var accept = true
     @After fun reset() { I18n.lang = Lang.HE }
 
-    private fun show() {
-        rule.setContent {
+    private fun show(restoration: StateRestorationTester? = null) {
+        val set: (@androidx.compose.runtime.Composable () -> Unit) -> Unit = { content -> restoration?.setContent(content) ?: rule.setContent(content) }
+        set {
             FaceBlurTheme {
                 HomeLayout(
                     projects, wide = false, beta = false, list = list,
@@ -72,6 +79,8 @@ class HomeScreenTest {
                         onDelete = { calls += "delete $it"; accept },
                         onRename = { id, name -> calls += "rename $id $name" },
                         onList = { list = it },
+                        onRenameFolder = { id, name -> calls += "renameFolder $id $name" },
+                        onDeleteFolder = { calls += "deleteFolder $it" },
                     ),
                     onPick = { calls += "pick" }, onBatch = { calls += "batch" }, onSettings = { calls += "settings" },
                     batchRunning = locked != null, lockedBatchId = locked,
@@ -132,16 +141,145 @@ class HomeScreenTest {
         assertEquals(0, rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Delete", substring = true)).fetchSemanticsNodes().size)
     }
 
+    private fun cards() = rule.onAllNodesWithTag(Tags.PROJECT_CARD).fetchSemanticsNodes().size
+    private fun nodes(tag: String) = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().size
+    private fun more() = rule.onNodeWithTag(Tags.HOME_MORE).performScrollTo().performClick().also { rule.waitForIdle() }
+    private fun singles(n: Int) = List(n) { project("p$it", "video $it", 1_000_000L - it) }
+
     @Test
-    fun fiveShowUntilShowAll() {
+    fun fiveShowAtFirstAndEachTapBringsTenMore() {
+        projects = singles(27)
         show()
-        fun cards() = rule.onAllNodesWithTag(Tags.PROJECT_CARD).fetchSemanticsNodes().size
         assertEquals(5, cards())
-        rule.onNodeWithTag(Tags.HOME_SHOW_ALL).performScrollTo().performClick()
-        assertEquals(7, cards())
+        for ((label, after) in listOf("Show more (22)" to 15, "Show more (12)" to 25, "Show more (2)" to 27)) {
+            rule.onNodeWithText(label).performScrollTo().assertIsDisplayed()
+            more()
+            assertEquals(after, cards())
+            rule.onNodeWithTag(Tags.HOME_MORE_SAID).assert(hasContentDescription("Showing $after of 27"))
+        }
+        // Everything shown: the same button goes back to the start, with the heading in view.
+        rule.onNodeWithText("Show less").performScrollTo().assertIsDisplayed()
+        more()
+        assertEquals(5, cards())
+        rule.onNodeWithText("My projects").assertIsDisplayed()
+        rule.onNodeWithText("Show more (22)").assertExists()
+    }
+
+    @Test
+    fun nothingHiddenMeansNoButton() {
+        projects = singles(5)
+        show()
+        assertEquals(5, cards())
+        assertEquals(0, nodes(Tags.HOME_MORE))
+    }
+
+    @Test
+    fun showMoreSurvivesAListViewAndRecreation() {
+        projects = singles(20)
+        val restoration = StateRestorationTester(rule)
+        show(restoration)
+        more()
         rule.onNodeWithTag(Tags.HOME_LIST).performScrollTo().performClick()
         assertEquals(true, list)
-        assertEquals(7, cards())
+        assertEquals(15, cards())
+        restoration.emulateSavedInstanceStateRestore()
+        rule.waitForIdle()
+        assertEquals(15, cards())
+        rule.onNodeWithText("Show more (5)").assertExists()
+    }
+
+    @Test
+    fun deletedProjectsNeverLeaveAWrongNumberOrAnEmptyButton() {
+        projects = singles(20)
+        show()
+        more()
+        assertEquals(15, cards())
+        projects = singles(12)
+        rule.waitForIdle()
+        assertEquals(12, cards())
+        rule.onNodeWithText("Show less").assertExists()
+        projects = singles(18)
+        rule.waitForIdle()
+        rule.onNodeWithText("Show more (3)").assertExists()
+        projects = singles(3)
+        rule.waitForIdle()
+        assertEquals(3, cards())
+        assertEquals(0, nodes(Tags.HOME_MORE))
+    }
+
+    /** The newest leads, then a batch of three, then loose videos. */
+    private fun withFolder(loose: Int) = listOf(project("lead", "newest", 1_000)) +
+        List(3) { project("b$it", "in batch $it", 900L - it, batch = "b") } +
+        List(loose) { project("p$it", "video $it", 800L - it) }
+
+    @Test
+    fun aFolderCountsAsOneEntry() {
+        projects = withFolder(loose = 10)
+        show()
+        // The lead, the folder and three more: seven loose videos are hidden.
+        assertEquals(4, cards())
+        rule.onNodeWithText("Show more (7)").assertExists()
+    }
+
+    @Test
+    fun aClosedFolderShowsNoVideosAndAnOpenOneHoldsThemInside() {
+        projects = withFolder(loose = 1)
+        show()
+        fun header() = rule.onNodeWithTag(Tags.PROJECT_FOLDER).fetchSemanticsNode().config
+        // Where each thing lies, whole (also the part scrolled out of sight).
+        fun bounds(tag: String) = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().map {
+            androidx.compose.ui.geometry.Rect(it.positionInRoot, androidx.compose.ui.geometry.Size(it.size.width.toFloat(), it.size.height.toFloat()))
+        }
+        assertEquals(2, cards())
+        assertEquals(0, nodes(Tags.HOME_FOLDER_ITEMS))
+        assertEquals("Collapsed", header().getOrNull(SemanticsProperties.StateDescription))
+        assertTrue(header().contains(SemanticsActions.Expand))
+        rule.onNodeWithTag(Tags.PROJECT_FOLDER).performScrollTo().performClick()
+        rule.waitForIdle()
+        assertEquals("Expanded", header().getOrNull(SemanticsProperties.StateDescription))
+        assertTrue(header().contains(SemanticsActions.Collapse))
+        assertEquals(5, cards())
+        rule.onNodeWithTag(Tags.HOME_FOLDER_BOX).performScrollTo()
+        val box = bounds(Tags.HOME_FOLDER_BOX).single()
+        // The lead, the folder's three, then the loose one.
+        val all = bounds(Tags.PROJECT_CARD)
+        val inside = all.subList(1, 4)
+        for (card in inside) {
+            assertTrue("$card outside $box", card.left > box.left && card.right < box.right && card.top > box.top && card.bottom < box.bottom)
+        }
+        val loose = all.last()
+        assertTrue("the loose video $loose is outside the folder $box", loose.top >= box.bottom)
+        rule.onNodeWithTag(Tags.PROJECT_FOLDER).performScrollTo().performClick()
+        rule.waitForIdle()
+        assertEquals(2, cards())
+        assertEquals(0, nodes(Tags.HOME_FOLDER_ITEMS))
+    }
+
+    @Test
+    fun aFoldersRenameAndDeleteDoNotOpenIt() {
+        projects = withFolder(loose = 0)
+        show()
+        rule.onNode(hasContentDescription("Rename: Batch of", substring = true)).performScrollTo().performClick()
+        rule.onNodeWithTag(Tags.RENAME_FIELD).assertIsDisplayed()
+        rule.onNodeWithText("Cancel").performClick()
+        rule.waitForIdle()
+        rule.onNode(hasContentDescription("Delete: Batch of", substring = true)).performScrollTo().performClick()
+        rule.onNodeWithTag(Tags.DELETE_CONFIRM).performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("deleteFolder b"), calls)
+        assertEquals(0, nodes(Tags.HOME_FOLDER_ITEMS))
+    }
+
+    @Test
+    fun anOpenFolderStaysOpenThroughRecreation() {
+        projects = withFolder(loose = 0)
+        val restoration = StateRestorationTester(rule)
+        show(restoration)
+        rule.onNodeWithTag(Tags.PROJECT_FOLDER).performScrollTo().performClick()
+        rule.waitForIdle()
+        restoration.emulateSavedInstanceStateRestore()
+        rule.waitForIdle()
+        assertEquals(4, cards())
     }
 
     @Test

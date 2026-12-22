@@ -112,6 +112,8 @@ fun MainScreen(vm: MainViewModel) {
     var backToManager by remember { mutableStateOf(false) }
     // The settings page, over whatever is on screen (kept while a template is edited from it).
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    // How far the projects were opened ("Show more", the folders): kept while the editor is open.
+    val homeList = rememberHomeListState()
 
     // "Download on mobile data?" and "model ready", over every screen (the editor's too).
     ModelQuestionHost()
@@ -224,7 +226,7 @@ fun MainScreen(vm: MainViewModel) {
     val wide = isWide()
     Box(if (showSettings) Modifier.clearAndSetSemantics {} else Modifier) {
     if (state is UiState.Empty) {
-        HomeRoute(vm, onPick = pick, onBatch = pickBatch, onSettings = { showSettings = true })
+        HomeRoute(vm, onPick = pick, onBatch = pickBatch, onSettings = { showSettings = true }, listState = homeList)
     } else if (state is UiState.Done) {
         DoneRoute(
             state,
