@@ -43,6 +43,11 @@ class BlurEffect(
 
     override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram =
         BlurProgram(timeline, mode, strength, useHdr, counters)
+
+    companion object {
+        /** A test's way to make the soft cover fail, to see the dark fill that stands for it. */
+        @Volatile internal var breakSoftCover = false
+    }
 }
 
 /** [modeOf] and [strengthOf] are read for each frame (the editor's preview can change them). */
@@ -174,7 +179,7 @@ private class BlurProgram(
      * a bicubic enlargement: smooth, and the frame is never sampled sparsely.
      */
     private fun drawSoftCover(inputTexId: Int) {
-        check(!breakSoftCover) { "broken for a test" }
+        check(!BlurEffect.breakSoftCover) { "broken for a test" }
         if (coverGaussProg == 0) {
             coverGaussProg = Gl.program(COVER_GAUSS_FRAGMENT)
             coverGaussU = Uniforms(coverGaussProg)
@@ -421,9 +426,6 @@ private class BlurProgram(
     }
 
     companion object {
-        /** A test's way to make the soft cover fail, to see the dark fill that stands for it. */
-        @Volatile internal var breakSoftCover = false
-
         /** The dark tone a covered frame is mixed towards ([COVER_SHADE] of it), and filled with where the soft cover fails. */
         private val COVER_DARK = floatArrayOf(0.07f, 0.07f, 0.09f)
         private const val COVER_SHADE = 0.25f
