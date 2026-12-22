@@ -67,18 +67,23 @@ data class TaskFacts(
     val chunks: Pair<Int, Int>? = null,
     val subtitlesWaitForFaces: Boolean = false,
     val speakers: Float? = null,
+    /** The time left, in words, where it can be told (subtitles, speakers). */
+    val subtitlesLeft: String? = null,
+    val speakersLeft: String? = null,
+    val detectWaitsForPeople: Boolean = false,
     val sound: Boolean = false,
     val download: DownloadFact? = null,
 )
 
 /** The face detection's task: it loads its engine first (no percent), then searches. */
-fun detectionTask(progress: Float, waitsForSpeech: Boolean = false): EditorTask {
+fun detectionTask(progress: Float, waitsForSpeech: Boolean = false, waitsForPeople: Boolean = false): EditorTask {
     val preparing = progress <= 0f
     return EditorTask(
         "detect",
         if (preparing) TaskKind.ENGINE else TaskKind.FACES,
         when {
             preparing && waitsForSpeech -> t("מחכה לסיום זיהוי הדיבור…")
+            preparing && waitsForPeople -> t("מחכה לסיום זיהוי האנשים…")
             preparing -> t("טוען את מנוע הזיהוי…")
             else -> t("מזהה פנים…")
         },
@@ -93,27 +98,28 @@ private fun subtitlesTask(f: TaskFacts, stage: SubtitleEngine.Stage): EditorTask
         EditorTask("subtitles", kind, label, progress, hint, TaskStop.SUBTITLES, waiting)
     if (f.subtitlesWaitForFaces) return task(TaskKind.SPEECH, t("מחכה לסיום זיהוי הפנים…"), null, waiting = true)
     return when (stage) {
-        SubtitleEngine.Stage.AUDIO -> task(TaskKind.SPEECH, t("מכין את הקול…"), p.takeIf { it > 0f })
+        SubtitleEngine.Stage.AUDIO -> task(TaskKind.SPEECH, t("מכין את הקול…"), p.takeIf { it > 0f }, f.subtitlesLeft)
         SubtitleEngine.Stage.SPEECH -> task(
             TaskKind.SPEECH, t("מזהה דיבור…"), p,
-            f.chunks?.takeIf { it.second > 1 }?.let { t("קטע %d/%d").format((it.first + 1).coerceAtMost(it.second), it.second) },
+            listOfNotNull(f.chunks?.takeIf { it.second > 1 }?.let { t("קטע %d/%d").format((it.first + 1).coerceAtMost(it.second), it.second) }, f.subtitlesLeft)
+                .joinToString(" · ").ifEmpty { null },
         )
         SubtitleEngine.Stage.PACK -> task(TaskKind.TRANSLATE, t("מוריד את חבילת השפה…"), null)
-        SubtitleEngine.Stage.TRANSLATE -> task(TaskKind.TRANSLATE, t("מתרגם…"), p)
+        SubtitleEngine.Stage.TRANSLATE -> task(TaskKind.TRANSLATE, t("מתרגם…"), p, f.subtitlesLeft)
     }
 }
 
 /** Every task that runs, the leading one first. [size] writes a byte count ("12 MB"). */
 fun tasksOf(f: TaskFacts, size: (Long) -> String = { it.toString() }): List<EditorTask> {
     val list = mutableListOf<EditorTask>()
-    f.detecting?.let { list += detectionTask(it, f.detectWaitsForSpeech) }
+    f.detecting?.let { list += detectionTask(it, f.detectWaitsForSpeech, f.detectWaitsForPeople) }
     f.comparing?.let { list += EditorTask("compare", TaskKind.FACES, t("משווה פנים…"), it, stop = TaskStop.GROUPING) }
     f.tracking?.let { list += EditorTask("follow", TaskKind.FOLLOW, t("עוקב אחרי הפנים…"), it, stop = TaskStop.TRACKING) }
     if (f.template) list += EditorTask("template", TaskKind.TEMPLATE, t("מחיל את התבנית…"), hint = f.templateStep, stop = TaskStop.TEMPLATE)
     f.people?.let { list += EditorTask("people", TaskKind.BACKGROUND, t("מזהה אנשים…"), it, stop = TaskStop.PEOPLE) }
     f.motion?.let { list += EditorTask("motion", TaskKind.MOTION, t("מודד את תנועת המצלמה…"), it, stop = TaskStop.MOTION) }
     f.subtitles?.let { list += subtitlesTask(f, it) }
-    f.speakers?.let { list += EditorTask("speakers", TaskKind.SPEAKERS, t("מזהה דוברים…"), it, stop = TaskStop.SPEAKERS) }
+    f.speakers?.let { list += EditorTask("speakers", TaskKind.SPEAKERS, t("מזהה דוברים…"), it, f.speakersLeft, TaskStop.SPEAKERS) }
     if (f.sound) list += EditorTask("sound", TaskKind.SOUND, t("מעבד את הקול…"))
     f.download?.let { d ->
         val known = !d.checking && d.total > 0

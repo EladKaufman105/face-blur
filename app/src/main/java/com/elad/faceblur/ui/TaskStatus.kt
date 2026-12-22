@@ -19,6 +19,7 @@ import com.elad.faceblur.edit.saidByTheNotices
 import com.elad.faceblur.edit.tasksOf
 import com.elad.faceblur.models.ModelDownloads
 import com.elad.faceblur.models.ModelStore
+import com.elad.faceblur.subs.SubtitleEngine
 import kotlinx.coroutines.delay
 import com.elad.faceblur.models.Job as ModelJob
 
@@ -40,6 +41,12 @@ internal fun EditorStatusStrip(ctrl: EditorController, facts: BlurFacts, onFix: 
             soundSlow = true
         }
     }
+    val subs = ctrl.subsProgress
+    val subsEta = rememberEta()
+    // No estimate for a wait, or for the language pack's download.
+    val subsLeft = subs?.takeIf { it.first != SubtitleEngine.Stage.PACK && !ctrl.subsWaitForFaces }?.let { etaText(subsEta.remainingMs(it.first, it.second)) }
+    val speakersEta = rememberEta()
+    val speakersLeft = ctrl.speakersProgress?.let { etaText(speakersEta.remainingMs("speakers", it)) }
     val tasks: List<EditorTask> = tasksOf(
         TaskFacts(
             detecting = facts.detecting,
@@ -55,7 +62,11 @@ internal fun EditorStatusStrip(ctrl: EditorController, facts: BlurFacts, onFix: 
             chunks = ctrl.subsChunks,
             subtitlesWaitForFaces = ctrl.subsWaitForFaces,
             speakers = ctrl.speakersProgress,
-            sound = soundBusy && soundSlow,
+            subtitlesLeft = subsLeft,
+            speakersLeft = speakersLeft,
+            detectWaitsForPeople = ctrl.detectWaitsForPeople,
+            // (What a tap started shows at once, as the panel says it does; only the background decode waits.)
+            sound = ctrl.loudnessBusy || ctrl.cutBusy || (soundBusy && soundSlow),
             download = downloading?.job?.let { j ->
                 if (j is ModelJob.Downloading) DownloadFact(j.done, j.total) else DownloadFact(checking = true)
             },
@@ -68,18 +79,7 @@ internal fun EditorStatusStrip(ctrl: EditorController, facts: BlurFacts, onFix: 
         onFix,
         tasks = tasks,
         onStop = { stop ->
-            when (stop) {
-                TaskStop.DETECTION -> ctrl.cancelFindFaces()
-                TaskStop.GROUPING -> ctrl.cancelGroupFaces()
-                TaskStop.TRACKING -> ctrl.cancelTracking()
-                TaskStop.TEMPLATE -> ctrl.stopTemplate()
-                TaskStop.PEOPLE -> ctrl.cancelFindPeople()
-                // (Choosing "off" stops the pass, as the web's Cancel.)
-                TaskStop.MOTION -> ctrl.chooseStabilize(0)
-                TaskStop.SUBTITLES -> ctrl.cancelSubtitles()
-                TaskStop.SPEAKERS -> ctrl.cancelSpeakers()
-                TaskStop.DOWNLOAD -> downloading?.let { ModelDownloads.get(context).cancel(it.pack.id) }
-            }
+            if (stop == TaskStop.DOWNLOAD) downloading?.let { ModelDownloads.get(context).cancel(it.pack.id) } else ctrl.stopTask(stop)
         },
         hideStatus = saidByTheNotices(facts, lighter),
     )

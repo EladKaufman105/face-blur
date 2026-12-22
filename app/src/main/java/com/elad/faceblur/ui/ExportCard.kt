@@ -1,5 +1,18 @@
 package com.elad.faceblur.ui
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -7,7 +20,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -36,8 +48,6 @@ internal fun WorkHeader(icon: ImageVector, tint: Color, title: String, elapsedMs
                 workTimeText(elapsedMs, leftMs),
                 style = MaterialTheme.typography.bodyMedium.tnum(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                softWrap = false,
                 modifier = Modifier.testTag(Tags.WORK_TIME),
             )
         }
@@ -59,10 +69,30 @@ internal fun KeepOpenRow(onCancel: () -> Unit) {
             t("השאירו את האפליקציה פתוחה"),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
             modifier = Modifier.weight(1f).testTag(Tags.WORK_NOTE),
         )
         Spacer(Modifier.width(Space.M))
-        OutlinedButton(onClick = onCancel, shape = RoundedCornerShape(50)) { Text(t("ביטול")) }
+        FilledTonalButton(
+            onClick = onCancel,
+            shape = RoundedCornerShape(50),
+            colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest, contentColor = MaterialTheme.colorScheme.onSurface),
+            modifier = Modifier.heightIn(min = MinTouch),
+        ) { Text(t("ביטול")) }
+    }
+}
+
+/** The card's bar: plain, in the text color (the web's). */
+@Composable
+internal fun WorkBar(progress: Float) {
+    val p = progress.coerceIn(0f, 1f)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(8.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .semantics { progressBarRangeInfo = ProgressBarRangeInfo(p, 0f..1f) },
+    ) {
+        Box(Modifier.fillMaxWidth(p.coerceAtLeast(0.02f)).fillMaxHeight().clip(CircleShape).background(MaterialTheme.colorScheme.onSurface))
     }
 }

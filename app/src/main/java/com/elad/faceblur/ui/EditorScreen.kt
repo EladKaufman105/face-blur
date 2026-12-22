@@ -1,6 +1,7 @@
 package com.elad.faceblur.ui
 
 import com.elad.faceblur.edit.StripFix
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalView
@@ -271,6 +272,8 @@ fun EditorScreen(
     // (One box around the editor and its full-screen preview, which covers it.)
     Box(Modifier.fillMaxSize()) {
     var exportSheet by remember { mutableStateOf(false) }
+    // The height of the old phone layout's group bar: the notice stands above it.
+    var groupsH by remember { mutableStateOf(0.dp) }
     // A phone: the selected clip's properties in the timeline's place (the tablet has them beside).
     var propsOpen by remember { mutableStateOf(false) }
     BackHandler {
@@ -682,16 +685,24 @@ fun EditorScreen(
         }
         // The groups stay in view, also with a panel open: one tap moves to another.
         // (With the keyboard up the field has the room.)
-        if (!imeVisible()) GroupBar(ctrl, export, watermarkOn, busy, vertical = false, current = (phoneShows as? EditorPanel)?.let { groupOf(it) }, onGroup = openGroup)
+        val density = LocalDensity.current
+        if (!imeVisible()) {
+            Box(Modifier.onSizeChanged { groupsH = with(density) { it.height.toDp() } }) {
+                GroupBar(ctrl, export, watermarkOn, busy, vertical = false, current = (phoneShows as? EditorPanel)?.let { groupOf(it) }, onGroup = openGroup)
+            }
+        }
     }
     }
     }
 
-    // The other layouts: the "faces found" notice at the bottom edge (the tool sheet places its own).
-    if (!sheetOn) {
+    // The other layouts: the "faces found" notice at the bottom edge (the tool sheet places its own), over the group buttons never:
+    // above the phone's bar, beside the tablet's rail; and not while typing, so no field is covered.
+    if (!sheetOn && !imeVisible()) {
         RerunNotice(
             ctrl,
-            Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).widthIn(max = 480.dp).padding(Space.S),
+            Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(start = if (wide) RailWidth else 0.dp, bottom = if (wide) 0.dp else groupsH)
+                .widthIn(max = 480.dp).padding(Space.S),
         )
     }
 

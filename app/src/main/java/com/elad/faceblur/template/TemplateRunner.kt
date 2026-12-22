@@ -5,6 +5,7 @@ import com.elad.faceblur.edit.SplitRule
 import com.elad.faceblur.effects.Background
 import com.elad.faceblur.effects.BgKey
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import com.elad.faceblur.i18n.t
 
@@ -38,22 +39,21 @@ object TemplateRunner {
                 if (other != null) {
                     notes += t("כתוביות של סרטון אחר עדיין נוצרות ברקע, ולכן לא נוצרו כתוביות לסרטון הזה.")
                 } else {
-                    try {
+                    // Skipped or cancelled: the run is this video's own, it stops with it.
+                    ctrl.templateStepRun(stop = ctrl::stopSubtitleRun) {
                         // The default tier, only if its file is installed (a template or a batch never downloads).
                         ctrl.generateSubtitles(models.file(models.runVariant(s.speechModel)).absolutePath, s.language, background = false)
                         ctrl.awaitIdle()
-                    } catch (e: kotlinx.coroutines.CancellationException) {
-                        // Skipped or cancelled: the run is this video's own, it stops with it.
-                        ctrl.cancelSubtitles()
-                        throw e
                     }
                     if (ctrl.model.cues.isEmpty()) {
                         notes += ctrl.notice ?: t("לא נמצא דיבור בסרטון")
                     } else {
                         if (!s.split.isSentence) {
-                            ctrl.changeSplit(SplitRule(s.split.words, s.split.chars))
-                            // The regrouping waits for the sound's envelope off the main thread.
-                            ctrl.awaitIdle()
+                            ctrl.templateStepRun(stop = ctrl::stopSplit) {
+                                ctrl.changeSplit(SplitRule(s.split.words, s.split.chars))
+                                // The regrouping waits for the sound's envelope off the main thread.
+                                ctrl.awaitIdle()
+                            }
                         }
                         // Not a failure: the template asked for it.
                         if (s.export.subs == com.elad.faceblur.edit.SubLang.NONE) warnings += t("הכתוביות נוצרו, אבל לא ייצרבו בסרטון (ההגדרה: בלי כתוביות בסרטון)")
@@ -69,15 +69,21 @@ object TemplateRunner {
         ctrl.changeAudio(ctrl.audio.copy(voice = a.voice, denoise = a.denoise, enhance = a.enhance))
         if (a.loud) {
             onStep(t("מעבד את הסאונד"))
-            ctrl.setLoud(true)
-            ctrl.awaitIdle()
+            var measuring: Job? = null
+            ctrl.templateStepRun(stop = { measuring?.cancel() }) {
+                measuring = ctrl.startLoud(true)
+                ctrl.awaitIdle()
+            }
             if (!ctrl.audio.loud) notes += t("לא נמצא דיבור למדידת העוצמה")
         }
 
         onStep(if (s.cutSilences || s.cutFillers) t("חותך") else null)
         if (s.cutSilences) {
-            ctrl.cutSilences(s.minPauseMs)
-            ctrl.awaitIdle()
+            var cutting: Job? = null
+            ctrl.templateStepRun(stop = { cutting?.cancel() }) {
+                cutting = ctrl.startCutSilences(s.minPauseMs)
+                ctrl.awaitIdle()
+            }
         }
         if (s.cutFillers) {
             if (ctrl.model.cues.isEmpty()) notes += t("אין כתוביות, אז לא נחתכו מילות מילוי") else ctrl.cutFillers()
@@ -90,19 +96,42 @@ object TemplateRunner {
             // The project gets its own copy of a picture: the template can be deleted or changed later.
             val ctx = ctrl.context
             val bg = if (ctx != null) withContext(Dispatchers.IO) { runCatching { Background.withOwnCopy(ctx, s.background) }.getOrDefault(s.background) } else s.background
+            val before = ctrl.background
             ctrl.changeBackground(bg)
             if (needsPeople) {
-                // The faces and the people are not looked for at once: a detection running in the background ends first.
-                ctrl.awaitDetection()
-                ctrl.findPeople()
-                ctrl.awaitIdle()
+                var finding: Job? = null
+                // Cancelled: the pass this step started stops, and a background that needs people not found yet is not left half set.
+                val stop: () -> Unit = {
+                    finding?.cancel()
+                    if (ctrl.background == bg && !ctrl.peopleMasksOk) ctrl.changeBackground(before)
+                }
+                ctrl.templateStepRun(stop) {
+                    // The faces and the people are not looked for at once: a detection running in the background ends first.
+                    ctrl.awaitDetection()
+                    // People already found are not looked for again (and could not be lost by a cancel).
+                    if (!ctrl.peopleMasksOk) finding = ctrl.startFindPeople()
+                    ctrl.awaitIdle()
+                }
                 if (!ctrl.masksReady) notes += t("זיהוי האנשים נכשל, אז הרקע לא הוחלף")
             }
         }
 
         if (s.stabilize > 0) {
-            ctrl.chooseStabilize(s.stabilize)
-            ctrl.awaitIdle()
+            val before = ctrl.stabilizeLevel
+            var measuring: Job? = null
+            // Its own pass stops and the level goes back; a pass the user started goes on, at the user's level.
+            val stop: () -> Unit = {
+                if (measuring != null) {
+                    ctrl.chooseStabilize(0)
+                    if (before > 0) ctrl.chooseStabilize(before)
+                } else if (ctrl.stabilizeProgress != null && before > 0) {
+                    ctrl.chooseStabilize(before)
+                }
+            }
+            ctrl.templateStepRun(stop) {
+                measuring = ctrl.startStabilize(s.stabilize)
+                ctrl.awaitIdle()
+            }
             if (ctrl.stabilizer == null) notes += t("הייצוב לא הופעל")
         }
         return ProcessingNotes(notes, warnings)

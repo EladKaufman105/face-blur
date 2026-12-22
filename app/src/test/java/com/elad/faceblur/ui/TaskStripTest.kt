@@ -1,5 +1,7 @@
 package com.elad.faceblur.ui
 
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -299,6 +301,84 @@ class TaskStripTest {
         assertEquals(2, gone)
     }
 
+    // ------------------------------------------------------------------ large fonts
+
+    private var fontScale by mutableStateOf(1f)
+
+    @Composable
+    private fun Scaled(content: @Composable () -> Unit) {
+        val d = LocalDensity.current
+        CompositionLocalProvider(LocalDensity provides Density(d.density, fontScale), content = content)
+    }
+
+    /** Every character of the tagged text is drawn. */
+    private fun whole(tag: String, what: String) {
+        val out = mutableListOf<TextLayoutResult>()
+        rule.onNodeWithTag(tag, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(out) }
+        val r = out.first()
+        assertEquals("the whole text: $what", r.layoutInput.text.length, r.getLineEnd(r.lineCount - 1, visibleEnd = true))
+        for (line in 0 until r.lineCount) {
+            assertFalse("cut: $what", r.isLineEllipsized(line))
+            assertTrue("fits: $what", r.getLineRight(line) - r.getLineLeft(line) <= r.size.width + 1f)
+        }
+        assertTrue("tall enough: $what", r.getLineBottom(r.lineCount - 1) <= r.size.height + 1f)
+    }
+
+    private fun largeLines(hebrew: Boolean, scale: Float) {
+        fontScale = scale
+        var now by mutableStateOf<EditorTask?>(null)
+        show(hebrew) { Scaled { now?.let { StatusStrip(BlurStatus.Off, onFix = {}, tasks = listOf(it)) } } }
+        for (task in everyKind()) {
+            rule.runOnIdle { now = task }
+            rule.waitForIdle()
+            whole(Tags.TASK_LABEL, "${task.label} at $scale")
+            if (task.stop != null) {
+                val cancel = rule.onNodeWithTag(Tags.TASK_CANCEL).getBoundsInRoot()
+                val strip = rule.onNodeWithTag(Tags.TASK_STRIP).getBoundsInRoot()
+                assertTrue("Cancel inside the strip", cancel.left >= strip.left && cancel.right <= strip.right && (cancel.right - cancel.left).value >= 44f)
+            }
+        }
+    }
+
+    @Test fun largeFontHe() { largeLines(true, 1.5f); shot("00-task-font15-he-360x640") }
+
+    @Test fun largestFontHe() { largeLines(true, 2f); shot("00-task-font2-he-360x640") }
+
+    @Test fun largestFontEn() = largeLines(false, 2f)
+
+    private fun largeStack(scale: Float) {
+        fontScale = scale
+        val tasks = listOf(
+            task(TaskKind.SPEECH, "Recognizing speech in the video…", 0.3f, id = "a", hint = "part 2/5 · about 2:30 left"),
+            task(TaskKind.SOUND, "sound", null, stop = null, id = "b"),
+            task(TaskKind.DOWNLOAD, "download", 0.3f, TaskStop.DOWNLOAD, id = "c"),
+        )
+        show(hebrew = false) { Scaled { StatusStrip(BlurStatus.Off, onFix = {}, tasks = tasks) } }
+        fun height() = rule.onNodeWithTag(Tags.TASK_STRIP).getBoundsInRoot().let { (it.bottom - it.top).value }
+        val first = height()
+        whole(Tags.TASK_LABEL, "the stack at $scale")
+        shot("00-task-stack-font${(scale * 10).toInt()}-en-360x640")
+        rule.onNodeWithTag(Tags.TASK_PAGER).performClick()
+        assertEquals("the height never changes", first, height(), 0.5f)
+        whole(Tags.TASK_LABEL, "the second card at $scale")
+    }
+
+    @Test fun largeFontStack() = largeStack(1.5f)
+
+    @Test fun largestFontStack() = largeStack(2f)
+
+    private fun largeCard(hebrew: Boolean, scale: Float, name: String) {
+        fontScale = scale
+        show(hebrew) { Scaled { ProgressCard() } }
+        shot(name)
+        whole(Tags.WORK_TIME, "time at $scale")
+        whole(Tags.WORK_NOTE, "note at $scale")
+    }
+
+    @Test fun largeFontCard() = largeCard(true, 1.5f, "00-export-card-font15-he-360x640")
+
+    @Test fun largestFontCard() = largeCard(false, 2f, "00-export-card-font2-en-360x640")
+
     // ------------------------------------------------------------------ pictures
 
     @Composable
@@ -374,8 +454,8 @@ class TaskStripTest {
         Column(Modifier.fillMaxSize().padding(horizontal = Space.XL, vertical = Space.L), verticalArrangement = Arrangement.Bottom) {
             SectionCard {
                 Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
-                    WorkHeader(AppIcons.Face, Feature.FACES.tint, t("שלב 2 מתוך 2 · מטשטש ושומר"), 2_000, 16_000, 5) {}
-                    TimelineProgress(0.05f)
+                    WorkHeader(AppIcons.Download, MaterialTheme.colorScheme.primary, t("מייצא"), 2_000, 16_000, 5) {}
+                    WorkBar(0.05f)
                     KeepOpenRow {}
                 }
             }

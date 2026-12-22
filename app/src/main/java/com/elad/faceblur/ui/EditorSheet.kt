@@ -407,8 +407,13 @@ internal fun PhoneSheetLayout(
         // (A tall bar on a short screen with the keyboard up leaves the strip a floor: its first headline.)
         val alertMaxDp = max(alertMaxBase - barH.floatValue - (if (keyboard) 0f else statusH.floatValue), min(alertMaxBase, SheetSpec.STRIP_FLOOR))
 
-        // Over the timeline where there is room and nothing that warns is under the video's column; else over the sheet's bottom edge.
-        val noticeLift = if (stripH.floatValue + barH.floatValue == 0f && tlH >= NOTICE_ROOM) sheetH.dp + Space.S else Space.S
+        // The notice never covers the group buttons (the sheet's header) nor a warning: at peek it lies over the timeline, above
+        // the sheet (not at all where the timeline has no room for it); with the sheet open, over the panel's bottom edge.
+        val noticeLift = when {
+            snapNow != SheetSnap.PEEK -> Space.S
+            tlH >= NOTICE_ROOM -> sheetH.dp + Space.S
+            else -> null
+        }
         Column(Modifier.fillMaxSize()) {
             // The top bar gives way last, whole (with the keyboard up, after the video, and only where the strip and the sheet's floor leave it no room).
             if (topNow >= SheetSpec.TOP) topBar()
@@ -499,7 +504,7 @@ internal fun PhoneSheetLayout(
                 }
             }
         }
-        if (!keyboard) {
+        if (!keyboard && noticeLift != null) {
             notice(Modifier.align(Alignment.BottomCenter).widthIn(max = SheetSpec.MAX_WIDTH.dp).padding(start = Space.S, end = Space.S, bottom = noticeLift))
         }
     }

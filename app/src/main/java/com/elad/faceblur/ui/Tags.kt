@@ -15,6 +15,7 @@ object Tags {
     const val TASK_PAGER = "editor.tasks.pager"
     const val TASK_CANCEL = "editor.tasks.cancel"
     const val TASK_LABEL = "editor.tasks.label"
+    const val TASK_HINT = "editor.tasks.hint"
     const val TASK_SAID = "editor.tasks.said"
     const val TASK_POINTER = "editor.tasks.pointer"
     fun taskIcon(kind: String) = "editor.tasks.icon.$kind"

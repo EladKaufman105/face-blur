@@ -377,7 +377,6 @@ private fun WorkingScreen(state: UiState.Working, live: LivePreview?, exportStat
         else -> first + state.progress * (1f - first)
     }
     val exporting = state.stage == 2
-    val feature = if (state.subsOnly) Feature.SUBTITLES else Feature.FACES
     // A tap on the percentage shows how the analysis is doing (for tuning on a device).
     // Each step's panel is opened on its own: the analysis' stays as it was left when the export begins.
     var showAnalysisStats by remember { mutableStateOf(false) }
@@ -396,17 +395,13 @@ private fun WorkingScreen(state: UiState.Working, live: LivePreview?, exportStat
         SectionCard {
             Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
                 WorkHeader(
-                    icon = if (state.stage == 3) AppIcons.Music else if (state.subsOnly) AppIcons.Subtitles else if (exporting) EditorIcons.ExportIcon else AppIcons.Face,
-                    tint = feature.tint,
-                    title = when {
-                        state.stage == 0 -> t("מכין את הסרטון…")
-                        state.stage == 4 -> t("מחיל את התבנית")
-                        state.stage == 3 -> t("ממיר את הסאונד ל-MP3")
-                        state.subsOnly -> t("שומר את הסרטון עם הכתוביות")
-                        state.stage == 1 && state.auto -> t("שלב 1 מתוך 2 · מזהה פנים")
-                        state.stage == 1 -> t("מזהה פנים")
-                        state.auto -> t("שלב 2 מתוך 2 · מטשטש ושומר")
-                        else -> t("מייצא את הסרטון")
+                    icon = if (state.stage == 3) AppIcons.Music else AppIcons.Download,
+                    tint = MaterialTheme.colorScheme.primary,
+                    title = when (state.stage) {
+                        0 -> t("מכין את הסרטון…")
+                        4 -> t("מחיל את התבנית")
+                        3 -> t("ממיר את הסאונד ל-MP3")
+                        else -> t("מייצא")
                     },
                     elapsedMs = android.os.SystemClock.elapsedRealtime() - eta.startedAt,
                     leftMs = left,
@@ -427,16 +422,7 @@ private fun WorkingScreen(state: UiState.Working, live: LivePreview?, exportStat
                     elapsedMs = android.os.SystemClock.elapsedRealtime() - eta.startedAt,
                     leftMs = left,
                 )
-                TimelineProgress(
-                    overall,
-                    colors = if (state.subsOnly) listOf(Brand.Amber, Color(0xFFFFE08A)) else listOf(Brand.Coral, Brand.Amber),
-                )
-                if (state.auto) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-                        StepChip(t("זיהוי פנים"), done = exporting, current = !exporting)
-                        StepChip(t("טשטוש ושמירה"), done = false, current = exporting)
-                    }
-                }
+                WorkBar(overall)
                 KeepOpenRow(onCancel)
             }
         }
@@ -462,29 +448,6 @@ private fun WorkingScreen(state: UiState.Working, live: LivePreview?, exportStat
             // Scrolls when the stats panel makes it taller than the screen (the frame gives way first).
             Box(Modifier.verticalScroll(rememberScrollState())) { progress() }
         }
-    }
-}
-
-/** A step of a two-step job: done (check), current (filled) or still to come. */
-@Composable
-private fun StepChip(text: String, done: Boolean, current: Boolean) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        Modifier
-            .clip(RoundedCornerShape(50))
-            .background(if (current) colors.primaryContainer else colors.surfaceContainerHighest)
-            .padding(horizontal = Space.M, vertical = Space.S),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (done) {
-            Icon(Icons.Filled.Check, null, Modifier.size(16.dp), tint = colors.primary)
-            Spacer(Modifier.width(Space.XS))
-        }
-        Text(
-            text,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (current) colors.onPrimaryContainer else colors.onSurfaceVariant,
-        )
     }
 }
 

@@ -730,6 +730,7 @@ internal val English: Map<String, String> = mapOf(
     "מוכן במכשיר" to "Ready on the phone",
     "מוריד… %d%%" to "Downloading… %d%%",
     "מחיל את התבנית" to "Applying the template",
+    "מחכה לסיום זיהוי האנשים…" to "Waiting for people detection to finish…",
     "מחיל את התבנית…" to "Applying the template…",
     "מייצא" to "Exporting",
     "ממתין" to "Waiting",

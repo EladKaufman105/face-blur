@@ -1207,17 +1207,88 @@ class EditorController(
     /** A detection that waits for a subtitle run to end, on a low-memory phone. */
     val detectWaitsForSpeech get() = findFacesProgress == 0f && watched?.running == true && appContext?.let { lowMemory(it) } == true
 
+    /** A detection that waits for the people pass to end. */
+    val detectWaitsForPeople get() = findFacesProgress == 0f && segmentProgress != null
+
     /** A template's processing, while it runs (the job, and which step it is at). */
     var templateJob by mutableStateOf<Job?>(null)
     var templateStep by mutableStateOf<String?>(null)
 
-    /** The strip's Cancel on a template: its processing stops; what it already did stays. */
-    fun stopTemplate() {
-        val job = templateJob ?: return
+    /** Undoes what the template's running step started (never what the user started). */
+    private var stepStop: (() -> Unit)? = null
+
+    /**
+     * One step of a template: [block] starts the work and waits for it. If the template is cancelled meanwhile, [stop] undoes what the
+     * step started. The work runs in its own coroutines, so cancelling the waiting alone would let it land afterwards.
+     */
+    internal suspend fun <T> templateStepRun(stop: () -> Unit, block: suspend () -> T): T {
+        stepStop = stop
+        try {
+            return block()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            if (stepStop === stop) stopStep()
+            throw e
+        } finally {
+            if (stepStop === stop) stepStop = null
+        }
+    }
+
+    private fun stopStep() {
+        val stop = stepStop
+        stepStop = null
+        stop?.invoke()
+    }
+
+    /** The template's processing stops, its running step's work too, at once (before that work could land); what earlier steps did stays. */
+    fun endTemplate() {
+        val job = templateJob
         templateJob = null
         templateStep = null
-        job.cancel()
+        stopStep()
+        job?.cancel()
+    }
+
+    /** The strip's Cancel on a template. */
+    fun stopTemplate() {
+        if (templateJob == null) return
+        endTemplate()
         notice = t("התבנית בוטלה")
+    }
+
+    /** The strip's Cancel, per card: each stops its own task and nothing else (the model download is not this video's: see TaskStatus.kt). */
+    internal fun stopTask(stop: TaskStop) {
+        when (stop) {
+            TaskStop.DETECTION -> cancelFindFaces()
+            TaskStop.GROUPING -> cancelGroupFaces()
+            TaskStop.TRACKING -> cancelTracking()
+            TaskStop.TEMPLATE -> stopTemplate()
+            TaskStop.PEOPLE -> cancelFindPeople()
+            // (Choosing "off" stops the pass, as the web's Cancel.)
+            TaskStop.MOTION -> chooseStabilize(0)
+            TaskStop.SUBTITLES -> stopSubtitleRun()
+            TaskStop.SPEAKERS -> cancelSpeakers()
+            TaskStop.DOWNLOAD -> Unit
+        }
+    }
+
+    /** For the tests: [job] stands for the running task that [stop] cancels. */
+    internal fun standIn(stop: TaskStop, job: Job) {
+        when (stop) {
+            TaskStop.DETECTION -> findJob = job
+            TaskStop.GROUPING -> peopleJob = job
+            TaskStop.TRACKING -> trackJob = job
+            TaskStop.TEMPLATE -> templateJob = job
+            TaskStop.PEOPLE -> segmentJob = job
+            TaskStop.MOTION -> motionJob = job
+            TaskStop.SUBTITLES -> subsJob = job
+            TaskStop.SPEAKERS -> speakersJob = job
+            TaskStop.DOWNLOAD -> Unit
+        }
+    }
+
+    /** For the tests: the video's sound, as if it had been decoded. */
+    internal fun holdSound(sound: PcmFile) {
+        soundFile = sound
     }
 
     // ------------------------------------------------------------------ voice cleanup
@@ -1233,18 +1304,24 @@ class EditorController(
 
     /** Turns the loudness levelling on (measuring the video once) or off. */
     fun setLoud(on: Boolean) {
+        startLoud(on)
+    }
+
+    /** [setLoud]; returns the measurement this call started (null: none, also when one already runs). */
+    internal fun startLoud(on: Boolean): Job? {
         if (!on) {
             changeAudio(audio.copy(loud = false))
-            return
+            return null
         }
         if (audio.gainDb != 0f) {
             changeAudio(audio.copy(loud = true))
-            return
+            return null
         }
-        val ctx = appContext ?: return
-        if (loudnessBusy) return
+        val ctx = appContext ?: return null
+        if (loudnessBusy) return null
         loudnessBusy = true
-        scope.launch {
+        // ATOMIC: the finally runs (the busy flag is cleared) even if cancelled before it starts.
+        return scope.launch(start = kotlinx.coroutines.CoroutineStart.ATOMIC) {
             try {
                 val (sound, ch) = try {
                     withContext(Dispatchers.IO) { ensureSound(ctx, { isActive }) to channelCount(ctx) }
@@ -1254,6 +1331,8 @@ class EditorController(
                 }
                 // Read from the file in blocks and measured as a stream: no copy of the sound is held.
                 val lufs = sound?.let { withContext(Dispatchers.Default) { com.elad.faceblur.audio.Loudness.measure(it, ch) } }
+                // Cancelled: nothing is applied.
+                ensureActive()
                 if (lufs == null) {
                     notice = t("לא נמצא דיבור למדידה")
                 } else {
@@ -1426,10 +1505,15 @@ class EditorController(
      * sound's level; spoken words (when there are subtitles) are never cut.
      */
     fun cutSilences(minPauseMs: Long) {
-        val ctx = appContext ?: return
-        if (cutBusy) return
+        startCutSilences(minPauseMs)
+    }
+
+    /** [cutSilences]; returns the search this call started (null: none, also when one already runs). */
+    internal fun startCutSilences(minPauseMs: Long): Job? {
+        val ctx = appContext ?: return null
+        if (cutBusy) return null
         cutBusy = true
-        scope.launch {
+        return scope.launch(start = kotlinx.coroutines.CoroutineStart.ATOMIC) {
             try {
                 val sound = try {
                     withContext(Dispatchers.IO) { ensureSound(ctx, { isActive }) }
@@ -1448,6 +1532,8 @@ class EditorController(
                 val ranges = withContext(Dispatchers.Default) {
                     SilenceFinder.find(sound.envelope(), minPauseMs, words)
                 }
+                // Cancelled: nothing is cut.
+                ensureActive()
                 val n = model.addCuts(ranges)
                 sync()
                 notice = if (n == 0) t("לא נמצאו שתיקות ארוכות") else t("נחתכו %d שתיקות · %.1f שנ׳").format(n, ranges.sumOf { it[1] - it[0] } / 1000f)
@@ -1496,24 +1582,29 @@ class EditorController(
         set(v) = showPanel(EditorPanel.STABILIZE, v)
 
     fun chooseStabilize(level: Int) {
+        startStabilize(level)
+    }
+
+    /** [chooseStabilize]; returns the motion pass this call started (null: none, also when one already runs). */
+    internal fun startStabilize(level: Int): Job? {
         if (level <= 0) {
             motionJob?.cancel()
             stabilizeProgress = null
             stabilizeLevel = 0
             stabilizer = null
             refresher()
-            return
+            return null
         }
         stabilizeLevel = level.coerceAtMost(3)
         val known = motion ?: session.analysis.let { a -> Stabilizer.Motion(a.times, a.motion, a.cuts, a.aspect, a.fps, a.rotation) }.takeIf { it.measured }
         if (known != null) {
             motion = known
             applyStabilizer()
-            return
+            return null
         }
         // No face detection ran: measure the camera's motion first (a quick pass).
-        val ctx = appContext ?: return
-        if (motionJob?.isActive == true) return
+        val ctx = appContext ?: return null
+        if (motionJob?.isActive == true) return null
         stabilizeProgress = 0f
         motionJob = scope.launch {
             try {
@@ -1529,6 +1620,7 @@ class EditorController(
                 stabilizeProgress = null
             }
         }
+        return motionJob
     }
 
     private fun applyStabilizer() {
@@ -2057,16 +2149,21 @@ class EditorController(
 
     /** Finds the people in every frame (a pass over the video, on the device). */
     fun findPeople() {
-        val ctx = appContext ?: return
-        if (segmentJob?.isActive == true) return
+        startFindPeople()
+    }
+
+    /** [findPeople]; returns the pass this call started (null: none, also when one already runs). */
+    internal fun startFindPeople(): Job? {
+        val ctx = appContext ?: return null
+        if (segmentJob?.isActive == true) return null
         if (findFacesProgress != null) {
             notice = t("אי אפשר לזהות אנשים בזמן שהפנים מזוהות. חכה שהזיהוי יסתיים או בטל אותו.")
-            return
+            return null
         }
         // Checked before the old masks go: without the people model they stay as they are.
         if (!com.elad.faceblur.models.ModelStore.get(ctx).isUsable(com.elad.faceblur.models.PackId.PEOPLE)) {
             notice = t("כדי להסיר רקע צריך את מודל האנשים")
-            return
+            return null
         }
         pauser()
         // The old index must not outlive the masks it described.
@@ -2085,6 +2182,10 @@ class EditorController(
                 val store = FaceBlurProcessor(ctx).segment(session.info, session.analysis, java.io.File(dir, "masks.bin")) { p ->
                     main.post { if (segmentProgress != null) segmentProgress = p }
                 }
+                if (!isActive) {
+                    store.close()
+                    return@launch
+                }
                 session.masks = store
                 masksLoaded()
                 notice = t("האנשים בסרטון זוהו")
@@ -2100,6 +2201,7 @@ class EditorController(
                 masksReady = session.masks != null
             }
         }
+        return segmentJob
     }
 
     /** Whether a people background could be drawn right now (the masks are there and not being redone). */
@@ -2152,7 +2254,7 @@ class EditorController(
     private var splitApplied = SplitRule()
 
     /** Cancels a regrouping that still waits for the sound, and puts the chips back to the rule the subtitles really have. */
-    private fun stopSplit() {
+    internal fun stopSplit() {
         if (!splitJob.active) return
         splitJob.cancel()
         split = splitApplied
@@ -2256,11 +2358,16 @@ class EditorController(
         sync()
     }
 
-    /** Stops the subtitle run (what it finished is kept in its journal, to continue), the speakers and the cutting out of people. */
-    fun cancelSubtitles() {
+    /** Stops the subtitle run (or its translation) alone: what it finished is kept in its journal, to continue. */
+    fun stopSubtitleRun() {
         // The run of this video, watched here or not (a batch skip or cancel must not leave one behind).
         val w = watched ?: appContext?.let { SubtitleJobs.forVideo(session.info.uri) }
         if (w != null && w.running) SubtitleJobs.stop(w) else subsJob?.cancel()
+    }
+
+    /** Everything heavy at once (closing, a batch, a timeout): the subtitle run, the speakers and the cutting out of people. */
+    fun cancelSubtitles() {
+        stopSubtitleRun()
         speakersJob?.cancel()
         segmentJob?.cancel()
     }
