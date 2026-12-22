@@ -109,7 +109,7 @@ for (let k = 0; k < 16; k++) {
 const pf = Object.create(SEG.PeopleFinder.prototype)
 pf.weights = new Map()
 result.tileWeights = []
-for (const [side, tiles] of [[36, 3], [64, 3], [8, 3], [25, 2], [37, 3]]) result.tileWeights.push({ side, tiles, expected: arr(pf.tileWeights(side, tiles)) })
+for (const [side, tiles] of [[36, 3], [64, 3], [8, 3], [25, 2], [37, 3]]) result.tileWeights.push({ side, tiles, expected: Array.from(pf.tileWeights(side, tiles), arr) })
 // A stand-in for the model: a smooth, position dependent probability map from the square's place and size.
 pf.infer = async function (src, x, y, side) {
   const p = new Float32Array(192 * 192)
