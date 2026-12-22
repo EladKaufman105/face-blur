@@ -52,6 +52,24 @@ internal fun SearchingCover(modifier: Modifier = Modifier, /** The search is ove
     }
 }
 
+/** Over a frame the running search has not finished with (drawn as dark blocks): why nothing of it shows. */
+@Composable
+internal fun SearchingHere(modifier: Modifier = Modifier) {
+    Text(
+        t("עדיין מחפש פנים כאן"),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurface,
+        textAlign = TextAlign.Center,
+        modifier = modifier
+            .padding(Space.M)
+            .clip(RoundedCornerShape(Radius.Card))
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(horizontal = Space.M, vertical = Space.S)
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .testTag(Tags.SEARCHING_HERE),
+    )
+}
+
 /** The preview shows the video without its blur (the blur view is off): said on the picture, in red. */
 @Composable
 internal fun OriginalNotice(modifier: Modifier = Modifier) {

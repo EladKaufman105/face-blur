@@ -20,6 +20,7 @@ import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.LayoutDirection
@@ -152,6 +153,26 @@ class EditorFirstShotsTest {
 
     @Config(qualifiers = "w412dp-h915dp-xhdpi")
     @Test fun templatesHeTall() { show { Sheet() }; shot("27-templates-he-412x915") }
+
+    /** The picture while the search runs and the preview plays: the frame it has not reached is dark blocks (drawn by the effect; a stand-in here) with the line over it. */
+    @Composable
+    private fun PlayingCovered() {
+        Box(Modifier.fillMaxWidth().height(360.dp).background(androidx.compose.ui.graphics.Color(0xFF1F1F1F)), Alignment.Center) {
+            SearchingHere()
+        }
+    }
+
+    @Test fun searchingHereHe() {
+        show { PlayingCovered() }
+        rule.onNodeWithText("עדיין מחפש פנים כאן").assertExists()
+        shot("29-searching-here-he-360x640")
+    }
+
+    @Test fun searchingHereEn() {
+        show(hebrew = false) { PlayingCovered() }
+        rule.onNodeWithText("Still finding faces here").assertExists()
+        shot("30-searching-here-en-360x640")
+    }
 
     @Config(qualifiers = "w360dp-h640dp-xhdpi")
     @Test fun originalNotice() {

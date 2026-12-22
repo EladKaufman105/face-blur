@@ -124,12 +124,24 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## Face grouping (re-ID)
 
-- The app groups faces only when a button is pressed. [app] (from #79) — group by itself after tracking when the `identity` pack is there, as the web does. Left: needs a device (SFace has not run on a phone) and the owner's decision.
+- A phone that already has the face pack gets the grouping model only by a tap. [app] — decide whether a detection may queue it on Wi-Fi.
+- The face pack's size on its card and in the first-launch sheet does not include the grouping model that is queued with it. [app] — say so there.
+
+## Playing while faces are searched for (app)
+
+- A video whose picture starts D after its sound stays blocked D longer during a first search (every reading of a frame's time must be final). [app] — drop the extra readings once the clocks are confirmed on phones.
+- `SearchFeed.slowMs` is a test's hook in shipped code (the playing test needs a search slow enough to check). [app] — replace it with a test-only analyzer hook.
+- The people background's masks are looked up by the player's frame time against the analysis's list; for a video that starts after its sound and was opened without a face search they may be off by the delay (unverified, older than this change). [app] — look them up by the frame's video time (`FrameClock.mediaOf`), as the faces are.
+- The timeline's filmstrip shows the video's own frames during a first search (as before this change). [both] — decide whether it should be covered too.
+- A video opened without a search places hand-made blurs with the file's rotation (`FaceBlurProcessor.framesOnly`), while a detection's result usually has rotation 0. [app] — check a hand-made blur on a portrait phone video before any search (not verified).
+- Not tried on a phone: the decoder load of playing while detecting, the cover's share of the picture on real footage, and the grouping's speed.
 - The web's Wi-Fi notice says grouping is "waiting", but nothing resumes it, and it also blocks when the model is already cached. [web] (from #79) — resume on Wi-Fi or reword it, and skip the check when the model is cached.
 
 ## Full-screen preview & cuts
 
-- None yet.
+- A cut can be jumped twice (a short hiccup that ends by itself): a seek aims at the middle of the gap before a frame, which can be equally far from both frames, and `frameAt` then picks the earlier one, inside the cut. [app] (from #158, round 4) — let ties go to the later frame, or aim at three quarters of the gap.
+- In recordings with long still stretches a seek lands up to half the gap before its frame, so Play there (or after a cut) starts with that much earlier sound, also sound that was cut (preview only). [app] (from #158, round 4) — limit the lead to about half a normal frame.
+- On Android 10, with a picture that starts after the sound, hand-made blurs and no face search: the frame list ends that much before the video does, so a blur set "to the end" misses the last moment, in the export as before and now in the preview too. [app] (from #158, round 4) — take the list's times from Media3 there as well.
 
 ## Safe zones
 
@@ -147,7 +159,13 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## App-only
 
-- None yet.
+- The home screen's contrast test compares the inherited text colour only with the page: not with the cards (`surfaceContainer`), and not the title's or the gear's drawn colour. [app] (from #160, round 1) — add the card pair and read the drawn colours.
+- An export whose result says "HDR kept" now plays on a TextureView on the done screen (the old player used PlayerView's default surface), so its colours there may differ from the saved file; not checked on a phone. [app] (from #159, round 1) — check an HDR file on a real phone; if the colours are off, play HDR files on a SurfaceView.
+- While another app holds the sound for a moment (a call), the result player's button shows Pause and the display is kept on though nothing plays. [app] (from #159, round 2) — for `keepScreenOn` also require `playbackSuppressionReason == NONE`.
+- At font 1.5 on a 360x640 screen the done screen's line about subtitles left out of the SRT can start above the fold and end below it. [app] (from #159, round 2) — put it before the "SRT saved" line, or let the video go under it too.
+- `backEnabled` on the three result routes defaults to true, so a call in `MainScreen` that drops it would pass the tests. [app] (from #159, round 2) — remove the default.
+- The MP3 result player doesn't keep the display on, so a long MP3 stops when the display times out. [app] (from #159, round 2) — keep the display on there too, or don't pause audio in the background.
+- The failed-export screen has no Settings gear (the old failed screen had the header with it). [app] (from #159, round 1) — add the gear to its top row.
 - A second template applied while the first one's subtitles are being made stops them without saying so. [app] (from #156, round 2) — say that the run was stopped and offer to continue it.
 
 ## CI & tests

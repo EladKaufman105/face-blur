@@ -133,6 +133,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -200,6 +203,7 @@ import com.elad.faceblur.edit.EditorController
 import com.elad.faceblur.edit.EditorPanel
 import com.elad.faceblur.edit.StabilizeEffect
 import com.elad.faceblur.edit.PreviewSource
+import com.elad.faceblur.track.FrameClock
 import com.elad.faceblur.edit.SubLang
 import com.elad.faceblur.subs.SubtitleEngine
 import com.elad.faceblur.subs.SubtitleRenderer
@@ -211,7 +215,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
-import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
@@ -314,8 +317,11 @@ fun EditorScreen(
     }
     // What face blur's line says now; null where the alert strip's own notice says it.
     val status = if (saidByTheNotices(facts, ctrl.session.settings.fast || ctrl.session.settings.selfie)) null else blurStatusOf(facts)
-    // The strip under the video: that line and every background task (TaskStatus.kt).
+    // The strip under the video: that line and every background task, comparing faces too (TaskStatus.kt).
     val statusLine: @Composable () -> Unit = { EditorStatusStrip(ctrl, facts, onStripFix) }
+    DetectorWatch(ctrl)
+    val groupingContext = LocalContext.current
+    GroupingWatch(ctrl, remember(groupingContext) { com.elad.faceblur.models.ModelDownloads.get(groupingContext) }.prefs.identityWanted)
     // The model the detection waits for has arrived: it starts by itself.
     val modelsHere = LocalContext.current
     val waiting = ctrl.awaitingPack
@@ -886,12 +892,15 @@ private fun VideoWithOverlay(
     val settings = ctrl.session.settings
     val aspect = if (analysis.uprightH > 0) analysis.uprightW.toFloat() / analysis.uprightH else 9f / 16f
     val times = ctrl.model.times
-    val preview = remember(ctrl, ctrl.playerEpoch) { PreviewSource(if (times.isEmpty()) 0L else times[0]) }
+    // (A search's guard is the source's from the start: it never draws a frame without it.)
+    val preview = remember(ctrl, ctrl.playerEpoch, ctrl.effectsLevel) {
+        PreviewSource(ctrl.searchGuard).also { it.padding = ctrl.padding }
+    }
     // Made again with fewer GPU effects if they fail on this device (see effectsLevel).
     val level = ctrl.effectsLevel
     val player = remember(ctrl, level, ctrl.playerEpoch) {
         // Bleeps and the robot voice are heard live; the pitch is set on the player.
-        ExoPlayer.Builder(context, VoicePreviewRenderers(context) { ctrl.voiceDsp }).build().apply {
+        ExoPlayer.Builder(context, VoicePreviewRenderers(context, { ctrl.voiceDsp }, preview.clock)).build().apply {
             val blur = if (ctrl.previewAvailable) BlurEffect(preview, { ctrl.session.settings.mode }, { ctrl.session.settings.strength }) else null
             when (level) {
                 0 -> {
@@ -908,7 +917,7 @@ private fun VideoWithOverlay(
             prepare()
         }
     }
-    val sync = remember(player) { PlayerSync(player, times, ctrl) }
+    val sync = remember(player) { PlayerSync(player, times, ctrl, preview.clock) }
     DisposableEffect(player) {
         ctrl.preview = preview
         sync.attach()
@@ -926,7 +935,25 @@ private fun VideoWithOverlay(
             player.release()
         }
     }
-    // Nothing plays while the first search runs; a newly picked video otherwise starts by itself, once.
+    // The search's preview opens once this player has drawn a frame through the guard; until then the picture is covered.
+    var coveredHere by remember(player) { mutableStateOf(false) }
+    val searching = preview.guard != null && ctrl.firstSearch
+    LaunchedEffect(player, searching) {
+        if (!searching || !ctrl.previewAvailable) return@LaunchedEffect
+        val before = preview.guardedDraws
+        while (preview.guardedDraws == before) delay(50)
+        // A moment for the drawn frame to reach the screen.
+        delay(FRESH_FRAME_MS)
+        while (!ctrl.searchPlayerFailed) {
+            preview.positionUs = player.currentPosition * 1000
+            preview.padding = ctrl.padding
+            coveredHere = preview.covered
+            ctrl.searchPlayReady = true
+            delay(30)
+        }
+    }
+    DisposableEffect(player) { onDispose { ctrl.searchPlayReady = false } }
+    // A newly picked video starts by itself, once; never while the first search runs.
     LaunchedEffect(player, ctrl.firstSearch) {
         if (ctrl.firstSearch) {
             ctrl.autoPlay = false
@@ -936,11 +963,15 @@ private fun VideoWithOverlay(
             ctrl.starter()
         }
     }
-    LaunchedEffect(player, ctrl.coverSerial) {
-        // Asked again while no frame came (a redraw that was lost): the cover is never lifted by time.
-        while (ctrl.awaitingBlurredFrame) {
-            sync.awaitBlurredFrame(ctrl.coverSerial)
-            delay(REDRAW_AGAIN_MS)
+    val screen = LocalLifecycleOwner.current
+    LaunchedEffect(player, ctrl.coverSerial, screen) {
+        // Asked again while no frame came (a redraw that was lost), only while the screen is up: the cover is never lifted by time.
+        screen.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            askUntilDrawn(
+                awaiting = { ctrl.awaitingBlurredFrame },
+                buffering = { player.playbackState == Player.STATE_BUFFERING },
+                ask = { sync.awaitBlurredFrame(ctrl.coverSerial) },
+            )
         }
     }
     // Fallback clock while playing, in case the player doesn't report rendered frames.
@@ -968,8 +999,10 @@ private fun VideoWithOverlay(
         )
         Overlay(ctrl, subs, style, frameShape, watermark, Modifier.fillMaxSize(), pill = chooser && ctrl.safeZoneOn && ctrl.safeMenu, full = full)
         // Also after the faces come in, until a frame with them is drawn: never a bare frame under "protected".
-        if (ctrl.firstSearch || (ctrl.awaitingBlurredFrame && ctrl.previewAvailable && (ctrl.previewOn || full))) {
+        if (ctrl.playLocked || (ctrl.awaitingBlurredFrame && ctrl.previewAvailable && (ctrl.previewOn || full))) {
             SearchingCover(preparing = !ctrl.firstSearch)
+        } else if (ctrl.firstSearch) {
+            if (coveredHere) SearchingHere(Modifier.align(Alignment.Center))
         } else if (ctrl.model.tracks.any { !it.off } && !(ctrl.previewAvailable && (ctrl.previewOn || full))) {
             OriginalNotice(Modifier.align(Alignment.TopCenter))
         }
@@ -982,16 +1015,25 @@ private fun VideoWithOverlay(
  * times; a seek that lands on a neighbouring frame is corrected and repeated.
  */
 private const val FRESH_FRAME_MS = 200L
-/** How long the cover waits for the redrawn frame before it asks the player again. */
-private const val REDRAW_AGAIN_MS = 3000L
 
 private class PlayerSync(
     private val player: ExoPlayer,
     private val times: LongArray,
     private val ctrl: EditorController,
+    private val clock: FrameClock,
 ) : Player.Listener, VideoFrameMetadataListener {
+    /** Which of the controller's players this is. */
+    private val epoch = ctrl.playerEpoch
+    /** The list's first time: the editor counts its moments from it ([EditorController.frameAt]). */
+    private val originUs = times.firstOrNull() ?: 0L
+    /**
+     * A frame was drawn. No seek reaches the player before: one that did would make it start elsewhere, and the effects that
+     * take their times from the start (the background, the steadying) would be off by as much.
+     */
+    private var started = false
+    /** A redraw asked for while the player couldn't take it: done once it can. */
+    private var redrawPending = false
     private val main = Handler(Looper.getMainLooper())
-    private var offsetUs: Long? = null
     private var biasUs = 0L
     private var target = -1
     private var retries = 0
@@ -1007,7 +1049,8 @@ private class PlayerSync(
     fun awaitBlurredFrame(serial: Int) {
         freshFor = serial
         freshSought = false
-        player.seekTo(player.currentPosition)
+        // (Before the first frame there is nothing to ask for: the first one drawn counts.)
+        if (started) drawAgain()
         freshSought = true
     }
 
@@ -1019,7 +1062,26 @@ private class PlayerSync(
         main.postDelayed({ ctrl.blurredFrameShown(serial) }, FRESH_FRAME_MS)
     }
 
-    override fun onRenderedFirstFrame() = freshFrameDrawn()
+    override fun onRenderedFirstFrame() {
+        // (The frame listener may miss the very first frame: the player's own word starts the seeks as well.)
+        begin(null)
+        freshFrameDrawn()
+    }
+
+    /** The first frame is on screen ([media]: its time, when known): what waited for it is asked of the player now. */
+    private fun begin(media: Long?): Boolean {
+        if (started || times.isEmpty()) return false
+        started = true
+        // Where the editor wants to be, asked for before the player could take it.
+        val want = if (target >= 0) target else ctrl.shownFrame
+        if (want != (media?.let { nearest(it - originUs) } ?: 0)) {
+            seekTo(want)
+            return true
+        }
+        target = -1
+        if (redrawPending) redraw()
+        return false
+    }
 
     fun attach() {
         player.addListener(this)
@@ -1027,14 +1089,14 @@ private class PlayerSync(
         ctrl.seeker = { seekTo(it) }
         ctrl.pauser = { ctrl.cancelSkip(); player.pause() }
         ctrl.starter = start@{
-            // Nothing plays while the first search runs: the picture is covered.
-            if (ctrl.firstSearch) return@start
+            // Nothing plays while the picture is covered.
+            if (ctrl.playLocked) return@start ctrl.sayPlayLocked()
             if (player.playbackState == Player.STATE_ENDED) seekTo(ctrl.firstKeptFrame())
             else ctrl.resumeFrame().let { if (it != ctrl.frame) seekTo(it) }
             player.play()
         }
         ctrl.playToggler = toggle@{
-            if (ctrl.firstSearch) return@toggle
+            if (ctrl.playLocked) return@toggle ctrl.sayPlayLocked()
             if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) {
                 ctrl.cancelSkip()
                 player.pause()
@@ -1046,9 +1108,7 @@ private class PlayerSync(
                 player.play()
             }
         }
-        ctrl.refresher = {
-            if (!player.isPlaying) player.seekTo(player.currentPosition)
-        }
+        ctrl.refresher = { redraw() }
     }
 
     fun detach() {
@@ -1062,19 +1122,36 @@ private class PlayerSync(
         ctrl.playing = false
     }
 
-    fun frameAtPosition(positionMs: Long): Int = ctrl.frameAt(positionMs * 1000 - biasUs)
+    /** Draws the paused frame again (a new cover or blur): a seek to the same millisecond would do nothing. */
+    private fun redraw() {
+        if (player.isPlaying) return
+        if (!started || player.playbackState == Player.STATE_BUFFERING) {
+            redrawPending = true
+            return
+        }
+        redrawPending = false
+        drawAgain()
+    }
+
+    /** Asks for the editor's frame again, at the same place whatever the player's position was. */
+    private fun drawAgain() {
+        if (times.isEmpty()) return
+        val f = (if (target >= 0) target else ctrl.shownFrame).coerceIn(0, times.size - 1)
+        redrawSeeks(player.currentPosition, seekMs(times, f, biasUs)).forEach { player.seekTo(it) }
+    }
+
+    fun frameAtPosition(positionMs: Long): Int = ctrl.frameAt(positionMs * 1000 - originUs - biasUs)
 
     private fun seekTo(f: Int) {
         if (times.isEmpty()) return
         seekGen++
         target = f
         retries = 0
-        doSeek(f)
+        if (started) doSeek(f)
     }
 
     private fun doSeek(f: Int) {
-        val us = times[f] - times[0] + biasUs
-        player.seekTo(max(0L, ceil(us / 1000.0).toLong()))
+        player.seekTo(seekMs(times, f, biasUs))
     }
 
     override fun onVideoFrameAboutToBeRendered(
@@ -1085,21 +1162,34 @@ private class PlayerSync(
     ) {
         lastFrameReportMs = SystemClock.uptimeMillis()
         val gen = seekGen
+        val media = clock.mediaOfReport(presentationTimeUs)
         main.post {
+            ctrl.handoverDone(epoch)
             freshFrameDrawn()
-            if (gen == seekGen) onRendered(presentationTimeUs)
+            onReport(media, gen == seekGen)
         }
     }
 
-    private fun onRendered(pts: Long) {
+    private fun onReport(media: Long?, current: Boolean) {
         if (times.isEmpty()) return
-        val first = offsetUs == null
-        val off = offsetUs ?: (pts - times[0]).also { offsetUs = it }
-        if (first && ctrl.shownFrame != 0) {
-            seekTo(ctrl.shownFrame)
-            return
-        }
-        val f = nearest(pts - off)
+        skipUndrawable()
+        if (begin(media)) return
+        if (current && media != null) onRendered(nearest(media - originUs))
+    }
+
+    /**
+     * A file may open with frames that can't be decoded (a cut without re-encoding): the list made without a search has them,
+     * the player never draws them. Paused on one, the editor is at the first frame there is, which is what is on screen.
+     */
+    private fun skipUndrawable() {
+        val start = clock.startUs ?: return
+        if (player.isPlaying) return
+        val first = nearest(start - originUs)
+        if (target in 0 until first) target = -1
+        ctrl.noFramesBefore(first)
+    }
+
+    private fun onRendered(f: Int) {
         // A jump over a cut buffers for a moment: that is still playing.
         if (player.isPlaying || (ctrl.skipPending && player.playWhenReady)) {
             ctrl.onFrameShown(f)
@@ -1121,9 +1211,9 @@ private class PlayerSync(
         var hi = times.size - 1
         while (hi - lo > 1) {
             val mid = (lo + hi) ushr 1
-            if (times[mid] <= t) lo = mid else hi = mid
+            if (times[mid] - times[0] <= t) lo = mid else hi = mid
         }
-        return if (abs(times[hi] - t) < abs(times[lo] - t)) hi else lo
+        return if (abs(times[hi] - times[0] - t) < abs(times[lo] - times[0] - t)) hi else lo
     }
 
     /**
@@ -1137,12 +1227,17 @@ private class PlayerSync(
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = syncPlaying()
 
-    override fun onPlaybackStateChanged(playbackState: Int) = syncPlaying()
+    override fun onPlaybackStateChanged(playbackState: Int) {
+        if (redrawPending && playbackState == Player.STATE_READY) redraw()
+        syncPlaying()
+    }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) = syncPlaying()
 
     override fun onPlayerError(error: PlaybackException) {
         android.util.Log.e("ONIT", "editor player error", error)
+        if (ctrl.onSearchPlayerError()) return
+        if (ctrl.retryAfterHandover()) return
         // What failed, short, so a screenshot of the message says it.
         var root: Throwable = error
         while (root.cause != null && root.cause !== root) root = root.cause!!
@@ -1412,14 +1507,14 @@ private fun Transport(ctrl: EditorController, busy: Boolean, zoom: TimelineZoom)
             val playSource = remember { MutableInteractionSource() }
             Surface(
                 onClick = { ctrl.playToggler() },
-                enabled = !busy && !ctrl.firstSearch,
+                enabled = !busy && !ctrl.playLocked,
                 shape = CircleShape,
                 color = Color.Transparent,
-                contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (busy || ctrl.firstSearch) 0.38f else 1f),
+                contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (busy || ctrl.playLocked) 0.38f else 1f),
                 border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
                 interactionSource = playSource,
                 modifier = Modifier.size(44.dp).pressScale(playSource).testTag(Tags.PLAY).then(
-                    if (ctrl.firstSearch) Modifier.semantics { stateDescription = t("הנגינה תחזור בסיום הזיהוי") } else Modifier,
+                    if (ctrl.playLocked) Modifier.semantics { stateDescription = t("הנגינה תחזור בסיום הזיהוי") } else Modifier,
                 ),
             ) {
                 Box(contentAlignment = Alignment.Center) {

@@ -150,7 +150,11 @@ class CutAudioProcessor(private val cuts: com.elad.faceblur.edit.CutMap) : BaseA
  * to the decoded sound by its media time (pitch is set on the player). Its video renderer
  * is [PreviewVideoRenderer], which keeps unusual colour tags from breaking the effects.
  */
-class VoicePreviewRenderers(context: Context, private val dsp: () -> VoiceDsp?) : DefaultRenderersFactory(context) {
+class VoicePreviewRenderers(
+    context: Context,
+    private val dsp: () -> VoiceDsp?,
+    private val clock: com.elad.faceblur.track.FrameClock? = null,
+) : DefaultRenderersFactory(context) {
     override fun buildVideoRenderers(
         context: Context,
         extensionRendererMode: Int,
@@ -177,6 +181,7 @@ class VoicePreviewRenderers(context: Context, private val dsp: () -> VoiceDsp?) 
                 .setEventHandler(eventHandler)
                 .setEventListener(eventListener)
                 .setMaxDroppedFramesToNotify(DefaultRenderersFactory.MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY),
+            clock,
         )
     }
 

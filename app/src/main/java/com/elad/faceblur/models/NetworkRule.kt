@@ -31,6 +31,13 @@ enum class NetDecision {
 
 object NetworkPolicy {
     /**
+     * Whether a model that comes along with others, without being asked about ([bytes] is all of them together), waits for Wi-Fi:
+     * on anything but an unmetered network, unless the rule lets that much over mobile data without asking.
+     */
+    fun companionWaits(rule: NetworkRule, net: Net, bytes: Long): Boolean =
+        net != Net.UNMETERED && decide(rule, Net.METERED, bytes, mobileOk = false, asking = false) != NetDecision.START
+
+    /**
      * The decision for a download of [bytes] on [net] under [rule].
      * @param mobileOk the user already said yes to mobile data for this download ("Download now").
      * @param asking the user is there to be asked (a tap on a download button); a download that

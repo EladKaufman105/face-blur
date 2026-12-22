@@ -1,9 +1,13 @@
 package com.elad.faceblur.ui
 
 import android.net.Uri
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -15,9 +19,12 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.elad.faceblur.i18n.I18n
 import com.elad.faceblur.i18n.Lang
+import com.elad.faceblur.prefs.Palette
+import com.elad.faceblur.prefs.ThemeMode
 import com.elad.faceblur.project.ProjectMeta
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -71,6 +78,35 @@ class HomeScreenTest {
                     picture = { null },
                 )
             }
+        }
+    }
+
+    /** Text and icons that name no colour (the title, the projects' names, the settings gear) are read on the page: no Surface around the home gives them one. */
+    @Test
+    fun textWithNoColourOfItsOwnIsReadableInEveryPaletteAndMode() {
+        var palette by mutableStateOf(Palette.ONIT)
+        var mode by mutableStateOf(ThemeMode.DARK)
+        var text = Color.Unspecified
+        var page = Color.Unspecified
+        rule.setContent {
+            FaceBlurTheme(mode, palette) {
+                HomeLayout(
+                    projects, wide = false, beta = true, list = false, actions = ProjectActions(),
+                    onPick = {}, onBatch = {}, onSettings = {},
+                    banner = {
+                        text = LocalContentColor.current
+                        page = MaterialTheme.colorScheme.background
+                    },
+                    picture = { null },
+                )
+            }
+        }
+        for (p in Palette.entries) for (m in ThemeMode.entries) {
+            palette = p
+            mode = m
+            rule.waitForIdle()
+            val (dark, bright) = listOf(text.luminance(), page.luminance()).sorted()
+            assertTrue("$p $m: text $text on $page", (bright + 0.05f) / (dark + 0.05f) >= 7f)
         }
     }
 

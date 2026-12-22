@@ -127,7 +127,10 @@ internal fun FacesList(ctrl: EditorController) {
             if (peopleProgress != null) {
                 TaskPointer()
             } else {
-                if (!ctrl.identityReady) ModelCard(com.elad.faceblur.models.PackId.IDENTITY)
+                if (!ctrl.identityReady) {
+                    if (ctrl.groupPending && identityWaitsForWifi()) GroupingWaitsForWifi()
+                    ModelCard(com.elad.faceblur.models.PackId.IDENTITY)
+                }
                 FilledTonalButton(onClick = ctrl::groupFaces, enabled = ctrl.identityReady, modifier = Modifier.fillMaxWidth()) { Text(t("אחד פנים של אותו אדם")) }
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.S)) {
                     FilledTonalButton(onClick = { editing = !editing; picked = emptyList() }) { Text(if (editing) t("סיום") else t("מזג והפרד ידנית")) }
@@ -250,4 +253,12 @@ private fun DetectionProgress(ctrl: EditorController, progress: Float) {
         percent = (progress * 100).toInt(),
         elapsedMs = { android.os.SystemClock.elapsedRealtime() - ctrl.detectStartedAt },
     )
+}
+
+/** Grouping into people is on and its model is queued for Wi-Fi. */
+@Composable
+private fun identityWaitsForWifi(): Boolean {
+    val d = rememberDownloads()
+    val job = d.store.statuses[com.elad.faceblur.models.PackId.IDENTITY]?.job
+    return d.prefs.identityWanted && job is com.elad.faceblur.models.Job.Waiting && job.wifi
 }
