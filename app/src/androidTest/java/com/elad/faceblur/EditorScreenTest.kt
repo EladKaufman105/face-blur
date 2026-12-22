@@ -200,7 +200,7 @@ class EditorScreenTest {
         shot(outDir, "2_selected.png")
         // Selected: its bar floats over the timeline; the groups stay.
         rule.onNodeWithTag(Tags.DESELECT).assertExists()
-        rule.onNodeWithTag(Tags.group("PRIVACY")).assertExists()
+        rule.onNodeWithTag(Tags.group("FACES")).assertExists()
         sheetBoxes(::note)
 
         // Trim the clip's end by dragging its edge, then undo.
@@ -271,6 +271,7 @@ class EditorScreenTest {
         // The platform's safe zone over a vertical frame (preview only).
         rule.runOnIdle {
             ctrl.safeZoneOn = true
+            ctrl.safeMenu = true
             export = ExportOptions(aspect = com.elad.faceblur.edit.ExportAspect.VERTICAL)
         }
         Thread.sleep(1500)
@@ -655,7 +656,7 @@ class EditorScreenTest {
         if ((notice.right - notice.left) < 300.dp) fail("the fast notice is not a full-width strip: $notice")
 
         // The safe zone's chooser (a vertical frame, the zone on): the notice is under the video, not over the chooser.
-        rule.runOnIdle { export = ExportOptions(aspect = com.elad.faceblur.edit.ExportAspect.VERTICAL); ctrl.safeZoneOn = true }
+        rule.runOnIdle { export = ExportOptions(aspect = com.elad.faceblur.edit.ExportAspect.VERTICAL); ctrl.safeZoneOn = true; ctrl.safeMenu = true }
         rule.waitForIdle()
         Thread.sleep(800)
         val chooser = rule.onNodeWithTag(Tags.SAFE_ZONE + ".chooser").getBoundsInRoot()
@@ -1041,7 +1042,7 @@ class EditorScreenTest {
                 check(g, "snap$it")
                 runCatching { rule.onNodeWithTag("sheet.bigger").performClick(); rule.waitForIdle() }
             }
-            // The sheet reopens with the last group (not Privacy): step down to peek and up again.
+            // The sheet reopens with the last group (not Faces): step down to peek and up again.
             repeat(3) { runCatching { rule.onNodeWithTag("sheet.smaller").performClick(); rule.waitForIdle() } }
             runCatching { rule.onNodeWithTag("sheet.bigger").performClick(); rule.waitForIdle() }
             Thread.sleep(300)
@@ -1658,7 +1659,7 @@ class EditorScreenTest {
                 for (y in 0 until bmp.height step 3) for (x in 0 until bmp.width step 3) seen += bmp.getPixel(x, y)
                 return seen.size
             }
-            rule.onNodeWithTag(Tags.group("PRIVACY")).performClick()
+            rule.onNodeWithTag(Tags.group("FACES")).performClick()
             rule.waitForIdle()
             Thread.sleep(600)
             if (ctrl.panel == null) fail("the panel did not open")

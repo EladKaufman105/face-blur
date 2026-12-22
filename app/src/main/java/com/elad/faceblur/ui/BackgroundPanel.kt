@@ -75,7 +75,7 @@ fun BackgroundPanel(ctrl: EditorController) {
     fun pickImage() = picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-            PanelHeader(t("רקע"), Feature.BACKGROUND.color, { ctrl.bgPanel = false })
+            PanelHeader(t("רקע\u200E"), Feature.BACKGROUND.tint, { ctrl.bgPanel = false })
             Column(
                 Modifier
                     .fillMaxWidth()

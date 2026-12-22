@@ -82,6 +82,7 @@ import androidx.compose.material.icons.Icons
 import androidx.media3.common.PlaybackParameters
 import com.elad.faceblur.audio.VoiceFx
 import com.elad.faceblur.audio.SfxLibrary
+import com.elad.faceblur.audio.SfxPlayer
 import com.elad.faceblur.effects.BackgroundEffect
 import com.elad.faceblur.edit.SfxClip
 import com.elad.faceblur.edit.ExportAspect
@@ -141,8 +142,14 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -206,11 +213,28 @@ import androidx.compose.foundation.verticalScroll
 /** Height of the timeline's filmstrip. */
 private val STRIP = 44.dp
 
-// Timeline lanes in the features' colors: blurs coral, subtitles amber, sound effects cyan.
-private val BlurClip = Color(0xFFC2304F)
-private val ManualClip = Color(0xFFFF8A65)
-private val ManualOutline = Color(0xFFFFA48A)
-private val SubsClip = Color(0xFFA06F00)
+// Timeline lanes in the groups' colors (faces, subtitles, sound): a clip is a tint of its color with an edge of it, and light text.
+private val ManualOutline = Color(0xFFB5EEFF)
+private const val CLIP_FILL = 0.34f
+
+/** A clip's fill over the timeline's card; its text and its selected edge are `onSurface`. */
+internal fun clipFill(tint: Color, alpha: Float = 1f): Color = tint.copy(alpha = CLIP_FILL * alpha)
+
+/** A clip of a timeline lane, as the web's; a blur added by hand has a dashed edge. */
+private fun DrawScope.clipBox(tint: Color, topLeft: Offset, size: Size, corner: Float, alpha: Float = 1f, dashed: Boolean = false) {
+    drawRoundRect(clipFill(tint, alpha), topLeft, size, CornerRadius(corner))
+    val line = 1.dp.toPx()
+    drawRoundRect(
+        tint.copy(alpha = alpha),
+        Offset(topLeft.x + line / 2, topLeft.y + line / 2),
+        Size((size.width - line).coerceAtLeast(0f), (size.height - line).coerceAtLeast(0f)),
+        CornerRadius(corner),
+        style = Stroke(line, pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())) else null),
+    )
+}
+
+/** A phone's video stage and timeline, as the web's: a rounded card with a narrow side gutter. */
+internal fun Modifier.stageCard(): Modifier = padding(horizontal = Space.S).clip(RoundedCornerShape(Radius.Card))
 
 /**
  * Blur editor laid out like a video editor: the player on top (with the real blur applied, or
@@ -281,91 +305,36 @@ fun EditorScreen(
     val openGroup: (ToolGroup) -> Unit = { g ->
         ctrl.pauser()
         ctrl.deselect()
-        val avail = panelsOf(g, ctrl)
+        val avail = panelsOf(g, ctrl.model.cues.isNotEmpty())
         ctrl.openPanel(lastInGroup[g]?.takeIf { it in avail } ?: avail.first())
     }
 
     // The pieces of the editor; a phone stacks them, a wide screen puts the panels beside the video.
     val topBar: @Composable () -> Unit = {
-      // What fits is measured: the icons shown, the export label and the title in this language and
-      // text size. Short of room the title goes first, then the export button keeps only its icon.
-      val measurer = rememberTextMeasurer()
-      val density = LocalDensity.current
-      val exportLabel = t("ייצוא")
-      val titleLabel = t("עריכה")
-      val labelW = with(density) { measurer.measure(exportLabel, MaterialTheme.typography.titleMedium).size.width.toDp() }
-      val titleW = with(density) { measurer.measure(titleLabel, AppType.Title).size.width.toDp() }
-      val showProps = hidden && selecting && isWide()
-      val icons = 3 + (if (ctrl.previewAvailable) 1 else 0) + (if (safeZoneAvailable) 1 else 0)
-      // Row padding, the icon buttons, the export button without its word (padding, icon, gap, end
-      // margin) and the properties button when it shows.
-      val fixed = Space.XS * 2 + 48.dp * icons + Space.M * 2 + 20.dp + Space.S + Space.S + (if (showProps) 150.dp else 0.dp)
-      BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val exportIconOnly = maxWidth < fixed + labelW + Space.XS
-        val showTitle = maxWidth >= fixed + labelW + titleW + Space.L
-        Row(
-            Modifier.fillMaxWidth().height(56.dp).padding(horizontal = Space.XS),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // Everything is saved in the project as it's edited.
-            IconButton(onClick = onClose, modifier = Modifier.testTag(Tags.BACK)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, t("חזרה")) }
-            // No room for the title next to the tools and the export button: the space is kept, the
-            // word goes (the screen says what it is by itself).
-            if (showTitle) {
-                Text(
-                    titleLabel,
-                    style = AppType.Title,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-            } else {
-                Spacer(Modifier.weight(1f))
-            }
-            // Something selected and the side panel closed: its properties are one tap away
-            // (the panel never opens by itself, so nothing on screen jumps).
-            if (showProps) {
-                FilledTonalButton(onClick = { hidden = false }, modifier = Modifier.padding(end = Space.S).testTag(Tags.PROPERTIES)) {
-                    Icon(AppIcons.Tune, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(Space.S))
-                    Text(t("מאפיינים"))
-                }
-            }
-            if (ctrl.previewAvailable) {
+        EditorTopBar(
+            TopBarState(
+                title = ctrl.session.info.name.substringBeforeLast('.'),
+                canUndo = ctrl.model.canUndo && !busy,
+                canRedo = ctrl.model.canRedo && !busy,
+                exportEnabled = !busy && ctrl.segmentProgress == null,
+                // Where a platform's own screens cover the picture (only drawn here, not in the export).
+                guidesOn = if (safeZoneAvailable) ctrl.safeZoneOn else null,
                 // The real blur in the player, or outlines only.
-                IconButton(onClick = ctrl::togglePreview, enabled = !busy) {
-                    Icon(
-                        if (ctrl.previewOn) EditorIcons.Eye else EditorIcons.EyeOff,
-                        t("תצוגה"),
-                        tint = if (ctrl.previewOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            // Where a platform's own screens cover the picture (only drawn here, not in the export). The
-            // platform is picked in a small bar of icons in a strip above the video while this is on.
-            if (safeZoneAvailable) {
-                IconButton(onClick = { ctrl.safeZoneOn = !ctrl.safeZoneOn }, modifier = Modifier.testTag(Tags.SAFE_ZONE)) {
-                    Icon(
-                        AppIcons.SafeArea,
-                        t("אזור בטוח"),
-                        tint = if (ctrl.safeZoneOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            IconButton(onClick = ctrl::undo, enabled = ctrl.model.canUndo && !busy, modifier = Modifier.testTag(Tags.UNDO)) { Icon(EditorIcons.Undo, t("בטל")) }
-            IconButton(onClick = ctrl::redo, enabled = ctrl.model.canRedo && !busy, modifier = Modifier.testTag(Tags.REDO)) { Icon(EditorIcons.Redo, t("בצע שוב")) }
-            GradientButton(
-                exportLabel,
-                onClick = { ctrl.pauser(); exportSheet = true },
-                enabled = !busy && ctrl.segmentProgress == null,
-                icon = EditorIcons.ExportIcon,
-                height = 40.dp,
-                sidePadding = Space.M,
-                iconOnly = exportIconOnly,
-                modifier = Modifier.padding(end = Space.S).testTag(Tags.EXPORT),
-            )
-        }
-      }
+                blurView = if (ctrl.previewAvailable && !busy) ctrl.previewOn else null,
+                hasBlurs = ctrl.model.tracks.isNotEmpty(),
+                template = onSaveTemplate != null,
+                wide = isWide(),
+                showProperties = hidden && selecting && isWide(),
+            ),
+            onBack = onClose,
+            onUndo = ctrl::undo,
+            onRedo = ctrl::redo,
+            onExport = { ctrl.pauser(); exportSheet = true },
+            onGuides = ctrl::tapGuides,
+            onView = ctrl::togglePreview,
+            onTemplate = { ctrl.pauser(); onSaveTemplate?.invoke() },
+            onProperties = { hidden = false },
+        )
     }
     // One video for both layouts (see EditorVideoArea).
     val videoArea = remember(ctrl) {
@@ -377,8 +346,12 @@ fun EditorScreen(
     // privacy notices in the alert strip under it, never here), what belongs to the selected clip, and the groups of tools.
     val timelineArea: @Composable (Boolean, Dp?) -> Unit = { bar, fill ->
         Box(Modifier.fillMaxWidth().testTag(Tags.TIMELINE)) {
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Timeline(ctrl, busy, subStyle, thumbs, zoom, fill, bottomInset = if (bar && barShown) ContextBarRoom else 0.dp)
+            // A phone's timeline is a rounded card; the tablet's runs edge to edge.
+            val card = if (bar) Modifier.stageCard().background(MaterialTheme.colorScheme.surfaceContainerHigh) else Modifier
+            Box(card) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Timeline(ctrl, busy, subStyle, thumbs, zoom, fill, bottomInset = if (bar && barShown) ContextBarRoom else 0.dp)
+                }
             }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (bar) {
@@ -413,14 +386,20 @@ fun EditorScreen(
                 }
             }
         }
-        if (bar) GroupBar(ctrl, export, watermarkOn, busy, vertical = false, current = null, onGroup = openGroup)
     }
     val panelArea: @Composable (EditorPanel) -> Unit = { p ->
         val group = groupOf(p)
-        val tabs = PanelTabs(panelsOf(group, ctrl).map { it to panelLabel(it) }, p, group.tint) { ctrl.openPanel(it) }
+        val list = tabsOf(group, ctrl.model.cues.isNotEmpty())
+        val current = list.firstOrNull { it.panel == p && (it.sound == null || it.sound.index == ctrl.soundTab) }
+        val tabs = PanelTabs(list, current, group.tint) { tab ->
+            // Leaving the sound effects stops one that is playing.
+            if (tab.sound != null && tab.sound != SoundTab.SFX) SfxPlayer.stop()
+            tab.sound?.let { ctrl.soundTab = it.index }
+            ctrl.openPanel(tab.panel)
+        }
         CompositionLocalProvider(LocalPanelTabs provides tabs) { when (p) {
             EditorPanel.SUBTITLES -> SubtitlesPanel(ctrl, export, onExportChange)
-            EditorPanel.LIST -> AllSubtitlesPanel(ctrl, if (LocalSidePanel.current) Modifier.fillMaxHeight() else Modifier.height(PanelBodyHeight + MinTouch), subStyle)
+            EditorPanel.LIST -> AllSubtitlesPanel(ctrl, if (LocalSidePanel.current) Modifier.fillMaxHeight() else Modifier.height(phonePanelBodyHeight() + MinTouch), subStyle)
             EditorPanel.VOICE -> VoicePanel(ctrl)
             EditorPanel.BACKGROUND -> BackgroundPanel(ctrl)
             EditorPanel.STYLE -> SubtitleStylePanel(subStyle, onSubStyleChange) { ctrl.stylePanel = false }
@@ -522,9 +501,11 @@ fun EditorScreen(
     val keyboard = imeVisible()
     // The panel and the snap say the same thing: closed is peek, an open panel is half or full (the one kept for the session).
     val showsProps = propsOpen && selecting
-    // The group the sheet reopens with from peek: the last one that was open (Privacy to begin with).
-    var lastGroup by rememberSaveable { mutableStateOf(ToolGroup.PRIVACY) }
-    LaunchedEffect(ctrl.panel) { ctrl.panel?.let { lastGroup = groupOf(it) } }
+    // The group the sheet reopens with from peek: the last one that was open (Faces to begin with).
+    // (Saved by name: a name from the six groups of an older version still opens.)
+    // (Its own key: a state saved by a build that kept the old enum here is never read back as this.)
+    var lastGroupName by rememberSaveable(key = "editor.lastGroupName") { mutableStateOf(ToolGroup.FACES.name) }
+    LaunchedEffect(ctrl.panel) { ctrl.panel?.let { lastGroupName = groupOf(it).name } }
     LaunchedEffect(ctrl.panel, showsProps) {
         if (ctrl.panel == null && !showsProps) sheet.snap = SheetSnap.PEEK
         else if (sheet.snap == SheetSnap.PEEK) sheet.snap = sheet.openSnap(null)
@@ -533,7 +514,7 @@ fun EditorScreen(
         if (sheet.snap == SheetSnap.PEEK) {
             propsOpen = false
             ctrl.closePanel()
-        } else if (ctrl.panel == null && !showsProps) openGroup(lastGroup)
+        } else if (ctrl.panel == null && !showsProps) openGroup(savedGroup(lastGroupName))
     }
     val lastBody = remember { arrayOfNulls<Any>(1) }
     val groupsOn = ToolGroup.entries.filter { groupOn(it, ctrl, export, watermarkOn) }.toSet()
@@ -551,14 +532,17 @@ fun EditorScreen(
             state = sheet,
             keyboard = keyboard,
             topBar = topBar,
-            video = { m -> if (!ctrl.fullPreview) videoArea(m, export, subStyle, VideoUse.EDIT) },
+            video = { m -> if (!ctrl.fullPreview) videoArea(m.stageCard(), export, subStyle, VideoUse.EDIT) },
             transport = { CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { Transport(ctrl, busy, zoom) } },
             timeline = { dens, _ ->
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    Timeline(
-                        ctrl, busy, subStyle, thumbs, zoom, dens = dens, openLane = lane, fitRows = true,
-                        onTap = { if (!keyboard) { if (ctrl.panel == null && !showsProps) openGroup(lastGroup); sheet.set(SheetSnap.HALF) } },
-                    )
+                val card = MaterialTheme.colorScheme.surfaceContainerHigh
+                Box(Modifier.fillMaxSize().stageCard().background(card)) {
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Timeline(
+                            ctrl, busy, subStyle, thumbs, zoom, dens = dens, openLane = lane, fitRows = true,
+                            onTap = { if (!keyboard) { if (ctrl.panel == null && !showsProps) openGroup(savedGroup(lastGroupName)); sheet.set(SheetSnap.HALF) } },
+                        )
+                    }
                 }
             },
             stageExtra = {
@@ -571,11 +555,12 @@ fun EditorScreen(
                 ) { ContextBar(ctrl, busy, onProperties = { propsOpen = true }, modifier = Modifier.padding(horizontal = Space.S, vertical = Space.XS)) }
             },
             tlFull = tlFull,
+            gripColor = ctrl.panel?.let { groupOf(it).tint } ?: Color.Unspecified,
             onRestAtPeek = { lastBody[0] = null },
             alert = { EditorAlertStrip(ctrl, sheet = true) },
             groups = {
                 val open = if (sheet.snap == SheetSnap.PEEK) null else ctrl.panel?.let { groupOf(it) }
-                SheetGroupRow(open, groupsOn, enabled = !busy) { g ->
+                SheetGroupRow(open, groupsOn, enabled = !busy, counts = groupCounts(ctrl)) { g ->
                     if (open == g) sheet.set(SheetSnap.PEEK) else {
                         openGroup(g)
                         // The snap goes with the panel in the same frame (the effect above says it a frame late: the sheet would start from peek, one frame on).
@@ -611,7 +596,7 @@ fun EditorScreen(
     ) {
         topBar()
         val phoneShows: Any? = if (propsOpen && selecting) PROPS else ctrl.panel
-        if (!ctrl.fullPreview) videoArea(Modifier.weight(1f), export, subStyle, if (phoneShows != null) VideoUse.EDIT_WITH_PANEL else VideoUse.EDIT)
+        if (!ctrl.fullPreview) videoArea(Modifier.weight(1f).stageCard(), export, subStyle, if (phoneShows != null) VideoUse.EDIT_WITH_PANEL else VideoUse.EDIT)
         // The privacy notices: full width under the video, above the timeline (never in the video's own, maybe narrow, frame).
         EditorAlertStrip(ctrl)
 
@@ -643,6 +628,9 @@ fun EditorScreen(
                 }
             }
         }
+        // The groups stay in view, also with a panel open: one tap moves to another.
+        // (With the keyboard up the field has the room.)
+        if (!imeVisible()) GroupBar(ctrl, export, watermarkOn, busy, vertical = false, current = (phoneShows as? EditorPanel)?.let { groupOf(it) }, onGroup = openGroup)
     }
     }
     }
@@ -663,6 +651,8 @@ fun EditorScreen(
             noBlur = ctrl.model.blursOn == 0,
             maskWarn = ctrl.maskWarned.size,
             srtLeftOut = if (srtSaved) ctrl.srtLeftOut else 0,
+            fast = ctrl.session.settings.fast && !ctrl.session.subtitlesOnly,
+            selfie = ctrl.session.settings.selfie && !ctrl.session.subtitlesOnly,
         )
     }
     // The full-screen preview: the same video, moved over the editor (it plays on, from the same time).
@@ -686,11 +676,33 @@ private fun EditorVideoArea(ctrl: EditorController, export: ExportOptions, subSt
     // The platform chooser's pill gives way with a panel open in the timeline's place (the video is small then; [panelOpen] says a
     // phone has one open) and on a screen this short (a phone on its side): the zone itself stays on, for the platform chosen last.
     val chooser = !full && !panelOpen && LocalConfiguration.current.screenHeightDp >= 480
-    Box(modifier.fillMaxWidth().background(Color.Black), contentAlignment = Alignment.Center) {
+    val menu = chooser && ctrl.safeZoneOn && ctrl.safeMenu &&
+        SafeZone.appliesTo(export.aspect, ctrl.session.info.displayWidth, ctrl.session.info.displayHeight)
+    var menuBounds by remember { mutableStateOf(Rect.Zero) }
+    // Back closes the menu first (the guides stay on).
+    BackHandler(enabled = menu) { ctrl.safeMenu = false }
+    Box(
+        modifier.fillMaxWidth().background(Color.Black)
+            // A touch anywhere else on the stage closes the guides' menu (the guides stay on; the touch still does its own thing).
+            .pointerInput(menu) {
+                if (!menu) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    if (!menuBounds.contains(down.position)) ctrl.safeMenu = false
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
         VideoWithOverlay(ctrl, export.subs, subStyle, export.aspect, export.watermark, chooser = chooser, full = full)
         // Never over the timeline: the messages and progress pills at the foot. With the tool sheet they are the alert strip's cards instead
         // (one place, no copy on the video).
         if (!full && !LocalSheetEditor.current) EditorMessages(ctrl, Modifier.align(Alignment.BottomCenter).testTag(Tags.EDITOR_MESSAGES))
+        if (menu) {
+            SafeZoneBar(
+                ctrl.safePlatform, { ctrl.chooseSafePlatform(it) }, ctrl.safeMirrored, { ctrl.safeMirrored = it }, { ctrl.safeMenu = false },
+                Modifier.align(Alignment.TopCenter).padding(top = SafeChooserTop).onGloballyPositioned { menuBounds = it.boundsInParent() },
+            )
+        }
         // The full-screen preview's button, on the stage's corner (in the bars beside a portrait video, over a corner of a wide one).
         if (!full) {
             IconButton(
@@ -709,7 +721,7 @@ private fun BlurPanel(ctrl: EditorController, busy: Boolean, onDone: () -> Unit)
     var strength by remember(s.strength) { mutableFloatStateOf(s.strength) }
     var padding by remember(s.padding) { mutableFloatStateOf(s.padding) }
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)) {
-    PanelHeader(t("טשטוש פנים"), Feature.FACES.tint, onDone) { AddBlurButton(ctrl, busy) }
+    PanelHeader(t("פנים"), Feature.FACES.tint, onDone) { AddBlurButton(ctrl, busy) }
     Column(
         Modifier
             .fillMaxWidth()
@@ -719,13 +731,23 @@ private fun BlurPanel(ctrl: EditorController, busy: Boolean, onDone: () -> Unit)
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         FacesList(ctrl)
-        BlurLookControls(
-            s.mode, strength, padding,
-            onMode = { ctrl.setBlur(mode = it) },
-            onStrength = { strength = it },
-            onPadding = { padding = it },
-            onDone = { ctrl.setBlur(strength = strength, padding = padding) },
-        )
+        var look by rememberSaveable { mutableStateOf(false) }
+        Fold(
+            t("מראה"), look, { look = !look }, Modifier.testTag(Tags.FACE_LOOK),
+            value = when (s.mode) {
+                com.elad.faceblur.effects.BlurMode.BLUR -> t("טשטוש")
+                com.elad.faceblur.effects.BlurMode.PIXELATE -> t("פיקסלים")
+                com.elad.faceblur.effects.BlurMode.SOLID -> t("כיסוי")
+            },
+        ) {
+            BlurLookControls(
+                s.mode, strength, padding,
+                onMode = { ctrl.setBlur(mode = it) },
+                onStrength = { strength = it },
+                onPadding = { padding = it },
+                onDone = { ctrl.setBlur(strength = strength, padding = padding) },
+            )
+        }
         Spacer(Modifier.height(4.dp))
     }
     }
@@ -751,7 +773,7 @@ private fun VideoWithOverlay(
     style: SubtitleStyle,
     frameShape: ExportAspect = ExportAspect.ORIGINAL,
     watermark: Watermark = Watermark(),
-    /** Whether the safe zone's platform chooser (a small pill over the video's top) may show, while the zone is on. */
+    /** Whether the guides' menu may be over the video's top (the drawn guides leave it room). */
     chooser: Boolean = false,
     /** The full-screen preview: what is exported, with no outlines, no handles, no safe zone and no editing gestures. */
     full: Boolean = false,
@@ -824,31 +846,7 @@ private fun VideoWithOverlay(
             update = { if (it.player !== player) it.player = player },
             modifier = Modifier.fillMaxSize(),
         )
-        Overlay(ctrl, subs, style, frameShape, watermark, Modifier.fillMaxSize(), pill = chooser && ctrl.safeZoneOn, full = full)
-        // The safe zone's platform chooser floats over the video's top (the video keeps its whole size); it is the video's own
-        // overlay, so a dark glass pill with light icons whatever the theme. The zone stays on without it.
-        if (!full && chooser && ctrl.safeZoneOn && SafeZone.appliesTo(frameShape, ctrl.session.info.displayWidth, ctrl.session.info.displayHeight)) {
-            // The pill and the small mirror switch beside it are one group, centred; the pill gives up width before the switch
-            // does (down to 84 dp), so the switch is always on the video, also on a narrow one.
-            BoxWithConstraints(Modifier.align(Alignment.TopCenter).padding(top = SafeChooserTop).fillMaxWidth()) {
-                val pillW = (maxWidth - SafeMirrorSlot).coerceIn(84.dp, SafeChooserMaxWidth)
-                val pillMod = Modifier.width(pillW).testTag(Tags.SAFE_ZONE + ".chooser")
-                if (maxWidth >= pillW + SafeMirrorSlot - 6.dp) {
-                    Row(Modifier.align(Alignment.TopCenter), verticalAlignment = Alignment.Top) {
-                        PlatformChooser(ctrl.safePlatform, { ctrl.chooseSafePlatform(it) }, pillMod)
-                        Spacer(Modifier.width(6.dp))
-                        SafeMirrorButton(ctrl.safeMirrored, { ctrl.safeMirrored = it }, Modifier.padding(top = 1.dp))
-                    }
-                } else {
-                    // Too narrow for both side by side: the switch goes under the pill, still on the video.
-                    Column(Modifier.align(Alignment.TopCenter), horizontalAlignment = Alignment.CenterHorizontally) {
-                        PlatformChooser(ctrl.safePlatform, { ctrl.chooseSafePlatform(it) }, pillMod)
-                        Spacer(Modifier.height(4.dp))
-                        SafeMirrorButton(ctrl.safeMirrored, { ctrl.safeMirrored = it })
-                    }
-                }
-            }
-        }
+        Overlay(ctrl, subs, style, frameShape, watermark, Modifier.fillMaxSize(), pill = chooser && ctrl.safeZoneOn && ctrl.safeMenu, full = full)
     }
 }
 
@@ -1136,7 +1134,7 @@ internal fun DrawScope.drawBlurShapes(shapes: List<com.elad.faceblur.edit.EditSh
         val tl = Offset((s.cx - s.rx) * size.width, (s.cy - s.ry) * size.height)
         val sz = Size(2 * s.rx * size.width, 2 * s.ry * size.height)
         val c = when {
-            sel -> Brand.Coral
+            sel -> Feature.FACES.color
             s.manual -> ManualOutline
             else -> Color.White
         }
@@ -1258,8 +1256,9 @@ private fun Transport(ctrl: EditorController, busy: Boolean, zoom: TimelineZoom)
                 onClick = { ctrl.playToggler() },
                 enabled = !busy,
                 shape = CircleShape,
-                color = if (busy) MaterialTheme.colorScheme.surfaceContainerHigh else Brand.Coral,
-                contentColor = Brand.Ink,
+                color = Color.Transparent,
+                contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (busy) 0.38f else 1f),
+                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
                 interactionSource = playSource,
                 modifier = Modifier.size(44.dp).pressScale(playSource).testTag(Tags.PLAY),
             ) {
@@ -1593,33 +1592,34 @@ private fun Timeline(
                 val x0 = g.clipX0(t)
                 val x1 = max(g.clipX1(t), x0 + 2.dp.toPx())
                 if (x1 < 0 || x0 > size.width) continue
-                drawRect((if (t.manual) ManualClip else BlurClip).copy(alpha = if (t.off) 0.3f else 1f), Offset(x0, y0), Size(x1 - x0, mark))
+                drawRect(Feature.FACES.color.copy(alpha = if (t.off) 0.3f else 1f), Offset(x0, y0), Size(x1 - x0, mark))
             }
             for (c in ctrl.model.cues) {
                 val x0 = g.cueX0(c)
                 val x1 = max(g.cueX1(c), x0 + 2.dp.toPx())
                 if (x1 < 0 || x0 > size.width) continue
-                drawRect(SubsClip, Offset(x0, y0 - mark - 1.dp.toPx()), Size(x1 - x0, mark))
+                drawRect(Feature.SUBTITLES.color, Offset(x0, y0 - mark - 1.dp.toPx()), Size(x1 - x0, mark))
             }
             for (c in ctrl.model.sfx) {
                 val x0 = g.sfxX0(c)
                 val x1 = max(g.sfxX1(c), x0 + 2.dp.toPx())
                 if (x1 < 0 || x0 > size.width) continue
-                drawRect(SfxClipColor, Offset(x0, y0 - 2 * (mark + 1.dp.toPx())), Size(x1 - x0, mark))
+                drawRect(Feature.SOUND.color, Offset(x0, y0 - 2 * (mark + 1.dp.toPx())), Size(x1 - x0, mark))
             }
         }
 
+        val clipText = colors.onSurface.toArgb()
         // Subtitles.
         if (g.subsTop >= 0) {
             textPaint.textSize = 11.dp.toPx()
-            textPaint.color = android.graphics.Color.WHITE
+            textPaint.color = clipText
             val selCue = ctrl.selectedCueId
             for (c in ctrl.model.cues) {
                 val x0 = g.cueX0(c)
                 val x1 = max(g.cueX1(c), x0 + 3.dp.toPx())
                 if (x1 < -handleW || x0 > size.width + handleW) continue
                 val y = g.subsTop
-                drawRoundRect(SubsClip, Offset(x0, y), Size(x1 - x0, subsH), CornerRadius(5.dp.toPx()))
+                clipBox(Feature.SUBTITLES.color, Offset(x0, y), Size(x1 - x0, subsH), 5.dp.toPx())
                 // Who says it: a bar in the speaker's color.
                 if (c.speaker > 0) {
                     drawRoundRect(Color(style.speakerColor(c.speaker)), Offset(x0, y + subsH - 3.dp.toPx()), Size(x1 - x0, 3.dp.toPx()), CornerRadius(1.5.dp.toPx()))
@@ -1633,12 +1633,12 @@ private fun Timeline(
                     }
                 }
                 if (c.id == selCue) {
-                    drawRoundRect(Color.White, Offset(x0, y), Size(x1 - x0, subsH), CornerRadius(5.dp.toPx()), style = Stroke(2.dp.toPx()))
+                    drawRoundRect(colors.onSurface, Offset(x0, y), Size(x1 - x0, subsH), CornerRadius(5.dp.toPx()), style = Stroke(2.dp.toPx()))
                     for (left in listOf(true, false)) {
                         val hl = if (left) x0 - handleW else x1
-                        drawRoundRect(Color.White, Offset(hl, y - 3.dp.toPx()), Size(handleW, subsH + 6.dp.toPx()), CornerRadius(3.dp.toPx()))
+                        drawRoundRect(colors.onSurface, Offset(hl, y - 3.dp.toPx()), Size(handleW, subsH + 6.dp.toPx()), CornerRadius(3.dp.toPx()))
                         val gx = hl + handleW / 2
-                        drawLine(Color(0xFF333333), Offset(gx, y + subsH * 0.3f), Offset(gx, y + subsH * 0.7f), 1.5.dp.toPx())
+                        drawLine(colors.surface, Offset(gx, y + subsH * 0.3f), Offset(gx, y + subsH * 0.7f), 1.5.dp.toPx())
                     }
                 }
             }
@@ -1654,28 +1654,28 @@ private fun Timeline(
         // Sound effects.
         if (g.sfxTop >= 0) {
             textPaint.textSize = 10.dp.toPx()
-            textPaint.color = android.graphics.Color.BLACK
+            textPaint.color = clipText
             val selSfx = ctrl.selectedSfxId
             for (c in ctrl.model.sfx) {
                 val x0 = g.sfxX0(c)
                 val x1 = g.sfxX1(c)
                 if (x1 < 0 || x0 > size.width) continue
                 val y = g.sfxTop
-                drawRoundRect(SfxClipColor.copy(alpha = c.gain.coerceIn(0.35f, 1f)), Offset(x0, y), Size(x1 - x0, sfxH), CornerRadius(4.dp.toPx()))
+                clipBox(Feature.SOUND.color, Offset(x0, y), Size(x1 - x0, sfxH), 4.dp.toPx(), alpha = c.gain.coerceIn(0.35f, 1f))
                 val label = "♪ " + t(SfxLibrary.name(c.sound))
                 if (x1 - x0 > 18.dp.toPx()) {
                     clipRect(left = x0 + 3.dp.toPx(), top = y, right = x1 - 3.dp.toPx(), bottom = y + sfxH) {
                         drawContext.canvas.nativeCanvas.drawText(label, max(x0, 0f) + 5.dp.toPx(), y + sfxH / 2 + textPaint.textSize / 2.8f, textPaint)
                     }
                 }
-                if (c.id == selSfx) drawRoundRect(Color.White, Offset(x0, y), Size(x1 - x0, sfxH), CornerRadius(4.dp.toPx()), style = Stroke(2.dp.toPx()))
+                if (c.id == selSfx) drawRoundRect(colors.onSurface, Offset(x0, y), Size(x1 - x0, sfxH), CornerRadius(4.dp.toPx()), style = Stroke(2.dp.toPx()))
             }
         }
 
         // Blur clips.
         clipRect(top = rowsTop - 6.dp.toPx(), bottom = size.height) {
             textPaint.textSize = 11.dp.toPx()
-            textPaint.color = android.graphics.Color.WHITE
+            textPaint.color = clipText
             val selId = ctrl.selectedId
             rows.forEachIndexed { r, row ->
                 val y = g.rowY(r)
@@ -1685,7 +1685,7 @@ private fun Timeline(
                     val x1 = max(g.clipX1(t), x0 + 3.dp.toPx())
                     if (x1 < -handleW || x0 > size.width + handleW) continue
                     val sel = t.id == selId
-                    drawRoundRect((if (t.manual) ManualClip else BlurClip).copy(alpha = if (t.off) 0.3f else 1f), Offset(x0, y), Size(x1 - x0, rowH), CornerRadius(5.dp.toPx()))
+                    clipBox(Feature.FACES.color, Offset(x0, y), Size(x1 - x0, rowH), 5.dp.toPx(), alpha = if (t.off) 0.3f else 1f, dashed = t.manual)
                     // The number stays in view while the clip is, and never past the clip's end:
                     // near the end it rides along with it, then goes when there's no room.
                     val text = "#${t.id}"
@@ -1693,18 +1693,18 @@ private fun Timeline(
                     val tw = textPaint.measureText(text)
                     val lx = min(max(x0, 0f) + pad, x1 - pad - tw)
                     if (lx >= x0 + pad - 0.5f) {
-                        textPaint.color = if (t.manual) Brand.Ink.toArgb() else android.graphics.Color.WHITE
+                        textPaint.color = clipText
                         drawContext.canvas.nativeCanvas.drawText(
                             text, lx, y + rowH / 2 + textPaint.textSize / 2.8f, textPaint,
                         )
                     }
                     if (sel) {
-                        drawRoundRect(Color.White, Offset(x0, y), Size(x1 - x0, rowH), CornerRadius(5.dp.toPx()), style = Stroke(2.dp.toPx()))
+                        drawRoundRect(colors.onSurface, Offset(x0, y), Size(x1 - x0, rowH), CornerRadius(5.dp.toPx()), style = Stroke(2.dp.toPx()))
                         for (left in listOf(true, false)) {
                             val hl = if (left) x0 - handleW else x1
-                            drawRoundRect(Color.White, Offset(hl, y - 3.dp.toPx()), Size(handleW, rowH + 6.dp.toPx()), CornerRadius(3.dp.toPx()))
+                            drawRoundRect(colors.onSurface, Offset(hl, y - 3.dp.toPx()), Size(handleW, rowH + 6.dp.toPx()), CornerRadius(3.dp.toPx()))
                             val gx = hl + handleW / 2
-                            drawLine(Color(0xFF333333), Offset(gx, y + rowH * 0.3f), Offset(gx, y + rowH * 0.7f), 1.5.dp.toPx())
+                            drawLine(colors.surface, Offset(gx, y + rowH * 0.3f), Offset(gx, y + rowH * 0.7f), 1.5.dp.toPx())
                         }
                     }
                 }
@@ -1932,7 +1932,6 @@ private const val PROPS = "props"
 private val CutShade = Color(0xCC05060C)
 private val CutHatch = Color(0x66FF4D6D)
 private val CutEdge = Color(0xFFFF4D6D)
-private val SfxClipColor = Brand.Cyan
 
 internal object EditorIcons {
     private fun icon(name: String, path: String) = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
@@ -2106,99 +2105,4 @@ private fun PropTimes(range: String, seconds: Float?) {
 @Composable
 private fun PropActions(content: @Composable () -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { content() }
-}
-
-
-/** The floating chooser: its distance from the video's top edge, its height (a 30 dp segment and 2 dp padding a side) and its widest. */
-private val SafeChooserTop: Dp = 4.dp
-private val SafeChooserHeight: Dp = 34.dp
-private val SafeChooserMaxWidth: Dp = 122.dp
-/** The room the mirror switch takes beside the pill: its 32 dp and the gap, plus a little air at the video's edge. */
-private val SafeMirrorSlot: Dp = 44.dp
-/** The mirror switch's height (when it stacks under the pill). */
-private val SafeMirrorHeight: Dp = 32.dp
-
-/** The chooser's visible segments and the gap between them. */
-private val SegmentHeight: Dp = 30.dp
-private val SegmentGap: Dp = 4.dp
-
-/**
- * The safe zone's platform chooser: a small pill floating over the video's top, three equal segments with the platforms' icons (no
- * text) in light on dark glass, the chosen one on a white stadium that slides from the old
- * choice to the new one while the icons' colors cross-fade with it. Each segment shows 30 dp but
- * takes touches over 48 dp of height (reaching past the pill).
- *
- * The icons are the platforms' own logos, single-colour, from Simple Icons (CC0; trademarks of their
- * owners, used only to label the platform): vector drawables in res/drawable named platform_tiktok.xml,
- * platform_reels.xml and platform_shorts.xml. Replacing a file changes its icon, with no code change.
- * A PNG with the same name in res/drawable-nodpi works too once the XML is removed (white on a
- * transparent background, about 96 px square: it is scaled plainly). Either is drawn tinted in one
- * color (the alpha is the shape).
- */
-@Composable
-private fun PlatformChooser(selected: Platform, onSelect: (Platform) -> Unit, modifier: Modifier) {
-    // Where the highlight is, in segments from the start; a short spring with a hint of overshoot.
-    val at = animateFloatAsState(
-        Platform.entries.indexOf(selected).toFloat(),
-        spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow),
-        label = "platform",
-    )
-    // Over the video, so dark glass with light icons whatever the theme (as the web's): a highlight in white
-    // and the chosen icon cut out of it in dark.
-    val iconOff = Color.White.copy(alpha = 0.85f)
-    val iconOn = Color(0xFF111111)
-    val stadium = RoundedCornerShape(50)
-    BoxWithConstraints(
-        modifier
-            .background(Color.Black.copy(alpha = 0.55f), stadium)
-            .border(1.dp, Color.White.copy(alpha = 0.22f), stadium)
-            .padding(2.dp),
-    ) {
-        // In whole pixels from the pill's measured width, as the row places its segments.
-        val density = LocalDensity.current
-        val gapPx = with(density) { SegmentGap.roundToPx() }
-        val segPx = ((constraints.maxWidth - 2 * gapPx) / 3).coerceAtLeast(0)
-        val step = segPx + gapPx
-        // One highlight behind the segments. Modifier.offset follows the layout direction, like the
-        // row: right to left in Hebrew.
-        Box(
-            Modifier
-                .offset { IntOffset((at.value.coerceIn(0f, 2f) * step).roundToInt(), 0) }
-                .size(with(density) { segPx.toDp() }, SegmentHeight)
-                .background(Color.White, stadium),
-        )
-        Row(
-            Modifier.fillMaxWidth().height(SegmentHeight).selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(SegmentGap),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Platform.entries.forEachIndexed { i, p ->
-                val on = p == selected
-                // The icon's color cross-fades with the highlight under it: the cut-out color where the
-                // highlight is, the plain one elsewhere (so no icon vanishes into it as it passes).
-                val tint = lerp(iconOff, iconOn, (1f - abs(at.value - i)).coerceIn(0f, 1f))
-                val touch = remember { MutableInteractionSource() }
-                // The touch target is the segment itself (30 dp): it stays inside the pill, so a tap on the
-                // video's top edge is never taken from the video; the press ripple fills it.
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .height(SegmentHeight)
-                        .selectable(selected = on, interactionSource = touch, indication = null, role = Role.RadioButton, onClick = { onSelect(p) })
-                        .testTag(Tags.SAFE_ZONE + "." + p.name),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(Modifier.fillMaxWidth().height(SegmentHeight).clip(stadium).indication(touch, LocalIndication.current))
-                    Icon(painterResource(platformIconRes(p)), platformName(p), Modifier.size(20.dp), tint = tint)
-                }
-            }
-        }
-    }
-}
-
-/** The file of each platform's icon (see [PlatformChooser]). */
-private fun platformIconRes(p: Platform): Int = when (p) {
-    Platform.TIKTOK -> R.drawable.platform_tiktok
-    Platform.REELS -> R.drawable.platform_reels
-    Platform.SHORTS -> R.drawable.platform_shorts
 }

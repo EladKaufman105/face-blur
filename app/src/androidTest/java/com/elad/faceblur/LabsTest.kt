@@ -154,7 +154,7 @@ class LabsTest {
         rule.waitForIdle()
         Thread.sleep(2500)
         // The main controls can be found by their tags, whatever the language.
-        for (tag in listOf(Tags.BACK, Tags.EXPORT, Tags.PLAY, Tags.UNDO, Tags.REDO, Tags.ZOOM_IN, Tags.ZOOM_OUT) + listOf("PRIVACY", "EDIT", "PICTURE", "SUBTITLES", "SOUND", "BRAND").map { Tags.group(it) }) {
+        for (tag in listOf(Tags.BACK, Tags.EXPORT, Tags.PLAY, Tags.UNDO, Tags.REDO, Tags.ZOOM_IN, Tags.ZOOM_OUT) + listOf("FACES", "EDIT", "PICTURE", "SUBTITLES", "SOUND").map { Tags.group(it) }) {
             rule.onNodeWithTag(tag).assertExists()
         }
         // A group opens its first tool; its tabs switch between the group's tools.
@@ -198,7 +198,7 @@ class LabsTest {
         Thread.sleep(800)
         note("fillers cut: total cuts ${inst.onMain { ctrl.cutCount }}")
         shot("3_fillers_cut.png")
-        rule.runOnIdle { ctrl.soundTab = 1; ctrl.voicePanel = true; ctrl.setDenoise(2); ctrl.setEnhance(true) }
+        rule.runOnIdle { ctrl.soundTab = 2; ctrl.voicePanel = true; ctrl.setDenoise(2); ctrl.setEnhance(true) }
         Thread.sleep(1200)
         shot("4_voice_cleanup.png")
         // Playback jumps over the cut.

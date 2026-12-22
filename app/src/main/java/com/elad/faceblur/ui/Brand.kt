@@ -211,7 +211,7 @@ fun GradientButton(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     height: Dp = 56.dp,
-    colors: List<Color> = listOf(Brand.Coral, Color(0xFFFF7A59)),
+    colors: List<Color> = listOf(Brand.Coral, Brand.Coral),
     enabled: Boolean = true,
     /** The room on each side of the label (a crowded bar gives less). */
     sidePadding: Dp = Space.XL,

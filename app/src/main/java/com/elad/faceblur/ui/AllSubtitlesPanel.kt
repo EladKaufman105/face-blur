@@ -74,6 +74,9 @@ import androidx.compose.ui.text.font.FontWeight
 import com.elad.faceblur.i18n.t
 import kotlinx.coroutines.launch
 
+/** The items above the first line in the list. */
+private const val LIST_HEAD = 1
+
 private val WordChoices = listOf(1, 2, 3, 4, 5, 6, 8)
 private val CharChoices = listOf(10, 15, 20, 25, 32, 42)
 
@@ -138,37 +141,38 @@ fun AllSubtitlesPanel(ctrl: EditorController, modifier: Modifier = Modifier, sty
     val saveSrt = rememberSrtSave(ctrl)
     // Follow the playback.
     LaunchedEffect(current, ctrl.playing) {
-        if (ctrl.playing && current >= 0) list.animateScrollToItem(current)
+        if (ctrl.playing && current >= 0) list.animateScrollToItem(current + LIST_HEAD)
     }
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth()) {
-            PanelHeader(t("כל הכתוביות (%d)").format(cues.size), Feature.SUBTITLES.color, { ctrl.listEditor = false; ctrl.bleepMode = false }) {
-                IconButton(onClick = { ctrl.bleepMode = !ctrl.bleepMode }) {
-                    Icon(
-                        AppIcons.Mute, t("צפצוף מילים"),
-                        tint = if (ctrl.bleepMode) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                IconButton(onClick = { findOpen = !findOpen }) { Icon(Icons.Filled.Search, t("חפש והחלף")) }
-                // The subtitles as .srt files now, without exporting.
-                if (cues.isNotEmpty()) {
-                    IconButton(onClick = saveSrt, enabled = !ctrl.subsBusy, modifier = Modifier.testTag(Tags.SRT_SAVE)) { Icon(AppIcons.Download, t("שמור כתוביות (SRT)")) }
-                }
-            }
+            PanelHeader(t("כל הכתוביות (%d)").format(cues.size), Feature.SUBTITLES.tint, { ctrl.listEditor = false; ctrl.bleepMode = false })
+            // Picking words to bleep: what a tap does stays in view while the list scrolls.
             if (ctrl.bleepMode) {
                 Text(
                     t("הקש על מילה כדי לצפצף אותה בסאונד, ושוב כדי להחזיר."),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(horizontal = 16.dp),
+                    modifier = Modifier.padding(horizontal = Space.L, vertical = Space.XS),
                 )
-            } else {
-                Box(Modifier.padding(horizontal = 16.dp)) { SplitControls(ctrl) }
             }
-            if (findOpen) FindReplace(ctrl)
-            if (!ctrl.subsBusy) Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { SrtImportButton(ctrl) }
-            HorizontalDivider(Modifier.padding(top = 6.dp))
             LazyColumn(Modifier.fillMaxWidth().weight(1f), state = list) {
+                // One item above the lines, so the list's own actions scroll away with them (LIST_HEAD).
+                item {
+                    Column(Modifier.fillMaxWidth().padding(top = Space.S)) {
+                        BleepSettings(ctrl, picking = ctrl.bleepMode, modifier = Modifier.padding(horizontal = Space.L))
+                        if (!ctrl.bleepMode) Box(Modifier.padding(start = Space.L, end = Space.L, top = Space.S)) { SplitControls(ctrl) }
+                        Row(Modifier.fillMaxWidth().padding(horizontal = Space.L, vertical = Space.XS), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) { if (!ctrl.subsBusy) SrtImportButton(ctrl) }
+                            IconButton(onClick = { findOpen = !findOpen }) { Icon(Icons.Filled.Search, t("חפש והחלף")) }
+                            // The subtitles as .srt files now, without exporting.
+                            if (cues.isNotEmpty()) {
+                                IconButton(onClick = saveSrt, enabled = !ctrl.subsBusy, modifier = Modifier.testTag(Tags.SRT_SAVE)) { Icon(AppIcons.Download, t("שמור כתוביות (SRT)")) }
+                            }
+                        }
+                        if (findOpen) FindReplace(ctrl)
+                        HorizontalDivider()
+                    }
+                }
                 items(cues, key = { it.id }) { c ->
                     CueRow(ctrl, c, cues.indexOf(c) == current, translated, style)
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -178,7 +182,7 @@ fun AllSubtitlesPanel(ctrl: EditorController, modifier: Modifier = Modifier, sty
                         onClick = {
                             val id = ctrl.addCueHere(dialog = false)
                             val i = ctrl.model.cues.sortedBy { it.startMs }.indexOfFirst { it.id == id }
-                            if (i >= 0) scope.launch { list.animateScrollToItem(i) }
+                            if (i >= 0) scope.launch { list.animateScrollToItem(i + LIST_HEAD) }
                         },
                         modifier = Modifier.fillMaxWidth().padding(4.dp),
                     ) {

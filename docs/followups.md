@@ -28,6 +28,17 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 - At 320x568 with the keyboard up and a 40 px font, the focused field is 4 px taller than the sheet's 56 px floor. [web] (from #75) — raise the floor by 4 px there, or shrink the field's padding.
 
+- On a phone the outlines view (blur preview off) shows only as a dot on the ⋮ button; the web has a red "Original" label on the picture. [app] (from #154) — add the label (planned with the background-detection stage).
+- At font scale 1.3 and up on 360 dp some labels probably end in an ellipsis: "Thorough" in the four-way detection control, "Subtitles" in the group bar, "Background" in the tabs. [app] (from #154) — check on a phone, then step the label's size down before cutting it.
+- The Sound group no longer says where bleeps are now (Subtitles > Text). [app] (from #154) — add one quiet line that opens it, if the owner misses it.
+- Find and replace is inside an item of the subtitle list, so text typed in it is lost when it scrolls away. [app] (from #154) — keep it in `rememberSaveable` or above the list.
+- Back closing the open guides' menu has no test. [app] (from #154) — add it to `EditorScreenTest`.
+
+- The context bar's snap goes to the nearest button even near the end, so letting go just before the end can cut the last button again. [app] (from #154, round 2) — snap to the nearer of the button and `maxValue`.
+- The fade behind the timeline's lane icons and the filmstrip's placeholder use the old background color, a slightly darker patch on the new card. [app] (from #154, round 2) — use the card's color for the fade and one step lighter for the placeholder.
+- An editor screen saved by the version before #154 holds the old group enum; if Android keeps saved state across an app update, reading it could throw once. [app] (from #154, round 2) — keep the old constants as a legacy type, or check on a phone that an update starts the app fresh. Needs device.
+- With guides restored from a project, on the old phone editor with a panel open, the first tap on the guides' row shows nothing until the panel closes. [app] (from #154, round 2) — close the panel or draw the menu over it.
+
 ## Alert strip
 
 - With the keyboard down, the largest font and many alerts, the strip can take the whole video and timeline area (it does scroll). [both] (from #73) — needs the owner's decision: cap the strip's share of the stage.
