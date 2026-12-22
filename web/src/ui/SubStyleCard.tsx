@@ -25,9 +25,7 @@ function hasHebrew(family: string): boolean {
  * The subtitles' design, as the app's style panel: ready-made looks, the font (bundled or one
  * imported), its weight, the effect, colors, outline, shadow, glow, a box, size and place.
  */
-function StyleCard({ style, onStyle, file, part }: { style: SubStyle; onStyle: (s: SubStyle) => void; file?: File | null; part?: string }) {
-  // On a phone one tab of it at a time (as the app's style panel); on a wide screen everything.
-  const P = (k: string) => !part || part === k
+function StyleCard({ style, onStyle, file }: { style: SubStyle; onStyle: (s: SubStyle) => void; file?: File | null }) {
   const set = (patch: Partial<SubStyle>) => onStyle({ ...style, ...patch })
   const [custom, setCustom] = useState<string[]>([])
   const [note, setNote] = useState<string | null>(null)
@@ -38,15 +36,15 @@ function StyleCard({ style, onStyle, file, part }: { style: SubStyle; onStyle: (
   const outline = style.outline <= 0 ? 0 : style.outline < 0.13 ? 1 : 2
   return (
     <section class="card sub-style">
-      {!part && <h3 class="section-title">{t('עיצוב כתוביות')}</h3>}
+      <h3 class="section-title">{t('עיצוב כתוביות')}</h3>
 
-      {P('looks') && <SubPresetRow style={style} onStyle={onStyle} file={file ?? null} />}
+      <SubPresetRow style={style} onStyle={onStyle} file={file ?? null} />
 
-      {(() => { const Fine = (part ? 'div' : 'details') as 'details'; return (
-      <Fine class="sub-fine">
-      {!part && <summary>{t('כוונון ידני')}</summary>}
+      {/* One row of tabs in the group: the style's parts (font, effect, color, size and place) are sections of a collapsed "more", on every screen. */}
+      <details class="sub-fine">
+      <summary>{t('כוונון ידני')}</summary>
 
-{P('font') && <>
+<>
       <h4 class="caption tab-name">{t('גופן')}</h4>
       {custom.length > 0 && <h4 class="caption">{t('הגופנים שלי')}</h4>}
       {custom.length > 0 && (
@@ -80,13 +78,13 @@ function StyleCard({ style, onStyle, file, part }: { style: SubStyle; onStyle: (
       {note && <p class="small muted" style="margin:0">{note}</p>}
       <FontAxes choice={style} onChange={(weight, round) => set({ weight, round })} />
 
-</>}
-{P('effect') && <>
+</>
+<>
       <h4 class="caption tab-name">{t('אפקט')}</h4>
       <EffectCards style={style} effects={SUB_EFFECTS} onPick={(e) => set({ effect: e })} />
 
-</>}
-{P('color') && <>
+</>
+<>
       <h4 class="caption">{t('צבע הטקסט')}</h4>
       <div class="swatches">
         {SUB_COLORS.map((c) => <button class={'swatch' + (style.color === c ? ' on' : '')} style={{ background: c }} aria-label={c} onClick={() => set({ color: c })} />)}
@@ -132,8 +130,8 @@ function StyleCard({ style, onStyle, file, part }: { style: SubStyle; onStyle: (
         ))}
       </div>
 
-</>}
-{P('layout') && <>
+</>
+<>
       <h4 class="caption tab-name">{t('גודל ומיקום')}</h4>
       <div class="slider-row">
         <label>{t('גודל')}</label>
@@ -148,9 +146,8 @@ function StyleCard({ style, onStyle, file, part }: { style: SubStyle; onStyle: (
         <label>{t('גובה מדויק')}</label>
         <input type="range" min={0.05} max={0.95} step={0.01} value={style.position} onInput={(e) => set({ position: Number((e.currentTarget as HTMLInputElement).value) })} />
       </div>
-</>}
-      </Fine>
-      ) })()}
+</>
+      </details>
     </section>
   )
 }

@@ -52,6 +52,8 @@ case "${1:?shard}" in
   unit) # 3 s
     # Bleeped words never show in the subtitles: 5000 random sequences of split, merge, retime, delete, bleep, edit, translate and undo (pure, no browser).
     node tests/splitmask.cjs   # 2
+    # A subtitle stays on screen through the speech's short pauses (the app's CueHold), and the bleep spans never read a cue's times (pure, no browser).
+    node tests/cuehold.cjs   # 1
     # Face detection's pure parts: YuNet's decoding, the fusion with RetinaFace (the app's rules), the pace (1280 / 960 / 640 px, the full rate down to 8 a second), which frames get a detection and what that really covered (any frame rate, timestamps, VFR, cuts; never weaker in frames than before), the low-confidence flag, the old fast detection's 5 a second (what Fast goes back to without YuNet), the sensitivity (0 the default exactly; a higher one never covers less) (pure, no browser).
     node tests/fusion.cjs   # 1
     # Fast detection, the hybrid (YuNet at the frame's full size 15 a second + the fused pass 2.5 a second): the strides (ceil(fps / rate)), reduced when the target is missed, the stream's pace, its scoring, the merge of the two streams and the tracks they make (pure, no browser).
@@ -74,6 +76,12 @@ case "${1:?shard}" in
     # The mask check warns on under 3% of small edits that keep the bleeped word hidden.
     node tests/warnrate.cjs   # 1
     node tests/watchdog.cjs   # 1
+    # The faces found so far, for the preview that plays while the faces are searched for: at any point of a run, every frame the preview may show (older than the tracker's open tail) has at least the blur the finished detection gives it (random scenes: motion, dropouts, weak faces, false alarms, cuts, any frame rate, sensitivity and extra detections; pure, no browser).
+    node tests/partialtracks.cjs   # 5
+    # The size the preview is drawn at: the box it fills on the screen at most 2 px per CSS pixel (never an iPhone's 3x), steps of 160, 640 to 1280 (pure, no browser).
+    node tests/previewsize.cjs   # 1
+    # The renderer's frame cache (a frame with the same key is not uploaded again) never names a frame the texture does not hold: invalidated, unkeyed and changed keys upload (pure, a fake GL).
+    node tests/framecache.cjs   # 1
     # The network rule for downloads (the app's NetworkPolicy.decide): mobile data asks or waits over the limit, Wi-Fi only, Download now; an unknown size is over any limit and is not printed as a size (pure, no browser).
     node tests/netrule.cjs   # 1
     # Cutting and masking share one alignment of tokens to words (seeded random cuts, bleeps and text edits).
@@ -87,8 +95,20 @@ case "${1:?shard}" in
     node tests/keyboard.cjs   # 1
     # The subtitle guards (a loop of a word or a phrase cut, a stuck window and the stock lines made up for silence dropped, normal sentences untouched) and the sound's resampler (a windowed sinc: tones in the band keep their level, tones above 8 kHz vanish, chunks equal the whole) (pure, no browser).
     node tests/resample.cjs   # 1
+    # Extended detection's tiled fine pass for small, distant faces (the plan: every pixel in a tile at the frame's own size, none over 640 px, overlap on the seams; flat tiles; a tile's faces back in the frame, seam boxes dropped; the tiles only ever add detections, never change a default box) (pure, no browser).
+    node tests/tiles.cjs   # 1
+    # The batch's time estimate by detection mode: Extended's tiles make its analysis several times slower, so each mode (Normal, Extended, Fast, Selfie) learns its own speed on this device (pure, no browser).
+    node tests/batchspeed.cjs   # 1
+    # Which device is a phone for the "turn your phone" screen: a short screen, a coarse pointer and a main pointer that can't hover; a touch laptop never (pure, no browser).
+    node tests/orient.cjs   # 1
+    # The note a running analysis leaves in the tab's session storage, so that a page the browser killed (WebKit does, silently, when a tab uses too much memory) is told on the home screen (pure, no browser).
+    node tests/crashmark.cjs   # 1
+    # The low-memory profile (iPhone and iPad also with the desktop site, 4 GB or less): who gets it, the step down after a kill and the flag that remembers it, what each level changes (never what is found at level 1), and one heavy job (faces or speech) at a time (pure, no browser).
+    node tests/lowmemlogic.cjs   # 1
+    # The breadcrumb of a running detection or subtitles job (written at once for a new phase and at most once a second inside one, numbers and words only, read back after a kill into the crash report's line, a page that is gone told from a second tab; pure, no browser).
+    node tests/breadcrumb.cjs   # 1
     ;;
-  1) # about 445 s (274 + offline.cjs ~170)
+  1) # about 595 s (274 + offline.cjs ~170 + playdet.cjs ~150, estimated)
     # Face detection with YuNet: RetinaFace + YuNet at 960 px (in the detector workers, and as one detector with YuNet in its own worker) finds no fewer faces than the old web detector (RetinaFace alone, 640 px) on the same frames of the stress clip and the classroom.
     t detect.cjs "$U" $R/detect 1.5 $S/stress_cuts.mp4 $S/classroom.mp4   # 73
     # Templates (a built-in look applied, edited and restored, copied and deleted) and two videos
@@ -104,22 +124,38 @@ case "${1:?shard}" in
     t pinch.cjs "$U" $S/walk.mp4 $R/pinch   # 8
     # The keyboard: groups by number, play / pause, a frame step, undo and redo.
     t keys.cjs "$U" $S/walk.mp4 $R/keys.png   # 6
-    # Open-source licences (the footer's link): the models, libraries and fonts the web app is made of, each with its notice and full text, served by the site itself (no request leaves it).
+    # Open-source licences (the Settings row): the models, libraries and fonts the web app is made of, each with its notice and full text, served by the site itself (no request leaves it).
     t licences.cjs "$U" $R/licences   # 3
     # The export's privacy gates and defaults as the app has them: the no-blur warning, the export blocked while the people background has no masks, quality like the source, the HDR note and the faces' count on the done screen.
     t parityexport.cjs "$U" $S/walk.mp4 $R/parityexport   # ~40
-    # The home screen, settings and templates as the app's: Hebrew first, the four quick tools (Remove background opens the picture tab), the Licences row, a restore that asks, the template editor's export lists and watermark switch.
+    # The "thumb" home (the main action whole in the lower part of the first screen at 360x640, 390x844 and 1440x900, the quick tools by group color, the privacy line, no promise of automatic blur, recent projects with their status as an icon and a word, the alert for an unfinished detection, the batch reachable) and the flat Settings (sections, Models as the one sub-page, back and Escape close one level, a full page on a phone).
+    t homethumb.cjs "$U" $R/homethumb   # ~15
+    # The home screen, settings and templates as the app's: Hebrew first, the six quick tools (Remove background opens the picture tab), the Licences row, a restore that asks, the template editor's export lists and watermark switch.
     t parityhome.cjs "$U" $S/walk.mp4 $R/parityhome   # ~12
     # Settings > Models, as the app's: the speech models in the browser (Cache Storage "transformers-cache", seeded with fake files of known sizes) among the packs, with their states and sizes, one deleted after a question, Delete all, Escape closing only the sheet; he and en, phone and desktop. No model downloads.
     t modelstore.cjs "$U" $R/modelstore   # ~6
     # The web app offline, only when asked ("Keep the app for offline"): nothing is cached before; on mobile data the question with the size, Wait for Wi-Fi, Download now fills the core only; then the test's own server is stopped and the page reloads from the cache (still isolated), finds faces, a model in the browser needs no request, one that isn't says so; a deploy (a changed copy of the build): online the page is the new build, its fill copies unchanged files, a file that never arrives keeps it incomplete, offline the older complete cache serves the older build whole (its page's chunk too), then the older cache goes. Uses web/dist directly (not the server on 4173) and the isolated page.
     t offline.cjs dist $S/walk.mp4 $S/speech_two.mp4 $R/offline   # ~170 (measured locally)
+    # The video plays while the faces are searched for (on a phone too): Play is on with no lock, the frames found play blurred as the finished detection blurs them, every other frame is dark blocks and the label "still finding faces here" (ahead of the detection, right after a seek ahead, while it plays on; never a raw frame), the export waits, no picture-in-picture, and the blur at the end is the blur of a run with no playback.
+    t playdet.cjs "$U1" $S/walk.mp4 $S/headpose.mp4 $S/classroom.mp4 $R/playdet   # ~150, estimated
     ;;
-  2) # about 340 s
+  2) # about 520 s (360 + blurwanted.cjs ~160, estimated)
+    # Face blur is never reported as protecting what it did not search, and never silently turns off: a blur by hand with no search is a check and the export warns, a failed detection is blocked (the done screen claims nothing), a template with its own detection restarts a running one, a project reopened mid-detection is listed as unfinished and opens blocked.
+    t blurwanted.cjs "$U" $S/walk.mp4 $R/blurwanted   # ~160
+    # A blurred or pixelated face has no ring of the original background when a background effect is on (a green screen keyed out, the people's mask): the faces are drawn from the frame with its new background, as the app does; no background: the same pixels as before; the export's canvas the same. Synthetic frame, the renderer run directly (no clip, no server).
+    t ringbg.cjs $R/ringbg   # ~25
     # The editor's panels on a phone (390 px), as the app's, part 1: each group one compact panel of a bounded height with its tools as chips, the video in view, nothing sideways, no empty "more options" (he and en, four phone sizes); no detection; jobs that outlive a group switch.
     t panels.cjs "$U0" $S/speech_two.mp4 $R/panels1 $S/classroom.mp4 1   # ~65
     # Detection that ran lighter than the app's is never silent: the notice in the editor, on a phone, on the "no faces" screen (he and en), none after a full run; "blur and save straight" stopping at the check screen.
     t reduced.cjs "$U" $S/walk.mp4 $R/reduced   # 63
+    # The preview never freezes silently or shows an unblurred face: a player that plays over a frozen picture (a 4K clip on a phone) still redraws on the eye, the guides and the finished detection, is paused with a notice and a retry, the "original" view is labelled, a preview that cannot be drawn is covered (never the raw video), a 4K frame is drawn at most 1280 px.
+    t playback.cjs "$U1" $S/walk.mp4 $R/playback   # ~100
+    # The preview keeps playing on a phone (Android Chrome, a 4K clip, a throttled CPU): the source video is a real full-size element under the picture (decoded and presented, never seen, not even with the picture hidden), a gone frame leaves the blurred picture with a small pill and not the black cover (the cover stays for a picture the eye or the faces changed under), a slow start and a page in the background are not stalls, a reload that makes no frame is tried again by itself.
+    t previewcover.cjs "$U1" $S/walk.mp4 $R/previewcover   # ~130
+    # The preview plays smoothly on an iPhone's numbers (390 px wide at a device pixel ratio of 3, the CPU 4x slower, a 1080p and a small 30 fps clip with faces, blurred): the picture's canvases are drawn at no more than 2 px for each CSS pixel (800 px, not the screen's 1170 or 1280), the media clock keeps up with the wall clock, the editor's root is rendered at most about ten times a second (not for every frame).
+    t iosplay.cjs "$U1" $S/walk.mp4 $R/iosplay   # ~150, estimated
+    # A mouse drags the timeline on a desktop (1280x800): the filmstrip and the ruler scrub, a click seeks.
+    t timelinedrag.cjs "$U" $R/timelinedrag   # ~15
     # Fast detection, the hybrid, on the crowded classroom clip: YuNet's stream really runs (its counter is above 0) and the hybrid finds at least as many face tracks as the old Fast (the fused pass alone) on the same clip; a stream pinned under its target says reduced.
     t fasthybrid.cjs "$U" $S/classroom.mp4 $S/walk.mp4 $R/fasthybrid   # ~50 (~100 measured locally)
     # Subtitle design: styles, fonts (one imported with Hebrew, one without), effects, burned into the export.
@@ -147,13 +183,21 @@ case "${1:?shard}" in
     # Where it was filmed and on what phone don't go out with the export.
     t privacy.cjs "$U" $S/speech_two.mp4 $R/privacy   # 13
     # The phone editor's tool sheet, the alert strip at its cap: three alerts (a failed voice change, the people background's block, the reduced-detection notice; privacy first) with the keyboard up at 26 and 40 px text, 360x560 (he, en) and 360x640: no row squashed, the strip scrolls as a whole, its first row whole at scroll 0.
-    t sheet.cjs "$U" $S/speech_two.mp4 $R/sheetcap cap   # ~220 (70 + 60 + 50 + 40: the cap screens, the alerts that come in at a scrolled strip, the selected subtitle's bar, the pills that move into the strip)
+    t sheet.cjs "$U" $S/speech_two.mp4 $R/sheetcap cap   # ~270 (70 + 60 + 50 + 40: the cap screens, the alerts that come in at a scrolled strip, the selected subtitle's bar, the pills that move into the strip)
     ;;
-  4) # about 330 s (FULL=1: more; with modeldl.cjs ~10)
+  4) # about 640 s (+ iossafe.cjs ~120, estimated; FULL=1: more; with modeldl.cjs ~10, install.cjs ~75, tasks.cjs ~110 estimated)
+    # The app installs as a full-screen app (no browser bar), each channel as an app of its own: standalone, a relative start_url and scope, ids that differ, the 192, 512 and maskable icons as real PNGs, the service worker (the built release; web.yml checks the beta's build the same way before it publishes).
+    t manifest.cjs dist release   # 1
+    # The face detector is made ahead once face blur is wanted (a tap on the Faces group; nothing for someone who only edits): "Turn on" takes it at once, with no request for them; turned on before it is made the strip says the engine is loading; with the model refused the blur is blocked, never protected.
+    t prewarm.cjs "$U" $S/walk.mp4 $R/prewarm   # ~40
+    # The start of detection: the strip counts the engine's steps (no 0% that does not move); a speech download does not hold detection back (not low-memory), and on a low-memory device the strip says it waits for the speech.
+    t engstart.cjs "$U" $S/walk.mp4 $S/speech_en.mp4   # ~25
+    # Every background task shows in the strip under the video (the face detection's place): each kind with its own icon and its feature's color in one line, the real engine loading, detection, speech (held model) and background removal with their Cancel, several at once as +N, reduced motion.
+    t tasks.cjs "$U" $S/walk.mp4 $S/speech_two.mp4 $S/classroom.mp4 $R/tasks   # ~110, estimated
     # The picture: a green screen, a 9:16 frame, a steadied camera, the people's background (on 6 s of their video; FULL=1: all of it).
     t picture.cjs "$U" $S/green_screen.mp4 $S/classroom.mp4 $S/walk.mp4 $S/speech_two.mp4 $R/picture   # ~60
-    # The ready screen: the video first, the blur's settings, "blur and save" without the editor.
-    t ready.cjs "$U" $S/walk.mp4 $S/classroom.mp4 $R/ready   # 46
+    # The editor first: a picked video opens the editor, blur is one optional tool found in the background, the strip under the video, the template sheet, a calm export without blur and the download on the done screen.
+    t editorfirst.cjs "$U" $S/walk.mp4 $S/classroom.mp4 $R/editorfirst   # ~60
     # A template renamed where it is picked; no face detection with no face blur (one video, a batch); the home screen's several videos apart; the template editor's subtitle preview moving; a template's font; a template saved from a tool's video.
     t usernotes.cjs "$U" $S/speech_two.mp4 $S/walk.mp4 $R/usernotes   # 43
     # The speech model's flow with no download: faster / better quality kept, a stuck recognition ends with an error and a retry, Cancel ends the worker, a template asks before downloading.
@@ -166,10 +210,20 @@ case "${1:?shard}" in
     t modeldl.cjs "$U" $R/modeldl   # ~10
     # The Hebrew model's offer in Subtitles > Create, on a phone (390 x 844, Hebrew; the Hub is a local route with small fake files): the card (why, the pack's size, Wi-Fi, on the device, offline) when the speech is Hebrew, chosen or "Automatic" in the Hebrew app; "Not now" hides it for 14 days (or until Settings > Models opens); Use downloads with progress and Cancel, then chooses it and keeps it as Hebrew's default; a failed download says why and keeps the current model; the Automatic chip names the app's language whatever chip was tapped last; English.
     t hebmodel.cjs "$U" $S/speech_two.mp4 $R/hebmodel   # ~60
+    # Memory on a phone (iPhone, WebKit): the ready screen's player is let go of when the analysis starts, the running analysis leaves a note that a killed page reads (told once on the home screen, with details), a reload on purpose does not, and a 4K 60 fps clip (made with ffmpeg) starts in Normal detection with no tiles and cancels cleanly.
+    t iosmem.cjs "$U" $S/walk.mp4 $R/iosmem   # ~45
+    # The low-memory profile (an iPhone's Safari and an iPad's desktop site by user agent; a 4 GB phone): one detector and no second set of workers, one analysis worker alive, frames and bitmaps closed (counted in the worker), the blur not fewer, a kill steps the next run down (smaller pass, said on the video) and a good run forgets it, subtitles never the Hebrew or large model on an iPhone.
+    t lowmem.cjs "$U" $S/walk.mp4 $R/lowmem $S/speech_en.mp4   # ~120
+    # An iPhone's safe mode (WebGPU present in the mock, no ?backend in the address): detection on the CPU path and never the GPU, nothing lowered, the same blur as a computer's CPU run, no worker left when it ends, a breadcrumb kept (and none after a good run), the crash report saying where a closed page was (also the subtitles'), the kill remembered for three good runs, the lighter-mode note before the next run, level 2 marked partial.
+    t iossafe.cjs "$U" $S/walk.mp4 $R/iossafe $S/speech_en.mp4   # ~120
+    # The offer to add ONIT to the home screen: a fake beforeinstallprompt on a phone shows the sheet and "הוספה" asks the browser; "לא עכשיו", Escape and back snooze it for 14 days; nothing on a computer, in the installed app, in an app's browser or in Chromium without its prompt; Safari on iPhone and iPad, and Firefox, show the steps (no media).
+    t install.cjs "$U" $R/install   # ~75
     ;;
-  5) # about 380 s (320 + reidbrowser.cjs ~60: estimated)
-    # Face re-identification in the real pipeline (detection, tracking, SFace on the device) on test-media clips: stress_cuts (two men and a woman seen again after cuts) has its stretches grouped into fewer people with the blurs exactly the same as with the grouping off (coverage never shrinks), a person's stretches in one lane row and never overlapping, its tile turning all of them off and on, separate and merge by hand with undo, two people on screen together refused; classroom (four people on screen together) groups nobody.
+  5) # about 640 s (reidbrowser.cjs took about 650 s of the job's 1040 s while it also grouped by hand, exported twice and ran the Wi-Fi and Cancel cases; those are now reidexport.cjs in shard 6 and reidwifi.cjs in shard 10)
+    # Face re-identification in the real pipeline (detection, tracking, SFace on the device) on test-media clips: stress_cuts (two men and a woman seen again after cuts) has its stretches grouped into fewer people with the faces coming in already grouped with no tap (the model fetched by the detection, no button) and the blurs exactly the same as with the grouping off (coverage never shrinks); with the grouping turned off nothing is fetched or grouped and the button asks and groups by hand, a person's stretches in one lane row and never overlapping, its tile turning all of them off and on, separate and merge by hand with undo, two people on screen together refused; classroom (four people on screen together) groups nobody.
     t reidbrowser.cjs "$U" $R/reid $S/stress_cuts.mp4 $S/classroom.mp4   # ~60
+    # The calm phone editor (360x640 and 390x844, Hebrew and English): the detecting strip is one row with a big percentage and a centred 48 px Cancel under the transport, the waiting Export is quiet and says why, the "Found N faces" snackbar is one line outside the picture, the done screen has Download, Share and the privacy reminder in view.
+    t calm.cjs "$U" $S/walk.mp4 $R/calm   # ~300 (measured locally on 2 cores: 10 min)
     # A subtitle edited so a bleeped word may show: the alert, the mark on the timeline, the export asking first; a deleted subtitle's bleeps listed.
     t maskwarn.cjs "$U" $S/speech_two.mp4 $R/maskwarn   # 37
     # SRT is no switch in the export sheet: "Save subtitles (SRT)" in the subtitles panel writes the masked file; the unmasked one (for editing) asks first.
@@ -205,9 +259,9 @@ case "${1:?shard}" in
     # A phone is upright only: the manifest has no orientation (an installed phone is locked by the page); a phone held sideways (740x360, coarse pointer) outside the full-screen preview sees the "turn your phone" screen (home and editor), playback paused, nothing unmounted; turned back, the editor is as it was; full screen in landscape shows none; a tablet and a desktop never see it (~40).
     t portrait.cjs "$U" $S/walk.mp4 $R/portrait
     ;;
-  6) # about 513 s
-    # The sound's cleanup, MP3 (from the editor and the home screen), a lower size and frame rate.
-    t sound.cjs "$U" $S/speech_two.mp4 $S/speech_en.mp4 $S/classroom60.mp4 $R/sound   # 28
+  6) # about 513 s (+ reidexport.cjs ~300, estimated)
+    # The sound's cleanup, MP3 (from the export sheet), a lower size and frame rate.
+    t sound.cjs "$U" $S/speech_two.mp4 $S/classroom60.mp4 $R/sound   # 28
     # No faces found: wider detection offered, a blur by hand in the editor.
     t nofaces.cjs "$U" $R/nofaces   # 25
     # Editing: a blur by hand (followed, split, deleted, ended), cuts by hand and of pauses.
@@ -220,6 +274,10 @@ case "${1:?shard}" in
     t project.cjs "$U" $S/speech_two.mp4 $R/project   # 15
     # Which speech model the subtitles tab offers (no download): ivrit.ai's for Hebrew, with its size; Whisper for the other languages.
     t subsplan.cjs "$U" $S/speech_two.mp4 $R/subsplan   # 15
+    # Phone feedback, third round: the speech model's choice is a list (one full-width option a row, the Hebrew model's warnings in lines of their own, nothing overlapping), the speaker count chips (the Automatic pill whole, equal circles), the timeline's filmstrip ending where the video ends; 360x640 and 390x844, he and en, both phone layouts.
+    t phonefb3.cjs "$U" $S/speech_two.mp4 $R/phonefb3   # ~90, estimated
+    # Phone feedback, round 4: square home pictures and the list's lead card, whole dates, the context bars' equal buttons and scroll hint, the faces notice's colour, × and swipe.
+    t phonefb4.cjs "$U" $S/walk.mp4 $S/speech_two.mp4 $R/phonefb4   # ~150, estimated
     # The analysis stats panel: tiles and charts that update, more details, an (i), Copy details (the report, with the GPU, node placement, threads, isolation and detector pool).
     t stats.cjs "$U" $S/walk.mp4 $R/stats   # 14
     # The export's stats panel: a tap on the percentage opens tiles (encode speed, frames, blur per frame, encoder, time), details, (i), Copy; phone (he) and desktop (en); the pure history and report.
@@ -230,37 +288,60 @@ case "${1:?shard}" in
     t cues.cjs "$U1" $S/speech_two.mp4 $R/cuespsheet phone   # 13
     # A template's translation (no model, a stubbed translator): the editor's switch and the video's four choices, the switch on the ready screen, translated in "save straight away" and in the editor it opens; a browser with none: a note, the subtitles kept.
     t tpltranslate.cjs "$U" $S/speech_two.mp4 $R/tpltranslate   # 22
+    # Every face still blurred when the faces are grouped by the detection: stress_cuts exported with the grouping off and on (never asked: on), the two videos the same (encoder noise only) and blurred against the clip, the faces grouped with no tap.
+    t reidexport.cjs "$U" $R/reidexport $S/stress_cuts.mp4   # ~300, estimated
     ;;
-  7) # about 444 s (229 + the alert strip, part 2, ~170; it took 570 s as one part with the reduced-notice screens)
+  7) # about 705 s (229 + the alert strip, part 2, ~170 + lineedit.cjs twice ~120 + bleepset.cjs twice ~80 + bleepfold.cjs twice ~60, estimated; it took 570 s as one part with the reduced-notice screens)
     # Which frames get a detection, measured in the browser: a clip re-timed to 20, 24, 25 (WebM), 30 and 31 fps at the full rate (15 a second or the app's cadence), no notice; a tune under the need measured short.
     t gate.cjs "$U" $S/walk.mp4 $R/gate   # ~70 (110 measured locally)
-    # Fast detection and the sensitivity: the ready screen's modes, fast's warning and the slider; a fast run measured near 5 a second
+    # Fast detection and the sensitivity: the Faces panel's modes, fast's warning and the slider; a fast run measured near 5 a second
     # (not reduced) with its notice kept in the editor (he; en on a phone) and "blur and save straight" stopping at the check screen;
     # a higher sensitivity finding extra detections and no fewer faces (classroom, pinned at 320 px).
     t fast.cjs "$U" $S/walk.mp4 $S/classroom.mp4 $R/fast   # ~90 (measured locally)
-    # Selfie detection (BlazeFace on every frame): the ready screen's four modes and selfie's warning; a face on (nearly) every frame of two
+    # Selfie detection (BlazeFace on every frame): the Faces panel's four modes and selfie's warning; a face on (nearly) every frame of two
     # talking-head clips (one stored sideways), the notice kept in the editor (he; en on a phone), faster than normal detection on the same
     # clip; "blur and save straight" stopping at the check screen; the mode kept in a template (older versions read normal); a sensitivity
     # finding extra detections and no fewer faces (classroom).
     t selfie.cjs "$U" $S/headpose.mp4 $S/portrait_rot90.mp4 $S/classroom.mp4 $R/selfie   # ~60 (measured locally)
     # The phone editor's tool sheet, the alert strip, part 2: the same at 360x560 (he and en).
     t sheet.cjs "$U" $S/speech_two.mp4 $R/sheetalerts2 alerts2   # ~170
+    # The one page that edits subtitle words (Subtitles list; Edit > By text only opens it), both phones in Hebrew (dark): compact rows, one line opened alone (the playhead jumps to it), its text edited, a word cut and brought back, bleeped, quick-bleeped and un-bleeped, the whole line cut (also a line with no words); the saved SRT (before and after a text edit), the picture's subtitle and the mask warning (above the text, in view with the keyboard up) keep a bleeped word hidden
+    t lineedit.cjs "$U0" $S/speech_two.mp4 $R/lineedit0   # ~60, estimated
+    t lineedit.cjs "$U1" $S/speech_two.mp4 $R/lineedit1   # ~60, estimated
+    # One place for the subtitle lines: no Bleep tab and no second list or text box in any tool or group; the bleep settings (the sound, hiding in the subtitles, clear, the bleeps with no subtitle) are a fold at the top of the list, both phones, he and en, dark; the tool sheet off and on.
+    t bleepset.cjs "$U0" $S/speech_two.mp4 $R/bleepset0   # ~40, estimated
+    t bleepset.cjs "$U1" $S/speech_two.mp4 $R/bleepset1   # ~40, estimated
+    # The bleep fold's polish: bleeps with no subtitles stay reachable (Create tool), "shown in subtitles" in the closed fold when hiding is off, the export sheet's link opens the fold.
+    t bleepfold.cjs "$U0" $S/speech_two.mp4 $R/bleepfold0   # ~30, estimated
+    t bleepfold.cjs "$U1" $S/speech_two.mp4 $R/bleepfold1   # ~30, estimated
     ;;
-  8) # about 410 s (255 + the alert strip, part 3, ~170)
+  8) # about 620 s (255 + the alert strip, part 3, ~170 + homedelete.cjs ~180 + homestamp.cjs ~30, estimated)
     # Run detection again: the sheet, the question (Add / Replace, Remember my choice), Add and Replace each one undo step, no question once remembered, Settings > Remembered choices (Clear, Clear all, the empty state, in English), Stop leaving the blurs as they were, a Fast run's notice kept by Add.
     t rerun.cjs "$U" $S/walk.mp4 $R/rerun   # ~150
     # Privacy pins on a phone (360x640, 390x844, 412x915; he and en): the export sheet's warning, gates and button in its footer and inside the screen, the editor's alert cards never pushing the video, panel or groups off it, the detection notices on the video and not over the timeline.
     t pins.cjs "$U" $S/walk.mp4 $R/pins   # ~100
     # The phone editor's tool sheet, the alert strip, part 3: the same at 360x560 with the reduced-detection notice (he and en).
     t sheet.cjs "$U" $S/speech_two.mp4 $R/sheetalerts3 alerts3   # ~170
+    # The home screen's projects (no media): deleting asks in a bottom sheet that is whole at 360x640 and 390x844 (he, en), never under the bottom bar; the card fades out, "Project deleted" with Undo shows above the bar for 6 s; the records are deleted only then, on pagehide, or when another one is deleted, and a killed page finishes it on the next load; Undo restores in place; one tidy meta line by Intl; the grid and the list view; and the privacy rule (no picture for a project whose face blur never finished).
+    t homedelete.cjs "$U" $R/homedelete   # ~180, estimated
+    # The home's picture of a project with face blur (privacy): stamped once the detection is done; an old picture with no stamp shows a placeholder; opening the project draws a new blurred one and stamps it.
+    t homestamp.cjs "$U" $S/classroom.mp4 $R/homestamp   # ~30, estimated
     ;;
-  9) # about 320 s (sheet.cjs as a whole took 1072 s on CI: its parts are in shards 9, 10, 7, 8 and 3)
+  9) # about 620 s (320 + smallfaces.cjs ~300, estimated; sheet.cjs as a whole took 1072 s on CI: its parts are in shards 9, 10, 7, 8 and 3)
     # The phone editor's tool sheet (the flag on), the snaps: the pinned stage and the three snaps at 390x844, 360x740, 360x640 and 412x915, in he and en; the box checks, the handle, a drag, the keyboard.
     t sheet.cjs "$U" $S/speech_two.mp4 $R/sheet snaps   # ~215 (shard 9 took 317 s of job time)
+    # Small, distant faces (15 to 30 px in a 1080 x 1920 frame, made from the test-media clips) in Extended detection on the CPU path: at 100% at least 10 of the 12 are blurred (1 without the tiled fine pass), at 0% at least 8, no box of the run without tiles lost or moved, the tiles in the stats line; the default detection's boxes the same as recorded before the tiles (tests/smallfaces-normal.json).
+    t smallfaces.cjs "$U" $S $R/smallfaces   # ~300 (estimated: 12 analyses on the CPU path)
     ;;
-  10) # about 380 s (shard 10 took 564 s of job time with all five screens)
+  10) # about 580 s (shard 10 took 564 s of job time with all five screens; + reidwifi.cjs ~200 and phonefeedback.cjs ~200, estimated)
     # The phone editor's tool sheet, the alert strip, part 1: a failed voice change (and the reduced-detection notice) at 390x844 and 360x640, in he and en: one line each, between the timeline and the sheet at every snap, a tap opens one, and with the keyboard up the strip, the video's minimum, the 56 px of the sheet and the focused field.
     t sheet.cjs "$U" $S/speech_two.mp4 $R/sheetalerts alerts   # ~280
+    # Grouping never blocks or delays the blur (stress_cuts): "Wi-Fi only" on mobile data detects without grouping, every blur there, the export open and no model fetched, the panel says "Grouping into people runs on Wi-Fi", and Wi-Fi coming groups by itself; Cancel while the faces are compared keeps them blurred and ungrouped, opens the export and is not retried.
+    t reidwifi.cjs "$U" $R/reidwifi $S/stress_cuts.mp4   # ~200, estimated
+    # The owner's phone feedback at 360x640 and 390x844, he and en: no quick-tools row on the home, the editor's top bar (back, undo and redo, a ⋮ menu, Export a filled pill), the covered picture's label (and the play lock's hint in it, up to three lines), the guides' menu (closing it keeps the guides) and the export card's one-line texts, and no orphan row in any segmented control.
+    t phonefeedback.cjs "$U1" $S/walk.mp4 $S/stress_cuts.mp4 $S/speech_en.mp4 $R/phonefeedback   # ~200, estimated
+    # The notice over the player while faces are searched for fits the player box (320/360/390 px, he/en, portrait and landscape, low-memory lock on and off, wide letters); synthetic video.
+    t detectlabel.cjs "$U1" $R/detectlabel   # ~120, estimated
     ;;
   subs) # Whisper's model downloads from Hugging Face: its own job, only when subtitle code changes. The small one (whisper-base, 77 MB on the CPU) is forced: the phone path, and quick. The page is isolated here (threads), as on the site.
     t subs.cjs "http://localhost:4173/?backend=wasm&subsmodel=base" $S/speech_en.mp4 $R/subs   # 60

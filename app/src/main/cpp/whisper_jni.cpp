@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 #include <new>
 #include <string>
 #include <vector>
@@ -12,7 +13,6 @@
 #ifdef ONIT_CPU_VARIANTS
 #include <dlfcn.h>
 #include <sys/auxv.h>
-#include <mutex>
 #include "ggml-backend.h"
 #endif
 
@@ -35,6 +35,19 @@ struct Call {
 };
 
 Ctx * of(jlong h) { return reinterpret_cast<Ctx *>(h); }
+
+// whisper.cpp's log goes through ONE callback, installed once when the library loads (JNI_OnLoad). While a thread is inside timingsLog, t_capture points to its own
+// string and the lines it logs are appended there; any other line (this thread's other lines, every other thread's) goes to stderr as before.
+// Nothing global is swapped or shared, so a subtitle job logging during a speed test is safe.
+thread_local std::string * t_capture = nullptr;
+
+void log_callback(enum ggml_log_level level, const char * text, void *) {
+    if (!text) return;
+    if (t_capture) { t_capture->append(text); return; }
+    (void) level;
+    fputs(text, stderr);  // what whisper.cpp's default callback does
+}
+
 
 void on_progress(whisper_context *, whisper_state *, int progress, void * data) {
     auto * call = static_cast<Call *>(data);
@@ -91,6 +104,7 @@ namespace {
 
 // The hardware capability bits (linux/hwcap.h, asm/hwcap.h): the NDK headers may not define them all.
 constexpr unsigned long kHwFphp = 1ul << 9, kHwAsimdhp = 1ul << 10, kHwAsimddp = 1ul << 20;
+constexpr unsigned long kHwAtomics = 1ul << 8, kHwLrcpc = 1ul << 15, kHwIlrcpc = 1ul << 26;  // LSE atomics (armv8.1), ldapr (8.3) and ldapur (8.4): the compiler may use them in the 8.6 and 9.0 builds
 constexpr unsigned long kHw2Sve2 = 1ul << 1, kHw2I8mm = 1ul << 13;
 
 struct Variant {
@@ -130,6 +144,8 @@ bool phone_can_run(const Variant & v) {
     if (v.dot && !(h1 & kHwAsimddp)) return false;
     if (v.fp16 && !((h1 & kHwFphp) && (h1 & kHwAsimdhp))) return false;
     if (v.i8mm && !(h2 & kHw2I8mm)) return false;
+    // The 8.6 and 9.0 builds may also use LSE atomics, ldapr and ldapur: every i8mm phone has them, so this only guards against a phone that reports i8mm alone.
+    if (v.i8mm && !((h1 & kHwAtomics) && (h1 & kHwLrcpc) && (h1 & kHwIlrcpc))) return false;
     if (v.sve2 && !(h2 & kHw2Sve2)) return false;
     return true;
 }
@@ -223,6 +239,8 @@ static jlong init_with(JNIEnv * env, jstring path, int mode) {
 #ifdef ONIT_CPU_VARIANTS
         std::lock_guard<std::mutex> lock(g_mu);
         g_live--;
+        // The speed test may have left a restore waiting for this model to go: it is gone now.
+        restore_if_pending();
 #endif
         return 0;
     }
@@ -247,19 +265,27 @@ Java_com_elad_faceblur_subs_WhisperNative_initMode(JNIEnv * env, jobject, jstrin
     return init_with(env, path, mode == 1 ? 1 : 2);
 }
 
-/** whisper.cpp's own timings of the calls since the last reset, in ms: sample, encode, decode, batch decode, prompt. */
-JNIEXPORT jfloatArray JNICALL
-Java_com_elad_faceblur_subs_WhisperNative_timings(JNIEnv * env, jobject, jlong h) {
-    jfloatArray out = env->NewFloatArray(5);
+/** The library is loaded: whisper's log goes to [log_callback] from now on (once, before any thread can log). */
+extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *, void *) {
+    whisper_log_set(log_callback, nullptr);
+    return JNI_VERSION_1_6;
+}
+
+/**
+ * whisper.cpp's timing lines of the calls since the last reset (the text of whisper_print_timings: totals and run counts), then the timings
+ * are reset. whisper_get_timings is not used: it returns per-run averages (and the counts are private), so the totals could not be told.
+ * The text is caught by the log callback into this thread's own buffer for the call (see log_callback).
+ */
+JNIEXPORT jstring JNICALL
+Java_com_elad_faceblur_subs_WhisperNative_timingsLog(JNIEnv * env, jobject, jlong h) {
     Ctx * c = of(h);
-    if (!c || !out) return out;
-    whisper_timings * t = whisper_get_timings(c->w);
-    if (t) {
-        float v[5] = {t->sample_ms, t->encode_ms, t->decode_ms, t->batchd_ms, t->prompt_ms};
-        env->SetFloatArrayRegion(out, 0, 5, v);
-    }
+    if (!c) return env->NewStringUTF("");
+    std::string text;
+    t_capture = &text;
+    whisper_print_timings(c->w);
+    t_capture = nullptr;
     whisper_reset_timings(c->w);
-    return out;
+    return env->NewStringUTF(text.c_str());
 }
 
 /** The CPU features whisper.cpp / ggml were built for and found (its system-info line). */
@@ -267,8 +293,6 @@ JNIEXPORT jstring JNICALL
 Java_com_elad_faceblur_subs_WhisperNative_systemInfo(JNIEnv * env, jobject) {
 #ifdef ONIT_CPU_VARIANTS
     ensure_backends();
-#endif
-#ifdef ONIT_CPU_VARIANTS
     std::lock_guard<std::mutex> lock(g_mu);  // not while the kernels are being swapped
 #endif
     return env->NewStringUTF(whisper_print_system_info());
@@ -312,12 +336,13 @@ Java_com_elad_faceblur_subs_WhisperNative_selectCpuVariant(JNIEnv * env, jobject
     const std::string want = n ? n : "";
     if (n) env->ReleaseStringUTFChars(name, n);
     std::lock_guard<std::mutex> lock(g_mu);
-    if (want == g_current) return JNI_TRUE;
+    // A new choice of the speed test replaces a restore that was waiting from the last one (it would swap the kernels back at the next model).
+    if (want == g_current) { g_restore_pending = false; return JNI_TRUE; }
     // Swapping unmaps the library of the kernels in use: never while a model (or a run on one) is alive.
     if (g_live > 0) { LOG("cpu variant %s: not loaded, a model is in use", want.c_str()); return JNI_FALSE; }
     for (const Variant & v : kVariants) {
         if (want == v.name) {
-            if (load_variant(v)) return JNI_TRUE;
+            if (load_variant(v)) { g_restore_pending = false; return JNI_TRUE; }
             if (g_current.empty()) load_default();
             return JNI_FALSE;
         }
@@ -390,7 +415,8 @@ Java_com_elad_faceblur_subs_WhisperNative_transcribeOpts(
         jstring prompt, jint beam, jint audioCtx, jobject listener) {
     Ctx * c = of(h);
     if (!c) return -1;
-    c->cancel.store(false);
+    // The flag is not reset here: a cancel that came before this call starts (the watcher can be quicker than the native call) must stop it.
+    // It is cleared when a call returns (below), so the next call on this context starts clean.
 
     const char * l = env->GetStringUTFChars(lang, nullptr);
     std::string language(l);
@@ -443,7 +469,7 @@ Java_com_elad_faceblur_subs_WhisperNative_transcribeOpts(
     env->GetFloatArrayRegion(pcm, 0, n, samples.data());
 
     int r = whisper_full(c->w, wp, samples.data(), (int) samples.size());
-    if (c->cancel.load()) return 1;
+    if (c->cancel.exchange(false)) return 1;
     return r == 0 ? 0 : -2;
 }
 

@@ -78,6 +78,11 @@ ONIT's own licence is not covered here.
   - Converted to ggml and quantized to q5_1 by the whisper.cpp project (MIT, Copyright (c) 2023-2026 The ggml authors). Pinned to commit 5359861c739e of ggerganov/whisper.cpp.
   - Not fully verified: The model card of ggerganov/whisper.cpp says license: mit (read by the models workflow, run 46864852975); the copyright line is OpenAI's, from the openai/whisper repository, not quoted from the card.
 
+### GPU face models for more video shapes (downloaded one by one, when a video needs one)
+
+- **RetinaFace (MobileNetV2) for the GPU** (`retinaface-mv2-480x832.tflite`, `retinaface-mv2-480x864.tflite`, `retinaface-mv2-544x960.tflite`, `retinaface-mv2-544x1280.tflite`, `retinaface-mv2-576x1280.tflite`, `retinaface-mv2-640x1280.tflite`, `retinaface-mv2-800x1280.tflite`, `retinaface-mv2-832x480.tflite`, `retinaface-mv2-864x480.tflite`, `retinaface-mv2-864x1280.tflite`, `retinaface-mv2-960x544.tflite`, `retinaface-mv2-960x1280.tflite`, `retinaface-mv2-1024x1280.tflite`, `retinaface-mv2-1088x1088.tflite`, `retinaface-mv2-1280x544.tflite`, `retinaface-mv2-1280x576.tflite`, `retinaface-mv2-1280x640.tflite`, `retinaface-mv2-1280x800.tflite`, `retinaface-mv2-1280x864.tflite`, `retinaface-mv2-1280x960.tflite`, `retinaface-mv2-1280x1024.tflite`, `retinaface-mv2-1280x1280.tflite`): MIT. Copyright (c) 2024 Yakhyokhuja Valikhujaev. Source: <https://github.com/yakhyo/retinaface-pytorch>.
+  - Converted to TFLite (float16 weights) from the RetinaFace ONNX model above.
+
 ## Other models
 
 - **ML Kit translation (Google)**: Google ML Kit Terms of Service. Google LLC. Source: <https://developers.google.com/ml-kit/terms>.

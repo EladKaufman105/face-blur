@@ -3,6 +3,7 @@
 // that hide while playing; Esc or the button return to the editor at the same time. Both the Fullscreen API and the CSS fallback (no API), phone and desktop.
 // Run: node tests/fullscreen.cjs <url> <9:16 video> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 require('./langpatch.cjs')
 const fs = require('fs')
 const [, , pageUrl, video, out] = process.argv
@@ -29,9 +30,7 @@ async function open(b, view, sheet, noApi) {
   const p = await ctx.newPage()
   await p.goto(q(sheet ? '&sheet=1' : '&sheet=0'))
   await p.waitForTimeout(800)
-  await p.setInputFiles('.hero input[type=file]', video)
-  await p.waitForSelector('.ready')
-  await p.click('.blur-faces')
+  await F.startBlur(p, video)
   await p.waitForSelector('.editor .tabs, .mark-by-hand', { timeout: 120000 })
   if (await p.$('.mark-by-hand')) await p.click('.mark-by-hand')
   await p.waitForSelector('.editor .tabs', { timeout: 30000 })
@@ -76,6 +75,15 @@ async function run(b, name, view, sheet, noApi) {
   if (shown.safe) fail(`${name}: the safe zone shows`)
   if (shown.others.length) fail(`${name}: editing chrome in the preview ${shown.others}`)
   for (const sel of ['.fs-exit', '.fs-play', '.fs-seek', '.fs-time']) if (!(await p.$(sel))) fail(`${name}: no ${sel}`)
+  // A model toast shows once, inside the preview (the page's own is not drawn then: it would be hidden behind the full-screen element).
+  if (await p.evaluate(() => !!window.__sayToast)) {
+    await p.evaluate(() => window.__sayToast('model toast test'))
+    await p.waitForSelector('.model-toast')
+    const n = await p.evaluate(() => ({ all: document.querySelectorAll('.model-toast').length, inside: document.querySelectorAll('.screen.fs .model-toast').length }))
+    if (n.all !== 1 || n.inside !== 1) fail(`${name}: the model toast shows ${n.all} times, ${n.inside} inside the preview`)
+    await p.click('.model-toast').catch(() => {})
+    await p.waitForFunction(() => !document.querySelector('.model-toast'))
+  }
   const label = await p.textContent('.fs-time')
   if (!/\d:\d\d.*\/.*\d:\d\d/.test(label)) fail(`${name}: the time says "${label}"`)
   await p.screenshot({ path: `${out}/${name}-1-fullscreen.png` })
@@ -174,9 +182,7 @@ async function exported(b, name, view, burnOff) {
   p.on('pageerror', (e) => errs.push(e.message))
   await p.goto(q('&sheet=1'))
   await p.waitForTimeout(800)
-  await p.setInputFiles('.hero input[type=file]', video)
-  await p.waitForSelector('.ready')
-  await p.click('.blur-faces')
+  await F.startBlur(p, video)
   await p.waitForSelector('.editor .tabs, .mark-by-hand', { timeout: 120000 })
   if (await p.$('.mark-by-hand')) await p.click('.mark-by-hand')
   await p.waitForSelector('.editor .tabs', { timeout: 30000 })

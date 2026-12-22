@@ -75,7 +75,7 @@ fun BackgroundPanel(ctrl: EditorController) {
     fun pickImage() = picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-            PanelHeader(t("רקע"), Feature.BACKGROUND.color, { ctrl.bgPanel = false })
+            PanelHeader(t("רקע\u200E"), Feature.BACKGROUND.tint, { ctrl.bgPanel = false })
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -97,13 +97,7 @@ fun BackgroundPanel(ctrl: EditorController) {
                     val peopleReady = peopleStore.statuses[com.elad.faceblur.models.PackId.PEOPLE]?.usable == true
                     if (p == null) ModelCard(com.elad.faceblur.models.PackId.PEOPLE)
                     when {
-                        p != null -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(t("מזהה אנשים… %d%%").format((p * 100).roundToInt()), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                                TextButton(onClick = ctrl::cancelFindPeople) { Text(t("ביטול")) }
-                            }
-                            LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
-                        }
+                        p != null -> TaskPointer()
                         !ctrl.masksReady -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
                                 t("קודם מזהים את האנשים בכל פריים: מעבר אחד על הסרטון, על המכשיר."),

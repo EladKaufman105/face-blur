@@ -4,6 +4,7 @@
 // manual runs) on the whole video.
 // Run: [FULL=1] node tests/picture.cjs <url> <green screen> <1080p video> <shaky video> <video with people> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 const fs = require('fs')
 const { execFileSync } = require('child_process')
 const [, , url, green, wide, shaky, peopleVideo, out] = process.argv
@@ -27,15 +28,13 @@ const near = (a, b, tol) => a.every((v, i) => Math.abs(v - b[i]) <= tol)
   const open = async (file) => {
     await p.goto(url)
     await p.waitForTimeout(800)
-    const chooser = p.waitForEvent('filechooser')
-    await p.click('.tool[data-tool=picture]')
-    await (await chooser).setFiles(file)
+    await F.pickIn(p, file, 'picture')
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
     await p.waitForTimeout(800)
   }
   const seek = async (t) => { await p.evaluate((t) => { const v = document.querySelector('video'); v.pause(); v.currentTime = t }, t); await p.waitForTimeout(500) }
   const exportTo = async (name) => {
-    await p.click('.export-bar .btn')
+    await p.click('.export-bar .btn.primary')
     await p.click('.export-go')
     await p.waitForSelector('.result video, .card.error', { timeout: 900000 })
     const err = await p.evaluate(() => document.querySelector('.card.error')?.textContent)
@@ -76,7 +75,7 @@ const near = (a, b, tol) => a.every((v, i) => Math.abs(v - b[i]) <= tol)
     await p.click('.tabs button[data-g=edit]')
     const t0 = Date.now()
     await p.click('.stabilize button >> nth=2')
-    await p.waitForFunction(() => !document.querySelector('.picture .busy'), null, { timeout: 300000 })
+    await p.waitForFunction(() => !document.querySelector('.status-strip[data-task="motion"]') && !document.querySelector('.picture-pointer'), null, { timeout: 300000 })
     const info = await p.evaluate(() => [...document.querySelectorAll('.picture p')].map((e) => e.textContent).join(' | '))
     console.log(`camera measured in ${((Date.now() - t0) / 1000).toFixed(1)} s:`, info)
     await seek(2)

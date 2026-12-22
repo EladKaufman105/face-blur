@@ -358,6 +358,88 @@ the same on the JVM, with its adapt steps on simulated devices (each 5% step nev
 the one below, the extra work never tipping a device that keeps up), the extra re-checks nested,
 and YuNet's faces from the pool's threshold against OpenCV's NMS.
 
+## Small, distant faces in Extended: the tiled fine pass
+
+The fine pass runs at 960 px on the CPU (1280 on the GPU), and the analysis decodes its frames at the same size. A
+1080 x 1920 portrait clip is therefore seen at half its size on the CPU (a 24 px face is 12 px, under RetinaFace's smallest
+anchors of 16 and 32 px) and YuNet, at 640 px at most, sees it at a third. The crowd clip that showed it had 15 to 30 px faces at
+the far end of the street and near the top of the frame, sharp in the export in Extended at the most sensitive: the mode
+and the sensitivity only lower thresholds, they never raise the resolution. Measured on a fixture of 12 such faces
+(`web/tests/smallfaces.json`), frames of 544 x 960, fine pass 960 px: 1 of the 12 blurred.
+
+Extended detection (any sensitivity) now also runs a frame bigger than the fine pass in tiles (`web/src/lib/tiles.ts`). The
+default detection's frames are exactly as they always were (decoded at the fine pass's starting side, 960 px on the CPU; the fine pass,
+YuNet, the coarse pass, the GPU check, the crop re-check and the cut check read them); the tiles read a second decode of the same
+video at the frame's own size (1920 px at most; a 4K clip's tiles are at half its size), beside it, and nothing else reads that. A frame
+whose long side is at most 5% over the fine pass's side (1008 px at 960, 1344 at 1280) is run whole at its own size already: no tiles,
+and no second decode when the frame fits the starting side. This costs a second decoder (and its frames' memory) in Extended.
+The tiles are at most 640 px (YuNet's input, so both detectors see every face at the frame's own scale), 15% overlapping, so a
+face on a seam is whole in one of them (1080 x 1920: 2 x 4 tiles; 1920 x 1080: 4 x 2). A tile that is flat (letterbox bars,
+padding, a plain wall: the brightest and darkest luma over all its pixels, on a scale of 0 to 255, less than 8 apart) is skipped. RetinaFace and YuNet run on each tile and are fused as
+a whole frame's are (YuNet's worker runs beside RetinaFace). A box that touches a seam is dropped (half a face, or whole in the
+next tile).
+
+The tiles can never take the clip down. The second decode is pulled beside the main one and matched to it by time (a frame behind is skipped, one
+ahead is held for the next main frame); if it throws, ends early or gives no frame in 5 s, or a tile's model, YuNet's worker or the GPU fails
+on a tile, the tiles stop for the clip, said once in the log (the video is not marked reduced for that), and the default detection goes on as it
+was (a tile never changes the default detector's YuNet, GPU or size). The pace is exactly develop's, with or without a second decode (the tiles' time is
+kept out of it); as soon as it lowers the size or the rate, or marks the video reduced, the tiles stop for the rest of the clip (said once in the log). A clip
+that fits the fine pass has no second decode (it starts only when the plan cuts tiles from it, `tilePlan` at the fine pass's side); the tiles stay on, and the plan decides frame by frame from the detector's side, so a 1280 px clip whose GPU is left for the CPU's 960 px gets its tiles cut from the main frame. A second decode or a frame's copy of it that can't be made (memory) is a frame without tiles. A hung decoder cannot be ended from the worker: it stays until the worker is terminated. `?detect=nativefail:N` and `?detect=nativehang:N` (localhost only) make the second decode throw, or never answer, after N
+frames: `web/tests/smallfaces.cjs` checks that the analysis finishes (the hang after the 5 s wait) and that the default boxes are the same as without tiles. When the pace lowers anything in a window with tiles, that window only ends the tiles (the cores they shared made it slower; the reduced mode applies at once only where the size and the rate are at their floor); the next window, without them, judges the default detection.
+
+The tiles only ever add. Their faces are extra detections, never merged into the default ones: the default detection's boxes
+are made exactly as before and kept whole, and a tile face that overlaps a default face (IoU over 0.3), or another extra, is not
+extra unless the tile is surer of the face than that one (a weak 12 px detection from the shrunk frame doesn't hide the same face found at its
+own size: it is added beside it; the default box is not touched). Each extra is re-checked on a crop of the frame at its own size (the likeliest 36 first, in batches of 12), then goes
+through the same tracker thresholds as the sensitivity's extras (the cut of its sensitivity: 0.40 at 0%, down to 0.25 at 100%).
+At 0% the extras are the tiles' faces alone; they are added to the default tracks at the default thresholds (`combineTracks`). The
+tiles' time is extra work (`extraMs`): it is kept out of the pace, so a slow tile pass never lowers the fine pass's size or rate;
+the analysis simply takes longer. It is counted in the stats (the "Tiles" cell of the stats panel, `tiles N (x ms a detection)` in the
+console line, `tiles:` in the copied report).
+
+Not in the default (Normal), Fast or Selfie modes, which run exactly as before (`web/tests/smallfaces.cjs` checks the default boxes against
+a recording made before the tiles). A pinned `?detect=side:` (a test) runs no tiles; `tiles:0` turns them off (it is not marked reduced: it is the old Extended, a test's baseline). Extended's default boxes are exactly develop's (`web/tests/smallfaces.cjs` compares them with and without the tiles, on the fixture and on
+classroom.mp4, at 0% and 100%).
+
+Tests: `web/tests/tiles.cjs` (pure: the plan, flat tiles, the mapping, "the tiles only add"), `web/tests/smallfaces.cjs` (the fixture:
+Extended at 100% blurs at least 10 of 12 where it blurred 1; at 0% at least 8; no box of the run without tiles lost or moved; the stats
+line; the default detection's boxes unchanged).
+
+## Playing while the faces are searched for
+
+The video plays (and seeks) while a first search runs, on a phone too. It used to be locked on a touch device (the decoder, a phone decodes once at a time) and showed the unsearched,
+raw picture meanwhile. Now the preview never shows a frame whose faces are not final (`W/ui/Editor.tsx` `shield`, `W/lib/partial.ts`, `W/lib/renderer.ts` `obscure`):
+
+- **What is shown.** The analysis worker posts the faces found so far every second or more (`partial` messages: the frames' times, tracks and cover; less often the more it costs), on a first
+  search only. The tracks are made by `finalTracks` (`W/lib/partial.ts`), the one function the worker also calls for the result, in every mode (normal, fast, extended, a sensitivity above 0, selfie),
+  over the detections so far, at the frame rate the result tracks with: the median gap of the container's own frame times (`containerFps`, read beside the detection; the result uses it too,
+  so a variable frame rate cannot move it while frames arrive). A safety cover (`coverBoxes`) is drawn too: every raw detection of any level (weak extras below the thresholds included) where it is, held
+  a little, and for EVERY pair of detections one before and one after the frame within the link gap (in frames) with no cut between: the box between them, whatever their distance, speed or size
+  (the tracker's gates are not read, so a pan that speeds up or a face found much later cannot take a link out of it), all grown by 80%; a frame with over 400 pairs is one ellipse around them (a crowd).
+  Detections of one place are thinned first. A later link, a face accepted only later, a weak extra that takes a link, are therefore inside it: the result's boxes are interpolations of such pairs (then
+  smoothed). Over-blurring the preview is by design, under-blurring never (`web/tests/partialtracks.cjs`: the final ellipse is inside the union of the preview's, in every mode, at a constant and a
+  variable frame rate, with strays and weak detections in dropouts, accelerating pans up to 2.5 face widths a frame, and the review's scenes; mutations of the cover, the tail and the join rule fail it).
+  A frame's cover boxes are merged before posting (`mergeShapes`): overlapping ones become one ellipse around them all (the rectangle grown by the square root of 2, so it holds each), and the nearest
+  are joined until at most 12 are left, so a crowd costs a few blur passes, not one per pair. The cover alone holds every blur of the result (asserted in `partialtracks.cjs`); the page draws the tight
+  tracks with it only while the two together are 16 ellipses or fewer, and the worker stops making the tracks once they are over 12 or a post is slow. A post spends at most 80 ms on the cover; the frames
+  it did not reach stay covered until the next one (`until` stops where the cover does).
+  The cover is posted in chunks (only the frames made since the last post; `Cover.from`); the worker keeps none of it, the page keeps the chunks (found by a binary search). The container's frame rate is read beside the detection, not in front of it:
+  until it is known (and for good if the packet list fails or takes over 8 s) nothing is posted and every frame stays covered (`tests/playdet.cjs` run C: `?detect=nofps:1`).
+  On a low-memory device (an iPhone, `lib/lowmem.ts`) the player is locked while the faces are searched for, as before this change, and no preview is made.
+- **What is covered.** A frame is shown only if its time is at or before `until`: the newest frame all of whose earlier detections are in (a pool answers in any order: the oldest detection still on
+  its way holds it back), less the open tail (`openTailFrames`, `lib/tracker.ts`: the link gap, 2 sigma of the size smoothing, in frames at the result's frame rate with a 15% margin; about 2 s).
+  Every other frame is drawn by `BlurRenderer.obscure`: the coarsest mip levels, about 5 blocks across, darkened, with the label "Still finding faces here". The frame's time is the later of the
+  player's time and the last frame callback's, so a frame that lags or runs ahead is never taken as the older one. The covered picture also stays while a frame is gone (a seek, buffering); after the
+  run the picture is the result's. No raw frame reaches the canvas: before the first answer everything is covered, from the moment the run starts.
+- **Where it applies.** A first search only (the video was never searched). A run on a searched video (Run detection again, even one that found no face) keeps the blurs it has and the raw picture, as before; nothing is made for the preview there. The eye's original view,
+  the export (blocked until the detection ends) and the result are unchanged. The player has no picture-in-picture (`disablePictureInPicture`).
+- **Cost.** While faces are searched for the preview is drawn at most every 66 ms (`DETECT_DRAW_MS`); the video, its sound and its time run at full speed. The numbers are in the PR.
+- **Limits.** A phone whose decoder cannot decode twice stalls the player: the existing "playback stopped while faces were searched for" notice with Try again says so. The thumbnails on the timeline
+  and in the faces list are pictures of frames, as they always were.
+
+Tests: `web/tests/playdet.cjs` (a phone: Play on, time moves, covered ahead of the detection and right after a seek ahead with no raw frame in dozens of samples, the draw log, the found frames equal the
+finished detection's, the same blur as a run with no playback), `web/tests/partialtracks.cjs` (pure).
+
 ## Offline
 
 Detection needs no network: the face, selfie, people and speaker models are files of the site, and the runtime (WebAssembly, workers) too. With "Keep the app for offline" on (Settings > Models; also set by "Download all for offline"), the service worker (`web/public/sw.js`) keeps the app's files, so a page loaded once opens with the network off and finds faces as usual. `web/tests/offline.cjs` checks it against its own server, which it stops: the page reloads from the cache and detects on `walk.mp4`.

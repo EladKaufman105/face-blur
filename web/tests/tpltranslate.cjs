@@ -8,6 +8,7 @@
 // Run: node tests/tpltranslate.cjs <url> <video with speech> <out dir>
 const { chromium } = require('playwright')
 const fs = require('fs')
+const F = require('./flow.cjs')
 const [, , base, video, out] = process.argv
 
 // Two sentences (a pause between them): two subtitles.
@@ -75,18 +76,6 @@ const SEED = { v: 1, id: 'tptr', name: 'עם תרגום', group: 'USER', blur: {
   })
   const sep = base.includes('?') ? '&' : '?'
   const url = `${base}${sep}subswatch=30`
-  /** "Save straight away" from the ready screen with the template chosen; the queue's item when it ends. */
-  const saveStraight = async (p) => {
-    await p.click('.blur-save')
-    await p.click('.export-go')
-    const end = '.batch-item[data-status="saved"], .batch-item[data-status="failed"], .batch-item[data-status="nofaces"]'
-    // The speech model is not in the browser: asked first (the fake worker "downloads" nothing).
-    await p.waitForSelector(`.speech-ask, ${end}`, { timeout: 120000 })
-    if (await p.$('.speech-ask')) await p.click('.speech-go')
-    await p.waitForSelector(end, { timeout: 300000 })
-    return p.evaluate(() => ({ status: document.querySelector('.batch-item').dataset.status, notes: [...document.querySelectorAll('.batch-note')].map((e) => e.textContent) }))
-  }
-
   try {
     // ---- the template editor: "Add a translation" under "create subtitles", and what the video shows with it
     {
@@ -117,46 +106,23 @@ const SEED = { v: 1, id: 'tptr', name: 'עם תרגום', group: 'USER', blur: {
       console.log('stored:', JSON.stringify(j?.subs))
       if (j?.subs?.translate !== true || j?.subs?.burn !== 'BOTH') fail('the translation was not saved: ' + JSON.stringify(j?.subs))
 
-      // ---- the ready screen: the template's translation shown (and can be left out); saved straight away, translated
+      // ---- the editor: the template applied there translates the subtitles it makes
       await p.goto(url)
       await p.waitForTimeout(800)
       await p.setInputFiles('.hero input[type=file]', video)
-      await p.waitForSelector('.ready .tpl-card[data-tpl="tptr"]')
-      if (await p.$('.tpl-translate-run')) fail('a translation switch with no template')
-      await p.click('.tpl-card[data-tpl="tptr"]')
-      await p.waitForSelector('.tpl-translate-run input:checked', { state: 'attached' })
-      const text = await p.textContent('.tpl-translate-run')
-      if (!text.includes('אוטומטי')) fail('the switch does not say where it translates to: ' + text)
-      await p.screenshot({ path: `${out}/2_ready.png` })
-      const r = await saveStraight(p)
-      const tr = await p.evaluate(() => window.__tr)
-      const cues = (await projectCues(p)).flat()
-      console.log('saved straight:', JSON.stringify(r), '· translator:', JSON.stringify(tr), '· cues:', JSON.stringify(cues))
-      if (r.status !== 'saved') fail('not saved: ' + JSON.stringify(r))
-      if (r.notes.length) fail('notes: ' + r.notes.join(' | '))
-      if (!tr.some((x) => x.create && x.create[0] === 'he' && x.create[1] === 'en')) fail('not translated from Hebrew to English')
-      if (cues.length !== 2 || cues.some((c) => c.tr !== `[en] ${c.text}` || c.trm !== c.text)) fail('the subtitles are not translated: ' + JSON.stringify(cues))
-      await p.screenshot({ path: `${out}/3_saved.png` })
-
-      // ---- the editor the template opens (no face blur: straight there) translates too
-      await p.goto(url)
-      await p.waitForTimeout(800)
-      if ((await projectCues(p)).length !== 1) fail('one project before the editor')
-      await p.setInputFiles('.hero input[type=file]', video)
-      await p.click('.ready .tpl-card[data-tpl="tptr"]')
-      await p.click('.blur-faces')
       await p.waitForSelector('.editor .tabs', { timeout: 60000 })
-      if (await p.$('.speech-ask')) await p.click('.speech-go')
+      await F.applyTemplate(p, 'tptr')
+      if (await p.$('.speech-ask') || await p.waitForSelector('.speech-ask', { timeout: 60000 }).catch(() => null)) await p.click('.speech-go')
       await p.waitForFunction(() => window.__tr.some((x) => x.text), null, { timeout: 60000 })
-      // The project keeps them, with the translation (saved as it's edited): a second project translated, besides the one saved straight.
-      const translated = async () => (await projectCues(p)).filter((cs) => cs.length === 2 && cs.every((c) => c.tr))
       let ed = []
-      for (let i = 0; i < 40 && ed.length < 2; i++) {
+      for (let i = 0; i < 40 && ed.length < 1; i++) {
         await p.waitForTimeout(500)
-        ed = await translated()
+        ed = (await projectCues(p)).filter((cs) => cs.length === 2 && cs.every((c) => c.tr))
       }
-      ed = ed[1] ?? []
-      console.log('editor cues:', JSON.stringify(ed))
+      ed = ed[0] ?? []
+      const tr = await p.evaluate(() => window.__tr)
+      console.log('editor cues:', JSON.stringify(ed), '· translator:', JSON.stringify(tr))
+      if (!tr.some((x) => x.create && x.create[0] === 'he' && x.create[1] === 'en')) fail('not translated from Hebrew to English')
       if (ed.length !== 2 || ed.some((c) => c.tr !== `[en] ${c.text}`)) fail('the editor did not translate the subtitles: ' + JSON.stringify(ed))
       if (await p.$('.tpl-note')) {
         const n = await p.textContent('.tpl-note')
@@ -175,15 +141,12 @@ const SEED = { v: 1, id: 'tptr', name: 'עם תרגום', group: 'USER', blur: {
       await p.reload()
       await p.waitForTimeout(800)
       await p.setInputFiles('.hero input[type=file]', video)
-      await p.click('.ready .tpl-card[data-tpl="tptr"]')
-      await p.waitForSelector('.tpl-translate-run')
-      const text = await p.textContent('.tpl-translate-run')
-      if (!text.includes('לא מתרגם')) fail('no word that this browser does not translate: ' + text)
-      const r = await saveStraight(p)
-      console.log('no translator:', JSON.stringify(r))
-      if (r.status !== 'saved') fail('not saved: ' + JSON.stringify(r))
-      if (!r.notes.some((n) => n.includes('התרגום לא נוצר'))) fail('no note that the translation was not made: ' + JSON.stringify(r.notes))
-      const cues = (await projectCues(p)).flat()
+      await p.waitForSelector('.editor .tabs', { timeout: 60000 })
+      await F.applyTemplate(p, 'tptr')
+      if (await p.$('.speech-ask') || await p.waitForSelector('.speech-ask', { timeout: 60000 }).catch(() => null)) await p.click('.speech-go')
+      await p.waitForFunction(() => [...document.querySelectorAll('.tpl-note')].some((e) => e.textContent.includes('התרגום לא נוצר')), null, { timeout: 120000 })
+      let cues = []
+      for (let i = 0; i < 40 && cues.length < 2; i++) { await p.waitForTimeout(500); cues = (await projectCues(p)).flat() }
       if (cues.length !== 2 || cues.some((c) => c.tr)) fail('the subtitles should be kept, untranslated: ' + JSON.stringify(cues))
       await p.screenshot({ path: `${out}/5_no_translator.png` })
       await p.context().close()

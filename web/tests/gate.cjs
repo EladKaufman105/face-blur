@@ -8,6 +8,7 @@
 // not only the tune, says so); one of 13 measures 13 or more and doesn't. See tests/fusion.cjs for the rules.
 // Run: node tests/gate.cjs <url> <video> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 require('./langpatch.cjs')
 const fs = require('fs')
 const { execFileSync } = require('child_process')
@@ -36,9 +37,7 @@ const fullRate = (f) => Math.min(f, Math.max(15, f / Math.max(1, Math.round(f / 
       p.on('console', (m) => { mine.push(m.text()); logs.push(m.text()) })
       p.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`))
       await p.goto(`${url}&detect=${detect}`)
-      await p.setInputFiles('.hero input[type=file]', file)
-      await p.waitForSelector('.ready')
-      await p.click('.blur-faces')
+      await F.startBlur(p, file)
       await p.waitForSelector('.editor, .no-faces, .card.error', { timeout: 600000 })
       const notice = await p.evaluate(() => document.querySelector('.detect-reduced')?.textContent?.trim() ?? null)
       await p.context().close()

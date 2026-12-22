@@ -3,6 +3,7 @@
 // export is shorter by what was cut, its picture and its sound alike.
 // Run: node tests/edit.cjs <url> <video with speech> <out dir> [phone]
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 const fs = require('fs')
 const { execFileSync } = require('child_process')
 const [, , url, video, out, device] = process.argv
@@ -26,22 +27,19 @@ const PHONE = { viewport: { width: 393, height: 852 }, deviceScaleFactor: 2, isM
     await p.goto(url)
     await p.waitForTimeout(1000)
     // The sound tool: the editor opens without searching for faces.
-    const chooser = p.waitForEvent('filechooser')
-    await p.click('.tool[data-tool=sound]')
-    await (await chooser).setFiles(video)
+    await F.pickIn(p, video, 'sound')
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
     await p.waitForTimeout(1500)
 
     // A blur by hand, on the man walking (at 5 s), followed both ways.
     await group('faces')
     await seek(5)
-    if (device === 'phone') await tap('.panel-head [data-sub=manual]')
     await tap('.add-blur')
     const box = await p.locator('.screen canvas >> nth=0').boundingBox()
     const t0 = Date.now()
     await p.mouse.click(box.x + box.width * 0.62, box.y + box.height * 0.45)
-    await p.waitForSelector('.ctx-bar .progress', { timeout: 20000 }).catch(() => {})
-    await p.waitForFunction(() => !document.querySelector('.ctx-bar .progress'), null, { timeout: 300000 })
+    await p.waitForSelector('.status-strip[data-task="follow"]', { timeout: 20000 }).catch(() => {})
+    await p.waitForFunction(() => !document.querySelector('.status-strip[data-task="follow"], .status-strip .ts-card[data-task="follow"]'), null, { timeout: 300000 })
     const followed = (Date.now() - t0) / 1000
     const msg = await toast()
     let f = await faces()
@@ -125,7 +123,7 @@ const PHONE = { viewport: { width: 393, height: 852 }, deviceScaleFactor: 2, isM
 
     // The export: shorter by what was cut.
     const t1 = Date.now()
-    await p.click('.export-bar .btn')
+    await p.click('.export-bar .btn.primary')
     await p.click('.export-go')
     await p.waitForSelector('.result video, .card.error', { timeout: 900000 })
     const err = await p.evaluate(() => document.querySelector('.card.error')?.textContent)

@@ -1,100 +1,193 @@
 package com.elad.faceblur.ui
 
-import androidx.compose.foundation.border
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
 import com.elad.faceblur.MainViewModel
-import com.elad.faceblur.QuickTool
-import com.elad.faceblur.batch.BatchMath
 import com.elad.faceblur.batch.BatchState
 import com.elad.faceblur.i18n.t
+import com.elad.faceblur.project.ProjectMeta
+import com.elad.faceblur.project.UNDO_MS
+
+/** The home screen on the view model: see [HomeLayout]. */
+@Composable
+internal fun HomeRoute(vm: MainViewModel, onPick: () -> Unit, onBatch: () -> Unit, onSettings: () -> Unit) {
+    val batch = BatchState.current
+    HomeLayout(
+        projects = vm.projects,
+        wide = isWide(),
+        beta = isBetaBuild,
+        list = vm.prefs.homeList,
+        actions = ProjectActions(
+            onOpen = vm::openProject,
+            onRename = vm::renameProject,
+            onDelete = vm::requestDelete,
+            onRenameFolder = vm::renameBatchFolder,
+            onDeleteFolder = vm::deleteBatchFolder,
+            onList = vm.prefs::updateHomeList,
+            onContinue = { vm.openProject(it, resume = true) },
+        ),
+        onPick = onPick,
+        onBatch = onBatch,
+        onSettings = onSettings,
+        batchRunning = vm.batchRunning,
+        lockedBatchId = vm.runningBatchId,
+        batchProgress = batch?.progress ?: 0f,
+        undoable = vm.undoable,
+        undoMs = vm.undoMs,
+        onUndo = vm::undoDelete,
+        banner = if (batch != null) ({ BatchBanner(batch, vm::showBatch) }) else null,
+    )
+}
 
 /**
- * The home screen: a new video (blur faces) first, several videos with one template as a section of its own, the other tools, then the saved projects.
- * On a tablet, starting something new on one side and the projects on the other.
+ * The home screen. A phone: the projects scroll above a dock with the one main action, "Choose a
+ * video", and "Several videos" under it. A tablet: the same two actions in a column at the start,
+ * beside the projects.
  */
 @Composable
-internal fun HomeContent(vm: MainViewModel, wide: Boolean, onPick: () -> Unit, onTool: (QuickTool) -> Unit, onBatch: () -> Unit) {
-    val projects: @Composable () -> Unit = {
-        ProjectsSection(vm.projects, vm::openProject, vm::renameProject, vm::deleteProject, vm::renameBatchFolder, vm::deleteBatchFolder, vm.runningBatchId)
+internal fun HomeLayout(
+    projects: List<ProjectMeta>,
+    wide: Boolean,
+    beta: Boolean,
+    list: Boolean,
+    actions: ProjectActions,
+    onPick: () -> Unit,
+    onBatch: () -> Unit,
+    onSettings: () -> Unit,
+    batchRunning: Boolean = false,
+    lockedBatchId: String? = null,
+    batchProgress: Float = 0f,
+    /** The project whose delete can still be undone. */
+    undoable: String? = null,
+    undoMs: Long = UNDO_MS,
+    onUndo: () -> Unit = {},
+    banner: (@Composable () -> Unit)? = null,
+    picture: @Composable (ProjectMeta) -> ImageBitmap? = { rememberProjectPicture(it) },
+) {
+    val section: @Composable () -> Unit = {
+        ProjectsSection(projects, actions, list, lockedBatchId, batchProgress, picture)
+        PrivacyNote()
     }
-    if (wide) {
-        Row(horizontalArrangement = Arrangement.spacedBy(Space.XL)) {
-            Column(Modifier.weight(1.15f), verticalArrangement = Arrangement.spacedBy(Space.XL)) {
-                BatchState.current?.let { b -> BatchBanner(b, vm::showBatch) }
-                EnterUp(0) { NewVideoGroup(vm.batchRunning, onPick, onBatch) }
-                EnterUp(1) { ToolsSection(onTool) }
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        if (wide) {
+            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+                Column(Modifier.padding(horizontal = Space.XL)) { Header(onSettings, beta) }
+                if (projects.isEmpty() && banner == null) {
+                    // Nothing yet: the start column alone, in the middle.
+                    Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(Space.XL), Alignment.TopCenter) {
+                        StartColumn(batchRunning, onPick, onBatch, Modifier.widthIn(max = 440.dp))
+                    }
+                    UndoSlot(undoable, undoMs, onUndo)
+                } else {
+                    Row(Modifier.weight(1f).padding(horizontal = Space.XL), horizontalArrangement = Arrangement.spacedBy(Space.XXL)) {
+                        Column(Modifier.width(360.dp).verticalScroll(rememberScrollState()).padding(vertical = Space.L)) {
+                            StartColumn(batchRunning, onPick, onBatch, Modifier.fillMaxWidth())
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Column(
+                                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = Space.L),
+                                verticalArrangement = Arrangement.spacedBy(Space.L),
+                            ) {
+                                banner?.invoke()
+                                if (projects.isNotEmpty()) section()
+                            }
+                            UndoSlot(undoable, undoMs, onUndo)
+                        }
+                    }
+                }
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.L)) {
-                EnterUp(2) { projects() }
-                if (vm.projects.isEmpty()) EnterUp(3) { ShareHint() }
+        } else {
+            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                    val height = maxHeight
+                    Column(
+                        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Space.L),
+                        verticalArrangement = Arrangement.spacedBy(Space.L),
+                    ) {
+                        Header(onSettings, beta)
+                        banner?.invoke()
+                        if (projects.isEmpty()) {
+                            // One title and one line, in the middle of what's left.
+                            Box(Modifier.fillMaxWidth().heightIn(min = (height - 160.dp).coerceAtLeast(0.dp)), Alignment.Center) { EmptyTitle() }
+                        } else {
+                            section()
+                        }
+                        Spacer(Modifier.height(Space.XS))
+                    }
+                }
+                UndoSlot(undoable, undoMs, onUndo)
+                Dock(batchRunning, onPick, onBatch)
             }
-        }
-    } else {
-        Column(verticalArrangement = Arrangement.spacedBy(Space.XL)) {
-            BatchState.current?.let { b -> BatchBanner(b, vm::showBatch) }
-            EnterUp(0) { NewVideoGroup(vm.batchRunning, onPick, onBatch) }
-            EnterUp(1) { ToolsSection(onTool) }
-            EnterUp(2) { projects() }
-            if (vm.projects.isEmpty()) EnterUp(3) { ShareHint() }
         }
     }
 }
 
-/** The logo, the name, the promise (nothing leaves the phone) and the app's settings. */
+/** The logo, the name (the beta says so) and the app's settings. */
 @Composable
-internal fun Header(onSettings: () -> Unit) {
-    // Left to right in every language (the logo on the left), in both builds; the promise line in
-    // the app's own direction. The beta build adds a BETA tag on the logo and "Beta" after the name.
-    val appDirection = LocalLayoutDirection.current
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { HeaderRow(isBetaBuild, appDirection, onSettings) }
-}
-
-/** [appDirection]: the app's language direction, for the promise line (the row itself is left to right). */
-@Composable
-private fun HeaderRow(beta: Boolean, appDirection: LayoutDirection, onSettings: () -> Unit) {
-    Row(Modifier.padding(top = Space.S, bottom = Space.XS), verticalAlignment = Alignment.CenterVertically) {
+internal fun Header(onSettings: () -> Unit, beta: Boolean = isBetaBuild) {
+    Row(Modifier.fillMaxWidth().padding(top = Space.M, bottom = Space.XS), verticalAlignment = Alignment.CenterVertically) {
         if (beta) {
             // Fixed to the logo's size: a large system font grows the tag, not the row.
             Box(Modifier.size(44.dp)) {
@@ -105,146 +198,139 @@ private fun HeaderRow(beta: Boolean, appDirection: LayoutDirection, onSettings: 
             LogoMark(44.dp)
         }
         Spacer(Modifier.width(Space.M))
-        Column(Modifier.weight(1f)) {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Text("ONIT", style = AppType.Display, fontWeight = FontWeight.ExtraBold, maxLines = 1, modifier = Modifier.semantics { heading() })
             if (beta) {
-                val title = buildAnnotatedString {
-                    append("ONIT")
-                    withStyle(SpanStyle(fontSize = 0.5.em, fontWeight = FontWeight.Medium, letterSpacing = 0.5.sp)) { append(" Beta") }
-                }
-                Text(title, style = AppType.Display, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
-            } else {
-                Text("ONIT", style = AppType.Display, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
-            }
-            // In the app's direction: in Hebrew it reads right to left, at the column's right edge
-            // (the lock on its right); in English at the left, as the title.
-            CompositionLocalProvider(LocalLayoutDirection provides appDirection) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(AppIcons.Lock, null, Modifier.size(13.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.width(Space.XS))
-                    // One line: a narrow screen gets it a little smaller rather than broken.
-                    androidx.compose.foundation.text.BasicText(
-                        t("הכל מעובד על המכשיר. שום דבר לא עולה לרשת."),
-                        style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
-                        maxLines = 1,
-                        autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 12.sp, stepSize = 0.5.sp),
-                    )
-                }
+                Spacer(Modifier.width(Space.S))
+                Text(
+                    "Beta",
+                    style = AppType.Body,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    modifier = Modifier.border(1.dp, MaterialTheme.colorScheme.outline, CircleShape).padding(horizontal = Space.S),
+                )
             }
         }
-        IconButton(onClick = onSettings, modifier = Modifier.testTag(Tags.SETTINGS)) { Icon(Icons.Filled.Settings, t("הגדרות")) }
+        IconButton(
+            onClick = onSettings,
+            modifier = Modifier.size(MinTouch).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape).testTag(Tags.SETTINGS),
+        ) { Icon(Icons.Filled.Settings, t("הגדרות")) }
     }
 }
 
-/** The main tool: a night-blue card with a miniature timeline of blurs. */
+/** The promise, in words: everything stays on the device. */
+internal val privacyLine: String get() = t("הכל מעובד על המכשיר. שום דבר לא עולה לרשת.")
+
 @Composable
-private fun HeroCard(onPick: () -> Unit) {
-    val source = remember { MutableInteractionSource() }
-    Surface(
-        onClick = onPick,
-        modifier = Modifier.fillMaxWidth().pressScale(source),
-        shape = MaterialTheme.shapes.extraLarge,
-        color = Brand.Ink,
-        interactionSource = source,
-    ) {
+private fun EmptyTitle() {
+    Column(Modifier.fillMaxWidth().padding(horizontal = Space.L), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.S)) {
+        Text(t("עורך וידאו פרטי"), style = AppType.Title, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
+        Text(privacyLine, style = AppType.Body, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+internal fun PrivacyNote() {
+    Row(Modifier.fillMaxWidth().padding(vertical = Space.S), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        Icon(AppIcons.Lock, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(Space.XS))
+        Text(privacyLine, style = AppType.Body, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.weight(1f, fill = false))
+    }
+}
+
+@Composable
+private fun PickButton(onPick: () -> Unit) {
+    Button(onClick = onPick, shape = CircleShape, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag(Tags.PICK_VIDEO)) {
+        Icon(Icons.Filled.Add, null, Modifier.size(22.dp))
+        Spacer(Modifier.width(Space.S))
+        Text(t("בחר סרטון"), style = AppType.Heading, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** Several videos with one template; not offered while a batch runs. */
+@Composable
+private fun SeveralButton(label: String, onBatch: () -> Unit) {
+    TextButton(onClick = onBatch, modifier = Modifier.heightIn(min = MinTouch).testTag(Tags.BATCH)) {
+        Icon(AppIcons.Videos, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(Space.S))
+        Text(label, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun Dock(batchRunning: Boolean, onPick: () -> Unit, onBatch: () -> Unit) {
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).testTag(Tags.HOME_DOCK)) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Column(
             Modifier
-                .background(Brush.linearGradient(listOf(Color(0xFF33237A), Brand.Night, Brand.Ink)))
-                .padding(Space.L),
-        ) {
-            // Lanes of blurs, as in the editor: found automatically (coral), marked by hand (peach).
-            MiniTimeline(
-                Modifier.fillMaxWidth().height(44.dp),
-                lanes = listOf(
-                    Brand.Coral to listOf(0.03f..0.34f, 0.42f..0.74f, 0.80f..0.97f),
-                    Color(0xFFFF8A65) to listOf(0.12f..0.30f, 0.52f..0.88f),
-                    Brand.Coral.copy(alpha = 0.55f) to listOf(0.06f..0.22f, 0.62f..0.79f),
-                ),
-            )
-            Spacer(Modifier.height(Space.L))
-            Text(t("טשטוש פנים בסרטון"), style = AppType.Display, color = Color.White)
-            Spacer(Modifier.height(Space.S))
-            Text(
-                t("הפנים מזוהות ומטושטשות אוטומטית. אפשר לבדוק ולתקן לפני השמירה."),
-                style = AppType.Body,
-                color = Color.White.copy(alpha = 0.72f),
-            )
-            Spacer(Modifier.height(Space.L))
-            GradientButton(t("בחר סרטון"), onPick, Modifier.fillMaxWidth().testTag(Tags.PICK_VIDEO), icon = Icons.Filled.Add)
-        }
-    }
-}
-
-/**
- * The ways to start, kept apart: one video (the hero, the main entry), then its own section for
- * several videos with one template (a batch), with its own heading, color and wording.
- */
-@Composable
-private fun NewVideoGroup(batchRunning: Boolean, onPick: () -> Unit, onBatch: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(Space.XL)) {
-        HeroCard(onPick)
-        if (!batchRunning) BatchSection(onBatch)
-    }
-}
-
-/** Several videos at once, with one template (a batch): a section of its own, not part of the single-video flow. */
-@Composable
-private fun BatchSection(onClick: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
-        SectionHeader(t("כמה סרטונים עם תבנית אחת"), t("אותה תבנית לכל הסרטונים, בלי לעבור על כל אחד"), MaterialTheme.colorScheme.onSurfaceVariant)
-        WideTile(
-            AppIcons.Videos, t("בחר כמה סרטונים"),
-            t("עד %d סרטונים בבת אחת, עם תבנית אחת. ממשיך גם כשהמסך כבוי.").format(BatchMath.MAX_VIDEOS),
-            Feature.SOUND, onClick, Modifier.testTag(Tags.BATCH),
-        )
-    }
-}
-
-/** Quick ways into the editor without face detection, one per tool. */
-@Composable
-private fun ToolsSection(onTool: (QuickTool) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
-        SectionHeader(t("כלים נוספים"), t("פותח את העורך ישר, בלי זיהוי פנים"), MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(horizontalArrangement = Arrangement.spacedBy(Space.M)) {
-            ToolTile(Modifier.weight(1f), AppIcons.Subtitles, t("כתוביות"), Feature.SUBTITLES) { onTool(QuickTool.SUBTITLES) }
-            ToolTile(Modifier.weight(1f), AppIcons.Person, t("הסרת רקע"), Feature.BACKGROUND) { onTool(QuickTool.BACKGROUND) }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(Space.M)) {
-            ToolTile(Modifier.weight(1f), AppIcons.Voice, t("קול ואפקטים"), Feature.SOUND) { onTool(QuickTool.SOUND) }
-            ToolTile(Modifier.weight(1f), AppIcons.Music, t("המרה ל-MP3"), Feature.SOUND) { onTool(QuickTool.MP3) }
-        }
-    }
-}
-
-/** The surface of a home tile: the same shape, fill and border for every one. */
-@Composable
-private fun TileSurface(modifier: Modifier, onClick: () -> Unit, content: @Composable () -> Unit) {
-    val source = remember { MutableInteractionSource() }
-    val shape = MaterialTheme.shapes.large
-    Surface(
-        onClick = onClick,
-        modifier = modifier.pressScale(source).border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
-        shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        interactionSource = source,
-        content = content,
-    )
-}
-
-@Composable
-private fun ToolTile(modifier: Modifier, icon: ImageVector, label: String, feature: Feature, onClick: () -> Unit) {
-    TileSurface(modifier, onClick) {
-        Column(
-            Modifier.padding(vertical = Space.L, horizontal = Space.S),
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                .padding(start = Space.L, end = Space.L, top = Space.M, bottom = Space.S),
             horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(Space.XS),
         ) {
-            FeatureTile(icon, feature.tint, 48.dp)
-            Spacer(Modifier.height(Space.M))
-            Text(label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+            Box(Modifier.widthIn(max = 480.dp)) { PickButton(onPick) }
+            if (!batchRunning) SeveralButton(t("כמה סרטונים"), onBatch)
         }
     }
 }
 
-/** A tile across the screen: the same icon tile, then a title and a line, with [trailing] (an arrow by default) at the end. */
+/** A tablet's start column: the name of the thing, the promise and the two ways to start. */
+@Composable
+private fun StartColumn(batchRunning: Boolean, onPick: () -> Unit, onBatch: () -> Unit, modifier: Modifier) {
+    Column(
+        modifier
+            .clip(MaterialTheme.shapes.extraLarge)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.extraLarge)
+            .padding(Space.XL),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Space.M),
+    ) {
+        Text(t("עורך וידאו פרטי"), style = AppType.Title, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
+        Text(privacyLine, style = AppType.Body, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        PickButton(onPick)
+        if (!batchRunning) SeveralButton(t("בחירת סרטונים ותבנית"), onBatch)
+    }
+}
+
+@Composable
+private fun UndoSlot(undoable: String?, ms: Long, onUndo: () -> Unit) {
+    if (undoable != null) key(undoable) { UndoToast(ms, onUndo) }
+}
+
+/** "Project deleted" with Undo, above the dock, with the time left as a bar. */
+@Composable
+private fun UndoToast(ms: Long, onUndo: () -> Unit) {
+    val left = remember { Animatable(1f) }
+    LaunchedEffect(Unit) { left.animateTo(0f, tween(ms.toInt(), easing = LinearEasing)) }
+    // The bar empties toward the start of the line.
+    val start = if (LocalLayoutDirection.current == LayoutDirection.Rtl) 1f else 0f
+    Surface(
+        Modifier.padding(horizontal = Space.S, vertical = Space.S).fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.testTag(Tags.HOME_UNDO),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Column {
+            Row(Modifier.padding(start = Space.L, end = Space.S), verticalAlignment = Alignment.CenterVertically) {
+                Text(t("הפרויקט נמחק"), style = AppType.Body, modifier = Modifier.weight(1f))
+                TextButton(onClick = onUndo, modifier = Modifier.heightIn(min = MinTouch).testTag(Tags.HOME_UNDO_BUTTON)) {
+                    Text(t("בטל"), style = MaterialTheme.typography.titleSmall)
+                }
+            }
+            val bar = MaterialTheme.colorScheme.outline
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .graphicsLayer { scaleX = left.value; transformOrigin = TransformOrigin(start, 0.5f) }
+                    .background(bar),
+            )
+        }
+    }
+}
+
+/** A tile across the screen: an icon tile, then a title and a line, with [trailing] (an arrow by default) at the end. */
 @Composable
 internal fun WideTile(
     icon: ImageVector,
@@ -257,7 +343,15 @@ internal fun WideTile(
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     },
 ) {
-    TileSurface(modifier.fillMaxWidth(), onClick) {
+    val source = remember { MutableInteractionSource() }
+    val shape = MaterialTheme.shapes.large
+    Surface(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth().pressScale(source).border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        interactionSource = source,
+    ) {
         Row(Modifier.padding(Space.L), verticalAlignment = Alignment.CenterVertically) {
             FeatureTile(icon, feature.tint, 48.dp)
             Spacer(Modifier.width(Space.M))
@@ -269,17 +363,6 @@ internal fun WideTile(
             trailing()
         }
     }
-}
-
-@Composable
-private fun ShareHint() {
-    Text(
-        t("אפשר גם לשתף סרטון מהגלריה ישירות לאפליקציה"),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.fillMaxWidth(),
-        textAlign = TextAlign.Center,
-    )
 }
 
 /** A section's title (with its color's bar) and a line under it, lined up with the title's text. */

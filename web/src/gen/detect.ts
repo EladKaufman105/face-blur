@@ -84,6 +84,18 @@ export const YUNET_SIDE = 640
 /** A GPU slower than this per frame (ms), when detection holds the pass back, gives way to the CPU. */
 export const GPU_SLOW_MS = 80
 
+// Extended detection's tiled fine pass for small, distant faces: Tiles.kt, lib/tiles.ts.
+/** A tile's longest side (px): YuNet's input side, so both detectors see every face at the frame's own scale. */
+export const TILE_SIDE = 640
+/** The share of a tile that the next one overlaps. */
+export const TILE_OVERLAP = 0.15
+/** The frame the tiles are cut from is at its own size, 1920 px at most on its long side. */
+export const TILE_DECODE_SIDE = 1920
+/** The most tile faces a frame gets the crop re-check on (the likeliest first). */
+export const MAX_TILE_CHECKS = 36
+/** A tile whose brightest and darkest luma (0 to 255) are closer than this is flat (letterbox bars, padding, a plain wall): no face in it. */
+export const FLAT_RANGE = 8
+
 // The tracker: OfflineTracker, lib/tracker.ts.
 /** A tracklet with fewer detections is very short. */
 export const TRACK_SHORT_N = 4

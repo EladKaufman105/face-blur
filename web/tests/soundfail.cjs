@@ -7,6 +7,7 @@
 // Run: node tests/soundfail.cjs <url> <video with sound> <out dir>
 const { chromium } = require('playwright')
 const fs = require('fs')
+const F = require('./flow.cjs')
 const [, , url, video, out] = process.argv
 
 ;(async () => {
@@ -62,10 +63,9 @@ const [, , url, video, out] = process.argv
       await p.goto(url)
       await p.waitForTimeout(600)
       await p.setInputFiles('.hero input[type=file]', video)
-      await p.waitForSelector('.ready .tpl-card')
-      await p.click('.tpl-card[data-tpl="look.clean"]')
+      await p.waitForSelector('.editor .tabs', { timeout: 60000 })
+      await F.applyTemplate(p, 'look.clean')
       await p.evaluate(() => { window.__watch = true })
-      await p.click('.blur-faces')
       await p.waitForSelector('.editor .tabs', { timeout: 60000 })
       await p.waitForSelector('.sound-error[data-hard="1"]', { timeout: 30000 })
       if (!(await p.isDisabled('.export-bar .btn.primary'))) fail('export enabled after the sound failed')
@@ -110,9 +110,8 @@ const [, , url, video, out] = process.argv
       await p.goto(url + '&audiowd=2500')
       await p.waitForTimeout(600)
       await p.setInputFiles('.hero input[type=file]', video)
-      await p.waitForSelector('.ready .tpl-card')
-      await p.click('.tpl-card[data-tpl="look.clean"]')
-      await p.click('.blur-faces')
+      await p.waitForSelector('.editor .tabs', { timeout: 60000 })
+      await F.applyTemplate(p, 'look.clean')
       await p.waitForSelector('.editor .tabs', { timeout: 60000 })
       const t0 = Date.now()
       let sawFail = false, early = false
@@ -134,9 +133,8 @@ const [, , url, video, out] = process.argv
     await p.goto(url + '&audiowd=2500')
     await p.waitForTimeout(600)
     await p.setInputFiles('.hero input[type=file]', video)
-    await p.waitForSelector('.ready .tpl-card')
-    await p.click('.tpl-card[data-tpl="look.clean"]')
-    await p.click('.blur-faces')
+    await p.waitForSelector('.editor .tabs', { timeout: 60000 })
+    await F.applyTemplate(p, 'look.clean')
     await p.waitForSelector('.editor .tabs', { timeout: 60000 })
     await p.waitForSelector('.sound-error[data-hard="1"]', { timeout: 15000 })
     if (!(await p.isDisabled('.export-bar .btn.primary'))) fail('export enabled while a silent worker was in flight')

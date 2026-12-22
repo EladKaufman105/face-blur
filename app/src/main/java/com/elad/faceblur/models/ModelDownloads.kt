@@ -56,6 +56,23 @@ class ModelPrefs(context: Context) {
         sp.edit().apply { if (v == null) remove("speech_choice") else putString("speech_choice", v) }.apply()
     }
 
+    /** The tier the user picked for [m] in the subtitle panel (null: never picked, so the default rule decides: see [com.elad.faceblur.subs.TierDefault]). */
+    fun speechTier(m: com.elad.faceblur.subs.SpeechModel): com.elad.faceblur.subs.SpeechTier? =
+        runCatching { sp.getString("speech_tier_" + m.name, null)?.let { com.elad.faceblur.subs.SpeechTier.valueOf(it) } }.getOrNull()
+
+    fun chooseTier(m: com.elad.faceblur.subs.SpeechModel, t: com.elad.faceblur.subs.SpeechTier) {
+        sp.edit().putString("speech_tier_" + m.name, t.name).apply()
+    }
+
+    /** "Not now" on the faster model's offer hides it until this time (ms since 1970; 0: never said). */
+    var fasterOfferUntil by mutableStateOf(sp.getLong("faster_offer_until", 0L))
+        private set
+
+    fun snoozeFasterOfferUntil(t: Long) {
+        fasterOfferUntil = t
+        sp.edit().apply { if (t == 0L) remove("faster_offer_until") else putLong("faster_offer_until", t) }.apply()
+    }
+
     /** An earlier build kept the wish here; it is in memory now. */
     fun clearOldWish() { sp.edit().remove("hebrew_wish").apply() }
 
@@ -93,8 +110,9 @@ class ModelDownloads private constructor(context: Context) {
     /**
      * The card's "Use the Hebrew model" wish (see [com.elad.faceblur.subs.HebrewOffer.Wish]), in memory: it lives as long as the queue and the question it
      * belongs to (a process that dies loses all three), so a stale wish never switches the model on a later install from Settings.
+     * Compose state, so the card follows a wish started or ended from another screen (a download queued in Settings).
      */
-    @Volatile private var hebrewWish = false
+    private var hebrewWish by androidx.compose.runtime.mutableStateOf(false)
 
     /** In memory: counts the installs that fulfilled a wish; the subtitles panel switches to the Hebrew model (for this visit only) when it changes. */
     var hebrewSwitch by androidx.compose.runtime.mutableIntStateOf(0)
@@ -117,7 +135,8 @@ class ModelDownloads private constructor(context: Context) {
     /** The download ended without the model (cancelled, failed, the question dismissed or replaced, the consent declined). */
     fun endHebrewWish() = applyWish { it.ended() }
 
-    /** The Hebrew model is installed: it becomes the choice if the wish is on. */
+    /** A Hebrew pack is installed: if the wish is on, the model becomes the choice and [hebrewSwitch] counts it (one step, so the wish is read and ended together). */
+    @Synchronized
     fun hebrewInstalled() {
         val was = hebrewWish
         applyWish { it.installed() }
@@ -240,7 +259,7 @@ class ModelDownloads private constructor(context: Context) {
         val d = NetworkPolicy.decide(prefs.rule, net, bytes, mobileOk = false, asking = true)
         if (d == NetDecision.ASK) {
             // A pending question about the Hebrew model is replaced: its wish ends (a new tap on "Use" starts it again).
-            if (question?.packs?.contains(PackId.SPEECH_HE) == true && !want.contains(PackId.SPEECH_HE)) endHebrewWish()
+            if (question?.packs?.any { isHebrewPack(it) } == true && !want.any { isHebrewPack(it) }) endHebrewWish()
             question = MeteredQuestion(want, bytes, withTranslation)
             return d
         }
@@ -268,7 +287,7 @@ class ModelDownloads private constructor(context: Context) {
 
     /** The consent was cancelled: nothing is queued and nothing is recorded. */
     fun declineConsent() {
-        if (consentAsk?.ids?.contains(PackId.SPEECH_HE) == true) endHebrewWish()
+        if (consentAsk?.ids?.any { isHebrewPack(it) } == true) endHebrewWish()
         consentAsk = null
     }
 
@@ -285,7 +304,7 @@ class ModelDownloads private constructor(context: Context) {
 
     /** The question closed without an answer: nothing is queued. */
     fun dismissQuestion() {
-        if (question?.packs?.contains(PackId.SPEECH_HE) == true) endHebrewWish()
+        if (question?.packs?.any { isHebrewPack(it) } == true) endHebrewWish()
         question = null
     }
 
@@ -306,7 +325,8 @@ class ModelDownloads private constructor(context: Context) {
 
     /** Stops a download (its partial file is kept, to resume later) or takes it off the queue. */
     fun cancel(id: PackId) {
-        if (id == PackId.SPEECH_HE) endHebrewWish()
+        // The wish ends with its own download: cancelling one Hebrew pack while the other is still live leaves it.
+        if (isHebrewPack(id) && listOf(PackId.SPEECH_HE, PackId.SPEECH_HE_Q8).none { it != id && store.statuses[it]?.live == true }) endHebrewWish()
         val job: kotlinx.coroutines.Job?
         synchronized(lock) {
             job = if (queue.cancel(id)) activeJob.also { activeJob = null } else null
@@ -333,7 +353,7 @@ class ModelDownloads private constructor(context: Context) {
             // Installed and current (done while paused, or by another way): nothing to wait for.
             for (id in queue.ids) if (store.status(id).installed == Installed.READY) {
                 queue.dropReady(id)
-                if (id == PackId.SPEECH_HE && queue.active != id) hebrewInstalled()
+                if (isHebrewPack(id) && queue.active != id) hebrewInstalled()
                 if (queue.active != id) store.setJob(id, null)
             }
             val plan = queue.plan(prefs.rule, net) { bytesLeft(it) }
@@ -378,14 +398,14 @@ class ModelDownloads private constructor(context: Context) {
             var failed = false
             try {
                 download(id)
-                if (id == PackId.SPEECH_HE) hebrewInstalled()
+                if (isHebrewPack(id)) hebrewInstalled()
                 justReady = id
             } catch (e: CancellationException) {
                 // Cancelled by the user or paused by the network (then it waits in the queue).
             } catch (e: Exception) {
                 Log.w("ONIT", "model ${id.key} not downloaded", e)
                 failed = true
-                if (id == PackId.SPEECH_HE) endHebrewWish()
+                if (isHebrewPack(id)) endHebrewWish()
                 store.setJob(id, Job.Failed(reasonOf(e)))
             } finally {
                 synchronized(lock) {
@@ -466,3 +486,6 @@ class ModelDownloads private constructor(context: Context) {
         }
     }
 }
+
+/** The Hebrew speech packs: the "use the Hebrew model" wish follows whichever tier the card downloads (the default tier of the phone). */
+internal fun isHebrewPack(id: PackId): Boolean = id == PackId.SPEECH_HE || id == PackId.SPEECH_HE_Q8

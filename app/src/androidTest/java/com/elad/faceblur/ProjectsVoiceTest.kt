@@ -1,5 +1,9 @@
 package com.elad.faceblur
 
+import com.elad.faceblur.template.BlurPart
+import com.elad.faceblur.template.Template
+import com.elad.faceblur.edit.blurStatusOf
+import com.elad.faceblur.edit.BlurStatus
 import android.app.Application
 import android.graphics.Bitmap
 import android.net.Uri
@@ -148,6 +152,8 @@ class ProjectsVoiceTest {
         if (sp.take(3).distinct().size != 1 || sp.drop(3).distinct().size != 1 || sp[0] == sp[3]) fail("editor speakers $sp")
         // Words per subtitle keep each one's speaker.
         rule.runOnIdle { ctrl.changeSplit(SplitRule(words = 3)) }
+        // The regrouping may wait for the sound's envelope off the main thread: read the cues when it has landed.
+        waitFor(30_000, "regroup") { !ctrl.busy }
         val after = inst.onMain { session.model.cues.sortedBy { it.startMs }.map { (if (it.startMs < 11000) "A" else "B") to it.speaker } }
         if (after.groupBy { it.first }.any { (_, v) -> v.map { it.second }.distinct().size != 1 }) fail("speakers mixed after re-split: $after")
         rule.runOnIdle { ctrl.listEditor = true }
@@ -182,7 +188,7 @@ class ProjectsVoiceTest {
             ctrl.previewAvailable = false
             session.model.setSentences(listOf(NewCue(1000, 3000, "", "one two three four", "en", words)))
             val id = session.model.cues.first().id
-            ctrl.toggleBleep(id, 1)
+            ctrl.toggleBleepWord(ctrl.model.wordOfToken(ctrl.model.cue(id)!!, 1)!!)
             ctrl.changeAudio(AudioEdit(VoiceFx.DEEP, tone = true, maskWords = true))
             // A "ding" at 5 s (1568 Hz).
             ctrl.seek(ctrl.frameAt(ctrl.cueRelUs(5000)))
@@ -228,15 +234,15 @@ class ProjectsVoiceTest {
         rule.runOnIdle { ctrl.deselect() }
         rule.runOnIdle {
             ctrl.voicePanel = false
-            ctrl.bleepMode = true
             ctrl.listEditor = true
+            ctrl.openLineId = ctrl.model.cues.firstOrNull()?.id
         }
         rule.waitForIdle()
         Thread.sleep(1000)
         shot("11b_bleep_words.png")
         rule.runOnIdle {
             ctrl.listEditor = false
-            ctrl.bleepMode = false
+            ctrl.openLineId = null
         }
 
         // Export with the deep voice and the beep: the beep is at 1 kHz where the word was.
@@ -368,6 +374,193 @@ class ProjectsVoiceTest {
         return if (energy <= 0) 0.0 else (2 * power / n) / energy
     }
 
+    /** A picked video's editor, with no face detection. */
+    private fun openVideo(vm: MainViewModel, src: File): EditorController {
+        inst.runOnMainSync { vm.load(Uri.fromFile(src)) }
+        waitFor(60_000, "editor open") { vm.state is UiState.Editing }
+        // The test works on a still video (and Compose is never idle while one plays).
+        return inst.onMain { (vm.state as UiState.Editing).editor.also { it.autoPlay = false; it.pauser() } }
+    }
+
+    private fun screenWith(vm: MainViewModel) {
+        rule.setContent {
+            val prefs = vm.prefs
+            FaceBlurTheme(prefs.themeMode, prefs.palette) {
+                val d = if (prefs.lang == Lang.HE) LayoutDirection.Rtl else LayoutDirection.Ltr
+                CompositionLocalProvider(LocalLayoutDirection provides d) { MainScreen(vm) }
+            }
+        }
+    }
+
+    private fun faceVideo(): File {
+        val names = inst.context.assets.list("samples")?.toList() ?: emptyList()
+        val name = listOf("walk.mp4", "classroom.mp4").firstOrNull { it in names } ?: run { fail("no sample"); "" }
+        return sample(name)
+    }
+
+    /** Pick, editor, turn face blur on, edit while it detects, finish, export with the blurs. */
+    @Test
+    fun editorFirstTurnOnEditAndExport() {
+        logName = "log_editor_first.txt"
+        val vm = inst.onMain { MainViewModel(ctx.applicationContext as Application) }
+        screenWith(vm)
+        val ctrl = openVideo(vm, faceVideo())
+        inst.onMain {
+            val f = ctrl.blurFacts()
+            if (blurStatusOf(f) != BlurStatus.Off || f.warnNoBlur || f.warnUnsearched) fail("a new video is not calm 'off': $f")
+        }
+        rule.waitForIdle()
+        shot("20_editor_first_off.png")
+        inst.runOnMainSync {
+            ctrl.findFaces()
+            if (!ctrl.firstSearch || !ctrl.session.faceBlurPending) fail("not marked as a first search")
+            ctrl.model.setSentences(listOf(NewCue(500, 2000, "", "typed while detecting", "en", null)))
+            ctrl.changeAudio(AudioEdit(VoiceFx.ROBOT, tone = false))
+            ctrl.seek(7)
+            // Nothing leaves while faces are being found.
+            vm.export()
+            if (vm.state !is UiState.Editing) fail("exported while detecting")
+        }
+        shot("21_editor_first_detecting.png")
+        waitFor(240_000, "faces found") { ctrl.findFacesProgress == null }
+        inst.onMain {
+            if (ctrl.session.subtitlesOnly || ctrl.model.tracks.isEmpty()) fail("no faces came in: ${ctrl.notice}")
+            if (ctrl.model.cues.map { it.en } != listOf("typed while detecting")) fail("the subtitle typed while detecting is gone")
+            if (ctrl.audio.voice != VoiceFx.ROBOT) fail("the voice chosen while detecting is gone")
+            if (ctrl.frame != 7) fail("the playhead moved: ${ctrl.frame}")
+            note("status after detection: ${blurStatusOf(ctrl.blurFacts())}")
+        }
+        rule.waitForIdle()
+        Thread.sleep(1500)
+        shot("22_editor_first_found.png")
+        inst.runOnMainSync { vm.export() }
+        waitFor(240_000, "exported") { vm.state is UiState.Done || vm.state is UiState.Failed }
+        inst.onMain {
+            val done = vm.state as? UiState.Done ?: run { fail("export failed: ${(vm.state as UiState.Failed).details}"); return@onMain }
+            if (done.subsOnly || done.result.faces == 0) fail("exported without blur: subsOnly=${done.subsOnly} faces=${done.result.faces}")
+        }
+        shot("23_editor_first_done.png")
+        inst.runOnMainSync { vm.reset() }
+    }
+
+    /** A stopped detection stays "not blurred" through closing and reopening, until the person turns face blur off. */
+    @Test
+    fun stoppedDetectionIsBlockedAfterReopen() {
+        logName = "log_editor_stopped.txt"
+        val vm = inst.onMain { MainViewModel(ctx.applicationContext as Application) }
+        screenWith(vm)
+        val ctrl = openVideo(vm, faceVideo())
+        inst.runOnMainSync {
+            ctrl.findFaces()
+            ctrl.cancelFindFaces()
+        }
+        waitFor(60_000, "stopped") { ctrl.findFacesProgress == null }
+        inst.onMain { if (blurStatusOf(ctrl.blurFacts()) !is BlurStatus.Blocked) fail("stopped is not blocked: ${blurStatusOf(ctrl.blurFacts())}") }
+        val name = inst.onMain { ctrl.session.info.name }
+        inst.runOnMainSync { vm.closeEditor() }
+        waitFor(30_000, "listed unfinished") { vm.projects.firstOrNull { it.name == name }?.unfinished == true }
+        val p = inst.onMain { vm.projects.first { it.name == name && it.unfinished } }
+        rule.waitForIdle()
+        shot("24_home_unfinished.png")
+        inst.runOnMainSync { vm.openProject(p.id) }
+        waitFor(30_000, "reopened") { vm.state is UiState.Editing }
+        val c2 = inst.onMain { (vm.state as UiState.Editing).editor }
+        inst.onMain {
+            val f = c2.blurFacts()
+            if (blurStatusOf(f) !is BlurStatus.Blocked || !f.warnNoBlur) fail("reopened is not blocked with a warning: $f")
+        }
+        rule.waitForIdle()
+        shot("25_editor_blocked.png")
+        inst.runOnMainSync { c2.dropFaceBlur() }
+        inst.onMain { if (blurStatusOf(c2.blurFacts()) != BlurStatus.Off) fail("turned off on purpose is not off") }
+        inst.runOnMainSync { vm.closeEditor() }
+        waitFor(30_000, "mark cleared") { vm.projects.firstOrNull { it.id == p.id }?.unfinished == false }
+        // "Open and continue" on an unfinished one starts by itself.
+        inst.runOnMainSync { vm.openProject(p.id) }
+        waitFor(30_000, "reopened again") { vm.state is UiState.Editing }
+        val c3 = inst.onMain { (vm.state as UiState.Editing).editor }
+        inst.runOnMainSync {
+            c3.findFaces()
+            c3.cancelFindFaces()
+        }
+        waitFor(60_000, "stopped again") { c3.findFacesProgress == null }
+        inst.runOnMainSync { vm.closeEditor() }
+        waitFor(30_000, "unfinished again") { vm.projects.firstOrNull { it.id == p.id }?.unfinished == true }
+        inst.runOnMainSync { vm.openProject(p.id, resume = true) }
+        waitFor(30_000, "continued") { vm.state is UiState.Editing }
+        val c4 = inst.onMain { (vm.state as UiState.Editing).editor }
+        waitFor(240_000, "detection ran by itself") { c4.findFacesProgress == null && !c4.session.subtitlesOnly }
+        inst.runOnMainSync { vm.closeEditor() }
+        inst.runOnMainSync { vm.deleteProject(p.id) }
+    }
+
+    /** A template with another detection, applied while one runs, starts it again with its own choice; export stays blocked. */
+    @Test
+    fun templateRestartsARunningDetection() {
+        logName = "log_editor_template.txt"
+        val vm = inst.onMain { MainViewModel(ctx.applicationContext as Application) }
+        val ctrl = openVideo(vm, faceVideo())
+        val id = inst.onMain {
+            val id = vm.templates.newId()
+            vm.templates.save(Template(id = id, name = "fast", blur = BlurPart(fast = true)))
+            id
+        }
+        try {
+            inst.runOnMainSync {
+                ctrl.findFaces()
+                vm.applyTemplate(ctrl, id)
+            }
+            waitFor(20_000, "restarted") { ctrl.session.settings.fast }
+            inst.runOnMainSync {
+                if (ctrl.findFacesProgress == null) fail("the detection is not running")
+                vm.export()
+                if (vm.state !is UiState.Editing) fail("exported while detecting")
+            }
+            waitFor(240_000, "faces found") { ctrl.findFacesProgress == null }
+            inst.onMain {
+                if (ctrl.session.subtitlesOnly || !ctrl.session.settings.fast) fail("what is recorded is not what ran: ${ctrl.notice}")
+                if (blurStatusOf(ctrl.blurFacts()) !is BlurStatus.Check && ctrl.model.tracks.isNotEmpty()) fail("fast detection is not 'to check'")
+            }
+        } finally {
+            inst.runOnMainSync {
+                vm.closeEditor()
+                vm.templates.delete(id)
+            }
+        }
+    }
+
+    /** "Find faces" stopped leaves the session marked unfinished; only a finished run takes the mark off. */
+    @Test
+    fun findFacesMarksUntilItFinishes() {
+        logName = "log_find_mark.txt"
+        val names = inst.context.assets.list("samples")?.toList() ?: emptyList()
+        val name = listOf("walk.mp4", "classroom.mp4").firstOrNull { it in names } ?: run { fail("no sample"); return }
+        val info = VideoInfo.probe(ctx, Uri.fromFile(sample(name)))
+        val session = EditSession(info, Settings(BlurMode.BLUR, 0.6f, 1.6f, false), FaceBlurProcessor.framesOnly(ctx, info), 0, subtitlesOnly = true)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        val ctrl = EditorController(session, scope, ctx, ModelManager(ctx))
+        val saved = ArrayList<Boolean>()
+        inst.runOnMainSync {
+            ctrl.previewAvailable = false
+            ctrl.onFindFaces = { saved += session.faceBlurPending }
+            ctrl.findFaces()
+            ctrl.cancelFindFaces()
+        }
+        waitFor(60_000, "stopped") { ctrl.findFacesProgress == null }
+        if (!inst.onMain { session.faceBlurPending && session.subtitlesOnly }) fail("a stopped run is not marked")
+        inst.runOnMainSync { ctrl.findFaces() }
+        waitFor(240_000, "faces found") { ctrl.findFacesProgress == null }
+        if (inst.onMain { session.faceBlurPending || session.subtitlesOnly }) fail("still marked: ${inst.onMain { ctrl.notice }}")
+        if (saved != listOf(true, true)) fail("not saved before each run: $saved")
+        // One undo step (the video's frames are the same before and after): back to "not searched", still wanted; redo brings it back.
+        inst.runOnMainSync { ctrl.undo() }
+        if (!inst.onMain { session.subtitlesOnly && session.faceBlurPending }) fail("undo of the detection is not 'not searched'")
+        inst.runOnMainSync { ctrl.redo() }
+        if (inst.onMain { session.subtitlesOnly || session.faceBlurPending }) fail("redo does not bring the detection back")
+        scope.cancel()
+        session.close()
+    }
+
     /** Blur a clip, edit, close: the project is on the home screen, and reopens as it was. */
     @Test
     fun projectRoundTrip() {
@@ -383,21 +576,16 @@ class ProjectsVoiceTest {
                 CompositionLocalProvider(LocalLayoutDirection provides d) { MainScreen(vm) }
             }
         }
-        inst.runOnMainSync { vm.load(Uri.fromFile(src)) }
-        waitFor(20_000, "video loaded") { vm.state is UiState.Ready }
-        inst.runOnMainSync {
-            vm.review = true
-            vm.start()
-        }
-        waitFor(240_000, "analysis") { vm.state is UiState.Editing }
-        val ctrl = inst.onMain { (vm.state as UiState.Editing).editor }
+        val ctrl = openVideo(vm, src)
+        inst.runOnMainSync { ctrl.findFaces() }
+        waitFor(240_000, "analysis") { ctrl.findFacesProgress == null && !ctrl.session.subtitlesOnly }
         val words = (0 until 4).map { TimedWord(500L + it * 450, 850L + it * 450) }
         inst.runOnMainSync {
             val m = ctrl.model
             m.setSentences(listOf(NewCue(500, 2400, "", "hello there my friend", "en", words)))
             val id = m.cues.first().id
             ctrl.setSpeaker(id, 3)
-            ctrl.toggleBleep(id, 2)
+            ctrl.toggleBleepWord(ctrl.model.wordOfToken(ctrl.model.cue(id)!!, 2)!!)
             ctrl.changeAudio(AudioEdit(VoiceFx.ROBOT, tone = false))
             ctrl.changeSplit(SplitRule(words = 2))
             m.tracks.firstOrNull()?.let { m.setScale(it.id, 1.7f) }

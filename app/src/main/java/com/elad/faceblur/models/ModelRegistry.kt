@@ -99,11 +99,17 @@ data class Pack(
 }
 
 /**
+ * A GPU face model for one more input shape ([width] x [height], multiples of 32), downloaded only when a video needs
+ * it ([GpuModels]): the face pack holds the two shapes every phone gets, these are the other common ones.
+ */
+data class GpuModel(val width: Int, val height: Int, val file: ModelFile)
+
+/**
  * The one list of every model the app downloads (assets/model-registry.json): read by the app,
  * by ci/fetch-models.sh and by a unit test. Each URL pins a commit (or an immutable release), and
  * each file's size and SHA-256 are checked after the download and before every use of the faces.
  */
-class ModelRegistry(val packs: List<Pack>) {
+class ModelRegistry(val packs: List<Pack>, val gpuModels: List<GpuModel> = emptyList()) {
 
     operator fun get(id: PackId): Pack = packs.first { it.id == id }
 
@@ -115,6 +121,9 @@ class ModelRegistry(val packs: List<Pack>) {
     companion object {
         /** The registry's file in the app's assets. */
         const val ASSET = "model-registry.json"
+
+        /** The longest side a GPU model has (the detection frame's, DetectConst.GPU_SIDE). */
+        private const val GPU_MAX_SIDE = 1280
 
         private val NAME = Regex("[A-Za-z0-9][A-Za-z0-9._-]*")
 
@@ -186,7 +195,26 @@ class ModelRegistry(val packs: List<Pack>) {
                 require(licenceVersion >= 1) { "pack $key: bad licenceVersion" }
                 packs += Pack(id, version, compat, o.optBoolean("recommended", false), files, pending, unpinned, licenceVersion)
             }
-            return ModelRegistry(packs)
+            // The GPU models for more shapes (downloaded on demand, one by one): pinned like any file, never unpinned.
+            val gpu = ArrayList<GpuModel>()
+            val ga = root.optJSONArray("gpuModels")
+            for (j in 0 until (ga?.length() ?: 0)) {
+                val f = ga!!.getJSONObject(j)
+                val name = f.getString("name")
+                val w = f.getInt("width")
+                val h = f.getInt("height")
+                val url = f.getString("url")
+                val size = f.getLong("size")
+                val sha = f.getString("sha256").lowercase()
+                require(w in 32..GPU_MAX_SIDE && h in 32..GPU_MAX_SIDE && w % 32 == 0 && h % 32 == 0) { "$name: bad shape ${w}x$h" }
+                require(name == "retinaface-mv2-${w}x$h.tflite") { "$name: not the name of a ${w}x$h model" }
+                require(names.add(name)) { "file $name twice" }
+                require(gpu.none { it.width == w && it.height == h }) { "shape ${w}x$h twice" }
+                require(url.startsWith("https://")) { "$name: not an https URL" }
+                require(size > 0 && isSha256(sha)) { "$name: no size or sha256" }
+                gpu += GpuModel(w, h, ModelFile(name, url, size, sha, licence = licenceOf(f)))
+            }
+            return ModelRegistry(packs, gpu)
         }
     }
 }

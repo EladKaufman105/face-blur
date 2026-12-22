@@ -3,6 +3,7 @@
 // none; a tablet (1024x768) and a desktop never show it. The manifest has no orientation.
 // Run: node tests/portrait.cjs <url> <video> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 require('./langpatch.cjs')
 const fs = require('fs')
 const [, , pageUrl, video, out] = process.argv
@@ -24,9 +25,7 @@ async function open(b, view, touch, noApi) {
   return p
 }
 async function toEditor(p) {
-  await p.setInputFiles('.hero input[type=file]', video)
-  await p.waitForSelector('.ready')
-  await p.click('.blur-faces')
+  await F.startBlur(p, video)
   await p.waitForSelector('.editor .tabs, .mark-by-hand', { timeout: 120000 })
   if (await p.$('.mark-by-hand')) await p.click('.mark-by-hand')
   await p.waitForSelector('.editor .tabs', { timeout: 30000 })
@@ -69,6 +68,8 @@ async function toEditor(p) {
       await p.evaluate(() => document.querySelector('video').play())
       await p.waitForTimeout(500)
       if (await p.evaluate(() => document.querySelector('video').paused)) fail('the video did not play')
+      // The focus (a tab's button) is given back when the screen goes.
+      await p.evaluate(() => { const b = document.querySelector('.editor .tabs button'); b.focus(); b.setAttribute('data-was-focused', '1') })
       const before = await p.evaluate(() => ({ tab: document.querySelector('.editor .tabs')?.innerHTML.length, el: !!document.querySelector('.editor') }))
       await p.screenshot({ path: `${out}/phone-portrait.png` })
       // Sideways: the screen, playback paused, the editor still there.
@@ -91,6 +92,7 @@ async function toEditor(p) {
       await p.setViewportSize({ width: 390, height: 844 })
       await p.waitForTimeout(500)
       if (await gate(p)) fail('the screen stays after turning back')
+      if (!(await p.evaluate(() => document.activeElement?.getAttribute('data-was-focused') === '1'))) fail('the focus was not given back when the screen went')
       const after = await p.evaluate(() => ({ tab: document.querySelector('.editor .tabs')?.innerHTML.length, el: !!document.querySelector('.editor'), t: document.querySelector('video').currentTime }))
       if (after.tab !== before.tab || !after.el) fail('the editor changed across the turn')
       if (Math.abs(after.t - t1) > 0.05) fail('the time moved across the turn')

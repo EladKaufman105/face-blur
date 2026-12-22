@@ -13,6 +13,7 @@ import com.elad.faceblur.audio.AudioEdit
 import com.elad.faceblur.audio.VoiceFx
 import com.elad.faceblur.effects.Background
 import com.elad.faceblur.edit.Cue
+import com.elad.faceblur.edit.EditModel
 import com.elad.faceblur.edit.EditState
 import com.elad.faceblur.edit.EditTrack
 import com.elad.faceblur.subs.SpokenWord
@@ -67,7 +68,17 @@ class ProjectMeta(
     val batchAt: Long = 0L,
     /** The folder's own name if it was renamed; null: named by its date and time. */
     val batchName: String? = null,
+    /** [THUMB_STAMP] when the stored picture was drawn with the blurs over it; anything else: it was not. */
+    val thumbStamp: Int = 0,
+    /** Face blur was asked for and never finished: the faces are NOT blurred. */
+    val unfinished: Boolean = false,
 )
+
+/**
+ * The picture to store with a project: the video's frame and the blurs over it. [cover] null: the
+ * detection is not done, so no picture can be drawn yet.
+ */
+class ProjectPicture(val frame: Bitmap?, val cover: ThumbCover?)
 
 /** A project read back: its settings (JSON), the analysis, and the edits. */
 class LoadedProject(val meta: ProjectMeta, val json: JSONObject, val analysis: AnalysisResult, val edits: EditState?)
@@ -89,6 +100,8 @@ object ProjectStore {
     private const val PEOPLE_MAGIC = 0x50504c31
     private const val APART_MAGIC = 0x41505431
     private const val DTW_MAGIC = 0x44545731
+    /** The frame times the blurs are numbered by (see [EditState.times]). */
+    private const val TIMES_MAGIC = 0x544d5331
     /** Starts the recording's words and each subtitle's own word places (the section after the DTW stretches). */
     private const val WORDS_MAGIC = 0x57445331
 
@@ -104,9 +117,34 @@ object ProjectStore {
     fun list(context: Context): List<ProjectMeta> {
         val all = (root(context).listFiles { f -> f.isDirectory } ?: emptyArray())
             .mapNotNull { d -> runCatching { meta(d.name, readJson(d), d) }.getOrNull() }
+            .map { coarsenBare(context, it) }
             .sortedByDescending { it.updated }
         countsRead.keys.retainAll(all.mapTo(HashSet()) { it.id })
         return all
+    }
+
+    /**
+     * A picture an earlier version stored as it was, of a project with blurs (or a detection that did
+     * not finish): made coarse in the file itself, once, when the list first reads it.
+     */
+    private fun coarsenBare(context: Context, p: ProjectMeta): ProjectMeta {
+        if (!(p.blurs > 0 || p.unfinished) || p.thumbStamp == THUMB_STAMP || p.thumbStamp == THUMB_COARSE) return p
+        val d = dir(context, p.id)
+        return runCatching {
+            synchronized(jsonLock) {
+                val json = readJson(d)
+                // Saved meanwhile: that save has dealt with the picture.
+                val stamp = json.optInt("thumbStamp")
+                if (stamp != THUMB_STAMP && stamp != THUMB_COARSE) {
+                    val file = thumb(context, p.id)
+                    val made = loadThumb(context, p.id)?.let { old -> runCatching { writeJpeg(file, coarsePicture(old)) }.isSuccess } == true
+                    if (!made) file.delete()
+                    json.put("thumbStamp", THUMB_COARSE)
+                    atomic(File(d, "project.json")) { it.writeText(json.toString()) }
+                }
+                meta(p.id, json, d)
+            }
+        }.getOrDefault(p)
     }
 
     /**
@@ -140,6 +178,8 @@ object ProjectStore {
             batchId = o.optString("batchId").takeIf { it.isNotBlank() },
             batchAt = o.optLong("batchAt"),
             batchName = o.optString("batchName").takeIf { it.isNotBlank() },
+            thumbStamp = o.optInt("thumbStamp"),
+            unfinished = o.optBoolean("faceBlurPending"),
         )
     }
 
@@ -189,66 +229,116 @@ object ProjectStore {
 
     /**
      * Starts a project for a new editing session: keeps read access to the video, writes the
-     * analysis, moves the analysis frames in and saves a thumbnail. [json] is the first save.
+     * analysis, moves the analysis frames in and saves a picture. [json] is the first save.
      */
-    fun create(context: Context, id: String, analysis: AnalysisResult, thumbnail: Bitmap?, json: JSONObject, edits: EditState) {
+    fun create(context: Context, id: String, analysis: AnalysisResult, picture: ProjectPicture, json: JSONObject, edits: EditState) {
         val d = dir(context, id).apply { mkdirs() }
         keepAccess(context, Uri.parse(json.getString("uri")))
         val framesOk = analysis.frames?.moveTo(File(d, "frames.bin")) == true
         atomic(File(d, "analysis.bin")) { writeAnalysis(it, analysis, framesOk) }
-        thumbnail?.let { bmp ->
-            runCatching {
-                val s = 320f / maxOf(bmp.width, bmp.height)
-                val small = if (s < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * s).toInt().coerceAtLeast(1), (bmp.height * s).toInt().coerceAtLeast(1), true) else bmp
-                atomic(thumb(context, id)) { f -> FileOutputStream(f).use { small.compress(Bitmap.CompressFormat.JPEG, 85, it) } }
-            }
-        }
-        save(context, id, json, edits)
+        save(context, id, json, edits, picture)
     }
 
     /**
      * Saves the edits, and [fields] into project.json (other fields kept). Each file is replaced
-     * whole, so a crash never leaves half a file.
+     * whole, so a crash never leaves half a file. thumb.jpg is made again from [picture] (see
+     * [thumbWrite]): the old one goes before the new edits are written, so no kill in between
+     * leaves a picture that misses one of their blurs.
      */
-    fun save(context: Context, id: String, fields: JSONObject, edits: EditState) {
+    fun save(context: Context, id: String, fields: JSONObject, edits: EditState, picture: ProjectPicture? = null) {
         val d = dir(context, id)
-        if (!d.exists()) return // deleted meanwhile
-        atomic(File(d, "edits.bin")) { writeEdits(it, edits) }
-        // What the list shows, so listing reads project.json only.
-        val counts = countsOf(edits)
         synchronized(jsonLock) {
+            if (!d.exists()) return // deleted meanwhile
             val json = runCatching { readJson(d) }.getOrElse { JSONObject() }
             for (k in fields.keys()) json.put(k, fields.get(k))
+            val write = thumbWrite(edits.tracks.size, json.optBoolean("faceBlurPending"), picture?.frame != null, picture?.cover?.complete)
+            if (write != ThumbWrite.KEEP) thumb(context, id).delete()
+            atomic(File(d, "edits.bin")) { writeEdits(it, edits) }
+            json.put("thumbStamp", writeThumb(context, id, write, picture))
             json.put("updated", System.currentTimeMillis())
+            // What the list shows, so listing reads project.json only.
             json.put("blurs", edits.tracks.size)
             json.put("cues", edits.cues.size)
-            counts.putIn(json)
+            countsOf(edits).putIn(json)
             atomic(File(d, "project.json")) { it.writeText(json.toString()) }
         }
     }
+
+    /** Makes thumb.jpg as [write] says. Returns the stamp that goes with what is in the file now. */
+    private fun writeThumb(context: Context, id: String, write: ThumbWrite, picture: ProjectPicture?): Int {
+        if (write == ThumbWrite.KEEP) return 0
+        val file = thumb(context, id)
+        val bmp = picture?.frame
+        val stamp = when (write) {
+            ThumbWrite.COVERED -> THUMB_STAMP
+            ThumbWrite.REAL -> 0
+            else -> THUMB_COARSE
+        }
+        if (write != ThumbWrite.NONE && bmp != null) {
+            val made = runCatching {
+                val s = 320f / maxOf(bmp.width, bmp.height)
+                val small = if (s < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * s).toInt().coerceAtLeast(1), (bmp.height * s).toInt().coerceAtLeast(1), true) else bmp
+                val faces = picture?.cover?.faces.orEmpty()
+                writeJpeg(
+                    file,
+                    when (write) {
+                        ThumbWrite.REAL -> small
+                        ThumbWrite.COVERED -> coveredPicture(small, faces)
+                        else -> coarsePicture(coveredPicture(small, faces))
+                    },
+                )
+            }.isSuccess
+            if (made) return stamp
+        }
+        file.delete()
+        return if (write == ThumbWrite.REAL) 0 else THUMB_COARSE
+    }
+
+    /** Through a temporary file, so the picture is replaced whole. */
+    private fun writeJpeg(file: File, picture: Bitmap) =
+        atomic(file) { f -> FileOutputStream(f).use { check(picture.compress(Bitmap.CompressFormat.JPEG, 85, it)) } }
 
     fun load(context: Context, id: String): LoadedProject {
         val d = dir(context, id)
         val json = readJson(d)
         val analysis = readAnalysis(File(d, "analysis.bin"), File(d, "frames.bin"))
         val edits = File(d, "edits.bin").takeIf { it.exists() }?.let { runCatching { readEdits(it) }.getOrNull() }
+            ?.let { onFramesOf(it, analysis.times) }
         return LoadedProject(meta(id, json, d, edits), json, analysis, edits)
     }
 
     /**
      * The project's face detection was run after it was made (a subtitles-only project, "Find
-     * faces"): the analysis is written again, and the project is no longer subtitles-only.
+     * faces"): the analysis is written again, whole and flushed to the disk, and only then is the
+     * project no longer subtitles-only or waiting for its detection.
      */
     fun replaceAnalysis(context: Context, id: String, analysis: AnalysisResult) {
         val d = dir(context, id)
         if (!d.exists()) return
         val framesOk = analysis.frames?.moveTo(File(d, "frames.bin")) == true
-        atomic(File(d, "analysis.bin")) { writeAnalysis(it, analysis, framesOk) }
+        atomic(File(d, "analysis.bin"), durable = true) { writeAnalysis(it, analysis, framesOk) }
         synchronized(jsonLock) {
             val json = runCatching { readJson(d) }.getOrElse { JSONObject() }
             json.put("subtitlesOnly", false)
-            atomic(File(d, "project.json")) { it.writeText(json.toString()) }
+            json.put("faceBlurPending", false)
+            atomic(File(d, "project.json"), durable = true) { it.writeText(json.toString()) }
         }
+    }
+
+    /** [fields] as written while analysis.bin is not the session's analysis: faces not searched, whatever the editor shows. */
+    fun heldBack(fields: JSONObject, wanted: Boolean): JSONObject =
+        JSONObject(fields.toString()).put("subtitlesOnly", true).put("faceBlurPending", wanted)
+
+    /**
+     * A first detection's result goes to the disk. The blurs first (as of a video still not searched, with their frames' times), then
+     * the analysis, which alone takes the unfinished marks off ([replaceAnalysis]), then the save as it is. A kill or a failed write at
+     * any point leaves a project that reads as unfinished, or one that is whole. [written] is called once the analysis is on the disk.
+     */
+    fun saveDetection(context: Context, id: String, fields: JSONObject, edits: EditState, picture: ProjectPicture?, analysis: AnalysisResult, written: () -> Unit) {
+        save(context, id, heldBack(fields, wanted = true), edits.withTimes(analysis.times), picture)
+        replaceAnalysis(context, id, analysis)
+        written()
+        save(context, id, fields, edits, picture)
     }
 
     /** Points the project at another copy of its video (the old one can't be read any more). */
@@ -288,9 +378,12 @@ object ProjectStore {
         }
     }
 
-    /** Deletes every project of batch [batchId] (the videos saved in the gallery stay). Returns how many. */
-    fun deleteBatch(context: Context, batchId: String): Int {
-        val ids = batchMembers(context, batchId)
+    /**
+     * Deletes every project of batch [batchId] (the videos saved in the gallery stay), except [keep]:
+     * the ones already waiting for their own delete, which can still be undone. Returns how many.
+     */
+    fun deleteBatch(context: Context, batchId: String, keep: Set<String> = emptySet()): Int {
+        val ids = batchMembers(context, batchId).filter { it !in keep }
         for (id in ids) delete(context, id)
         return ids.size
     }
@@ -314,8 +407,15 @@ object ProjectStore {
         uri?.let { releaseIfUnused(context, it) }
     }
 
-    fun loadThumb(context: Context, id: String): Bitmap? =
+    private fun loadThumb(context: Context, id: String): Bitmap? =
         thumb(context, id).takeIf { it.exists() }?.let { runCatching { BitmapFactory.decodeFile(it.path) }.getOrNull() }
+
+    /** The picture the list may show for [p] (see [thumbUse]); null: the neutral placeholder. */
+    fun listPicture(context: Context, p: ProjectMeta): Bitmap? = when (thumbUse(p.blurs, p.thumbStamp, p.unfinished)) {
+        ThumbUse.PICTURE -> loadThumb(context, p.id)
+        ThumbUse.STAND_IN -> loadThumb(context, p.id)?.let { runCatching { coarsePicture(it) }.getOrNull() }
+        ThumbUse.PLACEHOLDER -> null
+    }
 
     // ------------------------------------------------------------------ video access
 
@@ -331,9 +431,22 @@ object ProjectStore {
 
     // ------------------------------------------------------------------ files
 
-    private fun atomic(f: File, write: (File) -> Unit) {
+    /** Blurs numbered by other frames than the analysis read with them (a detection that was not written whole) move to their moments. */
+    private fun onFramesOf(e: EditState, times: LongArray): EditState {
+        val from = e.times ?: return e
+        if (from.isEmpty() || times.isEmpty() || from.contentEquals(times)) return e
+        return EditState(e.tracks.map { EditModel.remapTrack(it, from, times, it.id) }, e.cues, e.bleeps, e.nextId, e.nextCueId, e.sfx, e.removed, e.words, e.apart)
+    }
+
+    /** For tests: called with a file's name before it is replaced; throwing is a write that failed (or a kill right before it). */
+    internal var beforeWrite: ((String) -> Unit)? = null
+
+    private fun atomic(f: File, durable: Boolean = false, write: (File) -> Unit) {
+        beforeWrite?.invoke(f.name)
         val tmp = File(f.parentFile, f.name + ".tmp")
         write(tmp)
+        // Flushed to the disk before the rename: what the marks say of this file must be true after a power cut too.
+        if (durable) FileOutputStream(tmp, true).use { it.fd.sync() }
         if (!tmp.renameTo(f)) {
             f.delete()
             if (!tmp.renameTo(f)) error("can't save ${f.name}")
@@ -479,7 +592,8 @@ object ProjectStore {
         // The recording's words (text and every time) and the places of each subtitle's own words in them, in a section of their own
         // after the DTW stretches (an older app stops reading before it; a file without it is migrated once when it is opened, see
         // [com.elad.faceblur.edit.EditModel.restore]).
-        val ws = e.words
+        // (The frame times are the file's last section, read only after the words: an empty word list carries them.)
+        val ws = e.words ?: e.times?.let { emptyList() }
         if (ws != null) {
             o.writeInt(WORDS_MAGIC)
             o.writeInt(ws.size)
@@ -505,6 +619,12 @@ object ProjectStore {
             o.writeInt(APART_MAGIC)
             o.writeInt(e.apart.size)
             for (a in e.apart) { o.writeInt(a[0]); o.writeInt(a[1]) }
+            // Last: the frame times, only while the analysis on disk may be another one.
+            e.times?.let { times ->
+                o.writeInt(TIMES_MAGIC)
+                o.writeInt(times.size)
+                times.forEach(o::writeLong)
+            }
         }
     }
 
@@ -605,8 +725,13 @@ object ProjectStore {
             if (i.readInt() != APART_MAGIC) return@runCatching
             apart = List(i.readInt()) { intArrayOf(i.readInt(), i.readInt()) }
         }
+        var times: LongArray? = null
+        if (words != null) runCatching {
+            if (i.readInt() != TIMES_MAGIC) return@runCatching
+            times = LongArray(i.readInt()) { i.readLong() }
+        }
         // (A file that ends inside the section has no words: every subtitle takes its own again from its word times.)
         if (words == null) for (c in cues) c.wi = null
-        EditState(tracks, cues, bleeps, nextId, nextCueId, sfx, removed, words, apart)
+        EditState(tracks, cues, bleeps, nextId, nextCueId, sfx, removed, words, apart, times)
     }
 }

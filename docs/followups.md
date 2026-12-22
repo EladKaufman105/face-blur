@@ -12,20 +12,17 @@ Add new items to the right area. Keep each item on one line, and do not duplicat
 
 Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of privacy alerts. This section holds only known limits and edge cases that a reviewer judged not blocking. A new finding of these kinds blocks the merge and never goes into this file.
 
-- SFace has not yet run on a real phone (only compiled and unit-tested; the e2e does not run it). A false merge on the device would unblur a bystander when one person tile is turned off. [app] (from #79) — measure speed and cosine against the web on a device, and check no wrong merges.
-- The people tiles have no UI test, and they hold a privacy toggle (turning a person off un-blurs all its stretches). [app] (from #79) — add an instrumented test for tiles, toggle, merge and separate.
-- A blur id can be reused after a project is reopened, because `idMark` is not saved. It is safe today only because `idMarkOf` seeds from `off`; do not remove that. [web] (from #79) — save `idMark` in the project state.
-- The app's strip ranks a pending gate above a newer gate that arrives behind it, while the web prefers the new arrival. [app] (from #73) — order by `compareBy({ !gate }, { it !in news }, { it })`.
-- The web strip loses a pending gate if a minor alert arrives before the rAF; the gate stays in view but is no longer brought into view. [web] (from #73) — keep the pending gate across the rAF.
-- In the app, a finger during the bring animation ends the arrival, while a finger already scrolling is waited out. [app] (from #73) — unify the two cases, or document the difference in `docs/parity.md`.
-- A mask warning headline is taller than the strip at 320x568 in English at 40 px with the keyboard up. [web] (from #75) — let the strip scroll to the headline, or cap the headline's font there.
-- A doubled or stacked quote after a Hebrew prefix is not seen through (`ל''רוני''`, `ל""רוני""`, `ל("רוני")`), so a bleeped word can show with no warning. [both] (from #74) — allow 1 to 2 characters in `PREFIX_QUOTE`.
-- `[ { < ‹ ‚` and the backtick (also as a possessive) are not in the quote class. [both] (from #74) — add them to `PREFIX_QUOTE` and the possessive rule, if the budget allows (see the 11.0% item below).
-- A Hebrew prefix, a quote and a Latin name (`ל'Danny'` for `Dani`) shows with no warning. [both] (from #74) — widen the lookahead from the Hebrew letters to `\p{L}`.
-- Prefix chains of five letters are not tried (known limit). [both] (from #74) — try a fifth letter if the warn rate stays in budget (see the 11.0% item below).
-- Far respellings of one-letter bleeped words are not warned (known limit). [both] (from #74) — measure the warn rate, then widen the rule if it fits the budget (see the 11.0% item below).
-- `docs/parity.md:130` gives the far-orphan warn rate as 0.3%; 0.4% was measured. [both] (from #74) — correct the number.
-- The Hebrew 40-word hand-made warn rate is 11.0% against a 12% budget, so every "widen the rule" item above has little room. [both] (from #74) — re-measure with `web/tests/warnrate.cjs` after each widening.
+- Extended's tiles on the app (the frame at its own size beside the 1280 px one, 8 tiles of RetinaFace and YuNet a frame) are measured only on a desktop port (about 2.7 times the default detection's time per frame) and, once CI has run, on the CI emulator, not on a phone: the time, the memory of a second 1920 px read-back with 3 to 5 frames in flight on a 4 GB phone, and the CPU's time on tiles are unknown. [app] (from the small-faces app port) — needs device: run Extended on a clip of 1080 x 1920 or more on a phone (GPU and CPU), read the stats line ("tiles N (X ms a frame)"), and lower the decode side or the workers if it is too slow or runs out of memory.
+- The app's Extended frame at its own size costs a 1920 x 1080 RGBA read-back (8 MB) plus a BGR copy (6 MB) per frame in flight (3 to 6), and a second texture and framebuffer, on every detected frame. [app] (from the small-faces app port, nit N5) — needs device: measure the memory and GL time on a 4 GB phone; if too much, keep the RGBA and convert on the worker, or cap the slots while the tiles run.
+- The orientation of the frame at its own size (`DetectEffect.drawNative`: the same flipped draw as the 1280 px frame) is checked only through the detector-level and analyzer tests (a frame fed by hand), not through the GL path on a device. [app] (from the small-faces app port, nit N7) — needs device: run Extended on a portrait clip with a rotation tag on a phone and see that the tiles' faces land on the faces.
+ - Extended's tiles re-check at most 36 faces a frame (`MAX_TILE_CHECKS`, in batches of 12), the likeliest first; in a crowd with more small faces the rest are kept by score alone. [web] (from the small-faces PR) — rotate which extras get the re-check from frame to frame, or raise the cap with the crowd's size.
+- Extended's second decode (the tiles' frames, 1920 px at most) times the CPU detector workers' copies of both frames is a lot of memory on a phone with 4 GB or less. [web] (from the small-faces PR, nit N-R2-4) — cap the workers, or use a smaller decode side for the tiles, when `deviceMemory` is 4 or less; measure on a phone.
+- When the tiles stop for a slow device the video is not marked reduced and the user is told nothing but the log. [web] (from the small-faces PR, nit N-R3-1) — decide whether a notice is wanted.
+- A tile that fails on the GPU ends the tiles but the GPU session stays; the model's tile shapes after such an error are unchecked. [web] (from the small-faces PR, nit N-R3-6) — check on a WebGPU device.
+- The pairing of the second decode's frames with the main ones (by time) is tested only on a still clip and a short real one; a moving clip with variable frame times, and the GPU path, are not. [web] (from the small-faces PR, nit N-R2-8) — add a pairing test on a clip with variable frame times, and run it on a device with WebGPU.
+- The web's tiled Extended has not run on WebGPU (the test browser has no adapter): its tile shapes compile shaders, the second decoder's memory on a phone, and the GPU's tile faces vs the CPU's are unmeasured. [web] (from the small-faces PR, nits N4 and N9) — run Extended once on a device with WebGPU, and on a phone, before the next release: faces found, time, memory.
+- SFace has not yet run on a real phone (only compiled and unit-tested; the e2e does not run it). A false merge on the device would unblur a bystander when one person tile is turned off. [app] (from #79) — measure speed and cosine against the web on a device, and check no wrong merges. Needs a device.
+- On the tablet and in the no-sheet layouts the app's people-background block is only the timed notice (4 to 10 s), so it can go while the block still holds; the web keeps an alert for as long as it holds. [app] (from #93) — show the block as a held alert there too.
 
 ## iOS app (`ios/`, from the feature/ios-app review)
 
@@ -40,23 +37,47 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## Editor & sheet layout
 
+- The palettes other than ONIT are still in `ui/Theme.kt`, though the app always uses ONIT. [app] (from #153) — delete them and the `palette` parameter.
+- `MainViewModel.deleteProject` and `ModelsSettingsSheet` are no longer used by the app, only by tests. [app] (from #153) — move the tests to `requestDelete` and `ModelsSettingsContent`, then delete them.
 - At 320x568 with the keyboard up and a 40 px font, the focused field is 4 px taller than the sheet's 56 px floor. [web] (from #75) — raise the floor by 4 px there, or shrink the field's padding.
+- With one blur on and another turned off, the project's picture shows the turned-off face, as the export does; the `thumbWrite` comment and the parity row say "on or off". [app] (from #153, round 3) — fix the wording.
+- A project's first blur added less than 1.5 s before leaving: Home could load the old plain picture before the final save deletes it, if the save queue is busy just then. [app] (from #153, round 3) — mark the card "no picture" in `projects` when the session closes.
+- `ProjectStore.delete()` doesn't take `jsonLock`, so the one-time rewrite of an old picture could leave a remnant of a folder being erased; a kill in `writeJpeg` can leave `thumb.jpg.tmp`. [app] (from #153, round 3) — delete under the lock, and the tmp with the picture.
+- At font scale 1.3 and up on 360 dp some labels probably end in an ellipsis: "Thorough" in the four-way detection control, "Subtitles" in the group bar, "Background" in the tabs. [app] (from #154) — check on a phone, then step the label's size down before cutting it.
+- The Sound group no longer says where bleeps are now (Subtitles > Text). [app] (from #154) — add one quiet line that opens it, if the owner misses it.
+- Find and replace is inside an item of the subtitle list, so text typed in it is lost when it scrolls away. [app] (from #154) — keep it in `rememberSaveable` or above the list.
+- Back closing the open guides' menu has no test. [app] (from #154) — add it to `EditorScreenTest`.
+- The context bar's snap goes to the nearest button even near the end, so letting go just before the end can cut the last button again. [app] (from #154, round 2) — snap to the nearer of the button and `maxValue`.
+- The fade behind the timeline's lane icons and the filmstrip's placeholder use the old background color, a slightly darker patch on the new card. [app] (from #154, round 2) — use the card's color for the fade and one step lighter for the placeholder.
+- An editor screen saved by the version before #154 holds the old group enum; if Android keeps saved state across an app update, reading it could throw once. [app] (from #154, round 2) — keep the old constants as a legacy type, or check on a phone that an update starts the app fresh. Needs device.
+- With guides restored from a project, on the old phone editor with a panel open, the first tap on the guides' row shows nothing until the panel closes. [app] (from #154, round 2) — close the panel or draw the menu over it.
+
+- Reopening the subtitle list with a line left open and a bleep that has no subtitle scrolls to the top instead of the line. [app] (from #155, round 2) — on re-entry only open the fold; scroll for new ones or the export's link.
+- "Remove these bleeps" on two bleeps with no subtitle that overlap only partly can need two taps (it fails safe). [app] (from #155, round 2) — leave all of the chosen words out of `keep` in `unbleepWords`.
 
 ## Alert strip
 
-- The app's opened-text "72 dp at least" floor is dead code: the short mode clamps the text to 40 dp, below one line at font 2.0. [app] (from #73) — remove the floor or the clamp, and fix the docs.
-- Comments in `AlertStrip.kt` and `AlertStrip.tsx` still describe the old "whole gate" rule. [both] (from #73) — rewrite them to the current rule: a move never takes any part of a gate out of view.
-- `docs/parity.md` still describes the old "whole gate" rule. [both] (from #73) — rewrite it to the same rule.
-- The `.tsx` comment calls a notice "not a gate (a strong one)". [web] (from #73) — say "not a gate" only.
-- `docs/parity.md:75` still says the fast / selfie / reduced notices are "one line each in the strip". [web] (from #75) — say they are one merged line ("+N").
+- With the keyboard up, a detection that waits for speech, people or a followed face says "loading the engine" in the alert strip for every kind of wait. [app] (from #157, round 2) — use the task's own wait text in `blurGate`.
+- At 2x font in a very short window (split screen), a task card with a hint plus a long warning can leave the alert strip only a sliver (an estimate). [app] (from #157, round 2) — check on a device; let the task card drop its hint there.
+- On a low-memory phone, a template that makes subtitles replaces a run the person queued behind the detection, and cancelling the template ends both. [app] (from #157, round 2) — keep the queued run, or say it was replaced.
 - With the keyboard down, the largest font and many alerts, the strip can take the whole video and timeline area (it does scroll). [both] (from #73) — needs the owner's decision: cap the strip's share of the stage.
-- `AlertItem.quiet` is never set, so it is dead code. [web] (from #75) — remove it and its check in `AlertStrip.tsx`.
+- With the keyboard up and text at 2x, two privacy cards (the bleeped-word warning and face blur's gate) do not both fit: the strip scrolls, and the gate can start below the fold. [app] (from #156, round 2) — bring the gate into view when it arrives, or merge the two headlines there.
 
 ## Subtitles & masking
 
+- Far respellings of one-letter bleeped words are not warned (known limit). [both] (from #74, tried in #94 and removed) — the rule "a token of 2 to 3 letters that holds the letter" costs too much: the hand-made-subtitle warn rate with unheard words goes from 9.9% to 19.6% (11.0% against 4.9% in the existing sim), and common words (של, יש, שם, אש for a bleeped ש) all warn. Needs a narrower rule or none.
+- Prefix chains do not reach one-letter bleeped words (the rest after the prefix letters is under 2 letters). [both] (from #94) — decide if a one-letter rest may be tried for chains; measure the warn rate first.
+- A cue held to the next one ends exactly where it starts (cues are half-open, no gap, so no blank frame), so `Align.analyse` (which counts words up to 10 ms past a cue's end) may take the next cue's first word for an orphan of the held cue when that next cue is deleted: the held cue may then mask more or warn, never less. [both] (from the cue-hold PR, N1) — if the extra warning bothers, narrow the end slack in `Align.kt` and `analyse` in `web/src/lib/subtitles.ts` together (the vectors in `shared/vectors/subs/align.json` pin both).
+- A split by hand (`splitCueAtWord`) and a manual edge move use the words' times only, without the envelope's earlier start and tail, so a hand-split cue can leave the screen early again. [app] (from the cue-hold PR, N2) — pass the decoded sound's envelope there too, if the owner wants it.
+- Two recognized words with the same start in single-word sentences make a cue of no length (the cap on the end is last, so it cannot overlap the next); it never shows. [both] (from the cue-hold PR, N4) — merge such a cue into the next one when the cues are made. (Both platforms and the shared vectors: left for a PR of its own.)
+- The envelope's speech level (`SilenceFinder.quietBelow`) is sorted again for each run (generation, a regrouping, a silence cut); an hour of sound is 180,000 steps. [app] (from the cue-hold PR, N5) — keep the level beside the envelope in `PcmFile`.
+- The tail and the earlier start are measured only on test data built from the owner's numbers, not on Whisper's own output from the clip (the model could not be downloaded where the work was done). [app] (from the cue-hold PR, N6) — run the 71 s clip on a device and compare the blank time between cues before and after. Needs device.
+- A cue made on the web starts at its first word's time and ends by the words only, while the app starts it up to 0.6 s earlier and keeps it up to 1.0 s past the last word while the sound speaks (`CueHold.start`, `CueHold.speechEnd`, the 20 ms envelope); the first word is often late after a pause. [web] (from the cue-hold PR) — pass the decoded sound's level envelope (as `findSilences` reads it) to `wordsToCues` and port `CueHold.start` and `speechEnd` (the same threshold: `quietBelow`), then set the `docs/parity.md` row to `same`. Not done in the cleanup: the 16 kHz sound is decoded in the speech worker, the cues are made on the main thread, so it needs the worker to return the envelope and four call sites (and the regroup) to carry it.
+- `restore` (EditorController) trusts the saved split rule: it sets `split` and `splitApplied` without checking that the saved cues were cut with it. [app] (from the PR 97 review, N6) — save the rule with the cues, or check it on load.
+- After a subtitle next to a held one is deleted, the app's earlier start (`CueHold.start`) can drop a false-positive orphan warning that the old start gave; masking is unchanged. [app] (from the cue-hold PR, N6 of round 3) — give `Align.analyse` a lead-sized slack before a cue's `startMs` (both platforms' vectors pin it).
+- A regroup gives other cues when the sound was decoded than when it was not (the envelope moves starts and ends); typing or a translation spreads karaoke over the held span; a manual cue has fewer gaps, and a silence cut protects the hold. [app] (from the cue-hold PR, round 1 N2, N4, N5) — accept, or make the regroup not depend on the sound.
 - The subtitle loop and stock-line hallucination guards were split out to the branch `feature/subs-guards` (no PR). [web] (from #75) — redo them and test them against real Whisper output.
-- `Resampler` hangs on a sample rate that is NaN or 0 or less. [web] (from #75) — reject such a rate in the constructor or in `audio16k`.
-- `rebuildVoice` reads the `PcmFile` on the main thread and an `IOException` there can crash; a read failure fails the export instead of falling back; the envelope is read even for a single pass. [app] (from #85) — read off the main thread, catch the failure and fall back, read the envelope only for a chunked run.
+- `rebuildVoice` still reads the `PcmFile` (each bleep's window) on the main thread (an `IOException` there now falls back to the fallback level, and a failed file is not read again); a read failure in the export still fails it instead of falling back; the envelope is read even for a single pass. [app] (from #85) — read off the main thread, catch the failure in the export too, and read the envelope only for a chunked run; needs a phone to check the bleep loudness.
 - A short video's input is not bit-identical to before: 16-bit rounding, the sample count and `durationMs` rounding differ a little. [app] (from #85) — keep if no test shows a visible change.
 - An `IOException` while opening the video shows "no sound". [app] (from #85) — say the video can't be read.
 - There is no free-space check when the track's duration is unknown. [app] (from #85) — check while writing, or estimate from the file size.
@@ -67,33 +88,23 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## Speech models / Hebrew model
 
-- In the English UI, once the Hebrew model is installed, "Automatic" opens on the Hebrew model (develop's rule: Hebrew is the default whenever it is ready). [app] (from #77) — in `defaultModel`, prefer MULTILINGUAL when `!hebrewSpeech && multilingualReady && remembered != HEBREW`.
-- The Hebrew-model card is not compact: it sits above Create and takes about 180 dp. [app] (from #77) — make it one row like the web's card, placed after Create.
-- `hebrewInstalled()` reads the wish outside the lock. [app] (from #77) — make the method `@Synchronized`.
-- `hebrewWishOn` is not Compose state, so the card can lag behind a download queued in Settings. [app] (from #77) — make the wish Compose state.
-- `docs/parity.md` says the Hebrew-model card sits above Create; on the web it sits after Create. [both] (from #77) — fix the row.
-- `docs/parity.md` still says a phone keeps the small model, and the card's title wrap is described wrongly. [both] (from #77) — update the row to the current behaviour.
-- The comments on `hebrewInstalled` and `HebrewOfferCard` are stale. [app] (from #77) — rewrite them.
-- A Hebrew-model download done only from Settings makes ivrit the Hebrew default on the web; the docs do not say so. [web] (from #77) — document it in `docs/parity.md`.
-- At 280 px in Hebrew the card's buttons split onto two rows (below the tested minimum). [web] (from #77) — fix it, or state 320 px as the minimum.
+- In the English UI, once the Hebrew model is installed, "Automatic" opens on the Hebrew model (develop's rule: Hebrew is the default whenever it is ready). [app] (from #77) — in `defaultModel`, prefer MULTILINGUAL when `!hebrewSpeech && multilingualReady && remembered != HEBREW`. Left: it changes which model English speech runs on for people who already have both, so it needs the owner's decision.
+- The Hebrew-model card is not compact: it sits above Create and takes about 180 dp. [app] (from #77) — make it one row like the web's card, placed after Create. Left: a layout change (design).
 
 ## CPU kernels (PR #87): not done in the PR
 
-- i8mm does nothing for the q5_0 model: ggml has no i8mm path for q5_0 (its i8mm kernels cover q4_0, q4_1, q8_0, q4_K, q6_K). On an arm64 CI runner (Neoverse, 4 threads, same ggml, 60 s, beam 3, DTW) encode per 30 s window was q5_0: 27.1 s baseline, 27.1 s i8mm, 27.4 s SVE2, 27.0 s with llamafile; q8_0: 11.3 s baseline, 10.3 s i8mm (-9%), 10.5 s SVE2, 11.1 s with llamafile. The q5_0 model is the slow one (2.4x the q8_0 encode). [app] (from #87) — read the next phone's speed-test report first; if the Standard Hebrew tier stays q5_0 and the speed matters, re-quantize the ivrit model to q8_0 (the Accurate tier already is) or q4_0, and re-measure.
-- The SVE2 library (`armv9.0_1`) is shipped but never a default: no gain on the CI runner (a bit slower). [app] (from #87) — if a phone's report ("CPU kernels android_armv9.0_1" row) is faster than `armv8.6_1` by more than noise, add it to the default order in `whisper_jni.cpp`; if not, drop it from `ONIT_CPU_VARIANTS` to save about 1 MB.
-- KleidiAI (`GGML_CPU_KLEIDIAI`, and the SME kernels with it) is not tried: it needs a network download at configure time (ARM's source archive), and SME is not on the CI runner. [app] (from #87) — try it in a branch when a phone with SME shows up in the speed test (the OnePlus CPH2747 has it).
-- ggml builds the two SME libraries and the build leaves them out of the APK (a minute of CI build time). [app] (from #87) — drop them with a small patch to the pinned whisper.cpp if the build time matters.
-- The default thread count (`min(6, max(2, cores-2))`, `SubtitleEngine.kt`) is unchanged; the next full speed-test report compares 4, 6, 8, all cores and the fastest cores only. [app] (from #87) — set it from that report.
-- The CMake sets `LIBRARY_OUTPUT_DIRECTORY` and clears the version on `whisper`, `ggml`, `ggml-base` and the variants; part of it may be redundant with what whisper.cpp already does. [app] (from #87) — drop the overrides one by one and check `ci/check-native-libs.sh` still passes.
-- The 8.6 and 9.0 libraries are chosen from dot product, fp16, i8mm and SVE2 bits only; the compiler may also use atomics (LSE) and `ldapr` (LRCPC) there. [app] (from #87) — also require `HWCAP_ATOMICS` and `HWCAP_LRCPC` in `phone_can_run` for them (every i8mm phone has both, so it is a safety margin).
-- `SpeedRunner.coreFreqs` counts only cores whose frequency file is readable, so an offline core can make the "fastest cores" counts too small. [app] (from #87) — read `cpu*/cpufreq` for the online cores and fall back to the cluster sizes of `related_cpus`.
+- i8mm does nothing for the q5_0 model: ggml has no i8mm path for q5_0 (its i8mm kernels cover q4_0, q4_1, q8_0, q4_K, q6_K). On an arm64 CI runner (Neoverse, 4 threads, same ggml, 60 s, beam 3, DTW) encode per 30 s window was q5_0: 27.1 s baseline, 27.1 s i8mm, 27.4 s SVE2, 27.0 s with llamafile; q8_0: 11.3 s baseline, 10.3 s i8mm (-9%), 10.5 s SVE2, 11.1 s with llamafile. The q5_0 model is the slow one (2.4x the q8_0 encode). [app] (from #87) — read the next phone's speed-test report first; if the Standard Hebrew tier stays q5_0 and the speed matters, re-quantize the ivrit model to q8_0 (the Accurate tier already is) or q4_0, and re-measure. Needs device.
+- The SVE2 library (`armv9.0_1`) is shipped but never a default: no gain on the CI runner (a bit slower). [app] (from #87) — if a phone's report ("CPU kernels android_armv9.0_1" row) is faster than `armv8.6_1` by more than noise, add it to the default order in `whisper_jni.cpp`; if not, drop it from `ONIT_CPU_VARIANTS` to save about 1 MB. Needs device.
+- KleidiAI (`GGML_CPU_KLEIDIAI`, and the SME kernels with it) is not tried: it needs a network download at configure time (ARM's source archive), and SME is not on the CI runner. [app] (from #87) — try it in a branch when a phone with SME shows up in the speed test (the OnePlus CPH2747 has it). Needs device.
+- ggml builds the two SME libraries and the build leaves them out of the APK (a minute of CI build time). [app] (from #87) — drop them with a small patch to the pinned whisper.cpp if the build time matters. Not done: a patch to the pinned whisper.cpp for a minute of CI time.
+- The default thread count (`min(6, max(2, cores-2))`, `SubtitleEngine.kt`) is unchanged; the next full speed-test report compares 4, 6, 8, all cores and the fastest cores only. [app] (from #87) — set it from that report. Needs device.
+- The CMake sets `LIBRARY_OUTPUT_DIRECTORY` and clears the version on `whisper`, `ggml`, `ggml-base` and the variants; part of it may be redundant with what whisper.cpp already does. [app] (from #87) — drop the overrides one by one and check `ci/check-native-libs.sh` still passes. Not done: it needs a native build per override to check; CI only.
 - The arm64 benchmark workflow `whisper-bench.yml` is a Linux build, not the NDK one: it shows the direction, not the phone's numbers. [app] (from #87) — the phone's speed-test report is the proof; remove the workflow when it is no longer needed.
+- A subtitle job started while a dismissed speed test is still running its row loads on the test's kernels for that job (speed only). [app] (from #87) — in mode-0 `init`, reload the default when `g_live == 0 && g_current != default` and give the speed test's own rows a way to opt out (they use mode 0 with chosen kernels); the speed test now fails a row whose kernels changed under it. Needs device.
 
 ## Face grouping (re-ID)
 
-- The app groups faces only when a button is pressed. [app] (from #79) — group by itself after tracking when the `identity` pack is there, as the web does.
-- The app's `fingerprint` is a linear hash, so a constructed collision is possible (not a privacy issue). [app] (from #79) — compare the fields directly, or use a non-linear mixer.
-- The app's `groupFaces` notice can report merges that did not happen when blurs are deleted mid-run. [app] (from #79) — base the notice on what `addPeople` returns.
+- The app groups faces only when a button is pressed. [app] (from #79) — group by itself after tracking when the `identity` pack is there, as the web does. Left: needs a device (SFace has not run on a phone) and the owner's decision.
 - The web's Wi-Fi notice says grouping is "waiting", but nothing resumes it, and it also blocks when the model is already cached. [web] (from #79) — resume on Wi-Fi or reword it, and skip the check when the model is cached.
 
 ## Full-screen preview & cuts
@@ -106,17 +117,25 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## Web-only
 
-- Focus is lost and not restored when the "turn your phone" screen shows or hides. [web] (from #82) — remember `document.activeElement` and focus it again.
-- Toasts are hidden and time out while the "turn your phone" screen shows. [web] (from #82) — pause their timers while it shows.
-- A touch laptop with high display scaling can count as a phone (screen short side under 500 CSS px, coarse any-pointer). [web] (from #82) — also require `(hover: none)`.
-- The web `.model-toast` is fixed-position and sits outside `.screen` (older than #80); check that it shows in full-screen preview. [web] (from #80) — render it inside the full-screen container, or confirm with a test.
+- The install sheet pushes a history entry ~1.5 s after load without a user gesture; Chrome's back-button rule may then skip it, so Back can leave ONIT instead of closing the sheet. [web] (from #108) — check on an Android phone; if so, push the entry only after the first tap, or drop it.
+- The install sheet's comment says "Got it" never shows it again, but it snoozes 14 days; on iOS someone who already added ONIT sees the steps in Safari every 14 days. [web] (from #108) — decide and fix the comment, or stop after "הבנתי" on iOS.
+- `captureInstall` always calls preventDefault (Chrome's own install banner never shows) and `install-done` is never cleared, so after an uninstall neither the sheet nor Chrome's banner returns. [web] (from #108) — clear `install-done` when `beforeinstallprompt` arrives.
+- The install sheet checks the home screen only once when it shows; if the file picker is open at 1.5 s it can appear over the Ready screen after the pick. [web] (from #108) — require `document.hasFocus()`/visible, or close it when `.home-grid` goes.
+- Chromium browsers that never fire `beforeinstallprompt` (DuckDuckGo, Mi, UC, maybe Samsung Internet) get no offer; Chrome on iPad in desktop mode may get Safari's steps. [web] (from #108) — fall back to the manual steps for non-Chrome Chromium; detect CriOS on iPad.
+- The install sheet doesn't make #app inert, so screen readers can reach the page behind it (the Settings sheet has the same pattern). [web] (from #108) — set inert on #app while it's open, as RotateGate does.
+- The install sheet's Hebrew uses plural imperatives (הוסיפו, לחצו, בחרו) while the app speaks singular masculine (בחר, נסה). [web] (from #108) — align the voice; check the exact menu labels on Hebrew iOS and Chrome.
 
 ## App-only
 
 - None yet.
+- A second template applied while the first one's subtitles are being made stops them without saying so. [app] (from #156, round 2) — say that the run was stopped and offer to continue it.
 
 ## CI & tests
 
+- The `retina-gpu` run has no guard against re-running a size that an earlier `models-N` already holds with a different file (a registry pin names one release per file). [app] (from PR #103) — a reverse check against the registry's file names.
+- The `retina-gpu` tool pins: `tensorflow-cpu`, `onnx_graphsurgeon` and `opencv-python-headless` are not all pinned or needed; `verify_tflite.py` looks at one picture (a classroom frame) at four zooms. [app] (from PR #103) — pin or drop them once a run shows byte-identical models; add a picture with faces of other kinds.
+- More GPU model sizes (other ratios and long sides below 1280, e.g. 1080x1350 to 1088x1280 are covered, 720x720 and 2.39:1 portrait are not) and cosmetic clean-up of the run's log. [app] (from PR #103) — add them to the `sizes` default with a new `models-N`.
+- The `retina-gpu` run of models.yml installs `tensorflow-cpu`, `onnx_graphsurgeon` and an unpinned `opencv-python-headless` that may not all be needed (onnx2tf's direct flatbuffer path); the check uses one frame of `classroom.mp4`. [app] (from PR #103) — drop the unused tools once a run shows byte-identical output without them; add a second frame (a close-up) to `ml/verify_tflite.py`.
 - In `portrait.cjs` a screenshot resets the CDP metrics, so the export-under-the-screen checks do not test what they claim; `fullscreen.cjs` no longer runs the landscape geometry checks in the native full screen (headless ignores the window size there). [web] (from #82) — take the screenshots after the checks, or re-apply the metrics; find another way to cover the native landscape geometry.
 - The Android unit-test job sometimes hangs in Gradle for 40 minutes. [app] (from #79) — find the hanging task, and set a shorter timeout and a retry in `pr.yml`.
 - The `face-model` data branch is not yet in the branch-deletion ruleset. [both] (from #79) — owner action: add it to the ruleset.
@@ -124,10 +143,10 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - The comment above `resample.cjs` in `ci/web-tests.sh` still describes the subtitle guards. [web] (from #75) — describe the resampler only.
 - No `sheet2.cjs` test for the merged "+N" line (reduced and fast notices together). [web] (from #75) — add the case.
 - No tests for a replaced mobile-data question, `pump()` calling `hebrewInstalled`, or the `hebrewSwitch` effect. [app] (from #77) — add JVM or instrumented tests.
+- `iosmem.cjs` now waits up to 5 s for the released player to settle, so a release moved late (into a timeout, after the analysis' decoder starts) would still pass. [web] (from #107) — check `src` is gone once right after `.analyze` appears and poll only for `networkState === 0`.
 
 ## Long video: found in review round 2, not fixed in the PR
 
-- `SubtitleJobs.start` can return a job that is already stopping; the caller sees a run that ends at once.
 - POST_NOTIFICATIONS is never asked for in the subtitles path. Ask it from the long-run card's Continue.
 - The service and its notification also run for short runs.
 - The `onSpeed` lambda keeps the closed editor in memory until the run ends.
@@ -139,25 +158,23 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## Hebrew Fast tier: not evaluated
 
+Frozen: the evaluation needs runners strong enough, so nothing here is to be done until they exist.
+
 - The Hebrew Fast evaluation (`.github/workflows/hebrew-fast-eval.yml`) could not run: `ivrit-ai/eval-d1` and `ivrit-ai/eval-whatsapp` are gated datasets on Hugging Face and need a token. Both sets read 0 clips, so nothing was measured and no Hebrew Fast tier is offered (the screen says a faster Hebrew model is not available yet).
 - To decide it: the owner adds an `HF_TOKEN` Actions secret (read access, accepted dataset terms) and passes it to the eval step; then run the workflow again. Candidates found: `imvladikon/whisper-medium-he` (Apache-2.0, has `ggml-hebrew.bin`), `itayinbar/Ozen-v1` (Apache-2.0, based on whisper-base). The rule stays: within 2 points of Standard on every set, redistributable licence, a ggml conversion that can be repeated from a pinned revision.
 
 ## Long video: found in review round 3, not fixed in the PR
 
 - N1: `ensureSound` on a closed editor may delete a sound it did not decode, or the key of the run that is going.
-- N2: `whisper_jni.cpp` resets the cancel flag at the start of `transcribeOpts`, so a cancel that came before is lost.
 - N3: a MediaStore URI gives `modified = 0` in the sound's key (the key then changes only with the size).
 - N5: the 16-bit file rounds the samples of short videos (inaudible, noted in the PR).
 - N6: `SubtitleJobs.start` ignores a changed model or language of a run that is going, and drops a finished result nobody picked up.
-- N7: a batch run waits under the 1 hour `IDLE_TIMEOUT_MS`, which is too short for a 90 minute video.
 - N8: the `AudioDecoder.locks` map is never pruned.
 - N9: the language a resumed run detected can differ from the first run's.
 
 ## Long video: found in review round 4, not fixed in the PR
 
-- N1: a stale "Stop" action of the notification stops the current run, which may be a different one. Put the job id in the intent.
 - N3: an unclaimed finished single-pass result is dropped when another run starts.
-- N4 (extends round 3's N2): `whisper_jni.cpp` resets the cancel flag at the start of `transcribeOpts`, so a cancel that came just before is lost.
 - N5: batch editors never call `markClosed`, so their sound keys stay held (`SoundCleanup.hold`) until the process ends.
 - N6: the export and a run's sound are not held during the sweeps.
 - N8: `ModelRegistry` should accept unpinned files only for the two legacy packs.
@@ -168,10 +185,375 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## Editor sheet glide (PR #86): found in review, not fixed in the PR
 
-- N2: the keyboard opening eases the timeline down over 280 ms and squeezes the alert strip briefly. Fix: use `kb.timeline` at once when `kb != null`.
-- N4: the stage jumps once when `layout.half` toggles at rest. Fix: `snapTo` the new layout's position for the current height first.
-- N5: the test's tool switch does not go through `openGroup` or `deselect`.
-- N6: `bodyFinal` precedence and comments (`EditorSheet.kt`, near line 369).
-- N7: the ContextBar expand/shrink clips its shadow, and `tlH` recomposes the timeline every frame.
-- N3: `clearFocus` when the sheet closes is window-wide: it also drops focus from a field outside the sheet.
-- N4: the reduced-motion sheet test allows the old size for the first 3 frames.
+- Round 1, N4: the stage jumps once when `layout.half` toggles at rest. Fix: `snapTo` the new layout's position for the current height first.
+- Round 1, N5: the test's tool switch does not go through `openGroup` or `deselect`.
+- Round 1, N7: the ContextBar expand/shrink clips its shadow, and `tlH` recomposes the timeline every frame.
+- Round 2, N4: the reduced-motion sheet test allows the old size for the first 3 frames.
+
+## Hebrew q8_0 as the default (perf/hebrew-q8-default)
+
+- 8 threads on an 8-core phone is ~6× slower (spin contention); keep 6; consider using big+mid cores only after more phones are measured.
+- The estimate's base speed for a phone that has not run Standard yet (`ModelManager.speed`, 0.6) is a guess: the OnePlus CPH2747 measured 1.18 for q5_0 and 0.56 for q8_0 (60 s of Hebrew, beam 3, word timing). Learned speeds replace it after the first run; revisit the guess when more phones are measured.
+- The default needs 5 GiB of `totalMem` (a phone sold as 6 GB reports about 5.3 to 5.8 GiB; one sold as 4 GB about 3.8) and the i8mm CPU kernels (`armv8.6` or `armv9`); the 0.48 time factor is used only there, elsewhere the old 1.3 (q8_0 reads more bytes). Both rules rest on one measured phone: recheck them when more phones are measured.
+- N5: a saved Accurate pick whose file is not installed keeps "Create subtitles" disabled (the download card shows). Make Standard more obvious there, for example a "use the installed model" button.
+- N7: no e2e covers the default rule or the offer card: the emulator has 4 GB of RAM, so Standard stays the default. Add a `totalRamBytes` test hook (and one for the i8mm check) so an instrumented test can run the 8 GB path.
+- N3: a model that fails to load is never replaced by another one by itself. The message is the existing one, and for Hebrew Accurate with Standard installed it adds "try the standard model" (`EditorController`, `ModelLoadException`). Not tried on a device.
+- The Hebrew offer card and the faster-model card download the default tier's pack (`ModelManager.downloadVariant`), decided once per showing; a pack with a download or a `.part` file is followed instead, and counts as holdable in `TierRules.canHold` callers (`ModelManager.inProgress`).
+- N21: the 5 GiB offer threshold (`TierRules.ACCURATE_MIN_RAM_MB` = 5120) is lower than the old 5500 MB: the Accurate chip now also shows on non-i8mm phones between 5120 and 5500 MB, where it is slower than Standard (not the default, only a pick).
+- N22: a wish's cancel is matched to the Hebrew packs by "no other Hebrew pack is live", not by the wish's own pack id (`ModelDownloads.cancel`); record the pack in the wish if two Hebrew downloads ever run at once.
+- N23: templates and batches ignore the tier saved in the panel and run the default rule (`TierDefault.forBatch`, `ModelManager.runVariant`); give templates their own tier choice if a Standard, Accurate or Fast run is wanted there.
+- N30: the Hebrew offer card decides the pack to download again when the Hebrew tier pick changes (`HebrewOfferCard`, `LaunchedEffect(models, hebrewTier)`); while it recomputes (off the main thread) the card is hidden for a moment. Not tested on a device.
+- N33: the pack text "faster on most newer phones" (`ModelsUi.kt` `packDesc`) shows on every phone. [app] (from #88) — show it only when the phone has the i8mm kernels (needs `ModelManager.i8mm` without waiting for the native library on the main thread).
+- N34: no Compose test that the Hebrew card decides again when the tier pick changes. [app] (from #88) — add an instrumented test (needs an emulator run).
+
+## Allo Hebrew 1.006 (PR #100): found in review, not fixed in the PR
+
+- The landing page's `web/public/home/fonts/allo-hebrew.woff2` is now the full 830-glyph font (657 KB, preloaded) instead of the old 128 KB subset (opsz pinned at 14, Latin + Hebrew ranges); with opsz in the file, headings also take the opsz-32 design. [web] — subset it again: `fontTools.varLib.instancer <woff2> opsz=14`, then `pyftsubset --unicodes="U+0020-007E,U+00A0-00BF,U+00D7,U+05B0-05C3,U+05C7,U+05D0-05EA,U+05F0-05F4,U+2010-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2032-2033,U+20AA,U+2190-2199,U+FB1D-FB4F" --layout-features='*' --flavor=woff2` (about 169 KB).
+- In the font itself, the Yiddish ligatures װ ױ ײ (U+05F0–05F2) have one letter's advance but two letters' outline, so they overlap the next character. [app, web] — fix the advances in the font source (1.007).
+- Bold, large Hebrew is wider in 1.006 (headlines +3%, display styles up to +7%); a one-line title near its limit may cut off earlier. [app] — check headings in the next beta's screenshots.
+- Size: the app's TTF grew from 1.33 MB to 1.89 MB (APK about +0.2 MB; the web app loads the TTF too, about +0.2 MB compressed). [app, web] — accepted for now.
+
+
+## iPhone memory and the killed-page note (PR #102): found in review, not fixed in the PR
+
+- The Ready screen's first-frame grab (`grabFrame` in `TemplatePreview.tsx`, via `useFrame`) keeps loading its hidden `<video>` for up to 8 s after Blur is tapped. [web] — give `grabFrame` a cancel called from `useFrame`'s cleanup.
+- Detection started from inside the Editor (a home tool, a rerun) keeps the Editor's `<video>` loaded during the analysis. [web] — pause and release it while detecting, then restore.
+- `crashmark.ts` clears the note on `pagehide` even when `persisted` (bfcache); a restored page then runs with no note. [web] — clear only when `!e.persisted`, or mark again on `pageshow`.
+- A duplicated or session-restored tab copies `sessionStorage` and can show a false "the browser closed the page" message. [web] — ignore the note on `back_forward` navigations or store a per-page id.
+- The note's key is fixed (`onit.analysis.running`) while release and beta share an origin. [web] — use `storageKey('analysis.running')`.
+- `new Date(n.at).toISOString()` in `app.tsx` throws on a corrupt out-of-range `at`. [web] — validate `Math.abs(at) < 8.64e15` in `takeInterrupted` and test it.
+- Template / batch analyses and the export step of "save now" leave no note. [web]
+- Not verified on WebKit: whether `sessionStorage` survives a killed tab in Safari / Chrome iOS. [web] Needs device.
+- `web/tests/iosmem.cjs`: the "no tiles in Normal" check can never fail (the only tiles log is "tiles stopped"); the "reload leaves no note" check passes even without `pagehide`; a small click race at lines 104-109. [web] — assert on a tiles-started log or tile counters; drop the first; catch the click and wait for the next screen.
+- A corrupt MP4 failing with "Array buffer allocation failed" now shows the out-of-memory text. [web] — accepted.
+
+## GPU model sizes pipeline (PR #103): found in review round 3, not fixed in the PR
+
+- `ml/verify_tflite.py` counts faces per stride, not per anchor size: at 12 sizes the 512 px anchor (and at the 8 tall portrait sizes the 16 px anchor) has no reference face, so a model with only that anchor slot broken would pass. [ci] — require ≥3 anchors ≥0.35 per (stride, anchor) pair, add a zoom where the face is ~0.8 × the short side, extend `VERIFY_BREAK` to single anchor slots.
+- `verify_tflite.py` skips the name-vs-shape check when the file name has no `-WxH`. [ci] — exit 1 instead.
+- A `retina-gpu` run from a branch other than `develop` builds and checks, skips publishing and ends green. [ci] — print a `::notice::` that nothing was published.
+- The release-exists check sees a draft release as free (404), and `models.yml` has no `concurrency:` group. [ci] — low risk (`overwrite_files: false`); add a concurrency group.
+- More default sizes worth adding: 640x480 / 480x640, 736x480, 640x352. [ci]
+
+## GPU models on demand (PR for `fix/gpu-any-size-v2`)
+
+- The extra GPU models (`gpuModels`) download without a tap when the network rule lets a download of their size start (Wi-Fi, or mobile data under the user's limit), unlike the packs ("nothing downloads without a tap"). [app] — decide with the owner whether a first-use hint or a Settings > Models switch is wanted; they are not listed in Settings > Models or in the storage figure (they go with "delete the face pack").
+- A failed on-demand download is tried again only after the app is restarted; a device on mobile data above the user's limit never gets the file. [app] — retry after a network change.
+- Not run on a real GPU: the 22 models are verified against the ONNX model on a desktop (TFLite interpreter, per anchor level), not on a phone's GPU delegate; the trust check (3 frames agree with the CPU at the same input) is what guards each shape on a device. [app] — run one clip per family on a phone and read the stats line (`gpu` and its ms).
+- Tiles, crop re-checks and the verify crops stay on the CPU unless a tile's shape equals a model's. [app] — measure whether more shapes are worth adding.
+- Shapes outside the 22 (e.g. 720 x 720, 2.39:1 portrait) still run on the CPU with "no GPU model for this frame size". [app] — add them to `sizes` with a new `models-N` and pin them in the registry.
+
+
+## GPU models on demand (PR #104): found in review, not fixed in the PR
+
+- Extra GPU models download without a tap, also on mobile data under the default rule, which contradicts README ("after a tap") and `ModelDownloads`; GitHub sees when a shape is needed. [app] — owner to decide: Wi-Fi only (`net == UNMETERED`) or a Settings switch; update README line 5 either way.
+- GPU trust (`agreed`/`strikes`) is shared across shapes; no frame can reach two shapes today, but adding a model that pairs with an existing one (e.g. 1280x704 next to 960x544) would let a new shape run unchecked. [app] — keep trust per shape or reset on shape change; add a test that no frame routes to two registry shapes.
+- `GpuModels.file()` hashes on detection threads; a file deleted between `isFile` and open throws into the worker and fails the analysis. [app] — catch I/O errors and return null.
+- READY state isn't rechecked after the file is gone (pack deleted): the GPU turns off until restart and the model is never fetched again; a download running during a pack delete puts the file back. [app] — check `isFile` for READY, clear state in `ModelStore.delete`, make the download cancellable.
+- Extra models are verified once per process (the face pack before every analysis). [app] — verify again in `GpuFaceNet.create` or hash in `open()`; also check the input tensor shape and anchor count in `open()`.
+- Stats: "downloading" can come from another shape's download; a held-back or failed download shows "no GPU model for this frame size"; `side` shows 1280 when the GPU runs at 960. [app] — reason from this video's shape; report the real fine-pass side.
+- Tests: no end-to-end `detect()` test with a fake GPU (exact CPU input, `want` order, `onGpu`), none for `file()` under concurrent delete, none for a mid-analysis download keeping the trust check. [app]
+- `Downloader.fetch` doesn't recheck the network rule mid-download (Wi-Fi → mobile with "Wi-Fi only"). [app]
+- On device: run a 4:3 and a 1:1 clip in Extended mode and read the stats line (coarse skip and tiles now apply to more shapes); check memory on a 4 GB phone (a 1280x1280 input buffer is ~20 MB per worker). [app] Needs device.
+
+## Web UI redesign, phase 1 (`feature/web-ui-phase1`): left for phases 2 and 3 and for the app
+- The web's top bar and small icon buttons are 34 to 44 px, the redesign's touch target is 48 px; the top bar needs its re-layout first (five controls and an overflow menu). [web] — phase 2, with the status strip.
+- The detection notice pill over the video (`DetectionNotice.tsx` `PILL_LINE`) and the BETA tags on the logo are under 13 px; the notice moves into the status strip in phase 2. [web] — raise to 13 px there.
+- Accent palettes (Settings) can still recolor the primary button; the redesign has one palette (coral). [web] — phase 3 (settings): remove the picker, keep dark / light / system.
+- The group bar is 60 px (`SHEET.groups`, shared with the app's `EditorSheet.kt`), the redesign says 64. [both] — change both constants together when the app follows.
+- Alert rows, the coral text links and a few cards still use the old coral accent for emphasis (`.alert-row.strong`, `.model-state.used`, ...); the redesign uses warning / danger colors with an icon. [web] — phase 2 (status strip) and 3.
+- The export sheet still carries its own watermark and bleep summary rows as before; the read-only links to the Picture > Watermark tab and the Subtitles list's bleep fold are phase 2. [web]
+- The app has no 5-group bar, group palette or single tab row yet (rows `gap-app` in `docs/parity.md`). [app] — the follow-up PR.
+- Web, from PR #109 review: phone Faces panel order (the faces list sits below the "Add blur" card; render the list first). [web]
+- Web, PR #109: light-theme face badge contrast is 2.49:1 (`.face .badge`; use #fff in light). [web]
+- Web, PR #109: tests that now loop over nothing (`panels.cjs` ~219, 240, 244, 309, 326, 330; `parity.cjs` ~156 `toStyle` ignores its part): patch them to run `[null]` / open `.sub-fine`. [web]
+- Web, PR #109: `settings.cjs` reads the `--primary` variable through a probe element instead of a drawn element. [web]
+- Web, PR #109: the 8 copies of the "open Picture > Watermark" test snippet become one helper that asserts the tab on phones. [web]
+- Web, PR #109: `.sub-fine > .caption.tab-name { display: none }` hides the style headings on phones. [web]
+- Web, PR #109: the subtitles alert dot differs from the on dot by color only. [web]
+- Web, PR #109: timeline face-lane labels are clipped (13px text in a 14px lane). [web]
+- Web, PR #109: two coral filled buttons on one screen (for example "זהה פנים" and Export). [web]
+- Web, PR #109: reduced-motion freezes spinners. [web]
+- Web, PR #109: leftovers: empty media block (`styles.css` ~1054), duplicate `--text-2` (~128-129), stale "six groups" / "branding" comments, unused `'בטל'` i18n key. [web]
+- (web, from PR #109 review round 2) `.chip.on:not(.preset)::before` adds the ✓ to `.chip.fx-card` / `.chip.font-card` (`StyleCards.tsx`), so the grid row grows on every pick (78→95px, 60→79px) — exclude those cards or position the ✓ absolutely.
+- (web, from PR #109 review round 2) bleep tone segment (`EditorTabs.tsx` ~745) and watermark Text/Logo `mark-seg` (~285) and the watermark position grid (~325) have no `role=radiogroup`/`radio` + `aria-checked` and no ✓; selected differs by a thin ring only — add them and a ✓ for `.seg button.on`.
+- (web, from PR #109 review round 2) chips without `aria-pressed`: `TemplateEditor.tsx:130`, `Speakers.tsx:62-64`, `TemplatePicker.tsx:101`.
+- (web, from PR #109 review round 2) `panels.cjs:240` `withBlurSelected` no longer runs `check()` for the faces group (manual blur, privacy group) — loop over `subs.length ? subs : [null]` (priority among the vacuous-loop item above).
+- (web, from PR #109 review round 2) the "Add blur" card lost its `<h3>טשטוש ידני</h3>` (`Editor.tsx` ~1631); on a phone before detection the title "פנים" shows twice; `.seg button` is 40px (target 48); the collapsed Look summary shows only the mode (a low saved strength stays hidden — show it in `.more-val`); no test at 320x640 where alert cards are 13px (add to `pins.cjs`); `docs/parity.md` bleep-words row still says "Subtitles > Bleep words" (now "צפצוף").
+- Web, PR phase 2: tiles of the first detection appear when it ends, not one by one while it runs. [web]
+- Web, PR phase 2: playing the video and detecting at once on a phone with little memory (iPhone): watch for crashes; the killed-page message still covers it. [web]
+- Web, PR phase 2: the home hero still says faces are detected and blurred automatically; phase 3 rewrites the home. [web]
+- Web, PR phase 2: the three alert cards keep the 12px exception at 600px height (`.lost-bleeps`, `.mask-warn`, `.sound-error`); move them. [web]
+- Web, PR phase 2: the quick "save straight away" path and the Ready-screen translation switch are gone; a template's translation still runs when it is applied in the editor. [web]
+- App, PR phase 2: the app follows the editor-first flow (see the new `gap-app` rows in docs/parity.md). [app]
+
+## Web UI redesign, phase 2 (PR #110): found in review, not fixed in the PR
+
+- `put()` does not set `blurWanted` when a redo brings back `analyzed=true` (detect, undo, start and cancel a run, redo, undo shows "off"). [web] (PR #110 r5) — in `put`, `if (s.analyzed) setBlurWanted(true)`.
+- The 150 ms quick save of `blurWanted` is dropped if the editor unmounts within 150 ms of "Turn on". [web] (PR #110 r2, r5) — flush the save on unmount when `blurWanted && !analyzed`.
+- `onExport({ blur: analyzed })`: with hand-only blurs or an unfinished detection, the Done screen leaves out the face count and the "review faces" note, unlike the parity row and the `ExportJob.blur` doc. [web] (PR #110 r3, r4, r5) — pass `blurOn`, or fix the parity row and the doc.
+- After undoing a successful detection with no blurs, the strip says "הזיהוי לא הסתיים", but the detection finished and was undone. [web] (PR #110 r5) — say "הפנים לא נסרקו" in that case.
+- An edit made during a first run records `analyzed=false`, so after the run, undoing past it shows "not searched" or "blocked" with nothing running. [web] (PR #110 r4) — mark those steps searched once the first run succeeds, or merge them.
+- A template whose detection is weaker restarts a stricter run that the user started, and that run's results are lost. [web] (PR #110 r2) — restart only when the template's choice is stricter, or merge the flags.
+- `applyTpl` calls `startRerun` without `startDetect`'s `following` guard. [web] (PR #110 r2)
+- Cancelling a detection returns the strip to "Blur off" with no note that blur had been asked for; `blocked` has no `role="alert"`. [web] (PR #110 r1) — show "Detection cancelled: faces not blurred" until dismissed, and add the role.
+- A hand blur still being tracked when the first detection ends with different frame times (`!sameFrames`) is applied with the old frame indices. [web] (PR #110 r1) — check whether `frameTimes()` and the detection's times can differ (variable frame rate, edit lists).
+- Parts of the removed Analyzing screen are not carried over: the "slow on this browser" WebGPU note, the stats panel's `{type:'probe'}`, the "keep the tab open" text. [web] (PR #110 r1)
+- Leftovers: `const inc = (x) => x` (Editor.tsx ~768); an orphan comment about `wantedBefore` (~167); `innerHeight` read during render (~1238, ~2020); `ci/web-tests.sh` comments still describe the check screen. [web] (PR #110 r1, r5)
+- Wording: "מעמיק" is "Thorough" in `flow-en.ts` but "Deep" in `docs/parity.md`; `DetectControls.tsx` still says "רגישות" / "הכי רגישה" under "מידת זהירות". [web] (PR #110 r1)
+- Tests: `pins.cjs` variants cut and clone Preact-owned caveat nodes; blurwanted.cjs part 5 does not check the "no new faces" branch was taken; no test covers a first search that changes nothing, the first-run hint with a sound-error card at 360x640, or 320x568 with the new small-screen CSS. [web] (PR #110 r1–r4)
+- Looser layout thresholds in `panels.cjs` (alert body 100→74, 30%-video check skipped with a caveat, panel body 20 px at ≤400 px) and `pins.cjs` (panel 36 px, timeline 50 px at ≤560). Layout only; alert cards are still checked in view. [web] (PR #110 r1)
+- On a phone the "Template" button is an icon only. [web] (PR #110)
+
+## Web UI redesign, phase 3 (PR #111): found in review, not fixed in the PR
+
+- Phone editor top bar: the grow spacer was replaced by `.top-title.grow`, hidden at ≤440px, so the export bar packs next to Back with a 70–80px gap at the end. [web] (PR #111 r1) — keep a spacer or `margin-inline-start:auto` on `.export-bar`.
+- The project name in the editor bar renders only when `narrow` and is hidden ≤440px, so it never shows on phones or desktop; the PR text and the parity row disagree. [web] (PR #111 r1) — fix the code or the doc.
+- The home alert names only the newest unfinished project; others (or one inside a collapsed batch folder, whose header shows no status) rely on their pill, and the list is loaded once at mount (a batch item still processing can show unfinished). [web] (PR #111 r1) — show a count ("N projects: faces not blurred yet") and a folder status.
+- `FirstModelCard` retries a failed `ivrit` download without cancelling the failed job (unlike `useHebrewModel()`), and shows no failure message. [web] (PR #111 r1) — cancel the failed job first and show the error.
+- homethumb.cjs: the `.settings-sheet .models-sheet` assertion runs before Models is opened, so it always passes. [web] (PR #111 r1) — check it after opening Models, or drop it.
+- Escape in a model's licence view (Settings → Models → licence) closes the whole Models page; Back goes one level. [web] (PR #111 r1) — make Escape close the licence view first.
+- The new `gap-app` rows in docs/parity.md link no follow-up issue or PR. [web] (PR #111 r1) — link the follow-up parity issue or PR in each row.
+- At 280 px in English the unfinished pill wraps to 4 lines (70 px) on a 61–66 px thumbnail, so the top of "Face" is clipped (the rest still reads "detection didn't finish"). [web] (PR #111 r2) — put the image and the pill in one grid cell so the thumbnail grows to fit, or use a smaller pill font at ≤300 px.
+- homethumb.cjs's pill check never opens a batch folder (the smallest thumbnails) and tests only 320 and 360. [web] (PR #111 r2) — add a folder with an unfinished item, open it, and include 280.
+- The timeline's zoom -/+ buttons were removed from the web editor (pinch, Ctrl/⌘+wheel and keys remain); the app still has them. [web] (PR #113 r1) — decide whether the app drops them too; docs/parity.md row "Transport" says so.
+- `EditorBrand` (the editor's logo and info bubble) still uses the beta logo variant and note that the home header no longer shows, so the beta marker differs between home and editor. [web] (PR #113 r1) — make the editor use the same single "Beta" tag.
+- No test covers the beta's Settings rows ("Import from ONIT" and the link to the regular version). [web] (PR #113 r1) — add a test on the beta build.
+- A re-run (Add) groups its new faces among themselves only: a new face of a person already in the list stays a separate person until grouped by hand or after Wi-Fi. [web] (auto grouping) — after an Add re-run, group the new faces against the existing people (the reid worker already accepts them) and stay in the same undo step.
+- The 120 s cap on grouping includes the model's download, so a slow connection can end it before the comparing starts. [web] (PR #114 r1) — start the timer after the model has loaded, or cache the model beforehand.
+- iOS Safari and Firefox cannot tell mobile data from Wi-Fi (`canTellMetered`), so the 38.7 MB model is fetched by the first detection without a tap there. [web] (PR #114 r1) — consider a one-time question on those browsers.
+- Test gaps of automatic grouping: the Settings switch (on, off, a stored `off` kept) has no browser test of its own; a batch and a template run with blur are not checked to group; a failed grouping (model file missing) has no test of the quiet note; the rule changing during the editor's own later grouping is only covered on the detection's path. [web] (PR #114 r1)
+- Grouping by a tap ("group") ignores network changes: it runs the model fetch the person asked for even if the network turns to mobile data meanwhile (as before this PR). [web] (PR #114 r2) — decide whether a tap should also stop on a change of network.
+- The preview's source texture is uploaded at the video's size and only the canvas is capped at 1280 px; a 4K frame could be sampled from a smaller mip level (texture-size LOD). [web] (PR #112 r1) — downscale the upload or pick the level.
+- A redraw after a change uses the last frame's media time, not the player's clock, when frames stop arriving. [web] (PR #112 r1) — redraw from `v.currentTime` when no frame came.
+- The player's reload (revive) relies on the browser dropping the queued pause event; the state is set by hand and a timer clears the own-pause flag. [web] (PR #112 r3) — drive the reload from one small state machine (idle, reloading, resumed, cancelled).
+
+## Web playback fix (PR #112): found in review round 3, not fixed in the PR
+
+- The keyboard effect captures `playLocked` from its last run (no `playLocked`/`rerunProgress` dependency), so Space or L can play during detection on a touch device with a keyboard; the watchdog then pauses it. [web] (PR #112 r3) — read `live.current.detecting && live.current.coarse` inside `onKey`.
+- playback.cjs test 2 lost its "hidden video ≤ 2 px wide, opacity 0" assertion; `elementFromPoint` skips the video (pointer-events none). [web] (PR #112 r3) — bring the size and opacity assertion back.
+- `redraw()` waits for the next frame when one arrived < 250 ms ago, so an eye-on change just before a stall keeps the original frame until the watchdog and cover (~2.8 s). [web] (PR #112 r3) — draw at once when `drawnKey` differs from the current state.
+- At the 3-reloads-a-minute limit `revive()` shows the notice but doesn't pause (≈500 ms of "playing" with sounds), and Retry does nothing for that minute. [web] (PR #112 r3) — pause in the rate-limited branch and say when Retry works again.
+- A seek during a reload (readyState 0) is overwritten by the `currentTime = t` restore on `loadedmetadata`. [web] (PR #112 r3) — skip the restore if `currentTime` changed since the reload started.
+- styles.css ~315: the comment says the hidden video has "a real (small) size", but it is back to 1 px / opacity 0. [web] (PR #112 r3) — confirm 1 px is final and fix the comment.
+
+## Web auto grouping (PR #114): found in review round 4, not fixed in the PR
+
+- After a re-run whose own grouping succeeds, Editor.tsx ~1328 marks the key of the older ungrouped blurs as tried although that run never compared them, so they may never be grouped automatically (more reachable with the redo wait). No privacy impact. [web] (PR #114 r4) — mark only when some of `m.added` are left without a person, and key on those.
+- "Tried" is tracked per set of ungrouped blurs: after an Undo of a grouping, an edit that changes the set (delete, split) lets automatic grouping run again and bring the undone grouping back (never mixing off and blurred faces). [web] (PR #114 r4) — track "tried" per blur id.
+- After an Undo of a grouping the panel says "Grouping into people did not finish"; while grouping waits on redo steps nothing says why. [web] (PR #114 r4)
+- `separateOff` in `applyRerun` has unit tests only; the reidwifi off-face check passes trivially if the model doesn't match track 0. Dead `|| false` in reidwifi.cjs:118. [web] (PR #114 r4)
+- The "faces found" snackbar is checked only in the tool-sheet layout (above the alert strip or over the sheet's body); in the other layouts it keeps the screen's bottom edge, where it can cover the tab bar or the transport. [web] (PR #113 r3) — arrange it there too.
+- Zooming the timeline now needs two fingers, Ctrl/⌘+wheel or keys; there is no single-pointer way (WCAG 2.5.1) since the -/+ buttons were removed. [web] (PR #113 r3) — add a single-pointer control (for example in the timeline's menu or a slider).
+
+## Web calm UI (PR #113): found in review round 4, not fixed in the PR
+
+- The sheet layout effect (Editor.tsx ~2304) doesn't re-measure when the status strip mounts without `blurStatus.kind` changing (sheet=1, reduced, all blurred, then a person turned off), so the timeline stays clipped 98→50 px until a resize. Likely pre-existing. [web] (PR #113 r4) — add `stripInAlerts` to the deps, or observe `.player`'s children.
+- The snackbar's `measure` runs in useEffect (first frame at the CSS bottom) and polls every 200 ms, so an alert that appears after it can sit under it for up to 200 ms. [web] (PR #113 r4) — useLayoutEffect, and re-measure on alert or strip mount.
+- The snackbar fallback runs while the snackbar isn't rendered (after another edit, or in full screen) and can turn a stale "Found N faces" into a toast; the toast drops Undo. [web] (PR #113 r4) — return early when `histCount.current !== rerunToast.token || full`.
+
+## Web preview and timeline (PR #117): found in review round 1, not fixed in the PR
+
+- The per-minute reload cap is gone, so automatic reloads can loop (a stall, a reload, a stall again). [web] (PR #117 r1) — count reloads in a minute again.
+- `reloadBusy` can stay true after a superseded reload, which leaves a loading pill with no retry. [web] (PR #117 r1) — clear it when a newer reload takes over or the tries end.
+- The gone-frame path in the paused watch (about line 827 of Editor.tsx) ignores detecting and hidden. [web] (PR #117 r1) — skip it as the playing path does.
+- The stale-seek timeout in `scrubTo` can run two seeks at once. [web] (PR #117 r1) — use a token per seek.
+- A mouse move with `buttons === 0` keeps scrubbing, `lostpointercapture` is not handled, and `preventDefault` on pointerdown keeps focus in a text field. [web] (PR #117 r1) — end the drag on those and blur the field.
+- A click on the mini timeline both seeks and fires `onTap`. [web] (PR #117 r1) — let a seek swallow the tap.
+- Add `disablePictureInPicture` and `disableRemotePlayback` on the source video. [web] (PR #117 r1)
+- The dropped-frames margin in `previewcover.cjs` step 1 (229 of 480 against 50%) is close to flaky, and step 6 has an unused `const l`. [web] (PR #117 r1) — widen the margin, delete the variable.
+- `onVisible` doesn't check `v.seeking`. [web] (PR #117 r2) — add `&& !v.seeking`.
+- The src-swallow hook in `previewcover.cjs` leaves `getAttribute('src')` null, so `reloadFails` resets every tick and the give-up path is never tested by it (step 10 uses a bad source instead). [web] (PR #117 r2) — reset only when `readyState >= 2`, or have the hook keep the attribute.
+- A user seek to exactly 0 (≤0.05 s) during retries is ignored (Editor.tsx:785 / metaHandler treat 0 as no time). [web] (PR #117 r3) — record user seeks explicitly (scrubTo, the fullscreen bar, a seeking listener while reloadBusy).
+## Web phone bar (PR #115): found in review round 1, not fixed in the PR
+
+- Beta, `sheet=0` editor at 320 px: the top bar overflows (scrollWidth 324). The `.exp-label` rule at styles.css ~1750 overrides the `@container` rules at ~877-880 that hid the label. [web] (PR #115 r1) — hide `.beta-mini` or collapse the label under ~340 px.
+- With the original view on and the guides menu open, `.orig-badge` (z 9) covers some guides-menu buttons. [web] (PR #115 r1) — `.screen:has(.orig-badge) .safe-float { top: 40px }`.
+- ⋮ menu keyboard: focus does not move into the menu on open, focus is lost after an item is activated, and `aria-haspopup` is paired with `role=group`. [web] (PR #115 r1)
+- The guides menu cannot be reopened while the guides are on (only off/on from ⋮), and it has no Escape. [web] (PR #115 r1)
+- Tests: sheet2.cjs and phonefeedback.cjs assert ≥40 px but the promise is 44; calm.cjs uses a fixed `waitForTimeout(600)`, a flake risk. [web] (PR #115 r1)
+- Stale docs: the parity.md "Home layout" row still mentions the six quick tools and the chip, and the removals should use `differs`, not `gap-app`; the sound.cjs:2 comment still mentions the MP3 tool. [web] (PR #115 r1)
+
+## PR #116 r1: not fixed in the PR
+
+- A transient YuNet fetch failure during the preparation carries into the run as reduced (`analyze.worker.ts` `bootFor`). [web] (from #116) — boot again when the prepared YuNet bytes are null.
+- A YuNet worker can be orphaned when the GPU session creation throws (`detector.ts` ~188), and a stale prepared boot is not closed on a key mismatch (`analyze.worker.ts` ~137). [web] (from #116) — close both.
+- The `startup.lap` module global mixes the warm boot's marks into a run's marks. [web] (from #116) — cosmetic: give each boot its own lap function.
+
+## #118
+
+- `styles.css` (end, the alert-cards block): with cards and no panel the timeline gets `flex: 1 1 0` and shares the room with the video, so the video changes size when switching between the panel and the timeline (against the comment near line 857). [web] (from #118) — give the timeline a basis that does not count in the video column's minimum.
+- `styles.css` (end, the alert-cards block): the side has `max-height: none` and `min-height: 0` and the cards cannot shrink, so the contents run past the side's box and the page scrolls instead of the cards scrolling inside. [web] (from #118) — add a comment; the old comment near lines 926–928 now says the opposite.
+
+## #119
+
+- `tasks.cjs` ran only with the tool sheet off at first; the sheet-on cases of the warning layout (360x640, keyboard up, "+N" list open) are in 3b now, but the other sizes (390x844, 412x915, 360x560) and the panel-closed state of the old layout are not covered. [web] (from #119) — add them.
+- With the keyboard up and alerts showing, the task strip (and its Cancel) is hidden so the alerts keep their room; a task cannot be cancelled while typing. [web] (from #119) — put a one-line task into the alert strip's header instead.
+- The "off" line and its "הפעל" button are hidden while any task runs (the warnings are not). [web] (from #119) — show the button inside the strip, or after the task.
+- The template task's hint repeats the percent (the big number and the hint). [web] (from #119) — drop the hint's percent.
+- The download task is always in the Subtitles colour, also for a face or sound model. [web] (from #119) — colour by the model's feature.
+- `role="status"` on the strip announces every percent tick to a screen reader. [web] (from #119) — make the number `aria-hidden` and announce the phase only.
+- `pins.cjs`: the template card's budgets are easier than the real card since its bar and Cancel went. [web] (from #119) — tighten the numbers.
+- The old layout (tool sheet off) gets room for a task's line from `--strip-extra` (56 / 8 px) and a smaller minimum for the panel, not from a measure like the tool sheet. [web] (from #119) — measure it there too.
+- (#119, round 2) The old `.player > .task-list` selector in `styles.css` (~1310) matched nothing once the list moved into the strip; it is gone now, but check for other selectors that name the list as a child of `.player`. [web] (from #119)
+- Escape on the "+N" list also reaches the editor's own Escape handlers (it may deselect a blur or close the panel). [web] (from #119) — stop the event when the list is open.
+- The raised "playback resumes" pill (`.play-hint`, bottom 28 px) overlaps `.preview-stalled` (the overlap is older than #119: the pill was already over it at 10 px). [web] (from #119) — stack them or hide the pill while the stall notice shows.
+- The "+N" list can land over the top bar (Export, back) or the tool panel (it closes on an outside tap). [web] (from #119, round 3)
+- When the "+N" list scrolls, its first row can show cut at the top edge (tool sheet off, 360x560). [web] (from #119, round 3)
+- `setInterval(go, 400)` re-places the list while it is open, so changes show up to 400 ms late. [web] (from #119, round 3) — use a `ResizeObserver` on the strips instead.
+
+## #121
+
+- The card briefly reappears when a delete finishes: `syncHidden()` runs before the list is read again. [web] (from #121) — filter the finished id out of the list state at once.
+- If `deleteProject` throws, the project stays hidden and the toast stays. [web] (from #121) — show it again with a message, or retry.
+- Undo during a `pagehide`-triggered commit still deletes (a window of milliseconds). [web] (from #121)
+- `DeleteSheet`: the async `popstate` of its own `history.back()` can close a sheet opened right after. [web] (from #121)
+- Focus after the confirm falls to the body; the toast's progress bar restarts at 6 s when the home comes back; the toast's z-index (35) is above sheets and pages. [web] (from #121)
+- `snapshot()` in `Editor.tsx` should check `drawnIsCurrent()` explicitly. [web] (from #121)
+- **Priority (privacy-adjacent).** `thumbStamp` is not tied to the picture: an old build in another tab could write an unstamped thumb under a kept stamp. [web] (from #121) — stamp with a hash of the picture (or store the picture and its stamp together).
+- The snapshot retry rewrites the project's state up to 30 times over 45 s and bumps its last-edited time. [web] (from #121) — retry only the picture, without touching `updated`.
+- `homedelete.cjs`: "come back: still hidden, still undoable" after opening a project meanwhile is not tested. [web] (from #121)
+- Two windows write the tombstone list with a read-modify-write on localStorage, which is not atomic (two deletes in the same millisecond can drop an entry; the entry's project then stays). [web] (from #121)
+- `projectdelete.ts` `writeTombs`/`dropTomb` read-modify-write: a stale write from another window can re-add an entry that Undo just removed, so other windows delete the project 11 s after the original delete despite Undo. [web] (from #121)
+- Delete, Undo, delete again: another window's old timer finds the entry too young and sets no new timer, so the project stays hidden there and is not finished if the owner dies (the next load or storage event finishes it). [web] (from #121)
+- If the owner's `deleteProject` throws, the toast and Undo stay but another window deletes after 11 s, so a later Undo seems to work while the project is gone. [web] (from #121)
+- If localStorage writes fail, no entry is written and the owner's re-check cancels every delete (the card comes back after 6 s). [web] (from #121)
+
+## #122
+
+- The squeeze's steps do not shrink in the stated order: at 360x740 with both caveats at 130% and the panel open the video is 0 px while the panel keeps 148 px by its flex basis, the page scrolls 14 px and the bar of groups is at 720 to 754 of 740 (fragile on font metrics). [web] (from #122)
+- The alert strip's bring-back fires on any alert going away, not only the one that pushed the gate out (the app's rule is the same wording, `docs/parity.md` says "both"). [web] (from #122) — decide whether to tie it to the pusher on both platforms.
+- `pickBring` prefers the topmost waiting arrival, not the newest. [web] (from #122)
+- `sheet.cjs` (cap-new-alert, the "alert only went away" check) was relaxed to allow the bring-back move. [web] (from #122) — dispatch a wheel or touch event on the strip before it, to keep the strict check.
+- Tapping the Faces group while Whisper runs starts preparing the detector again (`Editor.tsx` `pickGroup`). [web] (from #122) — skip preparing while speech runs.
+- The squeeze forces up to 4 layouts per DOM change while cards are up, and takes step 1 at normal text with 3 cards at 360x640. [web] (from #122)
+- The squeeze's step 3 shrinks the alert cards' buttons to 28 px, below the 44 px target. [web] (from #122, round 2)
+- **Priority (privacy-adjacent).** The squeeze's step 3 hides `.pill-ic`, including the subtitles group's alert or busy dot, so a subtitles error is not flagged on the bar of groups while the layout is squeezed. [web] (from #122, round 2) — keep the dot visible at step 3.
+- `squeeze.ts` `crowded()` ignores the selected subtitle's `.ctx-bar`, so card 1 covers it by about 41 px at step 3 (older than #122). [web] (from #122, round 2)
+- The last squeeze step leaves the video at 0 px and hides the play controls until a card goes. [web] (from #122, round 2) — usability: a smaller last step, or collapse something else first.
+
+## #135
+
+- Desktop lost typing in every row: a line must be opened (a tap) before its text can be typed. [web] (from #135) — decide if a wide screen keeps text boxes.
+
+## #125
+
+- The faces "Found N faces / Undo" toast can cover the last task row when the "+N" list is open with several rows. [web] (from #125)
+- `StatusStrip.tsx:82`: the 250 ms poll leaves up to ~200 ms where the alert strip is clipped before the open "+N" list closes. [web] (from #125) — a ResizeObserver on `.alert-strip` for an immediate close.
+- `StatusStrip.tsx:30`: `al.clientHeight > 0` would miss an alert strip squeezed to 0. [web] (from #125) — check for an `.alert-row` instead.
+- `tasks.cjs` 3e "tasks then alert": `alertUp()` taps a face, which closes the list by itself, so the poll-close path is not exercised in CI. [web] (from #125) — raise the alert without a tap.
+- `homestamp.cjs`: the close-up thresholds depend on the 96 px output width. [web] (from #125) — measure the detail at the grid size instead.
+
+## #127 (play while faces are searched for): nits of review round 1
+
+- `web/src/ui/Editor.tsx`: the label "Still finding faces here" is a `role="status"`; it is announced again each time playback crosses `until`. Make it a plain element (the strip says the detection runs).
+- `web/tests/phonefeedback.cjs` no longer checks that the label is on one line (it checked the play hint's); `playdet.cjs` could assert it.
+- The timeline's filmstrip and the face thumbnails are raw frames during a detection (as before this PR); the filmstrip could be blurred with the same cover.
+- A re-run after a first search that found 0 faces shows raw frames while it runs (the video counts as searched): decide whether that should be covered like a first search.
+- The feature is off when `lowMemory()` (iOS, or deviceMemory <= 4): no preview is made and the player is locked, as before. Revisit once the iPhone memory is confirmed on a device.
+- The cover bridges between people in the preview (over-blur by design); `playdet.cjs` only checks frames with a single face.
+- On an iPhone the OS media controls can resume the locked player: the picture stays covered, it only adds decoder contention.
+
+## iPhone memory: the low-memory profile (`fix/web-ios-detect-memory`)
+
+- Not run on a real iPhone: the profile is checked in Chromium with an iPhone / iPad user agent (CPU path). The GPU path on iOS 26's WebGPU (the detector's GPU buffers, the check's CPU session, the spare workers) can only be measured on a device. [web] Needs device. — read the stats line and the device report on an iPhone 16 Pro with a 33 s 1080p clip; the page's `low-memory profile:` log line says the level.
+- No checkpoint: a page the browser closed under a detection starts again from the beginning (at the lighter level 2). Resuming from the faces found so far needs the detection to save its tracks as it goes. [web] — save the finished frames' detections to IndexedDB every N seconds, offer "continue" on the home screen.
+- The whole sound is read to one 16 kHz mono buffer (64 KB a second: 2 MB for 33 s, 38 MB for ten minutes). Fine for a phone's clips; a very long video would need windows read on demand. [web]
+- Settings > Models still lets an iPhone download the Hebrew pack (763 MB); it never runs there. [web] — hide the pack on iOS or say so on its row.
+- The low-memory profile's frame decode is mediabunny's own (at most 4 frames queued); a shallower queue would need a library option. [web]
+
+## iPhone playback (#129, `fix/web-ios-playback`)
+
+- A change of the preview's size (the box it fills crossing a 160 px step) empties the canvases at the commit: one frame of black, and a snapshot taken in that window is black. [web] (from #129) — resize the canvases in the same task that redraws them (set `width` in `draw`, not through the JSX attribute).
+- `layerClean.move` caches the picture's transform for the one canvas element it knows; a canvas that is mounted again (a remount of the picture) would keep the old transform until it changes. [web] (from #129) — reset `layerClean` when `canvas.current` changes.
+- `iosplay.cjs` once saw 1280 px canvases when `.view` measured 0 at the first render; the size now falls back to the last measured width (then the window's), but the cause of the 0 (a hidden editor at the moment of the first draw?) is not found. [web] (from #129) — log the `.view` size when a canvas is over the cap.
+- `CutTab.tsx:78`: the "סיים כאן (%s שנ׳)" label still uses the lagging `p.time` (display only; the cut itself uses the player's time). [web] (from #129) — show the length from `p.now()`.
+- `Editor.tsx:166`: before the picture is measured the size falls back to the window's width, which on a wide desktop is 1280 until the first measure. [web] (from #129) — harmless (one draw), or start from the first measure.
+- PR #127's `obscure()` writes the frame texture: it must write through `uploadSrc` (or call `invalidateFrame()` after) so the frame cache never names a frame the texture does not hold. [web] (from #129)
+
+## #128 (low-memory profile): found in review, not fixed in the PR
+
+- `markAnalysis` is set before `findFaces` waits in `heavy()`, so a kill while the face job only waits for a speech job (and an iOS background eviction) counts as a detection kill and steps the next run down. [web] (from #128) — mark when the wait is over, and clear the note when the page goes to the background.
+- A good level 2 run clears the kill flag, so a device where level 1 is killed alternates kill and success; a selfie run that ends well clears it too. [web] (from #128) — decay the count (one step down per good run) instead of clearing, and only a Normal/Extended/Fast run counts.
+- `deviceMemory` is rounded and capped by browsers: most 6 GB Android phones and 4 GB laptops are in the profile (more detections marked partial, never silently). [web] (from #128) — decide whether the 4 GB rule should be iOS-only plus the kill flag.
+- `SpeechUi.tsx:60`: with the automatic language `spokenLanguage()` is the app's language, so the iOS Hebrew note shows for an English video on a Hebrew UI. [web] (from #128) — show it only when Hebrew was chosen, or say "Automatic is Hebrew here".
+
+## #131 (low-memory notices): found in review, not fixed in the PR
+
+- `analyze.worker.ts`: a reduction "forced for a test" (localhost only) is counted as slow in `reducedBy`. [web] (from #131) — give it its own reason or leave it out of the count.
+- `lowmem.cjs`: the export-footer check compares only the first 40 characters of the card text, so a change later in the sentence would not fail it. [web] (from #131) — compare the whole text.
+- `lowmem.cjs` "wait" subtitles case: `!(await p.$('.subs-run, .speech-run, .subs-progress'))` may match no real selector (so it always passes), and `.subs-create` being present only proves idle if it is hidden while a run is going. [web] (from #131) — assert on the real running element (or that the create button is enabled again and the strip has no speech task).
+- `lowmem.cjs` both "wait" cases (subtitles and template) depend on the `walk.mp4` detection still running when the subtitles are queued; on a fast runner it could finish first and the wait task never shows (flaky). [web] (from #131) — pin the detection's pace in the test (a `?detect` pace option or a delayed model route).
+
+## #133 (lighter preview in crowds): found in review, not fixed in the PR
+
+- Over-blur area during a first search: one face blurs 3.1% of the frame where the result blurs 0.5%; six sitting faces 19% where the result blurs 2.8% (the cover is wide by design and a crowded frame is merged into bigger shapes). [web] (from #133) — tighten the cover's growth or merge less once the tracks are final for the frame; `playdet.cjs` only asserts "at least as blurred".
+- A crowd's cover can fall behind: 80 ms of cover per post and a post at least every 2 s, so `until` lags and the picture stays covered longer than needed. [web] (from #133) — post the cover more often when the budget cut it short, or make it cheaper per frame.
+- `finalTracks` has no time budget: tracks are only switched off after a post that took more than 400 ms (the next posts). [web] (from #133) — give the tracker a budget, or estimate the cost before the first slow post.
+- `partialtracks.cjs`: the comment "the padding is the same for both and cancels" is not exact (the 6% upward shift of `ellipseFor` does not scale with the padding), and the coverage check runs at padding 1, below the UI minimum of 1.1. [web] (from #133) — run the coverage checks at 1.1 and 2.4 as well, and fix the comment.
+- `playdet.cjs`: the one-sided 90% per-pixel check misses an offset under about 0.4 of a radius, a frame index off by 1-4 and an uncovered slice under 10% of the face region. Reach, measured by mutation: blur shifted by 0.5 radius fails, frame index +8 fails, frame index +2 passes (lowest frame 91%). [web] (from #133) — add a stricter check for small offsets and for the frame index (for example compare the drawn ellipse boxes against the final tracks' at the same frame).
+
+- #138: `calm.cjs` no longer checks the strip's layout during the engine phase (it waits for the faces step before measuring); add a layout check of the "טוען את מנוע הזיהוי… n/2" line to `engstart.cjs` if cheap.
+- #138: a device with no `deviceMemory` that is not iOS (Firefox on Android) counts as normal, so a CPU-only warm pool can sit beside Whisper there.
+## iPhone crash 2 (`fix/web-ios-crash-2`: the filmstrip and the prepared detector give way to faces and speech)
+
+- The editor's `audio.worker` (made per file for the voice change and the bleeps) is alive from the start of the editor and holds its runtime while a detection or a speech recognition runs. [web] — create it on the first sound request on a low-memory device.
+- Other workers started by the person (people finder, camera-motion measure, speaker split, the sound's processing, the cut-silence pass) are not behind `heavy()`: on an iPhone they can still run beside a detection. [web] — put each behind `heavy()` or disable the buttons while one runs.
+- The memory of the speech model on a real iPhone (Whisper base's download, ORT wasm and the audio decode) is not measured; the headless run has no Hub access. [web] — measure on a device (Safari's Web Inspector), then decide whether level 2 should apply to the first detection after a speech run.
+
+## Phone feedback 4 (`fix/web-phone-feedback-4`, cleanup `fix/web-stack-cleanup`)
+
+- #147: `follow` (tracking a face) is not brought to the front of the task stack; only `faces` and `engine` are. [web]
+- #147: focus still falls to the page when the lead jumps to faces/engine while focus is on a Cancel button, and when the focused card's task ends with 3 or more tasks left. [web] — note the focus before the change and put it on the new front card.
+- #147: the touch-action ResizeObserver watches the borders of html, body, `.editor` and `.player`; it may miss overflow inside a fixed-height html in the sheet layout. [web] — check on a phone in the sheet layout.
+## iPhone detection memory (`fix/web-ios-detect-mem-2`)
+
+- Not measured: the memory of the WebGPU path on a real iPhone (headless Chromium runs the CPU/wasm path), so the table in the PR is the wasm path's. [web] — measure with Safari's Web Inspector on a device; the detector's GPU buffers and the WebGPU runtime (JSEP) are not in it.
+- The second decoder of Extended's tiles (`nativeSink`) is cut to a pool of 2 on the profile, not removed; a lower tile decode size on the profile would need the coverage plan to say it is partial. [web]
+
+## iPhone editor memory (`fix/web-ios-mem-3`)
+
+- `preload="auto"` on the preview `<video>` was not changed to `metadata` on the profile: headless Chromium showed no difference (the element is played and seeked at once anyway), and Safari's first-frame behaviour with `metadata` cannot be tried here. [web] — try on a device (Web Inspector's memory timeline) before changing it.
+- The filmstrip on the profile shows each key frame for its stretch (a clip with a long GOP gets few distinct pictures). [web] — a denser strip would need a decode of every frame of the stretch, which is what was cut.
+- Fast mode's YuNet stream and the normal detection now run YuNet in the analysis thread on the profile: slower per frame (the pace may mark the video reduced sooner, said as always). [web] — measure on a device whether the GPU path (where YuNet used to overlap RetinaFace) still keeps its pace.
+
+## iPhone GPU memory (`fix/web-ios-mem-4`)
+
+- `getImageData` still returns a new `ImageData` (the frame's bytes, w*h*4) on every detection: the canvas API cannot read into a given buffer. [web] — read from a `VideoFrame`/`ImageBitmap` with `copyTo` into one buffer, or let the GPU path take the canvas as `ImageBitmapSource` (a WebGPU external texture) instead of a Float32Array.
+- The padded verify batch (12 crops) is 12x the work of a single-face check when it runs on the GPU; on a frame with one uncertain face it is wasted work (a few ms there). [web] — measure on a device whether two shapes (1 and 12) beat one.
+- Only a real iPhone confirms whether one verify shape (and fixed buffers) lowers the GPU process's memory: the shapes and the CPU path's memory were measured, not Safari's GPU memory. [web]
+- #146: the `pad` test covers only the CPU path. On the GPU a different batch size can change fp16 results slightly (a borderline verify score could flip). [web] — measure on a device.
+- #146: no test compares buffer reuse on vs off (the same boxes per frame). [web]
+- #146: the verify comment says "black crops", but after mean subtraction they are flat mid-grey. [web] — fix the comment.
+
+## #145 (line edit): found in review, not fixed in the PR
+
+- Escape's `closest('[role=menu],…,details[open]')` check climbs past the line. [web] — limit it to inside `e.currentTarget`.
+- About 9px of the open line shows under the stuck warning in peek (the min body height or the fade). [web]
+- `lineedit.cjs` has a no-op line `rows2[2].evaluate(e=>e.isConnected)`. [web] — remove it or assert on it.
+
+## #150 (bleep fold): found in review, not fixed in the PR
+
+- A `setTimeout(50)` waits for the fold's scroll (EditorTabs.tsx). [web] — wait for the layout (a frame or the fold's own event) instead.
+- The export sheet shows an empty bleeps row when `lostBleeps > 0` and `bleepN === 0` (ExportSheet.tsx). [web] — hide the row or say what was lost.
+- `foldOpen` has no doc comment (Editor.tsx). [web] — add one.
+
+## #151 (iPhone safe detection, breadcrumbs): found in review, not fixed in the PR
+
+- The orphan check can mistake a live second tab for a dead page: the crumb has no heartbeat in the silent phases (grouping and the SFace download, thumbs, CPU session create, the selfie pass, speech session create drops its tick), and Safari suspends background tabs. [web] — touch the crumb from a timer in `crumbWriter` while a job runs.
+- `takeCrumb()` and the pagehide `clearCrumb()` can remove another live tab's crumb (localStorage is shared). [web] — only take or clear a crumb of this page (`sid`), or one the note's `at` matches.
+- The "בפעם הקודמת הדפדפן סגר את הדף" notice shows on probation runs 2 and 3 and on Selfie runs. [web] — show it once, and not for a mode that does not step down.
+- `noteDetectionOk()` counts any good run, Selfie and batch included, toward the three needed on iOS. [web] — count only runs at the lighter level in a mode that was stepped down.
+- `noGpu()`'s reason says "forced with ?backend=wasm" on iOS; the speech crumb hard-codes level 1 and the first plan's backend. [web] — say that iOS never uses the GPU, and take the level and backend from the job.
+- The iOS device report's placement probe and the people-background segmentation (`templaterun.ts` `forcedBackend`) still use WebGPU on iOS. [web] — decide whether they too go to the CPU there.
+- iOS detection is now the standard CPU one (960 px, Fast 640) instead of the GPU's 1280: expect more pace-reduced "partial" cards on an iPhone. [web] — look at the reports from real devices.
+- `Editor.tsx`'s `clearAnalysis()` on unmount could be `clearAnalysisIf(noteAt)`. [web]
+- The subtitles' sound is still decoded into one buffer, not in chunks (a long video holds all of it). [web] — decode and recognize in windows.
+- The memory of detection followed by subtitles was not measured (Hugging Face is blocked in the sandbox). [web] — measure with the iPhone user agent where the model can be fetched, and on a real iPhone.
+- The breadcrumb's `word()` lets `/` and `:` through. [web] — allow only letters, digits, space, `.`, `+` and `-`.
+
+## Flaky tests seen on PR checks (#151)
+
+- `subsflow.cjs` "the progress is still shown after Cancel"; `sheet.cjs` (shard 3) "cap-new-alert"; `exportstats.cjs` (clipboard). [web] — find the race in each.
+- A single `keyboard.press('Escape')` right after a sheet shows can be lost (its key handler is attached a moment later): `bleepfold.cjs` and `lineedit.cjs` now use `F.closeSheet`. [web] — check the other tests that press Escape at once (`grep "keyboard.press('Escape')" web/tests`) for the same pattern.
+- [web] The unmasked SRT download has the masked file's name (from #155): add `-unmasked`.

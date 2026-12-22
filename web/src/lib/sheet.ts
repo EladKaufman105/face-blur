@@ -37,6 +37,10 @@ export function setSheetFlag(on: boolean): void {
 export const SHEET = {
   top: 56,
   transport: 44,
+  /** The status strip under the video: one line (blur off, finding faces, protected, to check). */
+  strip: 40,
+  /** The one-time hint about where the tools are (a phone, before any group is opened). */
+  hint: 48,
   gap: 4,
   /** The handle row: the grip and the Bigger / Smaller buttons, each a 44 px touch target. */
   handle: 44,
@@ -164,7 +168,7 @@ export function nearest(l: SheetLayout, h: number): SheetSnap {
  */
 export function densityFor(l: SheetLayout, H: number, sheetH: number, snap: SheetSnap): Density {
   const order: Density[] = snap === 'peek' ? ['full', 'compact', 'mini'] : snap === 'half' ? ['compact', 'mini'] : ['mini']
-  for (const d of order) if (H - l.fixed - sheetH - tlHeight(l, d) >= l.videoMin) return d
+  for (const d of order) if (H - l.fixed - sheetH - tlHeight(l, d) >= l.videoMin - 1) return d
   return 'mini'
 }
 

@@ -34,34 +34,35 @@ expect_fail() {
 
 commit() { git commit -q --allow-empty -m "$1"; }
 
-# The whole flow, with or without the admin's baseline tag v2.0.0 on the old main.
+# The whole flow, with or without the old v2.1.0-beta.* tags (from before the first release became
+# 1.0.0) in the history. They must change nothing.
 flow() {
-  local baseline=$1 dir="$TMP/repo$1"
+  local old_betas=$1 dir="$TMP/repo$1"
   git init -q -b main "$dir"
   cd "$dir"
   commit "old main"
-  expect "no tags, no version.properties" 2.1.0-beta.1 beta
-  expect "no tags, no version.properties" 2.0.1 release
-  printf '# comment\nmajor=2\n' > version.properties
+  expect "no tags, no version.properties" 0.1.0-beta.1 beta
+  expect "no tags, no version.properties" 0.0.1 release
+  printf '# comment\nmajor=1\n' > version.properties
   git add version.properties
   commit "version.properties"
-  expect "no tags" 2.1.0-beta.1 beta
-  expect "no tags" 2.0.1 release
+  expect "no tags" 1.0.0-beta.1 beta
+  expect "no tags" 1.0.0 release
   expect "no tags" 0.0.0-dev dev
   git tag build-126; git tag test-127; git tag models-1
-  expect "legacy tags" 2.1.0-beta.1 beta
-  expect "legacy tags" 2.0.1 release
-  if [ "$baseline" = 1 ]; then
-    git tag v2.0.0
-    expect "baseline v2.0.0" 2.1.0-beta.1 beta
-    expect "baseline v2.0.0" 2.0.1 release
+  expect "legacy tags" 1.0.0-beta.1 beta
+  expect "legacy tags" 1.0.0 release
+  if [ "$old_betas" = 1 ]; then
+    git tag v2.1.0-beta.57; git tag v2.1.0-beta.58
+    expect "old v2.1.0-beta tags" 1.0.0-beta.1 beta
+    expect "old v2.1.0-beta tags" 1.0.0 release
   fi
 
   # develop: two features merged, a beta each.
   git checkout -q -b develop
-  commit "feature 1"; git tag v2.1.0-beta.1
-  commit "feature 2"; git tag v2.1.0-beta.2
-  expect "develop after beta.2" 2.1.0-beta.3 beta develop
+  commit "feature 1"; git tag v1.0.0-beta.1
+  commit "feature 2"; git tag v1.0.0-beta.2
+  expect "develop after beta.2" 1.0.0-beta.3 beta develop
   # A feature branch's own commits don't matter until merged.
   git checkout -q -b feature/x
   commit "work"
@@ -70,37 +71,37 @@ flow() {
   # Release: develop merged into main.
   git checkout -q main
   git merge -q --no-ff -m "Merge develop" develop
-  expect "develop merged into main" 2.1.0 release main
-  expect "next beta before v2.1.0 exists" 2.1.0-beta.3 beta develop
-  git tag v2.1.0
+  expect "develop merged into main" 1.0.0 release main
+  expect "next beta before v1.0.0 exists" 1.0.0-beta.3 beta develop
+  git tag v1.0.0
   expect_fail "re-run of a tagged release" release main
-  expect "after v2.1.0" 2.2.0-beta.1 beta develop
+  expect "after v1.0.0" 1.1.0-beta.1 beta develop
   git checkout -q develop
   git merge -q --no-ff -m "Merge main" main
-  commit "feature 3"; git tag v2.2.0-beta.1
+  commit "feature 3"; git tag v1.1.0-beta.1
 
-  # Hotfix on main, a 2.2.0 beta on develop it can't reach.
+  # Hotfix on main, a 1.1.0 beta on develop it can't reach.
   git checkout -q main
   git checkout -q -b hotfix/crash
   commit "fix"
   git checkout -q main
   git merge -q --no-ff -m "Merge hotfix/crash" hotfix/crash
-  expect "hotfix after v2.1.0" 2.1.1 release main
-  git tag v2.1.1
-  expect "after v2.1.1" 2.2.0-beta.2 beta develop
+  expect "hotfix after v1.0.0" 1.0.1 release main
+  git tag v1.0.1
+  expect "after v1.0.1" 1.1.0-beta.2 beta develop
   git checkout -q develop
   git merge -q --no-ff -m "Merge main" main
-  expect "develop with the hotfix" 2.2.0-beta.2 beta develop
+  expect "develop with the hotfix" 1.1.0-beta.2 beta develop
 
   # A major bump asked for in version.properties.
-  printf 'major=3\n' > version.properties
+  printf 'major=2\n' > version.properties
   git commit -q -am "major 3"
-  expect "major=3" 3.0.0-beta.1 beta develop
-  expect "major=3" 3.0.0 release develop
+  expect "major=2" 2.0.0-beta.1 beta develop
+  expect "major=2" 2.0.0 release develop
   # main still says 2: its hotfixes stay on 2.1.
   git checkout -q main
   commit "another fix"
-  expect "main with major=2" 2.1.2 release main
+  expect "main with major=1" 1.0.2 release main
   cd "$TMP"
 }
 
@@ -113,11 +114,11 @@ mkdir -p "$TMP/bin"
 REAL_GIT=$(command -v git)
 cat > "$TMP/bin/git" <<EOF
 #!/usr/bin/env bash
-if [ "\$1" = tag ]; then "$REAL_GIT" "\$@" | grep -vx 'v3.0.0-beta.1'; exit 0; fi
+if [ "\$1" = tag ]; then "$REAL_GIT" "\$@" | grep -vx 'v2.0.0-beta.1'; exit 0; fi
 exec "$REAL_GIT" "\$@"
 EOF
 chmod +x "$TMP/bin/git"
-git tag v3.0.0-beta.1 develop
+git tag v2.0.0-beta.1 develop
 PATH="$TMP/bin:$PATH" expect_fail "existing tag" beta develop
 expect_fail "bad mode" nightly
 expect_fail "bad ref" beta no-such-branch
@@ -135,7 +136,7 @@ expect_rc() { expect "$1: the RC's version" "${BETA_V%-beta.*}" release "$2"; }
 
 git init -q -b main "$TMP/rc"
 cd "$TMP/rc"
-printf 'major=2\n' > version.properties
+printf 'major=1\n' > version.properties
 git add version.properties
 commit "old main"
 git checkout -q -b develop
@@ -144,15 +145,15 @@ commit "feature 2"; tag_beta develop
 git checkout -q main
 git merge -q --no-ff -m "Merge develop" develop
 expect_rc "first release" main
-git tag v2.1.0
+git tag v1.0.0
 git checkout -q develop
 git merge -q --no-ff -m "Merge main" main
 commit "feature 3"; tag_beta develop
-# A hotfix released after that beta was built (the last release moves to 2.1.1)...
+# A hotfix released after that beta was built (the last release moves to 1.0.1)...
 git checkout -q main
 commit "fix"
-expect "hotfix" 2.1.1 release main
-git tag v2.1.1
+expect "hotfix" 1.0.1 release main
+git tag v1.0.1
 # ...and the release of that beta, without the merge-back (promote-check then sees the tree differ)
 git checkout -q -b rel1 main
 git merge -q --no-ff -m "Merge develop" develop
@@ -166,7 +167,7 @@ git merge -q --no-ff -m "Merge develop" develop
 expect_rc "release after the merge-back" rel2
 # A major bump.
 git checkout -q develop
-printf 'major=3\n' > version.properties
+printf 'major=2\n' > version.properties
 git commit -q -am "major 3"
 tag_beta develop
 git checkout -q -b rel3 main
@@ -181,7 +182,7 @@ SHA_RC=$(printf 'rc' | sha256sum | cut -d' ' -f1)
 fake() { mkdir -p "$API"; printf '%s\n' "$2" > "$API/$(printf '%s' "$1" | tr '/?&=' '____').json"; }
 good_api() {
   rm -rf "$API"
-  fake repos/o/r/releases/tags/v2.1.0-beta.2 "{\"prerelease\": true, \"draft\": false, \"body\": \"Beta 2.1.0-beta.2 from develop, build 200.\\r\\n\\r\\nrc-run: 555\\r\\nrc-sha256: $SHA_RC\"}"
+  fake repos/o/r/releases/tags/v1.0.0-beta.2 "{\"prerelease\": true, \"draft\": false, \"body\": \"Beta 1.0.0-beta.2 from develop, build 200.\\r\\n\\r\\nrc-run: 555\\r\\nrc-sha256: $SHA_RC\"}"
   fake repos/o/r/actions/runs/555 "{\"path\": \".github/workflows/build.yml\", \"event\": \"push\", \"head_branch\": \"develop\", \"head_sha\": \"$BETA_SHA\", \"status\": \"completed\", \"conclusion\": \"success\", \"head_repository\": {\"full_name\": \"o/r\"}, \"run_number\": 200}"
   fake 'repos/o/r/actions/runs/555/jobs?per_page=100' '{"jobs": [{"name": "plan", "conclusion": "success"}, {"name": "e2e (shard 1)", "conclusion": "success"}, {"name": "e2e (shard 2)", "conclusion": "success"}, {"name": "publish", "conclusion": "success"}]}'
   fake 'repos/o/r/actions/runs/555/artifacts?name=release-candidate' '{"artifacts": [{"name": "release-candidate", "expired": false}]}'
@@ -194,7 +195,7 @@ plan_expect() {
   mode=$(printf '%s\n' "$out" | sed -n 's/^mode=//p')
   if [ "$mode" != "$want" ]; then bad "$what: mode=$mode, wanted $want ($(tail -n 1 "$TMP/err"))"; return; fi
   if [ "$want" = promote ]; then
-    for kv in version=2.1.0 beta=v2.1.0-beta.2 rc_run=555 "rc_sha256=$SHA_RC" rc_version_code=200; do
+    for kv in version=1.0.0 beta=v1.0.0-beta.2 rc_run=555 "rc_sha256=$SHA_RC" rc_version_code=200; do
       printf '%s\n' "$out" | grep -qx "$kv" || { bad "$what: no $kv in: $out"; return; }
     done
   fi
@@ -205,7 +206,7 @@ release_of() { git checkout -q -B rel main; git merge -q --no-ff -m "Merge $1" "
 
 git init -q -b main "$TMP/pc"
 cd "$TMP/pc"
-printf 'major=2\n' > version.properties
+printf 'major=1\n' > version.properties
 mkdir -p .github/workflows app web docs ci
 cp "$CI/../.github/workflows/web.yml" "$CI/../.github/workflows/build.yml" .github/workflows/
 echo 1 > app/a.txt; echo 1 > web/w.txt
@@ -233,11 +234,11 @@ release_of dev-props; plan_expect "a version.properties change after the beta" f
 release_of develop
 FORCE_FULL=true plan_expect "force_full" full
 rm -rf "$API"; plan_expect "no API answers" full
-good_api; fake repos/o/r/releases/tags/v2.1.0-beta.2 '{"prerelease": true, "draft": false, "body": "Beta 2.1.0-beta.2, an old one"}'
+good_api; fake repos/o/r/releases/tags/v1.0.0-beta.2 '{"prerelease": true, "draft": false, "body": "Beta 1.0.0-beta.2, an old one"}'
 plan_expect "no rc-run in the beta's release" full
-good_api; fake repos/o/r/releases/tags/v2.1.0-beta.2 "{\"prerelease\": false, \"draft\": false, \"body\": \"rc-run: 555\\nrc-sha256: $SHA_RC\"}"
+good_api; fake repos/o/r/releases/tags/v1.0.0-beta.2 "{\"prerelease\": false, \"draft\": false, \"body\": \"rc-run: 555\\nrc-sha256: $SHA_RC\"}"
 plan_expect "the beta's release isn't a pre-release" full
-good_api; fake repos/o/r/releases/tags/v2.1.0-beta.2 "{\"prerelease\": true, \"draft\": false, \"body\": \"rc-run: 555\\nrc-run: 556\\nrc-sha256: $SHA_RC\"}"
+good_api; fake repos/o/r/releases/tags/v1.0.0-beta.2 "{\"prerelease\": true, \"draft\": false, \"body\": \"rc-run: 555\\nrc-run: 556\\nrc-sha256: $SHA_RC\"}"
 plan_expect "two rc-run lines" full
 # "<from>|<to>" in the run's JSON.
 for change in '"event": "push"|"event": "workflow_dispatch"' '"head_branch": "develop"|"head_branch": "main"' \
@@ -262,13 +263,13 @@ good_api; fake repos/o/r/releases/latest '{"body": "Something else"}'
 plan_expect "the last release's versionCode unreadable" full
 good_api
 # Released: a re-run fails ("already released"), it doesn't fall back.
-git tag v2.1.0 rel
+git tag v1.0.0 rel
 if PROMOTE_FAKE_API="$API" GITHUB_REPOSITORY=o/r bash "$PC" plan rel > /dev/null 2>&1; then bad "re-run of a released commit: no error"
 else ok "re-run of a released commit: error"; fi
 # A hotfix has no beta of its version: the full path.
 git checkout -q -B hot rel; commit "fix"
 plan_expect "hotfix" full hot
-git tag -d v2.1.0 > /dev/null
+git tag -d v1.0.0 > /dev/null
 
 # The git-only check (CLAUDE.md's release check, the release PR's android-build).
 if out=$(bash "$PC" dev-web 2> /dev/null); then ok "tree check, web change: same tree"; else bad "tree check, web change: $out"; fi
@@ -310,9 +311,9 @@ cd "$TMP"
 RG="$CI/release-guard.sh"
 git init -q -b develop "$TMP/rg"
 cd "$TMP/rg"
-commit "a"; A=$(git rev-parse HEAD); git tag v2.1.0-beta.1
+commit "a"; A=$(git rev-parse HEAD); git tag v1.0.0-beta.1
 commit "b"; B=$(git rev-parse HEAD)
-commit "c"; C=$(git rev-parse HEAD); git tag -a -m "annotated" v2.1.0-beta.2
+commit "c"; C=$(git rev-parse HEAD); git tag -a -m "annotated" v1.0.0-beta.2
 # guard_expect <what> <0|1> <args...>
 guard_expect() {
   local what=$1 want=$2 got=0
@@ -321,22 +322,22 @@ guard_expect() {
   if [ "$got" = "$want" ]; then ok "release-guard, $what: exit $got $(tail -n 1 "$TMP/out")"; else bad "release-guard, $what: exit $got, wanted $want ($(cat "$TMP/out"))"; fi
 }
 commit "d"
-guard_expect "a new commit" 0 beta 2.1.0-beta.3 HEAD
-guard_expect "a re-run of a published beta" 1 beta 2.1.0-beta.2 "$C"
-guard_expect "an older commit a newer beta has" 1 beta 2.1.0-beta.3 "$B"
-guard_expect "an old run after a release (the line before's beta)" 1 beta 2.2.0-beta.1 "$A"
-guard_expect "not a beta version" 2 beta 2.1.0 HEAD
+guard_expect "a new commit" 0 beta 1.0.0-beta.3 HEAD
+guard_expect "a re-run of a published beta" 1 beta 1.0.0-beta.2 "$C"
+guard_expect "an older commit a newer beta has" 1 beta 1.0.0-beta.3 "$B"
+guard_expect "an old run after a release (the line before's beta)" 1 beta 1.1.0-beta.1 "$A"
+guard_expect "not a beta version" 2 beta 1.0.0 HEAD
 export RELEASE_GUARD_REMOTE="$TMP/rg"
-guard_expect "a free tag" 0 new v2.1.0-beta.3
-guard_expect "a taken tag" 1 new v2.1.0-beta.1
-GITHUB_SHA=$A guard_expect "a tag an earlier attempt made" 1 new v2.1.0-beta.1
-guard_expect "a free tag, again" 0 retry v2.1.0-beta.3
-GITHUB_SHA=$A guard_expect "the first try's own tag" 0 retry v2.1.0-beta.1
-GITHUB_SHA=$B guard_expect "another run's tag" 1 retry v2.1.0-beta.1
-GITHUB_SHA=$C guard_expect "an annotated tag, this commit" 0 retry v2.1.0-beta.2
-GITHUB_SHA=$B guard_expect "an annotated tag, another commit" 1 retry v2.1.0-beta.2
-guard_expect "a prefix isn't the tag" 0 new v2.1.0-beta
-RELEASE_GUARD_REMOTE="$TMP/no-such-repo" guard_expect "an unreadable remote" 2 new v2.1.0-beta.3
+guard_expect "a free tag" 0 new v1.0.0-beta.3
+guard_expect "a taken tag" 1 new v1.0.0-beta.1
+GITHUB_SHA=$A guard_expect "a tag an earlier attempt made" 1 new v1.0.0-beta.1
+guard_expect "a free tag, again" 0 retry v1.0.0-beta.3
+GITHUB_SHA=$A guard_expect "the first try's own tag" 0 retry v1.0.0-beta.1
+GITHUB_SHA=$B guard_expect "another run's tag" 1 retry v1.0.0-beta.1
+GITHUB_SHA=$C guard_expect "an annotated tag, this commit" 0 retry v1.0.0-beta.2
+GITHUB_SHA=$B guard_expect "an annotated tag, another commit" 1 retry v1.0.0-beta.2
+guard_expect "a prefix isn't the tag" 0 new v1.0.0-beta
+RELEASE_GUARD_REMOTE="$TMP/no-such-repo" guard_expect "an unreadable remote" 2 new v1.0.0-beta.3
 unset RELEASE_GUARD_REMOTE
 cd "$TMP"
 
@@ -346,7 +347,7 @@ CERT=d8a7cc0dab1725c83d419e49e064e6aedca969c7896524ffc0d07625d0dc83fd
 printf 'rc' > "$TMP/rc.apk"
 cat > "$TMP/bin/aapt2" << 'EOF'
 #!/usr/bin/env bash
-printf "package: name='%s' versionCode='%s' versionName='%s' platformBuildVersionName='16'\nsdkVersion:'29'\nnative-code: %s\n" "${F_PKG:-com.elad.faceblur}" "${F_CODE:-200}" "${F_NAME:-2.1.0}" "${F_NATIVE:-'arm64-v8a'}"
+printf "package: name='%s' versionCode='%s' versionName='%s' platformBuildVersionName='16'\nsdkVersion:'29'\nnative-code: %s\n" "${F_PKG:-com.elad.faceblur}" "${F_CODE:-200}" "${F_NAME:-1.0.0}" "${F_NATIVE:-'arm64-v8a'}"
 EOF
 cat > "$TMP/bin/apksigner" << 'EOF'
 #!/usr/bin/env bash
@@ -359,12 +360,12 @@ export AAPT2="$TMP/bin/aapt2" APKSIGNER="$TMP/bin/apksigner"
 verify_expect() {
   local what=$1 want=$2 got=0
   shift 2
-  env F_CERTS="$CERT" "$@" bash "$VR" "$TMP/rc.apk" 2.1.0 200 "$SHA_RC" > /dev/null 2> "$TMP/err" || got=1
+  env F_CERTS="$CERT" "$@" bash "$VR" "$TMP/rc.apk" 1.0.0 200 "$SHA_RC" > /dev/null 2> "$TMP/err" || got=1
   if [ "$got" = "$want" ]; then ok "verify-rc, $what: exit $got $(cat "$TMP/err")"; else bad "verify-rc, $what: exit $got, wanted $want"; fi
 }
 verify_expect "the RC" 0
 verify_expect "the beta's app id" 1 F_PKG=com.elad.faceblur.labs
-verify_expect "another versionName" 1 F_NAME=2.1.0-beta.2
+verify_expect "another versionName" 1 F_NAME=1.0.0-beta.2
 verify_expect "another versionCode" 1 F_CODE=199
 verify_expect "an x86_64 build" 1 "F_NATIVE='arm64-v8a' 'x86_64'"
 verify_expect "another signer" 1 F_CERTS=0000000000000000000000000000000000000000000000000000000000000000

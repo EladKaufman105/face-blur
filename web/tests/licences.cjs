@@ -38,7 +38,8 @@ const [, , url, out] = process.argv
   }
   try {
     await p.goto(url)
-    await p.click('.licences-link')
+    await p.click('.settings-btn')
+    await p.click('.licences-row')
     await p.waitForSelector('.licences-sheet .licence-row')
     const heading = await p.textContent('.licences-sheet .sheet-title')
     if (heading !== 'רישיונות קוד פתוח') throw new Error(`heading: ${heading}`)

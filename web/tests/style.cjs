@@ -4,6 +4,7 @@
 // export as in the preview, and kept with the project.
 // Run: node tests/style.cjs <url> <video with speech> <a font with Hebrew> <a font without> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 const fs = require('fs')
 const { execFileSync } = require('child_process')
 const [, , url, video, hebFont, latinFont, out] = process.argv
@@ -50,9 +51,7 @@ const layer = () => {
   try {
     await p.goto(url)
     await p.waitForTimeout(800)
-    const chooser = p.waitForEvent('filechooser')
-    await p.click('.tool >> nth=0')
-    await (await chooser).setFiles(video)
+    await F.pickIn(p, video, 'subs')
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
     await p.setInputFiles('.srt-import input', `${out}/in.srt`)
     await p.waitForSelector('.sub-style')
@@ -136,7 +135,7 @@ const layer = () => {
     await p.waitForFunction(() => document.querySelectorAll('.sub-style .custom-font').length === 1)
 
     // Burned into the export as in the preview: yellow, in the box, at the bottom, while a cue is on.
-    await p.click('.export-bar .btn')
+    await p.click('.export-bar .btn.primary')
     await p.click('.export-go')
     await p.waitForSelector('.result video, .card.error', { timeout: 900000 })
     const err = await p.evaluate(() => document.querySelector('.card.error')?.textContent)
@@ -160,7 +159,7 @@ const layer = () => {
     await p.click('text=חזרה לעריכה')
 
     // Not burned in, when so chosen (the SRT keeps them): no subtitle in the picture.
-    await p.click('.export-bar .btn')
+    await p.click('.export-bar .btn.primary')
     await p.click('.burn-seg button >> nth=1')
     await p.click('.export-go')
     await p.waitForSelector('.result video, .card.error', { timeout: 900000 })
@@ -172,7 +171,7 @@ const layer = () => {
     console.log('not burned in: yellow', bare.yellow, '· SRT', srt.split('\n').slice(0, 3).join(' | '))
     if (bare.yellow > 30 || !srt.includes('שלום לכולם')) throw new Error('not burning in')
     await p.click('text=חזרה לעריכה')
-    await p.click('.export-bar .btn')
+    await p.click('.export-bar .btn.primary')
     await p.click('.burn-seg button >> nth=0')
     await p.keyboard.press('Escape')
 
@@ -193,7 +192,7 @@ const layer = () => {
     if (!kept.font[0]?.startsWith('Hebrew Sans') || kept.effect[0] !== 'קפיצה' || !kept.box) throw new Error('the style was not kept')
 
     // The watermark's font, as the app's: Rubik at first, another chosen; one saved before fonts could be chosen stays in Allo.
-    await p.click('.tabs button[data-g=mark]')
+    { const g = '.tabs button[data-g=picture]'; if ((await p.getAttribute(g, 'aria-selected')) !== 'true') await p.click(g) } await p.locator('.panel-head [data-sub=mark]').click({ timeout: 1500 }).catch(() => {})
     await p.fill('.text-in', '@onit שלום')
     const markFont = async () => (await on('.mark-fonts .chip.on'))[0]
     const first = await markFont()
@@ -204,11 +203,9 @@ const layer = () => {
     await p.evaluate(() => localStorage.setItem('onit.watermark', JSON.stringify({ text: '@old', position: 'br', size: 1, opacity: 0.8, color: '#ffffff', look: 'shadow', weight: 700 })))
     await p.goto(url)
     await p.waitForTimeout(800)
-    const chooser2 = p.waitForEvent('filechooser')
-    await p.click('.tool >> nth=0')
-    await (await chooser2).setFiles(video)
+    await F.pickIn(p, video, 'subs')
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
-    await p.click('.tabs button[data-g=mark]')
+    { const g = '.tabs button[data-g=picture]'; if ((await p.getAttribute(g, 'aria-selected')) !== 'true') await p.click(g) } await p.locator('.panel-head [data-sub=mark]').click({ timeout: 1500 }).catch(() => {})
     const legacy = await markFont()
     console.log('watermark font:', first, '→ Karantina', rubik.hash !== karantina.hash ? 'drawn' : 'NOT drawn', '· an old one:', legacy)
     if (first !== 'Rubik' || rubik.hash === karantina.hash || legacy !== 'Allo') throw new Error('watermark font')

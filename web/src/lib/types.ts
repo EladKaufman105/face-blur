@@ -43,6 +43,8 @@ export interface Analysis {
   lowConfidence?: number
   /** Detection ran lighter than the app's (a slow device: a smaller frame, fewer detections per second, or no YuNet): faces may be missed, so the video is to be checked. */
   reduced?: boolean
+  /** Why it ran lighter: the browser closed the page for memory (a smaller pass, no tiles), the device was slow, or both (lib/lowmem.ts). */
+  reducedBy?: import('./reducedby').ReducedBy
   /** Found with fast detection (the hybrid): a few things that are not faces may be blurred and a crowd is worth a look, so the video is to be checked. */
   fast?: boolean
   /** Found with selfie detection (BlazeFace, one close face): small or distant faces in the background may be missed, so the video is to be checked. */

@@ -8,6 +8,7 @@
 // language chip was tapped last. English: the same card in English, and no card for "Automatic".
 // Run: node tests/hebmodel.cjs <url> <video> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 const fs = require('fs')
 const [, , url, video, out] = process.argv
 
@@ -90,9 +91,7 @@ const SIZES = [[320, 568], [360, 640], [390, 844]]
     return p
   }
   const edit = async (p) => {
-    const chooser = p.waitForEvent('filechooser')
-    await p.click('.tool >> nth=0')
-    await (await chooser).setFiles(video)
+    await F.pickIn(p, video, 'subs')
     await p.waitForSelector('.editor .tabs', { timeout: 60000 })
     await p.waitForSelector('.subs-create')
   }
@@ -177,13 +176,13 @@ const SIZES = [[320, 568], [360, 640], [390, 844]]
       // Cancel part way: the offer is back, the model is not chosen.
       state.gate = gate()
       await p.click('.hebrew-offer-use')
-      await p.waitForSelector('.hebrew-offer-cancel', { timeout: 20000 })
-      await p.waitForFunction(() => /\d+ MB \/ \d+ MB/.test(document.querySelector('.hebrew-offer-bytes')?.textContent ?? '') || /%/.test(document.querySelector('.hebrew-offer')?.textContent ?? ''), null, { timeout: 20000 }).catch(() => {})
-      const part = await p.evaluate(() => ({ state: document.querySelector('.hebrew-offer-state')?.textContent, bar: !!document.querySelector('.hebrew-offer .progress'), create: !document.querySelector('.subs-create')?.disabled, bytes: document.querySelector('.hebrew-offer-bytes')?.textContent ?? null }))
+      await p.waitForSelector('.status-strip[data-task=download] .status-cancel', { timeout: 20000 })
+      await p.waitForFunction(() => /\d+ MB \/ \d+ MB/.test(document.querySelector('.status-strip[data-task=download] .ss-hint')?.textContent ?? '') || /%/.test(document.querySelector('.status-strip[data-task=download]')?.textContent ?? ''), null, { timeout: 20000 }).catch(() => {})
+      const part = await p.evaluate(() => ({ state: document.querySelector('.hebrew-offer-state')?.textContent, bar: !!document.querySelector('.status-strip[data-task=download] .task-ic') && !document.querySelector('.hebrew-offer .progress'), create: !document.querySelector('.subs-create')?.disabled, bytes: document.querySelector('.status-strip[data-task=download] .ss-hint')?.textContent ?? null }))
       console.log('downloading:', JSON.stringify(part))
       if (!part.bar || !part.create) fail('progress / create while downloading: ' + JSON.stringify(part))
       await p.screenshot({ path: `${out}/2_downloading.png` })
-      await p.click('.hebrew-offer-cancel')
+      await p.click('.status-strip[data-task=download] .status-cancel')
       await p.waitForSelector('.hebrew-offer-use', { timeout: 10000 })
       if (await store(p, '.subs.hebrewModel')) fail('chosen after Cancel')
       state.gate.open()
@@ -243,8 +242,8 @@ const SIZES = [[320, 568], [360, 640], [390, 844]]
       await p.waitForSelector('.hebrew-offer')
       state.gate = gate()
       await p.click('.hebrew-offer-use')
-      await p.waitForSelector('.hebrew-offer-cancel', { timeout: 20000 })
-      await p.click('.settings-open')
+      await p.waitForSelector('.status-strip[data-task=download] .status-cancel', { timeout: 20000 })
+      await F.tapMenu(p, '.settings-open')
       await p.waitForSelector('.settings-sheet')
       await p.click('.models-row')
       const row = '.model-item[data-repo="instush/ivrit-whisper-large-v3-turbo-timestamped-onnx"]'

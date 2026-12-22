@@ -6,6 +6,7 @@
 // safe zone's width-dependent redraw is not asserted: it is one dependency in the redraw's effect.)
 // Run: node tests/overlayfit.cjs <url> <9:16 video> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 require('./langpatch.cjs')
 const fs = require('fs')
 const [, , pageUrl, video, out] = process.argv
@@ -23,9 +24,7 @@ const q = (extra) => pageUrl + (pageUrl.includes('?') ? '&' : '?') + 'detect=yun
     p.on('pageerror', (e) => errs.push(e.message))
     await p.goto(q('&sheet=1'))
     await p.waitForTimeout(800)
-    await p.setInputFiles('.hero input[type=file]', video)
-    await p.waitForSelector('.ready')
-    await p.click('.blur-faces')
+    await F.startBlur(p, video)
     await p.waitForSelector('.editor .tabs, .mark-by-hand', { timeout: 120000 })
     if (await p.$('.mark-by-hand')) await p.click('.mark-by-hand')
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
@@ -62,7 +61,10 @@ const q = (extra) => pageUrl + (pageUrl.includes('?') ? '&' : '?') + 'detect=yun
     await p.screenshot({ path: `${out}/2-sheet-open.png` })
     await p.click('.tabs button[data-g=edit]'); await p.waitForTimeout(150); await stage('sheet closing'); await p.waitForTimeout(800); await stage('sheet closed')
     // The safe zone on, and a blur selected (its bar takes room under the timeline).
-    if (await p.$('.safe-toggle')) { await p.click('.safe-toggle'); await p.waitForTimeout(400) }
+    await p.click('.top-more')
+    const hasGuides = !!(await p.$('.top-menu .safe-toggle'))
+    await p.keyboard.press('Escape')
+    if (hasGuides) { await F.tapMenu(p, '.safe-toggle'); await p.waitForTimeout(400) }
     const face = await p.$('.tl-face')
     if (face) { await face.click(); await p.waitForTimeout(150); await stage('bar coming'); await p.waitForTimeout(800); await stage('bar there'); await p.screenshot({ path: `${out}/3-blur-selected.png` }) }
     await p.keyboard.press('Escape'); await p.waitForTimeout(800); await stage('bar gone')

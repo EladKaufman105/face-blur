@@ -87,6 +87,18 @@ enum DetectConst {
     /// A GPU slower than this per frame (ms), when detection holds the pass back, gives way to the CPU.
     static let GPU_SLOW_MS: Float = 80
 
+    // Extended detection's tiled fine pass for small, distant faces: Tiles.kt, lib/tiles.ts.
+    /// A tile's longest side (px): YuNet's input side, so both detectors see every face at the frame's own scale.
+    static let TILE_SIDE: Int = 640
+    /// The share of a tile that the next one overlaps.
+    static let TILE_OVERLAP: Float = 0.15
+    /// The frame the tiles are cut from is at its own size, 1920 px at most on its long side.
+    static let TILE_DECODE_SIDE: Int = 1920
+    /// The most tile faces a frame gets the crop re-check on (the likeliest first).
+    static let MAX_TILE_CHECKS: Int = 36
+    /// A tile whose brightest and darkest luma (0 to 255) are closer than this is flat (letterbox bars, padding, a plain wall): no face in it.
+    static let FLAT_RANGE: Int = 8
+
     // The tracker: OfflineTracker, lib/tracker.ts.
     /// A tracklet with fewer detections is very short.
     static let TRACK_SHORT_N: Int = 4

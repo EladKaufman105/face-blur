@@ -1,5 +1,6 @@
 import { t } from '../i18n'
 import { CheckIcon, UndoIcon } from './icons'
+import { CtxActs } from './CtxActs'
 
 /**
  * The bar of a cut stretch the user tapped on the timeline (the same pattern as the selected clip's bar, `ctx-bar`): bring the stretch
@@ -10,12 +11,12 @@ export function CutBar({ onRestore, onClose }: { onRestore: () => void; onClose:
     <div class="ctx-bar cut-bar" role="toolbar" aria-label={t('קטע חתוך')}>
       <span class="ctx-color" />
       <strong class="small ctx-name">{t('קטע חתוך')}</strong>
-      <div class="ctx-acts">
-        <button class="ctx-act cut-restore" onClick={onRestore} title={t('החזר')}>
+      <CtxActs>
+        <button class="ctx-act cut-restore" onClick={onRestore} title={t('החזר')} aria-label={t('החזר')}>
           <UndoIcon size={20} />
           <span>{t('החזר')}</span>
         </button>
-      </div>
+      </CtxActs>
       <button class="icon-btn cut-bar-close" aria-label={t('סיום')} title={t('סיום') + ' (Esc)'} onClick={onClose}><CheckIcon size={20} /></button>
     </div>
   )

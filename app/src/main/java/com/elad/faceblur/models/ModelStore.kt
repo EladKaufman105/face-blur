@@ -59,6 +59,9 @@ data class PackStatus(val pack: Pack, val installed: Installed, val job: Job?) {
 
     val waiting: Boolean get() = job is Job.Waiting
 
+    /** A download that is going on or waits to start (queued, downloading, verifying, waiting for a connection), not one that failed. */
+    val live: Boolean get() = busy || waiting
+
     /** Something can be downloaded: missing, too old, has an update, or failed. */
     val downloadable: Boolean get() = installed != Installed.PENDING && installed != Installed.READY && !busy && !waiting
 }
@@ -232,6 +235,11 @@ class ModelStore private constructor(context: Context) {
                 stagedFile(n).delete()
                 File(dir, "$n.new.part").delete()
             }
+            // The face pack's GPU models for other shapes go with it.
+            if (id == PackId.FACES) for (g in registry.gpuModels) {
+                File(dir, g.file.name).delete()
+                File(dir, g.file.name + ".part").delete()
+            }
             pendingSwitch -= id
             installed.remove(id)
             jobs.remove(id)
@@ -303,7 +311,7 @@ class ModelStore private constructor(context: Context) {
     @androidx.annotation.VisibleForTesting
     internal fun replacePackForTest(p: Pack) {
         require(p.id != PackId.FACES) { "the face pack is never replaced" }
-        registry = ModelRegistry(registry.packs.map { if (it.id == p.id) p else it })
+        registry = ModelRegistry(registry.packs.map { if (it.id == p.id) p else it }, registry.gpuModels)
         publish()
     }
 
@@ -371,7 +379,8 @@ class ModelStore private constructor(context: Context) {
         }
         val keep = HashSet<String>()
         synchronized(lock) {
-            val names = registry.packs.flatMap { p -> p.files.map { it.name } } + installed.values.flatMap { it.files.keys }
+            // The GPU models for more shapes are downloaded one by one, outside the packs ([GpuModels]).
+            val names = registry.packs.flatMap { p -> p.files.map { it.name } } + registry.gpuModels.map { it.file.name } + installed.values.flatMap { it.files.keys }
             for (n in names) {
                 keep += n
                 keep += "$n.part"

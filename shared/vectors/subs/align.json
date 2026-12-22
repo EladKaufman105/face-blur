@@ -6012,6 +6012,3312 @@
    ],
    "masked": "he J's fine",
    "warn": true
+  },
+  {
+   "name": "a prefix and doubled single quotes around a respelled bleeped name warn (ל''רוני'')",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "רון",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "אמר",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "שלום",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ל''רוני'' שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ל''רוני'' שלום",
+   "warn": true
+  },
+  {
+   "name": "a prefix and doubled double quotes around a respelled bleeped name warn (ל\"\"רוני\"\")",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "רון",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "אמר",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "שלום",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ל\"\"רוני\"\" שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ל\"\"רוני\"\" שלום",
+   "warn": true
+  },
+  {
+   "name": "a prefix and a bracket and a quote around a respelled bleeped name warn (ל(\"רוני\"))",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "רון",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "אמר",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "שלום",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ל(\"רוני\") שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ל(\"רוני\") שלום",
+   "warn": true
+  },
+  {
+   "name": "a prefix and a bracket and a single quote around a respelled bleeped name warn (ל('רוני'))",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "רון",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "אמר",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "שלום",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ל('רוני') שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ל('רוני') שלום",
+   "warn": true
+  },
+  {
+   "name": "a prefix and square brackets around a respelled bleeped name warn (ל[רוני])",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "רון",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "אמר",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "שלום",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ל[רוני] שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ל[רוני] שלום",
+   "warn": true
+  },
+  {
+   "name": "a prefix and braces around a respelled bleeped name warn (ל{רוני})",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "רון",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "אמר",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "שלום",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ל{רוני} שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ל{רוני} שלום",
+   "warn": true
+  },
+  {
+   "name": "a prefix and angle brackets around a respelled bleeped name warn (ל<רוני>)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "רון",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "אמר",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "שלום",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ל<רוני> שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ל<רוני> שלום",
+   "warn": true
+  },
+  {
+   "name": "a prefix and guillemet marks around a respelled bleeped name warn (ל‹רוני›)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "רון",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "אמר",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "שלום",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ל‹רוני› שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ל‹רוני› שלום",
+   "warn": true
+  },
+  {
+   "name": "a prefix and a low quote around a respelled bleeped name warn (ל‚רוני‚)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "רון",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "אמר",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "שלום",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ל‚רוני‚ שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ל‚רוני‚ שלום",
+   "warn": true
+  },
+  {
+   "name": "a prefix and backticks around a respelled bleeped name warn (ל`רוני`)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "רון",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "אמר",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "שלום",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ל`רוני` שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ל`רוני` שלום",
+   "warn": true
+  },
+  {
+   "name": "a prefix and a doubled backtick around a respelled bleeped name warn (ל``רוני``)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "רון",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "אמר",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "שלום",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ל``רוני`` שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ל``רוני`` שלום",
+   "warn": true
+  },
+  {
+   "name": "a prefix and a quote and a bracket before a 5-letter chain around a respelled bleeped name warn (ושכשל\"(רוני)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "רון",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "אמר",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "שלום",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ושכשל\"(רוני שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ושכשל\"(רוני שלום",
+   "warn": true
+  },
+  {
+   "name": "a prefix and doubled single quotes around the exact bleeped name: hidden (ל''רון'')",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "רון",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "אמר",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "שלום",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ל''רון'' שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ****'' שלום",
+   "warn": false
+  },
+  {
+   "name": "a prefix and a bracket and a double quote around the exact bleeped name: hidden (ל(\"רון\"))",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "רון",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "אמר",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "שלום",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ל(\"רון\") שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ****\") שלום",
+   "warn": false
+  },
+  {
+   "name": "a prefix and square brackets around the exact bleeped name: masked, and warns as on develop (ל[רון])",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "רון",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "אמר",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "שלום",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ל[רון] שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ****] שלום",
+   "warn": true
+  },
+  {
+   "name": "a prefix and a backtick around the exact bleeped name: masked, and warns as on develop (ל`רון`)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "רון",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "אמר",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "שלום",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ל`רון` שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ****` שלום",
+   "warn": true
+  },
+  {
+   "name": "a prefix and angle brackets around the exact bleeped name: masked, and warns as on develop (ל<רון>)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "רון",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "אמר",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "שלום",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ל<רון> שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ****> שלום",
+   "warn": true
+  },
+  {
+   "name": "a prefix, a quote and a Latin respelling of a bleeped name warn (ל'Danny')",
+   "words": [
+    {
+     "text": "saw",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "the",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "Dani",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "today",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "he",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "said",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "fine",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "he ל'Danny' fine",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "he ל'Danny' fine",
+   "warn": true
+  },
+  {
+   "name": "a prefix, a quote and the exact Latin bleeped name: masked, and warns as on develop (ל'Dani')",
+   "words": [
+    {
+     "text": "saw",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "the",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "Dani",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "today",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "he",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "said",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "fine",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "he ל'Dani' fine",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "he ****' fine",
+   "warn": true
+  },
+  {
+   "name": "a prefix, doubled quotes and the exact Latin bleeped name: hidden (ל\"\"Dani\"\")",
+   "words": [
+    {
+     "text": "saw",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "the",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "Dani",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "today",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "he",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "said",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "fine",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "he ל\"\"Dani\"\" fine",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "he ****\"\" fine",
+   "warn": false
+  },
+  {
+   "name": "a possessive of a one-letter bleeped word with '`' warns (J`s)",
+   "words": [
+    {
+     "text": "saw",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "the",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "J",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "today",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "he",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "said",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "fine",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "he J`s fine",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "he J`s fine",
+   "warn": true
+  },
+  {
+   "name": "a possessive of a one-letter bleeped word with '´' warns (J´s)",
+   "words": [
+    {
+     "text": "saw",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "the",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "J",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "today",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "he",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "said",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "fine",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "he J´s fine",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "he J´s fine",
+   "warn": true
+  },
+  {
+   "name": "a possessive of a one-letter bleeped word with '‘' warns (J‘s)",
+   "words": [
+    {
+     "text": "saw",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "the",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "J",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "today",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "he",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "said",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "fine",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "he J‘s fine",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "he J‘s fine",
+   "warn": true
+  },
+  {
+   "name": "a possessive of a respelled bleeped name with a backtick warns (Danny`s)",
+   "words": [
+    {
+     "text": "saw",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "the",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "Dani",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "today",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "he",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "said",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "fine",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "he Danny`s fine",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "he Danny`s fine",
+   "warn": true
+  },
+  {
+   "name": "a possessive of the exact bleeped name with a backtick warns, as with an apostrophe (Dani`s)",
+   "words": [
+    {
+     "text": "saw",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "the",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "Dani",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "today",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "he",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "said",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "fine",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "he Dani`s fine",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "he Dani`s fine",
+   "warn": true
+  },
+  {
+   "name": "five prefix letters and a respelling of a bleeped name warn (ושכשלרוני)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "רון",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "אמר",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "שלום",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ושכשלרוני שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ושכשלרוני שלום",
+   "warn": true
+  },
+  {
+   "name": "five prefix letters and a respelling of a bleeped name warn (ושכשל'רוני')",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "רון",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "אמר",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "שלום",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ושכשל'רוני' שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ושכשל'רוני' שלום",
+   "warn": true
+  },
+  {
+   "name": "five prefix letters on the exact bleeped name: hidden (ושכשלרון)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "רון",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "אמר",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "שלום",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ושכשלרון שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר **** שלום",
+   "warn": false
+  },
+  {
+   "name": "five prefix letters on the exact bleeped name: masked, and warns as on develop (ושכשל'רון')",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "רון",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "אמר",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "שלום",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ושכשל'רון' שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ****' שלום",
+   "warn": true
+  },
+  {
+   "name": "five prefix letters on the exact bleeped name: hidden (ושכשל''רון'')",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "רון",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "אמר",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "שלום",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ושכשל''רון'' שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ****'' שלום",
+   "warn": false
+  },
+  {
+   "name": "a word with no letter of a one-letter bleeped word does not warn (ג, דבר)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "ג",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "אמר",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "שלום",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר דבר שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר דבר שלום",
+   "warn": false
+  },
+  {
+   "name": "a long word that holds a one-letter bleeped word does not warn (X, exactly)",
+   "words": [
+    {
+     "text": "saw",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "the",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "X",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "today",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "he",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "said",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "fine",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "he exactly fine",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "he exactly fine",
+   "warn": false
+  },
+  {
+   "name": "a prefix and stacked or other quote marks around a respelled bleeped name warn (ל\"\"\"רוני\"\"\")",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "רון",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "אמר",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "שלום",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ל\"\"\"רוני\"\"\" שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ל\"\"\"רוני\"\"\" שלום",
+   "warn": true
+  },
+  {
+   "name": "a prefix and stacked or other quote marks around a respelled bleeped name warn (ל(\"'רוני)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "רון",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "אמר",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "שלום",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ל(\"'רוני שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ל(\"'רוני שלום",
+   "warn": true
+  },
+  {
+   "name": "a prefix and stacked or other quote marks around a respelled bleeped name warn (ל´רוני´)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "רון",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "אמר",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "שלום",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ל´רוני´ שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ל´רוני´ שלום",
+   "warn": true
+  },
+  {
+   "name": "a prefix and stacked or other quote marks around a respelled bleeped name warn (ל′רוני′)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "רון",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "אמר",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "שלום",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ל′רוני′ שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ל′רוני′ שלום",
+   "warn": true
+  },
+  {
+   "name": "a prefix and stacked or other quote marks around a respelled bleeped name warn (ל‛רוני‛)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "רון",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "אמר",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "שלום",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ל‛רוני‛ שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ל‛רוני‛ שלום",
+   "warn": true
+  },
+  {
+   "name": "a prefix and stacked or other quote marks around a respelled bleeped name warn (ל＂רוני＂)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "רון",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "אמר",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "שלום",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ל＂רוני＂ שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ל＂רוני＂ שלום",
+   "warn": true
+  },
+  {
+   "name": "a prefix and stacked or other quote marks around a respelled bleeped name warn (ל＇רוני＇)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "רון",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "אמר",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "שלום",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ל＇רוני＇ שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ל＇רוני＇ שלום",
+   "warn": true
+  },
+  {
+   "name": "a prefix and stacked or other quote marks around the exact bleeped name: hidden (ל\"\"\"רון\"\"\")",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "רון",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "אמר",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "שלום",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ל\"\"\"רון\"\"\" שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ****\"\"\" שלום",
+   "warn": false
+  },
+  {
+   "name": "a prefix and stacked or other quote marks around the exact bleeped name: hidden (ל(\"'רון)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "רון",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "אמר",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "שלום",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ל(\"'רון שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר **** שלום",
+   "warn": false
+  },
+  {
+   "name": "a prefix and stacked or other quote marks around the exact bleeped name: masked, and warns as on develop (ל´רון´)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "רון",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "אמר",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "שלום",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ל´רון´ שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ****´ שלום",
+   "warn": true
+  },
+  {
+   "name": "a prefix and stacked or other quote marks around the exact bleeped name: masked, and warns as on develop (ל＂רון＂)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "רון",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "אמר",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "שלום",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ל＂רון＂ שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ****＂ שלום",
+   "warn": true
+  },
+  {
+   "name": "a possessive after a prefix-letter name is not a quote (שלמה's)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "שלמה",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "אמר",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "שלום",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר שלמה's שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר שלמה's שלום",
+   "warn": true
+  },
+  {
+   "name": "a possessive after a prefix-letter name is not a quote (ו's)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "ו",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "אמר",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "שלום",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר ו's שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר ו's שלום",
+   "warn": true
+  },
+  {
+   "name": "a one-letter bleeped word outside the BMP, a hand-made token one letter off warns (𠀋, 𠀌)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "𠀋",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    }
+   ],
+   "cue": {
+    "text": "אמר 𠀌 שלום",
+    "wi": null,
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר 𠀌 שלום",
+   "warn": true
+  },
+  {
+   "name": "a bleeped ב'S typed with a prefix and a hyphen is masked, as on develop (ב'S, וב'S-M)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "ב'S",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "אמר",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "שלום",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "טוב וב'S-M מאוד",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "טוב **** מאוד",
+   "warn": false
+  },
+  {
+   "name": "a bleeped ב'S typed with a prefix and a suffix warns, as on develop (ב'S, וב'Sי)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "ב'S",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "אמר",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "שלום",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "טוב וב'Sי מאוד",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "טוב וב'Sי מאוד",
+   "warn": true
+  },
+  {
+   "name": "a bleeped ל'Danny typed with a letter before and a suffix warns, as on develop (ל'Danny, אל'Dannys)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "ל'Danny",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    },
+    {
+     "text": "אמר",
+     "start": 2,
+     "end": 2.5
+    },
+    {
+     "text": "בדק",
+     "start": 2.5,
+     "end": 3
+    },
+    {
+     "text": "שלום",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "cue": {
+    "text": "אמר אל'Dannys שלום",
+    "wi": [
+     4,
+     5,
+     6
+    ],
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "אמר אל'Dannys שלום",
+   "warn": true
+  },
+  {
+   "name": "hand-made subtitle: a bleeped ב'S typed with a prefix, a hyphen and a suffix warns (ו-ב'Sים)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "ב'S",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    }
+   ],
+   "cue": {
+    "text": "ואז ו-ב'Sים הלכנו",
+    "wi": null,
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "ואז ו-ב'Sים הלכנו",
+   "warn": true
+  },
+  {
+   "name": "hand-made subtitle: a bleeped ב'S typed with a prefix, a maqaf and a suffix warns (ו־ב'Sים)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "ב'S",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    }
+   ],
+   "cue": {
+    "text": "ואז ו־ב'Sים הלכנו",
+    "wi": null,
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "ואז ו־ב'Sים הלכנו",
+   "warn": true
+  },
+  {
+   "name": "hand-made subtitle: a bleeped ב'S typed with a prefix letter, a hyphen and a suffix warns (ל-ב'Sים)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "ב'S",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "אתמול",
+     "start": 1.5,
+     "end": 2
+    }
+   ],
+   "cue": {
+    "text": "ואז ל-ב'Sים הלכנו",
+    "wi": null,
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "ואז ל-ב'Sים הלכנו",
+   "warn": true
+  },
+  {
+   "name": "hand-made subtitle: a name also said unbleeped, typed with a possessive ´s, warns as on develop (רוני´s)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "רוני",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "רוני",
+     "start": 1.5,
+     "end": 2
+    }
+   ],
+   "cue": {
+    "text": "רוני´s",
+    "wi": null,
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "רוני´s",
+   "warn": true
+  },
+  {
+   "name": "hand-made subtitle: a name also said unbleeped, typed with a possessive ‘, warns as on develop (רוני‘s)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "רוני",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "רוני",
+     "start": 1.5,
+     "end": 2
+    }
+   ],
+   "cue": {
+    "text": "רוני‘s",
+    "wi": null,
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "רוני‘s",
+   "warn": true
+  },
+  {
+   "name": "hand-made subtitle: a name also said unbleeped, typed with a possessive ＇, warns as on develop (רוני＇s)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "רוני",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "רוני",
+     "start": 1.5,
+     "end": 2
+    }
+   ],
+   "cue": {
+    "text": "רוני＇s",
+    "wi": null,
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "רוני＇s",
+   "warn": true
+  },
+  {
+   "name": "hand-made subtitle: a name also said unbleeped, typed with a possessive `, warns as on develop (רוני`s)",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "רוני",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "רוני",
+     "start": 1.5,
+     "end": 2
+    }
+   ],
+   "cue": {
+    "text": "רוני`s",
+    "wi": null,
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "רוני`s",
+   "warn": true
+  },
+  {
+   "name": "hand-made subtitle: a name also said unbleeped, typed with a possessive U+1FEF s (NFC: a backtick), warns as on develop",
+   "words": [
+    {
+     "text": "ראיתי",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "את",
+     "start": 0.5,
+     "end": 1
+    },
+    {
+     "text": "רוני",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "רוני",
+     "start": 1.5,
+     "end": 2
+    }
+   ],
+   "cue": {
+    "text": "רוני`s",
+    "wi": null,
+    "start": 2,
+    "end": 3.5
+   },
+   "bleeped": [
+    2
+   ],
+   "others": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "masked": "רוני`s",
+   "warn": true
   }
  ]
 }

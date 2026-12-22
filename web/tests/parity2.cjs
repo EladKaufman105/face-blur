@@ -6,6 +6,7 @@
 // Run: node tests/parity2.cjs <url> <landscape video> <portrait 9:16 video> <out dir>
 const { chromium } = require('playwright')
 const fs = require('fs')
+const F = require('./flow.cjs')
 const zlib = require('zlib')
 const { execFileSync } = require('child_process')
 const path = require('path')
@@ -39,14 +40,15 @@ function png(w, h, [r, g, b, a]) {
     p.on('pageerror', (e) => p.logs.push(`[pageerror] ${e.message}`))
     return p
   }
-  /** A tool of the home screen (0 subtitles, 1 remove background, 2 sound, 3 MP3; 'mark' opens the picture tool and then the branding tab, the watermark having no tool of its own) on [file]: the editor opens with no face search. */
+  /** A group of the editor, opened after the video is picked on the home screen (0 subtitles, 1 picture, 2 sound; 'mark' opens the picture group and then the branding tab) on [file]: the editor opens with no face search. */
   const tool = async (p, k, file) => {
     const chooser = p.waitForEvent('filechooser')
-    await p.click(`.tool[data-tool=${k === 'mark' ? 'picture' : ['subs', 'picture', 'sound', 'mp3'][k]}]`)
+    await p.click('.hero .pick')
     await (await chooser).setFiles(file)
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
     await p.waitForTimeout(1200)
-    if (k === 'mark') await p.click('.tabs button[data-g=mark]')
+    if (k !== 'mark') await F.openTab(p, ['subs', 'picture', 'sound'][k])
+    if (k === 'mark') { { const g = '.tabs button[data-g=picture]'; if ((await p.getAttribute(g, 'aria-selected')) !== 'true') await p.click(g) } await p.locator('.panel-head [data-sub=mark]').click({ timeout: 1500 }).catch(() => {}) }
   }
   const tap = (p, sel, touch) => (touch ? p.tap(sel) : p.click(sel))
   /** How many pixels of the editor's overlay (over the video) are not clear, and a signature of them. */
@@ -92,8 +94,8 @@ function png(w, h, [r, g, b, a]) {
       await p.goto(url)
       await p.waitForTimeout(800)
       await tool(p, 'mark', video)
-      await p.waitForSelector('.card input[type=file][accept="image/*"]', { state: 'attached' })
-      await p.setInputFiles('.card input[type=file][accept="image/*"]', logoFile)
+      await p.waitForSelector('.mark-seg ~ input[type=file][accept="image/*"]', { state: 'attached' })
+      await p.setInputFiles('.mark-seg ~ input[type=file][accept="image/*"]', logoFile)
       await p.waitForSelector('img[src^="data:image/png"]')
       await p.waitForTimeout(600)
       // The picture is in the browser's storage (IndexedDB), the other choices in localStorage.
@@ -117,9 +119,9 @@ function png(w, h, [r, g, b, a]) {
       if (!(await p.$('img[src^="data:image/png"]'))) fail('the logo is gone after a reload')
       const o2 = await p.evaluate(() => { const c = document.querySelectorAll('.view canvas')[2]; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let red = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 150 && d[i + 1] < 90 && d[i + 3] > 150) red++; return red })
       if (o2 < 200) fail('the logo is not drawn after a reload: ' + o2)
-      await p.click('.seg button >> nth=0')
+      await p.click('.mark-seg button >> nth=0')
       if (await p.$('img[src^="data:image/png"]')) fail('"Text" still shows the logo')
-      await p.click('.seg button >> nth=1')
+      await p.click('.mark-seg button >> nth=1')
       await p.waitForSelector('img[src^="data:image/png"]', { timeout: 3000 })
       // A project opened again has it too.
       await p.waitForTimeout(2500)
@@ -129,7 +131,7 @@ function png(w, h, [r, g, b, a]) {
       await p.waitForSelector('.project')
       await p.click('.project-open')
       await p.waitForSelector('.editor .tabs', { timeout: 30000 })
-      await p.click('.tabs button[data-g=mark]')
+      { const g = '.tabs button[data-g=picture]'; if ((await p.getAttribute(g, 'aria-selected')) !== 'true') await p.click(g) } await p.locator('.panel-head [data-sub=mark]').click({ timeout: 1500 }).catch(() => {})
       await p.waitForSelector('img[src^="data:image/png"]', { timeout: 5000 })
       await p.screenshot({ path: `${out}/1_logo.png` })
       await p.context().close()
@@ -150,8 +152,11 @@ function png(w, h, [r, g, b, a]) {
       }, SEED)
       await p.reload()
       await p.waitForTimeout(800)
-      await p.setInputFiles('.hero input[type=file]', video)
-      await p.waitForSelector('.ready .tpl-card[data-tpl="tplogo"]')
+      await p.click('.several')
+      await p.waitForSelector('.batch-setup')
+      await p.setInputFiles('.batch-input', [video])
+      await p.waitForFunction(() => document.querySelectorAll('.batch-file').length === 1)
+      await p.waitForSelector('.tpl-card[data-tpl="tplogo"]')
       if (await p.$('.tpl-edit-chosen')) fail('an Edit button with no template chosen')
       await p.click('.tpl-card[data-tpl="tplogo"]')
       await p.waitForSelector('.tpl-edit-chosen')
@@ -198,9 +203,12 @@ function png(w, h, [r, g, b, a]) {
       await p.waitForSelector('.tpl-sheet', { state: 'detached' })
       await p.waitForFunction(() => document.querySelector('.tpl-card[data-tpl="tplogo"] .tpl-name')?.textContent.trim() === 'עם לוגו חדש')
       if (!(await p.$('.tpl-card.on[data-tpl="tplogo"]'))) fail('the template is not chosen after saving')
-      // The template (no face blur) opens the editor, with its logo shown.
-      await p.click('.blur-faces')
+      // The template (no face blur) applied in the editor shows its logo.
+      await p.goto(url)
+      await p.waitForTimeout(800)
+      await p.setInputFiles('.hero input[type=file]', video)
       await p.waitForSelector('.editor .tabs', { timeout: 30000 })
+      await F.applyTemplate(p, 'tplogo')
       await p.waitForTimeout(1500)
       const red = await p.evaluate(() => { const c = document.querySelectorAll('.view canvas')[2]; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 150 && d[i + 1] < 90 && d[i + 3] > 150) n++; return n })
       if (red < 200) fail("the template's logo is not shown in the editor: " + red)
@@ -260,7 +268,7 @@ function png(w, h, [r, g, b, a]) {
       if (await p.isVisible('.safe-pill')) fail('the chooser shows with the switch off')
       const sized = () => p.evaluate(() => { const r = (s) => { const k = document.querySelector(s).getBoundingClientRect(); return [Math.round(k.width), Math.round(k.height)] }; return { screen: r('.screen'), view: r('.screen .view') } })
       const before = await sized()
-      await p.click('.safe-toggle')
+      await F.tapMenu(p, '.safe-toggle')
       await p.waitForSelector('.safe-float.open .safe-pill', { state: 'visible' })
       await p.waitForTimeout(400)
       // The chooser floats over the video: the video keeps its whole size (no strip above it).
@@ -279,32 +287,30 @@ function png(w, h, [r, g, b, a]) {
         p.safe[plat] = o
         await p.screenshot({ path: `${out}/3_safe_${plat}.png` })
       }
-      // The pill is a small one over the top of the video (inside its box, near its top edge, centred on it), three icon buttons (a logo each, no text).
+      // The menu is one rounded group over the top of the stage (the video keeps its whole size), centred on it: three bare platform logos, the mirror switch and a close button, all whole.
       const geo = await p.evaluate(() => {
         const r = (s) => document.querySelector(s).getBoundingClientRect()
-        const view = r('.screen .view'), pill = r('.safe-pill'), mir = r('.safe-mirror')
+        const stage = r('.screen'), wrap = r('.safe-wrap'), pill = r('.safe-pill'), mir = r('.safe-mirror')
         const segs = [...document.querySelectorAll('.safe-seg')].map((e) => ({ svg: !!e.querySelector('svg path'), text: e.textContent.trim(), h: e.getBoundingClientRect().height, label: e.getAttribute('aria-label') }))
-        const hi = r('.safe-hi'), chosen = r('.safe-seg.on')
-        return { mir: [mir.left, mir.top, mir.right, mir.bottom], view: [view.left, view.top, view.right, view.bottom], pill: [pill.left, pill.top, pill.right, pill.bottom], pillW: pill.width, segs, hiX: hi.left + hi.width / 2, onX: chosen.left + chosen.width / 2, stripGone: !document.querySelector('.safe-strip') }
+        const chosen = r('.safe-seg.on')
+        return { mir: [mir.left, mir.top, mir.right, mir.bottom], stage: [stage.left, stage.top, stage.right, stage.bottom], wrap: [wrap.left, wrap.top, wrap.right, wrap.bottom], pill: [pill.left, pill.right], segs, chosen: [chosen.left, chosen.right], stripGone: !document.querySelector('.safe-strip') }
       })
       console.log('geometry:', JSON.stringify(geo))
       if (!geo.stripGone) fail('the old strip is still there')
-      if (geo.pill[0] < geo.view[0] - 1 || geo.pill[2] > geo.view[2] + 1 || geo.pill[1] < geo.view[1] - 1 || geo.pill[3] > geo.view[1] + 60) fail('the pill is not over the top of the video: ' + JSON.stringify([geo.pill, geo.view]))
-      if (geo.pillW > 123 || geo.pillW < 90) fail('the pill is not small: ' + geo.pillW)
-      // The pill and the mirror switch beside it are one group, centred on the video; the switch is on the video too.
-      if (geo.mir[0] < geo.view[0] - 1 || geo.mir[2] > geo.view[2] + 1) fail('the mirror switch is outside the video: ' + JSON.stringify([geo.mir, geo.view]))
-      if (Math.abs((Math.min(geo.pill[0], geo.mir[0]) + Math.max(geo.pill[2], geo.mir[2])) / 2 - (geo.view[0] + geo.view[2]) / 2) > 2) fail('the pill and its switch are not centred on the video')
+      if (geo.wrap[0] < geo.stage[0] - 1 || geo.wrap[2] > geo.stage[2] + 1 || geo.wrap[1] < geo.stage[1] - 1 || geo.wrap[3] > geo.stage[1] + 70) fail('the menu is not over the top of the stage: ' + JSON.stringify([geo.wrap, geo.stage]))
+      if (Math.abs((geo.wrap[0] + geo.wrap[2]) / 2 - (geo.stage[0] + geo.stage[2]) / 2) > 2) fail('the menu is not centred on the stage')
+      if (geo.mir[0] < geo.wrap[0] || geo.mir[2] > geo.wrap[2]) fail('the mirror switch is outside the menu group: ' + JSON.stringify([geo.mir, geo.wrap]))
       if (geo.segs.length !== 3 || geo.segs.some((s) => !s.svg || s.text !== '' || !s.label)) fail('the chooser buttons are not three bare logos: ' + JSON.stringify(geo.segs))
-      if (Math.abs(geo.hiX - geo.onX) > 2) fail('the highlight is not under the chosen logo')
+      if (geo.chosen[0] < geo.pill[0] - 0.5 || geo.chosen[1] > geo.pill[1] + 0.5) fail('the chosen platform leaves the platform group')
       // A tap on the pill does not play or select on the video under it.
       const t0 = await p.evaluate(() => document.querySelector('video').paused)
       await p.click('.safe-seg[data-platform=tiktok]')
       if ((await p.evaluate(() => document.querySelector('video').paused)) !== t0) fail('a tap on the chooser played / paused the video')
       // The mock's own top row (its tabs) is below the pill, not under it: the top rows of the overlay, in the pill's strip, hold nothing but the search / menu icons at the far side.
       const clash = await p.evaluate(() => {
-        const c = document.querySelectorAll('.view canvas')[2], v = document.querySelector('.screen .view').getBoundingClientRect(), pl = document.querySelector('.safe-pill').getBoundingClientRect()
+        const c = document.querySelectorAll('.view canvas')[2], v = document.querySelector('.screen .view').getBoundingClientRect(), pl = document.querySelector('.safe-wrap').getBoundingClientRect()
         const k = c.width / v.width
-        const x0 = Math.floor((pl.left - v.left) * k), x1 = Math.ceil((pl.right - v.left) * k), y1 = Math.floor((pl.bottom - v.top) * k)
+        const x0 = Math.max(0, Math.floor((pl.left - v.left) * k)), x1 = Math.min(c.width, Math.ceil((pl.right - v.left) * k)), y1 = Math.floor((pl.bottom - v.top) * k)
         const d = c.getContext('2d').getImageData(x0, 0, x1 - x0, y1).data
         let bright = 0
         for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200 && d[i] > 200 && d[i + 1] > 200) bright++
@@ -319,7 +325,7 @@ function png(w, h, [r, g, b, a]) {
       // Stays on after the chooser is out of the way: closing it is not turning the zone off (the overlay stays until the switch is).
       if ((await p.getAttribute('.safe-toggle', 'aria-pressed')) !== 'true') fail('the switch lost its state')
       // Off again: the mock and the chooser go.
-      await p.click('.safe-toggle')
+      await F.tapMenu(p, '.safe-toggle')
       await p.waitForFunction(() => !document.querySelector('.safe-float')?.classList.contains('open'))
       await p.waitForTimeout(900)
       const off2 = await overlay(p)
@@ -334,7 +340,7 @@ function png(w, h, [r, g, b, a]) {
       await p.waitForTimeout(800)
       await tool(p, 0, portrait)
       await p.waitForSelector('.safe-toggle')
-      await p.click('.safe-toggle')
+      await F.tapMenu(p, '.safe-toggle')
       await p.click('.safe-seg[data-platform=shorts]')
       await p.waitForTimeout(2600)
       await p.click('.editor .btn.ghost >> nth=0')
@@ -368,7 +374,7 @@ function png(w, h, [r, g, b, a]) {
       if ((await p.getAttribute('.safe-mirror', 'aria-pressed')) !== 'true') fail('the mirrored zone was not kept with the project')
       await p.click('.safe-mirror')
       // Turned off, kept off.
-      await p.click('.safe-toggle')
+      await F.tapMenu(p, '.safe-toggle')
       await p.waitForTimeout(2600)
       await p.click('.editor .btn.ghost >> nth=0')
       await p.waitForSelector('.project', { timeout: 10000 })
@@ -384,12 +390,14 @@ function png(w, h, [r, g, b, a]) {
       await p.goto(url)
       await p.waitForTimeout(800)
       await tool(p, 0, portrait)
-      await p.waitForSelector('.safe-toggle')
+      await p.click('.top-more')
+      await p.waitForSelector('.top-menu .safe-toggle')
+      await p.keyboard.press('Escape')
       await p.tap('.panel-close')
       const side = () => p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
       const topBar = await p.evaluate(() => [...document.querySelectorAll('.top-row button')].map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)] }))
       if (topBar.some(([l, r]) => l < -1 || r > 394)) fail('the top bar overflows with the switch: ' + JSON.stringify(topBar))
-      await p.tap('.safe-toggle')
+      await F.tapMenu(p, '.safe-toggle')
       await p.waitForSelector('.safe-float.open .safe-pill', { state: 'visible' })
       if ((await side()) > 1) fail('sideways with the chooser')
       await p.waitForTimeout(500)
@@ -398,17 +406,17 @@ function png(w, h, [r, g, b, a]) {
       await p.tap('.safe-seg[data-platform=shorts]')
       await p.waitForTimeout(400)
       await p.screenshot({ path: `${out}/4_phone_safe.png` })
-      // A narrow phone (360 x 640): the video is narrow too, and the mirror switch is still on it and can be tapped.
+      // A narrow phone (360 x 640): the video is narrow too, and the mirror switch is still inside the stage and can be tapped.
       await p.setViewportSize({ width: 360, height: 640 })
       await p.waitForTimeout(500)
       const nar = await p.evaluate(() => {
         const r = (q) => document.querySelector(q)?.getBoundingClientRect()
-        const v = r('.screen .view'), m = r('.safe-mirror'), pl = r('.safe-pill')
+        const v = r('.screen'), m = r('.safe-mirror'), pl = r('.safe-pill')
         return { view: [v.left, v.right], mir: [m.left, m.right, m.top, m.bottom], pill: [pl.left, pl.right], pillB: pl.bottom, w: v.width, hit: document.elementFromPoint((m.left + m.right) / 2, (m.top + m.bottom) / 2)?.closest('.safe-mirror') !== null }
       })
       console.log('narrow phone', JSON.stringify(nar))
       if (nar.mir[0] < nar.view[0] - 1 || nar.mir[1] > nar.view[1] + 1) fail('the mirror switch is cut off on a narrow video: ' + JSON.stringify(nar))
-      if (nar.pill[0] < nar.mir[1] - 1 && nar.mir[0] < nar.pill[1] - 1 && nar.mir[2] < nar.pillB - 1) fail('the pill and the mirror switch overlap: ' + JSON.stringify(nar))
+      if (nar.pill[0] < nar.mir[1] - 1 && nar.mir[0] < nar.pill[1] - 1) fail('the platforms and the mirror switch overlap: ' + JSON.stringify(nar))
       if (!nar.hit) fail('something covers the mirror switch on a narrow video')
       await p.tap('.safe-mirror')
       if ((await p.getAttribute('.safe-mirror', 'aria-pressed')) !== 'true') fail('the mirror switch did not take the tap on a narrow phone')
@@ -420,7 +428,7 @@ function png(w, h, [r, g, b, a]) {
       await p.waitForFunction(() => getComputedStyle(document.querySelector('.safe-float')).display === 'none')
       const o2 = await overlay(p)
       if (o2.n < 200) fail('the mock went with the chooser')
-      if ((await p.getAttribute('.safe-toggle', 'aria-pressed')) !== 'true') fail('the switch lost its state with the panel open')
+      if ((await F.menuAttr(p, '.safe-toggle', 'aria-pressed')) !== 'true') fail('the switch lost its state with the panel open')
       await p.waitForTimeout(300)
       await p.screenshot({ path: `${out}/4_phone_panel.png` })
 

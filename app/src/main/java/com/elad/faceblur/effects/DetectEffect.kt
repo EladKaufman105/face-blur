@@ -7,6 +7,7 @@ import androidx.media3.effect.BaseGlShaderProgram
 import androidx.media3.effect.GlEffect
 import androidx.media3.effect.GlShaderProgram
 import com.elad.faceblur.analysis.FaceAnalyzer
+import com.elad.faceblur.analysis.Tiles
 import com.elad.faceblur.gl.Gl
 import com.elad.faceblur.gl.Quad
 import com.elad.faceblur.gl.Uniforms
@@ -20,6 +21,10 @@ import kotlin.math.roundToInt
  * [FaceAnalyzer]: at the detection size (1280) for frames faces are detected on, else only at
  * the camera-motion size (640), a quarter of the pixels to read back and handle. Its own video
  * output is a small black frame (the analysis file is discarded).
+ *
+ * Extended detection also reads the frame back at its own size (1920 px at most) on the frames it
+ * cuts tiles from ([FaceAnalyzer.wantsNative]): a second draw and read-back of the same input, after
+ * the detection frame's, which is exactly what it was without it. A failure there only ends the tiles.
  */
 class DetectEffect(
     private val analyzer: FaceAnalyzer,
@@ -54,6 +59,13 @@ private class DetectProgram(
     private var smallTex = 0
     private var smallFbo = 0
     private var smallPixels: ByteBuffer? = null
+    // The frame at its own size, for Extended's tiles (0 when the detection frame is as big, or no tiles); made on first use.
+    private var nativeW = 0
+    private var nativeH = 0
+    private var nativeTex = 0
+    private var nativeFbo = 0
+    private var nativePixels: ByteBuffer? = null
+    private var nativeBroken = false
     private var rotationToApply = 0
     private val target = Gl.SavedTarget()
 
@@ -80,6 +92,13 @@ private class DetectProgram(
                 smallTex = Gl.createTexture(sw, sh, highPrecision = false)
                 smallFbo = Gl.createFbo(smallTex)
                 smallPixels = ByteBuffer.allocateDirect(sw * sh * 4).order(ByteOrder.nativeOrder())
+            }
+
+            // The tiles' frame: the input at its own size, up to the decode side; only when that is bigger than the detection frame.
+            val (nw, nh) = Tiles.nativeSize(inputWidth, inputHeight)
+            if (analyzer.tiling && max(nw, nh) > max(detW, detH)) {
+                nativeW = nw
+                nativeH = nh
             }
 
             // Media3 normally hands effects display-oriented frames. If it didn't (frame
@@ -115,9 +134,49 @@ private class DetectProgram(
         buf.rewind()
         GLES20.glReadPixels(0, 0, w, h, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, buf)
         Gl.check("detect readback")
+
+        // Extended's tiles: the same input at its own size, after the frame above is read. Any failure ends the tiles, never the frame.
+        var nat: ByteBuffer? = null
+        if (nativeBroken) analyzer.stopTiles("the frame at its own size failed before")
+        if (full && nativeW > 0 && !nativeBroken && analyzer.wantsNative(nativeW, nativeH, detW, detH)) {
+            try {
+                nat = drawNative(inputTexId)
+            } catch (t: Throwable) {
+                nativeBroken = true
+                // Clear the GL error flags the failure left (glGetError returns one at a time), so the next calls don't read them as theirs.
+                var n = 0
+                while (GLES20.glGetError() != GLES20.GL_NO_ERROR && n++ < 16) { /* drained */ }
+                analyzer.stopTiles("the frame at its own size failed: $t")
+            }
+        }
         target.restore()
 
-        analyzer.onFrame(buf, w, h, presentationTimeUs, rotationToApply, full)
+        analyzer.onFrame(buf, w, h, presentationTimeUs, rotationToApply, full, nat, if (nat != null) nativeW else 0, if (nat != null) nativeH else 0)
+    }
+
+    /** The input drawn and read back at [nativeW] x [nativeH] (upright, top row first, as the detection frame). */
+    private fun drawNative(inputTexId: Int): ByteBuffer {
+        if (nativeFbo == 0) {
+            nativeTex = Gl.createTexture(nativeW, nativeH, highPrecision = false)
+            nativeFbo = Gl.createFbo(nativeTex)
+            nativePixels = ByteBuffer.allocateDirect(nativeW * nativeH * 4).order(ByteOrder.nativeOrder())
+        }
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, nativeFbo)
+        GLES20.glViewport(0, 0, nativeW, nativeH)
+        GLES20.glUseProgram(program)
+        Gl.bindTexture(0, inputTexId)
+        GLES20.glUniform1i(uniforms["uSrc"], 0)
+        // At the input's own size the four taps all land on the pixel (a copy); smaller, spread over the footprint as above.
+        val same = nativeW >= inW && nativeH >= inH
+        val spanX = if (same) 0f else max(0f, inW.toFloat() / nativeW / 4f) / inW
+        val spanY = if (same) 0f else max(0f, inH.toFloat() / nativeH / 4f) / inH
+        GLES20.glUniform2f(uniforms["uOffset"], spanX, spanY)
+        quad!!.draw(program)
+        val buf = nativePixels!!
+        buf.rewind()
+        GLES20.glReadPixels(0, 0, nativeW, nativeH, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, buf)
+        Gl.check("detect native readback")
+        return buf
     }
 
     private fun releaseTarget() {
@@ -132,6 +191,14 @@ private class DetectProgram(
         smallFbo = 0
         smallTex = 0
         smallPixels = null
+        // Each on its own: a drawNative that failed half way (a texture and no framebuffer) must not leak the texture.
+        if (nativeFbo != 0) Gl.deleteFbo(nativeFbo)
+        if (nativeTex != 0) Gl.deleteTexture(nativeTex)
+        nativeFbo = 0
+        nativeTex = 0
+        nativePixels = null
+        nativeW = 0
+        nativeH = 0
     }
 
     override fun release() {

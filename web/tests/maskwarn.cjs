@@ -3,6 +3,7 @@
 // its bleeped words (they stay bleeped) which the subtitles tab lists. The words come from a saved project, as in cues.cjs.
 // Run: node tests/maskwarn.cjs <url> <video with speech> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 const fs = require('fs')
 const [, , url, video, out, device] = process.argv
 const PHONE = false
@@ -24,15 +25,13 @@ const WORDS = [['שלום', 1, 1.5], ['לכולם', 1.6, 2.5], ['היום', 4, 4
   const near = (x, y, tol = 0.06) => Math.abs(x - y) <= tol
   const tap = (sel) => (PHONE ? p.tap(sel) : p.click(sel))
   const timeline = async () => { if (PHONE && (await p.$('.panel:not([hidden])'))) await tap('.panel-close') }
-  const undo = async () => { await tap('.edit-tools .icon-btn >> nth=' + ((await p.$('.safe-toggle')) ? 1 : 0)) }
+  const undo = async () => { await tap('.edit-tools .undo-btn') }
   const sideways = () => p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
   const select = async (k) => { await tap(`.tl-cue >> nth=${k}`); await p.waitForTimeout(300) }
   try {
     await p.goto(url)
     await p.waitForTimeout(800)
-    const chooser = p.waitForEvent('filechooser')
-    await p.click('.tool >> nth=0')
-    await (await chooser).setFiles(video)
+    await F.pickIn(p, video, 'subs')
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
     await p.setInputFiles('.srt-import input', `${out}/a.srt`)
     await p.waitForSelector('.cue-list .clip')
@@ -79,7 +78,7 @@ const WORDS = [['שלום', 1, 1.5], ['לכולם', 1.6, 2.5], ['היום', 4, 4
     // The warning again, and the export asks first.
     await p.fill('.cue-props .cue-prop-text', 'ברכה לכולם ועוד')
     await p.waitForSelector('.mask-warn')
-    await p.click('.export-bar .btn')
+    await p.click('.export-bar .btn.primary')
     await p.waitForSelector('.export-go')
     if (!(await p.$eval('.export-go', (e) => e.disabled))) fail('exporting is not blocked with a subtitle that may show a bleeped word')
     // The gate is in the sheet's footer with the button (never in the options' scroll, where it could be scrolled away).
@@ -117,7 +116,7 @@ const WORDS = [['שלום', 1, 1.5], ['לכולם', 1.6, 2.5], ['היום', 4, 4
     await p.waitForSelector('.toast')
     if (!/מצופצפת/.test(await p.textContent('.toast'))) fail('no notice of the bleep that stays: ' + (await p.textContent('.toast')))
     await tap('.tabs button[data-g=subs]')
-    await p.click('.panel-head [data-sub=bleep]').catch(() => {})
+    await p.click('.panel-head [data-sub=list]').catch(() => {})
     await p.waitForSelector('.orphan-bleeps', { timeout: 5000 })
     await p.click('.orphan-clear')
     await p.waitForSelector('.orphan-bleeps', { state: 'detached' })

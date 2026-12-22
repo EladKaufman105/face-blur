@@ -14,11 +14,16 @@
 //    one alert (its buttons), the snaps shrink to fit it and the video still keeps its minimum;
 //  - the nested scrolls are gone: no sideways scroller in the sheet's body.
 //  - the strip at its cap, at large text (26 and 40 px): no row squashed, the strip scrolls as a whole, its first row whole at scroll 0, privacy first;
-//    an alert that comes in at a strip scrolled to its end is brought into view (first or second, whole), and one that only goes away does not move the strip.
+//    an alert that comes in at a strip scrolled to its end is brought into view (first or second, whole), and one that only goes away does not move the strip (except to bring back a gate that an arrival pushed out of view);
+//    a headline taller than the strip (320x568, 40 px) takes a smaller font so that it is whole.
 // Run: node tests/sheet.cjs <url> <video with faces> <out dir> [snaps|alerts|alerts2|alerts3|cap|all]   (the parts are in three shards; `all` runs them in one)
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 require('./langpatch.cjs')
 const fs = require('fs')
+// The subtitles list shows compact rows: a text field is there once a line is open.
+// (The row is tapped in the page, with no waiting for it to be clear of the keyboard and the alert strip, as the old text field was focused in the page: these screens leave the sheet a few pixels, and a wait for it would run into the sound watchdog (20 s) of the tests that hold a failure back.)
+const openCue = async (p, i = 0) => { if (!(await p.$('.panel-body .clip.open'))) await p.locator(`.panel-body .cue-list .clip >> nth=${i} >> .line-row`).evaluate((e) => e.click()); await p.waitForSelector('.panel-body textarea.cue-text', { timeout: 5000 }) }
 const [, , pageUrl, video, out, MODE = 'all'] = process.argv
 const SNAPS = MODE === 'all' || MODE === 'snaps'
 const ALERTS = MODE === 'all' || MODE === 'alerts'
@@ -30,7 +35,7 @@ const q = (extra, det = 'yunet:0,side:320,rate:2') => pageUrl + (pageUrl.include
 const fail = (m) => { throw new Error(m) }
 const SRT = '1\n00:00:00,500 --> 00:00:02,500\nשלום לכולם ברוכים הבאים\n\n2\n00:00:02,600 --> 00:00:05,000\nזה סרטון לדוגמה\n\n3\n00:00:05,100 --> 00:00:08,000\nעם כתוביות בעברית\n'
 const E = 2.5
-const GROUPS = ['faces', 'edit', 'picture', 'subs', 'sound', 'mark']
+const GROUPS = ['faces', 'edit', 'picture', 'subs', 'sound']
 
 // The on-screen keyboard: the window shrinks as Android's resizes-content does, but the screen stays upright (a phone with its keyboard up is not "sideways", see src/lib/orient.ts).
 async function keyboardUp(p, vp, kb) {
@@ -53,9 +58,7 @@ async function open(b, vp, locale, extra, o = {}) {
   p.__releaseSound = release
   await p.goto(q(extra, o.reducedDetect ? 'yunet:0,side:320,rate:2,reduced:1' : undefined))
   await p.waitForTimeout(800)
-  await p.setInputFiles('.hero input[type=file]', video)
-  await p.waitForSelector('.ready')
-  await p.click('.blur-faces')
+  await F.startBlur(p, video)
   await p.waitForSelector('.editor .tabs, .mark-by-hand', { timeout: 120000 })
   if (await p.$('.mark-by-hand')) await p.click('.mark-by-hand')
   await p.waitForSelector('.editor .tabs', { timeout: 30000 })
@@ -65,7 +68,7 @@ async function open(b, vp, locale, extra, o = {}) {
 const measure = (p) => p.evaluate(() => {
   const r = (s) => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, h: b.height, left: b.left, right: b.right, w: b.width } }
   const ed = document.querySelector('.editor')
-  return { vh: innerHeight, vw: innerWidth, editorH: ed.clientHeight, tlFull: Number(ed.dataset.tlFull) || 150, cls: ed.className, video: r('.player > .screen'), transport: r('.player > .transport'), tl: r('.player > .tl'), player: r('.player'), alert: r('.alert-strip'), sheet: r('.editor > .side'), groups: r('.ts-groups .tabs'), handle: r('.ts-handle'), grip: r('.ts-grip'), smaller: r('.ts-smaller'), bigger: r('.ts-bigger'), ctx: r('.player > .ctx-bar'), scrollW: document.documentElement.scrollWidth, scrollH: document.documentElement.scrollHeight, clientH: document.documentElement.clientHeight }
+  return { vh: innerHeight, vw: innerWidth, editorH: ed.clientHeight, tlFull: Number(ed.dataset.tlFull) || 150, cls: ed.className, video: r('.player > .screen'), transport: r('.player > .transport'), tl: r('.player > .tl'), player: r('.player'), alert: r('.alert-strip'), sheet: r('.editor > .side'), groups: r('.ts-groups .tabs'), handle: r('.ts-handle'), grip: r('.ts-grip'), smaller: r('.ts-smaller'), bigger: r('.ts-bigger'), ctx: r('.player > .ctx-bar'), strip: r('.status-strip'), hint: r('.first-hint'), scrollW: document.documentElement.scrollWidth, scrollH: document.documentElement.scrollHeight, clientH: document.documentElement.clientHeight }
 })
 const settle = (p) => p.waitForTimeout(600)
 const snapOf = (m) => (m.cls.match(/ts-(peek|half|full)/) || [])[1]
@@ -97,20 +100,20 @@ function kbLayoutOf(H, extra) {
 function check(label, m, snap, { alert = false } = {}) {
   const H = m.editorH
   // (The reduced-detection line is in the strip from the start now, so a strip is there whenever the page has one.)
-  const extra = (m.alert ? m.alert.h + 4 : 0) + (m.ctx ? m.ctx.h + 4 : 0)
+  const extra = (m.alert ? m.alert.h + 4 : 0) + (m.ctx ? m.ctx.h + 4 : 0) + (m.strip ? m.strip.h + 4 : 0) + (m.hint ? m.hint.h + 4 : 0)
   const L = layoutOf(H, extra)
   // (A half the layout has not room for is the full one, as on a short screen.)
   const want0 = snap === 'half' && L.half === null ? 'full' : snap
   if (snapOf(m) !== want0) fail(`${label}: the sheet is ${snapOf(m)}, not ${snap}`)
   const vmin = L.vmin
   const want = want0 === 'peek' ? L.peek : want0 === 'half' ? L.half : L.full
-  if (Math.abs(m.sheet.h - want) > E) fail(`${label}: the sheet is ${m.sheet.h} px, expected ${want.toFixed(1)}`)
+  if (Math.abs(m.sheet.h - want) > E) fail(`${label}: the sheet is ${m.sheet.h} px, expected ${want.toFixed(1)} ` + JSON.stringify({ H, extra, strip: m.strip && m.strip.h, hint: m.hint && m.hint.h, alert: m.alert && m.alert.h, ctx: m.ctx && m.ctx.h, tl: m.tl.h, video: m.video.h, L }))
   // The timeline's density: the snap's, or the next one down when the video would be under its minimum.
   // (The full and the compact timelines are as tall as their rows need, at most the editor's data-tl-full (lib/sheet.ts timelineFull) and 98: the arithmetic counts the most.)
   const TL = { full: m.tlFull, compact: 98, mini: L.miniH }
   const order = want0 === 'peek' ? ['full', 'compact', 'mini'] : want0 === 'half' ? ['compact', 'mini'] : ['mini']
   const wantD = order.find((d) => H - L.fixed - m.sheet.h - TL[d] >= vmin - 1) || 'mini' // (a pixel of rounding: the half is made to leave the video exactly its minimum)
-  if (densityOf(m) !== wantD) fail(`${label}: the timeline is ${densityOf(m)}, expected ${wantD}`)
+  if (densityOf(m) !== wantD) fail(`${label}: the timeline is ${densityOf(m)}, expected ${wantD} ` + JSON.stringify({ H, extra, strip: m.strip && m.strip.h, hint: m.hint && m.hint.h, alert: m.alert && m.alert.h, ctx: m.ctx && m.ctx.h, sheet: m.sheet.h, tl: m.tl.h, video: m.video.h, L }))
   if (wantD === 'mini' ? Math.abs(m.tl.h - TL[wantD]) > E : m.tl.h > TL[wantD] + E || m.tl.h < 60) fail(`${label}: the timeline is ${m.tl.h} px, expected ${wantD === 'mini' ? TL[wantD] : '60 to ' + TL[wantD]}`)
   if (m.tl.bottom > m.sheet.top + 0.5) fail(`${label}: the timeline reaches the sheet (${m.tl.bottom} > ${m.sheet.top})`)
   // The strip is whole, between the timeline and the sheet: nothing covers it.
@@ -141,7 +144,7 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
       // (The release build has it off, the beta on: this build's channel says which.)
       const beta = !!(await p2.$('.beta-mini'))
       if (!!(await p2.$('.tsheet')) !== beta) fail('the default is not the channel\'s (beta on, release off)')
-      await p2.click('.settings-open'); await p2.waitForSelector('.sheet-switch input', { state: 'attached' })
+      await F.tapMenu(p2, '.settings-open'); await p2.waitForSelector('.sheet-switch input', { state: 'attached' })
       const was = await p2.$eval('.sheet-switch input', (e) => e.checked)
       if (was !== beta) fail('the Settings switch does not show the default')
       await p2.click('.sheet-switch .switch'); await p2.waitForTimeout(200)
@@ -212,6 +215,7 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
       await p.click('.tabs button[data-g=subs]'); await settle(p)
       await p.setInputFiles('.srt-import input', `${out}/in.srt`); await p.waitForTimeout(800)
       await p.click('.panel-head [data-sub=list]'); await p.waitForTimeout(300)
+      await openCue(p)
       const ta = await p.$('.panel-body textarea.cue-text')
       if (!ta) fail(tag + ': no subtitle text field')
       const before = snapOf(await measure(p))
@@ -223,7 +227,7 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
       if (m.groups && m.groups.h > 0) fail(tag + ': the groups show with the keyboard up')
       if (m.transport && m.transport.h > 0) fail(tag + ': the transport shows with the keyboard up')
       if (m.smaller && m.smaller.h > 0) fail(tag + ': the size buttons show with the keyboard up')
-      const KL = kbLayoutOf(m.editorH, (m.alert ? m.alert.h + 4 : 0) + (m.ctx ? m.ctx.h + 4 : 0))
+      const KL = kbLayoutOf(m.editorH, (m.alert ? m.alert.h + 4 : 0) + (m.ctx ? m.ctx.h + 4 : 0) + (m.strip ? m.strip.h + 4 : 0) + (m.hint ? m.hint.h + 4 : 0))
       if (Math.abs(m.tl.h - KL.timeline) > E) fail(`${tag}: the timeline is ${m.tl.h} with the keyboard up, expected ${KL.timeline}`)
       if (Math.abs(m.sheet.h - KL.sheet) > E) fail(`${tag}: the sheet is ${m.sheet.h} with the keyboard up, expected ${KL.sheet} ` + JSON.stringify({ H: m.editorH, ctx: m.ctx, alert: m.alert, video: m.video, tl: m.tl, vh: m.vh }))
       const kmin = KL.vmin
@@ -298,6 +302,7 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
       await p.click('.tabs button[data-g=subs]'); await settle(p)
       await p.setInputFiles('.srt-import input', `${out}/in.srt`); await p.waitForTimeout(800)
       await p.click('.panel-head [data-sub=list]'); await p.waitForTimeout(300)
+      await openCue(p)
       await (await p.$('.panel-body textarea.cue-text')).focus()
       const kbpx = vp.height >= 800 ? Math.round(vp.height * 0.36) : 300
       await keyboardUp(p, vp, kbpx); await p.waitForTimeout(1200)
@@ -308,7 +313,7 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
       if (m.player.bottom > m.alert.top + 0.5) fail(`${tag}: the stage (${m.player.bottom}) runs over the alert strip (${m.alert.top}) with the keyboard up`)
       const cut = await p.$$eval('.alert-text', (e) => e.filter((x) => x.scrollHeight > x.clientHeight + 1 || getComputedStyle(x).textOverflow === 'ellipsis').map((x) => x.textContent))
       if (cut.length) fail(tag + ': an alert headline is cut: ' + cut.join(' | '))
-      const KL = kbLayoutOf(m.editorH, m.alert.h + 4 + (m.ctx ? m.ctx.h + 4 : 0))
+      const KL = kbLayoutOf(m.editorH, m.alert.h + 4 + (m.ctx ? m.ctx.h + 4 : 0) + (m.strip ? m.strip.h + 4 : 0) + (m.hint ? m.hint.h + 4 : 0))
       if (m.video.h < KL.vmin - 1) fail(`${tag}: the video is ${m.video.h} with the keyboard up and an alert (minimum ${KL.vmin})`)
       if (Math.abs(m.sheet.h - KL.sheet) > E) fail(`${tag}: the sheet is ${m.sheet.h} with the keyboard up and an alert, expected ${KL.sheet}`)
       if (m.sheet.bottom > m.vh + 0.5 || m.tl.bottom > m.sheet.top + 0.5) fail(tag + ': the keyboard layout overlaps')
@@ -327,7 +332,7 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
     // The strip at its cap, at a large text size (26 px, then 40 px a line): a failed voice change, the people background's block and the reduced-detection
     // notice (the keyboard up), in the order privacy first. The strip scrolls as a whole: no row is squashed (scrollHeight <= clientHeight), the strip has a
     // scroll range, and the first row is whole at scroll 0.
-    if (CAP) for (const [vp, locale] of [[{ width: 360, height: 560 }, 'he-IL'], [{ width: 360, height: 560 }, 'en-US'], [{ width: 360, height: 640 }, 'en-US']]) {
+    if (CAP) for (const [vp, locale] of [[{ width: 360, height: 560 }, 'he-IL'], [{ width: 360, height: 560 }, 'en-US'], [{ width: 360, height: 640 }, 'en-US'], [{ width: 320, height: 568 }, 'en-US']]) {
       const tag = `${vp.width}x${vp.height} ${locale.slice(0, 2)} cap`
       const p = await open(b, vp, locale, '&sheet=1', { audioFail: true, reducedDetect: true })
       if (await p.$('.panel-done')) { await p.click('.panel-done'); await settle(p) }
@@ -340,6 +345,7 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
       await p.click('.tabs button[data-g=subs]'); await settle(p)
       await p.setInputFiles('.srt-import input', `${out}/in.srt`); await p.waitForTimeout(800)
       await p.click('.panel-head [data-sub=list]'); await p.waitForTimeout(300)
+      await openCue(p)
       await (await p.$('.panel-body textarea.cue-text')).focus()
       await keyboardUp(p, vp, 300); await p.waitForTimeout(1200)
       // Privacy first: the failed sound step, the people block, then the detection reminder.
@@ -353,15 +359,17 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
           const s = document.querySelector('.editor > .alert-strip')
           const sr = s.getBoundingClientRect()
           const rows = [...s.querySelectorAll('.alert-row')].map((x) => { const b = x.getBoundingClientRect(); return { id: x.className.split(' ')[1], squashed: x.scrollHeight > x.clientHeight + 0.5, top: b.top, bottom: b.bottom } })
-          return { scrollH: s.scrollHeight, clientH: s.clientHeight, top: sr.top, bottom: sr.bottom, rows }
+          // (A headline taller than the strip could never be seen whole, whatever the scroll: the strip then takes a smaller font for its headlines, data-tight.)
+          return { scrollH: s.scrollHeight, clientH: s.clientHeight, top: sr.top, bottom: sr.bottom, rows, tight: s.hasAttribute('data-tight'), tallest: Math.max(...[...s.querySelectorAll('.alert-line')].map((l) => l.offsetHeight)) }
         })
+        if (r.tallest > r.clientH + 0.5) fail(`${tag} ${px}px: a headline (${r.tallest} px) is taller than the strip (${r.clientH} px)`)
         const sq = r.rows.filter((x) => x.squashed).map((x) => x.id)
         if (sq.length) fail(`${tag} ${px}px: a row is squashed (its text is clipped): ${sq.join()}`)
-        if (r.scrollH <= r.clientH + 1) fail(`${tag} ${px}px: the strip has no scroll range (${r.clientH} of ${r.scrollH}): it is not at its cap`)
+        if (r.scrollH <= r.clientH + 1 && !r.tight) fail(`${tag} ${px}px: the strip has no scroll range (${r.clientH} of ${r.scrollH}): it is not at its cap`)
         if (r.rows[0].top < r.top - 0.5 || r.rows[0].bottom > r.bottom + 0.5) fail(`${tag} ${px}px: the first row is not whole at scroll 0`)
         const m = await measure(p)
         if (m.sheet.h < 55 || m.sheet.bottom > m.vh + 0.5) fail(`${tag} ${px}px: the sheet is ${m.sheet.h} px / off the screen`)
-        console.log(tag, px, JSON.stringify({ strip: `${r.clientH}/${r.scrollH}`, rows: r.rows.length, sheet: Math.round(m.sheet.h) }))
+        console.log(tag, px, JSON.stringify({ strip: `${r.clientH}/${r.scrollH}`, tight: r.tight, rows: r.rows.length, sheet: Math.round(m.sheet.h) }))
         await st.evaluate((e) => e.remove())
       }
       await p.context().close()
@@ -400,6 +408,7 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
       await p.click('.panel-body .chip >> nth=1') // (the failure waits for the signal below)
       await p.click('.tabs button[data-g=subs]'); await settle(p)
       await p.click('.panel-head [data-sub=list]'); await p.waitForTimeout(300)
+      await openCue(p)
       await (await p.$('.panel-body textarea.cue-text')).focus()
       await keyboardUp(p, vp, 300); await p.waitForTimeout(1200)
       await p.addStyleTag({ content: '.alert-line{font-size:40px !important;line-height:1.3 !important}' }); await p.waitForTimeout(900)
@@ -413,6 +422,7 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
       if (r.max < 20) fail(`${tag}: the strip is not at its cap (${r.max})`)
       await p.evaluate(() => { const s = document.querySelector('.editor > .alert-strip'); s.scrollTop = s.scrollHeight })
       // The first subtitle is edited so that its bleeped word is gone: the mask warning comes in at the top.
+      await openCue(p)
       await p.fill('.panel-body textarea.cue-text >> nth=0', 'ברכה לכולם ועוד')
       await p.waitForSelector('.alert-row.mask-warn', { timeout: 5000 })
       await p.waitForTimeout(600)
@@ -420,6 +430,22 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
       if (r.rows[0].id !== 'mask-warn') fail(`${tag}: the first row is ${r.rows[0].id}, not the mask warning`)
       if (r.scrollTop !== 0 || !r.rows[0].whole) fail(`${tag}: the mask warning is not in view (scrollTop ${r.scrollTop})`)
       if (r.rows.some((x) => x.id === 'sound-error')) fail(`${tag}: the sound failure came before the signal`)
+      // The mask warning (a privacy gate) took the people block (a gate too) out of view; when the warning goes away (the text is put back), the people block is brought back
+      // into view, as the app does, not left where the strip was scrolled. Then the warning comes again, and the flow goes on.
+      if (r.rows.find((x) => x.id === 'people-block')?.whole) fail(`${tag}: the people block is still whole in view: nothing pushed out (nothing to bring back): ${JSON.stringify(r)}`)
+      await openCue(p)
+      await p.fill('.panel-body textarea.cue-text >> nth=0', 'שלום לכולם ברוכים הבאים')
+      await p.waitForFunction(() => !document.querySelector('.alert-row.mask-warn'), null, { timeout: 5000 })
+      await p.waitForTimeout(700)
+      r = await strip()
+      if (!r.rows.find((x) => x.id === 'people-block')?.whole) fail(`${tag}: the gate that the mask warning pushed out of view is not back after the warning went away: ${JSON.stringify(r)}`)
+      await p.evaluate(() => { const s = document.querySelector('.editor > .alert-strip'); s.scrollTop = s.scrollHeight })
+      await openCue(p)
+      await p.fill('.panel-body textarea.cue-text >> nth=0', 'ברכה לכולם ועוד')
+      await p.waitForSelector('.alert-row.mask-warn', { timeout: 5000 })
+      await p.waitForTimeout(600)
+      r = await strip()
+      if (r.rows[0].id !== 'mask-warn' || r.scrollTop !== 0 || !r.rows[0].whole) fail(`${tag}: the mask warning is not in view when it comes again (scrollTop ${r.scrollTop})`)
       // The sound failure arrives second.
       p.__releaseSound()
       await p.waitForSelector('.alert-strip .sound-error', { timeout: 30000 })
@@ -432,11 +458,14 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
       // The mask warning goes away (the text is put back): the strip does not go back to its start.
       await p.evaluate(() => { const s = document.querySelector('.editor > .alert-strip'); s.scrollTop = s.scrollHeight })
       const t0 = (await strip()).scrollTop
+      await openCue(p)
       await p.fill('.panel-body textarea.cue-text >> nth=0', 'שלום לכולם ברוכים הבאים')
       await p.waitForFunction(() => !document.querySelector('.alert-row.mask-warn'), null, { timeout: 5000 })
       await p.waitForTimeout(600)
       r = await strip()
-      if (r.scrollTop <= 0 || r.scrollTop < Math.min(t0 - 5, r.max) - 1) fail(`${tag}: the strip moved when an alert only went away (${t0} -> ${r.scrollTop} of ${r.max})`)
+      // (The strip does not go back to its start. It moves only to bring back a gate that an arrival had pushed out of view, as the app does: then a gate is the first row whole in view.)
+      const firstWhole = r.rows.find((x) => x.whole)
+      if (r.scrollTop <= 0 || (r.scrollTop < Math.min(t0 - 5, r.max) - 1 && !['sound-error', 'people-block'].includes(firstWhole?.id))) fail(`${tag}: the strip moved when an alert only went away (${t0} -> ${r.scrollTop} of ${r.max}, first row whole: ${firstWhole?.id})`)
       await p.context().close()
     }
     // The selected subtitle's bar (a tap on a subtitle of the timeline) takes room like the strip: it sits under the timeline, above the strip and the sheet, and the sheet keeps its peek.
@@ -474,6 +503,7 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
       await p.setInputFiles('.srt-import input', `${out}/in.srt`); await p.waitForTimeout(800)
       await p.click('.panel-head [data-sub=list]'); await p.waitForTimeout(300)
       await p.addStyleTag({ content: '.alert-line{font-size:26px !important;line-height:1.3 !important}' }); await p.waitForTimeout(600)
+      await openCue(p)
       await (await p.$('.panel-body textarea.cue-text')).focus()
       await keyboardUp(p, vp, 300); await p.waitForTimeout(1500)
       const r = await p.evaluate(() => {

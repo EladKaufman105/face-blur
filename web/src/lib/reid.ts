@@ -308,10 +308,10 @@ export function keepPick(t: { first: number; boxes: ArrayLike<number> }, frame: 
 /**
  * [groups] (lists of track ids, found among the tracks) applied to [tracks] that may have people already (a first grouping, hand merges,
  * a re-run's new blurs): only blurs with no person yet are labelled, an existing person is never changed, never joined to another, and
- * never given a blur that shares a frame with one of its own. A group with one person already adds its free blurs to it; a group with none
+ * never given a blur that shares a frame with one of its own, and (with [locked]: the blurs turned off) never one that has a stretch turned off. A group with one person already adds its free blurs to it; a group with none
  * (or with several) makes one new person of its free blurs that never share a frame. Only labels change.
  */
-export function addPeopleTo(tracks: readonly Track[], groups: readonly (readonly number[])[]): Track[] {
+export function addPeopleTo(tracks: readonly Track[], groups: readonly (readonly number[])[], locked?: ReadonlySet<number>): Track[] {
   const label = new Map<number, number>()
   let fresh = nextPerson(tracks)
   const live = (id: number) => (label.has(id) ? label.get(id)! : tracks.find((t) => t.id === id)?.person)
@@ -319,10 +319,12 @@ export function addPeopleTo(tracks: readonly Track[], groups: readonly (readonly
   const clash = (t: Track, others: readonly Track[]) => others.some((o) => overlaps(t.first, trackLast(t), o.first, trackLast(o)))
   for (const g of groups) {
     const ts = g.map((id) => tracks.find((t) => t.id === id)).filter((t): t is Track => !!t && !t.manual)
-    const free = ts.filter((t) => live(t.id) === undefined)
+    // (A blur that is turned off is never given a person here: it stays on its own, so an off and a blurred face are never one person by this grouping.)
+    const free = ts.filter((t) => live(t.id) === undefined && !locked?.has(t.id))
     if (!free.length) continue
     const keys = [...new Set(ts.map((t) => live(t.id)).filter((k): k is number => k !== undefined))]
-    let key = keys.length === 1 ? keys[0] : undefined
+    // A person with a stretch turned off is not joined by a free blur (a wrong join would show as a face going unblurred with it): the free ones make a new person.
+    let key = keys.length === 1 && !members(keys[0]).some((t) => locked?.has(t.id)) ? keys[0] : undefined
     const placed: Track[] = key === undefined ? [] : members(key)
     for (const t of [...free].sort((a, b) => a.first - b.first || a.id - b.id)) {
       if (clash(t, placed)) continue
@@ -332,6 +334,31 @@ export function addPeopleTo(tracks: readonly Track[], groups: readonly (readonly
     }
   }
   return tracks.map((t) => (label.has(t.id) ? { ...t, person: label.get(t.id)! } : t))
+}
+
+/**
+ * [tracks] where a person made only of the blurs [ids] (a re-run's new ones) holds both blurs turned off and blurs that are on: each of the
+ * off ones is taken out into a person of its own (a wrong match must never let one tap unblur a face that is blurred). Labels only.
+ */
+export function separateOff(tracks: readonly Track[], off: ReadonlySet<number>, ids: ReadonlySet<number>): Track[] {
+  let fresh = nextPerson(tracks)
+  const byPerson = new Map<number, Track[]>()
+  for (const t of tracks) if (t.person !== undefined) byPerson.set(t.person, [...(byPerson.get(t.person) ?? []), t])
+  const move = new Set<number>()
+  for (const ms of byPerson.values()) {
+    if (!ms.every((t) => ids.has(t.id)) || !ms.some((t) => off.has(t.id)) || !ms.some((t) => !off.has(t.id))) continue
+    for (const t of ms) if (off.has(t.id)) move.add(t.id)
+  }
+  return tracks.map((t) => (move.has(t.id) ? { ...t, person: fresh++ } : t))
+}
+
+/**
+ * The blurs [ids] that were compared and found alone (no person yet) are each given their own person, so they are not offered for grouping
+ * again. The label `undefined` already means "its own person": nothing about which faces are blurred changes.
+ */
+export function settleAlone(tracks: readonly Track[], ids: ReadonlySet<number>): Track[] {
+  let fresh = nextPerson(tracks)
+  return tracks.map((t) => (ids.has(t.id) && !t.manual && t.person === undefined ? { ...t, person: fresh++ } : t))
 }
 
 /**

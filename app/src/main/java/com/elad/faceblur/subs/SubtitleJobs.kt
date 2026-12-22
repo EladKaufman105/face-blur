@@ -44,7 +44,11 @@ object SubtitleJobs {
         val background: Boolean = true,
     )
 
+    private val ids = java.util.concurrent.atomic.AtomicLong()
+
     class Job internal constructor(val request: Request) {
+        /** Tells this run from the next one: the notification's Stop names it, so a stale Stop never stops a later run. */
+        val id: Long = ids.incrementAndGet()
         var status by mutableStateOf(Status.RUNNING)
             internal set
         var stage by mutableStateOf(SubtitleEngine.Stage.AUDIO)

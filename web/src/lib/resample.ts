@@ -44,6 +44,8 @@ export class Resampler {
   readonly outRate: number
 
   constructor(inRate: number, outRate: number) {
+    // A rate that is NaN, infinite, zero or negative would make the kernel sizes NaN and the loops never end.
+    if (!Number.isFinite(inRate) || !Number.isFinite(outRate) || inRate <= 0 || outRate <= 0) throw new RangeError(`bad sample rate: ${inRate} -> ${outRate}`)
     this.inRate = inRate
     this.outRate = outRate
     this.r = inRate / outRate

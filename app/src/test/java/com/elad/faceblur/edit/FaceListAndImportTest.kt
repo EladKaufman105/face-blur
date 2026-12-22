@@ -97,21 +97,32 @@ class FaceListAndImportTest {
         old.removed[3000L] = 3500L
         val hand = old.add(5, 0.3f, 0.3f, 0.1f, 0.1f)
         val v = old.version
-        val fresh = model(2)
-        val m = EditModel.withDetection(old, fresh)
+        old.markUnsearched()
+        old.takeDetection(model(2))
+        val m = old
         assertEquals(listOf("kept"), m.cues.map { it.en })
         assertEquals(1, m.bleeps.size)
         assertEquals(1, m.sfx.size)
         assertEquals(3500L, m.removed[3000L])
-        // The two found faces, then the one placed by hand with a number of its own.
+        // The two found faces, then the one placed by hand, which keeps its number (a selection stays on it).
         assertEquals(3, m.tracks.size)
         assertEquals(3, m.tracks.map { it.id }.toSet().size)
+        assertEquals(hand, m.tracks.last().id)
         assertTrue(m.tracks.last().manual)
-        assertEquals(old.track(hand)!!.start, m.tracks.last().start)
         assertTrue(m.tracks.dropLast(1).none { it.manual })
-        // The number a watcher sees always goes up across the swap, even when both models are new.
+        assertTrue(m.searched)
         assertTrue(m.version > v)
-        assertFalse(m.canUndo)
+        // One undo step: back to "faces not searched" with the hand-made blur alone; redo brings the faces back.
+        assertTrue(m.undo())
+        assertFalse(m.searched)
+        assertEquals(listOf(hand), m.tracks.map { it.id })
+        assertEquals(listOf("kept"), m.cues.map { it.en })
+        assertTrue(m.redo())
+        assertTrue(m.searched)
+        assertEquals(3, m.tracks.size)
+        // The history from before the detection is still there.
+        assertTrue(m.undo())
+        assertTrue(m.undo())
     }
 
     @Test

@@ -19,7 +19,7 @@ git rev-parse -q --verify "$REF^{commit}" > /dev/null || die "no such commit: $R
 
 # The last release: the highest vX.Y.Z tag (legacy build-N / test-N tags don't count).
 LAST=$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sed 's/^v//' | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1 || true)
-LAST=${LAST:-2.0.0}
+LAST=${LAST:-0.0.0}
 IFS=. read -r LMAJ LMIN LPAT <<< "$LAST"
 LMAJ=$((10#$LMAJ)); LMIN=$((10#$LMIN)); LPAT=$((10#$LPAT))
 
@@ -46,8 +46,7 @@ if [ "$MODE" = beta ]; then
   VERSION="$NEXT-beta.$(( 10#${N:-0} + 1 ))"
 else
   # A release is already tagged here: a re-run must not make it a hotfix.
-  # (v2.0.0 is only the baseline, the same as no tags.)
-  DONE=$(git tag -l 'v*' --points-at "$REF" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | grep -vx 'v2.0.0' || true)
+  DONE=$(git tag -l 'v*' --points-at "$REF" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true)
   [ -z "$DONE" ] || die "$REF is already released as ${DONE//$'\n'/ }"
   BETAS=$(git tag -l "v$NEXT-beta.*" --merged "$REF" | grep -E "$BETA_RE" || true)
   if [ "$MAJOR" -gt "$LMAJ" ] || [ -n "$BETAS" ]; then

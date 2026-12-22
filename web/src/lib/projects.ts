@@ -24,8 +24,12 @@ export type ProjectMeta = {
   bytes: number
   /** A small picture of it (as edited, so faces are blurred). */
   thumb: string | null
+  /** [THUMB_STAMP] when [thumb] was drawn with the face blur applied (after the detection, from the blurred render). Missing in every picture saved before it existed: those may show a face. */
+  thumbStamp?: number
   /** Faces were searched for. */
   detected: boolean
+  /** Face blur was asked for and the detection never finished (the faces are not blurred): the list says so. */
+  unfinished?: boolean
   // What else the list shows (from [summarize]). Missing in projects saved before it was kept
   // (and in the release's ones the beta copies): [listProjects] fills it in from their edits.
   /** Words bleeped. */
@@ -42,15 +46,74 @@ export type ProjectMeta = {
   batch?: { id: string; at: number; name?: string }
 }
 
+/** The mark of a picture drawn with the blur applied (see [ProjectMeta.thumbStamp]). */
+export const THUMB_STAMP = 1
+
+/**
+ * The picture the list may show. A project with face blur (blurs, or a detection that never finished) shows its picture only when it
+ * is stamped: drawn after the detection, with the blur on. An unstamped one (every picture saved by an earlier build, some taken before the
+ * detection ended, so they can show a face the project blurs) and an unfinished one get a neutral placeholder; the editor draws a stamped one when
+ * the project is opened and the detection is done. A project with no face blur may show its frame.
+ */
+export const safeThumb = (m: Pick<ProjectMeta, 'thumb' | 'unfinished' | 'blurs' | 'thumbStamp'>): string | null =>
+  m.unfinished || (m.blurs > 0 && m.thumbStamp !== THUMB_STAMP) ? null : m.thumb
+
+/** A project with face blur whose picture has no stamp (saved by an earlier build, maybe before the detection ended): the list shows it only [obscureThumb]ed. */
+export const needsObscuring = (m: Pick<ProjectMeta, 'thumb' | 'unfinished' | 'blurs' | 'thumbStamp'>): boolean =>
+  !!m.thumb && !m.unfinished && m.blurs > 0 && m.thumbStamp !== THUMB_STAMP
+
+const obscured = new Map<string, Promise<string>>()
+/**
+ * A privacy-safe stand-in for a picture that may show a face: the pixels themselves are made coarse (5 px wide, then enlarged and blurred), so no face is
+ * identifiable even at full size. The original frame is only decoded off-screen here, never put in the page. Works on the pixels, not with a CSS filter on the image.
+ */
+export function obscureThumb(src: string): Promise<string> {
+  let r = obscured.get(src)
+  if (!r) {
+    r = new Promise<string>((res, rej) => {
+      const im = new Image()
+      im.onload = () => {
+        try {
+          // A 5 px wide grid (a face that fills the frame is a few blocks), enlarged, then blurred with a radius of 1/8 of the width over an extended edge (no clear edge left).
+          const w = 5
+          const h = Math.max(1, Math.round((w * im.naturalHeight) / Math.max(1, im.naturalWidth)))
+          const small = document.createElement('canvas')
+          small.width = w; small.height = h
+          const sg = small.getContext('2d')!
+          sg.imageSmoothingEnabled = true
+          sg.imageSmoothingQuality = 'high'
+          sg.drawImage(im, 0, 0, w, h)
+          const W = 96, H = Math.max(12, Math.round((W * im.naturalHeight) / Math.max(1, im.naturalWidth)))
+          const out = document.createElement('canvas')
+          out.width = W; out.height = H
+          const o = out.getContext('2d')!
+          o.imageSmoothingEnabled = true
+          o.imageSmoothingQuality = 'high'
+          const m = 24
+          o.filter = `blur(${W / 8}px)`
+          o.drawImage(small, -m, -m, W + 2 * m, H + 2 * m)
+          res(out.toDataURL('image/jpeg', 0.6))
+        } catch (e) { rej(e) }
+      }
+      im.onerror = () => rej(new Error('thumb'))
+      im.src = src
+    })
+    obscured.set(src, r)
+    r.catch(() => obscured.delete(src))
+  }
+  return r
+}
+
 /** What the projects' list shows of the edits, kept in the meta on every save. */
-export type ProjectSummary = Required<Pick<ProjectMeta, 'blurs' | 'cues' | 'detected' | 'bleeped' | 'voice' | 'sounds' | 'background' | 'cuts'>>
+export type ProjectSummary = Required<Pick<ProjectMeta, 'blurs' | 'cues' | 'detected' | 'unfinished' | 'bleeped' | 'voice' | 'sounds' | 'background' | 'cuts'>>
 
 /** [ProjectSummary] of a project's edits (fields an older project lacks count as none). */
-export function summarize(s: Partial<Pick<ProjectState, 'analyzed' | 'tracks' | 'cues' | 'bleeped' | 'voice' | 'sfx' | 'background' | 'cuts'>>): ProjectSummary {
+export function summarize(s: Partial<Pick<ProjectState, 'analyzed' | 'blurWanted' | 'tracks' | 'cues' | 'bleeped' | 'voice' | 'sfx' | 'background' | 'cuts'>>): ProjectSummary {
   return {
     blurs: s.tracks?.length ?? 0,
     cues: s.cues?.length ?? 0,
     detected: !!s.analyzed,
+    unfinished: !!s.blurWanted && !s.analyzed,
     bleeped: s.bleeped?.length ?? 0,
     voice: !!s.voice && s.voice !== 'none',
     sounds: s.sfx?.length ?? 0,
@@ -63,10 +126,14 @@ export function summarize(s: Partial<Pick<ProjectState, 'analyzed' | 'tracks' | 
 export type ProjectState = {
   analysis: Analysis
   analyzed: boolean
+  /** Face blur was asked for (a detection was started): with `analyzed` false the detection never finished. Missing in projects saved before it was kept. */
+  blurWanted?: boolean
   detectInfo: string
   tracks: Track[]
   thumbs: [number, string | null][]
   off: number[]
+  /** The highest blur id the project has had, plus one (see lib/ids.ts), so an id is not reused after it is reopened. Missing in projects saved before it was kept: it is then read from what the project holds. */
+  idMark?: number
   look: Look
   cues: Cue[]
   words: Word[]

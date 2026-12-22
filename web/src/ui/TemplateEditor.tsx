@@ -301,7 +301,7 @@ export function TemplateEditor({ template, onClose, onSaved }: Props) {
 }
 
 /** The templates, as a list in the settings: edit, duplicate, rename and delete (a built-in look: edit, duplicate, restore). */
-export function TemplatesManager() {
+export function TemplatesManager({ headingId }: { headingId?: string } = {}) {
   const [editing, setEditing] = useState<Template | null>(null)
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null)
   const [deleting, setDeleting] = useState<string | null>(null)
@@ -350,8 +350,8 @@ export function TemplatesManager() {
   }
   return (
     <>
-      <div class="row" style="margin-top:8px">
-        <h4 class="caption grow" style="margin:0">{t('תבניות')}</h4>
+      <div class="row set-sec-head">
+        <h3 class="set-h grow" id={headingId}>{t('תבניות')}</h3>
         <button class="btn tonal small-btn tpl-new" onClick={() => setEditing({ ...copyOf(blankTemplateWithout(), newTemplateId(), t('תבנית חדשה')) })}>{t('תבנית חדשה')}</button>
       </div>
       <p class="small muted" style="margin:0">{t('מראה ועיבוד לסרטונים: כתוביות, טשטוש, קול, חיתוכים וייצוא. אפשר לבחור תבנית במסך הסרטון ובעיבוד כמה סרטונים.')}</p>

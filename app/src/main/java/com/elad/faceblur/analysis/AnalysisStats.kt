@@ -23,7 +23,7 @@ data class StatsSnapshot(
     val yunetUs: Long,
     val cropUs: Long,
     val crops: Int,
-    /** "gpu", "gpu-checking" (still compared with the CPU) or "cpu". */
+    /** "gpu", "gpu-checking" (still compared with the CPU) or "cpu" (also when the GPU is on but nothing ran on it, see [Accelerator]). */
     val accelerator: String,
     /** On the GPU: "fp16" or "fp32"; on the CPU: its precision ("fp16", "fp16-checking", "fp32"). */
     val precision: String,
@@ -42,6 +42,11 @@ data class StatsSnapshot(
     /** The detection mode ("normal", "extended", "fast", "selfie") and the sensitivity (0..1, see [DetectTuning]). */
     val mode: String = "normal",
     val sensitivity: Float = 0f,
+    /** Extended detection's tiles (see [Tiles]): the tiles the detectors ran on, the frames that had any, their time in microseconds (all of it is also in [detectMs]), and whether they are still on. */
+    val tiles: Int = 0,
+    val tileFrames: Int = 0,
+    val tileUs: Long = 0,
+    val tilesOn: Boolean = false,
 ) {
     val onGpu get() = accelerator != "cpu"
 
@@ -56,6 +61,9 @@ data class StatsSnapshot(
         if (noGpu != null && noGpu.isNotEmpty() && !onGpu) append(" · no GPU: ").append(noGpu)
         if (mode != "normal") append(" · ").append(mode).append(" detection")
         if (sensitivity > 0f) append(" · sensitivity ").append(kotlin.math.round(sensitivity * 100).toInt()).append('%')
+        // The tiles' cost: the tiles run, and their time per frame that had them.
+        if (tiles > 0 && tileFrames > 0) append(" · tiles ").append(tiles).append(" (").append(tileUs / 1000 / tileFrames).append(" ms a frame)")
+        if (mode == "extended" && !tilesOn && tiles > 0) append(", stopped")
     }
 }
 
@@ -192,4 +200,23 @@ class StatsHistory(private val keep: Int = 60, private val stepMs: Long = 1000L)
         frames = 0, frameMs = 0, waitMs = 0, detections = 0, detectMs = 0,
         fineUs = 0, coarseUs = 0, gpuCallUs = 0, yunetUs = 0, cropUs = 0, crops = 0,
     )
+}
+
+/**
+ * What the stats say about where detection ran, from the GPU's state: "gpu" and "gpu-checking" only once a
+ * detection really ran on it ([used]); a GPU that is on but whose models don't fit the video's shape (or aren't
+ * downloaded yet) is "cpu" with the reason. Before the first detection nothing is known and it reads as checking.
+ */
+object Accelerator {
+    /** [on]: there is a GPU detector and it isn't turned off. */
+    fun inUse(on: Boolean, used: Boolean, detections: Int): Boolean = on && (used || detections == 0)
+
+    fun label(on: Boolean, used: Boolean, detections: Int, trusted: Boolean): String = when {
+        !inUse(on, used, detections) -> "cpu"
+        trusted -> "gpu"
+        else -> "gpu-checking"
+    }
+
+    /** Why the CPU did the work when the GPU is on but wasn't used: a model being downloaded, or none for the shape. */
+    fun noGpuReason(downloading: Boolean): String = if (downloading) GpuFaceNet.DOWNLOADING else GpuFaceNet.NO_MODEL
 }

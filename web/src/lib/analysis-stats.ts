@@ -32,6 +32,9 @@ export interface StatsSnapshot {
   check: number
   verify: number
   merge: number
+  /** Extended detection's tiled fine pass (lib/tiles.ts): the tiles run so far, and the time of all of it (ms; the tiles, their faces' merge and crop re-check). 0 tiles: it did not run. */
+  tiles: number
+  tileMs: number
   /** 'webgpu' or 'wasm', and the model's precision. */
   backend: string
   precision: string
@@ -172,7 +175,7 @@ export class StatsHistory {
 
 const zero = (s: StatsSnapshot): StatsSnapshot => ({
   ...s, frames: 0, frameMs: 0, waitMs: 0, decodeWaitMs: 0, cutMs: 0, detections: 0, detectMs: 0,
-  partDetections: 0, pre: 0, inf: 0, dec: 0, coarse: 0, coarseRuns: 0, check: 0, verify: 0, merge: 0,
+  partDetections: 0, pre: 0, inf: 0, dec: 0, coarse: 0, coarseRuns: 0, check: 0, verify: 0, merge: 0, tiles: 0, tileMs: 0,
 })
 
 function push(q: Series, x: number, keep: number) {
@@ -196,7 +199,7 @@ export function backendText(s: StatsSnapshot, why: (noGpu: string) => string = (
 export function summary(a: AnalysisStats): string {
   const s = a.latest
   const m = s.measured
-  return `${s.backend} ${s.precision} · ${s.rate.toFixed(1)}/s · ${s.side} px · ${s.frames} frames · ${fmt(a.detectMs)} ms a detection · ${s.workers} detectors · measured ${m.rate.toFixed(1)}/s (min ${m.minWindow?.toFixed(1) ?? '-'}), gap ${m.gapFrames} frames, ${m.minSide} px, YuNet ${m.yunet ? 'on' : 'off'}${s.noGpu ? ` · no GPU: ${s.noGpu}` : ''}${s.mode && s.mode !== 'normal' ? ` · ${s.mode} detection` : ''}${s.sensitivity ? ` · sensitivity ${Math.round(s.sensitivity * 100)}%` : ''}`
+  return `${s.backend} ${s.precision} · ${s.rate.toFixed(1)}/s · ${s.side} px · ${s.frames} frames · ${fmt(a.detectMs)} ms a detection · ${s.workers} detectors · measured ${m.rate.toFixed(1)}/s (min ${m.minWindow?.toFixed(1) ?? '-'}), gap ${m.gapFrames} frames, ${m.minSide} px, YuNet ${m.yunet ? 'on' : 'off'}${s.noGpu ? ` · no GPU: ${s.noGpu}` : ''}${s.mode && s.mode !== 'normal' ? ` · ${s.mode} detection` : ''}${s.sensitivity ? ` · sensitivity ${Math.round(s.sensitivity * 100)}%` : ''}${s.tiles > 0 ? ` · tiles ${s.tiles} (${fmt(s.tileMs / Math.max(1, s.partDetections))} ms a detection)` : ''}`
 }
 
 export interface ReportContext {
@@ -249,6 +252,7 @@ export function statsReport(a: AnalysisStats, c: ReportContext): string {
     `workers: ${l.workers} detectors, ${l.cores} cores`,
     `per_detection_ms: fine ${fmt(a.fineMs)}, coarse ${fmt(a.coarseMs)} (ran on ${Math.round(a.coarseShare * 100)}% of detections), gpu_inference ${gpu ? fmt(a.gpuMs) : '-'}, gpu_check ${fmt(a.checkMs)}, crop_check ${fmt(a.verifyMs)}, merge ${fmt(a.mergeMs)}`,
     `per_frame_ms: decode_wait ${fmt(a.decodeWaitMs)}, cut_check ${fmt(a.cutMs)}`,
+    `tiles: ${l.tiles > 0 ? `${l.tiles} run (${(l.tiles / Math.max(1, l.partDetections)).toFixed(1)} a detection), ${fmt(l.tileMs / Math.max(1, l.partDetections))} ms a detection (the tiles, their merge and crop check)` : 'none'}`,
     `frames: ${l.frames}, detections_per_frame: ${l.frames ? (l.detections / l.frames).toFixed(2) : '0'}`,
     ...(l.diag ? diagLines(l.diag) : []),
   ]

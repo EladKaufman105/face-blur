@@ -1,6 +1,7 @@
 // Two fingers on the video resize the selected blur (as the app's pinch), in one undo step; the size slider in its bar follows.
 // Run: node tests/pinch.cjs <url> <video> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 const fs = require('fs')
 const [, , url, video, out] = process.argv
 const PHONE = { viewport: { width: 393, height: 852 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
@@ -16,19 +17,16 @@ const PHONE = { viewport: { width: 393, height: 852 }, deviceScaleFactor: 2, isM
   try {
     await p.goto(url)
     await p.waitForTimeout(1000)
-    const chooser = p.waitForEvent('filechooser')
-    await p.click('.tool[data-tool=sound]')
-    await (await chooser).setFiles(video)
+    await F.pickIn(p, video, 'sound')
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
     await p.waitForTimeout(1500)
     await p.tap('.tabs button[data-g=faces]')
     await p.evaluate(() => { const v = document.querySelector('video'); v.pause(); v.currentTime = 5 })
     await p.waitForTimeout(400)
-    await p.tap('.panel-head [data-sub=manual]')
     await p.tap('.add-blur')
     const box = await p.locator('.screen canvas >> nth=0').boundingBox()
     await p.touchscreen.tap(box.x + box.width * 0.62, box.y + box.height * 0.45)
-    await p.waitForFunction(() => Number(document.querySelector('.tl-face')?.dataset.b) > 6 && !document.querySelector('.ctx-bar .progress'), null, { timeout: 300000 })
+    await p.waitForFunction(() => Number(document.querySelector('.tl-face')?.dataset.b) > 6 && !document.querySelector('.status-strip[data-task="follow"], .status-strip .ts-card[data-task="follow"]'), null, { timeout: 300000 })
     // The panel is in the timeline's place on a phone: close it, and select the blur from the timeline.
     if (await p.$('.panel:not([hidden])')) await p.tap('.panel-close')
     await p.waitForSelector('.tl-face', { timeout: 10000 })
@@ -57,10 +55,10 @@ const PHONE = { viewport: { width: 393, height: 852 }, deviceScaleFactor: 2, isM
     await p.waitForTimeout(300)
     const small = await scale()
     if (!(small < after * 0.7)) throw new Error(`the pinch did not shrink the blur: ${after} -> ${small}`)
-    await p.tap('[aria-label="בטל"]')
+    await p.tap('[aria-label="בטל פעולה"]')
     await p.waitForTimeout(300)
     if (Math.abs((await scale()) - after) > 0.01) throw new Error('one undo did not take back the second pinch')
-    await p.tap('[aria-label="בטל"]')
+    await p.tap('[aria-label="בטל פעולה"]')
     await p.waitForTimeout(300)
     if (Math.abs((await scale()) - before) > 0.01) throw new Error('one undo did not take back the first pinch')
     await p.screenshot({ path: `${out}/pinch.png` })

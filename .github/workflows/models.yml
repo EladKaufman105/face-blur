@@ -8,6 +8,9 @@ name: Subtitle models
 # the release named by "release_tag" (a new models-N: a published file is never replaced). With "model: verify" it publishes
 # nothing: it downloads the listed files from their source at a commit (the current one if blank), and prints the commit, the
 # exact size and the sha256 of each, for the registry (Hugging Face is reachable from the runner, not from a cloud session).
+# With "model: retina-gpu" it builds the face detector's GPU models (ml/retina_to_tflite.sh), one TFLite file per input size in
+# "sizes", checks each against the float32 ONNX model at its size (ml/verify_tflite.py, on a frame of test-media's classroom.mp4),
+# and publishes them in the release "release_tag" (a new models-N), as retinaface-mv2-WxH.tflite.
 # Manual only. The asset's size and sha256 are in the log: they go into
 # app/src/main/assets/model-registry.json (a PR), which the app checks every download against.
 on:
@@ -16,7 +19,7 @@ on:
       model:
         description: Which model to publish
         type: choice
-        options: [ivrit, ivrit-q8, multilingual, verify]
+        options: [ivrit, ivrit-q8, multilingual, verify, retina-gpu]
         default: ivrit
       release_tag:
         description: Release to publish into (models-N; use a new one for a new file)
@@ -30,6 +33,10 @@ on:
         description: verify only, file names in that repo, separated by spaces
         type: string
         default: ''
+      sizes:
+        description: retina-gpu only, the GPU face models' input sizes WxH (multiples of 32), separated by spaces
+        type: string
+        default: '1088x1088 864x480 480x864 1280x960 960x1280 1280x1280 1280x1024 1024x1280 1280x864 864x1280 1280x800 800x1280 1280x640 640x1280 1280x576 576x1280 1280x544 544x1280 960x544 544x960 832x480 480x832'
       revision:
         description: Hugging Face commit of ggerganov/whisper.cpp to mirror (multilingual only; 40 hex)
         type: string
@@ -47,6 +54,23 @@ jobs:
       MODEL_TAG: ${{ inputs.release_tag }}
     steps:
       - uses: actions/checkout@v5
+
+      - name: Check the release tag
+        if: inputs.model != 'verify'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$MODEL_TAG" =~ ^models-[0-9]+$ ]] || { echo "::error::release_tag must be models-N"; exit 1; }
+          # The face models go in a release of their own: the subtitle release's name and text stay as they are.
+          if [ "${{ inputs.model }}" = "retina-gpu" ]; then
+            # Only a real 404 means the release is free; any other answer (or error) stops the run.
+            if out=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$MODEL_TAG" 2>&1); then
+              echo "::error::$MODEL_TAG already exists: use a new models-N for the GPU face models"; exit 1
+            elif ! grep -q "HTTP 404" <<< "$out"; then
+              echo "::error::could not tell whether $MODEL_TAG exists: $out"; exit 1
+            fi
+          fi
 
       # Publishes nothing. The commit is resolved once and every file is fetched at it, so the size and hash are of that commit.
       - name: Verify files at their source
@@ -110,6 +134,48 @@ jobs:
           ls -la out
           for f in out/*.bin; do echo "RESULT file=$(basename "$f") size=$(stat -c '%s' "$f") sha256=$(sha256sum "$f" | cut -d' ' -f1)"; done
 
+      # The GPU face models: the float32 RetinaFace (a pinned commit of this repository), converted per input size, each checked against it.
+      # The tools' wheels (ai-edge-litert, numpy) exist for Python 3.10 to 3.13, not for the runner image's own.
+      - uses: actions/setup-python@v6
+        if: inputs.model == 'retina-gpu'
+        with:
+          python-version: '3.12'
+
+      - name: Build the GPU face models
+        if: inputs.model == 'retina-gpu'
+        shell: bash
+        env:
+          SIZES: ${{ inputs.sizes }}
+        run: |
+          [[ "$SIZES" =~ ^[1-9][0-9]*x[1-9][0-9]*(\ [1-9][0-9]*x[1-9][0-9]*)*$ ]] || { echo "::error::bad sizes"; exit 1; }
+          SIZES=$(printf '%s\n' $SIZES | sort -u | tr '\n' ' ')
+          for size in $SIZES; do
+            # The detection frame's long side is at most 1280 (GPU_SIDE); a bigger model would never be asked for.
+            (( ${size%x*} <= 1280 && ${size#*x} <= 1280 )) || { echo "::error::$size is over 1280 px"; exit 1; }
+          done
+          pip install -q tensorflow-cpu==2.22.0 onnx2tf==2.6.9 onnx==1.20.1 onnx_graphsurgeon sng4onnx psutil ai-edge-litert==2.1.2 flatbuffers numpy onnxruntime==1.26.0 onnxsim opencv-python-headless
+          curl -sSfL --retry 3 -o retinaface_mv2.onnx "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/0b7737b4b21a269a519d18b96135ff64b6c4bc0e/app/src/main/assets/retinaface_mv2.onnx"
+          echo "3ca44c045651cabeed1193a1fae8946ad1f3a55da8fa74b341feab5a8319f757  retinaface_mv2.onnx" | sha256sum -c -
+          curl -sSfL --retry 3 -o classroom.mp4 "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/39b08e2f744d00e20b44df2606296dd1ded60109/classroom.mp4"
+          python -c "import cv2; c=cv2.VideoCapture('classroom.mp4'); c.set(cv2.CAP_PROP_POS_FRAMES, 30); ok, f = c.read(); assert ok; cv2.imwrite('classroom.png', f)"
+          bash ml/retina_to_tflite.sh retinaface_mv2.onnx work $SIZES
+          mkdir -p out
+          # The check must fail on a model whose big, middle or small faces' scores are dead: proved here on the first size.
+          first=$(printf '%s\n' $SIZES | head -1)
+          for level in 8 16 32; do
+            if VERIFY_BREAK=$level python ml/verify_tflite.py retinaface_mv2.onnx "work/retinaface-mv2-$first.tflite" classroom.png > /dev/null; then
+              echo "::error::the check passed a model with stride $level's scores zeroed"; exit 1
+            fi
+          done
+          for size in $SIZES; do
+            python ml/verify_tflite.py retinaface_mv2.onnx "work/retinaface-mv2-$size.tflite" classroom.png
+            python ml/verify_tflite.py retinaface_mv2.onnx "work/retinaface-mv2-$size.tflite"
+            mv "work/retinaface-mv2-$size.tflite" out/
+          done
+          ls out/*.tflite > /dev/null || { echo "::error::no models built"; exit 1; }
+          ls -la out
+          for f in out/*.tflite; do echo "RESULT file=$(basename "$f") size=$(stat -c '%s' "$f") sha256=$(sha256sum "$f" | cut -d' ' -f1)"; done
+
       # A published model is pinned by its sha256 in the app's registry: never replace one.
       - name: Refuse to replace a published model
         if: inputs.model != 'verify'
@@ -118,19 +184,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           have=$(gh release view "$MODEL_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' 2>/dev/null || true)
-          for f in out/*.bin; do
+          for f in out/*.bin out/*.tflite; do
+            [ -e "$f" ] || continue
             if printf '%s\n' "$have" | grep -qxF "$(basename "$f")"; then
               echo "::error::$(basename "$f") is already in $MODEL_TAG: publish a new models-N release instead"; exit 1
             fi
           done
 
       - name: Publish model
-        if: inputs.model != 'verify'
+        if: inputs.model != 'verify' && (inputs.model != 'retina-gpu' || github.ref == 'refs/heads/develop')
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.MODEL_TAG }}
-          name: Subtitle models
-          body: "Whisper models for on-device subtitles. ivrit.ai whisper-large-v3-turbo (Apache-2.0, https://huggingface.co/ivrit-ai/whisper-large-v3-turbo), quantized with whisper.cpp ${{ env.WHISPER_TAG }} (q5_0, q8_0)."
-          files: out/*.bin
+          name: ${{ inputs.model == 'retina-gpu' && 'Face detection GPU models' || 'Subtitle models' }}
+          body: ${{ inputs.model == 'retina-gpu' && 'The face detector (RetinaFace, MobileNetV2) as static TFLite models for the GPU, one per input size, converted from the float32 ONNX model (ml/retina_to_tflite.sh). Not subtitle models.' || format('Whisper models for on-device subtitles. ivrit.ai whisper-large-v3-turbo (Apache-2.0, https://huggingface.co/ivrit-ai/whisper-large-v3-turbo), quantized with whisper.cpp {0} (q5_0, q8_0).', env.WHISPER_TAG) }}
+          files: |
+            out/*.bin
+            out/*.tflite
           overwrite_files: false
           make_latest: false

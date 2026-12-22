@@ -1,0 +1,305 @@
+{
+ "width": 1080,
+ "height": 1920,
+ "background": {
+  "clip": "classroom.mp4",
+  "t": 0.3,
+  "crop": [
+   300,
+   0,
+   253,
+   450
+  ]
+ },
+ "faces": [
+  {
+   "clip": "classroom.mp4",
+   "t": 0.3,
+   "crop": [
+    252,
+    569,
+    117,
+    155
+   ],
+   "at": [
+    113,
+    81
+   ],
+   "size": [
+    36,
+    48
+   ],
+   "face": [
+    120,
+    90,
+    23,
+    30
+   ]
+  },
+  {
+   "clip": "classroom.mp4",
+   "t": 0.3,
+   "crop": [
+    514,
+    497,
+    79,
+    101
+   ],
+   "at": [
+    534,
+    142
+   ],
+   "size": [
+    33,
+    42
+   ],
+   "face": [
+    540,
+    150,
+    20,
+    26
+   ]
+  },
+  {
+   "clip": "classroom.mp4",
+   "t": 0.3,
+   "crop": [
+    919,
+    498,
+    79,
+    101
+   ],
+   "at": [
+    925,
+    103
+   ],
+   "size": [
+    28,
+    35
+   ],
+   "face": [
+    930,
+    110,
+    17,
+    22
+   ]
+  },
+  {
+   "clip": "classroom.mp4",
+   "t": 0.3,
+   "crop": [
+    1236,
+    514,
+    134,
+    159
+   ],
+   "at": [
+    325,
+    255
+   ],
+   "size": [
+    24,
+    29
+   ],
+   "face": [
+    330,
+    260,
+    15,
+    18
+   ]
+  },
+  {
+   "clip": "classroom.mp4",
+   "t": 1.0,
+   "crop": [
+    1177,
+    432,
+    123,
+    152
+   ],
+   "at": [
+    746,
+    295
+   ],
+   "size": [
+    21,
+    26
+   ],
+   "face": [
+    750,
+    300,
+    13,
+    16
+   ]
+  },
+  {
+   "clip": "classroom.mp4",
+   "t": 3.1,
+   "crop": [
+    1326,
+    366,
+    133,
+    160
+   ],
+   "at": [
+    173,
+    422
+   ],
+   "size": [
+    37,
+    45
+   ],
+   "face": [
+    180,
+    430,
+    23,
+    28
+   ]
+  },
+  {
+   "clip": "walk.mp4",
+   "t": 7,
+   "crop": [
+    161,
+    173,
+    76,
+    97
+   ],
+   "at": [
+    594,
+    463
+   ],
+   "size": [
+    30,
+    38
+   ],
+   "face": [
+    600,
+    470,
+    19,
+    24
+   ]
+  },
+  {
+   "clip": "walk.mp4",
+   "t": 7,
+   "crop": [
+    469,
+    89,
+    96,
+    128
+   ],
+   "at": [
+    956,
+    414
+   ],
+   "size": [
+    24,
+    32
+   ],
+   "face": [
+    960,
+    420,
+    15,
+    20
+   ]
+  },
+  {
+   "clip": "headpose.mp4",
+   "t": 0.5,
+   "crop": [
+    439,
+    71,
+    180,
+    193
+   ],
+   "at": [
+    415,
+    605
+   ],
+   "size": [
+    25,
+    27
+   ],
+   "face": [
+    420,
+    610,
+    16,
+    17
+   ]
+  },
+  {
+   "clip": "headpose.mp4",
+   "t": 0.5,
+   "crop": [
+    32,
+    118,
+    152,
+    168
+   ],
+   "at": [
+    852,
+    631
+   ],
+   "size": [
+    43,
+    48
+   ],
+   "face": [
+    860,
+    640,
+    27,
+    30
+   ]
+  },
+  {
+   "clip": "headpose.mp4",
+   "t": 5,
+   "crop": [
+    98,
+    66,
+    134,
+    186
+   ],
+   "at": [
+    235,
+    852
+   ],
+   "size": [
+    29,
+    40
+   ],
+   "face": [
+    240,
+    860,
+    18,
+    25
+   ]
+  },
+  {
+   "clip": "headpose.mp4",
+   "t": 6.5,
+   "crop": [
+    518,
+    41,
+    152,
+    214
+   ],
+   "at": [
+    695,
+    1004
+   ],
+   "size": [
+    24,
+    34
+   ],
+   "face": [
+    700,
+    1010,
+    15,
+    21
+   ]
+  }
+ ],
+ "about": "Fixture of tests/smallfaces.cjs: a 1080x1920 portrait frame with small faces (15-30 px tall, like the far end of a street), made at test time by ffmpeg from clips of the test-media branch (/tmp/samples): a face-free blurred background (a crop of classroom.mp4's ceiling and wall) and 12 faces of walk.mp4, headpose.mp4 and classroom.mp4 (YuNet's box at the time t, with 60% around it for the hair and neck) scaled down and pasted at 'at' (top left of the pasted piece, px) with 'size' (w, h); 'face' is the face's own box in the frame (x, y, w, h: the label). No footage is committed."
+}

@@ -50,6 +50,13 @@
     { "name": "YUNET_SIDE", "type": "int", "value": 640, "doc": "YuNet's input side at most." },
     { "name": "GPU_SLOW_MS", "type": "float", "value": 80, "doc": "A GPU slower than this per frame (ms), when detection holds the pass back, gives way to the CPU." },
 
+    { "section": "Extended detection's tiled fine pass for small, distant faces: Tiles.kt, lib/tiles.ts." },
+    { "name": "TILE_SIDE", "type": "int", "value": 640, "doc": "A tile's longest side (px): YuNet's input side, so both detectors see every face at the frame's own scale." },
+    { "name": "TILE_OVERLAP", "type": "float", "value": 0.15, "doc": "The share of a tile that the next one overlaps." },
+    { "name": "TILE_DECODE_SIDE", "type": "int", "value": 1920, "doc": "The frame the tiles are cut from is at its own size, 1920 px at most on its long side." },
+    { "name": "MAX_TILE_CHECKS", "type": "int", "value": 36, "doc": "The most tile faces a frame gets the crop re-check on (the likeliest first)." },
+    { "name": "FLAT_RANGE", "type": "int", "value": 8, "doc": "A tile whose brightest and darkest luma (0 to 255) are closer than this is flat (letterbox bars, padding, a plain wall): no face in it." },
+
     { "section": "The tracker: OfflineTracker, lib/tracker.ts." },
     { "name": "TRACK_SHORT_N", "type": "int", "value": 4, "doc": "A tracklet with fewer detections is very short." },
     { "name": "TRACK_MAX_GAP_S", "type": "float", "value": 0.7, "doc": "The longest a tracklet goes without a detection (s)." },

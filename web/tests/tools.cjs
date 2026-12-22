@@ -3,6 +3,7 @@
 // keeps everything.
 // Run: node tests/tools.cjs <url> <video> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 const fs = require('fs')
 const [, , url, video, out] = process.argv
 
@@ -14,12 +15,10 @@ const [, , url, video, out] = process.argv
     await p.goto(url)
     await p.waitForTimeout(1000)
     await p.screenshot({ path: `${out}/1_home_tools.png` })
-    const chooser = p.waitForEvent('filechooser')
-    await p.click('.tool[data-tool=picture]')
-    await (await chooser).setFiles(video)
+    await F.pickIn(p, video, 'picture')
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
     if ((await p.getAttribute('.tabs button[data-g=picture]', 'aria-selected')) !== 'true') throw new Error('the editor did not open on the picture tab')
-    await p.click('.tabs button[data-g=mark]')
+    { const g = '.tabs button[data-g=picture]'; if ((await p.getAttribute(g, 'aria-selected')) !== 'true') await p.click(g) } await p.locator('.panel-head [data-sub=mark]').click({ timeout: 1500 }).catch(() => {})
     await p.waitForSelector('.editor .text-in', { timeout: 30000 })
     await p.fill('.text-in', '@onit')
     await p.waitForTimeout(800)
@@ -31,11 +30,11 @@ const [, , url, video, out] = process.argv
     console.log('faces found from the editor:', faces)
     await p.waitForTimeout(1000)
     await p.screenshot({ path: `${out}/3_editor_faces.png` })
-    await p.click('.export-bar .btn')
+    await p.click('.export-bar .btn.primary')
     await p.click('.export-go')
     await p.waitForSelector('.result video', { timeout: 900000 })
     await p.click('text=חזרה לעריכה')
-    await p.click('.tabs button[data-g=mark]')
+    { const g = '.tabs button[data-g=picture]'; if ((await p.getAttribute(g, 'aria-selected')) !== 'true') await p.click(g) } await p.locator('.panel-head [data-sub=mark]').click({ timeout: 1500 }).catch(() => {})
     const kept = await p.inputValue('.text-in')
     console.log('watermark after export and back:', kept)
     if (faces < 1) throw new Error('no faces')

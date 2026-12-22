@@ -92,6 +92,9 @@ data class Template(
     val stabilize: Int? = null,
     val export: ExportPart? = null,
 ) {
+    /** Applying it turns face blur on (a part that says "no blur" does not). */
+    val blursFaces: Boolean get() = blur != null && blur.none != true
+
     fun includes(c: TemplateCategory): Boolean = when (c) {
         TemplateCategory.BLUR -> blur != null
         TemplateCategory.SUBTITLES -> subs != null
@@ -257,11 +260,15 @@ data class TemplateSettings(
 
     /** The model packs it needs: the faces (face blur), the people (a people background), the speech model (subtitles). */
     val neededPacks: List<com.elad.faceblur.models.PackId>
-        get() = buildList {
+        get() = neededPacksFor(speechModel.pack)
+
+    /** [neededPacks] with the speech pack of the file this phone would run ([speechPack]: the installed tier, see ModelManager.runVariant). */
+    fun neededPacksFor(speechPack: com.elad.faceblur.models.PackId): List<com.elad.faceblur.models.PackId> =
+        buildList {
             // Selfie detection runs on its own pack alone; every other mode on the faces.
             if (!blurOff) add(if (detect == com.elad.faceblur.analysis.DetectMode.SELFIE) com.elad.faceblur.models.PackId.SELFIE else com.elad.faceblur.models.PackId.FACES)
             if (background.active && background.key == com.elad.faceblur.effects.BgKey.PERSON) add(com.elad.faceblur.models.PackId.PEOPLE)
-            if (createSubs) add(speechModel.pack)
+            if (createSubs) add(speechPack)
         }
 }
 

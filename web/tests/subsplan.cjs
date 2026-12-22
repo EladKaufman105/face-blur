@@ -8,6 +8,7 @@
 // slow; no request goes to Hugging Face just from looking.
 // Run: node tests/subsplan.cjs <url> <video> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 const fs = require('fs')
 const [, , url, video, out] = process.argv
 // ivrit.ai's q4 encoder and decoder (bytes) plus the tokenizer and config files: 763 MB.
@@ -18,11 +19,7 @@ async function openSubs(ctx, weak, logs) {
   p.on('console', (m) => logs.push(`[${m.type()}] ${m.text()}`))
   p.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`))
   await p.goto(url)
-  await p.setInputFiles('.hero input[type=file]', video)
-  await p.click('.blur-faces')
-  await p.waitForSelector('.editor, .no-faces', { timeout: 120000 })
-  if (await p.$('.no-faces')) await p.click('.mark-by-hand')
-  await p.waitForSelector('.editor', { timeout: 120000 })
+  await F.openEditor(p, video)
   await p.click('.tabs button[data-g=subs]')
   await p.waitForSelector('.speech-note', { state: 'attached' })
   // The choice of quality and the note are folded under "more options".
@@ -53,11 +50,7 @@ async function scenario(b, weak, logs) {
   const slowShown = async (want) => { for (let i = 0; i < 40; i++) { const s = !!(await p.$('.speech-slow')); if (s === want) return s; await p.waitForTimeout(150) } return !want }
   const reopen = async () => {
     await p.reload()
-    await p.setInputFiles('.hero input[type=file]', video)
-    await p.click('.blur-faces')
-    await p.waitForSelector('.editor, .no-faces', { timeout: 120000 })
-    if (await p.$('.no-faces')) await p.click('.mark-by-hand')
-    await p.waitForSelector('.editor', { timeout: 120000 })
+    await F.openEditor(p, video)
     await p.click('.tabs button[data-g=subs]')
     await p.waitForSelector('.speech-note', { state: 'attached' })
     await p.evaluate(() => document.querySelectorAll('details.subs-more, details.sub-fine').forEach((d) => { d.open = true }))
@@ -133,11 +126,7 @@ async function scenario(b, weak, logs) {
     // A stored "better" (from before) is never read as the Hebrew model.
     await click('.speech-quality [data-q=better]')
     await p.reload()
-    await p.setInputFiles('.hero input[type=file]', video)
-    await p.click('.blur-faces')
-    await p.waitForSelector('.editor, .no-faces', { timeout: 120000 })
-    if (await p.$('.no-faces')) await p.click('.mark-by-hand')
-    await p.waitForSelector('.editor', { timeout: 120000 })
+    await F.openEditor(p, video)
     await p.click('.tabs button[data-g=subs]')
     await p.waitForSelector('.speech-note', { state: 'attached' })
     await p.evaluate(() => document.querySelectorAll('details.subs-more, details.sub-fine').forEach((d) => { d.open = true }))
@@ -168,11 +157,7 @@ async function scenario(b, weak, logs) {
     // Back to Hebrew: the choice is kept for the next visit.
     await click('.lang-chips .chip >> text=עברית')
     await p.reload()
-    await p.setInputFiles('.hero input[type=file]', video)
-    await p.click('.blur-faces')
-    await p.waitForSelector('.editor, .no-faces', { timeout: 120000 })
-    if (await p.$('.no-faces')) await p.click('.mark-by-hand')
-    await p.waitForSelector('.editor', { timeout: 120000 })
+    await F.openEditor(p, video)
     await p.click('.tabs button[data-g=subs]')
     await p.waitForSelector('.speech-note', { state: 'attached' })
     await p.evaluate(() => document.querySelectorAll('details.subs-more, details.sub-fine').forEach((d) => { d.open = true }))

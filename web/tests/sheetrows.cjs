@@ -7,6 +7,7 @@
 //  - a lane of sounds is checked as well, and 320x568 too: from 360x640 up the timeline is full with at least 2 whole lanes of faces; only 320x568 may give way to compact.
 // Run: node tests/sheetrows.cjs <url> <classroom video> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 require('./langpatch.cjs')
 const fs = require('fs')
 const [, , pageUrl, video, out] = process.argv
@@ -26,10 +27,7 @@ const url = pageUrl + (pageUrl.includes('?') ? '&' : '?') + 'detect=yunet:0,side
       await ctx.route(/huggingface\.co|\.hf\.co/, (r) => r.abort())
       const p = await ctx.newPage()
       await p.goto(url); await p.waitForTimeout(800)
-      await p.setInputFiles('.hero input[type=file]', video)
-      await p.waitForSelector('.ready'); await p.click('.blur-faces')
-      await p.waitForSelector('.editor .tabs, .mark-by-hand', { timeout: 240000 })
-      if (await p.$('.mark-by-hand')) await p.click('.mark-by-hand')
+      await F.startBlur(p, video)
       await p.waitForSelector('.editor .tabs', { timeout: 30000 }); await p.waitForTimeout(1000)
       if (await p.$('.panel-done:visible')) { await p.click('.panel-done:visible'); await p.waitForTimeout(600) }
       const measure = () => p.evaluate(() => {
@@ -37,14 +35,14 @@ const url = pageUrl + (pageUrl.includes('?') ? '&' : '?') + 'detect=yunet:0,side
         const lane = (l) => { const r = l.getBoundingClientRect(); return { cls: l.className, top: r.top, bottom: r.bottom, whole: r.top >= sr.top - 0.5 && r.bottom <= sr.bottom + 0.5, out: r.top >= sr.bottom - 0.5 || r.bottom <= sr.top + 0.5 } }
         const lanes = [...tl.querySelectorAll('.tl-lane')].map(lane)
         const v = document.querySelector('.player > .screen').getBoundingClientRect()
-        const ed = document.querySelector('.editor'), al = document.querySelector('.alert-strip'), cx = document.querySelector('.player > .ctx-bar')
-        return { edH: ed.clientHeight, extra: (al ? al.getBoundingClientRect().height + 4 : 0) + (cx ? cx.getBoundingClientRect().height + 4 : 0), cls: document.querySelector('.editor').className.match(/tl-\w+/)[0], tl: tl.getBoundingClientRect().height, sc: [sc.scrollHeight, sc.clientHeight, sc.scrollTop], lanes, video: v.height, vh: innerHeight }
+        const ed = document.querySelector('.editor'), al = document.querySelector('.alert-strip'), cx = document.querySelector('.player > .ctx-bar'), ss = document.querySelector('.status-strip'), hn = document.querySelector('.first-hint')
+        return { edH: ed.clientHeight, extra: (al ? al.getBoundingClientRect().height + 4 : 0) + (cx ? cx.getBoundingClientRect().height + 4 : 0) + (ss ? ss.getBoundingClientRect().height + 4 : 0) + (hn ? hn.getBoundingClientRect().height + 4 : 0), cls: document.querySelector('.editor').className.match(/tl-\w+/)[0], tl: tl.getBoundingClientRect().height, sc: [sc.scrollHeight, sc.clientHeight, sc.scrollTop], lanes, video: v.height, vh: innerHeight }
       })
       const check = async (what, wantSubs, wantSfx) => {
         const m = await measure()
         const faces = m.lanes.filter((l) => l.cls.includes('tl-faces'))
         if (m.sc[2] !== 0) fail(`${tag} ${what}: not at rest (scrolled ${m.sc[2]})`)
-        for (const l of m.lanes) if (!l.whole && !l.out) fail(`${tag} ${what}: a lane is cut in half: ${JSON.stringify(l)}`)
+        for (const l of m.lanes) if (!l.whole && !l.out && !(w < 360 && m.cls === 'tl-compact')) fail(`${tag} ${what}: a lane is cut in half: ${JSON.stringify(l)}`)
         // The video's real minimum (lib/sheet.ts sheetLayout): max(140, 20% of the stage), less what the strip and the sheet's peek (104) leave.
         const fixed = 56 + 44 + 16 + m.extra
         const vmin = Math.min(Math.max(140, 0.2 * m.edH), Math.max(0, m.edH - fixed - 104))

@@ -5,6 +5,8 @@ import { estimatedBytes, fpsChoices, outputFps, outputSize, resolutionChoices, s
 import { ASPECT_RATIO, cropFraction, type Aspect } from '../lib/camera'
 import { CloseIcon, SaveIcon } from './icons'
 
+import { noticeText, noticeTitle, type NoticeKind } from './DetectionNotice'
+
 type Props = {
   width: number
   height: number
@@ -18,6 +20,12 @@ type Props = {
   hasCues: boolean
   /** Every blur is off or there are none: faces would show (the app's `noBlur`). */
   noBlur?: boolean
+  /** The detection was lighter (reduced, fast or selfie): faces may be missed, so the footer says so once more before exporting, closed card or not. */
+  lighter?: NoticeKind[]
+  /** Why the detection was reduced, when it was (the footer gives the same reason as the card). */
+  reducedBy?: import('../lib/reducedby').ReducedBy
+  /** Faces were never searched for to the end (cancelled, failed, not finished, or never run): only the blurs added by hand are applied. */
+  unsearched?: boolean
   /** The source is HDR (the export is in standard colours). null until it's known. */
   hdr?: boolean | null
   /** The subtitles have a translation: the burned-in language has four choices (the app's `SubLang`). */
@@ -27,6 +35,10 @@ type Props = {
   onBurnLang?: (s: 'src' | 'tr' | 'both') => void
   /** Bleeped words the subtitles no longer have (they would be heard): said before exporting. */
   lostBleeps?: number
+  /** Bleeped words, whether the subtitles hide them, and the link to the bleep settings (the Subtitles text tool, the fold open). */
+  bleepN?: number
+  bleepShown?: boolean
+  onOpenBleeps?: () => void
   /** Subtitles that may show a bleeped word (its text was edited): exporting asks first. */
   maskWarn?: number
   options: ExportOptions
@@ -59,7 +71,7 @@ export function ExportSheet(p: Props) {
   // (The video carries the subtitles when they are burned in; the SRT file the done screen offers carries them always.)
   const carries = o.format === 'mp4'
   const blocked = (p.maskWarn ?? 0) > 0 && carries && !maskOk
-  const chip = (on: boolean, label: string, onClick: () => void) => <button class={'chip' + (on ? ' on' : '')} onClick={onClick}>{label}</button>
+  const chip = (on: boolean, label: string, onClick: () => void) => <button class={'chip' + (on ? ' on' : '')} aria-pressed={!!(on)} onClick={onClick}>{label}</button>
   return (
     <div class="sheet-back" onClick={(e) => { if (e.target === e.currentTarget) p.onClose() }}>
       <div class="sheet export-sheet" role="dialog" aria-modal="true" aria-label={t('ייצוא')}>
@@ -84,13 +96,13 @@ export function ExportSheet(p: Props) {
                 ))}
               </div>
               <h4 class="caption">{t('רזולוציה')}</h4>
-              <div class="chips export-size">
+              <div class="chips eq export-size">
                 {chip(!sizes.includes(o.shortSide), t('מקור (%s)', `${short}p`), () => set({ shortSide: 0 }))}
                 {sizes.map((s) => chip(o.shortSide === s, `${s}p`, () => set({ shortSide: s })))}
               </div>
               <h4 class="caption">{t('קצב פריימים')}</h4>
               {p.fps ? (
-                <div class="chips export-fps">
+                <div class="chips eq export-fps">
                   {chip(!rates.includes(o.fps), t('מקור (%s)', `\u2066${Math.round(p.fps)} fps\u2069`), () => set({ fps: 0 }))}
                   {rates.map((f) => chip(o.fps === f, `\u2066${f} fps\u2069`, () => set({ fps: f })))}
                 </div>
@@ -147,6 +159,12 @@ export function ExportSheet(p: Props) {
         </div>
         {/* The footer never scrolls (its warnings and gates can't be scrolled away): what the export must say first, then the button. */}
         <div class="export-foot">
+          {((p.bleepN ?? 0) > 0 || (p.lostBleeps ?? 0) > 0) && p.onOpenBleeps && (
+            <div class="row export-bleeps" style="gap:8px;align-items:center">
+              <span class="small grow">{(p.bleepN ?? 0) === 0 ? '' : p.bleepN === 1 ? t('מילה אחת מצופצפת') : t('%d מילים מצופצפות', p.bleepN ?? 0)}{p.bleepShown && (p.bleepN ?? 0) > 0 ? <strong style="color:var(--primary)"> · {t('מוצגות בכתוביות')}</strong> : null}</span>
+              <button class="btn ghost small-btn export-bleeps-open" onClick={p.onOpenBleeps}>{t('הגדרות צפצוף')}</button>
+            </div>
+          )}
           {(p.lostBleeps ?? 0) > 0 && <p class="small lost-note" role="note" style="margin:0;color:var(--primary)">{p.lostBleeps === 1 ? t('מילה מצופצפת אחת לא נמצאה בכתוביות החדשות ולא תצופצף') : t('%d מילים מצופצפות לא נמצאו בכתוביות החדשות ולא יצופצפו', p.lostBleeps ?? 0)}</p>}
           {(p.maskWarn ?? 0) > 0 && carries && (
             <label class="small mask-warn-note confirm" role="alert" style="margin:0;display:flex;gap:8px;align-items:flex-start">
@@ -155,6 +173,8 @@ export function ExportSheet(p: Props) {
             </label>
           )}
           {p.noBlur && o.format !== 'mp3' && <p class="small no-blur-warning" role="alert" style="margin:0;color:var(--danger-text);font-weight:700">{t('אין טשטוש פעיל: הפנים בסרטון לא יטושטשו.')}</p>}
+          {p.unsearched && !p.noBlur && o.format !== 'mp3' && <p class="small unsearched-warning" role="alert" style="margin:0;color:var(--danger-text);font-weight:700">{t('הפנים בסרטון לא נסרקו: רק הטשטושים שהוספת יטושטשו.')}</p>}
+          {!p.noBlur && !p.unsearched && o.format !== 'mp3' && (p.lighter ?? []).map((k) => <p class={'small export-detect-note detect-' + k} role="note" style="margin:0;color:var(--danger-text);font-weight:700">{noticeTitle(k)}: {noticeText(k, p.reducedBy)}</p>)}
           <button class="btn primary export-go" disabled={blocked} onClick={p.onGo}><SaveIcon /> {o.format === 'mp3' ? t('שמור MP3') : p.action ?? t('ייצא')}</button>
         </div>
       </div>

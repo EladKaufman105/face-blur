@@ -4,6 +4,7 @@
 // number on the screen. Fails when the model is asked for only after the sound is read.
 // Run: node tests/subsstart.cjs <url> <video with speech> <out dir> [strict]
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 const fs = require('fs')
 const [, , base, video, out, strict] = process.argv
 
@@ -27,9 +28,7 @@ const [, , base, video, out, strict] = process.argv
   const sep = base.includes('?') ? '&' : '?'
   await p.goto(`${base}${sep}subsmodel=base&subswatch=60`)
   await p.waitForTimeout(600)
-  const chooser = p.waitForEvent('filechooser')
-  await p.click('.tool >> nth=0')
-  await (await chooser).setFiles(video)
+  await F.pickIn(p, video, 'subs')
   await p.waitForSelector('.editor', { timeout: 60000 })
   await p.waitForSelector('text=צור כתוביות')
   await p.waitForTimeout(500)
@@ -39,7 +38,7 @@ const [, , base, video, out, strict] = process.argv
   let firstNumber = null
   let last = ''
   while (Date.now() - t0 < 6000) {
-    const s = await p.evaluate(() => document.querySelector('.speech-progress')?.innerText.replace(/\s+/g, ' ') ?? '')
+    const s = await p.evaluate(() => document.querySelector('.status-strip[data-task=speech]')?.innerText.replace(/\s+/g, ' ') ?? '')
     if (s && s !== last) { seen.push([Date.now() - t0, s]); last = s; if (firstNumber === null && /\d+%|MB/.test(s)) firstNumber = Date.now() - t0 }
     await p.waitForTimeout(50)
   }
@@ -55,7 +54,7 @@ const [, , base, video, out, strict] = process.argv
     if (firstNumber === null || firstNumber > 2500) throw new Error('no number on screen in the first 2.5 seconds: ' + firstNumber)
     // The sound's progress shows on the screen while the model is still being fetched (every answer takes 2.5 s, so the model
     // is not ready by then). Judged by what was seen and requested, not by one line holding both texts at one instant.
-    const sound = seen.find(([, s]) => /מכין את הקול… \d+%/.test(s))
+    const sound = seen.find(([, s]) => /(מכין את הקול…|קול) \d+%/.test(s))
     if (!sound) throw new Error('the sound\'s progress never showed')
     if (firstModel > sound[0] + 2500) throw new Error('the model was asked for long after the sound began: ' + firstModel + ' vs ' + sound[0])
   }

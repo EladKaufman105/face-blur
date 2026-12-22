@@ -3,6 +3,7 @@
 // choice that asks first. The words come from a saved project (a bleeped first word), as in maskwarn.cjs.
 // Run: node tests/srtsave.cjs <url> <video with speech> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 const fs = require('fs')
 const [, , url, video, out] = process.argv
 const A = `1\n00:00:01,000 --> 00:00:03,000\nשלום לכולם\n\n2\n00:00:04,000 --> 00:00:06,000\nהיום נדבר\n`
@@ -24,9 +25,7 @@ const WORDS = [['שלום', 1, 1.5], ['לכולם', 1.6, 2.5], ['היום', 4, 4
   try {
     await p.goto(url)
     await p.waitForTimeout(800)
-    const chooser = p.waitForEvent('filechooser')
-    await p.click('.tool >> nth=0')
-    await (await chooser).setFiles(video)
+    await F.pickIn(p, video, 'subs')
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
     await p.setInputFiles('.srt-import input', `${out}/a.srt`)
     await p.waitForSelector('.cue-list .clip')
@@ -54,7 +53,7 @@ const WORDS = [['שלום', 1, 1.5], ['לכולם', 1.6, 2.5], ['היום', 4, 4
     await p.waitForSelector('.srt-save')
 
     // The export sheet has no SRT switch.
-    await p.click('.export-bar .btn')
+    await p.click('.export-bar .btn.primary')
     await p.waitForSelector('.export-go')
     if (await p.$('.export-sheet .switch, .export-srt')) fail('the export sheet still has an SRT switch')
     await p.press('body', 'Escape')
@@ -74,6 +73,7 @@ const WORDS = [['שלום', 1, 1.5], ['לכולם', 1.6, 2.5], ['היום', 4, 4
 
     // With the mask off the main action would show the bleeped word: it asks first, as the unmasked choice does, and the
     // unmasked choice (the same file) is not offered twice.
+    await F.openBleep(p)
     await p.click('.mask-subs .switch')
     await p.waitForTimeout(300)
     if (await p.$('.srt-download')) fail('the unmasked choice is offered next to a main action that is unmasked too')
@@ -87,7 +87,7 @@ const WORDS = [['שלום', 1, 1.5], ['לכולם', 1.6, 2.5], ['היום', 4, 4
     if (!shown.includes('שלום לכולם')) fail('the confirmed SRT lacks the bleeped word: ' + shown)
 
     // The done screen, with the mask off and a bleeped word: the same ask, no download before the confirm.
-    await p.click('.export-bar .btn')
+    await p.click('.export-bar .btn.primary')
     await p.click('.export-go')
     await p.waitForSelector('.result video, .card.error', { timeout: 600000 })
     if (await p.$('.card.error')) fail('the export failed')

@@ -1,25 +1,24 @@
 import { useState } from 'preact/hooks'
 import { t, duration } from '../i18n'
-import { addCut, CUT_JOIN, covers, cutAt, cutTotal, uncut, type Range } from '../lib/cutmap'
-import { cueWi, type Cue, type Word } from '../lib/subtitles'
-import { CutIcon } from './icons'
+import { addCut, cutAt, cutTotal, uncut, type Range } from '../lib/cutmap'
+import { type Cue, type Word } from '../lib/subtitles'
+import { cueWords } from './LineEdit'
 
 import { wordSpan } from '../lib/subtitles'
 /** A spoken word's stretch (a word without a length gets the app's 80 ms): see [wordSpan] in the library. */
-export { wordSpan }
-
-/** The recognized words a subtitle shows. */
-export function cueWords(c: Cue, words: Word[]): Word[] {
-  return cueWi(c).map((k) => words[k]).filter((w): w is Word => !!w)
-}
+export { wordSpan, cueWords }
 
 type Props = {
   cuts: Range[]
   onCuts: (r: Range[]) => void
   duration: number
   time: number
+  /** The player's own time, now (the `time` lags a playing video by up to a tenth of a second). */
+  now?: () => number
   cues: Cue[]
   words: Word[]
+  /** Opens the Subtitles group's list: the one place to edit a line, cut a word and bleep it. */
+  onOpenLines: () => void
   cutStart: number | null
   onCutStart: (at: number | null) => void
   busy: boolean
@@ -38,12 +37,6 @@ export function CutTab(p: Props) {
   const [pause, setPause] = useState(0.8)
   const total = cutTotal(p.cuts)
   const here = cutAt(p.cuts, p.time)
-  const toggle = ([a, b]: Range) => p.onCuts(covers(p.cuts, a, b) ? uncut(p.cuts, a, b) : addCut(p.cuts, a, b, CUT_JOIN))
-  const cueSpan = (c: Cue): Range => {
-    const ws = cueWords(c, p.words)
-    const a = ws.length ? ws[0].start : c.start
-    return [a, Math.max(ws.length ? wordSpan(ws[ws.length - 1])[1] : c.end, a + 0.001)]
-  }
   return (
     <section class="card cut" data-total={total.toFixed(3)}>
       <h3 class="section-title">{t('חיתוך')}</h3>
@@ -57,7 +50,7 @@ export function CutTab(p: Props) {
       <div class="row wrap">
         <span class="small">{t('שתיקה מעל')}</span>
         {[0.5, 0.8, 1.2].map((s) => (
-          <button class={'chip' + (pause === s ? ' on' : '')} onClick={() => setPause(s)}><bdi dir="ltr">{s.toFixed(1)}</bdi> {t('שנ׳')}</button>
+          <button class={'chip' + (pause === s ? ' on' : '')} aria-pressed={!!(pause === s)} onClick={() => setPause(s)}><bdi dir="ltr">{s.toFixed(1)}</bdi> {t('שנ׳')}</button>
         ))}
       </div>
       <div class="row wrap">
@@ -69,11 +62,12 @@ export function CutTab(p: Props) {
       <h4 class="caption">{t('ידני')}</h4>
       <div class="row wrap">
         {p.cutStart === null ? (
-          <button class="btn tonal cut-start" onClick={() => { p.onPause(); p.onCutStart(p.time) }}>{t('התחל חיתוך כאן')}</button>
+          <button class="btn tonal cut-start" onClick={() => { p.onPause(); p.onCutStart(p.now ? p.now() : p.time) }}>{t('התחל חיתוך כאן')}</button>
         ) : (
           <>
             <button class="btn primary cut-end" onClick={() => {
-              const a = Math.min(p.cutStart!, p.time), b = Math.max(p.cutStart!, p.time)
+              const at = p.now ? p.now() : p.time
+              const a = Math.min(p.cutStart!, at), b = Math.max(p.cutStart!, at)
               p.onCutStart(null)
               if (b - a >= 0.04) p.onCuts(addCut(p.cuts, a, b))
             }}>{t('סיים כאן (%s שנ׳)', Math.abs(p.time - p.cutStart).toFixed(1))}</button>
@@ -98,27 +92,8 @@ export function CutTab(p: Props) {
         </>
       ) : (
         <>
-          <p class="small muted" style="margin:0">{t('הקש על מילה כדי לחתוך אותה מהסרטון, ושוב כדי להחזיר. המספריים חותכים משפט שלם.')}</p>
-          <div class="cut-cues">
-            {[...p.cues].sort((a, b) => a.start - b.start).map((c) => {
-              const ws = cueWords(c, p.words)
-              const span = cueSpan(c)
-              const all = covers(p.cuts, span[0], span[1])
-              return (
-                <div class="cut-cue">
-                  <button class={'icon-btn' + (all ? ' danger' : '')} aria-label={t('חתוך את כל המשפט')} title={t('חתוך את כל המשפט')} onClick={() => toggle(span)}><CutIcon size={19} /></button>
-                  <div class="word-chips" dir="auto">
-                    {ws.length > 0
-                      ? ws.map((w) => {
-                          const s = wordSpan(w)
-                          return <button class={'word' + (covers(p.cuts, s[0], s[1]) ? ' on' : '')} onClick={() => toggle(s)}>{w.text.trim()}</button>
-                        })
-                      : <button class={'word' + (all ? ' on' : '')} onClick={() => toggle(span)}>{c.text}</button>}
-                  </div>
-                </div>
-              )
-            })}
-          </div>
+          <p class="small muted" style="margin:0">{t('לחיתוך או לצפצוף של מילה או של שורה: פתח את רשימת הכתוביות, הקש על שורה ואז על מילה.')}</p>
+          <button class="btn tonal cut-lines" onClick={p.onOpenLines}>{t('פתח את רשימת הכתוביות')}</button>
         </>
       )}
     </section>

@@ -50,6 +50,8 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         // Leaving the app: the open project is saved right away.
         vm.saveProject()
+        // A deleted project is erased now, not only when its time is up.
+        if (!isChangingConfigurations) vm.commitDeletes()
     }
 
     override fun onNewIntent(intent: Intent) {

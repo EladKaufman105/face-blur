@@ -89,9 +89,17 @@ class RetinaFaceDetector(modelPath: String, private val gpu: GpuFaceNet? = null,
         val w = bgr.cols()
         val h = bgr.rows()
         val out = ArrayList<Det>()
-        val iw = max(32, (w / 32f).roundToInt() * 32)
-        val ih = max(32, (h / 32f).roundToInt() * 32)
-        val fine = if (gpu?.supports(iw, ih) == true) max(w, h) else min(max(w, h), cpuSide)
+        val (iw, ih) = inputShape(w, h, max(w, h))
+        val route = gpuShape(w, h, cpuSide) { a, b -> gpu?.supports(a, b) == true }
+        // The GPU takes the pass when a model has exactly its input's shape, the pixels the CPU would run on: at the frame's own size, else
+        // at the CPU's [cpuSide] (see [fineSide]). The model of a shape that has none on the device yet is downloaded in the background,
+        // the frame's own size first; the CPU does the pass meanwhile.
+        val own = route == (iw to ih)
+        val fine = if (own) max(w, h) else min(max(w, h), cpuSide)
+        if (!own && gpu != null) {
+            val (cw, ch) = inputShape(w, h, fine)
+            if (!gpu.want(iw, ih)) gpu.want(cw, ch)
+        }
         lastGpuCallUs = 0L
         lastPoolUs = 0L
         val t0 = System.nanoTime()
@@ -100,13 +108,19 @@ class RetinaFaceDetector(modelPath: String, private val gpu: GpuFaceNet? = null,
         lastFineUs = (t1 - t0) / 1000
         lastCoarseUs = 0L
         // Below ~800 px the fine pass's biggest anchors (512 px) already cover the biggest faces.
-        val onGpu = fine == max(w, h) && gpu?.supports(iw, ih) == true
+        val onGpu = own
         val skip = coarseMaySkip && onGpu && out.isNotEmpty() && out.none { isBig(it.box, w, h) }
         if (!skip && fine > 800 && max(w, h) > COARSE_SIDE * 1.3f) {
             run(bgr, COARSE_SIDE, threshold, COARSE_MIN_BOX, out, poolThreshold, pool)
             lastCoarseUs = (System.nanoTime() - t1) / 1000
         }
         return out
+    }
+
+    /** The fine pass's long side for a [w] x [h] frame: the frame's own size on the GPU when a model has its shape, else at most [cpuSide]. */
+    fun fineSide(w: Int, h: Int, cpuSide: Int = CPU_FINE_SIDE): Int {
+        val (iw, ih) = inputShape(w, h, max(w, h))
+        return if (gpu?.supports(iw, ih) == true) max(w, h) else min(max(w, h), cpuSide)
     }
 
     /**
@@ -132,9 +146,7 @@ class RetinaFaceDetector(modelPath: String, private val gpu: GpuFaceNet? = null,
     private fun run(bgr: Mat, side: Int, threshold: Float, minBox: Float, out: MutableList<Det>, poolThreshold: Float = threshold, pool: MutableList<Det>? = null, judge: Boolean = true) {
         val w = bgr.cols()
         val h = bgr.rows()
-        val s = min(1f, side.toFloat() / max(w, h))
-        val iw = max(32, ((w * s / 32f).roundToInt()) * 32)
-        val ih = max(32, ((h * s / 32f).roundToInt()) * 32)
+        val (iw, ih) = inputShape(w, h, side)
         val input = if (iw == w && ih == h) bgr else {
             Imgproc.resize(bgr, resized, Size(iw.toDouble(), ih.toDouble()), 0.0, 0.0, Imgproc.INTER_AREA)
             resized
@@ -326,6 +338,24 @@ class RetinaFaceDetector(modelPath: String, private val gpu: GpuFaceNet? = null,
         private const val COARSE_SIDE = DetectConst.COARSE_SIDE
         /** The fine pass's long side on the CPU (the GPU runs it at the frame's 1280). */
         const val CPU_FINE_SIDE = DetectConst.CPU_SIDE
+        /**
+         * The input shape the GPU takes the fine pass of a [w] x [h] frame at, or null (the CPU): the frame's own shape if
+         * [supports] says a model has it (the pass then runs at the frame's size), else the shape of the CPU's pass at
+         * [cpuSide], if a model has that (the same pixels, so the same faces: only faster).
+         */
+        internal fun gpuShape(w: Int, h: Int, cpuSide: Int, supports: (Int, Int) -> Boolean): Pair<Int, Int>? {
+            val own = inputShape(w, h, max(w, h))
+            if (supports(own.first, own.second)) return own
+            val cpu = inputShape(w, h, min(max(w, h), cpuSide))
+            return cpu.takeIf { supports(it.first, it.second) }
+        }
+
+        /** The model's input for a [w] x [h] frame run at a long side of [side] (never enlarged): its sides rounded to multiples of 32. */
+        internal fun inputShape(w: Int, h: Int, side: Int): Pair<Int, Int> {
+            val s = min(1f, side.toFloat() / max(w, h))
+            return max(32, (w * s / 32f).roundToInt() * 32) to max(32, (h * s / 32f).roundToInt() * 32)
+        }
+
         /** Faces at least this sure are compared between GPU and CPU, fp16 and fp32. */
         private const val AGREE_CLEAR = 0.6f
         private const val COARSE_MIN_BOX = DetectConst.COARSE_MIN_BOX

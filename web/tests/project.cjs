@@ -4,6 +4,7 @@
 // deleted.
 // Run: node tests/project.cjs <url> <video with speech> <out dir>
 const { chromium } = require('playwright')
+const F = require('./flow.cjs')
 const fs = require('fs')
 const [, , url, video, out] = process.argv
 
@@ -36,14 +37,20 @@ const SRT = `1
   const logs = []
   p.on('console', (m) => logs.push(`[${m.type()}] ${m.text()}`))
   p.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`))
-  const cues = () => p.evaluate(() => [...document.querySelectorAll('.cue-list .clip')].map((c) => [...c.querySelectorAll('textarea')].map((x) => x.value).join(' / ')))
+  // (The list shows compact rows; only the open line has text boxes.)
+  const cues = () => p.evaluate(() => [...document.querySelectorAll('.cue-list .clip')].map((c) => {
+    const ta = [...c.querySelectorAll('textarea')]
+    if (ta.length) return ta.map((x) => x.value).join(' / ')
+    const x = c.querySelector('.line-text')?.textContent ?? ''
+    const tr = c.querySelector('.line-tr')?.textContent
+    return (x === '…' ? '' : x) + (tr ? ' / ' + tr : '')
+  }))
+  const openLine = async (i) => { if (!(await p.$(`.cue-list .clip >> nth=${i} >> .line-back`))) await p.click(`.cue-list .clip >> nth=${i} >> .line-row`) }
   const seek = async (t) => { await p.evaluate((t) => { const v = document.querySelector('video'); v.pause(); v.currentTime = t }, t); await p.waitForTimeout(400) }
   try {
     await p.goto(url)
     await p.waitForTimeout(800)
-    const chooser = p.waitForEvent('filechooser')
-    await p.click('.tool >> nth=0')
-    await (await chooser).setFiles(video)
+    await F.pickIn(p, video, 'subs')
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
     await p.setInputFiles('.srt-import input', `${out}/in.srt`)
     await p.waitForSelector('.cue-list .clip')
@@ -53,9 +60,11 @@ const SRT = `1
     if ((await cues()).length !== 3) throw new Error('SRT import')
 
     // Split the first after two words, join it back.
+    await openLine(0)
     await p.evaluate(() => { const el = document.querySelector('.cue-list .cue-text'); el.focus(); el.setSelectionRange(10, 10); el.dispatchEvent(new Event('select', { bubbles: true })) })
     await p.click('.cue-split >> nth=0')
     const split = await cues()
+    await openLine(0)
     await p.click('.cue-merge >> nth=0')
     const joined = await cues()
     console.log('split:', JSON.stringify(split.slice(0, 2)), '→ joined:', joined[0])
@@ -75,15 +84,15 @@ const SRT = `1
     await p.click('.cue-add')
     const added = (await cues()).length
     // A subtitle's actions show on the one being edited: tap it first.
-    await p.click('.cue-list .cue-text >> nth=3')
+    await openLine(3)
     await p.click('.cue-delete')
     console.log('added →', added, 'deleted →', (await cues()).length)
     if (added !== 4 || (await cues()).length !== 3) throw new Error('add / delete')
 
     // Translated, shown with the text; undone and redone.
     await p.click('.translate-go')
-    await p.waitForSelector('.cue-tr')
-    const tr = await p.evaluate(() => [...document.querySelectorAll('.cue-tr')].map((x) => x.value))
+    await p.waitForSelector('.line-tr')
+    const tr = await p.evaluate(() => [...document.querySelectorAll('.line-tr')].map((x) => x.textContent))
     const both = await p.evaluate(() => document.querySelector('.sub-show .on')?.textContent)
     console.log('translated:', JSON.stringify(tr), '· shown:', both)
     if (tr.length !== 3 || !tr[0].startsWith('[en]')) throw new Error('translation')
@@ -91,14 +100,14 @@ const SRT = `1
     await p.screenshot({ path: `${out}/1_translated.png` })
     await p.mouse.click(5, 5)
     await p.keyboard.press('Control+z'); await p.waitForTimeout(300)
-    const undone = await p.evaluate(() => document.querySelectorAll('.cue-tr').length)
+    const undone = await p.evaluate(() => document.querySelectorAll('.line-tr').length)
     await p.keyboard.press('Control+Shift+z'); await p.waitForTimeout(300)
-    const redone = await p.evaluate(() => document.querySelectorAll('.cue-tr').length)
+    const redone = await p.evaluate(() => document.querySelectorAll('.line-tr').length)
     console.log('undo translation →', undone, 'redo →', redone)
     if (undone !== 0 || redone !== 3) throw new Error('undo / redo of the translation')
 
     // The SRT has both lines.
-    await p.click('.export-bar .btn')
+    await p.click('.export-bar .btn.primary')
     await p.click('.export-go')
     await p.waitForSelector('.result video, .card.error', { timeout: 900000 })
     const srt = await p.evaluate(async () => (await fetch(document.querySelector('.srt-link').href)).text())
@@ -107,7 +116,7 @@ const SRT = `1
     await p.click('text=חזרה לעריכה')
 
     // The project: a watermark and a cut, kept; the home screen lists it; opened again as it was.
-    await p.click('.tabs button[data-g=mark]')
+    { const g = '.tabs button[data-g=picture]'; if ((await p.getAttribute(g, 'aria-selected')) !== 'true') await p.click(g) } await p.locator('.panel-head [data-sub=mark]').click({ timeout: 1500 }).catch(() => {})
     await p.fill('.text-in', '@proj')
     await p.click('.tabs button[data-g=edit]')
     await seek(2)
@@ -122,12 +131,21 @@ const SRT = `1
     const pills = await p.evaluate(() => [...document.querySelectorAll('.project .ppill')].map((e) => e.textContent))
     console.log('projects:', JSON.stringify(listed), '· pills:', JSON.stringify(pills))
     await p.screenshot({ path: `${out}/2_home.png` })
-    if (listed.length !== 1 || !listed[0].includes('speech_two') || JSON.stringify(pills) !== JSON.stringify(['כתוביות בלבד · 3', 'חיתוך אחד'])) throw new Error('project list')
+    if (listed.length !== 1 || !listed[0].includes('speech_two') || JSON.stringify(pills) !== JSON.stringify(['כתוביות בלבד', 'חיתוך אחד'])) throw new Error('project list')
+    // The saved state keeps the highest blur id there has been (a blur id is not reused after the project is reopened).
+    const idMark = await p.evaluate(async () => {
+      const name = (await indexedDB.databases()).map((d) => d.name).find((n) => /projects/.test(n))
+      const db = await new Promise((res, rej) => { const r = indexedDB.open(name); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+      const all = await new Promise((res, rej) => { const q = db.transaction('state').objectStore('state').getAll(); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error) })
+      db.close()
+      return all.map((s) => s.idMark)
+    })
+    if (idMark.length !== 1 || !Number.isInteger(idMark[0]) || idMark[0] < 0) throw new Error('the saved project has no idMark: ' + JSON.stringify(idMark))
     await p.click('.project-open')
     await p.waitForSelector('.editor .tabs', { timeout: 30000 })
     await p.click('.tabs button[data-g=subs]')
     const back = await cues()
-    await p.click('.tabs button[data-g=mark]')
+    { const g = '.tabs button[data-g=picture]'; if ((await p.getAttribute(g, 'aria-selected')) !== 'true') await p.click(g) } await p.locator('.panel-head [data-sub=mark]').click({ timeout: 1500 }).catch(() => {})
     const mark = await p.inputValue('.text-in')
     await p.click('.tabs button[data-g=edit]')
     const cut = Number(await p.getAttribute('.cut', 'data-total'))
@@ -142,7 +160,7 @@ const SRT = `1
     await p.click('.project .btn.tonal')
     await p.waitForFunction(() => document.querySelector('.project-name')?.textContent === 'הסרטון שלי')
     await p.click('.project-delete')
-    await p.click('.project-delete-yes')
+    await p.click('.delete-yes')
     await p.waitForFunction(() => document.querySelectorAll('.project').length === 0)
     console.log('renamed and deleted')
     console.log('PASS')

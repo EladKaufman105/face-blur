@@ -132,7 +132,7 @@ internal fun BatchSetupContent(vm: MainViewModel, s: UiState.BatchSetup, onAddMo
         EnterUp(3) {
             ClipCard {
                 Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
-                    SectionTitle(t("לפני שמתחילים"), Feature.SUBTITLES.tint)
+                    SectionTitle(t("לפני שמתחילים"))
                     PlanRow(t("זמן משוער"), estimateText(estimate), true)
                     if (settings.blurOff) NoBlurWarning(t("הפנים לא יטושטשו בסרטונים האלה: בתבנית הזו אין טשטוש פנים."), Modifier.testTag(Tags.NO_BLUR_WARNING))
                     PlanRow(
@@ -227,7 +227,7 @@ internal fun BatchRunContent(vm: MainViewModel, batch: Batch) {
     val running = !batch.finished
     Column(verticalArrangement = Arrangement.spacedBy(Space.L)) {
         EnterUp(0) {
-            ClipCard(accent = if (running) Feature.FACES.color else Feature.SUBTITLES.color) {
+            ClipCard(accent = if (running) Feature.FACES.color else MaterialTheme.colorScheme.ok) {
                 Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
                     if (running) {
                         val cur = batch.current
@@ -323,7 +323,7 @@ private fun BatchRow(vm: MainViewModel, batch: Batch, item: BatchItem) {
                         when (status) {
                             ItemStatus.FAILED -> InfoChip(t("נכשל"), flag, onFlag)
                             ItemStatus.NO_FACES -> InfoChip(t("לא נמצאו פנים"), flag, onFlag)
-                            ItemStatus.SAVED -> InfoChip(t("נשמר"), Feature.SUBTITLES.color.copy(alpha = 0.22f), Feature.SUBTITLES.tint)
+                            ItemStatus.SAVED -> InfoChip(t("נשמר"), MaterialTheme.colorScheme.ok.copy(alpha = 0.16f), MaterialTheme.colorScheme.ok)
                             else -> InfoChip(BatchService.statusText(status, batch))
                         }
                         if (item.lowConfidence) InfoChip(t("זיהוי לא בטוח"), flag, onFlag)
