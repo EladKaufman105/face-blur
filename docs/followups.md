@@ -95,7 +95,7 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## Playing while faces are searched for (app)
 
-- The strip does not say "Loading the detection engine" or the comparing step (`enginePreparing`, `peopleProgress` are exposed). [app] — wire them into the task strip once #157 is in.
+- The status line shows the comparing step in its own place (`BlurStatus.Grouping`). [app] — once #157 is in, draw it (and `enginePreparing`) in the task strip as the other tasks.
 - The timeline's filmstrip shows the video's own frames during a first search (as before this change). [both] — decide whether it should be covered too.
 - A video opened without a search places hand-made blurs with the file's rotation (`FaceBlurProcessor.framesOnly`), while a detection's result usually has rotation 0. [app] — check a hand-made blur on a portrait phone video before any search (not verified).
 - Not tried on a phone: the decoder load of playing while detecting, the cover's share of the picture on real footage, and the grouping's speed.
