@@ -172,6 +172,7 @@ class TaskCancelTest {
         turn()
         assertTrue(ctrl.subsWaitForFaces)
         ctrl.stopTask(TaskStop.SUBTITLES)
+        turn()
         assertNull(ctrl.subsProgress)
         ctrl.findFacesProgress = null
         settle()
