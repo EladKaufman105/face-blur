@@ -103,6 +103,10 @@ final class BackgroundWorkTests: XCTestCase {
         } catch {
             XCTAssertEqual(calls, 2)
         }
+        calls = 0
+        let outside: Int? = try await PicturePeopleRun.readFrame(app: app, hasPicture: false) { () async throws -> Int in calls += 1; throw Boom() }
+        XCTAssertNil(outside)
+        XCTAssertEqual(calls, 1, "a time with no picture is only skipped, in the background too")
     }
 
     // MARK: no speech

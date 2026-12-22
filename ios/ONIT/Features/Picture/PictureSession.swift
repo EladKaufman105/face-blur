@@ -144,7 +144,7 @@ enum PicturePeopleRun {
     /// a mask stands in for a stretch with no limit of distance, so a long gap would show the original background.
     static let maxMissed = 3
 
-    /// Counts the sampled frames in a row that gave no mask (frames past the picture's own end are not counted).
+    /// Counts the sampled frames in a row that gave no mask (frames before the picture's own start or past its end are not counted).
     struct Coverage {
         private(set) var missed = 0
 
@@ -158,13 +158,14 @@ enum PicturePeopleRun {
     }
 
     /// One frame. nil: it cannot be read and is skipped. A read that failed while the app was in the background (iOS may
-    /// refuse the decoder there for a long stretch) is tried once more, and a second failure ends the pass.
-    static func readFrame<T>(app: AppFront, _ read: () async throws -> T) async throws -> T? {
+    /// refuse the decoder there for a long stretch) is tried once more, and a second failure ends the pass. `hasPicture` false: the time is outside the video
+    /// track's own range, where a read always fails and there is nothing to cover, so it is only skipped.
+    static func readFrame<T>(app: AppFront, hasPicture: Bool = true, _ read: () async throws -> T) async throws -> T? {
         let mark = app.mark()
         do {
             return try await read()
         } catch {
-            if !app.wasInBackground(since: mark) { return nil }
+            if !hasPicture || !app.wasInBackground(since: mark) { return nil }
             do {
                 return try await read()
             } catch {
@@ -238,15 +239,16 @@ enum PicturePeopleRun {
         let gray = CGColorSpaceCreateDeviceGray()
         var coverage = Coverage()
         /// A sampled frame that gave no mask.
+        func hasPicture(_ at: Double) -> Bool { return at >= pictureStart && at < pictureEnd }
         func missed(_ at: Double) throws {
-            if at >= pictureStart && at < pictureEnd && !coverage.miss() { throw RunError.unreadable }
+            if hasPicture(at) && !coverage.miss() { throw RunError.unreadable }
         }
         for i in 0..<count {
             if isCancelled() { throw RunError.cancelled }
             let t = CMTime(seconds: min(duration - 0.001, (Double(i * step) + 0.25) / nominal), preferredTimescale: 6000)
             let cg: CGImage
             let actual: Double
-            if let got = try await readFrame(app: app, { try await gen.image(at: t) }) {
+            if let got = try await readFrame(app: app, hasPicture: hasPicture(t.seconds), { try await gen.image(at: t) }) {
                 cg = got.image
                 actual = got.actualTime.seconds.isFinite ? got.actualTime.seconds : t.seconds
             } else {
