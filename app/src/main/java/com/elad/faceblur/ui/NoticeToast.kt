@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -35,6 +36,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.elad.faceblur.edit.EditorController
 import com.elad.faceblur.i18n.t
@@ -48,6 +50,13 @@ private const val NOTICE_MS = 6000L
 
 /** How far a swipe goes before the notice is dismissed. */
 private val DISMISS = 56.dp
+
+/**
+ * Where the notice may lie in the layouts without the tool sheet, from the bottom edge up: beside the tablet's rail and beside the
+ * column of a tall video ([videoColumn], 0 when the video is not in a column of its own), above the phone's group bar ([groupBar]).
+ */
+internal fun Modifier.noticePlace(wide: Boolean, videoColumn: Dp, groupBar: Dp): Modifier =
+    padding(start = if (wide) RailWidth + videoColumn else 0.dp, bottom = if (wide) 0.dp else groupBar).widthIn(max = 480.dp).padding(Space.S)
 
 /** The notice's time runs from when it comes, also where it has no room to show (a small timeline, the keyboard): it never turns up late. */
 @Composable

@@ -7,10 +7,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -439,6 +441,32 @@ class TaskStripTest {
             assertTrue("$tag $box under the notice $notice", notice.bottom <= box.top || notice.top >= box.bottom)
         }
     }
+
+    /** A tablet with a tall video: its column ends with the warnings at the screen's bottom edge, and the notice lies beside it (both reading directions). */
+    @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
+    @Test fun theNoticeLiesBesideATallVideosWarnings() {
+        for (column in listOf(414.dp, 536.dp)) {
+            // (One content per test: the rule sets it once.)
+            tallColumn = column
+            if (column == 414.dp) show {
+                Box(Modifier.fillMaxSize()) {
+                    Row(Modifier.fillMaxSize()) {
+                        Box(Modifier.width(RailWidth))
+                        Column(Modifier.width(tallColumn).fillMaxHeight(), verticalArrangement = Arrangement.Bottom) {
+                            Box(Modifier.fillMaxWidth().height(80.dp).testTag("test.alert"))
+                        }
+                    }
+                    NoticeToast(t("נמצאו %d פנים").format(2), {}, {}, Modifier.align(Alignment.BottomCenter).noticePlace(true, tallColumn, 0.dp))
+                }
+            }
+            rule.waitForIdle()
+            val notice = rule.onNodeWithTag(Tags.RERUN_UNDO).getBoundsInRoot()
+            val alert = rule.onNodeWithTag("test.alert", useUnmergedTree = true).getBoundsInRoot()
+            assertTrue("$alert under the notice $notice", notice.left >= alert.right || notice.right <= alert.left)
+        }
+    }
+
+    private var tallColumn by mutableStateOf(0.dp)
 
     @Test fun phoneHe() = phone("00-task-phone-he-360x640", true)
 

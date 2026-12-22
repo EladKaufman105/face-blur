@@ -134,6 +134,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -276,6 +277,8 @@ fun EditorScreen(
     Box(Modifier.fillMaxSize()) {
     var exportSheet by remember { mutableStateOf(false) }
     // The height of the old phone layout's group bar: the notice stands above it.
+    // A tablet with a tall video: the width of the column it is in (0 otherwise).
+    var tallVideoPx by remember { mutableIntStateOf(0) }
     var groupsH by remember { mutableStateOf(0.dp) }
     // A phone: the selected clip's properties in the timeline's place (the tablet has them beside).
     var propsOpen by remember { mutableStateOf(false) }
@@ -507,7 +510,8 @@ fun EditorScreen(
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         topBar()
                         Row(Modifier.weight(1f)) {
-                            Column(Modifier.width(videoW).fillMaxHeight()) {
+                            // (Its width is what the "faces found" notice keeps off: the warnings are at this column's bottom edge.)
+                            Column(Modifier.width(videoW).fillMaxHeight().onSizeChanged { tallVideoPx = it.width }) {
                                 if (!ctrl.fullPreview) videoArea(Modifier.weight(1f), export, subStyle, VideoUse.EDIT)
                                 statusLine()
                                 EditorAlertStrip(ctrl)
@@ -710,13 +714,15 @@ fun EditorScreen(
 
     RerunNoticeTimer(ctrl)
     // The other layouts: the "faces found" notice at the bottom edge (the tool sheet places its own), over the group buttons never:
-    // above the phone's bar, beside the tablet's rail; and not while typing, so no field is covered.
+    // above the phone's bar, beside the tablet's rail and its tall video (whose column ends with the warnings); and not while
+    // typing, so no field is covered.
     if (!sheetOn && !imeVisible()) {
+        val a = ctrl.session.analysis
+        val tallVideo = wide && a.uprightH > 0 && a.uprightW.toFloat() / a.uprightH < 0.9f
         RerunNotice(
             ctrl,
             Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(start = if (wide) RailWidth else 0.dp, bottom = if (wide) 0.dp else groupsH)
-                .widthIn(max = 480.dp).padding(Space.S),
+                .noticePlace(wide, if (tallVideo) with(LocalDensity.current) { tallVideoPx.toDp() } else 0.dp, groupsH),
         )
     }
 
