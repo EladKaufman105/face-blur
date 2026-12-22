@@ -5,6 +5,8 @@ import SwiftUI
 struct GroupBar: View {
     @ObservedObject var model: EditorModel
     var vertical = false
+    /// What a tap does (the phone's sheet decides: open, expand, or fold to peek). nil: open the group.
+    var onTap: ((EditorGroup) -> Void)? = nil
 
     var body: some View {
         Group {
@@ -20,7 +22,9 @@ struct GroupBar: View {
 
     private var buttons: some View {
         ForEach(EditorGroup.allCases) { g in
-            GroupButton(group: g, on: model.group == g) { model.open(g) }
+            GroupButton(group: g, on: model.group == g) {
+                if let f = onTap { f(g) } else { model.open(g) }
+            }
         }
     }
 }
@@ -84,7 +88,7 @@ struct TabsRow: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(open == t ? .isSelected : [])
-                .accessibilityIdentifier("tab-\(t.rawValue)")
+                .accessibilityIdentifier("tab-\(group.rawValue)-\(t.rawValue)")
             }
         }
         .padding(4)

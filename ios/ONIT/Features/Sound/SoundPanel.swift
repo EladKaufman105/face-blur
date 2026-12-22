@@ -340,6 +340,8 @@ struct SoundClipsCard: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                         Button(L.s("העבר לכאן")) { session.moveHere(c.id) }
                             .buttonStyle(SoftButtonStyle())
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                         Button {
                             session.remove(c.id)
                         } label: {

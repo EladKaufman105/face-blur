@@ -92,7 +92,7 @@ enum TemplateApply {
         func on(_ c: TemplateCategory) -> Bool { return included == nil || included!.contains(c) }
 
         // Face blur: the look only. The detection is started by the runner. Face blur OFF leaves the faces alone.
-        if on(.blur) && !s.blurOff {
+        if on(.blur) && !s.blurOff && s.blurLook {
             e.faces.look = Look(mode: s.blurMode, strength: Float(s.blurStrength), padding: Float(s.blurPadding))
         }
         if on(.subs) {

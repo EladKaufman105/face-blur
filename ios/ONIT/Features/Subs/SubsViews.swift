@@ -2,52 +2,6 @@
 import SwiftUI
 import UIKit
 
-/// Chips that wrap onto new lines (in the reading direction of the app).
-struct SubsFlow: Layout {
-    var spacing: CGFloat = 8
-    var rtl = false
-
-    private func rows(_ width: CGFloat, _ subviews: Subviews) -> [[Int]] {
-        var out: [[Int]] = [[]]
-        var x: CGFloat = 0
-        for (i, s) in subviews.enumerated() {
-            let w = s.sizeThatFits(.unspecified).width
-            if x > 0 && x + w > width {
-                out.append([])
-                x = 0
-            }
-            out[out.count - 1].append(i)
-            x += w + spacing
-        }
-        return out
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? 320
-        var h: CGFloat = 0
-        for r in rows(width, subviews) {
-            let rh = r.map { subviews[$0].sizeThatFits(.unspecified).height }.max() ?? 0
-            h += rh + spacing
-        }
-        return CGSize(width: width, height: max(0, h - spacing))
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var y = bounds.minY
-        for r in rows(bounds.width, subviews) {
-            let rh = r.map { subviews[$0].sizeThatFits(.unspecified).height }.max() ?? 0
-            var x = rtl ? bounds.maxX : bounds.minX
-            for i in r {
-                let sz = subviews[i].sizeThatFits(.unspecified)
-                let px = rtl ? x - sz.width : x
-                subviews[i].place(at: CGPoint(x: px, y: y), anchor: .topLeading, proposal: ProposedViewSize(sz))
-                x += rtl ? -(sz.width + spacing) : (sz.width + spacing)
-            }
-            y += rh + spacing
-        }
-    }
-}
-
 struct SubsChip: View {
     let title: String
     var on = false

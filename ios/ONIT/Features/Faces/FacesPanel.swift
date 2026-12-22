@@ -101,7 +101,7 @@ struct DetectionCard: View {
                     HStack {
                         Text(L.s("זיהוי")).font(.allo(14, .medium))
                         Spacer()
-                        Text(FacesDetectText.summary(choice)).font(.allo(13)).foregroundColor(Pal.muted)
+                        Text(FacesDetectText.summary(choice)).font(.allo(13)).foregroundColor(Pal.muted).lineLimit(2).minimumScaleFactor(0.8)
                         Image(systemName: showOptions ? "chevron.up" : "chevron.down")
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundColor(Pal.muted)
@@ -159,10 +159,13 @@ struct FaceChipsCard: View {
             HStack {
                 Text(L.s("טשטוש פנים"))
                     .font(.allo(16, .semibold, relativeTo: .headline))
-                Spacer()
+                    .lineLimit(1)
+                Spacer(minLength: 6)
                 if !list.isEmpty {
                     Text(L.s("%d מתוך %d מטושטשות", people.filter { FacesReid.allOn($0) }.count, people.count))
                         .font(.allo(13))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                         .foregroundColor(Pal.muted)
                 }
             }
@@ -183,17 +186,14 @@ struct FaceChipsCard: View {
                     .accessibilityIdentifier("faces-try-extended")
                 }
             } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 12) {
-                        ForEach(people, id: \.key) { p in
-                            FacePersonTile(model: model, faces: faces, person: p, picked: mergePick.contains(p.key), mergeMode: mergeMode) {
-                                tap(p)
-                            }
+                FlowChips(spacing: 12) {
+                    ForEach(people, id: \.key) { p in
+                        FacePersonTile(model: model, faces: faces, person: p, picked: mergePick.contains(p.key), mergeMode: mergeMode) {
+                            tap(p)
                         }
                     }
-                    .padding(.vertical, 4)
-                    .padding(.horizontal, 2)
                 }
+                .padding(.vertical, 4)
                 if mergeMode {
                     Text(L.s("בחר שני אנשים שהם אותו אדם"))
                         .font(.allo(12))
@@ -202,7 +202,7 @@ struct FaceChipsCard: View {
                 Text(L.s("הקש על פנים כדי לבטל או להחזיר את הטשטוש שלהן. הקש על טשטוש בסרטון או בציר הזמן כדי לערוך אותו, וגרור אותו בסרטון כדי להזיז."))
                     .font(.allo(12))
                     .foregroundColor(Pal.muted)
-                HStack(spacing: 8) {
+                FlowChips {
                     Button(L.s("הכל")) { model.setAllOff(false) }
                         .buttonStyle(SoftButtonStyle())
                         .accessibilityIdentifier("faces-all")
@@ -227,8 +227,6 @@ struct FaceChipsCard: View {
                         .accessibilityIdentifier("faces-separate-all")
                     }
                 }
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
                 if model.tracks.filter({ !$0.manual }).count > 1 {
                     // The automatic grouping needs SFace, which this app does not have yet: said, not faked. Merging by hand works.
                     Text(L.s("איחוד אוטומטי של פנים של אותו אדם") + ": " + L.s("עדיין לא זמין באייפון. אפשר למזג ידנית."))
@@ -353,7 +351,7 @@ struct SelectedTrackCard: View {
                     }
                     .buttonStyle(SoftButtonStyle(selected: !t.off))
                 }
-                HStack(spacing: 8) {
+                FlowChips {
                     Button(L.s("התחלה כאן")) { model.startHere() }
                         .buttonStyle(SoftButtonStyle())
                     Button(L.s("סוף כאן")) { model.endHere() }
@@ -365,8 +363,6 @@ struct SelectedTrackCard: View {
                     }
                     .buttonStyle(SoftButtonStyle())
                 }
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
                 if faces.followingID == t.id {
                     HStack(spacing: 10) {
                         ProgressView(value: min(1, max(0, faces.followProgress)))
@@ -377,7 +373,7 @@ struct SelectedTrackCard: View {
                             .accessibilityIdentifier("faces-follow-cancel")
                     }
                 } else {
-                    HStack(spacing: 8) {
+                    FlowChips {
                         Button { model.followSelected(direction: -1) } label: {
                             Label(L.s("עקוב אחורה"), systemImage: "backward.fill")
                         }
@@ -397,8 +393,6 @@ struct SelectedTrackCard: View {
                         }
                     }
                     .disabled(faces.isFollowing || faces.isRunning)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     HStack {

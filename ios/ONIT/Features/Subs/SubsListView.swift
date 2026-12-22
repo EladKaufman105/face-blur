@@ -113,13 +113,12 @@ struct SubsListView: View {
 
     @ViewBuilder
     private var toolsBlock: some View {
-        HStack {
+        FlowChips {
             SubsChip(title: L.s("חפש והחלף"), on: findOpen, identifier: "subs-find-toggle") {
                 findOpen.toggle()
                 session.findResult = nil
             }
             SubsChip(title: L.s("ייבוא קובץ SRT"), identifier: "subs-list-import") { session.importing = true }
-            Spacer()
         }
         if findOpen {
             VStack(spacing: 8) {
@@ -151,17 +150,14 @@ struct SubsListView: View {
                 SubsChip(title: L.s("מילים"), on: !byChars, identifier: "subs-split-words") { byChars = false }
                 SubsChip(title: L.s("תווים"), on: byChars, identifier: "subs-split-chars") { byChars = true }
             }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(byChars ? [10, 15, 20, 25, 32, 42] : [1, 2, 3, 4, 5, 6, 8], id: \.self) { n in
-                        let rule = byChars ? (words: 0, chars: n) : (words: n, chars: 0)
-                        SubsChip(title: byChars ? L.s("עד %d", n) : "\(n)", on: session.splitRule.words == rule.words && session.splitRule.chars == rule.chars,
-                                 identifier: "subs-rule-\(n)") { regroup(rule.words, rule.chars) }
-                    }
-                    SubsChip(title: L.s("משפט שלם"), on: session.splitRule.words == 0 && session.splitRule.chars == 0, identifier: "subs-rule-all") { regroup(0, 0) }
+            FlowChips {
+                ForEach(byChars ? [10, 15, 20, 25, 32, 42] : [1, 2, 3, 4, 5, 6, 8], id: \.self) { n in
+                    let rule = byChars ? (words: 0, chars: n) : (words: n, chars: 0)
+                    SubsChip(title: byChars ? L.s("עד %d", n) : "\(n)", on: session.splitRule.words == rule.words && session.splitRule.chars == rule.chars,
+                             identifier: "subs-rule-\(n)") { regroup(rule.words, rule.chars) }
                 }
+                SubsChip(title: L.s("משפט שלם"), on: session.splitRule.words == 0 && session.splitRule.chars == 0, identifier: "subs-rule-all") { regroup(0, 0) }
             }
-            .environment(\.layoutDirection, .leftToRight)
         }
     }
 
@@ -254,13 +250,12 @@ struct SubsLineEditor: View {
         let line = session.lineSpan(subs, cue)
         let lineCut = session.isCut(model, line)
         return VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
+            FlowChips {
                 Button(L.s("סגור")) { commit(); session.openCueID = nil }
                     .buttonStyle(SoftButtonStyle()).accessibilityIdentifier("subs-line-close")
                 Button(SubsFormat.clock(cue.start)) { model.seek(source: cue.start + 0.01) }
                     .font(.allo(13)).environment(\.layoutDirection, .leftToRight)
                 SubsLineSpeakDot(model: model, session: session, cue: cue)
-                Spacer()
                 Button(lineCut ? L.s("החזר את כל השורה") : L.s("חתוך את כל השורה")) {
                     commit()
                     session.toggleCut(model, line)
@@ -283,7 +278,7 @@ struct SubsLineEditor: View {
                 SubsTranslateField(model: model, session: session, cue: cue)
             }
             wordsBlock
-            HStack(spacing: 8) {
+            FlowChips {
                 Button(L.s("פצל כאן")) {
                     commit()
                     let id = cue.id, t = model.sourceTime
@@ -365,7 +360,7 @@ struct SubsLineEditor: View {
         let span = session.wordSpan(subs, k)
         let cut = span.map { session.isCut(model, $0) } ?? false
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
+            FlowChips {
                 if st != .covered {
                     Button(st == .on ? L.s("בטל צפצוף") : L.s("צפצף")) {
                         session.tryApply(model, L.s("צפצף")) { SubsOps.toggleBleep(&$0, k) }
@@ -401,7 +396,7 @@ struct SubsBleepFold: View {
                 Text(L.s("כדי לצפצף מילה: הקש על שורה בטקסט, ואז על המילה. היא תוחלף בצפצוף או בשקט."))
                     .font(.allo(12)).foregroundColor(Pal.muted)
                 SubsSectionTitle(text: L.s("במקום המילה"))
-                HStack(spacing: 8) {
+                FlowChips {
                     SubsChip(title: L.s("צפצוף"), on: subs.bleepTone, identifier: "subs-tone-beep") {
                         session.apply(model, L.s("צפצוף")) { $0.bleepTone = true; $0.touch() }
                     }
@@ -420,7 +415,7 @@ struct SubsBleepFold: View {
             }
             .padding(.top, 6)
         } label: {
-            HStack(spacing: 8) {
+            FlowChips {
                 Image(systemName: "waveform")
                 Text(L.s("צפצוף\u{200E}")).font(.allo(14, .semibold))
                 if n > 0 { Text(n == 1 ? L.s("מילה אחת") : L.s("%d מילים", n)).font(.allo(12)).foregroundColor(Pal.muted) }
@@ -442,7 +437,7 @@ struct SubsBleepFold: View {
                  ? L.s("מילה מצופצפת אחת היא בלי כתובית, והיא נשארת מצופצפת בסאונד.")
                  : L.s("%d מילים מצופצפות הן בלי כתובית, והן נשארות מצופצפות בסאונד.", orphans.count))
                 .font(.allo(13))
-            SubsFlow {
+            FlowChips {
                 ForEach(orphans, id: \.self) { k in
                     if k < subs.words.count {
                         Button(action: { session.apply(model, L.s("החזר את המילה")) { SubsOps.dropOrphans(&$0, only: k) } }) {

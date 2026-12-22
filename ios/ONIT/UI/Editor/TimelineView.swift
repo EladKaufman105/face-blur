@@ -13,6 +13,8 @@ private struct PlacedItem: Identifiable {
 struct TimelineView: View {
     @ObservedObject var model: EditorModel
     @ObservedObject var player: PlayerController
+    /// The 48 pt timeline of an open tool sheet (docs/parity.md "Timeline densities", mini): a scrubber with thin marks.
+    var mini = false
 
     private let rowH: CGFloat = 16
     private let gap: CGFloat = 5
@@ -24,6 +26,77 @@ struct TimelineView: View {
     }
 
     var body: some View {
+        if mini {
+            miniBody
+        } else {
+            fullBody
+        }
+    }
+
+    static let miniHeight: CGFloat = 48
+
+    /// A scrubber with the lanes drawn as thin marks (one thin row per lane row, at most 5 rows), under the playhead.
+    private var miniBody: some View {
+        let lanes = Features.lanes(model: model)
+        let duration = max(0.001, model.timeMap.outputDuration)
+        return GeometryReader { geo in
+            let width = geo.size.width
+            let playX = CGFloat(min(max(0, player.time), duration) / duration) * width
+            ZStack(alignment: .topLeading) {
+                Rectangle().fill(Pal.surface3)
+                miniMarks(lanes: lanes, width: width, duration: duration)
+                Rectangle()
+                    .fill(Pal.text)
+                    .frame(width: 2, height: geo.size.height)
+                    .offset(x: min(max(0, playX - 1), max(0, width - 2)))
+            }
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { v in
+                        let t = Double(min(max(0, v.location.x), width) / max(1, width)) * duration
+                        player.pause()
+                        model.seek(output: t)
+                    }
+            )
+        }
+        .frame(height: TimelineView.miniHeight)
+        .background(Pal.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .environment(\.layoutDirection, .leftToRight)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("timeline")
+    }
+
+    private func miniMarks(lanes: [TimelineLane], width: CGFloat, duration: Double) -> some View {
+        var marks: [(id: String, x: CGFloat, w: CGFloat, y: CGFloat, color: Color)] = []
+        var rowBase = 0
+        for lane in lanes {
+            for item in lane.items() {
+                guard let span = model.timeMap.outputSpan(forSourceStart: item.start, end: item.end) else { continue }
+                let row = rowBase + max(0, item.row)
+                if row >= 5 { continue }
+                let x0 = CGFloat(span.start / duration) * width
+                let w = item.end <= item.start ? 3 : max(3, CGFloat(span.length / duration) * width)
+                let color = item.style == .dimmed ? Pal.outline : lane.group.color
+                marks.append((lane.id + "/" + item.id, min(x0, max(0, width - 3)), min(w, max(3, width - x0)), 8 + CGFloat(row) * 7, color))
+            }
+            rowBase += max(1, lane.rows)
+        }
+        return ZStack(alignment: .topLeading) {
+            Color.clear
+            ForEach(marks.indices, id: \.self) { i in
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    .fill(marks[i].color)
+                    .frame(width: marks[i].w, height: 4)
+                    .offset(x: marks[i].x, y: marks[i].y)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    @ViewBuilder
+    private var fullBody: some View {
         let lanes = Features.lanes(model: model)
         let total = lanes.reduce(CGFloat(0)) { $0 + laneHeight($1) }
         let visible = min(total, CGFloat(maxRows) * (rowH + gap) + gap)
@@ -76,15 +149,26 @@ struct TimelineView: View {
             ticks.append(t)
             t += step
         }
+        // The last label sits against the right edge: a label that would run into it (or into any one before it) is dropped.
+        let labelW: CGFloat = 36
+        var labels: [(v: Double, x: CGFloat)] = []
+        for v in ticks {
+            let x = min(CGFloat(v / duration) * width + 3, max(0, width - 34))
+            while let last = labels.last, x < last.x + labelW {
+                if v == ticks.last { labels.removeLast() } else { break }
+            }
+            if let last = labels.last, x < last.x + labelW { continue }
+            labels.append((v, x))
+        }
         return ZStack(alignment: .topLeading) {
             Rectangle().fill(Pal.surface3)
-            ForEach(ticks, id: \.self) { v in
-                Text(clockString(v))
+            ForEach(labels.indices, id: \.self) { i in
+                Text(clockString(labels[i].v))
                     .font(.allo(10))
                     .monospacedDigit()
                     .foregroundColor(Pal.muted)
                     .fixedSize()
-                    .offset(x: min(CGFloat(v / duration) * width + 3, max(0, width - 34)), y: 6)
+                    .offset(x: labels[i].x, y: 6)
             }
         }
         .frame(height: rulerH)

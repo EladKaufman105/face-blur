@@ -217,6 +217,7 @@ final class SubsSpeakTests: XCTestCase {
         s.words = [SubsWord(text: "a", start: 0, end: 1)]
         s.cues = [SubsCue(id: 1, start: 0, end: 1, text: "a", wi: [0])]
         s.cues[0].speaker = 2
+        s.reserveIDs()   // decoding makes the next id follow the existing ones; the original must hold the same
         s.style.speakerColors = ["#ff6fb5", "#34e07a"]
         e.subs = s
         let back = try JSONDecoder().decode(EditModel.self, from: JSONEncoder().encode(e))

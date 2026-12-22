@@ -119,7 +119,7 @@ struct SubsSpeakCard: View {
 
     /// An Automatic pill and equal circles 2...6 (Android `OptionRows`).
     private var countRow: some View {
-        HStack(spacing: 8) {
+        FlowChips {
             SubsChip(title: L.s("אוטומטי"), on: job.count == nil, identifier: "subs-speakers-auto") { job.count = nil }
             ForEach(2...SubsSpeakCluster.maxSpeakers, id: \.self) { n in
                 Button(action: { job.count = n }) {
@@ -135,12 +135,11 @@ struct SubsSpeakCard: View {
                 .accessibilityAddTraits(job.count == n ? [.isSelected] : [])
                 .accessibilityIdentifier("subs-speakers-n\(n)")
             }
-            Spacer(minLength: 0)
         }
     }
 
     private func legend(_ found: Set<Int>) -> some View {
-        SubsFlow {
+        FlowChips {
             ForEach(found.sorted(), id: \.self) { sp in
                 let hex = SubsSpeakColor.color(base: subs.style.color, speaker: sp, chosen: subs.style.speakerColors)
                 HStack(spacing: 6) {
@@ -184,27 +183,23 @@ struct SubsSpeakColorsCard: View {
                 }
                 Spacer(minLength: 0)
             }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
-                    ForEach(SubsPresets.colors.filter { $0 != style.color.lowercased() }, id: \.self) { hex in
-                        let current = SubsSpeakColor.color(base: style.color, speaker: speaker, chosen: style.speakerColors).lowercased() == hex
-                        Button(action: {
-                            let sp = speaker
-                            session.setStyle(model, L.s("צבעי דוברים")) { $0.speakerColors = SubsSpeakColor.with(base: $0.color, chosen: $0.speakerColors, speaker: sp, color: hex) }
-                        }) {
-                            Circle()
-                                .fill(Color(SubsDraw.color(hex)))
-                                .frame(width: 30, height: 30)
-                                .overlay(Circle().stroke(current ? Pal.text : Pal.outline, lineWidth: current ? 3 : 1))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(hex)
-                        .accessibilityIdentifier("subs-speaker-swatch-\(hex.dropFirst())")
+            FlowChips(spacing: 10) {
+                ForEach(SubsPresets.colors.filter { $0 != style.color.lowercased() }, id: \.self) { hex in
+                    let current = SubsSpeakColor.color(base: style.color, speaker: speaker, chosen: style.speakerColors).lowercased() == hex
+                    Button(action: {
+                        let sp = speaker
+                        session.setStyle(model, L.s("צבעי דוברים")) { $0.speakerColors = SubsSpeakColor.with(base: $0.color, chosen: $0.speakerColors, speaker: sp, color: hex) }
+                    }) {
+                        Circle()
+                            .fill(Color(SubsDraw.color(hex)))
+                            .frame(width: 30, height: 30)
+                            .overlay(Circle().stroke(current ? Pal.text : Pal.outline, lineWidth: current ? 3 : 1))
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(hex)
+                    .accessibilityIdentifier("subs-speaker-swatch-\(hex.dropFirst())")
                 }
-                .padding(2)
             }
-            .environment(\.layoutDirection, .leftToRight)
             .disabled(speaker < 2)
         }
         .accessibilityElement(children: .contain)

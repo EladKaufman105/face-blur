@@ -61,10 +61,11 @@ struct CutPanel: View {
         PanelCard {
             Text(L.s("אוטומטי"))
                 .font(.allo(14, .semibold))
-            HStack(spacing: 8) {
+            FlowChips {
                 Text(L.s("שתיקה מעל"))
                     .font(.allo(13))
                     .foregroundColor(Pal.muted)
+                    .frame(minHeight: 36)
                 ForEach([0.5, 0.8, 1.2], id: \.self) { s in
                     Button {
                         session.pause = s
@@ -123,7 +124,7 @@ struct CutPanel: View {
             }
             let here = CutRanges.cutAt(model.edit.cutRanges, model.sourceTime)
             if here != nil || !model.edit.cutRanges.isEmpty {
-                HStack(spacing: 8) {
+                FlowChips {
                     if let h = here {
                         Button(L.s("החזר את הקטע כאן")) {
                             model.mutate(L.s("החזר")) { CutOps.restore(&$0, h) }
@@ -183,8 +184,11 @@ struct CutBarCard: View {
                 Circle().fill(EditorGroup.edit.color).frame(width: 10, height: 10)
                 Text(L.s("קטע חתוך"))
                     .font(.allo(15, .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                 Text(String(format: "%.1f", cut.length) + " " + L.s("שנ׳"))
                     .font(.allo(13))
+                    .lineLimit(1)
                     .foregroundColor(Pal.muted)
                     .environment(\.layoutDirection, .leftToRight)
                 Spacer(minLength: 4)
@@ -193,6 +197,8 @@ struct CutBarCard: View {
                     model.selection = nil
                 } label: {
                     Label(L.s("החזר"), systemImage: "arrow.uturn.backward")
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
                 .buttonStyle(SoftButtonStyle())
                 .accessibilityIdentifier("cut-restore")
@@ -234,7 +240,7 @@ struct StabilizePanel: View {
                 HStack(spacing: 6) {
                     ForEach(0..<4, id: \.self) { k in
                         Button { choose(k) } label: {
-                            Text(labels[k]).frame(maxWidth: .infinity)
+                            Text(labels[k]).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity)
                         }
                         .buttonStyle(SoftButtonStyle(selected: level == k))
                         .accessibilityIdentifier("steady-\(k)")
@@ -255,6 +261,8 @@ struct StabilizePanel: View {
                 ProgressView().tint(EditorGroup.edit.color)
                 Text(L.s("מודד את תנועת המצלמה…"))
                     .font(.allo(13, .medium))
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
                 Text("\(min(99, Int((engine.progress * 100).rounded())))%")
                     .font(.allo(13, .semibold))
                     .monospacedDigit()

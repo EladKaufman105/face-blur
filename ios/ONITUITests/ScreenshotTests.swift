@@ -8,15 +8,20 @@ import UIKit
 /// only a crash does.
 ///
 /// The flow: Home (empty), Settings; then the demo video is imported at launch and OPENS STRAIGHT IN THE EDITOR
-/// (face blur is off); each of the five groups is opened; "Find faces" is tapped, the detection runs in the
-/// background (status strip), and the faces panel is shot once it has finished; then the export sheet.
+/// (face blur is off). The editor's tool sheet is opened at FULL height by the launch switch ONIT_SHEET=full (no drag
+/// needed); every group is opened and, in the full he-dark run, every TAB of every group is shot; "Find faces" is
+/// tapped, the detection runs in the background (status strip), and the faces panel is shot once it has finished;
+/// then the rerun sheet, the template sheet, the export sheet, Home with the batch button, and Settings > Models.
+/// A tap on the group that is already open folds the sheet to its peek, so the flow only taps the other groups.
 ///
 /// Accessibility identifiers (keep them stable, the flow and the screenshots depend on them):
 ///   home-new-video, home-from-files, home-settings, home-empty, home-project-lead, settings-root, settings-language,
 ///   settings-theme, settings-licences,
 ///   editor-root, editor-back, editor-undo, editor-redo, editor-more, editor-export, video-stage, timeline,
 ///   transport-prev, transport-play, transport-next, group-bar, group-faces|edit|picture|subs|sound,
-///   tabs-row, tab-<cut|steady|background|frame|mark|make|list|style|clean|voice|sfx>, panel, coming-soon-<group>,
+///   tabs-row, tab-<group>-<tab> (tab-edit-cut, tab-edit-steady, tab-picture-background|frame|mark, tab-subs-make|list|style,
+///   tab-sound-clean|voice|sfx), tool-sheet, sheet-handle, panel, coming-soon-<group>, home-batch, settings-models,
+///   faces-rerun, rerun-sheet, rerun-cancel, editor-template, template-sheet, template-close,
 ///   status-strip, status-cancel, alert-strip, alert-<id>, alert-action-<id>,
 ///   faces-panel, faces-find, faces-no-blur, faces-cancel, faces-add, face-chip-<trackId>, look-panel, look-mode,
 ///   export-sheet, export-go, export-blocked, export-faces.
@@ -29,10 +34,12 @@ final class ScreenshotTests: XCTestCase {
     // MARK: Test
 
     func testScreenshots() {
-        run(lang: "he", theme: "dark", full: true)
-        run(lang: "en", theme: "dark", full: true)
-        run(lang: "he", theme: "light", full: false)
+        run(lang: "he", theme: "dark", mode: .full)
+        run(lang: "en", theme: "dark", mode: .groups)
+        run(lang: "he", theme: "light", mode: .few)
     }
+
+    private enum Mode { case full, groups, few }
 
     // MARK: Flow
 
@@ -45,41 +52,106 @@ final class ScreenshotTests: XCTestCase {
         }
     }
 
-    private func run(lang: String, theme: String, full: Bool) {
+    /// Swipes the container up until the element can be tapped (at most `maxSwipes` times). Never fails.
+    private func scrollTo(_ app: XCUIApplication, _ id: String, in container: String = "panel", maxSwipes: Int = 5) {
+        let e = element(app, id)
+        var n = 0
+        while n < maxSwipes && !(e.exists && e.isHittable) {
+            let c = element(app, container)
+            if c.exists { c.swipeUp() } else { break }
+            n += 1
+        }
+    }
+
+    /// Opens a group. A tap on the open group would fold the sheet, so the open one is left alone.
+    private func openGroup(_ app: XCUIApplication, _ g: String, current: inout String) {
+        if g != current { tap(app, "group-\(g)", wait: 3) }
+        current = g
+        sleep(1)
+    }
+
+    private func shootTab(_ app: XCUIApplication, _ prefix: String, _ n: String, group: String, tab: String) {
+        tap(app, "tab-\(group)-\(tab)", wait: 3)
+        sleep(1)
+        shoot("\(prefix)-\(n)-\(group)-\(tab)")
+    }
+
+    private func run(lang: String, theme: String, mode: Mode) {
         let prefix = "\(lang)-\(theme)"
+        let full = mode == .full
 
-        // 1. Home without projects, and Settings.
-        var app = launch(lang: lang, theme: theme, reset: true, demo: false)
-        _ = element(app, "home-new-video").waitForExistence(timeout: 30)
-        sleep(1)
-        shoot("\(prefix)-01-home-empty")
-        tap(app, "home-settings", wait: 2)
-        _ = element(app, "settings-root").waitForExistence(timeout: 10)
-        sleep(1)
-        shoot("\(prefix)-02-settings")
-        app.terminate()
+        // 1. Home without projects (it has the batch button), and Settings.
+        var app: XCUIApplication
+        if mode != .few {
+            app = launch(lang: lang, theme: theme, reset: true, demo: false)
+            _ = element(app, "home-new-video").waitForExistence(timeout: 30)
+            sleep(1)
+            shoot("\(prefix)-01-home-empty")
+            tap(app, "home-settings", wait: 2)
+            _ = element(app, "settings-root").waitForExistence(timeout: 10)
+            sleep(1)
+            shoot("\(prefix)-02-settings")
+            if full {
+                scrollTo(app, "settings-models", in: "settings-root", maxSwipes: 6)
+                sleep(1)
+                shoot("\(prefix)-02b-settings-models")
+            }
+            app.terminate()
+        }
 
-        // 2. The demo project: it opens straight in the editor.
+        // 2. The demo project: it opens straight in the editor, the tool sheet at full height.
         app = launch(lang: lang, theme: theme, reset: true, demo: true)
         let editor = element(app, "editor-root")
         let reached = editor.waitForExistence(timeout: 90)
         print("[ONIT] \(prefix) editor reached: \(reached)")
         sleep(2)
         shoot("\(prefix)-03-editor")
+        var current = "faces"
 
-        // 3. Each group's panel (the four that are not on the iPhone yet say so).
-        if full {
+        // 3. Each group's panel; in the full run every tab of every group.
+        if mode == .few {
+            openGroup(app, "picture", current: &current)
+            shoot("\(prefix)-04-group-picture")
+            openGroup(app, "subs", current: &current)
+            shoot("\(prefix)-04-group-subs")
+        } else if mode == .groups {
             for g in ["edit", "picture", "subs", "sound"] {
-                tap(app, "group-\(g)", wait: 3)
-                sleep(1)
+                openGroup(app, g, current: &current)
                 shoot("\(prefix)-04-group-\(g)")
             }
+        } else {
+            openGroup(app, "edit", current: &current)
+            shootTab(app, prefix, "04", group: "edit", tab: "cut")
+            shootTab(app, prefix, "04", group: "edit", tab: "steady")
+            openGroup(app, "picture", current: &current)
+            shootTab(app, prefix, "04", group: "picture", tab: "background")
+            shootTab(app, prefix, "04", group: "picture", tab: "frame")
+            shootTab(app, prefix, "04", group: "picture", tab: "mark")
+            openGroup(app, "subs", current: &current)
+            shootTab(app, prefix, "04", group: "subs", tab: "make")
+            shootTab(app, prefix, "04", group: "subs", tab: "style")   // (the list needs subtitles: skipped)
+            openGroup(app, "sound", current: &current)
+            shootTab(app, prefix, "04", group: "sound", tab: "clean")
+            shootTab(app, prefix, "04", group: "sound", tab: "voice")
+            shootTab(app, prefix, "04", group: "sound", tab: "sfx")
         }
 
         // 4. Faces: turn blur on, the detection runs in the background.
-        tap(app, "group-faces", wait: 3)
-        sleep(1)
+        if mode == .few {
+            app.terminate()
+            return
+        }
+        openGroup(app, "faces", current: &current)
         shoot("\(prefix)-05-faces-off")
+        if mode == .groups {
+            // English: one shot per group is enough; the export sheet shows the rest of the screens.
+            tap(app, "editor-export", wait: 3)
+            _ = element(app, "export-sheet").waitForExistence(timeout: 10)
+            sleep(1)
+            shoot("\(prefix)-10-export")
+            app.terminate()
+            return
+        }
         tap(app, "faces-find", wait: 5)
         sleep(3)
         shoot("\(prefix)-06-detecting")
@@ -90,45 +162,57 @@ final class ScreenshotTests: XCTestCase {
         sleep(2)
         shoot("\(prefix)-07-faces-found")
 
-        if full {
-            if found {
-                chip.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-                sleep(2)
-            }
-            shoot("\(prefix)-08-face-selected")
-            // The look panel is below the fold on a phone.
-            let look = element(app, "look-panel")
-            var tries = 0
-            while look.exists && !look.isHittable && tries < 4 {
-                element(app, "panel").swipeUp()
-                tries += 1
-            }
-            sleep(1)
-            shoot("\(prefix)-09-look-panel")
+        if found {
+            chip.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            sleep(2)
         }
+        shoot("\(prefix)-08-face-selected")
+        // The look panel is further down the panel.
+        scrollTo(app, "look-panel", maxSwipes: 4)
+        sleep(1)
+        shoot("\(prefix)-09-look-panel")
 
-        // 5. The export sheet: opened, never started.
+        // 5. The rerun sheet (the button is at the foot of the faces list).
+        scrollTo(app, "faces-rerun", maxSwipes: 6)
+        tap(app, "faces-rerun", wait: 3)
+        _ = element(app, "rerun-sheet").waitForExistence(timeout: 5)
+        sleep(1)
+        shoot("\(prefix)-09b-rerun-sheet")
+        tap(app, "rerun-cancel", wait: 2)
+        sleep(1)
+
+        // 6. The template sheet (the editor's menu).
+        tap(app, "editor-more", wait: 3)
+        sleep(1)
+        tap(app, "editor-template", wait: 3)
+        _ = element(app, "template-sheet").waitForExistence(timeout: 5)
+        sleep(1)
+        shoot("\(prefix)-09c-template-sheet")
+        tap(app, "template-close", wait: 2)
+        let tsheet = element(app, "template-sheet")
+        if tsheet.exists { tsheet.swipeDown() }
+        sleep(1)
+
+        // 7. The export sheet: opened, never started.
         tap(app, "editor-export", wait: 3)
         _ = element(app, "export-sheet").waitForExistence(timeout: 10)
         sleep(1)
         shoot("\(prefix)-10-export")
 
-        if full {
-            // Back out to Home, which now lists the project.
-            let sheet = element(app, "export-sheet")
-            if sheet.exists { sheet.swipeDown() }
-            sleep(1)
-            tap(app, "editor-back", wait: 5)
-            _ = element(app, "home-new-video").waitForExistence(timeout: 10)
-            sleep(2)
-            shoot("\(prefix)-11-home-project")
-        }
+        // 8. Back out to Home, which now lists the project and has the batch button.
+        let sheet = element(app, "export-sheet")
+        if sheet.exists { sheet.swipeDown() }
+        sleep(1)
+        tap(app, "editor-back", wait: 5)
+        _ = element(app, "home-new-video").waitForExistence(timeout: 10)
+        sleep(2)
+        shoot("\(prefix)-11-home-project")
         app.terminate()
     }
 
     private func launch(lang: String, theme: String, reset: Bool, demo: Bool) -> XCUIApplication {
         let app = XCUIApplication()
-        var env: [String: String] = ["ONIT_LANG": lang, "ONIT_THEME": theme]
+        var env: [String: String] = ["ONIT_LANG": lang, "ONIT_THEME": theme, "ONIT_SHEET": "full"]
         if reset { env["ONIT_RESET"] = "1" }
         if demo, let path = demoClipPath() { env["ONIT_DEMO_VIDEO"] = path }
         app.launchEnvironment = env

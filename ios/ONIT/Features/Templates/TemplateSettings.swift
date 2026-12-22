@@ -6,6 +6,8 @@ import Foundation
 
 struct TemplateSettings: Equatable {
     var blurOff = false
+    /// The template has a face blur part that sets the look: only then is the faces' look written (a template without one leaves the faces exactly as they are).
+    var blurLook = false
     var blurMode: BlurMode = .blur
     var blurStrength = 0.6
     var blurPadding = 1.6
@@ -93,6 +95,7 @@ struct TemplateSettings: Equatable {
         var s = base
         if let b = t.blur {
             s.blurOff = b.none ?? s.blurOff
+            s.blurLook = b.none != true
             s.blurMode = b.mode ?? s.blurMode
             s.blurStrength = b.strength ?? s.blurStrength
             s.blurPadding = b.padding ?? s.blurPadding

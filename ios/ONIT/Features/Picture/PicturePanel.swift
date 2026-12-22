@@ -402,30 +402,9 @@ struct PictureWatermarkCard: View {
                     .background(Pal.surface3, in: Capsule())
             }
             .accessibilityIdentifier("picture-mark-image")
-            HStack(alignment: .top, spacing: 14) {
-                positions
-                if wm.image == nil {
-                    VStack(alignment: .leading, spacing: 8) {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 6)], alignment: .leading, spacing: 6) {
-                            ForEach(looks()) { l in
-                                Button { set(L.s("סימן מים")) { $0.look = l.id } } label: {
-                                    Text(l.label).lineLimit(1).minimumScaleFactor(0.7)
-                                }
-                                .buttonStyle(SoftButtonStyle(selected: wm.look == l.id))
-                            }
-                        }
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 38), spacing: 2)], alignment: .leading, spacing: 2) {
-                            ForEach(Self.colors, id: \.self) { c in
-                                PictureSwatch(hex: c, selected: wm.color.lowercased() == c) {
-                                    set(L.s("סימן מים")) { $0.color = c }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            markStyleRow(side: true)
             HStack(spacing: 10) {
-                Text(L.s("גודל")).font(.allo(14)).frame(width: 64, alignment: .leading)
+                Text(L.s("גודל")).font(.allo(14)).lineLimit(1).minimumScaleFactor(0.7).frame(width: 64, alignment: .leading)
                 GestureSlider(model: model, label: L.s("גודל"), value: wm.size, range: 0.5...3) { e, v in
                     var p = e.picture ?? PictureEdit()
                     p.watermark.size = v
@@ -434,7 +413,7 @@ struct PictureWatermarkCard: View {
                 .accessibilityIdentifier("picture-mark-size")
             }
             HStack(spacing: 10) {
-                Text(L.s("שקיפות")).font(.allo(14)).frame(width: 64, alignment: .leading)
+                Text(L.s("שקיפות")).font(.allo(14)).lineLimit(1).minimumScaleFactor(0.7).frame(width: 64, alignment: .leading)
                 GestureSlider(model: model, label: L.s("שקיפות"), value: wm.opacity, range: 0.2...1) { e, v in
                     var p = e.picture ?? PictureEdit()
                     p.watermark.opacity = v
@@ -449,6 +428,42 @@ struct PictureWatermarkCard: View {
             if !typing && new != text { text = new }
         }
         .accessibilityIdentifier("picture-watermark")
+    }
+
+    /// The position grid with the look and colour choices: side by side when they fit, else one under the other.
+    @ViewBuilder
+    private func markStyleRow(side: Bool) -> some View {
+        if side {
+            HStack(alignment: .top, spacing: 14) {
+                positions
+                if wm.image == nil { lookAndColors }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 10) {
+                positions
+                if wm.image == nil { lookAndColors }
+            }
+        }
+    }
+
+    private var lookAndColors: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 6)], alignment: .leading, spacing: 6) {
+                ForEach(looks()) { l in
+                    Button { set(L.s("סימן מים")) { $0.look = l.id } } label: {
+                        Text(l.label).lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                    .buttonStyle(SoftButtonStyle(selected: wm.look == l.id))
+                }
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 38), spacing: 2)], alignment: .leading, spacing: 2) {
+                ForEach(Self.colors, id: \.self) { c in
+                    PictureSwatch(hex: c, selected: wm.color.lowercased() == c) {
+                        set(L.s("סימן מים")) { $0.color = c }
+                    }
+                }
+            }
+        }
     }
 
     private var positions: some View {
@@ -515,7 +530,7 @@ struct PictureWatermarkCard: View {
         }
         if let f = PictureFonts.entry(wm.font), let lo = f.min, let hi = f.max {
             HStack(spacing: 10) {
-                Text(L.s("עובי")).font(.allo(14)).frame(width: 64, alignment: .leading)
+                Text(L.s("עובי")).font(.allo(14)).lineLimit(1).minimumScaleFactor(0.7).frame(width: 64, alignment: .leading)
                 GestureSlider(model: model, label: L.s("עובי"),
                               value: Double(PictureFonts.effectiveWeight(id: wm.font, weight: wm.weight)),
                               range: Double(lo)...Double(hi)) { e, v in

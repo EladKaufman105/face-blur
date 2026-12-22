@@ -101,7 +101,7 @@ struct AlertStrip: View {
             }
             .buttonStyle(.plain)
             if isOpen {
-                HStack(spacing: 8) {
+                FlowChips {
                     ForEach(a.actions) { act in
                         Button(act.title) {
                             open = nil

@@ -139,7 +139,7 @@ struct ExportSheet: View {
             ForEach(current.blockers) { b in
                 VStack(alignment: .leading, spacing: 10) {
                     banner(b.message, strong: true)
-                    HStack(spacing: 8) {
+                    FlowChips {
                         ForEach(b.actions) { act in
                             Button(act.title) {
                                 dismiss()

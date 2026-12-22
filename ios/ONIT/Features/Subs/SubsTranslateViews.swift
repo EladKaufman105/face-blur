@@ -82,7 +82,7 @@ struct SubsTranslateCard: View {
     private func chips(from: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(L.s("תרגום ל…")).font(.allo(13)).foregroundColor(Pal.muted)
-            SubsFlow(rtl: false) {
+            FlowChips {
                 SubsChip(title: L.s("אוטומטי"), on: job.pick == nil || job.pick == from, identifier: "subs-translate-auto") { job.pick = nil }
                 ForEach(Array(SubsTranslate.languages.indices), id: \.self) { i in
                     let lang = SubsTranslate.languages[i]
@@ -118,7 +118,7 @@ struct SubsTranslateCard: View {
     private var showRow: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(L.s("בסרטון")).font(.allo(13)).foregroundColor(Pal.muted)
-            HStack(spacing: 8) {
+            FlowChips {
                 ForEach(Array(SubsTranslateCard.shows.indices), id: \.self) { i in
                     let item = SubsTranslateCard.shows[i]
                     SubsChip(title: L.s(item.name), on: subs.style.show == item.mode, identifier: "subs-show-\(item.mode.rawValue)") {

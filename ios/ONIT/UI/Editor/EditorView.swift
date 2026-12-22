@@ -1,4 +1,64 @@
 import SwiftUI
+import UIKit
+
+/// The phone's tool sheet snaps (docs/parity.md, the editor sheet): peek (the handle row and the groups only), half and full.
+enum EditorSheetSnap { case peek, half, full }
+
+/// The sheet's sizes (docs/parity.md "The numbers"; W/lib/sheet.ts, A/ui/EditorSheet.kt). `height` is the editor's
+/// height under the top bar, `strips` what the notice, task and alert strips take.
+struct EditorSheetSpec {
+    static let handleRow: CGFloat = 44
+    static let groupsRow: CGFloat = 60
+    static let peek: CGFloat = 104          // handle row + groups row
+    static let transport: CGFloat = 46
+    static let mini: CGFloat = 48           // the mini timeline
+    static let gap: CGFloat = 6
+
+    let height: CGFloat
+    let strips: CGFloat
+
+    /// The video's minimum: max(140, 0.2 H).
+    var videoMin: CGFloat { return max(140, 0.2 * height) }
+    /// With the keyboard up: clamp(0.22 H, 72, 120).
+    var videoMinKeyboard: CGFloat { return min(120, max(72, 0.22 * height)) }
+    /// There is no half under H = 600.
+    var hasHalf: Bool { return height >= 600 }
+    /// What is left under the video's minimum, the transport, the mini timeline and the strips, but never under the peek.
+    var full: CGFloat {
+        let gaps = EditorSheetSpec.gap * (strips > 0 ? 5 : 4)
+        return max(EditorSheetSpec.peek, height - EditorSheetSpec.transport - strips - videoMin - EditorSheetSpec.mini - gaps)
+    }
+    /// clamp(0.42 H, 260, 380), not more than full.
+    var half: CGFloat { return min(full, min(380, max(260, 0.42 * height))) }
+
+    func points(_ s: EditorSheetSnap) -> CGFloat {
+        switch s {
+        case .peek: return EditorSheetSpec.peek
+        case .half: return hasHalf ? half : full
+        case .full: return full
+        }
+    }
+
+    /// The snap whose height is nearest to `h`.
+    func nearest(to h: CGFloat) -> EditorSheetSnap {
+        var best = EditorSheetSnap.peek
+        var bestD = abs(h - points(.peek))
+        var list: [EditorSheetSnap] = [.full]
+        if hasHalf { list.insert(.half, at: 0) }
+        for s in list {
+            let d = abs(h - points(s))
+            if d < bestD { best = s; bestD = d }
+        }
+        return best
+    }
+}
+
+private struct EditorStripsHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
 
 /// The editor: a top bar, the video, the transport, the timeline, the strips, the open group's panel and the
 /// group bar (a phone: one column; an iPad: the groups in a rail, the panel beside the video).
@@ -14,11 +74,23 @@ struct EditorView: View {
     @State private var showExport = false
     @State private var showTemplates = false
     @State private var didAutoOpen = false
+    // The phone's tool sheet.
+    @State private var snap: EditorSheetSnap
+    @State private var lastOpenSnap: EditorSheetSnap = .half
+    @State private var dragDelta: CGFloat = 0
+    @State private var dragging = false
+    @State private var stripsH: CGFloat = 0
+    @State private var keyboard = false
 
     init(project: Project, store: ProjectStore, tasks: TaskCenter, openExport: Bool, close: @escaping () -> Void) {
         self.openExport = openExport
         self.close = close
         _model = StateObject(wrappedValue: EditorModel(project: project, store: store, tasks: tasks))
+        var first = EditorSheetSnap.peek
+        #if DEBUG
+        first = DemoLaunch.sheet
+        #endif
+        _snap = State(initialValue: first)
     }
 
     var body: some View {
@@ -69,6 +141,16 @@ struct EditorView: View {
             TemplateSession.shared.cancel(project: model.projectID)
             model.close()
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            keyboard = sizeClass != .regular
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            keyboard = false
+        }
+        .onChange(of: model.group) { _ in
+            // A group opened by something other than the group bar (an alert's action, "make subtitles") shows its panel.
+            if snap == .peek && sizeClass != .regular { withAnimation(sheetAnimation) { snap = lastOpenSnap } }
+        }
         .onChange(of: model.notice) { value in
             guard value != nil else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { model.notice = nil }
@@ -77,23 +159,162 @@ struct EditorView: View {
 
     // MARK: Layouts
 
+    private var sheetAnimation: Animation { return .spring(response: 0.32, dampingFraction: 0.86) }
+
+    private var hasStrips: Bool {
+        return model.notice != nil || !tasks.tasks(for: model.projectID).isEmpty || !model.alerts.isEmpty
+    }
+
     private func phoneLayout(_ size: CGSize) -> some View {
-        let panelH = min(max(190, size.height * 0.34), 330)
-        return VStack(spacing: 8) {
-            stage
+        let spec = EditorSheetSpec(height: max(300, size.height - 52), strips: hasStrips ? stripsH : 0)
+        let base = spec.points(snap)
+        let cur = min(spec.full, max(EditorSheetSpec.peek, base - dragDelta))
+        let open = cur > EditorSheetSpec.peek + 1
+        let mini = keyboard || snap != .peek || (dragging && dragDelta < -20)
+        return VStack(spacing: EditorSheetSpec.gap) {
+            stageView(minHeight: keyboard ? spec.videoMinKeyboard : spec.videoMin, maxHeight: keyboard ? spec.videoMinKeyboard : nil)
                 .padding(.horizontal, 16)
-            TransportBar(model: model, player: model.player)
+            if !keyboard {
+                TransportBar(model: model, player: model.player)
+                    .padding(.horizontal, 16)
+            }
+            TimelineView(model: model, player: model.player, mini: mini)
                 .padding(.horizontal, 16)
-            TimelineView(model: model, player: model.player)
-                .padding(.horizontal, 16)
-            strips
-                .padding(.horizontal, 16)
-            panel
-                .frame(height: panelH)
-            GroupBar(model: model)
-                .padding(.horizontal, 4)
-                .background(Pal.surface)
+            if hasStrips {
+                strips
+                    .padding(.horizontal, 16)
+                    .background(GeometryReader { g in
+                        Color.clear.preference(key: EditorStripsHeightKey.self, value: g.size.height)
+                    })
+            }
+            sheet(spec: spec, height: cur, open: open)
         }
+        .onPreferenceChange(EditorStripsHeightKey.self) { stripsH = $0 }
+    }
+
+    // MARK: The tool sheet
+
+    /// The sheet: a handle row (drag, or tap to fold and unfold), the open group's panel, the groups row at the foot.
+    /// With the keyboard up only the panel is left (the web's and Android's keyboard sheet).
+    private func sheet(spec: EditorSheetSpec, height: CGFloat, open: Bool) -> some View {
+        let g = model.group
+        return VStack(spacing: 0) {
+            if !keyboard {
+                handleRow(spec: spec)
+            }
+            sheetPanel(group: g)
+                .frame(height: keyboard ? nil : max(0, height - EditorSheetSpec.peek))
+                .frame(maxHeight: keyboard ? CGFloat.infinity : nil)
+                .clipped()
+                .opacity(open || keyboard ? 1 : 0)
+                .allowsHitTesting(open || keyboard)
+                .accessibilityHidden(!(open || keyboard))
+            if !keyboard {
+                GroupBar(model: model, onTap: { groupTapped($0) })
+                    .padding(.horizontal, 4)
+                    .frame(height: EditorSheetSpec.groupsRow)
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(sheetDrag(spec: spec))
+            }
+        }
+        .frame(height: keyboard ? nil : height, alignment: .top)
+        .frame(maxHeight: keyboard ? CGFloat.infinity : nil)
+        .background(alignment: .bottom) {
+            UnevenRoundedRectangle(topLeadingRadius: 20, topTrailingRadius: 20, style: .continuous)
+                .fill(Pal.surface)
+                .shadow(color: Color.black.opacity(0.18), radius: 8, x: 0, y: -2)
+                .ignoresSafeArea(.container, edges: .bottom)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("tool-sheet")
+    }
+
+    private func handleRow(spec: EditorSheetSpec) -> some View {
+        let g = model.group
+        return ZStack {
+            Capsule()
+                .fill(g.color)
+                .frame(width: 36, height: 4)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: EditorSheetSpec.handleRow)
+        .contentShape(Rectangle())
+        .onTapGesture { toggleSheet() }
+        .gesture(sheetDrag(spec: spec))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(g.title)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: setSnap(snap == .peek ? (spec.hasHalf ? .half : .full) : .full)
+            case .decrement: setSnap(snap == .full && spec.hasHalf ? .half : .peek)
+            @unknown default: break
+            }
+        }
+        .accessibilityIdentifier("sheet-handle")
+    }
+
+    /// Drag from the handle row or the groups row: after 8 pt, with fling projection, snapping on release.
+    private func sheetDrag(spec: EditorSheetSpec) -> some Gesture {
+        DragGesture(minimumDistance: 8, coordinateSpace: .global)
+            .onChanged { v in
+                dragging = true
+                dragDelta = v.translation.height
+            }
+            .onEnded { v in
+                let start = spec.points(snap)
+                let projected = start - v.predictedEndTranslation.height
+                let target = spec.nearest(to: projected)
+                dragging = false
+                withAnimation(sheetAnimation) {
+                    snap = target
+                    if target != .peek { lastOpenSnap = target }
+                    dragDelta = 0
+                }
+            }
+    }
+
+    private func setSnap(_ s: EditorSheetSnap) {
+        withAnimation(sheetAnimation) {
+            snap = s
+            if s != .peek { lastOpenSnap = s }
+        }
+    }
+
+    /// The handle's tap: peek <-> the snap kept for the session (half to begin with).
+    private func toggleSheet() {
+        if snap == .peek {
+            setSnap(lastOpenSnap)
+        } else {
+            setSnap(.peek)
+        }
+    }
+
+    /// A group tap: at peek it opens its panel at the kept snap; a tap on the open group folds the sheet to peek.
+    private func groupTapped(_ g: EditorGroup) {
+        if g == model.group && snap != .peek {
+            setSnap(.peek)
+            return
+        }
+        model.open(g)
+        if snap == .peek { setSnap(lastOpenSnap) }
+    }
+
+    /// The panel inside the sheet: the group's tabs and its body, which scrolls.
+    private func sheetPanel(group g: EditorGroup) -> some View {
+        VStack(spacing: 8) {
+            if !g.tabs.isEmpty {
+                TabsRow(group: g, model: model)
+                    .padding(.horizontal, 16)
+            }
+            ScrollView {
+                EditorPanels.view(for: g, tab: model.tab(for: g), model: model)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 16)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("panel")
     }
 
     private func wideLayout(_ size: CGSize) -> some View {
@@ -116,9 +337,12 @@ struct EditorView: View {
         }
     }
 
-    private var stage: some View {
+    private var stage: some View { return stageView(minHeight: 120, maxHeight: nil) }
+
+    /// The video, taking what the rest leaves (`maxHeight` nil), but never less than `minHeight`.
+    private func stageView(minHeight: CGFloat, maxHeight: CGFloat?) -> some View {
         VideoStage(model: model, player: model.player)
-            .frame(minHeight: 120, maxHeight: .infinity)
+            .frame(minHeight: minHeight, maxHeight: maxHeight ?? .infinity)
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .accessibilityIdentifier("video-stage")
     }

@@ -69,13 +69,11 @@ struct SubsMakeView: View {
                 runningBlock
             } else {
                 Text(L.s("שפת הדיבור")).font(.allo(13)).foregroundColor(Pal.muted)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(Array(SubsLang.speech.indices), id: \.self) { i in
-                            let item = SubsLang.speech[i]
-                            SubsChip(title: L.s(item.label), on: session.lang == item.code, identifier: "subs-lang-\(item.code)") {
-                                session.lang = item.code
-                            }
+                FlowChips {
+                    ForEach(Array(SubsLang.speech.indices), id: \.self) { i in
+                        let item = SubsLang.speech[i]
+                        SubsChip(title: L.s(item.label), on: session.lang == item.code, identifier: "subs-lang-\(item.code)") {
+                            session.lang = item.code
                         }
                     }
                 }
@@ -144,7 +142,7 @@ struct SubsMakeView: View {
         return VStack(alignment: .leading, spacing: 8) {
             Text(L.s("איכות הזיהוי")).font(.allo(13)).foregroundColor(Pal.muted)
             Text(family.title).font(.allo(14, .semibold))
-            HStack(spacing: 8) {
+            FlowChips {
                 ForEach(tiers, id: \.self) { tier in
                     if let v = SubsVariant.of(family, tier) {
                         SubsChip(title: tier.title, on: session.tier(of: family) == tier, identifier: "subs-tier-\(tier.rawValue)") {
@@ -220,7 +218,7 @@ struct SubsMakeView: View {
                      ? L.s("הכתוביות הקיימות יוחלפו בקובץ, והצפצופים (%d) יוסרו. אפשר לבטל את הפעולה.", subs.bleeped.count)
                      : L.s("הכתוביות הקיימות יוחלפו בקובץ. אפשר לבטל את הפעולה."))
                     .font(.allo(13))
-                HStack {
+                FlowChips {
                     Button(L.s("החלף")) { session.applyImport(model, list) }
                         .buttonStyle(PrimaryButtonStyle())
                         .accessibilityIdentifier("subs-import-yes")

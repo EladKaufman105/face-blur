@@ -11,6 +11,7 @@ enum SubsSpeakStrings {
         "זהה דוברים": "Find speakers",
         "זהה שוב": "Find again",
         "דובר %d": "Speaker %d",
+        "דובר": "Speaker",
         "צבעי דוברים": "Speaker colors",
         "מזהה דוברים…": "Finding speakers…",
         // new

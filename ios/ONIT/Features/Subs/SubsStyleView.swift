@@ -38,14 +38,12 @@ struct SubsStyleView: View {
     private var presetsCard: some View {
         PanelCard {
             Text(L.s("סגנון")).font(.allo(16, .semibold, relativeTo: .headline))
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(Array(SubsPresets.all.indices), id: \.self) { i in
-                        let p = SubsPresets.all[i]
-                        SubsChip(title: L.s(p.name), on: matches(p.style), identifier: "subs-preset-\(i)") {
-                            let cur = style
-                            set(L.s("סגנון")) { $0 = SubsPresets.applying(p.style, over: cur) }
-                        }
+            FlowChips {
+                ForEach(Array(SubsPresets.all.indices), id: \.self) { i in
+                    let p = SubsPresets.all[i]
+                    SubsChip(title: L.s(p.name), on: matches(p.style), identifier: "subs-preset-\(i)") {
+                        let cur = style
+                        set(L.s("סגנון")) { $0 = SubsPresets.applying(p.style, over: cur) }
                     }
                 }
             }
@@ -65,17 +63,14 @@ struct SubsStyleView: View {
     private var fontCard: some View {
         PanelCard {
             Text(L.s("גופן")).font(.allo(16, .semibold, relativeTo: .headline))
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(Array(SubsFonts.all.indices), id: \.self) { i in
-                        let f = SubsFonts.all[i]
-                        SubsChip(title: f.id == "system" ? L.s("מערכת") : f.label, on: style.font == f.id, identifier: "subs-font-\(f.id)") {
-                            set(L.s("גופן")) { $0.font = f.id }
-                        }
+            FlowChips {
+                ForEach(Array(SubsFonts.all.indices), id: \.self) { i in
+                    let f = SubsFonts.all[i]
+                    SubsChip(title: f.id == "system" ? L.s("מערכת") : f.label, on: style.font == f.id, identifier: "subs-font-\(f.id)") {
+                        set(L.s("גופן")) { $0.font = f.id }
                     }
                 }
             }
-            .environment(\.layoutDirection, .leftToRight)
             if let f = SubsFonts.info(style.font), f.weight > 0 {
                 row(L.s("עובי")) {
                     GestureSlider(model: model, label: L.s("עובי"), value: Double(SubsFonts.weight(style)), range: Double(f.min)...Double(f.max)) { e, v in
@@ -126,24 +121,20 @@ struct SubsStyleView: View {
     private func colorRow(_ title: String, current: String, id: String, pick: @escaping (String) -> Void) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).font(.allo(13)).foregroundColor(Pal.muted)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
-                    ForEach(SubsPresets.colors, id: \.self) { hex in
-                        Button(action: { pick(hex) }) {
-                            Circle()
-                                .fill(Color(SubsDraw.color(hex)))
-                                .frame(width: 30, height: 30)
-                                .overlay(Circle().stroke(current.lowercased() == hex ? Pal.text : Pal.outline, lineWidth: current.lowercased() == hex ? 3 : 1))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(hex)
-                        .accessibilityAddTraits(current.lowercased() == hex ? [.isSelected] : [])
-                        .accessibilityIdentifier("subs-\(id)-\(hex.dropFirst())")
+            FlowChips(spacing: 10) {
+                ForEach(SubsPresets.colors, id: \.self) { hex in
+                    Button(action: { pick(hex) }) {
+                        Circle()
+                            .fill(Color(SubsDraw.color(hex)))
+                            .frame(width: 30, height: 30)
+                            .overlay(Circle().stroke(current.lowercased() == hex ? Pal.text : Pal.outline, lineWidth: current.lowercased() == hex ? 3 : 1))
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(hex)
+                    .accessibilityAddTraits(current.lowercased() == hex ? [.isSelected] : [])
+                    .accessibilityIdentifier("subs-\(id)-\(hex.dropFirst())")
                 }
-                .padding(2)
             }
-            .environment(\.layoutDirection, .leftToRight)
         }
     }
 
@@ -173,7 +164,7 @@ struct SubsStyleView: View {
     private var effectCard: some View {
         PanelCard {
             Text(L.s("אפקט")).font(.allo(16, .semibold, relativeTo: .headline))
-            SubsFlow(rtl: false) {
+            FlowChips {
                 ForEach(Array(SubsPresets.effects.indices), id: \.self) { i in
                     let e = SubsPresets.effects[i]
                     SubsChip(title: L.s(e.name), on: style.effect == e.id, identifier: "subs-effect-\(e.id)") {
