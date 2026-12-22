@@ -1161,6 +1161,7 @@ internal val English: Map<String, String> = mapOf(
     "הפנים לא נסרקו: רק הטשטושים שהוספת פעילים" to "Faces weren't searched: only the blurs you added are active",
     "לבדיקה: הזיהוי חלקי, כדאי לעבור על הפנים" to "To check: the detection is partial, go over the faces",
     "טוען את מנוע הזיהוי…" to "Loading engine…",
+    "התמונה נטענת…" to "Loading picture…",
     "כדאי לצפות בסרטון לפני שמפרסמים." to "Watch the video before you post it.",
     "נמצא פנים אחד" to "Found 1 face",
     "נמצאו %d פנים" to "Found %d faces",

@@ -168,7 +168,7 @@ class EditorController(
     private var fullSnapFrom: Int? = null
     private var fullSnapTo = -1
     var trackingProgress by mutableStateOf<Float?>(null)
-        private set
+        internal set
     private var noticeState by mutableStateOf<String?>(null)
     /** The notice is the one posted when the live blur's effect failed for good (level 2): the full-screen preview says the same itself, so it does not repeat it. */
     var noticeIsEffectFailure by mutableStateOf(false)
@@ -365,7 +365,7 @@ class EditorController(
             rebuildPreview()
         }
 
-    private var trackJob: Job? = null
+    internal var trackJob: Job? = null // (tests stand a following in)
     private val main = Handler(Looper.getMainLooper())
     private var sliderGesture = false
     private var rebuildPending = false
@@ -892,7 +892,7 @@ class EditorController(
         subsJob?.cancel()
         resumeInfo = null
         subsProgress = SubtitleEngine.Stage.AUDIO to 0f
-        if (findFacesProgress != null && lowMemory(ctx)) {
+        if (detectionRunning && lowMemory(ctx)) {
             // Both would not fit in memory: the speech run starts when the detection is done (stopping the subtitles stops the wait).
             // (ATOMIC: the finally runs even if the wait is stopped before it starts.)
             subsJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.ATOMIC) {
@@ -1648,15 +1648,13 @@ class EditorController(
         session.detectFailed = false
         // Never without the whole pack of the detection chosen (the selfie pack in selfie mode, else the faces; never a weaker way instead).
         val pack = detectPack(session.settings.detect)
-        if (!com.elad.faceblur.models.ModelStore.get(ctx).isUsable(pack)) {
+        if (!detectionReady(session.settings.detect)) {
             awaitingPack = pack
             notice = missingPackText(pack)
             onBlurChanged?.invoke()
             return
         }
         awaitingPack = null
-        // Never beside the following of a blur.
-        cancelTracking()
         pauser()
         addMode = false
         rerunToast = null
@@ -1679,13 +1677,9 @@ class EditorController(
                     mark = { },
                     save = { onFindFaces?.invoke() },
                 ) {
-                    // A stopped run ends first; heavy work that would not fit beside the detection is waited out.
-                    before?.join()
-                    while (segmentProgress != null || segmentJob?.isActive == true || (lowMemory(ctx) && watched != null)) kotlinx.coroutines.delay(300)
-                    FaceBlurProcessor(ctx).analyze(
-                        session.info, asked,
-                        onPreview = { _, _, _, snap -> main.post { if (me?.isActive == true) detectStats = history.add(snap) } },
-                    ) { p -> main.post { if (me?.isActive == true) findFacesProgress = p } }.also { made = it }
+                    awaitRoomToDetect(ctx, before)
+                    analyze(ctx, asked, { snap -> if (me?.isActive == true) detectStats = history.add(snap) }) { p -> if (me?.isActive == true) findFacesProgress = p }
+                        .also { made = it }
                 }
                 ensureActive()
                 made = null
@@ -1704,9 +1698,40 @@ class EditorController(
             } finally {
                 made?.close()
                 if (findJob === me) findFacesProgress = null
+                windDown(before)
             }
         }
     }
+
+    /**
+     * What a detection waits for before its pass: every earlier run winding down, a blur being followed (never cancelled for a
+     * detection: only the person's Cancel or closing the editor ends it, so the blur is whole when the faces come in) and heavy
+     * work that would not fit beside it. The time of the pass counts from here.
+     */
+    private suspend fun awaitRoomToDetect(ctx: android.content.Context, before: Job?) {
+        before?.join()
+        trackJob?.join()
+        while (segmentProgress != null || segmentJob?.isCompleted == false || (lowMemory(ctx) && watched != null)) kotlinx.coroutines.delay(300)
+        detectStartedAt = android.os.SystemClock.elapsedRealtime()
+    }
+
+    /** A run stopped while it waited is not done before the run it waited for is: the next one waits for them all. */
+    private suspend fun windDown(before: Job?) {
+        if (before != null && !before.isCompleted) kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { before.join() }
+    }
+
+    /** For tests: stands in for the analysis pass. */
+    internal var analyzeOverride: (suspend (Settings) -> AnalysisResult)? = null
+
+    private suspend fun analyze(
+        ctx: android.content.Context, asked: Settings, onStats: (com.elad.faceblur.analysis.StatsSnapshot) -> Unit, onProgress: (Float) -> Unit,
+    ): AnalysisResult {
+        analyzeOverride?.let { return it(asked) }
+        return FaceBlurProcessor(ctx).analyze(session.info, asked, onPreview = { _, _, _, snap -> main.post { onStats(snap) } }) { p -> main.post { onProgress(p) } }
+    }
+
+    /** A detection runs, or one that was stopped has not wound down yet. */
+    private val detectionRunning get() = findFacesProgress != null || findJob?.isCompleted == false
 
     /** The detection running now. */
     private var running: RerunMerge.Detection? = null
@@ -1721,7 +1746,6 @@ class EditorController(
             if (now != null && now.mode == detect && now.sensitivity == sensitivity) return null
             cancelFindFaces()
         }
-        cancelTracking()
         if (session.subtitlesOnly) {
             applyDetection(RerunMerge.Detection(detect, sensitivity))
             findFaces()
@@ -1795,7 +1819,7 @@ class EditorController(
 
     /** Suspends while a face detection runs. */
     suspend fun awaitDetection() {
-        while (findFacesProgress != null) kotlinx.coroutines.delay(120)
+        while (detectionRunning) kotlinx.coroutines.delay(120)
     }
 
     /** Stops the detection. Face blur stays wanted: the video is reported as unfinished. */
@@ -1816,8 +1840,12 @@ class EditorController(
 
     var rerunToast by mutableStateOf<RerunToast?>(null)
 
+    /** For tests: the pack taken to be on the device, or not. */
+    internal var packReadyOverride: Boolean? = null
+
     /** Whether the whole model pack of [detect] is on the device (the selfie pack for selfie mode, else the faces pack). */
     fun detectionReady(detect: DetectMode): Boolean {
+        packReadyOverride?.let { return it }
         val ctx = appContext ?: return false
         return com.elad.faceblur.models.ModelStore.get(ctx).isUsable(detectPack(detect))
     }
@@ -1842,7 +1870,6 @@ class EditorController(
             notice = t("אי אפשר לזהות פנים בזמן שהאנשים מזוהים. חכה שהזיהוי יסתיים או בטל אותו.")
             return
         }
-        cancelTracking()
         pauser()
         addMode = false
         rerunToast = null
@@ -1858,11 +1885,8 @@ class EditorController(
         findJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.ATOMIC) {
             val me = coroutineContext[Job]
             try {
-                before?.join()
-                val found = FaceBlurProcessor(ctx).analyze(
-                    session.info, asked,
-                    onPreview = { _, _, _, snap -> main.post { if (me?.isActive == true) detectStats = history.add(snap) } },
-                ) { p -> main.post { if (me?.isActive == true) findFacesProgress = p } }
+                awaitRoomToDetect(ctx, before)
+                val found = analyze(ctx, asked, { snap -> if (me?.isActive == true) detectStats = history.add(snap) }) { p -> if (me?.isActive == true) findFacesProgress = p }
                 try {
                     // The blurs are read as they are now (what was edited while it ran stays), on this model's frames.
                     val had = model.tracks.size
@@ -1895,6 +1919,7 @@ class EditorController(
                 notice = t("זיהוי הפנים נכשל")
             } finally {
                 if (findJob === me) findFacesProgress = null
+                windDown(before)
             }
         }
     }

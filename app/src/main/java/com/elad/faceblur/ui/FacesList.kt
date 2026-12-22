@@ -224,7 +224,7 @@ private fun DetectionCard(ctrl: EditorController) {
         // The choice's own warning stays in view with the settings folded.
         if (!how && s.fast) FastDetectionWarning()
         if (!how && s.selfie) SelfieDetectionWarning()
-        Button(onClick = ctrl::findFaces, enabled = ctrl.segmentProgress == null && ctrl.trackingProgress == null, modifier = Modifier.fillMaxWidth().heightIn(min = MinTouch).testTag(Tags.FIND_FACES)) { Text(t("זהה פנים")) }
+        Button(onClick = ctrl::findFaces, enabled = ctrl.segmentProgress == null, modifier = Modifier.fillMaxWidth().heightIn(min = MinTouch).testTag(Tags.FIND_FACES)) { Text(t("זהה פנים")) }
         if (ctrl.session.faceBlurPending) {
             TextButton(onClick = ctrl::dropFaceBlur, modifier = Modifier.fillMaxWidth().heightIn(min = MinTouch).testTag(Tags.DROP_BLUR)) { Text(t("בלי טשטוש פנים")) }
         }
