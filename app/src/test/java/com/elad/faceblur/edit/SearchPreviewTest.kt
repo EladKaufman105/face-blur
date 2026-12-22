@@ -45,9 +45,11 @@ class SearchPreviewTest {
     private var fail = false
     private var played = 0
     private var paused = 0
+    /** The frame times the search finds (others than the session's: the player is made again). */
+    private var foundTimes = times
 
     private fun analysis(tracks: Int) = AnalysisResult(
-        times, IntArray(0), FloatArray(60), emptyMap(),
+        foundTimes, IntArray(0), FloatArray(60), emptyMap(),
         List(tracks) { TreeMap<Int, Box>().apply { for (f in times.indices) put(f, Box(0.3f, 0.7f, 0.1f, 0.1f)) } },
         1080, 1920, 0, 30f, null,
     )
@@ -154,6 +156,32 @@ class SearchPreviewTest {
     @Test fun theOwnPlayButtonUnderTheCoverTakesOver() = staysStopped { it.playToggler() }
 
     @Test fun leavingTheAppUnderTheCoverStaysPaused() = staysStopped { it.leftScreen() }
+
+    /** What was playing goes on through the new player that other frame times ask for, unless it was stopped before that. */
+    private fun newPlayer(stop: ((EditorController) -> Unit)?) {
+        found = CompletableDeferred()
+        foundTimes = times
+        val c = searching()
+        foundTimes = LongArray(times.size) { times[it] + 1 }
+        c.playing = true
+        val epoch = c.playerEpoch
+        found.complete(Unit)
+        idle()
+        assertEquals("a new player", epoch + 1, c.playerEpoch)
+        assertTrue(c.autoPlay)
+        if (stop != null) {
+            stop(c)
+            assertFalse("the new player would start by itself", c.autoPlay)
+        }
+    }
+
+    @Test fun aNewPlayerGoesOnWithWhatWasPlaying() = newPlayer(null)
+
+    @Test fun aPauseBeforeTheNewPlayerStays() = newPlayer { it.pauser() }
+
+    @Test fun theOwnPlayButtonBeforeTheNewPlayerTakesOver() = newPlayer { it.playToggler() }
+
+    @Test fun leavingTheAppBeforeTheNewPlayerStaysPaused() = newPlayer { it.leftScreen() }
 
     @Test
     fun aPausedVideoStaysPaused() {

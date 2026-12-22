@@ -349,14 +349,14 @@ class EditorController(
     /** Set by the player UI: shows frame [f]. */
     var seeker: (Int) -> Unit = {}
     /**
-     * Set by the player UI. Whoever pauses (also by opening a panel or the export) means it to stay paused: playback that
-     * waited for the faces to be drawn does not start by itself after that.
+     * Set by the player UI. Whoever pauses (also by opening a panel or the export) means it to stay paused: nothing that was
+     * about to start by itself (after the faces came in, on this player or a new one) does after that.
      */
     var pauser: () -> Unit = {}
-        get() = { resumeWhenBlurred = false; field() }
+        get() = { dropAutoStart(); field() }
     /** Set by the player UI. */
     var playToggler: () -> Unit = {}
-        get() = { resumeWhenBlurred = false; field() }
+        get() = { dropAutoStart(); field() }
     /** Set by the player UI: starts playing (never pauses), from where it is. */
     var starter: () -> Unit = {}
     /** Set by the player UI: re-renders the paused frame (after an edit, for the live blur). */
@@ -1770,8 +1770,11 @@ class EditorController(
         private set
 
     /** The editor left the screen (the app was left): nothing starts playing by itself on the way back. */
-    fun leftScreen() {
+    fun leftScreen() = dropAutoStart()
+
+    private fun dropAutoStart() {
         resumeWhenBlurred = false
+        autoPlay = false
     }
 
     fun blurredFrameShown(serial: Int) {
