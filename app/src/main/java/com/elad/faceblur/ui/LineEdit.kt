@@ -67,6 +67,8 @@ import kotlinx.coroutines.delay
 
 /** The open line's buttons hold little room of their own, so they sit in one row on a 360 dp phone (as the web's). */
 private val TightButton = PaddingValues(horizontal = Space.S, vertical = Space.S)
+/** Split, join and delete: tighter still, so the three share a row in English too. */
+private val ToolButton = PaddingValues(horizontal = Space.XS, vertical = Space.S)
 
 /** One subtitle as its row of the list shows it (all that can change it, so an unchanged row is not drawn again). */
 internal data class LineData(
@@ -289,9 +291,9 @@ internal fun OpenLine(data: OpenLineData, quick: Boolean, actions: LineActions, 
             if (data.line.translationHidden) HiddenTranslationText()
             WordPicker(data, quick, actions)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.XS), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
-                LineButton(t("פצל כאן"), Tags.LINE_SPLIT, { actions.onSplit(caret) }) { Icon(EditorIcons.Cut, null, Modifier.size(18.dp)) }
-                LineButton(t("חבר עם הבאה"), Tags.LINE_MERGE, actions.onMerge) { Icon(AppIcons.MergeDown, null, Modifier.size(18.dp)) }
-                LineButton(t("מחק"), Tags.LINE_DELETE, actions.onDelete, color = colors.error) { Icon(Icons.Filled.Delete, null, Modifier.size(18.dp)) }
+                LineButton(t("פצל כאן"), Tags.LINE_SPLIT, { actions.onSplit(caret) }, padding = ToolButton) { Icon(EditorIcons.Cut, null, Modifier.size(18.dp)) }
+                LineButton(t("חבר עם הבאה"), Tags.LINE_MERGE, actions.onMerge, padding = ToolButton) { Icon(AppIcons.MergeDown, null, Modifier.size(18.dp)) }
+                LineButton(t("מחק"), Tags.LINE_DELETE, actions.onDelete, color = colors.error, padding = ToolButton) { Icon(Icons.Filled.Delete, null, Modifier.size(18.dp)) }
             }
         }
     }
@@ -341,11 +343,12 @@ private fun LineButton(
     onClick: () -> Unit,
     color: Color = MaterialTheme.colorScheme.onSurface,
     filled: Pair<Color, Color>? = null,
+    padding: PaddingValues = TightButton,
     icon: (@Composable () -> Unit)? = null,
 ) {
     FilledTonalButton(
         onClick = onClick,
-        contentPadding = TightButton,
+        contentPadding = padding,
         colors = ButtonDefaults.filledTonalButtonColors(containerColor = filled?.first ?: MaterialTheme.colorScheme.surfaceContainerHighest, contentColor = filled?.second ?: color),
         modifier = Modifier.testTag(tag).heightIn(min = MinTouch),
     ) {

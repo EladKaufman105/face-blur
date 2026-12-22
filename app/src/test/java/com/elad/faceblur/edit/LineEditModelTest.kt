@@ -87,4 +87,93 @@ class LineEditModelTest {
         assertEquals(bleeps, m.bleeps.toMap())
         assertEquals(setOf(0), m.bleepedSet())
     }
+
+    // ------------------------------------------------------------------ typing and undo
+
+    private fun EditModel.first() = cues.minBy { it.startMs }
+    private fun EditModel.type(id: Int, text: String, atMs: Long, fresh: Boolean = false) = typeCueTexts(id, text, "", fresh, atMs)
+
+    @Test fun undoAfterTypingBleepTypingKeepsTheBleep() {
+        val m = model()
+        val id = m.first().id
+        m.type(id, "aa bb x", 0, fresh = true)
+        m.toggleBleepWord(0)
+        m.type(id, "aa bb xy", 100)
+        m.undo()
+        assertEquals(setOf(0), m.bleepedSet())
+        assertEquals("aa bb x", m.first().srcText)
+    }
+
+    @Test fun undoAfterTypingCutTypingKeepsTheCut() {
+        val m = model()
+        val id = m.first().id
+        m.type(id, "aa bb x", 0, fresh = true)
+        m.toggleCutRecorded(0)
+        m.type(id, "aa bb xy", 100)
+        m.undo()
+        assertTrue(m.wordCut(0))
+        assertEquals("aa bb x", m.first().srcText)
+    }
+
+    @Test fun typingAfterAnUndoIsItsOwnStepAndDropsTheRedo() {
+        val m = model()
+        val id = m.first().id
+        m.type(id, "one", 0, fresh = true)
+        m.undo()
+        assertEquals("aa bb", m.first().srcText)
+        m.type(id, "two", 100)
+        // The redo of "one" is gone.
+        assertFalse(m.redo())
+        assertTrue(m.undo())
+        assertEquals("aa bb", m.first().srcText)
+        assertTrue(m.redo())
+        assertEquals("two", m.first().srcText)
+    }
+
+    @Test fun keystrokesAreOneStepAndAPauseOrAnotherLineStartsANewOne() {
+        val m = model()
+        val (a, b) = m.cues.sortedBy { it.startMs }.map { it.id }
+        m.type(a, "a1", 0, fresh = true)
+        m.type(a, "a12", 500)
+        m.type(a, "a123", 1301)
+        m.type(b, "b1", 1400)
+        m.undo()
+        assertEquals("cc dd", m.cue(b)!!.srcText)
+        assertEquals("a123", m.cue(a)!!.srcText)
+        m.undo()
+        assertEquals("a12", m.cue(a)!!.srcText)
+        m.undo()
+        assertEquals("aa bb", m.cue(a)!!.srcText)
+    }
+
+    // ------------------------------------------------------------------ bleeps a neighbour covers
+
+    private fun close(vararg words: TimedWord): EditModel {
+        val m = EditModel(LongArray(10) { it * 33_333L }, IntArray(0), FloatArray(20), 16f / 9f, emptyMap(), 30f, emptyList())
+        m.setSentences(listOf(NewCue(0, 5000, words.indices.joinToString(" ") { "w$it" }, "", "he", words.toList())))
+        return m
+    }
+
+    @Test fun aTapOnAWordOnlyItsNeighbourCoversMakesNoStepAndKeepsTheRedo() {
+        // The second word lies inside the first one's bleep.
+        val m = close(TimedWord(1000, 2000), TimedWord(1400, 1500), TimedWord(4000, 4400))
+        m.toggleBleepWord(0)
+        m.toggleBleepWord(2)
+        m.undo()
+        assertTrue(1 in m.bleepedSet())
+        val before = m.bleeps.toMap()
+        assertTrue("still bleeped", m.toggleBleepWord(1))
+        assertEquals(before, m.bleeps.toMap())
+        assertTrue(m.redo())
+        assertTrue(2 in m.bleepedSet())
+    }
+
+    @Test fun twoOrphansWithTheSameStretchDoNotKeepEachOther() {
+        val m = close(TimedWord(1000, 1400), TimedWord(1000, 1400))
+        m.toggleBleepWord(0)
+        m.deleteCue(m.cues[0].id)
+        assertEquals(listOf(0, 1), m.orphanWords())
+        assertFalse(m.toggleBleepWord(0))
+        assertTrue(m.bleeps.isEmpty())
+    }
 }

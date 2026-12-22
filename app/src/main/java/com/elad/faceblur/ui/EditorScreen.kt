@@ -661,7 +661,7 @@ fun EditorScreen(
                 ctrl.pauser()
                 ctrl.deselect()
                 ctrl.openLineId = null
-                ctrl.bleepFoldOpen = true
+                ctrl.showBleeps()
                 if (ctrl.model.cues.isNotEmpty()) ctrl.listEditor = true else ctrl.subsSheet = true
             },
         )

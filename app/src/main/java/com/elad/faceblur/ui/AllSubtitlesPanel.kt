@@ -71,6 +71,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import com.elad.faceblur.i18n.t
+import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.launch
 
 /** The items above the first line in the list. */
@@ -155,12 +156,6 @@ fun AllSubtitlesPanel(ctrl: EditorController, modifier: Modifier = Modifier, sty
             if (c != null && ctrl.audio.maskWords && ctrl.model.analysis(c).warn) c.id else null
         }
     }
-    val hasOrphans by remember(ctrl) {
-        derivedStateOf {
-            ctrl.version
-            ctrl.model.orphanWords().isNotEmpty()
-        }
-    }
     var findOpen by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -170,15 +165,25 @@ fun AllSubtitlesPanel(ctrl: EditorController, modifier: Modifier = Modifier, sty
     suspend fun show(index: Int) {
         if (reduced) list.scrollToItem(index + LIST_HEAD) else list.animateScrollToItem(index + LIST_HEAD)
     }
-    // Bleeped words with no subtitle are never out of view.
-    LaunchedEffect(hasOrphans) { if (hasOrphans) ctrl.bleepFoldOpen = true }
+    // Bleeped words with no subtitle are never out of view; a request for the bleep settings scrolls to the top, where they are.
+    BleepWatch(ctrl)
+    LaunchedEffect(ctrl.bleepReveal) {
+        if (ctrl.bleepReveal) {
+            list.scrollToItem(0)
+            ctrl.bleepReveal = false
+        }
+    }
+    // Back closes the open line first, then the panel.
+    BackHandler(enabled = ctrl.openLineId != null) { ctrl.openLineId = null }
+    // The header already says the list's name, unless it shows the group's tabs instead.
+    val titled = (LocalPanelTabs.current?.tabs?.size ?: 0) > 1
     // The open line is gone (deleted, undone): nothing stays open. No line left at all: the panel that makes them.
     LaunchedEffect(ids) {
         ctrl.openLineId?.let { if (it !in ids) ctrl.openLineId = null }
         if (ids.isEmpty()) ctrl.subsSheet = true
     }
-    // An opened line comes into view (only when it opens: not as the text is typed).
-    LaunchedEffect(ctrl.openLineId) {
+    // An opened line comes into view (when it opens or is asked for again: not as the text is typed).
+    LaunchedEffect(ctrl.openLineId, ctrl.lineReveal) {
         val i = ids.indexOf(ctrl.openLineId)
         if (i >= 0) show(i)
     }
@@ -199,7 +204,7 @@ fun AllSubtitlesPanel(ctrl: EditorController, modifier: Modifier = Modifier, sty
             ) {
                 // One item above the lines, so the list's own actions scroll away with them (LIST_HEAD).
                 item(key = "head") {
-                    ListHead(ctrl, ids.size, saveSrt, saveEditCopy)
+                    ListHead(ctrl, ids.size, titled, saveSrt, saveEditCopy)
                 }
                 items(ids, key = { it }, contentType = { "line" }) { id ->
                     if (ctrl.openLineId == id) OpenLineItem(ctrl, id, style, speakers) else LineItem(ctrl, id, style, speakers, nowId)
@@ -231,6 +236,7 @@ fun AllSubtitlesPanel(ctrl: EditorController, modifier: Modifier = Modifier, sty
                         )
                         if (findOpen) FindReplace(ctrl)
                         SplitControls(ctrl)
+                        if (!ctrl.subsBusy) SrtImportButton(ctrl)
                     }
                 }
             }
@@ -240,7 +246,7 @@ fun AllSubtitlesPanel(ctrl: EditorController, modifier: Modifier = Modifier, sty
 
 /** The list's top: its name and count, what a tap does, the bleep settings and saving the SRT. */
 @Composable
-private fun ListHead(ctrl: EditorController, count: Int, saveSrt: () -> Unit, saveEditCopy: () -> Unit) {
+private fun ListHead(ctrl: EditorController, count: Int, titled: Boolean, saveSrt: () -> Unit, saveEditCopy: () -> Unit) {
     val anyWords by remember(ctrl) {
         derivedStateOf {
             ctrl.version
@@ -259,7 +265,7 @@ private fun ListHead(ctrl: EditorController, count: Int, saveSrt: () -> Unit, sa
             ctrl.srtShowsBleeps
         }
     }
-    ListTop(count, shows, bleeped, ctrl.subsBusy, saveSrt, saveEditCopy) { if (anyWords) BleepSettings(ctrl) }
+    ListTop(count, titled, shows, bleeped, ctrl.subsBusy, saveSrt, saveEditCopy) { if (anyWords) BleepSettings(ctrl) }
 }
 
 /**
@@ -270,6 +276,8 @@ private fun ListHead(ctrl: EditorController, count: Int, saveSrt: () -> Unit, sa
 @Composable
 internal fun ListTop(
     count: Int,
+    /** The list's name is shown here (the panel's header shows tabs instead). */
+    titled: Boolean,
     shows: Boolean,
     bleeped: Boolean,
     busy: Boolean,
@@ -278,11 +286,16 @@ internal fun ListTop(
     bleeps: @Composable () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().padding(top = Space.S), verticalArrangement = Arrangement.spacedBy(Space.S)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(t("הטקסט"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f).semantics { heading() })
-            Text(ltr("$count"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (titled) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(t("הטקסט"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f).semantics { heading() })
+                Text(ltr("$count"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
-        Text(t("הקש על שורה כדי לערוך אותה, לחתוך או לצפצף מילים."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.S), verticalAlignment = Alignment.CenterVertically) {
+            Text(t("הקש על שורה כדי לערוך אותה, לחתוך או לצפצף מילים."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            if (!titled) Text(ltr("$count"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         bleeps()
         // The subtitles as .srt files now, without exporting: the masked file, and quietly (when words are bleeped) a copy for editing.
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.S)) {

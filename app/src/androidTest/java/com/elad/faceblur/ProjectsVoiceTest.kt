@@ -184,7 +184,7 @@ class ProjectsVoiceTest {
             ctrl.previewAvailable = false
             session.model.setSentences(listOf(NewCue(1000, 3000, "", "one two three four", "en", words)))
             val id = session.model.cues.first().id
-            ctrl.toggleBleep(id, 1)
+            ctrl.toggleBleepWord(ctrl.model.wordOfToken(ctrl.model.cue(id)!!, 1)!!)
             ctrl.changeAudio(AudioEdit(VoiceFx.DEEP, tone = true, maskWords = true))
             // A "ding" at 5 s (1568 Hz).
             ctrl.seek(ctrl.frameAt(ctrl.cueRelUs(5000)))
@@ -399,7 +399,7 @@ class ProjectsVoiceTest {
             m.setSentences(listOf(NewCue(500, 2400, "", "hello there my friend", "en", words)))
             val id = m.cues.first().id
             ctrl.setSpeaker(id, 3)
-            ctrl.toggleBleep(id, 2)
+            ctrl.toggleBleepWord(ctrl.model.wordOfToken(ctrl.model.cue(id)!!, 2)!!)
             ctrl.changeAudio(AudioEdit(VoiceFx.ROBOT, tone = false))
             ctrl.changeSplit(SplitRule(words = 2))
             m.tracks.firstOrNull()?.let { m.setScale(it.id, 1.7f) }

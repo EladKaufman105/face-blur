@@ -162,7 +162,7 @@ class LineEditShotsTest {
 
     @Composable
     private fun Lines() = Panel(t("הטקסט")) {
-        ListTop(5, shows = false, bleeped = true, busy = false, {}, {}) { Bleeps(open = false) }
+        ListTop(5, titled = false, shows = false, bleeped = true, busy = false, {}, {}) { Bleeps(open = false) }
         sampleLines().forEach { LineRow(it, now = it.id == 2, onOpen = {}) }
     }
 
@@ -180,7 +180,7 @@ class LineEditShotsTest {
                     OpenLine(openData(warn = false), quick = false, actions)
                 }
                 Scene.FOLD -> Panel(t("הטקסט")) {
-                    ListTop(5, shows = false, bleeped = true, busy = false, {}, {}) { Bleeps(open = true) }
+                    ListTop(5, titled = false, shows = false, bleeped = true, busy = false, {}, {}) { Bleeps(open = true) }
                 }
                 Scene.SPEECH -> Panel(t("כתוביות")) {
                     OptionRows(

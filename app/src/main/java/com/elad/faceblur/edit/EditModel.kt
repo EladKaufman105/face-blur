@@ -484,8 +484,11 @@ class EditModel(
 
     private fun current() = Snap(tracks.map { it.copy() }, cues.map { it.copy() }, TreeMap(bleeps), sfx.map { it.copy() }, TreeMap(removed), detection, words.toList(), apart.toSet())
 
-    private fun snapshot() {
-        undo.addLast(current())
+    private fun snapshot() = push(current())
+
+    /** One undo step back to [was] (taken before the change). */
+    private fun push(was: Snap) {
+        undo.addLast(was)
         while (undo.size > MAX_UNDO) undo.removeFirst()
         redo.clear()
     }
@@ -742,8 +745,11 @@ class EditModel(
         // Whether it is bleeped goes by the word's own (mended) time; what a bleep covers is more (see [Subtitles.bleepSpanMsOf]).
         val (a, b) = Subtitles.bleepSpanMsOf(w)
         if (b <= a) return false
-        snapshot()
+        val was = current()
         if (!Subtitles.judgeCoversWord(bleeps, w)) addBleepOf(a, b) else removeBleepOf(k)
+        // A word only a neighbour's bleep covers: the tap changes nothing, so it makes no undo step and keeps the redo.
+        if (bleeps == was.bleeps) return Subtitles.judgeCoversWord(bleeps, w)
+        push(was)
         changed()
         // What it is now: a word whose neighbour's bleep covers it is still bleeped after its own tap.
         return Subtitles.judgeCoversWord(bleeps, w)
@@ -753,8 +759,10 @@ class EditModel(
     fun unbleepWords(ks: List<Int>) {
         val on = ks.filter { k -> words.getOrNull(k)?.let { Subtitles.judgeCoversWord(bleeps, it.t) } == true }
         if (on.isEmpty()) return
-        snapshot()
+        val was = current()
         for (k in on) if (Subtitles.judgeCoversWord(bleeps, words[k].t)) removeBleepOf(k)
+        if (bleeps == was.bleeps) return
+        push(was)
         changed()
     }
 
@@ -786,7 +794,10 @@ class EditModel(
         // word's bleep is not kept). "Bleeped" is as the editor counts it (Subtitles.judgeCoversWord).
         val old = bleeps.entries.map { it.key to it.value }
         fun under(x: Long, y: Long) = old.fold(0L) { n, (s0, e0) -> n + max(0L, min(e0, y) - max(s0, x)) } >= y - x
-        val keep = words.indices.filter { it != k }.map { words[it].t }
+        // Words in no subtitle with the very same stretch are the same sound: they don't keep each other (none could ever be restored).
+        val orphans = ctx().orphans
+        val twins = if (k in orphans) orphans.filter { Subtitles.bleepSpanMsOf(words[it].t) == (a to b) }.toSet() else emptySet()
+        val keep = words.indices.filter { it != k && it !in twins }.map { words[it].t }
             // A word with a trusted DTW span is kept when the editor counts it as bleeped (90% of its span under the bleeps); the others as on develop: their whole span.
             .filter { t -> if (t.dtwTrusted && t.dtwStartMs >= 0 && t.dtwEndMs > t.dtwStartMs) Subtitles.judgeCoversWord(bleeps, t) else Subtitles.bleepSpanMsOf(t).let { (x, y) -> under(x, y) } }
             .map { Subtitles.bleepSpanMsOf(it) }
@@ -977,36 +988,11 @@ class EditModel(
         }
     }
 
-    /** Spoken words of [c] cut out of the video (indices). */
-    fun cutWords(c: Cue): Set<Int> {
-        if (removed.isEmpty()) return emptySet()
-        val n = Subtitles.words(c.srcText).size
-        val out = HashSet<Int>()
-        for (i in 0 until n) {
-            val (a, b) = Subtitles.rawSpanMs(c, i)
-            if (cutCovers(a, b)) out += i
-        }
-        return out
-    }
-
     /** Cuts spoken word [i] of subtitle [id] out of the video, or puts it back. Returns whether it's cut now. */
     fun toggleCutWord(id: Int, i: Int): Boolean {
         val c = cue(id) ?: return false
         val (a, b) = Subtitles.rawSpanMs(c, i)
         if (b <= a) return false
-        snapshot()
-        val on = !cutCovers(a, b)
-        if (on) addCut(a, b, CUT_JOIN_MS) else uncut(a, b)
-        changed()
-        return on
-    }
-
-    /** Cuts the whole of subtitle [id] (from its first word to its last), or puts it back. */
-    fun toggleCutCue(id: Int): Boolean {
-        val c = cue(id) ?: return false
-        val n = Subtitles.words(c.srcText).size
-        val a = if (n > 0) Subtitles.rawSpanMs(c, 0).first else c.startMs
-        val b = if (n > 0) max(Subtitles.rawSpanMs(c, n - 1).second, a + 1) else c.endMs
         snapshot()
         val on = !cutCovers(a, b)
         if (on) addCut(a, b, CUT_JOIN_MS) else uncut(a, b)
@@ -1356,7 +1342,27 @@ class EditModel(
         changed()
     }
 
-    /** Same without an undo step (typing; see [beginGesture]). */
+    /** The last typing: its subtitle, the model's [version] right after it and when. */
+    private var typedId = -1
+    private var typedVersion = -1
+    private var typedAtMs = 0L
+
+    /**
+     * Typing in a subtitle: keystrokes are one undo step, and a new step starts with [fresh] (the field got focus), in another
+     * subtitle, after anything else changed (a bleep, a cut, an undo or a redo: so undoing the typing never takes that with it,
+     * and no stale redo is left) and after a pause of [TYPING_PAUSE_MS] (the web's `record(true)`).
+     */
+    fun typeCueTexts(id: Int, spoken: String, translation: String, fresh: Boolean, nowMs: Long = System.nanoTime() / 1_000_000) {
+        val c = cue(id) ?: return
+        if (fresh || id != typedId || version != typedVersion || nowMs - typedAtMs > TYPING_PAUSE_MS) snapshot()
+        c.setTexts(spoken, translation)
+        changed()
+        typedId = id
+        typedVersion = version
+        typedAtMs = nowMs
+    }
+
+    /** Same without an undo step (see [beginGesture]). */
     fun setCueTexts(id: Int, spoken: String, translation: String) {
         val c = cue(id) ?: return
         c.setTexts(spoken, translation)
@@ -1735,6 +1741,8 @@ class EditModel(
         const val BLEEP_JOIN_MS = 250L
         /** Cut words closer than this are cut as one stretch (no blip of sound between them). */
         const val CUT_JOIN_MS = 160L
+        /** A pause in typing that starts a new undo step. */
+        const val TYPING_PAUSE_MS = 800L
         const val MIN_SCALE = 0.4f
         const val MAX_SCALE = 3f
         private const val MAX_UNDO = 60

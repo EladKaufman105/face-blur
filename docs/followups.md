@@ -535,3 +535,4 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 
 - `subsflow.cjs` "the progress is still shown after Cancel"; `sheet.cjs` (shard 3) "cap-new-alert"; `exportstats.cjs` (clipboard). [web] — find the race in each.
 - A single `keyboard.press('Escape')` right after a sheet shows can be lost (its key handler is attached a moment later): `bleepfold.cjs` and `lineedit.cjs` now use `F.closeSheet`. [web] — check the other tests that press Escape at once (`grep "keyboard.press('Escape')" web/tests`) for the same pattern.
+- [web] The unmasked SRT download has the masked file's name (from #155): add `-unmasked`.

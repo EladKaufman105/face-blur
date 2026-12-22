@@ -227,6 +227,8 @@ class EditorController(
         if (was != panel) {
             // Quick bleep is a mode of one visit to the list.
             if (was == EditorPanel.LIST) quickBleep = false
+            // Each visit opens the bleeps section again when it holds a word with no subtitle.
+            seenOrphans = emptySet()
             if (was == EditorPanel.VOICE) SfxPlayer.stop()
         }
     }
@@ -300,6 +302,18 @@ class EditorController(
     var openLineId by mutableStateOf<Int?>(null)
     /** The bleep settings at the top of the list are open. */
     var bleepFoldOpen by mutableStateOf(false)
+    /** The bleep settings are to be opened and scrolled into view (the list or Subtitles > Create takes it). */
+    var bleepReveal by mutableStateOf(false)
+    /** The words with no subtitle the bleep settings have already opened for. */
+    var seenOrphans: Set<Int> = emptySet()
+    /** Counts the requests to scroll the list to the open line (so the same line is scrolled to again). */
+    var lineReveal by mutableIntStateOf(0)
+        private set
+
+    fun showBleeps() {
+        bleepFoldOpen = true
+        bleepReveal = true
+    }
     /** In the open line every tap on a word bleeps it (or takes its bleep off); it stays on from line to line. */
     var quickBleep by mutableStateOf(false)
     /** Bleeps and robot sound for the player, rebuilt on changes (read on the audio thread). */
@@ -1273,16 +1287,6 @@ class EditorController(
     /** The cut stretch at the playhead, if it's in one. */
     val cutHere get() = model.cutAt(nowMs)
 
-    fun toggleCutWord(id: Int, i: Int) {
-        model.toggleCutWord(id, i)
-        sync()
-    }
-
-    fun toggleCutCue(id: Int) {
-        model.toggleCutCue(id)
-        sync()
-    }
-
     /** Cuts the recording's word [k], or brings it back (a chip of an open line). */
     fun toggleCutRecorded(k: Int) {
         model.toggleCutRecorded(k)
@@ -1748,13 +1752,6 @@ class EditorController(
         sync()
     }
 
-    /** Bleeps spoken word [i] of subtitle [id] or puts it back. */
-    fun toggleBleep(id: Int, i: Int) {
-        val c = model.cue(id) ?: return
-        val k = model.wordOfToken(c, i) ?: return
-        toggleBleepWord(k)
-    }
-
     /** Bleeps the recording's word [k] or puts it back. Returns true when it stays bleeped because a neighbour's bleep covers it. */
     fun toggleBleepWord(k: Int): Boolean {
         val was = k in model.bleepedSet()
@@ -1764,6 +1761,11 @@ class EditorController(
         if (was && on) return true
         if (on && audio.voice == VoiceFx.NONE && model.bleeps.size == 1) notice = t("המילה תצפצף בייצוא. אפשר לשמוע בנגן.")
         return false
+    }
+
+    /** Restores a bleeped word that has no subtitle; says so when a neighbour's bleep still covers it. */
+    fun restoreBleep(k: Int) {
+        if (toggleBleepWord(k)) notice = t("המילה מצופצפת כי הצפצוף של מילה סמוכה מכסה אותה.")
     }
 
     fun clearBleeps() {
@@ -1800,8 +1802,13 @@ class EditorController(
     /** Selects the first subtitle that may show a bleeped word and goes to it (with the list open: opens that line). */
     fun goToMaskWarned() {
         val c = maskWarned.minByOrNull { it.startMs } ?: return
-        // With the list open the line opens in it (selecting it would put its properties in the list's place on a tablet).
-        if (listEditor) openLineId = c.id else selectCue(c.id)
+        // With the list open the line opens in it (selecting it would put its properties in the list's place on a tablet);
+        // nothing stays selected over the list, and the list scrolls to the line even when it is the open one already.
+        deselect()
+        if (listEditor) {
+            openLineId = c.id
+            lineReveal++
+        } else selectCue(c.id)
         seek(frameAt(cueRelUs(c.startMs + 10)))
     }
 
@@ -1828,6 +1835,9 @@ class EditorController(
 
     /** What the .srt files saved now are named by: the video's name. */
     val srtBaseName get() = session.info.name
+
+    /** The name "Save subtitles" uses: a file with the bleeped words in it (hiding switched off) says so. */
+    val srtSaveName get() = if (srtShowsBleeps) "$srtBaseName-unmasked" else srtBaseName
 
     // ------------------------------------------------------------------ background
 
@@ -2059,11 +2069,8 @@ class EditorController(
 
     /** Typing in a subtitle (from the list): its spoken text and translation. */
     fun typeCueText(id: Int, spoken: String, translation: String) {
-        if (pendingTextSnapshot) {
-            model.beginGesture()
-            pendingTextSnapshot = false
-        }
-        model.setCueTexts(id, spoken, translation)
+        model.typeCueTexts(id, spoken, translation, fresh = pendingTextSnapshot)
+        pendingTextSnapshot = false
         sync()
     }
 

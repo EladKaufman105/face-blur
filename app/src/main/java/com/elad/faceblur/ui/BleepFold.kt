@@ -20,6 +20,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.structuralEqualityPolicy
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -120,6 +128,7 @@ internal fun bleepCount(ctrl: EditorController): Int = ctrl.model.bleepedSet().s
 internal fun BleepSettings(ctrl: EditorController, modifier: Modifier = Modifier, hint: Boolean = true) {
     @Suppress("UNUSED_VARIABLE") val v = ctrl.version
     val a = ctrl.audio
+    BleepWatch(ctrl)
     BleepFold(
         count = bleepCount(ctrl),
         tone = a.tone,
@@ -129,10 +138,41 @@ internal fun BleepSettings(ctrl: EditorController, modifier: Modifier = Modifier
         onOpen = { ctrl.bleepFoldOpen = it },
         onTone = { ctrl.changeAudio(a.copy(tone = it)) },
         onMaskWords = { ctrl.changeAudio(a.copy(maskWords = it)) },
-        onRestore = { ctrl.toggleBleepWord(it) },
+        onRestore = { ctrl.restoreBleep(it) },
         onRemoveOrphans = { ctrl.unbleepWords(ctrl.model.orphanWords()) },
         onClear = ctrl::clearBleeps,
         modifier = modifier,
         hint = hint,
     )
+}
+
+/** A bleeped word with no subtitle is never out of view: the section opens for it and is scrolled to. */
+@Composable
+internal fun BleepWatch(ctrl: EditorController) {
+    val orphans by remember(ctrl) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            ctrl.version
+            ctrl.model.orphanWords()
+        }
+    }
+    LaunchedEffect(orphans) {
+        if (orphans.any { it !in ctrl.seenOrphans }) ctrl.showBleeps()
+        ctrl.seenOrphans = orphans.toSet()
+    }
+}
+
+/** [BleepSettings] in a page that scrolls as a whole (Subtitles > Create): a request to show it scrolls to it. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun BleepSettingsInPage(ctrl: EditorController, modifier: Modifier = Modifier) {
+    val requester = remember { BringIntoViewRequester() }
+    LaunchedEffect(ctrl.bleepReveal) {
+        if (ctrl.bleepReveal) {
+            // (After the page is laid out.)
+            withFrameNanos {}
+            requester.bringIntoView()
+            ctrl.bleepReveal = false
+        }
+    }
+    BleepSettings(ctrl, modifier.bringIntoViewRequester(requester), hint = false)
 }

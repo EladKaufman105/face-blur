@@ -48,7 +48,7 @@ internal fun rememberSrtSave(ctrl: EditorController): () -> Unit {
             result = false to t("אין טקסט בכתוביות לשמירה.")
             return@save
         }
-        val base = ctrl.srtBaseName
+        val base = ctrl.srtSaveName
         saving = true
         scope.launch {
             result = writeSrt(context, base, files)

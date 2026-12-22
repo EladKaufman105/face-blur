@@ -223,7 +223,7 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
             // Or subtitles from a file.
             if (!busy) Box(Modifier.padding(horizontal = 20.dp)) { SrtImportButton(ctrl) }
             // Bleeped words with no lines left to show them: their settings stay reachable (they are still bleeped in the sound).
-            if (count == 0 && ctrl.model.bleeps.isNotEmpty()) BleepSettings(ctrl, modifier = Modifier.padding(horizontal = 20.dp), hint = false)
+            if (count == 0 && ctrl.model.bleeps.isNotEmpty()) BleepSettingsInPage(ctrl, Modifier.padding(horizontal = 20.dp))
 
             if (count > 0) {
                 SubsectionTitle(t("עריכה"))
