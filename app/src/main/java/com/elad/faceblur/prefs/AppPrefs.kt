@@ -26,7 +26,10 @@ class AppPrefs(context: Context) {
         private set
     var themeMode by mutableStateOf(enumOr(sp.getString("theme_mode", null), ThemeMode.DARK))
         private set
-    var palette by mutableStateOf(enumOr(sp.getString("palette", null), Palette.ONIT))
+    /** The app has ONIT's own colors only: a palette an earlier version stored (dynamic too) is ignored. */
+    val palette: Palette = Palette.ONIT
+    /** The home screen's projects one a row instead of a grid. */
+    var homeList by mutableStateOf(sp.getBoolean("home_list", false))
         private set
     var export by mutableStateOf(
         ExportOptions(
@@ -76,9 +79,9 @@ class AppPrefs(context: Context) {
         sp.edit().putString("theme_mode", v.name).apply()
     }
 
-    fun updatePalette(v: Palette) {
-        palette = v
-        sp.edit().putString("palette", v.name).apply()
+    fun updateHomeList(v: Boolean) {
+        homeList = v
+        sp.edit().putBoolean("home_list", v).apply()
     }
 
     fun updateExport(v: ExportOptions) {

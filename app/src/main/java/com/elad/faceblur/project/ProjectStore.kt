@@ -67,7 +67,17 @@ class ProjectMeta(
     val batchAt: Long = 0L,
     /** The folder's own name if it was renamed; null: named by its date and time. */
     val batchName: String? = null,
+    /** [THUMB_STAMP] when the stored picture was drawn with the blurs over it; anything else: it was not. */
+    val thumbStamp: Int = 0,
+    /** Face blur was asked for and never finished: the faces are NOT blurred. */
+    val unfinished: Boolean = false,
 )
+
+/**
+ * The picture to store with a project: the video's frame and the blurs over it. [cover] null: the
+ * detection is not done, so no picture can be drawn yet.
+ */
+class ProjectPicture(val frame: Bitmap?, val cover: ThumbCover?)
 
 /** A project read back: its settings (JSON), the analysis, and the edits. */
 class LoadedProject(val meta: ProjectMeta, val json: JSONObject, val analysis: AnalysisResult, val edits: EditState?)
@@ -104,9 +114,34 @@ object ProjectStore {
     fun list(context: Context): List<ProjectMeta> {
         val all = (root(context).listFiles { f -> f.isDirectory } ?: emptyArray())
             .mapNotNull { d -> runCatching { meta(d.name, readJson(d), d) }.getOrNull() }
+            .map { coarsenBare(context, it) }
             .sortedByDescending { it.updated }
         countsRead.keys.retainAll(all.mapTo(HashSet()) { it.id })
         return all
+    }
+
+    /**
+     * A picture an earlier version stored as it was, of a project with blurs (or a detection that did
+     * not finish): made coarse in the file itself, once, when the list first reads it.
+     */
+    private fun coarsenBare(context: Context, p: ProjectMeta): ProjectMeta {
+        if (!(p.blurs > 0 || p.unfinished) || p.thumbStamp == THUMB_STAMP || p.thumbStamp == THUMB_COARSE) return p
+        val d = dir(context, p.id)
+        return runCatching {
+            synchronized(jsonLock) {
+                val json = readJson(d)
+                // Saved meanwhile: that save has dealt with the picture.
+                val stamp = json.optInt("thumbStamp")
+                if (stamp != THUMB_STAMP && stamp != THUMB_COARSE) {
+                    val file = thumb(context, p.id)
+                    val made = loadThumb(context, p.id)?.let { old -> runCatching { writeJpeg(file, coarsePicture(old)) }.isSuccess } == true
+                    if (!made) file.delete()
+                    json.put("thumbStamp", THUMB_COARSE)
+                    atomic(File(d, "project.json")) { it.writeText(json.toString()) }
+                }
+                meta(p.id, json, d)
+            }
+        }.getOrDefault(p)
     }
 
     /**
@@ -140,6 +175,8 @@ object ProjectStore {
             batchId = o.optString("batchId").takeIf { it.isNotBlank() },
             batchAt = o.optLong("batchAt"),
             batchName = o.optString("batchName").takeIf { it.isNotBlank() },
+            thumbStamp = o.optInt("thumbStamp"),
+            unfinished = o.optBoolean("faceBlurPending"),
         )
     }
 
@@ -189,43 +226,74 @@ object ProjectStore {
 
     /**
      * Starts a project for a new editing session: keeps read access to the video, writes the
-     * analysis, moves the analysis frames in and saves a thumbnail. [json] is the first save.
+     * analysis, moves the analysis frames in and saves a picture. [json] is the first save.
      */
-    fun create(context: Context, id: String, analysis: AnalysisResult, thumbnail: Bitmap?, json: JSONObject, edits: EditState) {
+    fun create(context: Context, id: String, analysis: AnalysisResult, picture: ProjectPicture, json: JSONObject, edits: EditState) {
         val d = dir(context, id).apply { mkdirs() }
         keepAccess(context, Uri.parse(json.getString("uri")))
         val framesOk = analysis.frames?.moveTo(File(d, "frames.bin")) == true
         atomic(File(d, "analysis.bin")) { writeAnalysis(it, analysis, framesOk) }
-        thumbnail?.let { bmp ->
-            runCatching {
-                val s = 320f / maxOf(bmp.width, bmp.height)
-                val small = if (s < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * s).toInt().coerceAtLeast(1), (bmp.height * s).toInt().coerceAtLeast(1), true) else bmp
-                atomic(thumb(context, id)) { f -> FileOutputStream(f).use { small.compress(Bitmap.CompressFormat.JPEG, 85, it) } }
-            }
-        }
-        save(context, id, json, edits)
+        save(context, id, json, edits, picture)
     }
 
     /**
      * Saves the edits, and [fields] into project.json (other fields kept). Each file is replaced
-     * whole, so a crash never leaves half a file.
+     * whole, so a crash never leaves half a file. thumb.jpg is made again from [picture] (see
+     * [thumbWrite]): the old one goes before the new edits are written, so no kill in between
+     * leaves a picture that misses one of their blurs.
      */
-    fun save(context: Context, id: String, fields: JSONObject, edits: EditState) {
+    fun save(context: Context, id: String, fields: JSONObject, edits: EditState, picture: ProjectPicture? = null) {
         val d = dir(context, id)
-        if (!d.exists()) return // deleted meanwhile
-        atomic(File(d, "edits.bin")) { writeEdits(it, edits) }
-        // What the list shows, so listing reads project.json only.
-        val counts = countsOf(edits)
         synchronized(jsonLock) {
+            if (!d.exists()) return // deleted meanwhile
             val json = runCatching { readJson(d) }.getOrElse { JSONObject() }
             for (k in fields.keys()) json.put(k, fields.get(k))
+            val write = thumbWrite(edits.tracks.size, json.optBoolean("faceBlurPending"), picture?.frame != null, picture?.cover?.complete)
+            if (write != ThumbWrite.KEEP) thumb(context, id).delete()
+            atomic(File(d, "edits.bin")) { writeEdits(it, edits) }
+            json.put("thumbStamp", writeThumb(context, id, write, picture))
             json.put("updated", System.currentTimeMillis())
+            // What the list shows, so listing reads project.json only.
             json.put("blurs", edits.tracks.size)
             json.put("cues", edits.cues.size)
-            counts.putIn(json)
+            countsOf(edits).putIn(json)
             atomic(File(d, "project.json")) { it.writeText(json.toString()) }
         }
     }
+
+    /** Makes thumb.jpg as [write] says. Returns the stamp that goes with what is in the file now. */
+    private fun writeThumb(context: Context, id: String, write: ThumbWrite, picture: ProjectPicture?): Int {
+        if (write == ThumbWrite.KEEP) return 0
+        val file = thumb(context, id)
+        val bmp = picture?.frame
+        val stamp = when (write) {
+            ThumbWrite.COVERED -> THUMB_STAMP
+            ThumbWrite.REAL -> 0
+            else -> THUMB_COARSE
+        }
+        if (write != ThumbWrite.NONE && bmp != null) {
+            val made = runCatching {
+                val s = 320f / maxOf(bmp.width, bmp.height)
+                val small = if (s < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * s).toInt().coerceAtLeast(1), (bmp.height * s).toInt().coerceAtLeast(1), true) else bmp
+                val faces = picture?.cover?.faces.orEmpty()
+                writeJpeg(
+                    file,
+                    when (write) {
+                        ThumbWrite.REAL -> small
+                        ThumbWrite.COVERED -> coveredPicture(small, faces)
+                        else -> coarsePicture(coveredPicture(small, faces))
+                    },
+                )
+            }.isSuccess
+            if (made) return stamp
+        }
+        file.delete()
+        return if (write == ThumbWrite.REAL) 0 else THUMB_COARSE
+    }
+
+    /** Through a temporary file, so the picture is replaced whole. */
+    private fun writeJpeg(file: File, picture: Bitmap) =
+        atomic(file) { f -> FileOutputStream(f).use { check(picture.compress(Bitmap.CompressFormat.JPEG, 85, it)) } }
 
     fun load(context: Context, id: String): LoadedProject {
         val d = dir(context, id)
@@ -288,9 +356,12 @@ object ProjectStore {
         }
     }
 
-    /** Deletes every project of batch [batchId] (the videos saved in the gallery stay). Returns how many. */
-    fun deleteBatch(context: Context, batchId: String): Int {
-        val ids = batchMembers(context, batchId)
+    /**
+     * Deletes every project of batch [batchId] (the videos saved in the gallery stay), except [keep]:
+     * the ones already waiting for their own delete, which can still be undone. Returns how many.
+     */
+    fun deleteBatch(context: Context, batchId: String, keep: Set<String> = emptySet()): Int {
+        val ids = batchMembers(context, batchId).filter { it !in keep }
         for (id in ids) delete(context, id)
         return ids.size
     }
@@ -314,8 +385,15 @@ object ProjectStore {
         uri?.let { releaseIfUnused(context, it) }
     }
 
-    fun loadThumb(context: Context, id: String): Bitmap? =
+    private fun loadThumb(context: Context, id: String): Bitmap? =
         thumb(context, id).takeIf { it.exists() }?.let { runCatching { BitmapFactory.decodeFile(it.path) }.getOrNull() }
+
+    /** The picture the list may show for [p] (see [thumbUse]); null: the neutral placeholder. */
+    fun listPicture(context: Context, p: ProjectMeta): Bitmap? = when (thumbUse(p.blurs, p.thumbStamp, p.unfinished)) {
+        ThumbUse.PICTURE -> loadThumb(context, p.id)
+        ThumbUse.STAND_IN -> loadThumb(context, p.id)?.let { runCatching { coarsePicture(it) }.getOrNull() }
+        ThumbUse.PLACEHOLDER -> null
+    }
 
     // ------------------------------------------------------------------ video access
 

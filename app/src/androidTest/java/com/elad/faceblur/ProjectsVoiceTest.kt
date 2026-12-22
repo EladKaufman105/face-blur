@@ -370,6 +370,33 @@ class ProjectsVoiceTest {
         return if (energy <= 0) 0.0 else (2 * power / n) / energy
     }
 
+    /** "Find faces" stopped leaves the session marked unfinished; only a finished run takes the mark off. */
+    @Test
+    fun findFacesMarksUntilItFinishes() {
+        logName = "log_find_mark.txt"
+        val names = inst.context.assets.list("samples")?.toList() ?: emptyList()
+        val name = listOf("walk.mp4", "classroom.mp4").firstOrNull { it in names } ?: run { fail("no sample"); return }
+        val info = VideoInfo.probe(ctx, Uri.fromFile(sample(name)))
+        val session = EditSession(info, Settings(BlurMode.BLUR, 0.6f, 1.6f, false), FaceBlurProcessor.framesOnly(ctx, info), 0, subtitlesOnly = true)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        val ctrl = EditorController(session, scope, ctx, ModelManager(ctx))
+        val saved = ArrayList<Boolean>()
+        inst.runOnMainSync {
+            ctrl.previewAvailable = false
+            ctrl.onFindFaces = { saved += session.faceBlurPending }
+            ctrl.findFaces()
+            ctrl.cancelFindFaces()
+        }
+        waitFor(60_000, "stopped") { ctrl.findFacesProgress == null }
+        if (!inst.onMain { session.faceBlurPending && session.subtitlesOnly }) fail("a stopped run is not marked")
+        inst.runOnMainSync { ctrl.findFaces() }
+        waitFor(240_000, "faces found") { ctrl.findFacesProgress == null }
+        if (inst.onMain { session.faceBlurPending || session.subtitlesOnly }) fail("still marked: ${inst.onMain { ctrl.notice }}")
+        if (saved != listOf(true, true)) fail("not saved before each run: $saved")
+        scope.cancel()
+        session.close()
+    }
+
     /** Blur a clip, edit, close: the project is on the home screen, and reopens as it was. */
     @Test
     fun projectRoundTrip() {

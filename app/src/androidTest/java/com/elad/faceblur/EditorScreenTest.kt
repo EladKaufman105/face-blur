@@ -40,7 +40,6 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import com.elad.faceblur.pipeline.ExportQuality
-import com.elad.faceblur.prefs.Palette
 import com.elad.faceblur.prefs.ThemeMode
 import com.elad.faceblur.ui.FaceBlurTheme
 import com.elad.faceblur.ui.MainScreen
@@ -849,7 +848,7 @@ class EditorScreenTest {
         if (went != 1) fail("the export did not go after the box was ticked")
     }
 
-    /** Settings screen with the export card, then English with another palette, then app settings. */
+    /** Settings screen with the export card, then English in the light theme, then app settings. */
     /**
      * A tall video on a landscape tablet: the video at full height, the panel and the timeline
      * beside it; tools switch the panel (never two at once), subtitles included.
@@ -948,7 +947,6 @@ class EditorScreenTest {
         Thread.sleep(600)
         rule.runOnIdle {
             vm.prefs.updateLang(Lang.EN)
-            vm.prefs.updatePalette(Palette.GREEN)
             // Dark is the default: show the light theme here.
             vm.prefs.updateThemeMode(ThemeMode.LIGHT)
             vm.prefs.updateExport(ExportOptions(shortSide = 720, fps = 30, quality = ExportQuality.SAVER))
@@ -972,13 +970,14 @@ class EditorScreenTest {
         // Leave the defaults for other runs.
         rule.runOnIdle {
             vm.prefs.updateLang(Lang.HE)
-            vm.prefs.updatePalette(Palette.ONIT)
             vm.prefs.updateThemeMode(ThemeMode.DARK)
             vm.prefs.updateExport(ExportOptions())
         }
-        // Close the settings sheet, then watch the analysis: the live frame with faces found.
+        // Close the settings page, then watch the analysis: the live frame with faces found.
         for (attempt in 0 until 4) {
-            if (rule.onAllNodes(isRoot()).fetchSemanticsNodes().size == 1) break
+            if (rule.onAllNodes(isRoot()).fetchSemanticsNodes().size == 1 &&
+                rule.onAllNodes(androidx.compose.ui.test.hasTestTag(Tags.SETTINGS_PAGE)).fetchSemanticsNodes().isEmpty()
+            ) break
             inst.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
             rule.waitForIdle()
             Thread.sleep(500)

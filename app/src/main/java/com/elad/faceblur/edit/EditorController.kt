@@ -78,8 +78,12 @@ class EditSession(
         model = EditModel.withDetection(model, found.toEditModel())
         analysis = found
         subtitlesOnly = false
+        faceBlurPending = false
         old.close()
     }
+
+    /** "Find faces" was asked for and has not finished: the faces are NOT blurred (kept in project.json). */
+    var faceBlurPending = false
 
     /** The blur's look (style, strength, area): chosen before detection, changeable in the editor. */
     var settings by androidx.compose.runtime.mutableStateOf(initialSettings)
@@ -1492,6 +1496,8 @@ class EditorController(
 
     /** Called once detection found faces and they were taken in (the project is saved again). */
     var onFacesFound: (() -> Unit)? = null
+    /** Called before "Find faces" starts: returns once the project says detection is not finished. */
+    var onFindFaces: (suspend () -> Unit)? = null
     private var findJob: Job? = null
 
     /**
@@ -1518,7 +1524,12 @@ class EditorController(
         // ATOMIC: the body (and its finally) runs even if cancelled before it starts, so the progress is always cleared.
         findJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.ATOMIC) {
             try {
-                val found = FaceBlurProcessor(ctx).analyze(session.info, session.settings) { p -> main.post { if (findFacesProgress != null) findFacesProgress = p } }
+                val found = detectMarked(
+                    mark = { session.faceBlurPending = true },
+                    save = { onFindFaces?.invoke() },
+                ) {
+                    FaceBlurProcessor(ctx).analyze(session.info, session.settings) { p -> main.post { if (findFacesProgress != null) findFacesProgress = p } }
+                }
                 val keep = session.masks != null && MaskPolicy.keepMasks(session.analysis.times, found.times)
                 session.adoptDetection(found)
                 if (!keep) {
