@@ -8,7 +8,7 @@ extension ProjectStore {
     func projects(inBatch id: UUID) -> [Project] { return projects.filter { $0.batch?.id == id } }
 
     /// Renames the folder: every project of the batch carries its name. Refused while the batch runs.
-    func renameBatch(_ id: UUID, to name: String) {
+    @MainActor func renameBatch(_ id: UUID, to name: String) {
         let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !n.isEmpty, !BatchRunner.shared.isLocked(batch: id) else { return }
         for p in projects(inBatch: id) {
@@ -18,7 +18,7 @@ extension ProjectStore {
     }
 
     /// Deletes the folder: its projects and the batch's record. Refused while the batch runs.
-    func deleteBatch(_ id: UUID) {
+    @MainActor func deleteBatch(_ id: UUID) {
         guard !BatchRunner.shared.isLocked(batch: id) else { return }
         for p in projects(inBatch: id) { delete(p.id) }
         BatchRunner.shared.removeRecord(id)

@@ -76,7 +76,7 @@ struct FacesFeature: FeatureHooks {
             if f.tracks.isEmpty {
                 return [EditorAlert(id: "faces-noblur", severity: .blocking,
                                     message: L.s("לא נמצאו פנים. אם יש פנים בסרטון, הוסף טשטוש ידנית."),
-                                    actions: FacesFeature.noFacesActions(f)])]
+                                    actions: FacesFeature.noFacesActions(f))]
             }
             return [EditorAlert(id: "faces-noblur", severity: .blocking,
                                 message: L.s("אין טשטוש פעיל: הפנים בסרטון לא יטושטשו."),
