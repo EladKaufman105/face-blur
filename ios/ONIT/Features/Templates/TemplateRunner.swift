@@ -210,7 +210,8 @@ final class TemplateRunner {
             r.stepFailed = true
             r.notes.append(L.s("הכתוביות לא נוצרו: %@", L.s("הזיהוי נעצר ברקע")))
         } else if case .failed(let why) = session.stage {
-            r.stepFailed = true
+            // No speech or no sound: a note on the video. No protective step here needs the words (BatchGate).
+            if !session.nothingToRecognize { r.stepFailed = true }
             r.notes.append(L.s("הכתוביות לא נוצרו: %@", why))
             session.dismissError()
         } else if (model.edit.subs?.cues.isEmpty ?? true) {
@@ -284,7 +285,8 @@ final class TemplateRunner {
     private func steadyStep(_ r: inout TemplateRunResult) async {
         let level = model.edit.steadyLevel
         if level <= 0 { return }
-        SteadyEngine.shared.ensure(model)
+        // A measuring that failed before (the same video made again after an interruption) is measured afresh.
+        SteadyEngine.shared.retry(model)
         let pid = model.projectID
         let key = SteadyEngine.storeKey(pid)
         var idle = 0

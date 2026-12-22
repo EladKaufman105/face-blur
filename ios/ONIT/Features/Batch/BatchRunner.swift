@@ -42,6 +42,8 @@ final class BatchRunner: ObservableObject {
     private var made: (ProjectStore, TaskCenter)?
     /// Builds the worker (tests give a fake one).
     var makeWorker: (BatchRecord, TemplateSettings) -> BatchWorker? = { _, _ in nil }
+    /// (tests say it themselves)
+    var isAppActive: @MainActor () -> Bool = { UIApplication.shared.applicationState == .active }
 
     private static let taskID = "batch"
 
@@ -123,11 +125,12 @@ final class BatchRunner: ObservableObject {
     /// Goes on with a batch that is on disk and not finished (the app was ended, or it was paused).
     @discardableResult
     func resume(_ id: UUID) -> Bool {
-        guard !isBusy else { return false }
+        // (a paused batch counts as busy: asked first)
         if let e = engine, e.record.id == id, e.state == .paused {
             resumeIfPaused()
             return true
         }
+        guard !isBusy else { return false }
         guard let rec = records.first(where: { $0.id == id }), rec.hasUnfinished, let t = rec.template else { return false }
         return begin(record: rec, settings: BatchRunner.settings(of: t))
     }
@@ -171,6 +174,13 @@ final class BatchRunner: ObservableObject {
     private func engineStopped() {
         refreshTask()
         objectWillChange.send()
+        // The app may be back already: it became active before the stop had unwound, so nothing else would go on.
+        if let e = engine, BatchRunner.mustResume(state: e.state, appActive: isAppActive()) { resumeIfPaused() }
+    }
+
+    /// A batch pauses only for the background: paused with the app active, it goes on.
+    nonisolated static func mustResume(state: BatchEngine.State, appActive: Bool) -> Bool {
+        return state == .paused && appActive
     }
 
     private func resumeIfPaused() {

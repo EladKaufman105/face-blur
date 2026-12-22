@@ -23,6 +23,97 @@ final class BackgroundWorkTests: XCTestCase {
         XCTAssertEqual(rules(0, front: true, out: true, held: false), .cancelRequest)
     }
 
+    func testAStoppedTaskEndsWhenTheWorkHasUnwound() {
+        func stopped(_ n: Int) -> BackgroundRules.Action {
+            return BackgroundRules(taskCount: n, inFront: false, requestOut: false, held: true, blocked: true, stopping: true).action
+        }
+        XCTAssertEqual(stopped(1), .nothing)
+        XCTAssertEqual(stopped(0), .finishStopped)
+    }
+
+    func testAPausedBatchGoesOnOnceTheAppIsActive() {
+        XCTAssertTrue(BatchRunner.mustResume(state: .paused, appActive: true))
+        XCTAssertFalse(BatchRunner.mustResume(state: .paused, appActive: false))
+        XCTAssertFalse(BatchRunner.mustResume(state: .done, appActive: true))
+        XCTAssertFalse(BatchRunner.mustResume(state: .running, appActive: true))
+    }
+
+    private func pausedRunner(active: Bool, _ w: BatchTests.FakeWorker) async -> (BatchRunner, UUID) {
+        let runner = BatchRunner()
+        runner.isAppActive = { active }
+        let record = BatchRecord(id: UUID(), name: "b", at: Date(), templateName: "t", templateJSON: "{}",
+                                 items: [BatchItem(name: "a", tempFile: nil)])
+        w.hold = true
+        XCTAssertTrue(runner.begin(record: record, settings: TemplateSettings.neutral(hebrewUI: true), worker: w))
+        await waitUntil { w.isWaiting }
+        runner.engine?.pause()
+        w.releaseProcess()
+        return (runner, record.id)
+    }
+
+    /// The pause unwinds only after the app is back: nothing else would start it again.
+    func testAPauseThatEndsWithTheAppActiveGoesOnByItself() async {
+        let w = BatchTests.FakeWorker()
+        let (runner, id) = await pausedRunner(active: true, w)
+        await waitUntil { !runner.isBusy }
+        XCTAssertEqual(w.processed, ["a", "a"])
+        XCTAssertEqual(w.exported, ["a"])
+        BatchFiles.remove(id)
+    }
+
+    func testResumeGoesOnWithAPausedBatch() async {
+        let w = BatchTests.FakeWorker()
+        let (runner, id) = await pausedRunner(active: false, w)
+        await waitUntil { runner.engine?.state == .paused }
+        XCTAssertTrue(runner.isBusy)
+        XCTAssertTrue(runner.resume(id))
+        await waitUntil { !runner.isBusy }
+        XCTAssertEqual(w.exported, ["a"])
+        BatchFiles.remove(id)
+    }
+
+    // MARK: the people masks
+
+    func testALongStretchOfUnreadFramesFailsThePass() {
+        var c = PicturePeopleRun.Coverage()
+        for _ in 0..<PicturePeopleRun.maxMissed { XCTAssertTrue(c.miss()) }
+        c.hit()
+        for _ in 0..<PicturePeopleRun.maxMissed { XCTAssertTrue(c.miss()) }
+        XCTAssertFalse(c.miss())
+    }
+
+    func testAFrameReadThatFailsInTheBackgroundIsTriedAgainThenEndsThePass() async throws {
+        let app = AppFront()
+        var calls = 0
+        let skipped: Int? = try await PicturePeopleRun.readFrame(app: app) { () async throws -> Int in calls += 1; throw Boom() }
+        XCTAssertNil(skipped)
+        XCTAssertEqual(calls, 1, "in front a frame is skipped, as before")
+        app.set(background: true)
+        calls = 0
+        let again: Int? = try await PicturePeopleRun.readFrame(app: app) { () async throws -> Int in
+            calls += 1
+            if calls == 1 { throw Boom() }
+            return 7
+        }
+        XCTAssertEqual(again, 7)
+        calls = 0
+        do {
+            _ = try await PicturePeopleRun.readFrame(app: app) { () async throws -> Int in calls += 1; throw Boom() }
+            XCTFail("the pass must fail")
+        } catch {
+            XCTAssertEqual(calls, 2)
+        }
+    }
+
+    // MARK: no speech
+
+    func testAVideoWithNoSoundIsNotAnInterruption() {
+        XCTAssertEqual(SubsSession.kind(of: SubsPcmError.noAudio, inBackground: true), .nothingToRecognize)
+        XCTAssertEqual(SubsSession.kind(of: SubsPcmError.noAudio, inBackground: false), .nothingToRecognize)
+        XCTAssertEqual(SubsSession.kind(of: SubsPcmError.failed, inBackground: true), .interrupted)
+        XCTAssertEqual(SubsSession.kind(of: SubsPcmError.failed, inBackground: false), .failure)
+    }
+
     func testProgressIsTheMeanWithUnknownAsZero() {
         XCTAssertEqual(BackgroundRules.progress([]), 0)
         XCTAssertEqual(BackgroundRules.progress([0.5, nil]), 0.25, accuracy: 1e-9)
@@ -149,6 +240,42 @@ final class BackgroundWorkTests: XCTestCase {
             throw Boom()
         }) { XCTAssertTrue($0 is CancellationError) }
         XCTAssertEqual(calls, 1)
+    }
+
+    func testTheGPURecognizerIsFreedBeforeTheCPUOneIsLoaded() throws {
+        let app = AppFront()
+        weak var first: FakeRecognizer?
+        var checked = false
+        let s = SubsRecognizerSwitch(app: app, make: { gpu in
+            if !gpu {
+                XCTAssertNil(first, "two models at once")
+                checked = true
+            }
+            let r = FakeRecognizer(gpu)
+            if gpu { first = r }
+            return r
+        })
+        let out: String = try s.chunk(isActive: { true }) { r, _ in
+            if (r as? FakeRecognizer)?.gpu == true { app.set(background: true) }
+            return try self.transcribe(r)
+        }
+        XCTAssertEqual(out, "cpu")
+        XCTAssertTrue(checked)
+    }
+
+    func testALoadOnTheGPUCaughtByTheMoveIsMadeOnTheCPU() throws {
+        let app = AppFront()
+        var made: [Bool] = []
+        let s = SubsRecognizerSwitch(app: app, make: { gpu in
+            made.append(gpu)
+            if gpu {
+                app.set(background: true)
+                throw Boom()
+            }
+            return FakeRecognizer(gpu)
+        })
+        XCTAssertEqual(try s.chunk(isActive: { true }) { r, _ in try self.transcribe(r) }, "cpu")
+        XCTAssertEqual(made, [true, false])
     }
 
     // MARK: the export

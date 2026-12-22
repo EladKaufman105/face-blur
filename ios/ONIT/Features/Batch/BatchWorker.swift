@@ -14,6 +14,8 @@ final class BatchProjectWorker: BatchWorker {
     private var runner: TemplateRunner?
     private var exporter: ExportModel?
     private var prefs = ExportPrefs()
+    /// A cancel that came while there was nothing yet to cancel (the import).
+    private var cancelAsked = false
 
     init(store: ProjectStore, tasks: TaskCenter, settings: TemplateSettings, folder: ProjectBatch) {
         self.store = store
@@ -34,6 +36,7 @@ final class BatchProjectWorker: BatchWorker {
 
     func process(_ item: BatchItem, projectReady: @escaping (UUID) -> Void, progress: @escaping (String, Double) -> Void) async -> BatchProcessResult {
         var res = BatchProcessResult()
+        cancelAsked = false
         // 1. The project: found again (a run that went on) or imported from the picked file (which moves it).
         var project: Project
         if let pid = item.projectID, let p = store.project(pid) {
@@ -56,6 +59,10 @@ final class BatchProjectWorker: BatchWorker {
             if let p = store.project(project.id) { project = p }
         }
         projectReady(project.id)
+        if cancelAsked {
+            res.cancelled = true
+            return res
+        }
         // 2. The headless editor, and the template's instant part in ONE change.
         let m = EditorModel(project: project, store: store, tasks: tasks)
         model = m
@@ -117,6 +124,7 @@ final class BatchProjectWorker: BatchWorker {
     }
 
     func cancelCurrent() {
+        cancelAsked = true
         runner?.cancel()
         exporter?.cancel()
     }

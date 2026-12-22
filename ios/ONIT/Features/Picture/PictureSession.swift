@@ -89,6 +89,8 @@ final class PictureSession: ObservableObject {
                 // Nothing to keep.
             } catch PicturePeopleRun.RunError.cannotOpen {
                 failure = .cannotOpen
+            } catch PicturePeopleRun.RunError.unreadable {
+                failure = .cannotOpen
             } catch {
                 failure = .other(error.localizedDescription)
             }
@@ -134,6 +136,41 @@ enum PicturePeopleRun {
     enum RunError: Error {
         case cancelled
         case cannotOpen
+        /// Frames could not be read: the masks would not cover the video (nothing is kept).
+        case unreadable
+    }
+
+    /// The most sampled frames in a row that may be missing (the masks around them stand in). One more and the pass fails:
+    /// a mask stands in for a stretch with no limit of distance, so a long gap would show the original background.
+    static let maxMissed = 3
+
+    /// Counts the sampled frames in a row that gave no mask (frames past the picture's own end are not counted).
+    struct Coverage {
+        private(set) var missed = 0
+
+        /// false: the gap is too long.
+        mutating func miss() -> Bool {
+            missed += 1
+            return missed <= PicturePeopleRun.maxMissed
+        }
+
+        mutating func hit() { missed = 0 }
+    }
+
+    /// One frame. nil: it cannot be read and is skipped. A read that failed while the app was in the background (iOS may
+    /// refuse the decoder there for a long stretch) is tried once more, and a second failure ends the pass.
+    static func readFrame<T>(app: AppFront, _ read: () async throws -> T) async throws -> T? {
+        let mark = app.mark()
+        do {
+            return try await read()
+        } catch {
+            if !app.wasInBackground(since: mark) { return nil }
+            do {
+                return try await read()
+            } catch {
+                throw RunError.unreadable
+            }
+        }
     }
 
     struct Result {
@@ -155,13 +192,16 @@ enum PicturePeopleRun {
         max(1, Int(PictureGeometry.jsRound(nominal / maskRate)), Int((Double(total) / maxMasks).rounded(.up)))
     }
 
-    static func run(url: URL, cuts: [Double], isCancelled: @escaping () -> Bool, progress: @escaping (Double) -> Void) async throws -> Result {
+    static func run(url: URL, cuts: [Double], app: AppFront = .shared, isCancelled: @escaping () -> Bool,
+                    progress: @escaping (Double) -> Void) async throws -> Result {
         let asset = AVURLAsset(url: url)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw RunError.cannotOpen }
         let duration = try await asset.load(.duration).seconds
         let natural = try await track.load(.naturalSize)
         let transform = try await track.load(.preferredTransform)
         let rate = Double(try await track.load(.nominalFrameRate))
+        let range = try await track.load(.timeRange)
+        let pictureEnd = range.end.seconds.isFinite ? min(duration, range.end.seconds) : duration
         let nominal = rate > 1 ? rate : 30
         let size = natural.applying(transform)
         let W = Double(abs(size.width)), H = Double(abs(size.height))
@@ -194,17 +234,22 @@ enum PicturePeopleRun {
         var prevTime = -1.0
         let space = CGColorSpaceCreateDeviceRGB()
         let gray = CGColorSpaceCreateDeviceGray()
+        var coverage = Coverage()
+        /// A sampled frame that gave no mask.
+        func missed(_ at: Double) throws {
+            if at < pictureEnd && !coverage.miss() { throw RunError.unreadable }
+        }
         for i in 0..<count {
             if isCancelled() { throw RunError.cancelled }
             let t = CMTime(seconds: min(duration - 0.001, (Double(i * step) + 0.25) / nominal), preferredTimescale: 6000)
             let cg: CGImage
             let actual: Double
-            do {
-                let (img, at) = try await gen.image(at: t)
-                cg = img
-                actual = at.seconds.isFinite ? at.seconds : t.seconds
-            } catch {
-                // A frame that cannot be read is skipped (the masks around it stand in).
+            if let got = try await readFrame(app: app, { try await gen.image(at: t) }) {
+                cg = got.image
+                actual = got.actualTime.seconds.isFinite ? got.actualTime.seconds : t.seconds
+            } else {
+                // A frame that cannot be read is skipped (the masks around it stand in), a few in a row at most.
+                try missed(t.seconds)
                 progress(Double(i + 1) / Double(count))
                 continue
             }
@@ -217,7 +262,7 @@ enum PicturePeopleRun {
                 ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
                 return true
             }
-            if !drew { continue }
+            if !drew { try missed(t.seconds); continue }
             var g8 = [UInt8](repeating: 0, count: mw * mh)
             let drewGray = g8.withUnsafeMutableBytes { raw -> Bool in
                 guard let ctx = CGContext(data: raw.baseAddress, width: mw, height: mh, bitsPerComponent: 8, bytesPerRow: mw, space: gray,
@@ -226,7 +271,7 @@ enum PicturePeopleRun {
                 ctx.draw(cg, in: CGRect(x: 0, y: 0, width: mw, height: mh))
                 return true
             }
-            if !drewGray { continue }
+            if !drewGray { try missed(t.seconds); continue }
             let g = g8.map { Float($0) }
             // A new shot: an analysis cut between the last sampled frame and this one, or a picture that changed wholesale.
             var cut = false
@@ -240,6 +285,7 @@ enum PicturePeopleRun {
             prevTime = actual
             let p = try finder.people(PicturePixels(width: w, height: h, bgra: bgra), mw: mw, mh: mh)
             indexTimes.append(actual)
+            coverage.hit()
             smoother.add(index: indexTimes.count - 1, mask: p, gray: g, newShot: cut)
             progress(min(0.99, Double(i + 1) / Double(count)))
         }

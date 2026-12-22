@@ -28,6 +28,12 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 - Liquid Glass is off (`UIDesignRequiresCompatibility: true` in `ios/project.yml`) although the app is built with the iOS 26 SDK: the new look was never checked. [ios] — check the screens without the key and remove it (a later SDK ignores it).
 - Background processing (iOS 26) was never run on a device: the Live Activity, the software renderer's and the encoder's behaviour in the background, whisper.cpp on the CPU (speed, progress often enough not to be ended as stuck), memory. [ios] — test on an iPhone with iOS 26.
+- `ProjectStore.importFiles` deletes the moved file when the import fails. [ios] — put it back where it was, or keep it until the project is saved.
+- The background task's progress goes backwards when a task is added (the mean of the tasks). [ios] — keep it from falling, or weigh the batch's task only.
+- A short task also asks for a Live Activity. [ios] — ask only for work expected to take a while.
+- `SubsSession.fail` hides a real error that happens while the app is in the background (shown as a stop). [ios] — keep the message and show it on return.
+- The "you can leave the app" sentences show on iOS 26 also when the system refused the request. [ios] — show them only while the task is held or asked for.
+- No test of `BatchRunner` with `BackgroundWork.stopped`. [ios] — post it with the app in the background and check the pause.
 - A single video's export from the export sheet does not ask for background time (it is not a `TaskCenter` task). [ios] — show it as a task and check the export on a device.
 - A sideloading tool that changes the bundle id leaves the background task identifier not matching it: the request is refused and the work pauses as before. [ios] — check with the tool in use.
 - N3: no end-to-end test of the render/export path. [ios] — export `portrait_rot90` at 720p and check with Vision that every face is blurred in the output.

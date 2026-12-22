@@ -78,6 +78,8 @@ struct BackgroundRules: Equatable {
         case complete
         /// The work is over before the system gave the task: take the request back.
         case cancelRequest
+        /// The stopped work has unwound: end the stopped task.
+        case finishStopped
     }
 
     /// Tasks at work (a paused one is not).
@@ -87,8 +89,11 @@ struct BackgroundRules: Equatable {
     var held: Bool
     /// The system refused or stopped a request: none is made again until the work ends or the app comes back.
     var blocked: Bool = false
+    /// The held task was stopped and waits for the work to unwind.
+    var stopping: Bool = false
 
     var action: Action {
+        if stopping { return taskCount == 0 ? .finishStopped : .nothing }
         if taskCount == 0 {
             if held { return .complete }
             return requestOut ? .cancelRequest : .nothing
@@ -142,6 +147,11 @@ final class BackgroundWork {
     /// The BGContinuedProcessingTask (kept as AnyObject: the type exists on iOS 26 only).
     private var held: AnyObject?
     private var shownTitle = ""
+    /// Which task is held: a late expiry of an earlier one must not end it.
+    private var heldNumber = 0
+    private var stopping = false
+    /// Bumped whenever there is work, so a delayed end that is waiting is dropped.
+    private var workNumber = 0
     private var observer: NSObjectProtocol?
 
     private init() {
@@ -183,16 +193,18 @@ final class BackgroundWork {
 
     func sync(tasks all: [ActiveTask]) {
         tasks = all.filter { !$0.paused }
+        if !tasks.isEmpty { workNumber += 1 }
         apply()
     }
 
     private var rules: BackgroundRules {
         return BackgroundRules(taskCount: tasks.count, inFront: !AppFront.shared.inBackground,
-                               requestOut: requestOut, held: held != nil, blocked: blocked)
+                               requestOut: requestOut, held: held != nil, blocked: blocked,
+                               stopping: stopping)
     }
 
     private func apply() {
-        if tasks.isEmpty { blocked = false }
+        if tasks.isEmpty && !stopping { blocked = false }
         switch rules.action {
         case .nothing:
             break
@@ -204,15 +216,18 @@ final class BackgroundWork {
             // In the background one job may hand over to the next a moment later (a download, then the recognition):
             // ending at once would let iOS suspend the app in between.
             if AppFront.shared.inBackground {
+                let work = workNumber, number = heldNumber
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
                     Task { @MainActor in
-                        guard let self = self, self.tasks.isEmpty else { return }
+                        guard let self = self, self.tasks.isEmpty, self.workNumber == work, self.heldNumber == number else { return }
                         self.complete(success: true)
                     }
                 }
             } else {
                 complete(success: true)
             }
+        case .finishStopped:
+            complete(success: false)
         case .cancelRequest:
             requestOut = false
             #if compiler(>=6.2)
@@ -250,12 +265,16 @@ final class BackgroundWork {
             task.setTaskCompleted(success: true)
             return
         }
+        // One held before is ended before it is let go.
+        if held != nil { complete(success: false) }
+        heldNumber += 1
+        let number = heldNumber
         held = task
         BackgroundWork.heldFlag.value = true
         shownTitle = ""
         task.expirationHandler = { @Sendable in
             DispatchQueue.main.async {
-                MainActor.assumeIsolated { BackgroundWork.shared.expired() }
+                MainActor.assumeIsolated { BackgroundWork.shared.expired(number) }
             }
         }
         mirrorHeld()
@@ -275,16 +294,24 @@ final class BackgroundWork {
         #endif
     }
 
-    private func expired() {
-        guard held != nil else { return }
+    private func expired(_ number: Int) {
+        guard held != nil, number == heldNumber, !stopping else { return }
         blocked = true
+        stopping = true
         BackgroundWork.heldFlag.value = false
         NotificationCenter.default.post(name: BackgroundWork.stopped, object: nil)
-        complete(success: false)
+        // Ended when the work has unwound (ending it at once could suspend the app half way), after 2 s at the latest.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            Task { @MainActor in
+                guard let self = self, self.stopping, self.heldNumber == number else { return }
+                self.complete(success: false)
+            }
+        }
     }
 
     private func complete(success: Bool) {
         BackgroundWork.heldFlag.value = false
+        stopping = false
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
             (held as? BGContinuedProcessingTask)?.setTaskCompleted(success: success)

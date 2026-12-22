@@ -76,18 +76,28 @@ final class SubsRecognizerSwitch {
     /// false: the run was stopped, nothing is made again.
     func chunk<R>(isActive: () -> Bool, _ body: (SubsRecognizer, _ stale: @escaping () -> Bool) throws -> R) throws -> R {
         if usesGPU && app.inBackground { current = nil }
-        let r = try current ?? load(gpu: !app.inBackground)
-        if !usesGPU { return try body(r, { false }) }
+        if current == nil && app.inBackground { _ = try load(gpu: false) }
+        if let r = current, !usesGPU { return try body(r, { false }) }
+        if let out = try onGPU(body) { return out }
+        // Nothing holds the GPU recognizer any more: it is freed before the CPU one is loaded.
+        current = nil
+        if !isActive() { throw CancellationError() }
+        return try body(load(gpu: false), { false })
+    }
+
+    /// One attempt on the GPU (the model's load included). nil: the app was in the background meanwhile, so whatever it
+    /// returned or threw is thrown away.
+    private func onGPU<R>(_ body: (SubsRecognizer, _ stale: @escaping () -> Bool) throws -> R) throws -> R? {
         let mark = app.mark()
         let app = self.app
         do {
+            let r = try current ?? load(gpu: true)
             let out = try body(r, { app.wasInBackground(since: mark) })
             if !app.wasInBackground(since: mark) { return out }
         } catch {
             if !app.wasInBackground(since: mark) { throw error }
         }
-        if !isActive() { throw CancellationError() }
-        return try body(load(gpu: false), { false })
+        return nil
     }
 }
 

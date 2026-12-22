@@ -78,6 +78,8 @@ final class SubsSession: ObservableObject {
     private var job: Task<Void, Never>?
     /// The last run was stopped because the app is in the background (not a failure; the saved chunks remain).
     private(set) var interrupted = false
+    /// The last run found nothing to recognize (no speech, or no sound at all): how the video is, not a step that failed.
+    private(set) var nothingToRecognize = false
     private var flag: SubsActiveFlag?
     private var bag: [NSObjectProtocol] = []
 
@@ -144,6 +146,7 @@ final class SubsSession: ObservableObject {
         touch(m)
         guard !isRunning else { return }
         interrupted = false
+        nothingToRecognize = false
         guard SubsRecognizerFactory.isAvailable else {
             stage = .failed(L.s("מנוע זיהוי הדיבור אינו זמין בגרסה הזו"))
             return
@@ -271,6 +274,7 @@ final class SubsSession: ObservableObject {
         defer { endRun(flag) }
         // Nothing recognized: the old words and their bleeps stay as they are.
         if res.cues.isEmpty {
+            nothingToRecognize = true
             stage = .failed(L.s("לא זוהה דיבור בסרטון"))
             return
         }
@@ -301,13 +305,27 @@ final class SubsSession: ObservableObject {
         endRun(flag)
         guard mine else { return }
         if cancelled { stage = .idle; return }
-        // A failure while the app is in the background is taken as an interruption, like the stop that is made there.
-        if AppFront.shared.inBackground {
+        switch SubsSession.kind(of: error, inBackground: AppFront.shared.inBackground) {
+        case .nothingToRecognize:
+            nothingToRecognize = true
+            stage = .failed(SubsSession.message(error))
+        case .interrupted:
             interrupted = true
             stage = .idle
-            return
+        case .failure:
+            stage = .failed(SubsSession.message(error))
         }
-        stage = .failed(SubsSession.message(error))
+    }
+
+    enum FailureKind: Equatable {
+        case nothingToRecognize, interrupted, failure
+    }
+
+    /// A video with no sound stays one, in front or not. Any other failure while the app is in the background is taken as
+    /// an interruption, like the stop that is made there.
+    static func kind(of error: Error, inBackground: Bool) -> FailureKind {
+        if let a = error as? SubsPcmError, a == .noAudio { return .nothingToRecognize }
+        return inBackground ? .interrupted : .failure
     }
 
     static func message(_ e: Error) -> String {
