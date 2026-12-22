@@ -78,7 +78,6 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -422,62 +421,6 @@ private fun ViewButton(icon: ImageVector, label: String, on: Boolean, tag: Strin
 
 private enum class CardShape { LEAD, SQUARE, ROW }
 
-private fun pillIcon(k: PillKind): ImageVector? = when (k) {
-    PillKind.UNFINISHED -> AppIcons.ShieldAlert
-    PillKind.BLURS -> AppIcons.Face
-    PillKind.SUBS -> AppIcons.Subtitles
-    PillKind.BLEEPED -> AppIcons.Waveform
-    PillKind.VOICE -> AppIcons.Mic
-    PillKind.SOUNDS -> AppIcons.Music
-    PillKind.BACKGROUND -> AppIcons.Background
-    PillKind.CUTS -> AppIcons.Cut
-    PillKind.NONE -> null
-}
-
-@Composable
-private fun pillColor(k: PillKind): Color = when (k) {
-    // (The web's colors, Projects.tsx: each pill in its tool's.)
-    PillKind.UNFINISHED -> MaterialTheme.colorScheme.warn
-    PillKind.BLURS -> Feature.FACES.tint
-    PillKind.SUBS, PillKind.BLEEPED -> Feature.SUBTITLES.tint
-    PillKind.VOICE, PillKind.SOUNDS -> Feature.SOUND.tint
-    PillKind.BACKGROUND -> Feature.BACKGROUND.tint
-    PillKind.CUTS -> Feature.EDIT.tint
-    PillKind.NONE -> MaterialTheme.colorScheme.onSurfaceVariant
-}
-
-/** One label: icon and word, on a solid mix of its color (it may lie over a picture). */
-@Composable
-private fun Pill(spec: PillSpec, modifier: Modifier = Modifier) {
-    val color = pillColor(spec.kind)
-    val shape = RoundedCornerShape(Radius.Panel)
-    Row(
-        modifier
-            .clip(shape)
-            .background(color.copy(alpha = 0.14f).compositeOver(MaterialTheme.colorScheme.surfaceContainerLow))
-            .padding(horizontal = Space.M - 2.dp, vertical = Space.XS),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Space.XS),
-    ) {
-        pillIcon(spec.kind)?.let { Icon(it, null, Modifier.size(14.dp), tint = color) }
-        Text(
-            spec.text,
-            color = color,
-            style = AppType.Body.copy(fontSize = 13.sp, lineHeight = 17.sp).tnum(),
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun Pills(pills: List<PillSpec>) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.XS), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
-        for (pill in pills) Pill(pill)
-    }
-}
-
 /** The picture, or the neutral placeholder. */
 @Composable
 private fun Picture(image: ImageBitmap?, p: ProjectMeta, modifier: Modifier) {
@@ -508,19 +451,18 @@ private fun CardActions(name: String, onRename: (() -> Unit), onDelete: () -> Un
     }
 }
 
-/** When and how long, on one line, or two when they don't fit: neither is cut in the middle. */
+/** When and how long, on one line. Where it doesn't fit (a large system font) the length is left out whole, never cut. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun WhenAndLength(p: ProjectMeta, modifier: Modifier = Modifier) {
+private fun WhenAndLength(p: ProjectMeta, modifier: Modifier = Modifier, time: Boolean = false) {
     val style = AppType.Body.copy(fontSize = 13.sp, lineHeight = 18.sp).tnum()
     val color = MaterialTheme.colorScheme.onSurfaceVariant
-    FlowRow(modifier) {
-        Text(whenText(p.updated), style = style, color = color)
+    FlowRow(modifier, maxLines = 1) {
+        Text(whenText(p.updated, time = time), style = style, color = color, maxLines = 1)
         Text(" · " + ltr(durationText(p.durationMs)), style = style, color = color, maxLines = 1)
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ProjectCard(
     p: ProjectMeta,
@@ -547,6 +489,12 @@ private fun ProjectCard(
         .clickable(onClick = onOpen)
         .semantics { contentDescription = description }
         .testTag(Tags.PROJECT_CARD)
+    // Every card of a shape is as tall as the next, whatever was edited: the name is one line, so
+    // is the date, so are the edits (their line is there also when there are none), and the
+    // actions' place is kept while they're locked.
+    val actions: @Composable () -> Unit = {
+        if (!locked) CardActions(p.name, onRename, onDelete) else Spacer(Modifier.height(MinTouch))
+    }
     when (shape) {
         CardShape.LEAD -> Column(base.padding(Space.M), verticalArrangement = Arrangement.spacedBy(Space.S)) {
             Box {
@@ -557,40 +505,40 @@ private fun ProjectCard(
                 Text(t("המשך מאיפה שעצרת"), style = AppType.Body, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(p.name, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    WhenAndLength(p, Modifier.weight(1f))
-                    if (!locked) CardActions(p.name, onRename, onDelete)
+                    WhenAndLength(p, Modifier.weight(1f), time = true)
+                    actions()
                 }
             }
-            if (pills.size > 1) Pills(pills.drop(1))
+            // The one card with room for the words and the numbers.
+            if (pills.size > 1) EditsLine(pills.drop(1), worded = true)
         }
         CardShape.SQUARE -> Column(base, verticalArrangement = Arrangement.spacedBy(Space.S)) {
             Box {
                 Picture(image, p, Modifier.fillMaxWidth().aspectRatio(1f))
-                Pill(main, Modifier.align(Alignment.BottomStart).padding(Space.S))
+                // Only the warning lies on the picture, in words: the edits are the line's icons, said once.
+                if (main.kind == PillKind.UNFINISHED) Pill(main, Modifier.align(Alignment.BottomStart).padding(Space.S))
             }
             Column {
-                Text(p.name, style = AppType.Heading, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                // The actions beside the date, or under it where the card is too narrow for both: the date is never broken.
-                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column(Modifier.align(Alignment.CenterVertically)) {
-                        val style = AppType.Body.copy(fontSize = 13.sp, lineHeight = 18.sp).tnum()
-                        Text(whenText(p.updated), style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(ltr(durationText(p.durationMs)), style = style, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                    }
-                    if (!locked) CardActions(p.name, onRename, onDelete)
-                }
+                Text(p.name, style = AppType.Heading, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                WhenAndLength(p)
             }
-            if (pills.size > 1) Pills(pills.drop(1))
+            EditsLine(if (main.kind == PillKind.UNFINISHED) pills.drop(1) else pills)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { actions() }
         }
         CardShape.ROW -> Row(base.padding(Space.S), verticalAlignment = Alignment.CenterVertically) {
             Picture(image, p, Modifier.size(64.dp))
             Spacer(Modifier.width(Space.M))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
-                Text(p.name, style = AppType.Heading, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                WhenAndLength(p)
-                Pills(pills)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(p.name, style = AppType.Heading, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        WhenAndLength(p)
+                    }
+                    actions()
+                }
+                // The edits' line runs under the actions too: the whole width beside the picture.
+                EditsLine(pills)
             }
-            if (!locked) CardActions(p.name, onRename, onDelete)
         }
     }
 }

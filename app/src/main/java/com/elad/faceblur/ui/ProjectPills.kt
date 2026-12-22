@@ -40,15 +40,18 @@ internal fun projectPills(p: ProjectMeta): List<PillSpec> {
     return out
 }
 
-/** "Today 18:29", "Yesterday 18:29", else the day ("12 בדצמ׳", "Dec 12"; with the year when it isn't this year). */
-internal fun whenText(ms: Long, now: Long = System.currentTimeMillis()): String {
+/**
+ * "Today 18:29", "Yesterday 18:29", else the day ("12 בדצמ׳", "Dec 12"; with the year when it isn't
+ * this year). Without [time] (a small card, where the line has to fit): "Today", "Yesterday".
+ */
+internal fun whenText(ms: Long, now: Long = System.currentTimeMillis(), time: Boolean = true): String {
     val today = Calendar.getInstance().apply { timeInMillis = now }
     val c = Calendar.getInstance().apply { timeInMillis = ms }
-    val time = String.format(Locale.US, "%02d:%02d", c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE))
+    val clock = if (time) " " + ltr(String.format(Locale.US, "%02d:%02d", c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE))) else ""
     fun sameDay(a: Calendar, b: Calendar) = a.get(Calendar.YEAR) == b.get(Calendar.YEAR) && a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR)
-    if (sameDay(today, c)) return t("היום") + " " + ltr(time)
+    if (sameDay(today, c)) return t("היום") + clock
     val yesterday = (today.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -1) }
-    if (sameDay(yesterday, c)) return t("אתמול") + " " + ltr(time)
+    if (sameDay(yesterday, c)) return t("אתמול") + clock
     val thisYear = today.get(Calendar.YEAR) == c.get(Calendar.YEAR)
     val format = if (I18n.lang == Lang.EN) {
         SimpleDateFormat(if (thisYear) "MMM d" else "MMM d, yyyy", Locale.US)

@@ -326,4 +326,87 @@ class HomeScreenTest {
         rule.onNodeWithText("Open and continue").performClick()
         assertEquals(listOf("open b"), calls)
     }
+
+    /** Videos with nothing, one thing, three, all, a long name and an unfinished detection (the lead is one more, first). */
+    private fun mixed() = listOf(project("lead", "newest", 1_000)) + listOf(
+        project("none", "none", 900),
+        project("one", "one", 899, blurs = 6),
+        project("three", "three", 898, blurs = 6, cues = 16, removed = 1),
+        project("all", "all", 897, blurs = 6, cues = 16, removed = 3).copy(bleeped = 2, voice = true, sounds = 2, background = true),
+        project("long", "a very long name that does not fit on one line of any card here at all", 896),
+        project("warn", "unfinished", 895, blurs = 2, unfinished = true),
+    )
+
+    private fun sameHeights(hebrew: Boolean, grid: Boolean, font: Float) {
+        I18n.lang = if (hebrew) Lang.HE else Lang.EN
+        projects = mixed()
+        list = !grid
+        val density = androidx.compose.ui.unit.Density(2f, font)
+        rule.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides density,
+                androidx.compose.ui.platform.LocalLayoutDirection provides if (hebrew) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr,
+            ) {
+                FaceBlurTheme {
+                    HomeLayout(projects, wide = false, beta = false, list = list, actions = ProjectActions(), onPick = {}, onBatch = {}, onSettings = {}, picture = { null })
+                }
+            }
+        }
+        more()
+        val cards = rule.onAllNodesWithTag(Tags.PROJECT_CARD).fetchSemanticsNodes()
+        assertEquals(7, cards.size)
+        // The lead is the large one; every other card is one height.
+        assertEquals("heights ${cards.drop(1).map { it.size.height }}", 1, cards.drop(1).map { it.size.height }.distinct().size)
+        // The full words are what a screen reader is told.
+        val all = cards[4].config[SemanticsProperties.ContentDescription].joinToString()
+        for (pill in projectPills(projects[4])) assertTrue("$all has no ${pill.text}", pill.text in all)
+    }
+
+    @Test fun rowsAreOneHeightInHebrew() = sameHeights(hebrew = true, grid = false, font = 1f)
+    @Test fun rowsAreOneHeightWithALargeFont() = sameHeights(hebrew = true, grid = false, font = 1.3f)
+    @Test fun rowsAreOneHeightInEnglishWithALargeFont() = sameHeights(hebrew = false, grid = false, font = 1.3f)
+    @Test fun gridCardsAreOneHeightInHebrew() = sameHeights(hebrew = true, grid = true, font = 1f)
+    @Test fun gridCardsAreOneHeightInEnglish() = sameHeights(hebrew = false, grid = true, font = 1f)
+    @Test fun gridCardsAreOneHeightWithALargeFont() = sameHeights(hebrew = true, grid = true, font = 1.3f)
+
+    /** How many nodes with [tag] are really placed (a chip with no room is composed but not placed). */
+    private fun placed(tag: String) = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().count { it.layoutInfo.isPlaced }
+
+    private fun everything(unfinished: Boolean = false) =
+        project("all", "all", 500, blurs = 6, cues = 16, removed = 3, unfinished = unfinished).copy(bleeped = 2, voice = true, sounds = 2, background = true)
+
+    @Test
+    fun everyKindOfEditFitsAsIconsInARow() {
+        projects = listOf(project("lead", "newest", 1_000), everything())
+        list = true
+        show()
+        for (kind in listOf(PillKind.BLURS, PillKind.SUBS, PillKind.BLEEPED, PillKind.VOICE, PillKind.SOUNDS, PillKind.BACKGROUND, PillKind.CUTS)) {
+            assertEquals("$kind", 1, placed(Tags.editChip(kind)))
+        }
+        assertEquals(0, placed(Tags.HOME_EDITS_MORE))
+        // No numbers or words on the chips.
+        rule.onNodeWithText("16 subtitles", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun anUnfinishedDetectionKeepsItsWordsAndTheIconsGiveWay() {
+        projects = listOf(project("lead", "newest", 1_000), everything(unfinished = true))
+        list = true
+        show()
+        assertEquals(1, placed(Tags.editChip(PillKind.UNFINISHED)))
+        rule.onNodeWithText("Face detection didn't finish", useUnmergedTree = true).assertExists()
+        assertEquals(1, placed(Tags.HOME_EDITS_MORE))
+        val icons = listOf(PillKind.BLURS, PillKind.SUBS, PillKind.BLEEPED, PillKind.VOICE, PillKind.SOUNDS, PillKind.BACKGROUND, PillKind.CUTS).sumOf { placed(Tags.editChip(it)) }
+        assertTrue("$icons icons", icons in 1..6)
+        rule.onNodeWithText(ltr("+${7 - icons}"), useUnmergedTree = true).assertExists()
+    }
+
+    /** In the grid the warning is on the picture, in words; the line under the date has the icons. */
+    @Test
+    fun aGridCardSaysEachThingOnce() {
+        projects = listOf(project("lead", "newest", 1_000), project("warn", "unfinished", 500, blurs = 2, unfinished = true))
+        show()
+        assertEquals(0, placed(Tags.editChip(PillKind.UNFINISHED)))
+        assertEquals(1, placed(Tags.editChip(PillKind.BLURS)))
+    }
 }

@@ -242,4 +242,29 @@ class HomeShotsTest {
 
     @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
     @Test fun folderOpenTabletHe() = shot("31-folder-open-he-1280x800", before = ::toFolder) { Home(batch(true), wide = true, opened = openBatch) }
+
+    /** Cards with nothing, one thing, everything, a long name and an unfinished detection, side by side. */
+    private fun mixed(hebrew: Boolean): List<ProjectMeta> {
+        val now = System.currentTimeMillis()
+        return listOf(
+            project("a", if (hebrew) "ראיון ברחוב" else "Street interview", now, blurs = 7, cues = 12),
+            project("b", "1000328672", now - day),
+            project("c", "1000326661", now - 2 * day, blurs = 6, cues = 16, removed = 1),
+            project("d", if (hebrew) "טיול בגליל עם שם ארוך מאוד מאוד שלא נכנס" else "A trip up north with a very long name", now - 3 * day, blurs = 6, cues = 16, removed = 3).copy(bleeped = 2, voice = true, background = true),
+            project("e", "1000326170", now - 4 * day, blurs = 2, unfinished = true),
+            project("f", "1000322156", now - 400 * day, blurs = 1),
+        )
+    }
+
+    @Config(qualifiers = "w360dp-h1100dp-xhdpi")
+    @Test fun evenGridHe() = shot("32-even-grid-he-360") { Home(mixed(true), opened = HomeListState(extra = 10)) }
+
+    @Config(qualifiers = "w360dp-h915dp-xhdpi")
+    @Test fun evenListHe() = shot("33-even-list-he-360") { Home(mixed(true), list = true, opened = HomeListState(extra = 10)) }
+
+    @Config(qualifiers = "w412dp-h1200dp-xhdpi")
+    @Test fun evenGridEn() = shot("34-even-grid-en-412", hebrew = false) { Home(mixed(false), opened = HomeListState(extra = 10)) }
+
+    @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    @Test fun evenListEn() = shot("35-even-list-en-412", hebrew = false) { Home(mixed(false), list = true, opened = HomeListState(extra = 10)) }
 }
