@@ -251,7 +251,7 @@ class SearchPlayingTest {
         // Kept just before and in the frames judged below, so those are what plays when the search ends.
         while (main {
                 if (ctrl.findFacesProgress != null) {
-                    if (!ctrl.playing) ctrl.starter() else if (ctrl.frame !in PLAYED_FROM - 3..PLAYED_FROM + 12) ctrl.seek(PLAYED_FROM)
+                    if (!ctrl.playing) ctrl.starter() else if (ctrl.frame !in PLAYED_FROM - 3..PLAYED_FROM + 6) ctrl.seek(PLAYED_FROM)
                 }
                 ctrl.findFacesProgress != null
             }

@@ -561,3 +561,5 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 ## #161 (original video during the first search): found in review, not fixed in the PR
 
 - With the keyboard up in the layout without the tool sheet, the add-mode banner and the guides menu can be pushed off a very short stage (Back still leaves both). [app] — keep both within the stage.
+- Where the label has little room (an English 320 px phone, a short stage) it says only "Faces aren't blurred yet", without "the blur appears when it's done". [both] (round 2) — decide if that is fine.
+- `SearchPlayingTest`'s paused readings prove that the picture changed and settled, not which frame it is. [app] (round 3) — also check the player's position.
