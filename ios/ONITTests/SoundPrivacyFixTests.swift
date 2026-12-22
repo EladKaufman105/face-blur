@@ -49,10 +49,12 @@ final class SoundPrivacyFixTests: XCTestCase {
         XCTAssertTrue(prepared.asset.tracks(withMediaType: .audio).isEmpty, "picture only while it is made again")
         SoundRenderer.shared.cancel(key)
         // A running job is not touched by clearFailed.
-        SoundRenderer.shared.setStateForTesting(key, .busy(0.5))
-        SoundRenderer.shared.clearFailed(key)
-        XCTAssertEqual(SoundRenderer.shared.state(key), .busy(0.5))
-        SoundRenderer.shared.setStateForTesting(key, nil)
+        // (Another key: the render cancelled above ends on its own thread and writes its own state.)
+        let other = key + "-busy"
+        SoundRenderer.shared.setStateForTesting(other, .busy(0.5))
+        SoundRenderer.shared.clearFailed(other)
+        XCTAssertEqual(SoundRenderer.shared.state(other), .busy(0.5))
+        SoundRenderer.shared.setStateForTesting(other, nil)
     }
 
     func testUnrenderableSourceKeepsTheMuteGuardTrue() async throws {
