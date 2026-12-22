@@ -64,7 +64,6 @@ import com.elad.faceblur.subs.SubtitleStyle
 import com.elad.faceblur.subs.TierDefault
 import com.elad.faceblur.edit.Speakers
 import androidx.compose.foundation.border
-import androidx.compose.material3.FilterChip
 import androidx.compose.ui.graphics.Color
 import com.elad.faceblur.models.Job
 import androidx.compose.ui.platform.testTag
@@ -224,7 +223,7 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
             // Or subtitles from a file.
             if (!busy) Box(Modifier.padding(horizontal = 20.dp)) { SrtImportButton(ctrl) }
             // Bleeped words with no lines left to show them: their settings stay reachable (they are still bleeped in the sound).
-            if (count == 0 && ctrl.model.bleeps.isNotEmpty()) BleepSettings(ctrl, picking = null, modifier = Modifier.padding(horizontal = 20.dp))
+            if (count == 0 && ctrl.model.bleeps.isNotEmpty()) BleepSettingsInPage(ctrl, Modifier.padding(horizontal = 20.dp))
 
             if (count > 0) {
                 SubsectionTitle(t("עריכה"))
@@ -272,41 +271,49 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                     Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Caption(t("מודל זיהוי דיבור"))
-                            Segments(
-                                listOf(SpeechModel.HEBREW to t("עברית (ivrit.ai)"), SpeechModel.MULTILINGUAL to t("רב-לשוני")),
-                                choice,
-                            ) { if (!busy) pickModel(it) }
-                            Text(
-                                when (choice) {
-                                    SpeechModel.HEBREW -> t("מותאם לעברית ומבין גם אנגלית.")
-                                    SpeechModel.MULTILINGUAL -> t("מזהה כל שפה לבד, או לפי הבחירה: עברית, ערבית, אנגלית ופרסית. פחות מדויק בעברית.")
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            // Each model with the size of the tier that would run for it.
+                            val modelRows = SpeechModel.entries.map { m ->
+                                val v = if (m == choice) variant else TierDefault.pick(m, tierPicks[m], ramBytes, i8mm, models.offered(m, ramBytes, freeBytes)) { models.isReady(it) }.variant
+                                OptionRow(
+                                    m,
+                                    when (m) {
+                                        SpeechModel.HEBREW -> t("עברית (ivrit.ai)")
+                                        SpeechModel.MULTILINGUAL -> t("רב-לשוני")
+                                    },
+                                    if (models.isReady(v)) t("במכשיר") else modelSize(models.bytes(v)),
+                                    when (m) {
+                                        SpeechModel.HEBREW -> t("מותאם לעברית ומבין גם אנגלית.")
+                                        SpeechModel.MULTILINGUAL -> t("מזהה כל שפה לבד, או לפי הבחירה: עברית, ערבית, אנגלית ופרסית. פחות מדויק בעברית.")
+                                    },
+                                )
+                            }
+                            OptionRows(t("מודל זיהוי דיבור"), modelRows, choice, { Tags.speechModel(it.name) }, ::pickModel, enabled = !busy)
                             if (choice == SpeechModel.MULTILINGUAL) {
                                 Caption(t("שפת הדיבור"))
                                 Chips(speechLanguageOptions(), speechPick) { if (!busy) speechPick = it }
                             }
                             if (offered.size > 1 || choice == SpeechModel.HEBREW) {
                                 Caption(t("דיוק ומהירות"))
-                                Chips(
-                                    offered.map { it.tier to tierName(it.tier) },
-                                    variant.tier,
-                                ) {
-                                    if (!busy) {
-                                        tierPicks[choice] = it
-                                        prefs.chooseTier(choice, it)
-                                    }
-                                }
                                 val secs = ctrl.session.info.durationMs / 1000
                                 val learned = models.learnedSpeed(variant)
                                 val est = LongVideoPolicy.minutes(LongVideoPolicy.estimateSec(secs, models.expectedSpeed(variant)))
-                                Text(
-                                    t("%s · כ-%d דק׳ לסרטון הזה%s").format(modelSize(models.bytes(variant)), est, if (learned == null) t(" (הערכה)") else ""),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                                OptionRows(
+                                    t("דיוק ומהירות"),
+                                    offered.map { OptionRow(it.tier, tierName(it.tier), if (models.isReady(it)) t("במכשיר") else modelSize(models.bytes(it))) },
+                                    variant.tier,
+                                    { Tags.speechTier(it.name) },
+                                    {
+                                        tierPicks[choice] = it
+                                        prefs.chooseTier(choice, it)
+                                    },
+                                    enabled = !busy,
+                                ) {
+                                    Text(
+                                        t("%s · כ-%d דק׳ לסרטון הזה%s").format(modelSize(models.bytes(variant)), est, if (learned == null) t(" (הערכה)") else ""),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                                 if (choice == SpeechModel.HEBREW) {
                                     // No Hebrew model passed the test for a Fast tier (its WER must be within 2 points of Standard on every set).
                                     Text(
@@ -384,7 +391,6 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
 }
 
 /** Who speaks: found on the device, each speaker in a color; how many if the user knows. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SpeakersRow(ctrl: EditorController, busy: Boolean) {
     var open by remember { mutableStateOf(false) }
@@ -399,12 +405,7 @@ private fun SpeakersRow(ctrl: EditorController, busy: Boolean) {
         var count by remember { mutableStateOf<Int?>(null) }
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Caption(t("כמה מדברים בסרטון?"))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(selected = count == null, onClick = { count = null }, label = { Text(t("אוטומטי")) })
-                for (n in 2..Speakers.MAX) {
-                    FilterChip(selected = count == n, onClick = { count = n }, label = { Text(ltr("$n")) })
-                }
-            }
+            SpeakerCountChips(count, Speakers.MAX, { count = it })
             // The voice model first, from its card (never downloaded on the way).
             ModelCard(com.elad.faceblur.models.PackId.SPEAKERS)
             Button(
@@ -575,35 +576,23 @@ fun CueEditorDialog(ctrl: EditorController, style: SubtitleStyle = SubtitleStyle
                         ) { SpeakerDot(n, style, 26.dp) }
                     }
                 }
-                // The words: tap one to start a new subtitle there (at its own time), or to bleep it.
+                // The words: tap one to start a new subtitle there (at its own time). Cutting and bleeping words are in the list.
                 val words = Subtitles.words(c.srcText)
-                if (words.isNotEmpty() && spoken.trim() == c.srcText.trim()) {
-                    var bleep by remember { mutableStateOf(false) }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(selected = !bleep, onClick = { bleep = false }, label = { Text(t("פיצול")) }, enabled = words.size >= 2)
-                        FilterChip(
-                            selected = bleep, onClick = { bleep = true }, label = { Text(t("צפצוף")) },
-                            leadingIcon = { Icon(AppIcons.Mute, null, Modifier.size(16.dp)) },
-                        )
-                    }
+                if (words.size >= 2 && spoken.trim() == c.srcText.trim()) {
                     Text(
-                        if (bleep) t("הקש על מילה כדי לצפצף אותה בסאונד") else t("הקש על המילה שתתחיל כתובית חדשה"),
+                        t("הקש על המילה שתתחיל כתובית חדשה"),
                         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (bleep || words.size < 2) {
-                        BleepWords(ctrl, c, rtl = c.src != "en" && !(c.src == "" && c.he.isBlank()))
-                    } else {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            words.forEachIndexed { i, w ->
-                                AssistChip(
-                                    onClick = {
-                                        ctrl.cueEditor = false
-                                        ctrl.splitCueAtWord(c.id, i)
-                                    },
-                                    enabled = i > 0,
-                                    label = { Text(w) },
-                                )
-                            }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        words.forEachIndexed { i, w ->
+                            AssistChip(
+                                onClick = {
+                                    ctrl.cueEditor = false
+                                    ctrl.splitCueAtWord(c.id, i)
+                                },
+                                enabled = i > 0,
+                                label = { Text(w) },
+                            )
                         }
                     }
                 }
