@@ -78,7 +78,7 @@ enum SteadyMeasure {
                 reader.cancelReading()
                 throw SteadyError.cancelled
             }
-            autoreleasepool {
+            autoreleasepool { () -> Void in
                 guard let sb = output.copyNextSampleBuffer() else { done = true; return }
                 guard let pb = CMSampleBufferGetImageBuffer(sb) else { return }
                 let ts = CMSampleBufferGetPresentationTimeStamp(sb).seconds
@@ -95,15 +95,19 @@ enum SteadyMeasure {
                     thumb = BGRAImage(width: tw, height: th)
                     thumbScratch = rotation == 0 ? nil : (turns ? BGRAImage(width: th, height: tw) : BGRAImage(width: tw, height: th))
                     let long = Double(max(width, height))
-                    let mw = max(16, jsRound(Double(width) * motionSide / long))
-                    let mh = max(16, jsRound(Double(height) * motionSide / long))
+                    let mwD: Double = Double(width) * motionSide / long
+                    let mhD: Double = Double(height) * motionSide / long
+                    let mw: Int = max(16, jsRound(mwD))
+                    let mh: Int = max(16, jsRound(mhD))
                     small = BGRAImage(width: mw, height: mh)
                     smallScratch = rotation == 0 ? nil : (turns ? BGRAImage(width: mh, height: mw) : BGRAImage(width: mw, height: mh))
                     // 10 x 14 points over the whole frame (the median follows the background).
                     for j in 0..<14 {
                         for i in 0..<10 {
-                            grid.append(Float(Double(mw) * (0.06 + 0.88 * Double(i) / 9)))
-                            grid.append(Float(Double(mh) * (0.06 + 0.88 * Double(j) / 13)))
+                            let gx: Double = 0.06 + 0.88 * Double(i) / 9.0
+                            let gy: Double = 0.06 + 0.88 * Double(j) / 13.0
+                            grid.append(Float(Double(mw) * gx))
+                            grid.append(Float(Double(mh) * gy))
                         }
                     }
                 }
