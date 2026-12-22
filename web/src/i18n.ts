@@ -558,6 +558,8 @@ const EN: Record<string, string> = {
   'הפרויקטים שלי': 'My projects',
   'הצג פחות': 'Show less',
   'הצג עוד (%d)': 'Show more (%d)',
+  'עיבוד': 'Processing',
+  'עיבוד מ-%s': 'Batch of %s',
   'סרטון אחד': '1 video',
   'אי אפשר לשנות שם או למחוק בזמן שהעיבוד רץ': "Can't rename or delete while it's processing",
   'מוצגים %d מתוך %d': 'Showing %d of %d',

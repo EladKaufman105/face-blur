@@ -118,6 +118,9 @@ const [, , url, out] = process.argv
       if (loose.top < box.bottom + 7) fail(`${tag}: the next project is not clearly outside (${loose.top - box.bottom}px)`)
       for (const s of ['.folder-rename', '.folder-delete']) { const r = await rect(p, s); if (w < 900 && (r.w < 43.9 || r.h < 43.9)) fail(`${tag}: ${s} is ${r.w}x${r.h}`) }
       if (await sideways(p) > 0) fail(`${tag}: the page scrolls sideways`)
+      // The folder's header in either view: its name readable, the number of videos on one line.
+      const headRows = await p.$eval('.folder-head', (e) => ({ name: e.querySelector('.folder-name').getBoundingClientRect().width, count: e.querySelector('.folder-count').getBoundingClientRect().height, cut: e.querySelector('.folder-name').scrollHeight - e.querySelector('.folder-name').clientHeight }))
+      if (headRows.name < 90 || headRows.count > 22 || headRows.cut > 1) fail(`${tag}: the folder's header is squeezed: ${JSON.stringify(headRows)}`)
       await whole(p, `6_open_${tag}`)
       await shot(p, `7_open_screen_${tag}`, '.folder-head')
       // Rename and delete are their own buttons: the folder stays as it was.

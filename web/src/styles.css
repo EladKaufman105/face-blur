@@ -2023,13 +2023,13 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 /* List: the newest leads as the large card (as in the grid); the rest are rows, a small square picture at the start, the actions at the end. */
 .project-list.as-list { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
 .as-list .project.card:not(.batch-folder):not(.lead) { display: grid; grid-template-rows: 22px 22px 26px; grid-template-columns: 64px minmax(0, 1fr) auto; column-gap: var(--space-3); row-gap: 2px; align-items: center; padding: var(--space-2); background: var(--surface-2); border-radius: var(--radius-card); }
-.as-list .project:not(.lead) .project-top, .as-list .project:not(.lead) .project-info, .as-list .project:not(.lead) .project-meta { display: contents; }
-.as-list .project:not(.lead) .project-open { grid-column: 1; grid-row: 1 / span 3; width: 64px; align-self: center; }
-.as-list .project:not(.lead) .project-name { grid-column: 2; grid-row: 1; display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; font-size: 15px; line-height: 22px; text-align: start; }
-.as-list .project:not(.lead) .rename-row { grid-column: 2 / 4; grid-row: 1; }
-.as-list .project:not(.lead) .project-when { grid-column: 2; grid-row: 2; }
-.as-list .project:not(.lead) .project-acts, [dir] .as-list .project:not(.lead) .project-meta .project-acts { grid-column: 3; grid-row: 1 / span 2; margin: 0; }
-.as-list .project:not(.lead) .project-pills { grid-column: 2 / 4; grid-row: 3; }
+.as-list .project:not(.lead):not(.batch-folder) .project-top, .as-list .project:not(.lead):not(.batch-folder) .project-info, .as-list .project:not(.lead):not(.batch-folder) .project-meta { display: contents; }
+.as-list .project:not(.lead):not(.batch-folder) .project-open { grid-column: 1; grid-row: 1 / span 3; width: 64px; align-self: center; }
+.as-list .project:not(.lead):not(.batch-folder) .project-name { grid-column: 2; grid-row: 1; display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; font-size: 15px; line-height: 22px; text-align: start; }
+.as-list .project:not(.lead):not(.batch-folder) .rename-row { grid-column: 2 / 4; grid-row: 1; }
+.as-list .project:not(.lead):not(.batch-folder) .project-when { grid-column: 2; grid-row: 2; }
+.as-list .project:not(.lead):not(.batch-folder) .project-acts, [dir] .as-list .project:not(.lead):not(.batch-folder) .project-meta .project-acts { grid-column: 3; grid-row: 1 / span 2; margin: 0; }
+.as-list .project:not(.lead):not(.batch-folder) .project-pills { grid-column: 2 / 4; grid-row: 3; }
 .as-list .folder-items { grid-template-columns: minmax(0, 1fr); gap: 0; padding: var(--space-1); }
 /* In a folder's card the rows have no card of their own: a thin line parts them. */
 .as-list .folder-items .project.card:not(.batch-folder):not(.lead) { background: transparent; border-radius: 0; }

@@ -339,7 +339,15 @@ export function ProjectsSection({ onOpen, emptyExtra }: { onOpen: (id: string) =
   }
   // Face blur asked for and never finished: the faces are NOT blurred, said at the top (the newest such project).
   const unfinished = visible.find((p) => p.unfinished) ?? null
-  const folderName = (f: Folder) => f.name ?? new Date(f.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+  // The name a folder was given, or the batch's date and time, written as in the app.
+  const folderName = (f: Folder) => {
+    if (f.name) return f.name
+    const d = new Date(f.at)
+    const two = (n: number) => String(n).padStart(2, '0')
+    const clock = `${two(d.getHours())}:${two(d.getMinutes())}`
+    if (lang.value === 'en') return t('עיבוד מ-%s', `${new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).format(d)}, ${clock}`)
+    return `${t('עיבוד')} ${d.getDate()}.${d.getMonth() + 1}.${two(d.getFullYear() % 100)} ${clock}`
+  }
   const folder = (f: Folder) => {
     const isOpen = openFolders.has(f.id)
     const bytes = f.items.reduce((n, p) => n + p.bytes, 0)
