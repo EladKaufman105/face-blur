@@ -47,6 +47,13 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - Fixtures over 300 KB (`faces_logic.json`, `subs_logic.json`, the cut fixtures). [ios] — shrink the cases or generate them in CI instead of committing them.
 - The in-app licences screen (`ios/ONIT/UI/SettingsView.swift`) lists only RetinaFace, YuNet, Core ML and Allo Hebrew. [ios] — add whisper.cpp (MIT), PP-HumanSeg (Apache-2.0), BlazeFace (Apache-2.0), WeSpeaker (CC-BY-4.0), the speech models (OpenAI Whisper MIT, ivrit.ai Apache-2.0), the other bundled fonts (OFL-1.1) and the sound effects' credits (`ios/ONIT/Resources/sfx/CREDITS.txt`, CC0), as `THIRD-PARTY-NOTICES.md`.
 - Hebrew strings written for iOS (not taken from the web) need the owner's review. [ios] — review `ios/ONIT/Features/*/*Strings.swift` (Batch, Cut, Faces, Picture, Sound, Subs incl. `SubsSpeakStrings` and `SubsTranslateStrings`, Templates) and `ios/ONIT/App/ShellStrings.swift`.
+- R3-1: `soundKeyInMedia` is not cleared when the ready sound file disappears (a superseded render evicts it), so the preview can keep media that points at a deleted file. [ios] — in `SoundSession.evaluate`'s not-ready branch, reload when `soundKeyInMedia == key`.
+- R3-2: the one-frame hand-blur alert says the face is not blurred in the rest of the video also for a piece a split or trim left, and offers only follow and delete. [ios] — reword ("covers only one frame") and offer "end one frame later".
+- R3-3: the one-frame alert's "Follow" shows while another blur is being followed and then says it couldn't follow. [ios] — hide or disable it while `faces.isFollowing`.
+- R3-4: `EditorModel.init` sets `soundKeyInMedia` before the first `prepare`; if that fails, an effects-only plan plays the plain source and never reloads. [ios] — set it on the success branch only.
+- R3-5: `SubsSession.srtFile(_:unmasked:)` is dead code. [ios] — delete it.
+- R3-6: the alert's "Follow" runs both ways but its undo step is labelled "follow forward". [ios] — a both-ways label when the direction is 0.
+- R2-N2: on a short phone with a tall alert strip the editor's fixed parts can add up to more than the screen. [ios] — let the stage go below its minimum there, or cap the strips' share.
 
 ## Editor & sheet layout
 
