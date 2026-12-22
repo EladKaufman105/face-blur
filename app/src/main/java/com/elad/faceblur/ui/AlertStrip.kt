@@ -266,7 +266,15 @@ internal fun noticeMillis(msg: String): Long = if ('\n' in msg) 12000L else (400
  * (As the web app's `DetectionNotice` and mask alert.)
  */
 @Composable
-internal fun EditorAlertStrip(ctrl: EditorController, modifier: Modifier = Modifier, sheet: Boolean = false) {
+internal fun EditorAlertStrip(
+    ctrl: EditorController,
+    modifier: Modifier = Modifier,
+    sheet: Boolean = false,
+    /** What face blur's status line says, while it has no room of its own (the sheet with the keyboard up). */
+    blur: StripAlert? = null,
+    /** The running tasks' Cancel, while the strip under the video has no room (the same). */
+    tasks: List<StripAlert> = emptyList(),
+) {
     val fast = ctrl.session.settings.fast && !ctrl.session.subtitlesOnly
     val selfie = ctrl.session.settings.selfie && !ctrl.session.subtitlesOnly
     val warned = ctrl.maskWarned
@@ -276,10 +284,12 @@ internal fun EditorAlertStrip(ctrl: EditorController, modifier: Modifier = Modif
         if (warned.isNotEmpty()) {
             add(StripAlert(Tags.MASK_WARN_ALERT, t("ייתכן שמילה מצופצפת תופיע בכתוביות"), maskWarnText(warned.size, export = false), t("עבור לכתובית"), { ctrl.goToMaskWarned() }, severe = true, gate = true, privacy = true))
         }
+        if (blur != null) add(blur)
         if (sheet) addAll(sheetGateAlerts(ctrl))
         if (fast) add(StripAlert(Tags.FAST_NOTICE, t("זיהוי מהיר: בקהל כדאי לבדוק")))
         if (selfie) add(StripAlert(Tags.SELFIE_NOTICE, t("סלפי: פנים רחוקות עלולות לא להיטשטש")))
         if (sheet) addAll(sheetAlerts(ctrl))
+        addAll(tasks)
     }
     AlertStrip(alerts, modifier.testTag(Tags.DETECTION_NOTICES))
 }

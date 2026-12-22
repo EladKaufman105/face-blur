@@ -229,7 +229,14 @@ class EditState(
     val words: List<SpokenWord>? = null,
     /** Pairs of blurs (ids) the person separated by hand: a later grouping never joins them again. */
     val apart: List<IntArray> = emptyList(),
-)
+    /**
+     * The frame times the blurs' frame numbers are of, kept only while the analysis on disk may be another one (faces not searched
+     * yet, or a detection's result not written whole): read back against other times, the blurs move to their moments.
+     */
+    val times: LongArray? = null,
+) {
+    fun withTimes(t: LongArray) = EditState(tracks, cues, bleeps, nextId, nextCueId, sfx, removed, words, apart, t)
+}
 
 /** Which subtitle text to show / burn in: as spoken, its translation, both, or none. */
 enum class SubLang { NONE, ORIGINAL, TRANSLATED, BOTH }
@@ -505,10 +512,12 @@ class EditModel(
      * found. With the same frames as before it is one undo step: undoing it goes back to "faces not searched". With other frames (the
      * video decodes differently) the hand-made blurs are moved to their moments and the history starts again.
      */
-    fun takeDetection(fresh: EditModel) {
+    fun takeDetection(fresh: EditModel, ran: RerunMerge.Detection? = null) {
         val same = sameFrames(times, fresh.times, fps)
         val before = current()
-        val manual = if (same) tracks.filter { it.manual } else tracks.filter { it.manual }.map { remapTrack(it, times, fresh.times, it.id) }
+        // (A blur the person changed, followed again for one, stays too: a detection only ever adds to the person's work.)
+        val own = tracks.filter { it.manual || it.edited }
+        val manual = if (same) own else own.map { remapTrack(it, times, fresh.times, it.id) }
         var next = nextId
         val found = fresh.tracks.map { t -> EditTrack(next++, false, TreeMap(t.path), t.start, t.end) }
         times = fresh.times
@@ -532,6 +541,9 @@ class EditModel(
         }
         redo.clear()
         searched = true
+        // What ran is part of this state from now on: every later step, undo and redo carries it, so a fast or selfie
+        // detection's faces never come back without their notice.
+        if (ran != null) detection = ran
         changed()
     }
 
@@ -542,6 +554,12 @@ class EditModel(
      * the old one back with the blurs (the editor copies it to the project's settings). Null until a re-run sets it.
      */
     var detection: RerunMerge.Detection? = null
+
+    /**
+     * The detection the settings must say after an undo or a redo: none where faces were not searched (the person's choice for
+     * the next detection stands).
+     */
+    val detectionToShow: RerunMerge.Detection? get() = if (searched) detection else null
 
     private fun current() = Snap(tracks.map { it.copy() }, cues.map { it.copy() }, TreeMap(bleeps), sfx.map { it.copy() }, TreeMap(removed), detection, words.toList(), apart.toSet(), searched)
 
@@ -1786,7 +1804,7 @@ class EditModel(
             val keys = TreeMap<Int, FloatArray>()
             for ((k, v) in t.keys) keys[f(k)] = v.copyOf()
             val last = max(0, to.size - 1)
-            return EditTrack(id, true, path, f(t.start).coerceIn(0, last), f(t.end).coerceIn(0, last), t.scale, keys, t.off)
+            return EditTrack(id, t.manual, path, f(t.start).coerceIn(0, last), f(t.end).coerceIn(0, last), t.scale, keys, t.off, t.edited, t.person)
         }
 
         /** Bleeped words closer than this sound as one beep. */

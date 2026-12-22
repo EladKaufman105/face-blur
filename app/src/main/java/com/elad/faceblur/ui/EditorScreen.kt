@@ -1,5 +1,8 @@
 package com.elad.faceblur.ui
 
+import com.elad.faceblur.edit.saidByTheNotices
+import com.elad.faceblur.edit.blurStatusOf
+import com.elad.faceblur.edit.BlurStatus
 import com.elad.faceblur.edit.StripFix
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.stateDescription
@@ -293,21 +296,23 @@ fun EditorScreen(
     val busy = ctrl.trackingProgress != null
     val detecting = ctrl.findFacesProgress != null
     val facts = ctrl.blurFacts()
-    // The strip under the video: face blur's line and every background task (TaskStatus.kt).
-    val statusLine: @Composable () -> Unit = {
-        EditorStatusStrip(ctrl, ctrl.blurFacts()) { fix ->
-            when (fix) {
-                StripFix.DETECT -> {
-                    ctrl.findFaces()
-                    // Waiting for its model: the faces panel has the "download to use" card.
-                    if (ctrl.awaitingPack != null) ctrl.openPanel(EditorPanel.BLUR)
-                }
-                StripFix.STOP -> ctrl.cancelFindFaces()
-                StripFix.ENABLE_ALL -> ctrl.setAllBlursOff(false)
-                StripFix.ADD_BLUR -> { ctrl.pauser(); ctrl.addMode = true }
-                StripFix.OPEN_FACES -> ctrl.openPanel(EditorPanel.BLUR)
+    val onStripFix: (StripFix) -> Unit = { fix ->
+        when (fix) {
+            StripFix.DETECT -> {
+                ctrl.findFaces()
+                // Waiting for its model: the faces panel has the "download to use" card.
+                if (ctrl.awaitingPack != null) ctrl.openPanel(EditorPanel.BLUR)
             }
+            StripFix.STOP -> ctrl.cancelFindFaces()
+            StripFix.ENABLE_ALL -> ctrl.setAllBlursOff(false)
+            StripFix.ADD_BLUR -> { ctrl.pauser(); ctrl.addMode = true }
+            StripFix.OPEN_FACES -> ctrl.openPanel(EditorPanel.BLUR)
         }
+    }
+    // What face blur's line says now; null where the alert strip's own notice says it.
+    val status = if (saidByTheNotices(facts, ctrl.session.settings.fast || ctrl.session.settings.selfie)) null else blurStatusOf(facts)
+    // The strip under the video: that line and every background task (TaskStatus.kt).
+    val statusLine: @Composable () -> Unit = { EditorStatusStrip(ctrl, facts, onStripFix) }
     }
     // The model the detection waits for has arrived: it starts by itself.
     val modelsHere = LocalContext.current
@@ -609,7 +614,16 @@ fun EditorScreen(
             tlFull = tlFull,
             gripColor = ctrl.panel?.let { groupOf(it).tint } ?: Color.Unspecified,
             onRestAtPeek = { lastBody[0] = null },
-            alert = { EditorAlertStrip(ctrl, sheet = true) },
+            // With the keyboard up the strip under the video has no room: what asks for something moves into the alert strip, as a
+            // privacy gate, and every running task keeps its Cancel there.
+            alert = {
+                EditorAlertStrip(
+                    ctrl, sheet = true,
+                    blur = if (keyboard) status?.let { blurGate(it, onStripFix) } else null,
+                    tasks = if (keyboard) taskAlerts(ctrl, facts, detectionSaid = status is BlurStatus.Detecting) else emptyList(),
+                )
+            },
+            keyboardKeepsTimeline = keepsTimelineUnderKeyboard(status, facts, ctrl.session.settings.fast || ctrl.session.settings.selfie),
             notice = { m -> RerunNotice(ctrl, m) },
             groups = {
                 val open = if (sheet.snap == SheetSnap.PEEK) null else ctrl.panel?.let { groupOf(it) }
@@ -916,6 +930,13 @@ private fun VideoWithOverlay(
             ctrl.starter()
         }
     }
+    LaunchedEffect(player, ctrl.coverSerial) {
+        // Asked again while no frame came (a redraw that was lost): the cover is never lifted by time.
+        while (ctrl.awaitingBlurredFrame) {
+            sync.awaitBlurredFrame(ctrl.coverSerial)
+            delay(REDRAW_AGAIN_MS)
+        }
+    }
     // Fallback clock while playing, in case the player doesn't report rendered frames.
     LaunchedEffect(player, ctrl.playing) {
         if (!ctrl.playing) return@LaunchedEffect
@@ -940,8 +961,9 @@ private fun VideoWithOverlay(
             modifier = Modifier.fillMaxSize(),
         )
         Overlay(ctrl, subs, style, frameShape, watermark, Modifier.fillMaxSize(), pill = chooser && ctrl.safeZoneOn && ctrl.safeMenu, full = full)
-        if (ctrl.firstSearch) {
-            SearchingCover()
+        // Also after the faces come in, until a frame with them is drawn: never a bare frame under "protected".
+        if (ctrl.firstSearch || (ctrl.awaitingBlurredFrame && ctrl.previewAvailable && (ctrl.previewOn || full))) {
+            SearchingCover(preparing = !ctrl.firstSearch)
         } else if (ctrl.model.tracks.any { !it.off } && !(ctrl.previewAvailable && (ctrl.previewOn || full))) {
             OriginalNotice(Modifier.align(Alignment.TopCenter))
         }
@@ -953,6 +975,10 @@ private fun VideoWithOverlay(
  * presentation time the player reports when it renders them, matched to the analysis frame
  * times; a seek that lands on a neighbouring frame is corrected and repeated.
  */
+private const val FRESH_FRAME_MS = 200L
+/** How long the cover waits for the redrawn frame before it asks the player again. */
+private const val REDRAW_AGAIN_MS = 3000L
+
 private class PlayerSync(
     private val player: ExoPlayer,
     private val times: LongArray,
@@ -966,6 +992,28 @@ private class PlayerSync(
     @Volatile var lastFrameReportMs = 0L
     /** Counts seeks; frame reports made before the latest one are stale and dropped. */
     @Volatile private var seekGen = 0
+
+    /** The request waiting for a frame drawn after a seek of its own; 0: none. */
+    private var freshFor = 0
+    private var freshSought = false
+
+    /** Draws the frame on screen again and reports it ([EditorController.blurredFrameShown]) once it was rendered. */
+    fun awaitBlurredFrame(serial: Int) {
+        freshFor = serial
+        freshSought = false
+        player.seekTo(player.currentPosition)
+        freshSought = true
+    }
+
+    private fun freshFrameDrawn() {
+        val serial = freshFor
+        if (serial == 0 || !freshSought) return
+        freshFor = 0
+        // A moment for the drawn frame to reach the screen.
+        main.postDelayed({ ctrl.blurredFrameShown(serial) }, FRESH_FRAME_MS)
+    }
+
+    override fun onRenderedFirstFrame() = freshFrameDrawn()
 
     fun attach() {
         player.addListener(this)
@@ -1031,7 +1079,10 @@ private class PlayerSync(
     ) {
         lastFrameReportMs = SystemClock.uptimeMillis()
         val gen = seekGen
-        main.post { if (gen == seekGen) onRendered(presentationTimeUs) }
+        main.post {
+            freshFrameDrawn()
+            if (gen == seekGen) onRendered(presentationTimeUs)
+        }
     }
 
     private fun onRendered(pts: Long) {
@@ -2182,8 +2233,8 @@ private fun PropertiesPanel(ctrl: EditorController, busy: Boolean, style: Subtit
                         SizePanel(ctrl, sel, busy)
                         Caption(t("מעקב אחרי הפנים"))
                         PropActions {
-                            FilledTonalButton(onClick = { ctrl.trackSelected(-1) }, enabled = !busy) { Text(t("עקוב אחורה")) }
-                            FilledTonalButton(onClick = { ctrl.trackSelected(1) }, enabled = !busy) { Text(t("עקוב קדימה")) }
+                            FilledTonalButton(onClick = { ctrl.trackSelected(-1) }, enabled = !busy && ctrl.findFacesProgress == null) { Text(t("עקוב אחורה")) }
+                            FilledTonalButton(onClick = { ctrl.trackSelected(1) }, enabled = !busy && ctrl.findFacesProgress == null) { Text(t("עקוב קדימה")) }
                         }
                         PropActions {
                             OutlinedButton(onClick = { ctrl.splitSelected() }, enabled = !busy) { Text(t("פצל כאן")) }

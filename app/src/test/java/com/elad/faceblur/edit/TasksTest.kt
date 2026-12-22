@@ -84,4 +84,12 @@ class TasksTest {
         assertEquals("x \u206640%\u2069", taskSaid(EditorTask("a", TaskKind.SPEECH, "x", 0.47f)))
         assertEquals("x", taskSaid(EditorTask("a", TaskKind.SOUND, "x")))
     }
+
+    @Test fun aDetectionThatWaitsForAFollowingStandsBehindIt() {
+        val tasks = tasksOf(TaskFacts(detecting = 0f, detectWaitsForFollow = true, tracking = 0.3f))
+        assertEquals(listOf("follow", "detect"), tasks.map { it.id })
+        assertEquals(t("טוען את מנוע הזיהוי…"), tasks[1].label)
+        // Once it runs it leads again.
+        assertEquals("detect", tasksOf(TaskFacts(detecting = 0.2f, detectWaitsForFollow = true, tracking = 0.3f)).first().id)
+    }
 }

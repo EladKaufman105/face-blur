@@ -15,7 +15,9 @@ import com.elad.faceblur.edit.StripFix
 import com.elad.faceblur.edit.TaskFacts
 import com.elad.faceblur.edit.TaskStop
 import com.elad.faceblur.edit.blurStatusOf
+import com.elad.faceblur.i18n.t
 import com.elad.faceblur.edit.saidByTheNotices
+import com.elad.faceblur.edit.taskPercent
 import com.elad.faceblur.edit.tasksOf
 import com.elad.faceblur.models.ModelDownloads
 import com.elad.faceblur.models.ModelStore
@@ -26,9 +28,11 @@ import com.elad.faceblur.models.Job as ModelJob
 /** The sound shows as a task only once it takes this long, so a slider moved never makes the strip flicker. */
 private const val SOUND_SLOW_MS = 700L
 
-/** The strip under the editor's video: what face blur is doing, and every background task. */
+/** Every task running in an open video, and what each one's Cancel does. */
+private class RunningTasks(val list: List<EditorTask>, val stop: (TaskStop) -> Unit)
+
 @Composable
-internal fun EditorStatusStrip(ctrl: EditorController, facts: BlurFacts, onFix: (StripFix) -> Unit) {
+private fun runningTasks(ctrl: EditorController, facts: BlurFacts): RunningTasks {
     val context = LocalContext.current
     val store = remember(context) { ModelStore.get(context) }
     val downloading = store.statuses.values.firstOrNull { it.job is ModelJob.Downloading || it.job is ModelJob.Verifying }
@@ -65,6 +69,7 @@ internal fun EditorStatusStrip(ctrl: EditorController, facts: BlurFacts, onFix: 
             subtitlesLeft = subsLeft,
             speakersLeft = speakersLeft,
             detectWaitsForPeople = ctrl.detectWaitsForPeople,
+            detectWaitsForFollow = ctrl.detectWaitsForFollow,
             // (What a tap started shows at once, as the panel says it does; only the background decode waits.)
             sound = ctrl.loudnessBusy || ctrl.cutBusy || (soundBusy && soundSlow),
             download = downloading?.job?.let { j ->
@@ -73,14 +78,37 @@ internal fun EditorStatusStrip(ctrl: EditorController, facts: BlurFacts, onFix: 
         ),
         size = { modelSize(it) },
     )
+    return RunningTasks(tasks) { stop ->
+        if (stop == TaskStop.DOWNLOAD) downloading?.let { ModelDownloads.get(context).cancel(it.pack.id) } else ctrl.stopTask(stop)
+    }
+}
+
+/** The strip under the editor's video: what face blur is doing, and every background task. */
+@Composable
+internal fun EditorStatusStrip(ctrl: EditorController, facts: BlurFacts, onFix: (StripFix) -> Unit) {
+    val running = runningTasks(ctrl, facts)
     val lighter = ctrl.session.settings.fast || ctrl.session.settings.selfie
     StatusStrip(
         blurStatusOf(facts),
         onFix,
-        tasks = tasks,
-        onStop = { stop ->
-            if (stop == TaskStop.DOWNLOAD) downloading?.let { ModelDownloads.get(context).cancel(it.pack.id) } else ctrl.stopTask(stop)
-        },
+        tasks = running.list,
+        onStop = running.stop,
         hideStatus = saidByTheNotices(facts, lighter),
     )
+}
+
+/**
+ * With the keyboard up the strip under the video has no room: every running task that can be stopped keeps its Cancel in the alert
+ * strip. [detectionSaid]: face blur's own gate is there and says the detection (never twice).
+ */
+@Composable
+internal fun taskAlerts(ctrl: EditorController, facts: BlurFacts, detectionSaid: Boolean): List<StripAlert> {
+    val running = runningTasks(ctrl, facts)
+    return running.list.filter { !(detectionSaid && it.id == "detect") }.mapNotNull { task ->
+        val stop = task.stop ?: return@mapNotNull null
+        val tag = Tags.taskAlert(task.id)
+        val headline = taskPercent(task.progress)?.let { "${task.label} \u2066$it%\u2069" } ?: task.label
+        // (Told by one name: a percent that moves is no new arrival.)
+        StripAlert(tag, headline, action = t("ביטול"), onAction = { running.stop(stop) }, actionInline = true, ident = tag)
+    }
 }

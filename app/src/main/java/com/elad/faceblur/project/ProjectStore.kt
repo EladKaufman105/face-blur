@@ -13,6 +13,7 @@ import com.elad.faceblur.audio.AudioEdit
 import com.elad.faceblur.audio.VoiceFx
 import com.elad.faceblur.effects.Background
 import com.elad.faceblur.edit.Cue
+import com.elad.faceblur.edit.EditModel
 import com.elad.faceblur.edit.EditState
 import com.elad.faceblur.edit.EditTrack
 import com.elad.faceblur.subs.SpokenWord
@@ -99,6 +100,8 @@ object ProjectStore {
     private const val PEOPLE_MAGIC = 0x50504c31
     private const val APART_MAGIC = 0x41505431
     private const val DTW_MAGIC = 0x44545731
+    /** The frame times the blurs are numbered by (see [EditState.times]). */
+    private const val TIMES_MAGIC = 0x544d5331
     /** Starts the recording's words and each subtitle's own word places (the section after the DTW stretches). */
     private const val WORDS_MAGIC = 0x57445331
 
@@ -300,23 +303,42 @@ object ProjectStore {
         val json = readJson(d)
         val analysis = readAnalysis(File(d, "analysis.bin"), File(d, "frames.bin"))
         val edits = File(d, "edits.bin").takeIf { it.exists() }?.let { runCatching { readEdits(it) }.getOrNull() }
+            ?.let { onFramesOf(it, analysis.times) }
         return LoadedProject(meta(id, json, d, edits), json, analysis, edits)
     }
 
     /**
      * The project's face detection was run after it was made (a subtitles-only project, "Find
-     * faces"): the analysis is written again, and the project is no longer subtitles-only.
+     * faces"): the analysis is written again, whole and flushed to the disk, and only then is the
+     * project no longer subtitles-only or waiting for its detection.
      */
     fun replaceAnalysis(context: Context, id: String, analysis: AnalysisResult) {
         val d = dir(context, id)
         if (!d.exists()) return
         val framesOk = analysis.frames?.moveTo(File(d, "frames.bin")) == true
-        atomic(File(d, "analysis.bin")) { writeAnalysis(it, analysis, framesOk) }
+        atomic(File(d, "analysis.bin"), durable = true) { writeAnalysis(it, analysis, framesOk) }
         synchronized(jsonLock) {
             val json = runCatching { readJson(d) }.getOrElse { JSONObject() }
             json.put("subtitlesOnly", false)
-            atomic(File(d, "project.json")) { it.writeText(json.toString()) }
+            json.put("faceBlurPending", false)
+            atomic(File(d, "project.json"), durable = true) { it.writeText(json.toString()) }
         }
+    }
+
+    /** [fields] as written while analysis.bin is not the session's analysis: faces not searched, whatever the editor shows. */
+    fun heldBack(fields: JSONObject, wanted: Boolean): JSONObject =
+        JSONObject(fields.toString()).put("subtitlesOnly", true).put("faceBlurPending", wanted)
+
+    /**
+     * A first detection's result goes to the disk. The blurs first (as of a video still not searched, with their frames' times), then
+     * the analysis, which alone takes the unfinished marks off ([replaceAnalysis]), then the save as it is. A kill or a failed write at
+     * any point leaves a project that reads as unfinished, or one that is whole. [written] is called once the analysis is on the disk.
+     */
+    fun saveDetection(context: Context, id: String, fields: JSONObject, edits: EditState, picture: ProjectPicture?, analysis: AnalysisResult, written: () -> Unit) {
+        save(context, id, heldBack(fields, wanted = true), edits.withTimes(analysis.times), picture)
+        replaceAnalysis(context, id, analysis)
+        written()
+        save(context, id, fields, edits, picture)
     }
 
     /** Points the project at another copy of its video (the old one can't be read any more). */
@@ -409,9 +431,22 @@ object ProjectStore {
 
     // ------------------------------------------------------------------ files
 
-    private fun atomic(f: File, write: (File) -> Unit) {
+    /** Blurs numbered by other frames than the analysis read with them (a detection that was not written whole) move to their moments. */
+    private fun onFramesOf(e: EditState, times: LongArray): EditState {
+        val from = e.times ?: return e
+        if (from.isEmpty() || times.isEmpty() || from.contentEquals(times)) return e
+        return EditState(e.tracks.map { EditModel.remapTrack(it, from, times, it.id) }, e.cues, e.bleeps, e.nextId, e.nextCueId, e.sfx, e.removed, e.words, e.apart)
+    }
+
+    /** For tests: called with a file's name before it is replaced; throwing is a write that failed (or a kill right before it). */
+    internal var beforeWrite: ((String) -> Unit)? = null
+
+    private fun atomic(f: File, durable: Boolean = false, write: (File) -> Unit) {
+        beforeWrite?.invoke(f.name)
         val tmp = File(f.parentFile, f.name + ".tmp")
         write(tmp)
+        // Flushed to the disk before the rename: what the marks say of this file must be true after a power cut too.
+        if (durable) FileOutputStream(tmp, true).use { it.fd.sync() }
         if (!tmp.renameTo(f)) {
             f.delete()
             if (!tmp.renameTo(f)) error("can't save ${f.name}")
@@ -557,7 +592,8 @@ object ProjectStore {
         // The recording's words (text and every time) and the places of each subtitle's own words in them, in a section of their own
         // after the DTW stretches (an older app stops reading before it; a file without it is migrated once when it is opened, see
         // [com.elad.faceblur.edit.EditModel.restore]).
-        val ws = e.words
+        // (The frame times are the file's last section, read only after the words: an empty word list carries them.)
+        val ws = e.words ?: e.times?.let { emptyList() }
         if (ws != null) {
             o.writeInt(WORDS_MAGIC)
             o.writeInt(ws.size)
@@ -583,6 +619,12 @@ object ProjectStore {
             o.writeInt(APART_MAGIC)
             o.writeInt(e.apart.size)
             for (a in e.apart) { o.writeInt(a[0]); o.writeInt(a[1]) }
+            // Last: the frame times, only while the analysis on disk may be another one.
+            e.times?.let { times ->
+                o.writeInt(TIMES_MAGIC)
+                o.writeInt(times.size)
+                times.forEach(o::writeLong)
+            }
         }
     }
 
@@ -683,8 +725,13 @@ object ProjectStore {
             if (i.readInt() != APART_MAGIC) return@runCatching
             apart = List(i.readInt()) { intArrayOf(i.readInt(), i.readInt()) }
         }
+        var times: LongArray? = null
+        if (words != null) runCatching {
+            if (i.readInt() != TIMES_MAGIC) return@runCatching
+            times = LongArray(i.readInt()) { i.readLong() }
+        }
         // (A file that ends inside the section has no words: every subtitle takes its own again from its word times.)
         if (words == null) for (c in cues) c.wi = null
-        EditState(tracks, cues, bleeps, nextId, nextCueId, sfx, removed, words, apart)
+        EditState(tracks, cues, bleeps, nextId, nextCueId, sfx, removed, words, apart, times)
     }
 }

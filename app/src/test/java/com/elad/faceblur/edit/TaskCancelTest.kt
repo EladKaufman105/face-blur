@@ -161,4 +161,28 @@ class TaskCancelTest {
         assertEquals(0, ctrl.stabilizeLevel)
         assertNull(ctrl.stabilizeProgress)
     }
+
+    // ------------------------------------------------------------------ cancel during a wait for the detection
+
+    @Test fun theSpeechRunCancelledWhileItWaitsForTheDetectionNeverStarts() {
+        val ctrl = controller(ApplicationProvider.getApplicationContext())
+        ctrl.lowMemoryOverride = true
+        ctrl.findFacesProgress = 0.4f
+        ctrl.generateSubtitles("model", "he")
+        turn()
+        assertTrue(ctrl.subsWaitForFaces)
+        ctrl.stopTask(TaskStop.SUBTITLES)
+        assertNull(ctrl.subsProgress)
+        ctrl.findFacesProgress = null
+        settle()
+        assertNull("it started after its Cancel", ctrl.subsProgress)
+    }
+
+    @Test fun aDetectionThatWaitsForAFollowingSaysSo() {
+        val ctrl = controller()
+        ctrl.findFacesProgress = 0f
+        assertFalse(ctrl.detectWaitsForFollow)
+        ctrl.trackingProgress = 0.3f
+        assertTrue(ctrl.detectWaitsForFollow)
+    }
 }

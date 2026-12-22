@@ -131,6 +131,8 @@ internal object SheetSpec {
     const val KB_SHEET_FLOOR = 56f
     /** What a strip keeps of its cap when a tall bar takes the rest: about a headline. */
     const val STRIP_FLOOR = 48f
+    /** What the timeline keeps with the keyboard up while the strip says something about face blur: the strip scrolls before it takes this. */
+    const val KB_TL_KEPT = 24f
     /** The most room the alert strip may take before it scrolls as a whole: with the keyboard up all but the sheet's floor; else all but the top bar, the transport and the sheet's peek. */
     fun alertMax(h: Float, kb: Boolean): Float = max(0f, if (kb) h - KB_SHEET_FLOOR else h - TOP - TRANSPORT - PEEK)
     /** The video's smallest height at the full snap, with the keyboard down. */
@@ -256,16 +258,19 @@ internal fun sheetLayout(h: Float, extra: Float, tlFull: Float = SheetSpec.TL_FU
  */
 internal class KeyboardLayout(val sheet: Float, val videoMin: Float, val timeline: Float, val top: Float)
 
-internal fun keyboardLayout(h: Float, extra: Float): KeyboardLayout {
+internal fun keyboardLayout(h: Float, extra: Float, keepTimeline: Boolean = false): KeyboardLayout {
     var left = max(0f, h - extra - SheetSpec.KB_SHEET_FLOOR)
     val video = min(SheetSpec.videoKb(h), left)
     left -= video
+    // While the strip says something about face blur, the timeline is not what gives way: its room comes before the top bar and the sheet's own.
+    val kept = if (keepTimeline) min(SheetSpec.TL_MINI, left) else 0f
+    left -= kept
     // The top bar goes whole or stays whole (never a part of it).
     val top = if (left >= SheetSpec.TOP) SheetSpec.TOP else 0f
     left -= top
     val more = max(min(left, SheetSpec.KB_SHEET_MIN - SheetSpec.KB_SHEET_FLOOR), left - SheetSpec.TL_MINI)
     left -= more
-    return KeyboardLayout((SheetSpec.KB_SHEET_FLOOR + more).roundToInt().toFloat(), video, min(SheetSpec.TL_MINI, left), top)
+    return KeyboardLayout((SheetSpec.KB_SHEET_FLOOR + more).roundToInt().toFloat(), video, if (keepTimeline) kept else min(SheetSpec.TL_MINI, left), top)
 }
 
 internal fun densityOf(s: SheetSnap): TlDensity = when (s) {
@@ -352,6 +357,8 @@ internal fun PhoneSheetLayout(
     onRestAtPeek: () -> Unit = {},
     /** A notice that floats over the bottom and moves nothing: just above the sheet where only the timeline is there, else at the bottom edge. */
     notice: @Composable (Modifier) -> Unit = {},
+    /** With the keyboard up, the strip says something about face blur: the timeline keeps its room under it. */
+    keyboardKeepsTimeline: Boolean = false,
     /** The grabber's color: the open group's (unspecified: the outline). */
     gripColor: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified,
 ) {
@@ -366,7 +373,7 @@ internal fun PhoneSheetLayout(
         val statusH = remember { mutableFloatStateOf(SheetSpec.TRANSPORT) }
         val layout = sheetLayout(h, extraH.floatValue + statusH.floatValue, tlFull.value)
         val snapNow = if (layout.half == null && state.snap == SheetSnap.HALF) SheetSnap.FULL else state.snap
-        val kb = if (keyboard) keyboardLayout(h, extraH.floatValue) else null
+        val kb = if (keyboard) keyboardLayout(h, extraH.floatValue, keyboardKeepsTimeline) else null
         val reduced = reducedMotion()
         // ONE animated number drives the whole stage: the sheet's position (0 peek, 1 half, 2 full). The sheet's height and the timeline's are
         // read off it ([SheetLayout.heightAt], [SheetLayout.timelineAt]) and the video is what is left, so the three move together in one glide.
@@ -403,7 +410,9 @@ internal fun PhoneSheetLayout(
         val topNow = kb?.top ?: SheetSpec.TOP
         // The video's minimum gives way where the strip and the rest leave no more: it is never forced past what the stage has.
         val videoMin = kb?.videoMin ?: min(layout.videoMin, max(0f, h - SheetSpec.TOP - SheetSpec.TRANSPORT - tlH - extraH.floatValue - statusH.floatValue - sheetH))
-        val alertMaxBase = SheetSpec.alertMax(h, keyboard)
+        val stripMax = SheetSpec.alertMax(h, keyboard)
+        val alertMaxBase = if (!keyboard || !keyboardKeepsTimeline) stripMax
+            else min(stripMax, max(SheetSpec.STRIP_FLOOR, h - SheetSpec.KB_SHEET_FLOOR - SheetSpec.videoKb(h) - SheetSpec.KB_TL_KEPT))
         // (A tall bar on a short screen with the keyboard up leaves the strip a floor: its first headline.)
         val alertMaxDp = max(alertMaxBase - barH.floatValue - (if (keyboard) 0f else statusH.floatValue), min(alertMaxBase, SheetSpec.STRIP_FLOOR))
 

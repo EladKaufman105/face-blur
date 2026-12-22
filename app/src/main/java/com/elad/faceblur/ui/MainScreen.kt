@@ -70,7 +70,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -258,7 +257,7 @@ fun MainScreen(vm: MainViewModel) {
             ) { s ->
                 if (s is UiState.Working) {
                     // Fills the screen: the video as it's processed, the progress under it.
-                    WorkingScreen(s, vm.livePreview, vm.exportStats, renderRatio = vm.prefs.renderRatio, onCancel = vm::cancel, wide = wide)
+                    WorkingScreen(s, vm.livePreview, vm.exportStats, onCancel = vm::cancel, wide = wide)
                     return@AnimatedContent
                 }
                 Column(
@@ -362,32 +361,18 @@ internal fun SectionCard(modifier: Modifier = Modifier, content: @Composable () 
  * the time left.
  */
 @Composable
-private fun WorkingScreen(state: UiState.Working, live: LivePreview?, exportStats: com.elad.faceblur.pipeline.ExportStats?, renderRatio: Float, onCancel: () -> Unit, wide: Boolean = false) {
+private fun WorkingScreen(state: UiState.Working, live: LivePreview?, exportStats: com.elad.faceblur.pipeline.ExportStats?, onCancel: () -> Unit, wide: Boolean = false) {
     val eta = rememberEta()
-    val ratio = renderRatio.coerceIn(0.2f, 5f)
-    val rem = eta.remainingMs(state.stage, state.progress)
-    // During analysis, when the export follows on its own, count it in too.
-    val raw = if (rem != null && state.stage == 1 && state.auto) rem + ((eta.elapsedMs + rem) * ratio).toLong() else rem
-    val left = eta.smooth(raw)
-    // Both steps on one bar, each by its usual share of the time.
-    val first = 1f / (1f + ratio)
-    val overall = when {
-        !state.auto -> state.progress
-        state.stage == 1 -> state.progress * first
-        else -> first + state.progress * (1f - first)
-    }
+    val left = eta.smooth(eta.remainingMs(state.stage, state.progress))
     val exporting = state.stage == 2
-    // A tap on the percentage shows how the analysis is doing (for tuning on a device).
-    // Each step's panel is opened on its own: the analysis' stays as it was left when the export begins.
-    var showAnalysisStats by remember { mutableStateOf(false) }
+    // A tap on the percentage shows how the export is doing (for tuning on a device).
     var showExportStats by remember { mutableStateOf(false) }
     val frame: @Composable (Modifier) -> Unit = { modifier ->
         Box(modifier, contentAlignment = Alignment.Center) {
             LiveFrame(
                 live?.frame ?: state.info.thumbnail,
-                live?.faces.orEmpty(),
                 isLive = live != null,
-                label = if (exporting) t("תצוגה חיה של הייצוא") else if (state.stage == 1) (if (live?.gpu == true) t("מחפש פנים · GPU") else t("מחפש פנים")) else null,
+                label = if (exporting) t("תצוגה חיה של הייצוא") else null,
             )
         }
     }
@@ -397,32 +382,20 @@ private fun WorkingScreen(state: UiState.Working, live: LivePreview?, exportStat
                 WorkHeader(
                     icon = if (state.stage == 3) AppIcons.Music else AppIcons.Download,
                     tint = MaterialTheme.colorScheme.primary,
-                    title = when (state.stage) {
-                        0 -> t("מכין את הסרטון…")
-                        4 -> t("מחיל את התבנית")
-                        3 -> t("ממיר את הסאונד ל-MP3")
-                        else -> t("מייצא")
-                    },
+                    title = if (state.stage == 3) t("ממיר את הסאונד ל-MP3") else t("מייצא"),
                     elapsedMs = android.os.SystemClock.elapsedRealtime() - eta.startedAt,
                     leftMs = left,
-                    percent = (overall * 100).roundToInt(),
-                    onPercent = { if (exporting) showExportStats = !showExportStats else showAnalysisStats = !showAnalysisStats },
-                )
-                AnalysisStatsPanel(
-                    visible = showAnalysisStats && state.stage == 1,
-                    stats = live?.stats,
-                    info = state.info,
-                    percent = (overall * 100).roundToInt(),
-                    elapsedMs = { android.os.SystemClock.elapsedRealtime() - eta.startedAt },
+                    percent = (state.progress * 100).roundToInt(),
+                    onPercent = { if (exporting) showExportStats = !showExportStats },
                 )
                 ExportStatsPanel(
                     visible = showExportStats && exporting,
                     stats = exportStats,
-                    percent = (overall * 100).roundToInt(),
+                    percent = (state.progress * 100).roundToInt(),
                     elapsedMs = android.os.SystemClock.elapsedRealtime() - eta.startedAt,
                     leftMs = left,
                 )
-                WorkBar(overall)
+                WorkBar(state.progress)
                 KeepOpenRow(onCancel)
             }
         }
@@ -453,7 +426,7 @@ private fun WorkingScreen(state: UiState.Working, live: LivePreview?, exportStat
 
 /** A frame fitted into the space, with the faces found on it outlined and a small label. */
 @Composable
-private fun LiveFrame(frame: android.graphics.Bitmap?, faces: List<com.elad.faceblur.analysis.Box>, isLive: Boolean, label: String?) {
+private fun LiveFrame(frame: android.graphics.Bitmap?, isLive: Boolean, label: String?) {
     if (frame == null) return
     val image = remember(frame) { frame.asImageBitmap() }
     val a = frame.width.toFloat() / frame.height.coerceAtLeast(1)
@@ -470,22 +443,6 @@ private fun LiveFrame(frame: android.graphics.Bitmap?, faces: List<com.elad.face
                 image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit,
                 alpha = if (isLive) 1f else 0.55f,
             )
-            if (faces.isNotEmpty()) {
-                androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-                    val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx())
-                    for (f in faces) {
-                        val bw = f.w * size.width
-                        val bh = f.h * size.height
-                        drawRoundRect(
-                            Brand.Coral,
-                            Offset(f.cx * size.width - bw / 2, f.cy * size.height - bh / 2),
-                            androidx.compose.ui.geometry.Size(bw, bh),
-                            androidx.compose.ui.geometry.CornerRadius(6.dp.toPx()),
-                            style = stroke,
-                        )
-                    }
-                }
-            }
             if (label != null && isLive) {
                 Row(
                     Modifier
@@ -499,7 +456,7 @@ private fun LiveFrame(frame: android.graphics.Bitmap?, faces: List<com.elad.face
                     Box(Modifier.size(7.dp).clip(RoundedCornerShape(50)).background(Brand.Coral))
                     Spacer(Modifier.width(Space.S))
                     Text(
-                        if (faces.isEmpty()) label else "$label · ${faces.size}",
+                        label,
                         style = MaterialTheme.typography.labelMedium,
                         color = Color.White,
                     )

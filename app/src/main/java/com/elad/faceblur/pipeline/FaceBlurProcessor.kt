@@ -204,7 +204,14 @@ class FaceBlurProcessor(private val context: Context) {
             }
             // Interruptible: a cancelled analysis stops between the sensitivity's tracker steps (an
             // InterruptedException there becomes the coroutine's CancellationException, a cancel).
-            return kotlinx.coroutines.runInterruptible(Dispatchers.Default) { analyzer.result() }
+            var made: AnalysisResult? = null
+            return try {
+                kotlinx.coroutines.runInterruptible(Dispatchers.Default) { analyzer.result().also { made = it } }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // Cancelled as it finished: what was made is closed, not dropped.
+                made?.close()
+                throw e
+            }
         } finally {
             analyzer.close()
             analysisFile.delete()

@@ -71,12 +71,16 @@ data class TaskFacts(
     val subtitlesLeft: String? = null,
     val speakersLeft: String? = null,
     val detectWaitsForPeople: Boolean = false,
+    val detectWaitsForFollow: Boolean = false,
     val sound: Boolean = false,
     val download: DownloadFact? = null,
 )
 
-/** The face detection's task: it loads its engine first (no percent), then searches. */
-fun detectionTask(progress: Float, waitsForSpeech: Boolean = false, waitsForPeople: Boolean = false): EditorTask {
+/**
+ * The face detection's task: it loads its engine first (no percent), then searches. While it waits for another job it does not lead
+ * (the job it waits for does: a blur being followed keeps its own card in front).
+ */
+fun detectionTask(progress: Float, waitsForSpeech: Boolean = false, waitsForPeople: Boolean = false, waitsForFollow: Boolean = false): EditorTask {
     val preparing = progress <= 0f
     return EditorTask(
         "detect",
@@ -89,6 +93,7 @@ fun detectionTask(progress: Float, waitsForSpeech: Boolean = false, waitsForPeop
         },
         progress = if (preparing) null else progress.coerceIn(0f, 1f),
         stop = TaskStop.DETECTION,
+        waiting = preparing && (waitsForSpeech || waitsForPeople || waitsForFollow),
     )
 }
 
@@ -112,7 +117,7 @@ private fun subtitlesTask(f: TaskFacts, stage: SubtitleEngine.Stage): EditorTask
 /** Every task that runs, the leading one first. [size] writes a byte count ("12 MB"). */
 fun tasksOf(f: TaskFacts, size: (Long) -> String = { it.toString() }): List<EditorTask> {
     val list = mutableListOf<EditorTask>()
-    f.detecting?.let { list += detectionTask(it, f.detectWaitsForSpeech, f.detectWaitsForPeople) }
+    f.detecting?.let { list += detectionTask(it, f.detectWaitsForSpeech, f.detectWaitsForPeople, f.detectWaitsForFollow) }
     f.comparing?.let { list += EditorTask("compare", TaskKind.FACES, t("משווה פנים…"), it, stop = TaskStop.GROUPING) }
     f.tracking?.let { list += EditorTask("follow", TaskKind.FOLLOW, t("עוקב אחרי הפנים…"), it, stop = TaskStop.TRACKING) }
     if (f.template) list += EditorTask("template", TaskKind.TEMPLATE, t("מחיל את התבנית…"), hint = f.templateStep, stop = TaskStop.TEMPLATE)

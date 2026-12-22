@@ -55,7 +55,7 @@ internal fun RerunAction(ctrl: EditorController) {
     @Suppress("UNUSED_VARIABLE") val v = ctrl.version
     var sheet by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf<Pair<DetectMode, Float>?>(null) }
-    val idle = ctrl.findFacesProgress == null && ctrl.segmentProgress == null && ctrl.trackingProgress == null
+    val idle = ctrl.findFacesProgress == null && ctrl.segmentProgress == null
     FilledTonalButton(
         onClick = { ctrl.pauser(); sheet = true },
         enabled = idle,

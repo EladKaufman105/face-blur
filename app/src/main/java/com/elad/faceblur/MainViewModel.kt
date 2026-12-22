@@ -21,6 +21,7 @@ import com.elad.faceblur.pipeline.ProcessingErrors
 import com.elad.faceblur.pipeline.Settings
 import com.elad.faceblur.pipeline.VideoInfo
 import com.elad.faceblur.pipeline.Watermark
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.plus
@@ -65,10 +66,7 @@ import com.elad.faceblur.batch.BatchService
 import com.elad.faceblur.batch.BatchState
 import com.elad.faceblur.template.toTemplate
 import org.json.JSONObject
-import com.elad.faceblur.analysis.AnalysisStats
 import com.elad.faceblur.analysis.MaskStore
-import com.elad.faceblur.analysis.StatsHistory
-import com.elad.faceblur.analysis.StatsSnapshot
 import com.elad.faceblur.effects.Background
 import java.io.File
 import java.util.concurrent.Executors
@@ -77,16 +75,15 @@ import java.util.concurrent.Executors
  * What the progress screen shows: a small copy of the frame being processed, and faces found on it.
  * @param stats how the analysis is doing (where detection runs, times), shown on a tap.
  */
-class LivePreview(val frame: android.graphics.Bitmap, val faces: List<com.elad.faceblur.analysis.Box>, val gpu: Boolean = false, val stats: AnalysisStats? = null)
+class LivePreview(val frame: android.graphics.Bitmap)
 
 sealed interface UiState {
     data object Empty : UiState
     data object Loading : UiState
     /**
-     * @param stage 0 preparing, 1 analysis, 2 export, 3 MP3.
-     * @param auto the export follows the analysis on its own (two steps in one go).
+     * @param stage 2 export, 3 MP3 (face detection runs in the editor, not here).
      */
-    data class Working(val info: VideoInfo, val stage: Int, val progress: Float, val subsOnly: Boolean = false, val auto: Boolean = false) : UiState
+    data class Working(val info: VideoInfo, val stage: Int, val progress: Float, val subsOnly: Boolean = false) : UiState
     data class Editing(val info: VideoInfo, val editor: EditorController) : UiState
     data class Done(val info: VideoInfo, val result: Outcome.Saved, val canEdit: Boolean, val subsOnly: Boolean = false, /** The faces were found with fast detection: its warning stays on the result. */ val fast: Boolean = false, /** The same for selfie detection. */ val selfie: Boolean = false) : UiState
     /** A saved project whose video can't be read any more: pick it again. [wrong]: the last pick was another video. */
@@ -249,13 +246,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     /** [snapshot] goes into [history] (one per analysis run) on the main thread. */
-    private fun showLive(frame: android.graphics.Bitmap, faces: List<com.elad.faceblur.analysis.Box>, gpu: Boolean = false, snapshot: StatsSnapshot? = null, history: StatsHistory? = null) {
-        main.post {
-            if (state is UiState.Working) {
-                val stats = if (snapshot != null && history != null) history.add(snapshot) else null
-                livePreview = LivePreview(frame, faces, gpu, stats)
-            }
-        }
+    private fun showLive(frame: android.graphics.Bitmap) {
+        main.post { if (state is UiState.Working) livePreview = LivePreview(frame) }
     }
 
     /** The delete that can still be undone (the toast); null: none. */
@@ -587,7 +579,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // Only for this video: the user's own export options and subtitle look stay as they are.
         if (tpl.export != null) sessionExport = s.export
         if (tpl.subs != null) sessionSubStyle = s.subStyle
-        editorScope.launch {
+        // Said and saved before anything waits: leaving at once leaves a project that knows face blur was asked for.
+        if (tpl.blursFaces) {
+            ctrl.session.blurWanted = true
+            saveProject(ctrl)
+        }
+        // A template applied over one still running takes its place.
+        ctrl.endTemplate()
+        templateJob?.cancel()
+        templateJob = editorScope.launch {
             val dir = ctrl.session.projectDir
             sessionExport?.let { e ->
                 if (dir != null && e.watermark.logo != null) {
@@ -595,17 +595,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             if (ctrl !== editor) return@launch
+            // What face blur could not start with (a model that is missing) is what the person reads at the end.
+            var missing: String? = null
             if (tpl.blursFaces) {
                 val now = ctrl.session.settings
                 ctrl.session.settings = Settings(s.mode, s.strength, s.padding, now.sensitive, now.fast, now.sensitivity, now.selfie)
                 ctrl.rebuildPreview()
-                ctrl.detectWith(s.detect, s.sensitivity)
+                missing = ctrl.detectWith(s.detect, s.sensitivity)
                 // The model is not on the phone yet: its "download to use" card is in the faces panel.
                 if (ctrl.awaitingPack != null) ctrl.openPanel(com.elad.faceblur.edit.EditorPanel.BLUR)
             }
             saveProject(ctrl)
-            if (s.hasProcessing) applyTemplateAsync(ctrl, s)
-            else notes.firstOrNull()?.let { ctrl.notice = it }
+            if (s.hasProcessing) applyTemplateAsync(ctrl, s, missing)
+            else (missing ?: notes.firstOrNull())?.let { ctrl.notice = it }
         }
     }
 
@@ -659,25 +661,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Runs the chosen template's processing on the open editor session, not waiting (the editor is on screen). */
-    private fun applyTemplateAsync(ctrl: EditorController, s: TemplateSettings) {
-        // A template applied over one still running takes its place.
-        ctrl.endTemplate()
-        // (The strip under the video says it runs, with Cancel.) Started after it is recorded, so it can tell it is still the one.
-        val job = editorScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
-            val me = coroutineContext[Job]
-            try {
-                val notes = TemplateRunner.applyProcessing(ctrl, s) { ctrl.templateStep = it }
-                ctrl.notice = notes.first() ?: t("התבנית הוחלה")
-            } finally {
-                if (ctrl.templateJob === me) {
-                    ctrl.templateJob = null
-                    ctrl.templateStep = null
-                }
+    /** Runs the chosen template's processing on the open editor session (the editor is on screen): part of [templateJob], which goes with the editor. */
+    private suspend fun applyTemplateAsync(ctrl: EditorController, s: TemplateSettings, first: String? = null) {
+        first?.let { ctrl.notice = it }
+        // (The strip under the video says it runs, with Cancel: the same job.)
+        val me = currentCoroutineContext()[Job]
+        ctrl.templateJob = me
+        try {
+            val notes = TemplateRunner.applyProcessing(ctrl, s) { ctrl.templateStep = it }
+            ctrl.notice = first ?: notes.first() ?: t("התבנית הוחלה")
+        } finally {
+            if (ctrl.templateJob === me) {
+                ctrl.templateJob = null
+                ctrl.templateStep = null
             }
         }
-        ctrl.templateJob = job
-        job.start()
     }
 
     /** Every new editing session is saved as a project. */
@@ -703,7 +701,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             .put("durationMs", s.info.durationMs)
             .put("subtitlesOnly", s.subtitlesOnly)
             .put("analysisMs", s.analysisMs)
-        val edits = ctrl.model.exportState()
+        val edits = ctrl.model.exportState().let { if (s.subtitlesOnly) it.withTimes(s.analysis.times) else it }
         val picture = pictureOf(ctrl)
         val app = getApplication<Application>()
         saver.execute {
@@ -730,13 +728,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val edits = ctrl.model.exportState()
         // Called as the detection ends, so its blurs are all there (the progress is not cleared yet).
         val picture = ProjectPicture(ctrl.session.info.thumbnail, thumbCover(ctrl.model, ctrl.session.settings.padding))
-        // The edits (with the blurs) first, then the new analysis and the "no longer subtitles only" flag:
-        // a kill between the two leaves blurs that are saved, never a project that looks done but has none.
+        val session = ctrl.session
         saver.execute {
-            runCatching {
-                ProjectStore.save(app, id, fields, edits, picture)
-                ProjectStore.replaceAnalysis(app, id, analysis)
-            }.onFailure { android.util.Log.w("ONIT", "project not saved", it) }
+            runCatching { ProjectStore.saveDetection(app, id, fields, edits, picture, analysis) { session.analysisOnDisk = true } }
+                .onFailure { android.util.Log.w("ONIT", "project not saved", it) }
             main.post { if (state !is UiState.Editing) refreshProjects() }
         }
     }
@@ -770,8 +765,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val edits = ctrl.model.exportState()
         val picture = pictureOf(ctrl)
         val app = getApplication<Application>()
+        val session = ctrl.session
+        val times = session.analysis.times
+        val unsearched = session.subtitlesOnly
+        val wanted = session.blurWanted
         saver.execute {
-            runCatching { ProjectStore.save(app, id, fields, edits, picture) }
+            // Read here, after any write of the analysis queued before this save.
+            val held = !session.analysisOnDisk
+            runCatching { ProjectStore.save(app, id, if (held) ProjectStore.heldBack(fields, wanted) else fields, if (held || unsearched) edits.withTimes(times) else edits, picture) }
                 .onFailure { android.util.Log.w("ONIT", "project not saved", it) }
             main.post { if (state !is UiState.Editing) refreshProjects() }
         }
@@ -870,7 +871,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             projectId = id
             startAutosave(ctrl)
             state = UiState.Editing(info, ctrl)
-            if (resume && session.faceBlurPending) ctrl.findFaces()
+            if (resume && session.faceBlurPending) {
+                ctrl.findFaces()
+                // Without the model the download's card is what there is to do: the faces panel opens on it.
+                if (ctrl.awaitingPack != null) ctrl.openPanel(com.elad.faceblur.edit.EditorPanel.BLUR)
+            }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -1068,7 +1073,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun render(ctrl: EditorController, auto: Boolean = false) {
+    private suspend fun render(ctrl: EditorController) {
         val s = ctrl.session
         // Never save without a people background that is set up (also for templates and batches).
         if (com.elad.faceblur.edit.MaskPolicy.exportBlocked(ctrl.background, ctrl.peopleMasksOk)) throw com.elad.faceblur.pipeline.MissingMasksException()
@@ -1076,13 +1081,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         check(ctrl.findFacesProgress == null)
         // What the screens after it need, read before the work starts.
         val subsOnly = s.subtitlesOnly
-        if (!auto) livePreview = null
+        livePreview = null
         exportStats = null
         val counters = com.elad.faceblur.pipeline.ExportCounters()
         val history = com.elad.faceblur.pipeline.ExportHistory()
         // The progress screen speaks of subtitles only where that is what is being made.
         val words = subsOnly && ctrl.model.cues.isNotEmpty()
-        state = UiState.Working(s.info, 2, 0f, words, auto)
+        state = UiState.Working(s.info, 2, 0f, words)
         saveProject(ctrl)
         // An export from the editor does not save .srt files by itself (there is no switch): "Save subtitles (SRT)"
         // is an action of the subtitles panel and of the done screen. A template's choice (also after editing the video) is kept.
@@ -1093,11 +1098,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 s.info, s.settings, s.analysis, s.model, s.analysisMs, export, subtitleStyle, ctrl.audio,
                 ctrl.background, s.masks,
                 stabilizer = ctrl.stabilizer,
-                onPreview = { frame -> showLive(frame, emptyList()) },
+                onPreview = { frame -> showLive(frame) },
                 counters = counters,
                 sound = ctrl.decodedSound,
             ) { p ->
-                state = UiState.Working(s.info, 2, p, words, auto)
+                state = UiState.Working(s.info, 2, p, words)
                 // The progress comes about every half second: the counters are read with it.
                 history.add(counters.snapshot(android.os.SystemClock.elapsedRealtime()))?.let { exportStats = it }
             }
@@ -1131,6 +1136,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         state = UiState.Empty
     }
 
+    /** A template being applied to the open editor. */
+    private var templateJob: Job? = null
+
     private fun closeSession() {
         exportAudioOnly = false
         autosave?.cancel()
@@ -1138,6 +1146,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         editor?.let { saveProject(it) }
         // "Find faces" stops with the editor (the project keeps saying it is not finished).
         editor?.cancelFindFaces()
+        editor?.forgetTemplate()
+        templateJob?.cancel()
+        templateJob = null
         // An editor with no project to come back to: its decoded sound (the original voice) is not kept.
         editor?.markClosed()
         if (projectId == null) editor?.let { e ->

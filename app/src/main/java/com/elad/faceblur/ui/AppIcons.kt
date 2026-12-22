@@ -19,6 +19,10 @@ internal object AppIcons {
         .addPath(pathData = addPathNodes(path), stroke = SolidColor(Color.Black), strokeLineWidth = 1.75f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
         .build()
 
+    /** The status line's marks, as the web's (ShieldLineIcon, ShieldAlertIcon, WarnLineIcon). */
+    val ShieldLine = line("shield_line", "M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3zM9 12l2 2 4-4")
+    val ShieldAlertLine = line("shield_alert_line", "M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3zM12 8v4M12 15h.01")
+    val WarnLine = line("warn_line", "M12 4l9 16H3zM12 10v4M12 17h.01")
     val FacesLine = line("faces_line", "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0M8 14c1 1.5 2.4 2 4 2s3-.5 4-2M9 10h.01M15 10h.01")
     val EditLine = line("edit_line", "M3 6a3 3 0 1 0 6 0a3 3 0 1 0 -6 0M3 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0M8.5 8L20 19M8.5 16L20 5")
     val PictureLine = line("picture_line", "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2H5a2 2 0 0 1 -2 -2V6a2 2 0 0 1 2 -2zM7.5 10a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0M21 16l-5-5-9 9")

@@ -17,6 +17,10 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import com.elad.faceblur.edit.BlurFacts
+import com.elad.faceblur.edit.BlurStatus
+import com.elad.faceblur.edit.StripFix
+import com.elad.faceblur.edit.detectingText
 import com.elad.faceblur.i18n.t
 
 /**
@@ -24,7 +28,7 @@ import com.elad.faceblur.i18n.t
  * It takes the touches too (a tap on what can't be seen places nothing).
  */
 @Composable
-internal fun SearchingCover(modifier: Modifier = Modifier) {
+internal fun SearchingCover(modifier: Modifier = Modifier, /** The search is over; the frame with its blurs is not drawn yet. */ preparing: Boolean = false) {
     Box(
         modifier
             .fillMaxSize()
@@ -34,7 +38,7 @@ internal fun SearchingCover(modifier: Modifier = Modifier) {
         Alignment.Center,
     ) {
         Text(
-            t("עדיין מחפש פנים · הנגינה תחזור בסיום"),
+            if (preparing) t("התמונה נטענת…") else t("עדיין מחפש פנים · הנגינה תחזור בסיום"),
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
@@ -64,3 +68,23 @@ internal fun OriginalNotice(modifier: Modifier = Modifier) {
             .testTag(Tags.ORIGINAL_NOTICE),
     )
 }
+
+/**
+ * What face blur's status line says while it has no room of its own, as a privacy gate of the strip: what asks for something
+ * (Check, Blocked) and a detection that is running (the video is not protected yet). Off and protected may hide.
+ */
+internal fun blurGate(status: BlurStatus, onFix: (StripFix) -> Unit): StripAlert? {
+    val (text, action, fix) = when (status) {
+        is BlurStatus.Detecting -> Triple(detectingText(status), t("ביטול"), StripFix.STOP)
+        is BlurStatus.Check -> Triple(status.text, status.action, status.fix)
+        is BlurStatus.Blocked -> Triple(status.text, status.action, status.fix)
+        else -> return null
+    }
+    // (A detection's percent in the headline is no new arrival: it is told by one name.)
+    val ident = if (status is BlurStatus.Detecting) "${Tags.BLUR_GATE}#detecting" else null
+    return StripAlert(Tags.BLUR_GATE, text, action = action, onAction = { onFix(fix) }, actionInline = true, severe = status is BlurStatus.Blocked, gate = true, privacy = true, ident = ident)
+}
+
+/** The strip says something about face blur with the keyboard up (the gate, or the fast or selfie notice that stands for it): the timeline keeps its room under it. */
+internal fun keepsTimelineUnderKeyboard(status: BlurStatus?, facts: BlurFacts, fastOrSelfie: Boolean): Boolean =
+    status is BlurStatus.Detecting || status is BlurStatus.Check || status is BlurStatus.Blocked || (fastOrSelfie && facts.searched)
