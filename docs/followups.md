@@ -108,7 +108,9 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## Full-screen preview & cuts
 
-- None yet.
+- A cut can be jumped twice (a short hiccup that ends by itself): a seek aims at the middle of the gap before a frame, which can be equally far from both frames, and `frameAt` then picks the earlier one, inside the cut. [app] (from #158, round 4) — let ties go to the later frame, or aim at three quarters of the gap.
+- In recordings with long still stretches a seek lands up to half the gap before its frame, so Play there (or after a cut) starts with that much earlier sound, also sound that was cut (preview only). [app] (from #158, round 4) — limit the lead to about half a normal frame.
+- On Android 10, with a picture that starts after the sound, hand-made blurs and no face search: the frame list ends that much before the video does, so a blur set "to the end" misses the last moment, in the export as before and now in the preview too. [app] (from #158, round 4) — take the list's times from Media3 there as well.
 
 ## Safe zones
 
