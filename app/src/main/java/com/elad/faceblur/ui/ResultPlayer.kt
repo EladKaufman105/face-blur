@@ -82,7 +82,7 @@ private val Pill = Color(0xFF2A2F52).copy(alpha = 0.85f)
 private val VideoPlay = 56.dp
 
 /** The result's player as the screen reads it. */
-internal class ResultPlayback(private val exo: ExoPlayer, initialAspect: Float) {
+internal class ResultPlayback(private val exo: Player, initialAspect: Float) {
     var playing by mutableStateOf(false)
     var positionMs by mutableLongStateOf(0L)
     var durationMs by mutableLongStateOf(0L)
@@ -90,12 +90,15 @@ internal class ResultPlayback(private val exo: ExoPlayer, initialAspect: Float) 
     /** The saved file's own shape (an export can crop to another than the source's). */
     var aspect by mutableFloatStateOf(initialAspect)
 
+    // By what was asked, not by what is heard: a player still buffering can be paused too.
     fun toggle() {
-        if (exo.isPlaying) {
+        if (exo.playbackState == Player.STATE_ENDED) {
+            // At the end "play" starts over (the video doesn't loop).
+            exo.seekTo(0)
+            exo.play()
+        } else if (exo.playWhenReady) {
             exo.pause()
         } else {
-            // At the end "play" starts over (the video doesn't loop).
-            if (exo.playbackState == Player.STATE_ENDED) exo.seekTo(0)
             exo.play()
         }
     }
@@ -134,9 +137,10 @@ internal fun rememberResultPlayback(uri: Uri, initialAspect: Float): ResultPlayb
     val owner = LocalLifecycleOwner.current
     DisposableEffect(exo, owner) {
         val listener = object : Player.Listener {
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                state.playing = isPlaying
-                state.positionMs = exo.currentPosition
+            override fun onEvents(player: Player, events: Player.Events) {
+                // "Playing" from the press on, buffering included, until it pauses, ends or fails.
+                state.playing = player.playWhenReady && player.playbackState != Player.STATE_ENDED && player.playbackState != Player.STATE_IDLE
+                state.positionMs = player.currentPosition
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -180,6 +184,9 @@ internal fun ResultVideo(playback: ResultPlayback, modifier: Modifier = Modifier
             key(playback) {
                 AndroidView(
                     factory = { ctx -> TextureView(ctx).also { playback.show(it) } },
+                    // The display stays awake while it plays. On this view, not the window's: the
+                    // export screen keeps its own flag there, and leaving takes this one along.
+                    update = { it.keepScreenOn = playback.playing },
                     onRelease = { playback.hide(it) },
                     modifier = Modifier.size(w, w / a),
                 )
@@ -195,8 +202,8 @@ internal fun ResultVideo(playback: ResultPlayback, modifier: Modifier = Modifier
 
 /**
  * Play / pause in the middle, a thin bar and the time at the foot, as the editor's full preview.
- * While it plays they fade after a moment; a tap on the picture brings them back. Left to right,
- * as any player.
+ * While it plays they fade after a moment; a tap on the picture hides them or brings them back.
+ * With TalkBack's touch exploration they stay. Left to right, as any player.
  */
 @Composable
 internal fun VideoControls(
@@ -210,24 +217,32 @@ internal fun VideoControls(
     val context = LocalContext.current
     var shown by remember { mutableStateOf(true) }
     var touches by remember { mutableIntStateOf(0) }
+    fun explores() = (context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager)?.isTouchExplorationEnabled == true
+    // Using a control keeps them up (and starts their time again).
+    fun used() {
+        shown = true
+        touches++
+    }
     LaunchedEffect(playing, shown, touches) {
-        // With TalkBack's touch exploration they stay.
-        val explores = (context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager)?.isTouchExplorationEnabled == true
-        if (playing && shown && !explores) {
+        if (playing && shown && !explores()) {
             delay(2500)
             shown = false
         }
     }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Box(
-            modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = t("פקדי הנגן")) { shown = !shown; touches++ },
+            modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = t("פקדי הנגן")) {
+                // Only a playing picture can hide them; otherwise a tap would hide them for the next "play".
+                shown = !playing || explores() || !shown
+                touches++
+            },
         ) {
             AnimatedVisibility(shown || !playing, Modifier.fillMaxSize(), enter = fadeIn(tween(Motion.STATE)), exit = fadeOut(tween(Motion.CONTENT))) {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     // On a short picture the button sits above the bar, not over it.
                     val lift = if (maxHeight < 180.dp) MinTouch else 0.dp
                     Box(Modifier.fillMaxSize().padding(bottom = lift), contentAlignment = Alignment.Center) {
-                        PlayCircle(playing, { touches++; onToggle() }, Scrim, Color.White, Modifier.size(VideoPlay))
+                        PlayCircle(playing, { used(); onToggle() }, Scrim, Color.White, Modifier.size(VideoPlay))
                     }
                     // A dark pill, not a band: its whole rounded shape shows over black bars and the picture alike, and the time reads on a white one.
                     Row(
@@ -242,7 +257,7 @@ internal fun VideoControls(
                             .padding(horizontal = Space.M),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        SeekBar(positionMs, durationMs, { touches++; onSeek(it) }, Color.White.copy(alpha = 0.35f), Color.White, Modifier.weight(1f))
+                        SeekBar(positionMs, durationMs, { used(); onSeek(it) }, Color.White.copy(alpha = 0.35f), Color.White, Modifier.weight(1f))
                         Text(
                             mmss(positionMs) + " / " + mmss(durationMs),
                             color = Color.White,

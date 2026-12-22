@@ -48,7 +48,7 @@ private fun sideBySide(): Boolean {
 }
 
 @Composable
-internal fun DoneRoute(s: UiState.Done, srtCtrl: EditorController?, onEdit: () -> Unit, onHome: () -> Unit, onNew: () -> Unit) {
+internal fun DoneRoute(s: UiState.Done, srtCtrl: EditorController?, onEdit: () -> Unit, onHome: () -> Unit, onNew: () -> Unit, backEnabled: Boolean = true) {
     val context = LocalContext.current
     val uri = s.result.uri
     val hasWords = srtCtrl != null && srtCtrl.model.cues.isNotEmpty()
@@ -70,12 +70,13 @@ internal fun DoneRoute(s: UiState.Done, srtCtrl: EditorController?, onEdit: () -
             modifier = modifier,
             wide = sideBySide(),
             aspect = playback.aspect,
+            backEnabled = backEnabled,
         ) { ResultVideo(playback, it) }
     }
 }
 
 @Composable
-internal fun AudioDoneRoute(s: UiState.AudioDone, onEdit: () -> Unit, onHome: () -> Unit, onNew: () -> Unit) {
+internal fun AudioDoneRoute(s: UiState.AudioDone, onEdit: () -> Unit, onHome: () -> Unit, onNew: () -> Unit, backEnabled: Boolean = true) {
     val context = LocalContext.current
     val playback = rememberResultPlayback(s.result.uri, 1f)
     ResultSurface { modifier ->
@@ -90,6 +91,7 @@ internal fun AudioDoneRoute(s: UiState.AudioDone, onEdit: () -> Unit, onHome: ()
             ),
             modifier = modifier,
             wide = sideBySide(),
+            backEnabled = backEnabled,
         ) {
             // A sound that can't be played here: no player (it is saved all the same).
             if (!playback.failed) AudioControls(playback.playing, playback.positionMs, playback.durationMs, playback::toggle, playback::seek, Modifier.fillMaxWidth())
@@ -99,13 +101,14 @@ internal fun AudioDoneRoute(s: UiState.AudioDone, onEdit: () -> Unit, onHome: ()
 
 /** An export that failed: the edits are all there; go back, or try again. */
 @Composable
-internal fun FailedExportRoute(s: UiState.Failed, onEdit: () -> Unit, onRetry: () -> Unit) {
+internal fun FailedExportRoute(s: UiState.Failed, onEdit: () -> Unit, onRetry: () -> Unit, backEnabled: Boolean = true) {
     ResultSurface { modifier ->
         ResultScreen(
             ResultView.Failed(s.message, s.details, s.retry),
             canEdit = true,
             actions = ResultActions(onBack = onEdit, onRetry = onRetry),
             modifier = modifier,
+            backEnabled = backEnabled,
         )
     }
 }

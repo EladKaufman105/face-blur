@@ -1,6 +1,9 @@
 package com.elad.faceblur.ui
 
 import android.net.Uri
+import android.view.TextureView
+import android.view.View
+import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -16,6 +19,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
@@ -32,16 +38,22 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.elad.faceblur.UiState
+import com.elad.faceblur.audio.Mp3Export
 import com.elad.faceblur.i18n.I18n
 import com.elad.faceblur.i18n.Lang
 import com.elad.faceblur.i18n.t
 import com.elad.faceblur.pipeline.Outcome
 import com.elad.faceblur.pipeline.VideoInfo
+import com.elad.faceblur.prefs.AppPrefs
 import com.elad.faceblur.prefs.ThemeMode
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -114,7 +126,8 @@ class DoneScreenTest {
     private fun bottomOf(tag: String) = rule.onNodeWithTag(tag).getBoundsInRoot().bottom
 
     @Test fun everyPrivacyLineIsOnTheFirstScreenWhole() {
-        for (hebrew in listOf(true, false)) {
+        for (hebrew in listOf(true, false)) for (scale in listOf(1f, 1.3f, 1.5f)) {
+            font = scale
             I18n.lang = if (hebrew) Lang.HE else Lang.EN
             val cases = listOf(
                 videoResult(done(), false),
@@ -127,7 +140,12 @@ class DoneScreenTest {
             for (view in cases) {
                 show(Shown(view, actions = ResultActions(onBack = {}, onSaveSrt = {})), hebrew)
                 rule.onNodeWithText(view.note.text).assertExists()
-                assertTrue("$hebrew: the note ends at ${bottomOf(Tags.RESULT_NOTE)} for $view", bottomOf(Tags.RESULT_NOTE) <= Fold)
+                assertTrue("$hebrew $scale: the note ends at ${bottomOf(Tags.RESULT_NOTE)} for $view", bottomOf(Tags.RESULT_NOTE) <= Fold)
+                // The subtitle lines come after it, never between it and the title.
+                for (i in view.subtitles.indices) {
+                    val line = rule.onAllNodesWithTag(Tags.RESULT_SUBTITLES)[i].getBoundsInRoot()
+                    assertTrue("$hebrew $scale: $view", line.top >= bottomOf(Tags.RESULT_NOTE))
+                }
                 for (fact in view.subtitles) rule.onNodeWithText(fact.text).assertExists()
                 rule.onAllNodesWithTag(Tags.RESULT_SUBTITLES).assertCountEquals(view.subtitles.size)
                 view.note.tag?.let { rule.onNodeWithTag(it, useUnmergedTree = true).assertExists() }
@@ -257,6 +275,136 @@ class DoneScreenTest {
         rule.waitForIdle()
         assertEquals(2, back)
         rule.onNodeWithTag(Tags.RESULT_HOME).assertExists()
+    }
+
+    private fun back() {
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+    }
+
+    /** As MainScreen lays them out: the settings are up, and the export ends under them. */
+    @Test fun backClosesTheSettingsOverAResultThatArrivedUnderThem() {
+        var settings by mutableStateOf(false)
+        var arrived by mutableStateOf<String?>(null)
+        var stepsAside by mutableStateOf(true)
+        var edits = 0
+        var closes = 0
+        val prefs = AppPrefs(rule.activity)
+        val info = done().info
+        rule.setContent {
+            FaceBlurTheme(ThemeMode.DARK) {
+                Box {
+                    val enabled = !(stepsAside && settings)
+                    when (arrived) {
+                        "video" -> DoneRoute(done(), null, onEdit = { edits++ }, onHome = {}, onNew = {}, backEnabled = enabled)
+                        "mp3" -> AudioDoneRoute(
+                            UiState.AudioDone(info, Mp3Export.Result(Uri.EMPTY, "walk.mp3", 1000, 10f), canEdit = true),
+                            onEdit = { edits++ }, onHome = {}, onNew = {}, backEnabled = enabled,
+                        )
+                        "failed" -> FailedExportRoute(UiState.Failed(info, "message", canEdit = true), onEdit = { edits++ }, onRetry = {}, backEnabled = enabled)
+                    }
+                    if (settings) SettingsRoute(prefs, onClose = { closes++; settings = false }, onTemplates = {})
+                }
+            }
+        }
+        fun arriveUnderSettings(screen: String) {
+            arrived = null
+            settings = true
+            rule.waitForIdle()
+            arrived = screen
+            rule.waitForIdle()
+        }
+        for (screen in listOf("video", "mp3", "failed")) {
+            edits = 0
+            closes = 0
+            arriveUnderSettings(screen)
+            back()
+            assertEquals("$screen: the settings close", 1, closes)
+            assertEquals("$screen: the result stays", 0, edits)
+            back()
+            assertEquals("$screen: now it is the result's", 1, edits)
+        }
+        // The same without stepping aside is the fault: the screen under the settings takes Back.
+        // This is what shows the checks above can fail.
+        stepsAside = false
+        edits = 0
+        closes = 0
+        arriveUnderSettings("failed")
+        back()
+        assertEquals(0, closes)
+        assertEquals(1, edits)
+    }
+
+    private val picture = SemanticsMatcher("the picture") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "פקדי הנגן" }
+
+    @Test fun theControlsStayAfterPlayAndATapOnAPausedPictureKeepsThem() {
+        var playing by mutableStateOf(false)
+        rule.setContent {
+            FaceBlurTheme(ThemeMode.DARK) {
+                Box(Modifier.size(300.dp)) { VideoControls(playing, 0, 10_000, { playing = !playing }, {}) }
+            }
+        }
+        rule.mainClock.autoAdvance = false
+        fun press(node: SemanticsNodeInteraction) {
+            node.performSemanticsAction(SemanticsActions.OnClick)
+            rule.mainClock.advanceTimeBy(500)
+        }
+        press(rule.onNode(picture))
+        press(rule.onNodeWithTag(Tags.RESULT_PLAY))
+        assertTrue(playing)
+        rule.onNodeWithTag(Tags.RESULT_PLAY).assertExists()
+        rule.mainClock.advanceTimeBy(3000)
+        rule.onAllNodesWithTag(Tags.RESULT_PLAY).assertCountEquals(0)
+        press(rule.onNode(picture))
+        rule.onNodeWithTag(Tags.RESULT_PLAY).assertExists()
+    }
+
+    private fun bufferingPlayer(): ExoPlayer = rule.runOnUiThread {
+        ExoPlayer.Builder(rule.activity).build().apply {
+            setMediaItem(MediaItem.fromUri("file:///nothing.mp4"))
+            prepare()
+        }
+    }
+
+    @Test fun aBufferingVideoCanStillBePaused() {
+        val exo = bufferingPlayer()
+        rule.runOnUiThread {
+            assertEquals(Player.STATE_BUFFERING, exo.playbackState)
+            val playback = ResultPlayback(exo, 1f)
+            playback.toggle()
+            assertTrue(exo.playWhenReady)
+            playback.toggle()
+            assertFalse(exo.playWhenReady)
+            exo.release()
+        }
+    }
+
+    @Test fun theDisplayStaysOnOnlyWhileTheVideoPlays() {
+        val exo = bufferingPlayer()
+        val playback = ResultPlayback(exo, 1f)
+        var present by mutableStateOf(true)
+        rule.setContent {
+            FaceBlurTheme(ThemeMode.DARK) { if (present) ResultVideo(playback, Modifier.size(300.dp)) }
+        }
+        fun texture(v: View): TextureView? =
+            v as? TextureView ?: (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { texture(g.getChildAt(it)) } }
+        fun keptOn() = rule.runOnUiThread { texture(rule.activity.window.decorView)?.keepScreenOn }
+        fun playing(on: Boolean) {
+            rule.runOnUiThread { playback.playing = on }
+            rule.waitForIdle()
+        }
+        rule.waitForIdle()
+        assertEquals(false, keptOn())
+        playing(true)
+        assertEquals(true, keptOn())
+        playing(false)
+        assertEquals(false, keptOn())
+        playing(true)
+        // Leaving takes the view, and its flag, away.
+        present = false
+        rule.waitForIdle()
+        assertNull(keptOn())
+        rule.runOnUiThread { exo.release() }
     }
 
     @Test fun withoutAnEditorTheTopRowGoesHomeAndSaysSoOnce() {

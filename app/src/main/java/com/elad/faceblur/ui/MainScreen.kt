@@ -232,11 +232,12 @@ fun MainScreen(vm: MainViewModel) {
             onEdit = vm::edit,
             onHome = vm::reset,
             onNew = { vm.reset(); pick() },
+            backEnabled = !showSettings,
         )
     } else if (state is UiState.AudioDone) {
-        AudioDoneRoute(state, onEdit = vm::edit, onHome = vm::reset, onNew = { vm.reset(); pick() })
+        AudioDoneRoute(state, onEdit = vm::edit, onHome = vm::reset, onNew = { vm.reset(); pick() }, backEnabled = !showSettings)
     } else if (state is UiState.Failed && state.canEdit) {
-        FailedExportRoute(state, onEdit = vm::edit, onRetry = vm::export)
+        FailedExportRoute(state, onEdit = vm::edit, onRetry = vm::export, backEnabled = !showSettings)
     } else Scaffold(containerColor = MaterialTheme.colorScheme.background) { insets ->
         Column(
             Modifier
@@ -290,7 +291,7 @@ fun MainScreen(vm: MainViewModel) {
                             val batch = BatchState.current
                             if (batch != null) BatchRunContent(vm, batch) else androidx.compose.runtime.LaunchedEffect(Unit) { vm.leaveBatch() }
                         }
-                        // Their own screen, without the header (see below).
+                        // Their own screen, without the header.
                         is UiState.Done, is UiState.AudioDone -> Unit
                         // A video or project that can't be opened (a failed export has its own screen).
                         is UiState.Failed -> {

@@ -129,6 +129,8 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 ## App-only
 
 - None yet.
+- An export whose result says "HDR kept" now plays on a TextureView on the done screen (the old player used PlayerView's default surface), so its colours there may differ from the saved file; not checked on a phone. [app] (from #159, round 1) — check an HDR file on a real phone; if the colours are off, play HDR files on a SurfaceView.
+- The failed-export screen has no Settings gear (the old failed screen had the header with it). [app] (from #159, round 1) — add the gear to its top row.
 - A second template applied while the first one's subtitles are being made stops them without saying so. [app] (from #156, round 2) — say that the run was stopped and offer to continue it.
 
 ## CI & tests

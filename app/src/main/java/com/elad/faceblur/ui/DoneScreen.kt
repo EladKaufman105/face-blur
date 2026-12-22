@@ -211,7 +211,8 @@ private val PrimaryHeight: Dp = 56.dp
  * The screen after an export, as the web's: a slim way back, the result, its title and facts, the
  * privacy note, Share as the one big action, quiet ones under it. [media] draws the video (or the
  * sound's player) into the box it is given; [aspect] is the video's shape. [wide]: a tablet on its
- * side, the video beside a column.
+ * side, the video beside a column. [backEnabled]: false while something drawn over the screen (the
+ * settings) has the system's Back.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -222,9 +223,12 @@ internal fun ResultScreen(
     modifier: Modifier = Modifier,
     wide: Boolean = false,
     aspect: Float = 16f / 9f,
+    backEnabled: Boolean = true,
     media: @Composable (Modifier) -> Unit = {},
 ) {
-    BackHandler(onBack = actions.onBack)
+    // This screen can appear under an open settings page (the export ends while it is up): it was
+    // there first, but the handler registered last wins, so this one steps aside.
+    BackHandler(enabled = backEnabled, onBack = actions.onBack)
     val still = reducedMotion()
     val fade = remember { Animatable(if (still) 1f else 0f) }
     LaunchedEffect(Unit) { fade.animateTo(1f, tween(Motion.STATE)) }
@@ -262,6 +266,7 @@ internal fun ResultScreen(
                 val room = viewport - MinTouch - Space.XS - Space.M
                 val head: @Composable () -> Unit = {
                     ResultHead(view, title)
+                    SubtitleLines(view)
                 }
                 val buttons: @Composable () -> Unit = {
                     if (view is ResultView.Failed) {
@@ -305,7 +310,7 @@ internal fun ResultScreen(
                         }
                     }
                     view is ResultView.Video -> {
-                        MediaFirst(room, screenHeight * 0.42f, aspect, media, head)
+                        MediaFirst(room, screenHeight * 0.42f, aspect, media, { ResultHead(view, title) }, { SubtitleLines(view) })
                         buttons()
                     }
                     else -> {
@@ -339,29 +344,44 @@ private fun VideoBox(modifier: Modifier, media: @Composable (Modifier) -> Unit) 
 }
 
 /**
- * The video above the title and the note. The video is at most [cap] tall and gives way so the
- * share button, and before it the note, are on the first screen ([room]).
+ * The video above the title and the note ([top]), the subtitle lines under them ([rest]). The video
+ * is at most [cap] tall and gives way so the share button, and before it the note, are on the first
+ * screen ([room]). Where even the shortest video would push the note off (a very large font), the
+ * video goes under the note instead.
  */
 @Composable
-private fun MediaFirst(room: Dp, cap: Dp, aspect: Float, media: @Composable (Modifier) -> Unit, head: @Composable () -> Unit) {
+private fun MediaFirst(room: Dp, cap: Dp, aspect: Float, media: @Composable (Modifier) -> Unit, top: @Composable () -> Unit, rest: @Composable () -> Unit) {
     Layout(
         content = {
             VideoBox(Modifier, media)
-            Column(verticalArrangement = Arrangement.spacedBy(Space.M)) { head() }
+            Column(verticalArrangement = Arrangement.spacedBy(Space.M)) { top() }
+            Column { rest() }
         },
     ) { measurables, constraints ->
         val width = constraints.maxWidth
         val gap = Space.M.roundToPx()
-        val below = measurables[1].measure(Constraints(minWidth = width, maxWidth = width))
-        val left = room.roundToPx() - below.height - gap
+        val full = Constraints(minWidth = width, maxWidth = width)
+        val above = measurables[1].measure(full)
+        val after = measurables[2].measure(full)
+        val afterTaken = if (after.height > 0) gap + after.height else 0
+        val shortest = VideoForNote.roundToPx()
+        val videoUnder = above.height + gap + shortest > room.roundToPx()
+        val left = room.roundToPx() - above.height - afterTaken - gap
         val wanted = minOf((width / aspect).roundToInt(), cap.roundToPx())
         val forShare = maxOf(left - (PrimaryHeight.roundToPx() + gap), VideoForShare.roundToPx())
-        val forNote = maxOf(left, VideoForNote.roundToPx())
-        val height = minOf(wanted, forShare, forNote).coerceAtLeast(VideoForNote.roundToPx())
+        val forNote = maxOf(left, shortest)
+        val height = (if (videoUnder) minOf(wanted, VideoForShare.roundToPx()) else minOf(wanted, forShare, forNote)).coerceAtLeast(shortest)
         val video = measurables[0].measure(Constraints.fixed(width, height))
-        layout(width, height + gap + below.height) {
-            video.placeRelative(0, 0)
-            below.placeRelative(0, height + gap)
+        layout(width, height + gap + above.height + afterTaken) {
+            if (videoUnder) {
+                above.placeRelative(0, 0)
+                video.placeRelative(0, above.height + gap)
+                after.placeRelative(0, above.height + gap + height + gap)
+            } else {
+                video.placeRelative(0, 0)
+                above.placeRelative(0, height + gap)
+                after.placeRelative(0, height + gap + above.height + gap)
+            }
         }
     }
 }
@@ -395,7 +415,7 @@ private fun BackRow(label: String, onBack: () -> Unit) {
     }
 }
 
-/** The title and what there is to know: the facts, then the note. */
+/** The title and what must be seen: the facts, then the privacy note. */
 @Composable
 private fun ResultHead(view: ResultView, title: String) {
     Column(verticalArrangement = Arrangement.spacedBy(Space.XS)) {
@@ -417,7 +437,6 @@ private fun ResultHead(view: ResultView, title: String) {
                 // The folder is not on the screen; TalkBack still says where the video went.
                 val said = listOf(facts.first() + " · " + ltr("Movies/ONIT")) + facts.drop(1)
                 FactsLine(facts, said.joinToString(" · "), small, muted)
-                view.subtitles.forEach { SubtitleLine(it) }
             }
             is ResultView.Audio -> {
                 FileName(view.name, small, muted)
@@ -428,6 +447,15 @@ private fun ResultHead(view: ResultView, title: String) {
         }
     }
     if (view is ResultView.Video) NoteCard(view.note)
+}
+
+/** What was saved of the subtitles and what to watch for in it: under the note, as on the web. */
+@Composable
+private fun SubtitleLines(view: ResultView) {
+    if (view !is ResultView.Video || view.subtitles.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(Space.XS)) {
+        view.subtitles.forEach { SubtitleLine(it) }
+    }
 }
 
 /** The file's name on a line of its own; a long one loses its middle, never its start or its extension. */
