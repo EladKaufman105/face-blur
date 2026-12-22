@@ -9,6 +9,8 @@ name: iOS app
 #        install with a sideloading tool or Xcode). Nothing is published.
 on:
   push:
+    # A branch with an open PR runs once, for the PR.
+    branches: [develop]
     paths:
       - 'ios/**'
       - 'models/retinaface_mv2.onnx'
