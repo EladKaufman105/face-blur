@@ -13,13 +13,39 @@ targets:
         excludes:
           - Info.plist
           - Models
+          - Resources/sfx
       # The face models as Core ML (ios/scripts/convert_models.py writes them; git-ignored). Compiled into
       # FaceRetina.mlmodelc / FaceYuNet.mlmodelc in the app bundle.
       - path: ONIT/Models/FaceRetina.mlpackage
       - path: ONIT/Models/FaceYuNet.mlpackage
       - path: ONIT/Models/FaceYuNetFull.mlpackage
       - path: ONIT/Models/FaceBlaze.mlpackage
+      # Picture: the people segmentation model (PP-HumanSeg), and the watermark's fonts (read by file from the bundle).
+      - path: ONIT/Models/PeopleSeg.mlpackage
+      - path: ../app/src/main/assets/fonts/rubik.ttf
+        buildPhase: resources
+      - path: ../app/src/main/assets/fonts/heebo.ttf
+        buildPhase: resources
+      - path: ../app/src/main/assets/fonts/assistant.ttf
+        buildPhase: resources
+      - path: ../app/src/main/assets/fonts/secular_one.ttf
+        buildPhase: resources
+      - path: ../app/src/main/assets/fonts/suez_one.ttf
+        buildPhase: resources
+      - path: ../app/src/main/assets/fonts/varela_round.ttf
+        buildPhase: resources
+      - path: ../app/src/main/assets/fonts/fredoka.ttf
+        buildPhase: resources
+      - path: ../app/src/main/assets/fonts/karantina.ttf
+        buildPhase: resources
+      - path: ../app/src/main/assets/fonts/amatic_sc.ttf
+        buildPhase: resources
       - path: ../app/src/main/assets/fonts/allo_hebrew.ttf
+        buildPhase: resources
+      # The sound effects (the Android app's 51 recordings) as AAC: AVFoundation cannot decode the Ogg originals.
+      # Made by ios/scripts/make_sfx_m4a.sh; bundled as the folder "sfx" (Features/Sound/SoundLibrary.swift).
+      - path: ONIT/Resources/sfx
+        type: folder
         buildPhase: resources
     info:
       path: ONIT/Info.plist

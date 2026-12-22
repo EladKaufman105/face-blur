@@ -190,6 +190,7 @@ struct EditorView: View {
                     Text(L.s("טשטוש")).tag(false)
                     Text(L.s("קווי מתאר")).tag(true)
                 }
+                PictureSafeZoneMenuItems(model: model)   // Picture: the safe-zone guides
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 18, weight: .semibold))

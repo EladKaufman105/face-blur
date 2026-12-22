@@ -16,9 +16,9 @@ extension L {
         ShellStrings.en,
         FacesStrings.en,
         // SubsStrings.en,
-        // SoundStrings.en,
-        // PictureStrings.en,
-        // CutStrings.en,
+        SoundStrings.en,
+        PictureStrings.en,
+        CutStrings.en,
     ]
 
     /// Hebrew -> English over every table and the enum's pairs.

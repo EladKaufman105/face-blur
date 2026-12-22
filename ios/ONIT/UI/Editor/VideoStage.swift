@@ -43,6 +43,7 @@ struct StageOverlays: View {
     var body: some View {
         ZStack {
             FacesStageOverlay(model: model, faces: model.faces, player: model.player, rect: rect)
+            PictureSafeZoneOverlay(model: model, rect: rect)   // Picture: the safe-zone guides (a view aid, never exported)
         }
     }
 }

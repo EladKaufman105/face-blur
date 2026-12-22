@@ -18,7 +18,11 @@ enum RenderPipeline {
     /// Picture feature's frame format changes it (9:16, 1:1, 4:5): that engineer edits this function and adds the
     /// matching stage to FrameEffectChain.
     static func outputSize(edit: EditModel, upright: CGSize) -> CGSize {
-        upright
+        let aspect = edit.picture?.aspect ?? .original
+        if aspect == .original || upright.width <= 0 || upright.height <= 0 { return upright }
+        // Picture: the frame format's crop (web exportopts.ts outputSize), both sides even.
+        let s = PictureGeometry.outputSize(w: Double(upright.width), h: Double(upright.height), aspect: aspect)
+        return CGSize(width: s.0, height: s.1)
     }
 
     /// Throws when the audio plan cannot be honoured (see AudioPlan): callers must not fall back to the source.
@@ -27,12 +31,13 @@ enum RenderPipeline {
         let timeMap = TimeMap.make(edit: edit, sourceDuration: sourceDuration)
         let audio = AudioPlan.make(edit: edit, timeMap: timeMap)
         let withAudio = try audio.prepare(source: source)
-        let cut = try CompositionBuilder.build(asset: withAudio.asset, timeMap: timeMap)
+        let built = try CompositionBuilder.buildWithMix(asset: withAudio.asset, timeMap: timeMap, mix: withAudio.mix)
+        let cut = built.asset
         // The composition keeps the video's own size unless the format or the export's resolution changes it.
         let formatted = outputSize(edit: edit, upright: upright)
         let size: CGSize? = renderSize ?? (formatted == upright ? nil : formatted)
         let composition = VideoCompositionFactory.make(asset: cut, state: state, timeMap: timeMap,
                                                        chain: FrameEffectChain.standard(), outputSize: size)
-        return PreparedMedia(asset: cut, videoComposition: composition, audioMix: withAudio.mix, timeMap: timeMap)
+        return PreparedMedia(asset: cut, videoComposition: composition, audioMix: built.mix, timeMap: timeMap)
     }
 }

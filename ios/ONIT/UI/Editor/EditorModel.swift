@@ -28,6 +28,7 @@ final class EditorModel: ObservableObject {
     let player: PlayerController
     let renderState: RenderState
     let faces: FacesSession
+    let sound: SoundSession
 
     @Published private(set) var edit: EditModel
     @Published private(set) var timeMap: TimeMap
@@ -57,6 +58,8 @@ final class EditorModel: ObservableObject {
     private var redoStack: [Step] = []
     private var gestureStart: Step?
     private var audioPlan: AudioPlan
+    /// The size of the picture the player's media was built for (Picture: the frame format changes it, which needs new media).
+    private var mediaSize: CGSize = .zero
     private weak var store: ProjectStore?
     private var bag = Set<AnyCancellable>()
     private(set) var projectName: String
@@ -90,6 +93,7 @@ final class EditorModel: ObservableObject {
         let state = RenderState(edit: e)
         renderState = state
         faces = FacesSession()
+        sound = SoundSession()
         // The first media is built here, synchronously, so the very first frame already goes through the chain.
         // A plan that cannot be honoured (see AudioPlan) falls back to the plain source for DISPLAY only; the
         // export builds its own and fails closed.
@@ -104,10 +108,12 @@ final class EditorModel: ObservableObject {
         }
         player = PlayerController(media: media)
         faces.attach(self)
+        sound.attach(self)
         // The views that read the faces session's state (the alert strip) observe the editor model.
         faces.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &bag)
+        mediaSize = RenderPipeline.outputSize(edit: e, upright: upright)
         loadFrameRate()
     }
 
@@ -201,7 +207,8 @@ final class EditorModel: ObservableObject {
         renderState.set(edit: edit)
         let newMap = TimeMap.make(edit: edit, sourceDuration: sourceDuration)
         let newAudio = AudioPlan.make(edit: edit, timeMap: newMap)
-        if newMap != timeMap || newAudio != audioPlan {
+        let newSize = RenderPipeline.outputSize(edit: edit, upright: uprightSize)
+        if newMap != timeMap || newAudio != audioPlan || newSize != mediaSize {
             timeMap = newMap
             audioPlan = newAudio
             reloadMedia()
@@ -213,13 +220,15 @@ final class EditorModel: ObservableObject {
             store?.update(projectID) { $0.edit = snapshot }
         }
         faces.editChanged()
+        sound.editChanged()
     }
 
     /// New cuts or a new audio plan: the player gets new media (the playhead stays).
-    private func reloadMedia() {
+    func reloadMedia() {
         do {
             let media = try RenderPipeline.prepare(source: asset, edit: edit, sourceDuration: sourceDuration,
                                                    state: renderState, upright: uprightSize)
+            mediaSize = RenderPipeline.outputSize(edit: edit, upright: uprightSize)
             player.load(media)
         } catch {
             // The processed audio could not be made: never play the original instead.
@@ -322,6 +331,7 @@ final class EditorModel: ObservableObject {
     func close() {
         player.pause()
         faces.cancelDetection()
+        sound.shutdown()
         onLookChosen?(edit.faces.look)
         store?.flushPendingSaves()
     }

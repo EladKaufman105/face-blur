@@ -6,8 +6,7 @@ import CoreGraphics
 enum ExportKind: Equatable {
     /// The edited video.
     case video
-    /// SLOT for later: the sound only (MP3 / M4A), as the web's "sound only". The exporter refuses it until the
-    /// Sound feature implements it.
+    /// The sound only: the web's MP3, on iOS an .m4a (no MP3 encoder). Features/Sound/SoundOnlyExport.swift.
     case soundOnly
 }
 
@@ -43,7 +42,8 @@ struct ExportPlan {
             : VideoCompositionFactory.exportSize(upright: picture, resolution: prefs.resolution)
         return ExportPlan(kind: kind, sourceURL: sourceURL, name: name, edit: edit, prefs: prefs,
                           uprightSize: uprightSize, sourceDuration: sourceDuration, timeMap: timeMap, audio: audio,
-                          renderSize: size, blockers: Features.exportBlockers(edit),
+                          renderSize: size,
+                          blockers: kind == .soundOnly ? SoundFeature.audioBlockers(edit) : Features.exportBlockers(edit),
                           faceCount: edit.faces.enabledCount, blurred: edit.faces.blurActive)
     }
 }

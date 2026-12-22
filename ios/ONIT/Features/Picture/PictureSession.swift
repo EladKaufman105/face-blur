@@ -1,0 +1,250 @@
+// The Picture group's live state: the "find the people" pass over the whole video (the web's picture worker pass; the
+// app's people analysis). It runs in the BACKGROUND (the status strip shows it with Cancel), samples about 15 frames a
+// second (at most 1500 in all), runs PeopleSeg on each, steadies the masks over time and keeps them on disk; the edit
+// then gets `picture.maskKey` (applied to every undo snapshot: undo can never bring back a state without the masks).
+//
+// Privacy: while the people background is on and there is no mask file, the export is blocked
+// (`PictureFeature.exportBlockers`, A/edit/MaskPolicy.kt). A cancelled or failed run leaves that gate shut.
+// The pass belongs to the editor: it is cancelled when the editor is left (the session dies with its EditorModel).
+import SwiftUI
+import AVFoundation
+import UIKit
+import ObjectiveC
+
+enum PictureIssue: Equatable {
+    case modelMissing
+    case cannotOpen
+    case other(String)
+}
+
+private var pictureSessionKey: UInt8 = 0
+
+final class PictureSession: ObservableObject {
+    @Published private(set) var isRunning = false
+    /// 0...1 over the whole pass.
+    @Published private(set) var progress: Double = 0
+    @Published private(set) var issue: PictureIssue?
+
+    private weak var model: EditorModel?
+    private var taskID = "picture-people"
+    private var cancelFlag = CancelFlag()
+    private var runID = 0
+
+    /// The session of an editor, made on first use and kept as long as the editor lives.
+    static func of(_ model: EditorModel) -> PictureSession {
+        if let s = objc_getAssociatedObject(model, &pictureSessionKey) as? PictureSession { return s }
+        let s = PictureSession()
+        s.model = model
+        s.taskID = "picture-people-\(model.projectID.uuidString)"
+        objc_setAssociatedObject(model, &pictureSessionKey, s, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        return s
+    }
+
+    deinit {
+        cancelFlag.set(true)
+    }
+
+    /// "Find people": the pass runs in the background.
+    func findPeople() {
+        guard let model = model, !isRunning else { return }
+        issue = nil
+        runID += 1
+        let myRun = runID
+        isRunning = true
+        progress = 0
+        let flag = CancelFlag()
+        cancelFlag = flag
+        let url = model.videoURL
+        let cuts: [Double] = {
+            guard let a = model.edit.faces.analysis else { return [] }
+            return a.cuts.compactMap { $0 >= 0 && $0 < a.times.count ? a.times[$0] : nil }
+        }()
+        let tasks = model.tasks
+        let id = taskID
+        tasks.set(ActiveTask(id: id, projectID: model.projectID, kind: .picture,
+                             title: L.s("מזהה אנשים… %d%%", 0), progress: nil,
+                             cancel: { [weak self] in self?.cancel() }))
+        UIApplication.shared.isIdleTimerDisabled = true
+        Task.detached(priority: .userInitiated) { [weak self] in
+            var result: PicturePeopleRun.Result?
+            var failure: PictureIssue?
+            do {
+                result = try await PicturePeopleRun.run(url: url, cuts: cuts,
+                                                        isCancelled: { flag.isSet || self?.model == nil },
+                                                        progress: { p in
+                    DispatchQueue.main.async {
+                        guard let s = self, s.runID == myRun, s.isRunning else { return }
+                        s.progress = max(s.progress, min(1, max(0, p)))
+                        tasks.update(id, title: L.s("מזהה אנשים… %d%%", Int((s.progress * 100).rounded())), progress: s.progress)
+                    }
+                })
+            } catch PicturePeopleError.modelMissing {
+                failure = .modelMissing
+            } catch PicturePeopleRun.RunError.cancelled {
+                // Nothing to keep.
+            } catch PicturePeopleRun.RunError.cannotOpen {
+                failure = .cannotOpen
+            } catch {
+                failure = .other(error.localizedDescription)
+            }
+            let r = result
+            let problem = failure
+            await MainActor.run {
+                tasks.remove(id)
+                UIApplication.shared.isIdleTimerDisabled = false
+                self?.finish(run: myRun, result: r, issue: problem, cancelled: flag.isSet)
+            }
+        }
+    }
+
+    func cancel() {
+        cancelFlag.set(true)
+    }
+
+    private func finish(run: Int, result: PicturePeopleRun.Result?, issue problem: PictureIssue?, cancelled: Bool) {
+        guard run == runID, isRunning else { return }
+        isRunning = false
+        if cancelled { return }
+        if let p = problem { issue = p; return }
+        guard let r = result, let model = model else { return }
+        do {
+            let key = try PictureMaskStore.write(w: r.w, h: r.h, times: r.times, masks: r.masks)
+            let old = model.edit.picture?.maskKey
+            model.mutateEverywhere { e in
+                var p = e.picture ?? PictureEdit()
+                p.maskKey = key
+                e.picture = p
+            }
+            if let o = old, o != key { PictureMaskStore.remove(o) }
+        } catch {
+            issue = .other(error.localizedDescription)
+        }
+    }
+}
+
+/// The pass itself (no UI): frames of the video, the people in each, the masks steadied.
+enum PicturePeopleRun {
+    enum RunError: Error {
+        case cancelled
+        case cannotOpen
+    }
+
+    struct Result {
+        var w: Int
+        var h: Int
+        var times: [Double]
+        var masks: [[UInt8]]
+    }
+
+    /// Long side of the frames looked at and of the masks (web picture.worker.ts GRAB, MASK).
+    static let grab = 576.0
+    static let maskSide = 256.0
+    /// At most this many people masks a second, and in all (a long video gets them further apart).
+    static let maskRate = 15.0
+    static let maxMasks = 1500.0
+
+    /// The frames to look at: every `stride`-th of `total`.
+    static func stride(total: Int, nominal: Double) -> Int {
+        max(1, Int(PictureGeometry.jsRound(nominal / maskRate)), Int((Double(total) / maxMasks).rounded(.up)))
+    }
+
+    static func run(url: URL, cuts: [Double], isCancelled: @escaping () -> Bool, progress: @escaping (Double) -> Void) async throws -> Result {
+        let asset = AVURLAsset(url: url)
+        guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw RunError.cannotOpen }
+        let duration = try await asset.load(.duration).seconds
+        let natural = try await track.load(.naturalSize)
+        let transform = try await track.load(.preferredTransform)
+        let rate = Double(try await track.load(.nominalFrameRate))
+        let nominal = rate > 1 ? rate : 30
+        let size = natural.applying(transform)
+        let W = Double(abs(size.width)), H = Double(abs(size.height))
+        guard W > 0, H > 0, duration.isFinite, duration > 0 else { throw RunError.cannotOpen }
+        let finder = try PicturePeopleFinder()
+
+        let ms = maskSide / max(W, H)
+        let mw = max(8, Int(PictureGeometry.jsRound(W * ms)))
+        let mh = max(8, Int(PictureGeometry.jsRound(H * ms)))
+        let total = max(1, Int(PictureGeometry.jsRound(duration * nominal)))
+        let step = stride(total: total, nominal: nominal)
+        let count = (total + step - 1) / step
+
+        let gen = AVAssetImageGenerator(asset: asset)
+        gen.appliesPreferredTrackTransform = true
+        gen.requestedTimeToleranceBefore = CMTime(seconds: 0.5 / nominal, preferredTimescale: 6000)
+        gen.requestedTimeToleranceAfter = CMTime(seconds: 0.5 / nominal, preferredTimescale: 6000)
+        let gs = grab / max(W, H)
+        gen.maximumSize = CGSize(width: max(16, (W * gs).rounded()), height: max(16, (H * gs).rounded()))
+
+        var times: [Double] = []
+        var masks: [[UInt8]] = []
+        var slot: [Int: Int] = [:]
+        let smoother = PictureMaskSmoother(n: mw * mh) { index, m in
+            slot[index] = masks.count
+            masks.append(m)
+        }
+        var indexTimes: [Double] = []
+        var prevGray: [Float]?
+        var prevTime = -1.0
+        let space = CGColorSpaceCreateDeviceRGB()
+        let gray = CGColorSpaceCreateDeviceGray()
+        for i in 0..<count {
+            if isCancelled() { throw RunError.cancelled }
+            let t = CMTime(seconds: min(duration - 0.001, (Double(i * step) + 0.25) / nominal), preferredTimescale: 6000)
+            let cg: CGImage
+            let actual: Double
+            do {
+                let (img, at) = try await gen.image(at: t)
+                cg = img
+                actual = at.seconds.isFinite ? at.seconds : t.seconds
+            } catch {
+                // A frame that cannot be read is skipped (the masks around it stand in).
+                progress(Double(i + 1) / Double(count))
+                continue
+            }
+            let w = cg.width, h = cg.height
+            var bgra = [UInt8](repeating: 0, count: w * h * 4)
+            let drew = bgra.withUnsafeMutableBytes { raw -> Bool in
+                guard let ctx = CGContext(data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: space,
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return false }
+                ctx.interpolationQuality = .high
+                ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+                return true
+            }
+            if !drew { continue }
+            var g8 = [UInt8](repeating: 0, count: mw * mh)
+            let drewGray = g8.withUnsafeMutableBytes { raw -> Bool in
+                guard let ctx = CGContext(data: raw.baseAddress, width: mw, height: mh, bitsPerComponent: 8, bytesPerRow: mw, space: gray,
+                                          bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+                ctx.interpolationQuality = .high
+                ctx.draw(cg, in: CGRect(x: 0, y: 0, width: mw, height: mh))
+                return true
+            }
+            if !drewGray { continue }
+            let g = g8.map { Float($0) }
+            // A new shot: an analysis cut between the last sampled frame and this one, or a picture that changed wholesale.
+            var cut = false
+            if let p = prevGray {
+                var diff = 0.0
+                for q in 0..<g.count { diff += Double(abs(g[q] - p[q])) }
+                cut = diff / Double(g.count) > 40
+                if !cut { cut = cuts.contains { $0 > prevTime && $0 <= actual + 1e-4 } }
+            }
+            prevGray = g
+            prevTime = actual
+            let p = try finder.people(PicturePixels(width: w, height: h, bgra: bgra), mw: mw, mh: mh)
+            indexTimes.append(actual)
+            smoother.add(index: indexTimes.count - 1, mask: p, gray: g, newShot: cut)
+            progress(min(0.99, Double(i + 1) / Double(count)))
+        }
+        smoother.flush()
+        // The smoother gives the masks in order: mask k is for the k-th sampled frame.
+        var ordered: [(Double, [UInt8])] = []
+        for (idx, k) in slot.sorted(by: { $0.key < $1.key }) {
+            ordered.append((indexTimes[idx], masks[k]))
+        }
+        times = ordered.map { $0.0 }
+        let outMasks = ordered.map { $0.1 }
+        if outMasks.isEmpty { throw RunError.cannotOpen }
+        return Result(w: mw, h: mh, times: times, masks: outMasks)
+    }
+}

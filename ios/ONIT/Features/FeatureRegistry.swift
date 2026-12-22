@@ -24,9 +24,9 @@ enum Features {
     static let all: [FeatureHooks] = [
         FacesFeature(),
         // SubsFeature(),
-        // SoundFeature(),
-        // PictureFeature(),
-        // CutFeature(),
+        SoundFeature(),
+        PictureFeature(),
+        CutFeature(),
     ]
 
     static func exportBlockers(_ edit: EditModel) -> [EditorAlert] {

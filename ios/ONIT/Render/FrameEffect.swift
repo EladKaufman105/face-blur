@@ -41,10 +41,11 @@ enum FrameEffectChain {
     /// work on the final picture come last.
     static func standard() -> [FrameEffect] {
         [
-            // BackgroundStage(),    // Picture: background replacement
+            PictureBackgroundStage(),   // Picture: background replacement, on the source frame, before the face blur (the blur is drawn over the new background)
             FaceBlurStage(),         // Faces: privacy first, on the uncropped source frame
-            // FrameFormatStage(),   // Picture: 9:16, 1:1, 4:5 (changes the size; RenderPipeline.outputSize must agree)
-            // WatermarkStage(),     // Picture: the watermark, on the final picture
+            SteadyStage(),           // Cut: the stabilizer moves the already blurred picture (so every blur moves with its face)
+            PictureFrameFormatStage(),  // Picture: 9:16, 1:1, 4:5 (changes the size; RenderPipeline.outputSize agrees)
+            PictureWatermarkStage(),    // Picture: the watermark, on the final picture
             // SubtitleStage(),      // Subtitles: burn-in, on the final picture (by context.sourceTime)
         ]
     }

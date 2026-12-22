@@ -27,6 +27,8 @@ struct ExportSheet: View {
     @State private var showShare = false
     /// What was exported, for the done screen (the edit may have changed since).
     @State private var done: ExportPlan?
+    /// Save only the sound (an .m4a; the web's MP3): Features/Sound/SoundOnlyExport.swift.
+    @State private var soundOnly = false
 
     var body: some View {
         content
@@ -66,7 +68,12 @@ struct ExportSheet: View {
                     case .saving:
                         savingView
                     case .done:
-                        doneView
+                        if done?.kind == .soundOnly {
+                            SoundExportDone(name: done?.name ?? "", bytes: exporter.outputBytes,
+                                            onShare: { showShare = true }, onDone: { dismiss() })
+                        } else {
+                            doneView
+                        }
                     case .failed(let message):
                         failedView(message)
                     }
@@ -106,7 +113,8 @@ struct ExportSheet: View {
     // MARK: Idle
 
     private var plan: ExportPlan {
-        model.exportPlan(prefs: prefs)
+        let p = model.exportPlan(prefs: prefs)
+        return soundOnly ? SoundOnlyPlan.apply(p) : p
     }
 
     private var originalLabel: String {
@@ -145,12 +153,17 @@ struct ExportSheet: View {
                 .background(Pal.primarySoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .accessibilityIdentifier("export-blocked")
             }
-            if current.blockers.isEmpty && model.edit.faces.blurActive && model.edit.faces.enabledCount == 0 {
+            if !soundOnly && current.blockers.isEmpty && model.edit.faces.blurActive && model.edit.faces.enabledCount == 0 {
                 banner(L.s("אין טשטוש פעיל: הפנים בסרטון לא יטושטשו."), strong: false)
                     .padding(12)
                     .background(Pal.primarySoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
 
+            SoundExportFormatPicker(soundOnly: $soundOnly)
+
+            if soundOnly {
+                SoundExportNote()
+            } else {
             VStack(alignment: .leading, spacing: 8) {
                 Text(settings.t(.resolution)).font(.allo(15, .semibold))
                 Picker(settings.t(.resolution), selection: $prefs.resolution) {
@@ -176,9 +189,10 @@ struct ExportSheet: View {
             Text(settings.t(.exportSoundKept))
                 .font(.allo(13))
                 .foregroundColor(Pal.muted)
+            }
 
-            Button(settings.t(.exportAction)) {
-                if model.edit.faces.blurActive && model.edit.faces.enabledCount == 0 { confirmNoBlur = true } else { begin() }
+            Button(soundOnly ? L.s("שמור M4A") : settings.t(.exportAction)) {
+                if !soundOnly && model.edit.faces.blurActive && model.edit.faces.enabledCount == 0 { confirmNoBlur = true } else { begin() }
             }
             .buttonStyle(PrimaryButtonStyle())
             .disabled(current.isBlocked)

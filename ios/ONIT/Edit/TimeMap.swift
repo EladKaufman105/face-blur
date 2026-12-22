@@ -29,9 +29,14 @@ struct TimeMap: Equatable {
         TimeMap(sourceDuration: sourceDuration, kept: [TimeRange(start: 0, end: max(0, sourceDuration))])
     }
 
-    /// THE place the Cut feature changes: build the map from the edit. Identity until then.
+    /// The map from the edit: the source without the cuts (`edit.cut`, Features/Cut). Identity when nothing is cut.
+    /// A cut that would leave nothing is ignored (an empty video cannot be played or exported).
     static func make(edit: EditModel, sourceDuration: Double) -> TimeMap {
-        identity(sourceDuration: sourceDuration)
+        let cuts = edit.cutRanges
+        if cuts.isEmpty { return identity(sourceDuration: sourceDuration) }
+        let kept = CutRanges.kept(cuts, duration: sourceDuration)
+        if kept.isEmpty { return identity(sourceDuration: sourceDuration) }
+        return TimeMap(sourceDuration: sourceDuration, kept: kept)
     }
 
     var isIdentity: Bool {
@@ -47,7 +52,9 @@ struct TimeMap: Equatable {
     func sourceTime(forOutput t: Double) -> Double {
         var rest = max(0, t)
         for (i, r) in kept.enumerated() {
-            if rest < r.length || i == kept.count - 1 {
+            // A hair under the piece's end already belongs to the next piece: the composition's clock and this sum of
+            // doubles can differ by rounding, and the first frame after a cut must not be read as the cut frame.
+            if rest < r.length - 1e-6 || i == kept.count - 1 {
                 return r.start + min(rest, r.length)
             }
             rest -= r.length

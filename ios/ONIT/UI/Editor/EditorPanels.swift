@@ -9,9 +9,9 @@ enum EditorPanels {
         switch group {
         case .faces: FacesPanel(model: model, faces: model.faces)
         case .subs: ComingSoonPanel(group: group, tab: tab)     // Features/Subs
-        case .sound: ComingSoonPanel(group: group, tab: tab)    // Features/Sound
-        case .picture: ComingSoonPanel(group: group, tab: tab)  // Features/Picture
-        case .edit: ComingSoonPanel(group: group, tab: tab)     // Features/Cut
+        case .sound: SoundPanel(model: model, session: model.sound, tab: tab) // Features/Sound
+        case .picture: PicturePanel(model: model, tab: tab)     // Features/Picture
+        case .edit: CutPanels(model: model, tab: tab)           // Features/Cut
         }
     }
 }

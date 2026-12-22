@@ -7,6 +7,9 @@
   ONIT/Models/FaceYuNetFull.mlpackage  the same YuNet with the input's height and width open (any multiple of 32 from
                                     32 to 1920 px per side), for Fast detection's stream at the frame's full size
                                     (web/scripts/yunet_dynamic.py makes the web's yunet_full.onnx the same way)
+  ONIT/Models/PeopleSeg.mlpackage   PP-HumanSeg (models/human_segmentation_pphumanseg_2023mar.onnx), 192 x 192, input x
+                                    (RGB, (v / 255 - 0.5) / 0.5), output mask (1 x 2 x 192 x 192, the softmax's
+                                    probabilities; channel 1 is "person"): the Picture group's people background
   ONIT/Models/FaceBlaze.mlpackage   MediaPipe's BlazeFace full range (models/blazeface_full_range.onnx), 192 x 192,
                                     outputs regressors (1 x 2304 x 16) / scores (1 x 2304 x 1, logits): Selfie detection
 
@@ -40,6 +43,8 @@ YN_SRC = os.path.join(ROOT, 'models', 'face_detection_yunet_2023mar.onnx')
 BZ_SRC = os.path.join(ROOT, 'models', 'blazeface_full_range.onnx')
 YNF_SIZES = [(640, 640), (736, 1280), (1280, 736), (448, 320), (32, 32)]
 BZ_SIZES = [(192, 192)]
+PS_SRC = os.path.join(ROOT, 'models', 'human_segmentation_pphumanseg_2023mar.onnx')
+PS_SIZES = [(192, 192)]
 RF_SIZES = [(544, 960), (960, 544), (736, 960), (960, 960), (288, 480), (480, 288), (192, 192), (32, 64)]
 
 
@@ -236,6 +241,119 @@ def verify(mlpackage, src, rf, kind=None, sizes=None):
     print(f'verified {os.path.basename(mlpackage)} against ONNX Runtime on {len(sizes)} sizes (largest difference {worst:.2e})')
 
 
+# ---- Picture: PeopleSeg (PP-HumanSeg), the people background's segmentation model ----------------------------------
+# Same steps as the face models: float16 weights widened to float32, constants folded, ONNX Runtime checks the
+# prepared model against the original, then ONNX -> PyTorch (checked) -> Core ML float32. The model's one input is
+# called x and its output "save_infer_model/scale_0.tmp_1"; the Core ML model calls its output "mask".
+
+def ps_run(path, x):
+    import onnxruntime as ort
+    s = ort.InferenceSession(path, providers=['CPUExecutionProvider'])
+    return s.run(None, {s.get_inputs()[0].name: x})
+
+
+def ps_rand(seed):
+    return np.random.RandomState(seed).uniform(-1, 1, (1, 3, 192, 192)).astype(np.float32)
+
+
+def explicit_pads(m):
+    """onnx2torch has no auto_pad: each Conv with SAME_UPPER / SAME_LOWER gets the pads it stands for (from the inferred
+    shapes), and ONNX Runtime then checks the result against the original."""
+    from onnx import shape_inference
+    inferred = shape_inference.infer_shapes(m)
+    shapes = {}
+    for vi in list(inferred.graph.value_info) + list(inferred.graph.input) + list(inferred.graph.output):
+        shapes[vi.name] = [d.dim_value for d in vi.type.tensor_type.shape.dim]
+    w_shape = {i.name: list(i.dims) for i in m.graph.initializer}
+    n_fixed = 0
+    for n in m.graph.node:
+        attrs = {a.name: a for a in n.attribute}
+        ap = attrs.get('auto_pad')
+        if ap is None or ap.s in (b'NOTSET', b''):
+            continue
+        assert n.op_type == 'Conv', n.op_type
+        x = shapes[n.input[0]][2:]
+        k = w_shape[n.input[1]][2:]
+        strides = list(attrs['strides'].ints) if 'strides' in attrs else [1] * len(k)
+        dil = list(attrs['dilations'].ints) if 'dilations' in attrs else [1] * len(k)
+        begin, end = [], []
+        for i in range(len(k)):
+            out = -(-x[i] // strides[i])
+            total = max(0, (out - 1) * strides[i] + (k[i] - 1) * dil[i] + 1 - x[i])
+            lo = total // 2
+            hi = total - lo
+            if ap.s == b'SAME_LOWER':
+                lo, hi = hi, lo
+            begin.append(lo); end.append(hi)
+        kept = [a for a in n.attribute if a.name not in ('auto_pad', 'pads')]
+        del n.attribute[:]
+        n.attribute.extend(kept)
+        n.attribute.append(onnx.helper.make_attribute('pads', begin + end))
+        n_fixed += 1
+    print('PeopleSeg: explicit pads for', n_fixed, 'convolutions')
+    return m
+
+
+def prepare_seg(tmp):
+    m = widen(onnx.load(PS_SRC))
+    p1 = os.path.join(tmp, 'PeopleSeg_fp32.onnx'); onnx.save(m, p1)
+    m = explicit_pads(fold(m))
+    onnx.checker.check_model(m)
+    p2 = os.path.join(tmp, 'PeopleSeg_ready.onnx'); onnx.save(m, p2)
+    for k, (h, w) in enumerate(PS_SIZES):
+        x = ps_rand(k)
+        d = float(np.abs(ps_run(p1, x)[0] - ps_run(p2, x)[0]).max())
+        if d > 0.0:
+            raise SystemExit(f'PeopleSeg ready differs from the widened model by {d}')
+    return p2
+
+
+def convert_seg(path):
+    import torch
+    import coremltools as ct
+    from onnx2torch import convert as to_torch
+    model = to_torch(onnx.load(path)).eval()
+    x = ps_rand(7)
+    ref = ps_run(path, x)[0]
+    with torch.no_grad():
+        out = model(torch.from_numpy(x))
+    out = out[0] if isinstance(out, (list, tuple)) else out
+    d = float(np.abs(ref - out.numpy()).max())
+    if d > 1e-3:
+        raise SystemExit(f'PeopleSeg: PyTorch differs from ONNX Runtime by {d}')
+    traced = torch.jit.trace(model, torch.from_numpy(x))
+    ml = ct.convert(traced, inputs=[ct.TensorType(name='x', shape=(1, 3, 192, 192))],
+                    outputs=[ct.TensorType(name='mask')],
+                    convert_to='mlprogram', compute_precision=ct.precision.FLOAT32,
+                    minimum_deployment_target=ct.target.iOS17)
+    ml.short_description = 'PP-HumanSeg 2023mar (PaddleSeg via OpenCV Zoo, Apache-2.0)'
+    dst = os.path.join(OUT, 'PeopleSeg.mlpackage')
+    if os.path.exists(dst):
+        import shutil
+        shutil.rmtree(dst)
+    ml.save(dst)
+    print('wrote', os.path.relpath(dst, ROOT))
+    return dst
+
+
+def verify_seg(mlpackage):
+    import coremltools as ct
+    ml = ct.models.MLModel(mlpackage, compute_units=ct.ComputeUnit.CPU_ONLY)
+    tmp = tempfile.mkdtemp()
+    p = os.path.join(tmp, 'ref.onnx'); onnx.save(widen(onnx.load(PS_SRC)), p)
+    worst = 0.0
+    for k in range(len(PS_SIZES)):
+        x = ps_rand(100 + k)
+        ref = ps_run(p, x)[0]
+        got = np.asarray(ml.predict({'x': x})['mask']).reshape(ref.shape)
+        worst = max(worst, float(np.abs(ref - got).max()))
+    # Probabilities, to 1e-3 like the face models' scores.
+    if worst > 1e-3:
+        raise SystemExit(f'Core ML PeopleSeg.mlpackage differs from ONNX Runtime by {worst}')
+    print(f'verified PeopleSeg.mlpackage against ONNX Runtime (largest difference {worst:.2e})')
+# ---- end of Picture's block -----------------------------------------------------------------------------------------
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     tmp = tempfile.mkdtemp()
@@ -243,11 +361,13 @@ def main():
     yn = convert(prepare(YN_SRC, tmp, 'FaceYuNet', False), 'FaceYuNet', False)
     ynf = convert(prepare(YN_SRC, tmp, 'FaceYuNetFull', False, YNF_SIZES, dynamic=True), 'FaceYuNetFull', False, 'ynfull')
     bz = convert(prepare(BZ_SRC, tmp, 'FaceBlaze', False, BZ_SIZES), 'FaceBlaze', False, 'blaze')
+    ps = convert_seg(prepare_seg(tmp))
     if '--verify' in sys.argv:
         verify(rf, RF_SRC, True)
         verify(yn, YN_SRC, False)
         verify(ynf, YN_SRC, False, 'ynfull', YNF_SIZES)
         verify(bz, BZ_SRC, False, 'blaze', BZ_SIZES)
+        verify_seg(ps)
 
 
 if __name__ == '__main__':

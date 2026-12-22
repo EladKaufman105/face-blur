@@ -31,9 +31,10 @@ final class ExportModel: ObservableObject {
     /// The finished file's size in bytes (the done screen).
     @Published var outputBytes: Int64 = 0
 
-    private var session: AVAssetExportSession?
-    private var timer: Timer?
-    private var cancelRequested = false
+    // (internal, not private: the sound-only export, Features/Sound/SoundOnlyExport.swift, runs on the same state.)
+    var session: AVAssetExportSession?
+    var timer: Timer?
+    var cancelRequested = false
 
     var isBusy: Bool { phase == .exporting || phase == .saving }
 
@@ -70,8 +71,15 @@ final class ExportModel: ObservableObject {
         reset()
         // The blockers are asked again here, from the plan's edit: a plan built before a feature's state changed
         // (or by hand) is never trusted.
-        if let blocker = (plan.blockers + Features.exportBlockers(plan.edit)).first {
+        // A sound-only export has no picture: only the audio's blockers apply (Sound).
+        let blockers = plan.kind == .soundOnly ? SoundFeature.audioBlockers(plan.edit)
+                                               : plan.blockers + Features.exportBlockers(plan.edit)
+        if let blocker = blockers.first {
             phase = .failed(blocker.message)
+            return
+        }
+        if plan.kind == .soundOnly {
+            await startSoundOnly(plan: plan)
             return
         }
         guard plan.kind == .video else {
