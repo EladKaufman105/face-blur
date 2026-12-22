@@ -536,6 +536,11 @@ class EditorController(
         seeker(c)
     }
 
+    /** The player draws nothing before [first] (see the player's own skip): a playhead there is at [first]. */
+    fun noFramesBefore(first: Int) {
+        if (!playing && frame < first) frame = first.coerceAtMost(frameCount - 1)
+    }
+
     /** Frame index at a time (µs from the first frame), nearest. */
     fun frameAt(us: Long): Int {
         val t = model.times
@@ -2048,8 +2053,8 @@ class EditorController(
             found.close()
             return
         }
-        // The playhead's moment, counted on the new frames' clock (the two may start the video elsewhere).
-        val at = model.times.getOrElse(frame) { 0L } - (model.times.firstOrNull() ?: 0L) + (found.times.firstOrNull() ?: 0L)
+        // The playhead's moment (both lists are read by the frames' own times, as the preview and the export read them).
+        val at = model.times.getOrElse(frame) { 0L }
         val sameTimes = session.analysis.times.contentEquals(found.times)
         val keep = session.masks != null && MaskPolicy.keepMasks(session.analysis.times, found.times)
         session.adoptDetection(found, ran)

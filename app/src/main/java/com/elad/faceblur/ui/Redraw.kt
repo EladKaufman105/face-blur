@@ -32,16 +32,17 @@ internal suspend fun askUntilDrawn(
 }
 
 /**
- * Where to seek a paused player so that it draws its frame again: Media3 does nothing for a seek to the millisecond it is at, so
- * one millisecond back and then forth again. It never drifts further.
+ * The player position (ms) at which frame [f] is the one drawn: a player shows the first frame at or after where it is asked
+ * to be, so the middle of the gap before the frame, with room on both sides. [biasUs]: what a player that landed beside was off by.
  */
-internal class Nudge {
-    private var from = -1L
-    private fun other(at: Long) = if (at > 0) at - 1 else 1L
-
-    fun next(at: Long): Long {
-        if (from >= 0 && at == other(from)) return from
-        from = at
-        return other(at)
-    }
+internal fun seekMs(times: LongArray, f: Int, biasUs: Long = 0): Long {
+    val before = if (f > 0) times[f - 1] else times[0] - (if (times.size > 1) times[1] - times[0] else 33_333L)
+    return (((before + times[f]) / 2 + biasUs + 999) / 1000).coerceAtLeast(0)
 }
+
+/**
+ * The seeks that make a paused player at [at] draw the frame at [aim] again (both ms): Media3 does nothing for a seek to the
+ * millisecond it is at, so from there it goes by the one before (after, at 0) and back.
+ */
+internal fun redrawSeeks(at: Long, aim: Long): LongArray =
+    if (at != aim) longArrayOf(aim) else longArrayOf(if (aim > 0) aim - 1 else 1L, aim)

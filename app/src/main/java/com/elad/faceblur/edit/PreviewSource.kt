@@ -7,15 +7,15 @@ import com.elad.faceblur.track.GuardedFaceSource
 import com.elad.faceblur.track.SearchGuard
 
 /**
- * Feeds the editor player's live blur effect. A frame is found by its own video time ([clock]), placed in the analysis's frame
- * list by how far it is from the video's first frame ([mediaStartUs], read from the file). The frame a player draws first is
- * never taken for the video's first: a new player may be moved before it draws anything. A frame whose time is not known is
- * covered. Read on the GL thread, written on the main thread.
+ * Feeds the editor player's live blur effect. A frame is found by its own video time ([clock]), and its blurs are looked up by
+ * that time, exactly as the export does: nothing is counted from the list's first time or from the first frame drawn (a list may
+ * open with frames that can't be decoded, and a new player may be moved before it draws). So the preview shows what will be
+ * saved. A frame whose time is not known is covered. Read on the GL thread, written on the main thread.
  *
  * With a [guard] (given when the source is made, never added or removed later: a source that has one never drew a bare frame) the
  * first face detection is still running, and a frame is drawn as [SearchGuard] says.
  */
-class PreviewSource(private val firstTimeUs: Long, val guard: SearchGuard? = null, private val mediaStartUs: Long? = 0L) : GuardedFaceSource {
+class PreviewSource(val guard: SearchGuard? = null) : GuardedFaceSource {
     @Volatile var timeline: FaceTimeline? = null
     @Volatile var enabled = true
 
@@ -38,12 +38,13 @@ class PreviewSource(private val firstTimeUs: Long, val guard: SearchGuard? = nul
     override fun guardedFacesAt(tUs: Long): List<FaceShape>? {
         val g = guard
         val media = clock.mediaOf(tUs)
-        val start = mediaStartUs
+        val start = clock.startUs
         if (g == null) {
             val tl = timeline
             if (!enabled || tl == null) return emptyList()
-            if (media == null || start == null) return null
-            return tl.facesAt(media - start + firstTimeUs)
+            // (With no blur at all there is nothing a frame of unknown time could miss.)
+            if (media == null) return if (tl.trackCount == 0) emptyList() else null
+            return tl.facesAt(media)
         }
         val found = if (media == null || start == null) null else g.shapes(media, positionUs, padding, start)
         covered = found == null
@@ -60,7 +61,7 @@ class PreviewSource(private val firstTimeUs: Long, val guard: SearchGuard? = nul
     fun redrawWanted(): Boolean {
         val g = guard ?: return false
         val media = coveredMediaUs ?: return false
-        val start = mediaStartUs ?: return false
+        val start = clock.startUs ?: return false
         val until = g.feed.untilUs
         if (!covered || until == askedUntilUs || g.shapes(media, positionUs, padding, start) == null) return false
         askedUntilUs = until

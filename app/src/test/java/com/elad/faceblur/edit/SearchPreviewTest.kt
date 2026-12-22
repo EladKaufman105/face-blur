@@ -130,7 +130,7 @@ class SearchPreviewTest {
 
     @Test
     fun theSourceCoversAFrameItCannotPlaceAndIgnoresTheViewSwitch() {
-        val source = PreviewSource(0L, SearchGuard(SearchFeed(30f, 0f), 0L))
+        val source = PreviewSource(SearchGuard(SearchFeed(30f, 0f), 0L))
         source.enabled = false
         // A stamp the renderer never handed over, then a known time the search has not reached.
         assertNull(source.guardedFacesAt(5_000L))
@@ -142,7 +142,7 @@ class SearchPreviewTest {
 
     @Test
     fun anOrdinarySourceDrawsWithoutTheGuard() {
-        val source = PreviewSource(0L)
+        val source = PreviewSource()
         assertEquals("nothing to blur yet", 0, source.guardedFacesAt(0L)!!.size)
         assertEquals(0, source.guardedDraws)
     }

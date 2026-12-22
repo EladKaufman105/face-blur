@@ -22,8 +22,6 @@ class VideoInfo(
     val thumbnail: Bitmap?,
     /** MIME type of the video track, e.g. video/hevc. */
     val videoMime: String = "",
-    /** The first shown frame's time on the player's clock ([MediaStart]); null: unknown. */
-    val mediaStartUs: Long? = 0L,
 ) {
     val isHevc get() = videoMime == "video/hevc"
     val displayWidth get() = if (rotation % 180 == 0) width else height
@@ -52,7 +50,7 @@ class VideoInfo(
                 } catch (_: Exception) {
                     null
                 }
-                return VideoInfo(uri, displayName(context, uri), w, h, rotation, duration, bitrate, hdr, fps, thumb, videoMime(context, uri), MediaStart.read(context, uri))
+                return VideoInfo(uri, displayName(context, uri), w, h, rotation, duration, bitrate, hdr, fps, thumb, videoMime(context, uri))
             } finally {
                 r.release()
             }

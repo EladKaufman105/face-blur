@@ -21,6 +21,7 @@ import com.elad.faceblur.models.ModelStore
 import com.elad.faceblur.models.PackId
 import com.elad.faceblur.ui.FaceBlurTheme
 import com.elad.faceblur.ui.MainScreen
+import com.elad.faceblur.ui.seekMs
 import java.io.File
 import org.junit.After
 import org.junit.Assert.fail
@@ -206,10 +207,8 @@ class SearchPlayingTest {
         val ctrl = open(f)
         waitFor(30_000, "a frame is drawn") { ctrl.preview?.clock?.startUs != null }
         main {
-            val read = ctrl.session.info.mediaStartUs
-            if (read != 300_000L) fail("the file's reading: $read")
             val drawn = ctrl.preview!!.clock.startUs
-            if (drawn != read) fail("the player's first frame is $drawn, the file's reading $read")
+            if (drawn != 300_000L) fail("the player's first frame is $drawn")
         }
         // Moved and back: the editor's frame is the one asked for.
         main { ctrl.seek(10) }
@@ -219,6 +218,45 @@ class SearchPlayingTest {
         val at = main { playerView(rule.activity.window.decorView)?.player?.currentPosition ?: -1L }
         // (Frame 10 of a video whose first frame is at 0.3 s, at 10 frames a second.)
         if (at !in 1_200L..1_400L) fail("the player is at $at ms: ${playState(ctrl)}")
+    }
+
+    /**
+     * An HEVC file cut at an open-GOP keyframe: it has frames before the keyframe that can't be decoded, so the container's first
+     * time is not the first drawn frame's. A seek lands on its frame, a redraw stays on it, and the frames a search finds are on
+     * the player's clock.
+     */
+    @Test
+    fun aFileThatOpensWithUndecodableFramesStaysInStep() {
+        val f = File(ctx.cacheDir, "open-gop.mp4")
+        inst.context.assets.open("hevc/open-gop.mp4").use { i -> f.outputStream().use { i.copyTo(it) } }
+        val ctrl = open(f)
+        waitFor(30_000, "a frame is drawn") { ctrl.preview?.clock?.startUs != null }
+        steadyFrames(ctrl, "before a search")
+        main { ctrl.findFaces() }
+        waitFor(300_000, "searched") { ctrl.findFacesProgress == null && !ctrl.session.subtitlesOnly }
+        waitFor(30_000, "a frame is drawn after the search") { ctrl.preview?.clock?.startUs != null }
+        main {
+            val drawn = ctrl.preview!!.clock.startUs
+            val first = ctrl.model.times[0]
+            if (first != drawn) fail("the search's first frame is $first, the player's $drawn")
+        }
+        steadyFrames(ctrl, "after a search")
+    }
+
+    private fun steadyFrames(ctrl: EditorController, what: String) {
+        fun position() = main { playerView(rule.activity.window.decorView)?.player?.currentPosition ?: -1L }
+        for (k in listOf(12, 5, 20)) {
+            main { ctrl.seek(k) }
+            waitForPicture(ctrl, "$what: dark at $k")
+            settle(1_000)
+            val at = position()
+            val asked = main { seekMs(ctrl.model.times, k) }
+            if (at != asked) fail("$what: frame $k is at $asked ms, the player at $at")
+            main { ctrl.refresher() }
+            settle(1_000)
+            if (position() != at) fail("$what: a redraw moved from $at to ${position()}")
+            main { if (ctrl.frame != k) fail("$what: asked for frame $k, at ${ctrl.frame}") }
+        }
     }
 
     @Test

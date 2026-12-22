@@ -215,7 +215,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
-import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
@@ -895,7 +894,7 @@ private fun VideoWithOverlay(
     val times = ctrl.model.times
     // (A search's guard is the source's from the start: it never draws a frame without it.)
     val preview = remember(ctrl, ctrl.playerEpoch, ctrl.effectsLevel) {
-        PreviewSource(if (times.isEmpty()) 0L else times[0], ctrl.searchGuard, ctrl.session.info.mediaStartUs).also { it.padding = ctrl.padding }
+        PreviewSource(ctrl.searchGuard).also { it.padding = ctrl.padding }
     }
     // Made again with fewer GPU effects if they fail on this device (see effectsLevel).
     val level = ctrl.effectsLevel
@@ -1025,8 +1024,8 @@ private class PlayerSync(
 ) : Player.Listener, VideoFrameMetadataListener {
     /** Which of the controller's players this is. */
     private val epoch = ctrl.playerEpoch
-    /** The video's first frame on the player's clock. */
-    private val startUs = ctrl.session.info.mediaStartUs ?: 0L
+    /** The list's first time: the editor counts its moments from it ([EditorController.frameAt]). */
+    private val originUs = times.firstOrNull() ?: 0L
     /**
      * A frame was drawn. No seek reaches the player before: one that did would make it start elsewhere, and the effects that
      * take their times from the start (the background, the steadying) would be off by as much.
@@ -1034,7 +1033,6 @@ private class PlayerSync(
     private var started = false
     /** A redraw asked for while the player couldn't take it: done once it can. */
     private var redrawPending = false
-    private val nudge = Nudge()
     private val main = Handler(Looper.getMainLooper())
     private var biasUs = 0L
     private var target = -1
@@ -1052,7 +1050,7 @@ private class PlayerSync(
         freshFor = serial
         freshSought = false
         // (Before the first frame there is nothing to ask for: the first one drawn counts.)
-        if (started) player.seekTo(nudge.next(player.currentPosition))
+        if (started) drawAgain()
         freshSought = true
     }
 
@@ -1076,7 +1074,7 @@ private class PlayerSync(
         started = true
         // Where the editor wants to be, asked for before the player could take it.
         val want = if (target >= 0) target else ctrl.shownFrame
-        if (want != (media?.let { nearest(it - startUs) } ?: 0)) {
+        if (want != (media?.let { nearest(it - originUs) } ?: 0)) {
             seekTo(want)
             return true
         }
@@ -1132,10 +1130,17 @@ private class PlayerSync(
             return
         }
         redrawPending = false
-        player.seekTo(nudge.next(player.currentPosition))
+        drawAgain()
     }
 
-    fun frameAtPosition(positionMs: Long): Int = ctrl.frameAt(positionMs * 1000 - startUs - biasUs)
+    /** Asks for the editor's frame again, at the same place whatever the player's position was. */
+    private fun drawAgain() {
+        if (times.isEmpty()) return
+        val f = (if (target >= 0) target else ctrl.shownFrame).coerceIn(0, times.size - 1)
+        redrawSeeks(player.currentPosition, seekMs(times, f, biasUs)).forEach { player.seekTo(it) }
+    }
+
+    fun frameAtPosition(positionMs: Long): Int = ctrl.frameAt(positionMs * 1000 - originUs - biasUs)
 
     private fun seekTo(f: Int) {
         if (times.isEmpty()) return
@@ -1146,8 +1151,7 @@ private class PlayerSync(
     }
 
     private fun doSeek(f: Int) {
-        val us = times[f] - times[0] + startUs + biasUs
-        player.seekTo(max(0L, ceil(us / 1000.0).toLong()))
+        player.seekTo(seekMs(times, f, biasUs))
     }
 
     override fun onVideoFrameAboutToBeRendered(
@@ -1167,8 +1171,22 @@ private class PlayerSync(
     }
 
     private fun onReport(media: Long?, current: Boolean) {
-        if (times.isEmpty() || begin(media)) return
-        if (current && media != null) onRendered(nearest(media - startUs))
+        if (times.isEmpty()) return
+        skipUndrawable()
+        if (begin(media)) return
+        if (current && media != null) onRendered(nearest(media - originUs))
+    }
+
+    /**
+     * A file may open with frames that can't be decoded (a cut without re-encoding): the list made without a search has them,
+     * the player never draws them. Paused on one, the editor is at the first frame there is, which is what is on screen.
+     */
+    private fun skipUndrawable() {
+        val start = clock.startUs ?: return
+        if (player.isPlaying) return
+        val first = nearest(start - originUs)
+        if (target in 0 until first) target = -1
+        ctrl.noFramesBefore(first)
     }
 
     private fun onRendered(f: Int) {

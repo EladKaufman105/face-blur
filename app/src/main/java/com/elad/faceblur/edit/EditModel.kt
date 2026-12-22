@@ -547,7 +547,7 @@ class EditModel(
         val before = current()
         // (A blur the person changed, followed again for one, stays too: a detection only ever adds to the person's work.)
         val own = tracks.filter { it.manual || it.edited }
-        val manual = if (same) own else own.map { remapTrack(it, rebased(times, fresh.times), fresh.times, it.id) }
+        val manual = if (same) own else own.map { remapTrack(it, times, fresh.times, it.id) }
         var next = nextId
         val found = fresh.tracks.map { t -> EditTrack(next++, false, TreeMap(t.path), t.start, t.end) }
         times = fresh.times
@@ -1844,13 +1844,6 @@ class EditModel(
             }
             return if (lo > 0 && us - times[lo - 1] <= times[lo] - us) lo - 1 else lo
         }
-
-        /**
-         * [from]'s times counted from [to]'s first: two readings of one video may start it elsewhere (the container's list against
-         * the decoder's, for a video that starts after its sound), and the person placed a blur by how far into the video it is.
-         */
-        fun rebased(from: LongArray, to: LongArray): LongArray =
-            if (from.isEmpty() || to.isEmpty() || from[0] == to[0]) from else LongArray(from.size) { from[it] - from[0] + to[0] }
 
         /** [t] with its frames moved from [from]'s times to [to]'s (the same frames if they are the same times), as a new blur [id]. */
         fun remapTrack(t: EditTrack, from: LongArray, to: LongArray, id: Int): EditTrack {

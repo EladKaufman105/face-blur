@@ -435,8 +435,7 @@ object ProjectStore {
     private fun onFramesOf(e: EditState, times: LongArray): EditState {
         val from = e.times ?: return e
         if (from.isEmpty() || times.isEmpty() || from.contentEquals(times)) return e
-        val moved = EditModel.rebased(from, times)
-        return EditState(e.tracks.map { EditModel.remapTrack(it, moved, times, it.id) }, e.cues, e.bleeps, e.nextId, e.nextCueId, e.sfx, e.removed, e.words, e.apart)
+        return EditState(e.tracks.map { EditModel.remapTrack(it, from, times, it.id) }, e.cues, e.bleeps, e.nextId, e.nextCueId, e.sfx, e.removed, e.words, e.apart)
     }
 
     /** For tests: called with a file's name before it is replaced; throwing is a write that failed (or a kill right before it). */

@@ -5,7 +5,8 @@ import com.elad.faceblur.analysis.SearchFeed
 import com.elad.faceblur.track.FaceTimeline
 import com.elad.faceblur.track.FrameClock
 import com.elad.faceblur.track.SearchGuard
-import com.elad.faceblur.ui.Nudge
+import com.elad.faceblur.ui.redrawSeeks
+import com.elad.faceblur.ui.seekMs
 import java.util.TreeMap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -30,48 +31,126 @@ class PreviewTimeTest {
     private fun timeline(times: LongArray) = FaceTimeline.build(listOf(track()), times, LongArray(0), 720, 1280, 0, 1.6f)
 
     /**
-     * The analysis's list starts at [list], the player's video at [video]; the player draws from frame [from] (its pipeline's
-     * stamps count from the place it was started at) and then every frame, backwards too.
+     * The export looks a frame's blurs up by its time, so that is what the preview shows. The player decodes from [first] (list
+     * index) on and its times are the list's plus [late] (a list counted from 0 for a picture that starts later). It draws its
+     * first frame, then from [from] on (a seek waits for the first frame), backwards too.
      */
-    private fun check(list: Long, video: Long, from: Int, startedAt: Long) {
-        val times = LongArray(frames) { list + it * frameUs }
+    private fun check(listStart: Long, late: Long, first: Int, from: Int) {
+        val times = LongArray(frames) { listStart + it * frameUs }
         val tl = timeline(times)
-        val source = PreviewSource(list, mediaStartUs = video).also { it.timeline = tl }
-        val order = (from until frames) + (from downTo 0)
-        for (k in order) {
-            val media = video + k * frameUs
-            val stamp = media - startedAt
+        val source = PreviewSource().also { it.timeline = tl }
+        val begin = times[first] + late
+        val startedAt = if (from == first) 0L else times[from] + late
+        for (k in listOf(first) + (from until frames) + (from downTo first)) {
+            val media = times[k] + late
+            val stamp = media - if (k == first) 0L else startedAt
             source.clock.handed(stamp, media)
-            val shown = source.guardedFacesAt(stamp)
-            assertNotNull(shown)
-            val want = tl.facesAt(times[k])
-            assertEquals("list $list video $video from $from: frame $k", want.map { it.cx to it.cy }, shown!!.map { it.cx to it.cy })
-            assertTrue(shown.isNotEmpty())
+            assertEquals(begin, source.clock.startUs)
+            val got = source.guardedFacesAt(stamp)!!.map { it.cx to it.cy }
+            // What the export draws on the frame of this time.
+            val want = tl.facesAt(media).map { it.cx to it.cy }
+            assertEquals("list $listStart late $late first $first from $from: frame $k", want, got)
+            if (late == 0L) assertTrue("frame $k is bare", got.isNotEmpty())
         }
     }
 
     @Test
-    fun `a player moved before its first frame blurs every frame where it is`() {
-        for (delay in longArrayOf(0, 100_000, 300_000, 500_000)) {
-            for (from in intArrayOf(0, 1, 9, 45, 89)) {
-                val startedAt = if (from == 0) 0L else delay + from * frameUs
-                // The list from a detection (the player's own clock), and from the container (0).
-                check(delay, delay, from, startedAt)
-                check(0, delay, from, startedAt)
+    fun `every frame is blurred as it is saved, whatever the player drew first`() {
+        for (from in intArrayOf(5, 9, 45, 89)) {
+            // Faces found by a search: the list starts at the first decoded frame. Also a delayed start.
+            for (delay in longArrayOf(0, 100_000, 300_000, 500_000)) {
+                check(delay, 0, 0, from)
+                check(delay, 0, 0, 0)
+            }
+            // The container's list opens with frames that can't be decoded: the player starts 100 or 133 ms after the list does.
+            for (first in intArrayOf(3, 4)) {
+                check(0, 0, first, from)
+                check(300_000, 0, first, from)
+            }
+            // A list counted from 0 for a video whose picture starts later, and one that starts after the player's first frame.
+            for (late in longArrayOf(100_000, 133_332, 300_000)) check(0, late, 0, from)
+            check(133_332, -133_332, 0, from)
+        }
+    }
+
+    /**
+     * A blur placed by hand before the first search stays on the time it was placed at: whether the search's frames start later
+     * than the list's (the list has frames that can't be decoded) or with them.
+     */
+    @Test
+    fun `a search keeps a hand blur on its time`() {
+        val list = LongArray(frames) { it * frameUs }
+        for (first in intArrayOf(0, 3, 4)) {
+            val found = list.copyOfRange(first, frames)
+            val old = EditTrack(1, true, TreeMap<Int, Box>().apply { put(30, Box(0.5f, 0.5f, 0.1f, 0.1f)) }, 30, 40)
+            val moved = EditModel.remapTrack(old, list, found, 1)
+            assertEquals("from $first", list[30], found[moved.start])
+            assertEquals("from $first", list[40], found[moved.end])
+        }
+    }
+
+    @Test
+    fun `while the search runs a frame has the search's blur, wherever the editor's list starts`() {
+        // The search's frames start where the decoder's do; the list may start 100 or 133 ms earlier, later, or with them.
+        val start = 400_000L
+        for (list in longArrayOf(400_000, 300_000, 266_667, 533_332, 0)) {
+            val feed = SearchFeed(30f, 0f)
+            feed.size(720, 1280, 0)
+            for (i in 0 until 120) feed.frame(start + i * frameUs, 0f, 0f, false)
+            feed.advance()
+            val source = PreviewSource(SearchGuard(feed, list))
+            source.clock.handed(0, start)
+            var drawn = 0
+            for (k in 0 until 120) {
+                val media = start + k * frameUs
+                source.positionUs = media
+                source.clock.handed(media, media)
+                val got = source.guardedFacesAt(media) ?: continue
+                drawn++
+                val want = feed.shapesAt(longArrayOf(media), source.padding)!!
+                assertTrue("list $list frame $k", got.map { it.cx to it.cy }.containsAll(want.map { it.cx to it.cy }))
+            }
+            assertTrue("list $list: something is shown", drawn > 0)
+        }
+    }
+
+    @Test
+    fun `a frame whose time is not known is covered, unless there is no blur at all`() {
+        val times = LongArray(frames) { it * frameUs }
+        val unknown = PreviewSource().also { it.timeline = timeline(times) }
+        assertNull("never handed over", unknown.guardedFacesAt(5))
+        unknown.enabled = false
+        assertEquals("the blur view off shows the original", 0, unknown.guardedFacesAt(5)!!.size)
+        val none = PreviewSource().also { it.timeline = FaceTimeline.build(emptyList(), times, LongArray(0), 720, 1280, 0, 1.6f) }
+        assertEquals("nothing to miss: the plain picture", 0, none.guardedFacesAt(5)!!.size)
+    }
+
+    /** A player shows the first frame at or after the millisecond it is asked for. */
+    private fun shownAt(times: LongArray, ms: Long) = times.indexOfFirst { it >= ms * 1000 }
+
+    @Test
+    fun `a seek and every redraw of it show the same frame, at any frame rate`() {
+        for (fps in doubleArrayOf(10.0, 24.0, 30000.0 / 1001, 30.0, 60.0, 120.0)) {
+            for (start in longArrayOf(0, 100_000, 300_000)) {
+                val times = LongArray(600) { start + Math.round(it * 1_000_000 / fps) }
+                for (f in times.indices) {
+                    val aim = seekMs(times, f)
+                    assertEquals("seek $fps $start $f", f, shownAt(times, aim))
+                    // Asked from where it already is (every redraw of a paused frame), and from elsewhere.
+                    for (at in longArrayOf(aim, aim - 1, aim + 1, 0, times[f] / 1000)) {
+                        val seeks = redrawSeeks(at, aim)
+                        var pos = at
+                        for (to in seeks) {
+                            assertNotEquals("a seek to where it is does nothing", pos, to)
+                            pos = to
+                            // (At 0 there is no millisecond before to go by.)
+                            if (aim > 0) assertEquals("redraw $fps $start $f from $at", f, shownAt(times, to))
+                        }
+                        assertEquals(aim, pos)
+                    }
+                }
             }
         }
-    }
-
-    @Test
-    fun `a frame whose time is not known is covered, never guessed`() {
-        val times = LongArray(frames) { it * frameUs }
-        val unknown = PreviewSource(0, mediaStartUs = 0).also { it.timeline = timeline(times) }
-        assertNull("never handed over", unknown.guardedFacesAt(5))
-        val noStart = PreviewSource(0, mediaStartUs = null).also { it.timeline = timeline(times) }
-        noStart.clock.handed(0, 0)
-        assertNull("the video's start could not be read", noStart.guardedFacesAt(0))
-        noStart.enabled = false
-        assertEquals("the blur view off shows the original", 0, noStart.guardedFacesAt(0)!!.size)
     }
 
     @Test
@@ -88,23 +167,10 @@ class PreviewTimeTest {
     }
 
     @Test
-    fun `a paused frame is asked for again by one millisecond, without drifting`() {
-        val n = Nudge()
-        var at = 1_000L
-        repeat(20) {
-            val next = n.next(at)
-            assertNotEquals(at, next)
-            assertTrue(next in 999L..1_000L)
-            at = next
-        }
-        assertEquals(1L, Nudge().next(0))
-    }
-
-    @Test
     fun `a covered frame is asked for once when the search reaches it, and not in a loop`() {
         val feed = SearchFeed(30f, 0f)
         feed.size(720, 1280, 0)
-        val source = PreviewSource(0, SearchGuard(feed, 0), 0)
+        val source = PreviewSource(SearchGuard(feed, 0))
         source.positionUs = 2_000_000
         source.clock.handed(2_000_000, 2_000_000)
         var n = 0
