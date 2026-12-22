@@ -8,17 +8,21 @@ struct FacesEdit: Codable, Equatable {
     /// The faces found. nil until the detection finished: that is also the pending mark.
     var analysis: Analysis?
     var look = Look.default
+    /// How faces are looked for the NEXT time (the first run's choice and "Run detection again"): the mode and the
+    /// sensitivity. Saved with the project, as the other platforms keep it. What a finished run used is in `analysis`.
+    var detect = FacesDetectChoice()
 
     init() {}
 
-    init(blurOn: Bool, analysis: Analysis?, look: Look) {
+    init(blurOn: Bool, analysis: Analysis?, look: Look, detect: FacesDetectChoice = FacesDetectChoice()) {
         self.blurOn = blurOn
         self.analysis = analysis
         self.look = look
+        self.detect = detect
     }
 
     enum CodingKeys: String, CodingKey {
-        case blurOn, analysis, look
+        case blurOn, analysis, look, detect
     }
 
     init(from decoder: Decoder) throws {
@@ -26,6 +30,7 @@ struct FacesEdit: Codable, Equatable {
         blurOn = try c.decodeIfPresent(Bool.self, forKey: .blurOn) ?? false
         analysis = try c.decodeIfPresent(Analysis.self, forKey: .analysis)
         look = try c.decodeIfPresent(Look.self, forKey: .look) ?? Look.default
+        detect = try c.decodeIfPresent(FacesDetectChoice.self, forKey: .detect) ?? FacesDetectChoice()
     }
 
     /// Blur was asked for and the detection has not finished (it never started, was cancelled, failed, or is
@@ -44,5 +49,35 @@ struct FacesEdit: Codable, Equatable {
 
     mutating func setTracks(_ list: [Track]) {
         analysis?.tracks = list
+    }
+}
+
+/// The detection the person chose: a mode and a sensitivity (0...100 in steps of 5). The default is normal at 0.
+struct FacesDetectChoice: Codable, Equatable {
+    var mode: DetectMode = .normal
+    var sensitivity: Int = 0
+
+    init() {}
+
+    init(mode: DetectMode, sensitivity: Int) {
+        self.mode = mode
+        self.sensitivity = Sensitivity.quantize(sensitivity)
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case mode, sensitivity
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        mode = (try? c.decodeIfPresent(DetectMode.self, forKey: .mode)) ?? .normal
+        sensitivity = Sensitivity.quantize(try c.decodeIfPresent(Int.self, forKey: .sensitivity) ?? 0)
+    }
+
+    var options: DetectOptions { DetectOptions(mode: mode, sensitivity: sensitivity) }
+
+    /// How a finished analysis was made.
+    static func of(_ a: Analysis) -> FacesDetectChoice {
+        FacesDetectChoice(mode: a.detectMode, sensitivity: a.sensitivityPercent)
     }
 }

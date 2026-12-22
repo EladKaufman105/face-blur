@@ -17,6 +17,13 @@ struct ExportPrefs: Codable, Equatable {
     var codec: ExportCodec = .h264
 }
 
+/// The folder a batch's results are shown in (Projects). Old project files have none.
+struct ProjectBatch: Codable, Equatable, Hashable {
+    var id: UUID
+    var name: String
+    var at: Date
+}
+
 /// One project: a video copied into the app, and the user's edits (`edit`, one value: see Edit/EditModel.swift).
 /// Old files (before the edit model) have `analysis` and `look` at the top level: they are migrated on reading
 /// into `edit.faces`, with blur on (the user had asked for faces to be found), so an old project whose analysis
@@ -35,6 +42,8 @@ struct Project: Codable, Identifiable, Equatable {
     var height: Int
     var edit: EditModel
     var export: ExportPrefs
+    /// The batch ("Several videos") this project is a result of, nil for a project of its own (Features/Batch).
+    var batch: ProjectBatch?
 
     init(id: UUID, name: String, created: Date, modified: Date, videoFile: String, duration: Double,
          width: Int, height: Int, edit: EditModel, export: ExportPrefs) {
@@ -51,7 +60,7 @@ struct Project: Codable, Identifiable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, created, modified, videoFile, duration, width, height, edit, export
+        case id, name, created, modified, videoFile, duration, width, height, edit, export, batch
     }
 
     /// Keys of the format before the edit model.
@@ -71,6 +80,7 @@ struct Project: Codable, Identifiable, Equatable {
         width = try c.decodeIfPresent(Int.self, forKey: .width) ?? 0
         height = try c.decodeIfPresent(Int.self, forKey: .height) ?? 0
         export = try c.decodeIfPresent(ExportPrefs.self, forKey: .export) ?? ExportPrefs()
+        batch = try c.decodeIfPresent(ProjectBatch.self, forKey: .batch)
         if let e = try c.decodeIfPresent(EditModel.self, forKey: .edit) {
             edit = e
         } else {

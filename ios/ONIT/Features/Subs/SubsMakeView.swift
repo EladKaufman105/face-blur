@@ -16,6 +16,8 @@ struct SubsMakeView: View {
                 createCard
             } else {
                 madeCard
+                SubsTranslateCard(model: model, session: session)
+                SubsSpeakCard(model: model, session: session)
             }
             if subs.cues.isEmpty && !subs.bleeped.isEmpty {
                 SubsBleepFold(model: model, session: session)

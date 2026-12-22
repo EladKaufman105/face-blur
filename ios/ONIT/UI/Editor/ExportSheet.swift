@@ -189,6 +189,7 @@ struct ExportSheet: View {
             Text(settings.t(.exportSoundKept))
                 .font(.allo(13))
                 .foregroundColor(Pal.muted)
+            FacesExportCaveat(edit: model.edit)
             }
 
             Button(soundOnly ? L.s("שמור M4A") : settings.t(.exportAction)) {

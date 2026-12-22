@@ -47,6 +47,7 @@ struct HomeView: View {
             GeometryReader { geo in
                 VStack(spacing: 0) {
                     header
+                    BatchBanner()
                     if sizeClass == .regular && geo.size.width > 700 {
                         HStack(alignment: .top, spacing: 24) {
                             startColumn
@@ -74,6 +75,7 @@ struct HomeView: View {
         }
         .foregroundColor(Pal.text)
         .background(Pal.bg.ignoresSafeArea())
+        .batchHost(open: open)
         .onChange(of: pickerItem) { item in
             guard let item = item else { return }
             Task { await importFromPhotos(item) }
@@ -190,6 +192,7 @@ struct HomeView: View {
         VStack(spacing: 4) {
             chooseButton
             filesButton
+            BatchEntryButton()
         }
         .padding(.horizontal, 16)
         .padding(.top, 12)
@@ -210,6 +213,7 @@ struct HomeView: View {
                 .foregroundColor(Pal.muted)
             chooseButton
             filesButton
+            BatchEntryButton()
             Spacer(minLength: 0)
         }
         .padding(.top, 12)
@@ -238,7 +242,7 @@ struct HomeView: View {
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    if let lead = store.projects.first {
+                    if let lead = store.standalone.first {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(L.s("המשך מאיפה שעצרת"))
                                 .font(.allo(13, .medium))
@@ -247,15 +251,16 @@ struct HomeView: View {
                                 .accessibilityIdentifier("home-project-lead")
                         }
                     }
-                    if store.projects.count > 1 {
+                    if store.standalone.count > 1 {
                         Text(L.s("הפרויקטים שלי"))
                             .font(.allo(16, .semibold, relativeTo: .headline))
                         LazyVGrid(columns: columns, spacing: 14) {
-                            ForEach(store.projects.dropFirst()) { p in
+                            ForEach(store.standalone.dropFirst()) { p in
                                 card(p, large: false)
                             }
                         }
                     }
+                    BatchFoldersSection(columns: columns)
                     Label(L.s("הכל מעובד על המכשיר. שום דבר לא עולה לרשת."), systemImage: "lock.fill")
                         .font(.allo(12))
                         .foregroundColor(Pal.muted)

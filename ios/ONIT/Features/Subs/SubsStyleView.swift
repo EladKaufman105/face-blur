@@ -25,6 +25,7 @@ struct SubsStyleView: View {
             fontCard
             sizeCard
             colorsCard
+            SubsSpeakColorsCard(model: model, session: session)
             lookCard
             effectCard
         }
@@ -55,6 +56,7 @@ struct SubsStyleView: View {
         var a = style, b = p
         a.maskBleeped = true; b.maskBleeped = true
         a.show = .src; b.show = .src
+        a.speakerColors = nil; b.speakerColors = nil
         return a == b
     }
 

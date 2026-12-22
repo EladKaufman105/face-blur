@@ -14,6 +14,10 @@ struct FacesStageOverlay: View {
     @State private var dragID: Int?
     @State private var dragStarted = false
     @State private var moving = false
+    /// A pinch (two fingers) resizes the selected blur; the touch that was a pinch is no tap and no move.
+    @State private var pinchID: Int?
+    @State private var pinchBase: Float = 1
+    @State private var pinched = false
 
     /// Pixel rect (in the stage's coordinates) of a track's ellipse at `frame`.
     private func ellipseRect(_ t: Track, frame: Int) -> CGRect? {
@@ -52,6 +56,7 @@ struct FacesStageOverlay: View {
                 Color.clear
                     .contentShape(Rectangle())
                     .gesture(dragGesture)
+                    .simultaneousGesture(pinchGesture)
             }
             if faces.addMode {
                 VStack {
@@ -92,7 +97,7 @@ struct FacesStageOverlay: View {
                     moving = false
                     dragID = faces.addMode ? nil : hit(v.startLocation, frame: model.currentFrame)
                 }
-                guard let id = dragID, rect.width > 0, rect.height > 0 else { return }
+                guard pinchID == nil, !pinched, let id = dragID, rect.width > 0, rect.height > 0 else { return }
                 let dist = hypot(v.translation.width, v.translation.height)
                 if !moving && dist > 6 {
                     moving = true
@@ -105,7 +110,9 @@ struct FacesStageOverlay: View {
             }
             .onEnded { v in
                 let dist = hypot(v.translation.width, v.translation.height)
-                if moving {
+                if pinched {
+                    // The touch was a pinch: nothing else happens.
+                } else if moving {
                     model.endMove()
                 } else if dist < 8 {
                     if faces.addMode {
@@ -120,6 +127,37 @@ struct FacesStageOverlay: View {
                 dragStarted = false
                 moving = false
                 dragID = nil
+                pinched = false
+            }
+    }
+
+    /// "Faces: resize blur on video": two fingers on the video resize the selected blur (the slider in its card does the same).
+    /// The whole pinch is ONE undo step.
+    private var pinchGesture: some Gesture {
+        MagnificationGesture()
+            .onChanged { m in
+                guard !faces.addMode, !faces.isFollowing, let t = model.selectedTrack,
+                      t.box(at: model.currentFrame) != nil else { return }
+                if pinchID == nil {
+                    if moving {
+                        model.endMove()
+                        moving = false
+                    }
+                    dragID = nil
+                    pinched = true
+                    pinchID = t.id
+                    pinchBase = t.scale
+                    model.beginGesture(L.s("גודל"))
+                }
+                if let id = pinchID {
+                    model.setScaleLive(id, pinchBase * Float(m))
+                }
+            }
+            .onEnded { _ in
+                if pinchID != nil {
+                    model.endGesture()
+                    pinchID = nil
+                }
             }
     }
 }

@@ -44,7 +44,7 @@ struct SubsListView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("subs-list")
-        .sheet(item: $shared) { f in SubsShareSheet(url: f.url) }
+        .sheet(item: $shared) { f in SubsShareSheet(urls: f.urls) }
         .alert(L.s("להוריד SRT בלי הסתרה?"), isPresented: $askUnmasked) {
             Button(L.s("שמור")) { share(unmasked: true) }
             Button(L.s("ביטול"), role: .cancel) {}
@@ -70,7 +70,8 @@ struct SubsListView: View {
     }
 
     private func share(unmasked: Bool) {
-        if let url = session.srtFile(model, unmasked: unmasked) { shared = SubsSharedFile(url: url) }
+        let urls = session.srtFileURLs(model, unmasked: unmasked)
+        if !urls.isEmpty { shared = SubsSharedFile(urls: urls) }
     }
 
     // MARK: SRT
@@ -195,25 +196,31 @@ struct SubsLineRow: View {
             if open {
                 SubsLineEditor(model: model, session: session, cue: cue)
             } else {
-                Button(action: {
-                    session.openCueID = cue.id
-                    if !now { model.seek(source: cue.start + 0.01) }
-                }) {
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Text(SubsFormat.clock(cue.start)).font(.allo(12)).monospacedDigit().foregroundColor(Pal.muted)
-                            .environment(\.layoutDirection, .leftToRight)
-                        Text(SubsExported.shownText(subs, cue, d))
-                            .font(.allo(15)).foregroundColor(Pal.text)
-                            .lineLimit(2).multilineTextAlignment(.leading)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        if warned { Image(systemName: "exclamationmark.triangle.fill").foregroundColor(Pal.amber) }
-                        if SubsAlign.hasBleeped(cue, subs.bleepedSet) { Image(systemName: "waveform").foregroundColor(Pal.muted) }
+                HStack(alignment: .center, spacing: 8) {
+                    SubsLineSpeakDot(model: model, session: session, cue: cue)
+                    Button(action: {
+                        session.openCueID = cue.id
+                        if !now { model.seek(source: cue.start + 0.01) }
+                    }) {
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Text(SubsFormat.clock(cue.start)).font(.allo(12)).monospacedDigit().foregroundColor(Pal.muted)
+                                .environment(\.layoutDirection, .leftToRight)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(SubsExported.shownText(subs, cue, d))
+                                    .font(.allo(15)).foregroundColor(Pal.text)
+                                    .lineLimit(2).multilineTextAlignment(.leading)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                SubsTranslateRowText(subs: subs, cue: cue)
+                            }
+                            if warned { Image(systemName: "exclamationmark.triangle.fill").foregroundColor(Pal.amber) }
+                            if SubsAlign.hasBleeped(cue, subs.bleepedSet) { Image(systemName: "waveform").foregroundColor(Pal.muted) }
+                        }
+                        .padding(10)
+                        .background(now ? Pal.surface3 : Pal.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
-                    .padding(10)
-                    .background(now ? Pal.surface3 : Pal.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("subs-line-\(cue.id)")
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("subs-line-\(cue.id)")
             }
         }
     }
@@ -252,6 +259,7 @@ struct SubsLineEditor: View {
                     .buttonStyle(SoftButtonStyle()).accessibilityIdentifier("subs-line-close")
                 Button(SubsFormat.clock(cue.start)) { model.seek(source: cue.start + 0.01) }
                     .font(.allo(13)).environment(\.layoutDirection, .leftToRight)
+                SubsLineSpeakDot(model: model, session: session, cue: cue)
                 Spacer()
                 Button(lineCut ? L.s("החזר את כל השורה") : L.s("חתוך את כל השורה")) {
                     commit()
@@ -271,8 +279,8 @@ struct SubsLineEditor: View {
                 .onChange(of: focus) { _, now in if !now { commit() } }
                 .onChange(of: cue.text) { _, new in if !focus { draft = new } }
                 .onDisappear { commit() }
-            if let tr = cue.tr, !tr.isEmpty {
-                Text(tr).font(.allo(14)).foregroundColor(Pal.muted)
+            if cue.tr != nil {
+                SubsTranslateField(model: model, session: session, cue: cue)
             }
             wordsBlock
             HStack(spacing: 8) {

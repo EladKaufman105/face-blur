@@ -79,20 +79,21 @@ enum SubsExported {
         hides(s) ? (d.masked[c.id] ?? c.text) : c.text
     }
 
-    /// The subtitles as the video and the SRT show them: masked, with the words cut out of the video taken out,
-    /// the translation chosen by `show`. A line with nothing left is gone.
-    static func cues(_ s: SubsEdit, cutRanges: [TimeSpan]) -> [SubsCue] {
+    /// The subtitles as the video and the SRT show them: masked, with the words cut out of the video taken out, the translation
+    /// chosen by `show` (default: the style's). A line with nothing left is gone. A translation shows only where it can't give a
+    /// masked word away (web `trVisible`: it was made from exactly the text the line shows now); else the line shows its text alone.
+    static func cues(_ s: SubsEdit, cutRanges: [TimeSpan], show: SubsShow? = nil) -> [SubsCue] {
         let d = SubsDerived.of(s)
         let cuts = SubsCutMap(cutRanges.map { ($0.start, $0.end) })
         let dropped = SubsCuts.dropCutWords(s.cues, cuts: cuts, words: s.words) { shownText(s, $0, d) }
+        let mode = show ?? s.style.show
         return dropped.map { c in
             var o = c
-            // A translation is made from the unmasked text, so with bleeps hidden it is never shown (it could carry the word).
-            let tr = (hides(s) && !s.bleeped.isEmpty) ? nil : c.tr
-            switch s.style.show {
+            let tr = SubsTranslate.visibleTranslation(c, maskOn: hides(s))
+            switch mode {
             case .src: o.tr = nil
             case .tr:
-                if let t = tr, !t.isEmpty { o.text = t }
+                if let t = tr { o.text = t }
                 o.tr = nil
             case .both: o.tr = tr
             }
@@ -109,7 +110,7 @@ enum SubsExported {
         h.combine(SubsDerived.fingerprint(s))
         h.combine(s.style.maskBleeped)
         h.combine(s.style.show.rawValue)
-        for c in s.cues { h.combine(c.start); h.combine(c.end); h.combine(c.tr) }
+        for c in s.cues { h.combine(c.start); h.combine(c.end); h.combine(c.tr); h.combine(c.trm); h.combine(c.speaker) }
         for r in cutRanges { h.combine(r.start); h.combine(r.end) }
         let key = h.finalize()
         lock.lock()

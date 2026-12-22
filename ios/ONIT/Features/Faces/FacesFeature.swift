@@ -1,6 +1,11 @@
 // Faces' hooks into the editor: its alerts, its export blocker and its timeline lane.
 import Foundation
 
+struct FacesCaveat: Identifiable, Equatable {
+    var id: String
+    var text: String
+}
+
 struct FacesFeature: FeatureHooks {
     private static func findAgain() -> AlertAction {
         AlertAction(id: "faces-find", title: L.s("זהה פנים מחדש")) { model in
@@ -15,8 +20,32 @@ struct FacesFeature: FeatureHooks {
         }
     }
 
+    /// The words of the detection notices: the fast and selfie caveats (web DetectionNotice `words`). They cannot be closed.
+    static func fastText() -> String {
+        L.s("זיהוי מהיר מפספס פחות פנים מבעבר, אבל עלול לטשטש גם כמה דברים שאינם פנים. בקהל כדאי לבדוק את התוצאה בעורך לפני ששומרים או משתפים.")
+    }
+
+    static func selfieText() -> String {
+        L.s("מצב סלפי מהיר מאוד, אבל מיועד לאדם אחד קרוב למצלמה. פנים קטנות או רחוקות ברקע עלולות לא להיטשטש. צפו בתוצאה לפני שמשתפים.")
+    }
+
+    /// What this detection may have missed, as lines (the alert strip's and the export sheet's footer). Empty when blur is off
+    /// or the run was a normal one.
+    static func caveats(_ f: FacesEdit) -> [FacesCaveat] {
+        guard f.blurActive, let a = f.analysis else { return [] }
+        var out: [FacesCaveat] = []
+        if a.ranFast { out.append(FacesCaveat(id: "faces-fast", text: fastText())) }
+        if a.ranSelfie { out.append(FacesCaveat(id: "faces-selfie", text: selfieText())) }
+        if a.needsFaceCheck && !a.ranFast && !a.ranSelfie { out.append(FacesCaveat(id: "faces-check", text: L.s("כדאי לבדוק את הפנים בעורך."))) }
+        return out
+    }
+
     /// Blur was turned on and the faces are not found: the faces are NOT blurred, so nothing is exported.
     func exportBlockers(_ edit: EditModel) -> [EditorAlert] {
+        if FacesRunFlag.isRerunning {
+            // A re-run is looking for more faces: the export waits for it (as on the other platforms).
+            return [EditorAlert(id: "faces-rerunning", severity: .blocking, message: L.s("הייצוא יתאפשר בסיום"), actions: [])]
+        }
         guard edit.faces.faceBlurPending else { return [] }
         return [EditorAlert(id: "faces-pending", severity: .blocking,
                             message: L.s("הזיהוי לא הסתיים: הפנים לא מטושטשות"),
@@ -24,6 +53,15 @@ struct FacesFeature: FeatureHooks {
     }
 
     func alerts(model: EditorModel) -> [EditorAlert] {
+        var out = blurAlerts(model: model)
+        // The detection's caveats are lines of the strip that cannot be closed (the other platforms' strip: the app's).
+        for c in FacesFeature.caveats(model.edit.faces) {
+            out.append(EditorAlert(id: c.id, severity: .notice, message: c.text, actions: []))
+        }
+        return out
+    }
+
+    private func blurAlerts(model: EditorModel) -> [EditorAlert] {
         let f = model.edit.faces
         if f.faceBlurPending {
             // While the detection runs the status strip says so; the alert is for a stopped or failed one.
@@ -38,10 +76,7 @@ struct FacesFeature: FeatureHooks {
             if f.tracks.isEmpty {
                 return [EditorAlert(id: "faces-noblur", severity: .blocking,
                                     message: L.s("לא נמצאו פנים. אם יש פנים בסרטון, הוסף טשטוש ידנית."),
-                                    actions: [AlertAction(id: "faces-add", title: L.s("הוסף טשטוש")) { model in
-                                        model.open(.faces)
-                                        model.faces.addMode = true
-                                    }])]
+                                    actions: FacesFeature.noFacesActions(f)])]
             }
             return [EditorAlert(id: "faces-noblur", severity: .blocking,
                                 message: L.s("אין טשטוש פעיל: הפנים בסרטון לא יטושטשו."),
@@ -52,20 +87,43 @@ struct FacesFeature: FeatureHooks {
         return []
     }
 
+    /// "Mark by hand" and, unless it ran already, "Try extended detection".
+    private static func noFacesActions(_ f: FacesEdit) -> [AlertAction] {
+        var list = [AlertAction(id: "faces-add", title: L.s("סמן טשטוש ידנית")) { model in
+            model.open(.faces)
+            model.faces.addMode = true
+        }]
+        if f.analysis?.detectMode != .extended {
+            list.append(AlertAction(id: "faces-extended", title: L.s("נסה עם זיהוי מורחב")) { model in
+                model.open(.faces)
+                let sens = model.edit.faces.analysis?.sensitivityPercent ?? 0
+                model.faces.rerun(choice: FacesDetectChoice(mode: .extended, sensitivity: sens), mode: .add)
+            })
+        }
+        return list
+    }
+
     func lanes(model: EditorModel) -> [TimelineLane] {
         guard let a = model.edit.faces.analysis, model.edit.faces.blurActive, !a.tracks.isEmpty else { return [] }
         return [FacesLane(analysis: a, selectedID: model.selectedTrackID)]
     }
 }
 
-/// One row per blur, a bar over its frames.
+/// One row per person (a person seen in several stretches has one row with a bar for each), a bar over its frames.
 struct FacesLane: TimelineLane {
     let analysis: Analysis
     let selectedID: Int?
+    private let people: [FacesPerson]
+
+    init(analysis: Analysis, selectedID: Int?) {
+        self.analysis = analysis
+        self.selectedID = selectedID
+        self.people = FacesReid.peopleOf(analysis.tracks)
+    }
 
     var id: String { EditorModel.facesLane }
     var group: EditorGroup { .faces }
-    var rows: Int { max(1, analysis.tracks.count) }
+    var rows: Int { max(1, people.count) }
 
     private func time(ofFrame i: Int) -> Double {
         let times = analysis.times
@@ -75,12 +133,14 @@ struct FacesLane: TimelineLane {
 
     func items() -> [LaneItem] {
         var list: [LaneItem] = []
-        for (row, t) in analysis.tracks.enumerated() {
-            // The bar ends where the track's last frame ends: at the next frame's time.
-            let end = t.last + 1 < analysis.times.count ? time(ofFrame: t.last + 1) : time(ofFrame: t.last)
-            let style: LaneItem.Style = t.off ? .dimmed : (t.manual ? .dashed : .normal)
-            list.append(LaneItem(id: String(t.id), row: row, start: time(ofFrame: t.first), end: end,
-                                 style: style, selected: t.id == selectedID))
+        for (row, p) in people.enumerated() {
+            for t in p.tracks {
+                // The bar ends where the track's last frame ends: at the next frame's time.
+                let end = t.last + 1 < analysis.times.count ? time(ofFrame: t.last + 1) : time(ofFrame: t.last)
+                let style: LaneItem.Style = t.off ? .dimmed : (t.manual ? .dashed : .normal)
+                list.append(LaneItem(id: String(t.id), row: row, start: time(ofFrame: t.first), end: end,
+                                     style: style, selected: t.id == selectedID))
+            }
         }
         return list
     }

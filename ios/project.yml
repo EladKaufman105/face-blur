@@ -23,6 +23,10 @@ targets:
       - path: ONIT/Models/FaceBlaze.mlpackage
       # Picture: the people segmentation model (PP-HumanSeg), and the watermark's fonts (read by file from the bundle).
       - path: ONIT/Models/PeopleSeg.mlpackage
+      # Subtitles: the speakers' voice model (WeSpeaker ResNet34-LM). Made at build time from the speaker-model data branch by
+      # convert_models.py; OPTIONAL: when it could not be made the app builds without it and says the speakers model is missing.
+      - path: ONIT/Models/SpeakerEmbed.mlpackage
+        optional: true
       - path: ../app/src/main/assets/fonts/rubik.ttf
         buildPhase: resources
       - path: ../app/src/main/assets/fonts/heebo.ttf

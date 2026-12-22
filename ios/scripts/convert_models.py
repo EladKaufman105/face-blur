@@ -353,6 +353,152 @@ def verify_seg(mlpackage):
     print(f'verified PeopleSeg.mlpackage against ONNX Runtime (largest difference {worst:.2e})')
 # ---- end of Picture's block -----------------------------------------------------------------------------------------
 
+# ---- Subtitles: SpeakerEmbed (WeSpeaker ResNet34-LM), the speaker colours' voice model -----------------------------------
+# The model is not in models/: it is a data branch of THIS repository (`speaker-model`), pinned by commit and sha256 in
+# app/src/main/assets/model-registry.json (pack "speakers"), which the other platforms download at run time. iOS has no
+# download for it: it is converted at BUILD time from that same pinned source, so it is the same network the web and
+# Android run. Steps: git fetch of the pinned commit + git show of the file (sha256 checked against the registry) ->
+# float16 widened to float32 (widen above) -> constants folded -> ONNX -> PyTorch (checked) -> Core ML float32, input
+# feats (1 x 300 x 80: 3 s of log-mel filterbank frames, as the other platforms feed it), output embs (1 x 256).
+# When the source cannot be obtained (no network, no origin) the block says so and is SKIPPED: the app is built without
+# ONIT/Models/SpeakerEmbed.mlpackage (an optional resource) and the speakers feature says that its model is missing.
+# ONIT_SPEAKER_ONNX=/path/to/speaker-wespeaker-r34lm-fp16.onnx uses a local copy (its sha256 is still checked).
+SP_REGISTRY = os.path.join(ROOT, 'app', 'src', 'main', 'assets', 'model-registry.json')
+SP_PACK = 'speakers'
+SP_SHAPE = (1, 300, 80)
+
+
+def sp_pinned():
+    """(file name, size, sha256, commit) of the speakers pack's model in the registry."""
+    import json
+    import re
+    reg = json.load(open(SP_REGISTRY, encoding='utf-8'))
+    pack = next(p for p in reg['packs'] if p['id'] == SP_PACK)
+    f = pack['files'][0]
+    m = re.search(r'/face-blur/([0-9a-f]{40})/', f['url'])
+    if not m:
+        raise SystemExit('speakers: the registry url has no commit pin: ' + f['url'])
+    return f['name'], int(f['size']), f['sha256'], m.group(1)
+
+
+def sp_fetch(tmp):
+    """The pinned ONNX file as a path in tmp, or None (with the reason printed) when it cannot be obtained."""
+    import hashlib
+    import shutil
+    import subprocess
+    name, size, sha, commit = sp_pinned()
+    dst = os.path.join(tmp, name)
+    local = os.environ.get('ONIT_SPEAKER_ONNX')
+    if local:
+        if not os.path.isfile(local):
+            print('SpeakerEmbed: skipped, ONIT_SPEAKER_ONNX is not a file:', local)
+            return None
+        shutil.copyfile(local, dst)
+    else:
+        try:
+            # The commit of the `speaker-model` data branch (a checkout in CI has origin; a local clone usually has it).
+            subprocess.run(['git', 'fetch', '--depth', '1', '--quiet', 'origin', commit], cwd=ROOT, check=True,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=300)
+            blob = subprocess.run(['git', 'show', commit + ':' + name], cwd=ROOT, check=True,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=300).stdout
+        except (subprocess.SubprocessError, OSError) as e:
+            why = getattr(e, 'stderr', b'') or b''
+            print('SpeakerEmbed: skipped, the model could not be fetched from origin (%s %s)' % (type(e).__name__, why.decode('utf-8', 'replace').strip()[:200]))
+            return None
+        with open(dst, 'wb') as fh:
+            fh.write(blob)
+    got = hashlib.sha256(open(dst, 'rb').read()).hexdigest()
+    if got != sha or os.path.getsize(dst) != size:
+        raise SystemExit('SpeakerEmbed: %s does not match the registry (sha256 %s, size %d; expected %s, %d)' % (name, got, os.path.getsize(dst), sha, size))
+    print('SpeakerEmbed: source', name, 'sha256 ok (commit', commit[:10] + ')')
+    return dst
+
+
+def sp_rand(seed):
+    # Features after the per-bin mean is taken out: roughly zero-centred, a few units wide.
+    return np.random.RandomState(seed).normal(0, 2.0, SP_SHAPE).astype(np.float32)
+
+
+def sp_run(path, x):
+    import onnxruntime as ort
+    s = ort.InferenceSession(path, providers=['CPUExecutionProvider'])
+    return s.run(None, {'feats': x})[0]
+
+
+def sp_close(a, b, what, tol=2e-3):
+    scale = max(1.0, float(np.abs(a).max()))
+    d = float(np.abs(a - b.reshape(a.shape)).max())
+    if d > tol * scale:
+        raise SystemExit(f'{what}: differs by {d} (allowed {tol * scale})')
+    return d
+
+
+def prepare_speaker(src, tmp):
+    m = widen(onnx.load(src))
+    p1 = os.path.join(tmp, 'SpeakerEmbed_fp32.onnx'); onnx.save(m, p1)
+    m = fold(m)
+    onnx.checker.check_model(m)
+    p2 = os.path.join(tmp, 'SpeakerEmbed_ready.onnx'); onnx.save(m, p2)
+    for k in range(2):
+        x = sp_rand(k)
+        d = float(np.abs(sp_run(p1, x) - sp_run(p2, x)).max())
+        if d > 0.0:
+            raise SystemExit(f'SpeakerEmbed ready differs from the widened model by {d}')
+    return p2
+
+
+def convert_speaker(path):
+    import torch
+    import coremltools as ct
+    from onnx2torch import convert as to_torch
+    model = to_torch(onnx.load(path)).eval()
+    x = sp_rand(7)
+    ref = sp_run(path, x)
+    with torch.no_grad():
+        out = model(torch.from_numpy(x))
+    out = out[0] if isinstance(out, (list, tuple)) else out
+    sp_close(ref, out.numpy(), 'SpeakerEmbed: PyTorch vs ONNX Runtime', 1e-3)
+    traced = torch.jit.trace(model, torch.from_numpy(x))
+    ml = ct.convert(traced, inputs=[ct.TensorType(name='feats', shape=SP_SHAPE)],
+                    outputs=[ct.TensorType(name='embs')],
+                    convert_to='mlprogram', compute_precision=ct.precision.FLOAT32,
+                    minimum_deployment_target=ct.target.iOS17)
+    ml.short_description = 'WeSpeaker ResNet34-LM voice embedding (VoxCeleb, CC-BY-4.0; WeSpeaker authors), 3 s of fbank in, 256 numbers out'
+    dst = os.path.join(OUT, 'SpeakerEmbed.mlpackage')
+    if os.path.exists(dst):
+        import shutil
+        shutil.rmtree(dst)
+    ml.save(dst)
+    print('wrote', os.path.relpath(dst, ROOT))
+    return dst
+
+
+def verify_speaker(mlpackage, ready):
+    import coremltools as ct
+    ml = ct.models.MLModel(mlpackage, compute_units=ct.ComputeUnit.CPU_ONLY)
+    worst = 0.0
+    for k in range(3):
+        x = sp_rand(100 + k)
+        worst = max(worst, sp_close(sp_run(ready, x), np.asarray(ml.predict({'feats': x})['embs']), 'Core ML SpeakerEmbed.mlpackage vs ONNX Runtime'))
+    print(f'verified SpeakerEmbed.mlpackage against ONNX Runtime (largest difference {worst:.2e})')
+
+
+def speaker_block(tmp, do_verify):
+    # A stale package from an earlier run is removed when the source can't be obtained now: never ship a model that was
+    # not checked in this run against the pinned file.
+    stale = os.path.join(OUT, 'SpeakerEmbed.mlpackage')
+    src = sp_fetch(tmp)
+    if src is None:
+        if os.path.exists(stale):
+            import shutil
+            shutil.rmtree(stale)
+        return
+    ready = prepare_speaker(src, tmp)
+    pkg = convert_speaker(ready)
+    if do_verify:
+        verify_speaker(pkg, ready)
+# ---- end of Subtitles' block ----------------------------------------------------------------------------------------
+
 
 def main():
     os.makedirs(OUT, exist_ok=True)
@@ -368,6 +514,7 @@ def main():
         verify(ynf, YN_SRC, False, 'ynfull', YNF_SIZES)
         verify(bz, BZ_SRC, False, 'blaze', BZ_SIZES)
         verify_seg(ps)
+    speaker_block(tmp, '--verify' in sys.argv)
 
 
 if __name__ == '__main__':

@@ -2,7 +2,12 @@
 import Foundation
 
 enum SubsStrings {
-    static let en: [String: String] = [
+    /// The Subtitles table: the main part below, the speakers' and the translation's (their own files) merged in.
+    static let en: [String: String] = base
+        .merging(SubsSpeakStrings.en) { a, _ in a }
+        .merging(SubsTranslateStrings.en) { a, _ in a }
+
+    private static let base: [String: String] = [
         "מודל זיהוי דיבור": "Speech recognition model",
         "הורד והמשך": "Download and continue",
         "לא נמצאו כתוביות בקובץ": "No subtitles found in the file",

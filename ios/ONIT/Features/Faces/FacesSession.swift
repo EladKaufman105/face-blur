@@ -16,6 +16,7 @@ import UIKit
 enum FacesIssue: Equatable {
     case cannotOpen
     case modelMissing
+    case selfieMissing
     case readFailed
     case other(String)
 }
@@ -28,12 +29,26 @@ final class FacesSession: ObservableObject {
     /// "Add blur" is on: the next tap on the video puts a blur there.
     @Published var addMode = false
     @Published private(set) var chipImages: [Int: UIImage] = [:]
+    /// "Run detection again": the sheet is open, and the choice that waits for the question "add or replace the blurs?".
+    @Published var rerunSheet = false
+    @Published var rerunAsk: FacesDetectChoice?
+    /// A hand-placed blur is being followed (the blur's id and 0...1).
+    @Published private(set) var followingID: Int?
+    @Published private(set) var followProgress: Double = 0
+    var isFollowing: Bool { followingID != nil }
+    /// The grouping into people (needs the embedder; none ships yet, see README).
+    static let groupingAvailable = false
 
     private weak var model: EditorModel?
     private var tasks: TaskCenter?
     private var taskID = "faces"
     private var cancelFlag = CancelFlag()
     private var runID = 0
+    /// nil: the first search (its faces are adopted into a project that has none); else a re-run and how it merges.
+    private var runMerge: FacesRerunMode?
+    private var runChoice = FacesDetectChoice()
+    private var followRun = 0
+    private var followFlag = CancelFlag()
     private var thumbTask: Task<Void, Never>?
     /// The track being dragged on the stage, as it was when the drag began.
     var moveBase: Track?
@@ -48,36 +63,69 @@ final class FacesSession: ObservableObject {
     /// The editor is gone.
     func shutdown() {
         cancelFlag.set(true)
+        followFlag.set(true)
         thumbTask?.cancel()
+        FacesRunFlag.set(false)
         if isRunning {
             UIApplication.shared.isIdleTimerDisabled = false
             tasks?.remove(taskID)
         }
+        if followingID != nil {
+            UIApplication.shared.isIdleTimerDisabled = false
+            tasks?.remove(followTaskID)
+        }
     }
+
+    private var followTaskID: String { "faces-follow-\(model?.projectID.uuidString ?? "")" }
 
     // MARK: Detection
 
     /// "Find faces": blur is wanted, the pending mark is saved, then the detection runs in the background.
-    func startDetection() {
+    /// `choice`: the mode and sensitivity of this first search (nil: what the project has, the normal detection by default).
+    func startDetection(choice: FacesDetectChoice? = nil) {
         guard let model = model, !isRunning else { return }
         issue = nil
-        if !model.edit.faces.blurOn {
-            model.mutate(L.s("זהה פנים")) { $0.faces.blurOn = true }
+        let c = choice ?? model.edit.faces.detect
+        if !model.edit.faces.blurOn || model.edit.faces.detect != c {
+            model.mutate(L.s("זהה פנים")) { $0.faces.blurOn = true; $0.faces.detect = c }
         }
         // The faces are known already (blur was turned back on): nothing to look for.
         guard model.edit.faces.analysis == nil else { return }
         model.saveNow()
-        run()
+        run(choice: c, merge: nil)
+    }
+
+    /// "Run detection again" on a video whose faces are known: `mode` says what happens to the blurs that are there.
+    func rerun(choice: FacesDetectChoice, mode: FacesRerunMode) {
+        guard let model = model, !isRunning, !isFollowing, model.edit.faces.analysis != nil else { return }
+        issue = nil
+        model.selection = nil
+        addMode = false
+        if model.edit.faces.detect != choice {
+            model.mutateEverywhere { $0.faces.detect = choice }
+        }
+        run(choice: choice, merge: mode)
+    }
+
+    /// "Run" in the sheet: ask what to do with the blurs that are there, unless there are none.
+    func chosen(_ choice: FacesDetectChoice) {
+        rerunSheet = false
+        guard let model = model else { return }
+        if model.edit.faces.analysis == nil { startDetection(choice: choice); return }
+        if model.tracks.isEmpty { rerun(choice: choice, mode: .add) } else { rerunAsk = choice }
     }
 
     /// An editor that opens on a project whose blur is pending goes on with it (as the app does).
     func resumeIfPending() {
         guard let model = model, model.edit.faces.faceBlurPending, !isRunning, issue == nil else { return }
-        run()
+        run(choice: model.edit.faces.detect, merge: nil)
     }
 
-    private func run() {
+    private func run(choice: FacesDetectChoice, merge: FacesRerunMode?) {
         guard let model = model else { return }
+        runMerge = merge
+        runChoice = choice
+        FacesRunFlag.set(merge != nil)
         runID += 1
         let myRun = runID
         isRunning = true
@@ -95,7 +143,7 @@ final class FacesSession: ObservableObject {
             do {
                 let analyzer = try await AnalyzerProvider.shared.analyzer()
                 let a = try await withTaskCancellationHandler {
-                    try await analyzer.analyze(url: url, progress: { p in
+                    try await FacesSession.analyze(analyzer, url: url, options: choice.options, progress: { p in
                         DispatchQueue.main.async { self?.apply(p, run: myRun) }
                     }, isCancelled: { flag.isSet })
                 } onCancel: {
@@ -110,7 +158,7 @@ final class FacesSession: ObservableObject {
                 switch e {
                 case .cancelled: break
                 case .noVideoTrack: failure = .cannotOpen
-                case .modelMissing: failure = .modelMissing
+                case .modelMissing(let what): failure = what == "selfie" ? .selfieMissing : .modelMissing
                 case .readFailed: failure = .readFailed
                 }
             } catch {
@@ -135,14 +183,71 @@ final class FacesSession: ObservableObject {
     private func finish(run: Int, result: Analysis?, issue problem: FacesIssue?, cancelled: Bool) {
         guard run == runID, isRunning else { return }
         isRunning = false
+        FacesRunFlag.set(false)
         UIApplication.shared.isIdleTimerDisabled = false
         tasks?.remove(taskID)
         if cancelled { return }
         if let a = result {
-            adopt(a)
+            if let m = runMerge { applyRerun(a, mode: m) } else { adopt(a) }
         } else {
             issue = problem ?? .other("")
+            if runMerge != nil, let model = model {
+                // A re-run that failed changes nothing: the blurs stay as they were.
+                model.notice = L.s("זיהוי הפנים נכשל")
+            }
         }
+    }
+
+    /// Runs the engine with the mode and sensitivity (the engine's `ModeAnalyzing`; the plain protocol runs the default).
+    private static func analyze(_ analyzer: FaceAnalyzing, url: URL, options: DetectOptions,
+                                progress: @escaping (AnalyzeProgress) -> Void, isCancelled: @escaping () -> Bool) async throws -> Analysis {
+        if let m = analyzer as? ModeAnalyzing {
+            return try await m.analyze(url: url, options: options, progress: progress, isCancelled: isCancelled)
+        }
+        // Fail closed: a mode other than the default is never run as the default by mistake.
+        if options.mode != .normal || options.quantized > 0 { throw AnalyzeError.modelMissing("mode") }
+        return try await analyzer.analyze(url: url, progress: progress, isCancelled: isCancelled)
+    }
+
+    /// The found faces of a re-run come in as ONE undo step (web `applyRerun`). The blurs are read as they are now, so what
+    /// was edited while it ran stays. The detection's flags (notices, the check) follow the run: the new run's for Replace,
+    /// the stricter of the two for Add. Never fewer blurs than the person has, unless Replace takes out untouched automatic ones.
+    private func applyRerun(_ fresh: Analysis, mode: FacesRerunMode) {
+        guard let model = model, let old = model.edit.faces.analysis else { return }
+        let same = FacesRerun.sameFrames(old.times, fresh.times)
+        let cur = same ? old.tracks : old.tracks.map { FacesRerun.resample($0, from: old.times, to: fresh.times) }
+        let m = FacesRerun.merge(existing: cur, found: fresh.tracks, mode: mode)
+        let tracks = FacesReid.separateOff(m.tracks, ids: Set(m.added.map { $0.id }))
+        let flags = FacesRerun.mergeFlags(old: old, fresh: fresh, mode: mode)
+        var next = same ? old : fresh
+        next.tracks = tracks
+        FacesRerun.apply(flags, to: &next)
+        if same && m.added.isEmpty && m.removed.isEmpty {
+            // Nothing new. The flags still follow, so a weaker run never hides a notice; they go into every undo and redo
+            // step too, so no undo brings back weaker ones.
+            model.mutateEverywhere { e in
+                guard var a = e.faces.analysis else { return }
+                let f = FacesRerun.mergeFlags(old: a, fresh: fresh, mode: mode == .add ? .add : .replace)
+                FacesRerun.apply(f, to: &a)
+                e.faces.analysis = a
+                e.faces.detect = FacesDetectChoice.of(a)
+            }
+            model.notice = L.s("לא נמצאו פנים נוספים")
+            return
+        }
+        let n = m.added.count
+        let result = next
+        model.mutate(L.s("זהה פנים שוב")) { e in
+            e.faces.analysis = result
+            e.faces.detect = FacesDetectChoice.of(result)
+        }
+        model.selection = nil
+        if mode == .add {
+            model.notice = n == 1 ? L.s("נמצאו פנים נוספים: אחד") : L.s("נמצאו %d פנים נוספים", n)
+        } else {
+            model.notice = n == 0 ? L.s("הוחלף: לא נמצאו פנים") : (n == 1 ? L.s("הוחלף: פנים אחד") : L.s("הוחלף: %d פנים", n))
+        }
+        loadMissingChips()
     }
 
     /// Takes the faces in, into every snapshot that wants blur and has no faces yet (so undo never brings the
@@ -163,6 +268,7 @@ final class FacesSession: ObservableObject {
         guard isRunning else { return }
         runID += 1
         isRunning = false
+        FacesRunFlag.set(false)
         UIApplication.shared.isIdleTimerDisabled = false
         tasks?.remove(taskID)
     }
@@ -192,6 +298,108 @@ final class FacesSession: ObservableObject {
         if let model = model, isRunning, !model.edit.faces.blurOn {
             cancelDetection()
         }
+    }
+
+    // MARK: Following a blur placed by hand
+
+    /// Follows blur `id` from `frame` (nil: the playhead): `direction` 0 both ways (a new blur), 1 forward, -1 back.
+    /// A background task (the status strip shows it with Cancel). A new blur's following is part of adding it (one undo step).
+    func follow(trackID id: Int, direction: Int, frame: Int? = nil, isNew: Bool = false) {
+        guard let model = model, !isFollowing, !isRunning, let a = model.edit.faces.analysis, !a.times.isEmpty,
+              let tr = a.tracks.first(where: { $0.id == id }) else { return }
+        let from = min(max(0, frame ?? model.currentFrame), a.times.count - 1)
+        let b = tr.boxNear(from)
+        let sc = tr.scale
+        let box: [Float] = [b.cx, b.cy, b.w * sc, b.h * sc]
+        // The faces found are guides to pull onto (not the blurs placed by hand).
+        let guides = a.tracks.filter { !$0.manual && $0.id != id }
+        followRun += 1
+        let myRun = followRun
+        let flag = CancelFlag()
+        followFlag = flag
+        followingID = id
+        followProgress = 0
+        let url = model.videoURL
+        let times = a.times, fps = a.fps
+        tasks?.set(ActiveTask(id: followTaskID, projectID: model.projectID, kind: .faces,
+                              title: L.s("עוקב אחרי הפנים…"), progress: nil,
+                              cancel: { [weak self] in self?.cancelFollow() }))
+        UIApplication.shared.isIdleTimerDisabled = true
+        Task { [weak self] in
+            var result: FollowResult?
+            do {
+                result = try await BlurFollower().follow(url: url, times: times, fps: fps, from: from, box: box,
+                                                         direction: FacesFollow.direction(direction), guides: guides,
+                                                         progress: { p in DispatchQueue.main.async { self?.followProgressed(p, run: myRun) } },
+                                                         isCancelled: { flag.isSet })
+            } catch {
+                result = nil
+            }
+            let r = result
+            await MainActor.run {
+                self?.finishFollow(run: myRun, base: tr, from: from, dir: direction, scale: sc, isNew: isNew, result: r, fps: fps, cancelled: flag.isSet)
+            }
+        }
+    }
+
+    private func followProgressed(_ p: Double, run: Int) {
+        guard run == followRun, followingID != nil else { return }
+        followProgress = max(followProgress, min(1, max(0, p)))
+        tasks?.update(followTaskID, progress: followProgress)
+    }
+
+    func cancelFollow() {
+        followFlag.set(true)
+        guard followingID != nil else { return }
+        followRun += 1
+        followingID = nil
+        UIApplication.shared.isIdleTimerDisabled = false
+        tasks?.remove(followTaskID)
+    }
+
+    private func finishFollow(run: Int, base: Track, from: Int, dir: Int, scale sc: Float, isNew: Bool,
+                              result: FollowResult?, fps: Double, cancelled: Bool) {
+        guard run == followRun, followingID != nil, let model = model else { return }
+        followingID = nil
+        UIApplication.shared.isIdleTimerDisabled = false
+        tasks?.remove(followTaskID)
+        if cancelled { return }
+        let failed = L.s("לא הצלחתי לעקוב מכאן. אפשר להזיז את הטשטוש ולקבוע התחלה וסוף ידנית.")
+        guard var res = result, res.boxes.count / 4 > 1 else {
+            model.notice = failed
+            return
+        }
+        let n = res.boxes.count / 4
+        // Followed at the size shown; kept without the person's size.
+        if sc != 0 && sc != 1 {
+            for k in 0..<n { res.boxes[k * 4 + 2] /= sc; res.boxes[k * 4 + 3] /= sc }
+        }
+        let followed = res
+        let id = base.id
+        func patch(_ list: inout [Track], onlyIfHeld: Bool) {
+            guard let i = list.firstIndex(where: { $0.id == id }) else { return }
+            if onlyIfHeld && (list[i].boxes != base.boxes || list[i].first != base.first) { return }
+            list[i] = FacesFollow.apply(list[i], from: from, res: followed, dir: dir)
+        }
+        if isNew {
+            // Part of adding the blur: every snapshot that still has it as it was added (the redo steps, the present) gets the
+            // followed boxes; the step before the add has no such blur.
+            model.mutateEverywhere { e in
+                var list = e.faces.tracks
+                patch(&list, onlyIfHeld: true)
+                e.faces.setTracks(list)
+            }
+        } else {
+            guard model.edit.faces.tracks.contains(where: { $0.id == id }) else { return }
+            model.mutate(dir < 0 ? L.s("עקוב אחורה") : L.s("עקוב קדימה")) { e in
+                var list = e.faces.tracks
+                patch(&list, onlyIfHeld: false)
+                e.faces.setTracks(list)
+            }
+        }
+        let seconds = String(format: "%.1f", Double(n) / max(1, fps))
+        model.notice = String(format: L.s("הטשטוש עוקב %@ שניות. בדוק וקצר אם צריך."), seconds)
+        loadMissingChips()
     }
 
     // MARK: Face thumbnails
@@ -238,5 +446,21 @@ final class FacesSession: ObservableObject {
         } catch {
             return nil
         }
+    }
+}
+
+/// A re-run is in progress: the export waits for it (the blurs it may add are not there yet). One editor is open at a time.
+enum FacesRunFlag {
+    private static let lock = NSLock()
+    private static var on = false
+    static var isRerunning: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return on
+    }
+    static func set(_ v: Bool) {
+        lock.lock()
+        on = v
+        lock.unlock()
     }
 }

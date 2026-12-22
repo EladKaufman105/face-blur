@@ -24,6 +24,8 @@ struct SubsPanel: View {
             }
         }
         .onAppear { session.touch(model); session.refreshResumable() }
+        // Apple hands out a translation session only to a view: this one lives as long as the Subtitles panel is on screen.
+        .background(SubsTranslateHostSlot(job: SubsTranslateJobs.shared.job(for: model.projectID)))
         .fileImporter(isPresented: $session.importing, allowedContentTypes: SubsMakeView.srtTypes) { result in
             if case .success(let url) = result { SubsMakeView.readFile(url, model: model, session: session) }
         }

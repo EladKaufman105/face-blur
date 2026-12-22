@@ -30,6 +30,9 @@ struct Track: Codable, Equatable, Identifiable {
     var edited: Bool = false
     /// The user turned this blur off (it stays in the project, is not drawn or exported).
     var off: Bool = false
+    /// The person this blur belongs to (blurs of one face seen in several stretches share it; nil: its own person).
+    /// A label only: it never changes a frame a blur covers (web `Track.person`, docs/face-reid.md).
+    var person: Int? = nil
 
     var count: Int { boxes.count / 4 }
     var last: Int { first + count - 1 }

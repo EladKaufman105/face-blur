@@ -55,6 +55,7 @@ enum SubsPresets {
         var o = p
         o.maskBleeped = cur.maskBleeped
         o.show = cur.show
+        o.speakerColors = cur.speakerColors
         return o
     }
 }

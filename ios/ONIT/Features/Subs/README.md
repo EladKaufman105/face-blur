@@ -19,6 +19,14 @@
 | `SubsFeature.swift` | hooks: bridges, export blocker, alert, timeline lane |
 | `SubsSession.swift`, `SubsOps.swift` | the run (TaskCenter), the list's edits as pure functions |
 | `Subs*View.swift`, `SubsPanel.swift` | Create / Text / Style tabs |
+| `SubsSpeakFbank.swift` | web speakers.ts `fbank` (Android `Fbank.kt`): log mel filterbank, same arithmetic (Float stores, Double expressions) |
+| `SubsSpeakCluster.swift` | web speakers.ts `assignSpeakers` (Android `SpeakerClusters`): average linkage, automatic or chosen count |
+| `SubsSpeak.swift` | speakers.worker.ts `embed` / `run` + Speakers.tsx `start`: windows, mean removal, summing, cue assignment, `speakerColor` |
+| `SubsSpeakModel.swift` | `SpeakerEmbed.mlpackage` (WeSpeaker ResNet34-LM) on Core ML, optional resource |
+| `SubsSpeakJob.swift`, `SubsSpeakViews.swift`, `SubsSpeakOps.swift` | the run (TaskCenter), the card, the line dot, Style > "Speaker colors", edits |
+| `SubsTranslate.swift` | translate.ts `guessLang` / `autoTarget`, subtitles.ts `shownText` / `trVisible`, the card's `go`, Android `target`; protocol `SubsTranslating` |
+| `SubsTranslateApple.swift` | Apple's Translation framework (iOS 18) behind `SubsTranslating`: bridge + invisible host view |
+| `SubsTranslateJob.swift`, `SubsTranslateViews.swift`, `SubsTranslateFiles.swift` | the run (TaskCenter), the card and the line's translation, the SRT files per language |
 
 ## Rules kept
 
@@ -28,7 +36,14 @@
   The bleep spans handed to the audio chain are padded by 0.04 s and merged (`Subs.paddedBleepSpans`).
 - A new recognition carries the old bleeps over by time; a bleeped word the new words do not cover is kept as a word of its
   own (the web only warns that it was lost).
-- With bleeps hidden a translation is never shown (it was made from the unmasked text).
+- **Translation privacy** (docs/parity.md): the translator is handed the MASKED text of each line, always (also when the project shows
+  bleeped words), never a line the mask cannot vouch for (`SubsDerived.warned`); the masked text is kept with the translation
+  (`SubsCue.trm`) and the translation shows only while it is exactly what the line shows now (`SubsTranslate.trVisible`, the web's
+  rule): old, typed by hand (clears `trm`), or over text edited / bleeped since is hidden in the preview, the burn-in and the
+  SRT files, and kept. A line with a cut word loses its translation in the export (dropCutWords). Nothing is applied by a
+  cancelled or failed run; a finished one is ONE undo step.
+- Speakers only colour the burned text (the line's colour = the speaker's, `SubsSpeakStyle.forSpeaker`); they change neither the
+  sound nor the SRT (as the web and Android). The original sound is decoded to a temporary file for the voices only.
 - Preview == export: the burn-in is `SubsStage`, last in `FrameEffectChain.standard()`, drawing the cue at `context.sourceTime`.
 - One undo step per action (`session.apply` / `tryApply`, a lane drag is one gesture).
 - The bridges (`bleepSpans`, `bleepTone`, `spokenWords`) are installed by `SubsBridge.install()`, called from every
@@ -45,11 +60,26 @@
 
 ## Not done
 
-- Translation, speakers (diarization, per-speaker colours) and the developer speed test (out of scope).
+- The developer speed test (out of scope).
+- Speakers: the timeline lane has no bar in the speaker's colour under a line (the lane items have no colour yet).
+- Translation needs iOS 18 (Apple's framework; deployment target 17): below it the card says so, and "Add a translation by hand"
+  still works. The translation session belongs to a view, so the host view lives in the Subtitles panel: leaving it (another
+  group, closing the editor) while a translation runs stops it with a message (nothing is applied). Persian (and maybe Hebrew)
+  may be missing on a given iOS: `LanguageAvailability` is asked per pair, a missing pair goes through English when both
+  halves exist, else its chip is dimmed and the card says the device does not translate between them.
 - Imported custom fonts.
 - Variable-font axes other than weight.
 - Moving a whole line by dragging it on the timeline (the two edges drag).
 - Everything here is unverified by a compiler or a device.
+
+## The speakers model
+
+`ios/scripts/convert_models.py` (block "Subtitles: SpeakerEmbed") makes `ONIT/Models/SpeakerEmbed.mlpackage` at BUILD time from the
+`speaker-model` data branch of this repository, pinned by commit and sha256 in `app/src/main/assets/model-registry.json` (pack
+`speakers`): `git fetch --depth 1 origin <commit>` + `git show`, sha256 verified, float16 widened to float32, ONNX -> PyTorch ->
+Core ML (float32, input `feats` 1 x 300 x 80, output `embs` 1 x 256), checked against ONNX Runtime (`--verify` also runs the Core
+ML model). Without network / origin the block says "skipped" and removes a stale package; `ONIT_SPEAKER_ONNX=/path/file.onnx` uses
+a local copy. In `project.yml` the package is `optional: true`: without it the build works and the card says the model is missing.
 
 ## Build
 
@@ -57,6 +87,7 @@
 `project.yml` links it. Without the framework the project does not generate a working build; the code itself guards
 `#if canImport(whisper)`.
 
-Fixtures: `node --experimental-strip-types --no-warnings ios/scripts/make_fixtures_subs.mjs` (from the repo root). The align,
+Fixtures: `node --experimental-strip-types --no-warnings ios/scripts/make_fixtures_subs.mjs` and
+`.../make_fixtures_subs_speak_translate.mjs` (speakers and translation: `subs_speak.json`, `subs_translate.json`) from the repo root. The align,
 split, cut, repair and dtw vectors are read straight from `shared/vectors`.
 Smoke test with a real model: `ONIT_WHISPER_MODEL=/path/ggml-small-q5_1.bin`.

@@ -114,24 +114,75 @@ extension EditorModel {
         }
     }
 
-    /// Puts a blur by hand at `x`, `y` (fractions of the frame) on the current frame, for two seconds.
+    /// Puts a blur by hand at `x`, `y` (fractions of the frame) on the current frame, sized from a face found there if any,
+    /// then follows it both ways in the background (web `addAt`; the add and the following are one undo step).
     func addManual(atFractionX x: CGFloat, y: CGFloat) {
-        guard let analysis = edit.faces.analysis, !analysis.times.isEmpty else { return }
-        let times = analysis.times
-        let last = times.count - 1
+        guard let analysis = edit.faces.analysis, !analysis.times.isEmpty, !faces.isFollowing else { return }
+        let last = analysis.times.count - 1
         let f = min(currentFrame, last)
-        let w: Float = 0.12
-        let h = w * Float(uprightSize.width / uprightSize.height)
-        let cx = min(max(Float(x), w / 2), 1 - w / 2)
-        let cy = min(max(Float(y), h / 2), 1 - h / 2)
+        var box: TrackEdits.Box?
+        for t in analysis.tracks where !t.manual {
+            if let b = t.box(at: f), abs(Float(x) - b.cx) < b.w / 2, abs(Float(y) - b.cy) < b.h / 2 { box = b }
+        }
+        if box == nil {
+            let w: Float = 0.12
+            let h = min(0.6, w * 1.25 * Float(uprightSize.width / uprightSize.height))
+            box = (cx: Float(x), cy: Float(y) + 0.06 * h, w: w, h: h)
+        }
         let id = TrackEdits.nextId(tracks)
-        var t = TrackEdits.newTrack(id: id, frame: f, box: (cx: cx, cy: cy, w: w, h: h))
-        let endFrame = min(last, Analysis.frameAt(times, times[f] + 2))
-        if endFrame > f { t = TrackEdits.setEnd(t, endFrame) }
-        let made = t
+        let made = TrackEdits.newTrack(id: id, frame: f, box: box!)
         editTracks(L.s("הוסף טשטוש")) { list in list.append(made) }
         selectTrack(id)
         faces.addMode = false
+        player.pause()
+        faces.follow(trackID: id, direction: 0, frame: f, isNew: true)
+    }
+
+    /// The selected blur followed from the playhead, back or ahead (one undo step).
+    func followSelected(direction: Int) {
+        guard let id = selectedTrackID else { return }
+        player.pause()
+        faces.follow(trackID: id, direction: direction)
+    }
+
+    // MARK: People (the same face in several blurs)
+
+    /// The people, in order of their first frame.
+    var people: [FacesPerson] { FacesReid.peopleOf(tracks) }
+
+    /// A tap on a person: every stretch off if all are on, else every stretch on. One undo step.
+    func togglePerson(_ key: Int) {
+        guard let p = people.first(where: { $0.key == key }) else { return }
+        let makeOff = FacesReid.allOn(p)
+        let ids = Set(p.tracks.map { $0.id })
+        editTracks(L.s("מטושטש")) { list in
+            for i in list.indices where ids.contains(list[i].id) && list[i].off != makeOff {
+                list[i].off = makeOff
+                list[i].edited = true
+            }
+        }
+    }
+
+    /// Two people joined by hand. False when they are on screen together (two people). One undo step.
+    @discardableResult
+    func mergePeople(_ a: Int, _ b: Int) -> Bool {
+        guard let r = FacesReid.mergePeople(tracks, a, b) else { return false }
+        editTracks(L.s("מוזגו לאדם אחד. אפשר לבטל.")) { list in list = r }
+        return true
+    }
+
+    /// The selected stretch taken out of its person (a wrong merge). False when it has no company.
+    @discardableResult
+    func separateSelected() -> Bool {
+        guard let id = selectedTrackID, let r = FacesReid.splitOut(tracks, [id]) else { return false }
+        editTracks(L.s("הקטע הופרד. אפשר לבטל.")) { list in list = r }
+        return true
+    }
+
+    /// Every stretch of a person on its own.
+    func separateAll(_ key: Int) {
+        let r = FacesReid.unmerge(tracks, key)
+        editTracks(L.s("הקטעים הופרדו. אפשר לבטל.")) { list in list = r }
     }
 
     func beginMove(_ id: Int) {

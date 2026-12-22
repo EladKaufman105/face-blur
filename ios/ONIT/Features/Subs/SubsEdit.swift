@@ -35,7 +35,7 @@ struct SubsCue: Codable, Equatable, Identifiable {
     var start: Double
     var end: Double
     var text: String
-    /// Its translation, if it was translated (translation is not built on iOS yet; kept so projects round-trip).
+    /// Its translation, if it has one (made by the translator from `trm`, or typed by hand; "" waits to be typed).
     var tr: String?
     var speaker: Int?
     /// nil: a subtitle with no words of its own (made by hand or imported).
@@ -80,11 +80,13 @@ struct SubsStyle: Codable, Equatable {
     /// Bleeped words shown as **** in the subtitles too (false: as they are said).
     var maskBleeped = true
     var show = SubsShow.src
+    /// Text colours of speakers 2, 3, ... (#rrggbb); speaker 1 has `color`. nil: the standard ones (SubsSpeakColor.palette).
+    var speakerColors: [String]?
 
     init() {}
 
     enum CodingKeys: String, CodingKey {
-        case font, size, color, accent, outline, outlineColor, shadow, glow, box, boxColor, effect, position, weight, round, maskBleeped, show
+        case font, size, color, accent, outline, outlineColor, shadow, glow, box, boxColor, effect, position, weight, round, maskBleeped, show, speakerColors
     }
 
     init(from decoder: Decoder) throws {
@@ -106,6 +108,7 @@ struct SubsStyle: Codable, Equatable {
         round = try c.decodeIfPresent(Int.self, forKey: .round)
         maskBleeped = try c.decodeIfPresent(Bool.self, forKey: .maskBleeped) ?? maskBleeped
         show = try c.decodeIfPresent(SubsShow.self, forKey: .show) ?? show
+        speakerColors = try c.decodeIfPresent([String].self, forKey: .speakerColors)
     }
 }
 

@@ -12,6 +12,7 @@ struct EditorView: View {
     @StateObject private var model: EditorModel
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var showExport = false
+    @State private var showTemplates = false
     @State private var didAutoOpen = false
 
     init(project: Project, store: ProjectStore, tasks: TaskCenter, openExport: Bool, close: @escaping () -> Void) {
@@ -46,6 +47,15 @@ struct EditorView: View {
                 .preferredColorScheme(settings.theme.colorScheme)
                 .font(.allo(16))
         }
+        .sheet(isPresented: $showTemplates) {
+            TemplateSheetView(model: model)
+                .environmentObject(settings)
+                .environmentObject(store)
+                .environment(\.layoutDirection, settings.layoutDirection)
+                .environment(\.locale, settings.language.locale)
+                .preferredColorScheme(settings.theme.colorScheme)
+                .font(.allo(16))
+        }
         .onAppear {
             let app = settings
             model.onLookChosen = { look in app.look = look }
@@ -56,6 +66,7 @@ struct EditorView: View {
             }
         }
         .onDisappear {
+            TemplateSession.shared.cancel(project: model.projectID)
             model.close()
         }
         .onChange(of: model.notice) { value in
@@ -190,6 +201,13 @@ struct EditorView: View {
                     Text(L.s("טשטוש")).tag(false)
                     Text(L.s("קווי מתאר")).tag(true)
                 }
+                Button {
+                    model.player.pause()
+                    showTemplates = true
+                } label: {
+                    Label(L.s("תבנית"), systemImage: "wand.and.stars")
+                }
+                .accessibilityIdentifier("editor-template")
                 PictureSafeZoneMenuItems(model: model)   // Picture: the safe-zone guides
             } label: {
                 Image(systemName: "ellipsis")

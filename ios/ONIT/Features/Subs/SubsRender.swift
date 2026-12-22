@@ -472,7 +472,8 @@ enum SubsRender {
         ctx.translateBy(x: 0, y: CGFloat(h))
         ctx.scaleBy(x: 1, y: -1)
         ctx.setAllowsFontSmoothing(false)
-        let times: [[Double]?] = [SubsDraw.cueWordTimes(c.text, wi: c.wi, words: words)]
+        // With the translation alone the line's text is not the spoken words (web: no word times).
+        let times: [[Double]?] = st.show == .tr ? [] : [SubsDraw.cueWordTimes(c.text, wi: c.wi, words: words)]
         SubsDraw.drawCue(ctx, blocks: blocks(c, st), start: c.start, end: c.end, t: t, style: st, w: Double(w), h: Double(h), times: times, bundle: bundle)
         return ctx.makeImage()
     }
@@ -510,7 +511,9 @@ struct SubsStage: FrameEffect {
         guard let cue = Subs.cueAt(cues, context.sourceTime) else { return image }
         let ext = image.extent
         let w = Int(ext.width.rounded()), h = Int(ext.height.rounded())
-        guard let overlay = SubsRender.image(cue: cue, words: s.words, style: s.style, t: context.sourceTime, width: w, height: h) else { return image }
+        // Each speaker's text colour (the style's own for speaker 1 and for lines with no speaker).
+        let style = SubsSpeakStyle.forSpeaker(s.style, cue.speaker)
+        guard let overlay = SubsRender.image(cue: cue, words: s.words, style: style, t: context.sourceTime, width: w, height: h) else { return image }
         let placed = overlay.transformed(by: CGAffineTransform(translationX: ext.minX, y: ext.minY))
         return placed.composited(over: image).cropped(to: ext)
     }

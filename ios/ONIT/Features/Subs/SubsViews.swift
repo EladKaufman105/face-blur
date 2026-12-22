@@ -93,18 +93,23 @@ struct SubsSectionTitle: View {
     }
 }
 
-/// The system share sheet (for the SRT file).
+/// The system share sheet (for the SRT file or files).
 struct SubsShareSheet: UIViewControllerRepresentable {
-    let url: URL
+    let urls: [URL]
+    init(url: URL) { urls = [url] }
+    init(urls: [URL]) { self.urls = urls }
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        UIActivityViewController(activityItems: urls, applicationActivities: nil)
     }
     func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
 }
 
 struct SubsSharedFile: Identifiable {
-    let url: URL
-    var id: String { url.path }
+    let urls: [URL]
+    init(url: URL) { urls = [url] }
+    init(urls: [URL]) { self.urls = urls }
+    var url: URL { urls[0] }
+    var id: String { urls.map { $0.path }.joined(separator: "|") }
 }
 
 enum SubsFormat {
