@@ -68,7 +68,14 @@ class SearchPreviewTest {
         val c = searching()
         c.startSearchPreview(context)
         c.searchPlayReady = true
+        val epoch = c.playerEpoch
+        // Once it is made again, covered.
         assertTrue(c.onSearchPlayerError())
+        assertTrue(c.playLocked)
+        assertFalse(c.searchPlayerFailed)
+        assertEquals(epoch + 1, c.playerEpoch)
+        assertTrue(c.onSearchPlayerError())
+        assertEquals(epoch + 1, c.playerEpoch)
         assertTrue(c.playLocked)
         assertTrue(c.searchPlayerFailed)
         assertEquals(0, c.effectsLevel)
@@ -84,6 +91,29 @@ class SearchPreviewTest {
         assertNull(c.searchGuard)
         assertEquals(epoch + 1, c.playerEpoch)
         assertFalse(c.onSearchPlayerError())
+    }
+
+    @Test
+    fun playAskedForWhileCoveredSaysWhy() {
+        val c = searching()
+        c.sayPlayLocked()
+        assertEquals("עדיין מחפש פנים · הנגינה תחזור בסיום", c.notice)
+    }
+
+    @Test
+    fun theOldPlayersLastFrameDoesNotEndTheHandOver() {
+        val c = searching()
+        c.startSearchPreview(context)
+        val old = c.playerEpoch
+        c.cancelFindFaces()
+        c.handoverDone(old)
+        assertTrue(c.retryAfterHandover())
+        assertFalse(c.retryAfterHandover())
+        c.findFacesProgress = 0.1f
+        c.startSearchPreview(context)
+        c.cancelFindFaces()
+        c.handoverDone(c.playerEpoch)
+        assertFalse(c.retryAfterHandover())
     }
 
     @Test
@@ -111,9 +141,9 @@ class SearchPreviewTest {
     }
 
     @Test
-    fun anOrdinarySourceNeverCovers() {
+    fun anOrdinarySourceDrawsWithoutTheGuard() {
         val source = PreviewSource(0L)
-        assertEquals(0, source.guardedFacesAt(0L)!!.size)
+        assertEquals("nothing to blur yet", 0, source.guardedFacesAt(0L)!!.size)
         assertEquals(0, source.guardedDraws)
     }
 }

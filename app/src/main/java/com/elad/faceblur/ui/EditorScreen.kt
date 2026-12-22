@@ -200,6 +200,7 @@ import com.elad.faceblur.edit.EditorController
 import com.elad.faceblur.edit.EditorPanel
 import com.elad.faceblur.edit.StabilizeEffect
 import com.elad.faceblur.edit.PreviewSource
+import com.elad.faceblur.track.FrameClock
 import com.elad.faceblur.edit.SubLang
 import com.elad.faceblur.subs.SubtitleEngine
 import com.elad.faceblur.subs.SubtitleRenderer
@@ -860,8 +861,8 @@ private fun VideoWithOverlay(
     val aspect = if (analysis.uprightH > 0) analysis.uprightW.toFloat() / analysis.uprightH else 9f / 16f
     val times = ctrl.model.times
     // (A search's guard is the source's from the start: it never draws a frame without it.)
-    val preview = remember(ctrl, ctrl.playerEpoch) {
-        PreviewSource(if (times.isEmpty()) 0L else times[0], ctrl.searchGuard).also { it.padding = ctrl.padding }
+    val preview = remember(ctrl, ctrl.playerEpoch, ctrl.effectsLevel) {
+        PreviewSource(if (times.isEmpty()) 0L else times[0], ctrl.searchGuard, ctrl.session.info.mediaStartUs).also { it.padding = ctrl.padding }
     }
     // Made again with fewer GPU effects if they fail on this device (see effectsLevel).
     val level = ctrl.effectsLevel
@@ -884,7 +885,7 @@ private fun VideoWithOverlay(
             prepare()
         }
     }
-    val sync = remember(player) { PlayerSync(player, times, ctrl) }
+    val sync = remember(player) { PlayerSync(player, times, ctrl, preview.clock) }
     DisposableEffect(player) {
         ctrl.preview = preview
         sync.attach()
@@ -987,9 +988,21 @@ private class PlayerSync(
     private val player: ExoPlayer,
     private val times: LongArray,
     private val ctrl: EditorController,
+    private val clock: FrameClock,
 ) : Player.Listener, VideoFrameMetadataListener {
+    /** Which of the controller's players this is. */
+    private val epoch = ctrl.playerEpoch
+    /** The video's first frame on the player's clock. */
+    private val startUs = ctrl.session.info.mediaStartUs ?: 0L
+    /**
+     * A frame was drawn. No seek reaches the player before: one that did would make it start elsewhere, and the effects that
+     * take their times from the start (the background, the steadying) would be off by as much.
+     */
+    private var started = false
+    /** A redraw asked for while the player couldn't take it: done once it can. */
+    private var redrawPending = false
+    private val nudge = Nudge()
     private val main = Handler(Looper.getMainLooper())
-    private var offsetUs: Long? = null
     private var biasUs = 0L
     private var target = -1
     private var retries = 0
@@ -1005,7 +1018,8 @@ private class PlayerSync(
     fun awaitBlurredFrame(serial: Int) {
         freshFor = serial
         freshSought = false
-        player.seekTo(player.currentPosition)
+        // (Before the first frame there is nothing to ask for: the first one drawn counts.)
+        if (started) player.seekTo(nudge.next(player.currentPosition))
         freshSought = true
     }
 
@@ -1026,13 +1040,13 @@ private class PlayerSync(
         ctrl.pauser = { ctrl.cancelSkip(); player.pause() }
         ctrl.starter = start@{
             // Nothing plays while the picture is covered.
-            if (ctrl.playLocked) return@start
+            if (ctrl.playLocked) return@start ctrl.sayPlayLocked()
             if (player.playbackState == Player.STATE_ENDED) seekTo(ctrl.firstKeptFrame())
             else ctrl.resumeFrame().let { if (it != ctrl.frame) seekTo(it) }
             player.play()
         }
         ctrl.playToggler = toggle@{
-            if (ctrl.playLocked) return@toggle
+            if (ctrl.playLocked) return@toggle ctrl.sayPlayLocked()
             if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) {
                 ctrl.cancelSkip()
                 player.pause()
@@ -1044,9 +1058,7 @@ private class PlayerSync(
                 player.play()
             }
         }
-        ctrl.refresher = {
-            if (!player.isPlaying) player.seekTo(player.currentPosition)
-        }
+        ctrl.refresher = { redraw() }
     }
 
     fun detach() {
@@ -1060,18 +1072,29 @@ private class PlayerSync(
         ctrl.playing = false
     }
 
-    fun frameAtPosition(positionMs: Long): Int = ctrl.frameAt(positionMs * 1000 - biasUs)
+    /** Draws the paused frame again (a new cover or blur): a seek to the same millisecond would do nothing. */
+    private fun redraw() {
+        if (player.isPlaying) return
+        if (!started || player.playbackState == Player.STATE_BUFFERING) {
+            redrawPending = true
+            return
+        }
+        redrawPending = false
+        player.seekTo(nudge.next(player.currentPosition))
+    }
+
+    fun frameAtPosition(positionMs: Long): Int = ctrl.frameAt(positionMs * 1000 - startUs - biasUs)
 
     private fun seekTo(f: Int) {
         if (times.isEmpty()) return
         seekGen++
         target = f
         retries = 0
-        doSeek(f)
+        if (started) doSeek(f)
     }
 
     private fun doSeek(f: Int) {
-        val us = times[f] - times[0] + biasUs
+        val us = times[f] - times[0] + startUs + biasUs
         player.seekTo(max(0L, ceil(us / 1000.0).toLong()))
     }
 
@@ -1083,22 +1106,32 @@ private class PlayerSync(
     ) {
         lastFrameReportMs = SystemClock.uptimeMillis()
         val gen = seekGen
+        val media = clock.mediaOfReport(presentationTimeUs)
         main.post {
-            ctrl.handoverDone()
+            ctrl.handoverDone(epoch)
             freshFrameDrawn()
-            if (gen == seekGen) onRendered(presentationTimeUs)
+            onReport(media, gen == seekGen)
         }
     }
 
-    private fun onRendered(pts: Long) {
+    private fun onReport(media: Long?, current: Boolean) {
         if (times.isEmpty()) return
-        val first = offsetUs == null
-        val off = offsetUs ?: (pts - times[0]).also { offsetUs = it }
-        if (first && ctrl.shownFrame != 0) {
-            seekTo(ctrl.shownFrame)
-            return
+        val f = media?.let { nearest(it - startUs) }
+        if (!started) {
+            started = true
+            // Where the editor wants to be, asked for before the player could take it.
+            val want = if (target >= 0) target else ctrl.shownFrame
+            if (want != (f ?: 0)) {
+                seekTo(want)
+                return
+            }
+            target = -1
+            if (redrawPending) redraw()
         }
-        val f = nearest(pts - off)
+        if (current && f != null) onRendered(f)
+    }
+
+    private fun onRendered(f: Int) {
         // A jump over a cut buffers for a moment: that is still playing.
         if (player.isPlaying || (ctrl.skipPending && player.playWhenReady)) {
             ctrl.onFrameShown(f)
@@ -1120,9 +1153,9 @@ private class PlayerSync(
         var hi = times.size - 1
         while (hi - lo > 1) {
             val mid = (lo + hi) ushr 1
-            if (times[mid] <= t) lo = mid else hi = mid
+            if (times[mid] - times[0] <= t) lo = mid else hi = mid
         }
-        return if (abs(times[hi] - t) < abs(times[lo] - t)) hi else lo
+        return if (abs(times[hi] - times[0] - t) < abs(times[lo] - times[0] - t)) hi else lo
     }
 
     /**
@@ -1136,7 +1169,10 @@ private class PlayerSync(
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = syncPlaying()
 
-    override fun onPlaybackStateChanged(playbackState: Int) = syncPlaying()
+    override fun onPlaybackStateChanged(playbackState: Int) {
+        if (redrawPending && playbackState == Player.STATE_READY) redraw()
+        syncPlaying()
+    }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) = syncPlaying()
 

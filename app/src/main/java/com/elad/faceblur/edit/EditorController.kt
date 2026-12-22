@@ -1593,9 +1593,22 @@ class EditorController(
     fun onSearchPlayerError(): Boolean {
         if (searchGuard == null) return false
         pauser()
-        searchPlayerFailed = true
         searchPlayReady = false
+        // Once more first (two players may have overlapped); covered all the while.
+        if (!searchRetried) {
+            searchRetried = true
+            playerEpoch++
+        } else {
+            searchPlayerFailed = true
+        }
         return true
+    }
+
+    private var searchRetried = false
+
+    /** Play was asked for while the picture is covered: it says why. */
+    fun sayPlayLocked() {
+        notice = t("עדיין מחפש פנים · הנגינה תחזור בסיום")
     }
 
     /** The search's player was just replaced by the ordinary one: an error now may come from the two overlapping. */
@@ -1609,9 +1622,9 @@ class EditorController(
         return true
     }
 
-    /** The player after the search has drawn a frame. */
-    fun handoverDone() {
-        if (searchGuard == null) handover = false
+    /** The player numbered [epoch] has drawn a frame: the one after the search ends the hand-over (the old one's last does not). */
+    fun handoverDone(epoch: Int) {
+        if (searchGuard == null && epoch == playerEpoch) handover = false
     }
 
     internal fun startSearchPreview(ctx: android.content.Context): SearchFeed? {
@@ -1621,6 +1634,7 @@ class EditorController(
         val gaps = (1 until times.size).map { times[it] - times[it - 1] }.filter { it > 0 }.sorted()
         val fps = if (gaps.isEmpty()) session.info.fps else 1_000_000f / gaps[gaps.size / 2]
         searchPlayerFailed = false
+        searchRetried = false
         val feed = SearchFeed(fps, floor = 0f)
         searchGuard = SearchGuard(feed, times[0])
         // A new player, whose every frame goes through the guard (the one on screen has drawn bare frames).
@@ -1629,13 +1643,13 @@ class EditorController(
             var turn = 0
             while (true) {
                 kotlinx.coroutines.delay(200)
-                val more = feed.advance()
+                feed.advance()
                 if (turn != feed.turn) {
                     turn = feed.turn
                     rebuildPreview()
                 }
                 // A paused player on a covered frame draws it again once the search may have reached it.
-                if (more && !playing && preview?.covered == true) refresher()
+                if (!playing && preview?.redrawWanted() == true) refresher()
             }
         }
         return feed
@@ -1909,7 +1923,8 @@ class EditorController(
             found.close()
             return
         }
-        val at = model.times.getOrElse(frame) { 0L }
+        // The playhead's moment, counted on the new frames' clock (the two may start the video elsewhere).
+        val at = model.times.getOrElse(frame) { 0L } - (model.times.firstOrNull() ?: 0L) + (found.times.firstOrNull() ?: 0L)
         val sameTimes = session.analysis.times.contentEquals(found.times)
         val keep = session.masks != null && MaskPolicy.keepMasks(session.analysis.times, found.times)
         session.adoptDetection(found, ran)

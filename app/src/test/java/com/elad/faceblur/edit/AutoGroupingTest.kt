@@ -266,6 +266,48 @@ class AutoGroupingTest {
     }
 
     @Test
+    fun aReplaceKeepsTheGroupingThatWasMade() {
+        val c = editor()
+        c.groupByItself()
+        idle()
+        assertEquals(1, c.model.people().size)
+        c.model.rerun(c.model.tracks.map { TreeMap<Int, Box>(it.path) }, RerunMode.REPLACE)
+        assertEquals(3, c.model.tracks.size)
+        assertTrue(c.model.tracks.none { it.id <= 3 })
+        assertEquals("still one person", 1, c.model.people().size)
+        c.again()
+        assertEquals(1, c.model.people().size)
+    }
+
+    @Test
+    fun aReplaceAfterAnUndoneGroupingDoesNotGroupAgain() {
+        lateinit var c: EditorController
+        c = editor { c.allIds() }
+        c.groupByItself()
+        idle()
+        c.undo()
+        c.model.rerun(c.model.tracks.map { TreeMap<Int, Box>(it.path) }, RerunMode.REPLACE)
+        c.again()
+        assertEquals(3, c.model.people().size)
+    }
+
+    @Test
+    fun aReplaceWithOneGroupedAndOneLeftAlone() {
+        var groups = listOf(listOf(1, 2))
+        val c = editor { groups }
+        c.groupByItself()
+        idle()
+        assertTrue(c.together(1, 2))
+        c.model.rerun(c.model.tracks.sortedBy { it.start }.map { TreeMap<Int, Box>(it.path) }, RerunMode.REPLACE)
+        val (a, b, alone) = c.model.tracks.sortedBy { it.start }
+        assertTrue(c.together(a.id, b.id))
+        assertTrue(alone.id in c.model.compared)
+        groups = c.allIds()
+        c.again()
+        assertEquals("the one left alone stays alone", 2, c.model.people().size)
+    }
+
+    @Test
     fun aProjectThatIsOnlyOpenedIsNeverGroupedByItself() {
         val c = editor()
         c.groupPending = false

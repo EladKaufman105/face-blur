@@ -156,9 +156,9 @@ class SearchPlayingTest {
         val shown = brightest(picture())
         stillSearching("a searched frame")
         if (shown <= 64) fail("a searched frame is still blocks")
-        main { ctrl.starter() }
         val from = System.currentTimeMillis()
-        while (!main { ctrl.playing }) {
+        // (Asked again: a play asked for while the player is being made again is refused, with a word why.)
+        while (!main { if (!ctrl.playing) ctrl.starter(); ctrl.playing }) {
             if (System.currentTimeMillis() - from > 30_000 || main { ctrl.findFacesProgress == null }) fail("it does not play: ${playState(ctrl)}")
             rule.mainClock.advanceTimeBy(100)
             Thread.sleep(100)
@@ -166,14 +166,48 @@ class SearchPlayingTest {
         // (Printed with the run's output: how long a search makes the player wait is worth knowing.)
         inst.sendStatus(0, Bundle().apply { putString("stream", "\nplaying during the search after ${System.currentTimeMillis() - from} ms: ${playState(ctrl)}\n") })
         stillSearching("playing")
-        feed.slowMs = 0
         main { ctrl.pauser() }
+
+        // A paused frame the search has not reached clears by itself once it does.
+        val ahead2 = main { ctrl.frameAt(feed.untilUs + 1_500_000L) }
+        main { ctrl.seek(ahead2) }
+        waitFor(30_000, "covered ahead of the search") { ctrl.preview?.covered == true || ctrl.findFacesProgress == null }
+        stillSearching("a paused covered frame")
+        waitFor(120_000, "the paused frame clears by itself") { ctrl.preview?.covered == false || ctrl.findFacesProgress == null }
+        stillSearching("the paused frame clearing")
+        settle(500)
+        if (brightest(picture()) <= 64) fail("the paused frame is still blocks: ${playState(ctrl)}")
+        feed.slowMs = 0
 
         waitFor(300_000, "faces found") { ctrl.findFacesProgress == null }
         main {
             if (ctrl.session.subtitlesOnly || ctrl.model.tracks.isEmpty()) fail("no faces came in: ${ctrl.notice}")
             if (ctrl.searchGuard != null) fail("the search's preview outlived it")
         }
+        // The ordinary player after it finds its frames: nothing is left covered.
+        main { ctrl.seek(ctrl.model.frameCount / 2) }
+        settle(1_000)
+        if (brightest(picture()) <= 64) fail("the finished preview is dark: ${playState(ctrl)}")
+    }
+
+    /** A video whose picture starts after its sound: the player's first frame is where the file's reading says. */
+    @Test
+    fun aVideoThatStartsAfterItsSoundIsReadAsThePlayerCountsIt() {
+        val f = File(ctx.cacheDir, "delayed.mp4")
+        inst.context.assets.open("delayed/delayed-video.mp4").use { i -> f.outputStream().use { i.copyTo(it) } }
+        val ctrl = open(f)
+        waitFor(30_000, "a frame is drawn") { ctrl.preview?.clock?.startUs != null }
+        main {
+            val read = ctrl.session.info.mediaStartUs
+            if (read != 300_000L) fail("the file's reading: $read")
+            val drawn = ctrl.preview!!.clock.startUs
+            if (drawn != read) fail("the player's first frame is $drawn, the file's reading $read")
+        }
+        // Moved and back: the editor's frame is the one asked for.
+        main { ctrl.seek(10) }
+        settle(1_000)
+        main { if (ctrl.frame != 10) fail("asked for frame 10, at ${ctrl.frame}") }
+        if (brightest(picture()) <= 64) fail("the preview is dark: ${playState(ctrl)}")
     }
 
     @Test

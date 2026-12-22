@@ -95,6 +95,10 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## Playing while faces are searched for (app)
 
+- A video whose picture starts D after its sound stays blocked D longer during a first search (every reading of a frame's time must be final). [app] — drop the extra readings once the clocks are confirmed on phones.
+- `SearchFeed.slowMs` is a test's hook in shipped code (the playing test needs a search slow enough to check). [app] — replace it with a test-only analyzer hook.
+- If the video's first time can't be read (`MediaStart`), the blurred preview stays dark with no word why. [app] — say so under the video.
+- The people background's masks are looked up by the player's frame time against the analysis's list; for a video that starts after its sound and was opened without a face search they may be off by the delay (unverified, older than this change). [app] — place them by `mediaStartUs` as the faces are.
 - The status line shows the comparing step in its own place (`BlurStatus.Grouping`). [app] — once #157 is in, draw it (and `enginePreparing`) in the task strip as the other tasks.
 - The timeline's filmstrip shows the video's own frames during a first search (as before this change). [both] — decide whether it should be covered too.
 - A video opened without a search places hand-made blurs with the file's rotation (`FaceBlurProcessor.framesOnly`), while a detection's result usually has rotation 0. [app] — check a hand-made blur on a portrait phone video before any search (not verified).

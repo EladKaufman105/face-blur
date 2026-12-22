@@ -30,3 +30,18 @@ internal suspend fun askUntilDrawn(
         }
     }
 }
+
+/**
+ * Where to seek a paused player so that it draws its frame again: Media3 does nothing for a seek to the millisecond it is at, so
+ * one millisecond back and then forth again. It never drifts further.
+ */
+internal class Nudge {
+    private var from = -1L
+    private fun other(at: Long) = if (at > 0) at - 1 else 1L
+
+    fun next(at: Long): Long {
+        if (from >= 0 && at == other(from)) return from
+        from = at
+        return other(at)
+    }
+}

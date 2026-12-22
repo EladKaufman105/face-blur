@@ -2,6 +2,7 @@ package com.elad.faceblur.edit
 
 import com.elad.faceblur.analysis.Box
 import com.elad.faceblur.analysis.Det
+import com.elad.faceblur.analysis.DetectTuning
 import com.elad.faceblur.analysis.OfflineTracker
 import com.elad.faceblur.subs.Align
 import com.elad.faceblur.subs.SpokenWord
@@ -483,12 +484,34 @@ class EditModel(
             return RerunMerge.Result(0, 0)
         }
         snapshot()
-        // A blur that takes the place of one a grouping already looked at counts as looked at too.
-        val looked = there.filter { it.id in plan.removeIds && it.id in compared }
+        // What is taken out, as it was: its person, and whether a grouping looked at it.
+        val gone = there.filter { it.id in plan.removeIds }
+        val goneTracks = tracks.filter { it.id in plan.removeIds }.associateBy { it.id }
+        val grouped = tracks.groupBy { it.personKey }.filterValues { it.size > 1 }.keys
+        val heirs = HashMap<Int, MutableList<Int>>()
         tracks.removeAll { it.id in plan.removeIds }
         plan.add.forEachIndexed { i, p ->
-            if (looked.any { old -> p.any { (f, b) -> old.shown[f]?.let { o -> meet(o, b) } == true } }) compared += nextId
-            tracks += EditTrack(nextId++, false, TreeMap(p), p.firstKey(), p.lastKey(), off = i in plan.addOff)
+            val off = i in plan.addOff
+            val id = nextId++
+            val track = EditTrack(id, false, TreeMap(p), p.firstKey(), p.lastKey(), off = off)
+            val same = gone.filter { it.shown.isNotEmpty() && DetectTuning.sameFace(it.shown, p) }
+            for (o in same) heirs.getOrPut(o.id) { ArrayList() }.add(id)
+            // The person goes over when all it replaces were that one person's; else nothing says whose it is, and a run by
+            // itself must not say either where one of them was looked at (an undone grouping would come back).
+            val persons = same.map { goneTracks.getValue(it.id).personKey.takeIf { k -> k in grouped } }.distinct()
+            val person = persons.singleOrNull()
+            if (person != null && same.all { it.off == off }) {
+                track.person = person
+            } else if (gone.any { o -> o.id in compared && p.any { (f, b) -> o.shown[f]?.let { meet(it, b) } == true } }) {
+                compared += id
+            }
+            tracks += track
+        }
+        // Pairs kept apart by hand stay apart.
+        for (pr in apart.toList()) {
+            val x = (pr shr 32).toInt()
+            val y = pr.toInt()
+            for (a in heirs[x] ?: listOf(x)) for (b in heirs[y] ?: listOf(y)) if (a != b) apart += pair(a, b)
         }
         if (after != null) detection = after
         changed()
