@@ -130,6 +130,7 @@ internal fun EditsLine(pills: List<PillSpec>, modifier: Modifier = Modifier, wor
     val moreWidth = with(density) { maxOf(EditChip.roundToPx(), 24.sp.roundToPx()) }
     val gap = with(density) { Space.XS.roundToPx() }
     val short = t("הפנים לא טושטשו")
+    val none = t("עדיין בלי עריכות")
     SubcomposeLayout(modifier.fillMaxWidth().testTag(Tags.HOME_EDITS_LINE)) { constraints ->
         val room = constraints.maxWidth
         val warning = pills.firstOrNull()?.kind == PillKind.UNFINISHED
@@ -141,7 +142,9 @@ internal fun EditsLine(pills: List<PillSpec>, modifier: Modifier = Modifier, wor
         val kept = if (reserve == null) 0 else subcompose("reserve") {
             Pill(PillSpec(PillKind.UNFINISHED, short), Modifier.clearAndSetSemantics {}.heightIn(min = EditChip))
         }.first().measure(Constraints(maxWidth = (room - reserve.roundToPx()).coerceAtLeast(0))).height
-        val height = maxOf(base, kept, items.maxOfOrNull { it.height } ?: 0)
+        // "No edits yet" can be taller than a chip with very large text: its height is every line's.
+        val text = subcompose("text") { Edit(PillSpec(PillKind.NONE, none), false, Modifier.clearAndSetSemantics {}) }.first().measure(Constraints(maxWidth = room)).height
+        val height = maxOf(base, text, kept, items.maxOfOrNull { it.height } ?: 0)
         val shown = maxOf(if (warning) 1 else 0, editsThatFit(items.map { it.width }, gap, moreWidth, room))
         val used = items.take(shown).sumOf { it.width + gap }
         val more = if (shown < items.size && used + moreWidth <= room) {
@@ -160,10 +163,11 @@ internal fun EditsLine(pills: List<PillSpec>, modifier: Modifier = Modifier, wor
 }
 
 @Composable
-private fun Edit(pill: PillSpec, worded: Boolean) {
+private fun Edit(pill: PillSpec, worded: Boolean, modifier: Modifier = Modifier) {
     when {
         pill.kind == PillKind.NONE -> Text(
             pill.text,
+            modifier,
             style = AppType.Body.copy(fontSize = 13.sp, lineHeight = 17.sp),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
