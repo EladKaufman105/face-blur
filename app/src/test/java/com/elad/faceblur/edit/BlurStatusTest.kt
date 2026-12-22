@@ -128,6 +128,18 @@ class BlurStatusTest {
         assertEquals(BlurStatus.Ok(2, 2), blurStatusOf(low.copy(lowConfidence = false)))
     }
 
+    /** Left to the fast or selfie notice only where that is all the line would say: nothing that shows a face is ever left out. */
+    @Test
+    fun onlyThePartialDetectionLineIsLeftToTheNotice() {
+        val partial = BlurFacts(searched = true, wanted = true, blurs = 2, blursOn = 2, people = 2, peopleBlurred = 2, lowConfidence = true)
+        assertTrue(saidByTheNotices(partial, lighter = true))
+        assertFalse(saidByTheNotices(partial, lighter = false))
+        assertFalse(saidByTheNotices(partial.copy(blursOn = 1, peopleBlurred = 1), lighter = true))
+        assertFalse(saidByTheNotices(partial.copy(blurs = 0, blursOn = 0, people = 0, peopleBlurred = 0), lighter = true))
+        assertFalse(saidByTheNotices(partial.copy(searched = false), lighter = true))
+        assertFalse(saidByTheNotices(partial.copy(detecting = 0.5f), lighter = true))
+    }
+
     /** Undo of the first detection: faces "not searched" again, blur still wanted: blocked, never off, never protected. */
     @Test
     fun undoOfTheDetectionIsBlockedNeverOff() {

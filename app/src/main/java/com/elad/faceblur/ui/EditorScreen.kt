@@ -1,6 +1,7 @@
 package com.elad.faceblur.ui
 
 import com.elad.faceblur.edit.blurStatusOf
+import com.elad.faceblur.edit.saidByTheNotices
 import com.elad.faceblur.edit.StripFix
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
@@ -292,7 +293,7 @@ fun EditorScreen(
     val detecting = ctrl.findFacesProgress != null
     val facts = ctrl.blurFacts()
     val statusLine: @Composable () -> Unit = {
-        StatusStrip(blurStatusOf(facts), { fix ->
+        if (!saidByTheNotices(facts, ctrl.session.settings.fast || ctrl.session.settings.selfie)) StatusStrip(blurStatusOf(facts), { fix ->
             when (fix) {
                 StripFix.DETECT -> {
                     ctrl.findFaces()

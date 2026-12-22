@@ -89,6 +89,14 @@ fun blurStatusOf(f: BlurFacts): BlurStatus {
     return BlurStatus.Ok(f.peopleBlurred, f.people)
 }
 
+/**
+ * The line's "go over the faces" for a partial detection is left out where the alert strip already says it, with the fast or selfie
+ * detection's own notice ([lighter]): no message twice, and a short screen keeps its timeline (as the web's `stripInAlerts`).
+ * Only that one state: everything that leaves a face showing is always on the line.
+ */
+fun saidByTheNotices(f: BlurFacts, lighter: Boolean): Boolean =
+    lighter && f.searched && f.lowConfidence && f.detecting == null && f.blursOn > 0 && f.peopleBlurred >= f.people
+
 /** "Detecting faces… 40%": the strip's line while a detection runs. */
 fun detectingText(s: BlurStatus.Detecting): String =
     if (s.preparing) t("טוען את מנוע הזיהוי…") else t("מזהה פנים… %d%%").format((s.progress * 100).roundToInt())
