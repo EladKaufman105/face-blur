@@ -108,7 +108,6 @@ enum SoundStrings {
         "סאונד בלבד (M4A)": "Sound only (M4A)",
         "שמור M4A": "Save M4A",
         "קובץ ה-M4A מוכן": "The M4A is ready",
-        "באייפון הקובץ נשמר כ-M4A (AAC) ולא כ-MP3.": "On iPhone the file is saved as M4A (AAC), not MP3.",
         "אין סאונד בסרטון": "The video has no sound",
     ]
 }

@@ -50,7 +50,7 @@ NOT `AVAudioUnitTimePitch`: the voice change is the web's own WSOLA.
 
 ## Not done / differences
 
-- **Sound-only is .m4a (AAC), not MP3**: iOS has no MP3 encoder. The sheet says so ("סאונד בלבד (M4A)").
+- **Sound-only is .m4a (AAC), not MP3**: iOS has no MP3 encoder. The option is named "סאונד בלבד (M4A)".
 - **The sound effects are bundled as AAC** (`ios/ONIT/Resources/sfx/*.m4a`, made from the Android Ogg files by
   `ios/scripts/make_sfx_m4a.sh`, the web's recipe): AVFoundation cannot decode Ogg Vorbis, and a Vorbis decoder is not worth
   writing. Rerun the script when the Android sounds change.

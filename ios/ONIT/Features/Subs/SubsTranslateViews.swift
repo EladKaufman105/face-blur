@@ -32,7 +32,7 @@ struct SubsTranslateCard: View {
                 chips(from: from)
                 Text(L.s("אוטומטי: לאנגלית, ודיבור באנגלית לעברית.")).font(.allo(12)).foregroundColor(Pal.muted)
                 if !subs.bleeped.isEmpty {
-                    Text(L.s("התרגום נעשה מהטקסט המוסתר, בלי המילים המצונזרות.")).font(.allo(12)).foregroundColor(Pal.muted)
+                    Text(L.s("התרגום נעשה מהטקסט המוסתר, בלי המילים המצופצפות.")).font(.allo(12)).foregroundColor(Pal.muted)
                 }
                 if job.running { running } else {
                     let possible = job.route(from: from, to: to) != nil

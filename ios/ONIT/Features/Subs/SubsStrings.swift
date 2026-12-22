@@ -135,7 +135,7 @@ enum SubsStrings {
         "המודל יורד פעם אחת: %@": "The model downloads once: %@",
         "מודלים": "Models",
         "המודלים יורדים למכשיר רק כשמבקשים. בלי מודל אי אפשר ליצור כתוביות.": "Models download to the device only when you ask. Without a model, subtitles cannot be made.",
-        "מצונזרת": "bleeped",
+        "מצופצפת": "bleeped",
         "נחתכה": "cut",
         "מערכת": "System",
         "מיקום": "Position",

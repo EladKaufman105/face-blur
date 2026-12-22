@@ -153,9 +153,6 @@ struct SoundExportNote: View {
             Text(L.s("רק הסאונד, עם כל מה שעשית בו: חיתוכים, ניקוי, שינוי קול ואפקטים."))
                 .font(.allo(13))
                 .foregroundColor(Pal.muted)
-            Text(L.s("באייפון הקובץ נשמר כ-M4A (AAC) ולא כ-MP3."))
-                .font(.allo(13))
-                .foregroundColor(Pal.muted)
         }
         .accessibilityIdentifier("export-sound-note")
     }

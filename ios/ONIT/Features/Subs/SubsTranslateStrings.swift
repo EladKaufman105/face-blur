@@ -25,6 +25,6 @@ enum SubsTranslateStrings {
         "התרגום נכשל: %@": "Translation failed: %@",
         "כתובית אחת לא תורגמה: עלולה להופיע בה מילה מצופצפת. תקן אותה ותרגם שוב.": "1 subtitle was not translated: a bleeped word may show in it. Fix it and translate again.",
         "%d כתוביות לא תורגמו: בכל אחת מהן עלולה להופיע מילה מצופצפת. תקן אותן ותרגם שוב.": "%d subtitles were not translated: a bleeped word may show in each. Fix them and translate again.",
-        "התרגום נעשה מהטקסט המוסתר, בלי המילים המצונזרות.": "The translation is made from the masked text, without the bleeped words.",
+        "התרגום נעשה מהטקסט המוסתר, בלי המילים המצופצפות.": "The translation is made from the masked text, without the bleeped words.",
     ]
 }
