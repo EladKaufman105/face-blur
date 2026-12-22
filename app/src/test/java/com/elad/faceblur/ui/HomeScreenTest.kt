@@ -394,6 +394,8 @@ class HomeScreenTest {
         rule.onNodeWithText("16 subtitles", useUnmergedTree = true).assertDoesNotExist()
     }
 
+    // Wide enough for the words, an icon or so and "+N" (at 360 dp the English words may take the whole line, and then stand alone).
+    @Config(qualifiers = "w412dp-h915dp-xhdpi")
     @Test
     fun anUnfinishedDetectionKeepsItsWordsAndTheIconsGiveWay() {
         projects = listOf(project("lead", "newest", 1_000), everything(unfinished = true))

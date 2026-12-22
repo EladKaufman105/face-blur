@@ -225,16 +225,16 @@ class HomeShotsTest {
     @Config(qualifiers = "w360dp-h640dp-xhdpi")
     @Test fun folderClosedHeSmall() = shot("25-folder-closed-he-360x640", before = ::toFolder) { Home(batch(true)) }
 
-    @Config(qualifiers = "w360dp-h1300dp-xhdpi")
+    @Config(qualifiers = "w360dp-h1600dp-xhdpi")
     @Test fun folderOpenGridHeSmall() = shot("26-folder-open-grid-he-360") { Home(batch(true), opened = openBatch) }
 
-    @Config(qualifiers = "w360dp-h640dp-xhdpi")
-    @Test fun folderOpenListHeSmall() = shot("27-folder-open-list-he-360x640", before = ::toFolder) { Home(batch(true), list = true, opened = openBatch) }
+    @Config(qualifiers = "w360dp-h1100dp-xhdpi")
+    @Test fun folderOpenListHeSmall() = shot("27-folder-open-list-he-360") { Home(batch(true), list = true, opened = openBatch) }
 
     @Config(qualifiers = "w412dp-h915dp-xhdpi")
     @Test fun folderOpenListHe() = shot("28-folder-open-list-he-412x915") { Home(batch(true), list = true, opened = openBatch) }
 
-    @Config(qualifiers = "w412dp-h1300dp-xhdpi")
+    @Config(qualifiers = "w412dp-h1700dp-xhdpi")
     @Test fun folderOpenGridEnLight() = shot("29-folder-open-grid-en-412-light", hebrew = false, light = true) { Home(batch(false), opened = openBatch) }
 
     @Config(qualifiers = "w412dp-h915dp-xhdpi")
@@ -256,15 +256,15 @@ class HomeShotsTest {
         )
     }
 
-    @Config(qualifiers = "w360dp-h1100dp-xhdpi")
+    @Config(qualifiers = "w360dp-h1800dp-xhdpi")
     @Test fun evenGridHe() = shot("32-even-grid-he-360") { Home(mixed(true), opened = HomeListState(extra = 10)) }
 
-    @Config(qualifiers = "w360dp-h915dp-xhdpi")
+    @Config(qualifiers = "w360dp-h1300dp-xhdpi")
     @Test fun evenListHe() = shot("33-even-list-he-360") { Home(mixed(true), list = true, opened = HomeListState(extra = 10)) }
 
-    @Config(qualifiers = "w412dp-h1200dp-xhdpi")
+    @Config(qualifiers = "w412dp-h1900dp-xhdpi")
     @Test fun evenGridEn() = shot("34-even-grid-en-412", hebrew = false) { Home(mixed(false), opened = HomeListState(extra = 10)) }
 
-    @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    @Config(qualifiers = "w412dp-h1300dp-xhdpi")
     @Test fun evenListEn() = shot("35-even-list-en-412", hebrew = false) { Home(mixed(false), list = true, opened = HomeListState(extra = 10)) }
 }
