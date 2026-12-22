@@ -76,8 +76,8 @@ internal fun StatusStrip(status: BlurStatus, onFix: (StripFix) -> Unit, modifier
             Box(Modifier.size(20.dp), Alignment.Center) {
                 when (status) {
                     is BlurStatus.Detecting ->
-                        if (status.preparing) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                        else CircularProgressIndicator(progress = { status.progress }, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        if (status.preparing) CircularProgressIndicator(Modifier.size(18.dp), color = tint, strokeWidth = 2.dp)
+                        else CircularProgressIndicator(progress = { status.progress }, modifier = Modifier.size(18.dp), color = tint, strokeWidth = 2.dp)
                     BlurStatus.Off -> Icon(AppIcons.Face, null, tint = tint, modifier = Modifier.size(20.dp))
                     is BlurStatus.Ok -> Icon(Icons.Filled.CheckCircle, null, tint = tint, modifier = Modifier.size(20.dp))
                     is BlurStatus.Check -> Icon(Icons.Filled.Warning, null, tint = tint, modifier = Modifier.size(20.dp))
