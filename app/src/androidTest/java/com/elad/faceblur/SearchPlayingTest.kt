@@ -72,6 +72,16 @@ class SearchPlayingTest {
         }
     }
 
+    /** Waits for the player's surface to show a picture (not the cover's dark blocks, nor nothing yet). */
+    private fun waitForPicture(ctrl: EditorController, what: String) {
+        val t0 = System.currentTimeMillis()
+        while (brightest(picture()) <= 64) {
+            if (System.currentTimeMillis() - t0 > 30_000) fail("$what: ${playState(ctrl)}")
+            rule.mainClock.advanceTimeBy(100)
+            Thread.sleep(100)
+        }
+    }
+
     private fun settle(ms: Long) {
         val t0 = System.currentTimeMillis()
         waitFor(ms + 10_000, "settle") { System.currentTimeMillis() - t0 > ms }
@@ -175,8 +185,7 @@ class SearchPlayingTest {
         stillSearching("a paused covered frame")
         waitFor(120_000, "the paused frame clears by itself") { ctrl.preview?.covered == false || ctrl.findFacesProgress == null }
         stillSearching("the paused frame clearing")
-        settle(500)
-        if (brightest(picture()) <= 64) fail("the paused frame is still blocks: ${playState(ctrl)}")
+        waitForPicture(ctrl, "the paused frame is still blocks")
         feed.slowMs = 0
 
         waitFor(300_000, "faces found") { ctrl.findFacesProgress == null }
@@ -186,8 +195,7 @@ class SearchPlayingTest {
         }
         // The ordinary player after it finds its frames: nothing is left covered.
         main { ctrl.seek(ctrl.model.frameCount / 2) }
-        settle(1_000)
-        if (brightest(picture()) <= 64) fail("the finished preview is dark: ${playState(ctrl)}")
+        waitForPicture(ctrl, "the finished preview is dark")
     }
 
     /** A video whose picture starts after its sound: the player's first frame is where the file's reading says. */
@@ -205,9 +213,12 @@ class SearchPlayingTest {
         }
         // Moved and back: the editor's frame is the one asked for.
         main { ctrl.seek(10) }
+        waitForPicture(ctrl, "the preview is dark")
         settle(1_000)
         main { if (ctrl.frame != 10) fail("asked for frame 10, at ${ctrl.frame}") }
-        if (brightest(picture()) <= 64) fail("the preview is dark: ${playState(ctrl)}")
+        val at = main { playerView(rule.activity.window.decorView)?.player?.currentPosition ?: -1L }
+        // (Frame 10 of a video whose first frame is at 0.3 s, at 10 frames a second.)
+        if (at !in 1_200L..1_400L) fail("the player is at $at ms: ${playState(ctrl)}")
     }
 
     @Test

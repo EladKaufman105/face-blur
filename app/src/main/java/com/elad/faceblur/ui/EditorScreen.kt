@@ -1031,7 +1031,26 @@ private class PlayerSync(
         main.postDelayed({ ctrl.blurredFrameShown(serial) }, FRESH_FRAME_MS)
     }
 
-    override fun onRenderedFirstFrame() = freshFrameDrawn()
+    override fun onRenderedFirstFrame() {
+        // (The frame listener may miss the very first frame: the player's own word starts the seeks as well.)
+        begin(null)
+        freshFrameDrawn()
+    }
+
+    /** The first frame is on screen ([media]: its time, when known): what waited for it is asked of the player now. */
+    private fun begin(media: Long?): Boolean {
+        if (started || times.isEmpty()) return false
+        started = true
+        // Where the editor wants to be, asked for before the player could take it.
+        val want = if (target >= 0) target else ctrl.shownFrame
+        if (want != (media?.let { nearest(it - startUs) } ?: 0)) {
+            seekTo(want)
+            return true
+        }
+        target = -1
+        if (redrawPending) redraw()
+        return false
+    }
 
     fun attach() {
         player.addListener(this)
@@ -1115,20 +1134,8 @@ private class PlayerSync(
     }
 
     private fun onReport(media: Long?, current: Boolean) {
-        if (times.isEmpty()) return
-        val f = media?.let { nearest(it - startUs) }
-        if (!started) {
-            started = true
-            // Where the editor wants to be, asked for before the player could take it.
-            val want = if (target >= 0) target else ctrl.shownFrame
-            if (want != (f ?: 0)) {
-                seekTo(want)
-                return
-            }
-            target = -1
-            if (redrawPending) redraw()
-        }
-        if (current && f != null) onRendered(f)
+        if (times.isEmpty() || begin(media)) return
+        if (current && media != null) onRendered(nearest(media - startUs))
     }
 
     private fun onRendered(f: Int) {
