@@ -487,7 +487,7 @@ class EditModel(
         val looked = there.filter { it.id in plan.removeIds && it.id in compared }
         tracks.removeAll { it.id in plan.removeIds }
         plan.add.forEachIndexed { i, p ->
-            if (looked.any { old -> p.any { (f, b) -> old.boxes[f]?.let { o -> meet(o, b) } == true } }) compared += nextId
+            if (looked.any { old -> p.any { (f, b) -> old.shown[f]?.let { o -> meet(o, b) } == true } }) compared += nextId
             tracks += EditTrack(nextId++, false, TreeMap(p), p.firstKey(), p.lastKey(), off = i in plan.addOff)
         }
         if (after != null) detection = after
