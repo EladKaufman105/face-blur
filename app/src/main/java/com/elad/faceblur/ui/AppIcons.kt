@@ -37,6 +37,15 @@ internal object AppIcons {
     /** folder_open */
     val Folder = icon("folder_open", "M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 12H4V8h16v10z")
 
+    /** grid_view (filled): the projects as a grid. */
+    val GridView = icon("grid_view", "M3 3h8v8H3V3zm0 10h8v8H3v-8zM13 3h8v8h-8V3zm0 10h8v8h-8v-8z")
+
+    /** menu (three even lines): the projects as a list. */
+    val ListView = icon("list_view", "M3 6h18v2.5H3V6zm0 4.75h18v2.5H3v-2.5zM3 15.5h18V18H3v-2.5z")
+
+    /** gpp_maybe (a shield with a "!"): faces that are not blurred. */
+    val ShieldAlert = icon("shield_alert", "M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 19.92C8.25 19.85 5 15.54 5 11.22V6.3l7-3.11 7 3.11v4.92c0 4.32-3.25 8.63-7 9.7zM11 7h2v6h-2zm0 8h2v2h-2z")
+
     /** video_library */
     val Videos = icon("video_library", "M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-8 12.5v-9l6 4.5-6 4.5z")
 
