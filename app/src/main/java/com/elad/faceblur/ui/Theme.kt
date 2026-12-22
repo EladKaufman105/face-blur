@@ -4,6 +4,7 @@ import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
@@ -12,6 +13,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -295,11 +297,19 @@ fun FaceBlurTheme(
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
-    MaterialTheme(colorScheme = scheme(palette, darkMode), typography = typography(), shapes = Shapes, content = content)
+    OnitTheme(scheme(palette, darkMode), content)
 }
 
 /** The editor is always dark, like video editors: the footage is what should stand out. */
 @Composable
 fun EditorTheme(palette: Palette = Palette.ONIT, content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = scheme(palette, true), typography = typography(), shapes = Shapes, content = content)
+    OnitTheme(scheme(palette, true), content)
+}
+
+/** The colours, the type and the shapes. Text and icons that name no colour are the theme's, also on a screen with no Surface around it (Material's own default there is black). */
+@Composable
+private fun OnitTheme(colors: ColorScheme, content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = colors, typography = typography(), shapes = Shapes) {
+        CompositionLocalProvider(LocalContentColor provides colors.onBackground, content = content)
+    }
 }
