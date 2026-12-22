@@ -103,6 +103,8 @@ internal class ProjectActions(
     val onRenameFolder: (String, String) -> Unit = { _, _ -> },
     val onDeleteFolder: (String) -> Unit = {},
     val onList: (Boolean) -> Unit = {},
+    /** The unfinished detection's "Open and continue": opens the project and starts the detection again. */
+    val onContinue: (String) -> Unit = onOpen,
 )
 
 /** A project's picture for the list: only what [thumbUse] allows (null: the neutral placeholder). */
@@ -169,7 +171,7 @@ internal fun ProjectsSection(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
-        projects.firstOrNull { it.unfinished }?.let { p -> UnfinishedAlert(p.name) { actions.onOpen(p.id) } }
+        projects.firstOrNull { it.unfinished }?.let { p -> UnfinishedAlert(p.name) { actions.onContinue(p.id) } }
         ProjectsHeading(list, actions.onList, more = if (entries.size > limit) all else null, count = entries.size) { all = !all }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             leadHeight = if (maxWidth >= 600.dp) 200.dp else 140.dp

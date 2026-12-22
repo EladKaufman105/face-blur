@@ -70,7 +70,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -120,6 +119,7 @@ fun MainScreen(vm: MainViewModel) {
     val state = vm.state
     val working = state is UiState.Working
     var saveTemplate by remember { mutableStateOf(false) }
+    var templateSheet by remember { mutableStateOf(false) }
     var showTemplates by remember { mutableStateOf(false) }
     // The manager was open when a template was opened for editing: it comes back after.
     var backToManager by remember { mutableStateOf(false) }
@@ -184,10 +184,23 @@ fun MainScreen(vm: MainViewModel) {
                 subStyle = vm.subtitleStyle,
                 onSubStyleChange = vm::changeSubStyle,
                 onSaveTemplate = { saveTemplate = true },
+                onTemplates = { templateSheet = true },
+                hint = vm.hintPending,
+                onHintSeen = vm::dismissHint,
                 srtSaved = vm.sessionExport?.saveSrt == true,
                 audioOnly = vm.exportAudioOnly,
                 onAudioOnly = { vm.exportAudioOnly = it },
             )
+            if (templateSheet) {
+                val ctrl = state.editor
+                TemplateSheet(
+                    (vm.templates.user + vm.templates.builtIns).map { templateRow(it) },
+                    missingFor = { vm.templateMissingPacks(ctrl, it) },
+                    onApply = { vm.applyTemplate(ctrl, it) },
+                    onSave = { saveTemplate = true },
+                    onDismiss = { templateSheet = false },
+                )
+            }
             if (saveTemplate) {
                 val inUse = remember(state.editor) { vm.categoriesInUse(state.editor) }
                 SaveTemplateDialog(
@@ -244,7 +257,7 @@ fun MainScreen(vm: MainViewModel) {
             ) { s ->
                 if (s is UiState.Working) {
                     // Fills the screen: the video as it's processed, the progress under it.
-                    WorkingScreen(s, vm.livePreview, vm.exportStats, renderRatio = vm.prefs.renderRatio, onCancel = vm::cancel, wide = wide)
+                    WorkingScreen(s, vm.livePreview, vm.exportStats, onCancel = vm::cancel, wide = wide)
                     return@AnimatedContent
                 }
                 Column(
@@ -256,7 +269,7 @@ fun MainScreen(vm: MainViewModel) {
                 ) {
                 Column(
                     Modifier
-                        .widthIn(max = if (!wide) (if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600) 680.dp else androidx.compose.ui.unit.Dp.Unspecified) else if (s is UiState.Empty || s is UiState.Ready || s is UiState.Done) 1200.dp else 760.dp)
+                        .widthIn(max = if (!wide) (if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600) 680.dp else androidx.compose.ui.unit.Dp.Unspecified) else if (s is UiState.Empty || s is UiState.Done) 1200.dp else 760.dp)
                         .fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(Space.L),
                 ) {
@@ -272,7 +285,6 @@ fun MainScreen(vm: MainViewModel) {
                         UiState.Loading -> Box(Modifier.fillMaxWidth().height(220.dp), Alignment.Center) {
                             LogoMark(64.dp)
                         }
-                        is UiState.Ready -> ReadyContent(vm, s, wide, onReplace = pick)
                         is UiState.Working, is UiState.Editing -> Unit
                         is UiState.BatchSetup -> BatchSetupContent(vm, s, onAddMore = pickBatch, onBack = vm::reset)
                         UiState.BatchRun -> {
@@ -287,19 +299,6 @@ fun MainScreen(vm: MainViewModel) {
                             onHome = vm::reset,
                             onNew = { vm.reset(); pick() },
                         )
-                        is UiState.NoFaces -> {
-                            VideoCard(s.info, onReplace = pick)
-                            MessageCard(
-                                title = t("לא זוהו פנים בסרטון"),
-                                body = t("אם יש בסרטון פנים קטנות, רחוקות או מוסתרות חלקית, נסה שוב עם זיהוי מעמיק, או סמן אותן ידנית.") + (s.note?.let { "\n\n" + it } ?: ""),
-                                primary = if (s.canEdit) t("סמן טשטוש ידנית") to vm::edit else t("נסה עם זיהוי מעמיק") to vm::retrySensitive,
-                                secondary = if (s.canEdit) t("נסה עם זיהוי מעמיק") to vm::retrySensitive else t("חזרה") to vm::backToSettings,
-                                icon = AppIcons.Face,
-                                color = Feature.FACES.tint,
-                            )
-                            if (s.fast) FastDetectionWarning()
-                            if (s.selfie) SelfieDetectionWarning()
-                        }
                         is UiState.AudioDone -> {
                             val context = androidx.compose.ui.platform.LocalContext.current
                             MessageCard(
@@ -332,7 +331,7 @@ fun MainScreen(vm: MainViewModel) {
                                 secondary = when {
                                     s.canEdit && !s.retry -> null
                                     s.canEdit -> t("חזרה לעריכה") to vm::edit
-                                    s.info != null -> t("חזרה להגדרות") to vm::backToSettings
+                                    s.info != null -> t("חזרה") to vm::reset
                                     else -> null
                                 },
                                 details = s.details,
@@ -362,33 +361,19 @@ private fun SectionCard(modifier: Modifier = Modifier, content: @Composable () -
  * the time left.
  */
 @Composable
-private fun WorkingScreen(state: UiState.Working, live: LivePreview?, exportStats: com.elad.faceblur.pipeline.ExportStats?, renderRatio: Float, onCancel: () -> Unit, wide: Boolean = false) {
+private fun WorkingScreen(state: UiState.Working, live: LivePreview?, exportStats: com.elad.faceblur.pipeline.ExportStats?, onCancel: () -> Unit, wide: Boolean = false) {
     val eta = rememberEta()
-    val ratio = renderRatio.coerceIn(0.2f, 5f)
-    val rem = eta.remainingMs(state.stage, state.progress)
-    // During analysis, when the export follows on its own, count it in too.
-    val raw = if (rem != null && state.stage == 1 && state.auto) rem + ((eta.elapsedMs + rem) * ratio).toLong() else rem
-    val left = eta.smooth(raw)
-    // Both steps on one bar, each by its usual share of the time.
-    val first = 1f / (1f + ratio)
-    val overall = when {
-        !state.auto -> state.progress
-        state.stage == 1 -> state.progress * first
-        else -> first + state.progress * (1f - first)
-    }
+    val left = eta.smooth(eta.remainingMs(state.stage, state.progress))
     val exporting = state.stage == 2
     val feature = if (state.subsOnly) Feature.SUBTITLES else Feature.FACES
-    // A tap on the percentage shows how the analysis is doing (for tuning on a device).
-    // Each step's panel is opened on its own: the analysis' stays as it was left when the export begins.
-    var showAnalysisStats by remember { mutableStateOf(false) }
+    // A tap on the percentage shows how the export is doing (for tuning on a device).
     var showExportStats by remember { mutableStateOf(false) }
     val frame: @Composable (Modifier) -> Unit = { modifier ->
         Box(modifier, contentAlignment = Alignment.Center) {
             LiveFrame(
                 live?.frame ?: state.info.thumbnail,
-                live?.faces.orEmpty(),
                 isLive = live != null,
-                label = if (exporting) t("תצוגה חיה של הייצוא") else if (state.stage == 1) (if (live?.gpu == true) t("מחפש פנים · GPU") else t("מחפש פנים")) else null,
+                label = if (exporting) t("תצוגה חיה של הייצוא") else null,
             )
         }
     }
@@ -401,13 +386,8 @@ private fun WorkingScreen(state: UiState.Working, live: LivePreview?, exportStat
                     Column(Modifier.weight(1f)) {
                         Text(
                             when {
-                                state.stage == 0 -> t("מכין את הסרטון…")
-                                state.stage == 4 -> t("מחיל את התבנית")
                                 state.stage == 3 -> t("ממיר את הסאונד ל-MP3")
                                 state.subsOnly -> t("שומר את הסרטון עם הכתוביות")
-                                state.stage == 1 && state.auto -> t("שלב 1 מתוך 2 · מזהה פנים")
-                                state.stage == 1 -> t("מזהה פנים")
-                                state.auto -> t("שלב 2 מתוך 2 · מטשטש ושומר")
                                 else -> t("מייצא את הסרטון")
                             },
                             style = MaterialTheme.typography.titleSmall,
@@ -421,36 +401,23 @@ private fun WorkingScreen(state: UiState.Working, live: LivePreview?, exportStat
                     }
                     Spacer(Modifier.width(Space.S))
                     Text(
-                        ltr("${(overall * 100).roundToInt()}%"),
+                        ltr("${(state.progress * 100).roundToInt()}%"),
                         style = MaterialTheme.typography.headlineMedium.tnum(),
                         color = feature.tint,
-                        modifier = Modifier.clickable { if (exporting) showExportStats = !showExportStats else showAnalysisStats = !showAnalysisStats }.testTag(Tags.PROGRESS_PERCENT),
+                        modifier = Modifier.clickable(enabled = exporting) { showExportStats = !showExportStats }.testTag(Tags.PROGRESS_PERCENT),
                     )
                 }
-                AnalysisStatsPanel(
-                    visible = showAnalysisStats && state.stage == 1,
-                    stats = live?.stats,
-                    info = state.info,
-                    percent = (overall * 100).roundToInt(),
-                    elapsedMs = { android.os.SystemClock.elapsedRealtime() - eta.startedAt },
-                )
                 ExportStatsPanel(
                     visible = showExportStats && exporting,
                     stats = exportStats,
-                    percent = (overall * 100).roundToInt(),
+                    percent = (state.progress * 100).roundToInt(),
                     elapsedMs = android.os.SystemClock.elapsedRealtime() - eta.startedAt,
                     leftMs = left,
                 )
                 TimelineProgress(
-                    overall,
+                    state.progress,
                     colors = if (state.subsOnly) listOf(Brand.Amber, Color(0xFFFFE08A)) else listOf(Brand.Coral, Brand.Amber),
                 )
-                if (state.auto) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-                        StepChip(t("זיהוי פנים"), done = exporting, current = !exporting)
-                        StepChip(t("טשטוש ושמירה"), done = false, current = exporting)
-                    }
-                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         t("השאר את האפליקציה פתוחה עד הסוף. המסך יישאר דלוק."),
@@ -488,32 +455,9 @@ private fun WorkingScreen(state: UiState.Working, live: LivePreview?, exportStat
     }
 }
 
-/** A step of a two-step job: done (check), current (filled) or still to come. */
-@Composable
-private fun StepChip(text: String, done: Boolean, current: Boolean) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        Modifier
-            .clip(RoundedCornerShape(50))
-            .background(if (current) colors.primaryContainer else colors.surfaceContainerHighest)
-            .padding(horizontal = Space.M, vertical = Space.S),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (done) {
-            Icon(Icons.Filled.Check, null, Modifier.size(16.dp), tint = colors.primary)
-            Spacer(Modifier.width(Space.XS))
-        }
-        Text(
-            text,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (current) colors.onPrimaryContainer else colors.onSurfaceVariant,
-        )
-    }
-}
-
 /** A frame fitted into the space, with the faces found on it outlined and a small label. */
 @Composable
-private fun LiveFrame(frame: android.graphics.Bitmap?, faces: List<com.elad.faceblur.analysis.Box>, isLive: Boolean, label: String?) {
+private fun LiveFrame(frame: android.graphics.Bitmap?, isLive: Boolean, label: String?) {
     if (frame == null) return
     val image = remember(frame) { frame.asImageBitmap() }
     val a = frame.width.toFloat() / frame.height.coerceAtLeast(1)
@@ -530,22 +474,6 @@ private fun LiveFrame(frame: android.graphics.Bitmap?, faces: List<com.elad.face
                 image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit,
                 alpha = if (isLive) 1f else 0.55f,
             )
-            if (faces.isNotEmpty()) {
-                androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-                    val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx())
-                    for (f in faces) {
-                        val bw = f.w * size.width
-                        val bh = f.h * size.height
-                        drawRoundRect(
-                            Brand.Coral,
-                            Offset(f.cx * size.width - bw / 2, f.cy * size.height - bh / 2),
-                            androidx.compose.ui.geometry.Size(bw, bh),
-                            androidx.compose.ui.geometry.CornerRadius(6.dp.toPx()),
-                            style = stroke,
-                        )
-                    }
-                }
-            }
             if (label != null && isLive) {
                 Row(
                     Modifier
@@ -559,7 +487,7 @@ private fun LiveFrame(frame: android.graphics.Bitmap?, faces: List<com.elad.face
                     Box(Modifier.size(7.dp).clip(RoundedCornerShape(50)).background(Brand.Coral))
                     Spacer(Modifier.width(Space.S))
                     Text(
-                        if (faces.isEmpty()) label else "$label · ${faces.size}",
+                        label,
                         style = MaterialTheme.typography.labelMedium,
                         color = Color.White,
                     )
@@ -612,11 +540,7 @@ private fun DoneCard(state: UiState.Done, onEdit: (() -> Unit)?, srtCtrl: Editor
             } else if (state.selfie) {
                 SelfieDetectionWarning()
             } else Text(
-                if (state.subsOnly) {
-                    t("כדאי לעבור על הכתוביות לפני פרסום: זיהוי דיבור ותרגום אוטומטיים עלולים לטעות.")
-                } else {
-                    t("כדאי לעבור על הסרטון לפני פרסום: זיהוי אוטומטי עלול לפספס פנים מסובבות, מוסתרות או קטנות מאוד.")
-                },
+                com.elad.faceblur.edit.doneNote(saysFaces = !state.subsOnly, hasWords = srtCtrl?.model?.cues?.isNotEmpty() == true),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

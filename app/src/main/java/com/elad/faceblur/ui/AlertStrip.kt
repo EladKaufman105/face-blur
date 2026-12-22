@@ -59,7 +59,6 @@ import androidx.compose.ui.unit.dp
 import com.elad.faceblur.edit.EditorController
 import com.elad.faceblur.i18n.t
 import com.elad.faceblur.subs.SubtitleEngine
-import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 /**
@@ -268,7 +267,13 @@ internal fun noticeMillis(msg: String): Long = if ('\n' in msg) 12000L else (400
  * (As the web app's `DetectionNotice` and mask alert.)
  */
 @Composable
-internal fun EditorAlertStrip(ctrl: EditorController, modifier: Modifier = Modifier, sheet: Boolean = false) {
+internal fun EditorAlertStrip(
+    ctrl: EditorController,
+    modifier: Modifier = Modifier,
+    sheet: Boolean = false,
+    /** What face blur's status line says, while it has no room of its own (the sheet with the keyboard up). */
+    blur: StripAlert? = null,
+) {
     val fast = ctrl.session.settings.fast && !ctrl.session.subtitlesOnly
     val selfie = ctrl.session.settings.selfie && !ctrl.session.subtitlesOnly
     val warned = ctrl.maskWarned
@@ -278,6 +283,7 @@ internal fun EditorAlertStrip(ctrl: EditorController, modifier: Modifier = Modif
         if (warned.isNotEmpty()) {
             add(StripAlert(Tags.MASK_WARN_ALERT, t("ייתכן שמילה מצופצפת תופיע בכתוביות"), maskWarnText(warned.size, export = false), t("עבור לכתובית"), { ctrl.goToMaskWarned() }, severe = true, gate = true, privacy = true))
         }
+        if (blur != null) add(blur)
         if (sheet) addAll(sheetGateAlerts(ctrl))
         if (fast) add(StripAlert(Tags.FAST_NOTICE, t("זיהוי מהיר: בקהל כדאי לבדוק")))
         if (selfie) add(StripAlert(Tags.SELFIE_NOTICE, t("סלפי: פנים רחוקות עלולות לא להיטשטש")))
@@ -318,7 +324,7 @@ private fun sheetGateAlerts(ctrl: EditorController): List<StripAlert> {
     return items
 }
 
-private val PROGRESS_TAGS = setOf("alert.find", "alert.subs", "alert.tracking", "alert.speakers", "alert.people")
+private val PROGRESS_TAGS = setOf("alert.subs", "alert.tracking", "alert.speakers", "alert.people")
 
 /** What [EditorMessages] floats over the video, as strip cards: one line each, the button that acts in the line. */
 @Composable
@@ -329,8 +335,6 @@ private fun sheetAlerts(ctrl: EditorController): List<StripAlert> {
         StripAlert(tag, headline, action = label, onAction = act, actionInline = true, ident = if (tag in PROGRESS_TAGS) tag else null)
     if (ctrl.addMode) {
         items += inline("alert.add", t("הקש על הפנים שצריך לטשטש"), t("ביטול")) { ctrl.addMode = false }
-    } else if (ctrl.model.tracks.isEmpty() && !ctrl.session.subtitlesOnly && shownNotice(ctrl) == null && ctrl.panel == null) {
-        items += inline("alert.nofaces", t("לא זוהו פנים"), t("הוסף טשטוש")) { ctrl.pauser(); ctrl.addMode = true }
     }
     ctrl.rerunToast?.let { toast ->
         @Suppress("UNUSED_VARIABLE") val v = ctrl.version
@@ -343,7 +347,6 @@ private fun sheetAlerts(ctrl: EditorController): List<StripAlert> {
         }
     }
     ctrl.trackingProgress?.let { items += inline("alert.tracking", t("עוקב אחרי הפנים…"), t("עצור"), ctrl::cancelTracking) }
-    ctrl.findFacesProgress?.let { p -> items += inline("alert.find", t("מזהה פנים… %d%%").format((p * 100).roundToInt()), t("עצור"), ctrl::cancelFindFaces) }
     if (!ctrl.subsSheet) ctrl.speakersProgress?.let { items += inline("alert.speakers", t("מזהה דוברים…"), t("עצור"), ctrl::cancelSpeakers) }
     if (!ctrl.bgPanel) ctrl.segmentProgress?.let { items += inline("alert.people", t("מזהה אנשים…"), t("עצור"), ctrl::cancelFindPeople) }
     if (!ctrl.subsSheet) {

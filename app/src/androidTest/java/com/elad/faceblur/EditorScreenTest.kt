@@ -896,7 +896,7 @@ class EditorScreenTest {
         rule.runOnIdle { ctrl.subsSheet = false }
     }
 
-    /** The home, ready and settings screens (he / en, light / dark, phone / tablet): screenshots, weekly. */
+    /** The home, editor and settings screens (he / en, light / dark, phone / tablet): screenshots, weekly. */
     @Test
     @Weekly
     fun mainScreen() {
@@ -923,45 +923,13 @@ class EditorScreenTest {
         Thread.sleep(1200)
         tabletShot(outDir, "9t_tablet_home.png")
         rule.runOnIdle { tablet = false }
-        inst.runOnMainSync { vm.load(Uri.fromFile(src)) }
-        val t0 = System.currentTimeMillis()
-        while (inst.onMain { vm.state !is UiState.Ready } && System.currentTimeMillis() - t0 < 20_000) Thread.sleep(100)
-        rule.waitForIdle()
-        Thread.sleep(800)
-        shot(outDir, "9_settings_he.png")
-        // A look chosen: the picker's selected card and its summary.
-        rule.runOnIdle { vm.chooseTemplates(com.elad.faceblur.template.TemplateChoice(BuiltInTemplates.BOLD.id)) }
-        Thread.sleep(1500)
-        shot(outDir, "9c_ready_template.png")
-        rule.runOnIdle { vm.chooseTemplates(com.elad.faceblur.template.TemplateChoice()) }
-        Thread.sleep(600)
-        // The blur's settings are folded away; open them.
-        rule.onNodeWithTag(Tags.BLUR_SETTINGS).performScrollTo().performClick()
-        rule.waitForIdle()
-        Thread.sleep(700)
-        shot(outDir, "9b_ready_settings_open.png")
-        rule.runOnIdle { tablet = true }
-        Thread.sleep(1200)
-        tabletShot(outDir, "9u_tablet_ready.png")
-        rule.runOnIdle { tablet = false }
-        Thread.sleep(600)
+        // The settings page, in English and light, from the home screen.
         rule.runOnIdle {
             vm.prefs.updateLang(Lang.EN)
-            // Dark is the default: show the light theme here.
             vm.prefs.updateThemeMode(ThemeMode.LIGHT)
-            vm.prefs.updateExport(ExportOptions(shortSide = 720, fps = 30, quality = ExportQuality.SAVER))
         }
         Thread.sleep(800)
-        shot(outDir, "10_settings_en.png")
-        rule.runOnIdle {
-            vm.prefs.updateExport(
-                ExportOptions(shortSide = 720, fps = 30, quality = ExportQuality.SAVER, watermark = Watermark(text = "@onit", position = WatermarkPosition.TOP_CENTER, look = WatermarkLook.OUTLINE)),
-            )
-        }
-        repeat(2) { rule.onRoot().performTouchInput { swipeUp() } }
-        rule.waitForIdle()
-        Thread.sleep(600)
-        shot(outDir, "10b_export_card.png")
+        shot(outDir, "10_home_en.png")
         rule.onNodeWithContentDescription("Settings").performClick()
         rule.waitForIdle()
         runCatching { rule.waitUntil(5000) { rule.onAllNodes(isRoot()).fetchSemanticsNodes().size > 1 } }
@@ -971,9 +939,7 @@ class EditorScreenTest {
         rule.runOnIdle {
             vm.prefs.updateLang(Lang.HE)
             vm.prefs.updateThemeMode(ThemeMode.DARK)
-            vm.prefs.updateExport(ExportOptions())
         }
-        // Close the settings page, then watch the analysis: the live frame with faces found.
         for (attempt in 0 until 4) {
             if (rule.onAllNodes(isRoot()).fetchSemanticsNodes().size == 1 &&
                 rule.onAllNodes(androidx.compose.ui.test.hasTestTag(Tags.SETTINGS_PAGE)).fetchSemanticsNodes().isEmpty()
@@ -982,32 +948,34 @@ class EditorScreenTest {
             rule.waitForIdle()
             Thread.sleep(500)
         }
-        // The progress screen never idles (its animations run until the work ends): stop the test
-        // clock and step it by hand, a frame at a time, while the real work goes on.
-        rule.mainClock.autoAdvance = false
-        inst.runOnMainSync { vm.start() }
-        val t1 = System.currentTimeMillis()
-        // Until the live frame shows faces found (the first detections take a moment).
-        while (inst.onMain { vm.livePreview?.faces.isNullOrEmpty() || vm.state !is UiState.Working } && System.currentTimeMillis() - t1 < 30_000) {
-            rule.mainClock.advanceTimeByFrame()
-            Thread.sleep(40)
-        }
-        repeat(60) {
-            rule.mainClock.advanceTimeByFrame()
-            Thread.sleep(30)
-        }
-        screen(outDir, "12_working.png")
-        val st = inst.onMain { vm.state::class.simpleName }
-        File(outDir, "main_log.txt").writeText(
-            "state at the screenshot: $st\nlive preview during analysis: ${inst.onMain { vm.livePreview?.let { "${it.frame.width}x${it.frame.height}, ${it.faces.size} faces" } }}\n",
-        )
-        inst.runOnMainSync { vm.cancel() }
-        val t2 = System.currentTimeMillis()
-        while (inst.onMain { vm.state is UiState.Working } && System.currentTimeMillis() - t2 < 10_000) {
-            rule.mainClock.advanceTimeByFrame()
-            Thread.sleep(40)
-        }
-        rule.mainClock.autoAdvance = true
+        // A picked video opens the editor at once, with blur off; the folded detection choice; the template sheet.
+        inst.runOnMainSync { vm.load(Uri.fromFile(src)) }
+        val t0 = System.currentTimeMillis()
+        while (inst.onMain { vm.state !is UiState.Editing } && System.currentTimeMillis() - t0 < 30_000) Thread.sleep(100)
+        // A picked video starts playing, and Compose is never idle while it does: stopped before anything waits for it.
+        inst.runOnMainSync { (vm.state as UiState.Editing).editor.let { it.autoPlay = false; it.pauser() } }
+        rule.waitForIdle()
+        Thread.sleep(600)
+        shot(outDir, "9_editor_off_he.png")
+        rule.runOnIdle { tablet = true }
+        Thread.sleep(1500)
+        tabletShot(outDir, "9u_tablet_editor_off.png")
+        rule.onNodeWithTag(Tags.BLUR_SETTINGS).performScrollTo().performClick()
+        rule.waitForIdle()
+        Thread.sleep(700)
+        tabletShot(outDir, "9b_tablet_detection_open.png")
+        rule.runOnIdle { tablet = false }
+        Thread.sleep(800)
+        rule.onNodeWithTag(Tags.TOP_MORE).performClick()
+        rule.onNodeWithTag(Tags.TOP_TEMPLATE).performClick()
+        rule.waitForIdle()
+        Thread.sleep(1200)
+        screen(outDir, "9c_template_sheet.png")
+        rule.onNodeWithTag(Tags.templateRow(BuiltInTemplates.BOLD.id)).performScrollTo().performClick()
+        rule.waitForIdle()
+        Thread.sleep(700)
+        screen(outDir, "9d_template_chosen.png")
+        inst.runOnMainSync { vm.closeEditor() }
     }
 
     /**

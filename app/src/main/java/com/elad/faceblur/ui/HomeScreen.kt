@@ -86,6 +86,7 @@ internal fun HomeRoute(vm: MainViewModel, onPick: () -> Unit, onBatch: () -> Uni
             onRenameFolder = vm::renameBatchFolder,
             onDeleteFolder = vm::deleteBatchFolder,
             onList = vm.prefs::updateHomeList,
+            onContinue = { vm.openProject(it, resume = true) },
         ),
         onPick = onPick,
         onBatch = onBatch,

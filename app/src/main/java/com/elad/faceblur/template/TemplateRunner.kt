@@ -85,6 +85,8 @@ object TemplateRunner {
             val bg = if (ctx != null) withContext(Dispatchers.IO) { runCatching { Background.withOwnCopy(ctx, s.background) }.getOrDefault(s.background) } else s.background
             ctrl.changeBackground(bg)
             if (needsPeople) {
+                // The faces and the people are not looked for at once: a detection running in the background ends first.
+                ctrl.awaitDetection()
                 ctrl.findPeople()
                 ctrl.awaitIdle()
                 if (!ctrl.masksReady) notes += t("זיהוי האנשים נכשל, אז הרקע לא הוחלף")

@@ -29,12 +29,9 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - The palettes other than ONIT are still in `ui/Theme.kt`, though the app always uses ONIT. [app] (from #153) — delete them and the `palette` parameter.
 - `MainViewModel.deleteProject` and `ModelsSettingsSheet` are no longer used by the app, only by tests. [app] (from #153) — move the tests to `requestDelete` and `ModelsSettingsContent`, then delete them.
 - At 320x568 with the keyboard up and a 40 px font, the focused field is 4 px taller than the sheet's 56 px floor. [web] (from #75) — raise the floor by 4 px there, or shrink the field's padding.
-- After a deliberate Stop, or when detection always fails on a video, the home alert and the coarse picture stay for good, even once every face is blurred by hand. [app] (from #153) — a "continue without detection" action (the background-detection stage should add it).
-- "Open and continue" on the home alert only opens the project; detection must be started again by hand. [app] (from #153) — start it by itself (the background-detection stage).
 - With one blur on and another turned off, the project's picture shows the turned-off face, as the export does; the `thumbWrite` comment and the parity row say "on or off". [app] (from #153, round 3) — fix the wording.
 - A project's first blur added less than 1.5 s before leaving: Home could load the old plain picture before the final save deletes it, if the save queue is busy just then. [app] (from #153, round 3) — mark the card "no picture" in `projects` when the session closes.
 - `ProjectStore.delete()` doesn't take `jsonLock`, so the one-time rewrite of an old picture could leave a remnant of a folder being erased; a kill in `writeJpeg` can leave `thumb.jpg.tmp`. [app] (from #153, round 3) — delete under the lock, and the tmp with the picture.
-- On a phone the outlines view (blur preview off) shows only as a dot on the ⋮ button; the web has a red "Original" label on the picture. [app] (from #154) — add the label (planned with the background-detection stage).
 - At font scale 1.3 and up on 360 dp some labels probably end in an ellipsis: "Thorough" in the four-way detection control, "Subtitles" in the group bar, "Background" in the tabs. [app] (from #154) — check on a phone, then step the label's size down before cutting it.
 - The Sound group no longer says where bleeps are now (Subtitles > Text). [app] (from #154) — add one quiet line that opens it, if the owner misses it.
 - Find and replace is inside an item of the subtitle list, so text typed in it is lost when it scrolls away. [app] (from #154) — keep it in `rememberSaveable` or above the list.
@@ -50,6 +47,7 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 ## Alert strip
 
 - With the keyboard down, the largest font and many alerts, the strip can take the whole video and timeline area (it does scroll). [both] (from #73) — needs the owner's decision: cap the strip's share of the stage.
+- With the keyboard up and text at 2x, two privacy cards (the bleeped-word warning and face blur's gate) do not both fit: the strip scrolls, and the gate can start below the fold. [app] (from #156, round 2) — bring the gate into view when it arrives, or merge the two headlines there.
 
 ## Subtitles & masking
 
@@ -116,6 +114,7 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 ## App-only
 
 - None yet.
+- A second template applied while the first one's subtitles are being made stops them without saying so. [app] (from #156, round 2) — say that the run was stopped and offer to continue it.
 
 ## CI & tests
 

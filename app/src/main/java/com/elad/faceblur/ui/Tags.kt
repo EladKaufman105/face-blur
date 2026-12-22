@@ -7,12 +7,22 @@ import com.elad.faceblur.edit.EditorPanel
  * language and when a label is reworded.
  */
 object Tags {
+    const val STATUS_STRIP = "editor.status"
+    const val STATUS_FIX = "editor.statusFix"
+    const val SEARCHING_COVER = "editor.searching"
+    const val ORIGINAL_NOTICE = "editor.original"
+    const val EDITOR_HINT = "editor.hint"
+    const val EDITOR_HINT_OK = "editor.hint.ok"
+    const val TEMPLATE_SHEET = "editor.templates"
+    const val TEMPLATE_ROW_NONE = "editor.templates.none"
+    fun templateRow(id: String) = "editor.templates.$id"
+    const val TEMPLATE_APPLY = "editor.templates.apply"
+    const val TEMPLATE_SAVE = "editor.templates.save"
+    const val DROP_BLUR = "faces.dropBlur"
     const val SETTINGS = "home.settings"
     const val PICK_VIDEO = "home.pick"
     const val BATCH = "home.batch"
     const val TEMPLATE_PICKER = "ready.template"
-    const val BLUR_FACES = "ready.blur"
-    const val BLUR_AND_SAVE = "ready.blurAndSave"
     const val NO_BLUR_WARNING = "noBlurWarning"
     const val SRT_IMPORT = "subs.srtImport"
     const val SRT_IMPORT_YES = "subs.srtImportYes"
@@ -113,6 +123,8 @@ object Tags {
 
     /** The progress screen's percentage (a tap opens the stats panel), the panel and its copy button. */
     const val PROGRESS_PERCENT = "progress.percent"
+    /** The status line's state inside the alert strip (the keyboard is up). */
+    const val BLUR_GATE = "alert.blur"
     const val STATS_PANEL = "progress.stats"
     const val STATS_COPY = "progress.statsCopy"
     const val EXPORT_STATS_PANEL = "progress.exportStats"
@@ -154,7 +166,6 @@ object Tags {
     const val SETTINGS_PAGE = "settings.page"
     const val SETTINGS_BACK = "settings.back"
     const val SETTINGS_TEMPLATES = "settings.templates"
-    const val OPEN_WITHOUT_BLUR = "ready.noBlurEditor"
     // Subtitles > Text: the lines, the open line and its words.
     const val LINE_LIST = "subs.list"
     fun line(id: Int) = "subs.line.$id"

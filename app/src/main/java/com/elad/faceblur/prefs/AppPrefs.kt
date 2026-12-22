@@ -46,6 +46,15 @@ class AppPrefs(context: Context) {
         private set
     var subStyle by mutableStateOf(SubtitleStyle.fromJson(sp.getString("sub_style", null)))
         private set
+    /** The editor's one-time hint was dismissed (or a group was opened). */
+    var wasHintSeen = sp.getBoolean("hint_tools", false)
+        private set
+
+    fun hintSeen() {
+        wasHintSeen = true
+        sp.edit().putBoolean("hint_tools", true).apply()
+    }
+
     /** Translate new subtitles (Hebrew <-> English) when they're created. */
     var subsTranslate by mutableStateOf(sp.getBoolean("subs_translate", false))
         private set
