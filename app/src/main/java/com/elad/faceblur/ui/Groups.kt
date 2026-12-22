@@ -275,7 +275,7 @@ internal fun GroupButton(g: ToolGroup, on: Boolean, current: Boolean, enabled: B
                         .size(6.dp)
                         .graphicsLayer {
                             val k = blink?.value ?: 0f
-                            alpha = 1f - 0.65f * k
+                            this.alpha = 1f - 0.65f * k
                             scaleX = 1f + 0.4f * k
                             scaleY = 1f + 0.4f * k
                         }
