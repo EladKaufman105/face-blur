@@ -8,7 +8,7 @@ Read them back: gh api repos/<owner>/<repo>/actions/jobs/<job id>/logs | ci/prin
 import base64, io, os, re, sys
 
 BEGIN, END, LINE = '@@SHOTS-BEGIN', '@@SHOTS-END', '@@S '
-CELL_W, COLS, ROWS, MAX_SHEETS = 360, 4, 2, 12
+CELL_W, COLS, ROWS, MAX_SHEETS = 480, 3, 2, 30
 
 
 def encode(folder):

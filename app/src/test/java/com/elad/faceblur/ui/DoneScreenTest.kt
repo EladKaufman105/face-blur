@@ -1,0 +1,229 @@
+package com.elad.faceblur.ui
+
+import android.net.Uri
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.elad.faceblur.UiState
+import com.elad.faceblur.i18n.I18n
+import com.elad.faceblur.i18n.Lang
+import com.elad.faceblur.i18n.t
+import com.elad.faceblur.pipeline.Outcome
+import com.elad.faceblur.pipeline.VideoInfo
+import com.elad.faceblur.prefs.ThemeMode
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+
+/** The done screen: what it says, that no privacy line is lost or pushed off the first screen, and what its buttons do. */
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [34], qualifiers = "w360dp-h640dp-xhdpi")
+class DoneScreenTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @After fun reset() { I18n.lang = Lang.HE }
+
+    private class Shown(val view: ResultView, val canEdit: Boolean = true, val actions: ResultActions = ResultActions(onBack = {}))
+
+    private var shown by mutableStateOf<Shown?>(null)
+    private var started = false
+
+    /** The screen at what a 360 x 640 phone leaves after its system bars. */
+    private fun show(s: Shown, hebrew: Boolean = true) {
+        I18n.lang = if (hebrew) Lang.HE else Lang.EN
+        shown = s
+        if (!started) {
+            started = true
+            rule.setContent { Harness() }
+        }
+        rule.waitForIdle()
+    }
+
+    @Composable
+    private fun Harness() {
+        val s = shown ?: return
+        FaceBlurTheme(ThemeMode.DARK) {
+            CompositionLocalProvider(LocalLayoutDirection provides if (I18n.lang == Lang.HE) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    Box(Modifier.size(360.dp, Fold)) { ResultScreen(s.view, s.canEdit, s.actions, aspect = 9f / 16f) }
+                }
+            }
+        }
+    }
+
+    private val Fold = 568.dp
+
+    private fun done(
+        subsOnly: Boolean = false,
+        fast: Boolean = false,
+        selfie: Boolean = false,
+        hdr: Boolean = false,
+        srtFiles: Int = 0,
+        masked: Boolean = false,
+        leftOut: Int = 0,
+        failed: Boolean = false,
+    ) = UiState.Done(
+        VideoInfo(Uri.EMPTY, "walk", 1080, 1920, 0, 10_000, 8_000_000, hdr, 30f, null),
+        Outcome.Saved(
+            Uri.EMPTY, 2, hdr, 300, 1000, 1000, srtFiles, masked, leftOut, failed,
+            name = "VID_20261222_101010_blur_20261222_101500.mp4", bytes = 12_345_678,
+        ),
+        canEdit = true, subsOnly = subsOnly, fast = fast, selfie = selfie,
+    )
+
+    private fun bottomOf(tag: String) = rule.onNodeWithTag(tag).getBoundsInRoot().bottom
+
+    @Test fun everyPrivacyLineIsOnTheFirstScreenWhole() {
+        for (hebrew in listOf(true, false)) {
+            I18n.lang = if (hebrew) Lang.HE else Lang.EN
+            val cases = listOf(
+                videoResult(done(), false),
+                videoResult(done(fast = true, hdr = true), false),
+                videoResult(done(selfie = true, hdr = true), false),
+                videoResult(done(fast = true, hdr = true, leftOut = 3), true),
+                videoResult(done(fast = true, srtFiles = 2, masked = true, leftOut = 3), true),
+                videoResult(done(selfie = true, failed = true), true),
+            )
+            for (view in cases) {
+                show(Shown(view, actions = ResultActions(onBack = {}, onSaveSrt = {})), hebrew)
+                rule.onNodeWithText(view.note.text).assertExists()
+                assertTrue("$hebrew: the note ends at ${bottomOf(Tags.RESULT_NOTE)} for $view", bottomOf(Tags.RESULT_NOTE) <= Fold)
+                for (fact in view.subtitles) rule.onNodeWithText(fact.text).assertExists()
+                rule.onAllNodesWithTag(Tags.RESULT_SUBTITLES).assertCountEquals(view.subtitles.size)
+                view.note.tag?.let { rule.onNodeWithTag(it, useUnmergedTree = true).assertExists() }
+            }
+        }
+    }
+
+    @Test fun theNoteAndTheSubtitleFactsAreTodaysCases() {
+        assertEquals(fastDetectionText(), videoResult(done(fast = true), false).note.text)
+        assertEquals(Tags.SELFIE_WARNING, videoResult(done(selfie = true), false).note.tag)
+        assertNull(videoResult(done(), false).note.tag)
+        assertEquals(t("כדאי לעבור על הסרטון לפני פרסום: זיהוי אוטומטי עלול לפספס פנים מסובבות, מוסתרות או קטנות מאוד."), videoResult(done(), true).note.text)
+        assertNull(videoResult(done(subsOnly = true), true).faces)
+        assertEquals(2, videoResult(done(), false).faces)
+
+        assertEquals(emptyList<SubtitleFact>(), subtitleFacts(0, false, 0, false))
+        assertEquals(listOf(false), subtitleFacts(1, true, 0, false).map { it.warn })
+        assertTrue(subtitleFacts(1, true, 0, false)[0].text.endsWith(t(" (המילים המצופצפות מוסתרות)")))
+        assertEquals(listOf(false, true), subtitleFacts(1, false, 2, false).map { it.warn })
+        assertEquals(t("לא נשמר SRT: כל הכתוביות עלולות להראות מילה מצופצפת"), subtitleFacts(0, false, 2, false).single().text)
+        assertEquals(t("לא נשמר SRT: השמירה נכשלה"), subtitleFacts(0, false, 2, true).single().text)
+        assertTrue(subtitleFacts(0, false, 0, true).single().warn)
+    }
+
+    @Test fun nothingIsSaidAboutFacesWhenBlurWasNeverOn() {
+        show(Shown(videoResult(done(subsOnly = true), false)))
+        rule.onAllNodesWithText("פנים", substring = true).assertCountEquals(0)
+    }
+
+    @Test fun anUnknownSizeIsLeftOutAndASmallOneIsNeverZero() {
+        assertNull(resultSizeText(0))
+        assertEquals(ltr("12 KB"), resultSizeText(12_000))
+        assertEquals(ltr("0.2 MB"), resultSizeText(200_000))
+        assertEquals("", fileLine("", 0))
+        assertTrue(fileLine("a.mp4", 1_000_000, faces = 1, keptHdr = true).endsWith(t("פנים אחת") + " · " + t("HDR נשמר")))
+    }
+
+    @Test fun theArrowAndTheSystemsBackGoToTheEditor() {
+        var back = 0
+        show(Shown(videoResult(done(), false), actions = ResultActions(onBack = { back++ })))
+        rule.onNodeWithText("חזרה לעריכה").assertExists()
+        rule.onNodeWithTag(Tags.RESULT_BACK).assertHeightIsAtLeast(48.dp).performClick()
+        assertEquals(1, back)
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+        assertEquals(2, back)
+        rule.onNodeWithTag(Tags.RESULT_HOME).assertExists()
+    }
+
+    @Test fun withoutAnEditorTheTopRowGoesHomeAndSaysSoOnce() {
+        show(Shown(videoResult(done(), false), canEdit = false))
+        rule.onAllNodesWithText("למסך הבית").assertCountEquals(1)
+        rule.onAllNodesWithTag(Tags.RESULT_HOME).assertCountEquals(0)
+    }
+
+    @Test fun aDoubleTapSharesOnce() {
+        var shares = 0
+        show(Shown(videoResult(done(), false), actions = ResultActions(onBack = {}, onShare = { shares++ })))
+        rule.onNodeWithTag(Tags.RESULT_SHARE).performScrollTo().assertHeightIsAtLeast(56.dp).performClick().performClick()
+        assertEquals(1, shares)
+    }
+
+    @Test fun theGateOpensAgainAfterItsTime() {
+        var now = 0L
+        var runs = 0
+        val gate = OnceGate(1000) { now }
+        gate.run { runs++ }
+        now = 999
+        gate.run { runs++ }
+        now = 1000
+        gate.run { runs++ }
+        assertEquals(2, runs)
+    }
+
+    @Test fun openWithNoAppSaysSo() {
+        show(Shown(videoResult(done(), false), actions = ResultActions(onBack = {}, onOpen = { false })))
+        rule.onAllNodesWithTag(Tags.RESULT_OPEN_FAILED).assertCountEquals(0)
+        rule.onNodeWithTag(Tags.RESULT_OPEN).performScrollTo().performClick()
+        rule.onNodeWithTag(Tags.RESULT_OPEN_FAILED).assertExists()
+    }
+
+    @Test fun saveSubtitlesIsThereOnlyWithSubtitles() {
+        var saves = 0
+        show(Shown(videoResult(done(), false)))
+        rule.onAllNodesWithTag(Tags.SRT_SAVE_DONE).assertCountEquals(0)
+        show(Shown(videoResult(done(), true), actions = ResultActions(onBack = {}, onSaveSrt = { saves++ })))
+        rule.onNodeWithTag(Tags.SRT_SAVE_DONE).performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
+        assertEquals(1, saves)
+    }
+
+    @Test fun theTitleIsAHeadingAndIsReadWhenTheScreenAppears() {
+        show(Shown(videoResult(done(), false)))
+        rule.onNodeWithTag(Tags.RESULT_TITLE).assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        rule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "הסרטון מוכן")).assertExists()
+    }
+
+    @Test fun aFailedExportKeepsItsActionsAndFoldsTheDetails() {
+        var retries = 0
+        var back = 0
+        show(Shown(ResultView.Failed("message", "Trace line", retry = true), actions = ResultActions(onBack = { back++ }, onRetry = { retries++ })))
+        rule.onAllNodesWithText("Trace line").assertCountEquals(0)
+        rule.onNodeWithTag(Tags.RESULT_DETAILS).performScrollTo().performClick()
+        rule.onNodeWithText("Trace line").assertExists()
+        rule.onNodeWithTag(Tags.RESULT_PRIMARY).performScrollTo().performClick()
+        rule.onNodeWithTag(Tags.RESULT_SECONDARY).performScrollTo().performClick()
+        assertEquals(1, retries)
+        assertEquals(1, back)
+    }
+}

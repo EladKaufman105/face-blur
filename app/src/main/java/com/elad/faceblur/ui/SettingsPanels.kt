@@ -625,11 +625,15 @@ internal fun DetectionControls(
     }
 }
 
+internal fun fastDetectionText(): String = t("זיהוי מהיר מפספס פחות פנים מבעבר, אבל עלול לטשטש גם כמה דברים שאינם פנים. בקהל כדאי לבדוק את התוצאה בעורך לפני ששומרים או משתפים.")
+
+internal fun selfieDetectionText(): String = t("מצב סלפי מהיר מאוד, אבל מיועד לאדם אחד קרוב למצלמה. פנים קטנות או רחוקות ברקע עלולות לא להיטשטש. צפו בתוצאה לפני שמשתפים.")
+
 /** What fast detection may miss: shown where it is chosen, after the analysis and in the editor. */
 @Composable
 internal fun FastDetectionWarning(modifier: Modifier = Modifier) {
     Text(
-        t("זיהוי מהיר מפספס פחות פנים מבעבר, אבל עלול לטשטש גם כמה דברים שאינם פנים. בקהל כדאי לבדוק את התוצאה בעורך לפני ששומרים או משתפים."),
+        fastDetectionText(),
         style = MaterialTheme.typography.bodySmall,
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.onTertiaryContainer,
@@ -646,7 +650,7 @@ internal fun FastDetectionWarning(modifier: Modifier = Modifier) {
 @Composable
 internal fun SelfieDetectionWarning(modifier: Modifier = Modifier) {
     Text(
-        t("מצב סלפי מהיר מאוד, אבל מיועד לאדם אחד קרוב למצלמה. פנים קטנות או רחוקות ברקע עלולות לא להיטשטש. צפו בתוצאה לפני שמשתפים."),
+        selfieDetectionText(),
         style = MaterialTheme.typography.bodySmall,
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.onTertiaryContainer,

@@ -438,6 +438,8 @@ class ProjectsVoiceTest {
         inst.onMain {
             val done = vm.state as? UiState.Done ?: run { fail("export failed: ${(vm.state as UiState.Failed).details}"); return@onMain }
             if (done.subsOnly || done.result.faces == 0) fail("exported without blur: subsOnly=${done.subsOnly} faces=${done.result.faces}")
+            // The done screen's file name and size, from where the export saved it.
+            if (!done.result.name.endsWith(".mp4") || done.result.bytes <= 0) fail("no name or size: '${done.result.name}' ${done.result.bytes}")
         }
         shot("23_editor_first_done.png")
         inst.runOnMainSync { vm.reset() }

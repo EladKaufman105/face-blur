@@ -1,9 +1,7 @@
 package com.elad.faceblur.ui
 
-import com.elad.faceblur.edit.EditorController
 import com.elad.faceblur.i18n.t
 import android.content.Intent
-import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -41,12 +39,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,7 +51,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material.icons.filled.Home
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -76,7 +68,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -85,10 +76,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.media3.common.MediaItem
-import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.PlayerView
 import com.elad.faceblur.LivePreview
 import com.elad.faceblur.MainViewModel
 import com.elad.faceblur.batch.BatchMath
@@ -238,6 +225,18 @@ fun MainScreen(vm: MainViewModel) {
     Box(if (showSettings) Modifier.clearAndSetSemantics {} else Modifier) {
     if (state is UiState.Empty) {
         HomeRoute(vm, onPick = pick, onBatch = pickBatch, onSettings = { showSettings = true })
+    } else if (state is UiState.Done) {
+        DoneRoute(
+            state,
+            srtCtrl = if (state.canEdit) vm.doneEditor() else null,
+            onEdit = vm::edit,
+            onHome = vm::reset,
+            onNew = { vm.reset(); pick() },
+        )
+    } else if (state is UiState.AudioDone) {
+        AudioDoneRoute(state, onEdit = vm::edit, onHome = vm::reset, onNew = { vm.reset(); pick() })
+    } else if (state is UiState.Failed && state.canEdit) {
+        FailedExportRoute(state, onEdit = vm::edit, onRetry = vm::export)
     } else Scaffold(containerColor = MaterialTheme.colorScheme.background) { insets ->
         Column(
             Modifier
@@ -269,7 +268,7 @@ fun MainScreen(vm: MainViewModel) {
                 ) {
                 Column(
                     Modifier
-                        .widthIn(max = if (!wide) (if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600) 680.dp else androidx.compose.ui.unit.Dp.Unspecified) else if (s is UiState.Empty || s is UiState.Done) 1200.dp else 760.dp)
+                        .widthIn(max = if (!wide) (if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600) 680.dp else androidx.compose.ui.unit.Dp.Unspecified) else if (s is UiState.Empty) 1200.dp else 760.dp)
                         .fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(Space.L),
                 ) {
@@ -291,49 +290,16 @@ fun MainScreen(vm: MainViewModel) {
                             val batch = BatchState.current
                             if (batch != null) BatchRunContent(vm, batch) else androidx.compose.runtime.LaunchedEffect(Unit) { vm.leaveBatch() }
                         }
-                        is UiState.Done -> DoneCard(
-                            s,
-                            wide = wide,
-                            onEdit = if (s.canEdit) vm::edit else null,
-                            srtCtrl = if (s.canEdit) vm.doneEditor() else null,
-                            onHome = vm::reset,
-                            onNew = { vm.reset(); pick() },
-                        )
-                        is UiState.AudioDone -> {
-                            val context = androidx.compose.ui.platform.LocalContext.current
-                            MessageCard(
-                                title = t("נשמר כ-MP3"),
-                                body = t("%s · %.1f MB · בתיקייה Download/ONIT").format(ltr(s.result.name), s.result.bytes / 1e6f),
-                                primary = t("שתף") to {
-                                    val send = Intent(Intent.ACTION_SEND).apply {
-                                        type = "audio/mpeg"
-                                        putExtra(Intent.EXTRA_STREAM, s.result.uri)
-                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                    }
-                                    context.startActivity(Intent.createChooser(send, null))
-                                },
-                                secondary = if (s.canEdit) t("חזרה לעריכה") to vm::edit else t("סיום") to vm::reset,
-                                icon = AppIcons.Music,
-                                color = Feature.SOUND.tint,
-                            )
-                        }
+                        // Their own screen, without the header (see below).
+                        is UiState.Done, is UiState.AudioDone -> Unit
+                        // A video or project that can't be opened (a failed export has its own screen).
                         is UiState.Failed -> {
-                            if (!s.canEdit) s.info?.let { VideoCard(it, onReplace = pick) }
+                            s.info?.let { VideoCard(it, onReplace = pick) }
                             MessageCard(
                                 title = t("משהו השתבש"),
                                 body = s.message,
-                                // An export that failed: the edits are all there; go back, or try again.
-                                primary = when {
-                                    s.canEdit && !s.retry -> t("חזרה לעריכה") to vm::edit
-                                    s.canEdit -> t("נסה שוב") to vm::export
-                                    else -> t("בחר סרטון אחר") to { vm.reset(); pick() }
-                                },
-                                secondary = when {
-                                    s.canEdit && !s.retry -> null
-                                    s.canEdit -> t("חזרה לעריכה") to vm::edit
-                                    s.info != null -> t("חזרה") to vm::reset
-                                    else -> null
-                                },
+                                primary = t("בחר סרטון אחר") to { vm.reset(); pick() },
+                                secondary = if (s.info != null) t("חזרה") to vm::reset else null,
                                 details = s.details,
                             )
                         }
@@ -467,155 +433,6 @@ private fun LiveFrame(frame: android.graphics.Bitmap?, isLive: Boolean, label: S
 }
 
 @Composable
-private fun DoneCard(state: UiState.Done, onEdit: (() -> Unit)?, srtCtrl: EditorController?, onHome: () -> Unit, onNew: () -> Unit, wide: Boolean = false) {
-    val context = LocalContext.current
-    val uri = state.result.uri
-    val header: @Composable () -> Unit = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                SuccessBadge(Icons.Filled.Check)
-                Spacer(Modifier.width(Space.M))
-                Column {
-                    Text(t("נשמר בגלריה"), style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        buildString {
-                            append("Movies/ONIT")
-                            if (!state.subsOnly) {
-                                append(" · ")
-                                append(if (state.result.faces == 1) t("פנים אחת") else t("%d פנים").format(state.result.faces))
-                            }
-                            if (state.result.keptHdr) append(t(" · HDR נשמר"))
-                            if (state.result.srtFiles > 0) append(t(" · כתוביות SRT ב-Download/ONIT"))
-                            // Why no file, or fewer subtitles in it: the save failed; every subtitle left was left out (cut ones are not counted); some were.
-                            if (state.result.srtFailed) append(t(" · לא נשמר SRT: השמירה נכשלה"))
-                            else if (state.result.srtLeftOut > 0 && state.result.srtFiles == 0) append(t(" · לא נשמר SRT: כל הכתוביות עלולות להראות מילה מצופצפת"))
-                            else if (state.result.srtLeftOut > 0) append(t(" · %d כתוביות לא נכנסו ל-SRT כי הן עלולות להראות מילה מצופצפת").format(state.result.srtLeftOut))
-                            // Both notes when both apply.
-                            if (state.result.srtMasked) append(t(" (המילים המצופצפות מוסתרות)"))
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-    }
-    val player: @Composable () -> Unit = {
-        Box(Modifier.fillMaxWidth(), Alignment.Center) {
-            ResultPlayer(uri, state.info.aspect)
-        }
-    }
-    val actions: @Composable () -> Unit = {
-            if (state.fast) {
-                FastDetectionWarning()
-            } else if (state.selfie) {
-                SelfieDetectionWarning()
-            } else Text(
-                com.elad.faceblur.edit.doneNote(saysFaces = !state.subsOnly, hasWords = srtCtrl?.model?.cues?.isNotEmpty() == true),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.M)) {
-                GradientButton(
-                    t("שתף"),
-                    onClick = {
-                        val send = Intent(Intent.ACTION_SEND).apply {
-                            type = "video/mp4"
-                            putExtra(Intent.EXTRA_STREAM, uri)
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }
-                        context.startActivity(Intent.createChooser(send, null))
-                    },
-                    modifier = Modifier.weight(1f),
-                    icon = Icons.Filled.Share,
-                    height = 52.dp,
-                )
-                AccentOutlinedButton(
-                    t("פתח"),
-                    onClick = {
-                        val view = Intent(Intent.ACTION_VIEW).apply {
-                            setDataAndType(uri, "video/mp4")
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }
-                        runCatching { context.startActivity(view) }
-                    },
-                    modifier = Modifier.weight(1f),
-                    icon = Icons.Filled.PlayArrow,
-                    accent = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            // The subtitles as .srt files (the hidden words as in the video, the times of the cut video): always offered when there are subtitles.
-            if (srtCtrl != null && srtCtrl.model.cues.isNotEmpty()) {
-                val saveSrt = rememberSrtSave(srtCtrl)
-                AccentOutlinedButton(
-                    t("שמור כתוביות (SRT)"),
-                    saveSrt,
-                    Modifier.fillMaxWidth().testTag(Tags.SRT_SAVE_DONE),
-                    icon = AppIcons.Download,
-                    accent = Feature.SUBTITLES.tint,
-                )
-            }
-            if (onEdit != null) {
-                AccentOutlinedButton(
-                    t("חזרה לעריכה"),
-                    onEdit,
-                    Modifier.fillMaxWidth(),
-                    icon = Icons.Filled.Edit,
-                    accent = (if (state.subsOnly) Feature.SUBTITLES else Feature.FACES).tint,
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.M)) {
-                TextButton(onClick = onHome, modifier = Modifier.weight(1f)) {
-                    Icon(Icons.Filled.Home, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(Space.S))
-                    Text(t("למסך הבית"))
-                }
-                TextButton(onClick = onNew, modifier = Modifier.weight(1f)) {
-                    Icon(Icons.Filled.Add, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(Space.S))
-                    Text(t("סרטון חדש"))
-                }
-            }
-    }
-    SectionCard {
-        if (wide) {
-            // The video on one side, what to do with it on the other.
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.XL), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1.3f)) { player() }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.M)) {
-                    header()
-                    actions()
-                }
-            }
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
-                header()
-                player()
-                actions()
-            }
-        }
-    }
-}
-
-@Composable
-private fun ResultPlayer(uri: Uri, aspect: Float) {
-    val context = LocalContext.current
-    val exo = remember(uri) {
-        ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(uri))
-            repeatMode = Player.REPEAT_MODE_ONE
-            prepare()
-        }
-    }
-    DisposableEffect(exo) { onDispose { exo.release() } }
-    AndroidView(
-        factory = { ctx -> PlayerView(ctx).apply { player = exo } },
-        modifier = Modifier
-            .heightIn(max = 420.dp)
-            .aspectRatio(aspect, matchHeightConstraintsFirst = true)
-            .clip(MaterialTheme.shapes.medium),
-    )
-}
-
-@Composable
 private fun MessageCard(
     title: String,
     body: String,
@@ -638,32 +455,7 @@ private fun MessageCard(
             if (secondary != null) {
                 AccentOutlinedButton(secondary.first, secondary.second, Modifier.fillMaxWidth(), accent = MaterialTheme.colorScheme.onSurfaceVariant, height = 48.dp)
             }
-            if (details != null) {
-                var open by remember { mutableStateOf(false) }
-                val context = LocalContext.current
-                TextButton(onClick = { open = !open }) { Text(if (open) t("הסתר פרטים טכניים") else t("פרטים טכניים")) }
-                if (open) {
-                    androidx.compose.foundation.text.selection.SelectionContainer {
-                        Text(
-                            details,
-                            style = MaterialTheme.typography.bodySmall.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(Radius.Control))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                                .padding(Space.M),
-                        )
-                    }
-                    TextButton(onClick = {
-                        val send = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, "ONIT: $details")
-                        }
-                        runCatching { context.startActivity(Intent.createChooser(send, null)) }
-                    }) { Text(t("שלח את הפרטים")) }
-                }
-            }
+            if (details != null) TechnicalDetails(details)
         }
     }
 }
