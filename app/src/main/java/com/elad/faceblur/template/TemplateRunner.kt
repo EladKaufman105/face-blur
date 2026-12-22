@@ -20,12 +20,13 @@ object TemplateRunner {
      * @return what could not be done ([ProcessingNotes.failures]: the video is still processed) and
      * what is only worth knowing ([ProcessingNotes.warnings]).
      */
-    suspend fun applyProcessing(ctrl: EditorController, s: TemplateSettings): ProcessingNotes {
+    suspend fun applyProcessing(ctrl: EditorController, s: TemplateSettings, onStep: (String?) -> Unit = {}): ProcessingNotes {
         val notes = ArrayList<String>()
         val warnings = ArrayList<String>()
 
         // Subtitles first: filler words and silences read their word times.
         if (s.createSubs) {
+            onStep(t("יוצר כתוביות"))
             val models = ctrl.models
             if (models == null || !models.isReady(models.runVariant(s.speechModel))) {
                 notes += t("מודל זיהוי הדיבור לא מוכן, אז לא נוצרו כתוביות")
@@ -61,15 +62,19 @@ object TemplateRunner {
             }
         }
 
+        onStep(null)
+
         // Voice: the settings first (instant), then the loudness (the video is measured once).
         val a = s.audio
         ctrl.changeAudio(ctrl.audio.copy(voice = a.voice, denoise = a.denoise, enhance = a.enhance))
         if (a.loud) {
+            onStep(t("מעבד את הסאונד"))
             ctrl.setLoud(true)
             ctrl.awaitIdle()
             if (!ctrl.audio.loud) notes += t("לא נמצא דיבור למדידת העוצמה")
         }
 
+        onStep(if (s.cutSilences || s.cutFillers) t("חותך") else null)
         if (s.cutSilences) {
             ctrl.cutSilences(s.minPauseMs)
             ctrl.awaitIdle()
@@ -77,6 +82,8 @@ object TemplateRunner {
         if (s.cutFillers) {
             if (ctrl.model.cues.isEmpty()) notes += t("אין כתוביות, אז לא נחתכו מילות מילוי") else ctrl.cutFillers()
         }
+
+        onStep(null)
 
         if (s.background.active) {
             val needsPeople = s.background.key == BgKey.PERSON

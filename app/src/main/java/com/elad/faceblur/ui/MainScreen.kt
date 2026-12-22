@@ -352,7 +352,7 @@ fun MainScreen(vm: MainViewModel) {
 }
 
 @Composable
-private fun SectionCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+internal fun SectionCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     ClipCard(modifier) { content() }
 }
 
@@ -395,38 +395,24 @@ private fun WorkingScreen(state: UiState.Working, live: LivePreview?, exportStat
     val progress: @Composable () -> Unit = {
         SectionCard {
             Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    FeatureTile(if (state.stage == 3) AppIcons.Music else if (state.subsOnly) AppIcons.Subtitles else if (exporting) EditorIcons.ExportIcon else AppIcons.Face, feature.tint, 44.dp)
-                    Spacer(Modifier.width(Space.M))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            when {
-                                state.stage == 0 -> t("מכין את הסרטון…")
-                                state.stage == 4 -> t("מחיל את התבנית")
-                                state.stage == 3 -> t("ממיר את הסאונד ל-MP3")
-                                state.subsOnly -> t("שומר את הסרטון עם הכתוביות")
-                                state.stage == 1 && state.auto -> t("שלב 1 מתוך 2 · מזהה פנים")
-                                state.stage == 1 -> t("מזהה פנים")
-                                state.auto -> t("שלב 2 מתוך 2 · מטשטש ושומר")
-                                else -> t("מייצא את הסרטון")
-                            },
-                            style = MaterialTheme.typography.titleSmall,
-                        )
-                        Text(
-                            t("עברו %s").format(ltr(mmss(android.os.SystemClock.elapsedRealtime() - eta.startedAt))) + " · " +
-                                (etaText(left) ?: t("מחשב זמן משוער…")),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Spacer(Modifier.width(Space.S))
-                    Text(
-                        ltr("${(overall * 100).roundToInt()}%"),
-                        style = MaterialTheme.typography.headlineMedium.tnum(),
-                        color = feature.tint,
-                        modifier = Modifier.clickable { if (exporting) showExportStats = !showExportStats else showAnalysisStats = !showAnalysisStats }.testTag(Tags.PROGRESS_PERCENT),
-                    )
-                }
+                WorkHeader(
+                    icon = if (state.stage == 3) AppIcons.Music else if (state.subsOnly) AppIcons.Subtitles else if (exporting) EditorIcons.ExportIcon else AppIcons.Face,
+                    tint = feature.tint,
+                    title = when {
+                        state.stage == 0 -> t("מכין את הסרטון…")
+                        state.stage == 4 -> t("מחיל את התבנית")
+                        state.stage == 3 -> t("ממיר את הסאונד ל-MP3")
+                        state.subsOnly -> t("שומר את הסרטון עם הכתוביות")
+                        state.stage == 1 && state.auto -> t("שלב 1 מתוך 2 · מזהה פנים")
+                        state.stage == 1 -> t("מזהה פנים")
+                        state.auto -> t("שלב 2 מתוך 2 · מטשטש ושומר")
+                        else -> t("מייצא את הסרטון")
+                    },
+                    elapsedMs = android.os.SystemClock.elapsedRealtime() - eta.startedAt,
+                    leftMs = left,
+                    percent = (overall * 100).roundToInt(),
+                    onPercent = { if (exporting) showExportStats = !showExportStats else showAnalysisStats = !showAnalysisStats },
+                )
                 AnalysisStatsPanel(
                     visible = showAnalysisStats && state.stage == 1,
                     stats = live?.stats,
@@ -451,16 +437,7 @@ private fun WorkingScreen(state: UiState.Working, live: LivePreview?, exportStat
                         StepChip(t("טשטוש ושמירה"), done = false, current = exporting)
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        t("השאר את האפליקציה פתוחה עד הסוף. המסך יישאר דלוק."),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(Space.M))
-                    OutlinedButton(onClick = onCancel, shape = RoundedCornerShape(50)) { Text(t("ביטול")) }
-                }
+                KeepOpenRow(onCancel)
             }
         }
     }

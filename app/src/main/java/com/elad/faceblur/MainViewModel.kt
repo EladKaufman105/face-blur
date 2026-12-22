@@ -661,11 +661,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Runs the chosen template's processing on the open editor session, not waiting (the editor is on screen). */
     private fun applyTemplateAsync(ctrl: EditorController, s: TemplateSettings) {
-        editorScope.launch {
-            ctrl.notice = t("מחיל את התבנית…")
-            val notes = TemplateRunner.applyProcessing(ctrl, s)
-            ctrl.notice = notes.first() ?: t("התבנית הוחלה")
+        // A template applied over one still running takes its place.
+        ctrl.templateJob?.cancel()
+        // (The strip under the video says it runs, with Cancel.) Started after it is recorded, so it can tell it is still the one.
+        val job = editorScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            val me = coroutineContext[Job]
+            try {
+                val notes = TemplateRunner.applyProcessing(ctrl, s) { ctrl.templateStep = it }
+                ctrl.notice = notes.first() ?: t("התבנית הוחלה")
+            } finally {
+                if (ctrl.templateJob === me) {
+                    ctrl.templateJob = null
+                    ctrl.templateStep = null
+                }
+            }
         }
+        ctrl.templateJob = job
+        job.start()
     }
 
     /** Every new editing session is saved as a project. */

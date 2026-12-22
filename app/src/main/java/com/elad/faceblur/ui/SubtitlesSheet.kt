@@ -29,7 +29,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.OutlinedButton
@@ -70,15 +69,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import kotlin.math.roundToInt
-
-/** [chunks]: the part of a long video being recognized and the number of parts (null: one pass). */
-internal fun subsStageText(stage: SubtitleEngine.Stage, p: Float, chunks: Pair<Int, Int>? = null): String = when (stage) {
-    SubtitleEngine.Stage.AUDIO -> t("מחלץ את הקול…")
-    SubtitleEngine.Stage.SPEECH -> t("מזהה דיבור… %d%%").format((p * 100).roundToInt()) +
-        (chunks?.takeIf { it.second > 1 }?.let { " · " + t("חלק %d מתוך %d").format((it.first + 1).coerceAtMost(it.second), it.second) } ?: "")
-    SubtitleEngine.Stage.PACK -> t("מוריד חבילת תרגום (פעם אחת)…")
-    SubtitleEngine.Stage.TRANSLATE -> t("מתרגם… %d%%").format((p * 100).roundToInt())
-}
 
 /** The spoken-language choices for the multilingual model, in the web's order (auto, Hebrew, Arabic, English, Persian). */
 internal fun speechLanguageOptions(): List<Pair<String, String>> = SubLanguages.SPEECH.map { it to languageName(it) }
@@ -198,23 +188,10 @@ fun SubtitlesPanel(ctrl: EditorController, export: ExportOptions, onExportChange
                 )
             }
 
-            // Progress and messages stay in view whatever is folded.
+            // Progress is in the strip under the video; messages stay in view whatever is folded.
             val prog = ctrl.subsProgress
             val spk = ctrl.speakersProgress
-            if (spk != null) {
-                Box(Modifier.padding(horizontal = 20.dp)) {
-                    Progress(t("מזהה דוברים… %d%%").format((spk * 100).roundToInt()), "speakers", spk) { ctrl.cancelSpeakers() }
-                }
-            }
-            if (models != null && prog != null) {
-                Box(Modifier.padding(horizontal = 20.dp)) {
-                    Progress(
-                        subsStageText(prog.first, prog.second, ctrl.subsChunks),
-                        prog.first,
-                        if (prog.first == SubtitleEngine.Stage.PACK) null else prog.second,
-                    ) { ctrl.cancelSubtitles() }
-                }
-            }
+            if (spk != null || (models != null && prog != null)) TaskPointer(Modifier.padding(horizontal = 20.dp))
             ctrl.notice?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 20.dp))
             }
@@ -502,29 +479,6 @@ fun SubtitleExportOptions(export: ExportOptions, onExportChange: (ExportOptions)
                 )
             }
             Switch(checked = export.saveSrt, onCheckedChange = { onExportChange(export.copy(saveSrt = it)) })
-        }
-    }
-}
-
-@Composable
-private fun Progress(text: String, step: Any, progress: Float?, onCancel: () -> Unit) {
-    val eta = rememberEta()
-    val left = progress?.let { etaText(eta.remainingMs(step, it)) }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(text, style = MaterialTheme.typography.bodyMedium)
-                if (left != null) {
-                    Text(left, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            Spacer(Modifier.width(8.dp))
-            TextButton(onClick = onCancel) { Text(t("עצור")) }
-        }
-        if (progress != null) {
-            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-        } else {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
     }
 }

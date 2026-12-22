@@ -125,11 +125,7 @@ internal fun FacesList(ctrl: EditorController) {
         }
         if (!ctrl.session.subtitlesOnly && tracks.size > 1) {
             if (peopleProgress != null) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-                    CircularProgressIndicator(progress = { peopleProgress }, modifier = Modifier.size(20.dp), strokeWidth = 3.dp)
-                    Text(t("משווה פנים… %d%%").format((peopleProgress * 100).toInt()), style = MaterialTheme.typography.bodyMedium)
-                    TextButton(onClick = ctrl::cancelGroupFaces) { Text(t("עצור")) }
-                }
+                TaskPointer()
             } else {
                 if (!ctrl.identityReady) ModelCard(com.elad.faceblur.models.PackId.IDENTITY)
                 FilledTonalButton(onClick = ctrl::groupFaces, enabled = ctrl.identityReady, modifier = Modifier.fillMaxWidth()) { Text(t("אחד פנים של אותו אדם")) }
@@ -192,11 +188,7 @@ private fun DetectionCard(ctrl: EditorController) {
     val progress = ctrl.findFacesProgress
     Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
         if (progress != null) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-                CircularProgressIndicator(progress = { progress }, modifier = Modifier.size(20.dp), strokeWidth = 3.dp)
-                Text(detectingText(BlurStatus.Detecting(progress, preparing = progress <= 0f)), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                TextButton(onClick = ctrl::cancelFindFaces) { Text(t("ביטול")) }
-            }
+            TaskPointer()
             Text(
                 t("אפשר להמשיך לערוך. הזיהוי רץ ברקע על המכשיר, והייצוא יתאפשר כשהוא מסתיים."),
                 style = MaterialTheme.typography.bodySmall,

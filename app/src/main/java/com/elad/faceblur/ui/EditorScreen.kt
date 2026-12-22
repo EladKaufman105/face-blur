@@ -1,7 +1,5 @@
 package com.elad.faceblur.ui
 
-import com.elad.faceblur.edit.blurStatusOf
-import com.elad.faceblur.edit.saidByTheNotices
 import com.elad.faceblur.edit.StripFix
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
@@ -292,8 +290,9 @@ fun EditorScreen(
     val busy = ctrl.trackingProgress != null
     val detecting = ctrl.findFacesProgress != null
     val facts = ctrl.blurFacts()
+    // The strip under the video: face blur's line and every background task (TaskStatus.kt).
     val statusLine: @Composable () -> Unit = {
-        if (!saidByTheNotices(facts, ctrl.session.settings.fast || ctrl.session.settings.selfie)) StatusStrip(blurStatusOf(facts), { fix ->
+        EditorStatusStrip(ctrl, ctrl.blurFacts()) { fix ->
             when (fix) {
                 StripFix.DETECT -> {
                     ctrl.findFaces()
@@ -305,7 +304,7 @@ fun EditorScreen(
                 StripFix.ADD_BLUR -> { ctrl.pauser(); ctrl.addMode = true }
                 StripFix.OPEN_FACES -> ctrl.openPanel(EditorPanel.BLUR)
             }
-        })
+        }
     }
     // The model the detection waits for has arrived: it starts by itself.
     val modelsHere = LocalContext.current
@@ -443,7 +442,7 @@ fun EditorScreen(
             tab.sound?.let { ctrl.soundTab = it.index }
             ctrl.openPanel(tab.panel)
         }
-        CompositionLocalProvider(LocalPanelTabs provides tabs) { when (p) {
+        CompositionLocalProvider(LocalPanelTabs provides tabs, LocalTaskStrip provides true) { when (p) {
             EditorPanel.SUBTITLES -> SubtitlesPanel(ctrl, export, onExportChange)
             EditorPanel.LIST -> AllSubtitlesPanel(ctrl, if (LocalSidePanel.current) Modifier.fillMaxHeight() else Modifier.height(phonePanelBodyHeight() + MinTouch), subStyle)
             EditorPanel.VOICE -> VoicePanel(ctrl)
@@ -608,9 +607,10 @@ fun EditorScreen(
             gripColor = ctrl.panel?.let { groupOf(it).tint } ?: Color.Unspecified,
             onRestAtPeek = { lastBody[0] = null },
             alert = { EditorAlertStrip(ctrl, sheet = true) },
+            notice = { m -> RerunNotice(ctrl, m) },
             groups = {
                 val open = if (sheet.snap == SheetSnap.PEEK) null else ctrl.panel?.let { groupOf(it) }
-                SheetGroupRow(open, groupsOn, enabled = !busy, counts = groupCounts(ctrl)) { g ->
+                SheetGroupRow(open, groupsOn, enabled = !busy, counts = groupCounts(ctrl), busy = busyGroups(ctrl)) { g ->
                     if (open == g) sheet.set(SheetSnap.PEEK) else {
                         openGroup(g)
                         // The snap goes with the panel in the same frame (the effect above says it a frame late: the sheet would start from peek, one frame on).
@@ -685,6 +685,14 @@ fun EditorScreen(
         if (!imeVisible()) GroupBar(ctrl, export, watermarkOn, busy, vertical = false, current = (phoneShows as? EditorPanel)?.let { groupOf(it) }, onGroup = openGroup)
     }
     }
+    }
+
+    // The other layouts: the "faces found" notice at the bottom edge (the tool sheet places its own).
+    if (!sheetOn) {
+        RerunNotice(
+            ctrl,
+            Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).widthIn(max = 480.dp).padding(Space.S),
+        )
     }
 
     if (ctrl.cueEditor) CueEditorDialog(ctrl, subStyle)

@@ -35,7 +35,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -69,7 +68,6 @@ import com.elad.faceblur.edit.EditorPanel
 import com.elad.faceblur.edit.ExportAspect
 import com.elad.faceblur.i18n.t
 import com.elad.faceblur.pipeline.ExportOptions
-import com.elad.faceblur.subs.SubtitleEngine
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -99,41 +97,6 @@ internal fun EditorMessages(ctrl: EditorController, modifier: Modifier = Modifie
             transitionSpec = { (fadeIn(tween(Motion.STATE)) + slideInVertically(tween(Motion.STATE)) { it / 2 }) togetherWith fadeOut(tween(Motion.CONTENT)) },
             label = "notice",
         ) { msg -> if (msg != null) Banner(msg) }
-        // "Run detection again" came in: what it did, with Undo, for as long as nothing else is edited.
-        ctrl.rerunToast?.let { toast ->
-            @Suppress("UNUSED_VARIABLE") val v = ctrl.version
-            if (ctrl.model.version == toast.token) {
-                LaunchedEffect(toast) {
-                    delay(6000)
-                    if (ctrl.rerunToast === toast) ctrl.rerunToast = null
-                }
-                Box(Modifier.testTag(Tags.RERUN_UNDO)) {
-                    Banner(toast.text, action = t("בטל")) { ctrl.rerunToast = null; ctrl.undo() }
-                }
-            }
-        }
-        ctrl.trackingProgress?.let { p ->
-            ProgressPill(t("עוקב אחרי הפנים…"), p, ctrl::cancelTracking)
-        }
-        if (!ctrl.subsSheet) {
-            ctrl.speakersProgress?.let { p -> ProgressPill(t("מזהה דוברים…"), p, ctrl::cancelSpeakers) }
-        }
-        if (!ctrl.bgPanel) {
-            ctrl.segmentProgress?.let { p -> ProgressPill(t("מזהה אנשים…"), p, ctrl::cancelFindPeople) }
-        }
-        if (!ctrl.subsSheet) {
-            // A model download goes on by itself (its card and the notification show it).
-            val sp = ctrl.subsProgress
-            val eta = rememberEta()
-            if (sp != null) {
-                val determinate = sp.first != SubtitleEngine.Stage.PACK
-                val left = if (determinate) etaText(eta.remainingMs(sp.first, sp.second)) else null
-                ProgressPill(
-                    subsStageText(sp.first, sp.second, ctrl.subsChunks) + (left?.let { " · $it" } ?: ""),
-                    if (determinate) sp.second else null, ctrl::cancelSubtitles,
-                )
-            }
-        }
     }
 }
 
@@ -144,20 +107,6 @@ internal fun EditorMessages(ctrl: EditorController, modifier: Modifier = Modifie
  */
 private val OverlayBg = Color.Black.copy(alpha = 0.66f)
 private val OverlayShape = RoundedCornerShape(10.dp)
-
-@Composable
-private fun ProgressPill(text: String, progress: Float?, onStop: () -> Unit) {
-    Row(Modifier.background(OverlayBg, OverlayShape).padding(start = Space.S, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (progress != null) {
-            CircularProgressIndicator(progress = { progress }, modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White, trackColor = Color.White.copy(alpha = 0.3f))
-        } else {
-            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
-        }
-        Spacer(Modifier.width(Space.S))
-        Text(text, style = MaterialTheme.typography.labelMedium.tnum(), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-        OverlayButton(t("עצור"), onStop)
-    }
-}
 
 /** A text button for an overlay: light on the dark pill, the usual touch size. */
 @Composable

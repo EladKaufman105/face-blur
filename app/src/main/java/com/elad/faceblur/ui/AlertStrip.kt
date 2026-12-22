@@ -58,7 +58,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.elad.faceblur.edit.EditorController
 import com.elad.faceblur.i18n.t
-import com.elad.faceblur.subs.SubtitleEngine
 import kotlinx.coroutines.delay
 
 /**
@@ -317,39 +316,15 @@ private fun sheetGateAlerts(ctrl: EditorController): List<StripAlert> {
     return items
 }
 
-private val PROGRESS_TAGS = setOf("alert.subs", "alert.tracking", "alert.speakers", "alert.people")
-
 /** What [EditorMessages] floats over the video, as strip cards: one line each, the button that acts in the line. */
 @Composable
 private fun sheetAlerts(ctrl: EditorController): List<StripAlert> {
     val items = mutableListOf<StripAlert>()
-    // (The progress alerts say their percent or stage in the headline: they are told by their tag, so a tick is not an alert that came in.)
+    // (Running tasks and the faces notice are not alerts: the strip under the video and the notice at the bottom say them.)
     fun inline(tag: String, headline: String, label: String, act: () -> Unit) =
-        StripAlert(tag, headline, action = label, onAction = act, actionInline = true, ident = if (tag in PROGRESS_TAGS) tag else null)
+        StripAlert(tag, headline, action = label, onAction = act, actionInline = true)
     if (ctrl.addMode) {
         items += inline("alert.add", t("הקש על הפנים שצריך לטשטש"), t("ביטול")) { ctrl.addMode = false }
-    }
-    ctrl.rerunToast?.let { toast ->
-        @Suppress("UNUSED_VARIABLE") val v = ctrl.version
-        if (ctrl.model.version == toast.token) {
-            LaunchedEffect(toast) {
-                delay(6000)
-                if (ctrl.rerunToast === toast) ctrl.rerunToast = null
-            }
-            items += StripAlert(Tags.RERUN_UNDO, toast.text, action = t("בטל"), onAction = { ctrl.rerunToast = null; ctrl.undo() }, actionInline = true)
-        }
-    }
-    ctrl.trackingProgress?.let { items += inline("alert.tracking", t("עוקב אחרי הפנים…"), t("עצור"), ctrl::cancelTracking) }
-    if (!ctrl.subsSheet) ctrl.speakersProgress?.let { items += inline("alert.speakers", t("מזהה דוברים…"), t("עצור"), ctrl::cancelSpeakers) }
-    if (!ctrl.bgPanel) ctrl.segmentProgress?.let { items += inline("alert.people", t("מזהה אנשים…"), t("עצור"), ctrl::cancelFindPeople) }
-    if (!ctrl.subsSheet) {
-        val sp = ctrl.subsProgress
-        val eta = rememberEta()
-        if (sp != null) {
-            val determinate = sp.first != SubtitleEngine.Stage.PACK
-            val left = if (determinate) etaText(eta.remainingMs(sp.first, sp.second)) else null
-            items += inline("alert.subs", subsStageText(sp.first, sp.second, ctrl.subsChunks) + (left?.let { " · $it" } ?: ""), t("עצור"), ctrl::cancelSubtitles)
-        }
     }
     return items
 }

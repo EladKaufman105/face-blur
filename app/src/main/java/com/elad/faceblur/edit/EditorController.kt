@@ -1196,6 +1196,30 @@ class EditorController(
         ).takeIf { it.active }
     }
 
+    // ------------------------------------------------------------------ the strip's tasks
+
+    /** The sound is being read, measured or searched for silences (the strip's "sound" task). */
+    val soundBusy get() = loudnessBusy || cutBusy || levelsBusy
+
+    /** A subtitle run that waits for the face detection (a low-memory phone runs one of them at a time). */
+    val subsWaitForFaces get() = subsProgress?.first == SubtitleEngine.Stage.AUDIO && findFacesProgress != null && watched == null
+
+    /** A detection that waits for a subtitle run to end, on a low-memory phone. */
+    val detectWaitsForSpeech get() = findFacesProgress == 0f && watched?.running == true && appContext?.let { lowMemory(it) } == true
+
+    /** A template's processing, while it runs (the job, and which step it is at). */
+    var templateJob by mutableStateOf<Job?>(null)
+    var templateStep by mutableStateOf<String?>(null)
+
+    /** The strip's Cancel on a template: its processing stops; what it already did stays. */
+    fun stopTemplate() {
+        val job = templateJob ?: return
+        templateJob = null
+        templateStep = null
+        job.cancel()
+        notice = t("התבנית בוטלה")
+    }
+
     // ------------------------------------------------------------------ voice cleanup
 
     /** Measuring the loudness (for "social-media level"). */
@@ -1247,7 +1271,7 @@ class EditorController(
     @Volatile private var soundFile: PcmFile? = null
         set(v) { if (v !== field) levelsFailedFor = null; field = v }
     /** A decode for the beeps' levels is running (only one at a time). */
-    private var levelsBusy = false
+    private var levelsBusy by mutableStateOf(false)
     /** How often that decode failed (a failed one gets one more try). */
     private var levelTries = 0
     /** The video's sound if it is already decoded here (an export reuses it). */

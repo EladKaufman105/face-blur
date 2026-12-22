@@ -316,6 +316,9 @@ internal fun imeVisible(): Boolean = WindowInsets.ime.getBottom(LocalDensity.cur
 /** True while the keyboard is up inside the tool sheet: a panel's header (its tabs and Done) is not drawn, the field has the room. */
 internal val LocalSheetKeyboard = androidx.compose.runtime.staticCompositionLocalOf { false }
 
+/** The timeline's height a notice needs to sit over it. */
+private const val NOTICE_ROOM = 56f
+
 /** True inside the phone's tool sheet: the video shows no message of its own (the alert strip says them all). */
 internal val LocalSheetEditor = androidx.compose.runtime.staticCompositionLocalOf { false }
 
@@ -347,6 +350,8 @@ internal fun PhoneSheetLayout(
     stageExtra: @Composable () -> Unit = {},
     /** Called when the sheet comes to rest at peek (the panel it showed while closing is gone for good). */
     onRestAtPeek: () -> Unit = {},
+    /** A notice that floats over the bottom and moves nothing: just above the sheet where only the timeline is there, else at the bottom edge. */
+    notice: @Composable (Modifier) -> Unit = {},
     /** The grabber's color: the open group's (unspecified: the outline). */
     gripColor: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified,
 ) {
@@ -402,6 +407,8 @@ internal fun PhoneSheetLayout(
         // (A tall bar on a short screen with the keyboard up leaves the strip a floor: its first headline.)
         val alertMaxDp = max(alertMaxBase - barH.floatValue - (if (keyboard) 0f else statusH.floatValue), min(alertMaxBase, SheetSpec.STRIP_FLOOR))
 
+        // Over the timeline where there is room and nothing that warns is under the video's column; else over the sheet's bottom edge.
+        val noticeLift = if (stripH.floatValue + barH.floatValue == 0f && tlH >= NOTICE_ROOM) sheetH.dp + Space.S else Space.S
         Column(Modifier.fillMaxSize()) {
             // The top bar gives way last, whole (with the keyboard up, after the video, and only where the strip and the sheet's floor leave it no room).
             if (topNow >= SheetSpec.TOP) topBar()
@@ -492,6 +499,9 @@ internal fun PhoneSheetLayout(
                 }
             }
         }
+        if (!keyboard) {
+            notice(Modifier.align(Alignment.BottomCenter).widthIn(max = SheetSpec.MAX_WIDTH.dp).padding(start = Space.S, end = Space.S, bottom = noticeLift))
+        }
     }
 }
 
@@ -578,7 +588,7 @@ private fun SizeButton(icon: androidx.compose.ui.graphics.vector.ImageVector, la
 
 /** The five groups as the sheet's header row (the same buttons as the tablet's rail and the old group bar). */
 @Composable
-internal fun SheetGroupRow(current: ToolGroup?, on: Set<ToolGroup>, enabled: Boolean = true, counts: Map<ToolGroup, Int> = emptyMap(), onGroup: (ToolGroup) -> Unit) {
+internal fun SheetGroupRow(current: ToolGroup?, on: Set<ToolGroup>, enabled: Boolean = true, counts: Map<ToolGroup, Int> = emptyMap(), busy: Set<ToolGroup> = emptySet(), onGroup: (ToolGroup) -> Unit) {
     // A hairline between the groups and the open one's tabs, as the web's.
     val line = MaterialTheme.colorScheme.outlineVariant
     Row(
@@ -588,7 +598,7 @@ internal fun SheetGroupRow(current: ToolGroup?, on: Set<ToolGroup>, enabled: Boo
             .padding(horizontal = Space.XS),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        for (g in ToolGroup.entries) GroupButton(g, on = g in on, current = g == current, enabled = enabled, modifier = Modifier.weight(1f), count = counts[g] ?: 0) { onGroup(g) }
+        for (g in ToolGroup.entries) GroupButton(g, on = g in on, current = g == current, enabled = enabled, modifier = Modifier.weight(1f), count = counts[g] ?: 0, busy = g in busy) { onGroup(g) }
     }
 }
 
