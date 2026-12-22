@@ -46,6 +46,9 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## Alert strip
 
+- With the keyboard up, a detection that waits for speech, people or a followed face says "loading the engine" in the alert strip for every kind of wait. [app] (from #157, round 2) — use the task's own wait text in `blurGate`.
+- At 2x font in a very short window (split screen), a task card with a hint plus a long warning can leave the alert strip only a sliver (an estimate). [app] (from #157, round 2) — check on a device; let the task card drop its hint there.
+- On a low-memory phone, a template that makes subtitles replaces a run the person queued behind the detection, and cancelling the template ends both. [app] (from #157, round 2) — keep the queued run, or say it was replaced.
 - With the keyboard down, the largest font and many alerts, the strip can take the whole video and timeline area (it does scroll). [both] (from #73) — needs the owner's decision: cap the strip's share of the stage.
 - With the keyboard up and text at 2x, two privacy cards (the bleeped-word warning and face blur's gate) do not both fit: the strip scrolls, and the gate can start below the fold. [app] (from #156, round 2) — bring the gate into view when it arrives, or merge the two headlines there.
 

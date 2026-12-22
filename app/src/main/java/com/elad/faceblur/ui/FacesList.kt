@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -126,11 +125,7 @@ internal fun FacesList(ctrl: EditorController) {
         }
         if (!ctrl.session.subtitlesOnly && tracks.size > 1) {
             if (peopleProgress != null) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-                    CircularProgressIndicator(progress = { peopleProgress }, modifier = Modifier.size(20.dp), strokeWidth = 3.dp)
-                    Text(t("משווה פנים… %d%%").format((peopleProgress * 100).toInt()), style = MaterialTheme.typography.bodyMedium)
-                    TextButton(onClick = ctrl::cancelGroupFaces) { Text(t("עצור")) }
-                }
+                TaskPointer()
             } else {
                 if (!ctrl.identityReady) ModelCard(com.elad.faceblur.models.PackId.IDENTITY)
                 FilledTonalButton(onClick = ctrl::groupFaces, enabled = ctrl.identityReady, modifier = Modifier.fillMaxWidth()) { Text(t("אחד פנים של אותו אדם")) }
@@ -232,14 +227,13 @@ private fun DetectionCard(ctrl: EditorController) {
 }
 
 /**
- * A running detection: how far it is and Cancel. A tap on the percentage shows how the detection is doing (for tuning on a device,
- * as the web's).
+ * A running detection: how far it is and Cancel, with no bar of its own (the strip under the video draws the progress). A tap on the
+ * percentage shows how the detection is doing (for tuning on a device). As the web's detection card.
  */
 @Composable
 private fun DetectionProgress(ctrl: EditorController, progress: Float) {
     var stats by rememberSaveable { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-        CircularProgressIndicator(progress = { progress }, modifier = Modifier.size(20.dp), strokeWidth = 3.dp)
         Text(
             if (progress <= 0f) t("טוען את מנוע הזיהוי…") else t("מזהה פנים…"),
             style = MaterialTheme.typography.bodyMedium,

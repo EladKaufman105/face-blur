@@ -351,7 +351,7 @@ fun MainScreen(vm: MainViewModel) {
 }
 
 @Composable
-private fun SectionCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+internal fun SectionCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     ClipCard(modifier) { content() }
 }
 
@@ -365,7 +365,6 @@ private fun WorkingScreen(state: UiState.Working, live: LivePreview?, exportStat
     val eta = rememberEta()
     val left = eta.smooth(eta.remainingMs(state.stage, state.progress))
     val exporting = state.stage == 2
-    val feature = if (state.subsOnly) Feature.SUBTITLES else Feature.FACES
     // A tap on the percentage shows how the export is doing (for tuning on a device).
     var showExportStats by remember { mutableStateOf(false) }
     val frame: @Composable (Modifier) -> Unit = { modifier ->
@@ -380,33 +379,15 @@ private fun WorkingScreen(state: UiState.Working, live: LivePreview?, exportStat
     val progress: @Composable () -> Unit = {
         SectionCard {
             Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    FeatureTile(if (state.stage == 3) AppIcons.Music else if (state.subsOnly) AppIcons.Subtitles else if (exporting) EditorIcons.ExportIcon else AppIcons.Face, feature.tint, 44.dp)
-                    Spacer(Modifier.width(Space.M))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            when {
-                                state.stage == 3 -> t("ממיר את הסאונד ל-MP3")
-                                state.subsOnly -> t("שומר את הסרטון עם הכתוביות")
-                                else -> t("מייצא את הסרטון")
-                            },
-                            style = MaterialTheme.typography.titleSmall,
-                        )
-                        Text(
-                            t("עברו %s").format(ltr(mmss(android.os.SystemClock.elapsedRealtime() - eta.startedAt))) + " · " +
-                                (etaText(left) ?: t("מחשב זמן משוער…")),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Spacer(Modifier.width(Space.S))
-                    Text(
-                        ltr("${(state.progress * 100).roundToInt()}%"),
-                        style = MaterialTheme.typography.headlineMedium.tnum(),
-                        color = feature.tint,
-                        modifier = Modifier.clickable(enabled = exporting) { showExportStats = !showExportStats }.testTag(Tags.PROGRESS_PERCENT),
-                    )
-                }
+                WorkHeader(
+                    icon = if (state.stage == 3) AppIcons.Music else AppIcons.Download,
+                    tint = MaterialTheme.colorScheme.primary,
+                    title = if (state.stage == 3) t("ממיר את הסאונד ל-MP3") else t("מייצא"),
+                    elapsedMs = android.os.SystemClock.elapsedRealtime() - eta.startedAt,
+                    leftMs = left,
+                    percent = (state.progress * 100).roundToInt(),
+                    onPercent = { if (exporting) showExportStats = !showExportStats },
+                )
                 ExportStatsPanel(
                     visible = showExportStats && exporting,
                     stats = exportStats,
@@ -414,20 +395,8 @@ private fun WorkingScreen(state: UiState.Working, live: LivePreview?, exportStat
                     elapsedMs = android.os.SystemClock.elapsedRealtime() - eta.startedAt,
                     leftMs = left,
                 )
-                TimelineProgress(
-                    state.progress,
-                    colors = if (state.subsOnly) listOf(Brand.Amber, Color(0xFFFFE08A)) else listOf(Brand.Coral, Brand.Amber),
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        t("השאר את האפליקציה פתוחה עד הסוף. המסך יישאר דלוק."),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(Space.M))
-                    OutlinedButton(onClick = onCancel, shape = RoundedCornerShape(50)) { Text(t("ביטול")) }
-                }
+                WorkBar(state.progress)
+                KeepOpenRow(onCancel)
             }
         }
     }

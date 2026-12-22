@@ -21,6 +21,7 @@ import com.elad.faceblur.pipeline.ProcessingErrors
 import com.elad.faceblur.pipeline.Settings
 import com.elad.faceblur.pipeline.VideoInfo
 import com.elad.faceblur.pipeline.Watermark
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.plus
@@ -583,6 +584,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             ctrl.session.blurWanted = true
             saveProject(ctrl)
         }
+        // A template applied over one still running takes its place.
+        ctrl.endTemplate()
         templateJob?.cancel()
         templateJob = editorScope.launch {
             val dir = ctrl.session.projectDir
@@ -660,9 +663,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Runs the chosen template's processing on the open editor session (the editor is on screen): part of [templateJob], which goes with the editor. */
     private suspend fun applyTemplateAsync(ctrl: EditorController, s: TemplateSettings, first: String? = null) {
-        ctrl.notice = first ?: t("מחיל את התבנית…")
-        val notes = TemplateRunner.applyProcessing(ctrl, s)
-        ctrl.notice = first ?: notes.first() ?: t("התבנית הוחלה")
+        first?.let { ctrl.notice = it }
+        // (The strip under the video says it runs, with Cancel: the same job.)
+        val me = currentCoroutineContext()[Job]
+        ctrl.templateJob = me
+        try {
+            val notes = TemplateRunner.applyProcessing(ctrl, s) { ctrl.templateStep = it }
+            ctrl.notice = first ?: notes.first() ?: t("התבנית הוחלה")
+        } finally {
+            if (ctrl.templateJob === me) {
+                ctrl.templateJob = null
+                ctrl.templateStep = null
+            }
+        }
     }
 
     /** Every new editing session is saved as a project. */
@@ -1002,8 +1015,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             ctrl.notice = t("הייצוא יתאפשר כשזיהוי הפנים יסתיים")
             return
         }
+        // Nor while a blur is being followed: it would be exported half followed (video and MP3 alike). The button is off then; this
+        // holds for every other way here.
+        if (ctrl.trackingProgress != null) {
+            ctrl.notice = t("הייצוא יתאפשר כשהמעקב אחרי הפנים יסתיים")
+            return
+        }
         ctrl.pauser()
-        ctrl.cancelTracking()
         ctrl.cancelSubtitles()
         val info = ctrl.session.info
         if (exportAudioOnly) {
@@ -1133,6 +1151,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         editor?.let { saveProject(it) }
         // "Find faces" stops with the editor (the project keeps saying it is not finished).
         editor?.cancelFindFaces()
+        editor?.forgetTemplate()
         templateJob?.cancel()
         templateJob = null
         // An editor with no project to come back to: its decoded sound (the original voice) is not kept.

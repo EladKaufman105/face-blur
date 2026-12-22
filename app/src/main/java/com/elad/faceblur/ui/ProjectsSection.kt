@@ -265,7 +265,7 @@ internal fun ProjectsSection(
 /** "Face detection didn't finish": at the top, in the warning color, with the way back in. */
 @Composable
 internal fun UnfinishedAlert(name: String, onOpen: () -> Unit) {
-    val warn = Feature.SUBTITLES.tint
+    val warn = MaterialTheme.colorScheme.warn
     Column(
         Modifier
             .fillMaxWidth()
@@ -351,13 +351,14 @@ private fun pillIcon(k: PillKind): ImageVector? = when (k) {
 
 @Composable
 private fun pillColor(k: PillKind): Color = when (k) {
-    // The web's "warn": the closest of the theme's colors.
-    PillKind.UNFINISHED -> Feature.SUBTITLES.tint
-    PillKind.BLURS -> Feature.SOUND.tint
+    // (The web's colors, Projects.tsx: each pill in its tool's.)
+    PillKind.UNFINISHED -> MaterialTheme.colorScheme.warn
+    PillKind.BLURS -> Feature.FACES.tint
     PillKind.SUBS, PillKind.BLEEPED -> Feature.SUBTITLES.tint
     PillKind.VOICE, PillKind.SOUNDS -> Feature.SOUND.tint
     PillKind.BACKGROUND -> Feature.BACKGROUND.tint
-    PillKind.CUTS, PillKind.NONE -> MaterialTheme.colorScheme.onSurfaceVariant
+    PillKind.CUTS -> Feature.EDIT.tint
+    PillKind.NONE -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
 /** One label: icon and word, on a solid mix of its color (it may lie over a picture). */

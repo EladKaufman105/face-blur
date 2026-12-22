@@ -73,8 +73,8 @@ fun CutPanel(ctrl: EditorController) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Button(onClick = { ctrl.cutSilences(pause) }, enabled = !ctrl.cutBusy) { Text(t("הסר שתיקות")) }
                     FilledTonalButton(onClick = { ctrl.cutFillers() }, enabled = !ctrl.cutBusy && ctrl.model.cues.isNotEmpty()) { Text(t("הסר \"אממ\" ו\"אה\"")) }
-                    if (ctrl.cutBusy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 3.dp)
                 }
+                if (ctrl.cutBusy) TaskPointer()
 
                 Caption(t("ידני"))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
