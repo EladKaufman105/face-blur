@@ -440,6 +440,7 @@ class HomeScreenTest {
                 }
             }
         }
+        val uneven = ArrayList<String>()
         for (hebrew in listOf(true, false)) for (grid in listOf(false, true)) for (font in listOf(1f, 1.3f, 1.5f, 2f)) {
             case = Triple(hebrew, grid, font)
             rule.waitForIdle()
@@ -459,9 +460,13 @@ class HomeScreenTest {
             assertEquals("$tag: cards", 8, heights.size)
             // Rows are one height, loose and in the folder. A folder's squares are narrower, so its cards are compared among themselves.
             for (group in if (grid) listOf(heights.take(6), heights.drop(6)) else listOf(heights)) {
-                assertEquals("$tag: heights $heights", 1, group.distinct().size)
+                if (group.distinct().size != 1) {
+                    val lines = rule.onAllNodesWithTag(Tags.HOME_EDITS_LINE, useUnmergedTree = true).fetchSemanticsNodes().map { it.size }
+                    uneven += "$tag: heights $heights, lines $lines"
+                }
             }
         }
+        assertEquals("", uneven.joinToString("\n"))
     }
 
     @Config(qualifiers = "w320dp-h3000dp-xhdpi")
