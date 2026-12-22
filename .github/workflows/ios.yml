@@ -16,9 +16,12 @@ on:
       - 'models/retinaface_mv2.onnx'
       - 'models/face_detection_yunet_2023mar.onnx'
       - 'models/blazeface_full_range.onnx'
+      - 'models/human_segmentation_pphumanseg_2023mar.onnx'
+      - 'app/src/main/assets/model-registry.json'
+      - 'app/src/main/assets/fonts/**'
+      - 'shared/assets/licences/**'
       - 'shared/detect/**'
       - 'shared/vectors/tracker/**'
-      - 'app/src/main/assets/fonts/allo_hebrew.ttf'
       - '.github/workflows/ios.yml'
   pull_request:
     branches: [develop]
@@ -27,9 +30,12 @@ on:
       - 'models/retinaface_mv2.onnx'
       - 'models/face_detection_yunet_2023mar.onnx'
       - 'models/blazeface_full_range.onnx'
+      - 'models/human_segmentation_pphumanseg_2023mar.onnx'
+      - 'app/src/main/assets/model-registry.json'
+      - 'app/src/main/assets/fonts/**'
+      - 'shared/assets/licences/**'
       - 'shared/detect/**'
       - 'shared/vectors/tracker/**'
-      - 'app/src/main/assets/fonts/allo_hebrew.ttf'
       - '.github/workflows/ios.yml'
   workflow_dispatch:
 

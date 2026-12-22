@@ -177,7 +177,7 @@ final class ExportModel: ObservableObject {
         let resources = RenderResources(projectKey: plan.projectID.map { SteadyEngine.storeKey($0) } ?? "", isExport: true)
         let state = RenderState(edit: plan.edit, outlinesOnly: false, resources: resources)
         let media = try RenderPipeline.prepare(source: source, edit: plan.edit, sourceDuration: plan.sourceDuration,
-                                               state: state, upright: plan.uprightSize, renderSize: plan.renderSize)
+                                               state: state, upright: plan.uprightSize, renderSize: plan.renderSize, forExport: true)
         var preset = plan.prefs.codec == .hevc ? AVAssetExportPresetHEVCHighestQuality : AVAssetExportPresetHighestQuality
         let compatible = AVAssetExportSession.exportPresets(compatibleWith: media.asset)
         if !compatible.contains(preset) { preset = AVAssetExportPresetHighestQuality }

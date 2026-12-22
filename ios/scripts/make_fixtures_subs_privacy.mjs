@@ -74,3 +74,19 @@ for (const c of cases) {
 }
 writeFileSync(path.join(out, 'subs_privacy.json'), JSON.stringify({ cases }, null, 1))
 console.log('subs_privacy.json', cases.map((c) => `${c.name}: warn=${JSON.stringify(c.expect.warn)}`).join('\n'))
+
+// cutCues (the SRT files are in the cut video's time): the web's own function over cues and cuts.
+const cutCases = [
+  { name: 'no cuts', cuts: [], cues: [cue(1, 0, 2, 'a'), cue(2, 2, 4, 'b')] },
+  { name: 'a cut in the middle', cuts: [[1, 2]], cues: [cue(1, 0, 1, 'a'), cue(2, 2, 3, 'b'), cue(3, 3, 5, 'c')] },
+  { name: 'a line starts inside a cut', cuts: [[1, 2]], cues: [cue(1, 1.5, 3, 'a')] },
+  { name: 'a line cut out entirely', cuts: [[1, 2]], cues: [cue(1, 1.1, 1.9, 'a'), cue(2, 2, 3, 'b')] },
+  { name: 'under 0.05 s kept', cuts: [[1, 2]], cues: [cue(1, 0.97, 2.02, 'a'), cue(2, 0.96, 2.0, 'b')] },
+  { name: 'two cuts, a line over both, unsorted', cuts: [[1, 2], [4, 5]], cues: [cue(2, 6, 7, 'c'), cue(1, 0.5, 5.5, 'a')] },
+]
+for (const c of cutCases) {
+  const cues = c.cues.map((x) => ({ ...x }))
+  c.expect = S.cutCues(cues, new CutMap(c.cuts)).map((q) => ({ id: q.id, start: q.start, end: q.end }))
+}
+writeFileSync(path.join(out, 'subs_cutcues.json'), JSON.stringify({ cases: cutCases }, null, 1))
+console.log('subs_cutcues.json', cutCases.map((c) => `${c.name}: ${JSON.stringify(c.expect)}`).join('\n'))

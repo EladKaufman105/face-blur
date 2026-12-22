@@ -30,10 +30,11 @@ extension RenderPipeline {
         return t
     }
 
-    /// The transform of source frame `frame` / `sourceTime` for this edit. `projectKey` is the project's stabilizer entry
-    /// (`SteadyEngine.storeKey`); `outlinesOnly` is the editor's outline view (no stabilizer, as in the stage).
+    /// The transform of source frame `frame` / `sourceTime` for this edit. `resources` is the SAME object the stage's render
+    /// reads the stabilizer from (the editor's `renderState.resources`), so the overlay and the picture can never disagree about
+    /// whether the stabilizer applies; `outlinesOnly` is the editor's outline view (no stabilizer, as in the stage).
     static func sourceToOutput(edit: EditModel, upright: CGSize, frame: Int, sourceTime: Double, outlinesOnly: Bool,
-                               projectKey: String = "") -> CGAffineTransform {
+                               resources: RenderResources) -> CGAffineTransform {
         let aspect = edit.picture?.aspect ?? .original
         var center = (0.5, 0.5)
         if aspect != .original, upright.width > 0, upright.height > 0 {
@@ -43,7 +44,7 @@ extension RenderPipeline {
         var shift: (sx: Double, sy: Double, zoom: Double)?
         let level = edit.steadyLevel
         if level > 0 && !outlinesOnly {
-            shift = SteadyStage.shift(SteadyStore.shared.result(key: projectKey, level: level), sourceTime: sourceTime)
+            shift = SteadyStage.shift(resources.steady(level: level), sourceTime: sourceTime)
         }
         return sourceToOutput(upright: upright, aspect: aspect, center: center, steady: shift)
     }

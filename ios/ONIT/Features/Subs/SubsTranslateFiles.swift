@@ -13,28 +13,31 @@ struct SubsSrtFile: Equatable {
 extension SubsExported {
     /// The files an export saves: the spoken subtitles as the video shows them (masked, cuts taken out) and the translation.
     static func srtFiles(_ s: SubsEdit, cutRanges: [TimeSpan]) -> [SubsSrtFile] {
-        let spoken = cues(s, cutRanges: cutRanges, show: .src)
+        // The files are in the CUT video's time (web `cutCues`); the burn-in draws at source time and is not touched.
+        let spoken = SubsCuts.cutCues(cues(s, cutRanges: cutRanges, show: .src), cutRanges: cutRanges)
         let both = cues(s, cutRanges: cutRanges, show: .both)
-        return files(spoken: spoken, translated: both.compactMap { c in
+        let translated: [SubsCue] = both.compactMap { c in
             guard let t = c.tr else { return nil }
             var o = c
             o.text = t
             o.tr = nil
             return o
-        })
+        }
+        return files(spoken: spoken, translated: SubsCuts.cutCues(translated, cutRanges: cutRanges))
     }
 
     /// The unmasked copy for editing (every word as said, every translation as it is): not for publishing.
-    static func srtFilesUnmasked(_ s: SubsEdit) -> [SubsSrtFile] {
+    static func srtFilesUnmasked(_ s: SubsEdit, cutRanges: [TimeSpan] = []) -> [SubsSrtFile] {
         let list = SubsOps.sorted(s)
-        return files(spoken: list, translated: list.compactMap { c in
+        let translated: [SubsCue] = list.compactMap { c in
             let t = SubsM.jsTrim(c.tr ?? "")
             if t.isEmpty { return nil }
             var o = c
             o.text = t
             o.tr = nil
             return o
-        })
+        }
+        return files(spoken: SubsCuts.cutCues(list, cutRanges: cutRanges), translated: SubsCuts.cutCues(translated, cutRanges: cutRanges))
     }
 
     private static func files(spoken: [SubsCue], translated: [SubsCue]) -> [SubsSrtFile] {
@@ -56,7 +59,7 @@ extension SubsSession {
     /// The SRT files for saving, written to the temporary folder: as exported (bleeped words hidden) or with every word (`unmasked`).
     func srtFileURLs(_ model: EditorModel, unmasked: Bool) -> [URL] {
         guard let s = model.edit.subs, !s.cues.isEmpty else { return [] }
-        let files = unmasked ? SubsExported.srtFilesUnmasked(s) : SubsExported.srtFiles(s, cutRanges: model.edit.cutRanges)
+        let files = unmasked ? SubsExported.srtFilesUnmasked(s, cutRanges: model.edit.cutRanges) : SubsExported.srtFiles(s, cutRanges: model.edit.cutRanges)
         var urls: [URL] = []
         for f in files {
             let name = "\(soundSafeFileName(model.projectName))\(unmasked ? "-unmasked" : "").\(f.tag).srt"

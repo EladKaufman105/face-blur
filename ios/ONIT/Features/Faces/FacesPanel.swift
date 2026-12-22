@@ -243,7 +243,7 @@ struct FaceChipsCard: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(SoftButtonStyle(selected: faces.addMode))
-            .disabled(faces.isFollowing)
+            .disabled(faces.isFollowing || faces.isRunning)
             .accessibilityIdentifier("faces-add")
             Text(L.s("לפנים שלא נמצאו, לוחית רישוי או כל דבר אחר: הקש במקום, והטשטוש יעקוב אחריו."))
                 .font(.allo(12))
@@ -363,6 +363,8 @@ struct SelectedTrackCard: View {
                     }
                     .buttonStyle(SoftButtonStyle())
                 }
+                // The blur that is being followed is edited after the following ends (its boxes are about to be replaced).
+                .disabled(faces.isFollowingTrack(t.id))
                 if faces.followingID == t.id {
                     HStack(spacing: 10) {
                         ProgressView(value: min(1, max(0, faces.followProgress)))
@@ -412,6 +414,7 @@ struct SelectedTrackCard: View {
                             e.faces.setTracks(list)
                         }
                     }
+                    .disabled(faces.isFollowingTrack(t.id))
                 }
                 Button(role: .destructive) {
                     model.deleteSelectedTrack()

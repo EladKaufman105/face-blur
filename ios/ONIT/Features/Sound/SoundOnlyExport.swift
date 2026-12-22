@@ -28,7 +28,7 @@ enum SoundOnlyExport {
     /// the time map's kept ranges one after the other, no metadata. Throws when the audio plan cannot be honoured.
     static func makeSession(plan: ExportPlan) throws -> (AVAssetExportSession, URL) {
         let source = AVURLAsset(url: plan.sourceURL)
-        let prepared = try plan.audio.prepare(source: source)
+        let prepared = try plan.audio.prepare(source: source, forExport: true)
         guard let track = prepared.asset.tracks(withMediaType: .audio).first else { throw SoundOnlyExportError.noSound }
         let comp = AVMutableComposition()
         guard let dst = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else {

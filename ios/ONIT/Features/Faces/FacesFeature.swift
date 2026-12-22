@@ -42,10 +42,35 @@ struct FacesFeature: FeatureHooks {
 
     /// Blur was turned on and the faces are not found: the faces are NOT blurred, so nothing is exported.
     func exportBlockers(_ edit: EditModel) -> [EditorAlert] {
-        guard edit.faces.faceBlurPending else { return [] }
-        return [EditorAlert(id: "faces-pending", severity: .blocking,
-                            message: L.s("הזיהוי לא הסתיים: הפנים לא מטושטשות"),
-                            actions: [FacesFeature.findAgain(), FacesFeature.noFaceBlur()])]
+        if edit.faces.faceBlurPending {
+            return [EditorAlert(id: "faces-pending", severity: .blocking,
+                                message: L.s("הזיהוי לא הסתיים: הפנים לא מטושטשות"),
+                                actions: [FacesFeature.findAgain(), FacesFeature.noFaceBlur()])]
+        }
+        return FacesFeature.shortBlurAlerts(edit.faces)
+    }
+
+    /// A hand-placed blur that is still one frame long (its following did not finish or did not land): the face shows in
+    /// the other frames, so nothing is exported until it is followed or deleted. One alert for the first such blur.
+    static func shortBlurAlerts(_ f: FacesEdit) -> [EditorAlert] {
+        guard let id = FacesShortBlur.ids(f).first else { return [] }
+        let follow = AlertAction(id: "faces-short-follow", title: L.s("עקוב")) { model in
+            model.open(.faces)
+            guard let t = model.tracks.first(where: { $0.id == id }) else { return }
+            model.selectTrack(id)
+            model.player.pause()
+            if !model.faces.follow(trackID: id, direction: 0, frame: t.first) {
+                model.notice = L.s("לא הצלחתי לעקוב מכאן. אפשר להזיז את הטשטוש ולקבוע התחלה וסוף ידנית.")
+            }
+        }
+        let delete = AlertAction(id: "faces-short-delete", title: L.s("מחק")) { model in
+            model.open(.faces)
+            model.selectTrack(id)
+            model.deleteSelectedTrack()
+        }
+        return [EditorAlert(id: "faces-short", severity: .blocking,
+                            message: L.s("טשטוש ידני נמצא בפריים אחד בלבד, אז הפנים לא מטושטשות בשאר הסרטון."),
+                            actions: [follow, delete])]
     }
 
     /// Work running for THIS project that changes the blurs: a re-run is looking for more faces, a hand-placed blur is
@@ -58,7 +83,9 @@ struct FacesFeature: FeatureHooks {
             let id = busy.contains(.follow) ? "faces-following" : (busy.contains(.template) ? "faces-template" : "faces-rerunning")
             out.append(EditorAlert(id: id, severity: .blocking, message: L.s("הייצוא יתאפשר בסיום"), actions: []))
         }
-        return out + exportBlockers(edit)
+        // While the blur is being followed the "following" line says so; the one-frame alert would only repeat it.
+        let rest = exportBlockers(edit).filter { !(busy.contains(.follow) && $0.id == "faces-short") }
+        return out + rest
     }
 
     func alerts(model: EditorModel) -> [EditorAlert] {
@@ -72,6 +99,11 @@ struct FacesFeature: FeatureHooks {
 
     private func blurAlerts(model: EditorModel) -> [EditorAlert] {
         let f = model.edit.faces
+        if !f.faceBlurPending && !f.tracks.isEmpty {
+            let short = FacesFeature.shortBlurAlerts(f)
+            // Not while that blur is being followed: the status strip says so, and it is long again when that ends.
+            if let id = FacesShortBlur.ids(f).first, !short.isEmpty, !model.faces.isFollowingTrack(id) { return short }
+        }
         if f.faceBlurPending {
             // While the detection runs the status strip says so; the alert is for a stopped or failed one.
             if model.faces.isRunning { return [] }

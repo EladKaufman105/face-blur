@@ -55,6 +55,14 @@ targets:
       # Subtitles: the speech models' registry (sizes, sha256, URLs; the Android app's file), bundled so the app knows what it can download.
       - path: ../app/src/main/assets/model-registry.json
         buildPhase: resources
+      # Open-source licences screen (UI/LicencesView.swift): the licence texts and components.json (folder "licences"), the fonts'
+      # OFL texts (folder "licenses"), read from the bundle at runtime.
+      - path: ../shared/assets/licences
+        type: folder
+        buildPhase: resources
+      - path: ../app/src/main/assets/fonts/licenses
+        type: folder
+        buildPhase: resources
     dependencies:
       # Subtitles: whisper.cpp v1.9.5 as a static XCFramework. `bash ios/scripts/fetch-whisper.sh` builds it BEFORE xcodegen.
       - framework: vendor/whisper.xcframework

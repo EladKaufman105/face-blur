@@ -427,7 +427,8 @@ final class SubsSession: ObservableObject {
     /// The SRT file for saving: as exported (bleeped words hidden) or with every word (`unmasked`, for editing).
     func srtFile(_ model: EditorModel, unmasked: Bool) -> URL? {
         guard let s = model.edit.subs, !s.cues.isEmpty else { return nil }
-        let cues = unmasked ? SubsOps.sorted(s) : SubsExported.cues(s, cutRanges: model.edit.cutRanges)
+        let ranges = model.edit.cutRanges
+        let cues = SubsCuts.cutCues(unmasked ? SubsOps.sorted(s) : SubsExported.cues(s, cutRanges: ranges), cutRanges: ranges)
         if cues.isEmpty { return nil }
         let name = SubsSrt.fileName(base: soundSafeFileName(model.projectName), cues: cues, unmasked: unmasked)
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)

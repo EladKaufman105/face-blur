@@ -85,6 +85,33 @@ struct SubsCutMap {
 }
 
 enum SubsCuts {
+    /// Web `cutCues` (without `words`): the lines in the CUT video's time, a line with under 0.05 s kept left out. A line that
+    /// starts inside a cut starts where the cut ends. The input must already have its cut words taken out (`dropCutWords`).
+    static func cutCues(_ cues: [SubsCue], cuts: SubsCutMap) -> [SubsCue] {
+        if cuts.empty { return cues }
+        var out: [SubsCue] = []
+        let order = cues.enumerated().sorted { x, y in
+            x.element.start != y.element.start ? x.element.start < y.element.start : x.offset < y.offset
+        }
+        for x in order {
+            let c = x.element
+            let kept = cuts.kept(c.start, c.end)
+            if kept < 0.05 { continue }
+            let from = cuts.isCut(c.start) ? cuts.cutEnd(c.start) : c.start
+            let start = cuts.out(from)
+            var o = c
+            o.start = start
+            o.end = start + kept
+            out.append(o)
+        }
+        return out
+    }
+
+    /// `cutCues` over the cut ranges of an edit.
+    static func cutCues(_ cues: [SubsCue], cutRanges: [TimeSpan]) -> [SubsCue] {
+        cutCues(cues, cuts: SubsCutMap(cutRanges.map { ($0.start, $0.end) }))
+    }
+
     private static func firstStartingAt(_ words: [SubsWord], _ t: Double) -> Int {
         var lo = 0, hi = words.count
         while lo < hi {

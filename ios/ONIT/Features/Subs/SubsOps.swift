@@ -155,6 +155,25 @@ enum SubsOps {
         s.touch()
     }
 
+    /// PRIVACY: an old bleeped span counts as covered only when the union of the new bleeped words' spans, each widened by the
+    /// bleep pad the audio applies (`SubsBleepConst.padS`, see `Subs.paddedBleepSpans`), leaves no piece of it longer than
+    /// `eps` (a piece that long would be heard). Stricter than the web. Internal for the tests.
+    static func coveredByPadded(_ o: SubsSpan, _ newBleeped: [SubsSpan], eps: Double = 0.01) -> Bool {
+        let pad = SubsBleepConst.padS
+        let iv = newBleeped.map { SubsSpan(start: $0.start - pad, end: $0.end + pad) }.sorted { $0.start < $1.start }
+        if o.end - o.start <= 0.001 {
+            return iv.contains { $0.start <= o.end && $0.end >= o.start }
+        }
+        var cursor = o.start
+        for x in iv {
+            if x.end <= cursor { continue }
+            if x.start - cursor > eps { return false }
+            cursor = max(cursor, x.end)
+            if o.end - cursor <= eps { return true }
+        }
+        return o.end - cursor <= eps
+    }
+
     // MARK: new words from a run
 
     /// The bleeps of the old words carried to a new recognition by time (the web's `hits`), STRICTER than the web: an old
@@ -181,12 +200,9 @@ enum SubsOps {
             if old.contains(where: { hits($0, spans[i]) }) { kept.append(i) }
         }
         var extra: [SubsWord] = []
+        let keptSpans = kept.map { spans[$0] }
         for (n, o) in old.enumerated() {
-            let len = o.end - o.start
-            let covered: Bool
-            if len <= 0.001 { covered = kept.contains { hits(o, spans[$0]) } }
-            else { covered = kept.reduce(0.0) { $0 + shared(o, spans[$1]) } >= len / 2 }
-            if !covered { extra.append(oldWord[n]) }
+            if !coveredByPadded(o, keptSpans) { extra.append(oldWord[n]) }
         }
         if extra.isEmpty { return (newWords, kept) }
         // Merge by time; the bleeped set is rebuilt over the merged indices.

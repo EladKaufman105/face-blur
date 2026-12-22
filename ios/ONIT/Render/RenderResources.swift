@@ -27,6 +27,12 @@ final class RenderResources {
     /// Used where no project is known (tests, a plain render).
     static let detached = RenderResources(projectKey: "", isExport: false)
 
+    /// The editor's preview of project `project`: reads the live stores under the key the stabilizer's engine writes them with.
+    /// The editor's stage AND the faces overlay's mapping both read the stabilizer from this one object.
+    static func preview(project: UUID) -> RenderResources {
+        RenderResources(projectKey: SteadyEngine.storeKey(project), isExport: false)
+    }
+
     init(projectKey: String, isExport: Bool) {
         self.projectKey = projectKey
         self.isExport = isExport

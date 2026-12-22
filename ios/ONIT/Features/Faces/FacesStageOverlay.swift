@@ -26,7 +26,7 @@ struct FacesStageOverlay: View {
         let up = model.uprightSize
         let out = RenderPipeline.outputSize(edit: model.edit, upright: up)
         let toOut = RenderPipeline.sourceToOutput(edit: model.edit, upright: up, frame: model.currentFrame, sourceTime: model.sourceTime,
-                                                  outlinesOnly: model.showOutlines, projectKey: SteadyEngine.storeKey(model.projectID))
+                                                  outlinesOnly: model.showOutlines, resources: model.renderState.resources)
         return StageMap(toStage: RenderPipeline.sourceToStage(toOut, output: out, rect: rect), source: up)
     }
 
@@ -119,7 +119,8 @@ struct FacesStageOverlay: View {
                 }
                 guard pinchID == nil, !pinched, let id = dragID, rect.width > 0, rect.height > 0 else { return }
                 let dist = hypot(v.translation.width, v.translation.height)
-                if !moving && dist > 6 {
+                // A blur that is being followed is not moved (its boxes are about to be replaced).
+                if !moving && dist > 6 && !faces.isFollowingTrack(id) {
                     moving = true
                     model.selectTrack(id)
                     model.beginMove(id)

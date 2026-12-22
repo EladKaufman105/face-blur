@@ -59,7 +59,7 @@ extension EditorModel {
     }
 
     func startHere() {
-        guard let id = selectedTrackID, let i = trackIndex(id) else { return }
+        guard let id = selectedTrackID, let i = trackIndex(id), !faces.isFollowingTrack(id) else { return }
         let f = currentFrame
         editTracks(L.s("התחלה כאן")) { list in
             var t = TrackEdits.setStart(list[i], f)
@@ -69,7 +69,7 @@ extension EditorModel {
     }
 
     func endHere() {
-        guard let id = selectedTrackID, let i = trackIndex(id) else { return }
+        guard let id = selectedTrackID, let i = trackIndex(id), !faces.isFollowingTrack(id) else { return }
         let f = currentFrame
         editTracks(L.s("סוף כאן")) { list in
             var t = TrackEdits.setEnd(list[i], f)
@@ -81,7 +81,7 @@ extension EditorModel {
     /// Returns false when the playhead is not inside the blur.
     @discardableResult
     func splitHere() -> Bool {
-        guard let id = selectedTrackID, let i = trackIndex(id) else { return false }
+        guard let id = selectedTrackID, let i = trackIndex(id), !faces.isFollowingTrack(id) else { return false }
         let f = currentFrame
         let t = tracks[i]
         let newId = TrackEdits.nextId(tracks)
@@ -99,12 +99,15 @@ extension EditorModel {
 
     func deleteSelectedTrack() {
         guard let id = selectedTrackID, let i = trackIndex(id) else { return }
+        // Deleting the blur that is being followed ends that follow (its result would have nothing to land on).
+        if faces.isFollowingTrack(id) { faces.cancelFollow() }
         editTracks(L.s("מחק")) { list in list.remove(at: i) }
         selection = nil
     }
 
     /// The blur's size relative to the face, inside a slider gesture.
     func setScaleLive(_ id: Int, _ v: Float) {
+        guard !faces.isFollowingTrack(id) else { return }
         mutateLive { e in
             var list = e.faces.tracks
             guard let i = list.firstIndex(where: { $0.id == id }) else { return }
@@ -118,6 +121,12 @@ extension EditorModel {
     /// then follows it both ways in the background (web `addAt`; the add and the following are one undo step).
     func addManual(atFractionX x: CGFloat, y: CGFloat) {
         guard let analysis = edit.faces.analysis, !analysis.times.isEmpty, !faces.isFollowing else { return }
+        // A detection is going: following could not start, and the blur would stay one frame long. Nothing is added.
+        if faces.isRunning {
+            notice = L.s("מחכה לסיום זיהוי הפנים…")
+            faces.addMode = false
+            return
+        }
         let last = analysis.times.count - 1
         let f = min(currentFrame, last)
         var box: TrackEdits.Box?
@@ -135,7 +144,11 @@ extension EditorModel {
         selectTrack(id)
         faces.addMode = false
         player.pause()
-        faces.follow(trackID: id, direction: 0, frame: f, isNew: true)
+        if !faces.follow(trackID: id, direction: 0, frame: f, isNew: true) {
+            // Following did not start (whatever the reason): the blur stays, one frame long, which the export refuses
+            // (FacesShortBlur) until it is followed or deleted; the notice says so.
+            notice = L.s("לא הצלחתי לעקוב מכאן. אפשר להזיז את הטשטוש ולקבוע התחלה וסוף ידנית.")
+        }
     }
 
     /// The selected blur followed from the playhead, back or ahead (one undo step).
@@ -186,7 +199,7 @@ extension EditorModel {
     }
 
     func beginMove(_ id: Int) {
-        guard let i = trackIndex(id) else { return }
+        guard let i = trackIndex(id), !faces.isFollowingTrack(id) else { return }
         faces.moveBase = tracks[i]
         beginGesture(L.s("טשטוש ידני"))
     }

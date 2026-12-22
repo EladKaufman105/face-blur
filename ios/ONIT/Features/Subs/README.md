@@ -35,7 +35,9 @@
   (the mask cannot tell what it hides) is a hard `.blocking` export blocker (the web asks for a tick box: iOS is stricter).
   The bleep spans handed to the audio chain are padded by 0.04 s and merged (`Subs.paddedBleepSpans`).
 - A new recognition carries the old bleeps over by time; a bleeped word the new words do not cover is kept as a word of its
-  own (the web only warns that it was lost).
+  own (the web only warns that it was lost). "Cover" means the union of the new bleeped words' spans, each widened by the bleep pad (`SubsBleepConst.padS`), leaves no
+  piece of the old span longer than 0.01 s (`SubsOps.coveredByPadded`); else the old word is bled again whole.
+- The SRT files (masked and unmasked, spoken and translated) are in the CUT video's time (`SubsCuts.cutCues`, web `cutCues`); the burn-in draws at source time.
 - **Translation privacy** (docs/parity.md): the translator is handed the MASKED text of each line, always (also when the project shows
   bleeped words), never a line the mask cannot vouch for (`SubsDerived.warned`); the masked text is kept with the translation
   (`SubsCue.trm`) and the translation shows only while it is exactly what the line shows now (`SubsTranslate.trVisible`, the web's

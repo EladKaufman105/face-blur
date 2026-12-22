@@ -30,10 +30,23 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - N4: the app runs Core ML on `.cpuAndGPU`, but `convert_models.py --verify` checks the CPU only. [ios] — verify the GPU path too, or run the models on the CPU only.
 - N5: `ProjectStore` has a pending-save race, `try?` hides write failures, and a flush has no background task assertion. [ios] — compare identity (`pending[id] === work`) before clearing, report write errors, wrap the flush in `UIApplication.beginBackgroundTask`.
 - N6: `AppSettings.look` is never used (new projects start from `Look.default`). [ios] — start new projects from the saved look, or remove the setting.
-- N8: `ios.yml` runs twice on PR branches (push on every branch plus `pull_request`), and the screenshot base64 in the job log makes it large. [ios] — limit `push` to `develop`; remove the `ONITSHOT` grep once the UI is settled.
+- N8: the screenshot base64 in the `ios.yml` job log makes it large. [ios] — remove the `ONITSHOT` grep once the UI is settled. (The push limit to `develop` is done.)
 - R2-1: the export's fail-closed metadata check knows only the `mdta`/common names, not QuickTime user data (`udta/©mak`, `©mod`, `©xyz`) or `com.android.manufacturer`; the test writes `mdta` items only and exports H.264 only. [ios] — add the user-data identifiers and "manufacturer", add `udta` items to the test clip, test HEVC too.
 - R2-2: the Vision cross-check allows 10% misses and counts a face covered when its center is inside e ≤ 1 (mask alpha ~0.42 there). [ios] — require 0 misses (or ≤ 1 per clip) and full coverage (e ≤ 0.79 at padding 1.6) for the whole Vision box.
 - R2-3: importing from Files copies the file on the main thread (`HomeView.importFromFiles`), freezing the UI for a big video. [ios] — copy inside the detached import task.
+- `FacesSession.shutdown` is not main-isolated, and `AnalyzerProvider` can build two Analyzers at once. [ios] (reviewer A) — mark `shutdown` `@MainActor` (or hop to it); keep one in-flight task in `AnalyzerProvider` and await it.
+- `ios.yml` path filters miss `models/human_segmentation_pphumanseg_2023mar.onnx`, `app/src/main/assets/model-registry.json` and the bundled fonts (`app/src/main/assets/fonts/*.ttf`). [ios] (reviewer C) — add them to both `push` and `pull_request` paths.
+- whisper.cpp is fetched by tag, not by a pinned commit SHA (`ios/scripts/fetch-whisper.sh`, `ci/fetch-whisper.sh`), and `brew install xcodegen` is unpinned. [ios] (reviewer C) — pin the commit SHA (check it after the clone) and the xcodegen version.
+- No render-level test of the picture stages, the matte orientation or a cut seam's first frame. [ios] (reviewer C) — render a frame through the chain and compare pixels (background, format crop, a frame after a seam).
+- `SoundRender` keeps the decoded planes alive during the base render (memory on a long video). [ios] (reviewer B) — free the planes as soon as the base is mixed.
+- A sound effect from a newer version is skipped with no message to the user. [ios] (reviewer B) — show a notice that an effect is not available in this version.
+- No unit test of `TemplateRunner.facesStep`'s loop and of the Exporter's delete-after-failure. [ios] — add both with a fake worker and a failing session.
+- The `EditorModel` mute guard and the silent-fallback wiring are not unit-tested. [ios] — test that the player stays muted while a replacing plan has no file, and after a failed render until the edit changes.
+- The follow block ends if the editor is closed mid-follow (the one-frame hand blur stays). [ios] — keep the follow running (or remove the one-frame blur) when the editor is closed.
+- Translation is not run by templates or batch (the template keeps the language, a note says so). [ios] — add a translation step to `TemplateRunner` (needs the translation view host, see `Features/Subs/README.md`).
+- Fixtures over 300 KB (`faces_logic.json`, `subs_logic.json`, the cut fixtures). [ios] — shrink the cases or generate them in CI instead of committing them.
+- The in-app licences screen (`ios/ONIT/UI/SettingsView.swift`) lists only RetinaFace, YuNet, Core ML and Allo Hebrew. [ios] — add whisper.cpp (MIT), PP-HumanSeg (Apache-2.0), BlazeFace (Apache-2.0), WeSpeaker (CC-BY-4.0), the speech models (OpenAI Whisper MIT, ivrit.ai Apache-2.0), the other bundled fonts (OFL-1.1) and the sound effects' credits (`ios/ONIT/Resources/sfx/CREDITS.txt`, CC0), as `THIRD-PARTY-NOTICES.md`.
+- Hebrew strings written for iOS (not taken from the web) need the owner's review. [ios] — review `ios/ONIT/Features/*/*Strings.swift` (Batch, Cut, Faces, Picture, Sound, Subs incl. `SubsSpeakStrings` and `SubsTranslateStrings`, Templates) and `ios/ONIT/App/ShellStrings.swift`.
 
 ## Editor & sheet layout
 

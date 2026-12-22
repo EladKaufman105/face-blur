@@ -8,7 +8,7 @@ export. Everything audible goes through `AudioPlan` (`ios/ONIT/Render/AudioPlan.
 `AudioPlan.make(edit:timeMap:)` builds a `SoundJob` from `edit.sound` and `FeatureBridge.bleepSpans/bleepTone`.
 When anything is on, `SoundRenderer` renders the processed sound OFFLINE (decode with AVAssetReader -> Float PCM ->
 the chain below -> 16-bit WAV in `Caches/ONITSound/<source>-<hash>.wav`), in SOURCE time with the source's own length,
-cached by a hash of everything that shapes it. `AudioPlan.prepare(source:)` returns a composition: the source's picture
+cached by a hash of everything that shapes it. `AudioPlan.prepare(source:forExport:)` (an export throws unless the processed file is ready; the preview may get the silent fallback) returns a composition: the source's picture
 plus that file as the ONLY audio track; the Cut feature's time map applies to it unchanged. The preview and the export
 both call it. While the file is made the status strip shows "מעבד את הקול…" with Cancel.
 

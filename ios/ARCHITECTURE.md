@@ -2,8 +2,9 @@
 
 The iOS app follows the Android/web "unified interface": a video opens straight in the editor, the editor has five
 groups of tools (Faces, Edit, Picture, Subtitles, Sound), and every feature plugs into the same few extension
-points. Faces is complete. The other four groups are real, wired panels that say "Coming soon on iPhone" until
-their feature is built.
+points. Every group is built: Faces, Edit (cut, stabilize), Picture, Subtitles and Sound, plus templates and batch.
+`docs/parity.md` (section "iOS app") lists what differs from the other apps; each `Features/<F>/README.md` lists what
+it ports and what it does not do. A feature that is added later follows the recipe at the end.
 
 ## The pieces
 
@@ -11,7 +12,7 @@ their feature is built.
 Edit/            EditModel (the one Codable value), TimeMap, EditorAlert
 Render/          the render chain: FrameEffect + FrameEffectChain, VideoCompositionFactory, RenderPipeline,
                  AudioPlan, CompositionBuilder, ExportPlan, Exporter, FaceBlurRenderer (+ FaceBlurStage)
-Features/        one folder per feature (Faces, Subs, Sound, Picture, Cut), FeatureRegistry, Shared/
+Features/        one folder per feature (Faces, Cut, Picture, Subs, Sound, Templates, Batch), FeatureRegistry, Shared/
 UI/Editor/       EditorView, EditorModel, EditorGroup, EditorPanels (the panel registry), TimelineView, strips, stage
 App/             ONITApp, TaskCenter, L10n (+ Strings.swift: the string tables), settings, theme
 ```
@@ -31,9 +32,8 @@ struct EditModel: Codable, Equatable {
 }
 ```
 
-Each feature owns ONE sub-struct in ONE file. The placeholders are empty (`struct SubsEdit: Codable, Equatable { }`):
-the engineer who builds the feature fills that file and touches nothing else (no change to `EditModel`,
-`ProjectStore` or another feature). Rules for a sub-struct:
+Each feature owns ONE sub-struct in ONE file (`Features/<F>/<F>Edit.swift`), so a feature changes nothing in
+`EditModel`, `ProjectStore` or another feature. Rules for a sub-struct:
 
 - every stored property has a default, and a custom `init(from:)` reads each key with `decodeIfPresent`, so a
   project written by an older or newer version still loads (unknown keys are ignored by `Codable`, missing keys
@@ -127,16 +127,9 @@ protocol FeatureHooks {
 }
 ```
 
-A fourth, defaulted method `exportBlockers(_ edit:, projectID:)` knows the project: blockers that depend on work running
-for it (a re-run, a hand-placed blur's following, a template, a people pass) read `ProjectBusy` (Features/Faces/ProjectBusy.swift,
-keyed by project, each session adds and removes only its own token). `ExportPlan.projectID`, `EditorModel.exportBlockers` and the
-exporter's re-check all use it. A render's masks and stabilizer path are in `RenderResources` (`FrameContext.resources`): an export
-pins them when it starts (never re-reads the disk or another project's state) and a stage reports a failure there (a people
-background without a matte: the export is deleted, never saved with the original picture). `RenderPipeline.sourceToOutput`
-(Render/RenderGeometry.swift) is the one source -> output mapping the faces overlay uses, composed from the stabilizer and the
-frame format's crop exactly as the stages apply them.
+A fourth, defaulted method `exportBlockers(_ edit:, projectID:)` knows the project (see "Per-project export blocks" below).
 
-All three have empty defaults. Add the feature to `Features.all` (one line). An `EditorAlert` has `id`, `severity`
+All of them have empty defaults. Add the feature to `Features.all` (one line). An `EditorAlert` has `id`, `severity`
 (`.notice` / `.blocking`), `message` (already localized) and `actions: [AlertAction]` (`AlertAction(id:title:run:)`,
 `run` gets the `EditorModel`). **Privacy rule:** a state in which a privacy feature is on but not ready (blur
 pending; later: voice change or bleeps not made) is an export blocker. The exporter asks `Features.exportBlockers`
@@ -152,8 +145,10 @@ protocol FrameEffect { func apply(_ image: CIImage, context: FrameContext) -> CI
 enum FrameEffectChain { static func standard() -> [FrameEffect] }                         // THE list: one line per stage
 ```
 
-Order today: `FaceBlurStage()`. Planned lines are in the file as comments:
-background -> face blur -> frame format -> watermark -> subtitles.
+Order today (`Render/FrameEffect.swift`): `PictureBackgroundStage` -> `FaceBlurStage` -> `SteadyStage` ->
+`PictureFrameFormatStage` -> `PictureWatermarkStage` -> `SubsStage`. The background comes first so the faces are
+blurred over the new background; the stabilizer moves the already blurred picture, so every blur moves with its
+face; the burn-in is last.
 
 **Why blur is before the format stage** (the web's order is background, format, blur): the background and the face
 blur work on the whole SOURCE frame, in source coordinates, with the SOURCE frame index (`context.frameIndex`,
@@ -171,19 +166,17 @@ once with no new player item.
 
 ## 7. Time: `TimeMap` (`Edit/TimeMap.swift`)
 
-`TimeMap` maps SOURCE time to OUTPUT time through the kept ranges (identity today: one range, the whole video).
-`TimeMap.make(edit:sourceDuration:)` is the ONE place the Cut feature changes (read `edit.cut`). Already routed
-through it: `CompositionBuilder` (assembles the kept ranges into an `AVMutableComposition`; the source itself when
+`TimeMap` maps SOURCE time to OUTPUT time through the kept ranges (identity when nothing is cut: one range, the
+whole video). `TimeMap.make(edit:sourceDuration:)` builds them from `edit.cut`. Routed through it: `CompositionBuilder` (assembles the kept ranges into an `AVMutableComposition`; the source itself when
 identity), the render context's `sourceTime`, the timeline (lane items are source time, the axis is output time),
 the player (output time), `EditorModel.seek(source:)` / `sourceTime`. `EditorModel.mutate` rebuilds the player's
-media when the map changes. The Cut engineer only fills `TimeMap.make` (and, if needed, async track loading in
-`CompositionBuilder`, which uses the synchronous track lookups to stay synchronous).
+media when the map changes.
 
 ## 8. Audio: `AudioPlan` (`Render/AudioPlan.swift`)
 
 `AudioPlan.make(edit:timeMap:)` -> plan; `plan.prepare(source:)` -> `(asset, AVAudioMix?)` in source time, before
-the cuts. Identity today. Voice change, bleeps, sound effects and cleanup plug in there (all driven by
-`edit.sound`): `prepare` returns an asset whose audio track is the processed audio, plus an optional mix (ducking,
+the cuts. Voice change, bleeps, sound effects and cleanup plug in there (all driven by `edit.sound` and
+`FeatureBridge.bleepSpans`; the render itself is `Features/Sound/SoundRender.swift`): `prepare` returns an asset whose audio track is the processed audio, plus an optional mix (ducking,
 volume). Both the preview (`AVPlayerItem.audioMix`) and the export (`AVAssetExportSession.audioMix`) use it.
 
 **Privacy: voice change and bleeps hide who speaks or what is said. When one is on (`replacesOriginal`), the
@@ -196,8 +189,7 @@ while the audio is not ready.)
 
 `ExportPlan.make(kind:sourceURL:name:edit:prefs:uprightSize:sourceDuration:)` derives everything from the edit: the
 time map, the audio plan, the render size (format + resolution), `blockers` (`Features.exportBlockers`), the face
-count. `ExportKind` has `.video` and a `.soundOnly` slot (MP3/M4A: the exporter refuses it until the Sound feature
-builds it). `ExportModel.start(plan:)` refuses a plan with blockers, makes the session
+count. `ExportKind` has `.video` and `.soundOnly` (M4A, `Features/Sound/SoundOnlyExport.swift`; it runs `AudioPlan.prepare` and the metadata check too). `ExportModel.start(plan:)` refuses a plan with blockers, makes the session
 (`makeSession(plan:)`), exports, then checks the file for location/device metadata and fails closed if any is
 there (metadata is stripped with an empty `metadata` and `AVMetadataItemFilter.forSharing()`), then saves to
 Photos. The done screen shows the name, size and, when face blur was on, the number of faces (0 shows the blur did
@@ -213,7 +205,7 @@ final class TaskCenter: ObservableObject { func set(_:); func update(_ id:title:
 The editor shows the project's tasks in ONE status strip (the first one, tap for the next; progress, Cancel). A
 task belongs to the app, not the editor view: leaving the editor does not remove it. Each feature decides: face
 detection cancels when the editor is left (`EditorModel.close` -> `FacesSession.cancelDetection`); a later feature
-can let a task go on and pick it up when the editor opens again. `TaskKind` picks the icon and color (the
+can let a task go on and pick it up when the editor opens again (the subtitle run and the batch do). `TaskKind` picks the icon and color (the
 group's).
 
 ## 11. Strings (`App/Strings.swift`)
@@ -227,11 +219,59 @@ every table (no empty English, the same `%` placeholders, no key with two Englis
 sources for `L.s("...")` keys that no table has, so a missing English fails CI. A key without English falls back
 to the Hebrew at runtime.
 
+## 12. The tool sheet (`UI/Editor/EditorView.swift`)
+
+On a phone the editor is the video (pinned), the transport, a mini timeline and a tool sheet that snaps to peek (the
+handle row and the group bar), half and full (`EditorSheetSpec`, the numbers of docs/parity.md "Editor: phone tool
+sheet"; `W/lib/sheet.ts`, `A/ui/EditorSheet.kt`). A tap on the open group folds the sheet to its peek. On iPad the
+groups are a rail and the panel sits beside the video. The UI test opens it with `ONIT_SHEET=full|half`.
+
+## 13. Per-project export blocks: `ProjectBusy` and `exportBlockers`
+
+Work that runs for a PROJECT and that the export must wait for (a re-run of the detection, a hand-placed blur's
+follow, a template, a people-mask pass) registers in `ProjectBusy` (`Features/Faces/ProjectBusy.swift`):
+`begin(project, reason)` returns a token, `end(token)` removes only that entry, so a batch's headless session or an
+old editor's shutdown can never clear another project's block. A feature's defaulted
+`exportBlockers(_ edit:, projectID:)` reads it. `ExportPlan.projectID`, `EditorModel.exportBlockers` and the
+exporter's re-check all use it, so the export is refused again when it starts, whoever started it.
+
+A hand-placed blur starts one frame long and the follow makes it as long as the face. `FacesShortBlur.ids` (derived from the
+edit alone, so it survives closing the editor) lists the enabled hand blurs that still cover one frame of a multi-frame video;
+`FacesFeature.exportBlockers` refuses the export while any exists (alert "follow" / "delete"). The blur being followed
+(`FacesSession.isFollowingTrack`) is not edited meanwhile. The preview's `RenderResources.preview(project:)` is the one object
+the stage and the faces overlay's map (`sourceToOutput(..., resources:)`) read the stabilizer from.
+
+## 14. `RenderResources` (what an export pins)
+
+`FrameContext.resources` carries what a render reads that other work can change meanwhile: the people masks of a
+background (files a new "find people" run replaces) and the stabilizer's path. The PREVIEW's resources read the
+live stores, keyed by project. An EXPORT's resources are pinned when `RenderPipeline.prepare` runs (read once, kept
+in memory; the stages never read the disk or another project's state), so a re-run or a deleted file cannot change
+what the export draws halfway. A stage reports a failure there (`RenderFailure`, for example a people background
+with no matte): the export is then deleted, never saved with the original picture (fail closed).
+
+## 15. `RenderGeometry` (source <-> output)
+
+`RenderPipeline.sourceToOutput` (`Render/RenderGeometry.swift`) is the one mapping from a point of the SOURCE frame
+to the OUTPUT picture. It is composed from the stabilizer's move and zoom and the frame format's crop window exactly as
+`SteadyStage` and `PictureFrameFormatStage` apply them (the outline view skips the stabilizer, as the stage does). The
+faces' overlay (outlines, taps, drags, a new hand blur) uses it and its inverse, so a blur is drawn, hit and placed
+where the picture really shows that face. Any new overlay that sits on the video uses it too.
+
+## 16. `FeatureBridge` (`Features/Shared/FeatureBridge.swift`)
+
+The few places where one feature needs another's data: each is a closure with a harmless default, set by the
+feature that owns the data in its `FeatureHooks` init, so the features compile and work without each other.
+Subtitles owns `bleepSpans`, `bleepTone` and `spokenWords` (read by the audio chain, the export sheet and Cut's filler
+words); Cut owns `addCut`, `addCutBounded`, `restoreCut` and `isCut` (called by the subtitle list). Subtitles installs
+its bridges from every `SubsEdit` init and from `SubsFeature.init`, so the audio chain sees them before the panel
+opens. Add a bridge here instead of importing another feature.
+
 ## How to add a feature (recipe)
 
 1. **Edit slot.** Fill `Features/<F>/<F>Edit.swift` (defaults + `decodeIfPresent`).
 2. **Panel.** Write the panel view(s) in `Features/<F>/`, built on `EditorModel` (`mutate`, `GestureSlider`,
-   `PanelCard`). Replace the `ComingSoonPanel` line of its group in `EditorPanels.view`.
+   `PanelCard`). Add its line to its group in `EditorPanels.view` (`ComingSoonPanel` is what a group with no panel shows).
 3. **Render.** If it changes the picture: a `FrameEffect` struct, one line in `FrameEffectChain.standard()` (mind the
    order and the source/final coordinates). If it changes the size: `RenderPipeline.outputSize`.
 4. **Time / audio.** Cuts: `TimeMap.make`. Sound: `AudioPlan.make` / `prepare` (fail closed).

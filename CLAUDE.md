@@ -121,9 +121,10 @@ CI computes SemVer from git tags in `ci/version.sh`. Nobody types version number
 
 ## iOS app
 
-- `ios/` is the native iPhone/iPad app (SwiftUI, XcodeGen `ios/project.yml`, Core ML: the models in `models/` are converted by `ios/scripts/convert_models.py`, see `ios/ENGINE.md`). See `ios/README.md` and the iOS section of `docs/parity.md`.
+- `ios/` is the native iPhone/iPad app (SwiftUI, XcodeGen `ios/project.yml`). Every feature group is in `ios/ONIT/Features/<Feature>` (Faces, Cut, Picture, Subs, Sound, Templates, Batch; each has a README that lists what is ported and what is not). Build order: `bash ios/scripts/fetch-whisper.sh` (whisper.cpp v1.9.5 as an XCFramework), then `python3 ios/scripts/convert_models.py` (the models in `models/` and the speaker model, fetched from the `speaker-model` data branch by pinned commit and sha256, to Core ML), then `xcodegen`. See `ios/README.md`, `ios/ARCHITECTURE.md`, `ios/ENGINE.md` and the iOS section of `docs/parity.md`.
 - Its workflow is `.github/workflows/ios.yml` (macOS runner): unit and end-to-end tests in the simulator, and an unsigned `.ipa` artifact. Nothing is published, and nothing of it goes into the APK (`ios/**` and `ios.yml` are in `EXCLUDES`).
-- Detection constants come from `shared/detect/detect.json` through `ios/scripts/gen_shared.py` (CI checks the generated file). The tracker and fusion tests compare with the web's output (`ios/scripts/make_fixtures.mjs`): after changing `web/src/lib/tracker.ts` or `fusion.ts`, regenerate the fixtures and port the change.
+- Detection constants come from `shared/detect/detect.json` through `ios/scripts/gen_shared.py` (CI checks the generated file). The pure logic of each feature is tested against the web's output, with fixtures written by `ios/scripts/make_fixtures*.mjs` (tracker, fusion, sensitivity: `make_fixtures.mjs`; rerun, reid: `_faces`; cutmap, silence, camera: `_cut`; camera, seg, watermark, safezone: `_picture`; voice, cleanup, sfx, bleep: `_sound`; subtitles, resample, speakers, translate: `_subs*`; template: `_template`). After changing the matching `web/src/lib` file, regenerate the fixtures and port the change (the flags are in `ios/README.md`).
+- Review rule: iOS privacy behaviour (a face left unblurred, a bleeped word, voice change, a block on the export) must be identical or stricter than the web's. Never weaken an iOS gate to match it.
 
 ## Secrets
 

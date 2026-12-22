@@ -334,9 +334,11 @@ final class FacesSession: ObservableObject {
 
     /// Follows blur `id` from `frame` (nil: the playhead): `direction` 0 both ways (a new blur), 1 forward, -1 back.
     /// A background task (the status strip shows it with Cancel). A new blur's following is part of adding it (one undo step).
-    func follow(trackID id: Int, direction: Int, frame: Int? = nil, isNew: Bool = false) {
+    /// Returns whether the following STARTED (false: another follow or a detection is going, or the blur is gone).
+    @discardableResult
+    func follow(trackID id: Int, direction: Int, frame: Int? = nil, isNew: Bool = false) -> Bool {
         guard let model = model, !isFollowing, !isRunning, let a = model.edit.faces.analysis, !a.times.isEmpty,
-              let tr = a.tracks.first(where: { $0.id == id }) else { return }
+              let tr = a.tracks.first(where: { $0.id == id }) else { return false }
         let from = min(max(0, frame ?? model.currentFrame), a.times.count - 1)
         let b = tr.boxNear(from)
         let sc = tr.scale
@@ -372,7 +374,12 @@ final class FacesSession: ObservableObject {
                 self?.finishFollow(run: myRun, base: tr, from: from, dir: direction, scale: sc, isNew: isNew, result: r, fps: fps, cancelled: flag.isSet)
             }
         }
+        return true
     }
+
+    /// Whether blur `id` is being followed right now: its boxes are about to be replaced, so the user's edits of it wait
+    /// (a drag, a pinch, start/end/split, the size) and the export is blocked.
+    func isFollowingTrack(_ id: Int) -> Bool { followingID == id }
 
     private func followProgressed(_ p: Double, run: Int) {
         guard run == followRun, followingID != nil else { return }
@@ -422,6 +429,13 @@ final class FacesSession: ObservableObject {
                 var list = e.faces.tracks
                 patch(&list, onlyIfHeld: true)
                 e.faces.setTracks(list)
+            }
+            // The blur is gone (undone, deleted): nothing to say. It is there but was not patched (it changed meanwhile):
+            // NOT reported as followed. It stays a one-frame hand blur, which blocks the export (FacesShortBlur).
+            guard let now = model.edit.faces.tracks.first(where: { $0.id == id }) else { return }
+            if now.count <= 1 {
+                model.notice = failed
+                return
             }
         } else {
             guard model.edit.faces.tracks.contains(where: { $0.id == id }) else { return }

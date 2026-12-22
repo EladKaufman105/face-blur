@@ -1,30 +1,10 @@
 import SwiftUI
 
-private struct LicenceEntry: Identifiable {
-    let id: String
-    let name: String
-    let licence: String
-    let holder: String
-}
-
 struct SettingsView: View {
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.dismiss) private var dismiss
 
-    private let models: [LicenceEntry] = [
-        LicenceEntry(id: "retinaface", name: "RetinaFace (MobileNetV2)", licence: "MIT",
-                     holder: "Copyright (c) 2024 Yakhyokhuja Valikhujaev · github.com/yakhyo/retinaface-pytorch"),
-        LicenceEntry(id: "yunet", name: "YuNet (OpenCV Zoo)", licence: "MIT",
-                     holder: "Copyright (c) 2020 Shiqi Yu · github.com/opencv/opencv_zoo")
-    ]
-    private let libraries: [LicenceEntry] = [
-        LicenceEntry(id: "coreml", name: "Core ML (Apple)", licence: "Apple",
-                     holder: "The face models run with Apple's Core ML, part of iOS")
-    ]
-    private let fonts: [LicenceEntry] = [
-        LicenceEntry(id: "allo", name: "Allo Hebrew", licence: "OFL-1.1",
-                     holder: "Copyright 2026 Josh Puckett (joshpuckett.me). Portions Copyright (c) 2016 The Inter Project Authors (github.com/rsms/inter)")
-    ]
+    @State private var showLicences = false
 
     private var versionText: String {
         let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
@@ -110,20 +90,19 @@ struct SettingsView: View {
                                 }
                             }
                         }
-                        DisclosureGroup {
-                            VStack(alignment: .leading, spacing: 14) {
-                                Text(settings.t(.licencesIntro))
-                                    .font(.allo(13))
-                                    .foregroundColor(Pal.muted)
-                                licenceGroup(settings.t(.licModels), models)
-                                licenceGroup(settings.t(.licLibraries), libraries)
-                                licenceGroup(settings.t(.licFonts), fonts)
-                            }
-                            .padding(.top, 8)
+                        Button {
+                            showLicences = true
                         } label: {
-                            Text(settings.t(.licencesTitle)).font(.allo(16, .semibold))
+                            HStack {
+                                Text(L.s("רישיונות קוד פתוח")).font(.allo(16, .semibold))
+                                Spacer()
+                                Image(systemName: "chevron.forward")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundColor(Pal.muted)
+                            }
+                            .contentShape(Rectangle())
                         }
-                        .tint(Pal.muted)
+                        .buttonStyle(.plain)
                         .accessibilityIdentifier("settings-licences")
                     }
                 }
@@ -132,6 +111,9 @@ struct SettingsView: View {
         }
         .foregroundColor(Pal.text)
         .background(Pal.bg.ignoresSafeArea())
+        .sheet(isPresented: $showLicences) {
+            LicencesView().environmentObject(settings)
+        }
     }
 
     /// A flat section: its heading, then its rows in one card (as the web's settings page).
@@ -147,32 +129,6 @@ struct SettingsView: View {
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Pal.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        }
-    }
-
-    private func licenceGroup(_ title: String, _ items: [LicenceEntry]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.allo(12, .medium))
-                .foregroundColor(Pal.muted)
-            ForEach(items) { e in
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack {
-                        Text(e.name).font(.allo(14, .medium))
-                        Spacer()
-                        Text(e.licence)
-                            .font(.allo(12))
-                            .foregroundColor(Pal.muted)
-                            .environment(\.layoutDirection, .leftToRight)
-                    }
-                    Text(e.holder)
-                        .font(.allo(11))
-                        .foregroundColor(Pal.muted)
-                        .environment(\.layoutDirection, .leftToRight)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .padding(.vertical, 4)
-            }
         }
     }
 }

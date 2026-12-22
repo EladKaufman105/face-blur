@@ -41,11 +41,13 @@ struct AudioPlan: Equatable {
         var mix: AVAudioMix?
     }
 
-    func prepare(source: AVAsset) throws -> Prepared {
+    /// `forExport`: an export never gets the silent fallback or the unprocessed sound: unless the processed file is ready it
+    /// THROWS (the file may have vanished after the blockers passed). The preview keeps the fallbacks.
+    func prepare(source: AVAsset, forExport: Bool = false) throws -> Prepared {
         guard let job = job else { return Prepared(asset: source, mix: nil) }
         guard let url = (source as? AVURLAsset)?.url else {
             // Only a file can be processed.
-            if replacesOriginal { throw AudioPlanError.processedAudioUnavailable }
+            if replacesOriginal || forExport { throw AudioPlanError.processedAudioUnavailable }
             return Prepared(asset: source, mix: nil)
         }
         let key = SoundCache.key(job, sourceURL: url)
@@ -58,6 +60,7 @@ struct AudioPlan: Equatable {
             // It was finished in the meantime.
             return Prepared(asset: try SoundComposition.make(source: source, audioFile: file), mix: nil)
         }
+        if forExport { throw AudioPlanError.processedAudioUnavailable }
         if replacesOriginal {
             guard let state = SoundRenderer.shared.state(key) else {
                 // Neither made nor being made (it just ended): the file may have appeared at this very moment.

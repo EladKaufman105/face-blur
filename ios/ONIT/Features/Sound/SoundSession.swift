@@ -70,6 +70,15 @@ final class SoundSession: ObservableObject {
         if lastPlan?.replacesOriginal == true { m.reloadMedia() }
     }
 
+    /// Called by the EditorModel before it reloads the media for a new plan: a failure remembered for the plan's sound must
+    /// not stick (undo / redo back to a render that failed), so the stale notice does not come back with the reload.
+    func prepareForEdit() {
+        guard let m = model else { return }
+        let plan = AudioPlan.make(edit: m.edit, timeMap: m.timeMap)
+        guard let job = plan.job else { return }
+        SoundRenderer.shared.clearFailed(SoundCache.key(job, sourceURL: m.videoURL))
+    }
+
     /// The edit changed (called by the EditorModel after every change).
     func editChanged() {
         evaluate(fromRender: false)
@@ -114,12 +123,10 @@ final class SoundSession: ObservableObject {
             let gain = job.cleanup.loud ? SoundCache.meta(key)?.gainDb : nil
             if loudGainDb != gain { loudGainDb = gain }
             setStatus(.ready)
-            if loadedKey != key {
-                loadedKey = key
-                // A change made the plan new: the editor's own reload already built its media from the file when
-                // it was there; when the file came later the player needs the new media now.
-                if fromRender { m.reloadMedia() }
-            }
+            loadedKey = key
+            // The editor's media must hold THIS file: when it was built while the file was still being made (silent, or
+            // the render finished between its prepare and now) the player needs the new media; the mute guard re-runs there.
+            if m.soundKeyInMedia != key { m.reloadMedia() }
             return
         }
         loadedKey = nil

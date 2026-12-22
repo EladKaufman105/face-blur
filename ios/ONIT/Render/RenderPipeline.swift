@@ -27,12 +27,12 @@ enum RenderPipeline {
 
     /// Throws when the audio plan cannot be honoured (see AudioPlan): callers must not fall back to the source.
     static func prepare(source: AVAsset, edit: EditModel, sourceDuration: Double, state: RenderState,
-                        upright: CGSize, renderSize: CGSize? = nil) throws -> PreparedMedia {
+                        upright: CGSize, renderSize: CGSize? = nil, forExport: Bool = false) throws -> PreparedMedia {
         // An export reads its masks and path once, here (a no-op for the preview).
         state.resources.pin(edit: edit)
         let timeMap = TimeMap.make(edit: edit, sourceDuration: sourceDuration)
         let audio = AudioPlan.make(edit: edit, timeMap: timeMap)
-        let withAudio = try audio.prepare(source: source)
+        let withAudio = try audio.prepare(source: source, forExport: forExport)
         let built = try CompositionBuilder.buildWithMix(asset: withAudio.asset, timeMap: timeMap, mix: withAudio.mix)
         let cut = built.asset
         // The composition keeps the video's own size unless the format or the export's resolution changes it.

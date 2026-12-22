@@ -140,6 +140,9 @@ final class TemplateRunner {
                     if !waited2 { return }
                     if let o = faces.lastOutcome, o.ok, FacesRerun.satisfies(have: o.choice, want: want) { satisfied = true }
                     else if faces.issue != nil { break }
+                    // The run ended with no outcome: the person cancelled it (or it was replaced). Not restarted: the faces
+                    // step fails closed below ("detection did not finish"), the blur stays pending.
+                    else if faces.lastOutcome == nil { break }
                     continue
                 }
                 // A run with a weaker choice: stopped and started again with the template's (web `startRerun(..., restart)`).
@@ -163,6 +166,7 @@ final class TemplateRunner {
                 if !waited3 { return }
                 if let o = faces.lastOutcome, o.ok, FacesRerun.satisfies(have: o.choice, want: want) { satisfied = true }
                 else if faces.issue != nil { break }
+                else if faces.lastOutcome == nil { break }
             }
         }
         if cancelled { return }

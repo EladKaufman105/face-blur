@@ -58,6 +58,9 @@ final class EditorModel: ObservableObject {
     private var redoStack: [Step] = []
     private var gestureStart: Step?
     private var audioPlan: AudioPlan
+    /// The key of the processed sound the player's media was built from (nil: the media has none, e.g. it is still being made).
+    /// The sound session reloads the media whenever the ready file's key differs from it.
+    private(set) var soundKeyInMedia: String?
     /// The size of the picture the player's media was built for (Picture: the frame format changes it, which needs new media).
     private var mediaSize: CGSize = .zero
     private weak var store: ProjectStore?
@@ -90,7 +93,16 @@ final class EditorModel: ObservableObject {
         let map = TimeMap.make(edit: e, sourceDuration: duration)
         timeMap = map
         audioPlan = AudioPlan.make(edit: e, timeMap: map)
-        let state = RenderState(edit: e)
+        // The processed sound that is ready BEFORE the first media is built (a file that appears meanwhile is not in it).
+        var initialSoundKey: String?
+        if let j = AudioPlan.make(edit: e, timeMap: map).job {
+            let k = SoundCache.key(j, sourceURL: url)
+            if SoundCache.readyFile(k) != nil { initialSoundKey = k }
+        }
+        soundKeyInMedia = initialSoundKey
+        // The preview reads the stabilizer of THIS project (the key SteadyEngine writes under); the faces' overlay maps
+        // through the same resources, so a hand-placed blur lands on the face the picture shows.
+        let state = RenderState(edit: e, resources: RenderResources.preview(project: project.id))
         renderState = state
         faces = FacesSession()
         sound = SoundSession()
@@ -217,6 +229,8 @@ final class EditorModel: ObservableObject {
         if newMap != timeMap || newAudio != audioPlan || newSize != mediaSize {
             timeMap = newMap
             audioPlan = newAudio
+            // A failure remembered for this sound must not stay when the edit asks for it again (undo / redo).
+            sound.prepareForEdit()
             reloadMedia()
         } else {
             player.refreshFrame()
@@ -231,9 +245,17 @@ final class EditorModel: ObservableObject {
 
     /// New cuts or a new audio plan: the player gets new media (the playhead stays).
     func reloadMedia() {
+        // The ready file is read BEFORE the media is built: a file that appears meanwhile is not in it (the sound session
+        // then sees a different key and reloads).
+        var heldKey: String?
+        if let j = audioPlan.job {
+            let k = SoundCache.key(j, sourceURL: videoURL)
+            if SoundCache.readyFile(k) != nil { heldKey = k }
+        }
         do {
             let media = try RenderPipeline.prepare(source: asset, edit: edit, sourceDuration: sourceDuration,
                                                    state: renderState, upright: uprightSize)
+            soundKeyInMedia = heldKey
             mediaSize = RenderPipeline.outputSize(edit: edit, upright: uprightSize)
             player.load(media)
             applyMuteGuard()
@@ -241,6 +263,7 @@ final class EditorModel: ObservableObject {
             // The processed audio could not be made: never play the original instead. A plan that hides the voice gets
             // the picture with NO audio (the old media may still carry the original sound), kept muted.
             player.pause()
+            soundKeyInMedia = nil
             if audioPlan.replacesOriginal {
                 let silent = RenderPipeline.prepareSilentOrEmpty(source: asset, edit: edit, sourceDuration: sourceDuration,
                                                                  state: renderState, upright: uprightSize)
