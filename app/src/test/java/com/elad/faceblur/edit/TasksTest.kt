@@ -88,7 +88,7 @@ class TasksTest {
     @Test fun aDetectionThatWaitsForAFollowingStandsBehindIt() {
         val tasks = tasksOf(TaskFacts(detecting = 0f, detectWaitsForFollow = true, tracking = 0.3f))
         assertEquals(listOf("follow", "detect"), tasks.map { it.id })
-        assertEquals(t("טוען את מנוע הזיהוי…"), tasks[1].label)
+        assertEquals(t("מחכה לסיום המעקב אחרי הפנים…"), tasks[1].label)
         // Once it runs it leads again.
         assertEquals("detect", tasksOf(TaskFacts(detecting = 0.2f, detectWaitsForFollow = true, tracking = 0.3f)).first().id)
     }
