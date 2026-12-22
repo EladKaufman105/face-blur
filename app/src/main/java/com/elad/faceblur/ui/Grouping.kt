@@ -22,14 +22,14 @@ import com.elad.faceblur.edit.EditorController
 import com.elad.faceblur.i18n.t
 
 /**
- * Starts the automatic grouping of faces into people whenever something it waited for changes: a detection ended, its model
+ * Starts the grouping of faces into people a detection left to do ([EditorController.groupPending]) once it can: its model
  * arrived, the switch was turned on, a template finished, or the redo steps ended.
  */
 @Composable
 internal fun GroupingWatch(ctrl: EditorController, wanted: Boolean) {
     LaunchedEffect(
         ctrl, wanted, ctrl.version, ctrl.identityReady, ctrl.findFacesProgress == null, ctrl.templateRunning,
-        ctrl.trackingProgress == null, ctrl.peopleProgress == null,
+        ctrl.trackingProgress == null, ctrl.peopleProgress == null, ctrl.groupPending,
     ) {
         if (wanted) ctrl.groupByItself()
     }
@@ -70,12 +70,16 @@ internal fun GroupingWaitsForWifi(modifier: Modifier = Modifier) {
     )
 }
 
-/** The faces tool is open on a video whose faces were not searched: its detector is made ahead (see [EditorController.prepareDetector]). */
+/**
+ * While the faces tool is open on a video whose faces were not searched, its detector is made ahead (see
+ * [EditorController.prepareDetector]); it is let go when the tool closes with no search wanted.
+ */
 @Composable
 internal fun DetectorWatch(ctrl: EditorController) {
     val st = ctrl.session.settings
     val open = ctrl.panel == com.elad.faceblur.edit.EditorPanel.BLUR
     LaunchedEffect(ctrl, open, st.detect, st.sensitivity, ctrl.findFacesProgress == null) {
         if (open) ctrl.prepareDetector()
+        else if (ctrl.findFacesProgress == null && ctrl.awaitingPack == null) ctrl.dropPreparedDetector()
     }
 }

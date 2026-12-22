@@ -121,19 +121,19 @@ class SearchFeedTest {
     private fun feedOf(s: Scene) = SearchFeed(fps(s.times), floorOf(s))
 
     /** The analyzer's order of calls, one frame: its motion, then its detection sent off (answered later). */
-    private fun feedFrame(f: SearchFeed, s: Scene, i: Int) {
-        f.size(s.w, s.h, 0)
-        f.frame(s.times[i], s.motion[2 * i], s.motion[2 * i + 1], i in s.cuts)
+    private fun feedFrame(f: SearchFeed, s: Scene, i: Int, turn: Int = 0, shift: Long = 0) {
+        f.size(s.w, s.h, turn)
+        f.frame(s.times[i] + shift, s.motion[2 * i], s.motion[2 * i + 1], i in s.cuts)
         if (s.dets[i] != null || s.extras[i] != null) f.expect(i)
     }
 
     private fun answer(f: SearchFeed, s: Scene, i: Int) = f.found(i, s.dets[i] ?: emptyList(), s.extras[i] ?: emptyList())
 
-    private fun finished(s: Scene, padding: Float): FaceTimeline {
+    private fun finished(s: Scene, padding: Float, turn: Int = 0): FaceTimeline {
         val tracks = FinalTracks.make(
             s.times.size, s.dets, s.extras, s.motion, s.cuts, fps(s.times), s.h.toFloat() / s.w, s.sensitive, s.selfie, s.sensitivity,
         )
-        return FaceTimeline.build(tracks, s.times, s.cuts.map { s.times[it] }.toLongArray(), s.w, s.h, 0, padding)
+        return FaceTimeline.build(tracks, s.times, s.cuts.map { s.times[it] }.toLongArray(), s.w, s.h, turn, padding)
     }
 
     private fun smooth(a: Float, b: Float, x: Float): Float {
@@ -229,6 +229,94 @@ class SearchFeedTest {
         for (sensitivity in floatArrayOf(0f, 1f)) for (sensitive in listOf(false, true)) {
             run("fixed $sensitivity $sensitive", Scene(times, dets, extras, motion, emptyList(), 720, 1280, sensitive, false, sensitivity), 5)
         }
+    }
+
+    @Test
+    fun `turned videos are covered in the pipeline's own orientation`() {
+        for (turn in intArrayOf(90, 180, 270)) for (seed in 1L..40L) {
+            val s = scene(seed)
+            val feed = feedOf(s)
+            val final = finished(s, 1.6f, turn)
+            for (i in s.times.indices) {
+                feedFrame(feed, s, i, turn)
+                if (s.dets[i] != null || s.extras[i] != null) answer(feed, s, i)
+            }
+            feed.advance()
+            val w = if (turn == 180) s.w else s.h
+            val h = if (turn == 180) s.h else s.w
+            var seen = 0
+            for (k in s.times.indices) {
+                val shown = feed.shapes(s.times[k] - s.times[0], 1.6f) ?: continue
+                assertCovers("turn $turn scene $seed frame $k", final.facesAt(s.times[k]), shown, w, h)
+                seen++
+            }
+            assertTrue("turn $turn scene $seed: nothing was final", seen > 0 || s.times.size <= feed.tailFrames + 3)
+        }
+    }
+
+    /**
+     * Each clock starts where it may: the search's first frame at [search], the player's at [player], the editor's list at
+     * [editor] (all µs). Every frame the guard gives, at whatever point of the run, has at least its finished blur.
+     */
+    private fun clocks(search: Long, player: Long, editor: Long) {
+        var checkedHere = 0
+        for (seed in 1L..30L) {
+            val s = scene(seed)
+            val feed = feedOf(s)
+            val final = finished(s, 1.6f)
+            val guard = SearchGuard(feed, editor)
+            assertNull("no time known yet", guard.shapes(player, player, 1.6f))
+            for (i in s.times.indices) {
+                feedFrame(feed, s, i, shift = search)
+                if (s.dets[i] != null || s.extras[i] != null) answer(feed, s, i)
+                if (i % 37 != 0 && i != s.times.size - 1) continue
+                feed.advance()
+                for (k in 0..i step 3) {
+                    val at = player + s.times[k]
+                    // (The player's first frame is at [player].)
+                    val shown = guard.shapes(at, at, 1.6f, player) ?: continue
+                    assertCovers("clocks $search/$player/$editor scene $seed frame $k", final.facesAt(s.times[k]), shown, s.w, s.h)
+                    assertTrue(shown.size <= SearchFeed.MAX_SHAPES)
+                    assertEquals("the biggest is drawn last", shown.map { it.rx }.sorted(), shown.map { it.rx })
+                    checkedHere++
+                }
+            }
+        }
+        assertTrue("clocks $search/$player/$editor: too few frames checked: $checkedHere", checkedHere > 500)
+    }
+
+    @Test
+    fun `clocks that all start at zero, or all late`() {
+        clocks(0, 0, 0)
+        clocks(300_000, 300_000, 300_000)
+    }
+
+    @Test
+    fun `a video that starts after its sound is covered, whichever clock says so`() {
+        for (d in longArrayOf(100_000, 300_000, 500_000)) {
+            // The container's list says 0; Media3 (the player and the search) says d.
+            clocks(d, d, 0)
+            // The other way round: the container says d, the player and the search 0.
+            clocks(0, 0, d)
+            // The search counts from 0 and the player does not, and the reverse.
+            clocks(0, d, d)
+            clocks(d, 0, 0)
+        }
+    }
+
+    @Test
+    fun `a trimmed start is covered`() {
+        clocks(0, 0, 1_000_000)
+    }
+
+    @Test
+    fun `hand blurs are looked up by how far into the video the frame is`() {
+        val feed = SearchFeed(30f, 0f)
+        feed.size(720, 1280, 0)
+        feed.frame(300_000, 0f, 0f, false)
+        // The editor's list starts at 0, the player and the search at 0.3 s.
+        assertTrue(333_333L in SearchGuard(feed, 0).editorTimes(633_333, playerStartUs = 300_000))
+        assertEquals(listOf(633_333L), SearchGuard(feed, 300_000).editorTimes(633_333, playerStartUs = 300_000).toList())
     }
 
     @Test

@@ -52,6 +52,17 @@ class WarmupTest {
     }
 
     @Test
+    fun whatIsLetGoIsClosedOffTheCallersThread() {
+        val closedOn = java.util.concurrent.LinkedBlockingQueue<Thread>()
+        val w = Warmup<String, Closeable>(Dispatchers.IO) { Closeable { closedOn.add(Thread.currentThread()) } }
+        runBlocking { w.prepare("a")!!.await() }
+        w.drop()
+        val on = closedOn.poll(5, java.util.concurrent.TimeUnit.SECONDS)
+        assertNotNull(on)
+        assertTrue(on !== Thread.currentThread())
+    }
+
+    @Test
     fun anEarlierFailureIsTriedAgain() = runBlocking {
         val w = warmup()
         broken = true

@@ -12,6 +12,7 @@ import com.elad.faceblur.models.NetworkPolicy
 import com.elad.faceblur.models.NetworkRule
 import com.elad.faceblur.pipeline.Settings
 import com.elad.faceblur.pipeline.VideoInfo
+import com.elad.faceblur.project.projectFields
 import java.util.TreeMap
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -49,6 +50,8 @@ class AutoGroupingTest {
         val c = EditorController(session, scope, ApplicationProvider.getApplicationContext())
         c.identityOverride = true
         c.groupOverride = { runs++; groups() }
+        // As after a detection ended.
+        c.groupPending = true
         return c
     }
 
@@ -160,6 +163,117 @@ class AutoGroupingTest {
         idle()
         assertEquals(0, runs)
         assertFalse(c.peopleProgress != null)
+    }
+
+    /** Another detection ends and the run by itself looks at everything again. */
+    private fun EditorController.again() {
+        groupPending = true
+        groupByItself()
+        idle()
+    }
+
+    private fun EditorController.allIds() = listOf(model.tracks.map { it.id })
+
+    private fun EditorController.together(a: Int, b: Int) =
+        model.track(a)!!.person >= 0 && model.track(a)!!.person == model.track(b)!!.person
+
+    /** No two of the three first blurs share a person. */
+    private fun EditorController.apartStill() = listOf(1 to 2, 1 to 3, 2 to 3).none { (a, b) -> together(a, b) }
+
+    @Test
+    fun anUndoneGroupingStaysUndoneAfterASplit() {
+        var groups = listOf(listOf(1, 2, 3))
+        val c = editor { groups }
+        c.groupByItself()
+        idle()
+        c.undo()
+        val half = c.model.split(1, 15)!!
+        groups = c.allIds()
+        c.again()
+        assertTrue(c.apartStill())
+        assertFalse(c.together(half, 2) && c.together(half, 3))
+        assertFalse(c.together(1, half))
+        assertTrue(listOf(2, 3).none { c.together(half, it) })
+    }
+
+    @Test
+    fun aCancelledGroupingStaysSoAfterASplitAndIsSavedAtOnce() {
+        val gate = CompletableDeferred<List<List<Int>>>()
+        var first = true
+        lateinit var c: EditorController
+        c = editor { if (first) gate.await() else c.allIds() }
+        var saved = 0
+        c.onCompared = { saved++ }
+        c.groupByItself()
+        idle()
+        c.cancelGroupFaces()
+        idle()
+        assertEquals(1, saved)
+        first = false
+        val half = c.model.split(2, 45)!!
+        c.again()
+        assertTrue(c.apartStill())
+        assertTrue(listOf(1, 2, 3).none { c.together(half, it) })
+    }
+
+    private fun newFace(c: EditorController) {
+        // A face found by running detection again, away from the others.
+        c.model.rerun(listOf(TreeMap<Int, Box>().apply { for (f in 0 until 20) put(f, Box(0.8f, 0.8f, 0.1f, 0.1f)) }), RerunMode.ADD)
+    }
+
+    @Test
+    fun anUndoneGroupingStaysUndoneAfterAnAddAlsoOnceReopened() {
+        var groups = listOf(listOf(1, 2, 3))
+        val c = editor { groups }
+        c.groupByItself()
+        idle()
+        c.undo()
+        // Saved and opened again: the record goes with the project.
+        val saved = c.model.exportState()
+        val kept = c.projectFields(com.elad.faceblur.subs.SubtitleStyle()).getJSONArray("grouped")
+        val r = editor { groups }
+        r.model.restore(saved)
+        for (i in 0 until kept.length()) r.model.compared.add(kept.getInt(i))
+        for (x in listOf(c, r)) {
+            newFace(x)
+            groups = x.allIds()
+            x.again()
+            assertTrue(x.apartStill())
+        }
+    }
+
+    @Test
+    fun theTwoHalvesOfASplitAreNeverJoinedByThemselves() {
+        lateinit var c: EditorController
+        c = editor { c.allIds() }
+        // Before any grouping looked at it.
+        val half = c.model.split(1, 15)!!
+        c.model.toggleOff(half)
+        c.model.toggleOff(half)
+        c.again()
+        assertFalse(c.together(1, half))
+    }
+
+    @Test
+    fun aBlurThatReplacesOneAlreadyLookedAtCountsAsLookedAt() {
+        val c = editor()
+        c.groupByItself()
+        idle()
+        c.undo()
+        val found = c.model.tracks.map { TreeMap<Int, Box>(it.path) }
+        c.model.rerun(found, RerunMode.REPLACE)
+        assertTrue(c.model.tracks.all { it.id in c.model.compared })
+    }
+
+    @Test
+    fun aProjectThatIsOnlyOpenedIsNeverGroupedByItself() {
+        val c = editor()
+        c.groupPending = false
+        val undo = c.model.undoDepth
+        c.groupByItself()
+        idle()
+        assertEquals(0, runs)
+        assertEquals(undo, c.model.undoDepth)
     }
 
     @Test

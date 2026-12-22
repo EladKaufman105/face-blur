@@ -781,6 +781,8 @@ class EditorController(
         val v = SpeechVariant.of(m, tier) ?: SpeechVariant.of(m, SpeechTier.STANDARD) ?: return
         if (!mm.isReady(v)) return
         val path = mm.file(v).absolutePath
+        // Speech needs the room a detector made ahead takes.
+        dropPreparedDetector()
         val ctx = appContext ?: return generateSubtitles(m, lang, tier)
         scope.launch {
             val v = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { longVideoVerdict(ctx, path) }
@@ -1596,6 +1598,22 @@ class EditorController(
         return true
     }
 
+    /** The search's player was just replaced by the ordinary one: an error now may come from the two overlapping. */
+    private var handover = false
+
+    /** True once, for a player error at that moment: the player is made again with the same effects. */
+    fun retryAfterHandover(): Boolean {
+        if (!handover) return false
+        handover = false
+        playerEpoch++
+        return true
+    }
+
+    /** The player after the search has drawn a frame. */
+    fun handoverDone() {
+        if (searchGuard == null) handover = false
+    }
+
     internal fun startSearchPreview(ctx: android.content.Context): SearchFeed? {
         endSearchPreview()
         if (lowMemory(ctx) || !previewAvailable || model.times.isEmpty()) return null
@@ -1611,7 +1629,7 @@ class EditorController(
             var turn = 0
             while (true) {
                 kotlinx.coroutines.delay(200)
-                val more = withContext(kotlinx.coroutines.Dispatchers.Default) { feed.advance() }
+                val more = feed.advance()
                 if (turn != feed.turn) {
                     turn = feed.turn
                     rebuildPreview()
@@ -1631,6 +1649,7 @@ class EditorController(
         pauser()
         searchGuard = null
         searchPlayReady = false
+        handover = true
         playerEpoch++
     }
 
@@ -1806,10 +1825,10 @@ class EditorController(
     ): AnalysisResult {
         analyzeOverride?.let { return it(asked) }
         val processor = FaceBlurProcessor(ctx).also { it.searchFeed = feed }
-        // The one made ahead, if it was made for these choices (a failure while it is waited for is this detection's failure).
-        processor.prepared = engine.take(engineKey(asked))
-        enginePreparing = processor.prepared == null
         try {
+            // The one made ahead, if it was made for these choices (a failure while it is waited for is this detection's failure).
+            processor.prepared = engine.take(engineKey(asked))
+            enginePreparing = processor.prepared == null
             return processor.analyze(session.info, asked, onPreview = { _, _, _, snap -> main.post { enginePreparing = false; onStats(snap) } }) { p ->
                 main.post { if (p > 0f) enginePreparing = false; onProgress(p) }
             }
@@ -1910,6 +1929,7 @@ class EditorController(
         if (!sameTimes) frame = (model.times.indexOfFirst { it >= at }.takeIf { it >= 0 } ?: (model.frameCount - 1))
         if (selectedId?.let { model.track(it) } == null) selectedId = null
         sync()
+        groupPending = true
         // The guarded player goes only now, with the finished blurs in hand.
         endSearchPreview()
         rebuildPreview()
@@ -2027,6 +2047,7 @@ class EditorController(
                     // The undo step puts the old detection back with the blurs ([applyDetection] after undo and redo).
                     model.detection = RerunMerge.Detection(now.detect, now.sensitivity)
                     val r = model.rerun(faces, merge, after)
+                    if (r.added > 0) groupPending = true
                     // (With no change in the blurs there is no undo step; the model raised its detection, undo and redo steps too.)
                     applyDetection(after)
                     sync()
@@ -2517,6 +2538,14 @@ class EditorController(
 
     /** A template is being applied: nothing is grouped by itself meanwhile (the template's own step does it, [groupAsLastStep]). */
     var templateRunning by mutableStateOf(false)
+    /**
+     * A detection ended and its faces are not grouped yet. A project that is only opened never is: grouping by itself belongs to
+     * the detection, later it is the button.
+     */
+    var groupPending by mutableStateOf(false)
+        internal set
+    /** Called when the record of what was grouped or stopped changed: the project is saved at once. */
+    var onCompared: (() -> Unit)? = null
     /** The running grouping started by itself (not a tap). */
     private var groupingAuto = false
     /** For tests: stands in for the face comparison (the groups it finds). */
@@ -2534,7 +2563,7 @@ class EditorController(
         return found.size > 1 && found.any { it.person < 0 && !it.off && it.id !in model.compared }
     }
 
-    private fun mayGroupByItself(): Boolean = !closed && !session.subtitlesOnly && findFacesProgress == null && !detectionRunning &&
+    private fun mayGroupByItself(): Boolean = !closed && !session.subtitlesOnly && groupPending && findFacesProgress == null && !detectionRunning &&
         trackJob?.isActive != true && trackingProgress == null && !model.canRedo && ungrouped() && groupsByItself
 
     /**
@@ -2603,8 +2632,9 @@ class EditorController(
                 val unchanged = groups.map { g -> g.filter { id -> prints[id] != null && model.fingerprint(id) == prints[id] } }.filter { it.size > 1 }
                 // The count is taken at the moment of the join, and the notice goes by what addPeople says it did (blurs deleted meanwhile are no merge).
                 val before = model.people().size
-                val joined = model.addPeople(unchanged)
-                model.compared += prints.keys.filter { model.fingerprint(it) == prints[it] }
+                val joined = model.addPeople(unchanged, auto)
+                noteCompared(prints.keys.filter { model.fingerprint(it) == prints[it] })
+                groupPending = false
                 sync()
                 val after = model.people().size
                 if (auto) {
@@ -2615,11 +2645,11 @@ class EditorController(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: com.elad.faceblur.models.ModelMissing) {
-                if (!auto) notice = t("כדי לאחד פנים של אותו אדם צריך את מודל ההשוואה") else model.compared += model.tracks.map { it.id }
+                if (!auto) notice = t("כדי לאחד פנים של אותו אדם צריך את מודל ההשוואה") else gaveUpGrouping()
             } catch (e: Throwable) {
                 android.util.Log.w("ONIT", "grouping faces failed", e)
                 // By itself a failure says nothing and is not retried in a loop: the blurs stay as they are, the button stays.
-                if (auto) model.compared += model.tracks.map { it.id }
+                if (auto) gaveUpGrouping()
                 else notice = t("איחוד הפנים נכשל: %s").format(e.message ?: e.javaClass.simpleName)
             } finally {
                 if (heldFaces) store?.release(com.elad.faceblur.models.PackId.FACES)
@@ -2629,9 +2659,18 @@ class EditorController(
         }
     }
 
+    private fun noteCompared(ids: Collection<Int>) {
+        if (model.compared.addAll(ids)) onCompared?.invoke()
+    }
+
+    private fun gaveUpGrouping() {
+        groupPending = false
+        noteCompared(model.tracks.map { it.id })
+    }
+
     /** The person's Cancel: the faces stay blurred and ungrouped, and are not grouped by themselves again. */
     fun cancelGroupFaces() {
-        model.compared += model.tracks.map { it.id }
+        gaveUpGrouping()
         peopleJob?.cancel()
         peopleProgress = null
     }

@@ -22,6 +22,7 @@ import com.elad.faceblur.ui.MainScreen
 import java.io.File
 import org.junit.After
 import org.junit.Assert.fail
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -109,31 +110,39 @@ class SearchPlayingTest {
         val ctrl = open(sample("walk.mp4", "classroom.mp4"))
         main { ctrl.prepareDetector() }
         waitFor(180_000, "detector made ahead") { !ctrl.enginePreparing }
-        main { ctrl.findFaces() }
-        waitFor(60_000, "the preview opens") { ctrl.searchPlayReady }
+        main {
+            ctrl.findFaces()
+            // Slow enough that the checks below all happen while it runs.
+            ctrl.searchGuard!!.feed.slowMs = 200
+        }
+        val feed = main { ctrl.searchGuard!!.feed }
+        // Every check is of a running search: one that ended early fails here, it never passes unchecked.
+        fun stillSearching(what: String) = main { if (ctrl.findFacesProgress == null) fail("the search ended before $what was checked: ${ctrl.notice}") }
+        waitFor(60_000, "the preview opens") { ctrl.searchPlayReady || ctrl.findFacesProgress == null }
+        stillSearching("the preview")
 
         main { ctrl.seek(ctrl.model.frameCount - 1) }
-        waitFor(30_000, "the last frame is covered") { ctrl.preview?.covered == true }
+        waitFor(30_000, "the last frame is covered") { ctrl.preview?.covered == true || ctrl.findFacesProgress == null }
         settle(1_000)
-        if (main { ctrl.findFacesProgress } != null) {
-            val ahead = brightest(picture())
-            if (ahead > 64) fail("a frame ahead of the search shows the picture (brightest $ahead)")
-        }
+        val ahead = brightest(picture())
+        stillSearching("a frame ahead")
+        if (ahead > 64) fail("a frame ahead of the search shows the picture (brightest $ahead)")
 
-        waitFor(240_000, "half a second searched") {
-            ctrl.findFacesProgress == null || (ctrl.searchGuard?.feed?.untilUs ?: 0L) > 500_000L
-        }
-        if (main { ctrl.findFacesProgress } != null) {
-            main { ctrl.seek(1) }
-            settle(500)
-            main { ctrl.seek(0) }
-            // (A time the renderer hands over that the guard can't place would leave this covered for good.)
-            waitFor(30_000, "a searched frame is shown") { ctrl.findFacesProgress == null || ctrl.preview?.covered == false }
-            settle(500)
-            if (main { ctrl.findFacesProgress } != null && brightest(picture()) <= 64) fail("a searched frame is still blocks")
-            main { ctrl.starter() }
-            waitFor(20_000, "it plays") { ctrl.playing || ctrl.findFacesProgress == null }
-        }
+        waitFor(240_000, "half a second searched") { ctrl.findFacesProgress == null || feed.untilUs > 500_000L }
+        stillSearching("a searched frame")
+        main { ctrl.seek(1) }
+        settle(500)
+        main { ctrl.seek(0) }
+        // (A time the renderer hands over that the guard can't place would leave this covered for good.)
+        waitFor(30_000, "a searched frame is shown") { ctrl.findFacesProgress == null || ctrl.preview?.covered == false }
+        settle(500)
+        val shown = brightest(picture())
+        stillSearching("a searched frame")
+        if (shown <= 64) fail("a searched frame is still blocks")
+        main { ctrl.starter() }
+        waitFor(20_000, "it plays") { ctrl.playing || ctrl.findFacesProgress == null }
+        stillSearching("playing")
+        feed.slowMs = 0
         main { ctrl.pauser() }
 
         waitFor(300_000, "faces found") { ctrl.findFacesProgress == null }
@@ -150,7 +159,7 @@ class SearchPlayingTest {
         main { ctrl.findFaces() }
         waitFor(300_000, "faces found") { ctrl.findFacesProgress == null && !ctrl.session.subtitlesOnly }
         val blurs = main { ctrl.model.blursOn }
-        if (main { ctrl.model.tracks.size } < 2) return
+        assumeTrue("the sample gave fewer than two blurs: nothing to group", main { ctrl.model.tracks.size } >= 2)
         waitFor(240_000, "grouped") { ctrl.peopleProgress == null && ctrl.model.compared.isNotEmpty() }
         main {
             if (ctrl.model.blursOn != blurs) fail("grouping changed what is blurred")

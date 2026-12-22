@@ -733,6 +733,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun startAutosave(ctrl: EditorController) {
         ctrl.onFacesFound = { persistFaces(ctrl) }
         ctrl.onBlurChanged = { if (ctrl === editor) saveProject(ctrl) }
+        ctrl.onCompared = { if (ctrl === editor) saveProject(ctrl) }
         ctrl.onFindFaces = {
             if (ctrl === editor) {
                 saveProject(ctrl)

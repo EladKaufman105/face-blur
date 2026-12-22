@@ -25,7 +25,7 @@ class CoverCircle(val x: Float, val y: Float, val r: Float)
  *  3. A frame is as old as the oldest detection still on its way (the workers answer in any order).
  *  4. Anything else (ahead of the search, an unknown time) is null: the caller covers the whole frame.
  *
- * Fed by [FaceAnalyzer] on its threads, [advance]d in the background, read by the preview on its GL thread.
+ * Fed by [FaceAnalyzer] on its threads, [advance]d by the editor a few times a second, read by the preview on its GL thread.
  */
 class SearchFeed(
     /** The video's frame rate as the finished detection will measure it: the median of the container's frame gaps. */
@@ -47,6 +47,9 @@ class SearchFeed(
     /** A detection ready for the cover: shifted to the forehead as the blur is, y in width units, camera offset taken out. */
     private class P(val x: Float, val y: Float, val r: Float)
 
+    /** For tests: each frame takes this much longer, as on a slow phone. */
+    @Volatile var slowMs = 0L
+
     private var times = LongArray(1024)
     private var offX = FloatArray(1024)
     private var offY = FloatArray(1024)
@@ -59,8 +62,15 @@ class SearchFeed(
     private val pts = HashMap<Int, List<P>>()
     private val raw = HashMap<Int, List<Det>>()
     private val pending = java.util.TreeSet<Int>()
-    /** Frame k's circles (x, y as width units with the camera in, r), 3 floats each. */
-    private val cover = ArrayList<FloatArray>()
+    /** How many frames, from the first, are final: what was found near them can't change any more. */
+    private var finals = 0
+    /**
+     * The circles of the final frames asked for lately (frame k's: x, y as width units with the camera in, r; 3 floats each). Made
+     * when asked: kept for every frame of a long video they would take far too much memory.
+     */
+    private val made = object : LinkedHashMap<Int, FloatArray>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, FloatArray>) = size > KEPT_COVERS
+    }
     private var generation = 0
 
     /** The turn given to [size]. */
@@ -78,7 +88,8 @@ class SearchFeed(
         pts.clear()
         raw.clear()
         pending.clear()
-        cover.clear()
+        finals = 0
+        made.clear()
     }
 
     /** The upright size of the frames detections are fractions of, and the turn that made them upright. */
@@ -133,21 +144,18 @@ class SearchFeed(
         return out
     }
 
-    /** Makes the cover of the frames that became final; true when there are new ones. Call off the main thread. */
+    /** Takes in the frames that became final; true when there are new ones. Cheap: the covers are made as they are asked for. */
+    @Synchronized
     fun advance(): Boolean {
-        var any = false
-        while (true) {
-            synchronized(this) {
-                if (aspect <= 0f) return any
-                val newest = (pending.firstOrNull() ?: n) - 1
-                val last = newest - tailFrames
-                if (cover.size > last) return any
-                // In small steps: the video's thread waits on this lock too.
-                repeat(min(STEP, last - cover.size + 1)) { cover.add(make(cover.size)) }
-                any = true
-            }
-        }
+        if (aspect <= 0f) return false
+        val last = (pending.firstOrNull() ?: n) - 1 - tailFrames
+        if (last < finals) return false
+        finals = last + 1
+        return true
     }
+
+    /** The cover of final frame [f] (the same whenever it is made: all it is made from is in). */
+    private fun coverOf(f: Int): FloatArray = made[f] ?: make(f).also { made[f] = it }
 
     /** A place detections keep to: its first one, how far the others are from it, their size and frames. */
     private class Spot(val x: Float, val y: Float, var err: Float, var r: Float, var first: Int, var last: Int)
@@ -228,31 +236,46 @@ class SearchFeed(
         return flat
     }
 
+    /** The first frame's time on the analyzer's clock (the player's own: both are Media3's); null before any frame. */
+    val firstUs: Long? @Synchronized get() = if (n == 0) null else times[0]
+
     /** The newest time (µs from the first frame) whose frames are final; MIN_VALUE: none yet. */
-    val untilUs: Long @Synchronized get() = if (cover.size < 2) Long.MIN_VALUE else times[cover.size - 2] - times[0]
+    val untilUs: Long @Synchronized get() = if (finals < 2) Long.MIN_VALUE else times[finals - 2] - times[0]
 
     /**
      * The shapes to blur, in the video pipeline's own orientation, on the frame [relUs] µs after the first one, grown by the
      * person's [padding]; null when that frame is not final: cover all of it.
      */
     @Synchronized
-    fun shapes(relUs: Long, padding: Float): List<FaceShape>? {
-        if (cover.size < 2 || relUs > times[cover.size - 2] - times[0] + SLACK_US) return null
-        val target = times[0] + max(0L, relUs)
-        var lo = 0
-        var hi = n - 1
-        while (hi - lo > 1) {
-            val m = (lo + hi) ushr 1
-            if (times[m] <= target) lo = m else hi = m
-        }
-        val i = if (abs(times[hi] - target) < abs(times[lo] - target)) hi else lo
+    fun shapes(relUs: Long, padding: Float): List<FaceShape>? = if (n == 0) null else shapesAt(longArrayOf(times[0] + relUs), padding)
+
+    /**
+     * As [shapes], for a frame that may be any of the times [atUs] (µs on the analyzer's clock; one before the first frame is the
+     * first): null unless every one of them is final, else what covers all of them, the biggest circle last.
+     */
+    @Synchronized
+    fun shapesAt(atUs: LongArray, padding: Float): List<FaceShape>? {
+        if (finals < 2 || atUs.isEmpty()) return null
         val frameUs = if (n > 1) (times[n - 1] - times[0]) / (n - 1) else 33_333L
-        // No analyzed frame near this time, or one the cover has not reached: not final.
-        if (abs(times[i] - target) > 2 * frameUs + SLACK_US || i + 1 >= cover.size) return null
+        val frames = java.util.TreeSet<Int>()
+        for (at in atUs) {
+            if (at > times[finals - 2] + SLACK_US) return null
+            val target = max(times[0], at)
+            var lo = 0
+            var hi = n - 1
+            while (hi - lo > 1) {
+                val m = (lo + hi) ushr 1
+                if (times[m] <= target) lo = m else hi = m
+            }
+            val i = if (abs(times[hi] - target) < abs(times[lo] - target)) hi else lo
+            // No analyzed frame near this time, or one that is not final yet.
+            if (abs(times[i] - target) > 2 * frameUs + SLACK_US || i + 1 >= finals) return null
+            // The frames around it too: a time between two, or rounded, is covered for both.
+            for (k in max(0, i - 1)..i + 1) frames.add(k)
+        }
         val circles = ArrayList<CoverCircle>()
-        // The frames around it too: a time between two, or rounded, is covered for both.
-        for (k in max(0, i - 1)..i + 1) {
-            val c = cover[k]
+        for (k in frames) {
+            val c = coverOf(k)
             for (j in 0 until c.size / 3) circles.add(CoverCircle(c[3 * j], c[3 * j + 1], c[3 * j + 2] * padding))
         }
         val pipelineW = if (rotation == 90 || rotation == 270) uprightH else uprightW
@@ -278,7 +301,7 @@ class SearchFeed(
         private const val NEAR = 0.3f
         private const val MAX_PAIRS = 400L
         private const val MAX_STEPS = 8
-        private const val STEP = 8
+        private const val KEPT_COVERS = 128
         private const val SLACK_US = 2_000L
         /** The most circles drawn on a frame (one pass of the blur effect, with room for blurs placed by hand). */
         const val MAX_SHAPES = 14

@@ -408,6 +408,7 @@ class FaceAnalyzer private constructor(
 
         val detecting = full && detects(idx)
         feed?.let {
+            if (it.slowMs > 0) Thread.sleep(it.slowMs)
             it.size(uprightW, uprightH, rotation)
             // Before the frame is known there: nothing from it on may pass for searched until its detection is in.
             if (detecting) it.expect(idx)

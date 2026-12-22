@@ -17,9 +17,14 @@ class FrameClock {
     private val media = LongArray(SIZE)
     private var next = 0
 
-    /** Before the frame is released: the pipeline sees [stampUs] for the frame of [mediaUs]. */
+    /** The video time of the first frame this player decoded to be shown (it starts at the video's start); null: none yet. */
+    @Volatile var startUs: Long? = null
+        private set
+
+    /** Before the frame is released: the pipeline sees [stampUs] for the frame of [mediaUs]. [shown] false: decoded only. */
     @Synchronized
-    fun handed(stampUs: Long, mediaUs: Long) {
+    fun handed(stampUs: Long, mediaUs: Long, shown: Boolean = true) {
+        if (shown) startUs = minOf(startUs ?: mediaUs, mediaUs)
         stamps[next] = stampUs
         media[next] = mediaUs
         next = (next + 1) % SIZE
@@ -52,23 +57,42 @@ class FrameClock {
  * | the blur effect not running (unsupported, failed), the player in error, or before the first guarded frame | the screen's own cover over the video, Play locked |
  *
  * The blur view's off switch does not apply while it holds. It ends only once the finished blurs are in the preview.
+ *
+ * Clocks: the search ([SearchFeed]) and the player both count a video's time as Media3 reads the file, so a frame is looked up by
+ * that time. The editor's own frame list is the container's (MediaExtractor's), which may start elsewhere: a video that starts
+ * after its sound (an empty edit) is 0 there on some phones and not to the player. So every reading of a frame's time is taken
+ * (as it is; counted from the player's first frame; counted from the container's), all of them must be final, and the blur of
+ * each is drawn.
  */
 class SearchGuard(
     val feed: SearchFeed,
     /** The first frame's time as the editor's frame list has it (the container's). */
     private val firstUs: Long,
 ) {
-    /**
-     * [mediaUs]: the frame's video time, [positionUs]: the player's. The container may count its first frame as [firstUs] while
-     * the player counts it as 0: both readings are taken (the later one must be final, both are blurred).
-     */
-    fun shapes(mediaUs: Long, positionUs: Long, padding: Float): List<FaceShape>? {
+    /** [mediaUs]: the frame's video time, [positionUs]: the player's, [playerStartUs]: its first frame's ([FrameClock.startUs]). */
+    fun shapes(mediaUs: Long, positionUs: Long, padding: Float, playerStartUs: Long = 0): List<FaceShape>? {
+        val start = feed.firstUs ?: return null
         val latest = maxOf(mediaUs, mediaUs - firstUs, positionUs)
         if (latest > feed.untilUs + SLACK_US) return null
-        val here = feed.shapes(mediaUs, padding) ?: return null
-        if (firstUs == 0L) return here
-        val other = feed.shapes(mediaUs - firstUs, padding) ?: return null
-        return other + here
+        val readings = longArrayOf(
+            // On the search's own clock.
+            mediaUs,
+            // As far into the search's video as this frame is into the player's.
+            start + mediaUs - playerStartUs,
+            // The player counting from the container's first frame, or from its own zero, where the search does not.
+            start + mediaUs - firstUs,
+            start + mediaUs,
+        )
+        return feed.shapesAt(readings.distinct().toLongArray(), padding)
+    }
+
+    /**
+     * The times, in the editor's frame list, a frame at [mediaUs] may be, for the blurs placed by hand: they are numbered by that
+     * list, whose first frame is the player's first ([mediaUs] as it is, and counted from the player's and the search's first).
+     */
+    fun editorTimes(mediaUs: Long, playerStartUs: Long = 0): LongArray {
+        val start = feed.firstUs ?: firstUs
+        return longArrayOf(mediaUs, mediaUs - playerStartUs + firstUs, mediaUs - start + firstUs).distinct().toLongArray()
     }
 
     private companion object {

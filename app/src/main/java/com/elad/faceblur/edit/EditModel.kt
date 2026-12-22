@@ -483,12 +483,19 @@ class EditModel(
             return RerunMerge.Result(0, 0)
         }
         snapshot()
+        // A blur that takes the place of one a grouping already looked at counts as looked at too.
+        val looked = there.filter { it.id in plan.removeIds && it.id in compared }
         tracks.removeAll { it.id in plan.removeIds }
-        plan.add.forEachIndexed { i, p -> tracks += EditTrack(nextId++, false, TreeMap(p), p.firstKey(), p.lastKey(), off = i in plan.addOff) }
+        plan.add.forEachIndexed { i, p ->
+            if (looked.any { old -> p.any { (f, b) -> old.boxes[f]?.let { o -> meet(o, b) } == true } }) compared += nextId
+            tracks += EditTrack(nextId++, false, TreeMap(p), p.firstKey(), p.lastKey(), off = i in plan.addOff)
+        }
         if (after != null) detection = after
         changed()
         return RerunMerge.Result(plan.add.size, plan.removeIds.size)
     }
+
+    private fun meet(a: Box, b: Box) = abs(a.cx - b.cx) * 2 < a.w + b.w && abs(a.cy - b.cy) * 2 < a.h + b.h
 
     /**
      * The detection becomes [after] with no undo step (an Add that changed no blurs). For Add it goes into every undo and redo step too
@@ -517,7 +524,7 @@ class EditModel(
         val before = current()
         // (A blur the person changed, followed again for one, stays too: a detection only ever adds to the person's work.)
         val own = tracks.filter { it.manual || it.edited }
-        val manual = if (same) own else own.map { remapTrack(it, times, fresh.times, it.id) }
+        val manual = if (same) own else own.map { remapTrack(it, rebased(times, fresh.times), fresh.times, it.id) }
         var next = nextId
         val found = fresh.tracks.map { t -> EditTrack(next++, false, TreeMap(t.path), t.start, t.end) }
         times = fresh.times
@@ -1501,6 +1508,15 @@ class EditModel(
         if (frame <= t.start || frame > t.end) return null
         snapshot()
         val b = t.copy().let { EditTrack(nextId++, it.manual, it.path, frame, it.end, it.scale, it.keys, it.off, true, it.person) }
+        // Halves made by hand (to show or hide one of them) are never joined by a run by itself, and keep what was kept apart.
+        compared += t.id
+        compared += b.id
+        for (p in apart.toList()) {
+            val x = (p shr 32).toInt()
+            val y = p.toInt()
+            if (x == t.id) apart += pair(b.id, y)
+            if (y == t.id) apart += pair(x, b.id)
+        }
         t.end = frame - 1
         t.edited = true
         tracks.add(tracks.indexOf(t) + 1, b)
@@ -1568,8 +1584,9 @@ class EditModel(
     /** Pairs of blurs (by id) the person separated by hand: a later grouping never joins them again. */
     private val apart = HashSet<Long>()
     /**
-     * Blurs (ids) a grouping already looked at, or the person stopped it on: they are never grouped again by themselves, so an undone
-     * grouping stays undone. Not part of the undo steps.
+     * Blurs (ids) a grouping already looked at, the person stopped it on, or made by a split: no run by itself joins two of them, so
+     * an undone or stopped grouping stays so and two halves stay apart. The button still can. Saved with the project; not part of
+     * the undo steps.
      */
     val compared = HashSet<Int>()
     private fun pair(a: Int, b: Int): Long = (min(a, b).toLong() shl 32) or max(a, b).toLong()
@@ -1579,7 +1596,7 @@ class EditModel(
      * together and never a pair separated by hand (those stay apart); every person already made, by the first run or by hand, stays.
      * One undo step; false (and no step) when nothing joins.
      */
-    fun addPeople(groups: List<List<Int>>): Boolean {
+    fun addPeople(groups: List<List<Int>>, auto: Boolean = false): Boolean {
         val lab = HashMap<Int, Int>()
         for (t in tracks) lab[t.id] = t.personKey
         var fresh = nextPersonKey()
@@ -1597,6 +1614,8 @@ class EditModel(
             val placed = ArrayList<EditTrack>(if (target != null) members(target) else emptyList())
             for (t in free.sortedWith(compareBy<EditTrack> { it.start }.thenBy { it.id })) {
                 if (sameTime(listOf(t), placed) || placed.any { pair(t.id, it.id) in apart }) continue
+                // By itself a run never joins two blurs a grouping already looked at: an undone or stopped one stays so.
+                if (auto && t.id in compared && placed.any { it.id in compared }) continue
                 if (target == null) {
                     if (placed.isEmpty()) { placed += t; continue }
                     target = fresh++
@@ -1802,6 +1821,13 @@ class EditModel(
             }
             return if (lo > 0 && us - times[lo - 1] <= times[lo] - us) lo - 1 else lo
         }
+
+        /**
+         * [from]'s times counted from [to]'s first: two readings of one video may start it elsewhere (the container's list against
+         * the decoder's, for a video that starts after its sound), and the person placed a blur by how far into the video it is.
+         */
+        fun rebased(from: LongArray, to: LongArray): LongArray =
+            if (from.isEmpty() || to.isEmpty() || from[0] == to[0]) from else LongArray(from.size) { from[it] - from[0] + to[0] }
 
         /** [t] with its frames moved from [from]'s times to [to]'s (the same frames if they are the same times), as a new blur [id]. */
         fun remapTrack(t: EditTrack, from: LongArray, to: LongArray, id: Int): EditTrack {

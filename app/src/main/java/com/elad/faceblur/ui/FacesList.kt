@@ -133,7 +133,7 @@ internal fun FacesList(ctrl: EditorController) {
                 }
             } else {
                 if (!ctrl.identityReady) {
-                    if (identityWaitsForWifi()) GroupingWaitsForWifi()
+                    if (ctrl.groupPending && identityWaitsForWifi()) GroupingWaitsForWifi()
                     ModelCard(com.elad.faceblur.models.PackId.IDENTITY)
                 }
                 FilledTonalButton(onClick = ctrl::groupFaces, enabled = ctrl.identityReady, modifier = Modifier.fillMaxWidth()) { Text(t("אחד פנים של אותו אדם")) }

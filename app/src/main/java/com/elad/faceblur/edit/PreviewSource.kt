@@ -44,10 +44,11 @@ class PreviewSource(private val firstTimeUs: Long, val guard: SearchGuard? = nul
         val g = guard ?: return facesAt(tUs)
         learn(tUs)
         val media = clock.mediaOf(tUs)
-        val found = media?.let { g.shapes(it, positionUs, padding) }
+        val playerStart = clock.startUs ?: 0L
+        val found = media?.let { g.shapes(it, positionUs, padding, playerStart) }
         covered = found == null
         guardedDraws++
-        // The blurs placed by hand on top, whether or not the blur view is on.
-        return found?.let { it + timeline?.facesAt(media).orEmpty() }
+        // The blurs placed by hand on top, whether or not the blur view is on (media is known: the cover was found).
+        return found?.let { it + g.editorTimes(media!!, playerStart).flatMap { at -> timeline?.facesAt(at).orEmpty() } }
     }
 }

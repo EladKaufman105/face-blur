@@ -1084,6 +1084,7 @@ private class PlayerSync(
         lastFrameReportMs = SystemClock.uptimeMillis()
         val gen = seekGen
         main.post {
+            ctrl.handoverDone()
             freshFrameDrawn()
             if (gen == seekGen) onRendered(presentationTimeUs)
         }
@@ -1142,6 +1143,7 @@ private class PlayerSync(
     override fun onPlayerError(error: PlaybackException) {
         android.util.Log.e("ONIT", "editor player error", error)
         if (ctrl.onSearchPlayerError()) return
+        if (ctrl.retryAfterHandover()) return
         // What failed, short, so a screenshot of the message says it.
         var root: Throwable = error
         while (root.cause != null && root.cause !== root) root = root.cause!!

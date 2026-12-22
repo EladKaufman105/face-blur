@@ -9,12 +9,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 
 /**
  * At most one heavy thing made ahead of its use. Whatever is made and not taken is closed, also when it is let go while still being
  * made (the making itself is never cancelled: a half-made one could not be closed). Used from one thread (the main one).
  */
-class Warmup<K, T : Closeable>(dispatcher: CoroutineDispatcher = Dispatchers.IO, private val make: (K) -> T) {
+class Warmup<K, T : Closeable>(private val dispatcher: CoroutineDispatcher = Dispatchers.IO, private val make: (K) -> T) {
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private var key: K? = null
     private var job: Deferred<T>? = null
@@ -58,6 +59,7 @@ class Warmup<K, T : Closeable>(dispatcher: CoroutineDispatcher = Dispatchers.IO,
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun discard(j: Deferred<T>) {
-        j.invokeOnCompletion { e -> if (e == null) runCatching { j.getCompleted().close() } }
+        // Closed on [dispatcher]: closing a detector takes a while, and one already made would else close on the caller's thread.
+        j.invokeOnCompletion { e -> if (e == null) scope.launch { runCatching { j.getCompleted().close() } } }
     }
 }

@@ -52,7 +52,7 @@ internal class PreviewVideoRenderer(
         format: Format,
     ): Boolean {
         // The stamp the effects get for this frame (MediaCodecVideoRenderer, Media3 1.6.1), before they can see it.
-        clock?.handed(bufferPresentationTimeUs + bufferTimestampAdjustmentUs, bufferPresentationTimeUs - outputStreamOffsetUs)
+        clock?.handed(bufferPresentationTimeUs + bufferTimestampAdjustmentUs, bufferPresentationTimeUs - outputStreamOffsetUs, !isDecodeOnlyBuffer)
         return super.processOutputBuffer(
             positionUs, elapsedRealtimeUs, codec, buffer, bufferIndex, bufferFlags, sampleCount,
             bufferPresentationTimeUs, isDecodeOnlyBuffer, isLastBuffer, format,
