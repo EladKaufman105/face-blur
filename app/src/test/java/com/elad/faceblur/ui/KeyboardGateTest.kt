@@ -82,10 +82,11 @@ class KeyboardGateTest {
 
     private fun height(tag: String) = rule.onNodeWithTag(tag).getBoundsInRoot().let { (it.bottom - it.top).value }
 
-    private fun check(subtitlesOnly: Boolean) {
+    private fun check(subtitlesOnly: Boolean, detecting: Boolean = false) {
         val ctrl = controller(subtitlesOnly)
         // Face blur asked for on the unsearched one (without that the line says only "off", which may hide).
         if (subtitlesOnly) ctrl.session.blurWanted = true
+        if (detecting) ctrl.findFacesProgress = 0.4f
         show(ctrl)
         for (f in listOf(1f, 1.3f, 2f)) {
             rule.runOnIdle { font = f }
@@ -103,6 +104,9 @@ class KeyboardGateTest {
 
     /** Faces never searched: the line that says so (a Blocked or Check status). */
     @Test fun anUnsearchedVideo() = check(subtitlesOnly = true)
+
+    /** A detection running: the video is not protected yet, and it is said with the keyboard up too. */
+    @Test fun aRunningDetection() = check(subtitlesOnly = true, detecting = true)
 
     /** Searched and nothing found: blocked. */
     @Test fun noFacesFound() = check(subtitlesOnly = false)
