@@ -17,6 +17,8 @@ final class RenderResources {
     /// The project (its id string) whose stores the stages read. "" when the render belongs to no project.
     let projectKey: String
     let isExport: Bool
+    /// Every frame is drawn without the GPU (an export made in the background, or made again). Set before the render starts.
+    var softwareOnly = false
 
     private let lock = NSLock()
     private var masks: [String: PictureMasks] = [:]

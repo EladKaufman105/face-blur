@@ -83,8 +83,8 @@ enum SubsEngine {
         }
     }
 
-    /// Runs the whole job. `recognizer` makes the model's recognizer when the first chunk needs it (a resumed run with
-    /// every chunk saved never loads it). `resume`: go on from a valid journal of this project; else start afresh.
+    /// Runs the whole job. `recognizer` makes the model's recognizer, on the GPU or not, when a chunk needs it (a resumed
+    /// run with every chunk saved never loads it). `resume`: go on from a valid journal of this project; else start afresh.
     static func run(
         asset: AVAsset,
         key: String,
@@ -94,7 +94,7 @@ enum SubsEngine {
         videoDuration: Double,
         firstCueID: Int,
         resume: Bool,
-        recognizer: @escaping () throws -> SubsRecognizer,
+        recognizer: @escaping (_ gpu: Bool) throws -> SubsRecognizer,
         isActive: @escaping () -> Bool,
         onStage: @escaping (Stage, Double) -> Void,
         onChunk: @escaping (_ done: Int, _ total: Int) -> Void = { _, _ in }
@@ -121,17 +121,18 @@ enum SubsEngine {
                                       constants: SubsChunkPlan.constants, plan: plan, locked: "", chunks: [:])
                 journal.write()
             }
-            var rec: SubsRecognizer? = nil
+            let rec = SubsRecognizerSwitch(make: recognizer)
             let threads = min(6, max(2, ProcessInfo.processInfo.activeProcessorCount - 2))
             let res = try SubsChunkRunner.run(
                 totalMs: totalMs, env: sound.env, plan: plan, lang: lang, saved: saved, lockedLanguage: locked,
                 transcribe: { chunk, useLang, onWin in
-                    if rec == nil { rec = try recognizer() }
                     let a = chunk.readStartMs * SubsPcm.rate / 1000
                     let b = chunk.readEndMs * SubsPcm.rate / 1000
                     let samples = try sound.read(start: a, count: b - a)
-                    return try rec!.transcribe(samples: samples, lang: useLang, threads: threads, beam: 3,
-                                               progress: { onWin(Double($0) / 100) }, cancelled: { !isActive() })
+                    return try rec.chunk(isActive: isActive) { r, stale in
+                        try r.transcribe(samples: samples, lang: useLang, threads: threads, beam: 3,
+                                         progress: { onWin(Double($0) / 100) }, cancelled: { !isActive() || stale() })
+                    }
                 },
                 onChunkDone: { c, w in
                     journal.chunks[SubsChunkRunner.key(c)] = w

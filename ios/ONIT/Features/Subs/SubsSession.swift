@@ -76,6 +76,8 @@ final class SubsSession: ObservableObject {
     private weak var model: EditorModel?
     private var retained: EditorModel?
     private var job: Task<Void, Never>?
+    /// The last run was stopped because the app is in the background (not a failure; the saved chunks remain).
+    private(set) var interrupted = false
     private var flag: SubsActiveFlag?
     private var bag: [NSObjectProtocol] = []
 
@@ -89,9 +91,14 @@ final class SubsSession: ObservableObject {
             if let t = UserDefaults.standard.string(forKey: "subs.tier.\(f.rawValue)") { tierChoice[f.rawValue] = t }
         }
         let n = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.appWentToBackground()
+            // Unless the system lets the work go on (App/BackgroundWork.swift).
+            if !BackgroundWork.shared.isHeld { self?.appWentToBackground() }
         }
         bag.append(n)
+        let stopped = NotificationCenter.default.addObserver(forName: BackgroundWork.stopped, object: nil, queue: .main) { [weak self] _ in
+            if AppFront.shared.inBackground { self?.appWentToBackground() }
+        }
+        bag.append(stopped)
         refreshResumable()
     }
 
@@ -136,6 +143,7 @@ final class SubsSession: ObservableObject {
     func start(_ m: EditorModel) {
         touch(m)
         guard !isRunning else { return }
+        interrupted = false
         guard SubsRecognizerFactory.isAvailable else {
             stage = .failed(L.s("מנוע זיהוי הדיבור אינו זמין בגרסה הזו"))
             return
@@ -220,7 +228,7 @@ final class SubsSession: ObservableObject {
                 let res = try await SubsEngine.run(
                     asset: asset, key: key, modelURL: url, modelSize: size, lang: pick, videoDuration: duration,
                     firstCueID: firstID, resume: true,
-                    recognizer: { try SubsRecognizerFactory.make(modelPath: url.path) },
+                    recognizer: { try SubsRecognizerFactory.make(modelPath: url.path, gpu: $0) },
                     isActive: { flag.isOn },
                     onStage: { st, p in
                         DispatchQueue.main.async { self?.report(st, p, flag: flag) }
@@ -293,6 +301,12 @@ final class SubsSession: ObservableObject {
         endRun(flag)
         guard mine else { return }
         if cancelled { stage = .idle; return }
+        // A failure while the app is in the background is taken as an interruption, like the stop that is made there.
+        if AppFront.shared.inBackground {
+            interrupted = true
+            stage = .idle
+            return
+        }
         stage = .failed(SubsSession.message(error))
     }
 
@@ -326,9 +340,12 @@ final class SubsSession: ObservableObject {
         if case .failed = stage { stage = .idle }
     }
 
-    /// Metal may not run in the background: the run stops, and its saved chunks let it go on later.
+    /// The app is in the background and may not go on there: the run stops, and its saved chunks let it go on later.
     private func appWentToBackground() {
-        if stage == .running { cancel() }
+        if stage == .running {
+            interrupted = true
+            cancel()
+        }
     }
 
     // MARK: edits (each ONE undo step)

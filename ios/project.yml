@@ -94,6 +94,11 @@ targets:
         LSSupportsOpeningDocumentsInPlace: false
         ITSAppUsesNonExemptEncryption: false
         UIApplicationSupportsIndirectInputEvents: true
+        # Background processing on iOS 26 (App/BackgroundWork.swift).
+        UIBackgroundModes: [processing]
+        BGTaskSchedulerPermittedIdentifiers: [com.elad.onit.work]
+        # Built with the iOS 26 SDK, but with the look as it was tested (no Liquid Glass yet, docs/followups.md).
+        UIDesignRequiresCompatibility: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.elad.onit

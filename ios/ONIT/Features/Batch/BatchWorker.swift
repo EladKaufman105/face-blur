@@ -77,6 +77,7 @@ final class BatchProjectWorker: BatchWorker {
         res.faceCheck = done.faceCheck
         res.noFaces = done.noFaces
         res.cancelled = done.cancelled
+        res.stepFailed = done.stepFailed
         res.mayExport = BatchGate.mayExport(failures: done.failures, cancelled: done.cancelled, settings: settings, edit: m.edit)
         return res
     }

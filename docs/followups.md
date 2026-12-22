@@ -26,6 +26,10 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## iOS app (`ios/`, from the feature/ios-app review)
 
+- Liquid Glass is off (`UIDesignRequiresCompatibility: true` in `ios/project.yml`) although the app is built with the iOS 26 SDK: the new look was never checked. [ios] — check the screens without the key and remove it (a later SDK ignores it).
+- Background processing (iOS 26) was never run on a device: the Live Activity, the software renderer's and the encoder's behaviour in the background, whisper.cpp on the CPU (speed, progress often enough not to be ended as stuck), memory. [ios] — test on an iPhone with iOS 26.
+- A single video's export from the export sheet does not ask for background time (it is not a `TaskCenter` task). [ios] — show it as a task and check the export on a device.
+- A sideloading tool that changes the bundle id leaves the background task identifier not matching it: the request is refused and the work pauses as before. [ios] — check with the tool in use.
 - N3: no end-to-end test of the render/export path. [ios] — export `portrait_rot90` at 720p and check with Vision that every face is blurred in the output.
 - N4: the app runs Core ML on `.cpuAndGPU`, but `convert_models.py --verify` checks the CPU only. [ios] — verify the GPU path too, or run the models on the CPU only.
 - N5: `ProjectStore` has a pending-save race, `try?` hides write failures, and a flush has no background task assertion. [ios] — compare identity (`pending[id] === work`) before clearing, report write errors, wrap the flush in `UIApplication.beginBackgroundTask`.

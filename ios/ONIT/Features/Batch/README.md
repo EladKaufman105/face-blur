@@ -18,9 +18,16 @@ Privacy:
 - The batch default has face blur ON unless the template says `none` (red warning on the setup screen then).
 - A running batch's folder and projects cannot be renamed, deleted or opened.
 
-The background: iOS suspends the app soon after it leaves the front. The step that runs is stopped, the video is marked
-"interrupted" (nothing of it exported) and the batch pauses; when the app comes back it goes on and the interrupted video starts
-again from its start. If the system ended the app, the folder shows "processing did not finish" with a Continue button.
-The batch screen says all this.
+The background, iOS 26: the system may let the batch go on after the app is left (a Live Activity; `App/BackgroundWork.swift`,
+ARCHITECTURE.md "17. Background work"), on the CPU. A step or an export that fails or is cancelled while the app is in the
+background is not a failure: the video is marked interrupted, the batch pauses, and the video is made again from its
+start (at once if the app is already back). A video is never saved without a step for that reason.
+
+On iOS 17-25, or when the system does not grant or stops the task: iOS suspends the app soon after it leaves the front.
+The step that runs is stopped, the video is marked "interrupted" (nothing of it exported) and the batch pauses; when the
+app comes back it goes on and the interrupted video starts again from its start.
+
+If the system ended the app, the folder shows "processing did not finish" with a Continue button. The batch screen says
+what applies to the device.
 
 Not done: the learned speeds of the estimate (web batchspeed.ts); a batch does not download the speech model by itself (the setup screen offers it).

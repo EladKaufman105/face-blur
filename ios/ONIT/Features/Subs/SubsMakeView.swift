@@ -127,7 +127,9 @@ struct SubsMakeView: View {
             }
             ProgressView(value: session.progress).tint(EditorGroup.subs.color)
             if session.stage == .running {
-                Text(L.s("אפשר להמשיך לערוך. הזיהוי רץ ברקע על המכשיר. השאר את האפליקציה פתוחה עד שהוא מסתיים."))
+                Text(BackgroundWork.isSupported
+                     ? L.s("אפשר להמשיך לערוך, וגם לצאת מהאפליקציה: הזיהוי ממשיך ברקע. אם iOS עוצרת אותו, אפשר להמשיך אותו כשחוזרים.")
+                     : L.s("אפשר להמשיך לערוך. הזיהוי רץ ברקע על המכשיר. השאר את האפליקציה פתוחה עד שהוא מסתיים."))
                     .font(.allo(12)).foregroundColor(Pal.muted)
             }
         }

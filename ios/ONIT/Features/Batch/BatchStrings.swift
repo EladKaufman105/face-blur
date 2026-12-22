@@ -19,6 +19,7 @@ enum BatchStrings {
         "%d לבדיקה": "%d to check",
         "העיבוד מושהה כי האפליקציה לא הייתה בחזית. הוא ממשיך כשחוזרים, והסרטון שנעצר מתחיל מחדש.": "Processing paused because the app was not in front. It goes on when you return, and the video that stopped starts again.",
         "השאר את האפליקציה פתוחה עד הסוף. כשעוזבים אותה iOS עוצרת את העיבוד: הסרטון שבעיבוד מתחיל מחדש כשחוזרים, ושום סרטון לא נשמר לפני שכל שלבי ההגנה שלו הסתיימו.": "Keep the app open until the end. When you leave it, iOS stops the processing: the video being processed starts again when you return, and no video is saved before all of its protective steps have finished.",
+        "אפשר לצאת מהאפליקציה: העיבוד ממשיך ברקע. אם iOS עוצרת אותו, הוא ממשיך כשחוזרים.": "You can leave the app: processing goes on in the background. If iOS stops it, it goes on when you return.",
         "האפליקציה נסגרה באמצע. שום דבר מהסרטון שנעצר לא נשמר: הוא יתחיל מחדש.": "The app was closed in the middle. Nothing of the video that stopped was saved: it will start again.",
         "המשך עיבוד": "Continue processing",
         "נשמרו גם כפרויקטים, בתיקייה אחת ברשימת הפרויקטים. \"בדיקה\" פותחת את הסרטון בעורך, לתיקון ולייצוא מחדש. כדאי לעבור על מה שמסומן.": "Also kept as projects, in one folder in the projects list. \"Check\" opens the video in the editor, to fix and export again. Look over what’s marked.",
@@ -78,4 +79,14 @@ enum BatchStrings {
         "הייצוא נכשל": "The export failed",
         "הייצוא בוטל": "The export was cancelled",
     ]
+}
+
+enum BatchText {
+    /// What the batch screens say about leaving the app.
+    static var keepOpen: String {
+        if BackgroundWork.isSupported {
+            return L.s("אפשר לצאת מהאפליקציה: העיבוד ממשיך ברקע. אם iOS עוצרת אותו, הוא ממשיך כשחוזרים.")
+        }
+        return L.s("השאר את האפליקציה פתוחה עד הסוף. כשעוזבים אותה iOS עוצרת את העיבוד: הסרטון שבעיבוד מתחיל מחדש כשחוזרים, ושום סרטון לא נשמר לפני שכל שלבי ההגנה שלו הסתיימו.")
+    }
 }

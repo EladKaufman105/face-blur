@@ -96,34 +96,59 @@ final class ExportModel: ObservableObject {
             PictureMaskStore.endExport()
         }
 
-        let made: (AVAssetExportSession, URL, RenderResources)
-        do {
-            made = try ExportModel.makeSessionWithResources(plan: plan)
-        } catch {
-            phase = .failed("")
-            return
-        }
-        let (session, out, resources) = made
-        self.session = session
-
-        timer?.invalidate()
-        let t = Timer(timeInterval: 0.25, repeats: true) { [weak self, weak session] _ in
-            guard let self = self, let session = session else { return }
-            self.progress = Double(session.progress)
-        }
-        RunLoop.main.add(t, forMode: .common)
-        timer = t
-
-        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
-            session.exportAsynchronously {
-                cont.resume()
+        // No GPU in the background: an attempt that drew on it while the app moved there is not kept, whatever it said
+        // (RenderContexts.swift). On iOS 17-25 there is one attempt, as before.
+        let app = AppFront.shared
+        let supported = BackgroundWork.isSupported
+        var attempt = 0
+        var out: URL
+        var resources: RenderResources
+        var status: AVAssetExportSession.Status
+        var error: Error?
+        while true {
+            let softwareOnly = ExportRedo.softwareOnly(attempt: attempt, inBackground: app.inBackground, supported: supported)
+            let made: (AVAssetExportSession, URL, RenderResources)
+            do {
+                made = try ExportModel.makeSessionWithResources(plan: plan)
+            } catch {
+                phase = .failed("")
+                return
             }
+            let session = made.0
+            out = made.1
+            resources = made.2
+            resources.softwareOnly = softwareOnly
+            self.session = session
+            let mark = app.mark()
+            progress = 0
+
+            timer?.invalidate()
+            let t = Timer(timeInterval: 0.25, repeats: true) { [weak self, weak session] _ in
+                guard let self = self, let session = session else { return }
+                self.progress = Double(session.progress)
+            }
+            RunLoop.main.add(t, forMode: .common)
+            timer = t
+
+            await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+                session.exportAsynchronously {
+                    cont.resume()
+                }
+            }
+            timer?.invalidate()
+            timer = nil
+            status = session.status
+            error = session.error
+            self.session = nil
+
+            if ExportRedo.mustRedo(softwareOnly: softwareOnly, cancelled: cancelRequested,
+                                   backgrounded: app.wasInBackground(since: mark), supported: supported) {
+                try? FileManager.default.removeItem(at: out)
+                attempt += 1
+                continue
+            }
+            break
         }
-        timer?.invalidate()
-        timer = nil
-        let status = session.status
-        let error = session.error
-        self.session = nil
 
         if cancelRequested || status == .cancelled {
             try? FileManager.default.removeItem(at: out)

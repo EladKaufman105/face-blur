@@ -84,7 +84,8 @@ enum VideoCompositionFactory {
                     out = out.transformed(by: CGAffineTransform(scaleX: sx, y: sy))
                 }
             }
-            request.finish(with: out, context: nil)
+            // No GPU in the background: the software renderer draws there (RenderContexts).
+            request.finish(with: out, context: RenderContexts.context(softwareOnly: state.resources.softwareOnly))
         })
         if let size = outputSize, size.width > 0, size.height > 0 {
             composition.renderSize = size

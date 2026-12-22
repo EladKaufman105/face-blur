@@ -52,6 +52,13 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - name: Xcode 26 (background processing is compiled out by older ones)
+        run: |
+          ls -d /Applications/Xcode*.app
+          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | grep -vi beta | sort -V | tail -1)
+          if [ -z "$X" ]; then echo "::error::No Xcode 26.x on this runner"; exit 1; fi
+          sudo xcode-select -s "$X"
+          xcodebuild -version
       - name: Shared constants are up to date
         run: python3 ios/scripts/gen_shared.py --check
       - uses: actions/setup-python@v5
@@ -134,6 +141,13 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+      - name: Xcode 26 (background processing is compiled out by older ones)
+        run: |
+          ls -d /Applications/Xcode*.app
+          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | grep -vi beta | sort -V | tail -1)
+          if [ -z "$X" ]; then echo "::error::No Xcode 26.x on this runner"; exit 1; fi
+          sudo xcode-select -s "$X"
+          xcodebuild -version
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

@@ -2,8 +2,9 @@
 // strip (TaskCenter), keeps running when the person leaves the batch screen while the app is in front, and saves its
 // record after every change.
 //
-// The background: iOS suspends the app a moment after it leaves the front, and nothing here can run then. So when the
-// app leaves the front the step that runs is stopped, the video being made is marked "interrupted" (nothing of it was
+// The background: on iOS 26 the system may let the work go on (App/BackgroundWork.swift), and then the batch goes on.
+// Otherwise (iOS 17-25, or the system did not grant it or stopped it) iOS suspends the app a moment after it leaves the
+// front, and nothing here can run then. So when the app leaves the front the step that runs is stopped, the video being made is marked "interrupted" (nothing of it was
 // exported) and the batch pauses; on return it goes on and the interrupted video starts again from its start. If the
 // system ended the app, the record on disk shows the batch as interrupted and the person can go on from the Projects folder.
 import Foundation
@@ -47,7 +48,14 @@ final class BatchRunner: ObservableObject {
     init() {
         let nc = NotificationCenter.default
         notes.append(nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.engine?.pause() }
+            Task { @MainActor in
+                if !BackgroundWork.shared.isHeld { self?.engine?.pause() }
+            }
+        })
+        notes.append(nc.addObserver(forName: BackgroundWork.stopped, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                if AppFront.shared.inBackground { self?.engine?.pause() }
+            }
         })
         notes.append(nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.resumeIfPaused() }
@@ -216,6 +224,6 @@ final class BatchRunner: ObservableObject {
             : L.s("מעבד סרטונים · %d מתוך %d", at, n)
         tasks.set(ActiveTask(id: BatchRunner.taskID, projectID: nil, kind: .other, title: title, progress: min(1, frac), cancel: { [weak self] in
             self?.cancel()
-        }))
+        }, paused: e.state == .paused))
     }
 }

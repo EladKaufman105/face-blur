@@ -16,6 +16,9 @@ struct TemplateRunResult {
     /// Protective steps that did not finish: the video must NOT be exported.
     var failures: [String] = []
     var cancelled = false
+    /// A step that does not protect did not run to its end (the batch makes the video again if the app was in the
+    /// background then, BatchEngine).
+    var stepFailed = false
     /// The faces found were not found clearly (the batch flags the video for another look).
     var faceCheck = false
     /// Face blur was wanted and no face was found.
@@ -203,7 +206,11 @@ final class TemplateRunner {
         }
         let done = await wait(.subtitles, progress: { session.progress }, until: { !session.isRunning })
         if !done { return }
-        if case .failed(let why) = session.stage {
+        if session.interrupted {
+            r.stepFailed = true
+            r.notes.append(L.s("הכתוביות לא נוצרו: %@", L.s("הזיהוי נעצר ברקע")))
+        } else if case .failed(let why) = session.stage {
+            r.stepFailed = true
             r.notes.append(L.s("הכתוביות לא נוצרו: %@", why))
             session.dismissError()
         } else if (model.edit.subs?.cues.isEmpty ?? true) {
@@ -237,7 +244,10 @@ final class TemplateRunner {
             if cancelled { return }
             switch found {
             case .success(let list): spans += list
-            case .failure: r.notes.append(L.s("אין סאונד בסרטון"))
+            case .failure(let why):
+                // (no sound at all is how the video is, not a step that failed)
+                if case CutSilenceError.noSound = why {} else { r.stepFailed = true }
+                r.notes.append(L.s("אין סאונד בסרטון"))
             }
         }
         if s.cutFillers {
@@ -294,6 +304,7 @@ final class TemplateRunner {
                 c.steady = 0
                 e.cut = c
             }
+            r.stepFailed = true
             r.notes.append(L.s("הייצוב לא הופעל"))
         }
     }
@@ -336,6 +347,7 @@ final class TemplateRunner {
                 snd.loud = false
                 e.soundValue = snd
             }
+            r.stepFailed = true
             r.notes.append(L.s("עיבוד הסאונד נכשל, והסרטון יישמר עם הסאונד המקורי: %@", L.s("משהו השתבש")))
         }
     }

@@ -93,7 +93,7 @@ struct BatchQueueView: View {
             if running {
                 Text(live?.state == .paused
                      ? L.s("העיבוד מושהה כי האפליקציה לא הייתה בחזית. הוא ממשיך כשחוזרים, והסרטון שנעצר מתחיל מחדש.")
-                     : L.s("השאר את האפליקציה פתוחה עד הסוף. כשעוזבים אותה iOS עוצרת את העיבוד: הסרטון שבעיבוד מתחיל מחדש כשחוזרים, ושום סרטון לא נשמר לפני שכל שלבי ההגנה שלו הסתיימו."))
+                     : BatchText.keepOpen)
                     .font(.allo(12))
                     .foregroundColor(Pal.muted)
                 HStack {

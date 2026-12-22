@@ -56,8 +56,13 @@
 - Bleeps are word indices (as the web and the shared vectors), not time ranges (Android).
 - Cue hold times are the web's `holdEnd` (no envelope-based CueHold of Android).
 - The default model tier is Standard: Accurate (q8_0) is offered on phones with >= 5 GiB RAM, never chosen for the user.
-- The run stops when the app goes to the background (Metal cannot run there); the chunks already done are saved
-  (`SubsJournal`) and "Continue creating subtitles" goes on from them. It survives closing the editor.
+- On iOS 26 the run goes on after the app is left, while the system holds the background task (ARCHITECTURE.md "17.
+  Background work"): no GPU there, so whisper.cpp and Core ML run on the CPU, and a chunk the move caught on the GPU is
+  made again. On iOS 17-25, or when the system does not grant or stops the task, the run stops when the app goes to the
+  background (Metal cannot run there). Either way the chunks already done are saved (`SubsJournal`) and "Continue
+  creating subtitles" goes on from them. A failure while the app is in the background is treated as such a stop, not
+  shown as an error. It survives closing the editor. Translation needs the Subtitles panel on screen and does not
+  run in the background.
 - Allo's roundness variants (`allo_hebrew_rN.ttf`) are made at web build time and are not in the Android assets: `round` is stored, not drawn.
 
 ## Not done

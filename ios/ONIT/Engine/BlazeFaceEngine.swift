@@ -4,7 +4,7 @@ import Foundation
 import CoreML
 
 final class BlazeFaceEngine {
-    private let model: MLModel
+    private let model: DualModel
     private let image = BGRAImage(width: BlazeFace.size, height: BlazeFace.size)
     private let tensor: UnsafeMutablePointer<Float>
 
@@ -14,9 +14,7 @@ final class BlazeFaceEngine {
             throw AnalyzeError.modelMissing("selfie")
         }
         do {
-            let config = MLModelConfiguration()
-            config.computeUnits = .cpuAndGPU
-            model = try MLModel(contentsOf: url, configuration: config)
+            model = try DualModel(contentsOf: url)
         } catch {
             throw AnalyzeError.readFailed("could not load the selfie model: \(error)")
         }

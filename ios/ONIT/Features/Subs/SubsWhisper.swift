@@ -5,7 +5,7 @@
 //   - max_len = 1 with token timestamps and split_on_word: one segment per word, each with its own time;
 //   - token-level DTW times (cross-attention alignment) when the model's header dims match an alignment-heads preset
 //     (flash attention off then; on otherwise); if the DTW init fails the model loads without it.
-// Metal (the GPU) is used on a device and not in the simulator.
+// Metal (the GPU) is used on a device and not in the simulator, and not in the background (SubsRecognizerSwitch).
 //
 // The C API is imported with `import whisper` (the XCFramework `ios/vendor/whisper.xcframework`, built by
 // ios/scripts/fetch-whisper.sh). When the framework is not there the code below is left out and `SubsRecognizerFactory`
@@ -31,9 +31,9 @@ protocol SubsRecognizer: AnyObject {
 
 enum SubsRecognizerFactory {
     /// Loads the model file. Throws `engineMissing` when the app was built without the whisper framework.
-    static func make(modelPath: String) throws -> SubsRecognizer {
+    static func make(modelPath: String, gpu: Bool = true) throws -> SubsRecognizer {
         #if canImport(whisper)
-        return try SubsWhisperRecognizer(modelPath: modelPath)
+        return try SubsWhisperRecognizer(modelPath: modelPath, gpu: gpu)
         #else
         throw SubsRecognizerError.engineMissing
         #endif
@@ -45,6 +45,49 @@ enum SubsRecognizerFactory {
         #else
         return false
         #endif
+    }
+}
+
+/// The recognizer of one run, on the GPU or the CPU. iOS gives an app in the background no GPU, and whisper.cpp's Metal
+/// backend only logs a command that failed there (the words read back could be anything), so a chunk that ran on the GPU
+/// while the app was in the background is thrown away, whatever it returned, and made again on a CPU recognizer, which
+/// the rest of the run keeps. Used by one thread.
+final class SubsRecognizerSwitch {
+    private let app: AppFront
+    private let make: (_ gpu: Bool) throws -> SubsRecognizer
+    private var current: SubsRecognizer?
+    private(set) var usesGPU = false
+
+    init(app: AppFront = .shared, make: @escaping (_ gpu: Bool) throws -> SubsRecognizer) {
+        self.app = app
+        self.make = make
+    }
+
+    private func load(gpu: Bool) throws -> SubsRecognizer {
+        // The one before is let go first: two models do not have to fit in memory together.
+        current = nil
+        let r = try make(gpu)
+        current = r
+        usesGPU = gpu
+        return r
+    }
+
+    /// One chunk. `body` gets the recognizer and `stale`: true once this attempt cannot be trusted (stop it). `isActive`
+    /// false: the run was stopped, nothing is made again.
+    func chunk<R>(isActive: () -> Bool, _ body: (SubsRecognizer, _ stale: @escaping () -> Bool) throws -> R) throws -> R {
+        if usesGPU && app.inBackground { current = nil }
+        let r = try current ?? load(gpu: !app.inBackground)
+        if !usesGPU { return try body(r, { false }) }
+        let mark = app.mark()
+        let app = self.app
+        do {
+            let out = try body(r, { app.wasInBackground(since: mark) })
+            if !app.wasInBackground(since: mark) { return out }
+        } catch {
+            if !app.wasInBackground(since: mark) { throw error }
+        }
+        if !isActive() { throw CancellationError() }
+        return try body(load(gpu: false), { false })
     }
 }
 
@@ -124,12 +167,12 @@ final class SubsWhisperRecognizer: SubsRecognizer {
         }
     }
 
-    init(modelPath: String) throws {
+    init(modelPath: String, gpu: Bool) throws {
         var cp = whisper_context_default_params()
         #if targetEnvironment(simulator)
         cp.use_gpu = false
         #else
-        cp.use_gpu = true
+        cp.use_gpu = gpu
         #endif
         let preset = SubsDtwPreset.of(path: modelPath)
         // Token-level DTW times need flash attention off, which costs speed: used only when the model's dims match a

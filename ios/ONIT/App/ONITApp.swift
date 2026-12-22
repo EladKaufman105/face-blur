@@ -4,8 +4,13 @@ import SwiftUI
 struct ONITApp: App {
     @StateObject private var settings = AppSettings()
     @StateObject private var store = ProjectStore()
-    @StateObject private var tasks = TaskCenter()
+    @StateObject private var tasks = TaskCenter(changed: BackgroundWork.mirror)
     @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        // Before anything else observes the app: the background flag, and the background task's one registration.
+        BackgroundWork.start()
+    }
 
     var body: some Scene {
         WindowGroup {

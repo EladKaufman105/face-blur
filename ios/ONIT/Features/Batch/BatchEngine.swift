@@ -12,6 +12,8 @@ struct BatchProcessResult {
     var faceCheck = false
     var noFaces = false
     var cancelled = false
+    /// A step that does not protect did not run to its end (the video could be saved without it).
+    var stepFailed = false
     /// The worker checked the edit itself (BatchGate): every protective step is in it.
     var mayExport = false
 }
@@ -56,8 +58,14 @@ final class BatchEngine: ObservableObject {
     private var stop = Stop.none
     private var current: UUID?
     private var looping = false
+    private let app: AppFront
+    /// Taken when the video being made started.
+    private var mark: AppFront.Mark
 
-    init(record: BatchRecord, settings: TemplateSettings, worker: BatchWorker, persist: @escaping (BatchRecord) -> Void) {
+    init(record: BatchRecord, settings: TemplateSettings, worker: BatchWorker, app: AppFront = .shared,
+         persist: @escaping (BatchRecord) -> Void) {
+        self.app = app
+        mark = app.mark()
         self.record = record
         self.settings = settings
         self.worker = worker
@@ -161,6 +169,7 @@ final class BatchEngine: ObservableObject {
         guard let start = record.items.first(where: { $0.id == id }) else { return }
         current = id
         stepProgress = 0
+        mark = app.mark()
         change(id) { $0.status = .importing; $0.phase = nil; $0.failures = []; $0.notes = []; $0.faceCheck = false }
         let result = await worker.process(start, projectReady: { [weak self] pid in
             self?.change(id) { $0.projectID = pid }
@@ -191,8 +200,10 @@ final class BatchEngine: ObservableObject {
         case .none:
             break
         }
+        let lost = !result.failures.isEmpty || result.cancelled || !result.mayExport
+        if (lost || result.stepFailed) && interruptedByBackground(id) { return }
         change(id) { $0.notes = result.notes; $0.faceCheck = result.faceCheck }
-        if !result.failures.isEmpty || result.cancelled || !result.mayExport {
+        if lost {
             var why = result.failures
             if why.isEmpty { why = [L.s("שלב של התבנית לא הסתיים, ולכן הסרטון לא נשמר.")] }
             change(id) { $0.status = .failed; $0.failures = why; $0.phase = nil }
@@ -225,6 +236,7 @@ final class BatchEngine: ObservableObject {
         case .none:
             break
         }
+        if interruptedByBackground(id) { return }
         switch out {
         case .saved:
             change(id) { $0.status = .saved }
@@ -233,5 +245,19 @@ final class BatchEngine: ObservableObject {
         case .cancelled:
             change(id) { $0.status = .failed; $0.failures = [L.s("הייצוא בוטל")] }
         }
+    }
+
+    /// The safety net of the background (iOS 26): a step or an export that did not work out while the app was in the
+    /// background is an interruption, not a failure. Still in the background: the batch pauses, as `pause()` does.
+    /// Already back: the video is made again at once. Never a success: nothing is exported or skipped here.
+    private func interruptedByBackground(_ id: UUID) -> Bool {
+        guard app.wasInBackground(since: mark) else { return false }
+        if app.inBackground {
+            stop = .pause
+            change(id) { $0.status = .interrupted; $0.phase = nil }
+        } else {
+            change(id) { $0.status = .waiting; $0.phase = nil }
+        }
+        return true
     }
 }

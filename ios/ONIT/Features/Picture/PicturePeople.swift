@@ -186,17 +186,15 @@ enum PicturePeopleError: Error {
 
 /// PP-HumanSeg on Core ML. One instance per run (the model is not shared between threads).
 final class PicturePeopleFinder {
-    private let model: MLModel
+    private let model: DualModel
     private var input = [Float](repeating: 0, count: 3 * PicturePeopleMath.side * PicturePeopleMath.side)
 
     init() throws {
         guard let url = Bundle.main.url(forResource: "PeopleSeg", withExtension: "mlmodelc") else {
             throw PicturePeopleError.modelMissing
         }
-        let config = MLModelConfiguration()
-        // Float32 on the CPU and the GPU, as the face models (the Neural Engine runs half precision).
-        config.computeUnits = .cpuAndGPU
-        model = try MLModel(contentsOf: url, configuration: config)
+        // Float32 on the CPU and the GPU, as the face models; the CPU alone in the background.
+        model = try DualModel(contentsOf: url)
     }
 
     /// The model on a 192 x 192 planar RGB tensor (x / 127.5 - 1) already in `input`; the person channel's probabilities.

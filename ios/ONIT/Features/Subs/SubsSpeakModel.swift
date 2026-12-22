@@ -6,7 +6,7 @@ import Foundation
 import CoreML
 
 final class SubsSpeakCoreML: SubsSpeakerEmbedding {
-    private let model: MLModel
+    private let model: DualModel
     private let input: MLMultiArray
 
     /// Whether this build has the model.
@@ -15,10 +15,9 @@ final class SubsSpeakCoreML: SubsSpeakerEmbedding {
     init() throws {
         guard let url = Bundle.main.url(forResource: "SpeakerEmbed", withExtension: "mlmodelc") else { throw SubsSpeakError.modelMissing }
         do {
-            let config = MLModelConfiguration()
-            // float32 model: the CPU and the GPU keep float32 (the Neural Engine would run it in float16 and move the embeddings).
-            config.computeUnits = .cpuAndGPU
-            model = try MLModel(contentsOf: url, configuration: config)
+            // float32 model on the CPU and the GPU, the CPU alone in the background (the Neural Engine would run it in
+            // float16 and move the embeddings).
+            model = try DualModel(contentsOf: url)
             input = try MLMultiArray(shape: [1, NSNumber(value: SubsSpeak.frames), NSNumber(value: SubsSpeak.bins)], dataType: .float32)
         } catch {
             throw SubsSpeakError.failed("\(error)")

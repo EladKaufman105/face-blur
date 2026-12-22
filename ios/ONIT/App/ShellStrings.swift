@@ -21,6 +21,7 @@ enum ShellStrings {
         "קול": "Voice",
         "אפקטים": "Effects",
         "בקרוב באייפון": "Coming soon on iPhone",
+        "ONIT ממשיכה לעבוד ברקע": "ONIT keeps working in the background",
         // Home.
         "בחר סרטון": "Choose a video",
         "המשך מאיפה שעצרת": "Continue where you left off",

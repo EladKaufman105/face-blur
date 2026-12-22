@@ -12,10 +12,10 @@ final class FaceEngine {
     private static let minSizes: [[Double]] = [[16, 32], [64, 128], [256, 512]]
     private static let meanB: Float = 104, meanG: Float = 117, meanR: Float = 123
 
-    private let retina: MLModel
-    private let yunet: MLModel
+    private let retina: DualModel
+    private let yunet: DualModel
     /// YuNet with open input sizes (Fast detection's stream), loaded when first needed.
-    private var yunetFullModel: MLModel? = nil
+    private var yunetFullModel: DualModel? = nil
     private var yunetFullTensor: UnsafeMutablePointer<Float>? = nil
     private var yunetFullCapacity = 0
     private var fineImage: BGRAImage? = nil
@@ -41,14 +41,12 @@ final class FaceEngine {
         guard let ynURL = Bundle.main.url(forResource: "FaceYuNet", withExtension: "mlmodelc") else {
             throw AnalyzeError.modelMissing("FaceYuNet")
         }
-        let r: MLModel
-        let y: MLModel
+        let r: DualModel
+        let y: DualModel
         do {
-            let config = MLModelConfiguration()
-            // Float32 models: the CPU and the GPU keep float32 (the Neural Engine would run them in float16).
-            config.computeUnits = .cpuAndGPU
-            r = try MLModel(contentsOf: rfURL, configuration: config)
-            y = try MLModel(contentsOf: ynURL, configuration: config)
+            // The CPU and the GPU; the CPU alone in the background (DualModel).
+            r = try DualModel(contentsOf: rfURL)
+            y = try DualModel(contentsOf: ynURL)
         } catch {
             throw AnalyzeError.readFailed("could not load the face models: \(error)")
         }
@@ -313,7 +311,7 @@ final class FaceEngine {
     }
 
     /// Runs `model` on the planar float32 tensor at `data` (1 x 3 x height x width, not copied).
-    static func predict(_ model: MLModel, _ data: UnsafeMutablePointer<Float>, height: Int, width: Int) throws -> MLFeatureProvider {
+    static func predict(_ model: DualModel, _ data: UnsafeMutablePointer<Float>, height: Int, width: Int) throws -> MLFeatureProvider {
         let shape: [NSNumber] = [1, 3, NSNumber(value: height), NSNumber(value: width)]
         let strides: [NSNumber] = [NSNumber(value: 3 * height * width), NSNumber(value: height * width), NSNumber(value: width), 1]
         let array = try MLMultiArray(dataPointer: UnsafeMutableRawPointer(data), shape: shape, dataType: .float32,
@@ -470,9 +468,7 @@ final class FaceEngine {
             throw AnalyzeError.modelMissing("FaceYuNetFull")
         }
         do {
-            let config = MLModelConfiguration()
-            config.computeUnits = .cpuAndGPU
-            yunetFullModel = try MLModel(contentsOf: url, configuration: config)
+            yunetFullModel = try DualModel(contentsOf: url)
         } catch {
             throw AnalyzeError.readFailed("could not load the full-size YuNet: \(error)")
         }

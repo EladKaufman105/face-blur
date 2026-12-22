@@ -127,6 +127,8 @@ enum SubsStrings {
         "לסרטון אין פס קול.": "The video has no sound.",
         "המשך יצירת כתוביות": "Continue creating subtitles",
         "הזיהוי רץ במכשיר, בלי לשלוח את הסרטון לשום מקום.": "Recognition runs on the device; the video is not sent anywhere.",
+        "אפשר להמשיך לערוך, וגם לצאת מהאפליקציה: הזיהוי ממשיך ברקע. אם iOS עוצרת אותו, אפשר להמשיך אותו כשחוזרים.": "You can keep editing, and also leave the app: recognition goes on in the background. If iOS stops it, you can continue it when you return.",
+        "הזיהוי נעצר ברקע": "Recognition stopped in the background",
         "אפשר להמשיך לערוך. הזיהוי רץ ברקע על המכשיר. השאר את האפליקציה פתוחה עד שהוא מסתיים.": "You can keep editing. Recognition runs in the background on the device. Keep the app open until it finishes.",
         "המודל במכשיר": "Model on the device",
         "מחק מודל": "Delete model",

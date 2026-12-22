@@ -160,7 +160,7 @@ struct BatchSetupView: View {
                     .foregroundColor(Pal.danger)
                     .accessibilityIdentifier("batch-space")
             }
-            Text(L.s("השאר את האפליקציה פתוחה עד הסוף. כשעוזבים אותה iOS עוצרת את העיבוד: הסרטון שבעיבוד מתחיל מחדש כשחוזרים, ושום סרטון לא נשמר לפני שכל שלבי ההגנה שלו הסתיימו."))
+            Text(BatchText.keepOpen)
                 .font(.allo(12))
                 .foregroundColor(Pal.muted)
             Button {

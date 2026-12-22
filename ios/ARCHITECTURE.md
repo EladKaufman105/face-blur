@@ -267,6 +267,26 @@ words); Cut owns `addCut`, `addCutBounded`, `restoreCut` and `isCut` (called by 
 its bridges from every `SubsEdit` init and from `SubsFeature.init`, so the audio chain sees them before the panel
 opens. Add a bridge here instead of importing another feature.
 
+## 17. Background work (`App/BackgroundWork.swift`, iOS 26+)
+
+While a task is at work in `TaskCenter` (face detection, subtitles, sound, picture, stabilizer, downloads, the batch)
+the app asks for one `BGContinuedProcessingTask` (identifier `com.elad.onit.work`, `ios/project.yml`), in front only.
+The system shows it as a Live Activity; progress (the mean of the tasks') and the title are mirrored into it. A paused
+task (`ActiveTask.paused`) does not count. The decisions are the pure `BackgroundRules`. A single video's export from
+the editor's sheet is not a `TaskCenter` task, so it does not ask for one.
+
+- `BackgroundWork.shared.isHeld`: entering the background pauses the batch and stops a recognition only when it is
+  false. `BackgroundWork.stopped` (the system or the person ended the task) does then what entering the background does.
+- **No GPU in the background.** `AppFront` is the thread-safe flag. Core ML models are `DualModel` (a `.cpuOnly` copy);
+  whisper.cpp goes through `SubsRecognizerSwitch`; the render's Core Image frames use the software renderer
+  (`Render/RenderContexts.swift`). Anything that ran on the GPU while the app was in the background is made again, even
+  when it reported success. A new GPU user must do the same.
+- **The safety net (privacy).** A step or an export of the batch that fails or is cancelled while the app was in the
+  background is an interruption (the video is made again from its start), never a success, a skip or a failure. For a
+  single project's subtitles it is the same as the stop on leaving the app.
+- On iOS 17-25 nothing is asked and the work pauses when the app leaves the front. The code that names iOS 26 symbols
+  is inside `#if compiler(>=6.2)`: a build with an older Xcode has no background processing (CI selects Xcode 26).
+
 ## How to add a feature (recipe)
 
 1. **Edit slot.** Fill `Features/<F>/<F>Edit.swift` (defaults + `decodeIfPresent`).
