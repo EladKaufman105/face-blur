@@ -128,7 +128,12 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## App-only
 
-- None yet.
+- An export whose result says "HDR kept" now plays on a TextureView on the done screen (the old player used PlayerView's default surface), so its colours there may differ from the saved file; not checked on a phone. [app] (from #159, round 1) — check an HDR file on a real phone; if the colours are off, play HDR files on a SurfaceView.
+- While another app holds the sound for a moment (a call), the result player's button shows Pause and the display is kept on though nothing plays. [app] (from #159, round 2) — for `keepScreenOn` also require `playbackSuppressionReason == NONE`.
+- At font 1.5 on a 360x640 screen the done screen's line about subtitles left out of the SRT can start above the fold and end below it. [app] (from #159, round 2) — put it before the "SRT saved" line, or let the video go under it too.
+- `backEnabled` on the three result routes defaults to true, so a call in `MainScreen` that drops it would pass the tests. [app] (from #159, round 2) — remove the default.
+- The MP3 result player doesn't keep the display on, so a long MP3 stops when the display times out. [app] (from #159, round 2) — keep the display on there too, or don't pause audio in the background.
+- The failed-export screen has no Settings gear (the old failed screen had the header with it). [app] (from #159, round 1) — add the gear to its top row.
 - A second template applied while the first one's subtitles are being made stops them without saying so. [app] (from #156, round 2) — say that the run was stopped and offer to continue it.
 
 ## CI & tests
