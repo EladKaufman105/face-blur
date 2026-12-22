@@ -298,13 +298,13 @@ enum SubsChunkRunner {
         lang: String,
         saved: [String: [SubsRawWord]] = [:],
         lockedLanguage: String = "",
-        transcribe: (_ chunk: SubsChunkPlan.Chunk, _ lang: String, _ onWindowProgress: (Double) -> Void) throws -> SubsWindowResult,
+        transcribe: (_ chunk: SubsChunkPlan.Chunk, _ lang: String, _ onWindowProgress: @escaping (Double) -> Void) throws -> SubsWindowResult,
         onChunkDone: (SubsChunkPlan.Chunk, [SubsRawWord]) -> Void = { _, _ in },
         onPlan: ([SubsChunkPlan.Chunk]) -> Void = { _ in },
         onLanguage: (String) -> Void = { _ in },
         onChunkStart: (Int, Int) -> Void = { _, _ in },
         isActive: () -> Bool = { true },
-        onProgress: (Double) -> Void = { _ in }
+        onProgress: @escaping (Double) -> Void = { _ in }
     ) throws -> Result {
         var queue = plan
         var done: [SubsChunkPlan.Chunk] = []
