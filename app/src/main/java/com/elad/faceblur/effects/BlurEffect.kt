@@ -2,6 +2,7 @@ package com.elad.faceblur.effects
 
 import android.content.Context
 import android.opengl.GLES20
+import android.util.Log
 import androidx.media3.common.util.Size
 import androidx.media3.effect.BaseGlShaderProgram
 import androidx.media3.effect.GlEffect
@@ -64,8 +65,12 @@ private class BlurProgram(
     private lateinit var gaussU: Uniforms
     private lateinit var compU: Uniforms
     private var quad: Quad? = null
-    private var coverProg = 0
-    private lateinit var coverU: Uniforms
+    private var coverGaussProg = 0
+    private var coverDrawProg = 0
+    private lateinit var coverGaussU: Uniforms
+    private lateinit var coverDrawU: Uniforms
+    /** The soft cover failed once: covered frames are filled dark from then on. */
+    private var softCoverFailed = false
     private val hardArr = FloatArray(CHUNK)
 
     private var w = 0
@@ -114,8 +119,10 @@ private class BlurProgram(
 
     private fun ensureLevel(k: Int) {
         if (levelTex[k] == 0) {
-            levelTex[k] = Gl.createTexture(levelW[k], levelH[k], highPrecision)
-            levelFbo[k] = Gl.createFbo(levelTex[k])
+            val tex = Gl.createTexture(levelW[k], levelH[k], highPrecision)
+            // (Kept only with its framebuffer: a level without one would draw to whatever is behind id 0.)
+            levelFbo[k] = try { Gl.createFbo(tex) } catch (e: RuntimeException) { Gl.deleteTexture(tex); throw e }
+            levelTex[k] = tex
         }
     }
 
@@ -134,23 +141,99 @@ private class BlurProgram(
         }
     }
 
-    /** A frame whose faces are not known: dark blocks. The picture is not read at all, so nothing of it can show. */
-    private fun drawCover() {
-        if (coverProg == 0) {
-            coverProg = Gl.program(COVER_FRAGMENT)
-            coverU = Uniforms(coverProg)
-        }
+    /**
+     * A frame whose faces are not known: the whole of it under a blur no face can be made out through ([CoverBlur]), a bit
+     * darkened. If anything of that fails, a plain dark fill: never the frame as it is.
+     */
+    private fun drawCover(inputTexId: Int) {
         GLES20.glDisable(GLES20.GL_BLEND)
-        GLES20.glUseProgram(coverProg)
-        val cell = max(1f, min(w, h) / 8f)
-        GLES20.glUniform2f(coverU["uGrid"], w / cell, h / cell)
-        quad!!.draw(coverProg)
+        target.save()
+        if (!softCoverFailed) {
+            try {
+                drawSoftCover(inputTexId)
+                return
+            } catch (e: RuntimeException) {
+                softCoverFailed = true
+                Log.w("BlurEffect", "soft cover failed, frames are covered dark", e)
+                // The errors it left, so they are not taken for the next step's.
+                for (i in 0 until 8) if (GLES20.glGetError() == GLES20.GL_NO_ERROR) break
+                target.restore()
+                Gl.bindTexture(0, 0)
+            }
+        }
+        val was = FloatArray(4)
+        GLES20.glGetFloatv(GLES20.GL_COLOR_CLEAR_VALUE, was, 0)
+        GLES20.glClearColor(COVER_DARK[0], COVER_DARK[1], COVER_DARK[2], 1f)
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+        GLES20.glClearColor(was[0], was[1], was[2], was[3])
+        Gl.check("cover fill")
+    }
+
+    /**
+     * The box-filtered pyramid down to a small level, a Gaussian there in two passes (in the atlas, mirrored at the edges), and
+     * a bicubic enlargement: smooth, and the frame is never sampled sparsely.
+     */
+    private fun drawSoftCover(inputTexId: Int) {
+        check(!breakSoftCover) { "broken for a test" }
+        if (coverGaussProg == 0) {
+            coverGaussProg = Gl.program(COVER_GAUSS_FRAGMENT)
+            coverGaussU = Uniforms(coverGaussProg)
+        }
+        if (coverDrawProg == 0) {
+            coverDrawProg = Gl.program(COVER_DRAW_FRAGMENT)
+            coverDrawU = Uniforms(coverDrawProg)
+        }
+        val plan = checkNotNull(CoverBlur.plan(w, h, MAX_LEVELS)) { "no level for ${w}x$h" }
+        downsample(inputTexId, plan.level)
+
+        GLES20.glUseProgram(coverGaussProg)
+        GLES20.glUniform1i(coverGaussU["uSrc"], 0)
+        val sx = plan.width.toFloat() / ATLAS
+        val sy = plan.height.toFloat() / ATLAS
+        for (pass in 0..1) {
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, atlasFbo[pass])
+            GLES20.glViewport(0, 0, plan.width, plan.height)
+            Gl.bindTexture(0, if (pass == 1) atlasTex[0] else if (plan.level == 0) inputTexId else levelTex[plan.level])
+            // The pyramid level is the whole picture; the first pass's result is a corner of the atlas.
+            GLES20.glUniform2f(coverGaussU["uScale"], if (pass == 0) 1f else sx, if (pass == 0) 1f else sy)
+            GLES20.glUniform2f(coverGaussU["uDir"], if (pass == 0) 1f / plan.width else 0f, if (pass == 0) 0f else 1f / plan.height)
+            GLES20.glUniform1f(coverGaussU["uSigma"], if (pass == 0) plan.sigmaX else plan.sigmaY)
+            quad!!.draw(coverGaussProg)
+        }
+        Gl.check("cover blur")
+
+        target.restore()
+        GLES20.glUseProgram(coverDrawProg)
+        Gl.bindTexture(0, atlasTex[1])
+        GLES20.glUniform1i(coverDrawU["uSrc"], 0)
+        GLES20.glUniform2f(coverDrawU["uRegion"], plan.width.toFloat(), plan.height.toFloat())
+        GLES20.glUniform1f(coverDrawU["uTexel"], 1f / ATLAS)
+        GLES20.glUniform3f(coverDrawU["uDark"], COVER_DARK[0], COVER_DARK[1], COVER_DARK[2])
+        GLES20.glUniform1f(coverDrawU["uShade"], COVER_SHADE)
+        quad!!.draw(coverDrawProg)
+        Gl.bindTexture(0, 0)
         Gl.check("cover")
+    }
+
+    /** Fills pyramid levels 1..[to], each a box-filtered half of the one before. */
+    private fun downsample(inputTexId: Int, to: Int) {
+        if (to <= 0) return
+        GLES20.glUseProgram(downProg)
+        for (k in 1..to) {
+            ensureLevel(k)
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, levelFbo[k])
+            GLES20.glViewport(0, 0, levelW[k], levelH[k])
+            Gl.bindTexture(0, if (k == 1) inputTexId else levelTex[k - 1])
+            GLES20.glUniform1i(downU["uSrc"], 0)
+            GLES20.glUniform2f(downU["uSrcTexel"], 1f / levelW[k - 1], 1f / levelH[k - 1])
+            quad!!.draw(downProg)
+        }
+        Gl.check("pyramid")
     }
 
     private fun drawBlur(inputTexId: Int, presentationTimeUs: Long) {
         val faces = if (timeline is GuardedFaceSource) {
-            timeline.guardedFacesAt(presentationTimeUs) ?: return drawCover()
+            timeline.guardedFacesAt(presentationTimeUs) ?: return drawCover(inputTexId)
         } else {
             timeline.facesAt(presentationTimeUs)
         }
@@ -207,19 +290,7 @@ private class BlurProgram(
         }
 
         // Box-filtered pyramid, only as deep as this frame needs.
-        if (mode != BlurMode.SOLID && maxLevel > 0) {
-            GLES20.glUseProgram(downProg)
-            for (k in 1..maxLevel) {
-                ensureLevel(k)
-                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, levelFbo[k])
-                GLES20.glViewport(0, 0, levelW[k], levelH[k])
-                Gl.bindTexture(0, if (k == 1) inputTexId else levelTex[k - 1])
-                GLES20.glUniform1i(downU["uSrc"], 0)
-                GLES20.glUniform2f(downU["uSrcTexel"], 1f / levelW[k - 1], 1f / levelH[k - 1])
-                quad!!.draw(downProg)
-            }
-            Gl.check("pyramid")
-        }
+        if (mode != BlurMode.SOLID) downsample(inputTexId, maxLevel)
 
         val chunks = (n + CHUNK - 1) / CHUNK
         if (chunks > 1 && tempTex[0] == 0) {
@@ -344,12 +415,19 @@ private class BlurProgram(
             atlasFbo[i] = 0; atlasTex[i] = 0
         }
         quad?.release()
-        for (p in intArrayOf(copyProg, downProg, roiProg, gaussProg, compProg, coverProg)) if (p != 0) GLES20.glDeleteProgram(p)
-        coverProg = 0
+        for (p in intArrayOf(copyProg, downProg, roiProg, gaussProg, compProg, coverGaussProg, coverDrawProg)) if (p != 0) GLES20.glDeleteProgram(p)
+        coverGaussProg = 0; coverDrawProg = 0
         copyProg = 0; downProg = 0; roiProg = 0; gaussProg = 0; compProg = 0
     }
 
     companion object {
+        /** A test's way to make the soft cover fail, to see the dark fill that stands for it. */
+        @Volatile internal var breakSoftCover = false
+
+        /** The dark tone a covered frame is mixed towards ([COVER_SHADE] of it), and filled with where the soft cover fails. */
+        private val COVER_DARK = floatArrayOf(0.07f, 0.07f, 0.09f)
+        private const val COVER_SHADE = 0.25f
+
         private const val MAX_LEVELS = 7
         private const val SLOT = 128
         private const val COLS = 4
@@ -371,13 +449,64 @@ void main() {
 }
 """
 
-        private const val COVER_FRAGMENT = """
-precision mediump float;
+        // One pass of the cover's Gaussian, over a picture in the lower left uScale of uSrc, mirrored at its edges (a clamp would
+        // weigh the edge's own texels up, so blur them less). uDir: one texel along the pass, in the picture's own 0..1.
+        private const val COVER_GAUSS_FRAGMENT = """
+precision highp float;
 varying vec2 vTex;
-uniform vec2 uGrid;
+uniform sampler2D uSrc;
+uniform vec2 uScale;
+uniform vec2 uDir;
+uniform float uSigma;
+vec3 at(vec2 p) {
+    return texture2D(uSrc, (1.0 - abs(1.0 - mod(p, 2.0))) * uScale).rgb;
+}
 void main() {
-    vec2 b = floor(vTex * uGrid);
-    gl_FragColor = vec4(vec3(mix(0.10, 0.16, mod(b.x + b.y, 2.0))), 1.0);
+    float k = -0.5 / (uSigma * uSigma);
+    float reach = 3.0 * uSigma + 0.5;
+    vec3 acc = at(vTex);
+    float total = 1.0;
+    for (int i = 1; i <= 25; i++) {
+        float fi = float(i);
+        if (fi > reach) break;
+        float wt = exp(fi * fi * k);
+        acc += (at(vTex + uDir * fi) + at(vTex - uDir * fi)) * wt;
+        total += 2.0 * wt;
+    }
+    gl_FragColor = vec4(acc / total, 1.0);
+}
+"""
+
+        // The small blurred picture (uRegion texels in the corner of uSrc) over the whole frame, bicubic (a B-spline, four
+        // bilinear taps: no grid of the small texels shows), mixed towards the dark tone.
+        private const val COVER_DRAW_FRAGMENT = """
+precision highp float;
+varying vec2 vTex;
+uniform sampler2D uSrc;
+uniform vec2 uRegion;
+uniform float uTexel;
+uniform vec3 uDark;
+uniform float uShade;
+vec3 at(vec2 t) {
+    vec2 e = 1.0 - abs(1.0 - mod(t / uRegion, 2.0));
+    return texture2D(uSrc, clamp(e * uRegion, vec2(0.5), uRegion - 0.5) * uTexel).rgb;
+}
+void main() {
+    vec2 p = vTex * uRegion - 0.5;
+    vec2 i = floor(p);
+    vec2 f = p - i;
+    vec2 f2 = f * f;
+    vec2 f3 = f2 * f;
+    vec2 w0 = (1.0 - 3.0 * f + 3.0 * f2 - f3) / 6.0;
+    vec2 w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0;
+    vec2 w3 = f3 / 6.0;
+    vec2 g0 = w0 + w1;
+    vec2 g1 = 1.0 - g0;
+    vec2 t0 = i - 0.5 + w1 / g0;
+    vec2 t1 = i + 1.5 + w3 / g1;
+    vec3 c = g0.y * (g0.x * at(t0) + g1.x * at(vec2(t1.x, t0.y)))
+           + g1.y * (g0.x * at(vec2(t0.x, t1.y)) + g1.x * at(t1));
+    gl_FragColor = vec4(mix(c, uDark, uShade), 1.0);
 }
 """
 

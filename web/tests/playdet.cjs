@@ -1,6 +1,6 @@
 // The video plays while the faces are being found, and never shows a face that is not blurred: on a phone (touch), with a first detection running, Play is on (no lock, no
 // hint) and the time moves; the frames the detection has found (and that are older than the tracker's open tail) play blurred as the finished detection blurs them; every other
-// frame is drawn as a few dark blocks with the label "still finding faces here", never the frame itself: ahead of the detection, right after a seek ahead (the first frame
+// frame is drawn under the soft cover (the whole frame strongly blurred and darkened) with the label "still finding faces here", never the frame itself: ahead of the detection, right after a seek ahead (the first frame
 // after it, and while it plays on), and each draw's own time is checked against the boundary the page knew; the export waits as before; the detection ends with exactly
 // the blur a run with no playback gives; the player has no picture-in-picture.
 // Run: node tests/playdet.cjs <url> <video with faces> <another video with faces> <a third> <out dir>
@@ -22,19 +22,45 @@ const HELPERS = () => {
     for (let i = 0; i < w * h; i++) g[i] = (d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11) | 0
     return g
   }
-  // The mean step between neighbouring pixels: a picture with detail has some, a few dark blocks hardly any.
+  // The mean step between neighbouring pixels: a picture with detail has some, a blurred one hardly any.
   const edge = (g, w, h) => { let s = 0, n = 0; for (let y = 0; y < h; y++) for (let x = 0; x < w - 1; x++) { s += Math.abs(g[y * w + x + 1] - g[y * w + x]); n++ } return s / n }
+  // What the soft cover may show at most: the frame under a Gaussian of 5.5% of its long side (mirrored at the edges), a quarter of the way to the dark tone.
+  const reference = (g, w, h) => {
+    const s = 0.055 * Math.max(w, h), R = Math.ceil(3 * s)
+    const k = Array.from({ length: 2 * R + 1 }, (_, i) => Math.exp(-((i - R) ** 2) / (2 * s * s))), sum = k.reduce((a, b) => a + b, 0)
+    const mirror = (i, n) => { const m = ((i % (2 * n)) + 2 * n) % (2 * n); return m < n ? m : 2 * n - 1 - m }
+    const pass = (src, dx, dy) => {
+      const out = new Float64Array(w * h)
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let v = 0; for (let i = -R; i <= R; i++) v += k[i + R] * src[mirror(y + i * dy, h) * w + mirror(x + i * dx, w)]; out[y * w + x] = v / sum }
+      return out
+    }
+    return Uint8Array.from(pass(pass(g, 1, 0), 0, 1), (v) => Math.round(0.75 * v + 0.25 * 18.4))
+  }
+  const spread = (g) => { const m = g.reduce((a, v) => a + v, 0) / g.length; return Math.sqrt(g.reduce((a, v) => a + (v - m) ** 2, 0) / g.length) }
   window.__snap = (full) => {
     const v = document.querySelector('video'), c = document.querySelector('.view canvas')
     const W = 192, H = Math.round(W * c.height / c.width)
     const cv = gray(c, W, H), raw = gray(v, W, H)
     let d = 0
     for (let i = 0; i < W * H; i++) d += Math.abs(cv[i] - raw[i])
-    return { ct: v.currentTime, cvE: edge(cv, W, H), rawE: edge(raw, W, H), diff: d / (W * H), covered: !!document.querySelector('.view[data-covered]'), until: window.__onitUntil ?? null, W, H, ...(full ? { cv: Array.from(cv), raw: Array.from(raw) } : {}) }
+    const covered = !!document.querySelector('.view[data-covered]')
+    let soft = {}
+    if (covered) {
+      const ref = reference(raw, W, H)
+      let dr = 0
+      for (let i = 0; i < W * H; i++) dr += Math.abs(cv[i] - ref[i])
+      // refE: the detail the reference has; refD: how far the picture is from it; spreads: how much the picture and the reference vary (a flat fill does not).
+      soft = { refE: edge(ref, W, H), refD: dr / (W * H), cvS: spread(cv), refS: spread(ref) }
+    }
+    return { ct: v.currentTime, cvE: edge(cv, W, H), rawE: edge(raw, W, H), diff: d / (W * H), covered, ...soft, until: window.__onitUntil ?? null, W, H, ...(full ? { cv: Array.from(cv), raw: Array.from(raw) } : {}) }
   }
 }
 /** A raw frame shown: the canvas is the video's own frame (almost no difference, the detail of it kept), where the frame is past what the page knew was final. */
 const leaks = (s) => s.diff < 5 && s.rawE > 1.5 && s.cvE > 0.6 * s.rawE
+/** A covered picture that has more detail than the reference blur allows (rounding aside). */
+const tooSharp = (s, slack = 0.35) => s.covered && !(s.cvE <= s.refE + slack)
+/** A covered picture that is not the frame's soft cover: more detail than the reference, another picture (or flipped), or a flat fill. */
+const notSoft = (s) => tooSharp(s) || !(s.refD < 10) || !(s.cvS >= 0.6 * s.refS)
 const mean = (a, b, idx) => { let d = 0; for (const i of idx) d += Math.abs(a[i] - b[i]); return d / Math.max(1, idx.length) }
 
 ;(async () => {
@@ -79,7 +105,7 @@ const mean = (a, b, idx) => { let d = 0; for (const i of idx) d += Math.abs(a[i]
     // From the first moment the picture is covered (no face is found yet), and says so.
     await p.waitForSelector('.view[data-covered] ~ *, .view[data-covered]', { timeout: 5000 })
     const first = await snap(p)
-    if (!first.covered || first.cvE > 0.4 * first.rawE) fail('the picture is not covered before the first faces are found: ' + JSON.stringify(first))
+    if (!first.covered || first.cvE > 0.4 * first.rawE || notSoft(first)) fail('the picture is not covered before the first faces are found: ' + JSON.stringify(first))
     if (!(await p.$('.preview-searching'))) fail('no label on the covered picture')
     await p.screenshot({ path: `${out}/1_covered_label.png` })
     // Play is on (a phone too), with no lock and no hint, and the sound and the time run.
@@ -138,6 +164,8 @@ const mean = (a, b, idx) => { let d = 0; for (const i of idx) d += Math.abs(a[i]
     if (ahead.length < 10) fail('too few samples ahead of the detection: ' + ahead.length)
     const raw = ahead.filter(leaks)
     if (raw.length) fail('a raw frame is shown ahead of the detection: ' + JSON.stringify(raw[0]))
+    const sharp = ahead.filter((s) => tooSharp(s, 0.6))
+    if (sharp.length) fail('a covered frame shows more detail than the soft cover may: ' + JSON.stringify(sharp[0]))
     const seeked = ahead.filter((s) => s.tag === 'seeked' || s.tag === 'raf' || s.tag === 'play-raf').filter((s) => !s.seeking && s.rs >= 2 && Math.abs(s.ct - 19) < 3)
     if (!seeked.length || !seeked.every((s) => s.covered && s.cvE < 0.4 * s.rawE)) fail('the frames after a seek ahead are not all covered: ' + JSON.stringify(seeked.filter((s) => !(s.covered && s.cvE < 0.4 * s.rawE)).slice(0, 2)))
     const moved = Math.max(...after.map((s) => s.ct))
@@ -211,7 +239,7 @@ const mean = (a, b, idx) => { let d = 0; for (const i of idx) d += Math.abs(a[i]
     await seek(w, 0)
     await w.click('.transport .round')
     await w.waitForTimeout(4000)
-    for (const t of [0.5, 2, 5]) { await seek(w, t); const s = await snap(w); if (!s.covered || s.cvE > 0.4 * s.rawE) fail('without the frame rate the picture at ' + t + ' s is not covered: ' + JSON.stringify({ ...s, cv: 0, raw: 0 })) }
+    for (const t of [0.5, 2, 5]) { await seek(w, t); const s = await snap(w); if (!s.covered || s.cvE > 0.4 * s.rawE || notSoft(s)) fail('without the frame rate the picture at ' + t + ' s is not covered: ' + JSON.stringify({ ...s, cv: 0, raw: 0 })) }
     if (await w.evaluate(() => window.__onitUntil !== undefined)) fail('a preview was made without the frame rate')
     if ((await F.state(w)) !== 'detecting') fail('the detection ended before the check (the test needs a longer run)')
     const shown = await w.evaluate(() => window.__onitDraws.filter((d) => d.guard && !d.cover).length)

@@ -52,7 +52,7 @@ internal fun SearchingCover(modifier: Modifier = Modifier, /** The search is ove
     }
 }
 
-/** Over a frame the running search has not finished with (drawn as dark blocks): why nothing of it shows. */
+/** Over a frame the running search has not finished with (drawn blurred whole): why it is not clear. */
 @Composable
 internal fun SearchingHere(modifier: Modifier = Modifier) {
     Text(

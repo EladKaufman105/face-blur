@@ -109,6 +109,8 @@ case "${1:?shard}" in
     node tests/breadcrumb.cjs   # 1
     ;;
   1) # about 595 s (274 + offline.cjs ~170 + playdet.cjs ~150, estimated)
+    # The soft cover of a frame whose faces are not found yet, over test pictures: at least 5.5% of the long side of blur at every size, no fine detail, colours and orientation kept, a dark fill where it fails.
+    t softcover.cjs   # [~5]
     # Face detection with YuNet: RetinaFace + YuNet at 960 px (in the detector workers, and as one detector with YuNet in its own worker) finds no fewer faces than the old web detector (RetinaFace alone, 640 px) on the same frames of the stress clip and the classroom.
     t detect.cjs "$U" $R/detect 1.5 $S/stress_cuts.mp4 $S/classroom.mp4   # 73
     # Templates (a built-in look applied, edited and restored, copied and deleted) and two videos
@@ -136,7 +138,7 @@ case "${1:?shard}" in
     t modelstore.cjs "$U" $R/modelstore   # ~6
     # The web app offline, only when asked ("Keep the app for offline"): nothing is cached before; on mobile data the question with the size, Wait for Wi-Fi, Download now fills the core only; then the test's own server is stopped and the page reloads from the cache (still isolated), finds faces, a model in the browser needs no request, one that isn't says so; a deploy (a changed copy of the build): online the page is the new build, its fill copies unchanged files, a file that never arrives keeps it incomplete, offline the older complete cache serves the older build whole (its page's chunk too), then the older cache goes. Uses web/dist directly (not the server on 4173) and the isolated page.
     t offline.cjs dist $S/walk.mp4 $S/speech_two.mp4 $R/offline   # ~170 (measured locally)
-    # The video plays while the faces are searched for (on a phone too): Play is on with no lock, the frames found play blurred as the finished detection blurs them, every other frame is dark blocks and the label "still finding faces here" (ahead of the detection, right after a seek ahead, while it plays on; never a raw frame), the export waits, no picture-in-picture, and the blur at the end is the blur of a run with no playback.
+    # The video plays while the faces are searched for (on a phone too): Play is on with no lock, the frames found play blurred as the finished detection blurs them, every other frame is under the soft cover with the label "still finding faces here" (ahead of the detection, right after a seek ahead, while it plays on; never a raw frame), the export waits, no picture-in-picture, and the blur at the end is the blur of a run with no playback.
     t playdet.cjs "$U1" $S/walk.mp4 $S/headpose.mp4 $S/classroom.mp4 $R/playdet   # ~150, estimated
     ;;
   2) # about 520 s (360 + blurwanted.cjs ~160, estimated)

@@ -554,7 +554,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const drawnIsCurrent = (): boolean => {
     const d = drawnKey.current, k = state.current
     if (!d) return false
-    // A covered picture shows nothing of the frame: it has the most blur there is, and may stay while the detection runs (once it is over, the picture it stands for is the faces').
+    // A covered picture is the whole frame under the strongest blur there is, and may stay while the detection runs (once it is over, the picture it stands for is the faces').
     if (d.cover) return live.current.detecting && !analyzedRef.current
     // The faces found so far moved on since it was drawn (a first detection): it may lack a blur they have now.
     if (d.prov !== prov.current) return false
@@ -585,8 +585,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const live = useRef({ hidden: false, detecting: false, locked: false })
   /**
    * The faces found so far by a first detection that is still running (lib/partial.ts), and the version of them. The video plays meanwhile: a frame is shown only when
-   * its time is at or before [until] (it is blurred by these tracks, as the finished detection will blur it), and every other frame is drawn as a few dark blocks
-   * (BlurRenderer.obscure), never as it is. Null before the first answer: everything is covered.
+   * its time is at or before [until] (it is blurred by these tracks, as the finished detection will blur it), and every other frame is drawn under the soft cover
+   * (BlurRenderer.obscure: the whole of it strongly blurred and darkened), never as it is. Null before the first answer: everything is covered.
    */
   const prov = useRef<Provisional | null>(null)
   /** The safety cover of the faces found so far: the chunks the run posted (lib/partial.ts). */
@@ -750,7 +750,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     }
   }
   /**
-   * What a first detection that is still running allows the picture to show (null: no such detection, the picture is as ever). [cover]: the frame is drawn as dark blocks only
+   * What a first detection that is still running allows the picture to show (null: no such detection, the picture is as ever). [cover]: the frame is drawn under the soft cover only
    * (its faces are not found yet, or may still change); else [faces]: the blurs of the frames found so far, which the frame is drawn with, as the finished detection will draw it.
    * The frame's time is the latest of the player's (its time, and the last frame's own): a frame that lags or runs ahead of the other is never taken as the older one.
    */

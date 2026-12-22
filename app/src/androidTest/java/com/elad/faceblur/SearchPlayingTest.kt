@@ -32,8 +32,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * The preview while faces are first searched, on a device: a frame the search has not reached is drawn by the GPU as dark blocks,
- * a searched one is shown, the video plays, and the detector made ahead and the grouping model run.
+ * The preview while faces are first searched, on a device: a frame the search has not reached is drawn by the GPU under a strong
+ * blur of the whole of it, a searched one is shown, the video plays, and the detector made ahead and the grouping model run.
  */
 @RunWith(AndroidJUnit4::class)
 class SearchPlayingTest {
@@ -73,10 +73,10 @@ class SearchPlayingTest {
         }
     }
 
-    /** Waits for the player's surface to show a picture (not the cover's dark blocks, nor nothing yet). */
+    /** Waits for the player's surface to show a picture (not the blurred cover, nor nothing yet). */
     private fun waitForPicture(ctrl: EditorController, what: String) {
         val t0 = System.currentTimeMillis()
-        while (brightest(picture()) <= 64) {
+        while (sharpest(picture()).let { it <= SHARP }) {
             if (System.currentTimeMillis() - t0 > 30_000) fail("$what: ${playState(ctrl)}")
             rule.mainClock.advanceTimeBy(100)
             Thread.sleep(100)
@@ -124,17 +124,37 @@ class SearchPlayingTest {
     /** What the player's own surface shows (nothing drawn over it by the screen). */
     private fun picture(): Bitmap = main { texture(rule.activity.window.decorView)?.getBitmap(90, 160) ?: error("no video surface") }
 
+    private fun channels(c: Int) = intArrayOf((c shr 16) and 255, (c shr 8) and 255, c and 255)
+
     private fun brightest(b: Bitmap): Int {
         var most = 0
+        for (y in 0 until b.height) for (x in 0 until b.width) most = maxOf(most, channels(b.getPixel(x, y)).max())
+        return most
+    }
+
+    /** The largest step between neighbouring pixels: a video's own frame has large ones, the cover's blur only small ones. */
+    private fun sharpest(b: Bitmap): Int {
+        var most = 0
         for (y in 0 until b.height) for (x in 0 until b.width) {
-            val c = b.getPixel(x, y)
-            most = maxOf(most, (c shr 16) and 255, (c shr 8) and 255, c and 255)
+            val c = channels(b.getPixel(x, y))
+            for ((dx, dy) in listOf(1 to 0, 0 to 1)) {
+                if (x + dx >= b.width || y + dy >= b.height) continue
+                val d = channels(b.getPixel(x + dx, y + dy))
+                for (k in 0..2) most = maxOf(most, kotlin.math.abs(c[k] - d[k]))
+            }
         }
         return most
     }
 
+    private companion object {
+        /** At most this step in a covered frame (a sigma of 5.5% of the long side leaves 15 of the hardest edge at this size)... */
+        const val SOFT = 20
+        /** ...and more than this in a frame of the video (these samples have over 100). */
+        const val SHARP = 40
+    }
+
     @Test
-    fun aFrameAheadOfTheSearchIsDarkBlocksASearchedOneIsShownAndItPlays() {
+    fun aFrameAheadOfTheSearchIsBlurredWholeASearchedOneIsShownAndItPlays() {
         val ctrl = open(sample("walk.mp4", "classroom.mp4"))
         main { ctrl.prepareDetector() }
         waitFor(180_000, "detector made ahead") { !ctrl.enginePreparing }
@@ -152,9 +172,15 @@ class SearchPlayingTest {
         main { ctrl.seek(ctrl.model.frameCount - 1) }
         waitFor(30_000, "the last frame is covered") { ctrl.preview?.covered == true || ctrl.findFacesProgress == null }
         settle(1_000)
-        val ahead = brightest(picture())
+        val ahead = picture()
         stillSearching("a frame ahead")
-        if (ahead > 64) fail("a frame ahead of the search shows the picture (brightest $ahead)")
+        // Blurred (no detail), darkened (no full white), and the video's own colours (not a flat fill).
+        if (sharpest(ahead) > SOFT) fail("a frame ahead of the search shows the picture (step ${sharpest(ahead)})")
+        if (brightest(ahead) > 200) fail("a frame ahead of the search is not darkened (brightest ${brightest(ahead)})")
+        var least = 255
+        var most = 0
+        for (y in 0 until ahead.height) for (x in 0 until ahead.width) channels(ahead.getPixel(x, y))[1].let { least = minOf(least, it); most = maxOf(most, it) }
+        if (most - least < 6) fail("a frame ahead of the search is a flat fill, not the blurred video ($least..$most)")
 
         waitFor(240_000, "half a second searched") { ctrl.findFacesProgress == null || feed.untilUs > 500_000L }
         stillSearching("a searched frame")
@@ -164,9 +190,9 @@ class SearchPlayingTest {
         // (A time the renderer hands over that the guard can't place would leave this covered for good.)
         waitFor(30_000, "a searched frame is shown") { ctrl.findFacesProgress == null || ctrl.preview?.covered == false }
         settle(500)
-        val shown = brightest(picture())
+        val shown = sharpest(picture())
         stillSearching("a searched frame")
-        if (shown <= 64) fail("a searched frame is still blocks")
+        if (shown <= SHARP) fail("a searched frame is still covered (step $shown)")
         val from = System.currentTimeMillis()
         // (Asked again: a play asked for while the player is being made again is refused, with a word why.)
         while (!main { if (!ctrl.playing) ctrl.starter(); ctrl.playing }) {
@@ -186,7 +212,7 @@ class SearchPlayingTest {
         stillSearching("a paused covered frame")
         waitFor(120_000, "the paused frame clears by itself") { ctrl.preview?.covered == false || ctrl.findFacesProgress == null }
         stillSearching("the paused frame clearing")
-        waitForPicture(ctrl, "the paused frame is still blocks")
+        waitForPicture(ctrl, "the paused frame is still covered")
         feed.slowMs = 0
 
         waitFor(300_000, "faces found") { ctrl.findFacesProgress == null }
@@ -196,7 +222,7 @@ class SearchPlayingTest {
         }
         // The ordinary player after it finds its frames: nothing is left covered.
         main { ctrl.seek(ctrl.model.frameCount / 2) }
-        waitForPicture(ctrl, "the finished preview is dark")
+        waitForPicture(ctrl, "the finished preview is not sharp")
     }
 
     /** A video whose picture starts after its sound: the player's first frame is where the file's reading says. */
@@ -212,7 +238,7 @@ class SearchPlayingTest {
         }
         // Moved and back: the editor's frame is the one asked for.
         main { ctrl.seek(10) }
-        waitForPicture(ctrl, "the preview is dark")
+        waitForPicture(ctrl, "the preview is not sharp")
         settle(1_000)
         main { if (ctrl.frame != 10) fail("asked for frame 10, at ${ctrl.frame}") }
         val at = main { playerView(rule.activity.window.decorView)?.player?.currentPosition ?: -1L }
@@ -247,7 +273,7 @@ class SearchPlayingTest {
         fun position() = main { playerView(rule.activity.window.decorView)?.player?.currentPosition ?: -1L }
         for (k in listOf(12, 5, 20)) {
             main { ctrl.seek(k) }
-            waitForPicture(ctrl, "$what: dark at $k")
+            waitForPicture(ctrl, "$what: not sharp at $k")
             settle(1_000)
             val at = position()
             val asked = main { seekMs(ctrl.model.times, k) }

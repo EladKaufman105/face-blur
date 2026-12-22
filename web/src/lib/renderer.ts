@@ -187,16 +187,69 @@ uniform sampler2D uSrc;
 out vec4 o;
 void main() { o = texture(uSrc, vec2(vUV.x, 1.0 - vUV.y)); }`
 
-// A frame that must show nothing of what is in it (faces not found yet): the coarsest mip levels, about OBSCURE_BLOCKS blocks across, darkened.
-const OBSCURE_FS = `#version 300 es
+// The soft cover: a frame whose faces are not found yet, the whole of it under a blur no face can be made out through, a bit darkened.
+// The least sigma is 5.5% of the frame's long side: a face blur's sigma is the face's size x (0.035 + 0.075 x strength), so this is the
+// strongest face blur for any face up to half the frame, and never below the weakest for a face as large as the frame.
+/** What is drawn: a margin over the 5.5% for the kernel being cut at three sigmas. */
+const COVER_SIGMA = 0.06
+/** The longest sigma, in texels, the pass below reaches (25 taps a side). */
+const COVER_MAX_SIGMA = 8
+// One pass of its Gaussian over level uLod of a picture in the uScale corner of uSrc, mirrored at its edges (a clamp would weigh the
+// edge's own texels up, so blur them less). uDir: one texel along the pass, in the picture's own 0..1.
+const COVER_GAUSS_FS = `#version 300 es
 precision highp float;
 in vec2 vUV;
 uniform sampler2D uSrc;
 uniform float uLod;
+uniform vec2 uScale;
+uniform vec2 uDir;
+uniform float uSigma;
 out vec4 o;
-void main() { o = vec4(mix(textureLod(uSrc, vec2(vUV.x, 1.0 - vUV.y), uLod).rgb, vec3(0.07, 0.07, 0.09), 0.4), 1.0); }`
-/** How many blocks across the long side of an obscured frame: a face (a tenth of the frame at the most, as a close-up) is under one block. */
-export const OBSCURE_BLOCKS = 5
+vec3 at(vec2 p) { return textureLod(uSrc, (1.0 - abs(1.0 - mod(p, 2.0))) * uScale, uLod).rgb; }
+void main() {
+  float k = -0.5 / (uSigma * uSigma);
+  float reach = 3.0 * uSigma + 0.5;
+  vec3 acc = at(vUV);
+  float total = 1.0;
+  for (int i = 1; i <= 25; i++) {
+    float fi = float(i);
+    if (fi > reach) break;
+    float w = exp(fi * fi * k);
+    acc += (at(vUV + uDir * fi) + at(vUV - uDir * fi)) * w;
+    total += 2.0 * w;
+  }
+  o = vec4(acc / total, 1.0);
+}`
+// The small blurred picture (uRegion texels in the corner of uSrc, row 0 the image's top) over the whole canvas, bicubic (a B-spline,
+// four bilinear taps: no grid of the small texels shows), mixed towards a dark tone.
+const COVER_DRAW_FS = `#version 300 es
+precision highp float;
+in vec2 vUV;
+uniform sampler2D uSrc;
+uniform vec2 uRegion;
+uniform float uTexel;
+out vec4 o;
+vec3 at(vec2 t) {
+  vec2 e = 1.0 - abs(1.0 - mod(t / uRegion, 2.0));
+  return textureLod(uSrc, clamp(e * uRegion, vec2(0.5), uRegion - 0.5) * uTexel, 0.0).rgb;
+}
+void main() {
+  vec2 p = vec2(vUV.x, 1.0 - vUV.y) * uRegion - 0.5;
+  vec2 i = floor(p);
+  vec2 f = p - i;
+  vec2 f2 = f * f;
+  vec2 f3 = f2 * f;
+  vec2 w0 = (1.0 - 3.0 * f + 3.0 * f2 - f3) / 6.0;
+  vec2 w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0;
+  vec2 w3 = f3 / 6.0;
+  vec2 g0 = w0 + w1;
+  vec2 g1 = 1.0 - g0;
+  vec2 t0 = i - 0.5 + w1 / g0;
+  vec2 t1 = i + 1.5 + w3 / g1;
+  vec3 c = g0.y * (g0.x * at(t0) + g1.x * at(vec2(t1.x, t0.y)))
+         + g1.y * (g0.x * at(vec2(t0.x, t1.y)) + g1.x * at(t1));
+  o = vec4(mix(c, vec3(0.07, 0.07, 0.09), 0.25), 1.0);
+}`
 
 type Prog = { p: WebGLProgram; u: Record<string, WebGLUniformLocation | null> }
 
@@ -211,7 +264,8 @@ export class BlurRenderer {
   private fbo: WebGLFramebuffer[] = []
   private fboTex: WebGLTexture[] = []
   private overlayProg: Prog
-  private obscureProg: Prog
+  /** The soft cover's two programs, made at its first use (null: not yet; a failure to make them leaves covered frames dark). */
+  private coverProgs: { gauss: Prog; draw: Prog } | null = null
   private overlayTex: WebGLTexture | null = null
   private srcW = 0
   private srcH = 0
@@ -252,7 +306,6 @@ export class BlurRenderer {
     this.gauss = this.program(VS, GAUSS_FS, ['uSrc', 'uDir', 'uSigma'])
     this.comp = this.program(COMP_VS, COMP_FS, ['uSrc', 'uBlur', 'uSrcSize', 'uRoi', 'uCanvas', 'uEll', 'uMode', 'uBlock', 'uAlpha'])
     this.overlayProg = this.program(VS, OVERLAY_FS, ['uSrc'])
-    this.obscureProg = this.program(VS, OBSCURE_FS, ['uSrc', 'uLod'])
     this.bgProg = this.program(VS, BG_FS, ['uSrc', 'uMask', 'uBg', 'uSource', 'uFill', 'uKeyChannel', 'uColor', 'uKey', 'uTol', 'uRadius', 'uBgMap', 'uMaskTexel', 'uFlipY'])
     this.src = gl.createTexture()!
     this.faceSrc = this.src
@@ -366,33 +419,69 @@ export class BlurRenderer {
   }
 
   /**
-   * Draws [source] (the whole frame, w x h) as a few dark blocks and nothing else: no face, no text, no edge of anything can be made out (the frame's faces are not
-   * found yet). Nothing of the frame reaches the canvas at its own size: the canvas is written once, from the coarsest mip levels.
+   * Draws [source] (the whole frame, w x h) under the soft cover (the frame's faces are not found yet): people are shapes, colours and
+   * movement, no face can be made out. The canvas is filled dark first, so whatever fails leaves it dark: never the frame as it is.
    */
   obscure(source: TexImageSource, w: number, h: number) {
-    const gl = this.gl
     if (!(w >= 1) || !(h >= 1)) return
-    if (this.canvas.width !== w || this.canvas.height !== h) {
-      this.canvas.width = w
-      this.canvas.height = h
+    this.blank(w, h)
+    try {
+      this.softCover(source, w, h)
+    } catch (e) {
+      console.warn('the soft cover failed, the frame is covered dark', e)
+      this.blank(w, h)
     }
+  }
+
+  /** The frame's mip chain (box filtered) down to a small level, a Gaussian there in two passes, and a bicubic enlargement. */
+  private softCover(source: TexImageSource, w: number, h: number) {
+    const gl = this.gl
+    this.coverProgs ??= {
+      gauss: this.program(VS, COVER_GAUSS_FS, ['uSrc', 'uLod', 'uScale', 'uDir', 'uSigma']),
+      draw: this.program(VS, COVER_DRAW_FS, ['uSrc', 'uRegion', 'uTexel']),
+    }
+    const { gauss, draw } = this.coverProgs
+    gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, this.src)
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
     // (Through the one writer, with no key: the frame cache is dropped, the next draw uploads its frame again.)
     this.uploadSrc(source, w, h, true, undefined)
     this.params(gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR)
+    // The first mip level that fits a SLOT buffer, with the sigma in its own texels by its real size on each axis (the frame's own size, not the canvas's).
+    const sw: number = (source as any).videoWidth || (source as any).width || w, sh: number = (source as any).videoHeight || (source as any).height || h
+    const sigma = COVER_SIGMA * Math.max(sw, sh)
+    let level = 0, lw = sw, lh = sh
+    while (Math.max(lw, lh) > SLOT || (lw > 1 && (sigma * lw) / sw > COVER_MAX_SIGMA) || (lh > 1 && (sigma * lh) / sh > COVER_MAX_SIGMA)) {
+      if (lw === 1 && lh === 1) throw new Error(`no level for ${sw}x${sh}`)
+      level++
+      lw = Math.max(1, sw >> level)
+      lh = Math.max(1, sh >> level)
+    }
     gl.disable(gl.BLEND)
+    this.use(gauss)
+    gl.uniform1i(gauss.u.uSrc, 0)
+    for (let pass = 0; pass < 2; pass++) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo[pass])
+      gl.viewport(0, 0, lw, lh)
+      // (A pass that drew nothing must not leave what was in the buffer before.)
+      gl.clearColor(0.06, 0.06, 0.07, 1)
+      gl.clear(gl.COLOR_BUFFER_BIT)
+      gl.bindTexture(gl.TEXTURE_2D, pass === 0 ? this.src : this.fboTex[0])
+      gl.uniform1f(gauss.u.uLod, pass === 0 ? level : 0)
+      gl.uniform2f(gauss.u.uScale, pass === 0 ? 1 : lw / SLOT, pass === 0 ? 1 : lh / SLOT)
+      gl.uniform2f(gauss.u.uDir, pass === 0 ? 1 / lw : 0, pass === 0 ? 0 : 1 / lh)
+      gl.uniform1f(gauss.u.uSigma, Math.min(COVER_MAX_SIGMA, pass === 0 ? (sigma * lw) / sw : (sigma * lh) / sh))
+      this.drawQuad(gauss)
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     gl.viewport(0, 0, w, h)
-    this.use(this.obscureProg)
-    gl.activeTexture(gl.TEXTURE0)
-    gl.bindTexture(gl.TEXTURE_2D, this.src)
-    gl.uniform1i(this.obscureProg.u.uSrc, 0)
-    // The level where the texture's long side (the frame's own size, not the canvas's) is OBSCURE_BLOCKS texels.
-    const sw = (source as any).videoWidth || (source as any).width || w, sh = (source as any).videoHeight || (source as any).height || h
-    gl.uniform1f(this.obscureProg.u.uLod, Math.max(0, Math.log2(Math.max(sw, sh) / OBSCURE_BLOCKS)))
-    this.drawQuad(this.obscureProg)
+    this.use(draw)
+    gl.bindTexture(gl.TEXTURE_2D, this.fboTex[1])
+    gl.uniform1i(draw.u.uSrc, 0)
+    gl.uniform2f(draw.u.uRegion, lw, lh)
+    gl.uniform1f(draw.u.uTexel, 1 / SLOT)
+    this.drawQuad(draw)
   }
 
   /** The faces over the canvas, then the watermark. */

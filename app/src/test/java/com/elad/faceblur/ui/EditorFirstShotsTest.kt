@@ -154,7 +154,7 @@ class EditorFirstShotsTest {
     @Config(qualifiers = "w412dp-h915dp-xhdpi")
     @Test fun templatesHeTall() { show { Sheet() }; shot("27-templates-he-412x915") }
 
-    /** The picture while the search runs and the preview plays: the frame it has not reached is dark blocks (drawn by the effect; a stand-in here) with the line over it. */
+    /** The picture while the search runs and the preview plays: the frame it has not reached is blurred whole (drawn by the effect; a plain stand-in here) with the line over it. */
     @Composable
     private fun PlayingCovered() {
         Box(Modifier.fillMaxWidth().height(360.dp).background(androidx.compose.ui.graphics.Color(0xFF1F1F1F)), Alignment.Center) {

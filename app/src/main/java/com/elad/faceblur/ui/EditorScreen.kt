@@ -2011,21 +2011,19 @@ private fun Timeline(
             drawRect(CutShade.copy(alpha = 0.35f), Offset(xa, stripTop), Size(kotlin.math.abs(g.cx - x0), size.height - stripTop))
         }
 
-        // Lane labels at the start edge, over a fade so they read over the clips.
+        // Lane labels at the start edge, over a fade so they read over the clips. Only where there is a lane: an empty card has no patch.
         val labelW = 32.dp.toPx()
-        drawRect(
-            androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(colors.background, colors.background.copy(alpha = 0f)), 0f, labelW),
-            Offset(0f, stripTop + stripPx), Size(labelW, size.height - stripTop - stripPx),
-        )
+        val fade = androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(colors.background, colors.background.copy(alpha = 0f)), 0f, labelW)
         val icon = 14.dp.toPx()
-        fun lane(painter: androidx.compose.ui.graphics.painter.Painter, color: Color, top: Float, h: Float) {
+        fun lane(painter: androidx.compose.ui.graphics.painter.Painter, color: Color, top: Float, h: Float, /** How far down the lane's clips go. */ span: Float = h) {
+            drawRect(fade, Offset(0f, top), Size(labelW, span))
             translate(left = 6.dp.toPx(), top = top + (h - icon) / 2) {
                 with(painter) { draw(Size(icon, icon), colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(color)) }
             }
         }
         if (g.subsTop >= 0) lane(laneIcons[1], Feature.SUBTITLES.color, g.subsTop, subsH)
         if (g.sfxTop >= 0) lane(laneIcons[2], Feature.SOUND.color, g.sfxTop, sfxH)
-        if (rows.isNotEmpty()) lane(laneIcons[0], Feature.FACES.color, rowsTop, rowH)
+        if (rows.isNotEmpty()) lane(laneIcons[0], Feature.FACES.color, rowsTop, rowH, visibleRows * rowPitch)
 
         // Playhead.
         drawLine(Color.White, Offset(g.cx, 0f), Offset(g.cx, size.height), 2.dp.toPx())

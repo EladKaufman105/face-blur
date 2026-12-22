@@ -72,9 +72,9 @@ class FrameClock {
  * | the frame | drawn as |
  * |---|---|
  * | final (older than the search's open tail), known time | blurred by the search's cover ([SearchFeed]) and the blurs placed by hand |
- * | ahead of the search, in the open tail, after a seek ahead | dark blocks, nothing of the picture |
- * | a time the renderer never handed over, or one the search has no frame near | dark blocks |
- * | the player's own position past what is final (a stale or dropped timestamp) | dark blocks |
+ * | ahead of the search, in the open tail, after a seek ahead | the whole frame strongly blurred and darkened (the soft cover) |
+ * | a time the renderer never handed over, or one the search has no frame near | the soft cover |
+ * | the player's own position past what is final (a stale or dropped timestamp) | the soft cover |
  * | the blur effect not running (unsupported, failed), the player in error, or before the first guarded frame | the screen's own cover over the video, Play locked |
  *
  * The blur view's off switch does not apply while it holds. It ends only once the finished blurs are in the preview.
