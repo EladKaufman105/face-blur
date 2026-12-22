@@ -46,7 +46,7 @@ const SRT = `1\n00:00:01,000 --> 00:00:03,000\nשלום לכולם\n\n2\n00:00:0
     await new Promise((res, rej) => { const t = d.transaction(['meta', 'video'], 'readwrite'); for (const m of list) { t.objectStore('meta').put({ ...m, created: m.updated }, m.id); t.objectStore('video').put(new File([new Uint8Array(10)], m.name + '.mp4'), m.id) } t.oncomplete = res; t.onerror = () => rej(t.error) })
     d.close()
   })
-  const showAll = async (p) => { const more = await p.$('.proj-head .small-btn'); if (more && /\(\d+\)|\d+/.test(await more.textContent())) { await more.click(); await p.waitForTimeout(150) } }
+  const showAll = async (p) => { const more = await p.$('.show-more'); if (more && /\(\d+\)|\d+/.test(await more.textContent())) { await more.click(); await p.waitForTimeout(150) } }
   const homeGeo = (p) => p.evaluate(() => {
     const rc = (e) => { const r = e.getBoundingClientRect(); return { w: r.width, h: r.height, top: r.top, bottom: r.bottom, left: r.left, right: r.right } }
     return [...document.querySelectorAll('.project-list > .project:not(.batch-folder)')].map((c) => {

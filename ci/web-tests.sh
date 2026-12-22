@@ -324,6 +324,7 @@ case "${1:?shard}" in
     t sheet.cjs "$U" $S/speech_two.mp4 $R/sheetalerts3 alerts3   # ~170
     # The home screen's projects (no media): deleting asks in a bottom sheet that is whole at 360x640 and 390x844 (he, en), never under the bottom bar; the card fades out, "Project deleted" with Undo shows above the bar for 6 s; the records are deleted only then, on pagehide, or when another one is deleted, and a killed page finishes it on the next load; Undo restores in place; one tidy meta line by Intl; the grid and the list view; and the privacy rule (no picture for a project whose face blur never finished).
     t homedelete.cjs "$U" $R/homedelete   # ~180, estimated
+    t homelist.cjs "$U" $R/homelist   # ~40, estimated
     # The home's picture of a project with face blur (privacy): stamped once the detection is done; an old picture with no stamp shows a placeholder; opening the project draws a new blurred one and stamps it.
     t homestamp.cjs "$U" $S/classroom.mp4 $R/homestamp   # ~30, estimated
     ;;
