@@ -592,7 +592,8 @@ object ProjectStore {
         // The recording's words (text and every time) and the places of each subtitle's own words in them, in a section of their own
         // after the DTW stretches (an older app stops reading before it; a file without it is migrated once when it is opened, see
         // [com.elad.faceblur.edit.EditModel.restore]).
-        val ws = e.words
+        // (The frame times are the file's last section, read only after the words: an empty word list carries them.)
+        val ws = e.words ?: e.times?.let { emptyList() }
         if (ws != null) {
             o.writeInt(WORDS_MAGIC)
             o.writeInt(ws.size)

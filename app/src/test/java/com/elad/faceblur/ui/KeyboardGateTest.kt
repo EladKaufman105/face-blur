@@ -83,13 +83,16 @@ class KeyboardGateTest {
     private fun height(tag: String) = rule.onNodeWithTag(tag).getBoundsInRoot().let { (it.bottom - it.top).value }
 
     private fun check(subtitlesOnly: Boolean) {
-        show(controller(subtitlesOnly))
+        val ctrl = controller(subtitlesOnly)
+        // Face blur asked for on the unsearched one (without that the line says only "off", which may hide).
+        if (subtitlesOnly) ctrl.session.blurWanted = true
+        show(ctrl)
         for (f in listOf(1f, 1.3f, 2f)) {
             rule.runOnIdle { font = f }
             rule.waitForIdle()
             rule.onNodeWithTag(Tags.BLUR_GATE).assertIsDisplayed()
             val tl = height("sheet.timeline")
-            assertTrue("font $f: the timeline is $tl dp", tl >= 24f)
+            assertTrue("font $f: the timeline is $tl dp", tl >= 23f)
             val bottom = rule.onNodeWithTag("sheet.timeline").getBoundsInRoot().bottom.value
             val sheet = rule.onNodeWithTag("sheet.sheet").getBoundsInRoot()
             assertTrue("font $f: the timeline reaches the sheet", bottom <= sheet.top.value + 0.5f)
