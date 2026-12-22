@@ -1734,7 +1734,7 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .edit-more { box-sizing: border-box; min-width: 26px; height: 26px; border-radius: 13px; padding: 0 3px; display: grid; place-items: center; background: var(--surface-3); color: var(--muted); font-size: 13px; font-weight: 700; }
 .edit-none { font-size: 13px; height: 26px; line-height: 26px; color: var(--muted); white-space: nowrap; }
 .project.card:not(.lead):not(.batch-folder) .project-name { display: block; white-space: nowrap; text-overflow: ellipsis; }
-.project.card:not(.lead) .project-when { max-height: calc(18em / 13); }
+.project.card:not(.lead) .project-when { max-height: 18px; max-height: 1lh; }
 .project.card:not(.lead) .project-when .pw-date { white-space: nowrap; overflow: hidden; }
 .project-foot { display: flex; justify-content: flex-end; }
 .project-foot .project-acts { margin: 0; min-height: 40px; }
