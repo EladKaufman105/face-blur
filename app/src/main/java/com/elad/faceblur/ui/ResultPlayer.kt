@@ -77,6 +77,8 @@ import kotlinx.coroutines.delay
 
 /** Over the picture: what keeps white controls readable on any frame. */
 private val Scrim = Color.Black.copy(alpha = 0.55f)
+/** The bar's pill: a dark tone that is not black, so it keeps its shape over the black beside a narrow video. */
+private val Pill = Color(0xFF2A2F52).copy(alpha = 0.85f)
 private val VideoPlay = 56.dp
 
 /** The result's player as the screen reads it. */
@@ -227,15 +229,15 @@ internal fun VideoControls(
                     Box(Modifier.fillMaxSize().padding(bottom = lift), contentAlignment = Alignment.Center) {
                         PlayCircle(playing, { touches++; onToggle() }, Scrim, Color.White, Modifier.size(VideoPlay))
                     }
-                    // A dark pill, not a band: no hard edge over the picture, and the time reads on a white one.
+                    // A dark pill, not a band: its whole rounded shape shows over black bars and the picture alike, and the time reads on a white one.
                     Row(
                         Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .padding(horizontal = Space.S)
+                            .padding(start = Space.S, end = Space.S, bottom = Space.XS)
                             .drawBehind {
                                 val inset = Space.XS.toPx()
-                                drawRoundRect(Scrim, Offset(0f, inset), Size(size.width, size.height - 2 * inset), CornerRadius(size.height / 2))
+                                drawRoundRect(Pill, Offset(0f, inset), Size(size.width, size.height - 2 * inset), CornerRadius(size.height / 2))
                             }
                             .padding(horizontal = Space.M),
                         verticalAlignment = Alignment.CenterVertically,
