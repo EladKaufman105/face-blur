@@ -1,8 +1,10 @@
 package com.elad.faceblur.ui
 
-import com.elad.faceblur.edit.blurStatusOf
 import com.elad.faceblur.edit.saidByTheNotices
+import com.elad.faceblur.edit.blurStatusOf
+import com.elad.faceblur.edit.BlurStatus
 import com.elad.faceblur.edit.StripFix
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalView
@@ -135,6 +137,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -277,6 +280,10 @@ fun EditorScreen(
     // (One box around the editor and its full-screen preview, which covers it.)
     Box(Modifier.fillMaxSize()) {
     var exportSheet by remember { mutableStateOf(false) }
+    // The height of the old phone layout's group bar: the notice stands above it.
+    // A tablet with a tall video: the width of the column it is in (0 otherwise).
+    var tallVideoPx by remember { mutableIntStateOf(0) }
+    var groupsH by remember { mutableStateOf(0.dp) }
     // A phone: the selected clip's properties in the timeline's place (the tablet has them beside).
     var propsOpen by remember { mutableStateOf(false) }
     BackHandler {
@@ -304,17 +311,15 @@ fun EditorScreen(
                 if (ctrl.awaitingPack != null) ctrl.openPanel(EditorPanel.BLUR)
             }
             StripFix.STOP -> ctrl.cancelFindFaces()
-            StripFix.STOP_GROUPING -> ctrl.cancelGroupFaces()
             StripFix.ENABLE_ALL -> ctrl.setAllBlursOff(false)
             StripFix.ADD_BLUR -> { ctrl.pauser(); ctrl.addMode = true }
             StripFix.OPEN_FACES -> ctrl.openPanel(EditorPanel.BLUR)
         }
     }
-    // What the line says now; null where the alert strip's own notice says it.
+    // What face blur's line says now; null where the alert strip's own notice says it.
     val status = if (saidByTheNotices(facts, ctrl.session.settings.fast || ctrl.session.settings.selfie)) null else blurStatusOf(facts)
-    val statusLine: @Composable () -> Unit = {
-        if (status != null) StatusStrip(status, onStripFix)
-    }
+    // The strip under the video: that line and every background task, comparing faces too (TaskStatus.kt).
+    val statusLine: @Composable () -> Unit = { EditorStatusStrip(ctrl, facts, onStripFix) }
     DetectorWatch(ctrl)
     val groupingContext = LocalContext.current
     GroupingWatch(ctrl, remember(groupingContext) { com.elad.faceblur.models.ModelDownloads.get(groupingContext) }.prefs.identityWanted)
@@ -454,7 +459,7 @@ fun EditorScreen(
             tab.sound?.let { ctrl.soundTab = it.index }
             ctrl.openPanel(tab.panel)
         }
-        CompositionLocalProvider(LocalPanelTabs provides tabs) { when (p) {
+        CompositionLocalProvider(LocalPanelTabs provides tabs, LocalTaskStrip provides true) { when (p) {
             EditorPanel.SUBTITLES -> SubtitlesPanel(ctrl, export, onExportChange)
             EditorPanel.LIST -> AllSubtitlesPanel(ctrl, if (LocalSidePanel.current) Modifier.fillMaxHeight() else Modifier.height(phonePanelBodyHeight() + MinTouch), subStyle)
             EditorPanel.VOICE -> VoicePanel(ctrl)
@@ -512,7 +517,8 @@ fun EditorScreen(
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         topBar()
                         Row(Modifier.weight(1f)) {
-                            Column(Modifier.width(videoW).fillMaxHeight()) {
+                            // (Its width is what the "faces found" notice keeps off: the warnings are at this column's bottom edge.)
+                            Column(Modifier.width(videoW).fillMaxHeight().onSizeChanged { tallVideoPx = it.width }) {
                                 if (!ctrl.fullPreview) videoArea(Modifier.weight(1f), export, subStyle, VideoUse.EDIT)
                                 statusLine()
                                 EditorAlertStrip(ctrl)
@@ -618,12 +624,20 @@ fun EditorScreen(
             tlFull = tlFull,
             gripColor = ctrl.panel?.let { groupOf(it).tint } ?: Color.Unspecified,
             onRestAtPeek = { lastBody[0] = null },
-            // With the keyboard up the line has no room of its own: what asks for something moves into the strip, as a privacy gate.
-            alert = { EditorAlertStrip(ctrl, sheet = true, blur = if (keyboard) status?.let { blurGate(it, onStripFix) } else null) },
+            // With the keyboard up the strip under the video has no room: what asks for something moves into the alert strip, as a
+            // privacy gate, and every running task keeps its Cancel there.
+            alert = {
+                EditorAlertStrip(
+                    ctrl, sheet = true,
+                    blur = if (keyboard) status?.let { blurGate(it, onStripFix) } else null,
+                    tasks = if (keyboard) taskAlerts(ctrl, facts, detectionSaid = status is BlurStatus.Detecting) else emptyList(),
+                )
+            },
             keyboardKeepsTimeline = keepsTimelineUnderKeyboard(status, facts, ctrl.session.settings.fast || ctrl.session.settings.selfie),
+            notice = { m -> RerunNotice(ctrl, m) },
             groups = {
                 val open = if (sheet.snap == SheetSnap.PEEK) null else ctrl.panel?.let { groupOf(it) }
-                SheetGroupRow(open, groupsOn, enabled = !busy, counts = groupCounts(ctrl)) { g ->
+                SheetGroupRow(open, groupsOn, enabled = !busy, counts = groupCounts(ctrl), busy = busyGroups(ctrl)) { g ->
                     if (open == g) sheet.set(SheetSnap.PEEK) else {
                         openGroup(g)
                         // The snap goes with the panel in the same frame (the effect above says it a frame late: the sheet would start from peek, one frame on).
@@ -695,9 +709,28 @@ fun EditorScreen(
         }
         // The groups stay in view, also with a panel open: one tap moves to another.
         // (With the keyboard up the field has the room.)
-        if (!imeVisible()) GroupBar(ctrl, export, watermarkOn, busy, vertical = false, current = (phoneShows as? EditorPanel)?.let { groupOf(it) }, onGroup = openGroup)
+        val density = LocalDensity.current
+        if (!imeVisible()) {
+            Box(Modifier.onSizeChanged { groupsH = with(density) { it.height.toDp() } }) {
+                GroupBar(ctrl, export, watermarkOn, busy, vertical = false, current = (phoneShows as? EditorPanel)?.let { groupOf(it) }, onGroup = openGroup)
+            }
+        }
     }
     }
+    }
+
+    RerunNoticeTimer(ctrl)
+    // The other layouts: the "faces found" notice at the bottom edge (the tool sheet places its own), over the group buttons never:
+    // above the phone's bar, beside the tablet's rail and its tall video (whose column ends with the warnings); and not while
+    // typing, so no field is covered.
+    if (!sheetOn && !imeVisible()) {
+        val a = ctrl.session.analysis
+        val tallVideo = wide && a.uprightH > 0 && a.uprightW.toFloat() / a.uprightH < 0.9f
+        RerunNotice(
+            ctrl,
+            Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing)
+                .noticePlace(wide, if (tallVideo) with(LocalDensity.current) { tallVideoPx.toDp() } else 0.dp, groupsH),
+        )
     }
 
     if (ctrl.cueEditor) CueEditorDialog(ctrl, subStyle)

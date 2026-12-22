@@ -41,10 +41,7 @@ fun StabilizePanel(ctrl: EditorController) {
                 val p = ctrl.stabilizeProgress
                 val zoom = ctrl.stabilizeZoomPercent
                 when {
-                    p != null -> {
-                        Text(t("מודד את תנועת המצלמה… %d%%").format((p * 100).roundToInt()), style = MaterialTheme.typography.bodyMedium)
-                        LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
-                    }
+                    p != null -> TaskPointer()
                     ctrl.stabilize && zoom != null -> Text(
                         t("התמונה מוגדלת ב-%d%% כדי להסתיר את השוליים. נראה מיד בנגן.").format(zoom),
                         style = MaterialTheme.typography.bodyMedium,

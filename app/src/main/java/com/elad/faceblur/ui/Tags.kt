@@ -9,6 +9,22 @@ import com.elad.faceblur.edit.EditorPanel
 object Tags {
     const val STATUS_STRIP = "editor.status"
     const val STATUS_FIX = "editor.statusFix"
+    const val TASK_STRIP = "editor.tasks"
+    const val TASK_STACK = "editor.tasks.stack"
+    const val TASK_VIEW = "editor.tasks.view"
+    const val TASK_PAGER = "editor.tasks.pager"
+    const val TASK_CANCEL = "editor.tasks.cancel"
+    const val TASK_LABEL = "editor.tasks.label"
+    const val TASK_HINT = "editor.tasks.hint"
+    const val TASK_SAID = "editor.tasks.said"
+    const val TASK_POINTER = "editor.tasks.pointer"
+    fun taskIcon(kind: String) = "editor.tasks.icon.$kind"
+    const val NOTICE_UNDO = "editor.notice.undo"
+    const val NOTICE_CLOSE = "editor.notice.close"
+    const val WORK_TIME = "work.time"
+    const val WORK_NOTE = "work.note"
+    const val GROUP_DOT = "editor.group.dot"
+    const val GROUP_BUSY = "editor.group.busy"
     const val SEARCHING_COVER = "editor.searching"
     const val SEARCHING_HERE = "editor.searching.here"
     const val IDENTITY_SWITCH = "models.identity"
@@ -126,6 +142,7 @@ object Tags {
 
     /** The progress screen's percentage (a tap opens the stats panel), the panel and its copy button. */
     const val PROGRESS_PERCENT = "progress.percent"
+    fun taskAlert(id: String) = "alert.task.$id"
     /** The status line's state inside the alert strip (the keyboard is up). */
     const val BLUR_GATE = "alert.blur"
     const val STATS_PANEL = "progress.stats"

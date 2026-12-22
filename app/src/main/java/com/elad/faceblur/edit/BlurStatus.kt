@@ -13,7 +13,6 @@ import kotlin.math.roundToInt
  * @param searched faces were looked for in this state of the edits (undoing the first detection takes it back).
  * @param wanted face blur was turned on and not turned off on purpose (never in the undo history).
  * @param detecting a detection runs, at this part of the way (0..1); null: none.
- * @param grouping the faces (blurred already) are being compared to group them into people, at this part of the way; null: not.
  * @param failed the last detection ended in an error (not stopped by the person).
  * @param blurs the blurs there are, on or off; [blursOn] the ones turned on.
  * @param people the blurs grouped by person; [peopleBlurred] the people whose every stretch is on.
@@ -23,7 +22,6 @@ data class BlurFacts(
     val searched: Boolean,
     val wanted: Boolean,
     val detecting: Float? = null,
-    val grouping: Float? = null,
     val failed: Boolean = false,
     val blurs: Int = 0,
     val blursOn: Int = 0,
@@ -51,7 +49,7 @@ data class BlurFacts(
 }
 
 /** What the strip's one button does. */
-enum class StripFix { DETECT, STOP, STOP_GROUPING, ENABLE_ALL, ADD_BLUR, OPEN_FACES }
+enum class StripFix { DETECT, STOP, ENABLE_ALL, ADD_BLUR, OPEN_FACES }
 
 sealed interface BlurStatus {
     data object Off : BlurStatus
@@ -60,9 +58,6 @@ sealed interface BlurStatus {
     data class Detecting(val progress: Float, val preparing: Boolean) : BlurStatus
 
     data class Ok(val blurred: Int, val total: Int) : BlurStatus
-
-    /** The last step of a detection: everything is blurred, the faces are being compared. Only ever in place of [Ok]. */
-    data class Grouping(val progress: Float) : BlurStatus
 
     data class Check(val text: String, val action: String, val fix: StripFix) : BlurStatus
 
@@ -91,7 +86,6 @@ fun blurStatusOf(f: BlurFacts): BlurStatus {
     if (f.peopleBlurred < f.people) return BlurStatus.Check(t("לבדיקה: %d מתוך %d פנים מטושטשות").format(f.peopleBlurred, f.people), t("בדוק"), StripFix.OPEN_FACES)
     if (!f.searched) return BlurStatus.Check(t("הפנים לא נסרקו: רק הטשטושים שהוספת פעילים"), t("זהה פנים"), StripFix.DETECT)
     if (f.lowConfidence) return BlurStatus.Check(t("לבדיקה: הזיהוי חלקי, כדאי לעבור על הפנים"), t("בדוק"), StripFix.OPEN_FACES)
-    f.grouping?.let { return BlurStatus.Grouping(it.coerceIn(0f, 1f)) }
     return BlurStatus.Ok(f.peopleBlurred, f.people)
 }
 

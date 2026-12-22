@@ -128,17 +128,22 @@ class BlurStatusTest {
         assertEquals(BlurStatus.Ok(2, 2), blurStatusOf(low.copy(lowConfidence = false)))
     }
 
-    /** Left to the fast or selfie notice only where that is all the line would say: nothing that shows a face is ever left out. */
+    /** Comparing faces is a task of the strip, not a state of the line: no warning about a face that may show ever gives way to it. */
     @Test
-    fun comparingFacesStandsOnlyWhereEverythingIsBlurred() {
-        val done = BlurFacts(searched = true, wanted = true, blurs = 3, blursOn = 3, people = 3, peopleBlurred = 3, grouping = 0.4f)
-        assertEquals(BlurStatus.Grouping(0.4f), blurStatusOf(done))
-        // It never stands in for a line that says a face may show.
+    fun comparingFacesIsATaskAndNeverHidesAWarning() {
+        val task = tasksOf(TaskFacts(comparing = 0.4f)).single()
+        assertEquals("compare", task.id)
+        assertEquals(t("משווה פנים…"), task.label)
+        assertEquals(0.4f, task.progress)
+        assertEquals(TaskStop.GROUPING, task.stop)
+        val done = BlurFacts(searched = true, wanted = true, blurs = 3, blursOn = 3, people = 3, peopleBlurred = 3)
+        // The line's states that a task leaves in place (see StatusStrip): everything that says a face may show.
         check(blurStatusOf(done.copy(peopleBlurred = 2)))
         check(blurStatusOf(done.copy(lowConfidence = true)))
         blocked(blurStatusOf(done.copy(blursOn = 0, peopleBlurred = 0)))
     }
 
+    /** Left to the fast or selfie notice only where that is all the line would say: nothing that shows a face is ever left out. */
     @Test
     fun onlyThePartialDetectionLineIsLeftToTheNotice() {
         val partial = BlurFacts(searched = true, wanted = true, blurs = 2, blursOn = 2, people = 2, peopleBlurred = 2, lowConfidence = true)

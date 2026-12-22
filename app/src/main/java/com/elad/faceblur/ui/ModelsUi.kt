@@ -293,8 +293,10 @@ internal fun ModelCard(id: PackId, modifier: Modifier = Modifier, showReady: Boo
             }
             when (j) {
                 is Job.Queued, is Job.Downloading, is Job.Verifying -> {
-                    JobBar(s)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    // Under the editor's video the strip has the bar and the percent: the card only points to it.
+                    val inStrip = LocalTaskStrip.current && j !is Job.Queued
+                    if (inStrip) TaskPointer() else JobBar(s)
+                    if (!inStrip) Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             when (j) {
                                 is Job.Downloading -> t("%s מתוך %s").format(modelSize(j.done), modelSize(j.total))

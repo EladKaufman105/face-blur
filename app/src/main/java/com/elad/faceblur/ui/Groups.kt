@@ -1,5 +1,11 @@
 package com.elad.faceblur.ui
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -154,6 +160,9 @@ internal fun groupOn(g: ToolGroup, ctrl: EditorController, export: ExportOptions
         ctrl.model.bleeps.isNotEmpty() || ctrl.model.sfx.isNotEmpty()
 }
 
+/** The groups whose job runs now: their dot blinks (subtitles and speakers, as the web's), and stops when the job ends. */
+internal fun busyGroups(ctrl: EditorController): Set<ToolGroup> = if (ctrl.subsBusy) setOf(ToolGroup.SUBTITLES) else emptySet()
+
 /** How many there are, for the groups that say so after their name (cuts, sound effects). */
 internal fun groupCounts(ctrl: EditorController): Map<ToolGroup, Int> =
     mapOf(ToolGroup.EDIT to ctrl.cutCount, ToolGroup.SOUND to ctrl.model.sfx.size)
@@ -181,6 +190,7 @@ internal fun GroupBar(
         counts = groupCounts(ctrl),
         enabled = !busy,
         vertical = vertical,
+        busy = busyGroups(ctrl),
         onGroup = onGroup,
     )
 }
@@ -192,10 +202,11 @@ internal fun GroupBar(
     counts: Map<ToolGroup, Int>,
     enabled: Boolean,
     vertical: Boolean,
+    busy: Set<ToolGroup> = emptySet(),
     onGroup: (ToolGroup) -> Unit,
 ) {
     val button: @Composable (ToolGroup, Modifier) -> Unit = { g, m ->
-        GroupButton(g, on = g in on, current = g == current, enabled = enabled, modifier = m, count = counts[g] ?: 0) { onGroup(g) }
+        GroupButton(g, on = g in on, current = g == current, enabled = enabled, modifier = m, count = counts[g] ?: 0, busy = g in busy) { onGroup(g) }
     }
     if (vertical) {
         Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.width(RailWidth).fillMaxHeight()) {
@@ -221,7 +232,7 @@ internal fun GroupBar(
  * name and a 2 dp line under it; a dot when it's changing the video.
  */
 @Composable
-internal fun GroupButton(g: ToolGroup, on: Boolean, current: Boolean, enabled: Boolean, modifier: Modifier, count: Int = 0, onClick: () -> Unit) {
+internal fun GroupButton(g: ToolGroup, on: Boolean, current: Boolean, enabled: Boolean, modifier: Modifier, count: Int = 0, busy: Boolean = false, onClick: () -> Unit) {
     val tint = g.tint
     val alpha = if (enabled) 1f else 0.38f
     val pill by animateColorAsState(if (current) tint.copy(alpha = 0.14f) else Color.Transparent, tween(Motion.STATE), label = "group")
@@ -248,14 +259,29 @@ internal fun GroupButton(g: ToolGroup, on: Boolean, current: Boolean, enabled: B
             ) {
                 Icon(g.icon, null, tint = tint.copy(alpha = alpha), modifier = Modifier.size(22.dp))
             }
-            if (on) {
+            if (on || busy) {
+                // While its job runs the dot blinks (still with the system's animations off).
+                val blink = if (busy && !reducedMotion()) {
+                    rememberInfiniteTransition(label = "busy").animateFloat(
+                        0f, 1f, infiniteRepeatable(tween(1000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "busy",
+                    )
+                } else {
+                    null
+                }
                 Box(
                     Modifier
                         .align(Alignment.TopEnd)
                         .offset(x = (-10).dp, y = 2.dp)
                         .size(6.dp)
+                        .graphicsLayer {
+                            val k = blink?.value ?: 0f
+                            this.alpha = 1f - 0.65f * k
+                            scaleX = 1f + 0.4f * k
+                            scaleY = 1f + 0.4f * k
+                        }
                         .clip(CircleShape)
-                        .background(tint),
+                        .background(tint)
+                        .testTag(if (busy) Tags.GROUP_BUSY else Tags.GROUP_DOT),
                 )
             }
         }

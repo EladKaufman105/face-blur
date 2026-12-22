@@ -321,6 +321,9 @@ internal fun imeVisible(): Boolean = WindowInsets.ime.getBottom(LocalDensity.cur
 /** True while the keyboard is up inside the tool sheet: a panel's header (its tabs and Done) is not drawn, the field has the room. */
 internal val LocalSheetKeyboard = androidx.compose.runtime.staticCompositionLocalOf { false }
 
+/** The timeline's height a notice needs to sit over it. */
+private const val NOTICE_ROOM = 56f
+
 /** True inside the phone's tool sheet: the video shows no message of its own (the alert strip says them all). */
 internal val LocalSheetEditor = androidx.compose.runtime.staticCompositionLocalOf { false }
 
@@ -352,6 +355,8 @@ internal fun PhoneSheetLayout(
     stageExtra: @Composable () -> Unit = {},
     /** Called when the sheet comes to rest at peek (the panel it showed while closing is gone for good). */
     onRestAtPeek: () -> Unit = {},
+    /** A notice that floats over the bottom and moves nothing: just above the sheet where only the timeline is there, else at the bottom edge. */
+    notice: @Composable (Modifier) -> Unit = {},
     /** With the keyboard up, the strip says something about face blur: the timeline keeps its room under it. */
     keyboardKeepsTimeline: Boolean = false,
     /** The grabber's color: the open group's (unspecified: the outline). */
@@ -411,6 +416,14 @@ internal fun PhoneSheetLayout(
         // (A tall bar on a short screen with the keyboard up leaves the strip a floor: its first headline.)
         val alertMaxDp = max(alertMaxBase - barH.floatValue - (if (keyboard) 0f else statusH.floatValue), min(alertMaxBase, SheetSpec.STRIP_FLOOR))
 
+        // The notice never covers the group buttons (the sheet's header) nor a warning: at peek it lies over the timeline, above
+        // the sheet and the alert strip (not at all where the timeline has no room for it); with the sheet open, over the panel's bottom edge.
+        val noticeLift = when {
+            snapNow != SheetSnap.PEEK -> Space.S
+            // (Between the timeline and the sheet are the alert strip and the selected clip's bar: the notice stays above them.)
+            tlH >= NOTICE_ROOM -> (sheetH + extraH.floatValue).dp + Space.S
+            else -> null
+        }
         Column(Modifier.fillMaxSize()) {
             // The top bar gives way last, whole (with the keyboard up, after the video, and only where the strip and the sheet's floor leave it no room).
             if (topNow >= SheetSpec.TOP) topBar()
@@ -501,6 +514,9 @@ internal fun PhoneSheetLayout(
                 }
             }
         }
+        if (!keyboard && noticeLift != null) {
+            notice(Modifier.align(Alignment.BottomCenter).widthIn(max = SheetSpec.MAX_WIDTH.dp).padding(start = Space.S, end = Space.S, bottom = noticeLift))
+        }
     }
 }
 
@@ -587,7 +603,7 @@ private fun SizeButton(icon: androidx.compose.ui.graphics.vector.ImageVector, la
 
 /** The five groups as the sheet's header row (the same buttons as the tablet's rail and the old group bar). */
 @Composable
-internal fun SheetGroupRow(current: ToolGroup?, on: Set<ToolGroup>, enabled: Boolean = true, counts: Map<ToolGroup, Int> = emptyMap(), onGroup: (ToolGroup) -> Unit) {
+internal fun SheetGroupRow(current: ToolGroup?, on: Set<ToolGroup>, enabled: Boolean = true, counts: Map<ToolGroup, Int> = emptyMap(), busy: Set<ToolGroup> = emptySet(), onGroup: (ToolGroup) -> Unit) {
     // A hairline between the groups and the open one's tabs, as the web's.
     val line = MaterialTheme.colorScheme.outlineVariant
     Row(
@@ -597,7 +613,7 @@ internal fun SheetGroupRow(current: ToolGroup?, on: Set<ToolGroup>, enabled: Boo
             .padding(horizontal = Space.XS),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        for (g in ToolGroup.entries) GroupButton(g, on = g in on, current = g == current, enabled = enabled, modifier = Modifier.weight(1f), count = counts[g] ?: 0) { onGroup(g) }
+        for (g in ToolGroup.entries) GroupButton(g, on = g in on, current = g == current, enabled = enabled, modifier = Modifier.weight(1f), count = counts[g] ?: 0, busy = g in busy) { onGroup(g) }
     }
 }
 
