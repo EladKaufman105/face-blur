@@ -1015,8 +1015,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             ctrl.notice = t("הייצוא יתאפשר כשזיהוי הפנים יסתיים")
             return
         }
+        // Nor while a blur is being followed: it would be exported half followed (video and MP3 alike). The button is off then; this
+        // holds for every other way here.
+        if (ctrl.trackingProgress != null) {
+            ctrl.notice = t("עוקב אחרי הפנים…")
+            return
+        }
         ctrl.pauser()
-        ctrl.cancelTracking()
         ctrl.cancelSubtitles()
         val info = ctrl.session.info
         if (exportAudioOnly) {
