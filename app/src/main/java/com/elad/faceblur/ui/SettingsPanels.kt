@@ -331,11 +331,16 @@ fun ExportSheet(
     /** The detection was fast or selfie: faces may be missed, so the footer says so once more before exporting. */
     fast: Boolean = false,
     selfie: Boolean = false,
+    /** In the editor: how many words are bleeped, whether the subtitles show them all the same, and the way to the bleep settings. */
+    bleeped: Int = 0,
+    bleepShown: Boolean = false,
+    onOpenBleeps: (() -> Unit)? = null,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         ExportSheetBody(
             info, options, onChange, onExport, hasSubs, hasTranslation, action, onEditWatermark, onSaveTemplate,
             audioOnly, onAudioOnly, noBlur, maskWarn = maskWarn, srtLeftOut = srtLeftOut, fast = fast, selfie = selfie, unsearched = unsearched,
+            bleeped = bleeped, bleepShown = bleepShown, onOpenBleeps = onOpenBleeps,
         )
     }
 }
@@ -367,6 +372,9 @@ fun ExportSheetBody(
     srtLeftOut: Int = 0,
     fast: Boolean = false,
     selfie: Boolean = false,
+    bleeped: Int = 0,
+    bleepShown: Boolean = false,
+    onOpenBleeps: (() -> Unit)? = null,
 ) {
     var maskOk by remember { mutableStateOf(false) }
     val gated = maskWarn > 0 && !audioOnly
@@ -408,6 +416,18 @@ fun ExportSheetBody(
                     .navigationBarsPadding(),
                 verticalArrangement = Arrangement.spacedBy(Space.S),
             ) {
+                if (bleeped > 0 && onOpenBleeps != null) {
+                    Row(Modifier.fillMaxWidth().testTag(Tags.EXPORT_BLEEPS), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            (if (bleeped == 1) t("מילה אחת מצופצפת") else t("%d מילים מצופצפות").format(bleeped)) +
+                                (if (bleepShown) " · " + t("מוצגות בכתוביות") else ""),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = if (bleepShown) FontWeight.Bold else null,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = onOpenBleeps) { Text(t("הגדרות צפצוף")) }
+                    }
+                }
                 if (gated) {
                     Row(
                         Modifier.fillMaxWidth().testTag(Tags.MASK_WARN_NOTE)
