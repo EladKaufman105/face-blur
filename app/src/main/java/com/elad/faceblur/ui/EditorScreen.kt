@@ -134,6 +134,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.mutableFloatStateOf
@@ -804,18 +805,20 @@ private fun EditorVideoArea(ctrl: EditorController, export: ExportOptions, subSt
     ) {
         VideoWithOverlay(ctrl, export.subs, subStyle, export.aspect, export.watermark, chooser = chooser, full = full)
         // For the whole of a first search, playing too: these are the video's own frames. On the stage, not on the picture's own
-        // rectangle: a narrow portrait video would cut it.
-        if (ctrl.firstSearch && !ctrl.searchPlayerFailed) {
-            NotYetBlurred(full, chooser = menu, subtitlesAtTop = export.subs != SubLang.NONE && subStyle.position < 0.3f)
-        }
+        // rectangle: a narrow portrait video would cut it. Then whatever else is at the stage's top and foot is laid out with the label.
+        val noted = ctrl.firstSearch && !ctrl.searchPlayerFailed
         // Never over the timeline: the messages and progress pills at the foot. With the tool sheet they are the alert strip's cards instead
         // (one place, no copy on the video).
-        if (!full && !LocalSheetEditor.current) EditorMessages(ctrl, Modifier.align(Alignment.BottomCenter).testTag(Tags.EDITOR_MESSAGES))
-        if (menu) {
+        val messages = !full && !LocalSheetEditor.current
+        val guidesMenu: @Composable (Modifier) -> Unit = { m ->
             SafeZoneBar(
                 ctrl.safePlatform, { ctrl.chooseSafePlatform(it) }, ctrl.safeMirrored, { ctrl.safeMirrored = it }, { ctrl.safeMenu = false },
-                Modifier.align(Alignment.TopCenter).padding(top = SafeChooserTop).onGloballyPositioned { menuBounds = it.boundsInParent() },
+                m.onGloballyPositioned { menuBounds = it.boundsInParent() },
             )
+        }
+        if (!noted) {
+            if (messages) EditorMessages(ctrl, Modifier.align(Alignment.BottomCenter).testTag(Tags.EDITOR_MESSAGES))
+            if (menu) guidesMenu(Modifier.align(Alignment.TopCenter).padding(top = SafeChooserTop))
         }
         // The full-screen preview's button, on the stage's corner (in the bars beside a portrait video, over a corner of a wide one).
         if (!full) {
@@ -823,6 +826,19 @@ private fun EditorVideoArea(ctrl: EditorController, export: ExportOptions, subSt
                 onClick = { ctrl.fullPreview = true },
                 modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).size(40.dp).clip(CircleShape).background(Color(0x73000000)).testTag(Tags.FULL_OPEN),
             ) { Icon(EditorIcons.Fullscreen, t("מסך מלא"), tint = Color.White, modifier = Modifier.size(22.dp)) }
+        }
+        if (noted) {
+            NotYetBlurred(
+                full,
+                modifier = Modifier.matchParentSize(),
+                subtitlesAtTop = export.subs != SubLang.NONE && subStyle.position < 0.3f,
+                top = {
+                    if (menu) guidesMenu(Modifier)
+                    // (The full-screen preview's own notices, which it leaves to this column meanwhile.)
+                    if (full) FullPreviewNotices(ctrl)
+                },
+                foot = { if (messages) EditorMessages(ctrl, Modifier.testTag(Tags.EDITOR_MESSAGES)) },
+            )
         }
     }
 }
@@ -948,6 +964,11 @@ private fun VideoWithOverlay(
     }
     LaunchedEffect(player, ctrl.playLocked) { if (ctrl.playLocked) ctrl.pauser() }
     val screen = LocalLifecycleOwner.current
+    DisposableEffect(ctrl, screen) {
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) ctrl.leftScreen() }
+        screen.lifecycle.addObserver(observer)
+        onDispose { screen.lifecycle.removeObserver(observer) }
+    }
     LaunchedEffect(player, ctrl.coverSerial, screen) {
         // Asked again while no frame came (a redraw that was lost), only while the screen is up: the cover is never lifted by time.
         screen.repeatOnLifecycle(Lifecycle.State.STARTED) {

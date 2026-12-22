@@ -3,15 +3,17 @@ package com.elad.faceblur
 import android.app.Application
 import android.graphics.Bitmap
 import android.net.Uri
-import android.os.Bundle
 import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.media3.ui.PlayerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -156,7 +158,86 @@ class SearchPlayingTest {
         return sum / n.toFloat()
     }
 
-    private fun labelled() = rule.onAllNodesWithTag(Tags.NOT_YET_BLURRED).fetchSemanticsNodes().size
+    /** The labels on screen, read from its semantics as they are now: never waiting for it to be idle (while playing it never is). */
+    private fun labelled(): Int = main {
+        fun count(n: SemanticsNode): Int =
+            (if (n.config.getOrNull(SemanticsProperties.TestTag) == Tags.NOT_YET_BLURRED) 1 else 0) + n.children.sumOf { count(it) }
+        fun roots(v: View): List<RootForTest> = when (v) {
+            is RootForTest -> listOf(v)
+            is ViewGroup -> (0 until v.childCount).flatMap { roots(v.getChildAt(it)) }
+            else -> emptyList()
+        }
+        roots(rule.activity.window.decorView).sumOf { count(it.semanticsOwner.unmergedRootSemanticsNode) }
+    }
+
+    /** Plays from where it is until it is playing (the player may take a while to start). */
+    private fun play(ctrl: EditorController) {
+        val from = System.currentTimeMillis()
+        while (!main { if (!ctrl.playing) ctrl.starter(); ctrl.playing }) {
+            if (System.currentTimeMillis() - from > 30_000 || main { ctrl.findFacesProgress == null }) fail("it does not play: ${playState(ctrl)}")
+            rule.mainClock.advanceTimeBy(100)
+            Thread.sleep(100)
+        }
+    }
+
+    /** The largest face on frame [f] (null: none there). */
+    private fun faceAt(ctrl: EditorController, f: Int): Box? = ctrl.model.tracks.mapNotNull { ctrl.model.boxAt(it, f) }.maxByOrNull { it.w * it.h }
+
+    /**
+     * The search ends while the video plays: it goes on playing, and the first frames seen from then on have their faces blurred
+     * (each against the same frame with the blur view off).
+     */
+    private fun endsWhilePlaying(ctrl: EditorController) {
+        main { ctrl.seek(0) }
+        settle(500)
+        play(ctrl)
+        // Playing: now the rest of the search may go at its own speed.
+        FaceAnalyzer.slowFramesMs = 0
+        val t0 = System.currentTimeMillis()
+        // Kept in the video's first half, so it is playing (not at its end) whenever the search ends.
+        while (main {
+                if (ctrl.findFacesProgress != null) {
+                    if (!ctrl.playing) ctrl.starter() else if (ctrl.frame > ctrl.model.frameCount / 2) ctrl.seek(0)
+                }
+                ctrl.findFacesProgress != null
+            }
+        ) {
+            if (System.currentTimeMillis() - t0 > 300_000) fail("the search does not end: ${playState(ctrl)}")
+            rule.mainClock.advanceTimeBy(50)
+            Thread.sleep(50)
+        }
+        main { if (ctrl.session.subtitlesOnly || ctrl.model.tracks.isEmpty()) fail("no faces came in: ${ctrl.notice}") }
+        waitFor(60_000, "the blurred frame is drawn") { !ctrl.awaitingBlurredFrame }
+        waitFor(30_000, "it plays on after the search") { ctrl.playing }
+        val largest = main { (0 until ctrl.model.frameCount).mapNotNull { faceAt(ctrl, it) }.maxOf { it.w * it.h } }
+        // Pictures of what plays, with the frame each is of.
+        val seen = mutableListOf<Triple<Int, Box, Bitmap>>()
+        val t1 = System.currentTimeMillis()
+        while (seen.size < 3) {
+            if (System.currentTimeMillis() - t1 > 60_000) fail("no frame with a face was seen playing: ${playState(ctrl)}")
+            main {
+                if (!ctrl.playing) ctrl.starter()
+                val f = ctrl.frame
+                val face = faceAt(ctrl, f)
+                if (face != null && face.w * face.h >= largest * 0.4f) {
+                    val picture = texture(rule.activity.window.decorView)?.getBitmap(360, 640) ?: error("no video surface")
+                    seen.add(Triple(f, face, picture))
+                }
+            }
+            rule.mainClock.advanceTimeBy(100)
+            Thread.sleep(100)
+        }
+        if (labelled() != 0) fail("the label stayed after the blurs came in")
+        main { ctrl.pauser(); ctrl.togglePreview() }
+        for ((f, face, picture) in seen) {
+            main { ctrl.seek(f) }
+            settle(1_500)
+            val bare = detail(picture(360, 640), face)
+            val played = detail(picture, face)
+            if (played >= bare * 0.8f) fail("a face was not blurred as the search ended: detail $played, without the blur $bare (frame $f)")
+        }
+        main { ctrl.togglePreview() }
+    }
 
     @Test
     fun theVideoPlaysAsItWasLabelledUntilTheSearchEndsThenBlurred() {
@@ -184,13 +265,9 @@ class SearchPlayingTest {
         check("a seek")
         main { ctrl.seek(0) }
         settle(500)
-        val from = System.currentTimeMillis()
-        while (!main { if (!ctrl.playing) ctrl.starter(); ctrl.playing }) {
-            if (System.currentTimeMillis() - from > 30_000 || main { ctrl.findFacesProgress == null }) fail("it does not play: ${playState(ctrl)}")
-            rule.mainClock.advanceTimeBy(100)
-            Thread.sleep(100)
-        }
+        play(ctrl)
         check("playing")
+        main { if (!ctrl.playing) fail("it stopped playing under the check: ${playState(ctrl)}") }
         main { ctrl.pauser() }
         main { ctrl.fullPreview = true }
         settle(1_000)
@@ -198,12 +275,7 @@ class SearchPlayingTest {
         main { ctrl.fullPreview = false }
         settle(1_000)
         check("back from full screen")
-        FaceAnalyzer.slowFramesMs = 0
-
-        waitFor(300_000, "faces found") { ctrl.findFacesProgress == null }
-        main { if (ctrl.session.subtitlesOnly || ctrl.model.tracks.isEmpty()) fail("no faces came in: ${ctrl.notice}") }
-        waitFor(60_000, "the blurred frame is drawn") { !ctrl.awaitingBlurredFrame }
-        if (labelled() != 0) fail("the label stayed after the blurs came in")
+        endsWhilePlaying(ctrl)
         // The largest face found, on its own frame: blurred in the preview, against the same frame with the blur view off.
         val (frame, box) = main {
             (0 until ctrl.model.frameCount)

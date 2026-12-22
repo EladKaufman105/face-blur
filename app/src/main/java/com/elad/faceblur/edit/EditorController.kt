@@ -348,10 +348,15 @@ class EditorController(
 
     /** Set by the player UI: shows frame [f]. */
     var seeker: (Int) -> Unit = {}
-    /** Set by the player UI. */
+    /**
+     * Set by the player UI. Whoever pauses (also by opening a panel or the export) means it to stay paused: playback that
+     * waited for the faces to be drawn does not start by itself after that.
+     */
     var pauser: () -> Unit = {}
+        get() = { resumeWhenBlurred = false; field() }
     /** Set by the player UI. */
     var playToggler: () -> Unit = {}
+        get() = { resumeWhenBlurred = false; field() }
     /** Set by the player UI: starts playing (never pauses), from where it is. */
     var starter: () -> Unit = {}
     /** Set by the player UI: re-renders the paused frame (after an edit, for the live blur). */
@@ -1764,6 +1769,11 @@ class EditorController(
     var coverSerial by mutableIntStateOf(0)
         private set
 
+    /** The editor left the screen (the app was left): nothing starts playing by itself on the way back. */
+    fun leftScreen() {
+        resumeWhenBlurred = false
+    }
+
     fun blurredFrameShown(serial: Int) {
         if (serial != coverSerial) return
         awaitingBlurredFrame = false
@@ -2031,7 +2041,14 @@ class EditorController(
             session.projectDir?.let { d -> java.io.File(d, "masks.bin").delete(); java.io.File(d, "masks.bin.idx").delete() }
             masksReady = false
         }
-        bgState = BackgroundState(background, session.masks, session.analysis.times)
+        // The player that stays has its background effect on this very object, so it is kept and filled again; a new one
+        // is made only along with a new player (other frame times).
+        if (sameTimes) {
+            bgState.background = background
+            bgState.masks = session.masks
+        } else {
+            bgState = BackgroundState(background, session.masks, session.analysis.times)
+        }
         val hadPreview = previewAvailable
         previewAvailable = effectsLevel < 2
         if (!sameTimes) frame = (model.times.indexOfFirst { it >= at }.takeIf { it >= 0 } ?: (model.frameCount - 1))
@@ -2047,8 +2064,8 @@ class EditorController(
             coverSerial++
             // Playing: held for the moment the cover takes (a frame made before the blurs must not stay on screen), then on.
             if (wasPlaying && !newPlayer) {
-                resumeWhenBlurred = true
                 pauser()
+                resumeWhenBlurred = true
             }
         }
         if (newPlayer) {

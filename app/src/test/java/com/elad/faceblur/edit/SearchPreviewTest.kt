@@ -6,6 +6,9 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.elad.faceblur.analysis.AnalysisResult
 import com.elad.faceblur.analysis.Box
+import com.elad.faceblur.effects.Background
+import com.elad.faceblur.effects.BgFill
+import com.elad.faceblur.effects.BgKey
 import com.elad.faceblur.effects.BlurMode
 import com.elad.faceblur.pipeline.Settings
 import com.elad.faceblur.pipeline.VideoInfo
@@ -20,6 +23,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -37,7 +41,7 @@ class SearchPreviewTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val info = VideoInfo(Uri.EMPTY, "walk.mp4", 1080, 1920, 0, 1_000, 8_000_000, false, 30f, null)
     private val times = LongArray(30) { it * 33_333L }
-    private val found = CompletableDeferred<Unit>()
+    private var found = CompletableDeferred<Unit>()
     private var fail = false
     private var played = 0
     private var paused = 0
@@ -114,6 +118,42 @@ class SearchPreviewTest {
         assertTrue(c.playing)
         assertEquals(1, played)
     }
+
+    @Test
+    fun theBackgroundStillReachesThePlayerThatStays() {
+        val c = searching()
+        // What the player's background effect was made with.
+        val held = c.bgState
+        val epoch = c.playerEpoch
+        found.complete(Unit)
+        idle()
+        assertEquals("the same player", epoch, c.playerEpoch)
+        assertSame("the effect still reads the editor's background", held, c.bgState)
+        val background = Background(fill = BgFill.COLOR, key = BgKey.GREEN)
+        c.changeBackground(background)
+        assertEquals(background, held.background)
+    }
+
+    /** What was playing when the faces came in, and was then stopped by the person before a frame with them was drawn. */
+    private fun staysStopped(stop: (EditorController) -> Unit) {
+        found = CompletableDeferred()
+        played = 0
+        val c = searching()
+        c.playing = true
+        found.complete(Unit)
+        idle()
+        assertTrue(c.awaitingBlurredFrame)
+        stop(c)
+        c.blurredFrameShown(c.coverSerial)
+        assertFalse(c.awaitingBlurredFrame)
+        assertEquals("it started again by itself", 0, played)
+    }
+
+    @Test fun aPauseUnderTheCoverStays() = staysStopped { it.pauser() }
+
+    @Test fun theOwnPlayButtonUnderTheCoverTakesOver() = staysStopped { it.playToggler() }
+
+    @Test fun leavingTheAppUnderTheCoverStaysPaused() = staysStopped { it.leftScreen() }
 
     @Test
     fun aPausedVideoStaysPaused() {

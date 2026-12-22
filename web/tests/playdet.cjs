@@ -23,7 +23,7 @@ const HELPERS = () => {
     return g
   }
   const label = () => {
-    const e = document.querySelector('.screen > .not-yet')
+    const e = document.querySelector('.screen .not-yet')
     if (!e) return null
     const r = e.getBoundingClientRect()
     return r.width > 20 && r.height > 10 && getComputedStyle(e).visibility === 'visible' && getComputedStyle(e).display !== 'none' ? e.textContent : null
@@ -102,7 +102,7 @@ const LABEL = 'הפנים עוד לא טושטשו · הטשטוש יופיע ב
       if ((await p.getAttribute('.export-bar .btn.primary', 'aria-disabled')) !== 'true') fail(`${what}: the export is not waiting for the detection`)
       return s
     }
-    await p.waitForSelector('.screen > .not-yet', { timeout: 5000 })
+    await p.waitForSelector('.screen .not-yet', { timeout: 5000 })
     await original('at the start')
     await p.screenshot({ path: `${out}/1_label.png` })
     if (await p.$('.play-hint')) fail('the old play lock hint is shown')
@@ -146,15 +146,23 @@ const LABEL = 'הפנים עוד לא טושטשו · הטשטוש יופיע ב
     const st = await F.state(p)
     if (st === 'blocked' || st === 'off') fail('the detection did not finish: ' + st)
     if (await p.evaluate(() => document.querySelector('video').paused)) fail('the video stopped playing when the search ended')
-    if (await p.$('.screen > .not-yet')) fail('the label stays after the detection')
+    if (await p.$('.screen .not-yet')) fail('the label stays after the detection')
     const slipped = await p.evaluate(() => window.__unlabelled)
     if (slipped.length) fail('a picture of the search was on screen with no label: ' + JSON.stringify(slipped.slice(0, 3)))
     const draws = await p.evaluate(() => window.__onitDraws)
     if (!draws.some((d) => d.searching && d.faces === 0) && !draws.some((d) => d.searching)) fail('no draw of the search was logged')
-    if (!draws.some((d) => !d.searching && d.faces > 0) && !draws.some((d) => d.searching && d.faces > 1)) fail('no draw with the faces found')
+    // (Each draw says how many blurs it has and how many of them were placed by hand. Until the search's faces are in, only those by hand; then more than those.)
+    const early = draws.find((d) => d.searching && !d.got && d.faces > d.hand)
+    if (early) fail('a draw of the search showed what it had found: ' + JSON.stringify(early))
+    if (!draws.some((d) => (!d.searching || d.got) && d.faces > d.hand)) fail('no draw with the faces the search found (the blur by hand alone does not count)')
     await p.screenshot({ path: `${out}/4_done_playing.png` })
     await p.evaluate(() => document.querySelector('video').pause())
     if (!(await p.$('.tl-face.manual'))) fail('the blur placed by hand meanwhile is gone')
+    // No picture was kept of what is under a blur placed during the search: its frame was bare.
+    await F.openFaces(p)
+    const hand = await p.$$eval('.faces .face', (els) => els.filter((e) => e.querySelector('.lbl')?.textContent === 'ידני').map((e) => !!e.querySelector('img')))
+    if (hand.length !== 1) fail('the blur placed by hand is not in the list once: ' + JSON.stringify(hand))
+    if (hand[0]) fail('a raw crop of the bare frame was kept for the blur placed during the search')
     if ((await p.getAttribute('.export-bar .btn.primary', 'aria-disabled')) === 'true') fail('the export stays blocked after the detection')
     const times = [1, 2, 3, 4, 5, 6]
     const finalA = {}
@@ -163,7 +171,8 @@ const LABEL = 'הפנים עוד לא טושטשו · הטשטוש יופיע ב
     for (const t of times) {
       const f = finalA[t]
       let n = 0
-      for (let i = 0; i < f.W * f.H; i++) if (Math.abs(f.cv[i] - f.raw[i]) > 12) n++
+      // (Not the corner where the blur by hand was placed: it alone does not count.)
+      for (let i = 0; i < f.W * f.H; i++) if (Math.abs(f.cv[i] - f.raw[i]) > 12 && !(i % f.W < f.W * 0.25 && Math.floor(i / f.W) < f.H * 0.3)) n++
       if (n >= 12) withFace++
     }
     if (withFace < 2) fail('too few frames with a blurred face after the search (' + withFace + ')')
@@ -192,11 +201,11 @@ const LABEL = 'הפנים עוד לא טושטשו · הטשטוש יופיע ב
     // ================= run C: the search is stopped: no label, a warning
     const w = await open()
     await w.click('.status-on')
-    await w.waitForSelector('.screen > .not-yet', { timeout: 30000 })
+    await w.waitForSelector('.screen .not-yet', { timeout: 30000 })
     await w.click('.status-strip .status-cancel')
     await w.waitForFunction(() => document.querySelector('.status-strip')?.dataset.state !== 'detecting', null, { timeout: 30000 })
     await w.waitForTimeout(500)
-    if (await w.$('.screen > .not-yet')) fail('the label stays after the detection was stopped')
+    if (await w.$('.screen .not-yet')) fail('the label stays after the detection was stopped')
     console.log(`C: stopped: no label, the strip says ${await F.state(w)}`)
     await w.context().close()
     console.log('playdet: ok')

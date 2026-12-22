@@ -219,7 +219,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     const SNACK_H = 48
     const rect = (e: Element) => e.getBoundingClientRect()
     const measure = () => {
-      const avoid = [...document.querySelectorAll('.status-strip, .first-hint, .view, .view .orig-badge, .view .preview-cover, .view .preview-stalled, .alert-strip, .alert-row')].map(rect).filter((r) => r.height > 0)
+      const avoid = [...document.querySelectorAll('.status-strip, .first-hint, .view, .view .orig-badge, .view .preview-cover, .view .preview-stalled, .notes .preview-stalled, .alert-strip, .alert-row')].map(rect).filter((r) => r.height > 0)
       const hits = (lift: number) => { const top = innerHeight - lift - SNACK_H, bottom = innerHeight - lift; return top < 0 || avoid.some((r) => top < r.bottom - 0.5 && bottom > r.top + 0.5) }
       const sheetTops = [...document.querySelectorAll('.editor.tsheet > .alert-strip, .editor.tsheet > .side')].map(rect).filter((r) => r.height > 0).map((r) => r.top)
       if (!sheetTops.length) { setSnackLift(null); return } // (Only the tool-sheet layout is arranged here; the others keep the bottom edge.)
@@ -783,7 +783,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     } catch { failPreview(); return }
     // (A test's log of what was drawn, on localhost only: tests/playdet.cjs sets window.__onitDraws.)
     const dlog = location.hostname === 'localhost' ? (window as any).__onitDraws : null
-    if (dlog) dlog.push({ t: state.current.mediaTime, searching, faces: shown.length })
+    if (dlog) dlog.push({ t: state.current.mediaTime, searching, got: !!got, faces: shown.length, hand: state.current.blurView || state.current.full ? state.current.tracks.filter((tr) => tr.manual && !state.current.off.has(tr.id) && trackBox(tr, i)).length : 0 })
     setBare(searching && !got)
     drawnKey.current = { found: found.current, tracks: state.current.tracks, off: state.current.off, blurView: state.current.blurView, full: state.current.full, look: state.current.look, cues: state.current.cues, words: state.current.words, bleeped: state.current.bleeped, mask: state.current.subStyle.maskBleeped, masks: state.current.masks, bg: state.current.background }
     markFresh()
@@ -1496,7 +1496,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     runChoice.current = choice
     setBlurWanted(true)
     setRerunToast(null)
-    // From here the picture is covered where the faces are not found yet (a first search; with faces found before, their blurs stay as they were): set now, not at the next render.
+    // From here the preview draws nothing of the search (a first search shows the original video with its label; with faces found before, their blurs stay as they were): set now, not at the next render.
     found.current = null
     live.current.detecting = true
     redraw()
@@ -1638,7 +1638,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   /** A square picture of [box] on the frame shown, for the blurs' list. */
   const grabThumb = (box: Box): string | null => {
     const v = video.current
-    if (!v || v.readyState < 2 || !v.videoWidth) return null
+    // (Never while the faces are first searched: the frame is bare, and the crop would be kept, unblurred, with the video.)
+    const searching = (live.current.detecting || state.current.searching) && !analyzedRef.current
+    if (!v || v.readyState < 2 || !v.videoWidth || searching) return null
     const c = document.createElement('canvas')
     c.width = c.height = 160
     const ctx = c.getContext('2d')!
@@ -2772,6 +2774,16 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     if (snapNow !== to) snapTo(to)
   }
 
+  // The picture's notices. During a first search (with the preview up) they share one column with the search's label (see .notes).
+  const noted = notYet && !previewOut && !staleOut
+  // (One sentence, its second half apart: a short box says only the first.)
+  const [notYetNow, notYetThen] = t('הפנים עוד לא טושטשו · הטשטוש יופיע בסיום').split(' · ')
+  const notYetLabel = <div class="not-yet" role="status">{notYetNow}<span class="more"> · {notYetThen}</span>{playLocked && !playing && <small id="play-hint">{t('הנגינה תחזור בסיום הזיהוי')}</small>}</div>
+  const safeBar = safeAvailable && !full && <SafeZoneBar open={safeOn && safeMenu} platform={safePlatform} mirrored={safeMirror} onPick={choosePlatform} onMirror={setSafeMirror} onClose={() => setSafeMenu(false)} />
+  const addHint = adding && <div class="screen-hint">{t('הקש על הסרטון במקום שצריך לטשטש')}</div>
+  // (The app's toast, a model ready or failed, over the full-screen preview too: the page's own is outside the full-screen element.)
+  const messages = <>{notice && <div class="toast" role="status">{notice}</div>}{fullOpen.value && <ModelToast />}</>
+  const stalledNotice = <div class="preview-stalled" role="status"><span>{rerunProgress !== null ? t('הנגינה נעצרה בזמן הזיהוי') : t('הנגינה נעצרה: הסרטון כבד למכשיר')}</span><button class="btn" onClick={() => { const v = video.current; if (v) { setStalled(false); revive.current(true) } }}>{t('נסה שוב')}</button></div>
   return (
     <>
     {rerunSheet && <RerunSheet initial={detectedAs()} onRun={rerunChosen} onClose={() => setRerunSheet(false)} />}
@@ -2814,15 +2826,25 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             <canvas ref={overlay} class="layer" width={PW} height={PH} />
             {loading && !stalled && !previewOut && !staleOut && <div class="preview-loading" role="status"><i aria-hidden="true" />{t('התמונה נטענת…')}</div>}
             {!blurView && !full && tracks.length > 0 && !notYet && !previewOut && !staleOut && <div class="orig-badge" role="status">{t('מקור: הפנים לא מטושטשות')}</div>}
-            {stalled && !previewOut && <div class="preview-stalled" role="status"><span>{rerunProgress !== null ? t('הנגינה נעצרה בזמן הזיהוי') : t('הנגינה נעצרה: הסרטון כבד למכשיר')}</span><button class="btn" onClick={() => { const v = video.current; if (v) { setStalled(false); revive.current(true) } }}>{t('נסה שוב')}</button></div>}
+            {stalled && !previewOut && !noted && stalledNotice}
             {previewOut && <div class="preview-cover" role="alert"><span>{t('התצוגה המקדימה לא זמינה: הפנים לא מוצגות')}</span><button class="btn" onClick={retryPreview}>{t('נסה שוב')}</button></div>}
             {staleOut && !previewOut && <div class="preview-cover" role="alert"><span>{t('התמונה נטענת מחדש: הפנים לא מוצגות')}</span><button class="btn" onClick={() => { const v = video.current; if (v) revive.current(!v.paused) }}>{t('נסה שוב')}</button></div>}
           </div>
-          {safeAvailable && !full && <SafeZoneBar open={safeOn && safeMenu} platform={safePlatform} mirrored={safeMirror} onPick={choosePlatform} onMirror={setSafeMirror} onClose={() => setSafeMenu(false)} />}
-          {/* The whole of a first search, playing too: these are the video's own frames. In the player box (a narrow portrait video would cut it); it takes no touches. */}
-          {/* (On a phone whose Play is locked the reason is a line of the same pill, not a second one: a small box has no room for two.) */}
-          {notYet && !previewOut && !staleOut
-            ? <div class={'not-yet' + (subsAtTop ? ' low' : '')} role="status">{t('הפנים עוד לא טושטשו · הטשטוש יופיע בסיום')}{playLocked && !playing && <small id="play-hint">{t('הנגינה תחזור בסיום הזיהוי')}</small>}</div>
+          {!noted && safeBar}
+          {/* The whole of a first search, playing too, the video's own frames are shown under a label. Whatever else shares the picture's edges then (the guides' menu,
+              the add hint, a message, the stall notice) is laid out in one column with it, by its own size: the label comes first at its edge and is never covered. */}
+          {/* (In the player box: a narrow portrait video would cut it. It takes no touches. A phone whose Play is locked says why in the same pill.) */}
+          {noted
+            ? <div class="notes">
+              {!subsAtTop && notYetLabel}
+              {safeBar}
+              {addHint}
+              {full && messages}
+              <div class="notes-gap" />
+              {!full && messages}
+              {stalled && stalledNotice}
+              {subsAtTop && notYetLabel}
+            </div>
             : playLocked && !playing && <div class="play-hint" id="play-hint" role="status">{t('הנגינה תחזור בסיום הזיהוי')}</div>}
           <video ref={video} src={url} playsInline preload="auto" disablePictureInPicture disableRemotePlayback style={{ aspectRatio: `${W} / ${H}`, width: `min(100%, calc(var(--screen-h) * ${(W / H).toFixed(4)}))` }} />
           {full && (
@@ -2835,10 +2857,8 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
               </div>
             </div>
           )}
-          {adding && <div class="screen-hint">{t('הקש על הסרטון במקום שצריך לטשטש')}</div>}
-          {notice && <div class="toast" role="status">{notice}</div>}
-          {/* The app's toast (a model ready or failed) over the full-screen preview too: the page's own is outside the full-screen element. */}
-          {fullOpen.value && <ModelToast />}
+          {!noted && addHint}
+          {!noted && messages}
         </div>
         {/* The detection's caveats on a phone without the tool sheet: lines under the strip, never a pill over the picture. */}
         {(an.reduced || an.fast || an.selfie) && narrow && !pillsInStrip && !full && <DetectionNotice reduced={!!an.reduced} by={an.reducedBy} fast={!!an.fast} selfie={!!an.selfie} closed={closedNotes} onToggle={toggleNote} />}

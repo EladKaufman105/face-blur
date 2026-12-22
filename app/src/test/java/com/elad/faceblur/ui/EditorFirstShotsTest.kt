@@ -118,7 +118,7 @@ class EditorFirstShotsTest {
             keyboard = false,
             topBar = { Box(Modifier.fillMaxWidth().height(48.dp).background(scheme.surface)) },
             video = { m ->
-                Box(m.fillMaxWidth().background(Color.Black), Alignment.Center) { Picture(9f / 16f); NotYetBlurred() }
+                Box(m.fillMaxWidth().background(Color.Black), Alignment.Center) { Picture(9f / 16f); NotYetBlurred(modifier = Modifier.matchParentSize()) }
             },
             transport = { Box(Modifier.fillMaxWidth().height(48.dp).background(scheme.surface)) },
             timeline = { _, h -> Box(Modifier.fillMaxWidth().height(h).background(scheme.surfaceContainerLow)) },
@@ -169,7 +169,7 @@ class EditorFirstShotsTest {
 
     /** A wide video on a narrow phone, and the full screen with its controls: the label is whole, at the top, clear of the bars. */
     private fun wide(name: String, hebrew: Boolean) {
-        show(hebrew) { Box(Modifier.fillMaxWidth().background(Color.Black)) { Picture(16f / 9f); NotYetBlurred() } }
+        show(hebrew) { Box(Modifier.fillMaxWidth().background(Color.Black)) { Picture(16f / 9f); NotYetBlurred(modifier = Modifier.matchParentSize()) } }
         rule.onNodeWithText(if (hebrew) "הפנים עוד לא טושטשו · הטשטוש יופיע בסיום" else "Faces aren't blurred yet · the blur appears when it's done").assertIsDisplayed()
         shot(name)
     }
@@ -182,7 +182,7 @@ class EditorFirstShotsTest {
         show(hebrew) {
             Box(Modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
                 Picture(9f / 16f)
-                NotYetBlurred(full = true)
+                NotYetBlurred(full = true, modifier = Modifier.matchParentSize())
                 FullPreviewControls(true, true, 0.25f, "0:03 / 0:12", {}, {}, {})
             }
         }

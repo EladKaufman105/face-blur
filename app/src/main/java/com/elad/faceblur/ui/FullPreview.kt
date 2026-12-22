@@ -95,29 +95,14 @@ internal fun FullPreview(ctrl: EditorController, video: @Composable (Modifier) -
         }
     }
     val total = ctrl.exportedTotalUs().coerceAtLeast(1L)
-    val unsupported = t("תצוגת הטשטוש לא נתמכת כאן")
     Box(Modifier.fillMaxSize().background(Color.Black).testTag(Tags.FULL_SCREEN)) {
         video(Modifier.fillMaxSize())
         // A tap on the picture only shows or hides the controls (no blur is selected or added, nothing plays).
         Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { shown = !shown; touches++ } })
-        // A notice (a failed effect, a message with its time) is seen here too: the strip under the editor is covered.
-        // (During a first search it sits under the label that says the faces are not blurred yet, never over it.)
-        ctrl.notice?.let { msg ->
-            Surface(
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
-                color = Color(0xE6202233),
-                contentColor = Color.White,
-                modifier = Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = if (ctrl.firstSearch) 128.dp else 56.dp, start = 16.dp, end = 16.dp).testTag(Tags.FULL_NOTICE),
-            ) { Text(msg.lineSequence().first(), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) }
-        }
-        // Where the live blur failed on this device the blurs are solid shapes: said once, top right (the notice of the failure says it too, then this waits).
-        if (ctrl.effectsLevel >= 2 && ctrl.model.tracks.isNotEmpty() && !(ctrl.notice != null && ctrl.noticeIsEffectFailure)) {
-            Text(
-                unsupported,
-                color = Color.White,
-                style = MaterialTheme.typography.labelMedium,
-                modifier = Modifier.align(AbsoluteAlignment.TopRight).windowInsetsPadding(WindowInsets.safeDrawing).absolutePadding(left = 64.dp, right = 16.dp, top = 20.dp).testTag(Tags.FULL_UNSUPPORTED),
-            )
+        // (During a first search the video's own column holds them, under the label that says the faces are not blurred yet.)
+        if (!ctrl.firstSearch || ctrl.searchPlayerFailed) {
+            FullNotice(ctrl, Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 56.dp, start = 16.dp, end = 16.dp))
+            FullUnsupported(ctrl, Modifier.align(AbsoluteAlignment.TopRight).windowInsetsPadding(WindowInsets.safeDrawing).absolutePadding(left = 64.dp, right = 16.dp, top = 20.dp))
         }
         FullPreviewControls(
             visible = shown || !ctrl.playing,
@@ -129,6 +114,32 @@ internal fun FullPreview(ctrl: EditorController, video: @Composable (Modifier) -
             onExit = { ctrl.fullPreview = false },
         )
     }
+}
+
+/** A notice (a failed effect, a message with its time) is seen in full screen too: the strip under the editor is covered. */
+@Composable
+private fun FullNotice(ctrl: EditorController, modifier: Modifier = Modifier) {
+    val msg = ctrl.notice ?: return
+    Surface(
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+        color = Color(0xE6202233),
+        contentColor = Color.White,
+        modifier = modifier.testTag(Tags.FULL_NOTICE),
+    ) { Text(msg.lineSequence().first(), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) }
+}
+
+/** Where the live blur failed on this device the blurs are solid shapes: said once (the notice of the failure says it too, then this waits). */
+@Composable
+private fun FullUnsupported(ctrl: EditorController, modifier: Modifier = Modifier) {
+    if (ctrl.effectsLevel < 2 || ctrl.model.tracks.isEmpty() || (ctrl.notice != null && ctrl.noticeIsEffectFailure)) return
+    Text(t("תצוגת הטשטוש לא נתמכת כאן"), color = Color.White, style = MaterialTheme.typography.labelMedium, modifier = modifier.testTag(Tags.FULL_UNSUPPORTED))
+}
+
+/** Both of them, one after the other (the column of a first search, see [NotYetBlurred]). */
+@Composable
+internal fun FullPreviewNotices(ctrl: EditorController) {
+    FullNotice(ctrl, Modifier.padding(horizontal = 16.dp))
+    FullUnsupported(ctrl, Modifier.padding(horizontal = 16.dp))
 }
 
 /** The preview's controls over the picture: exit at the top, and at the foot play / pause, the seek bar and the time. Left to right, as any player. */
