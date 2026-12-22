@@ -202,6 +202,8 @@ enum PicturePeopleRun {
         let rate = Double(try await track.load(.nominalFrameRate))
         let range = try await track.load(.timeRange)
         let pictureEnd = range.end.seconds.isFinite ? min(duration, range.end.seconds) : duration
+        // A video track may start late (sound from 0): there is no picture before it, so nothing to cover.
+        let pictureStart = range.start.seconds.isFinite ? max(0, range.start.seconds) : 0
         let nominal = rate > 1 ? rate : 30
         let size = natural.applying(transform)
         let W = Double(abs(size.width)), H = Double(abs(size.height))
@@ -237,7 +239,7 @@ enum PicturePeopleRun {
         var coverage = Coverage()
         /// A sampled frame that gave no mask.
         func missed(_ at: Double) throws {
-            if at < pictureEnd && !coverage.miss() { throw RunError.unreadable }
+            if at >= pictureStart && at < pictureEnd && !coverage.miss() { throw RunError.unreadable }
         }
         for i in 0..<count {
             if isCancelled() { throw RunError.cancelled }

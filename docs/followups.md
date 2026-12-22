@@ -33,6 +33,10 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - A short task also asks for a Live Activity. [ios] — ask only for work expected to take a while.
 - `SubsSession.fail` hides a real error that happens while the app is in the background (shown as a stop). [ios] — keep the message and show it on return.
 - The "you can leave the app" sentences show on iOS 26 also when the system refused the request. [ios] — show them only while the task is held or asked for.
+- `BatchEngine.pause()` overwrites a cancel or a skip that is still unwinding: Cancel, then leaving the app at once, resumes the batch on return. [ios] (background round 2) — do nothing in `pause()` when `stop == .cancelAll`; for `.skip`, mark the video skipped and then pause; add a test.
+- `BackgroundWork.blocked` can outlive the work it was set for (set after the foreground reset, or not cleared in `.finishStopped`): the next job asks for no background time. [ios] (background round 2) — clear it in `.finishStopped`, and after a stop when the app is in front.
+- A people pass broken by the background shows "cannot open" in the editor (the export stays blocked, "find again" works). [ios] (background round 2) — a message of its own.
+- The background tests cover the small pieces, not the wiring: `PicturePeopleRun.run` (also on a clip whose video track starts late), the empty-result branch of `SubsSession.finish` with `TemplateRunner.subsStep`, `steadyStep` after a `.failed` phase. [ios] (background round 2) — add them.
 - No test of `BatchRunner` with `BackgroundWork.stopped`. [ios] — post it with the app in the background and check the pause.
 - A single video's export from the export sheet does not ask for background time (it is not a `TaskCenter` task). [ios] — show it as a task and check the export on a device.
 - A sideloading tool that changes the bundle id leaves the background task identifier not matching it: the request is refused and the work pauses as before. [ios] — check with the tool in use.
