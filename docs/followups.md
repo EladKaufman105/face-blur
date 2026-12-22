@@ -90,7 +90,15 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## Face grouping (re-ID)
 
-- The app groups faces only when a button is pressed. [app] (from #79) — group by itself after tracking when the `identity` pack is there, as the web does. Left: needs a device (SFace has not run on a phone) and the owner's decision.
+- A phone that already has the face pack gets the grouping model only by a tap. [app] — decide whether a detection may queue it on Wi-Fi.
+- The face pack's size on its card and in the first-launch sheet does not include the grouping model that is queued with it. [app] — say so there.
+
+## Playing while faces are searched for (app)
+
+- The strip does not say "Loading the detection engine" or the comparing step (`enginePreparing`, `peopleProgress` are exposed). [app] — wire them into the task strip once #157 is in.
+- The timeline's filmstrip shows the video's own frames during a first search (as before this change). [both] — decide whether it should be covered too.
+- A video opened without a search places hand-made blurs with the file's rotation (`FaceBlurProcessor.framesOnly`), while a detection's result usually has rotation 0. [app] — check a hand-made blur on a portrait phone video before any search (not verified).
+- Not tried on a phone: the decoder load of playing while detecting, the cover's share of the picture on real footage, and the grouping's speed.
 - The web's Wi-Fi notice says grouping is "waiting", but nothing resumes it, and it also blocks when the model is already cached. [web] (from #79) — resume on Wi-Fi or reword it, and skip the check when the model is cached.
 
 ## Full-screen preview & cuts
