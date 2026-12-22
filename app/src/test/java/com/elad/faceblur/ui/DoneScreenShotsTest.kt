@@ -54,6 +54,7 @@ class DoneScreenShotsTest {
         wide: Boolean = false,
         srt: Boolean = false,
         canEdit: Boolean = true,
+        white: Boolean = false,
         after: () -> Unit = {},
     ) {
         I18n.lang = if (hebrew) Lang.HE else Lang.EN
@@ -70,7 +71,7 @@ class DoneScreenShotsTest {
                             v, canEdit,
                             ResultActions(onBack = {}, onOpen = { false }, onSaveSrt = if (srt) ({}) else null),
                             aspect = aspect, wide = wide,
-                        ) { m -> if (v is ResultView.Audio) AudioControls(false, 3_000, 42_000, {}, {}, Modifier.fillMaxWidth()) else Picture(m, aspect) }
+                        ) { m -> if (v is ResultView.Audio) AudioControls(false, 3_000, 42_000, {}, {}, Modifier.fillMaxWidth()) else Picture(m, aspect, white) }
                     }
                 }
             }
@@ -79,15 +80,15 @@ class DoneScreenShotsTest {
         rule.waitForIdle()
         after()
         rule.waitForIdle()
-        rule.onRoot().captureRoboImage("build/shots/00-done-$name.png")
+        rule.onRoot().captureRoboImage("build/shots/done-$name.png")
     }
 
     /** A drawn frame in the video's shape, with the real controls over its box. */
     @Composable
-    private fun Picture(modifier: Modifier, aspect: Float) {
+    private fun Picture(modifier: Modifier, aspect: Float, white: Boolean) {
         Box(modifier, contentAlignment = Alignment.Center) {
             Canvas(Modifier.aspectRatio(aspect)) {
-                drawRect(Brush.verticalGradient(listOf(Color(0xFF7A8C90), Color(0xFF39404C))))
+                drawRect(Brush.verticalGradient(if (white) listOf(Color.White, Color.White) else listOf(Color(0xFF7A8C90), Color(0xFF39404C))))
                 drawCircle(Color(0xFFC9B29B), size.minDimension * 0.13f, Offset(size.width * 0.3f, size.height * 0.34f))
                 drawCircle(Color(0xFFA79482), size.minDimension * 0.1f, Offset(size.width * 0.72f, size.height * 0.45f))
             }
@@ -145,6 +146,11 @@ class DoneScreenShotsTest {
     @Test fun a25() = shot("33-en-360-selfie", video(faces = 1, note = selfie), hebrew = false, aspect = 9f / 16f)
     @Test fun a26() = shot("34-en-360-srt-masked", video(hdr = true, subtitles = saved), hebrew = false, aspect = 9f / 16f, srt = true)
     @Test fun a27() = shot("35-en-360-srt-failed", video(subtitles = srtFailed), hebrew = false, srt = true)
+
+    @Test fun a28() = shot("37-he-360-white", video(), white = true)
+    @Test fun a29() = shot("38-en-360-white-tall", video(), hebrew = false, aspect = 9f / 16f, white = true)
+    @Test fun a30() = shot("39-he-360-font115-srt", video(hdr = true), aspect = 9f / 16f, font = 1.15f, srt = true)
+    @Test fun a31() = shot("40-en-360-longname", { ResultView.Video("VID_20261222_101010_from_the_market_tour_final_blur_20261222_101500.mp4", 0, 2, true, emptyList(), ResultNote(com.elad.faceblur.edit.doneNote(true, false))) }, hebrew = false, srt = true)
 
     @Config(qualifiers = "w412dp-h915dp-xhdpi")
     @Test fun b04() = shot("36-en-412-faces", video(), hebrew = false, aspect = 9f / 16f)

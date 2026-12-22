@@ -45,6 +45,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -73,6 +74,10 @@ import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import com.elad.faceblur.i18n.t
 import kotlinx.coroutines.delay
+
+/** Over the picture: what keeps white controls readable on any frame. */
+private val Scrim = Color.Black.copy(alpha = 0.55f)
+private val VideoPlay = 56.dp
 
 /** The result's player as the screen reads it. */
 internal class ResultPlayback(private val exo: ExoPlayer, initialAspect: Float) {
@@ -220,13 +225,22 @@ internal fun VideoControls(
                     // On a short picture the button sits above the bar, not over it.
                     val lift = if (maxHeight < 180.dp) MinTouch else 0.dp
                     Box(Modifier.fillMaxSize().padding(bottom = lift), contentAlignment = Alignment.Center) {
-                        PlayCircle(playing, { touches++; onToggle() }, Modifier)
+                        PlayCircle(playing, { touches++; onToggle() }, Scrim, Color.White, Modifier.size(VideoPlay))
                     }
+                    // A dark pill, not a band: no hard edge over the picture, and the time reads on a white one.
                     Row(
-                        Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = Space.M),
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = Space.S)
+                            .drawBehind {
+                                val inset = Space.XS.toPx()
+                                drawRoundRect(Scrim, Offset(0f, inset), Size(size.width, size.height - 2 * inset), CornerRadius(size.height / 2))
+                            }
+                            .padding(horizontal = Space.M),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        SeekBar(positionMs, durationMs, { touches++; onSeek(it) }, Color.White.copy(alpha = 0.3f), Modifier.weight(1f))
+                        SeekBar(positionMs, durationMs, { touches++; onSeek(it) }, Color.White.copy(alpha = 0.35f), Color.White, Modifier.weight(1f))
                         Text(
                             mmss(positionMs) + " / " + mmss(durationMs),
                             color = Color.White,
@@ -247,25 +261,25 @@ internal fun AudioControls(playing: Boolean, positionMs: Long, durationMs: Long,
         Row(
             modifier
                 .testTag(Tags.RESULT_AUDIO)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(Radius.Card))
+                .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(Radius.Card))
                 .padding(horizontal = Space.M, vertical = Space.S),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            PlayCircle(playing, onToggle, Modifier)
-            SeekBar(positionMs, durationMs, onSeek, MaterialTheme.colorScheme.outlineVariant, Modifier.weight(1f).padding(horizontal = Space.M))
+            PlayCircle(playing, onToggle, MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.onSurface, Modifier.size(MinTouch))
+            SeekBar(positionMs, durationMs, onSeek, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.colorScheme.onSurface, Modifier.weight(1f).padding(horizontal = Space.M))
             Text(mmss(positionMs) + " / " + mmss(durationMs), style = MaterialTheme.typography.bodyMedium.tnum(), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
 @Composable
-private fun PlayCircle(playing: Boolean, onToggle: () -> Unit, modifier: Modifier) {
+private fun PlayCircle(playing: Boolean, onToggle: () -> Unit, color: Color, content: Color, modifier: Modifier) {
     Surface(
         onClick = onToggle,
         shape = CircleShape,
-        color = Brand.Coral,
-        contentColor = Brand.Ink,
-        modifier = modifier.size(MinTouch).testTag(Tags.RESULT_PLAY),
+        color = color,
+        contentColor = content,
+        modifier = modifier.testTag(Tags.RESULT_PLAY),
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(if (playing) EditorIcons.Pause else Icons.Filled.PlayArrow, if (playing) t("השהה") else t("נגן"), Modifier.size(28.dp))
@@ -275,7 +289,7 @@ private fun PlayCircle(playing: Boolean, onToggle: () -> Unit, modifier: Modifie
 
 /** A 4 dp bar in a 48 dp touch area: tap or drag to move. */
 @Composable
-private fun SeekBar(positionMs: Long, durationMs: Long, onSeek: (Float) -> Unit, track: Color, modifier: Modifier) {
+private fun SeekBar(positionMs: Long, durationMs: Long, onSeek: (Float) -> Unit, track: Color, played: Color, modifier: Modifier) {
     val fraction = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     val seek by rememberUpdatedState(onSeek)
     val label = t("מיקום")
@@ -295,7 +309,7 @@ private fun SeekBar(positionMs: Long, durationMs: Long, onSeek: (Float) -> Unit,
         val y = (size.height - h) / 2
         val r = CornerRadius(h / 2)
         drawRoundRect(track, Offset(0f, y), Size(size.width, h), r)
-        drawRoundRect(Brand.Coral, Offset(0f, y), Size(size.width * fraction, h), r)
-        drawCircle(Brand.Coral, 6.dp.toPx(), Offset((size.width * fraction).coerceIn(6.dp.toPx(), (size.width - 6.dp.toPx()).coerceAtLeast(6.dp.toPx())), size.height / 2))
+        drawRoundRect(played, Offset(0f, y), Size(size.width * fraction, h), r)
+        drawCircle(played, 6.dp.toPx(), Offset((size.width * fraction).coerceIn(6.dp.toPx(), (size.width - 6.dp.toPx()).coerceAtLeast(6.dp.toPx())), size.height / 2))
     }
 }

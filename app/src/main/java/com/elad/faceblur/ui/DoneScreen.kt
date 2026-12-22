@@ -13,10 +13,9 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -59,22 +58,28 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -144,20 +149,31 @@ internal fun resultSizeText(bytes: Long): String? = when {
     else -> ltr(String.format(Locale.US, "%.1f MB", bytes / 1e6))
 }
 
-/** The muted line under the title: the file, its size, the faces (only with blur) and HDR. */
-internal fun fileLine(name: String, bytes: Long, faces: Int? = null, keptHdr: Boolean = false, folder: String? = null): String = listOfNotNull(
-    name.takeIf { it.isNotEmpty() }?.let { ltr(breakableName(it)) },
-    resultSizeText(bytes)?.let(::whole),
-    faces?.let { whole(if (it == 1) t("פנים אחת") else t("%d פנים").format(it)) },
-    if (keptHdr) whole(t("HDR נשמר")) else null,
-    folder?.let { ltr(it) },
-).joinToString("\u00A0· ")
+/** The facts under a saved video's name: where it went, its size, the faces (only with blur) and HDR. */
+internal fun videoFacts(bytes: Long, faces: Int?, keptHdr: Boolean): List<String> = listOfNotNull(
+    t("נשמר בגלריה"),
+    resultSizeText(bytes),
+    faces?.let { if (it == 1) t("פנים אחת") else t("%d פנים").format(it) },
+    if (keptHdr) t("HDR נשמר") else null,
+)
 
-/** A fact never breaks between its words ("2 faces", "12.3 MB"), only between facts. */
-private fun whole(s: String): String = s.replace(' ', '\u00A0')
+internal fun audioFacts(bytes: Long): List<String> = listOfNotNull(resultSizeText(bytes), ltr("Download/ONIT"))
 
-/** A long file name breaks after an underscore, never before its extension. */
-internal fun breakableName(name: String): String = name.replace("_", "_\u200B").replace(Regex("\\.(?=[A-Za-z0-9]{2,4}$)"), ".\u2060")
+/** Which facts go on which line, by their widths: a separator only ever stands between two facts of one line. */
+internal fun factRows(widths: List<Int>, separator: Int, max: Int): List<List<Int>> {
+    val rows = mutableListOf<MutableList<Int>>()
+    var used = 0
+    widths.forEachIndexed { i, w ->
+        if (rows.isNotEmpty() && used + separator + w <= max) {
+            rows.last().add(i)
+            used += separator + w
+        } else {
+            rows.add(mutableListOf(i))
+            used = w
+        }
+    }
+    return rows
+}
 
 /** Lets one action through, then nothing for [windowMs]: a double tap starts nothing twice. */
 internal class OnceGate(private val windowMs: Long = 1000, private val now: () -> Long = { SystemClock.elapsedRealtime() }) {
@@ -267,7 +283,8 @@ internal fun ResultScreen(
                             }
                         }
                         // Side by side, as the web's; one under the other when a large font needs it.
-                        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.M, Alignment.CenterHorizontally)) {
+                        // Its words sit inside a 48 dp target: pulled up so they are as far from the button above as the rest.
+                        FlowRow(Modifier.fillMaxWidth().pullUp(Space.M), horizontalArrangement = Arrangement.spacedBy(Space.M, Alignment.CenterHorizontally)) {
                             QuietText(t("סרטון חדש"), Tags.RESULT_NEW) { gate.run(actions.onNew) }
                             // The top row already goes home when there is no editor to go back to.
                             if (canEdit) QuietText(t("למסך הבית"), Tags.RESULT_HOME) { gate.run(actions.onHome) }
@@ -349,6 +366,13 @@ private fun MediaFirst(room: Dp, cap: Dp, aspect: Float, media: @Composable (Mod
     }
 }
 
+/** Moves up by [by] and takes that much less room. */
+private fun Modifier.pullUp(by: Dp): Modifier = layout { measurable, constraints ->
+    val placed = measurable.measure(constraints)
+    val up = by.roundToPx()
+    layout(placed.width, (placed.height - up).coerceAtLeast(0)) { placed.place(0, -up) }
+}
+
 /** Text that runs the way the app does, also when it starts with a file name or a number. */
 @Composable
 private fun dirStyle(style: TextStyle): TextStyle =
@@ -388,16 +412,76 @@ private fun ResultHead(view: ResultView, title: String) {
         val small = dirStyle(MaterialTheme.typography.bodyMedium).tnum()
         when (view) {
             is ResultView.Video -> {
-                val line = fileLine(view.name, view.bytes, view.faces, view.keptHdr)
-                if (line.isNotEmpty()) Text(line, style = small, color = muted, modifier = Modifier.fillMaxWidth().testTag(Tags.RESULT_FILE))
-                Text(t("נשמר בגלריה") + " · " + ltr("Movies/ONIT"), style = small, color = muted, modifier = Modifier.fillMaxWidth())
+                FileName(view.name, small, muted)
+                val facts = videoFacts(view.bytes, view.faces, view.keptHdr)
+                // The folder is not on the screen; TalkBack still says where the video went.
+                val said = listOf(facts.first() + " · " + ltr("Movies/ONIT")) + facts.drop(1)
+                FactsLine(facts, said.joinToString(" · "), small, muted)
                 view.subtitles.forEach { SubtitleLine(it) }
             }
-            is ResultView.Audio -> Text(fileLine(view.name, view.bytes, folder = "Download/ONIT"), style = small, color = muted, modifier = Modifier.fillMaxWidth().testTag(Tags.RESULT_FILE))
+            is ResultView.Audio -> {
+                FileName(view.name, small, muted)
+                val facts = audioFacts(view.bytes)
+                FactsLine(facts, facts.joinToString(" · "), small, muted)
+            }
             is ResultView.Failed -> Text(view.message, style = dirStyle(MaterialTheme.typography.bodyMedium), color = muted, modifier = Modifier.fillMaxWidth())
         }
     }
     if (view is ResultView.Video) NoteCard(view.note)
+}
+
+/** The file's name on a line of its own; a long one loses its middle, never its start or its extension. */
+@Composable
+private fun FileName(name: String, style: TextStyle, color: Color) {
+    if (name.isEmpty()) return
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    Text(
+        name,
+        style = style.copy(textDirection = TextDirection.Ltr),
+        color = color,
+        textAlign = if (rtl) TextAlign.Right else TextAlign.Left,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.MiddleEllipsis,
+        modifier = Modifier.fillMaxWidth().testTag(Tags.RESULT_FILE),
+    )
+}
+
+/** Facts with a dot between them; where they take a second line, no line starts or ends with a dot. */
+@Composable
+private fun FactsLine(facts: List<String>, said: String, style: TextStyle, color: Color) {
+    Layout(
+        content = {
+            facts.forEach { Text(it, style = style, color = color, modifier = Modifier.clearAndSetSemantics { testTag = Tags.RESULT_FACT }) }
+            repeat(facts.size - 1) {
+                Text("·", style = style, color = color, modifier = Modifier.clearAndSetSemantics { testTag = Tags.RESULT_DOT }.padding(horizontal = Space.XS))
+            }
+        },
+        modifier = Modifier.fillMaxWidth().testTag(Tags.RESULT_FACTS).semantics(mergeDescendants = true) { contentDescription = said },
+    ) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val items = measurables.take(facts.size).map { it.measure(Constraints(maxWidth = width)) }
+        val dots = measurables.drop(facts.size).map { it.measure(Constraints()) }
+        val rows = factRows(items.map { it.width }, dots.firstOrNull()?.width ?: 0, width)
+        val heights = rows.map { row -> row.maxOf { items[it].height } }
+        layout(width, heights.sum()) {
+            var y = 0
+            var dot = 0
+            rows.forEachIndexed { line, row ->
+                var x = 0
+                row.forEachIndexed { k, i ->
+                    if (k > 0) {
+                        val d = dots[dot++]
+                        d.placeRelative(x, y)
+                        x += d.width
+                    }
+                    items[i].placeRelative(x, y)
+                    x += items[i].width
+                }
+                y += heights[line]
+            }
+        }
+    }
 }
 
 @Composable
@@ -453,13 +537,44 @@ private fun DrawnCheck(color: Color, modifier: Modifier) {
     }
 }
 
-/** "Open" and "Save subtitles (SRT)", two equal quiet pills; a long label takes a second line, never cut. */
+/**
+ * "Open" and "Save subtitles (SRT)": one row, each as wide as its words ask (the longer one wider).
+ * Where both don't fit on one line each (a large font), one under the other, full width.
+ */
 @Composable
 private fun QuietPair(open: () -> Unit, saveSrt: (() -> Unit)?) {
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-        QuietButton(t("פתח"), Icons.Filled.PlayArrow, Modifier.weight(1f).fillMaxHeight().testTag(Tags.RESULT_OPEN), open)
-        if (saveSrt != null) {
-            QuietButton(t("שמור כתוביות (SRT)"), AppIcons.Download, Modifier.weight(1f).fillMaxHeight().testTag(Tags.SRT_SAVE_DONE), saveSrt)
+    if (saveSrt == null) {
+        QuietButton(t("פתח"), Icons.Filled.PlayArrow, Modifier.fillMaxWidth().testTag(Tags.RESULT_OPEN), open)
+        return
+    }
+    // Past this font size the two go one under the other even where the words would still fit.
+    val large = LocalDensity.current.fontScale > 1.16f
+    Layout(
+        content = {
+            QuietButton(t("פתח"), Icons.Filled.PlayArrow, Modifier.testTag(Tags.RESULT_OPEN), open)
+            QuietButton(t("שמור כתוביות (SRT)"), AppIcons.Download, Modifier.testTag(Tags.SRT_SAVE_DONE), saveSrt)
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val gap = Space.S.roundToPx()
+        val needs = measurables.map { it.maxIntrinsicWidth(Constraints.Infinity) }
+        val room = width - gap
+        if (!large && needs.sum() <= room) {
+            val first = (room.toLong() * needs[0] / needs.sum()).toInt()
+            val widths = listOf(first, room - first)
+            val height = measurables.indices.maxOf { measurables[it].maxIntrinsicHeight(widths[it]) }
+            val placed = measurables.indices.map { measurables[it].measure(Constraints.fixed(widths[it], height)) }
+            layout(width, height) {
+                placed[0].placeRelative(0, 0)
+                placed[1].placeRelative(widths[0] + gap, 0)
+            }
+        } else {
+            val placed = measurables.map { it.measure(Constraints(minWidth = width, maxWidth = width)) }
+            layout(width, placed.sumOf { it.height } + gap) {
+                placed[0].placeRelative(0, 0)
+                placed[1].placeRelative(0, placed[0].height + gap)
+            }
         }
     }
 }
@@ -474,7 +589,7 @@ private fun QuietButton(text: String, icon: ImageVector?, modifier: Modifier, on
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         // The icon is part of the text, so it stays beside the first word when the label takes two lines.
-        Box(Modifier.padding(horizontal = Space.M, vertical = Space.S), contentAlignment = Alignment.Center) {
+        Box(Modifier.padding(horizontal = Space.S, vertical = Space.S), contentAlignment = Alignment.Center) {
             Text(
                 buildAnnotatedString {
                     if (icon != null) {
@@ -515,7 +630,7 @@ internal fun TechnicalDetails(details: String) {
     var open by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val quiet = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)
-    TextButton(onClick = { open = !open }, colors = quiet, modifier = Modifier.heightIn(min = MinTouch).testTag(Tags.RESULT_DETAILS)) {
+    TextButton(onClick = { open = !open }, colors = quiet, contentPadding = PaddingValues(0.dp), modifier = Modifier.heightIn(min = MinTouch).testTag(Tags.RESULT_DETAILS)) {
         Text(if (open) t("הסתר פרטים טכניים") else t("פרטים טכניים"))
     }
     if (!open) return
@@ -540,6 +655,7 @@ internal fun TechnicalDetails(details: String) {
             runCatching { context.startActivity(android.content.Intent.createChooser(send, null)) }
         },
         colors = quiet,
+        contentPadding = PaddingValues(0.dp),
         modifier = Modifier.heightIn(min = MinTouch),
     ) { Text(t("שלח את הפרטים")) }
 }
