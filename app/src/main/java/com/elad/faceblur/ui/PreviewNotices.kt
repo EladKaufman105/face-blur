@@ -154,9 +154,16 @@ internal fun NotYetBlurred(
         }
         val (isSmall, short, _) = way
         val label = subcompose("label") { NotYetBlurredNotice(small = isSmall, short = short) }.first().measure(Constraints(maxWidth = width))
-        val loose = Constraints(maxWidth = w)
-        val tops = subcompose("top", top).map { it.measure(loose) }
-        val feet = subcompose("foot", foot).map { it.measure(loose) }
+        // In full screen each takes no more than what is left, so it is cut at its end and never reaches the bars; on the stage it
+        // keeps its size, and what does not fit goes off the far edge.
+        var left = (h - label.height - gap).coerceAtLeast(0)
+        fun measured(slot: String, content: @Composable () -> Unit) = subcompose(slot, content).map {
+            val p = it.measure(Constraints(maxWidth = w, maxHeight = if (full) left else Constraints.Infinity))
+            left = (left - p.height - gap).coerceAtLeast(0)
+            p
+        }
+        val tops = measured("top", top)
+        val feet = measured("foot", foot)
         layout(w, h) {
             // Counted from the label's edge.
             val near = if (subtitlesAtTop) feet.asReversed() else tops

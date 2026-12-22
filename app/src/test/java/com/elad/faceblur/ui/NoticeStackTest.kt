@@ -222,6 +222,7 @@ class NoticeStackTest {
         }
     }
 
+    @Config(qualifiers = "w640dp-h640dp-xhdpi")
     @Test fun nothingIsOverTheLabelHe() = combinations(true)
 
     @Config(qualifiers = "w640dp-h640dp-xhdpi")
