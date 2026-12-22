@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,12 +27,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -64,13 +69,17 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.elad.faceblur.UiState
 import com.elad.faceblur.edit.doneNote
 import com.elad.faceblur.i18n.t
@@ -137,12 +146,18 @@ internal fun resultSizeText(bytes: Long): String? = when {
 
 /** The muted line under the title: the file, its size, the faces (only with blur) and HDR. */
 internal fun fileLine(name: String, bytes: Long, faces: Int? = null, keptHdr: Boolean = false, folder: String? = null): String = listOfNotNull(
-    name.takeIf { it.isNotEmpty() }?.let { ltr(it) },
-    resultSizeText(bytes),
-    faces?.let { if (it == 1) t("פנים אחת") else t("%d פנים").format(it) },
-    if (keptHdr) t("HDR נשמר") else null,
+    name.takeIf { it.isNotEmpty() }?.let { ltr(breakableName(it)) },
+    resultSizeText(bytes)?.let(::whole),
+    faces?.let { whole(if (it == 1) t("פנים אחת") else t("%d פנים").format(it)) },
+    if (keptHdr) whole(t("HDR נשמר")) else null,
     folder?.let { ltr(it) },
-).joinToString(" · ")
+).joinToString("\u00A0· ")
+
+/** A fact never breaks between its words ("2 faces", "12.3 MB"), only between facts. */
+private fun whole(s: String): String = s.replace(' ', '\u00A0')
+
+/** A long file name breaks after an underscore, never before its extension. */
+internal fun breakableName(name: String): String = name.replace("_", "_\u200B").replace(Regex("\\.(?=[A-Za-z0-9]{2,4}$)"), ".\u2060")
 
 /** Lets one action through, then nothing for [windowMs]: a double tap starts nothing twice. */
 internal class OnceGate(private val windowMs: Long = 1000, private val now: () -> Long = { SystemClock.elapsedRealtime() }) {
@@ -171,6 +186,7 @@ internal class ResultActions(
 /** The shortest the picture gets to make room for the share button, and for the privacy note. */
 private val VideoForShare: Dp = 180.dp
 private val VideoForNote: Dp = 120.dp
+private const val ICON = "icon"
 private val SideWidth: Dp = 340.dp
 private val TabletColumn: Dp = 760.dp
 private val PrimaryHeight: Dp = 56.dp
@@ -181,6 +197,7 @@ private val PrimaryHeight: Dp = 56.dp
  * sound's player) into the box it is given; [aspect] is the video's shape. [wide]: a tablet on its
  * side, the video beside a column.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ResultScreen(
     view: ResultView,
@@ -211,7 +228,7 @@ internal fun ResultScreen(
             .graphicsLayer { alpha = fade.value },
     ) {
         val viewport = maxHeight
-        val side = wide && view !is ResultView.Failed
+        val side = wide && view is ResultView.Video
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag(Tags.RESULT_SCROLL),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -249,7 +266,8 @@ internal fun ResultScreen(
                                 )
                             }
                         }
-                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        // Side by side, as the web's; one under the other when a large font needs it.
+                        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.M, Alignment.CenterHorizontally)) {
                             QuietText(t("סרטון חדש"), Tags.RESULT_NEW) { gate.run(actions.onNew) }
                             // The top row already goes home when there is no editor to go back to.
                             if (canEdit) QuietText(t("למסך הבית"), Tags.RESULT_HOME) { gate.run(actions.onHome) }
@@ -263,9 +281,7 @@ internal fun ResultScreen(
                     }
                     side -> Row(horizontalArrangement = Arrangement.spacedBy(Space.L), verticalAlignment = Alignment.Top) {
                         // The first child is at the start edge: the right in Hebrew, as the web's grid.
-                        Box(Modifier.weight(1f)) {
-                            if (view is ResultView.Video) ResultVideoFrame(aspect, room - Space.L, media) else media(Modifier.fillMaxWidth())
-                        }
+                        Box(Modifier.weight(1f)) { ResultVideoFrame(aspect, room - Space.L, media) }
                         Column(Modifier.width(SideWidth), verticalArrangement = Arrangement.spacedBy(Space.M)) {
                             head()
                             buttons()
@@ -457,13 +473,22 @@ private fun QuietButton(text: String, icon: ImageVector?, modifier: Modifier, on
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
-        Row(
-            Modifier.padding(horizontal = Space.M, vertical = Space.S),
-            horizontalArrangement = Arrangement.spacedBy(Space.S, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (icon != null) Icon(icon, null, Modifier.size(18.dp))
-            Text(text, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center, modifier = Modifier.weight(1f, fill = false))
+        // The icon is part of the text, so it stays beside the first word when the label takes two lines.
+        Box(Modifier.padding(horizontal = Space.M, vertical = Space.S), contentAlignment = Alignment.Center) {
+            Text(
+                buildAnnotatedString {
+                    if (icon != null) {
+                        appendInlineContent(ICON, " ")
+                        append("\u00A0\u00A0")
+                    }
+                    append(text)
+                },
+                inlineContent = if (icon == null) emptyMap() else mapOf(
+                    ICON to InlineTextContent(Placeholder(18.sp, 18.sp, PlaceholderVerticalAlign.TextCenter)) { Icon(icon, null, Modifier.fillMaxSize()) },
+                ),
+                style = dirStyle(MaterialTheme.typography.titleSmall),
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }
@@ -489,7 +514,8 @@ private fun FailedActions(view: ResultView.Failed, canEdit: Boolean, actions: Re
 internal fun TechnicalDetails(details: String) {
     var open by remember { mutableStateOf(false) }
     val context = LocalContext.current
-    TextButton(onClick = { open = !open }, modifier = Modifier.heightIn(min = MinTouch).testTag(Tags.RESULT_DETAILS)) {
+    val quiet = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)
+    TextButton(onClick = { open = !open }, colors = quiet, modifier = Modifier.heightIn(min = MinTouch).testTag(Tags.RESULT_DETAILS)) {
         Text(if (open) t("הסתר פרטים טכניים") else t("פרטים טכניים"))
     }
     if (!open) return
@@ -513,6 +539,7 @@ internal fun TechnicalDetails(details: String) {
             }
             runCatching { context.startActivity(android.content.Intent.createChooser(send, null)) }
         },
+        colors = quiet,
         modifier = Modifier.heightIn(min = MinTouch),
     ) { Text(t("שלח את הפרטים")) }
 }

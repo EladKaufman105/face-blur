@@ -212,8 +212,12 @@ internal fun VideoControls(
             modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = t("פקדי הנגן")) { shown = !shown; touches++ },
         ) {
             AnimatedVisibility(shown || !playing, Modifier.fillMaxSize(), enter = fadeIn(tween(Motion.STATE)), exit = fadeOut(tween(Motion.CONTENT))) {
-                Box(Modifier.fillMaxSize()) {
-                    PlayCircle(playing, { touches++; onToggle() }, Modifier.align(Alignment.Center))
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    // On a short picture the button sits above the bar, not over it.
+                    val lift = if (maxHeight < 180.dp) MinTouch else 0.dp
+                    Box(Modifier.fillMaxSize().padding(bottom = lift), contentAlignment = Alignment.Center) {
+                        PlayCircle(playing, { touches++; onToggle() }, Modifier)
+                    }
                     Row(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = Space.M),
                         verticalAlignment = Alignment.CenterVertically,

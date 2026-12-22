@@ -150,9 +150,10 @@ class DoneScreenTest {
     @Test fun anUnknownSizeIsLeftOutAndASmallOneIsNeverZero() {
         assertNull(resultSizeText(0))
         assertEquals(ltr("12 KB"), resultSizeText(12_000))
+        assertEquals("a_\u200Bb.\u2060mp4", breakableName("a_b.mp4"))
         assertEquals(ltr("0.2 MB"), resultSizeText(200_000))
         assertEquals("", fileLine("", 0))
-        assertTrue(fileLine("a.mp4", 1_000_000, faces = 1, keptHdr = true).endsWith(t("פנים אחת") + " · " + t("HDR נשמר")))
+        assertTrue(fileLine("a.mp4", 1_000_000, faces = 1, keptHdr = true).replace('\u00A0', ' ').endsWith(t("פנים אחת") + " · " + t("HDR נשמר")))
     }
 
     @Test fun theArrowAndTheSystemsBackGoToTheEditor() {
