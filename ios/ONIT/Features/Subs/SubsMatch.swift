@@ -2,8 +2,10 @@
 // distance. PRIVACY: this decides which tokens of an edited subtitle are the bleeped words, so it is a literal port
 // (same order of steps, same limits), checked against shared/vectors/subs/*.json.
 //
-// Lengths and indices are in Unicode scalars (the web's UTF-16 units: the same for every Hebrew, Arabic and Latin
-// letter). `legacy` is the web's `legacyMode`: develop's rule for the quote after the prefix letters (see
+// Lengths, indices and slices are in UTF-16 units, exactly where the web uses `.length`, `[i]` and `.slice` (a letter
+// outside the BMP, such as 𠀋, is 2 there). Only where the web spreads a string (`[...s]`: the edit distance and the
+// length difference) are Unicode scalars counted, never grapheme clusters (niqqud and harakat are separate scalars
+// and separate units). `legacy` is the web's `legacyMode`: develop's rule for the quote after the prefix letters (see
 // `SubsAlign.analyseBoth`, which runs the analysis in both modes).
 import Foundation
 
@@ -165,7 +167,16 @@ struct SubsM {
 
     // MARK: helpers on normalized words
 
-    static func len(_ s: String) -> Int { s.unicodeScalars.count }
+    /// JS `s.length`.
+    static func len(_ s: String) -> Int { s.utf16.count }
+
+    /// JS `s.slice(from)`, for a cut that falls between two letters (the prefix letters are all in the BMP).
+    static func tail(_ u: [UInt16], from: Int) -> String { String(decoding: u[from...], as: UTF16.self) }
+
+    static func isPrefixUnit(_ u: UInt16) -> Bool {
+        guard let c = Unicode.Scalar(u) else { return false }
+        return prefixLetters.contains(c)
+    }
 
     static func isHebrewStart(_ s: String) -> Bool {
         guard let f = s.unicodeScalars.first else { return false }
@@ -196,10 +207,10 @@ struct SubsM {
     /// The forms of a token that count as a bleeped word: itself, and without one or two Hebrew prefix letters.
     static func forms(_ norm: String) -> [String] {
         var out = [norm]
-        let s = norm.subsScalars
+        let s = Array(norm.utf16)
         if isHebrewStart(norm) {
-            if s.count > 2 && isPrefixLetter(s[0]) { out.append(String(subsSlice: s[1...])) }
-            if s.count > 3 && isPrefixLetter(s[0]) && isPrefixLetter(s[1]) { out.append(String(subsSlice: s[2...])) }
+            if s.count > 2 && isPrefixUnit(s[0]) { out.append(tail(s, from: 1)) }
+            if s.count > 3 && isPrefixUnit(s[0]) && isPrefixUnit(s[1]) { out.append(tail(s, from: 2)) }
         }
         return out
     }
@@ -207,12 +218,12 @@ struct SubsM {
     /// [forms] with up to five prefix letters off, for the exact text of a bleeped word.
     static func hitForms(_ norm: String) -> [String] {
         var out = forms(norm)
-        let s = norm.subsScalars
+        let s = Array(norm.utf16)
         if isHebrewStart(norm) {
             var k = 2
-            while k < 5 && s.count > k + 2 && (0...k).allSatisfy({ isPrefixLetter(s[$0]) }) {
+            while k < 5 && s.count > k + 2 && (0...k).allSatisfy({ isPrefixUnit(s[$0]) }) {
                 k += 1
-                out.append(String(subsSlice: s[k...]))
+                out.append(tail(s, from: k))
             }
         }
         return out
@@ -221,7 +232,7 @@ struct SubsM {
     /// What a token must match to count as a bleeped word of [text]: its normalized text (a word with no letters: itself).
     func keyOf(_ text: String) -> String {
         let n = normWord(text)
-        return n.isEmpty ? "raw:" + text.trimmingCharacters(in: .whitespacesAndNewlines) : n
+        return n.isEmpty ? "raw:" + SubsM.jsTrim(text) : n
     }
 
     /// Whether [token] is a bleeped word with the [keys]. A token joined with a hyphen or a maqaf counts by each part.
@@ -243,13 +254,20 @@ struct SubsM {
     }
 
     /// JS `trim()`.
-    static func jsTrim(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
+    static func jsTrim(_ s: String) -> String {
+        let u = Array(s.utf16)
+        var a = 0, b = u.count
+        while a < b && SubsAlign.isJSSpace(u[a]) { a += 1 }
+        while b > a && SubsAlign.isJSSpace(u[b - 1]) { b -= 1 }
+        return String(decoding: u[a..<b], as: UTF16.self)
+    }
 
     // MARK: near, looks like, edit distance
 
     /// Whether [a] looks like a respelling of [b]: not the same, and they start alike (3 letters, or the shorter one whole).
     static func near(_ a: String, _ b: String) -> Bool {
-        let x = a.subsScalars, y = b.subsScalars
+        // UTF-16 units compared as numbers (a cut between the halves of a pair is never turned into a string).
+        let x = Array(a.utf16), y = Array(b.utf16)
         if x.isEmpty || y.isEmpty || x == y { return false }
         let n = min(3, x.count, y.count)
         return Array(x[0..<n]) == Array(y[0..<n])
@@ -292,18 +310,19 @@ struct SubsM {
         if near(p, w) && (len(w) > 1 || len(p) <= 2) { return true }
         if len(p) < 2 || len(w) < 2 { return false }
         let lim = (len(w) >= 4 && !tight) ? 2 : 1
-        return abs(len(p) - len(w)) <= lim && editDistance(p, w) <= lim
+        // `[...p].length`: code points, not UTF-16 units (and the edit distance is by code point too).
+        return abs(p.unicodeScalars.count - w.unicodeScalars.count) <= lim && editDistance(p, w) <= lim
     }
 
     /// [forms], without the prefix-less ones under 3 letters.
     static func longForms(_ norm: String) -> [String] {
         var fs = forms(norm)
-        let s = norm.subsScalars
-        if s.count > 4 && isHebrewStart(norm) && (0...2).allSatisfy({ isPrefixLetter(s[$0]) }) {
-            fs.append(String(subsSlice: s[3...]))
-            if s.count > 6 && isPrefixLetter(s[3]) {
-                fs.append(String(subsSlice: s[4...]))
-                if s.count > 7 && isPrefixLetter(s[4]) { fs.append(String(subsSlice: s[5...])) }
+        let s = Array(norm.utf16)
+        if s.count > 4 && isHebrewStart(norm) && (0...2).allSatisfy({ isPrefixUnit(s[$0]) }) {
+            fs.append(tail(s, from: 3))
+            if s.count > 6 && isPrefixUnit(s[3]) {
+                fs.append(tail(s, from: 4))
+                if s.count > 7 && isPrefixUnit(s[4]) { fs.append(tail(s, from: 5)) }
             }
         }
         if fs.count == 1 { return fs }

@@ -190,6 +190,24 @@ final class SubsLogicTests: XCTestCase {
         }
     }
 
+    /// Hebrew with niqqud, Arabic with harakat and letters outside the BMP, edited in many ways: the mask and the privacy
+    /// warning equal the web's (UTF-16 units where the web counts `.length`, code points where it spreads the string).
+    func testMaskAndWarningOverCombiningMarksAndNonBmpLetters() {
+        let cases = logic["mask"] as! [[String: Any]]
+        XCTAssertGreaterThan(cases.count, 500)
+        for (n, c) in cases.enumerated() {
+            let words = SubsRepo.words(c["words"])
+            let cue = SubsRepo.cue(c["cue"])
+            let bleeped = Set((c["bleeped"] as! [NSNumber]).map { $0.intValue })
+            let others = Set((c["others"] as! [NSNumber]).map { $0.intValue })
+            let held = Set(cue.words).union(others)
+            let orphans = bleeped.filter { !held.contains($0) }.sorted()
+            let what = "case \(n): \(cue.text)"
+            XCTAssertEqual(SubsAlign.maskCue(cue, words: words, bleeped: bleeped, orphans: orphans), c["masked"] as! String, what)
+            XCTAssertEqual(SubsAlign.maskWarning(cue, words: words, bleeped: bleeped, orphans: orphans), c["warn"] as! Bool, what)
+        }
+    }
+
     func testNormWord() {
         for c in logic["norm"] as! [[String: Any]] {
             XCTAssertEqual(SubsM.current.normWord(c["in"] as! String), c["out"] as! String, "normWord of \(c["in"] as! String)")

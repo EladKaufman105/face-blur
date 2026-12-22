@@ -75,7 +75,7 @@ enum PicturePeopleMath {
                 for i in 0..<mSide {
                     let x = wide ? mOff + i : i
                     let y = wide ? j : mOff + j
-                    if x >= mw || y >= mh { continue }
+                    if x < 0 || y < 0 || x >= mw || y >= mh { continue }
                     let along = wide ? i : j
                     let v = sample(p, (Double(i) + 0.5) / Double(mSide) * n - 0.5, (Double(j) + 0.5) / Double(mSide) * n - 0.5)
                     let q = y * mw + x

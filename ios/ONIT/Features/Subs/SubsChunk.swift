@@ -175,11 +175,12 @@ enum SubsWordMerge {
         let x = norm(a), y = norm(b)
         if x.isEmpty || y.isEmpty { return false }
         if x == y { return true }
-        let xs = x.subsScalars, ys = y.subsScalars
+        // Kotlin's String is UTF-16: lengths and the prefix are counted in units (WordMerge.sameWord).
+        let xs = Array(x.utf16), ys = Array(y.utf16)
         let (long, short) = xs.count >= ys.count ? (xs, ys) : (ys, xs)
         guard short.count >= 2, long.count - short.count >= 1, long.count - short.count <= 2 else { return false }
         guard Array(long.suffix(short.count)) == short else { return false }
-        return long.prefix(long.count - short.count).allSatisfy { SubsM.isPrefixLetter($0) }
+        return long.prefix(long.count - short.count).allSatisfy { SubsM.isPrefixUnit($0) }
     }
 
     private static func align(_ a: [SubsRawWord], _ b: [SubsRawWord]) -> [(Int, Int)] {

@@ -48,9 +48,11 @@ enum PictureFonts {
         lock.lock()
         if let d = descriptors[file] { lock.unlock(); return d }
         lock.unlock()
-        guard let url = Bundle.main.url(forResource: file, withExtension: "ttf"),
+        guard let url = Bundle.main.url(forResource: file, withExtension: "ttf", subdirectory: "fonts")
+                ?? Bundle.main.url(forResource: file, withExtension: "ttf"),
               let list = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor],
               let d = list.first else { return nil }
+        _ = CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)   // false when already registered: fine
         lock.lock()
         descriptors[file] = d
         lock.unlock()
@@ -60,6 +62,17 @@ enum PictureFonts {
     /// The font for a watermark (or a chip): the bundled file at the weight, or the device's font; the device's font
     /// also stands in when a file is not in the app.
     static func ctFont(id: String, weight: Int, size: CGFloat) -> CTFont {
+        let font = bundledFont(id: id, weight: weight, size: size) ?? systemFont(size)
+        // A font that cannot show the letters (a file that did not load) is replaced by the device's.
+        if CTFontGetGlyphCount(font) == 0 || CTFontGetSize(font) <= 0 { return systemFont(size) }
+        return font
+    }
+
+    private static func systemFont(_ size: CGFloat) -> CTFont {
+        CTFontCreateUIFontForLanguage(.emphasizedSystem, size, nil) ?? CTFontCreateWithName("Helvetica-Bold" as CFString, size, nil)
+    }
+
+    private static func bundledFont(id: String, weight: Int, size: CGFloat) -> CTFont? {
         let w = effectiveWeight(id: id, weight: weight)
         if let f = entry(id), let file = f.file, var d = descriptor(file) {
             if f.min != nil {
@@ -68,7 +81,6 @@ enum PictureFonts {
             }
             return CTFontCreateWithFontDescriptor(d, size, nil)
         }
-        if let bold = CTFontCreateUIFontForLanguage(.emphasizedSystem, size, nil) { return bold }
-        return CTFontCreateWithName("Helvetica-Bold" as CFString, size, nil)
+        return nil
     }
 }

@@ -112,8 +112,45 @@ const dtw = []
 }
 
 // ---- normWord
-const normIn = ['שָׁלוֹם', 'שלום,', '"בבית"', 'וַ"הוא"', 'ב"ירושלים', 'להיות?', 'Hello!', "it's", 'مَرْحَبًا', 'سلام،', '(כן)', '״כן״', 'ו"כשהוא', "ה'", 'שלום\u200f', '…', '12.5%', 'ABC', "ל'עולם", 'U.S.']
+const normIn = ['𠀋', '𠀌x', 'וְהַבַּיִת', 'שָׁלוֹם־עוֹלָם', 'كِتَابٌ', 'الْكِتَابُ', 'مُحَمَّدٌ،', 'שָׁלוֹם', 'שלום,', '"בבית"', 'וַ"הוא"', 'ב"ירושלים', 'להיות?', 'Hello!', "it's", 'مَرْحَبًا', 'سلام،', '(כן)', '״כן״', 'ו"כשהוא', "ה'", 'שלום\u200f', '…', '12.5%', 'ABC', "ל'עולם", 'U.S.']
 const norm = normIn.map((s) => ({ in: s, out: S.normWord(s) }))
+
+// ---- masking and the warning over text that carries combining marks (niqqud, harakat) and letters outside the BMP.
+// The web counts UTF-16 units (`.length`, `slice`) in most places and code points (`[...s]`) in the edit distance; the
+// Swift port must give the same answer for every one of these (they are the cases where grapheme clusters, scalars and
+// units differ).
+const maskCases = []
+{
+  const lists = [
+    ['שָׁלוֹם', 'עוֹלָם', 'בַּיִת', 'גָּדוֹל', 'וְהַבַּיִת', 'לַמָּוֶת'],
+    ['مَرْحَبًا', 'كِتَابٌ', 'الْكِتَابُ', 'مُحَمَّدٌ', 'بِسْمِ', 'اللَّهِ'],
+    ['𠀋', '𠀌', '𠀍𠀎', '𠀋𠀌𠀍', 'ראיתי', 'את'],
+    ['דני', 'שרון', 'ךרם', 'בדני', 'ודני'],
+  ]
+  const edits = (ws, k) => {
+    const w = ws[k]
+    const noMarks = w.replace(/[\u0591-\u05C7\u064B-\u065F\u0670]/g, '')
+    const chars = [...noMarks]
+    const out = [w, noMarks, 'ו' + noMarks, 'ב' + w, w + '!', '"' + w + '"', chars.slice(0, -1).join(''), chars.join('') + chars[chars.length - 1], chars.slice(1).join(''),
+      chars.length > 1 ? chars[1] + chars[0] + chars.slice(2).join('') : w, chars.slice(0, -1).join('') + (chars.length ? '𠀌' : ''), '𠀌', 'x' + w]
+    return out
+  }
+  for (const ws of lists) {
+    const words = ws.map((text, i) => ({ text, start: i * 0.5, end: i * 0.5 + 0.5 }))
+    for (let k = 0; k < ws.length; k++) {
+      for (const e of edits(ws, k)) {
+        const toks = ws.map((t, i) => (i === k ? e : t))
+        for (const wi of [[...ws.keys()], null]) {
+          const cue = { text: toks.join(' '), wi, start: 0, end: ws.length * 0.5 }
+          const bleeped = [k]
+          const masked = S.maskCue({ id: 1, ...cue }, words, new Set(bleeped))
+          const warn = S.maskWarning({ id: 1, ...cue }, words, new Set(bleeped))
+          maskCases.push({ words, cue, bleeped, others: wi ? [] : [...ws.keys()], masked, warn })
+        }
+      }
+    }
+  }
+}
 
 // ---- SRT
 const srtTexts = [
@@ -127,7 +164,7 @@ const srtFormat = [
   [{ id: 1, start: 59.9996, end: 60, text: 'x' }],
 ].map((cues) => ({ cues: cues.map((c) => ({ start: c.start, end: c.end, text: c.text })), out: S.toSrt(cues) }))
 
-writeFileSync(path.join(out, 'subs_logic.json'), JSON.stringify({ hold, cues: cuesCases, bleep: bleepCases, dtw, norm, srtParse, srtFormat }))
+writeFileSync(path.join(out, 'subs_logic.json'), JSON.stringify({ hold, cues: cuesCases, bleep: bleepCases, dtw, norm, mask: maskCases, srtParse, srtFormat }))
 
 // ---- resample
 const b64 = (f) => Buffer.from(new Uint8Array(f.buffer, f.byteOffset, f.byteLength)).toString('base64')

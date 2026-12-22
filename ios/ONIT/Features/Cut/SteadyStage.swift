@@ -64,7 +64,7 @@ struct SteadyStage: FrameEffect {
     }
 
     /// The picture moved by (sx * width, sy * height) (right and down, as the web's and Android's stabilizers) and enlarged by
-    /// `zoom` about its center; the result has the picture's own extent.
+    /// `zoom` about its center; the result has exactly the picture's own extent (the edges are extended, never transparent).
     static func move(_ image: CIImage, sx: Double, sy: Double, zoom: Double) -> CIImage {
         let e = image.extent
         guard e.width > 0, e.height > 0, e.width.isFinite, e.height.isFinite else { return image }
@@ -75,6 +75,8 @@ struct SteadyStage: FrameEffect {
         let cx = Double(e.midX), cy = Double(e.midY)
         let t = CGAffineTransform(a: CGFloat(z), b: 0, c: 0, d: CGFloat(z),
                                   tx: CGFloat(cx * (1 - z) + z * dx), ty: CGFloat(cy * (1 - z) + z * dy))
-        return image.transformed(by: t).cropped(to: e)
+        // The edge pixels are extended before the move (a moved, enlarged picture can leave a sliver of the frame
+        // uncovered), then the result is cut back to exactly the picture's own extent: no transparent edge, same size.
+        return image.clampedToExtent().transformed(by: t).cropped(to: e)
     }
 }
