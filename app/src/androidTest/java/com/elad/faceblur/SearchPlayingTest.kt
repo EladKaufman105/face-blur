@@ -3,6 +3,7 @@ package com.elad.faceblur
 import android.app.Application
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Bundle
 import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
@@ -162,6 +163,8 @@ class SearchPlayingTest {
             rule.mainClock.advanceTimeBy(100)
             Thread.sleep(100)
         }
+        // (Printed with the run's output: how long a search makes the player wait is worth knowing.)
+        inst.sendStatus(0, Bundle().apply { putString("stream", "\nplaying during the search after ${System.currentTimeMillis() - from} ms: ${playState(ctrl)}\n") })
         stillSearching("playing")
         feed.slowMs = 0
         main { ctrl.pauser() }
