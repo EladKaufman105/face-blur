@@ -113,10 +113,11 @@ const [, , url, out] = process.argv
       await p.waitForSelector('.project', { timeout: 10000 })
       const first = await p.$eval('.project', (e) => e.classList.contains('lead') && e.textContent.includes('ראיון ברחוב') && e.textContent.includes('המשך מאיפה שעצרת'))
       if (!first) fail('the newest project does not lead the list')
-      const st = await p.$$eval('.project-open .ppill.st', (e) => e.map((x) => ({ kind: x.dataset.kind, text: x.textContent.trim(), icon: !!x.querySelector('svg'), h: x.getBoundingClientRect().height })))
+      // The status: the large card's and the unfinished warning in words on the picture, every other card's as icons in its edits line, the words in its name.
+      const st = await p.$$eval('.project', (e) => e.map((c) => { const x = c.querySelector('.project-open .ppill.st') || c.querySelector('.project-pills > [data-kind]'); return { kind: x.dataset.kind, text: x.textContent.trim() || c.querySelector('.project-open').getAttribute('aria-label').split(', ').slice(1).join(', '), icon: !!x.querySelector('svg'), words: !!x.textContent.trim(), lead: c.classList.contains('lead') } }))
       console.log('status on each project', JSON.stringify(st))
       if (st.length !== 4) fail('a status on every project: ' + JSON.stringify(st))
-      for (const x of st) if (!x.icon || !x.text) fail('a status is icon + word: ' + JSON.stringify(x))
+      for (const x of st) if (!x.icon || !x.text || x.words !== (x.lead || x.kind === 'unfinished')) fail('a status is an icon, with words on the large card and the warning: ' + JSON.stringify(x))
       const kinds = st.map((x) => x.kind).join()
       if (kinds !== 'subs,blurs,unfinished,cuts') fail('the statuses: ' + kinds)
       // Face detection that never finished is said at the top, as an alert, and is a button that opens the project.
@@ -142,12 +143,12 @@ const [, , url, out] = process.argv
       await p.goto(url)
       await p.waitForSelector('.project', { timeout: 10000 })
       await p.waitForTimeout(300)
-      const r = await p.$$eval('.ppill', (els) => els.map((x) => {
+      const r = await p.$$eval('.ppill:not([hidden])', (els) => els.map((x) => {
         const b = x.getBoundingClientRect(), c = (x.closest('.project') || x.parentElement).getBoundingClientRect()
         return { kind: x.dataset.kind, st: x.classList.contains('st'), text: x.textContent.trim(), over: x.scrollWidth - x.clientWidth, overY: x.scrollHeight - x.clientHeight, inCard: b.left >= c.left - 0.5 && b.right <= c.right + 0.5 && b.top >= c.top - 0.5 && b.bottom <= c.bottom + 0.5, ov: getComputedStyle(x).overflow }
       }))
       console.log(`${w}x${h} ${lang} pills`, JSON.stringify(r.map((x) => [x.kind, x.text, x.over, x.inCard])))
-      if (r.filter((x) => x.st).length !== 4 || !r.some((x) => x.kind === 'unfinished')) fail(`${w} ${lang}: the status pills: ` + JSON.stringify(r))
+      if (r.filter((x) => x.st).length !== 2 || !r.some((x) => x.kind === 'unfinished')) fail(`${w} ${lang}: the status pills: ` + JSON.stringify(r))
       for (const x of r) if (x.over > 0 || x.overY > 0 || !x.inCard) fail(`${w}x${h} ${lang}: a status pill is clipped or outside its card: ` + JSON.stringify(x))
       // The thumbnail's own box must not hide part of the pill either.
       const hidden = await p.$$eval('.ppill.st', (els) => els.filter((x) => { const b = x.getBoundingClientRect(), t = x.parentElement.getBoundingClientRect(); return b.left < t.left - 0.5 || b.right > t.right + 0.5 || b.top < t.top - 0.5 || b.bottom > t.bottom + 0.5 }).map((x) => x.textContent))

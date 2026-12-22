@@ -14,9 +14,13 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.elad.faceblur.i18n.I18n
@@ -43,11 +47,14 @@ class HomeShotsTest {
 
     @After fun reset() { I18n.lang = Lang.HE }
 
-    private fun shot(name: String, hebrew: Boolean = true, light: Boolean = false, content: @Composable () -> Unit) {
+    private fun shot(name: String, hebrew: Boolean = true, light: Boolean = false, before: () -> Unit = {}, font: Float = 1f, content: @Composable () -> Unit) {
         I18n.lang = if (hebrew) Lang.HE else Lang.EN
         rule.setContent {
             FaceBlurTheme(if (light) ThemeMode.LIGHT else ThemeMode.DARK) {
-                CompositionLocalProvider(LocalLayoutDirection provides if (hebrew) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides if (hebrew) LayoutDirection.Rtl else LayoutDirection.Ltr,
+                    LocalDensity provides Density(LocalDensity.current.density, font),
+                ) {
                     // As in the app: a plain background, no Surface (one would give the text a colour the app does not give it).
                     Box(Modifier.background(MaterialTheme.colorScheme.background)) { content() }
                 }
@@ -55,6 +62,8 @@ class HomeShotsTest {
         }
         // The logo's opening motion ends before the picture is taken.
         rule.mainClock.advanceTimeBy(2000)
+        rule.waitForIdle()
+        before()
         rule.waitForIdle()
         rule.onRoot().captureRoboImage("build/shots/$name.png")
     }
@@ -103,9 +112,10 @@ class HomeShotsTest {
         wide: Boolean = false,
         undo: String? = null,
         beta: Boolean = false,
+        opened: HomeListState = HomeListState(),
     ) = HomeLayout(
         projects, wide, beta, list, ProjectActions(), onPick = {}, onBatch = {}, onSettings = {},
-        undoable = undo, picture = { picture(it) },
+        undoable = undo, picture = { picture(it) }, listState = opened,
     )
 
     @Config(qualifiers = "w360dp-h640dp-xhdpi")
@@ -179,4 +189,110 @@ class HomeShotsTest {
 
     @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
     @Test fun settingsTablet() = shot("18-settings-he-1280x800") { Settings(true, true, sheet = null) }
+
+    /** Twenty-five projects, as the owner has them. */
+    private fun many(hebrew: Boolean): List<ProjectMeta> {
+        val now = System.currentTimeMillis()
+        return List(25) { i -> project("m$i", (if (hebrew) "סרטון " else "Video ") + (i + 1), now - i * day, blurs = i % 4, cues = i % 3) }
+    }
+
+    private fun toEnd() { rule.onNodeWithTag(Tags.HOME_MORE).performScrollTo() }
+
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun moreStartHeSmall() = shot("20-home-he-360x640-more-start", before = ::toEnd) { Home(many(true)) }
+
+    @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    @Test fun moreStartEn() = shot("21-home-en-412x915-more-start", hebrew = false, before = ::toEnd) { Home(many(false)) }
+
+    @Config(qualifiers = "w360dp-h2200dp-xhdpi")
+    @Test fun moreOnceHe() = shot("22-home-he-360-more-once", before = ::toEnd) { Home(many(true), opened = HomeListState(extra = 10)) }
+
+    @Config(qualifiers = "w412dp-h2600dp-xhdpi")
+    @Test fun moreAllHe() = shot("23-home-he-412-more-all-list", before = ::toEnd) { Home(many(true), list = true, opened = HomeListState(extra = 30)) }
+
+    @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    @Test fun moreAllEnLight() = shot("24-home-en-412x915-show-less-light", hebrew = false, light = true, before = ::toEnd) {
+        Home(many(false), list = true, opened = HomeListState(extra = 30))
+    }
+
+    /** The newest video, a batch of four, then a loose video right after it. */
+    private fun batch(hebrew: Boolean): List<ProjectMeta> {
+        val now = System.currentTimeMillis()
+        return listOf(project("a", if (hebrew) "ראיון ברחוב" else "Street interview", now, blurs = 7, cues = 12)) +
+            List(4) { i -> project("f$i", (if (hebrew) "קטע " else "Clip ") + (i + 1), now - day - i, blurs = i + 1, batch = "x") } +
+            project("z", if (hebrew) "סיור בשוק" else "Market tour", now - 3 * day, cues = 3)
+    }
+
+    private val openBatch get() = HomeListState(open = setOf("x"))
+
+    private fun toFolder() { rule.onNodeWithTag(Tags.PROJECT_FOLDER).performScrollTo() }
+
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun folderClosedHeSmall() = shot("25-folder-closed-he-360x640", before = ::toFolder) { Home(batch(true)) }
+
+    @Config(qualifiers = "w360dp-h1600dp-xhdpi")
+    @Test fun folderOpenGridHeSmall() = shot("26-folder-open-grid-he-360") { Home(batch(true), opened = openBatch) }
+
+    @Config(qualifiers = "w360dp-h1100dp-xhdpi")
+    @Test fun folderOpenListHeSmall() = shot("27-folder-open-list-he-360") { Home(batch(true), list = true, opened = openBatch) }
+
+    @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    @Test fun folderOpenListHe() = shot("28-folder-open-list-he-412x915") { Home(batch(true), list = true, opened = openBatch) }
+
+    @Config(qualifiers = "w412dp-h1700dp-xhdpi")
+    @Test fun folderOpenGridEnLight() = shot("29-folder-open-grid-en-412-light", hebrew = false, light = true) { Home(batch(false), opened = openBatch) }
+
+    @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    @Test fun folderClosedEn() = shot("30-folder-closed-en-412x915", hebrew = false) { Home(batch(false)) }
+
+    @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
+    @Test fun folderOpenTabletHe() = shot("31-folder-open-he-1280x800", before = ::toFolder) { Home(batch(true), wide = true, opened = openBatch) }
+
+    /** Cards with nothing, one thing, everything, a long name and an unfinished detection, side by side. */
+    private fun mixed(hebrew: Boolean): List<ProjectMeta> {
+        val now = System.currentTimeMillis()
+        return listOf(
+            project("a", if (hebrew) "ראיון ברחוב" else "Street interview", now, blurs = 7, cues = 12),
+            project("b", "1000328672", now - day),
+            project("c", "1000326661", now - 2 * day, blurs = 6, cues = 16, removed = 1),
+            project("d", if (hebrew) "טיול בגליל עם שם ארוך מאוד מאוד שלא נכנס" else "A trip up north with a very long name", now - 3 * day, blurs = 6, cues = 16, removed = 3, more = true),
+            project("e", "1000326170", now - 4 * day, blurs = 2, unfinished = true),
+            project("f", "1000322156", now - 400 * day, blurs = 1),
+        )
+    }
+
+    @Config(qualifiers = "w360dp-h1800dp-xhdpi")
+    @Test fun evenGridHe() = shot("32-even-grid-he-360") { Home(mixed(true), opened = HomeListState(extra = 10)) }
+
+    @Config(qualifiers = "w360dp-h1300dp-xhdpi")
+    @Test fun evenListHe() = shot("33-even-list-he-360") { Home(mixed(true), list = true, opened = HomeListState(extra = 10)) }
+
+    @Config(qualifiers = "w412dp-h1900dp-xhdpi")
+    @Test fun evenGridEn() = shot("34-even-grid-en-412", hebrew = false) { Home(mixed(false), opened = HomeListState(extra = 10)) }
+
+    @Config(qualifiers = "w412dp-h1300dp-xhdpi")
+    @Test fun evenListEn() = shot("35-even-list-en-412", hebrew = false) { Home(mixed(false), list = true, opened = HomeListState(extra = 10)) }
+
+    /** Unfinished videos loose and in an open folder, at large fonts: the warning is never cut. */
+    private fun warned(hebrew: Boolean): List<ProjectMeta> {
+        val now = System.currentTimeMillis()
+        return mixed(hebrew) + listOf(
+            project("w0", if (hebrew) "קטע 1" else "Clip 1", now - 500 * day, blurs = 1, batch = "x"),
+            project("w1", if (hebrew) "קטע 2" else "Clip 2", now - 500 * day - 1, blurs = 6, cues = 16, unfinished = true, batch = "x", more = true),
+        )
+    }
+
+    private val warnedState get() = HomeListState(extra = 30, open = setOf("x"))
+
+    @Config(qualifiers = "w320dp-h1900dp-xhdpi")
+    @Test fun warningListHe() = shot("36-warning-list-he-320-font15", font = 1.5f) { Home(warned(true), list = true, opened = warnedState) }
+
+    @Config(qualifiers = "w320dp-h2200dp-xhdpi")
+    @Test fun warningListEn() = shot("37-warning-list-en-320-font2", hebrew = false, font = 2f) { Home(warned(false), list = true, opened = warnedState) }
+
+    @Config(qualifiers = "w360dp-h1600dp-xhdpi")
+    @Test fun warningListEnUsual() = shot("38-warning-list-en-360", hebrew = false) { Home(warned(false), list = true, opened = warnedState) }
+
+    @Config(qualifiers = "w320dp-h3000dp-xhdpi")
+    @Test fun warningGridEn() = shot("39-warning-grid-en-320-font2", hebrew = false, font = 2f) { Home(warned(false), opened = warnedState) }
 }

@@ -57,6 +57,9 @@ export const EditLineIcon = line(<><circle cx="6" cy="6" r="3" /><circle cx="6" 
 export const PictureLineIcon = line(<><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="10" r="1.5" /><path d="M21 16l-5-5-9 9" /></>)
 export const SubsLineIcon = line(<><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7 11h4M13 11h4M7 15h2M12 15h5" /></>)
 export const SoundLineIcon = line(<><path d="M4 9v6h4l5 4V5L8 9H4z" /><path d="M17 9a4 4 0 010 6M19.5 6.5a8 8 0 010 11" /></>)
+// A changed voice and sound effects, apart at a glance where a project's edits are icons alone (as the app's mic and note).
+export const MicLineIcon = line(<><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M6 11a6 6 0 0012 0M12 17v4" /></>)
+export const MusicLineIcon = line(<><path d="M10 17V5h7v3h-7" /><circle cx="7" cy="17" r="3" /></>)
 export const ShieldLineIcon = line(<><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3z" /><path d="M9 12l2 2 4-4" /></>)
 export const ShieldAlertIcon = line(<><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3z" /><path d="M12 8v4M12 15h.01" /></>)
 export const WarnLineIcon = line(<><path d="M12 4l9 16H3z" /><path d="M12 10v4M12 17h.01" /></>)

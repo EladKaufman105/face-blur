@@ -50,7 +50,7 @@ const [, , url, out] = process.argv
   })
   const gone = async (p, id, ms = 3000) => { const end = Date.now() + ms; while (Date.now() < end) { const r = await inDb(p); if (!r.meta.includes(id) && !r.video.includes(id)) return true; await p.waitForTimeout(100) } return false }
   const open = async (p) => { await p.goto(url); await seed(p); await p.goto(url); await p.waitForSelector('.project', { timeout: 10000 }) }
-  const showAll = async (p) => { const b = await p.$('.proj-head .btn.ghost'); if (b) { await b.click(); await p.waitForSelector('#project-card-p3') } }
+  const showAll = async (p) => { const b = await p.$('.show-more'); if (b && /\d/.test(await b.textContent())) { await b.click(); await p.waitForSelector('#project-card-p6') } }
   const rect = (p, sel) => p.evaluate((s) => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, w: r.width, h: r.height, vw: innerWidth, vh: innerHeight } }, sel)
   const overflow = (p) => p.evaluate(() => document.documentElement.scrollWidth - innerWidth)
   const ids = (p) => p.$$eval('.project[id^=project-card-]', (e) => e.map((x) => x.id.replace('project-card-', '')))
@@ -197,7 +197,7 @@ const [, , url, out] = process.argv
       // The two icons are side by side, at the card's outer edge, and the meta text does not wrap into them.
       const geo = await p.$eval('#project-card-p2', (c) => { const a = c.querySelector('.project-acts').getBoundingClientRect(); const w = c.querySelector('.project-when').getBoundingClientRect(); const cr = c.getBoundingClientRect(); return { a, w, cr, rtl: getComputedStyle(c).direction === 'rtl' } })
       if (geo.rtl ? geo.a.left < geo.cr.left - 12 : geo.a.right > geo.cr.right + 12) fail(`${lang}: the actions stick out of the card`)
-      if (!(geo.a.right <= geo.w.left + 1 || geo.a.left >= geo.w.right - 1)) fail(`${lang}: the actions overlap the meta`)
+      if (!(geo.a.right <= geo.w.left + 1 || geo.a.left >= geo.w.right - 1 || geo.a.top >= geo.w.bottom - 1 || geo.a.bottom <= geo.w.top + 1)) fail(`${lang}: the actions overlap the meta`)
       if (lang === 'he') await p.screenshot({ path: `${out}/3_grid_fixed_meta_he_dark.png` })
       await p.context().close()
     }

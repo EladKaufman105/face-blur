@@ -45,5 +45,24 @@ class ProjectPillsTest {
         assertEquals("Yesterday " + ltr("09:04"), whenText(at(2026, Calendar.DECEMBER, 20), now))
         assertEquals("Dec 12", whenText(at(2026, Calendar.DECEMBER, 12), now))
         assertEquals("Dec 17, 2025", whenText(at(2025, Calendar.DECEMBER, 17), now))
+        // A small card's line has no time of day.
+        assertEquals("Today", whenText(at(2026, Calendar.DECEMBER, 21), now, time = false))
+        assertEquals("Yesterday", whenText(at(2026, Calendar.DECEMBER, 20), now, time = false))
+        assertEquals("Dec 12", whenText(at(2026, Calendar.DECEMBER, 12), now, time = false))
+    }
+
+    @Test
+    fun theEditsLineShowsWhatFitsAndCountsTheRest() {
+        // Seven chips of 26 with 4 between: 206.
+        val seven = List(7) { 26 }
+        assertEquals(7, editsThatFit(seven, 4, 26, 206))
+        // One short: room is kept for "+N", so two chips make way, not one.
+        assertEquals(5, editsThatFit(seven, 4, 26, 205))
+        assertEquals(4, editsThatFit(seven, 4, 26, 146))
+        assertEquals(3, editsThatFit(seven, 4, 26, 145))
+        // A wide warning first: it stays, the icons give way.
+        assertEquals(2, editsThatFit(listOf(170, 26, 26, 26), 4, 26, 236))
+        assertEquals(0, editsThatFit(listOf(170, 26), 4, 26, 150))
+        assertEquals(0, editsThatFit(emptyList(), 4, 26, 100))
     }
 }

@@ -153,6 +153,8 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## Web-only
 
+- With large text a project's date can be cut at the side ("Nov 15, 2025" in list rows at 320 px from 1.3x and at 360 px at 2x; in the grid at 320 px and 2x); the app falls back to a numeric date. [web] (from #162, round 2) — the same fallback, and a check of dates in `homelist.cjs`.
+- The comment above `EditsLine` in `Projects.tsx` still says "on exactly one line". [web] (from #162, round 2) — say that the warning may wrap.
 - The install sheet pushes a history entry ~1.5 s after load without a user gesture; Chrome's back-button rule may then skip it, so Back can leave ONIT instead of closing the sheet. [web] (from #108) — check on an Android phone; if so, push the entry only after the first tap, or drop it.
 - The install sheet's comment says "Got it" never shows it again, but it snoozes 14 days; on iOS someone who already added ONIT sees the steps in Safari every 14 days. [web] (from #108) — decide and fix the comment, or stop after "הבנתי" on iOS.
 - `captureInstall` always calls preventDefault (Chrome's own install banner never shows) and `install-done` is never cleared, so after an uninstall neither the sheet nor Chrome's banner returns. [web] (from #108) — clear `install-done` when `beforeinstallprompt` arrives.
@@ -163,12 +165,14 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 
 ## App-only
 
+- The home's projects section measures every visible row's date on each recomposition, also on each step of a running batch. [app] (from #162, round 2) — `remember` it by rows, width, density and language.
 - The home screen's contrast test compares the inherited text colour only with the page: not with the cards (`surfaceContainer`), and not the title's or the gear's drawn colour. [app] (from #160, round 1) — add the card pair and read the drawn colours.
 - An export whose result says "HDR kept" now plays on a TextureView on the done screen (the old player used PlayerView's default surface), so its colours there may differ from the saved file; not checked on a phone. [app] (from #159, round 1) — check an HDR file on a real phone; if the colours are off, play HDR files on a SurfaceView.
 - While another app holds the sound for a moment (a call), the result player's button shows Pause and the display is kept on though nothing plays. [app] (from #159, round 2) — for `keepScreenOn` also require `playbackSuppressionReason == NONE`.
 - At font 1.5 on a 360x640 screen the done screen's line about subtitles left out of the SRT can start above the fold and end below it. [app] (from #159, round 2) — put it before the "SRT saved" line, or let the video go under it too.
 - `backEnabled` on the three result routes defaults to true, so a call in `MainScreen` that drops it would pass the tests. [app] (from #159, round 2) — remove the default.
 - The MP3 result player doesn't keep the display on, so a long MP3 stops when the display times out. [app] (from #159, round 2) — keep the display on there too, or don't pause audio in the background.
+- Opening a batch folder that holds an unfinished video makes every row taller at once with large text (the equal-height rule); a folder's own name is one line, so long names that differ only at the end look alike; English folder dates of an earlier year are day-first numbers ("9.8.25"). [both] (from #162, round 2) — decide if any needs a change.
 - The failed-export screen has no Settings gear (the old failed screen had the header with it). [app] (from #159, round 1) — add the gear to its top row.
 - A second template applied while the first one's subtitles are being made stops them without saying so. [app] (from #156, round 2) — say that the run was stopped and offer to continue it.
 

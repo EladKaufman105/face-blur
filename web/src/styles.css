@@ -774,12 +774,9 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .batch-entry .several { width: 100%; }
 
 /* A batch's folder in the projects list. */
-.batch-folder { display: grid; gap: var(--space-2); }
-.folder-open { border: 0; padding: 0; background: none; flex: none; cursor: pointer; }
-.folder-thumbs { width: 96px; height: 54px; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 2px; border-radius: var(--radius-control); overflow: hidden; background: var(--surface-3); }
+.folder-thumbs { flex: none; width: 48px; height: 48px; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 2px; border-radius: var(--radius-control); overflow: hidden; background: var(--surface-3); }
 .folder-thumbs img, .folder-thumbs .ph { width: 100%; height: 100%; object-fit: cover; background: var(--surface-3); }
-.folder-items { display: grid; gap: var(--space-2); border-top: 1px solid var(--outline-soft); padding-top: var(--space-2); }
-.folder-items .project { background: var(--surface-2); box-shadow: none; }
+.folder-items { display: grid; }
 
 /* Subtitles: the looks as a grid of small cards (each a sample drawn by the real renderer): as many columns
    as the panel's width allows (3 on a phone, more on a wide panel), no scrolling of its own (the panel scrolls);
@@ -1668,29 +1665,84 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 @media (min-width: 900px) { .project-list { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); } }
 .project.card { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-2); padding: 0; background: transparent; border: 0; box-shadow: none; min-width: 0; }
 .project.lead { grid-column: 1 / -1; padding: var(--space-3); background: var(--surface-2); border: 1px solid var(--outline-soft); border-radius: var(--radius-card); }
-.project.batch-folder { grid-column: 1 / -1; padding: var(--space-2); background: var(--surface); border: 1px solid var(--outline-soft); border-radius: var(--radius-card); }
+/* A batch's folder is one card: its header, and (open) its videos inside it, under a thin line. */
+.project.card.batch-folder { grid-column: 1 / -1; gap: 0; padding: 0; background: var(--surface); border: 1px solid var(--outline-soft); border-radius: var(--radius-card); overflow: hidden; }
+.folder-head { position: relative; display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3); padding-inline-end: var(--space-2); cursor: pointer; }
+.folder-head .project-info { flex: 1; gap: 0; }
+.folder-line { display: flex; align-items: center; gap: var(--space-1); min-height: 44px; }
+.folder-name { cursor: pointer; }
+/* The name's button reaches over the whole header. */
+.folder-name::after { content: ''; position: absolute; inset: 0; }
+.folder-name:focus-visible { outline: 0; }
+.folder-name:focus-visible::after { outline: 2px solid var(--text); outline-offset: -3px; border-radius: var(--radius-card); }
+.folder-head .project-acts, .folder-rename-row { position: relative; z-index: 1; }
+.folder-head .project-acts { margin: 0; gap: 0; }
+.folder-meta { flex: 1; min-width: 0; font-variant-numeric: tabular-nums; pointer-events: none; }
+.folder-meta > * { white-space: nowrap; }
+.folder-meta .folder-sep { white-space: pre-wrap; }
+.folder-chevron { flex: none; width: 10px; height: 10px; margin-inline: 2px 6px; border-inline-end: 1.75px solid var(--muted); border-bottom: 1.75px solid var(--muted); transform: translateY(-3px) rotate(45deg); transition: transform var(--motion-state) var(--ease); pointer-events: none; }
+[dir='rtl'] .folder-chevron { transform: translateY(-3px) rotate(-45deg); }
+.batch-folder.open .folder-chevron { transform: translateY(2px) rotate(225deg); }
+[dir='rtl'] .batch-folder.open .folder-chevron { transform: translateY(2px) rotate(-225deg); }
+.folder-locked { display: grid; gap: var(--space-2); padding: 0 var(--space-3) var(--space-3); }
+.folder-locked p { margin: 0; }
+.folder-confirm { margin: 0; padding: 0 var(--space-3) var(--space-3); }
+.folder-fold { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows var(--motion-state) var(--ease), opacity var(--motion-content) ease; }
+.folder-fold.open { grid-template-rows: 1fr; opacity: 1; transition: grid-template-rows var(--motion-panel) var(--ease), opacity var(--motion-panel) ease; }
+.folder-fold[hidden] { display: none; }
+.folder-clip { min-height: 0; overflow: hidden; }
+@media (prefers-reduced-motion: reduce) { .folder-fold, .folder-fold.open, .folder-chevron { transition: none; } }
+.show-more-row { display: grid; margin-top: var(--space-2); overflow-anchor: none; }
+.show-more { width: 100%; min-height: 48px; justify-content: center; }
+.proj-head { scroll-margin-top: var(--space-2); }
+.proj-head .section-title:focus { outline: 0; }
 .project-open { display: block; width: 100%; border-radius: var(--radius-control); }
 .pthumb { position: relative; display: block; aspect-ratio: 1; border-radius: var(--radius-control); overflow: hidden; background: #070812; }
 .project.lead .pthumb { aspect-ratio: auto; height: 140px; }
 @media (min-width: 900px) { .project.lead .pthumb { height: 200px; } }
 .pthumb img, .pthumb .ph { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 .ppill.st { position: absolute; inset-inline-start: 6px; bottom: 6px; max-width: calc(100% - 12px); min-height: 24px; height: auto; padding: 2px 8px; border-radius: 12px; white-space: normal; text-align: start; line-height: 16px; background: color-mix(in srgb, var(--c) 14%, var(--surface)); border-color: transparent; }
+.ppill.st.short { padding: 2px 4px; inset-inline-start: 4px; bottom: 4px; max-width: calc(100% - 8px); border-radius: 8px; }
+.ppill.st.short svg { display: none; }
 .project-top { display: block; min-width: 0; }
 .project-info { display: grid; gap: 2px; min-width: 0; }
 .project-name { font: 700 16px/22px 'Allo Hebrew', system-ui, sans-serif; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+/* A folder's name is one line; only the default one (day and time) may wrap, with very large text, rather than lose its time. */
+.folder-head .folder-name.given { display: block; white-space: nowrap; text-overflow: ellipsis; }
+.folder-head .folder-name:not(.given) { -webkit-line-clamp: unset; line-clamp: unset; display: block; }
 .project.lead .project-name { font-size: 24px; line-height: 30px; font-weight: 800; }
 .project-meta { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
 .project-when { min-width: 0; }
 .project-meta .project-acts { margin: -6px -6px -6px 0; }
 [dir='rtl'] .project-meta .project-acts { margin: -6px 0 -6px -6px; }
-.project.card .project-pills { gap: 4px; }
-.project.card .project-pills .ppill { white-space: normal; min-width: 0; }
+/* Every card of a shape is as tall as the next, whatever was edited: one line for the name, one for the date, one for the edits (kept when empty). */
+.project.card .project-pills { gap: 4px; flex-wrap: nowrap; align-items: center; min-height: 26px; min-width: 0; overflow: hidden; }
+.project.card .project-pills > * { flex: none; }
+.project.card .project-pills > [hidden] { display: none; }
+.project.card .project-pills .ppill { box-sizing: border-box; height: 26px; white-space: nowrap; }
+.edit-words { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* The unfinished warning is never cut: it wraps where it has to, and takes the height it needs. */
+.project.card .project-pills .ppill[data-kind='unfinished'] { flex: 0 0 auto; height: auto; min-height: 26px; white-space: normal; text-align: start; }
+.project-pills .ppill[data-kind='unfinished'] .edit-words, .edit-reserve .edit-words { overflow: visible; overflow-wrap: anywhere; }
+/* A list row's edits line, with an unseen copy of the warning over it that keeps its height (narrower by what a folder's row is narrower than a loose one). */
+.edit-cell { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; min-width: 0; }
+.edit-cell > * { grid-area: 1 / 1; min-width: 0; }
+.edit-reserve { visibility: hidden; display: flex; margin-inline-end: 10px; pointer-events: none; }
+.folder-items .edit-reserve { margin-inline-end: 0; }
+.edit-reserve .ppill { box-sizing: border-box; min-height: 26px; white-space: normal; text-align: start; font-size: 13px; }
+.edit-chip { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; color: var(--c); background: color-mix(in srgb, var(--c) var(--pill-fill), transparent); }
+.edit-more { box-sizing: border-box; min-width: 26px; height: 26px; border-radius: 13px; padding: 0 3px; display: grid; place-items: center; background: var(--surface-3); color: var(--muted); font-size: 13px; font-weight: 700; }
+.edit-none { font-size: 13px; height: 26px; line-height: 26px; color: var(--muted); white-space: nowrap; }
+.project.card:not(.lead):not(.batch-folder) .project-name { display: block; white-space: nowrap; text-overflow: ellipsis; }
+.project.card:not(.lead) .project-when { max-height: 18px; max-height: 1lh; }
+.project.card:not(.lead) .project-when .pw-date { white-space: nowrap; overflow: hidden; }
+.project-foot { display: flex; justify-content: flex-end; }
+.project-foot .project-acts { margin: 0; min-height: 40px; }
+@media (pointer: coarse) { .project-foot .project-acts { min-height: 44px; } }
 .project.card.with-pills .project-pills .ppill { font-size: 13px; }
-.folder-items { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+.folder-items { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4) var(--space-3); padding: var(--space-3); border-top: 1px solid var(--outline-soft); }
 @media (min-width: 600px) { .folder-items { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-.folder-items .project.card { background: transparent; }
-.batch-folder > .project-top { display: flex; gap: var(--space-3); align-items: flex-start; }
-.batch-folder .project-acts { margin: -6px; }
+@media (min-width: 900px) { .folder-items { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); } }
 .home-alert { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); padding: var(--space-4); border-radius: var(--radius-card); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--warn); }
 .home-alert-ic { color: var(--warn); display: grid; place-items: center; flex: none; }
 .home-alert .grow { display: grid; gap: 2px; min-width: 0; }
@@ -1969,13 +2021,13 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .project-when bdi { display: block; max-width: 100%; white-space: normal; font-variant-numeric: tabular-nums; }
 .pw-tail { display: contents; }
 .pw-sep { display: none; }
-.project.lead .project-when, .as-list .project-when { flex-direction: row; flex-wrap: wrap; align-items: baseline; row-gap: 100px; max-height: 36px; overflow: hidden; }
+.project .project-when { flex-direction: row; flex-wrap: wrap; align-items: baseline; row-gap: 100px; max-height: 36px; overflow: hidden; }
 /* (The duration wraps to a second flex line, 100 px down, and is clipped away whole; the date, wrapping inside itself if it must, stays within the two lines.) */
-.project.lead .project-when .pw-date, .as-list .project-when .pw-date { white-space: normal; flex: 0 1 auto; min-width: 0; }
-.project.lead .project-when bdi, .as-list .project-when bdi { display: inline; white-space: nowrap; }
-.project.lead .project-when .pw-dur, .as-list .project-when .pw-dur { flex: none; }
-.project.lead .project-when .pw-tail, .as-list .project-when .pw-tail { display: inline-flex; white-space: nowrap; flex: none; }
-.project.lead .project-when .pw-sep, .as-list .project-when .pw-sep { display: inline; white-space: pre; flex: none; }
+.project .project-when .pw-date { white-space: normal; flex: 0 1 auto; min-width: 0; }
+.project .project-when bdi { display: inline; white-space: nowrap; }
+.project .project-when .pw-dur { flex: none; }
+.project .project-when .pw-tail { display: inline-flex; white-space: nowrap; flex: none; }
+.project .project-when .pw-sep { display: inline; white-space: pre; flex: none; }
 .project-meta .project-acts .icon-btn { width: 44px; height: 44px; }
 [dir] .project-meta .project-acts { gap: 0; margin: 0; margin-block: -4px; margin-inline: 0 -10px; }
 .proj-head { align-items: center; gap: var(--space-2); }
@@ -1985,15 +2037,18 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .view-btn:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 /* List: the newest leads as the large card (as in the grid); the rest are rows, a small square picture at the start, the actions at the end. */
 .project-list.as-list { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
-.as-list .project.card:not(.batch-folder):not(.lead) { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; column-gap: var(--space-3); row-gap: 2px; align-items: center; padding: var(--space-2); background: var(--surface-2); border-radius: var(--radius-card); }
-.as-list .project:not(.lead) .project-top, .as-list .project:not(.lead) .project-info, .as-list .project:not(.lead) .project-meta { display: contents; }
-.as-list .project:not(.lead) .project-open { grid-column: 1; grid-row: 1 / span 3; width: 64px; align-self: center; }
-.as-list .project:not(.lead) .project-name { grid-column: 2; grid-row: 1; display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; font-size: 15px; line-height: 22px; text-align: start; }
-.as-list .project:not(.lead) .rename-row { grid-column: 2 / 4; grid-row: 1; }
-.as-list .project:not(.lead) .project-when { grid-column: 2; grid-row: 2; }
-.as-list .project:not(.lead) .project-acts, [dir] .as-list .project:not(.lead) .project-meta .project-acts { grid-column: 3; grid-row: 1 / span 2; margin: 0; }
-.as-list .project:not(.lead) .project-pills { grid-column: 2 / 4; grid-row: 3; }
-.as-list .folder-items { grid-template-columns: minmax(0, 1fr); }
+.as-list .project.card:not(.batch-folder):not(.lead) { display: grid; grid-template-rows: minmax(22px, auto) minmax(22px, auto) minmax(26px, auto); grid-template-columns: 64px minmax(0, 1fr) auto; column-gap: var(--space-3); row-gap: 2px; align-items: center; padding: var(--space-2); background: var(--surface-2); border-radius: var(--radius-card); }
+.as-list .project:not(.lead):not(.batch-folder) .project-top, .as-list .project:not(.lead):not(.batch-folder) .project-info, .as-list .project:not(.lead):not(.batch-folder) .project-meta { display: contents; }
+.as-list .project:not(.lead):not(.batch-folder) .project-open { grid-column: 1; grid-row: 1 / span 3; width: 64px; align-self: center; }
+.as-list .project:not(.lead):not(.batch-folder) .project-name { grid-column: 2; grid-row: 1; display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; font-size: 15px; line-height: 22px; text-align: start; }
+.as-list .project:not(.lead):not(.batch-folder) .rename-row { grid-column: 2 / 4; grid-row: 1; }
+.as-list .project:not(.lead):not(.batch-folder) .project-when { grid-column: 2; grid-row: 2; }
+.as-list .project:not(.lead):not(.batch-folder) .project-acts, [dir] .as-list .project:not(.lead):not(.batch-folder) .project-meta .project-acts { grid-column: 3; grid-row: 1 / span 2; margin: 0; }
+.as-list .project:not(.lead):not(.batch-folder) .edit-cell { grid-column: 2 / 4; grid-row: 3; }
+.as-list .folder-items { grid-template-columns: minmax(0, 1fr); gap: 0; padding: var(--space-1); }
+/* In a folder's card the rows have no card of their own: a thin line parts them. */
+.as-list .folder-items .project.card:not(.batch-folder):not(.lead) { background: transparent; border-radius: 0; }
+.as-list .folder-items .project.card + .project.card { border-top: 1px solid var(--outline-soft); }
 /* The card leaving (fade and collapse) and coming back. */
 .project.card.leaving { overflow: hidden; pointer-events: none; animation: card-out 260ms ease forwards; }
 @keyframes card-out { from { max-height: var(--h); opacity: 1; } to { max-height: 0; opacity: 0; transform: scale(0.96); padding-block: 0; } }
