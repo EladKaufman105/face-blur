@@ -195,21 +195,7 @@ class NoticeStackTest {
 
     private val fonts = listOf(1f, 1.3f, 1.5f, 2f)
 
-    /** Temporary: what failed, as a picture, so it is seen in the log. */
-    private fun <T> told(name: String, block: () -> T): T = try {
-        block()
-    } catch (e: Throwable) {
-        val bitmap = android.graphics.Bitmap.createBitmap(720, 640, android.graphics.Bitmap.Config.ARGB_8888)
-        val canvas = android.graphics.Canvas(bitmap)
-        canvas.drawColor(android.graphics.Color.WHITE)
-        val paint = android.graphics.Paint().apply { color = android.graphics.Color.BLACK; textSize = 22f }
-        (e.toString() + " @ " + e.stackTrace.firstOrNull { "NoticeStackTest" in it.className }).chunked(60).forEachIndexed { i, line -> canvas.drawText(line, 8f, 30f + 28f * i, paint) }
-        java.io.File("build/shots").mkdirs()
-        java.io.File("build/shots/00-failure-$name.png").outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
-        throw e
-    }
-
-    private fun combinations(hebrew: Boolean) = told("combos-$hebrew") {
+    private fun combinations(hebrew: Boolean) {
         show(hebrew)
         for (font in fonts) for (height in listOf(72, 96, 120, 320)) for (low in listOf(false, true)) {
             for ((menu, message, adding) in listOf(Triple(false, false, false), Triple(true, false, false), Triple(false, true, false), Triple(false, false, true), Triple(true, true, true))) {
@@ -247,8 +233,7 @@ class NoticeStackTest {
     private fun worst(name: String, hebrew: Boolean, s: Stage) {
         stage = s
         show(hebrew)
-        rule.onRoot().captureRoboImage("build/shots/$name.png")
-        told(name) { check(s) }
+        check(s)
         rule.onRoot().captureRoboImage("build/shots/$name.png")
     }
 
