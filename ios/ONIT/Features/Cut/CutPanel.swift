@@ -275,11 +275,11 @@ struct StabilizePanel: View {
                 .buttonStyle(SoftButtonStyle())
                 .accessibilityIdentifier("steady-cancel")
             }
-            Text(L.s("המדידה רצה ברקע. אפשר להמשיך לערוך."))
+            Text(L.s("המעקב רץ ברקע. אפשר להמשיך לערוך."))
                 .font(.allo(12))
                 .foregroundColor(Pal.muted)
         } else if level > 0, engine.phase(for: model.projectID) == .failed {
-            Text(L.s("מדידת תנועת המצלמה נכשלה, אז הייצוב לא פועל"))
+            Text(L.s("מעקב תנועת המצלמה נכשל, הייצוב לא הופעל"))
                 .font(.allo(13, .medium))
                 .foregroundColor(Pal.danger)
             Button(L.s("נסה שוב")) { engine.retry(model) }

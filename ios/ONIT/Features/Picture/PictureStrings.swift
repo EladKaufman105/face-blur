@@ -50,7 +50,7 @@ enum PictureStrings {
         // Not in the web's table: "%%" is the percent sign (the web writes "%d%").
         "מזהה אנשים… %d%%": "Finding people… %d%%",
         // new
-        "מהתמונות": "From Photos",
+        "מהגלריה": "From Photos",
         "מהקבצים": "From Files",
         "בלי רקע": "No background",
         "מודל זיהוי האנשים חסר באפליקציה. התקן את האפליקציה מחדש.": "The people detection model is missing from the app. Reinstall the app.",

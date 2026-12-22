@@ -139,7 +139,7 @@ struct TemplateEditorView: View {
                     .accessibilityIdentifier("template-blur-mode")
                     slider(L.s("עוצמה"), "template-blur-strength", 0.1...1, step: 0.05, get: { b.strength ?? 0.6 }, set: { draft.blur?.strength = $0 })
                     slider(L.s("שטח סביב הפנים"), "template-blur-padding", 1...2.5, step: 0.1, get: { b.padding ?? 1.6 }, set: { draft.blur?.padding = $0 })
-                    Picker(L.s("איך מחפשים פנים"), selection: detectBinding) {
+                    Picker(L.s("אופן זיהוי הפנים"), selection: detectBinding) {
                         ForEach(DetectMode.allCases, id: \.self) { Text(FacesDetectText.modeName($0)).tag($0) }
                     }
                     .accessibilityIdentifier("template-blur-detect")
@@ -250,7 +250,7 @@ struct TemplateEditorView: View {
                     if b.image != nil { Text(L.s("תמונה")).tag(PictureBgFill.image) }
                 }
                 .accessibilityIdentifier("template-bg-fill")
-                Picker(L.s("מה מחליפים"), selection: Binding<PictureBgKey>(get: { b.key }, set: { draft.background?.key = $0 })) {
+                Picker(L.s("מה מוחלף"), selection: Binding<PictureBgKey>(get: { b.key }, set: { draft.background?.key = $0 })) {
                     Text(L.s("אנשים")).tag(PictureBgKey.person)
                     Text(L.s("מסך ירוק")).tag(PictureBgKey.green)
                     Text(L.s("מסך כחול")).tag(PictureBgKey.blue)

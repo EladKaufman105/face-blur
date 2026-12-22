@@ -143,7 +143,7 @@ struct BatchFoldersSection: View {
                 }
                 Button(L.s("ביטול"), role: .cancel) { deleting = nil }
             } message: {
-                Text(L.s("הפרויקטים שבתיקייה יימחקו. סרטונים ששמרתם בתמונות נשארים שם."))
+                Text(L.s("הפרויקטים שבתיקייה יימחקו. סרטונים ששמרתם בגלריה נשארים שם."))
             }
         }
     }

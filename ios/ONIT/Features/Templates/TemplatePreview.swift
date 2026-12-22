@@ -70,7 +70,7 @@ struct TemplatePreviewView: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(L.s("תצוגה מקדימה"))
             .accessibilityIdentifier("template-preview")
-            Text(L.s("קירוב: התמונה האמיתית נראית על הסרטון."))
+            Text(L.s("תצוגה משוערת. התצוגה הסופית מופיעה בסרטון."))
                 .font(.allo(11))
                 .foregroundColor(Pal.muted)
         }

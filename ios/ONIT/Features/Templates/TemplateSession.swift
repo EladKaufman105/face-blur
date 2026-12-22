@@ -29,7 +29,7 @@ final class TemplateSession: ObservableObject {
 
     func apply(_ t: Template, model: EditorModel, store: ProjectStore) {
         guard runningFor == nil else {
-            model.notice = L.s("תבנית כבר מופעלת. אפשר לבטל אותה בפס המשימות.")
+            model.notice = L.s("תבנית כבר נבחרה. אפשר לבטל אותה בפס המשימות.")
             return
         }
         let pid = model.projectID
@@ -69,7 +69,7 @@ final class TemplateSession: ObservableObject {
             guard let model = model else { return }
             var lines = notes + done.notes
             if done.cancelled {
-                lines.append(L.s("התבנית הופסקה. מה שכבר הוחל נשאר."))
+                lines.append(L.s("התבנית נעצרה. מה שכבר הוחל נשאר."))
             }
             // A protective step that did not finish is said (the export is blocked by its own gate anyway).
             lines += done.failures

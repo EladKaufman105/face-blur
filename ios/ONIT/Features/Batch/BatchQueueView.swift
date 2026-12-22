@@ -92,7 +92,7 @@ struct BatchQueueView: View {
                 .accessibilityIdentifier("batch-summary")
             if running {
                 Text(live?.state == .paused
-                     ? L.s("העיבוד מושהה כי האפליקציה לא הייתה בחזית. הוא ממשיך כשחוזרים, והסרטון שנעצר מתחיל מחדש.")
+                     ? L.s("העיבוד הושהה כי האפליקציה לא הייתה פתוחה. העיבוד ימשיך בחזרה לאפליקציה, והסרטון שנעצר יתחיל מחדש.")
                      : BatchText.keepOpen)
                     .font(.allo(12))
                     .foregroundColor(Pal.muted)
@@ -185,7 +185,7 @@ struct BatchQueueView: View {
                 Text(f).font(.allo(12)).foregroundColor(Pal.danger)
             }
             if !i.failures.isEmpty {
-                Text(L.s("הסרטון לא נשמר בתמונות: שלב שמגן על הפרטיות לא הסתיים."))
+                Text(L.s("הסרטון לא נשמר בגלריה: שלב שמגן על הפרטיות לא הסתיים."))
                     .font(.allo(12))
                     .foregroundColor(Pal.muted)
             }

@@ -38,10 +38,10 @@ enum CutStrings {
         "התמונה מוגדלת ב-%d%% כדי להסתיר את השוליים. נראה מיד בנגן.": "The picture is zoomed in %d%% to hide the edges. You see it right away in the player.",
         // Written for iOS (the web has no such text):
         "מודד את תנועת המצלמה…": "Measuring the camera motion…",
-        "מדידת תנועת המצלמה נכשלה, אז הייצוב לא פועל": "Measuring the camera motion failed, so stabilizing is not on",
+        "מעקב תנועת המצלמה נכשל, הייצוב לא הופעל": "Measuring the camera motion failed, so stabilizing is not on",
         "בלי ייצוב": "No stabilizing",
-        "הייצוב עדיין לא מוכן. אפשר לייצא כשהמדידה תסתיים, או בלי ייצוב.": "Stabilizing is not ready yet. You can export when the measuring ends, or without stabilizing.",
+        "הייצוב עדיין לא מוכן. אפשר לייצא כשהמעקב יסתיים, או בלי ייצוב.": "Stabilizing is not ready yet. You can export when the measuring ends, or without stabilizing.",
         "אי אפשר לחתוך את כל הסרטון": "The whole video can't be cut",
-        "המדידה רצה ברקע. אפשר להמשיך לערוך.": "Measuring runs in the background. You can keep editing.",
+        "המעקב רץ ברקע. אפשר להמשיך לערוך.": "Measuring runs in the background. You can keep editing.",
     ]
 }

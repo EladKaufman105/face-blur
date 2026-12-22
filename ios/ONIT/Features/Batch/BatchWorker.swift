@@ -86,7 +86,7 @@ final class BatchProjectWorker: BatchWorker {
         guard let m = model else { return .failed(L.s("הסרטון לא מוכן")) }
         // Asked again from the edit as it is NOW (the same blockers the editor's export sheet uses).
         if !BatchGate.missingProtection(settings: settings, edit: m.edit).isEmpty {
-            return .failed(L.s("שלב מגן לא הסתיים, ולכן הסרטון לא נשמר."))
+            return .failed(L.s("שלבי הפרטיות לא הסתיימו, ולכן הסרטון לא נשמר."))
         }
         let plan = m.exportPlan(prefs: prefs)
         if let b = plan.blockers.first { return .failed(b.message) }
@@ -106,7 +106,7 @@ final class BatchProjectWorker: BatchWorker {
         }
         switch ex.phase {
         case .done:
-            return ex.savedToPhotos ? .saved : .failed(L.s("אין הרשאה לשמור בתמונות"))
+            return ex.savedToPhotos ? .saved : .failed(L.s("אין הרשאת שמירה לגלריה"))
         case .cancelled:
             return .cancelled
         case .failed(let msg):

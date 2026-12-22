@@ -113,7 +113,7 @@ struct PictureImageMenu<Content: View>: View {
 
     var body: some View {
         Menu {
-            Button { photos = true } label: { Label(L.s("מהתמונות"), systemImage: "photo.on.rectangle") }
+            Button { photos = true } label: { Label(L.s("מהגלריה"), systemImage: "photo.on.rectangle") }
             Button { files = true } label: { Label(L.s("מהקבצים"), systemImage: "folder") }
         } label: {
             label

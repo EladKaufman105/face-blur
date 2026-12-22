@@ -350,7 +350,7 @@ struct SubsLineEditor: View {
                 .opacity(cut ? 0.55 : 1)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(subs.words[k].text + (st == .on ? ", " + L.s("מצופצפת") : "") + (cut ? ", " + L.s("נחתכה") : ""))
+        .accessibilityLabel(subs.words[k].text + (st == .on ? ", " + L.s("מצונזרת") : "") + (cut ? ", " + L.s("נחתכה") : ""))
         .accessibilityIdentifier("subs-word-\(k)")
     }
 

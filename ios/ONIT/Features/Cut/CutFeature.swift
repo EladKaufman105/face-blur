@@ -48,7 +48,7 @@ struct CutFeature: FeatureHooks {
         SteadyEngine.shared.request(model)
         if SteadyEngine.shared.phase(for: model.projectID) == .failed {
             return [EditorAlert(id: "steady-failed", severity: .notice,
-                                message: L.s("מדידת תנועת המצלמה נכשלה, אז הייצוב לא פועל"),
+                                message: L.s("מעקב תנועת המצלמה נכשל, הייצוב לא הופעל"),
                                 actions: [AlertAction(id: "steady-retry", title: L.s("נסה שוב")) { m in SteadyEngine.shared.retry(m) },
                                           CutFeature.steadyOff()])]
         }
@@ -70,7 +70,7 @@ struct CutFeature: FeatureHooks {
         let level = edit.steadyLevel
         if level <= 0 || SteadyStore.shared.isReady(key: key, level: level) { return [] }
         return [EditorAlert(id: "steady-pending", severity: .notice,
-                            message: L.s("הייצוב עדיין לא מוכן. אפשר לייצא כשהמדידה תסתיים, או בלי ייצוב."),
+                            message: L.s("הייצוב עדיין לא מוכן. אפשר לייצא כשהמעקב יסתיים, או בלי ייצוב."),
                             actions: [CutFeature.steadyOff()])]
     }
 

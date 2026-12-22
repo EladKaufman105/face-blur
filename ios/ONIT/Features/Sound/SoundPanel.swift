@@ -36,9 +36,9 @@ private struct SoundStatusNote: View {
     var body: some View {
         switch session.status {
         case .failed:
-            note(L.s("עיבוד הקול נכשל, ולכן אי אפשר לייצא."), action: L.s("נסה שוב"))
+            note(L.s("עיבוד הקול נכשל, ולכן לא ניתן לייצא."), action: L.s("נסה שוב"))
         case .notMade:
-            note(L.s("הקול עוד לא עובד, ולכן אי אפשר לייצא."), action: L.s("עבד את הקול"))
+            note(L.s("הקול עוד לא עבר עיבוד, ולכן לא ניתן לייצא."), action: L.s("עבד את הקול"))
         default:
             EmptyView()
         }

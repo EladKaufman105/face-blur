@@ -17,8 +17,8 @@ enum BatchStrings {
         "נשמרו %d מתוך %d": "%d of %d saved",
         "%d נכשלו": "%d failed",
         "%d לבדיקה": "%d to check",
-        "העיבוד מושהה כי האפליקציה לא הייתה בחזית. הוא ממשיך כשחוזרים, והסרטון שנעצר מתחיל מחדש.": "Processing paused because the app was not in front. It goes on when you return, and the video that stopped starts again.",
-        "השאר את האפליקציה פתוחה עד הסוף. כשעוזבים אותה iOS עוצרת את העיבוד: הסרטון שבעיבוד מתחיל מחדש כשחוזרים, ושום סרטון לא נשמר לפני שכל שלבי ההגנה שלו הסתיימו.": "Keep the app open until the end. When you leave it, iOS stops the processing: the video being processed starts again when you return, and no video is saved before all of its protective steps have finished.",
+        "העיבוד הושהה כי האפליקציה לא הייתה פתוחה. העיבוד ימשיך בחזרה לאפליקציה, והסרטון שנעצר יתחיל מחדש.": "Processing paused because the app was not in front. It goes on when you return, and the video that stopped starts again.",
+        "השאר את האפליקציה פתוחה עד הסוף. כשעוזבים אותה iOS עוצרת את העיבוד: הסרטון שבעיבוד מתחיל מחדש כשחוזרים, ושום סרטון לא נשמר לפני שכל שלבי הפרטיות שלו הסתיימו.": "Keep the app open until the end. When you leave it, iOS stops the processing: the video being processed starts again when you return, and no video is saved before all of its protective steps have finished.",
         "אפשר לצאת מהאפליקציה: העיבוד ממשיך ברקע. אם iOS עוצרת אותו, הוא ממשיך כשחוזרים.": "You can leave the app: processing goes on in the background. If iOS stops it, it goes on when you return.",
         "האפליקציה נסגרה באמצע. שום דבר מהסרטון שנעצר לא נשמר: הוא יתחיל מחדש.": "The app was closed in the middle. Nothing of the video that stopped was saved: it will start again.",
         "המשך עיבוד": "Continue processing",
@@ -36,14 +36,14 @@ enum BatchStrings {
         "דלג": "Skip",
         "בדיקה": "Check",
         "זיהוי לא בטוח": "Uncertain detection",
-        "הסרטון לא נשמר בתמונות: שלב שמגן על הפרטיות לא הסתיים.": "The video was not saved to Photos: a step that protects privacy did not finish.",
+        "הסרטון לא נשמר בגלריה: שלב שמגן על הפרטיות לא הסתיים.": "The video was not saved to Photos: a step that protects privacy did not finish.",
         "שלב בתבנית לא הושלם": "A template step didn’t finish",
         "העיבוד מושהה: חזרו לאפליקציה כדי להמשיך": "Processing paused: return to the app to continue",
         "תיקיות": "Folders",
         "שינוי שם": "Rename",
         "שם התיקייה": "Folder name",
         "למחוק את התיקייה?": "Delete the folder?",
-        "הפרויקטים שבתיקייה יימחקו. סרטונים ששמרתם בתמונות נשארים שם.": "The projects in the folder will be deleted. Videos you saved to Photos stay there.",
+        "הפרויקטים שבתיקייה יימחקו. סרטונים ששמרתם בגלריה נשארים שם.": "The projects in the folder will be deleted. Videos you saved to Photos stay there.",
         "%d סרטונים": "%d videos",
         "מזהה פנים": "Finding faces",
         "יוצר כתוביות": "Creating subtitles",
@@ -52,8 +52,8 @@ enum BatchStrings {
         "קובץ הסרטון לא נמצא": "The video file wasn't found",
         "לא הצלחנו לפתוח את הסרטון": "We couldn't open the video",
         "הסרטון לא מוכן": "The video isn't ready",
-        "שלב מגן לא הסתיים, ולכן הסרטון לא נשמר.": "A protective step didn't finish, so the video was not saved.",
-        "אין הרשאה לשמור בתמונות": "No permission to save to Photos",
+        "שלבי הפרטיות לא הסתיימו, ולכן הסרטון לא נשמר.": "A protective step didn't finish, so the video was not saved.",
+        "אין הרשאת שמירה לגלריה": "No permission to save to Photos",
         "הפנים לא מטושטשות": "The faces are not blurred",
         "שינוי הקול לא הוחל": "The voice change wasn't applied",
         "הרקע של האנשים לא מוכן: אי אפשר לייצא": "The people background isn't ready: export is blocked",
@@ -87,6 +87,6 @@ enum BatchText {
         if BackgroundWork.isSupported {
             return L.s("אפשר לצאת מהאפליקציה: העיבוד ממשיך ברקע. אם iOS עוצרת אותו, הוא ממשיך כשחוזרים.")
         }
-        return L.s("השאר את האפליקציה פתוחה עד הסוף. כשעוזבים אותה iOS עוצרת את העיבוד: הסרטון שבעיבוד מתחיל מחדש כשחוזרים, ושום סרטון לא נשמר לפני שכל שלבי ההגנה שלו הסתיימו.")
+        return L.s("השאר את האפליקציה פתוחה עד הסוף. כשעוזבים אותה iOS עוצרת את העיבוד: הסרטון שבעיבוד מתחיל מחדש כשחוזרים, ושום סרטון לא נשמר לפני שכל שלבי הפרטיות שלו הסתיימו.")
     }
 }

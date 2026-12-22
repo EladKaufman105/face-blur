@@ -15,7 +15,7 @@ struct SoundFeature: FeatureHooks {
         let plan = AudioPlan.make(edit: edit, timeMap: TimeMap.identity(sourceDuration: 0))
         guard let job = plan.job else { return [] }
         let notMade = EditorAlert(id: "sound-pending", severity: .blocking,
-                                  message: L.s("הקול עוד לא עובד, ולכן אי אפשר לייצא."),
+                                  message: L.s("הקול עוד לא עבר עיבוד, ולכן לא ניתן לייצא."),
                                   actions: [retryAction(L.s("עבד את הקול"))])
         guard let url = SoundCache.activeSource else { return [notMade] }
         let key = SoundCache.key(job, sourceURL: url)
@@ -25,7 +25,7 @@ struct SoundFeature: FeatureHooks {
             return [EditorAlert(id: "sound-pending", severity: .blocking, message: L.s("מעבד את הקול…"))]
         case .some(.failed):
             return [EditorAlert(id: "sound-pending", severity: .blocking,
-                                message: L.s("עיבוד הקול נכשל, ולכן אי אפשר לייצא."),
+                                message: L.s("עיבוד הקול נכשל, ולכן לא ניתן לייצא."),
                                 actions: [retryAction(L.s("נסה שוב"))])]
         default:
             return [notMade]
@@ -41,11 +41,11 @@ struct SoundFeature: FeatureHooks {
         switch model.sound.status {
         case .failed:
             return [EditorAlert(id: "sound-failed", severity: replacing ? .blocking : .notice,
-                                message: L.s("עיבוד הקול נכשל, ולכן אי אפשר לייצא."),
+                                message: L.s("עיבוד הקול נכשל, ולכן לא ניתן לייצא."),
                                 actions: [SoundFeature.retryAction(L.s("נסה שוב"))])]
         case .notMade:
             return [EditorAlert(id: "sound-not-made", severity: replacing ? .blocking : .notice,
-                                message: L.s("הקול עוד לא עובד, ולכן אי אפשר לייצא."),
+                                message: L.s("הקול עוד לא עבר עיבוד, ולכן לא ניתן לייצא."),
                                 actions: [SoundFeature.retryAction(L.s("עבד את הקול"))])]
         default:
             return []

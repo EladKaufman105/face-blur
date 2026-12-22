@@ -337,7 +337,7 @@ final class TemplateRunner {
         if ok { return }
         if settings.voice != .none {
             // A voice change hides who speaks: never saved with the real voice.
-            r.failures.append(L.s("עיבוד הקול נכשל, ולכן אי אפשר לייצא."))
+            r.failures.append(L.s("עיבוד הקול נכשל, ולכן לא ניתן לייצא."))
         } else {
             // Only a cleanup: the video goes on with its own sound, said on the video (the web's note).
             model.mutate(L.s("ניקוי")) { e in
