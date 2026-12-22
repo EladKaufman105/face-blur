@@ -6,7 +6,7 @@ import { deleteBatch, listProjects, renameBatch, renameProject, type ProjectMeta
 import { committed, finishLeftovers, hiddenIds, scheduleDelete, undoable, undoDelete, UNDO_MS } from '../lib/projectdelete'
 import { storageKey } from '../lib/channel'
 import { current as batchNow, progressOf, version as batchVersion } from '../lib/batch'
-import { DeleteIcon, EditIcon, GridViewIcon, ListViewIcon, EditLineIcon, FacesLineIcon, LockIcon, PictureLineIcon, ShieldAlertIcon, SoundLineIcon, SubsLineIcon, WaveformIcon } from './icons'
+import { DeleteIcon, EditIcon, GridViewIcon, ListViewIcon, EditLineIcon, FacesLineIcon, LockIcon, PictureLineIcon, ShieldAlertIcon, MicLineIcon, MusicLineIcon, SubsLineIcon, WaveformIcon } from './icons'
 import './templates-en'
 
 /** The locale the text is formatted in: the app's language, not the browser's (a Hebrew app on an English phone is still 24 h, "17 בדצמ׳"). */
@@ -82,8 +82,8 @@ function pills(p: ProjectMeta): Pill[] {
   }
   if (p.bleeped) out.push({ kind: 'bleeped', icon: WaveformIcon, text: count(p.bleeped, 'מילה מצופצפת', '%d מצופצפות'), color: 'var(--c-subs)' })
   // '\u200F' (invisible) keeps these apart from 'שינוי קול' and 'רקע' elsewhere, which read differently in English.
-  if (p.voice) out.push({ kind: 'voice', icon: SoundLineIcon, text: t('שינוי קול\u200F'), color: 'var(--c-sound)' })
-  if (p.sounds) out.push({ kind: 'sounds', icon: SoundLineIcon, text: count(p.sounds, 'צליל אחד', '%d צלילים'), color: 'var(--c-sound)' })
+  if (p.voice) out.push({ kind: 'voice', icon: MicLineIcon, text: t('שינוי קול\u200F'), color: 'var(--c-sound)' })
+  if (p.sounds) out.push({ kind: 'sounds', icon: MusicLineIcon, text: count(p.sounds, 'צליל אחד', '%d צלילים'), color: 'var(--c-sound)' })
   if (p.background) out.push({ kind: 'background', icon: PictureLineIcon, text: t('רקע\u200F'), color: 'var(--c-picture)' })
   if (p.cuts) out.push({ kind: 'cuts', icon: EditLineIcon, text: count(p.cuts, 'חיתוך אחד', '%d חיתוכים'), color: 'var(--c-edit)' })
   if (!out.length) out.push({ kind: 'none', icon: null, text: t('עדיין בלי עריכות'), color: 'var(--muted)' })
