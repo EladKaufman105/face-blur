@@ -1,7 +1,5 @@
 package com.elad.faceblur.ui
 
-import com.elad.faceblur.edit.detectingText
-import com.elad.faceblur.edit.BlurStatus
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.heightIn
@@ -69,7 +67,10 @@ internal fun FacesList(ctrl: EditorController) {
         if (ctrl.session.subtitlesOnly) return
         Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
             Text(t("לא נמצאו פנים בסרטון."), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (!ctrl.session.subtitlesOnly) RerunAction(ctrl)
+            if (!ctrl.session.subtitlesOnly) {
+                ctrl.findFacesProgress?.let { DetectionProgress(ctrl, it) }
+                RerunAction(ctrl)
+            }
         }
         return
     }
@@ -149,7 +150,10 @@ internal fun FacesList(ctrl: EditorController) {
                 }
             }
         }
-        if (!ctrl.session.subtitlesOnly) RerunAction(ctrl)
+        if (!ctrl.session.subtitlesOnly) {
+            ctrl.findFacesProgress?.let { DetectionProgress(ctrl, it) }
+            RerunAction(ctrl)
+        }
     }
 }
 
@@ -192,11 +196,7 @@ private fun DetectionCard(ctrl: EditorController) {
     val progress = ctrl.findFacesProgress
     Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
         if (progress != null) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-                CircularProgressIndicator(progress = { progress }, modifier = Modifier.size(20.dp), strokeWidth = 3.dp)
-                Text(detectingText(BlurStatus.Detecting(progress, preparing = progress <= 0f)), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                TextButton(onClick = ctrl::cancelFindFaces) { Text(t("ביטול")) }
-            }
+            DetectionProgress(ctrl, progress)
             Text(
                 t("אפשר להמשיך לערוך. הזיהוי רץ ברקע על המכשיר, והייצוא יתאפשר כשהוא מסתיים."),
                 style = MaterialTheme.typography.bodySmall,
@@ -224,9 +224,36 @@ private fun DetectionCard(ctrl: EditorController) {
         // The choice's own warning stays in view with the settings folded.
         if (!how && s.fast) FastDetectionWarning()
         if (!how && s.selfie) SelfieDetectionWarning()
-        Button(onClick = ctrl::findFaces, enabled = ctrl.segmentProgress == null, modifier = Modifier.fillMaxWidth().heightIn(min = MinTouch).testTag(Tags.FIND_FACES)) { Text(t("זהה פנים")) }
+        Button(onClick = ctrl::findFaces, enabled = ctrl.segmentProgress == null && ctrl.trackingProgress == null, modifier = Modifier.fillMaxWidth().heightIn(min = MinTouch).testTag(Tags.FIND_FACES)) { Text(t("זהה פנים")) }
         if (ctrl.session.faceBlurPending) {
             TextButton(onClick = ctrl::dropFaceBlur, modifier = Modifier.fillMaxWidth().heightIn(min = MinTouch).testTag(Tags.DROP_BLUR)) { Text(t("בלי טשטוש פנים")) }
         }
     }
+}
+
+/**
+ * A running detection: how far it is and Cancel. A tap on the percentage shows how the detection is doing (for tuning on a device,
+ * as the web's).
+ */
+@Composable
+private fun DetectionProgress(ctrl: EditorController, progress: Float) {
+    var stats by rememberSaveable { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S)) {
+        CircularProgressIndicator(progress = { progress }, modifier = Modifier.size(20.dp), strokeWidth = 3.dp)
+        Text(
+            if (progress <= 0f) t("טוען את מנוע הזיהוי…") else t("מזהה פנים…"),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+        val percent = (progress * 100).toInt().coerceIn(0, 99)
+        TextButton(onClick = { stats = !stats }, modifier = Modifier.heightIn(min = MinTouch).testTag(Tags.PROGRESS_PERCENT)) { Text("\u2066$percent%\u2069") }
+        TextButton(onClick = ctrl::cancelFindFaces, modifier = Modifier.heightIn(min = MinTouch)) { Text(t("ביטול")) }
+    }
+    AnalysisStatsPanel(
+        visible = stats,
+        stats = ctrl.detectStats,
+        info = ctrl.session.info,
+        percent = (progress * 100).toInt(),
+        elapsedMs = { android.os.SystemClock.elapsedRealtime() - ctrl.detectStartedAt },
+    )
 }

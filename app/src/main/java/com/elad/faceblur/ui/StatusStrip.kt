@@ -9,9 +9,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -27,6 +24,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.elad.faceblur.edit.BlurStatus
 import com.elad.faceblur.edit.StripFix
@@ -38,7 +37,7 @@ import com.elad.faceblur.i18n.t
  * (As the web app's `StatusStrip`.) The text wraps and is never cut.
  */
 @Composable
-internal fun StatusStrip(status: BlurStatus, onFix: (StripFix) -> Unit, modifier: Modifier = Modifier) {
+internal fun StatusStrip(status: BlurStatus, onFix: (StripFix) -> Unit, modifier: Modifier = Modifier, /** A blur is being followed: nothing that would start a detection is tapped. */ following: Boolean = false) {
     val scheme = MaterialTheme.colorScheme
     val (text, action, fix) = when (status) {
         BlurStatus.Off -> Triple(t("טשטוש כבוי"), t("הפעל"), StripFix.DETECT)
@@ -78,10 +77,10 @@ internal fun StatusStrip(status: BlurStatus, onFix: (StripFix) -> Unit, modifier
                     is BlurStatus.Detecting ->
                         if (status.preparing) CircularProgressIndicator(Modifier.size(18.dp), color = tint, strokeWidth = 2.dp)
                         else CircularProgressIndicator(progress = { status.progress }, modifier = Modifier.size(18.dp), color = tint, strokeWidth = 2.dp)
-                    BlurStatus.Off -> Icon(AppIcons.Face, null, tint = tint, modifier = Modifier.size(20.dp))
-                    is BlurStatus.Ok -> Icon(Icons.Filled.CheckCircle, null, tint = tint, modifier = Modifier.size(20.dp))
-                    is BlurStatus.Check -> Icon(Icons.Filled.Warning, null, tint = tint, modifier = Modifier.size(20.dp))
-                    is BlurStatus.Blocked -> Icon(AppIcons.ShieldAlert, null, tint = tint, modifier = Modifier.size(20.dp))
+                    BlurStatus.Off -> Icon(AppIcons.FacesLine, null, tint = tint, modifier = Modifier.size(20.dp))
+                    is BlurStatus.Ok -> Icon(AppIcons.ShieldLine, null, tint = tint, modifier = Modifier.size(20.dp))
+                    is BlurStatus.Check -> Icon(AppIcons.WarnLine, null, tint = tint, modifier = Modifier.size(20.dp))
+                    is BlurStatus.Blocked -> Icon(AppIcons.ShieldAlertLine, null, tint = tint, modifier = Modifier.size(20.dp))
                 }
             }
             // While it runs, how far it is stands out (and is not read over and over: the change of state is what is announced).
@@ -99,11 +98,22 @@ internal fun StatusStrip(status: BlurStatus, onFix: (StripFix) -> Unit, modifier
             if (action != null && fix != null) {
                 TextButton(
                     onClick = { onFix(fix) },
+                    enabled = !following || fix != StripFix.DETECT,
                     modifier = Modifier.heightIn(min = MinTouch).testTag(Tags.STATUS_FIX).then(
                         if (status == BlurStatus.Off) Modifier.semantics { contentDescription = t("הפעל טשטוש פנים") } else Modifier,
                     ),
-                ) { Text(action, style = MaterialTheme.typography.labelLarge) }
+                ) { StripAction(action) }
             }
         }
     }
+}
+
+/** The line's one action, as the web draws it: in the text's color, bold and underlined. */
+@Composable
+internal fun StripAction(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold, textDecoration = TextDecoration.Underline),
+        color = MaterialTheme.colorScheme.onSurface,
+    )
 }

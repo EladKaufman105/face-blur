@@ -109,8 +109,8 @@ internal fun contextActions(ctrl: EditorController, busy: Boolean, onProperties:
         return ContextBarContent(Feature.FACES, t("פנים"), listOf(
             props,
             ContextAction(t("פצל"), EditorIcons.Cut, !busy) { ctrl.splitSelected() },
-            ContextAction(t("עקוב קדימה"), EditorIcons.TrackForward, !busy) { ctrl.trackSelected(1) },
-            ContextAction(t("עקוב אחורה"), EditorIcons.TrackBack, !busy) { ctrl.trackSelected(-1) },
+            ContextAction(t("עקוב קדימה"), EditorIcons.TrackForward, !busy && ctrl.findFacesProgress == null) { ctrl.trackSelected(1) },
+            ContextAction(t("עקוב אחורה"), EditorIcons.TrackBack, !busy && ctrl.findFacesProgress == null) { ctrl.trackSelected(-1) },
             ContextAction(t("מחק"), Icons.Filled.Delete, !busy, danger = true) { ctrl.deleteSelected() },
         ))
     }

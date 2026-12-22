@@ -256,16 +256,19 @@ internal fun sheetLayout(h: Float, extra: Float, tlFull: Float = SheetSpec.TL_FU
  */
 internal class KeyboardLayout(val sheet: Float, val videoMin: Float, val timeline: Float, val top: Float)
 
-internal fun keyboardLayout(h: Float, extra: Float): KeyboardLayout {
+internal fun keyboardLayout(h: Float, extra: Float, keepTimeline: Boolean = false): KeyboardLayout {
     var left = max(0f, h - extra - SheetSpec.KB_SHEET_FLOOR)
     val video = min(SheetSpec.videoKb(h), left)
     left -= video
+    // While the strip says something about face blur, the timeline is not what gives way: its room comes before the top bar and the sheet's own.
+    val kept = if (keepTimeline) min(SheetSpec.TL_MINI, left) else 0f
+    left -= kept
     // The top bar goes whole or stays whole (never a part of it).
     val top = if (left >= SheetSpec.TOP) SheetSpec.TOP else 0f
     left -= top
     val more = max(min(left, SheetSpec.KB_SHEET_MIN - SheetSpec.KB_SHEET_FLOOR), left - SheetSpec.TL_MINI)
     left -= more
-    return KeyboardLayout((SheetSpec.KB_SHEET_FLOOR + more).roundToInt().toFloat(), video, min(SheetSpec.TL_MINI, left), top)
+    return KeyboardLayout((SheetSpec.KB_SHEET_FLOOR + more).roundToInt().toFloat(), video, if (keepTimeline) kept else min(SheetSpec.TL_MINI, left), top)
 }
 
 internal fun densityOf(s: SheetSnap): TlDensity = when (s) {
@@ -347,6 +350,8 @@ internal fun PhoneSheetLayout(
     stageExtra: @Composable () -> Unit = {},
     /** Called when the sheet comes to rest at peek (the panel it showed while closing is gone for good). */
     onRestAtPeek: () -> Unit = {},
+    /** With the keyboard up, the strip says something about face blur: the timeline keeps its room under it. */
+    keyboardKeepsTimeline: Boolean = false,
     /** The grabber's color: the open group's (unspecified: the outline). */
     gripColor: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified,
 ) {
@@ -361,7 +366,7 @@ internal fun PhoneSheetLayout(
         val statusH = remember { mutableFloatStateOf(SheetSpec.TRANSPORT) }
         val layout = sheetLayout(h, extraH.floatValue + statusH.floatValue, tlFull.value)
         val snapNow = if (layout.half == null && state.snap == SheetSnap.HALF) SheetSnap.FULL else state.snap
-        val kb = if (keyboard) keyboardLayout(h, extraH.floatValue) else null
+        val kb = if (keyboard) keyboardLayout(h, extraH.floatValue, keyboardKeepsTimeline) else null
         val reduced = reducedMotion()
         // ONE animated number drives the whole stage: the sheet's position (0 peek, 1 half, 2 full). The sheet's height and the timeline's are
         // read off it ([SheetLayout.heightAt], [SheetLayout.timelineAt]) and the video is what is left, so the three move together in one glide.

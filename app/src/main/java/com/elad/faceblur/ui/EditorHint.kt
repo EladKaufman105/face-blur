@@ -31,7 +31,7 @@ internal fun EditorHint(onDismiss: () -> Unit, modifier: Modifier = Modifier) {
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f).padding(vertical = Space.S),
             )
-            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = MinTouch).testTag(Tags.EDITOR_HINT_OK)) { Text(t("הבנתי")) }
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = MinTouch).testTag(Tags.EDITOR_HINT_OK)) { StripAction(t("הבנתי")) }
         }
     }
 }

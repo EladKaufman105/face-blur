@@ -292,20 +292,23 @@ fun EditorScreen(
     val busy = ctrl.trackingProgress != null
     val detecting = ctrl.findFacesProgress != null
     val facts = ctrl.blurFacts()
-    val statusLine: @Composable () -> Unit = {
-        if (!saidByTheNotices(facts, ctrl.session.settings.fast || ctrl.session.settings.selfie)) StatusStrip(blurStatusOf(facts), { fix ->
-            when (fix) {
-                StripFix.DETECT -> {
-                    ctrl.findFaces()
-                    // Waiting for its model: the faces panel has the "download to use" card.
-                    if (ctrl.awaitingPack != null) ctrl.openPanel(EditorPanel.BLUR)
-                }
-                StripFix.STOP -> ctrl.cancelFindFaces()
-                StripFix.ENABLE_ALL -> ctrl.setAllBlursOff(false)
-                StripFix.ADD_BLUR -> { ctrl.pauser(); ctrl.addMode = true }
-                StripFix.OPEN_FACES -> ctrl.openPanel(EditorPanel.BLUR)
+    val onStripFix: (StripFix) -> Unit = { fix ->
+        when (fix) {
+            StripFix.DETECT -> {
+                ctrl.findFaces()
+                // Waiting for its model: the faces panel has the "download to use" card.
+                if (ctrl.awaitingPack != null) ctrl.openPanel(EditorPanel.BLUR)
             }
-        })
+            StripFix.STOP -> ctrl.cancelFindFaces()
+            StripFix.ENABLE_ALL -> ctrl.setAllBlursOff(false)
+            StripFix.ADD_BLUR -> { ctrl.pauser(); ctrl.addMode = true }
+            StripFix.OPEN_FACES -> ctrl.openPanel(EditorPanel.BLUR)
+        }
+    }
+    // What the line says now; null where the alert strip's own notice says it.
+    val status = if (saidByTheNotices(facts, ctrl.session.settings.fast || ctrl.session.settings.selfie)) null else blurStatusOf(facts)
+    val statusLine: @Composable () -> Unit = {
+        if (status != null) StatusStrip(status, onStripFix, following = busy)
     }
     // The model the detection waits for has arrived: it starts by itself.
     val modelsHere = LocalContext.current
@@ -607,7 +610,9 @@ fun EditorScreen(
             tlFull = tlFull,
             gripColor = ctrl.panel?.let { groupOf(it).tint } ?: Color.Unspecified,
             onRestAtPeek = { lastBody[0] = null },
-            alert = { EditorAlertStrip(ctrl, sheet = true) },
+            // With the keyboard up the line has no room of its own: what asks for something moves into the strip, as a privacy gate.
+            alert = { EditorAlertStrip(ctrl, sheet = true, blur = if (keyboard) status?.let { blurGate(it, onStripFix) } else null) },
+            keyboardKeepsTimeline = keepsTimelineUnderKeyboard(status, facts, ctrl.session.settings.fast || ctrl.session.settings.selfie),
             groups = {
                 val open = if (sheet.snap == SheetSnap.PEEK) null else ctrl.panel?.let { groupOf(it) }
                 SheetGroupRow(open, groupsOn, enabled = !busy, counts = groupCounts(ctrl)) { g ->
@@ -897,6 +902,9 @@ private fun VideoWithOverlay(
             ctrl.starter()
         }
     }
+    LaunchedEffect(player, ctrl.coverSerial) {
+        if (ctrl.awaitingBlurredFrame) sync.awaitBlurredFrame(ctrl.coverSerial)
+    }
     // Fallback clock while playing, in case the player doesn't report rendered frames.
     LaunchedEffect(player, ctrl.playing) {
         if (!ctrl.playing) return@LaunchedEffect
@@ -921,7 +929,8 @@ private fun VideoWithOverlay(
             modifier = Modifier.fillMaxSize(),
         )
         Overlay(ctrl, subs, style, frameShape, watermark, Modifier.fillMaxSize(), pill = chooser && ctrl.safeZoneOn && ctrl.safeMenu, full = full)
-        if (ctrl.firstSearch) {
+        // Also after the faces come in, until a frame with them is drawn: never a bare frame under "protected".
+        if (ctrl.firstSearch || (ctrl.awaitingBlurredFrame && ctrl.previewAvailable && (ctrl.previewOn || full))) {
             SearchingCover()
         } else if (ctrl.model.tracks.any { !it.off } && !(ctrl.previewAvailable && (ctrl.previewOn || full))) {
             OriginalNotice(Modifier.align(Alignment.TopCenter))
@@ -934,6 +943,8 @@ private fun VideoWithOverlay(
  * presentation time the player reports when it renders them, matched to the analysis frame
  * times; a seek that lands on a neighbouring frame is corrected and repeated.
  */
+private const val FRESH_FRAME_MS = 200L
+
 private class PlayerSync(
     private val player: ExoPlayer,
     private val times: LongArray,
@@ -947,6 +958,28 @@ private class PlayerSync(
     @Volatile var lastFrameReportMs = 0L
     /** Counts seeks; frame reports made before the latest one are stale and dropped. */
     @Volatile private var seekGen = 0
+
+    /** The request waiting for a frame drawn after a seek of its own; 0: none. */
+    private var freshFor = 0
+    private var freshSought = false
+
+    /** Draws the frame on screen again and reports it ([EditorController.blurredFrameShown]) once it was rendered. */
+    fun awaitBlurredFrame(serial: Int) {
+        freshFor = serial
+        freshSought = false
+        player.seekTo(player.currentPosition)
+        freshSought = true
+    }
+
+    private fun freshFrameDrawn() {
+        val serial = freshFor
+        if (serial == 0 || !freshSought) return
+        freshFor = 0
+        // A moment for the drawn frame to reach the screen.
+        main.postDelayed({ ctrl.blurredFrameShown(serial) }, FRESH_FRAME_MS)
+    }
+
+    override fun onRenderedFirstFrame() = freshFrameDrawn()
 
     fun attach() {
         player.addListener(this)
@@ -1012,7 +1045,10 @@ private class PlayerSync(
     ) {
         lastFrameReportMs = SystemClock.uptimeMillis()
         val gen = seekGen
-        main.post { if (gen == seekGen) onRendered(presentationTimeUs) }
+        main.post {
+            freshFrameDrawn()
+            if (gen == seekGen) onRendered(presentationTimeUs)
+        }
     }
 
     private fun onRendered(pts: Long) {
@@ -2163,8 +2199,8 @@ private fun PropertiesPanel(ctrl: EditorController, busy: Boolean, style: Subtit
                         SizePanel(ctrl, sel, busy)
                         Caption(t("מעקב אחרי הפנים"))
                         PropActions {
-                            FilledTonalButton(onClick = { ctrl.trackSelected(-1) }, enabled = !busy) { Text(t("עקוב אחורה")) }
-                            FilledTonalButton(onClick = { ctrl.trackSelected(1) }, enabled = !busy) { Text(t("עקוב קדימה")) }
+                            FilledTonalButton(onClick = { ctrl.trackSelected(-1) }, enabled = !busy && ctrl.findFacesProgress == null) { Text(t("עקוב אחורה")) }
+                            FilledTonalButton(onClick = { ctrl.trackSelected(1) }, enabled = !busy && ctrl.findFacesProgress == null) { Text(t("עקוב קדימה")) }
                         }
                         PropActions {
                             OutlinedButton(onClick = { ctrl.splitSelected() }, enabled = !busy) { Text(t("פצל כאן")) }

@@ -17,6 +17,9 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import com.elad.faceblur.edit.BlurFacts
+import com.elad.faceblur.edit.BlurStatus
+import com.elad.faceblur.edit.StripFix
 import com.elad.faceblur.i18n.t
 
 /**
@@ -64,3 +67,17 @@ internal fun OriginalNotice(modifier: Modifier = Modifier) {
             .testTag(Tags.ORIGINAL_NOTICE),
     )
 }
+
+/** The status line's state as a gate of the alert strip (the sheet with the keyboard up): only what asks for something. */
+internal fun blurGate(status: BlurStatus, onFix: (StripFix) -> Unit): StripAlert? {
+    val (text, action, fix) = when (status) {
+        is BlurStatus.Check -> Triple(status.text, status.action, status.fix)
+        is BlurStatus.Blocked -> Triple(status.text, status.action, status.fix)
+        else -> return null
+    }
+    return StripAlert(Tags.BLUR_GATE, text, action = action, onAction = { onFix(fix) }, actionInline = true, severe = status is BlurStatus.Blocked, gate = true, privacy = true)
+}
+
+/** The strip says something about face blur with the keyboard up (the gate, or the fast or selfie notice that stands for it): the timeline keeps its room under it. */
+internal fun keepsTimelineUnderKeyboard(status: BlurStatus?, facts: BlurFacts, fastOrSelfie: Boolean): Boolean =
+    status is BlurStatus.Check || status is BlurStatus.Blocked || (fastOrSelfie && facts.searched)
