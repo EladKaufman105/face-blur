@@ -11,6 +11,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.media3.ui.PlayerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.elad.faceblur.edit.EditorController
@@ -93,6 +94,21 @@ class SearchPlayingTest {
         else -> null
     }
 
+    private fun playerView(v: View): PlayerView? = when (v) {
+        is PlayerView -> v
+        is ViewGroup -> (0 until v.childCount).firstNotNullOfOrNull { playerView(v.getChildAt(it)) }
+        else -> null
+    }
+
+    /** Why nothing plays, for a failure's message. */
+    private fun playState(ctrl: EditorController): String = main {
+        val p = playerView(rule.activity.window.decorView)?.player
+        "state ${p?.playbackState} playWhenReady ${p?.playWhenReady} isPlaying ${p?.isPlaying} suppressed ${p?.playbackSuppressionReason} " +
+            "position ${p?.currentPosition} of ${p?.duration} error ${p?.playerError?.errorCodeName}; locked ${ctrl.playLocked} " +
+            "ready ${ctrl.searchPlayReady} failed ${ctrl.searchPlayerFailed} covered ${ctrl.preview?.covered} draws ${ctrl.preview?.guardedDraws} " +
+            "frame ${ctrl.frame} epoch ${ctrl.playerEpoch} searching ${ctrl.findFacesProgress} notice ${ctrl.notice}"
+    }
+
     /** What the player's own surface shows (nothing drawn over it by the screen). */
     private fun picture(): Bitmap = main { texture(rule.activity.window.decorView)?.getBitmap(90, 160) ?: error("no video surface") }
 
@@ -140,7 +156,12 @@ class SearchPlayingTest {
         stillSearching("a searched frame")
         if (shown <= 64) fail("a searched frame is still blocks")
         main { ctrl.starter() }
-        waitFor(20_000, "it plays") { ctrl.playing || ctrl.findFacesProgress == null }
+        val from = System.currentTimeMillis()
+        while (!main { ctrl.playing }) {
+            if (System.currentTimeMillis() - from > 30_000 || main { ctrl.findFacesProgress == null }) fail("it does not play: ${playState(ctrl)}")
+            rule.mainClock.advanceTimeBy(100)
+            Thread.sleep(100)
+        }
         stillSearching("playing")
         feed.slowMs = 0
         main { ctrl.pauser() }
