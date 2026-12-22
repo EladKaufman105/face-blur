@@ -852,12 +852,15 @@ private fun VideoWithOverlay(
     val settings = ctrl.session.settings
     val aspect = if (analysis.uprightH > 0) analysis.uprightW.toFloat() / analysis.uprightH else 9f / 16f
     val times = ctrl.model.times
-    val preview = remember(ctrl, ctrl.playerEpoch) { PreviewSource(if (times.isEmpty()) 0L else times[0]) }
+    // (A search's guard is the source's from the start: it never draws a frame without it.)
+    val preview = remember(ctrl, ctrl.playerEpoch) {
+        PreviewSource(if (times.isEmpty()) 0L else times[0], ctrl.searchGuard).also { it.padding = ctrl.padding }
+    }
     // Made again with fewer GPU effects if they fail on this device (see effectsLevel).
     val level = ctrl.effectsLevel
     val player = remember(ctrl, level, ctrl.playerEpoch) {
         // Bleeps and the robot voice are heard live; the pitch is set on the player.
-        ExoPlayer.Builder(context, VoicePreviewRenderers(context) { ctrl.voiceDsp }).build().apply {
+        ExoPlayer.Builder(context, VoicePreviewRenderers(context, { ctrl.voiceDsp }, preview.clock)).build().apply {
             val blur = if (ctrl.previewAvailable) BlurEffect(preview, { ctrl.session.settings.mode }, { ctrl.session.settings.strength }) else null
             when (level) {
                 0 -> {
@@ -892,7 +895,25 @@ private fun VideoWithOverlay(
             player.release()
         }
     }
-    // Nothing plays while the first search runs; a newly picked video otherwise starts by itself, once.
+    // The search's preview opens once this player has drawn a frame through the guard; until then the picture is covered.
+    var coveredHere by remember(player) { mutableStateOf(false) }
+    val searching = preview.guard != null && ctrl.firstSearch
+    LaunchedEffect(player, searching) {
+        if (!searching || !ctrl.previewAvailable) return@LaunchedEffect
+        val before = preview.guardedDraws
+        while (preview.guardedDraws == before) delay(50)
+        // A moment for the drawn frame to reach the screen.
+        delay(FRESH_FRAME_MS)
+        while (!ctrl.searchPlayerFailed) {
+            preview.positionUs = player.currentPosition * 1000
+            preview.padding = ctrl.padding
+            coveredHere = preview.covered
+            ctrl.searchPlayReady = true
+            delay(30)
+        }
+    }
+    DisposableEffect(player) { onDispose { ctrl.searchPlayReady = false } }
+    // A newly picked video starts by itself, once; never while the first search runs.
     LaunchedEffect(player, ctrl.firstSearch) {
         if (ctrl.firstSearch) {
             ctrl.autoPlay = false
@@ -930,8 +951,10 @@ private fun VideoWithOverlay(
         )
         Overlay(ctrl, subs, style, frameShape, watermark, Modifier.fillMaxSize(), pill = chooser && ctrl.safeZoneOn && ctrl.safeMenu, full = full)
         // Also after the faces come in, until a frame with them is drawn: never a bare frame under "protected".
-        if (ctrl.firstSearch || (ctrl.awaitingBlurredFrame && ctrl.previewAvailable && (ctrl.previewOn || full))) {
+        if (ctrl.playLocked || (ctrl.awaitingBlurredFrame && ctrl.previewAvailable && (ctrl.previewOn || full))) {
             SearchingCover()
+        } else if (ctrl.firstSearch) {
+            if (coveredHere) SearchingHere(Modifier.align(Alignment.Center))
         } else if (ctrl.model.tracks.any { !it.off } && !(ctrl.previewAvailable && (ctrl.previewOn || full))) {
             OriginalNotice(Modifier.align(Alignment.TopCenter))
         }
@@ -987,14 +1010,14 @@ private class PlayerSync(
         ctrl.seeker = { seekTo(it) }
         ctrl.pauser = { ctrl.cancelSkip(); player.pause() }
         ctrl.starter = start@{
-            // Nothing plays while the first search runs: the picture is covered.
-            if (ctrl.firstSearch) return@start
+            // Nothing plays while the picture is covered.
+            if (ctrl.playLocked) return@start
             if (player.playbackState == Player.STATE_ENDED) seekTo(ctrl.firstKeptFrame())
             else ctrl.resumeFrame().let { if (it != ctrl.frame) seekTo(it) }
             player.play()
         }
         ctrl.playToggler = toggle@{
-            if (ctrl.firstSearch) return@toggle
+            if (ctrl.playLocked) return@toggle
             if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) {
                 ctrl.cancelSkip()
                 player.pause()
@@ -1103,6 +1126,7 @@ private class PlayerSync(
 
     override fun onPlayerError(error: PlaybackException) {
         android.util.Log.e("ONIT", "editor player error", error)
+        if (ctrl.onSearchPlayerError()) return
         // What failed, short, so a screenshot of the message says it.
         var root: Throwable = error
         while (root.cause != null && root.cause !== root) root = root.cause!!
@@ -1372,14 +1396,14 @@ private fun Transport(ctrl: EditorController, busy: Boolean, zoom: TimelineZoom)
             val playSource = remember { MutableInteractionSource() }
             Surface(
                 onClick = { ctrl.playToggler() },
-                enabled = !busy && !ctrl.firstSearch,
+                enabled = !busy && !ctrl.playLocked,
                 shape = CircleShape,
                 color = Color.Transparent,
-                contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (busy || ctrl.firstSearch) 0.38f else 1f),
+                contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (busy || ctrl.playLocked) 0.38f else 1f),
                 border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
                 interactionSource = playSource,
                 modifier = Modifier.size(44.dp).pressScale(playSource).testTag(Tags.PLAY).then(
-                    if (ctrl.firstSearch) Modifier.semantics { stateDescription = t("הנגינה תחזור בסיום הזיהוי") } else Modifier,
+                    if (ctrl.playLocked) Modifier.semantics { stateDescription = t("הנגינה תחזור בסיום הזיהוי") } else Modifier,
                 ),
             ) {
                 Box(contentAlignment = Alignment.Center) {

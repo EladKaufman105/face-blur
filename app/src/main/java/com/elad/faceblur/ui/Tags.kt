@@ -10,6 +10,7 @@ object Tags {
     const val STATUS_STRIP = "editor.status"
     const val STATUS_FIX = "editor.statusFix"
     const val SEARCHING_COVER = "editor.searching"
+    const val SEARCHING_HERE = "editor.searching.here"
     const val ORIGINAL_NOTICE = "editor.original"
     const val EDITOR_HINT = "editor.hint"
     const val EDITOR_HINT_OK = "editor.hint.ok"

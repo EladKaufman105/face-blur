@@ -13,9 +13,11 @@ import androidx.compose.runtime.setValue
 import com.elad.faceblur.analysis.AnalysisResult
 import com.elad.faceblur.analysis.Box
 import com.elad.faceblur.analysis.DetectMode
+import com.elad.faceblur.analysis.SearchFeed
 import com.elad.faceblur.pipeline.Settings
 import com.elad.faceblur.pipeline.VideoInfo
 import com.elad.faceblur.track.FaceTimeline
+import com.elad.faceblur.track.SearchGuard
 import com.elad.faceblur.subs.LongVideoPolicy
 import com.elad.faceblur.subs.ModelManager
 import com.elad.faceblur.prefs.AppPrefs
@@ -410,7 +412,8 @@ class EditorController(
         val a = session.analysis
         p.timeline = FaceTimeline.build(
             model.renderTracks(), a.times, a.cuts.map { a.times[it] }.toLongArray(),
-            a.uprightW, a.uprightH, a.rotation, padding,
+            // While searching, the frames are turned as the search sees them.
+            a.uprightW, a.uprightH, p.guard?.feed?.turn ?: a.rotation, padding,
         )
     }
 
@@ -1278,6 +1281,7 @@ class EditorController(
 
     fun markClosed() {
         closed = true
+        searchJob?.cancel()
         splitJob.cancel()
         lastSoundKey?.let { com.elad.faceblur.subs.SoundCleanup.release(it) }
     }
@@ -1560,8 +1564,74 @@ class EditorController(
     var awaitingPack by mutableStateOf<com.elad.faceblur.models.PackId?>(null)
         private set
 
-    /** A detection runs on a video whose faces were never found: what is on screen is not protected, so it does not play. */
+    /** A detection runs on a video whose faces were never found: what is on screen is not protected. */
     val firstSearch: Boolean get() = findFacesProgress != null && session.subtitlesOnly
+
+    /**
+     * What lets the preview play during [firstSearch], else null: the frames the search has not finished with are drawn as dark
+     * blocks ([SearchGuard]). Never on a low-memory phone (there the picture stays covered until the search is done).
+     */
+    var searchGuard by mutableStateOf<SearchGuard?>(null)
+        internal set
+    /** The player on screen has drawn a frame through [searchGuard] (set by the player UI). */
+    var searchPlayReady by mutableStateOf(false)
+    /** The player failed while searching: covered until the search is done. */
+    var searchPlayerFailed by mutableStateOf(false)
+        private set
+    private var searchJob: Job? = null
+
+    /** The picture is covered and nothing plays. */
+    val playLocked: Boolean get() = firstSearch && !searchPlayReady
+
+    /**
+     * The preview player failed during the search (a second video decoder may not open): it stays covered and paused, the search goes
+     * on, and nothing is given up on for later (no effect is turned off). False when no search preview is running.
+     */
+    fun onSearchPlayerError(): Boolean {
+        if (searchGuard == null) return false
+        pauser()
+        searchPlayerFailed = true
+        searchPlayReady = false
+        return true
+    }
+
+    internal fun startSearchPreview(ctx: android.content.Context): SearchFeed? {
+        endSearchPreview()
+        if (lowMemory(ctx) || !previewAvailable || model.times.isEmpty()) return null
+        val times = model.times
+        val gaps = (1 until times.size).map { times[it] - times[it - 1] }.filter { it > 0 }.sorted()
+        val fps = if (gaps.isEmpty()) session.info.fps else 1_000_000f / gaps[gaps.size / 2]
+        searchPlayerFailed = false
+        val feed = SearchFeed(fps, floor = 0f)
+        searchGuard = SearchGuard(feed, times[0])
+        // A new player, whose every frame goes through the guard (the one on screen has drawn bare frames).
+        playerEpoch++
+        searchJob = scope.launch {
+            var turn = 0
+            while (true) {
+                kotlinx.coroutines.delay(200)
+                val more = withContext(kotlinx.coroutines.Dispatchers.Default) { feed.advance() }
+                if (turn != feed.turn) {
+                    turn = feed.turn
+                    rebuildPreview()
+                }
+                // A paused player on a covered frame draws it again once the search may have reached it.
+                if (more && !playing && preview?.covered == true) refresher()
+            }
+        }
+        return feed
+    }
+
+    /** The search preview is over (done, stopped or failed): the next player is an ordinary one. */
+    private fun endSearchPreview() {
+        searchJob?.cancel()
+        searchJob = null
+        if (searchGuard == null) return
+        pauser()
+        searchGuard = null
+        searchPlayReady = false
+        playerEpoch++
+    }
 
     /**
      * A first detection's faces came in and the preview has not yet drawn a frame with them: the picture stays covered until it
@@ -1668,6 +1738,7 @@ class EditorController(
         // What is asked for now is what runs, and what is recorded.
         val asked = session.settings
         running = RerunMerge.Detection(asked.detect, asked.sensitivity)
+        val feed = startSearchPreview(ctx)
         // ATOMIC: the body (and its finally) runs even if cancelled before it starts, so the progress is always cleared.
         findJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.ATOMIC) {
             val me = coroutineContext[Job]
@@ -1682,7 +1753,7 @@ class EditorController(
                     // A stopped run ends first; heavy work that would not fit beside the detection is waited out.
                     before?.join()
                     while (segmentProgress != null || segmentJob?.isActive == true || (lowMemory(ctx) && watched != null)) kotlinx.coroutines.delay(300)
-                    FaceBlurProcessor(ctx).analyze(
+                    FaceBlurProcessor(ctx).also { it.searchFeed = feed }.analyze(
                         session.info, asked,
                         onPreview = { _, _, _, snap -> main.post { if (me?.isActive == true) detectStats = history.add(snap) } },
                     ) { p -> main.post { if (me?.isActive == true) findFacesProgress = p } }.also { made = it }
@@ -1703,7 +1774,10 @@ class EditorController(
                 notice = t("זיהוי הפנים נכשל")
             } finally {
                 made?.close()
-                if (findJob === me) findFacesProgress = null
+                if (findJob === me) {
+                    endSearchPreview()
+                    findFacesProgress = null
+                }
             }
         }
     }
@@ -1761,6 +1835,8 @@ class EditorController(
         if (!sameTimes) frame = (model.times.indexOfFirst { it >= at }.takeIf { it >= 0 } ?: (model.frameCount - 1))
         if (selectedId?.let { model.track(it) } == null) selectedId = null
         sync()
+        // The guarded player goes only now, with the finished blurs in hand.
+        endSearchPreview()
         rebuildPreview()
         if (previewAvailable && model.tracks.any { !it.off }) {
             awaitingBlurredFrame = true
@@ -1803,6 +1879,7 @@ class EditorController(
         awaitingPack = null
         findJob?.cancel()
         // Said at once: a run asked for right away starts (it waits for this one to wind down).
+        endSearchPreview()
         findFacesProgress = null
         running = null
         detectStats = null

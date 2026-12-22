@@ -1170,6 +1170,7 @@ internal val English: Map<String, String> = mapOf(
     "אפשר להמשיך לערוך. הזיהוי רץ ברקע על המכשיר, והייצוא יתאפשר כשהוא מסתיים." to "You can keep editing. Detection runs in the background on the device, and export is possible when it finishes.",
     "בלי טשטוש פנים" to "No face blur",
     "עדיין מחפש פנים · הנגינה תחזור בסיום" to "Still finding faces · playback resumes when done",
+    "עדיין מחפש פנים כאן" to "Still finding faces here",
     "מקור: הפנים לא מטושטשות" to "Original: faces not blurred",
     "הפנים בסרטון לא נסרקו: רק הטשטושים שהוספת יטושטשו." to "The faces in the video weren't searched for: only the blurs you added will be applied.",
     "טשטוש כבוי" to "Blur off",

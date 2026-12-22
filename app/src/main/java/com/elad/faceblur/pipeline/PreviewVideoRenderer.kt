@@ -3,8 +3,11 @@ package com.elad.faceblur.pipeline
 import androidx.media3.common.C
 import androidx.media3.common.ColorInfo
 import androidx.media3.common.Format
+import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import androidx.media3.exoplayer.video.VideoSink
+import com.elad.faceblur.track.FrameClock
+import java.nio.ByteBuffer
 
 /**
  * The format with a colour tag the effects pipeline can't handle replaced by a plain SDR one.
@@ -29,7 +32,32 @@ internal fun withPreviewSafeColor(format: Format): Format {
  * (see [withPreviewSafeColor]) before the video effects pipeline sees the format. The codec
  * itself still gets the file's own format.
  */
-internal class PreviewVideoRenderer(builder: MediaCodecVideoRenderer.Builder) : MediaCodecVideoRenderer(builder) {
+internal class PreviewVideoRenderer(
+    builder: MediaCodecVideoRenderer.Builder,
+    /** Where each frame's media time is noted for the effects, which only see the pipeline's own stamp. */
+    private val clock: FrameClock? = null,
+) : MediaCodecVideoRenderer(builder) {
+
+    override fun processOutputBuffer(
+        positionUs: Long,
+        elapsedRealtimeUs: Long,
+        codec: MediaCodecAdapter?,
+        buffer: ByteBuffer?,
+        bufferIndex: Int,
+        bufferFlags: Int,
+        sampleCount: Int,
+        bufferPresentationTimeUs: Long,
+        isDecodeOnlyBuffer: Boolean,
+        isLastBuffer: Boolean,
+        format: Format,
+    ): Boolean {
+        // The stamp the effects get for this frame (MediaCodecVideoRenderer, Media3 1.6.1), before they can see it.
+        clock?.handed(bufferPresentationTimeUs + bufferTimestampAdjustmentUs, bufferPresentationTimeUs - outputStreamOffsetUs)
+        return super.processOutputBuffer(
+            positionUs, elapsedRealtimeUs, codec, buffer, bufferIndex, bufferFlags, sampleCount,
+            bufferPresentationTimeUs, isDecodeOnlyBuffer, isLastBuffer, format,
+        )
+    }
 
     override fun maybeInitializeProcessingPipeline(format: Format): Boolean =
         super.maybeInitializeProcessingPipeline(withPreviewSafeColor(format))
