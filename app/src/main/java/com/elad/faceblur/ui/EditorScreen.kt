@@ -131,6 +131,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -926,11 +929,15 @@ private fun VideoWithOverlay(
             ctrl.starter()
         }
     }
-    LaunchedEffect(player, ctrl.coverSerial) {
-        // Asked again while no frame came (a redraw that was lost): the cover is never lifted by time.
-        while (ctrl.awaitingBlurredFrame) {
-            sync.awaitBlurredFrame(ctrl.coverSerial)
-            delay(REDRAW_AGAIN_MS)
+    val screen = LocalLifecycleOwner.current
+    LaunchedEffect(player, ctrl.coverSerial, screen) {
+        // Asked again while no frame came (a redraw that was lost), only while the screen is up: the cover is never lifted by time.
+        screen.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            askUntilDrawn(
+                awaiting = { ctrl.awaitingBlurredFrame },
+                buffering = { player.playbackState == Player.STATE_BUFFERING },
+                ask = { sync.awaitBlurredFrame(ctrl.coverSerial) },
+            )
         }
     }
     // Fallback clock while playing, in case the player doesn't report rendered frames.
@@ -974,8 +981,6 @@ private fun VideoWithOverlay(
  * times; a seek that lands on a neighbouring frame is corrected and repeated.
  */
 private const val FRESH_FRAME_MS = 200L
-/** How long the cover waits for the redrawn frame before it asks the player again. */
-private const val REDRAW_AGAIN_MS = 3000L
 
 private class PlayerSync(
     private val player: ExoPlayer,
