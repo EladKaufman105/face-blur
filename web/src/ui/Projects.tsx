@@ -5,23 +5,23 @@ import { ThumbImg } from './ProjectThumb'
 import { deleteBatch, listProjects, renameBatch, renameProject, type ProjectMeta } from '../lib/projects'
 import { committed, finishLeftovers, hiddenIds, scheduleDelete, undoable, undoDelete, UNDO_MS } from '../lib/projectdelete'
 import { storageKey } from '../lib/channel'
-import { current as batchNow, version as batchVersion } from '../lib/batch'
-import { DeleteIcon, EditIcon, GridViewIcon, ListViewIcon, EditLineIcon, FacesLineIcon, LockIcon, PictureLineIcon, ShieldAlertIcon, SoundLineIcon, SubsLineIcon, WaveformIcon } from './icons'
+import { current as batchNow, progressOf, version as batchVersion } from '../lib/batch'
+import { DeleteIcon, EditIcon, GridViewIcon, ListViewIcon, EditLineIcon, FacesLineIcon, LockIcon, PictureLineIcon, ShieldAlertIcon, MicLineIcon, MusicLineIcon, SubsLineIcon, WaveformIcon } from './icons'
 import './templates-en'
 
 /** The locale the text is formatted in: the app's language, not the browser's (a Hebrew app on an English phone is still 24 h, "17 בדצמ׳"). */
 const loc = () => (lang.value === 'en' ? 'en-US' : 'he-IL')
 
 /** "Today 18:29", "Yesterday 18:29", else the day ("17 Dec", "17 בדצמ׳"; with the year when it isn't this year). Formatted by Intl, in the app's language. */
-export function when(ms: number, now = new Date()): string {
+export function when(ms: number, now = new Date(), withTime = true): string {
   const d = new Date(ms)
   const en = lang.value === 'en'
   const time = new Intl.DateTimeFormat(loc(), { hour: en ? 'numeric' : '2-digit', minute: '2-digit', hour12: en }).format(d)
   const day = (x: Date) => x.toDateString()
-  if (day(d) === day(now)) return t('היום') + ' ' + time
+  if (day(d) === day(now)) return withTime ? t('היום') + ' ' + time : t('היום')
   const y = new Date(now)
   y.setDate(now.getDate() - 1)
-  if (day(d) === day(y)) return t('אתמול') + ' ' + time
+  if (day(d) === day(y)) return withTime ? t('אתמול') + ' ' + time : t('אתמול')
   return new Intl.DateTimeFormat(loc(), { day: 'numeric', month: 'short', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) }).format(d)
 }
 
@@ -29,6 +29,37 @@ export function when(ms: number, now = new Date()): string {
 type View = 'grid' | 'list'
 const readView = (): View => { try { return localStorage.getItem(storageKey('home-view')) === 'list' ? 'list' : 'grid' } catch { return 'grid' } }
 const reduced = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches } catch { return false } }
+
+/** How many entries show at first (one more when the newest project leads), and how many more each "Show more" brings. */
+const FOLDED = 4
+const MORE = 10
+/** What was opened in the list (the extra entries, the open folders): kept while the editor is open. */
+let keptExtra = 0
+let keptFolders = new Set<string>()
+
+/** A folder's videos, grown down from its header: there only while open (or closing). */
+function Fold({ id, open, children }: { id: string; open: boolean; children: () => ComponentChildren }) {
+  const [there, setThere] = useState(open)
+  const [grown, setGrown] = useState(open)
+  useEffect(() => {
+    if (open) {
+      setThere(true)
+      // Two frames: the closed size is drawn before the change to the open one, so it moves.
+      let second = 0
+      const first = requestAnimationFrame(() => { second = requestAnimationFrame(() => setGrown(true)) })
+      return () => { cancelAnimationFrame(first); cancelAnimationFrame(second) }
+    }
+    setGrown(false)
+    if (reduced()) { setThere(false); return }
+    const timer = setTimeout(() => setThere(false), 260)
+    return () => clearTimeout(timer)
+  }, [open])
+  return (
+    <div id={id} class={'folder-fold' + (grown ? ' open' : '')} hidden={!open && !there}>
+      <div class="folder-clip">{(open || there) && <div class="folder-items">{children()}</div>}</div>
+    </div>
+  )
+}
 
 type Pill = { icon: ((p: { size?: number }) => any) | null; text: string; color: string; kind: string }
 
@@ -51,12 +82,105 @@ function pills(p: ProjectMeta): Pill[] {
   }
   if (p.bleeped) out.push({ kind: 'bleeped', icon: WaveformIcon, text: count(p.bleeped, 'מילה מצופצפת', '%d מצופצפות'), color: 'var(--c-subs)' })
   // '\u200F' (invisible) keeps these apart from 'שינוי קול' and 'רקע' elsewhere, which read differently in English.
-  if (p.voice) out.push({ kind: 'voice', icon: SoundLineIcon, text: t('שינוי קול\u200F'), color: 'var(--c-sound)' })
-  if (p.sounds) out.push({ kind: 'sounds', icon: SoundLineIcon, text: count(p.sounds, 'צליל אחד', '%d צלילים'), color: 'var(--c-sound)' })
+  if (p.voice) out.push({ kind: 'voice', icon: MicLineIcon, text: t('שינוי קול\u200F'), color: 'var(--c-sound)' })
+  if (p.sounds) out.push({ kind: 'sounds', icon: MusicLineIcon, text: count(p.sounds, 'צליל אחד', '%d צלילים'), color: 'var(--c-sound)' })
   if (p.background) out.push({ kind: 'background', icon: PictureLineIcon, text: t('רקע\u200F'), color: 'var(--c-picture)' })
   if (p.cuts) out.push({ kind: 'cuts', icon: EditLineIcon, text: count(p.cuts, 'חיתוך אחד', '%d חיתוכים'), color: 'var(--c-edit)' })
   if (!out.length) out.push({ kind: 'none', icon: null, text: t('עדיין בלי עריכות'), color: 'var(--muted)' })
   return out
+}
+
+/** How many of the items (from the first) fit in [room]; when not all of them, room is left for the "+N" of [more] pixels. */
+export function editsThatFit(widths: number[], gap: number, more: number, room: number): number {
+  if (widths.reduce((a, b) => a + b, 0) + gap * (widths.length - 1) <= room) return widths.length
+  let used = 0
+  let n = 0
+  while (n < widths.length && used + widths[n] + gap + more <= room) used += widths[n++] + gap
+  return n
+}
+
+/**
+ * What a project has, on exactly one line, so that every card is as tall as the next: an icon for each edit
+ * ([worded]: the large card's words with their numbers). An unfinished face detection is first, in words, and never
+ * left out; what doesn't fit is counted in a "+N" (where the warning leaves no room even for that, the warning stays
+ * whole and alone). The warning is never cut: it wraps to a second line where it has to; while any row on screen has
+ * it, every row keeps its place ([reserve]: the warning's words). The words are the line's tooltip (and in the card
+ * button's name, so the line itself is hidden from a screen reader).
+ */
+function EditsLine({ list, worded, title, reserve }: { list: Pill[]; worded?: boolean; title: string; reserve?: string }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const fit = () => {
+    const el = ref.current
+    if (!el) return
+    const items = [...el.querySelectorAll<HTMLElement>(':scope > [data-kind]')]
+    const more = el.querySelector<HTMLElement>(':scope > .edit-more')!
+    items.forEach((x) => { x.hidden = false })
+    more.hidden = false
+    const widths = items.map((x) => Math.ceil(x.getBoundingClientRect().width))
+    const warning = items[0]?.dataset.kind === 'unfinished'
+    const moreW = Math.ceil(more.getBoundingClientRect().width)
+    const shown = Math.max(warning ? 1 : 0, editsThatFit(widths, 4, moreW, el.clientWidth))
+    items.forEach((x, i) => { x.hidden = i >= shown })
+    more.hidden = shown >= items.length || widths.slice(0, shown).reduce((a, w) => a + w + 4, 0) + moreW > el.clientWidth
+    more.textContent = '+' + (items.length - shown)
+  }
+  useLayoutEffect(fit)
+  useEffect(() => {
+    const el = ref.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const seen = new ResizeObserver(fit)
+    seen.observe(el)
+    document.fonts?.ready.then(fit)
+    return () => seen.disconnect()
+  }, [])
+  const line = (
+    <div class="project-pills" title={title} ref={ref} aria-hidden="true">
+      {list.map(({ icon: Icon, text, color, kind }) => {
+        const style = { '--c': color } as any
+        if (kind === 'none') return <span class="edit-none" data-kind={kind} key={kind}>{text}</span>
+        if (worded || kind === 'unfinished') return <span class="ppill ic" data-kind={kind} key={kind} style={style}>{Icon && <Icon size={13} />}<span class="edit-words">{text}</span></span>
+        return <span class="edit-chip" data-kind={kind} key={kind} style={style}>{Icon && <Icon size={16} />}</span>
+      })}
+      <span class="edit-more" dir="ltr" hidden />
+    </div>
+  )
+  // A list row: the warning's height is kept by an unseen copy of it, measured at the narrowest row's width, so all rows are one height.
+  return (
+    <div class="edit-cell">
+      {line}
+      {reserve && <div class="edit-reserve" aria-hidden="true"><span class="ppill ic"><ShieldAlertIcon size={13} /><span class="edit-words">{reserve}</span></span></div>}
+    </div>
+  )
+}
+
+/**
+ * The warning on a card's picture, in words, never cut: where the full words don't fit the picture (very large
+ * text on a narrow phone), the list's shorter ones without the icon.
+ */
+function PictureWarning({ pill }: { pill: Pill }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const fit = () => {
+    const el = ref.current
+    const box = el?.parentElement
+    if (!el || !box) return
+    el.classList.remove('short')
+    el.querySelector('.st-words')!.textContent = pill.text
+    if (el.offsetHeight + 12 <= box.clientHeight && el.scrollWidth <= el.clientWidth && el.offsetWidth + 12 <= box.clientWidth) return
+    el.classList.add('short')
+    el.querySelector('.st-words')!.textContent = t('הפנים לא טושטשו')
+  }
+  useLayoutEffect(fit)
+  useEffect(() => {
+    const box = ref.current?.parentElement
+    if (!box || typeof ResizeObserver === 'undefined') return
+    // The picture's size, and the words' own (a change of text size).
+    const seen = new ResizeObserver(fit)
+    seen.observe(box)
+    seen.observe(ref.current!)
+    document.fonts?.ready.then(fit)
+    return () => seen.disconnect()
+  }, [])
+  return <span ref={ref} class="ppill st ic" data-kind={pill.kind} style={{ '--c': pill.color } as any}><ShieldAlertIcon size={14} /><span class="st-words" /></span>
 }
 
 /** Element ids of a project's rename and delete controls (for focus and aria-controls). */
@@ -149,7 +273,10 @@ function UndoToast({ onUndo }: { onUndo: () => void }) {
  */
 export function ProjectsSection({ onOpen, emptyExtra }: { onOpen: (id: string) => void; /** Under the empty state (the first-launch model card). */ emptyExtra?: ComponentChildren }) {
   const [list, setList] = useState<ProjectMeta[] | null>(null)
-  const [all, setAll] = useState(false)
+  // How many entries "Show more" brought, and what a screen reader is told about it.
+  const [extra, setExtraState] = useState(keptExtra)
+  const setExtra = (n: number) => { keptExtra = n; setExtraState(n) }
+  const [said, setSaid] = useState('')
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null)
   const [deleting, setDeleting] = useState<ProjectMeta | null>(null)
   const [view, setViewState] = useState<View>(readView)
@@ -161,7 +288,12 @@ export function ProjectsSection({ onOpen, emptyExtra }: { onOpen: (id: string) =
   const doneTick = committed.value
   void lang.value
   // A batch's folder: which are open, its rename and its delete confirmation.
-  const [openFolders, setOpenFolders] = useState<Set<string>>(new Set())
+  const [openFolders, setOpenFolders] = useState<Set<string>>(keptFolders)
+  const toggleFolder = (id: string) => setOpenFolders((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); keptFolders = n; return n })
+  // After "Show more": the first new entry gets the focus. After "Show less": the heading, in view.
+  const afterMore = useRef<{ entry: number } | 'head' | null>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+  const head = useRef<HTMLHeadingElement>(null)
   const [folderRename, setFolderRename] = useState<{ id: string; name: string } | null>(null)
   const [folderDelete, setFolderDelete] = useState<string | null>(null)
   const reload = () => listProjects().then(setList)
@@ -180,6 +312,17 @@ export function ProjectsSection({ onOpen, emptyExtra }: { onOpen: (id: string) =
   // Renaming and the delete confirm, one open at a time; focus goes into what opens and back to
   // its button when it closes (a second tap or Escape).
   const focusNext = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    const next = afterMore.current
+    if (!next) return
+    afterMore.current = null
+    if (next === 'head') {
+      head.current?.focus({ preventScroll: true })
+      head.current?.parentElement?.scrollIntoView({ block: 'nearest' })
+    } else {
+      listRef.current?.children[next.entry]?.querySelector<HTMLElement>('.project-open, .folder-name')?.focus({ preventScroll: true })
+    }
+  }, [extra])
   useLayoutEffect(() => {
     const id = focusNext.current
     if (!id) return
@@ -209,6 +352,9 @@ export function ProjectsSection({ onOpen, emptyExtra }: { onOpen: (id: string) =
   }
   // A project waiting to be deleted is out of the list (its card is still drawn while it fades out).
   const visible = list?.filter((p) => !hidden.has(p.id) || leaving.has(p.id)) ?? null
+  // What "Show more" announced holds no longer once a project is added or deleted.
+  const count = list?.filter((p) => !hidden.has(p.id)).length
+  useEffect(() => setSaid(''), [count])
   if (!list || !visible) return null
   // The projects of a batch are one folder (by the batch's id), among the projects, by when it was last changed.
   type Folder = { kind: 'folder'; id: string; at: number; name?: string; items: ProjectMeta[]; updated: number }
@@ -224,51 +370,90 @@ export function ProjectsSection({ onOpen, emptyExtra }: { onOpen: (id: string) =
   entries.sort((a, b) => b.updated - a.updated)
   // The newest project (not a batch's folder) leads the list as the "continue" card, large, in the grid and in the list; the rest are square pictures in a grid or rows.
   const lead = entries[0]?.kind === 'project' ? entries[0].p : null
-  const limit = lead ? 5 : 4
-  const shown = all ? entries : entries.slice(0, limit)
+  const limit = lead ? FOLDED + 1 : FOLDED
+  const shown = entries.slice(0, limit + extra)
+  const hiddenCount = entries.length - shown.length
+  const more = () => {
+    const next = hiddenCount > 0 ? extra + MORE : 0
+    afterMore.current = hiddenCount > 0 ? { entry: shown.length } : 'head'
+    setExtra(next)
+    setSaid(t('מוצגים %d מתוך %d', Math.min(entries.length, limit + next), entries.length))
+  }
+  // While any list row on screen has the warning, every row keeps its place.
+  const warned = shown.some((e) => (e.kind === 'folder' ? openFolders.has(e.id) && e.items.some((p) => p.unfinished) : e.p !== lead && e.p.unfinished))
   // Face blur asked for and never finished: the faces are NOT blurred, said at the top (the newest such project).
   const unfinished = visible.find((p) => p.unfinished) ?? null
-  const folderName = (f: Folder) => f.name ?? new Date(f.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+  // The name a folder was given, or the batch's day and time, written as in the app: short enough for one line, the year only when it isn't this one.
+  const two = (n: number) => String(n).padStart(2, '0')
+  const thisYear = (ms: number) => new Date(ms).getFullYear() === new Date().getFullYear()
+  const folderName = (f: Folder) => {
+    if (f.name) return f.name
+    const d = new Date(f.at)
+    const day = lang.value === 'en'
+      ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', ...(thisYear(f.at) ? {} : { year: 'numeric' }) }).format(d)
+      : `${d.getDate()}.${d.getMonth() + 1}` + (thisYear(f.at) ? '' : `.${two(d.getFullYear() % 100)}`)
+    return t('עיבוד %s', `${day} · ${two(d.getHours())}:${two(d.getMinutes())}`)
+  }
+  // The day alone (the name has the time); an earlier year's as numbers, to stay short.
+  const folderDay = (ms: number) => {
+    const d = new Date(ms)
+    return thisYear(ms) ? when(ms, new Date(), false) : `${d.getDate()}.${d.getMonth() + 1}.${two(d.getFullYear() % 100)}`
+  }
   const folder = (f: Folder) => {
     const isOpen = openFolders.has(f.id)
     const bytes = f.items.reduce((n, p) => n + p.bytes, 0)
+    const items = `folder-items-${f.id}`
+    const pct = working === f.id && batchNow.value ? Math.floor(progressOf(batchNow.value) * 100) : 0
     return (
-      <div class="project card batch-folder" data-batch={f.id}>
-        <div class="project-top">
-          <button class="folder-open" aria-expanded={isOpen} aria-label={folderName(f)} onClick={() => setOpenFolders((s) => { const n = new Set(s); if (n.has(f.id)) n.delete(f.id); else n.add(f.id); return n })}>
-            <div class="folder-thumbs">
-              {f.items.slice(0, 4).map((p) => <ThumbImg p={p} div />)}
-            </div>
-          </button>
+      <div key={f.id} class={'project card batch-folder' + (isOpen ? ' open' : '')} data-batch={f.id}>
+        {/* The whole header opens and closes (the name's button is stretched over it); rename and delete are buttons of their own over it. */}
+        <div class="folder-head">
+          <div class="folder-thumbs" aria-hidden="true">
+            {f.items.slice(0, 4).map((p) => <ThumbImg p={p} div />)}
+          </div>
+          {/* Two lines: the name across, then how many and when, beside the actions. */}
           <div class="grow project-info">
             {folderRename?.id === f.id ? (
-              <div class="row">
+              <div class="row folder-rename-row">
                 <input class="text-in folder-rename-in" style="margin:0;padding:8px 10px" dir="auto" value={folderRename.name} aria-label={t('שם התיקייה')} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); setFolderRename(null) } }} onInput={(e) => setFolderRename({ id: f.id, name: (e.currentTarget as HTMLInputElement).value })} />
                 <button class="btn tonal small-btn folder-rename-ok" disabled={!folderRename.name.trim()} onClick={async () => { await renameBatch(f.id, folderRename.name.trim()); setFolderRename(null); reload() }}>{t('שמור')}</button>
               </div>
             ) : (
-              <button class="project-name folder-name" onClick={() => setOpenFolders((s) => { const n = new Set(s); if (n.has(f.id)) n.delete(f.id); else n.add(f.id); return n })}><bdi>{folderName(f)}</bdi></button>
+              <button class={'project-name folder-name' + (f.name ? ' given' : '')} aria-expanded={isOpen} aria-controls={items} aria-describedby={`folder-meta-${f.id}`} onClick={() => toggleFolder(f.id)}><bdi>{folderName(f)}</bdi></button>
             )}
-            <div class="small muted">{t('%d סרטונים', f.items.length)} · <bdi>{when(f.updated)}</bdi></div>
-            {folderDelete === f.id && working !== f.id && (
-              <div class="confirm folder-confirm">
-                <strong class="small">{t('למחוק את התיקייה?')}</strong>
-                <span class="small">{t('%d פרויקטים יימחקו (יפונו %s). הסרטונים ששמורים במכשיר, והסרטונים המקוריים, לא יימחקו.', f.items.length, size(bytes))}</span>
-                <div class="row">
-                  <button class="btn small-btn danger-btn folder-delete-yes" onClick={async () => { await deleteBatch(f.id); setFolderDelete(null); reload() }}>{t('מחק')}</button>
-                  <button class="btn ghost small-btn" onClick={() => setFolderDelete(null)}>{t('ביטול')}</button>
-                </div>
+            <div class="folder-line">
+              <div class="small muted folder-meta" id={`folder-meta-${f.id}`}>
+                <span class="folder-count">{f.items.length === 1 ? t('סרטון אחד') : t('%d סרטונים', f.items.length)}</span>
+                <span class="folder-sep">{' · '}</span>
+                <bdi class="folder-date">{folderDay(f.updated)}</bdi>
               </div>
-            )}
+              {working !== f.id && (
+                <div class="project-acts">
+                  <button class="icon-btn folder-rename" aria-label={`${t('שנה שם')}: ${folderName(f)}`} title={t('שנה שם')} aria-pressed={folderRename?.id === f.id} onClick={() => { setFolderDelete(null); setFolderRename(folderRename?.id === f.id ? null : { id: f.id, name: folderName(f) }) }}><EditIcon size={20} /></button>
+                  <button class="icon-btn danger folder-delete" aria-label={`${t('מחק')}: ${folderName(f)}`} title={t('מחק')} aria-expanded={folderDelete === f.id} onClick={() => { setFolderRename(null); setFolderDelete(folderDelete === f.id ? null : f.id) }}><DeleteIcon size={20} /></button>
+                </div>
+              )}
+            </div>
           </div>
-          <div class="project-acts">
-            {working !== f.id && <>
-            <button class="icon-btn folder-rename" aria-label={`${t('שנה שם')}: ${folderName(f)}`} title={t('שנה שם')} aria-pressed={folderRename?.id === f.id} onClick={() => { setFolderDelete(null); setFolderRename(folderRename?.id === f.id ? null : { id: f.id, name: folderName(f) }) }}><EditIcon size={20} /></button>
-            <button class="icon-btn danger folder-delete" aria-label={`${t('מחק')}: ${folderName(f)}`} title={t('מחק')} aria-expanded={folderDelete === f.id} onClick={() => { setFolderRename(null); setFolderDelete(folderDelete === f.id ? null : f.id) }}><DeleteIcon size={20} /></button>
-            </>}
-          </div>
+          <span class="folder-chevron" aria-hidden="true" />
         </div>
-        {isOpen && <div class="folder-items">{f.items.sort((a, b) => a.created - b.created).map((p) => card(p))}</div>}
+        {working === f.id && (
+          <div class="folder-locked">
+            <div class="progress" role="progressbar" aria-label={t('עיבוד סרטונים')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}><div style={{ width: `${Math.max(2, pct)}%` }} /></div>
+            <p class="small muted">{t('אי אפשר לשנות שם או למחוק בזמן שהעיבוד רץ')}</p>
+          </div>
+        )}
+        {folderDelete === f.id && working !== f.id && (
+          <div class="confirm folder-confirm">
+            <strong class="small">{t('למחוק את התיקייה?')}</strong>
+            <span class="small">{t('%d פרויקטים יימחקו (יפונו %s). הסרטונים ששמורים במכשיר, והסרטונים המקוריים, לא יימחקו.', f.items.length, size(bytes))}</span>
+            <div class="row">
+              <button class="btn small-btn danger-btn folder-delete-yes" onClick={async () => { await deleteBatch(f.id); setFolderDelete(null); reload() }}>{t('מחק')}</button>
+              <button class="btn ghost small-btn" onClick={() => setFolderDelete(null)}>{t('ביטול')}</button>
+            </div>
+          </div>
+        )}
+        <Fold id={items} open={isOpen}>{() => [...f.items].sort((a, b) => a.created - b.created).map((p) => card(p))}</Fold>
       </div>
     )
   }
@@ -286,8 +471,7 @@ export function ProjectsSection({ onOpen, emptyExtra }: { onOpen: (id: string) =
       )}
       {visible.length > 0 && (
       <div class="row proj-head">
-        <h3 class="section-title grow" style="margin:4px 0">{t('הפרויקטים שלי')}</h3>
-        {entries.length > limit && <button class="btn ghost small-btn" onClick={() => setAll(!all)}>{all ? t('הצג פחות') : t('הצג הכל (%d)', entries.length)}</button>}
+        <h3 ref={head} tabIndex={-1} class="section-title grow" style="margin:4px 0">{t('הפרויקטים שלי')}</h3>
         <div class="view-toggle" role="group" aria-label={t('תצוגת הפרויקטים')}>
           <button class="view-btn view-grid" aria-pressed={view === 'grid'} aria-label={t('תצוגת רשת')} title={t('תצוגת רשת')} onClick={() => setView('grid')}><GridViewIcon size={20} /></button>
           <button class="view-btn view-list" aria-pressed={view === 'list'} aria-label={t('תצוגת רשימה')} title={t('תצוגת רשימה')} onClick={() => setView('list')}><ListViewIcon size={20} /></button>
@@ -302,9 +486,15 @@ export function ProjectsSection({ onOpen, emptyExtra }: { onOpen: (id: string) =
         </div>
       ) : (
         <>
-          <div class={'project-list' + (view === 'list' ? ' as-list' : '')}>
+          <div ref={listRef} class={'project-list' + (view === 'list' ? ' as-list' : '')}>
             {shown.map((e) => (e.kind === 'folder' ? folder(e) : card(e.p, e.p === lead)))}
           </div>
+          {entries.length > limit && (
+            <div class="show-more-row">
+              <button class="btn sec show-more" onClick={more}>{hiddenCount > 0 ? t('הצג עוד (%d)', hiddenCount) : t('הצג פחות')}</button>
+              <span class="sr-only" role="status">{said}</span>
+            </div>
+          )}
           <p class="privacy-line privacy-note"><LockIcon size={14} /> {t('הכל מעובד על המכשיר. שום דבר לא עולה לרשת.')}</p>
         </>
       )}
@@ -318,14 +508,31 @@ export function ProjectsSection({ onOpen, emptyExtra }: { onOpen: (id: string) =
     const [main, ...rest] = pills(p)
     const Main = main.icon
     const asList = view === 'list' && !isLead
-    const badges = asList ? [main, ...rest] : rest
+    // What lies on the picture, in words: the large card's main status, and on any other card only the warning (the edits are the line's icons, said once).
+    const onPicture = !asList && (isLead || main.kind === 'unfinished')
+    const badges = isLead || (!asList && main.kind === 'unfinished') ? rest : [main, ...rest]
+    const words = [main, ...rest].map((x) => x.text).join(', ')
+    // A list row says the warning shorter; its name and tooltip keep the full words.
+    const short = t('הפנים לא טושטשו')
+    const line = asList ? badges.map((x) => (x.kind === 'unfinished' ? { ...x, text: short } : x)) : badges
+    // A small card of the grid: the actions are a row of their own at its foot, always in the same place.
+    const foot = !isLead && !asList
+    // The actions: rename toward the name, delete at the card's outer edge. A project of the batch being processed can't be renamed or deleted yet (their place is kept).
+    const acts = (
+      <div class="project-acts">
+        {!(working && p.batch?.id === working) && <>
+          <button id={ids(p.id).pencil} class="icon-btn project-rename" aria-label={`${t('שנה שם')}: ${p.name}`} title={t('שנה שם')} aria-pressed={renaming?.id === p.id} aria-controls={ids(p.id).input} onClick={() => toggleRename(p)}><EditIcon size={20} /></button>
+          <button id={ids(p.id).trash} class="icon-btn danger project-delete" aria-label={`${t('מחק')}: ${p.name}`} title={t('מחק')} aria-haspopup="dialog" onClick={() => askDelete(p)}><DeleteIcon size={20} /></button>
+        </>}
+      </div>
+    )
     const cls = 'project card with-pills' + (isLead ? ' lead' : '') + (leaving.has(p.id) ? ' leaving' : '') + (restored === p.id ? ' back' : '')
     return (
-      <div id={ids(p.id).card} class={cls} style={leaving.has(p.id) ? ({ '--h': `${leaving.get(p.id)}px` } as any) : undefined}>
-        <button class="project-open" onClick={() => onOpen(p.id)} aria-label={`${p.name}, ${main.text}`}>
+      <div key={p.id} id={ids(p.id).card} class={cls} style={leaving.has(p.id) ? ({ '--h': `${leaving.get(p.id)}px` } as any) : undefined}>
+        <button class="project-open" onClick={() => onOpen(p.id)} aria-label={`${p.name}, ${words}`}>
           <span class="pthumb">
             <ThumbImg p={p} />
-            {!asList && <span class={'ppill st' + (Main ? ' ic' : '')} data-kind={main.kind} style={{ '--c': main.color } as any}>{Main && <Main size={14} />}{main.text}</span>}
+            {onPicture && (main.kind === 'unfinished' ? <PictureWarning pill={main} /> : <span class={'ppill st' + (Main ? ' ic' : '')} data-kind={main.kind} style={{ '--c': main.color } as any}>{Main && <Main size={14} />}{main.text}</span>)}
           </span>
         </button>
         <div class="project-top">
@@ -341,23 +548,14 @@ export function ProjectsSection({ onOpen, emptyExtra }: { onOpen: (id: string) =
             )}
             <div class="project-meta">
               {/* When and how long: each in its own isolate (the time reads 18:29 whatever the language around it), one tidy line, or two short lines in a half-width card; a part that does not fit is left out, never cut in the middle. */}
-              <div class="small muted project-when"><bdi class="pw-date">{when(p.updated)}</bdi><span class="pw-tail"><span class="pw-sep" aria-hidden="true"> · </span><bdi class="pw-dur" dir="ltr">{duration(p.duration)}</bdi></span></div>
-              {/* Rename toward the name, delete at the card's outer edge. */}
-              <div class="project-acts">
-                <button id={ids(p.id).pencil} class="icon-btn project-rename" aria-label={`${t('שנה שם')}: ${p.name}`} title={t('שנה שם')} aria-pressed={renaming?.id === p.id} aria-controls={ids(p.id).input} onClick={() => toggleRename(p)}><EditIcon size={20} /></button>
-                <button id={ids(p.id).trash} class="icon-btn danger project-delete" aria-label={`${t('מחק')}: ${p.name}`} title={t('מחק')} aria-haspopup="dialog" onClick={() => askDelete(p)}><DeleteIcon size={20} /></button>
-              </div>
+              <div class="small muted project-when"><bdi class="pw-date">{when(p.updated, new Date(), isLead)}</bdi><span class="pw-tail"><span class="pw-sep" aria-hidden="true"> · </span><bdi class="pw-dur" dir="ltr">{duration(p.duration)}</bdi></span></div>
+              {!foot && acts}
             </div>
           </div>
         </div>
-        {/* What else it has, on a line of its own across the card. */}
-        {badges.length > 0 && (
-          <div class="project-pills">
-            {badges.map(({ icon: Icon, text, color, kind }) => (
-              <span class={Icon ? 'ppill ic' : 'ppill'} data-kind={kind} style={{ '--c': color } as any}>{Icon && <Icon size={13} />}{text}</span>
-            ))}
-          </div>
-        )}
+        {/* What else it has, on a line of its own across the card (a small card keeps the line also when there is nothing on it). */}
+        {(badges.length > 0 || foot) && <EditsLine list={line} worded={isLead} title={words} reserve={asList && warned ? short : undefined} />}
+        {foot && <div class="project-foot">{acts}</div>}
       </div>
     )
   }
