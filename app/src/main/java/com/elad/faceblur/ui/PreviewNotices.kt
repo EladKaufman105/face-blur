@@ -120,7 +120,8 @@ internal fun NotYetBlurred(
         val w = c.maxWidth
         val h = c.maxHeight
         val gap = Space.XS.roundToPx()
-        val edge = Space.S.roundToPx()
+        // (In full screen the bars' own room is the margin.)
+        val edge = if (full) 0 else Space.S.roundToPx()
         // The full-screen button's corner (none in full screen).
         val button = if (full) 0 else StageButtonRoom.roundToPx()
 
@@ -143,7 +144,7 @@ internal fun NotYetBlurred(
         }
         // From its own edge: at the foot it stands over the button's corner where there is room for that.
         fun inset(height: Int) = (if (subtitlesAtTop && !full) button else edge).coerceAtMost((h - height).coerceAtLeast(0))
-        var width = (w - 2 * edge).coerceAtLeast(1)
+        var width = (w - 2 * Space.S.roundToPx()).coerceAtLeast(1)
         var way = fit(width)
         // Level with the button (a short stage): narrower, clear of it.
         val upper = if (subtitlesAtTop) h - inset(way.third) - way.third else inset(way.third)
