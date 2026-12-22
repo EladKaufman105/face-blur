@@ -21,6 +21,13 @@ enum FacesIssue: Equatable {
     case other(String)
 }
 
+/// How the last detection run that reached its end finished (a template judges it): the choice it ran with, and whether it
+/// brought a result. A cancelled or replaced run leaves none.
+struct FacesRunOutcome: Equatable {
+    var choice: FacesDetectChoice
+    var ok: Bool
+}
+
 final class FacesSession: ObservableObject {
     @Published private(set) var isRunning = false
     /// 0...1 over the whole detection.
@@ -36,6 +43,12 @@ final class FacesSession: ObservableObject {
     @Published private(set) var followingID: Int?
     @Published private(set) var followProgress: Double = 0
     var isFollowing: Bool { followingID != nil }
+    /// The choice of the run that is going now (nil when none).
+    var runningChoice: FacesDetectChoice? { isRunning ? runChoice : nil }
+    private(set) var lastOutcome: FacesRunOutcome?
+
+    /// A stale "face detection failed" is dropped (a template whose detection is not needed again).
+    func clearIssue() { issue = nil }
     /// The grouping into people (needs the embedder; none ships yet, see README).
     static let groupingAvailable = false
 
@@ -48,6 +61,9 @@ final class FacesSession: ObservableObject {
     private var runMerge: FacesRerunMode?
     private var runChoice = FacesDetectChoice()
     private var followRun = 0
+    /// This session's own entries in `ProjectBusy` (a re-run, a follow): only it adds and removes them.
+    private var rerunToken: UUID?
+    private var followToken: UUID?
     private var followFlag = CancelFlag()
     private var thumbTask: Task<Void, Never>?
     /// The track being dragged on the stage, as it was when the drag began.
@@ -65,7 +81,8 @@ final class FacesSession: ObservableObject {
         cancelFlag.set(true)
         followFlag.set(true)
         thumbTask?.cancel()
-        FacesRunFlag.set(false)
+        endRerunBlock()
+        endFollowBlock()
         if isRunning {
             UIApplication.shared.isIdleTimerDisabled = false
             tasks?.remove(taskID)
@@ -74,6 +91,16 @@ final class FacesSession: ObservableObject {
             UIApplication.shared.isIdleTimerDisabled = false
             tasks?.remove(followTaskID)
         }
+    }
+
+    private func endRerunBlock() {
+        ProjectBusy.end(rerunToken)
+        rerunToken = nil
+    }
+
+    private func endFollowBlock() {
+        ProjectBusy.end(followToken)
+        followToken = nil
     }
 
     private var followTaskID: String { "faces-follow-\(model?.projectID.uuidString ?? "")" }
@@ -125,7 +152,9 @@ final class FacesSession: ObservableObject {
         guard let model = model else { return }
         runMerge = merge
         runChoice = choice
-        FacesRunFlag.set(merge != nil)
+        lastOutcome = nil
+        endRerunBlock()
+        if merge != nil { rerunToken = ProjectBusy.begin(model.projectID, .rerun) }
         runID += 1
         let myRun = runID
         isRunning = true
@@ -183,9 +212,10 @@ final class FacesSession: ObservableObject {
     private func finish(run: Int, result: Analysis?, issue problem: FacesIssue?, cancelled: Bool) {
         guard run == runID, isRunning else { return }
         isRunning = false
-        FacesRunFlag.set(false)
+        endRerunBlock()
         UIApplication.shared.isIdleTimerDisabled = false
         tasks?.remove(taskID)
+        lastOutcome = cancelled ? nil : FacesRunOutcome(choice: runChoice, ok: result != nil)
         if cancelled { return }
         if let a = result {
             if let m = runMerge { applyRerun(a, mode: m) } else { adopt(a) }
@@ -268,7 +298,7 @@ final class FacesSession: ObservableObject {
         guard isRunning else { return }
         runID += 1
         isRunning = false
-        FacesRunFlag.set(false)
+        endRerunBlock()
         UIApplication.shared.isIdleTimerDisabled = false
         tasks?.remove(taskID)
     }
@@ -319,6 +349,8 @@ final class FacesSession: ObservableObject {
         followFlag = flag
         followingID = id
         followProgress = 0
+        endFollowBlock()
+        followToken = ProjectBusy.begin(model.projectID, .follow)
         let url = model.videoURL
         let times = a.times, fps = a.fps
         tasks?.set(ActiveTask(id: followTaskID, projectID: model.projectID, kind: .faces,
@@ -353,6 +385,7 @@ final class FacesSession: ObservableObject {
         guard followingID != nil else { return }
         followRun += 1
         followingID = nil
+        endFollowBlock()
         UIApplication.shared.isIdleTimerDisabled = false
         tasks?.remove(followTaskID)
     }
@@ -361,6 +394,7 @@ final class FacesSession: ObservableObject {
                               result: FollowResult?, fps: Double, cancelled: Bool) {
         guard run == followRun, followingID != nil, let model = model else { return }
         followingID = nil
+        endFollowBlock()
         UIApplication.shared.isIdleTimerDisabled = false
         tasks?.remove(followTaskID)
         if cancelled { return }
@@ -446,21 +480,5 @@ final class FacesSession: ObservableObject {
         } catch {
             return nil
         }
-    }
-}
-
-/// A re-run is in progress: the export waits for it (the blurs it may add are not there yet). One editor is open at a time.
-enum FacesRunFlag {
-    private static let lock = NSLock()
-    private static var on = false
-    static var isRerunning: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return on
-    }
-    static func set(_ v: Bool) {
-        lock.lock()
-        on = v
-        lock.unlock()
     }
 }

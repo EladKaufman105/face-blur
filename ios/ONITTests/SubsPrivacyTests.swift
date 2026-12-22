@@ -25,7 +25,7 @@ final class SubsPrivacyTests: XCTestCase {
 
     func testMaskedTextHidesTheBleepedWord() {
         let s = sample()
-        let d = SubsDerived.of(s)
+        let d = SubsDerived.of(s, cutRanges: [])
         XCTAssertEqual(d.masked[1], "דני אמר שלום ****")
         XCTAssertTrue(d.warned.isEmpty)
         XCTAssertFalse(SubsExported.cues(s, cutRanges: []).contains { $0.text.contains("שרון") })
@@ -34,14 +34,14 @@ final class SubsPrivacyTests: XCTestCase {
     func testEditedTextThatMayShowTheWordWarnsAndBlocksTheExport() {
         // The bleeped word (the first, "דני") was edited away and another word typed: the mask cannot tell what it hides.
         let s = sample(bleeped: [0], text: "שרון")
-        XCTAssertTrue(SubsDerived.of(s).warned.contains(1))
+        XCTAssertTrue(SubsDerived.of(s, cutRanges: []).warned.contains(1))
         let blockers = SubsFeature().exportBlockers(edit(s))
         XCTAssertEqual(blockers.count, 1)
         XCTAssertEqual(blockers.first?.id, "subs-mask-warn")
         XCTAssertEqual(blockers.first?.severity, .blocking)
         XCTAssertFalse(blockers.first?.actions.isEmpty ?? true)
         // The text that lost the bleeped word altogether warns too.
-        XCTAssertTrue(SubsDerived.of(sample(bleeped: [3], text: "דני אמר שלום")).warned.contains(1))
+        XCTAssertTrue(SubsDerived.of(sample(bleeped: [3], text: "דני אמר שלום"), cutRanges: []).warned.contains(1))
     }
 
     func testNoBlockerWithoutBleepsOrWithTheMaskTurnedOff() {
@@ -67,7 +67,7 @@ final class SubsPrivacyTests: XCTestCase {
     func testABleepSurvivesDeletingItsSubtitle() {
         var s = sample()
         SubsOps.deleteCue(&s, cue: 1)
-        XCTAssertEqual(SubsDerived.of(s).orphans, [3])
+        XCTAssertEqual(SubsDerived.of(s, cutRanges: []).orphans, [3])
         XCTAssertEqual(Subs.paddedBleepSpans(s).count, 1)
         SubsOps.dropOrphans(&s)
         XCTAssertTrue(Subs.paddedBleepSpans(s).isEmpty)
@@ -114,7 +114,7 @@ final class SubsPrivacyTests: XCTestCase {
 
     func testSplitNeverUnmasksAWord() {
         var s = sample()
-        _ = SubsOps.split(&s, cue: 1, at: 7)
+        _ = SubsOps.split(&s, cue: 1, at: 7, cutRanges: [])
         let out = SubsExported.cues(s, cutRanges: [])
         XCTAssertFalse(out.contains { $0.text.contains("שרון") })
         XCTAssertEqual(out.count, s.cues.count)
@@ -122,11 +122,11 @@ final class SubsPrivacyTests: XCTestCase {
 
     func testTheAnalysisCacheFollowsTheEdit() {
         var s = sample()
-        XCTAssertEqual(SubsDerived.of(s).masked[1], "דני אמר שלום ****")
+        XCTAssertEqual(SubsDerived.of(s, cutRanges: []).masked[1], "דני אמר שלום ****")
         s.bleeped = []
-        XCTAssertEqual(SubsDerived.of(s).masked[1], "דני אמר שלום שרון")
+        XCTAssertEqual(SubsDerived.of(s, cutRanges: []).masked[1], "דני אמר שלום שרון")
         s.bleeped = [0]
-        XCTAssertEqual(SubsDerived.of(s).masked[1], "**** אמר שלום שרון")
+        XCTAssertEqual(SubsDerived.of(s, cutRanges: []).masked[1], "**** אמר שלום שרון")
     }
 
     func testReplaceAllCannotLeaveTheWordShowing() {

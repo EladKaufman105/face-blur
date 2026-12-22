@@ -163,6 +163,9 @@ final class ProjectStore: ObservableObject {
                 self.projects = self.projects + found.filter { !known.contains($0.id) }
                 self.projects.sort { $0.modified > $1.modified }
                 self.loaded = true
+                // Mask files that no project refers to are left over from a run that was replaced or a project that went.
+                let keep = Set(self.projects.compactMap { $0.edit.picture?.maskKey })
+                DispatchQueue.global(qos: .utility).async { PictureMaskStore.sweep(keeping: keep) }
             }
         }
     }
@@ -262,7 +265,9 @@ final class ProjectStore: ObservableObject {
         pending[id] = nil
         latest[id] = nil
         let url = folder(id).appendingPathComponent("project.json")
-        ioQueue.async { try? ProjectStore.write(p, to: url) }
+        // Synchronous: the pending face-blur mark must be on disk before the detection starts (a kill during it leaves the
+        // mark). Runs behind any earlier write on the same serial queue, so an older save never lands after this one.
+        ioQueue.sync { try? ProjectStore.write(p, to: url) }
     }
 
     func rename(_ id: UUID, to name: String) {
@@ -275,7 +280,10 @@ final class ProjectStore: ObservableObject {
         pending[id]?.cancel()
         pending[id] = nil
         latest[id] = nil
+        let gone = projects.first(where: { $0.id == id })
         projects.removeAll { $0.id == id }
+        if let g = gone { PictureCleanup.projectDeleted(g.edit, others: projects.map { $0.edit }) }
+        SteadyStore.shared.remove(key: SteadyEngine.storeKey(id))
         let dir = folder(id)
         ioQueue.async {
             try? FileManager.default.removeItem(at: dir)

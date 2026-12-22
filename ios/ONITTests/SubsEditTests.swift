@@ -53,7 +53,7 @@ final class SubsEditTests: XCTestCase {
         XCTAssertTrue(SubsOps.mergeNext(&s, cue: first.id))
         XCTAssertEqual(s.cues.count, 1)
         XCTAssertEqual(s.cues[0].words.count, 6)
-        XCTAssertTrue(SubsOps.split(&s, cue: s.cues[0].id, at: 8))
+        XCTAssertTrue(SubsOps.split(&s, cue: s.cues[0].id, at: 8, cutRanges: []))
         XCTAssertEqual(s.cues.count, 2)
         XCTAssertEqual(Set(s.cues.flatMap { $0.words }), Set(0..<6), "every word still has an owner")
         XCTAssertEqual(Set(s.cues.map { $0.id }).count, 2, "ids are unique")

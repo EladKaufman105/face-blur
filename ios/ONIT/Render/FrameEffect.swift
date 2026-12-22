@@ -26,6 +26,9 @@ struct FrameContext {
     /// The editor's "outlines" view: stages that hide something (face blur) leave the picture alone, the editor
     /// draws outlines over it. Never true in an export.
     var outlinesOnly: Bool
+    /// The masks and the stabilizer's path of this render (an export's are pinned when it starts), and where a stage
+    /// reports a failure (an export then fails closed). The project's id is `resources.projectKey`.
+    var resources: RenderResources = RenderResources.detached
 }
 
 protocol FrameEffect {

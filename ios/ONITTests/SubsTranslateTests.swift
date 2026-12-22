@@ -92,9 +92,9 @@ final class SubsTranslateTests: XCTestCase {
             XCTAssertEqual(SubsTranslate.webInputs(s, maskOn: true), c["maskedOn"] as! [String], name)
             XCTAssertEqual(SubsTranslate.webInputs(s, maskOn: false), c["maskedOff"] as! [String], name)
             // The app sends the masked text whatever the switch says, in the web's order; a line the mask cannot vouch for is left out.
-            let (items, skipped) = SubsTranslate.inputs(s)
+            let (items, skipped) = SubsTranslate.inputs(s, cutRanges: [])
             let order = (c["order"] as! [NSNumber]).map { $0.intValue }
-            let warned = SubsDerived.of(s).warned
+            let warned = SubsDerived.of(s, cutRanges: []).warned
             XCTAssertEqual(items.map { $0.id } + skipped, order.filter { !warned.contains($0) } + order.filter { warned.contains($0) }, name)
             let masked = c["maskedOn"] as! [String]
             for it in items { XCTAssertEqual(it.text, masked[order.firstIndex(of: it.id)!], name) }
@@ -131,7 +131,7 @@ final class SubsTranslateTests: XCTestCase {
         for maskOn in [true, false] {
             var s = sample()
             s.style.maskBleeped = maskOn
-            let (items, skipped) = SubsTranslate.inputs(s)
+            let (items, skipped) = SubsTranslate.inputs(s, cutRanges: [])
             XCTAssertTrue(skipped.isEmpty)
             let spy = Spy()
             let out = try await SubsTranslate.translate(items, steps: [("en", "he")], translator: spy) { _, _ in }
@@ -145,7 +145,7 @@ final class SubsTranslateTests: XCTestCase {
     func testThroughEnglishNothingBleepedReachesAnyStep() async throws {
         let s = sample()
         let spy = Spy()
-        _ = try await SubsTranslate.translate(SubsTranslate.inputs(s).items, steps: [("he", "en"), ("en", "ar")], translator: spy) { _, _ in }
+        _ = try await SubsTranslate.translate(SubsTranslate.inputs(s, cutRanges: []).items, steps: [("he", "en"), ("en", "ar")], translator: spy) { _, _ in }
         XCTAssertEqual(spy.pairs, ["he>en", "en>ar"])
         XCTAssertFalse(spy.all.contains { $0.contains("Danny") })
     }
@@ -153,8 +153,8 @@ final class SubsTranslateTests: XCTestCase {
     func testALineTheMaskCannotVouchForIsNotTranslated() async throws {
         // The bleeped word ("hello") was edited away and another typed: the mask cannot tell what it hides (the export is blocked too).
         let s = sample(bleeped: [0], text: "Danny")
-        XCTAssertTrue(SubsDerived.of(s).warned.contains(1))
-        let (items, skipped) = SubsTranslate.inputs(s)
+        XCTAssertTrue(SubsDerived.of(s, cutRanges: []).warned.contains(1))
+        let (items, skipped) = SubsTranslate.inputs(s, cutRanges: [])
         XCTAssertEqual(skipped, [1])
         XCTAssertEqual(items.map { $0.id }, [2])
         let spy = Spy()
@@ -166,7 +166,7 @@ final class SubsTranslateTests: XCTestCase {
         var s = sample(bleeped: [])
         s.cues[0].text = "  "
         let spy = Spy()
-        let out = try await SubsTranslate.translate(SubsTranslate.inputs(s).items, steps: [("en", "he")], translator: spy) { _, _ in }
+        let out = try await SubsTranslate.translate(SubsTranslate.inputs(s, cutRanges: []).items, steps: [("en", "he")], translator: spy) { _, _ in }
         XCTAssertEqual(spy.all, ["my friend"])
         XCTAssertEqual(out[0].tr, "")
         XCTAssertEqual(out[1].tr, "he:my friend")
@@ -177,7 +177,7 @@ final class SubsTranslateTests: XCTestCase {
             func translate(_ texts: [String], from: String, to: String, progress: @escaping (SubsTranslateStage, Double) -> Void) async throws -> [String] { [] }
         }
         do {
-            _ = try await SubsTranslate.translate(SubsTranslate.inputs(sample()).items, steps: [("en", "he")], translator: Short()) { _, _ in }
+            _ = try await SubsTranslate.translate(SubsTranslate.inputs(sample(), cutRanges: []).items, steps: [("en", "he")], translator: Short()) { _, _ in }
             XCTFail("a translator that loses lines must fail")
         } catch {
             XCTAssertEqual(error as? SubsTranslateError, .failed("count"))
@@ -186,7 +186,7 @@ final class SubsTranslateTests: XCTestCase {
 
     func testProgressRunsThroughTheSteps() async throws {
         var seen: [Double] = []
-        _ = try await SubsTranslate.translate(SubsTranslate.inputs(sample()).items, steps: [("he", "en"), ("en", "ar")], translator: Spy()) { st, p in
+        _ = try await SubsTranslate.translate(SubsTranslate.inputs(sample(), cutRanges: []).items, steps: [("he", "en"), ("en", "ar")], translator: Spy()) { st, p in
             if st == .translate { seen.append(p) }
         }
         XCTAssertEqual(seen, [0.5, 1])
@@ -196,7 +196,7 @@ final class SubsTranslateTests: XCTestCase {
 
     private func translated(_ s: SubsEdit) async throws -> SubsEdit {
         var out = s
-        let items = SubsTranslate.inputs(s).items
+        let items = SubsTranslate.inputs(s, cutRanges: []).items
         let res = try await SubsTranslate.translate(items, steps: [("en", "he")], translator: Spy()) { _, _ in }
         var by: [Int: SubsTranslation] = [:]
         for (k, it) in items.enumerated() { by[it.id] = res[k] }
@@ -208,7 +208,7 @@ final class SubsTranslateTests: XCTestCase {
         let s = try await translated(sample())
         XCTAssertEqual(s.style.show, .both, "the first translation shows beside the text")
         XCTAssertEqual(s.cues[0].trm, "hello ****")
-        XCTAssertFalse(SubsTranslate.hidden(s, s.cues[0]))
+        XCTAssertFalse(SubsTranslate.hidden(s, s.cues[0], cutRanges: []))
         let shown = SubsExported.cues(s, cutRanges: [])
         XCTAssertEqual(shown[0].text, "hello ****")
         XCTAssertEqual(shown[0].tr, "he:hello ****")
@@ -221,8 +221,8 @@ final class SubsTranslateTests: XCTestCase {
         var s = try await translated(sample())
         // The text was edited after translating: what the line shows now is not what the translation was made from.
         s.cues[0].text = "hi Danny"
-        XCTAssertNotEqual(SubsDerived.of(s).masked[1], "hello ****")
-        XCTAssertTrue(SubsTranslate.hidden(s, s.cues[0]))
+        XCTAssertNotEqual(SubsDerived.of(s, cutRanges: []).masked[1], "hello ****")
+        XCTAssertTrue(SubsTranslate.hidden(s, s.cues[0], cutRanges: []))
         for mode in [SubsShow.both, .tr] {
             s.style.show = mode
             let first = SubsExported.cues(s, cutRanges: []).first!
@@ -238,11 +238,11 @@ final class SubsTranslateTests: XCTestCase {
     func testMoreBleepsAfterTranslatingHideTheTranslation() async throws {
         var s = try await translated(sample(bleeped: []))
         XCTAssertEqual(s.cues[0].trm, "hello Danny")
-        XCTAssertFalse(SubsTranslate.hidden(s, s.cues[0]))
+        XCTAssertFalse(SubsTranslate.hidden(s, s.cues[0], cutRanges: []))
         XCTAssertNotNil(SubsExported.cues(s, cutRanges: [])[0].tr)
         // "Danny" is bleeped afterwards: the translation (made from the unmasked text) may carry him.
         s.bleeped = [1]
-        XCTAssertTrue(SubsTranslate.hidden(s, s.cues[0]))
+        XCTAssertTrue(SubsTranslate.hidden(s, s.cues[0], cutRanges: []))
         XCTAssertNil(SubsExported.cues(s, cutRanges: [])[0].tr)
         XCTAssertTrue(SubsExported.srtFiles(s, cutRanges: []).allSatisfy { !$0.text.contains("he:hello Danny") })
         // The other line is untouched.
@@ -256,8 +256,8 @@ final class SubsTranslateTests: XCTestCase {
         SubsOps.setTranslation(&s, cue: 1, text: "שלום דני")
         SubsOps.setTranslation(&s, cue: 2, text: "החבר שלי")
         s.style.show = .both
-        XCTAssertTrue(SubsTranslate.hidden(s, s.cues[0]), "typed by hand over a bleeped word: hidden")
-        XCTAssertFalse(SubsTranslate.hidden(s, s.cues[1]))
+        XCTAssertTrue(SubsTranslate.hidden(s, s.cues[0], cutRanges: []), "typed by hand over a bleeped word: hidden")
+        XCTAssertFalse(SubsTranslate.hidden(s, s.cues[1], cutRanges: []))
         let shown = SubsExported.cues(s, cutRanges: [])
         XCTAssertNil(shown[0].tr)
         XCTAssertEqual(shown[1].tr, "החבר שלי", "a line with no bleeped word shows what was typed")

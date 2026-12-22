@@ -436,15 +436,17 @@ enum SubsAlign {
     }
 
     /// `maskCue` for a raw bleeped set (tests, one-off calls).
-    static func maskCue(_ cue: SubsCue, words: [SubsWord], bleeped: Set<Int>, orphans: [Int]? = nil) -> String {
+    static func maskCue(_ cue: SubsCue, words: [SubsWord], bleeped: Set<Int>, orphans: [Int]? = nil,
+                        cutCovers: ((Double, Double) -> Bool)? = nil) -> String {
         if bleeped.isEmpty { return cue.text }
-        return maskCue(cue, context(words: words, bleeped: bleeped, orphans: orphans))
+        return maskCue(cue, context(words: words, bleeped: bleeped, orphans: orphans, cutCovers: cutCovers))
     }
 
     /// Whether a bleeped word of the cue is in none of its tokens and the text no longer fits its words: the subtitle may show it.
-    static func maskWarning(_ cue: SubsCue, words: [SubsWord], bleeped: Set<Int>, orphans: [Int]? = nil) -> Bool {
+    static func maskWarning(_ cue: SubsCue, words: [SubsWord], bleeped: Set<Int>, orphans: [Int]? = nil,
+                            cutCovers: ((Double, Double) -> Bool)? = nil) -> Bool {
         if bleeped.isEmpty { return false }
-        return analyse(cue, context(words: words, bleeped: bleeped, orphans: orphans)).warn
+        return analyse(cue, context(words: words, bleeped: bleeped, orphans: orphans, cutCovers: cutCovers)).warn
     }
 
     /// The bleeped words that no subtitle holds (a subtitle was deleted).
@@ -510,7 +512,8 @@ enum SubsAlign {
 
     /// The cue in two at character `at` of its text (moved to the nearest gap between words). Nil when it can't be split
     /// (a cue under 0.4 s, one word), or when what a half masks is less than the whole did (given `bleeped`). `newID` is the second half's id.
-    static func splitCue(_ cue: SubsCue, at: Int, words: [SubsWord], bleeped: Set<Int>? = nil, orphans: [Int]? = nil, newID: Int) -> (SubsCue, SubsCue)? {
+    static func splitCue(_ cue: SubsCue, at: Int, words: [SubsWord], bleeped: Set<Int>? = nil, orphans: [Int]? = nil, newID: Int,
+                         cutCovers: ((Double, Double) -> Bool)? = nil) -> (SubsCue, SubsCue)? {
         let tokens = tokensOf(cue.text)
         if tokens.count < 2 { return nil }
         if cue.end - cue.start < 0.4 - 1e-6 { return nil }
@@ -545,7 +548,7 @@ enum SubsAlign {
         second.trm = nil
         second.wi = w2
         if let b = bleeped, !b.isEmpty {
-            let ctx = context(words: words, bleeped: b, orphans: orphans)
+            let ctx = context(words: words, bleeped: b, orphans: orphans, cutCovers: cutCovers)
             let was = analyse(cue, ctx), a = analyse(first, ctx), bb = analyse(second, ctx)
             // A subtitle that may already show a bleeped word is fixed first.
             if was.warn || a.warn || bb.warn { return nil }
@@ -558,7 +561,8 @@ enum SubsAlign {
     }
 
     /// The cue split at the playhead `time`: before the first word that starts at or after it.
-    static func splitCueAtTime(_ cue: SubsCue, time: Double, words: [SubsWord], bleeped: Set<Int>? = nil, orphans: [Int]? = nil, newID: Int) -> (SubsCue, SubsCue)? {
+    static func splitCueAtTime(_ cue: SubsCue, time: Double, words: [SubsWord], bleeped: Set<Int>? = nil, orphans: [Int]? = nil, newID: Int,
+                               cutCovers: ((Double, Double) -> Bool)? = nil) -> (SubsCue, SubsCue)? {
         let tokens = tokensOf(cue.text)
         if tokens.count < 2 { return nil }
         let wi = cue.words
@@ -570,7 +574,7 @@ enum SubsAlign {
             k = Int((Double(tokens.count) * frac).rounded())
         }
         k = min(tokens.count - 1, max(1, k))
-        return splitCue(cue, at: tokens[k].i, words: words, bleeped: bleeped, orphans: orphans, newID: newID)
+        return splitCue(cue, at: tokens[k].i, words: words, bleeped: bleeped, orphans: orphans, newID: newID, cutCovers: cutCovers)
     }
 
     static func jsTrim(_ s: String) -> String { SubsM.jsTrim(s) }

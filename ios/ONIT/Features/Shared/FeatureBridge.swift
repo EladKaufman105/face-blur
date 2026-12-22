@@ -32,6 +32,9 @@ enum FeatureBridge {
     // Owned by Cut, called by Subtitles (cutting a word or a line from the list).
     /// Cuts `span` out of the video (merging with the cuts around it). Call inside `EditorModel.mutate`.
     static var addCut: (inout EditModel, TimeSpan) -> Void = { _, _ in }
+    /// The same, knowing the video's length and frame rate: the cut is put on frame times and never leaves under a fifth of a
+    /// second (a cut that would, is not made). Subtitles calls this one; the default is the plain one.
+    static var addCutBounded: (inout EditModel, TimeSpan, Double, Double?) -> Void = { e, span, _, _ in FeatureBridge.addCut(&e, span) }
     /// Brings back every cut that lies inside `span`.
     static var restoreCut: (inout EditModel, TimeSpan) -> Void = { _, _ in }
     /// Whether the source time `t` is cut out.

@@ -31,7 +31,7 @@ struct SubsFeature: FeatureHooks {
     /// A line whose text may still show a bleeped word: the export waits (hard, stricter than the web's confirm box).
     private static func warned(_ edit: EditModel) -> [SubsCue] {
         guard let s = edit.subs, s.style.maskBleeped, !s.bleeped.isEmpty else { return [] }
-        let d = SubsDerived.of(s)
+        let d = SubsDerived.of(s, cutRanges: edit.cutRanges)
         return SubsOps.sorted(s).filter { d.warned.contains($0.id) }
     }
 

@@ -256,14 +256,14 @@ struct StabilizePanel: View {
 
     @ViewBuilder
     private var info: some View {
-        if level > 0, engine.phase == .measuring {
+        if level > 0, engine.phase(for: model.projectID) == .measuring {
             HStack(spacing: 10) {
                 ProgressView().tint(EditorGroup.edit.color)
                 Text(L.s("מודד את תנועת המצלמה…"))
                     .font(.allo(13, .medium))
                     .lineLimit(2)
                     .minimumScaleFactor(0.8)
-                Text("\(min(99, Int((engine.progress * 100).rounded())))%")
+                Text("\(min(99, Int((engine.progress(for: model.projectID) * 100).rounded())))%")
                     .font(.allo(13, .semibold))
                     .monospacedDigit()
                     .environment(\.layoutDirection, .leftToRight)
@@ -278,14 +278,14 @@ struct StabilizePanel: View {
             Text(L.s("המדידה רצה ברקע. אפשר להמשיך לערוך."))
                 .font(.allo(12))
                 .foregroundColor(Pal.muted)
-        } else if level > 0, engine.phase == .failed {
+        } else if level > 0, engine.phase(for: model.projectID) == .failed {
             Text(L.s("מדידת תנועת המצלמה נכשלה, אז הייצוב לא פועל"))
                 .font(.allo(13, .medium))
                 .foregroundColor(Pal.danger)
             Button(L.s("נסה שוב")) { engine.retry(model) }
                 .buttonStyle(SoftButtonStyle())
                 .accessibilityIdentifier("steady-retry")
-        } else if level > 0, let r = engine.result(level: level) {
+        } else if level > 0, let r = engine.result(level: level, for: model.projectID) {
             switch r {
             case .path(let p):
                 Text(L.s("התמונה מוגדלת ב-%d%% כדי להסתיר את השוליים. נראה מיד בנגן.", Int(((p.zoom - 1) * 100).rounded())))

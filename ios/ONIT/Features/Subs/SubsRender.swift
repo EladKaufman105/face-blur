@@ -455,7 +455,16 @@ enum SubsDraw {
 /// A frame-sized transparent image with one subtitle drawn into it, cached by what it depends on.
 enum SubsRender {
     private static let lock = NSLock()
-    private static var cache: [(key: String, image: CIImage)] = []
+    private struct Key: Equatable {
+        var cue: SubsCue
+        var style: SubsStyle
+        var times: [Double]
+        var w: Int
+        var h: Int
+        var q: Int
+    }
+
+    private static var cache: [(key: Key, image: CIImage)] = []
 
     /// The blocks a line shows: its text, and its translation under it when both are shown.
     static func blocks(_ c: SubsCue, _ st: SubsStyle) -> [String] {
@@ -482,13 +491,11 @@ enum SubsRender {
     static func image(cue c: SubsCue, words: [SubsWord], style st: SubsStyle, t: Double, width w: Int, height h: Int) -> CIImage? {
         // A line with no effect looks the same all along; the others change with the time (one frame = 1/30 s).
         let q = st.effect == "none" ? 0 : Int((t * 30).rounded(.down))
-        var hs = Hasher()
-        hs.combine(c.text); hs.combine(c.tr); hs.combine(c.start); hs.combine(c.end); hs.combine(c.wi)
-        hs.combine(st.font); hs.combine(st.size); hs.combine(st.color); hs.combine(st.accent); hs.combine(st.outline); hs.combine(st.outlineColor)
-        hs.combine(st.shadow); hs.combine(st.glow); hs.combine(st.box); hs.combine(st.boxColor); hs.combine(st.effect); hs.combine(st.position)
-        hs.combine(st.weight); hs.combine(st.show.rawValue)
-        if st.effect != "none" { for k in c.words where k >= 0 && k < words.count { hs.combine(words[k].start) } }
-        let key = "\(hs.finalize())|\(w)x\(h)|\(q)"
+        // The key is EVERYTHING that is drawn, compared whole: the line as it is shown (its text is the masked one), the
+        // whole style (after the speaker's colour), the word times the effects follow, the size and the time step.
+        var times: [Double] = []
+        if st.effect != "none" { for k in c.words where k >= 0 && k < words.count { times.append(words[k].start) } }
+        let key = Key(cue: c, style: st, times: times, w: w, h: h, q: q)
         lock.lock()
         if let hit = cache.first(where: { $0.key == key }) { lock.unlock(); return hit.image }
         lock.unlock()

@@ -328,6 +328,11 @@ final class SubsDownloader: NSObject, URLSessionDataDelegate {
         var have: Int64 = 0
         if let h = try? FileHandle(forReadingFrom: part) {
             while let chunk = try? h.read(upToCount: 4 * 1024 * 1024), !chunk.isEmpty {
+                // Cancel is honoured while a big partial file is hashed too.
+                if cancelled || Task.isCancelled {
+                    try? h.close()
+                    throw SubsDownloadError.cancelled
+                }
                 hasher.update(data: chunk)
                 have += Int64(chunk.count)
             }
@@ -340,6 +345,7 @@ final class SubsDownloader: NSObject, URLSessionDataDelegate {
             have = 0
         }
         received = have
+        if cancelled { throw SubsDownloadError.cancelled }
         if have < size {
             try await fetch(from: have)
         }

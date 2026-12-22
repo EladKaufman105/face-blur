@@ -13,6 +13,14 @@ import CoreGraphics
 // MARK: Background
 
 struct PictureBackgroundStage: FrameEffect {
+    /// A background that is on but cannot be drawn for this frame. Preview: the picture as shot. Export: the failure is
+    /// recorded (the exporter then deletes the file) and the frame is black: the original picture never reaches the output.
+    static func unavailable(_ image: CIImage, _ context: FrameContext) -> CIImage {
+        guard context.resources.isExport else { return image }
+        context.resources.fail(.background)
+        return CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: image.extent)
+    }
+
     func apply(_ image: CIImage, context: FrameContext) -> CIImage {
         guard let pic = context.edit.picture, pic.background.active else { return image }
         let extent = image.extent
@@ -24,15 +32,18 @@ struct PictureBackgroundStage: FrameEffect {
         let matte: CIImage     // alpha = how much of each point is kept
         switch bg.key {
         case .person:
-            // Without masks nothing is drawn (the editor shows the picture as shot; the export is blocked, see
-            // PictureFeature.exportBlockers).
-            guard let key = pic.maskKey, let masks = PictureMaskStore.load(key) else { return image }
+            // Without a usable matte the PREVIEW shows the picture as shot (the alert says why); an EXPORT fails closed:
+            // the stage reports it, the exporter deletes the file and says so, and the frame it gets is black, never the
+            // original (see `unavailable`). The masks are the render's own (pinned when an export starts).
+            guard let key = pic.maskKey, let masks = context.resources.masks(forKey: key) else { return PictureBackgroundStage.unavailable(image, context) }
             let k = masks.nearest(to: context.sourceTime)
-            guard k >= 0, let m = PictureBackgroundMath.personMatte(masks: masks, index: k, extent: extent) else { return image }
+            guard k >= 0, let m = PictureBackgroundMath.personMatte(masks: masks, index: k, extent: extent) else {
+                return PictureBackgroundStage.unavailable(image, context)
+            }
             matte = m
             fg = image
         case .green, .blue:
-            guard let keyed = PictureBackgroundMath.keyed(image, key: bg.key, tolerance: bg.tolerance) else { return image }
+            guard let keyed = PictureBackgroundMath.keyed(image, key: bg.key, tolerance: bg.tolerance) else { return PictureBackgroundStage.unavailable(image, context) }
             fg = keyed
             matte = PictureBackgroundMath.alphaOnly(keyed)
         }
@@ -260,19 +271,24 @@ enum PictureFramePath {
     }
 
     private static let lock = NSLock()
-    private static var entry: Entry?
+    /// A few entries (the most recent first): several projects (a batch, an export beside the editor) each keep theirs, so
+    /// none evicts the others on every frame. An entry is used only for the very analysis, format and size it was made for.
+    private static var entries: [Entry] = []
+    private static let maxEntries = 4
 
     /// The crop window's centre (fractions of the frame) at source frame `frame`. No analysis, no faces: the middle.
     static func center(analysis: Analysis?, frame: Int, aspect: PictureAspect, width: Int, height: Int) -> (Double, Double) {
         guard let a = analysis, !a.times.isEmpty, aspect != .original else { return (0.5, 0.5) }
         lock.lock()
         defer { lock.unlock() }
-        if let e = entry, e.aspect == aspect, e.width == width, e.height == height, e.analysis == a {
-            return at(e.path, frame)
+        if let i = entries.firstIndex(where: { $0.aspect == aspect && $0.width == width && $0.height == height && $0.analysis == a }) {
+            if i != 0 { entries.insert(entries.remove(at: i), at: 0) }
+            return at(entries[0].path, frame)
         }
         let crop = PictureGeometry.cropFraction(w: Double(width), h: Double(height), ratio: aspect.ratio)
         let path = PictureGeometry.reframePath(n: a.times.count, tracks: a.tracks, cuts: a.cuts, fps: a.fps, cropW: crop.0, cropH: crop.1)
-        entry = Entry(analysis: a, aspect: aspect, width: width, height: height, path: path)
+        entries.insert(Entry(analysis: a, aspect: aspect, width: width, height: height, path: path), at: 0)
+        if entries.count > maxEntries { entries.removeLast(entries.count - maxEntries) }
         return at(path, frame)
     }
 

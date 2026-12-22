@@ -97,8 +97,8 @@ enum SubsTranslate {
 
     /// The lines to translate, in time order, each as the video shows it (masked), and the lines left out because the mask cannot
     /// vouch for their text (a bleeped word may still be in it). Nothing but masked text ever leaves this function.
-    static func inputs(_ s: SubsEdit) -> (items: [SubsTranslateInput], skipped: [Int]) {
-        let d = SubsDerived.of(s)
+    static func inputs(_ s: SubsEdit, cutRanges: [TimeSpan]) -> (items: [SubsTranslateInput], skipped: [Int]) {
+        let d = SubsDerived.of(s, cutRanges: cutRanges)
         var items: [SubsTranslateInput] = []
         var skipped: [Int] = []
         let ordered = s.cues.enumerated().sorted { $0.element.start != $1.element.start ? $0.element.start < $1.element.start : $0.offset < $1.offset }
@@ -111,10 +111,11 @@ enum SubsTranslate {
 
     /// What the web's card would send for the same lines (the web's own rule: masked only while the mask is on). Only for the
     /// parity test; the app uses `inputs`.
-    static func webInputs(_ s: SubsEdit, maskOn: Bool) -> [String] {
+    static func webInputs(_ s: SubsEdit, maskOn: Bool, cutRanges: [TimeSpan] = []) -> [String] {
         let orph = SubsAlign.orphansOf(s.cues, s.bleepedSet)
         let ordered = s.cues.enumerated().sorted { $0.element.start != $1.element.start ? $0.element.start < $1.element.start : $0.offset < $1.offset }
-        return ordered.map { maskOn ? SubsAlign.maskCue($0.element, words: s.words, bleeped: s.bleepedSet, orphans: orph) : $0.element.text }
+        return ordered.map { maskOn ? SubsAlign.maskCue($0.element, words: s.words, bleeped: s.bleepedSet, orphans: orph,
+                                                      cutCovers: SubsCutMap.coversFunction(cutRanges)) : $0.element.text }
     }
 
     // MARK: running
@@ -178,9 +179,9 @@ enum SubsTranslate {
     }
 
     /// The line has a translation that the video does not show because it may carry a bleeped word (the editor says so).
-    static func hidden(_ s: SubsEdit, _ c: SubsCue) -> Bool {
+    static func hidden(_ s: SubsEdit, _ c: SubsCue, cutRanges: [TimeSpan]) -> Bool {
         guard s.style.maskBleeped, !(c.tr ?? "").isEmpty else { return false }
-        let d = SubsDerived.of(s)
+        let d = SubsDerived.of(s, cutRanges: cutRanges)
         return !trVisible(c, masked: d.masked[c.id] ?? c.text)
     }
 

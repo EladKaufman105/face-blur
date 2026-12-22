@@ -159,6 +159,23 @@ enum FacesRerun {
         return FacesMerged(tracks: out, added: added, removed: removed, from: from)
     }
 
+    // MARK: Strength
+
+    /// How much a mode finds, weakest first (a template that asks for blur must not end with a weaker detection than it asked for).
+    static func coverage(_ m: DetectMode) -> Int {
+        switch m {
+        case .selfie: return 0
+        case .fast: return 1
+        case .normal: return 2
+        case .extended: return 3
+        }
+    }
+
+    /// `have` finds at least what `want` asks: a mode that covers it and at least its sensitivity.
+    static func satisfies(have: FacesDetectChoice, want: FacesDetectChoice) -> Bool {
+        return coverage(have.mode) >= coverage(want.mode) && have.sensitivity >= want.sensitivity
+    }
+
     // MARK: Flags
 
     /// The stricter of two detection modes: selfie, then fast, then extended, then normal (Android keeps one mode for the project).

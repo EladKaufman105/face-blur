@@ -75,7 +75,10 @@ enum SoundCache {
         let enc = JSONEncoder()
         enc.outputFormatting = [.sortedKeys]
         let h = Hashed(version: version, job: job, fingerprints: job.sfx.map { SoundLibrary.fingerprint($0.sound) })
-        let data = (try? enc.encode(h)) ?? Data()
+        // Never hash empty data (every job that fails to encode would share one key and one file): fall back to the
+        // job's own description, which is still different for every job.
+        var data = (try? enc.encode(h)) ?? Data()
+        if data.isEmpty { data = Data("unencodable|\(h)".utf8) }
         return String(SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined().prefix(24))
     }
 
@@ -89,6 +92,8 @@ enum SoundCache {
         key(job.withoutSfx, sourceURL: sourceURL)
     }
 
+    static let partialSuffix = ".partial.wav"
+    static func partialURL(_ key: String) -> URL { directory.appendingPathComponent(key + partialSuffix) }
     static func wavURL(_ key: String) -> URL { directory.appendingPathComponent(key + ".wav") }
     static func metaURL(_ key: String) -> URL { directory.appendingPathComponent(key + ".json") }
 
@@ -108,6 +113,8 @@ enum SoundCache {
         let prefix = String(key.prefix(while: { $0 != "-" })) + "-"
         let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
         for f in files where f.lastPathComponent.hasPrefix(prefix) && !f.lastPathComponent.hasPrefix(key) {
+            // A `<key>.partial.wav` belongs to a render that is still running (another key of this source): leave it.
+            if f.lastPathComponent.hasSuffix(partialSuffix) { continue }
             try? FileManager.default.removeItem(at: f)
         }
     }

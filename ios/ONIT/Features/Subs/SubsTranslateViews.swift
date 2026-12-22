@@ -153,7 +153,7 @@ struct SubsTranslateField: View {
     }
 
     var body: some View {
-        let hidden = SubsTranslate.hidden(model.edit.subsValue, cue)
+        let hidden = SubsTranslate.hidden(model.edit.subsValue, cue, cutRanges: model.edit.cutRanges)
         return VStack(alignment: .leading, spacing: 6) {
             TextEditor(text: $draft)
                 .font(.allo(15))
@@ -180,13 +180,14 @@ struct SubsTranslateField: View {
 struct SubsTranslateRowText: View {
     let subs: SubsEdit
     let cue: SubsCue
+    let cutRanges: [TimeSpan]
 
     var body: some View {
         if let tr = cue.tr, !SubsM.jsTrim(tr).isEmpty {
             Text(tr)
                 .font(.allo(13)).foregroundColor(Pal.muted)
                 .lineLimit(2).multilineTextAlignment(.leading)
-                .opacity(SubsTranslate.hidden(subs, cue) ? 0.5 : 1)
+                .opacity(SubsTranslate.hidden(subs, cue, cutRanges: cutRanges) ? 0.5 : 1)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
     }

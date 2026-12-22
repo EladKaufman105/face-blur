@@ -106,6 +106,9 @@ final class SoundSession: ObservableObject {
             currentKey = key
             SoundRenderer.shared.supersede(except: key)
         }
+        // The edit changed (also: undo / redo back to a job that failed before, or the editor opened again): a failure
+        // is remembered for the process, but it must not stick, so the job is asked for again.
+        if !fromRender { SoundRenderer.shared.clearFailed(key) }
         if SoundCache.readyFile(key) != nil {
             m.tasks.remove(taskID)
             let gain = job.cleanup.loud ? SoundCache.meta(key)?.gainDb : nil

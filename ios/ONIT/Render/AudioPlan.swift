@@ -60,15 +60,22 @@ struct AudioPlan: Equatable {
         }
         if replacesOriginal {
             guard let state = SoundRenderer.shared.state(key) else {
-                // Neither made nor being made (it just ended without a file): fail closed.
+                // Neither made nor being made (it just ended): the file may have appeared at this very moment.
+                if let file = SoundCache.readyFile(key) {
+                    return Prepared(asset: try SoundComposition.make(source: source, audioFile: file), mix: nil)
+                }
+                // Really not there: fail closed.
                 throw AudioPlanError.processedAudioUnavailable
             }
             switch state {
             case .failed:
+                if let file = SoundCache.readyFile(key) {
+                    return Prepared(asset: try SoundComposition.make(source: source, audioFile: file), mix: nil)
+                }
                 throw AudioPlanError.processedAudioUnavailable
             case .busy, .cancelled:
                 // The picture without any sound until the processed one is there (never the original voice).
-                return Prepared(asset: try SoundComposition.make(source: source, audioFile: nil), mix: nil)
+                return Prepared(asset: AudioPlan.silentFallback(source: source), mix: nil)
             }
         }
         // Cleanup and effects only: the sound as it is until the processed one is ready (the editor reloads then; the

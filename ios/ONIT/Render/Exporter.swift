@@ -72,8 +72,9 @@ final class ExportModel: ObservableObject {
         // The blockers are asked again here, from the plan's edit: a plan built before a feature's state changed
         // (or by hand) is never trusted.
         // A sound-only export has no picture: only the audio's blockers apply (Sound).
-        let blockers = plan.kind == .soundOnly ? SoundFeature.audioBlockers(plan.edit)
-                                               : plan.blockers + Features.exportBlockers(plan.edit)
+        let blockers = ExportPlan.timeBlockers(edit: plan.edit, sourceDuration: plan.sourceDuration)
+            + (plan.kind == .soundOnly ? SoundFeature.audioBlockers(plan.edit)
+                                       : plan.blockers + Features.exportBlockers(plan.edit, projectID: plan.projectID))
         if let blocker = blockers.first {
             phase = .failed(blocker.message)
             return
@@ -88,16 +89,21 @@ final class ExportModel: ObservableObject {
         }
         phase = .exporting
         UIApplication.shared.isIdleTimerDisabled = true
-        defer { UIApplication.shared.isIdleTimerDisabled = false }
+        // Mask files dropped while this runs stay until it ends (and the export holds the masks it started with anyway).
+        PictureMaskStore.beginExport()
+        defer {
+            UIApplication.shared.isIdleTimerDisabled = false
+            PictureMaskStore.endExport()
+        }
 
-        let made: (AVAssetExportSession, URL)
+        let made: (AVAssetExportSession, URL, RenderResources)
         do {
-            made = try ExportModel.makeSession(plan: plan)
+            made = try ExportModel.makeSessionWithResources(plan: plan)
         } catch {
             phase = .failed("")
             return
         }
-        let (session, out) = made
+        let (session, out, resources) = made
         self.session = session
 
         timer?.invalidate()
@@ -129,6 +135,13 @@ final class ExportModel: ObservableObject {
             phase = .failed(error?.localizedDescription ?? "")
             return
         }
+        // A stage said it could not draw its part for some frame (a people background without a matte): the file is not
+        // kept, never delivered with the original picture in it.
+        if resources.failed {
+            try? FileManager.default.removeItem(at: out)
+            phase = .failed(L.s("הרקע לא הוחל על כל הסרטון, ולכן הוא לא נשמר."))
+            return
+        }
         // Privacy: the file must carry no location or device details. Fail closed.
         let leaks = await ExportModel.privacyViolations(in: out)
         if !leaks.isEmpty {
@@ -153,8 +166,16 @@ final class ExportModel: ObservableObject {
     /// Builds the export session: the render chain's picture, the audio plan, and the source's metadata (GPS
     /// location, make, model, software ...) left out. Throws when the media cannot be prepared (the audio plan).
     static func makeSession(plan: ExportPlan) throws -> (AVAssetExportSession, URL) {
+        let made = try makeSessionWithResources(plan: plan)
+        return (made.0, made.1)
+    }
+
+    /// The same, and the render's resources: the export's own masks and stabilizer path (read once, here) and the failures
+    /// its stages report (checked after the session ends).
+    static func makeSessionWithResources(plan: ExportPlan) throws -> (AVAssetExportSession, URL, RenderResources) {
         let source = AVURLAsset(url: plan.sourceURL)
-        let state = RenderState(edit: plan.edit, outlinesOnly: false)
+        let resources = RenderResources(projectKey: plan.projectID.map { SteadyEngine.storeKey($0) } ?? "", isExport: true)
+        let state = RenderState(edit: plan.edit, outlinesOnly: false, resources: resources)
         let media = try RenderPipeline.prepare(source: source, edit: plan.edit, sourceDuration: plan.sourceDuration,
                                                state: state, upright: plan.uprightSize, renderSize: plan.renderSize)
         var preset = plan.prefs.codec == .hevc ? AVAssetExportPresetHEVCHighestQuality : AVAssetExportPresetHighestQuality
@@ -174,7 +195,7 @@ final class ExportModel: ObservableObject {
         session.shouldOptimizeForNetworkUse = true
         session.metadata = []
         session.metadataItemFilter = AVMetadataItemFilter.forSharing()
-        return (session, out)
+        return (session, out, resources)
     }
 
     /// Names of the location / make / model / software items found in the file's metadata (the file's,

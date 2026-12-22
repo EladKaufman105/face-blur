@@ -75,6 +75,16 @@ enum SoundPipeline {
 // MARK: - reading the source's sound
 
 enum SoundDecode {
+    /// How many samples of silence go before a buffer that starts at `pts` seconds when `have` samples (at `rate`) are
+    /// already placed: the source's time base is kept (audio that starts after 0, or after a gap, is not shifted
+    /// earlier). Subtitles' 16 kHz decoder (SubsPcm) and Cut's level envelope use this very rule, so the words' times
+    /// and the processed sound (the bleeps) agree. Overlaps and negative times add nothing.
+    static func silencePadding(pts: Double, rate: Double, have: Int) -> Int {
+        guard pts.isFinite, pts > 0, rate > 0 else { return 0 }
+        let at = soundJSRound(pts * rate)
+        return at > have ? at - have : 0
+    }
+
     /// All of the source's first audio track as Float planes at its own rate, `frames` long (padded with silence or
     /// cut). A source with no sound gives silence at 48 kHz. Throws when the sound cannot be decoded: the chain must
     /// never export a sound it could not process.
@@ -128,12 +138,9 @@ enum SoundDecode {
             if status != kCMBlockBufferNoErr { throw SoundRenderError.readerFailed("copy \(status)") }
             // Where the track starts after the start of the video, leave silence before it.
             let pts = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sb))
-            if pts.isFinite && pts > 0 {
-                let at = soundJSRound(pts * rate)
-                let have = planes[0].count
-                if at > have {
-                    for c in 0..<channels { planes[c].append(contentsOf: [Float](repeating: 0, count: at - have)) }
-                }
+            let pad = SoundDecode.silencePadding(pts: pts, rate: rate, have: planes[0].count)
+            if pad > 0 {
+                for c in 0..<channels { planes[c].append(contentsOf: [Float](repeating: 0, count: pad)) }
             }
             for c in 0..<channels {
                 var plane = [Float](repeating: 0, count: frames)
@@ -284,6 +291,21 @@ final class SoundRenderer {
         for (_, t) in running { t.cancel() }
     }
 
+    /// Forgets a FAILED state of `key` (the edit came back to it, or the user asked again), so it can be made again.
+    /// A running or cancelled job is left as it is.
+    func clearFailed(_ key: String) {
+        lock.lock()
+        if case .failed = states[key] ?? .cancelled { states[key] = nil }
+        lock.unlock()
+    }
+
+    /// Tests only: puts the state of `key` where a render would have left it.
+    func setStateForTesting(_ key: String, _ state: SoundRenderState?) {
+        lock.lock()
+        states[key] = state
+        lock.unlock()
+    }
+
     /// Clears a failed or cancelled state and starts the job again.
     @discardableResult
     func retry(job: SoundJob, sourceURL: URL) -> String {
@@ -372,7 +394,7 @@ final class SoundRenderer {
         let planes = try SoundPipeline.mixEffects(base, sfx: job.sfx)
         progress?(0.95)
         let meta = SoundRenderMeta(lufs: base.lufs, gainDb: base.gainDb, seconds: seconds)
-        let partial = SoundCache.directory.appendingPathComponent(key + ".partial.wav")
+        let partial = SoundCache.partialURL(key)
         try SoundWav.write(planes: planes, rate: base.rate, to: partial)
         try beat()
         if let data = try? JSONEncoder().encode(meta) { try? data.write(to: SoundCache.metaURL(key), options: .atomic) }

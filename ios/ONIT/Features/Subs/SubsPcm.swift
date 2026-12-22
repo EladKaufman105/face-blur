@@ -86,6 +86,8 @@ final class SubsPcm {
         let file = try FileHandle(forWritingTo: url)
         defer { try? file.close() }
         var total = 0
+        /// Input samples (at the input rate) placed so far, silence included.
+        var fed = 0
         var env: [Float] = []
         var stepSum = 0.0
         var stepN = 0
@@ -114,13 +116,28 @@ final class SubsPcm {
                 throw CancellationError()
             }
             guard let block = CMSampleBufferGetDataBuffer(sb) else { continue }
-            var length = 0
-            var ptr: UnsafeMutablePointer<CChar>?
-            guard CMBlockBufferGetDataPointer(block, atOffset: 0, lengthAtOffsetOut: nil, totalLengthOut: &length, dataPointerOut: &ptr) == kCMBlockBufferNoErr,
-                  let p = ptr else { continue }
+            let length = CMBlockBufferGetDataLength(block)
             let n = length / MemoryLayout<Float>.size
-            let chunk = p.withMemoryRebound(to: Float.self, capacity: n) { Array(UnsafeBufferPointer(start: $0, count: n)) }
+            if n == 0 { continue }
+            // The words' times are in the source's time base (the processed sound is made the same way, SoundDecode):
+            // audio that starts after 0 (or after a gap) is preceded by silence, never shifted earlier.
+            var padLeft = SoundDecode.silencePadding(pts: CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sb)),
+                                                     rate: Double(inRate), have: fed)
+            while padLeft > 0 {
+                let part = min(padLeft, 1 << 16)
+                try write(rs.push([Float](repeating: 0, count: part)))
+                fed += part
+                padLeft -= part
+            }
+            var chunk = [Float](repeating: 0, count: n)
+            let copied = chunk.withUnsafeMutableBytes { raw -> OSStatus in
+                guard let base = raw.baseAddress else { return -1 }
+                return CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: n * MemoryLayout<Float>.size, destination: base)
+            }
+            // A buffer that cannot be copied is an error, never skipped (the words' times would shift).
+            if copied != kCMBlockBufferNoErr { reader.cancelReading(); throw SubsPcmError.failed }
             try write(rs.push(chunk))
+            fed += n
             if duration > 0 {
                 progress(min(1, CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sb)) / duration))
             }

@@ -153,6 +153,8 @@ enum CutAudioLevel {
         var db: [Float] = []
         var acc = 0.0
         var inStep = 0
+        /// Samples placed so far (silence included).
+        var fed = 0
         var done = false
         while !done {
             if isCancelled() {
@@ -165,12 +167,28 @@ enum CutAudioLevel {
                 let length = CMBlockBufferGetDataLength(block)
                 var data = [UInt8](repeating: 0, count: length)
                 if CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: &data) != kCMBlockBufferNoErr { return }
+                // Source time base (as the processed sound and the words' times): audio that starts after 0 or
+                // after a gap is preceded by silence, so a pause is found where it really is.
+                var pad = SoundDecode.silencePadding(pts: CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sb)),
+                                                     rate: rate, have: fed)
+                while pad > 0 {
+                    acc += 0
+                    inStep += 1
+                    fed += 1
+                    pad -= 1
+                    if inStep == st {
+                        db.append(Float(10 * log10(max(acc / Double(st), 1e-10))))
+                        acc = 0
+                        inStep = 0
+                    }
+                }
                 data.withUnsafeBytes { raw in
                     let f = raw.bindMemory(to: Float.self)
                     for k in 0..<(length / 4) {
                         let v = Double(f[k])
                         acc += v * v
                         inStep += 1
+                        fed += 1
                         if inStep == st {
                             db.append(Float(10 * log10(max(acc / Double(st), 1e-10))))
                             acc = 0

@@ -34,10 +34,19 @@ struct CutFeature: FeatureHooks {
         }
     }
 
+    /// "Everything is cut": nothing to export (the plan never falls back to the whole video).
+    static func allCutAlert() -> EditorAlert {
+        EditorAlert(id: "cut-all", severity: .blocking, message: L.s("אי אפשר לחתוך את כל הסרטון"),
+                    actions: [AlertAction(id: "cut-restore-all", title: L.s("החזר הכל")) { model in
+                        model.mutate(L.s("החזר הכל")) { CutOps.restoreAll(&$0) }
+                    }])
+    }
+
     func alerts(model: EditorModel) -> [EditorAlert] {
+        if TimeMap.cutsEverything(edit: model.edit, sourceDuration: model.sourceDuration) { return [CutFeature.allCutAlert()] }
         guard model.edit.steadyLevel > 0 else { return [] }
         SteadyEngine.shared.request(model)
-        if SteadyEngine.shared.phase == .failed {
+        if SteadyEngine.shared.phase(for: model.projectID) == .failed {
             return [EditorAlert(id: "steady-failed", severity: .notice,
                                 message: L.s("מדידת תנועת המצלמה נכשלה, אז הייצוב לא פועל"),
                                 actions: [AlertAction(id: "steady-retry", title: L.s("נסה שוב")) { m in SteadyEngine.shared.retry(m) },
@@ -48,8 +57,18 @@ struct CutFeature: FeatureHooks {
 
     /// Stabilize on and not ready: the export would be a half-applied state (not a privacy matter, but never silent).
     func exportBlockers(_ edit: EditModel) -> [EditorAlert] {
+        return steadyBlockers(edit, key: "")
+    }
+
+    /// The stabilizer's readiness of THIS project (never another's).
+    func exportBlockers(_ edit: EditModel, projectID: UUID?) -> [EditorAlert] {
+        guard let p = projectID else { return steadyBlockers(edit, key: "") }
+        return steadyBlockers(edit, key: SteadyEngine.storeKey(p))
+    }
+
+    private func steadyBlockers(_ edit: EditModel, key: String) -> [EditorAlert] {
         let level = edit.steadyLevel
-        if level <= 0 || SteadyStore.shared.isReady(level: level) { return [] }
+        if level <= 0 || SteadyStore.shared.isReady(key: key, level: level) { return [] }
         return [EditorAlert(id: "steady-pending", severity: .notice,
                             message: L.s("הייצוב עדיין לא מוכן. אפשר לייצא כשהמדידה תסתיים, או בלי ייצוב."),
                             actions: [CutFeature.steadyOff()])]

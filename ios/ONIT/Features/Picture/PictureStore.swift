@@ -51,6 +51,10 @@ enum PictureMaskStore {
     private static let headerSize = 20
     private static let lock = NSLock()
     private static var cache: [String: PictureMasks] = [:]
+    /// Exports that are running, and mask files that were dropped meanwhile: they are deleted when the last export ends
+    /// (an export also holds the masks it started with in memory, `RenderResources`; this keeps the file too).
+    private static var runningExports = 0
+    private static var deferredRemovals: [String] = []
 
     static var dir: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -121,9 +125,42 @@ enum PictureMaskStore {
 
     static func remove(_ key: String) {
         lock.lock()
+        if runningExports > 0 {
+            deferredRemovals.append(key)
+            lock.unlock()
+            return
+        }
         cache[key] = nil
         lock.unlock()
         try? FileManager.default.removeItem(at: url(key))
+    }
+
+    /// An export starts / ends: files dropped while any runs are deleted when the last one ends.
+    static func beginExport() {
+        lock.lock()
+        runningExports += 1
+        lock.unlock()
+    }
+
+    static func endExport() {
+        lock.lock()
+        runningExports = max(0, runningExports - 1)
+        var due: [String] = []
+        if runningExports == 0 {
+            due = deferredRemovals
+            deferredRemovals = []
+            for k in due { cache[k] = nil }
+        }
+        lock.unlock()
+        for k in due { try? FileManager.default.removeItem(at: url(k)) }
+    }
+
+    /// At launch: mask files no project refers to (a run replaced while an export held it, a project that was removed) go.
+    static func sweep(keeping keys: Set<String>) {
+        let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+        for f in files where f.pathExtension == "masks" {
+            if !keys.contains(f.deletingPathExtension().lastPathComponent) { try? FileManager.default.removeItem(at: f) }
+        }
     }
 
     /// The people background has its masks (the file is there and whole).
@@ -133,8 +170,27 @@ enum PictureMaskStore {
     }
 }
 
+/// What goes when a project is deleted: its people masks and the pictures it picked (unless another project uses them).
+enum PictureCleanup {
+    static func projectDeleted(_ edit: EditModel, others: [EditModel]) {
+        if let key = edit.picture?.maskKey, !others.contains(where: { $0.picture?.maskKey == key }) {
+            PictureMaskStore.remove(key)
+        }
+        var names: [String] = []
+        if let n = edit.picture?.background.image { names.append(n) }
+        if let n = edit.picture?.watermark.image, n != PictureStore.lastLogo { names.append(n) }
+        for n in names where !others.contains(where: { $0.picture?.background.image == n || $0.picture?.watermark.image == n }) {
+            PictureStore.remove(n)
+        }
+    }
+}
+
 /// The user's pictures: a background picture and a logo.
 enum PictureStore {
+    static func remove(_ name: String) {
+        try? FileManager.default.removeItem(at: url(name))
+    }
+
     static var dir: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         let d = base.appendingPathComponent("Picture", isDirectory: true).appendingPathComponent("Images", isDirectory: true)

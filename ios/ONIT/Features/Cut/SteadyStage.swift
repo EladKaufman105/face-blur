@@ -15,40 +15,53 @@ enum SteadyResult: Equatable {
     case nothing
 }
 
-/// What the render threads read: the frame times of the video and the result per level (locked; written from the main thread).
+/// What the render threads read, PER PROJECT (the key is the project's id string; "" when a render belongs to none): the frame
+/// times of the video and the result per level (locked; written from the main thread). Several projects can be open or exported
+/// at once (a batch), and one never reads, resets or cancels another's measure.
 final class SteadyStore {
     static let shared = SteadyStore()
 
+    private struct Entry {
+        var times: [Double] = []
+        var results: [Int: SteadyResult] = [:]
+    }
+
     private let lock = NSLock()
-    private var times: [Double] = []
-    private var results: [Int: SteadyResult] = [:]
+    private var entries: [String: Entry] = [:]
 
-    func reset(times: [Double]) {
+    func reset(key: String = "", times: [Double]) {
         lock.lock()
-        self.times = times
-        results = [:]
+        entries[key] = Entry(times: times, results: [:])
         lock.unlock()
     }
 
-    func set(level: Int, _ r: SteadyResult) {
+    func set(key: String = "", level: Int, _ r: SteadyResult) {
         lock.lock()
-        results[level] = r
+        var e = entries[key] ?? Entry()
+        e.results[level] = r
+        entries[key] = e
         lock.unlock()
     }
 
-    func result(level: Int) -> (times: [Double], result: SteadyResult)? {
+    func result(key: String = "", level: Int) -> (times: [Double], result: SteadyResult)? {
         lock.lock()
         defer { lock.unlock() }
-        guard let r = results[level] else { return nil }
-        return (times, r)
+        guard let e = entries[key], let r = e.results[level] else { return nil }
+        return (e.times, r)
     }
 
     /// Whether the level's result is there (a path, or "nothing to steady"). A level of 0 is always ready.
-    func isReady(level: Int) -> Bool {
+    func isReady(key: String = "", level: Int) -> Bool {
         if level <= 0 { return true }
         lock.lock()
         defer { lock.unlock() }
-        return results[level] != nil
+        return entries[key]?.results[level] != nil
+    }
+
+    func remove(key: String) {
+        lock.lock()
+        entries[key] = nil
+        lock.unlock()
     }
 }
 
@@ -57,10 +70,17 @@ struct SteadyStage: FrameEffect {
         let level = context.edit.steadyLevel
         // The editor's outline view shows the picture as it is, so the outlines drawn over it sit where the faces are.
         if level <= 0 || context.outlinesOnly { return image }
-        guard let r = SteadyStore.shared.result(level: level), case .path(let p) = r.result, !r.times.isEmpty else { return image }
-        let i = min(max(0, Analysis.frameAt(r.times, context.sourceTime)), p.sx.count - 1)
-        if i < 0 { return image }
-        return SteadyStage.move(image, sx: Double(p.sx[i]), sy: Double(p.sy[i]), zoom: p.zoom)
+        guard let sh = SteadyStage.shift(context.resources.steady(level: level), sourceTime: context.sourceTime) else { return image }
+        return SteadyStage.move(image, sx: sh.sx, sy: sh.sy, zoom: sh.zoom)
+    }
+
+    /// The move and zoom a result gives at `sourceTime` (nil: nothing to do). The one place both the stage and the faces'
+    /// overlay (RenderPipeline.sourceToOutput) read it from.
+    static func shift(_ r: (times: [Double], result: SteadyResult)?, sourceTime: Double) -> (sx: Double, sy: Double, zoom: Double)? {
+        guard let r = r, case .path(let p) = r.result, !r.times.isEmpty, !p.sx.isEmpty else { return nil }
+        let i = min(max(0, Analysis.frameAt(r.times, sourceTime)), p.sx.count - 1)
+        if i < 0 || i >= p.sy.count { return nil }
+        return (Double(p.sx[i]), Double(p.sy[i]), p.zoom)
     }
 
     /// The picture moved by (sx * width, sy * height) (right and down, as the web's and Android's stabilizers) and enlarged by

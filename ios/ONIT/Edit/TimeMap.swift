@@ -30,13 +30,21 @@ struct TimeMap: Equatable {
     }
 
     /// The map from the edit: the source without the cuts (`edit.cut`, Features/Cut). Identity when nothing is cut.
-    /// A cut that would leave nothing is ignored (an empty video cannot be played or exported).
+    /// A cut that would leave nothing is ignored FOR DISPLAY (an empty video cannot be played); the export refuses it
+    /// (`cutsEverything`, an export blocker and an alert), it never exports the whole video instead.
     static func make(edit: EditModel, sourceDuration: Double) -> TimeMap {
         let cuts = edit.cutRanges
         if cuts.isEmpty { return identity(sourceDuration: sourceDuration) }
         let kept = CutRanges.kept(cuts, duration: sourceDuration)
         if kept.isEmpty { return identity(sourceDuration: sourceDuration) }
         return TimeMap(sourceDuration: sourceDuration, kept: kept)
+    }
+
+    /// The cuts leave nothing of the video.
+    static func cutsEverything(edit: EditModel, sourceDuration: Double) -> Bool {
+        let cuts = edit.cutRanges
+        if cuts.isEmpty { return false }
+        return CutRanges.kept(cuts, duration: sourceDuration).isEmpty
     }
 
     var isIdentity: Bool {

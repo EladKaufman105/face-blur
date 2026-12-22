@@ -42,14 +42,23 @@ struct FacesFeature: FeatureHooks {
 
     /// Blur was turned on and the faces are not found: the faces are NOT blurred, so nothing is exported.
     func exportBlockers(_ edit: EditModel) -> [EditorAlert] {
-        if FacesRunFlag.isRerunning {
-            // A re-run is looking for more faces: the export waits for it (as on the other platforms).
-            return [EditorAlert(id: "faces-rerunning", severity: .blocking, message: L.s("הייצוא יתאפשר בסיום"), actions: [])]
-        }
         guard edit.faces.faceBlurPending else { return [] }
         return [EditorAlert(id: "faces-pending", severity: .blocking,
                             message: L.s("הזיהוי לא הסתיים: הפנים לא מטושטשות"),
                             actions: [FacesFeature.findAgain(), FacesFeature.noFaceBlur()])]
+    }
+
+    /// Work running for THIS project that changes the blurs: a re-run is looking for more faces, a hand-placed blur is
+    /// still being followed (it is one frame long until then: the face would show in every other frame), a template is
+    /// being applied. The export waits for each (as the web's Export button does).
+    func exportBlockers(_ edit: EditModel, projectID: UUID?) -> [EditorAlert] {
+        var out: [EditorAlert] = []
+        let busy = ProjectBusy.reasons(projectID)
+        if busy.contains(.rerun) || busy.contains(.follow) || busy.contains(.template) {
+            let id = busy.contains(.follow) ? "faces-following" : (busy.contains(.template) ? "faces-template" : "faces-rerunning")
+            out.append(EditorAlert(id: id, severity: .blocking, message: L.s("הייצוא יתאפשר בסיום"), actions: []))
+        }
+        return out + exportBlockers(edit)
     }
 
     func alerts(model: EditorModel) -> [EditorAlert] {

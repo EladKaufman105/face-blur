@@ -123,19 +123,51 @@ final class TemplateRunner {
     private func facesStep(_ r: inout TemplateRunResult) async {
         let faces = model.faces
         let want = TemplateApply.detectChoice(settings)
-        let f = model.edit.faces
-        if f.blurOn, let a = f.analysis {
-            // The faces are known: look again (adding to the blurs that are there, never taking one away) only for a stronger choice.
-            let have = FacesDetectChoice.of(a)
-            if want.mode != have.mode || want.sensitivity > have.sensitivity {
-                faces.rerun(choice: want, mode: .add)
+        var satisfied = false
+        var attempts = 0
+        while !satisfied && attempts < 4 {
+            attempts += 1
+            if cancelled { return }
+            // A blur being followed finishes first (the run would not start over it).
+            if faces.isFollowing {
+                let waited1 = await wait(.faces, progress: { faces.followProgress }, until: { !faces.isFollowing })
+                if !waited1 { return }
             }
-        } else {
-            faces.startDetection(choice: want)
+            if faces.isRunning {
+                if let c = faces.runningChoice, FacesRerun.satisfies(have: c, want: want) {
+                    // A run that finds enough is under way: wait for it.
+                    let waited2 = await wait(.faces, progress: { faces.progress }, until: { !faces.isRunning })
+                    if !waited2 { return }
+                    if let o = faces.lastOutcome, o.ok, FacesRerun.satisfies(have: o.choice, want: want) { satisfied = true }
+                    else if faces.issue != nil { break }
+                    continue
+                }
+                // A run with a weaker choice: stopped and started again with the template's (web `startRerun(..., restart)`).
+                faces.cancelDetection()
+            }
+            let f = model.edit.faces
+            if let a = f.analysis {
+                if !f.blurOn { model.mutate(L.s("זהה פנים")) { $0.faces.blurOn = true } }
+                if FacesRerun.satisfies(have: FacesDetectChoice.of(a), want: want) {
+                    // The faces are known and found with enough: nothing to run.
+                    faces.clearIssue()
+                    satisfied = true
+                    continue
+                }
+                faces.rerun(choice: want, mode: .add)
+            } else {
+                faces.startDetection(choice: want)
+            }
+            if faces.isRunning {
+                let waited3 = await wait(.faces, progress: { faces.progress }, until: { !faces.isRunning })
+                if !waited3 { return }
+                if let o = faces.lastOutcome, o.ok, FacesRerun.satisfies(have: o.choice, want: want) { satisfied = true }
+                else if faces.issue != nil { break }
+            }
         }
-        let done = await wait(.faces, progress: { faces.progress }, until: { !faces.isRunning })
-        if !done { return }
-        if !model.edit.faces.blurActive {
+        if cancelled { return }
+        if !satisfied || !model.edit.faces.blurActive {
+            // The detection the template asked for did not run to its end: never reported as done.
             r.failures.append(faces.issue != nil ? L.s("הפנים לא מטושטשות: זיהוי הפנים נכשל") : L.s("הזיהוי לא הסתיים: הפנים לא מטושטשות"))
         } else if faces.issue != nil {
             r.failures.append(L.s("זיהוי הפנים נכשל"))
@@ -239,16 +271,18 @@ final class TemplateRunner {
         let level = model.edit.steadyLevel
         if level <= 0 { return }
         SteadyEngine.shared.ensure(model)
+        let pid = model.projectID
+        let key = SteadyEngine.storeKey(pid)
         var idle = 0
-        let done = await wait(.steady, progress: { SteadyEngine.shared.progress }, until: {
-            if SteadyStore.shared.isReady(level: level) { return true }
-            if SteadyEngine.shared.phase == .failed { return true }
+        let done = await wait(.steady, progress: { SteadyEngine.shared.progress(for: pid) }, until: {
+            if SteadyStore.shared.isReady(key: key, level: level) { return true }
+            if SteadyEngine.shared.phase(for: pid) == .failed { return true }
             // Neither measuring nor ready for a while: another editor took the engine.
-            if SteadyEngine.shared.phase == .idle { idle += 1 } else { idle = 0 }
+            if SteadyEngine.shared.phase(for: pid) == .idle { idle += 1 } else { idle = 0 }
             return idle > 12
         })
         if !done { return }
-        if !SteadyStore.shared.isReady(level: level) {
+        if !SteadyStore.shared.isReady(key: key, level: level) {
             // Not a privacy step: without the measure there is nothing to steady (the web's "steadying wasn't applied").
             SteadyEngine.shared.cancel(model)
             model.mutate(L.s("ייצוב")) { e in

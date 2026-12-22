@@ -127,6 +127,15 @@ protocol FeatureHooks {
 }
 ```
 
+A fourth, defaulted method `exportBlockers(_ edit:, projectID:)` knows the project: blockers that depend on work running
+for it (a re-run, a hand-placed blur's following, a template, a people pass) read `ProjectBusy` (Features/Faces/ProjectBusy.swift,
+keyed by project, each session adds and removes only its own token). `ExportPlan.projectID`, `EditorModel.exportBlockers` and the
+exporter's re-check all use it. A render's masks and stabilizer path are in `RenderResources` (`FrameContext.resources`): an export
+pins them when it starts (never re-reads the disk or another project's state) and a stage reports a failure there (a people
+background without a matte: the export is deleted, never saved with the original picture). `RenderPipeline.sourceToOutput`
+(Render/RenderGeometry.swift) is the one source -> output mapping the faces overlay uses, composed from the stabilizer and the
+frame format's crop exactly as the stages apply them.
+
 All three have empty defaults. Add the feature to `Features.all` (one line). An `EditorAlert` has `id`, `severity`
 (`.notice` / `.blocking`), `message` (already localized) and `actions: [AlertAction]` (`AlertAction(id:title:run:)`,
 `run` gets the `EditorModel`). **Privacy rule:** a state in which a privacy feature is on but not ready (blur

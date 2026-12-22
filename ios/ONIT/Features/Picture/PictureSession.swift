@@ -29,6 +29,8 @@ final class PictureSession: ObservableObject {
     private var taskID = "picture-people"
     private var cancelFlag = CancelFlag()
     private var runID = 0
+    /// The export of this project waits while the pass runs (`ProjectBusy`); this session's own entry.
+    private var busyToken: UUID?
 
     /// The session of an editor, made on first use and kept as long as the editor lives.
     static func of(_ model: EditorModel) -> PictureSession {
@@ -42,6 +44,7 @@ final class PictureSession: ObservableObject {
 
     deinit {
         cancelFlag.set(true)
+        ProjectBusy.end(busyToken)
     }
 
     /// "Find people": the pass runs in the background.
@@ -50,6 +53,8 @@ final class PictureSession: ObservableObject {
         issue = nil
         runID += 1
         let myRun = runID
+        ProjectBusy.end(busyToken)
+        busyToken = ProjectBusy.begin(model.projectID, .people)
         isRunning = true
         progress = 0
         let flag = CancelFlag()
@@ -104,6 +109,8 @@ final class PictureSession: ObservableObject {
     private func finish(run: Int, result: PicturePeopleRun.Result?, issue problem: PictureIssue?, cancelled: Bool) {
         guard run == runID, isRunning else { return }
         isRunning = false
+        ProjectBusy.end(busyToken)
+        busyToken = nil
         if cancelled { return }
         if let p = problem { issue = p; return }
         guard let r = result, let model = model else { return }

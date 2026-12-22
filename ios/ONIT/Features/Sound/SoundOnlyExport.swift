@@ -18,7 +18,7 @@ enum SoundOnlyPlan {
     static func apply(_ plan: ExportPlan) -> ExportPlan {
         var p = plan
         p.kind = .soundOnly
-        p.blockers = SoundFeature.audioBlockers(plan.edit)
+        p.blockers = ExportPlan.timeBlockers(edit: plan.edit, sourceDuration: plan.sourceDuration) + SoundFeature.audioBlockers(plan.edit)
         return p
     }
 }
@@ -49,11 +49,7 @@ enum SoundOnlyExport {
         }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ONIT-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        var name = plan.name
-            .replacingOccurrences(of: "/", with: "-")
-            .replacingOccurrences(of: ":", with: "-")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        if name.isEmpty { name = "ONIT" }
+        let name = soundSafeFileName(plan.name)
         let out = dir.appendingPathComponent(name + ".m4a")
         session.outputURL = out
         session.outputFileType = .m4a
@@ -201,4 +197,15 @@ struct SoundExportDone: View {
         .padding(.top, 16)
         .accessibilityIdentifier("export-sound-done")
     }
+}
+
+/// A project's name as a file name: no path separators, so it can never name a place outside the folder it is written to
+/// ("ONIT" when nothing is left). The sound-only export and the SRT files use it.
+func soundSafeFileName(_ raw: String) -> String {
+    let name = raw
+        .replacingOccurrences(of: "/", with: "-")
+        .replacingOccurrences(of: "\\", with: "-")
+        .replacingOccurrences(of: ":", with: "-")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    return name.isEmpty ? "ONIT" : name
 }

@@ -15,6 +15,8 @@ struct ExportPlan {
     var sourceURL: URL
     var name: String
     var edit: EditModel
+    /// The project this plan is for: the export blockers that depend on work running for it (`ProjectBusy`) use it.
+    var projectID: UUID?
     var prefs: ExportPrefs
     /// The source's upright size.
     var uprightSize: CGSize
@@ -32,18 +34,24 @@ struct ExportPlan {
 
     var isBlocked: Bool { !blockers.isEmpty }
 
+    /// Cuts that leave nothing: nothing to export (the time map falls back to the whole video for display only).
+    static func timeBlockers(edit: EditModel, sourceDuration: Double) -> [EditorAlert] {
+        TimeMap.cutsEverything(edit: edit, sourceDuration: sourceDuration) ? [CutFeature.allCutAlert()] : []
+    }
+
     static func make(kind: ExportKind = .video, sourceURL: URL, name: String, edit: EditModel, prefs: ExportPrefs,
-                     uprightSize: CGSize, sourceDuration: Double) -> ExportPlan {
+                     uprightSize: CGSize, sourceDuration: Double, projectID: UUID? = nil) -> ExportPlan {
         let timeMap = TimeMap.make(edit: edit, sourceDuration: sourceDuration)
         let audio = AudioPlan.make(edit: edit, timeMap: timeMap)
         let picture = RenderPipeline.outputSize(edit: edit, upright: uprightSize)
         let size: CGSize? = prefs.resolution == .original
             ? (picture == uprightSize ? nil : picture)
             : VideoCompositionFactory.exportSize(upright: picture, resolution: prefs.resolution)
-        return ExportPlan(kind: kind, sourceURL: sourceURL, name: name, edit: edit, prefs: prefs,
+        return ExportPlan(kind: kind, sourceURL: sourceURL, name: name, edit: edit, projectID: projectID, prefs: prefs,
                           uprightSize: uprightSize, sourceDuration: sourceDuration, timeMap: timeMap, audio: audio,
                           renderSize: size,
-                          blockers: kind == .soundOnly ? SoundFeature.audioBlockers(edit) : Features.exportBlockers(edit),
+                          blockers: ExportPlan.timeBlockers(edit: edit, sourceDuration: sourceDuration)
+                              + (kind == .soundOnly ? SoundFeature.audioBlockers(edit) : Features.exportBlockers(edit, projectID: projectID)),
                           faceCount: edit.faces.enabledCount, blurred: edit.faces.blurActive)
     }
 }

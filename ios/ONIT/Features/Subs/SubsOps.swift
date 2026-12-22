@@ -48,11 +48,12 @@ enum SubsOps {
     /// Splits at character `at` of the text. False when it cannot be split (too short, one word, or a bleeped word
     /// would stop being hidden).
     @discardableResult
-    static func split(_ s: inout SubsEdit, cue id: Int, at: Int) -> Bool {
+    static func split(_ s: inout SubsEdit, cue id: Int, at: Int, cutRanges: [TimeSpan]) -> Bool {
         guard let i = s.cues.firstIndex(where: { $0.id == id }) else { return false }
         let orph = SubsAlign.orphansOf(s.cues, s.bleepedSet)
         let nid = s.nextCueID
-        guard let (a, b) = SubsAlign.splitCue(s.cues[i], at: at, words: s.words, bleeped: s.bleepedSet, orphans: orph, newID: nid) else { return false }
+        guard let (a, b) = SubsAlign.splitCue(s.cues[i], at: at, words: s.words, bleeped: s.bleepedSet, orphans: orph, newID: nid,
+                                                cutCovers: SubsCutMap.coversFunction(cutRanges)) else { return false }
         _ = s.newCueID()
         s.cues.replaceSubrange(i...i, with: [a, b])
         s.touch()
@@ -61,12 +62,13 @@ enum SubsOps {
 
     /// Splits at the playhead `time` (before the first word that starts after it); a playhead outside the line splits it in the middle.
     @discardableResult
-    static func splitAtTime(_ s: inout SubsEdit, cue id: Int, time: Double) -> Bool {
+    static func splitAtTime(_ s: inout SubsEdit, cue id: Int, time: Double, cutRanges: [TimeSpan]) -> Bool {
         guard let i = s.cues.firstIndex(where: { $0.id == id }) else { return false }
         let c = s.cues[i]
         let t = (time > c.start && time < c.end) ? time : (c.start + c.end) / 2
         let orph = SubsAlign.orphansOf(s.cues, s.bleepedSet)
-        guard let (a, b) = SubsAlign.splitCueAtTime(c, time: t, words: s.words, bleeped: s.bleepedSet, orphans: orph, newID: s.nextCueID) else { return false }
+        guard let (a, b) = SubsAlign.splitCueAtTime(c, time: t, words: s.words, bleeped: s.bleepedSet, orphans: orph, newID: s.nextCueID,
+                                                       cutCovers: SubsCutMap.coversFunction(cutRanges)) else { return false }
         _ = s.newCueID()
         s.cues.replaceSubrange(i...i, with: [a, b])
         s.touch()

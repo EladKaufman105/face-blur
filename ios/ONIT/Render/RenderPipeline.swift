@@ -28,6 +28,8 @@ enum RenderPipeline {
     /// Throws when the audio plan cannot be honoured (see AudioPlan): callers must not fall back to the source.
     static func prepare(source: AVAsset, edit: EditModel, sourceDuration: Double, state: RenderState,
                         upright: CGSize, renderSize: CGSize? = nil) throws -> PreparedMedia {
+        // An export reads its masks and path once, here (a no-op for the preview).
+        state.resources.pin(edit: edit)
         let timeMap = TimeMap.make(edit: edit, sourceDuration: sourceDuration)
         let audio = AudioPlan.make(edit: edit, timeMap: timeMap)
         let withAudio = try audio.prepare(source: source)

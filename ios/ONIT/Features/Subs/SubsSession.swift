@@ -395,7 +395,7 @@ final class SubsSession: ObservableObject {
         if isCut(model, span) {
             model.mutate(L.s("החזר לסרטון")) { FeatureBridge.restoreCut(&$0, span) }
         } else {
-            model.mutate(L.s("חתוך מהסרטון")) { FeatureBridge.addCut(&$0, span) }
+            model.mutate(L.s("חתוך מהסרטון")) { FeatureBridge.addCutBounded(&$0, span, model.sourceDuration, model.fps) }
         }
     }
 
@@ -429,7 +429,7 @@ final class SubsSession: ObservableObject {
         guard let s = model.edit.subs, !s.cues.isEmpty else { return nil }
         let cues = unmasked ? SubsOps.sorted(s) : SubsExported.cues(s, cutRanges: model.edit.cutRanges)
         if cues.isEmpty { return nil }
-        let name = SubsSrt.fileName(base: model.projectName, cues: cues, unmasked: unmasked)
+        let name = SubsSrt.fileName(base: soundSafeFileName(model.projectName), cues: cues, unmasked: unmasked)
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
         guard (try? SubsSrt.format(cues).write(to: url, atomically: true, encoding: .utf8)) != nil else { return nil }
         return url

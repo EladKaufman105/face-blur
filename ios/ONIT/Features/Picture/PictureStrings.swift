@@ -38,6 +38,7 @@ enum PictureStrings {
         "רקע\u{200F}": "Box",
         "גודל": "Size",
         "שקיפות": "Opacity",
+        "הרקע לא הוחל על כל הסרטון, ולכן הוא לא נשמר.": "The background wasn't applied to the whole video, so it wasn't saved.",
         "הרקע של האנשים לא מוכן: אי אפשר לייצא": "The people background isn't ready: export is blocked",
         "אזור בטוח": "Safe zone",
         "מראה: אפליקציה מימין לשמאל": "Mirrored: right-to-left app",

@@ -14,9 +14,12 @@ final class RenderState {
 
     private let lock = NSLock()
     private var snap: Snapshot
+    /// The masks and the stabilizer's path this render reads, and the failures its stages report (see RenderResources).
+    let resources: RenderResources
 
-    init(edit: EditModel, outlinesOnly: Bool = false) {
+    init(edit: EditModel, outlinesOnly: Bool = false, resources: RenderResources = RenderResources.detached) {
         snap = Snapshot(edit: edit, outlinesOnly: outlinesOnly)
+        self.resources = resources
     }
 
     func snapshot() -> Snapshot {
@@ -62,7 +65,8 @@ enum VideoCompositionFactory {
                 }
                 let ctx = FrameContext(time: time, sourceTime: sourceTime, frameIndex: frame,
                                        uprightSize: extent.size, renderSize: request.renderSize,
-                                       edit: snap.edit, outlinesOnly: snap.outlinesOnly)
+                                       edit: snap.edit, outlinesOnly: snap.outlinesOnly,
+                                       resources: state.resources)
                 for stage in chain {
                     out = stage.apply(out, context: ctx)
                 }

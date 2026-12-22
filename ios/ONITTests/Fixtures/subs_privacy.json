@@ -1,0 +1,210 @@
+{
+ "cases": [
+  {
+   "name": "respelled bleeped name, the heard word is there",
+   "words": [
+    {
+     "text": "Dana",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "Dani",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "bleeped": [
+    0
+   ],
+   "cues": [
+    {
+     "id": 1,
+     "start": 5,
+     "end": 6,
+     "text": "Dani"
+    }
+   ],
+   "cuts": [],
+   "expect": {
+    "masked": {
+     "1": "Dani"
+    },
+    "warn": {
+     "1": false
+    },
+    "orphans": [
+     0
+    ]
+   }
+  },
+  {
+   "name": "respelled bleeped name, the heard word is cut out of the video",
+   "words": [
+    {
+     "text": "Dana",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "Dani",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "bleeped": [
+    0
+   ],
+   "cues": [
+    {
+     "id": 1,
+     "start": 5,
+     "end": 6,
+     "text": "Dani"
+    }
+   ],
+   "cuts": [
+    [
+     3,
+     3.5
+    ]
+   ],
+   "expect": {
+    "masked": {
+     "1": "Dani"
+    },
+    "warn": {
+     "1": true
+    },
+    "orphans": [
+     0
+    ]
+   }
+  },
+  {
+   "name": "the heard word is only partly cut",
+   "words": [
+    {
+     "text": "Dana",
+     "start": 0,
+     "end": 0.5
+    },
+    {
+     "text": "Dani",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "bleeped": [
+    0
+   ],
+   "cues": [
+    {
+     "id": 1,
+     "start": 5,
+     "end": 6,
+     "text": "Dani"
+    }
+   ],
+   "cuts": [
+    [
+     3.4,
+     3.5
+    ]
+   ],
+   "expect": {
+    "masked": {
+     "1": "Dani"
+    },
+    "warn": {
+     "1": false
+    },
+    "orphans": [
+     0
+    ]
+   }
+  },
+  {
+   "name": "line before the retime (the bleeped word is far)",
+   "words": [
+    {
+     "text": "Dana",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "Dani",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "bleeped": [
+    0
+   ],
+   "cues": [
+    {
+     "id": 2,
+     "start": 3,
+     "end": 4,
+     "text": "Dani",
+     "wi": [
+      1
+     ]
+    }
+   ],
+   "cuts": [],
+   "expect": {
+    "masked": {
+     "2": "Dani"
+    },
+    "warn": {
+     "2": false
+    },
+    "orphans": [
+     0
+    ]
+   }
+  },
+  {
+   "name": "line after the retime over the orphaned bleeped word",
+   "words": [
+    {
+     "text": "Dana",
+     "start": 1,
+     "end": 1.5
+    },
+    {
+     "text": "Dani",
+     "start": 3,
+     "end": 3.5
+    }
+   ],
+   "bleeped": [
+    0
+   ],
+   "cues": [
+    {
+     "id": 2,
+     "start": 0.9,
+     "end": 4,
+     "text": "Dani",
+     "wi": [
+      1
+     ]
+    }
+   ],
+   "cuts": [],
+   "expect": {
+    "masked": {
+     "2": "Dani"
+    },
+    "warn": {
+     "2": true
+    },
+    "orphans": [
+     0
+    ]
+   }
+  }
+ ]
+}

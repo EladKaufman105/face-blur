@@ -12,6 +12,8 @@ final class TemplateSession: ObservableObject {
     /// The project a template is being applied to now.
     @Published private(set) var runningFor: UUID?
     private var runner: TemplateRunner?
+    /// The export of that project waits while the template is applied (the web's `tplBusy`).
+    private var busyToken: UUID?
 
     var isRunning: Bool { return runningFor != nil }
 
@@ -31,6 +33,9 @@ final class TemplateSession: ObservableObject {
             return
         }
         let pid = model.projectID
+        // Blocked from the first change on: the edit below is half a template until its work is done.
+        ProjectBusy.end(busyToken)
+        busyToken = ProjectBusy.begin(pid, .template)
         let prefs0 = store.project(pid)?.export ?? ExportPrefs()
         let s = TemplateSession.settings(for: t, over: model.edit, export: prefs0)
         let cats = Set(t.categories)
@@ -56,6 +61,8 @@ final class TemplateSession: ObservableObject {
         let notes = outcome.notes
         Task { [weak self, weak model] in
             let done = await r.run()
+            ProjectBusy.end(self?.busyToken)
+            self?.busyToken = nil
             tasks.remove(id)
             self?.runner = nil
             self?.runningFor = nil

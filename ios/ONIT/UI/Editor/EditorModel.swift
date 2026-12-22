@@ -100,6 +100,9 @@ final class EditorModel: ObservableObject {
         let media: PreparedMedia
         if let m = try? RenderPipeline.prepare(source: source, edit: e, sourceDuration: duration, state: state, upright: upright) {
             media = m
+        } else if AudioPlan.make(edit: e, timeMap: map).replacesOriginal {
+            // PRIVACY: the voice change / bleeps hide the original sound: never the source's own audio, even for display.
+            media = RenderPipeline.prepareSilentOrEmpty(source: source, edit: e, sourceDuration: duration, state: state, upright: upright)
         } else {
             let plain = TimeMap.identity(sourceDuration: duration)
             media = PreparedMedia(asset: source,
@@ -109,6 +112,7 @@ final class EditorModel: ObservableObject {
         player = PlayerController(media: media)
         faces.attach(self)
         sound.attach(self)
+        applyMuteGuard()
         // The views that read the faces session's state (the alert strip) observe the editor model.
         faces.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
@@ -163,6 +167,8 @@ final class EditorModel: ObservableObject {
         edit = copy
         for i in undoStack.indices { change(&undoStack[i].edit) }
         for i in redoStack.indices { change(&redoStack[i].edit) }
+        // A drag in progress will become an undo step: its "before" carries the result too.
+        if gestureStart != nil { change(&gestureStart!.edit) }
         editChanged(save: true)
     }
 
@@ -230,11 +236,26 @@ final class EditorModel: ObservableObject {
                                                    state: renderState, upright: uprightSize)
             mediaSize = RenderPipeline.outputSize(edit: edit, upright: uprightSize)
             player.load(media)
+            applyMuteGuard()
         } catch {
-            // The processed audio could not be made: never play the original instead.
+            // The processed audio could not be made: never play the original instead. A plan that hides the voice gets
+            // the picture with NO audio (the old media may still carry the original sound), kept muted.
             player.pause()
+            if audioPlan.replacesOriginal {
+                let silent = RenderPipeline.prepareSilentOrEmpty(source: asset, edit: edit, sourceDuration: sourceDuration,
+                                                                 state: renderState, upright: uprightSize)
+                mediaSize = RenderPipeline.outputSize(edit: edit, upright: uprightSize)
+                player.load(silent)
+            }
+            applyMuteGuard()
             notice = L.s("משהו השתבש")
         }
+    }
+
+    /// Second guard of the audio privacy rule: while the plan hides the original sound and the processed one is not
+    /// ready, the player is muted whatever media it holds.
+    private func applyMuteGuard() {
+        player.player.isMuted = audioPlan.replacesOriginal && !audioPlan.processedReady(sourceURL: videoURL)
     }
 
     // MARK: Time
@@ -312,12 +333,12 @@ final class EditorModel: ObservableObject {
     }
 
     var exportBlockers: [EditorAlert] {
-        Features.exportBlockers(edit)
+        Features.exportBlockers(edit, projectID: projectID)
     }
 
     func exportPlan(prefs: ExportPrefs) -> ExportPlan {
         ExportPlan.make(sourceURL: videoURL, name: projectName, edit: edit, prefs: prefs,
-                        uprightSize: uprightSize, sourceDuration: sourceDuration)
+                        uprightSize: uprightSize, sourceDuration: sourceDuration, projectID: projectID)
     }
 
     // MARK: Saving, leaving

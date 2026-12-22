@@ -24,6 +24,12 @@ renderer keeps the last result before the effects in memory).
 - `SoundFeature.exportBlockers` blocks the export (video and sound-only) until the file exists, with "try again";
 - inside a bleep the original samples are discarded (gain 0 on the speech, replaced by the beep or silence); only the
   8 ms fades outside the padded span cross-fade;
+- when the processed sound cannot be had (the render failed, the file is unreadable) the editor's player gets the picture with NO audio
+  (`AudioPlan.silentFallback`, `RenderPipeline.prepareSilentOrEmpty`) and stays muted while the plan replaces the original and the file
+  is not ready; a failed render is forgotten when the edit changes (undo / redo included) and on "try again";
+- every decoder (this one, the 16 kHz one for the words, Cut's silence envelope) places samples by presentation time
+  (`SoundDecode.silencePadding`), so the bleeps land on their words;
+- an effect id this version does not have (a project from a newer one) is skipped like a deleted imported sound;
 - a voice id this version does not know loads as "no sound" (mute);
 - the sound-only export runs `AudioPlan.prepare` too and the metadata check of the video export.
 

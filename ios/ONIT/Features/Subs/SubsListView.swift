@@ -14,7 +14,7 @@ struct SubsListView: View {
     private var subs: SubsEdit { model.edit.subsValue }
 
     var body: some View {
-        let d = SubsDerived.of(subs)
+        let d = SubsDerived.of(subs, cutRanges: model.edit.cutRanges)
         let lines = SubsOps.sorted(subs)
         return VStack(spacing: 12) {
             PanelCard {
@@ -179,7 +179,7 @@ struct SubsLineRow: View {
     private var subs: SubsEdit { model.edit.subsValue }
 
     var body: some View {
-        let d = SubsDerived.of(subs)
+        let d = SubsDerived.of(subs, cutRanges: model.edit.cutRanges)
         let warned = subs.style.maskBleeped && d.warned.contains(cue.id)
         let open = session.openCueID == cue.id
         let now = model.sourceTime >= cue.start && model.sourceTime < cue.end
@@ -206,7 +206,7 @@ struct SubsLineRow: View {
                                     .font(.allo(15)).foregroundColor(Pal.text)
                                     .lineLimit(2).multilineTextAlignment(.leading)
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                SubsTranslateRowText(subs: subs, cue: cue)
+                                SubsTranslateRowText(subs: subs, cue: cue, cutRanges: model.edit.cutRanges)
                             }
                             if warned { Image(systemName: "exclamationmark.triangle.fill").foregroundColor(Pal.amber) }
                             if SubsAlign.hasBleeped(cue, subs.bleepedSet) { Image(systemName: "waveform").foregroundColor(Pal.muted) }
@@ -281,8 +281,8 @@ struct SubsLineEditor: View {
             FlowChips {
                 Button(L.s("פצל כאן")) {
                     commit()
-                    let id = cue.id, t = model.sourceTime
-                    let ok = session.tryApply(model, L.s("פצל כאן")) { SubsOps.splitAtTime(&$0, cue: id, time: t) }
+                    let id = cue.id, t = model.sourceTime, cuts = model.edit.cutRanges
+                    let ok = session.tryApply(model, L.s("פצל כאן")) { SubsOps.splitAtTime(&$0, cue: id, time: t, cutRanges: cuts) }
                     session.listNote = ok ? nil : L.s("אי אפשר לפצל כאן: הכתובית קצרה מדי, יש בה מילה אחת, או שמילה מוסתרת לא תישאר מוסתרת")
                     if ok { session.openCueID = nil }
                 }
@@ -389,7 +389,7 @@ struct SubsBleepFold: View {
     private var subs: SubsEdit { model.edit.subsValue }
 
     var body: some View {
-        let d = SubsDerived.of(subs)
+        let d = SubsDerived.of(subs, cutRanges: model.edit.cutRanges)
         let n = subs.bleeped.count
         return DisclosureGroup(isExpanded: $open) {
             VStack(alignment: .leading, spacing: 10) {

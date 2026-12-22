@@ -49,7 +49,9 @@ enum SoundTestClip {
         return try XCTUnwrap(sb)
     }
 
-    static func make() async throws -> URL {
+    /// `audioDelay`: the audio track's first sample is at this presentation time (seconds): the tone and the burst are
+    /// that much later than in the video.
+    static func make(audioDelay: Double = 0) async throws -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("sound-clip-\(UUID().uuidString).mov")
         try? FileManager.default.removeItem(at: url)
         let width = 160, height = 120, fps = 10
@@ -73,6 +75,7 @@ enum SoundTestClip {
         XCTAssertTrue(writer.startWriting(), "\(String(describing: writer.error))")
         writer.startSession(atSourceTime: .zero)
         let all = samples()
+        let delayFrames = Int((audioDelay * rate).rounded())
         let perStep = Int(rate) / fps
         func waitReady(_ input: AVAssetWriterInput) async throws {
             var waited = 0
@@ -95,7 +98,7 @@ enum SoundTestClip {
             XCTAssertTrue(adaptor.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(i), timescale: CMTimeScale(fps))))
             try await waitReady(audio)
             let from = i * perStep
-            XCTAssertTrue(audio.append(try pcmBuffer(all[from..<(from + perStep)], startFrame: from)))
+            XCTAssertTrue(audio.append(try pcmBuffer(all[from..<(from + perStep)], startFrame: from + delayFrames)))
         }
         video.markAsFinished()
         audio.markAsFinished()

@@ -82,6 +82,9 @@ enum CutOps {
         FeatureBridge.addCut = { edit, span in
             _ = CutOps.add(&edit, span, join: cutJoinSeconds)
         }
+        FeatureBridge.addCutBounded = { edit, span, duration, fps in
+            _ = CutOps.add(&edit, span, join: cutJoinSeconds, fps: fps, duration: duration)
+        }
         FeatureBridge.restoreCut = { edit, span in
             CutOps.restore(&edit, span)
         }

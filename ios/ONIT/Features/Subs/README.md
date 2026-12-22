@@ -31,7 +31,7 @@
 ## Rules kept
 
 - **Fail closed.** A bleeped word is never in the burned text, the SRT or the sound: the mask and the warning come from ONE
-  place (`SubsDerived`, cached by a fingerprint of everything they depend on, not by a version number). A warning
+  place (`SubsDerived`, cached by ALL of their inputs compared whole (`SubsDerivedInputs`: words, lines with their times, bleeps, the cut ranges), not by a hash or a version number; the cuts take part in the masking as on the web: a word mostly cut out of the video is not "heard"). A warning
   (the mask cannot tell what it hides) is a hard `.blocking` export blocker (the web asks for a tick box: iOS is stricter).
   The bleep spans handed to the audio chain are padded by 0.04 s and merged (`Subs.paddedBleepSpans`).
 - A new recognition carries the old bleeps over by time; a bleeped word the new words do not cover is kept as a word of its

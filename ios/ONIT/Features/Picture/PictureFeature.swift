@@ -30,6 +30,15 @@ struct PictureFeature: FeatureHooks {
         return [PictureFeature.blockAlert()]
     }
 
+    /// A people pass is running for this project: the masks it makes are not there yet (and the files it replaces are in use).
+    func exportBlockers(_ edit: EditModel, projectID: UUID?) -> [EditorAlert] {
+        var out: [EditorAlert] = []
+        if ProjectBusy.isBusy(projectID, .people) {
+            out.append(EditorAlert(id: "picture-people-running", severity: .blocking, message: L.s("הייצוא יתאפשר בסיום"), actions: []))
+        }
+        return out + exportBlockers(edit)
+    }
+
     func alerts(model: EditorModel) -> [EditorAlert] {
         exportBlockers(model.edit)
     }

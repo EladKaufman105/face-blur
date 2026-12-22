@@ -205,6 +205,12 @@ final class BatchEngine: ObservableObject {
         change(id) { $0.status = .exporting; $0.phase = nil }
         stepProgress = 0
         let out = await worker.export(item, progress: { [weak self] p in self?.stepProgress = p })
+        // Already in Photos: it is saved whatever stop came meanwhile (marked interrupted it would be exported again, twice in Photos).
+        if case .saved = out {
+            change(id) { $0.status = .saved }
+            if case .skip = stop { stop = .none }
+            return
+        }
         switch stop {
         case .pause:
             change(id) { $0.status = .interrupted }

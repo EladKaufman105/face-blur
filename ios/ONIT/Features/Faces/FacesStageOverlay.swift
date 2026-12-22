@@ -19,24 +19,41 @@ struct FacesStageOverlay: View {
     @State private var pinchBase: Float = 1
     @State private var pinched = false
 
-    /// Pixel rect (in the stage's coordinates) of a track's ellipse at `frame`.
-    private func ellipseRect(_ t: Track, frame: Int) -> CGRect? {
-        guard let b = t.box(at: frame) else { return nil }
-        let e = FaceBlurRenderer.ellipse(box: b, width: rect.width, height: rect.height,
-                                         padding: model.edit.faces.look.padding, scale: t.scale)
-        return CGRect(x: rect.minX + e.cx - e.rx, y: rect.minY + e.cy - e.ry, width: 2 * e.rx, height: 2 * e.ry)
+    /// The source frame <-> stage mapping of the frame on screen: the same transform the render chain applies (the frame
+    /// format's crop window and the stabilizer's move), so an outline sits on the face the picture shows and a tap or drag
+    /// lands on the face it touches, not on the same fraction of the whole uncropped source.
+    private func stageMap() -> StageMap {
+        let up = model.uprightSize
+        let out = RenderPipeline.outputSize(edit: model.edit, upright: up)
+        let toOut = RenderPipeline.sourceToOutput(edit: model.edit, upright: up, frame: model.currentFrame, sourceTime: model.sourceTime,
+                                                  outlinesOnly: model.showOutlines, projectKey: SteadyEngine.storeKey(model.projectID))
+        return StageMap(toStage: RenderPipeline.sourceToStage(toOut, output: out, rect: rect), source: up)
     }
 
-    private func hit(_ p: CGPoint, frame: Int) -> Int? {
+    /// A track's ellipse in SOURCE pixels at `frame`.
+    private func sourceEllipse(_ t: Track, frame: Int) -> FaceEllipse? {
+        guard let b = t.box(at: frame) else { return nil }
+        let up = model.uprightSize
+        return FaceBlurRenderer.ellipse(box: b, width: up.width, height: up.height, padding: model.edit.faces.look.padding, scale: t.scale)
+    }
+
+    /// Pixel rect (in the stage's coordinates) of a track's ellipse at `frame`.
+    private func ellipseRect(_ t: Track, frame: Int, map: StageMap) -> CGRect? {
+        guard let e = sourceEllipse(t, frame: frame) else { return nil }
+        return map.stageEllipse(cx: e.cx, cy: e.cy, rx: e.rx, ry: e.ry)
+    }
+
+    private func hit(_ p: CGPoint, frame: Int, map: StageMap) -> Int? {
+        // Only the picture itself takes a touch; the point is looked up in source pixels.
+        guard rect.contains(p), let sp = map.sourcePixels(ofStage: p) else { return nil }
         var best: Int?
         var bestArea = CGFloat.greatestFiniteMagnitude
         for t in model.tracks {
-            guard let r = ellipseRect(t, frame: frame) else { continue }
-            let rx = r.width / 2, ry = r.height / 2
-            let dx = (p.x - r.midX) / rx
-            let dy = (p.y - r.midY) / ry
+            guard let e = sourceEllipse(t, frame: frame) else { continue }
+            let dx = (sp.x - e.cx) / e.rx
+            let dy = (sp.y - e.cy) / e.ry
             if dx * dx + dy * dy <= 1 {
-                let area = rx * ry
+                let area = e.rx * e.ry
                 if area < bestArea {
                     bestArea = area
                     best = t.id
@@ -77,10 +94,13 @@ struct FacesStageOverlay: View {
     private var outlines: some View {
         Canvas { ctx, _ in
             let frame = model.currentFrame
+            let map = stageMap()
+            // A blur partly outside the picture (the crop window) is drawn clipped to it.
+            ctx.clip(to: Path(rect))
             for t in model.tracks {
                 let selected = t.id == model.selectedTrackID
                 if !model.showOutlines && !selected { continue }
-                guard let r = ellipseRect(t, frame: frame) else { continue }
+                guard let r = ellipseRect(t, frame: frame, map: map) else { continue }
                 let path = Path(ellipseIn: r)
                 let color: Color = selected ? Pal.amber : (t.off ? Color.white.opacity(0.55) : Pal.primary)
                 let style = StrokeStyle(lineWidth: selected ? 3 : 2, dash: t.off ? [6, 4] : [])
@@ -95,7 +115,7 @@ struct FacesStageOverlay: View {
                 if !dragStarted {
                     dragStarted = true
                     moving = false
-                    dragID = faces.addMode ? nil : hit(v.startLocation, frame: model.currentFrame)
+                    dragID = faces.addMode ? nil : hit(v.startLocation, frame: model.currentFrame, map: stageMap())
                 }
                 guard pinchID == nil, !pinched, let id = dragID, rect.width > 0, rect.height > 0 else { return }
                 let dist = hypot(v.translation.width, v.translation.height)
@@ -104,8 +124,8 @@ struct FacesStageOverlay: View {
                     model.selectTrack(id)
                     model.beginMove(id)
                 }
-                if moving {
-                    model.move(id, dx: Float(v.translation.width / rect.width), dy: Float(v.translation.height / rect.height))
+                if moving, let d = stageMap().sourceDelta(ofStage: v.translation) {
+                    model.move(id, dx: Float(d.width), dy: Float(d.height))
                 }
             }
             .onEnded { v in
@@ -116,12 +136,14 @@ struct FacesStageOverlay: View {
                     model.endMove()
                 } else if dist < 8 {
                     if faces.addMode {
-                        if rect.contains(v.location), rect.width > 0, rect.height > 0 {
-                            model.addManual(atFractionX: (v.location.x - rect.minX) / rect.width,
-                                            y: (v.location.y - rect.minY) / rect.height)
+                        // The tap is mapped back through the picture's crop and move to a SOURCE point; one that is not on
+                        // the source frame puts nothing.
+                        if rect.contains(v.location), rect.width > 0, rect.height > 0,
+                           let f = stageMap().sourceFraction(ofStage: v.location) {
+                            model.addManual(atFractionX: f.x, y: f.y)
                         }
                     } else {
-                        model.selectTrack(hit(v.location, frame: model.currentFrame))
+                        model.selectTrack(hit(v.location, frame: model.currentFrame, map: stageMap()))
                     }
                 }
                 dragStarted = false

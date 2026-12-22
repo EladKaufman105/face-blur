@@ -59,7 +59,7 @@ extension SubsSession {
         let files = unmasked ? SubsExported.srtFilesUnmasked(s) : SubsExported.srtFiles(s, cutRanges: model.edit.cutRanges)
         var urls: [URL] = []
         for f in files {
-            let name = "\(model.projectName)\(unmasked ? "-unmasked" : "").\(f.tag).srt"
+            let name = "\(soundSafeFileName(model.projectName))\(unmasked ? "-unmasked" : "").\(f.tag).srt"
             let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
             if (try? f.text.write(to: url, atomically: true, encoding: .utf8)) != nil { urls.append(url) }
         }

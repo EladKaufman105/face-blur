@@ -9,6 +9,9 @@ protocol FeatureHooks {
     /// Reasons an export must not run now. Pure in the edit: it is also asked by the exporter, which refuses a
     /// plan that has any (fail closed).
     func exportBlockers(_ edit: EditModel) -> [EditorAlert]
+    /// The same, knowing the project: for blockers that depend on work running for THAT project (a re-run, a follow, a
+    /// template, a people pass: `ProjectBusy`). The default asks the pure one. Every real export path uses this one.
+    func exportBlockers(_ edit: EditModel, projectID: UUID?) -> [EditorAlert]
     /// The feature's timeline lanes.
     func lanes(model: EditorModel) -> [TimelineLane]
 }
@@ -16,6 +19,7 @@ protocol FeatureHooks {
 extension FeatureHooks {
     func alerts(model: EditorModel) -> [EditorAlert] { [] }
     func exportBlockers(_ edit: EditModel) -> [EditorAlert] { [] }
+    func exportBlockers(_ edit: EditModel, projectID: UUID?) -> [EditorAlert] { exportBlockers(edit) }
     func lanes(model: EditorModel) -> [TimelineLane] { [] }
 }
 
@@ -31,6 +35,10 @@ enum Features {
 
     static func exportBlockers(_ edit: EditModel) -> [EditorAlert] {
         all.flatMap { $0.exportBlockers(edit) }
+    }
+
+    static func exportBlockers(_ edit: EditModel, projectID: UUID?) -> [EditorAlert] {
+        all.flatMap { $0.exportBlockers(edit, projectID: projectID) }
     }
 
     static func alerts(model: EditorModel) -> [EditorAlert] {

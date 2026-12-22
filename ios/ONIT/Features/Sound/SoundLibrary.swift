@@ -286,15 +286,18 @@ enum SoundLibrary {
 
     // MARK: mixing
 
-    /// The clips' samples for the mix. A clip whose imported sound is gone is skipped (the user deleted it); a
-    /// bundled one that cannot be read is an error.
-    static func samples(for clips: [SoundSfxClip]) throws -> [SoundSfxSamples] {
+    /// The clips' samples for the mix. A clip whose sound is gone is skipped: an imported one the user deleted, or a
+    /// bundled id this version does not have (a project made by a newer version). One missing effect never fails the
+    /// whole render (that would also leave the voice change / bleeps unmade, and with them the export). A sound that
+    /// exists but cannot be read is still an error. `skipped` tells the ids that were left out.
+    static func samples(for clips: [SoundSfxClip], skipped: ((String) -> Void)? = nil) throws -> [SoundSfxSamples] {
         var out: [SoundSfxSamples] = []
         for c in clips {
             do {
                 let s = try samples(c.sound)
                 out.append(SoundSfxSamples(at: c.at, gain: c.gain, rate: s.rate, data: s.data))
-            } catch SoundLibraryError.missing(let id) where isUser(id) {
+            } catch SoundLibraryError.missing(let id) {
+                skipped?(id)
                 continue
             }
         }
