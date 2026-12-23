@@ -5,6 +5,7 @@ import Foundation
 enum SoundStrings {
     static let en: [String: String] = [
         "אפקטים קוליים": "Sound effects",
+        "יש אפקט קולי שלא זמין בגרסה הזו, ולכן הוא לא יישמע.": "A sound effect isn't available in this version, so it won't be heard.",
         "בינוני": "Medium",
         "בסרטון": "In the video",
         "הסרת רעשי רקע": "Remove background noise",

@@ -307,6 +307,8 @@ struct HomeView: View {
                 importError = true
                 return
             }
+            // A failed import puts the file back: the picker's temp copy must not stay behind.
+            defer { try? FileManager.default.removeItem(at: movie.url) }
             let project = try await store.importVideo(from: movie.url, name: defaultName(), look: settings.look)
             open(ProjectRoute(id: project.id))
         } catch {
@@ -322,7 +324,11 @@ struct HomeView: View {
         do {
             let ext = url.pathExtension.isEmpty ? "mov" : url.pathExtension
             let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("import-\(UUID().uuidString).\(ext)")
-            try FileManager.default.copyItem(at: url, to: tmp)
+            defer { try? FileManager.default.removeItem(at: tmp) }
+            // A big video takes a while to copy: not on the main thread.
+            try await Task.detached(priority: .userInitiated) {
+                try FileManager.default.copyItem(at: url, to: tmp)
+            }.value
             let name = url.deletingPathExtension().lastPathComponent
             let project = try await store.importVideo(from: tmp, name: name.isEmpty ? defaultName() : name, look: settings.look)
             open(ProjectRoute(id: project.id))

@@ -12,6 +12,7 @@ struct EditorSheetSpec {
     static let peek: CGFloat = 104          // handle row + groups row
     static let transport: CGFloat = 46
     static let mini: CGFloat = 48           // the mini timeline
+    static let timelineMax: CGFloat = 160   // the full timeline at its tallest
     static let gap: CGFloat = 6
 
     let height: CGFloat
@@ -19,6 +20,19 @@ struct EditorSheetSpec {
 
     /// The video's minimum: max(140, 0.2 H).
     var videoMin: CGFloat { return max(140, 0.2 * height) }
+    /// At peek the full timeline does not fit beside the video's minimum and the strips: it is the mini one then.
+    var tight: Bool {
+        return height < videoMin + EditorSheetSpec.transport + EditorSheetSpec.timelineMax + rest
+    }
+    /// The video's minimum as laid out: on a short screen with tall strips the video gives way, as the groups row and
+    /// the alerts rank above it (docs/parity.md "Full"), so the parts never add up to more than the screen.
+    var stageMin: CGFloat {
+        return min(videoMin, max(0, height - EditorSheetSpec.transport - EditorSheetSpec.mini - rest))
+    }
+    /// The strips, the sheet at peek and the column's gaps.
+    private var rest: CGFloat {
+        return strips + EditorSheetSpec.peek + EditorSheetSpec.gap * (strips > 0 ? 4 : 3)
+    }
     /// With the keyboard up: clamp(0.22 H, 72, 120).
     var videoMinKeyboard: CGFloat { return min(120, max(72, 0.22 * height)) }
     /// There is no half under H = 600.
@@ -171,9 +185,9 @@ struct EditorView: View {
         let base = spec.points(snap)
         let cur = min(spec.full, max(EditorSheetSpec.peek, base - dragDelta))
         let open = cur > EditorSheetSpec.peek + 1
-        let mini = keyboard || snap != .peek || (dragging && dragDelta < -20)
+        let mini = keyboard || snap != .peek || (dragging && dragDelta < -20) || spec.tight
         return VStack(spacing: EditorSheetSpec.gap) {
-            stageView(minHeight: keyboard ? spec.videoMinKeyboard : spec.videoMin, maxHeight: keyboard ? spec.videoMinKeyboard : nil)
+            stageView(minHeight: keyboard ? spec.videoMinKeyboard : spec.stageMin, maxHeight: keyboard ? spec.videoMinKeyboard : nil)
                 .padding(.horizontal, 16)
             if !keyboard {
                 TransportBar(model: model, player: model.player)

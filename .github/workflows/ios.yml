@@ -46,6 +46,10 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  XCODEGEN_VERSION: 2.49.1
+  XCODEGEN_SHA256: 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
+
 jobs:
   test:
     runs-on: macos-15
@@ -82,10 +86,12 @@ jobs:
           key: whisper-xcframework-${{ hashFiles('ios/scripts/fetch-whisper.sh') }}
       - name: whisper.cpp (speech recognition) as an XCFramework
         run: bash ios/scripts/fetch-whisper.sh
-      - name: XcodeGen
+      - name: XcodeGen (a pinned release, checked by its sha256)
         run: |
-          brew install xcodegen
-          cd ios && xcodegen generate
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/xcodegen.zip" "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          cd ios && "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
       - name: Pick a simulator
         id: sim
         run: |
@@ -163,10 +169,12 @@ jobs:
           key: whisper-xcframework-${{ hashFiles('ios/scripts/fetch-whisper.sh') }}
       - name: whisper.cpp (speech recognition) as an XCFramework
         run: bash ios/scripts/fetch-whisper.sh
-      - name: XcodeGen
+      - name: XcodeGen (a pinned release, checked by its sha256)
         run: |
-          brew install xcodegen
-          cd ios && xcodegen generate
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/xcodegen.zip" "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          cd ios && "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
       - name: Release build for devices (unsigned)
         run: |
           cd ios

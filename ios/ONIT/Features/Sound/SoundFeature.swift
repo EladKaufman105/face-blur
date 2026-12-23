@@ -38,18 +38,24 @@ struct SoundFeature: FeatureHooks {
 
     func alerts(model: EditorModel) -> [EditorAlert] {
         let replacing = model.sound.replacing
+        var out: [EditorAlert] = []
+        if !SoundLibrary.unavailable(model.edit.soundValue.sfx).isEmpty {
+            out.append(EditorAlert(id: "sound-sfx-unavailable", severity: .notice,
+                                   message: L.s("יש אפקט קולי שלא זמין בגרסה הזו, ולכן הוא לא יישמע.")))
+        }
         switch model.sound.status {
         case .failed:
-            return [EditorAlert(id: "sound-failed", severity: replacing ? .blocking : .notice,
-                                message: L.s("עיבוד הקול נכשל, ולכן לא ניתן לייצא."),
-                                actions: [SoundFeature.retryAction(L.s("נסה שוב"))])]
+            out.append(EditorAlert(id: "sound-failed", severity: replacing ? .blocking : .notice,
+                                   message: L.s("עיבוד הקול נכשל, ולכן לא ניתן לייצא."),
+                                   actions: [SoundFeature.retryAction(L.s("נסה שוב"))]))
         case .notMade:
-            return [EditorAlert(id: "sound-not-made", severity: replacing ? .blocking : .notice,
-                                message: L.s("הקול עוד לא עבר עיבוד, ולכן לא ניתן לייצא."),
-                                actions: [SoundFeature.retryAction(L.s("עבד את הקול"))])]
+            out.append(EditorAlert(id: "sound-not-made", severity: replacing ? .blocking : .notice,
+                                   message: L.s("הקול עוד לא עבר עיבוד, ולכן לא ניתן לייצא."),
+                                   actions: [SoundFeature.retryAction(L.s("עבד את הקול"))]))
         default:
-            return []
+            break
         }
+        return out
     }
 
     func lanes(model: EditorModel) -> [TimelineLane] {

@@ -150,28 +150,9 @@ final class ExportModel: ObservableObject {
             break
         }
 
-        if cancelRequested || status == .cancelled {
-            try? FileManager.default.removeItem(at: out)
-            phase = .cancelled
-            return
-        }
-        guard status == .completed else {
-            try? FileManager.default.removeItem(at: out)
-            phase = .failed(error?.localizedDescription ?? "")
-            return
-        }
-        // A stage said it could not draw its part for some frame (a people background without a matte): the file is not
-        // kept, never delivered with the original picture in it.
-        if resources.failed {
-            try? FileManager.default.removeItem(at: out)
-            phase = .failed(L.s("הרקע לא הוחל על כל הסרטון, ולכן הוא לא נשמר."))
-            return
-        }
-        // Privacy: the file must carry no location or device details. Fail closed.
-        let leaks = await ExportModel.privacyViolations(in: out)
-        if !leaks.isEmpty {
-            try? FileManager.default.removeItem(at: out)
-            phase = .failed(L.t(.exportPrivacyFailed))
+        if let kept = await ExportModel.rejection(of: out, cancelled: cancelRequested, status: status, error: error,
+                                                  resources: resources) {
+            phase = kept
             return
         }
         progress = 1
@@ -206,6 +187,28 @@ final class ExportModel: ObservableObject {
         await start(plan: plan)
         watcher.cancel()
         tasks.remove(id)
+    }
+
+    /// Why a finished export is not kept (and then its file is deleted); nil: keep it.
+    static func rejection(of out: URL, cancelled: Bool, status: AVAssetExportSession.Status, error: Error?,
+                          resources: RenderResources) async -> Phase? {
+        let phase: Phase
+        if cancelled || status == .cancelled {
+            phase = .cancelled
+        } else if status != .completed {
+            phase = .failed(error?.localizedDescription ?? "")
+        } else if resources.failed {
+            // A stage said it could not draw its part for some frame (a people background without a matte): the file is
+            // not kept, never delivered with the original picture in it.
+            phase = .failed(L.s("הרקע לא הוחל על כל הסרטון, ולכן הוא לא נשמר."))
+        } else if await !ExportModel.privacyViolations(in: out).isEmpty {
+            // Privacy: the file must carry no location or device details. Fail closed.
+            phase = .failed(L.t(.exportPrivacyFailed))
+        } else {
+            return nil
+        }
+        try? FileManager.default.removeItem(at: out)
+        return phase
     }
 
     /// Builds the export session: the render chain's picture, the audio plan, and the source's metadata (GPS
@@ -267,8 +270,14 @@ final class ExportModel: ObservableObject {
             AVMetadataIdentifier.commonIdentifierMake.rawValue,
             AVMetadataIdentifier.commonIdentifierModel.rawValue,
             AVMetadataIdentifier.commonIdentifierSoftware.rawValue,
+            // QuickTime user data (udta): its names are codes ("udta/%A9mak") the words below don't match.
+            AVMetadataIdentifier.quickTimeUserDataLocationISO6709.rawValue,
+            AVMetadataIdentifier.quickTimeUserDataMake.rawValue,
+            AVMetadataIdentifier.quickTimeUserDataModel.rawValue,
+            AVMetadataIdentifier.quickTimeUserDataSoftware.rawValue,
+            AVMetadataIdentifier.identifier3GPUserDataLocation.rawValue,
         ]
-        let words = ["location", "make", "model", "software"]
+        let words = ["location", "make", "model", "software", "manufacturer"]
         var found: [String] = []
         for item in items {
             var names: [String] = []
