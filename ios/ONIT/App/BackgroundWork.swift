@@ -102,6 +102,12 @@ struct BackgroundRules: Equatable {
         return !requestOut && inFront && !blocked ? .submit : .nothing
     }
 
+    /// How long work must have lasted before the system is asked (the request shows a Live Activity: a short task must
+    /// not). None for work that is known to take a while.
+    static func submitDelay(long: [Bool]) -> Double {
+        return long.contains(true) ? 0 : 3
+    }
+
     /// The mean of the tasks' progress, a task with none counted as 0.
     static func progress(_ values: [Double?]) -> Double {
         if values.isEmpty { return 0 }
@@ -174,6 +180,10 @@ final class BackgroundWork {
     private var stopping = false
     /// Bumped whenever there is work, so a delayed end that is waiting is dropped.
     private var workNumber = 0
+    /// Bumped whenever there is no work, so a request waiting for the work to last is dropped.
+    private var quietNumber = 0
+    /// Waiting for short work to last before asking.
+    private var waitingToSubmit = false
     private var observer: NSObjectProtocol?
 
     private init() {
@@ -226,12 +236,15 @@ final class BackgroundWork {
     }
 
     private func apply() {
-        if tasks.isEmpty && !stopping { blocked = false }
+        if tasks.isEmpty {
+            quietNumber += 1
+            if !stopping { blocked = false }
+        }
         switch rules.action {
         case .nothing:
             break
         case .submit:
-            submit()
+            submitWhenDue()
         case .update:
             mirrorHeld()
         case .complete:
@@ -257,6 +270,25 @@ final class BackgroundWork {
             #if compiler(>=6.2)
             if #available(iOS 26.0, *) { BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: BackgroundWork.identifier) }
             #endif
+        }
+    }
+
+    private func submitWhenDue() {
+        let delay = BackgroundRules.submitDelay(long: tasks.map { $0.long })
+        if delay == 0 {
+            submit()
+            return
+        }
+        if waitingToSubmit { return }
+        waitingToSubmit = true
+        let quiet = quietNumber
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            Task { @MainActor in
+                guard let self = self else { return }
+                self.waitingToSubmit = false
+                // Other work by now: it waits its own time.
+                if self.quietNumber != quiet { self.apply() } else if self.rules.action == .submit { self.submit() }
+            }
         }
     }
 

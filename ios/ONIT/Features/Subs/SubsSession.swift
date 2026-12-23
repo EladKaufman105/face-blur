@@ -232,7 +232,7 @@ final class SubsSession: ObservableObject {
         let tasks = m.tasks
         let id = taskID
         tasks.set(ActiveTask(id: id, projectID: projectID, kind: .subtitles, title: L.s("מכין את הקול…"), progress: nil,
-                             cancel: { [weak self] in self?.cancel() }))
+                             cancel: { [weak self] in self?.cancel() }, long: true))
         let asset = m.asset
         let duration = m.sourceDuration
         let firstID = max(m.edit.subs?.nextCueID ?? 1, (m.edit.subs?.cues.map { $0.id + 1 }.max() ?? 1))

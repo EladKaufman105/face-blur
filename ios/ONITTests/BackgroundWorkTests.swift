@@ -157,6 +157,11 @@ final class BackgroundWorkTests: XCTestCase {
         XCTAssertLessThan(shown[8], 1)
     }
 
+    func testShortWorkIsAskedForOnlyOnceItHasLasted() {
+        XCTAssertGreaterThan(BackgroundRules.submitDelay(long: [false, false]), 0)
+        XCTAssertEqual(BackgroundRules.submitDelay(long: [false, true]), 0)
+    }
+
     func testTheTaskCenterTellsAfterEveryChange() {
         var counts: [Int] = []
         let c = TaskCenter(changed: { counts.append($0.tasks.count) })

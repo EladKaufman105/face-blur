@@ -32,6 +32,8 @@ struct ActiveTask: Identifiable {
     var cancel: (() -> Void)?
     /// Waiting, not working (the paused batch): it does not ask to go on in the background.
     var paused: Bool = false
+    /// Expected to take a while: the background task is asked for at once, not only once the work has lasted a moment.
+    var long: Bool = false
 }
 
 final class TaskCenter: ObservableObject {

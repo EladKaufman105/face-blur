@@ -179,7 +179,7 @@ final class FacesSession: ObservableObject {
         let url = model.videoURL
         tasks?.set(ActiveTask(id: taskID, projectID: model.projectID, kind: .faces,
                                   title: L.s("טוען את מנוע הזיהוי…"), progress: nil,
-                                  cancel: { [weak self] in self?.userCancel() }))
+                                  cancel: { [weak self] in self?.userCancel() }, long: true))
         UIApplication.shared.isIdleTimerDisabled = true
         Task { [weak self] in
             var result: Analysis?

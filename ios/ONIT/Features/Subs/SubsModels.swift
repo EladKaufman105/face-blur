@@ -242,7 +242,7 @@ final class SubsModelStore: ObservableObject {
         }
         jobs[v.packID] = job
         tasks?.set(ActiveTask(id: id, projectID: nil, kind: .download, title: L.s("מוריד את המודל…"), progress: progress[v.packID],
-                              cancel: { [weak self] in self?.cancel(v) }))
+                              cancel: { [weak self] in self?.cancel(v) }, long: true))
         Task.detached { [weak self] in
             guard let self = self else { return }
             do {
