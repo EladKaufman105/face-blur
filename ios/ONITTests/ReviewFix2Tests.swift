@@ -121,6 +121,23 @@ final class ReviewFix2Tests: XCTestCase {
         XCTAssertTrue(blockerIDs(e, p).contains("faces-short"))
     }
 
+    /// A piece a split or trim left can be made a frame longer; no Follow is offered while another follow runs.
+    func testTheOneFrameAlertsActions() {
+        func ids(_ t: Track, following: Bool = false) -> [String] {
+            FacesFeature.shortBlurAlerts(edit([t]).faces, following: following).first?.actions.map { $0.id } ?? []
+        }
+        var piece = hand(0)
+        piece.edited = true
+        XCTAssertEqual(ids(piece), ["faces-short-follow", "faces-short-extend", "faces-short-delete"])
+        XCTAssertEqual(ids(piece, following: true), ["faces-short-extend", "faces-short-delete"])
+        // On the last frame there is no later one.
+        var end = hand(0, frame: 2)
+        end.edited = true
+        XCTAssertEqual(ids(end), ["faces-short-follow", "faces-short-delete"])
+        // Just placed and not followed: no way past but following or deleting.
+        XCTAssertEqual(ids(hand(0)), ["faces-short-follow", "faces-short-delete"])
+    }
+
     func testAReopenedProjectWithAOneFrameHandBlurIsBlocked() throws {
         let e = edit([hand(0)])
         let data = try JSONEncoder().encode(e)

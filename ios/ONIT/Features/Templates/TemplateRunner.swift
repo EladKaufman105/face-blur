@@ -28,7 +28,7 @@ struct TemplateRunResult {
 }
 
 enum TemplatePhase: String {
-    case faces, subtitles, languagePack, translate, cuts, people, steady, sound, export
+    case faces, comparing, subtitles, languagePack, translate, cuts, people, steady, sound, export
 }
 
 @MainActor
@@ -87,6 +87,20 @@ final class TemplateRunner {
         return !(cancelled || Task.isCancelled)
     }
 
+    /// A detection run, waited for, saying whether it looks for faces or compares them.
+    private func waitForRun(_ faces: FacesSession) async -> Bool {
+        while faces.isRunning {
+            if cancelled || Task.isCancelled { return false }
+            if let c = faces.comparing {
+                report(.comparing, min(1, max(0, c)))
+            } else {
+                report(.faces, min(1, max(0, faces.progress)))
+            }
+            try? await Task.sleep(nanoseconds: 250_000_000)
+        }
+        return !(cancelled || Task.isCancelled)
+    }
+
     // MARK: The run
 
     func run() async -> TemplateRunResult {
@@ -127,7 +141,7 @@ final class TemplateRunner {
 
     // MARK: Faces
 
-    private func facesStep(_ r: inout TemplateRunResult) async {
+    func facesStep(_ r: inout TemplateRunResult) async {
         let faces = model.faces
         let want = TemplateApply.detectChoice(settings)
         var satisfied = false
@@ -143,7 +157,7 @@ final class TemplateRunner {
             if faces.isRunning {
                 if let c = faces.runningChoice, FacesRerun.satisfies(have: c, want: want) {
                     // A run that finds enough is under way: wait for it.
-                    let waited2 = await wait(.faces, progress: { faces.progress }, until: { !faces.isRunning })
+                    let waited2 = await waitForRun(faces)
                     if !waited2 { return }
                     if let o = faces.lastOutcome, o.ok, FacesRerun.satisfies(have: o.choice, want: want) { satisfied = true }
                     else if faces.issue != nil { break }
@@ -169,7 +183,7 @@ final class TemplateRunner {
                 faces.startDetection(choice: want)
             }
             if faces.isRunning {
-                let waited3 = await wait(.faces, progress: { faces.progress }, until: { !faces.isRunning })
+                let waited3 = await waitForRun(faces)
                 if !waited3 { return }
                 if let o = faces.lastOutcome, o.ok, FacesRerun.satisfies(have: o.choice, want: want) { satisfied = true }
                 else if faces.issue != nil { break }

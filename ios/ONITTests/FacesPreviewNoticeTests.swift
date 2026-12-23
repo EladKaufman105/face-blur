@@ -69,15 +69,35 @@ final class FacesPreviewNoticeTests: XCTestCase {
         XCTAssertFalse(FacesPreviewNotice.atFoot(subs))
     }
 
-    func testOnlyAFrameMadeWithTheFacesEndsTheWait() {
+    func testOnlyBlurredFramesAreReported() {
         let state = RenderState(edit: EditModel(faces: edit()))
-        var calls = 0
-        state.whenFacesComposed { calls += 1 }
-        state.composed(state.snapshot())
-        XCTAssertEqual(calls, 0)
+        var times: [Double] = []
+        state.whenFacesComposed { times.append($0) }
+        state.composed(state.snapshot(), at: 0)
+        // Blur off: the frame has no blurs, whatever is known of the faces.
+        state.set(edit: EditModel(faces: edit(blurOn: false, found([face()]))))
+        state.composed(state.snapshot(), at: 0.1)
+        XCTAssertEqual(times, [])
         state.set(edit: EditModel(faces: edit(found([face()]))))
-        state.composed(state.snapshot())
-        state.composed(state.snapshot())
-        XCTAssertEqual(calls, 1)
+        state.composed(state.snapshot(), at: 0.2)
+        state.composed(state.snapshot(), at: 0.3)
+        XCTAssertEqual(times, [0.2, 0.3])
+        state.stopAwaitingFaces()
+        state.composed(state.snapshot(), at: 0.4)
+        XCTAssertEqual(times, [0.2, 0.3])
+    }
+
+    func testTheLabelStaysForAFrameBehindThePlayhead() {
+        let times = [0.0, 0.1, 0.2, 0.3]
+        let map = TimeMap.identity(sourceDuration: 0.4)
+        func delay(_ composed: Double, _ playhead: Double) -> Double? {
+            FacesPreviewNotice.labelDelay(composed: composed, playhead: playhead, times: times, timeMap: map)
+        }
+        XCTAssertNil(delay(0.1, 0.2))
+        // The frame under the playhead.
+        XCTAssertEqual(delay(0.2, 0.25) ?? -1, 0.2, accuracy: 1e-9)
+        // Composed ahead: the label waits until the playhead is there.
+        XCTAssertEqual(delay(0.3, 0.1) ?? -1, 0.4, accuracy: 1e-9)
+        XCTAssertNil(FacesPreviewNotice.labelDelay(composed: 0, playhead: 0, times: [], timeMap: map))
     }
 }

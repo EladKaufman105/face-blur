@@ -385,6 +385,7 @@ final class EditorModel: ObservableObject {
         player.pause()
         faces.cancelDetection()
         faces.cancelGrouping()
+        faces.editorClosed()
         sound.shutdown()
         onLookChosen?(edit.faces.look)
         store?.flushPendingSaves()

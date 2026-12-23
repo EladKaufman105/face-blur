@@ -7,6 +7,33 @@ import AVFoundation
 import CoreMedia
 import CoreVideo
 
+/// The comparison's time budget, counting only time the app was at work: a gap between two polls longer than `maxGap`
+/// (the app was suspended) counts as `maxGap`. Safe from any thread.
+final class ActiveTimeBudget: @unchecked Sendable {
+    private let lock = NSLock()
+    private let seconds: Double
+    private let maxGap: Double
+    private let now: () -> Double
+    private var used = 0.0
+    private var last: Double
+
+    init(seconds: Double, maxGap: Double = 5, now: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime }) {
+        self.seconds = seconds
+        self.maxGap = maxGap
+        self.now = now
+        last = now()
+    }
+
+    func isSpent() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        let t = now()
+        used += min(maxGap, max(0, t - last))
+        last = t
+        return used > seconds
+    }
+}
+
 enum FacesReidRunner {
     /// The groups of track ids that are one person, or nil when it did not run to its end (stopped, no model, the video
     /// could not be read): then nothing is to be labelled. `progress` (0...1) and `isStopped` are called off the main thread.

@@ -40,23 +40,29 @@ final class RenderState {
         lock.unlock()
     }
 
-    private var facesComposed: (() -> Void)?
+    private var facesComposed: ((Double) -> Void)?
 
-    /// `done` is called once, on a render thread, after the next frame composed from an edit whose faces are known.
-    func whenFacesComposed(_ done: @escaping () -> Void) {
+    /// `done` is called on a render thread, with the frame's output time, after every frame composed with the faces
+    /// blurred, until `stopAwaitingFaces`.
+    func whenFacesComposed(_ done: @escaping (Double) -> Void) {
         lock.lock()
         facesComposed = done
         lock.unlock()
     }
 
-    /// The composition made a frame from `used`.
-    func composed(_ used: Snapshot) {
-        guard used.edit.faces.analysis != nil else { return }
+    func stopAwaitingFaces() {
         lock.lock()
-        let done = facesComposed
         facesComposed = nil
         lock.unlock()
-        done?()
+    }
+
+    /// The composition made a frame of output time `time` from `used`.
+    func composed(_ used: Snapshot, at time: Double) {
+        guard used.edit.faces.blurActive else { return }
+        lock.lock()
+        let done = facesComposed
+        lock.unlock()
+        done?(time)
     }
 }
 
@@ -105,7 +111,8 @@ enum VideoCompositionFactory {
             }
             // No GPU in the background: the software renderer draws there (RenderContexts).
             request.finish(with: out, context: RenderContexts.context(softwareOnly: state.resources.softwareOnly))
-            state.composed(snap)
+            let shownAt = CMTimeGetSeconds(request.compositionTime)
+            if shownAt.isFinite { state.composed(snap, at: max(0, shownAt)) }
         })
         if let size = outputSize, size.width > 0, size.height > 0 {
             composition.renderSize = size
