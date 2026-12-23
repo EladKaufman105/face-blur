@@ -51,7 +51,7 @@ struct RootView: View {
         .background(Pal.bg.ignoresSafeArea())
         // A video another app hands over opens in the editor, as one picked here does.
         .onOpenURL { url in
-            Task {
+            Task { @MainActor in
                 do {
                     let project = try await OpenedVideo.take(url, into: store, look: settings.look,
                                                              fallbackName: settings.t(.newVideo))

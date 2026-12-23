@@ -68,8 +68,9 @@ The Allo Hebrew font and the watermark's fonts are bundled from `../app/src/main
 
 ## How it works
 
-1. Home ("thumb": a header row, the projects above a dock with "Choose a video" and "Several videos"). A video picked
-   from Photos or Files is copied into `Application Support/Projects/<uuid>/`, with a thumbnail and `project.json`, and
+1. Home ("thumb": a header row, the projects above a dock with "Choose a video" and "Several videos"). Project pictures
+   are drawn with their blurs (`Projects/ThumbPrivacy.swift`), never bare. A video picked from Photos or Files, or shared
+   into the app (`App/OpenedVideo.swift`), is copied into `Application Support/Projects/<uuid>/`, with a thumbnail and `project.json`, and
    **opens straight in the editor**.
 2. The editor has five groups (Faces, Edit, Picture, Subtitles, Sound) in a tool sheet (peek, half, full; a rail on
    iPad), a timeline, an alert strip and one status strip for background tasks. Face blur is a tool: "Find faces" turns
