@@ -47,7 +47,7 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - A following left by a closed editor is dropped silently when the project is reopened, and goes on (writing nothing) after the project is deleted. [ios] (#165, round 1) — a notice on reopen; cancel it on delete.
 - The save-failed alert hangs on the root view: under a sheet it may not show, and it is not raised again until a save succeeds. [ios] (#165, round 1) — also show it in the editor's alert strip.
 - A template translation's 60 s stall limit also counts time queued behind another request. [ios] (#165, round 1) — start counting when a host takes it.
-- `ExportScrub` is tested only on what the export session writes: no test of a 64-bit box, size 0, a `udta` inside `trak`, a malformed length, or a tagged M4A (sound-only) export. [ios] (#165, round 1) — a test on hand-built bytes and one M4A export.
+- `ExportScrub` has no test of a 64-bit box, size 0 or a `udta` inside `trak`, and the sound-only (M4A) export has no metadata test. An export made from a composition carries no `udta` in the simulator, so the scrub is a safety net there; what a real device writes is not known. [ios] (#165) — a test on hand-built bytes, one M4A export, and a check on a device.
 - The one-frame hand-blur alert says the face is not blurred in the rest of the video also for a piece a split or trim left (R3-2). [ios] — a second wording for that case, with the owner; no one-tap way past the block.
 - The batch setup screen always says to keep the app open, also on iOS 26 (nothing was asked of the system yet). [ios] — decide the wording with the owner.
 

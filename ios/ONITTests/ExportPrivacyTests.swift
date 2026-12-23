@@ -119,8 +119,31 @@ final class ExportPrivacyTests: XCTestCase {
                 XCTAssertTrue(seen.contains(id.rawValue), "\(id.rawValue) is not found: \(seen)")
             }
             XCTAssertTrue(seen.contains { $0.contains("manufacturer") }, "\(seen)")
+            try await checkScrub(of: src)
             try await checkExport(of: src, codec: codec)
         }
+    }
+
+    /// The scrub on a file that does carry user data (an export made from a composition has none to clear): the `udta`
+    /// items are gone and the file still plays.
+    private func checkScrub(of src: URL) async throws {
+        let copy = FileManager.default.temporaryDirectory.appendingPathComponent("scrub-\(UUID().uuidString).mov")
+        try FileManager.default.copyItem(at: src, to: copy)
+        defer { try? FileManager.default.removeItem(at: copy) }
+        let cleared = try ExportScrub.removeUserData(in: copy)
+        XCTAssertGreaterThanOrEqual(cleared, 1)
+        let left = await ExportModel.privacyViolations(in: copy)
+        print("ONIT E2E export metadata: scrub cleared \(cleared), left \(left)")
+        XCTAssertFalse(left.contains { $0.hasPrefix("udta") }, "\(left)")
+        let gen = AVAssetImageGenerator(asset: AVURLAsset(url: copy))
+        let (image, _) = try await gen.image(at: CMTime(value: 2, timescale: 10))
+        XCTAssertGreaterThan(image.width, 0)
+        // A second pass finds nothing, and a file that is not made of boxes is refused.
+        XCTAssertEqual(try ExportScrub.removeUserData(in: copy), 0)
+        let junk = FileManager.default.temporaryDirectory.appendingPathComponent("junk-\(UUID().uuidString).mov")
+        try Data([0, 0, 0, 4, 0x6d, 0x6f, 0x6f, 0x76, 1, 2, 3]).write(to: junk)
+        defer { try? FileManager.default.removeItem(at: junk) }
+        XCTAssertThrowsError(try ExportScrub.removeUserData(in: junk))
     }
 
     /// Exports the tagged clip `src` (and deletes it): nothing of the tags is left.
