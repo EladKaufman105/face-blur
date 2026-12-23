@@ -143,8 +143,8 @@ private val CUT = 4.dp
 /** ... fading over this much, so that its words are not cut in a hard line. */
 private val FADE_EDGE = 8.dp
 
-/** Over this much of the way the edges of the cards underneath make way for the moving ones, and come back. */
-private val EDGES_GO = 10.dp
+/** Over this much of the way the edges of the cards underneath make way for the moving ones, and come back: not more than an edge shows, so the room between two moving cards never has one in it. */
+private val EDGES_GO = EDGE
 
 /** The spring a card settles with: critically damped (no overshoot), there in about 300 ms. */
 private const val SETTLE = 600f

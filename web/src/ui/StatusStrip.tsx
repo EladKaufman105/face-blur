@@ -49,7 +49,7 @@ const GAP = 5.5
 const SHRINK = 0.05
 /** How much narrower at each side a card is down where the edges show (the edges' own inset), and over how much of the way the edges make way for the moving cards. */
 const EDGE_INSET = 8
-const EDGES_GO = 10
+const EDGES_GO = 6
 /** Past a card's way the finger moves the arriving card no more than this (px; never more than the gap between cards). */
 const RUBBER = 5.5
 /** A release this fast (px a second) sends the card away however short the drag. */
