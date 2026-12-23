@@ -509,10 +509,8 @@ private fun ExportEdit(e: ExportPart, logoStage: java.io.File, onChange: (Export
         Caption(t("קצב פריימים"))
         Chips(listOf(0 to t("מקור"), 60 to ltr("60 fps"), 30 to ltr("30 fps"), 24 to ltr("24 fps")), e.fps ?: 0) { onChange(e.copy(fps = it)) }
         Caption(t("איכות וגודל קובץ"))
-        Segments(
-            listOf(ExportQuality.ORIGINAL to t("כמו המקור"), ExportQuality.HIGH to t("גבוהה"), ExportQuality.SAVER to t("חיסכון")),
-            e.quality ?: ExportQuality.ORIGINAL,
-        ) { onChange(e.copy(quality = it)) }
+        Segments(qualityChoices(), e.quality ?: ExportQuality.ORIGINAL) { onChange(e.copy(quality = it)) }
+        QualityNote(e.quality ?: ExportQuality.ORIGINAL)
         Caption(t("קידוד"))
         Segments(
             listOf(ExportCodec.SAME to t("כמו המקור"), ExportCodec.H264 to "H.264", ExportCodec.HEVC to "HEVC"),

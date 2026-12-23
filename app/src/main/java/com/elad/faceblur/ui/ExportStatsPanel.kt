@@ -7,6 +7,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -78,8 +82,8 @@ private val XMain = listOf(
     CellSize.MID to listOf(XCell.TIME),
 )
 private val XDetails = listOf(
-    CellSize.DETAIL to listOf(XCell.AUDIO),
-    CellSize.DETAIL to listOf(XCell.SIZE, XCell.BITRATE),
+    CellSize.DETAIL to listOf(XCell.SIZE),
+    CellSize.DETAIL to listOf(XCell.BITRATE, XCell.AUDIO),
 )
 
 private fun XCell.label(): String = when (this) {
@@ -143,7 +147,7 @@ private fun XCell.color(light: Boolean): Color = when (this) {
     else -> Color.Unspecified
 }
 
-private fun XCell.value(e: ExportStats, elapsedMs: Long, leftMs: Long?, small: SpanStyle): AnnotatedString = buildAnnotatedString {
+private fun XCell.value(e: ExportStats, elapsedMs: Long, leftMs: Long?, small: SpanStyle, unchanged: String): AnnotatedString = buildAnnotatedString {
     val f = e.facts
     fun num(n: String, unit: String = "") {
         append(LRI)
@@ -155,20 +159,19 @@ private fun XCell.value(e: ExportStats, elapsedMs: Long, leftMs: Long?, small: S
         XCell.FPS -> num(fmt(e.fps), "fps")
         XCell.FRAMES -> num("${minOf(e.latest.frames, f.totalFrames.coerceAtLeast(e.latest.frames))}/${f.totalFrames}")
         XCell.BLUR -> num(fmt(e.blurMs), "ms")
-        XCell.ENCODER -> {
-            append(LRI)
-            append(codecName(f.mime))
-            withStyle(small) { append(" · " + encoderText(f.hardware)) }
-            append(PDI)
-        }
+        XCell.ENCODER -> num(codecName(f.mime))
+        // In the screen's own order, as the card's header: "0:07 · about 0:08 left".
         XCell.TIME -> {
-            append(LRI)
-            append(mmss(elapsedMs))
-            if (leftMs != null) withStyle(small) { append(" · ~" + mmss(leftMs)) }
-            append(PDI)
+            num(mmss(elapsedMs))
+            if (leftMs != null) withStyle(small) { append(" · " + t("עוד כ-%s").format(ltr(mmss(leftMs)))) }
         }
         XCell.AUDIO -> append(f.audio.joinToString(" · ") { it.text() })
-        XCell.SIZE -> num("${f.srcWidth}×${f.srcHeight} → ${f.width}×${f.height}", "px")
+        XCell.SIZE -> if (f.srcWidth == f.width && f.srcHeight == f.height) {
+            num("${f.width}×${f.height}")
+            withStyle(small) { append(" · $unchanged") }
+        } else {
+            num("${f.srcWidth}×${f.srcHeight} → ${f.width}×${f.height}", "px")
+        }
         XCell.BITRATE -> num(String.format(Locale.US, "%.1f", f.bitrate / 1e6), "Mbps")
     }
 }
@@ -231,8 +234,9 @@ private fun ExportStatsContent(stats: ExportStats, percent: Int, elapsedMs: Long
 
 @Composable
 private fun XRow(size: CellSize, cells: List<XCell>, stats: ExportStats, elapsedMs: Long, leftMs: Long?) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(XGap)) {
-        cells.forEach { XTile(it, size, stats, elapsedMs, leftMs, Modifier.weight(1f)) }
+    // One height for the row's tiles: the tallest's.
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(XGap)) {
+        cells.forEach { XTile(it, size, stats, elapsedMs, leftMs, Modifier.weight(1f).fillMaxHeight()) }
     }
 }
 
@@ -243,6 +247,7 @@ private fun XTile(cell: XCell, size: CellSize, stats: ExportStats, elapsedMs: Lo
     val style = size.valueStyle()
     Column(
         modifier
+            .testTag("exportStat." + cell.name)
             .clip(MaterialTheme.shapes.small)
             .background(if (size.flat) colors.surfaceContainer else colors.surfaceContainerHigh)
             .padding(horizontal = size.padH, vertical = size.padV),
@@ -250,16 +255,35 @@ private fun XTile(cell: XCell, size: CellSize, stats: ExportStats, elapsedMs: Lo
     ) {
         InfoLabel(cell.label(), cell.info())
         BasicText(
-            cell.value(stats, elapsedMs, leftMs, small),
+            cell.value(stats, elapsedMs, leftMs, small, t("ללא שינוי")),
             style = style.copy(color = colors.onSurface),
             maxLines = if (cell == XCell.AUDIO) 3 else 1,
             overflow = TextOverflow.Ellipsis,
             autoSize = TextAutoSize.StepBased(minFontSize = MIN_TEXT, maxFontSize = style.fontSize, stepSize = 0.5.sp),
         )
+        // What sits at the tile's foot: the chart, the frames' bar or the encoder's kind, so a row's tiles end together.
         val series = cell.series(stats)
         if (series != null && size.chart > 0.dp) {
-            Sparkline(series, cell.color(colors.isLight), false, Modifier.fillMaxWidth().height(size.chart))
+            Spacer(Modifier.weight(1f))
+            Sparkline(series, cell.color(colors.isLight), false, Modifier.fillMaxWidth().height(size.chart).testTag("exportStat.chart." + cell.name))
+        } else if (cell == XCell.FRAMES) {
+            Spacer(Modifier.weight(1f))
+            FramesBar(stats)
+        } else if (cell == XCell.ENCODER) {
+            Spacer(Modifier.weight(1f))
+            Text(encoderText(stats.facts.hardware), style = AppType.Label, color = colors.onSurfaceVariant)
         }
+    }
+}
+
+/** How much of the video is done, as a slim bar: the frames done of the total (the numbers above it). */
+@Composable
+private fun FramesBar(stats: ExportStats) {
+    val total = stats.facts.totalFrames.coerceAtLeast(1)
+    val done = (stats.latest.frames.toFloat() / total).coerceIn(0f, 1f)
+    val shape = RoundedCornerShape(50)
+    Box(Modifier.fillMaxWidth().height(Space.S).clip(shape).background(MaterialTheme.colorScheme.outlineVariant).testTag("exportStat.framesBar")) {
+        Box(Modifier.fillMaxWidth(done).fillMaxHeight().clip(shape).background(XCell.FPS.color(MaterialTheme.colorScheme.isLight)))
     }
 }
 

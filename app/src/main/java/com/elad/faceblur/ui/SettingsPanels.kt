@@ -85,6 +85,7 @@ import kotlinx.coroutines.withContext
 import com.elad.faceblur.edit.ExportAspect
 import com.elad.faceblur.pipeline.ExportOptions
 import com.elad.faceblur.pipeline.ExportQuality
+import com.elad.faceblur.pipeline.QualityEstimate
 import com.elad.faceblur.pipeline.VideoInfo
 import com.elad.faceblur.prefs.AppPrefs
 import com.elad.faceblur.prefs.Palette
@@ -99,14 +100,20 @@ import androidx.compose.material3.TextButton
  * SegmentedButton mirrored its rounded ends in some layouts, and its check mark cut labels short.)
  */
 @Composable
-internal fun <T> Segments(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
+internal fun <T> Segments(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) = SegmentsOf(options, selected, null, onSelect)
+
+/** [Segments]; [under]: a small second line under each option's name (the export's quality: its estimated size). */
+@Composable
+private fun <T> SegmentsOf(options: List<Pair<T, String>>, selected: T, under: ((T) -> String)?, onSelect: (T) -> Unit) {
     val shape = RoundedCornerShape(50)
     val idx = options.indexOfFirst { it.first == selected }
     val colors = MaterialTheme.colorScheme
+    // Two lines need more room, and more again with a large font.
+    val height = if (under == null) 44.dp else maxOf(52.dp, with(androidx.compose.ui.platform.LocalDensity.current) { 36.sp.toDp() } + Space.M)
     BoxWithConstraints(
         Modifier
             .fillMaxWidth()
-            .height(44.dp)
+            .height(height)
             .clip(shape)
             .background(colors.surfaceContainerHigh)
             .padding(Space.XS),
@@ -137,14 +144,26 @@ internal fun <T> Segments(options: List<Pair<T, String>>, selected: T, onSelect:
                         .padding(horizontal = 2.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        label,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
-                        fontWeight = FontWeight.Bold,
-                        color = if (sel) colors.onSurface else colors.onSurfaceVariant,
-                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            label,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, lineHeight = 18.sp),
+                            fontWeight = FontWeight.Bold,
+                            color = if (sel) colors.onSurface else colors.onSurfaceVariant,
+                        )
+                        if (under != null) {
+                            Text(
+                                under(v),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 13.sp, lineHeight = 16.sp).tnum(),
+                                color = colors.onSurfaceVariant,
+                                modifier = Modifier.testTag("export.optionSize"),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -170,8 +189,58 @@ internal fun Caption(text: String) {
     Text(text, style = MaterialTheme.typography.titleSmall)
 }
 
-private fun sizeText(bytes: Long): String =
-    ltr(if (bytes >= 1_000_000_000L) "%.1f GB".format(bytes / 1e9) else "%d MB".format((bytes / 1e6).roundToInt().coerceAtLeast(1)))
+/** A file size as the export sheet says it: GB with one decimal from 1 GB, whole MB from 10, else one decimal. */
+internal fun plainSize(bytes: Long): String = when {
+    bytes >= 1_000_000_000L -> String.format(java.util.Locale.US, "%.1f GB", bytes / 1e9)
+    bytes >= 9_950_000L -> "${(bytes / 1e6).roundToInt()} MB"
+    else -> String.format(java.util.Locale.US, "%.1f MB", maxOf(0.1, bytes / 1e6))
+}
+
+internal fun qualityChoices() = listOf(
+    ExportQuality.ORIGINAL to t("כמו המקור"),
+    ExportQuality.HIGH to t("גבוהה"),
+    ExportQuality.SAVER to t("חיסכון"),
+)
+
+/** What a quality does, in words that are true for every video (the template editor shows the same, with no numbers). */
+@Composable
+internal fun QualityNote(quality: ExportQuality) {
+    Text(
+        when (quality) {
+            ExportQuality.ORIGINAL -> t("דוחס בקצב של המקור, כך שהאיכות כמעט זהה.")
+            ExportQuality.HIGH -> t("אם הסרטון המקורי כבד, הוא נדחס יותר והקובץ קטן יותר.")
+            ExportQuality.SAVER -> t("חצי מהקצב של \"גבוהה\": פרטים קטנים ותנועה מהירה עלולים להיראות פחות חדים.")
+        } + " " + t("הרזולוציה לא משתנה כאן, היא נבחרת למעלה."),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.testTag(Tags.EXPORT_QUALITY_NOTE),
+    )
+}
+
+/** The chosen quality in real numbers: "2160p as the source · 10.5 Mbps · about 64 MB (half the original)". */
+internal fun qualityLine(info: VideoInfo, options: ExportOptions, chosen: QualityEstimate): String {
+    val (w, h) = options.outputSize(info)
+    val (fullW, fullH) = options.copy(shortSide = 0).outputSize(info)
+    val short = minOf(w, h)
+    val full = minOf(fullW, fullH)
+    val fps = options.outputFps(info)
+    val fewerFrames = fps < info.fps - 0.5f
+    val lowered = short < full || fewerFrames
+    val size = t("בערך %s").format(ltr(plainSize(chosen.bytes)))
+    val half = chosen.percentOfOriginal in 45..55
+    val compared = when {
+        chosen.quality == ExportQuality.ORIGINAL || chosen.sameAsOriginal -> null
+        // With a lower resolution or frame rate it is the "as the original" option it is compared with, not the source's file.
+        half -> if (lowered) t("חצי מ\"כמו המקור\"") else t("חצי מהמקור")
+        else -> (if (lowered) t("%d%% מ\"כמו המקור\"") else t("%d%% מהמקור")).format(chosen.percentOfOriginal)
+    }
+    return listOfNotNull(
+        if (short < full) t("%s (במקור %s)").format(ltr("${short}p"), ltr("${full}p")) else t("%s כמו במקור").format(ltr("${short}p")),
+        if (fewerFrames) ltr("${fps.roundToInt()} fps") else null,
+        ltr(String.format(java.util.Locale.US, "%.1f Mbps", chosen.bitrate / 1e6)),
+        if (compared != null) "$size ($compared)" else size,
+    ).joinToString(" · ")
+}
 
 /** Resolution, frame rate, quality / compression and codec of the exported video. */
 @Composable
@@ -181,14 +250,19 @@ fun ExportOptionsPanel(
     onChange: (ExportOptions) -> Unit,
     /** In the editor: the watermark is edited in its own panel, opened from here. */
     onEditWatermark: (() -> Unit)? = null,
+    /** How long the exported video is (the source less the cuts): the sizes' estimate. */
+    durationMs: Long = info.durationMs,
 ) {
-    val short = minOf(info.displayWidth, info.displayHeight)
+    // What "as the source" gives in the frame's shape, and the smaller sizes on offer.
+    val (fullW, fullH) = options.copy(shortSide = 0).outputSize(info)
+    val short = minOf(fullW, fullH)
+    val sizes = ExportOptions.resolutionChoices(info, options.aspect)
     Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
             Caption(t("רזולוציה"))
             Chips(
-                listOf(0 to t("מקור (%s)").format("${short}p")) + ExportOptions.resolutionChoices(info).map { it to "${it}p" },
-                if (options.shortSide in ExportOptions.resolutionChoices(info)) options.shortSide else 0,
+                listOf(0 to t("מקור (%s)").format(ltr("${short}p"))) + sizes.map { it to ltr("${it}p") },
+                if (options.shortSide in sizes) options.shortSide else 0,
             ) { onChange(options.copy(shortSide = it)) }
         }
         Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
@@ -201,7 +275,8 @@ fun ExportOptionsPanel(
                     ExportAspect.PORTRAIT to "4:5",
                 ),
                 options.aspect,
-            ) { onChange(options.copy(aspect = it)) }
+            // Another shape has its own sizes: back to "as the source" (as the web's).
+            ) { onChange(if (it == options.aspect) options else options.copy(aspect = it, shortSide = 0)) }
             if (options.aspect != ExportAspect.ORIGINAL) {
                 Text(
                     t("המסגרת עוקבת אחרי הפנים, כמו צלם. אפשר לראות אותה בעריכה."),
@@ -219,23 +294,29 @@ fun ExportOptionsPanel(
         }
         Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
             Caption(t("איכות וגודל קובץ"))
-            Segments(
-                listOf(
-                    ExportQuality.ORIGINAL to t("כמו המקור"),
-                    ExportQuality.HIGH to t("גבוהה"),
-                    ExportQuality.SAVER to t("חיסכון"),
-                ),
+            val estimates = options.qualityEstimates(info, durationMs)
+            SegmentsOf(
+                qualityChoices(),
                 options.quality,
+                under = { q -> ltr("~" + plainSize(estimates.first { it.quality == q }.bytes)) },
             ) { onChange(options.copy(quality = it)) }
+            val chosen = estimates.first { it.quality == options.quality }
             Text(
-                when (options.quality) {
-                    ExportQuality.ORIGINAL -> t("בלי כיווץ: אותה איכות כמו הסרטון המקורי.")
-                    ExportQuality.HIGH -> t("איכות גבוהה בקובץ קטן יותר.")
-                    ExportQuality.SAVER -> t("קובץ קטן לשליחה, באיכות טובה.")
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                qualityLine(info, options, chosen),
+                style = MaterialTheme.typography.labelLarge.tnum(),
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.testTag(Tags.EXPORT_ESTIMATE).semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
             )
+            if (chosen.sameAsOriginal) {
+                Text(
+                    t("הסרטון כבר דחוס, אז אין הבדל מהמקור"),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.testTag(Tags.EXPORT_SAME),
+                )
+            }
+            QualityNote(options.quality)
         }
         Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
             Caption(t("קידוד"))
@@ -285,14 +366,6 @@ fun ExportOptionsPanel(
             }
             WatermarkControls(options.watermark) { onChange(options.copy(watermark = it)) }
         }
-        val (w, h) = options.outputSize(info)
-        Text(
-            t("יוצא: %s · %s · גודל משוער %s").format(
-                ltr("${w}×$h"), ltr("${options.outputFps(info).roundToInt()} fps"), sizeText(options.estimatedBytes(info)),
-            ),
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-        )
     }
 }
 
@@ -335,12 +408,14 @@ fun ExportSheet(
     bleeped: Int = 0,
     bleepShown: Boolean = false,
     onOpenBleeps: (() -> Unit)? = null,
+    /** How long the exported video is (less the cuts). */
+    durationMs: Long = info.durationMs,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         ExportSheetBody(
             info, options, onChange, onExport, hasSubs, hasTranslation, action, onEditWatermark, onSaveTemplate,
             audioOnly, onAudioOnly, noBlur, maskWarn = maskWarn, srtLeftOut = srtLeftOut, fast = fast, selfie = selfie, unsearched = unsearched,
-            bleeped = bleeped, bleepShown = bleepShown, onOpenBleeps = onOpenBleeps,
+            bleeped = bleeped, bleepShown = bleepShown, onOpenBleeps = onOpenBleeps, durationMs = durationMs,
         )
     }
 }
@@ -375,6 +450,7 @@ fun ExportSheetBody(
     bleeped: Int = 0,
     bleepShown: Boolean = false,
     onOpenBleeps: (() -> Unit)? = null,
+    durationMs: Long = info.durationMs,
 ) {
     var maskOk by remember { mutableStateOf(false) }
     val gated = maskWarn > 0 && !audioOnly
@@ -399,7 +475,7 @@ fun ExportSheetBody(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
-                ExportOptionsPanel(info, options, onChange, onEditWatermark)
+                ExportOptionsPanel(info, options, onChange, onEditWatermark, durationMs)
                 if (hasSubs) {
                     HorizontalDivider()
                     SubtitleExportOptions(options, onChange, hasTranslation)

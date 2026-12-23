@@ -11,6 +11,42 @@ const fs = require('fs')
 const [, , url, video, out] = process.argv
 const fail = (m) => { throw new Error(m) }
 
+/** The open panel's layout: a row's tiles equally tall, nothing sticking out of its tile or cut, the charts across their tile from two samples on, the live picture never a sliver. */
+async function layout(p, name) {
+  await p.waitForFunction(() => document.querySelector('[data-testid=export-stats-panel] .stat[data-cell=fps] path.line'), null, { timeout: 10000 }).catch(() => fail(`${name}: no chart line`))
+  await p.waitForTimeout(500)
+  const bad = await p.evaluate(() => {
+    const out = []
+    const shown = (e) => e.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true })
+    for (const row of document.querySelectorAll('[data-testid=export-stats-panel] .stats-row')) {
+      if (!shown(row)) continue
+      const hs = [...row.children].map((c) => Math.round(c.getBoundingClientRect().height))
+      if (Math.max(...hs) - Math.min(...hs) > 1) out.push('row heights ' + hs)
+      for (const tile of row.children) {
+        const t = tile.getBoundingClientRect()
+        for (const e of tile.querySelectorAll('.stat-value, .stat-value .num, .stat-value .unit, .stat-sub, .stat-bar, svg.stat-chart')) {
+          const r = e.getBoundingClientRect()
+          if (r.left < t.left - 1 || r.right > t.right + 1 || r.bottom > t.bottom + 1) out.push(tile.dataset.cell + ' sticks out: ' + e.className.baseVal + e.className)
+        }
+        const v = tile.querySelector('.stat-value')
+        if (v.scrollWidth > v.clientWidth + 1) out.push(tile.dataset.cell + ' is cut: ' + v.textContent)
+        const svg = tile.querySelector('svg.stat-chart'), line = svg?.querySelector('path.line')
+        if (line) {
+          const a = svg.getBoundingClientRect(), b = line.getBoundingClientRect()
+          if (Math.abs(a.left - b.left) > 2 || Math.abs(a.right - b.right) > 2) out.push(`${tile.dataset.cell} chart ${b.left}..${b.right} of ${a.left}..${a.right}`)
+        }
+      }
+    }
+    const c = document.querySelector('.live:not(.empty) canvas')
+    if (c) {
+      const h = c.getBoundingClientRect().height, natural = (c.parentElement.clientWidth * c.height) / c.width
+      if (h < Math.min(180, natural) - 1) out.push(`the live picture is ${h} px`)
+    }
+    return out
+  })
+  if (bad.length) fail(`${name}: ${bad.join('; ')}`)
+}
+
 ;(async () => {
   fs.mkdirSync(out, { recursive: true })
   // ---- the pure part
@@ -23,16 +59,22 @@ const fail = (m) => { throw new Error(m) }
   if (Math.abs(last.fps - 30) > 0.5) fail('fps ' + last.fps)
   if (Math.abs(last.blurMs - 4) > 0.1) fail('blur ' + last.blurMs)
   if (Math.abs(last.fpsAvg - 30) > 0.5) fail('avg ' + last.fpsAvg)
-  if (last.fpsHistory.length < 2 || last.fpsHistory.length > 3) fail('history ' + last.fpsHistory.length)
+  // About four samples a second for the charts, the value each still the last second's.
+  if (last.fpsHistory.length !== 12) fail('history ' + last.fpsHistory.length)
+  if (last.fpsHistory.some((v) => Math.abs(v - 30) > 3)) fail('a sample is not the last second: ' + last.fpsHistory)
   // Dropped (cut) frames count as frames done but not in the blur's time.
   const g = new S.ExportHistory(facts)
   g.add({ atMs: 0, frames: 0, blurFrames: 0, blurMs: 0 })
   const c = g.add({ atMs: 1500, frames: 60, blurFrames: 30, blurMs: 90 })
   if (Math.abs(c.blurMs - 3) > 0.01 || Math.abs(c.fps - 40) > 0.5) fail(`cut frames: ${c.blurMs} ${c.fps}`)
-  // Frames only grow in the history's keep (60).
+  // A long export stays whole in the charts: thinned, never cut off at its start (frames speed up over time here).
   const k = new S.ExportHistory(facts)
-  for (let i = 0; i < 200; i++) k.add({ atMs: i * 1000, frames: i * 30, blurFrames: i * 30, blurMs: i * 30 })
-  if (k.add({ atMs: 200000, frames: 6000, blurFrames: 6000, blurMs: 6000 }).fpsHistory.length !== 60) fail('the history is not kept to 60')
+  let kept
+  for (let i = 0; i <= 2000; i++) kept = k.add({ atMs: i * 1000, frames: i * i, blurFrames: i * i, blurMs: i })
+  if (kept.fpsHistory.length < 60 || kept.fpsHistory.length > 120) fail('the history kept ' + kept.fpsHistory.length)
+  if (kept.fpsHistory[0] !== 1) fail('the first sample is gone: ' + kept.fpsHistory[0])
+  const steps = kept.fpsHistory.slice(1).map((v, i) => v - kept.fpsHistory[i])
+  if (Math.max(...steps) !== Math.min(...steps)) fail('the samples are not evenly spread: ' + steps)
   const report = S.exportReport(last, { app: 'ONIT Web 2.0 (test)', device: ['browser: test'], elapsedSec: 12, percent: 40 })
   for (const key of ['encode_fps:', 'frames:', 'blur_ms_per_frame:', 'encoder: WebCodecs, hardware', 'audio_steps: copy', 'output: 1080x1920, H.264, 8.0 Mbps']) if (!report.includes(key)) fail('the report lacks ' + key)
 
@@ -60,6 +102,7 @@ const fail = (m) => { throw new Error(m) }
       })
       const cells = await p.$$eval('.stats-row.big .stat, .stats-row.mid .stat', (e) => e.map((x) => x.dataset.cell))
       if (cells.join() !== 'fps,frames,blur,encoder,time') fail(`${name}: tiles ${cells}`)
+      await layout(p, name)
       const value = (cell) => p.$eval(`.stat[data-cell=${cell}] .stat-value`, (e) => e.textContent.trim())
       const vals = {}
       for (const cell of ['fps', 'frames', 'blur', 'encoder', 'time']) vals[cell] = await value(cell)
@@ -87,7 +130,9 @@ const fail = (m) => { throw new Error(m) }
       await p.waitForSelector('.stat[data-cell=audio]', { state: 'visible', timeout: 3000 })
       const audio = await value('audio'), size = await value('size'), bitrate = await value('bitrate')
       if (audio.length < 3) fail(`${name}: audio "${audio}"`)
-      if (!/→/.test(size) || !/Mbps/.test(bitrate)) fail(`${name}: size "${size}" bitrate "${bitrate}"`)
+      // The size doesn't change in a plain export: said once.
+      if (!/^\D*\d+×\d+\D* · (ללא שינוי|unchanged)$/.test(size) || !/Mbps/.test(bitrate)) fail(`${name}: size "${size}" bitrate "${bitrate}"`)
+      await layout(p, name)
       await p.screenshot({ path: `${out}/${name}_2_details.png` })
       // Copy: the report on the clipboard.
       await p.click('.stats-copy')

@@ -738,6 +738,8 @@ fun EditorScreen(
     if (exportSheet) {
         ExportSheet(
             ctrl.session.info, export, onExportChange,
+            // The size estimate is of what comes out: less the cuts.
+            durationMs = (ctrl.session.info.durationMs - ctrl.model.cutMap().removedUs / 1000).coerceAtLeast(0L),
             onExport = { exportSheet = false; onExport() },
             onDismiss = { exportSheet = false },
             hasSubs = ctrl.model.cues.isNotEmpty(),

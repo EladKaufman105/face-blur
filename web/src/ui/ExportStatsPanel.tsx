@@ -24,8 +24,8 @@ const MAIN: [Size, CellId[]][] = [
   ['mid', ['time']],
 ]
 const DETAILS: [Size, CellId[]][] = [
-  ['detail', ['audio']],
-  ['detail', ['size', 'bitrate']],
+  ['detail', ['size']],
+  ['detail', ['bitrate', 'audio']],
 ]
 const CHART = { big: 42, mid: 26, detail: 0 }
 
@@ -51,7 +51,7 @@ const audioText = (s: AudioStep): string => ({
 
 const encoderText = (k: string): string => (k === 'hardware' ? t('חומרה (כנראה)') : k === 'software' ? t('תוכנה') : t('לא ידוע'))
 
-/** The cell's value as [number, unit] parts, left to right; [after] is a small text after. */
+/** The cell's value as [number, unit] parts, left to right; [after] is a small text after, in the screen's own direction. */
 function value(c: CellId, e: ExportStats, elapsedSec: number, leftSec: number | null): { num: string; unit?: string; after?: string } {
   const f = e.facts
   const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
@@ -59,10 +59,13 @@ function value(c: CellId, e: ExportStats, elapsedSec: number, leftSec: number | 
     case 'fps': return { num: fmt(e.fps), unit: 'fps' }
     case 'frames': return { num: `${Math.min(e.latest.frames, f.totalFrames)}/${f.totalFrames}` }
     case 'blur': return { num: fmt(e.blurMs), unit: 'ms' }
-    case 'encoder': return { num: f.codec === 'hevc' ? 'HEVC' : 'H.264', after: encoderText(f.encoder) }
-    case 'time': return { num: mmss(elapsedSec), after: leftSec !== null ? `~${mmss(leftSec)}` : undefined }
+    case 'encoder': return { num: f.codec === 'hevc' ? 'HEVC' : 'H.264' }
+    // As the card's header: "0:07 · about 0:08 left".
+    case 'time': return { num: mmss(elapsedSec), after: leftSec !== null ? t('עוד כ-%s', `\u2066${mmss(leftSec)}\u2069`) : undefined }
     case 'audio': return { num: f.audio.map(audioText).join(' · ') }
-    case 'size': return { num: `${f.srcWidth}×${f.srcHeight} → ${f.width}×${f.height}`, unit: 'px' }
+    case 'size': return f.srcWidth === f.width && f.srcHeight === f.height
+      ? { num: `${f.width}×${f.height}`, after: t('ללא שינוי') }
+      : { num: `${f.srcWidth}×${f.srcHeight} → ${f.width}×${f.height}`, unit: 'px' }
     case 'bitrate': return { num: (f.bitrate / 1e6).toFixed(1), unit: 'Mbps' }
   }
 }
@@ -88,8 +91,11 @@ function Tile({ id, size, e, elapsedSec, leftSec, onInfo }: { id: CellId; size: 
         <span>{label(id)}</span>
         <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z" /></svg>
       </button>
-      <div class="stat-value"><bdi dir="ltr"><span class="num">{v.num}</span>{v.unit && <span class="unit"> {v.unit}</span>}{v.after && <span class="unit"> · {v.after}</span>}</bdi></div>
+      <div class="stat-value"><bdi dir="ltr"><span class="num">{v.num}</span>{v.unit && <span class="unit"> {v.unit}</span>}</bdi>{v.after && <span class="unit"> · {v.after}</span>}</div>
+      {/* At the tile's foot, so a row's tiles end together: the chart, the frames' bar or the encoder's kind. */}
       {s && CHART[size] > 0 && <Chart id={id} v={s} size={size} />}
+      {id === 'frames' && <div class="stat-bar" aria-hidden="true"><div style={{ width: `${Math.min(100, (e.latest.frames / Math.max(1, e.facts.totalFrames)) * 100)}%` }} /></div>}
+      {id === 'encoder' && <div class="stat-sub">{encoderText(e.facts.encoder)}</div>}
     </div>
   )
 }

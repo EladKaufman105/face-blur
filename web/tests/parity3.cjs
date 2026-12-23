@@ -71,28 +71,36 @@ const SRT = `1\n00:00:01,000 --> 00:00:03,000\nשלום לכולם\n\n2\n00:00:0
     await p.click('.export-bar .btn.primary')
     await p.waitForSelector('.export-sheet')
     await p.waitForSelector('.export-estimate', { timeout: 20000 })
+    // The chosen quality's line and the size under each of the three names.
+    const clean = (s) => s.replace(/[\u2066-\u2069]/g, '')
     const est = async () => {
-      const s = (await p.textContent('.export-estimate')).replace(/[⁦-⁩]/g, '')
-      const m = s.match(/^Output: (\d+)×(\d+) · (\d+) fps · about (\d+(?:\.\d)?) (MB|GB)$/)
+      const s = clean(await p.textContent('.export-estimate'))
+      const m = s.match(/^(\d+)p (?:as the source|\(source (\d+)p\)) · (?:(\d+) fps · )?(\d+\.\d) Mbps · about (\d+(?:\.\d)?) (MB|GB)(?: \((.+)\))?$/)
       if (!m) fail('the estimate reads: ' + s)
-      return { w: +m[1], h: +m[2], fps: +m[3], mb: +m[4] * (m[5] === 'GB' ? 1000 : 1), s }
+      return { short: +m[1], mbps: +m[4], mb: +m[5] * (m[6] === 'GB' ? 1000 : 1), size: `${m[5]} ${m[6]}`, compared: m[7], s }
     }
-    const e0 = await est()
-    console.log('estimate:', e0.s)
-    const quality = p.locator('.export-sheet .seg', { hasText: 'Saver' }).locator('button')
+    const under = async () => (await p.locator('.export-quality .seg-under').allTextContents()).map(clean)
+    const quality = p.locator('.export-quality button')
+    const first = await est()
+    console.log('estimate:', first.s, await under())
     await quality.nth(0).click()
     const eo = await est()
     // As the source (its own bitrate over its length): about the file's size.
     const srcMb = fs.statSync(video).size / 1e6
     if (eo.mb < srcMb * 0.4 || eo.mb > srcMb * 2.5 + 1) fail(`the estimate as the original (${eo.mb} MB) is far from the source (${srcMb.toFixed(1)} MB)`)
+    if (eo.compared) fail('"as the original" is compared with itself: ' + eo.s)
     await quality.nth(2).click()
     const es = await est()
-    if (!(es.mb <= eo.mb)) fail(`saver is not smaller: ${es.mb} > ${eo.mb}`)
+    if (!(es.mbps < eo.mbps) || !es.compared) fail(`saver's line did not change: ${es.s} after ${eo.s}`)
+    if (es.short !== eo.short) fail('saver changed the resolution: ' + es.s)
+    const sizes = await under()
+    if (sizes.length !== 3 || sizes[0] !== `~${eo.size}` || sizes[2] !== `~${es.size}`) fail(`the sizes under the names: ${sizes}`)
+    if (!/resolution doesn't change/.test(await p.textContent('.quality-note'))) fail('the note does not say the resolution stays')
     const lower = p.locator('.export-size .chip >> nth=1')
     if (await lower.count()) {
       await lower.click()
       const el = await est()
-      if (!(el.w * el.h < es.w * es.h) || !(el.mb <= es.mb)) fail('a lower resolution: ' + el.s + ' after ' + es.s)
+      if (!(el.short < es.short) || !(el.mb <= es.mb)) fail('a lower resolution: ' + el.s + ' after ' + es.s)
     }
     await p.click('.export-format button >> nth=1')
     await p.waitForTimeout(200)

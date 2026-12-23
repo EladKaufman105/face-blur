@@ -64,7 +64,7 @@ class ExportCounters {
     fun snapshot(atMs: Long) = ExportSnapshot(atMs, frames, blurNanos / 1e6, facts)
 }
 
-/** What the panel shows: current values (over the last second or so, not the whole export) and the last minute of the two main ones. */
+/** What the panel shows: current values (over the last second or so, not the whole export) and the two main ones over the whole export. */
 class ExportStats(
     val facts: ExportFacts,
     val latest: ExportSnapshot,
@@ -78,35 +78,42 @@ class ExportStats(
 )
 
 /**
- * Turns the snapshots of one export into [ExportStats]: about once a second each value is what
- * happened in that second (the time added over the frames added), or the value before when
- * nothing did; the last [keep] are kept. Not thread safe: fed from one thread.
+ * Turns the snapshots of one export into [ExportStats]. Each value is what happened in the last [windowMs] (the time added over
+ * the frames added; since the start until that much is in), or the value before when nothing did. About four to five times a second
+ * ([stepMs]) the values are kept for the charts. The charts show the whole export: past [keep] samples every second one is let go
+ * and new ones are kept half as often. Not thread safe: fed from one thread.
  */
-class ExportHistory(private val keep: Int = 60, private val stepMs: Long = 1000L) {
+class ExportHistory(private val keep: Int = 120, private val stepMs: Long = 190L, private val windowMs: Long = 1000L) {
     private var first: ExportSnapshot? = null
-    private var base: ExportSnapshot? = null
+    private val recent = ArrayDeque<ExportSnapshot>()
     private var fps = 0f
     private var blur = 0f
-    private val fpsH = ArrayDeque<Float>()
-    private val blurH = ArrayDeque<Float>()
+    private val fpsH = ArrayList<Float>()
+    private val blurH = ArrayList<Float>()
+    private var keptAt = 0L
+    /** One sample in this many is kept (doubles each time the list is thinned), and how many were passed since the last. */
+    private var stride = 1
+    private var passed = 0
 
     /** Null until the export's facts are known. */
     fun add(s: ExportSnapshot): ExportStats? {
         val facts = s.facts ?: return null
-        if (first == null) first = s
-        val b = base
-        if (b == null || s.frames < b.frames) {
+        val last = recent.lastOrNull()
+        if (last == null || s.frames < last.frames) {
             // The first snapshot, or the export started over (the HDR fallback): from here on.
-            base = s
-            if (b != null) first = s
-        } else if (s.atMs - b.atMs < stepMs) {
-            // Until a whole second is in: the values since the start.
-            if (fpsH.isEmpty()) rates(first!!, s)
+            recent.clear()
+            recent.addLast(s)
+            first = s
+            keptAt = s.atMs
         } else {
-            rates(b, s)
-            push(fpsH, fps)
-            push(blurH, blur)
-            base = s
+            recent.addLast(s)
+            // The window's base: the newest snapshot at least [windowMs] old, else the first.
+            while (recent.size > 2 && recent[1].atMs <= s.atMs - windowMs) recent.removeFirst()
+            rates(recent.first(), s)
+            if (s.atMs - keptAt >= stepMs) {
+                keptAt = s.atMs
+                keepSample()
+            }
         }
         val start = first!!
         val whole = s.atMs - start.atMs
@@ -128,9 +135,23 @@ class ExportHistory(private val keep: Int = 60, private val stepMs: Long = 1000L
         if (df > 0) blur = ((s.blurMs - b.blurMs) / df).toFloat().coerceAtLeast(0f)
     }
 
-    private fun push(q: ArrayDeque<Float>, v: Float) {
-        q.addLast(v)
-        while (q.size > keep) q.removeFirst()
+    private fun keepSample() {
+        if (++passed < stride) return
+        passed = 0
+        fpsH.add(fps)
+        blurH.add(blur)
+        if (fpsH.size > keep) {
+            thin(fpsH)
+            thin(blurH)
+            stride *= 2
+        }
+    }
+
+    /** Every second sample goes; the first and the newest stay ([keep] is even, so the list is odd here). */
+    private fun thin(list: ArrayList<Float>) {
+        val half = list.filterIndexed { i, _ -> i % 2 == 0 }
+        list.clear()
+        list.addAll(half)
     }
 }
 

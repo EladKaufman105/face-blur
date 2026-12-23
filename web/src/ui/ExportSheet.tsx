@@ -1,7 +1,7 @@
 import '../lib/exportparity-en'
 import { useEffect, useState } from 'preact/hooks'
 import { t } from '../i18n'
-import { estimatedBytes, fpsChoices, outputFps, outputSize, resolutionChoices, sizeText, type ExportCodec, type ExportOptions, type ExportQuality } from '../lib/exportopts'
+import { fpsChoices, outputFps, outputSize, qualityEstimates, resolutionChoices, sizeText, type ExportCodec, type ExportOptions, type ExportQuality, type QualityEstimate } from '../lib/exportopts'
 import { ASPECT_RATIO, cropFraction, type Aspect } from '../lib/camera'
 import { CloseIcon, SaveIcon } from './icons'
 
@@ -14,9 +14,11 @@ type Props = {
   fps: number | null
   /** The source's codec ('hevc' or another). */
   sourceHevc: boolean
-  /** The source's bitrate (bits per second; 0 when unknown, null until it's known) and its length (seconds): the size estimate. */
+  /** The source's bitrate (bits per second; 0 when unknown, null until it's known) and the result's length (seconds, less the cuts): the size estimate. */
   srcBitrate?: number | null
   duration?: number
+  /** The source's sound bitrate (0: no sound). */
+  audioBitrate?: number
   hasCues: boolean
   /** Every blur is off or there are none: faces would show (the app's `noBlur`). */
   noBlur?: boolean
@@ -49,6 +51,39 @@ type Props = {
   action?: string
 }
 
+export const QUALITIES: [ExportQuality, string][] = [['original', 'כמו המקור'], ['high', 'גבוהה'], ['saver', 'חיסכון']]
+
+const ltr = (s: string) => `\u2066${s}\u2069`
+
+/** What a quality does, in words that are true for every video (the template editor shows the same, with no numbers). As the app's `QualityNote`. */
+export function QualityNote({ quality }: { quality: ExportQuality }) {
+  const what = quality === 'original' ? t('דוחס בקצב של המקור, כך שהאיכות כמעט זהה.')
+    : quality === 'high' ? t('אם הסרטון המקורי כבד, הוא נדחס יותר והקובץ קטן יותר.')
+    : t('חצי מהקצב של "גבוהה": פרטים קטנים ותנועה מהירה עלולים להיראות פחות חדים.')
+  return <p class="small muted quality-note" style="margin:0">{what} {t('הרזולוציה לא משתנה כאן, היא נבחרת למעלה.')}</p>
+}
+
+/** The chosen quality in real numbers: "2160p as the source · 10.5 Mbps · about 64 MB (half the original)". As the app's `qualityLine`. */
+export function qualityLine(o: ExportOptions, srcW: number, srcH: number, srcFps: number, chosen: QualityEstimate): string {
+  const short = Math.min(...outputSize(srcW, srcH, o.shortSide, o.aspect))
+  const full = Math.min(...outputSize(srcW, srcH, 0, o.aspect))
+  const fps = outputFps(srcFps, o.fps)
+  const fewerFrames = fps < srcFps - 0.5
+  const lowered = short < full || fewerFrames
+  const size = t('בערך %s', ltr(sizeText(chosen.bytes)))
+  const half = chosen.percentOfOriginal >= 45 && chosen.percentOfOriginal <= 55
+  // With a lower resolution or frame rate it is the "as the original" option it is compared with, not the source's file.
+  const compared = chosen.quality === 'original' || chosen.sameAsOriginal ? null
+    : half ? (lowered ? t('חצי מ"כמו המקור"') : t('חצי מהמקור'))
+    : (lowered ? t('%d%% מ"כמו המקור"', chosen.percentOfOriginal) : t('%d%% מהמקור', chosen.percentOfOriginal)).replace('%%', '%')
+  return [
+    short < full ? t('%s (במקור %s)', ltr(`${short}p`), ltr(`${full}p`)) : t('%s כמו במקור', ltr(`${short}p`)),
+    fewerFrames ? ltr(`${Math.round(fps)} fps`) : null,
+    ltr(`${(chosen.bitrate / 1e6).toFixed(1)} Mbps`),
+    compared ? `${size} (${compared})` : size,
+  ].filter(Boolean).join(' · ')
+}
+
 /**
  * Before exporting, as the app's export sheet: a video or only the sound (MP3), the video's
  * resolution, frame rate, quality and codec. (The subtitles as an SRT file are not a choice here: the done screen and the subtitles panel offer them whenever there are subtitles.)
@@ -58,7 +93,8 @@ export function ExportSheet(p: Props) {
   const set = (patch: Partial<ExportOptions>) => p.onChange({ ...o, ...patch })
   // The sizes of the frame's shape (a 9:16 frame of a wide video is narrower).
   const [cw, ch] = cropFraction(p.width, p.height, ASPECT_RATIO[o.aspect])
-  const short = Math.round(Math.min(p.width * cw, p.height * ch))
+  // What "as the source" gives in the frame's shape: what its chip says.
+  const short = Math.min(...outputSize(p.width, p.height, 0, o.aspect))
   const sizes = resolutionChoices(p.width * cw, p.height * ch)
   const rates = p.fps ? fpsChoices(p.fps) : []
   useEffect(() => {
@@ -71,6 +107,10 @@ export function ExportSheet(p: Props) {
   // (The video carries the subtitles when they are burned in; the SRT file the done screen offers carries them always.)
   const carries = o.format === 'mp4'
   const blocked = (p.maskWarn ?? 0) > 0 && carries && !maskOk
+  // The three qualities' real numbers, once the source's frame rate and bitrate are known.
+  const hevc = o.codec === 'hevc' || (o.codec === 'same' && p.sourceHevc)
+  const estimates = p.fps && p.srcBitrate != null && (p.duration ?? 0) > 0 ? qualityEstimates(o, p.width, p.height, p.fps, p.srcBitrate, hevc, p.duration ?? 0, p.audioBitrate) : null
+  const chosen = estimates?.find((e) => e.quality === o.quality)
   const chip = (on: boolean, label: string, onClick: () => void) => <button class={'chip' + (on ? ' on' : '')} aria-pressed={!!(on)} onClick={onClick}>{label}</button>
   return (
     <div class="sheet-back" onClick={(e) => { if (e.target === e.currentTarget) p.onClose() }}>
@@ -110,14 +150,20 @@ export function ExportSheet(p: Props) {
                 <p class="small muted" style="margin:0">{t('בודק את הסרטון…')}</p>
               )}
               <h4 class="caption">{t('איכות וגודל קובץ')}</h4>
-              <div class="seg" role="radiogroup">
-                {([['original', 'כמו המקור'], ['high', 'גבוהה'], ['saver', 'חיסכון']] as [ExportQuality, string][]).map(([q, label]) => (
-                  <button class={o.quality === q ? 'on' : ''} role="radio" aria-checked={o.quality === q} onClick={() => set({ quality: q })}>{t(label)}</button>
-                ))}
+              <div class="seg export-quality" role="radiogroup">
+                {QUALITIES.map(([q, label]) => {
+                  const e = estimates?.find((x) => x.quality === q)
+                  return (
+                    <button class={o.quality === q ? 'on' : ''} role="radio" aria-checked={o.quality === q} data-quality={q} onClick={() => set({ quality: q })}>
+                      <span class="seg-name">{t(label)}</span>
+                      {e && <span class="seg-under"><bdi dir="ltr">~{sizeText(e.bytes)}</bdi></span>}
+                    </button>
+                  )
+                })}
               </div>
-              <p class="small muted" style="margin:0">
-                {o.quality === 'original' ? t('בלי כיווץ: אותה איכות כמו הסרטון המקורי.') : o.quality === 'high' ? t('איכות גבוהה בקובץ קטן יותר.') : t('קובץ קטן לשליחה, באיכות טובה.')}
-              </p>
+              {chosen && <p class="export-estimate" role="status" style="margin:0;font-weight:600">{qualityLine(o, p.width, p.height, p.fps!, chosen)}</p>}
+              {chosen?.sameAsOriginal && <p class="small export-same" style="margin:0;color:var(--primary);font-weight:700">{t('הסרטון כבר דחוס, אז אין הבדל מהמקור')}</p>}
+              <QualityNote quality={o.quality} />
               {p.hdr && <p class="small hdr-note" role="note" style="margin:0;color:var(--primary);font-weight:600">{t('סרטון HDR: בדפדפן הוא יוצא ב-SDR (צבעים רגילים), והצבעים עלולים להשתנות. האפליקציה באנדרואיד שומרת HDR כשהקידוד הוא HEVC.')}</p>}
               <h4 class="caption">{t('קידוד')}</h4>
               <div class="seg" role="radiogroup">
@@ -149,13 +195,6 @@ export function ExportSheet(p: Props) {
               <p class="small muted" style="margin:0">{o.burn === false ? t('הכתוביות לא ייצרבו בסרטון.') : t('הכתוביות ייצרבו בתמונה ויופיעו בכל נגן.')}</p>
             </>
           )}
-          {o.format === 'mp4' && p.fps && p.srcBitrate != null && (p.duration ?? 0) > 0 && (() => {
-            // What comes out, as the app's sheet says: its size, frame rate and about how big the file is.
-            const [w, h] = outputSize(p.width, p.height, o.shortSide, o.aspect)
-            const hevc = o.codec === 'hevc' || (o.codec === 'same' && p.sourceHevc)
-            const bytes = estimatedBytes(o, p.width, p.height, p.fps, p.srcBitrate ?? 0, hevc, p.duration ?? 0)
-            return <p class="export-estimate" style="margin:0;font-weight:600">{t('יוצא: %s · %s · גודל משוער %s', `\u2066${w}×${h}\u2069`, `\u2066${Math.round(outputFps(p.fps, o.fps))} fps\u2069`, `\u2066${sizeText(bytes)}\u2069`)}</p>
-          })()}
         </div>
         {/* The footer never scrolls (its warnings and gates can't be scrolled away): what the export must say first, then the button. */}
         <div class="export-foot">

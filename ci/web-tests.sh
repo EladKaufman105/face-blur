@@ -73,6 +73,8 @@ case "${1:?shard}" in
     # A bleep over a word covers it by the recognizer's token-level DTW times (the app's DtwSpanTest checks the same vectors: DTW times and by-ear marks of 16 words, numbers only; pure, no browser).
     node tests/dtwspan.cjs   # 1
     node tests/cutsrt.cjs   # 1
+    # What each export quality really gives: bitrate, size, "no difference" (the app's QualityEstimateTest has the same cases; pure, no browser).
+    node tests/quality.cjs   # 1
     # The mask check warns on under 3% of small edits that keep the bleeped word hidden.
     node tests/warnrate.cjs   # 1
     node tests/watchdog.cjs   # 1
