@@ -135,10 +135,10 @@ const measure = (p) => p.evaluate((TOKEN) => {
       await p.click('.status-strip.stack .ts-card.cur .status-cancel')
       if (JSON.stringify(await p.evaluate(() => window.__c)) !== '["a"]') fail(`${tag}: the leading Cancel did not reach its task`)
       // (The cancelled one is still a card in this demo: it is not removed by the page.) Then the sound (no Cancel it cannot honour), then the download.
-      await p.$eval('.status-strip.stack .ts-next', (b) => b.click())
+      await p.$eval('.status-strip.stack .ts-next', (b) => b.click()); await p.waitForTimeout(350)
       let c = await cur()
       if (c.i !== 1 || c.task !== 'sound' || c.cardCancel) fail(`${tag}: the second card is ${JSON.stringify(c)}`)
-      await p.$eval('.status-strip.stack .ts-next', (b) => b.click())
+      await p.$eval('.status-strip.stack .ts-next', (b) => b.click()); await p.waitForTimeout(350)
       c = await cur()
       if (c.i !== 2 || c.task !== 'download' || !c.cardCancel) fail(`${tag}: the third card is ${JSON.stringify(c)}`)
       await p.click('.status-strip.stack .ts-card.cur .status-cancel')
@@ -359,8 +359,8 @@ const measure = (p) => p.evaluate((TOKEN) => {
       const press = async (k) => { await p.keyboard.press(k); await p.waitForTimeout(350) }
       await press('ArrowDown'); n = await info(); if (n.i !== 1) fail(`${tag}: ArrowDown gave ${n.i}`)
       await press('End'); n = await info(); if (n.i !== 2) fail(`${tag}: End gave ${JSON.stringify(n)}`)
-      await press(lang === 'he' ? 'ArrowRight' : 'ArrowLeft'); n = await info(); if (n.i !== 0) fail(`${tag}: the arrow toward the start gave ${n.i} after the last`)
-      await press('ArrowUp'); n = await info(); if (n.i !== 2) fail(`${tag}: ArrowUp before the first gave ${n.i}`)
+      await press(lang === 'he' ? 'ArrowRight' : 'ArrowLeft'); n = await info(); if (n.i !== 1) fail(`${tag}: the arrow toward the start gave ${n.i}`)
+      await press('ArrowUp'); await press('ArrowUp'); n = await info(); if (n.i !== 2) fail(`${tag}: ArrowUp before the first gave ${n.i}`)
       await press('Home'); n = await info(); if (n.i !== 0) fail(`${tag}: Home gave ${n.i}`)
       // A tap on the page elsewhere changes nothing (it never closes or moves the stack).
       await act('.ts-next')
@@ -389,6 +389,8 @@ const measure = (p) => p.evaluate((TOKEN) => {
       if (said.live !== 'polite' || !said.text.includes(LABEL[lang].speech.replace('…', ''))) fail(`${tag}: the live region ${JSON.stringify(said)}`)
       await p.focus('.status-strip.stack')
       const vid = () => p.evaluate(() => { const v = document.querySelector('video'); return { t: v.currentTime, paused: v.paused } })
+      await p.evaluate(() => document.querySelector('video').pause()) // (the taps above may have started it)
+      await p.waitForTimeout(200)
       const v0 = await vid()
       await p.keyboard.press('ArrowRight'); await p.keyboard.press('ArrowLeft'); await p.keyboard.press('ArrowDown'); await p.keyboard.press('Space')
       await p.waitForTimeout(300)

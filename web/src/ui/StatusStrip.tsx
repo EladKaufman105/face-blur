@@ -23,9 +23,15 @@ function TaskLine({ task }: { task: Task }) {
   const pct = task.progress === null ? null : Math.min(99, Math.floor(task.progress * 100))
   return (
     <>
-      <span class="ss-ic"><TaskIcon kind={task.kind} /></span>
-      {pct !== null && <bdi dir="ltr" class="ss-pct num">{pct}%</bdi>}
-      <span class="ss-text ss-det"><span class="ss-label">{task.label}</span>{task.hint && <span class="ss-hint">{task.hint}</span>}</span>
+      {/* One line where all fit whole; else the hint takes its own line under the rest, from the card's start, inside the same height. */}
+      <span class="ss-body">
+        <span class="ss-head">
+          <span class="ss-ic"><TaskIcon kind={task.kind} /></span>
+          {pct !== null && <bdi dir="ltr" class="ss-pct num">{pct}%</bdi>}
+          <span class="ss-label">{task.label}</span>
+        </span>
+        {task.hint && <span class="ss-hint">{task.hint}</span>}
+      </span>
       {task.onCancel && <button class="ss-btn status-cancel" onClick={task.onCancel}>{t('ביטול')}</button>}
     </>
   )

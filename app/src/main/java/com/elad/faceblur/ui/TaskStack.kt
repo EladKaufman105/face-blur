@@ -63,6 +63,7 @@ import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -134,6 +135,9 @@ internal val TaskGroup.feature: Feature
 /** The strip's small text: 13, the smallest new text may be. */
 private val STRIP_TEXT = 13.sp
 
+/** Its line: two of them, or one under the percent, fit a card. */
+private val STRIP_LINE = 18.sp
+
 /** The tasks, the leading one in front ([tasks] is sorted and not empty). */
 @Composable
 internal fun TaskStrip(tasks: List<EditorTask>, onStop: (TaskStop) -> Unit, modifier: Modifier = Modifier) {
@@ -174,7 +178,7 @@ private const val BIG_FONT = 1.3f
 @Composable
 private fun TaskLine(task: EditorTask, onCancel: () -> Unit, modifier: Modifier = Modifier, front: Boolean = true) {
     val scheme = MaterialTheme.colorScheme
-    val text = MaterialTheme.typography.labelLarge.copy(fontSize = STRIP_TEXT)
+    val text = MaterialTheme.typography.labelLarge.copy(fontSize = STRIP_TEXT, lineHeight = STRIP_LINE)
     val big = LocalDensity.current.fontScale >= BIG_FONT
     fun Modifier.tag(tag: String) = if (front) testTag(tag) else this
     val icon: @Composable () -> Unit = {
@@ -224,51 +228,75 @@ private fun TaskLine(task: EditorTask, onCancel: () -> Unit, modifier: Modifier 
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.S),
         ) {
-            icon()
-            percent()
             Layout(
                 content = {
-                    label(Modifier)
-                    hint(Modifier)
+                    Box(Modifier.layoutId(ICON)) { icon() }
+                    Box(Modifier.layoutId(PERCENT)) { percent() }
+                    label(Modifier.layoutId(LABEL))
+                    hint(Modifier.layoutId(HINT))
                 },
                 modifier = Modifier.weight(1f),
-                measurePolicy = LabelAndHint,
+                measurePolicy = TaskWords,
             )
             cancel()
         }
     }
 }
 
-/** The label and its hint: on one line where both fit whole, else the hint on its own line under the label. */
-private object LabelAndHint : MeasurePolicy {
-    private fun beside(parts: List<IntrinsicMeasurable>, width: Int, gap: Int) =
-        parts.size < 2 || parts.sumOf { it.maxIntrinsicWidth(Constraints.Infinity) } + gap <= width
+private const val ICON = "icon"
+private const val PERCENT = "percent"
+private const val LABEL = "label"
+private const val HINT = "hint"
+
+/**
+ * The icon, the percent, the label and its hint. One line where all fit whole. Else the hint takes its own line under them, from
+ * the card's start (under the icon too), so it has the most room there is inside the same card.
+ */
+private object TaskWords : MeasurePolicy {
+    private fun List<IntrinsicMeasurable>.part(id: String) = firstOrNull { it.layoutId == id }
 
     override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
         val gap = Space.S.roundToPx()
         val width = constraints.maxWidth
-        val oneLine = beside(measurables, width, gap)
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
-        val label = measurables[0].measure(loose)
-        val hint = measurables.getOrNull(1)?.measure(if (oneLine) loose.copy(maxWidth = (width - label.width - gap).coerceAtLeast(0)) else loose)
-        val height = when {
-            hint == null -> label.height
-            oneLine -> max(label.height, hint.height)
-            else -> label.height + hint.height
-        }
+        fun find(id: String) = measurables.firstOrNull { it.layoutId == id }
+        val icon = find(ICON)!!.measure(loose)
+        val percent = find(PERCENT)!!.measure(loose)
+        val start = icon.width + gap + if (percent.width > 0) percent.width + gap else 0
+        val rest = (width - start).coerceAtLeast(0)
+        val labelPart = find(LABEL)!!
+        val hintPart = find(HINT)
+        val oneLine = hintPart == null ||
+            labelPart.maxIntrinsicWidth(Constraints.Infinity) + gap + hintPart.maxIntrinsicWidth(Constraints.Infinity) <= rest
+        val label = labelPart.measure(loose.copy(maxWidth = rest))
+        val hint = hintPart?.measure(loose.copy(maxWidth = if (oneLine) (rest - label.width - gap).coerceAtLeast(0) else width))
+        val first = maxOf(icon.height, percent.height, label.height, if (oneLine) hint?.height ?: 0 else 0)
+        val height = first + if (oneLine) 0 else hint?.height ?: 0
         return layout(width, constraints.constrainHeight(height)) {
-            label.placeRelative(0, 0)
-            hint?.placeRelative(if (oneLine) label.width + gap else 0, if (oneLine) 0 else label.height)
+            icon.placeRelative(0, (first - icon.height) / 2)
+            percent.placeRelative(icon.width + gap, (first - percent.height) / 2)
+            label.placeRelative(start, (first - label.height) / 2)
+            if (oneLine) hint?.placeRelative(start + label.width + gap, (first - hint.height) / 2)
+            else hint?.placeRelative(0, first)
         }
     }
 
-    override fun IntrinsicMeasureScope.minIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int): Int = height(measurables, width, Space.S.roundToPx())
+    override fun IntrinsicMeasureScope.minIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int): Int = heightAt(measurables, width, Space.S.roundToPx())
 
-    override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int): Int = height(measurables, width, Space.S.roundToPx())
+    override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int): Int = heightAt(measurables, width, Space.S.roundToPx())
 
-    private fun height(parts: List<IntrinsicMeasurable>, width: Int, gap: Int): Int {
-        val heights = parts.map { it.maxIntrinsicHeight(width) }
-        return if (beside(parts, width, gap)) heights.maxOrNull() ?: 0 else heights.sum()
+    private fun heightAt(parts: List<IntrinsicMeasurable>, width: Int, gap: Int): Int {
+        val icon = parts.part(ICON)!!
+        val percent = parts.part(PERCENT)!!
+        val label = parts.part(LABEL)!!
+        val hint = parts.part(HINT)
+        val iconW = icon.maxIntrinsicWidth(Constraints.Infinity)
+        val percentW = percent.maxIntrinsicWidth(Constraints.Infinity)
+        val rest = (width - iconW - gap - if (percentW > 0) percentW + gap else 0).coerceAtLeast(0)
+        val oneLine = hint == null ||
+            label.maxIntrinsicWidth(Constraints.Infinity) + gap + hint.maxIntrinsicWidth(Constraints.Infinity) <= rest
+        val first = maxOf(icon.maxIntrinsicHeight(iconW), percent.maxIntrinsicHeight(percentW), label.maxIntrinsicHeight(rest))
+        return if (oneLine) first else first + (hint?.maxIntrinsicHeight(width) ?: 0)
     }
 }
 
