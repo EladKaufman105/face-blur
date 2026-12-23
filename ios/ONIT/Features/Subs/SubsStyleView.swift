@@ -226,7 +226,7 @@ struct SubsStyleView: View {
 
     /// The cards play their effect over and over.
     private var effects: some View {
-        TimelineView(.periodic(from: .now, by: 1.0 / 12)) { tick in
+        SwiftUI.TimelineView(.periodic(from: .now, by: 1.0 / 12)) { tick in
             let loop = tick.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2.6)
             LazyVGrid(columns: columns, spacing: 8) {
                 ForEach(Array(SubsPresets.effects.indices), id: \.self) { i in

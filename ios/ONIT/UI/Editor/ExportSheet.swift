@@ -350,7 +350,7 @@ struct ExportSheet: View {
     /// Android's work card: the job's tile, its name over the time line, the big percent, a plain bar.
     private var exportingView: some View {
         PanelCard {
-            TimelineView(.periodic(from: startedAt, by: 1)) { tick in
+            SwiftUI.TimelineView(.periodic(from: startedAt, by: 1)) { tick in
                 HStack(spacing: 14) {
                     OnitIcon(.download, size: 24)
                         .foregroundColor(Pal.primary)
