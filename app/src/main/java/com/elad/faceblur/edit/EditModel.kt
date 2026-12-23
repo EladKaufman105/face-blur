@@ -2,6 +2,7 @@ package com.elad.faceblur.edit
 
 import com.elad.faceblur.analysis.Box
 import com.elad.faceblur.analysis.Det
+import com.elad.faceblur.analysis.Geometry
 import com.elad.faceblur.analysis.DetectTuning
 import com.elad.faceblur.analysis.OfflineTracker
 import com.elad.faceblur.subs.Align
