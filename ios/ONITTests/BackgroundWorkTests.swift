@@ -72,14 +72,50 @@ final class BackgroundWorkTests: XCTestCase {
         BatchFiles.remove(id)
     }
 
+    /// The system stops the background task while the app is away: the batch pauses.
+    func testAStopInTheBackgroundPausesTheBatch() async {
+        let w = BatchTests.FakeWorker()
+        let runner = BatchRunner()
+        runner.isAppActive = { false }
+        let record = BatchRecord(id: UUID(), name: "b", at: Date(), templateName: "t", templateJSON: "{}",
+                                 items: [BatchItem(name: "a", tempFile: nil)])
+        w.hold = true
+        XCTAssertTrue(runner.begin(record: record, settings: TemplateSettings.neutral(hebrewUI: true), worker: w))
+        await waitUntil { w.isWaiting }
+        AppFront.shared.set(background: true)
+        defer { AppFront.shared.set(background: false) }
+        NotificationCenter.default.post(name: BackgroundWork.stopped, object: nil)
+        await waitUntil { w.cancelledCalls == 1 }
+        w.releaseProcess()
+        await waitUntil { runner.engine?.state == .paused }
+        XCTAssertEqual(runner.engine?.state, .paused)
+        XCTAssertEqual(runner.engine?.record.items[0].status, .interrupted)
+        XCTAssertEqual(w.exported, [])
+        BatchFiles.remove(record.id)
+    }
+
     // MARK: the people masks
 
     func testALongStretchOfUnreadFramesFailsThePass() {
         var c = PicturePeopleRun.Coverage()
-        for _ in 0..<PicturePeopleRun.maxMissed { XCTAssertTrue(c.miss()) }
-        c.hit()
-        for _ in 0..<PicturePeopleRun.maxMissed { XCTAssertTrue(c.miss()) }
-        XCTAssertFalse(c.miss())
+        for _ in 0..<PicturePeopleRun.maxMissed { XCTAssertTrue(c.miss(at: 0.2)) }
+        c.hit(at: 0.3)
+        for _ in 0..<PicturePeopleRun.maxMissed { XCTAssertTrue(c.miss(at: 0.5)) }
+        XCTAssertFalse(c.miss(at: 0.5))
+    }
+
+    /// Samples seconds apart: one miss is already too long a stretch.
+    func testALongGapInSecondsFailsThePass() {
+        var c = PicturePeopleRun.Coverage(from: 10)
+        c.hit(at: 20)
+        XCTAssertTrue(c.miss(at: 20 + PicturePeopleRun.maxGapSeconds))
+        c.hit(at: 30)
+        XCTAssertFalse(c.miss(at: 34))
+    }
+
+    func testALostPassSaysSoWhenTheBackgroundBrokeIt() {
+        XCTAssertEqual(PictureIssue.unreadable(wasInBackground: true), .interrupted)
+        XCTAssertEqual(PictureIssue.unreadable(wasInBackground: false), .cannotOpen)
     }
 
     func testAFrameReadThatFailsInTheBackgroundIsTriedAgainThenEndsThePass() async throws {
@@ -122,6 +158,49 @@ final class BackgroundWorkTests: XCTestCase {
         XCTAssertEqual(BackgroundRules.progress([]), 0)
         XCTAssertEqual(BackgroundRules.progress([0.5, nil]), 0.25, accuracy: 1e-9)
         XCTAssertEqual(BackgroundRules.progress([2, 1]), 1, accuracy: 1e-9)
+    }
+
+    func testTheShownProgressNeverFallsAndGoesOnMoving() {
+        var p = BackgroundProgress()
+        var shown: [Double] = []
+        // one task, a second one added (the mean halves), then both go on; then a handover back to nothing
+        for v in [0, 0.5, 0.8, 0.4, 0.6, 1.0, 0.0, 0.5, 1.0] { shown.append(p.next(v)) }
+        for i in 1..<shown.count { XCTAssertGreaterThanOrEqual(shown[i], shown[i - 1], "\(shown)") }
+        XCTAssertGreaterThan(shown[4], shown[3])
+        XCTAssertGreaterThan(shown[7], shown[6])
+        XCTAssertLessThan(shown[8], 1)
+    }
+
+    func testShortWorkIsAskedForOnlyOnceItHasLasted() {
+        XCTAssertGreaterThan(BackgroundRules.submitDelay(long: [false, false]), 0)
+        XCTAssertEqual(BackgroundRules.submitDelay(long: [false, true]), 0)
+    }
+
+    /// "You can leave the app" only while the system was asked (a refused request says to keep it open).
+    func testTheBatchSaysToLeaveOnlyWhenTheSystemWasAsked() {
+        XCTAssertNotEqual(BatchText.keepOpen(canLeave: true), BatchText.keepOpen(canLeave: false))
+        XCTAssertEqual(BatchText.keepOpen, BatchText.keepOpen(canLeave: BackgroundWork.isAsked))
+    }
+
+    /// The export sheet's export shows as a long task while it runs, and is gone when it ends (here: refused at once).
+    func testTheSheetsExportShowsAsATask() async {
+        var seen: [[String]] = []
+        var long: [Bool] = []
+        let tasks = TaskCenter(changed: { c in
+            seen.append(c.tasks.map { $0.id })
+            long += c.tasks.map { $0.long }
+        })
+        let pid = UUID()
+        var edit = EditModel()
+        edit.faces.blurOn = true   // the faces were not found: the export is refused
+        let plan = ExportPlan.make(sourceURL: URL(fileURLWithPath: "/nonexistent.mov"), name: "a", edit: edit, prefs: ExportPrefs(),
+                                   uprightSize: CGSize(width: 160, height: 120), sourceDuration: 1, projectID: pid)
+        let exporter = ExportModel()
+        await exporter.start(plan: plan, showingIn: tasks, project: pid)
+        XCTAssertEqual(seen.first, ["export-" + pid.uuidString])
+        XCTAssertEqual(long.first, true)
+        XCTAssertTrue(tasks.tasks.isEmpty)
+        if case .failed = exporter.phase {} else { XCTFail("\(exporter.phase)") }
     }
 
     func testTheTaskCenterTellsAfterEveryChange() {

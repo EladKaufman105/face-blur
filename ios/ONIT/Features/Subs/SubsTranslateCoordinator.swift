@@ -57,6 +57,14 @@ struct SubsTranslateQueue: Equatable {
 
     mutating func resume() { suspended = false }
 
+    /// Run `key` ended with no answer and nothing here asked for that (SwiftUI cancelled its task): it runs again.
+    /// A run already replaced (another attempt, a host gone, the background) is left as it is.
+    mutating func requeue(_ key: Key) -> Bool {
+        guard takenBy != nil, head == key else { return false }
+        again()
+        return true
+    }
+
     private mutating func again() {
         takenBy = nil
         attempt += 1
@@ -169,6 +177,12 @@ final class SubsTranslateCoordinator: ObservableObject, SubsTranslating {
     func take(host: UUID, key: SubsTranslateQueue.Key) -> SubsTranslateTicket? {
         guard queue.take(host: host, key: key) else { return nil }
         return tickets[key.ticket]
+    }
+
+    /// The host's run returned nothing: the request goes back in the queue (with the usual wait for a host).
+    @MainActor
+    func requeue(_ key: SubsTranslateQueue.Key) {
+        if queue.requeue(key) { watch() }
     }
 
     @MainActor

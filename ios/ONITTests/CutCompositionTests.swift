@@ -63,6 +63,28 @@ final class CutCompositionTests: XCTestCase {
         return e
     }
 
+    /// A sound track the source has switched off is not in what is exported or played, cut or not (it would be heard, or
+    /// mixed in a second time).
+    func testASoundTrackThatIsSwitchedOffStaysOut() async throws {
+        let source = try await makeSource()
+        let tone = AVURLAsset(url: try makeTone(seconds: 3))
+        let extra = try XCTUnwrap(source.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid))
+        try extra.insertTimeRange(CMTimeRange(start: .zero, duration: CMTime(seconds: 3, preferredTimescale: 600)),
+                                  of: try XCTUnwrap(tone.tracks(withMediaType: .audio).first), at: .zero)
+        extra.isEnabled = false
+        XCTAssertEqual(source.tracks(withMediaType: .audio).count, 2)
+
+        let whole = try CompositionBuilder.buildWithMix(asset: source, timeMap: TimeMap.identity(sourceDuration: 3), mix: nil,
+                                                        always: true).asset
+        XCTAssertFalse(whole === source)
+        XCTAssertEqual(whole.tracks(withMediaType: .audio).count, 1)
+        XCTAssertEqual(whole.tracks(withMediaType: .video).count, 1)
+        XCTAssertEqual(whole.duration.seconds, 3, accuracy: 0.05)
+
+        let cut = try CompositionBuilder.build(asset: source, timeMap: TimeMap.make(edit: cutEdit(), sourceDuration: 3))
+        XCTAssertEqual(cut.tracks(withMediaType: .audio).count, 1)
+    }
+
     func testOutputIsTheKeptTimeWithVideoAndAudio() async throws {
         let source = try await makeSource()
         let e = cutEdit()
@@ -90,6 +112,34 @@ final class CutCompositionTests: XCTestCase {
         XCTAssertEqual(CMTimeGetSeconds(media.asset.duration), 1.5, accuracy: 0.02)
         XCTAssertEqual(media.asset.tracks(withMediaType: .audio).count, 1)
         XCTAssertEqual(media.asset.tracks(withMediaType: .video).count, 1)
+    }
+
+    /// The picture of the first frame after a cut seam, rendered through the whole chain, is the source's frame there.
+    func testTheFirstFrameAfterASeamShowsTheRightPicture() async throws {
+        let source = try await makeSource()
+        let e = cutEdit()
+        let media = try RenderPipeline.prepare(source: source, edit: e, sourceDuration: 3, state: RenderState(edit: e),
+                                               upright: CGSize(width: 160, height: 120))
+        /// The grey level in the middle of the frame at `t` (a solid-colour clip: each frame has its own).
+        func grey(_ asset: AVAsset, _ composition: AVVideoComposition?, at t: Double) throws -> Int {
+            let g = AVAssetImageGenerator(asset: asset)
+            g.videoComposition = composition
+            g.requestedTimeToleranceBefore = .zero
+            g.requestedTimeToleranceAfter = .zero
+            let image = try g.copyCGImage(at: CMTime(seconds: t, preferredTimescale: 600), actualTime: nil)
+            var px = [UInt8](repeating: 0, count: 4)
+            px.withUnsafeMutableBytes { p in
+                let ctx = CGContext(data: p.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+                ctx?.draw(image, in: CGRect(x: -image.width / 2, y: -image.height / 2, width: image.width, height: image.height))
+            }
+            return Int(px[1])
+        }
+        // Output 0.5 is source 2.0; source 1.0 (the first cut frame) is far from it.
+        let kept = try grey(source, nil, at: 2.0), cut = try grey(source, nil, at: 1.0)
+        XCTAssertGreaterThan(abs(kept - cut), 50, "the frames can't be told apart")
+        let shown = try grey(media.asset, media.videoComposition, at: 0.5)
+        XCTAssertLessThan(abs(shown - kept), 20, "after the seam: \(shown), source 2.0: \(kept), the cut frame: \(cut)")
     }
 
     func testTheRenderChainGetsTheSourceTimeAndFrame() async throws {

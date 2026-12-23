@@ -205,8 +205,10 @@ struct ExportSheet: View {
     private func begin() {
         let p = plan
         done = p
-        Task {
-            await exporter.start(plan: p)
+        let tasks = model.tasks
+        let pid = model.projectID
+        Task { @MainActor in
+            await exporter.start(plan: p, showingIn: tasks, project: pid)
         }
     }
 

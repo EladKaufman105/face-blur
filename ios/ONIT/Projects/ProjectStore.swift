@@ -106,11 +106,20 @@ enum ProjectStoreError: Error {
 final class ProjectStore: ObservableObject {
     @Published private(set) var projects: [Project] = []
     @Published private(set) var loaded = false
+    /// A project could not be written to disk: the app says so (RootView). The change stays in memory and is written
+    /// again with the next save or flush.
+    @Published var saveFailed = false
 
     private let root: URL
     private let ioQueue = DispatchQueue(label: "onit.projects.io", qos: .utility)
     private var pending: [UUID: DispatchWorkItem] = [:]
     private var latest: [UUID: Project] = [:]
+    /// Projects whose newest change is not known to be on disk (waiting, being written, or failed).
+    private var unsaved: Set<UUID> = []
+    /// Counts each project's saves: only the newest one's result counts.
+    private var saveNumber: [UUID: Int] = [:]
+    /// The failure was already told; reset by the next save that works.
+    private var toldFailure = false
 
     init() {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -193,10 +202,12 @@ final class ProjectStore: ObservableObject {
         if ext.isEmpty { ext = "mov" }
         let fileName = "video." + ext
         let dest = dir.appendingPathComponent(fileName)
+        var moved = false
         do {
             if FileManager.default.fileExists(atPath: dest.path) { try FileManager.default.removeItem(at: dest) }
             do {
                 try FileManager.default.moveItem(at: url, to: dest)
+                moved = true
             } catch {
                 try FileManager.default.copyItem(at: url, to: dest)
             }
@@ -211,6 +222,8 @@ final class ProjectStore: ObservableObject {
             try ProjectStore.write(project, to: dir.appendingPathComponent("project.json"))
             return project
         } catch {
+            // A moved file is the caller's only copy (a batch tries it again): put it back.
+            if moved { try? FileManager.default.moveItem(at: dest, to: url) }
             try? FileManager.default.removeItem(at: dir)
             throw error
         }
@@ -262,12 +275,14 @@ final class ProjectStore: ObservableObject {
     func saveNow(_ id: UUID) {
         guard let p = project(id) else { return }
         pending[id]?.cancel()
-        pending[id] = nil
-        latest[id] = nil
+        let number = nextSave(id)
+        latest[id] = p
+        unsaved.insert(id)
         let url = folder(id).appendingPathComponent("project.json")
         // Synchronous: the pending face-blur mark must be on disk before the detection starts (a kill during it leaves the
         // mark). Runs behind any earlier write on the same serial queue, so an older save never lands after this one.
-        ioQueue.sync { try? ProjectStore.write(p, to: url) }
+        let ok = ioQueue.sync { ProjectStore.tryWrite(p, to: url) }
+        finishedSave(id, number: number, ok: ok)
     }
 
     func rename(_ id: UUID, to name: String) {
@@ -280,6 +295,8 @@ final class ProjectStore: ObservableObject {
         pending[id]?.cancel()
         pending[id] = nil
         latest[id] = nil
+        unsaved.remove(id)
+        _ = nextSave(id)
         let gone = projects.first(where: { $0.id == id })
         projects.removeAll { $0.id == id }
         if let g = gone { PictureCleanup.projectDeleted(g.edit, others: projects.map { $0.edit }) }
@@ -294,30 +311,73 @@ final class ProjectStore: ObservableObject {
 
     private func scheduleSave(_ p: Project) {
         latest[p.id] = p
+        unsaved.insert(p.id)
         pending[p.id]?.cancel()
         let id = p.id
+        let number = nextSave(id)
         let url = folder(id).appendingPathComponent("project.json")
         let work = DispatchWorkItem { [weak self] in
             // Runs on the io queue; `p` is a value copy.
-            try? ProjectStore.write(p, to: url)
-            DispatchQueue.main.async {
-                guard let self = self else { return }
-                if self.pending[id]?.isCancelled == false { self.pending[id] = nil }
-            }
+            let ok = ProjectStore.tryWrite(p, to: url)
+            DispatchQueue.main.async { self?.finishedSave(id, number: number, ok: ok) }
         }
         pending[id] = work
         ioQueue.asyncAfter(deadline: .now() + 0.5, execute: work)
     }
 
-    /// Saves everything waiting now (when the app leaves the foreground).
-    func flushPendingSaves() {
-        for (id, work) in pending {
-            work.cancel()
-            guard let p = latest[id], projects.contains(where: { $0.id == id }) else { continue }
-            let url = folder(id).appendingPathComponent("project.json")
-            ioQueue.async { try? ProjectStore.write(p, to: url) }
+    private func nextSave(_ id: UUID) -> Int {
+        let n = (saveNumber[id] ?? 0) + 1
+        saveNumber[id] = n
+        return n
+    }
+
+    /// Main thread. A save that a newer one replaced says nothing: the newer one is still waiting or reports itself.
+    private func finishedSave(_ id: UUID, number: Int, ok: Bool) {
+        guard saveNumber[id] == number else { return }
+        pending[id] = nil
+        if ok {
+            unsaved.remove(id)
+            latest[id] = nil
+            toldFailure = false
+        } else if !toldFailure {
+            toldFailure = true
+            saveFailed = true
         }
-        pending.removeAll()
+    }
+
+    /// Saves everything not on disk yet, now (when the app leaves the foreground), and asks for the time to do it.
+    func flushPendingSaves() {
+        let waiting = unsaved.compactMap { id -> Project? in
+            guard projects.contains(where: { $0.id == id }) else { return nil }
+            return latest[id]
+        }
+        guard !waiting.isEmpty else { return }
+        // Every caller is on the main thread.
+        let assertion = Thread.isMainThread ? MainActor.assumeIsolated { SaveAssertion() } : nil
+        for p in waiting {
+            let id = p.id
+            pending[id]?.cancel()
+            pending[id] = nil
+            let number = nextSave(id)
+            let url = folder(id).appendingPathComponent("project.json")
+            ioQueue.async { [weak self] in
+                let ok = ProjectStore.tryWrite(p, to: url)
+                DispatchQueue.main.async { self?.finishedSave(id, number: number, ok: ok) }
+            }
+        }
+        ioQueue.async {
+            DispatchQueue.main.async { assertion?.end() }
+        }
+    }
+
+    private static func tryWrite(_ p: Project, to url: URL) -> Bool {
+        do {
+            try write(p, to: url)
+            return true
+        } catch {
+            NSLog("ONIT: a project could not be saved: %@", String(describing: error))
+            return false
+        }
     }
 
     private static func write(_ p: Project, to url: URL) throws {
@@ -325,5 +385,21 @@ final class ProjectStore: ObservableObject {
         enc.dateEncodingStrategy = .iso8601
         let data = try enc.encode(p)
         try data.write(to: url, options: .atomic)
+    }
+}
+
+/// A background task assertion held while the projects are written (the app may be suspended right after it leaves).
+@MainActor
+private final class SaveAssertion {
+    private var id = UIBackgroundTaskIdentifier.invalid
+
+    init() {
+        id = UIApplication.shared.beginBackgroundTask(withName: "onit.save") { [weak self] in self?.end() }
+    }
+
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
     }
 }

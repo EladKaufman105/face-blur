@@ -111,8 +111,9 @@ extension ExportModel {
             return
         }
         // Privacy: the file must carry no location or device details. Fail closed.
+        let scrubbed = (try? ExportScrub.removeUserData(in: out)) != nil
         let leaks = await ExportModel.privacyViolations(in: out)
-        if !leaks.isEmpty {
+        if !scrubbed || !leaks.isEmpty {
             try? FileManager.default.removeItem(at: out.deletingLastPathComponent())
             phase = .failed(L.t(.exportPrivacyFailed))
             return

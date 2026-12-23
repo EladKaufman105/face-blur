@@ -1,8 +1,10 @@
 // What the preview says about faces it does not blur (web `Editor.tsx` `.not-yet` / `.orig-badge`): never both.
 //
-// A first search draws NOTHING of what it has found so far, on any platform: the faces come in all at once when it
-// ends. So the whole video is shown as it is, under "not blurred yet", until a frame with the blurs is composed. A
-// search over faces found before keeps their blurs as they were until its result replaces them: no such label.
+//
+// A first search draws nothing while faces are looked for: the video is shown as it is, under "not blurred yet". Once
+// they are found they are taken in and blurred (the people are still being compared, as the web draws them then), and
+// the label stays until a frame with the blurs, at the playhead or after it, is composed. A search over faces found
+// before keeps their blurs as they were until its result replaces them: no such label.
 // A search that was cancelled or failed leaves no label (the alert strip says the faces are not blurred).
 import SwiftUI
 
@@ -17,6 +19,17 @@ enum FacesPreviewNotice: Equatable {
         if (running && edit.analysis == nil) || (awaitingBlurredFrame && edit.blurOn) { return .notYetBlurred }
         if outlinesOnly && !edit.tracks.isEmpty { return .original }
         return .none
+    }
+
+    /// How long after a blurred frame composed at output time `composed` the label may go, with the playhead at
+    /// `playhead`: until the playhead reaches that frame, and a moment for it to reach the screen. nil: the frame is
+    /// behind the playhead (or nothing is known of the frames), so the label stays.
+    static func labelDelay(composed: Double, playhead: Double, times: [Double], timeMap: TimeMap) -> Double? {
+        guard !times.isEmpty else { return nil }
+        let made = Analysis.frameAt(times, timeMap.sourceTime(forOutput: composed))
+        let shown = Analysis.frameAt(times, timeMap.sourceTime(forOutput: playhead))
+        guard made >= shown else { return nil }
+        return max(0, composed - playhead) + 0.2
     }
 
     /// Subtitles at the top of the picture: the label goes to the foot (web `subsAtTop`).

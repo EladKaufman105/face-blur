@@ -26,8 +26,9 @@ final class PictureMasks {
 
     var count: Int { times.count }
 
-    /// The mask nearest to `t` (web maskIndex, by time), or -1 when there is none.
-    func nearest(to t: Double) -> Int {
+    /// The mask nearest to `t` (web maskIndex, by time) in the shot of `t`, or -1 when that shot has none. `cuts`: the
+    /// first frame's time of every shot after the first, ascending. A mask is never taken from across a cut.
+    func nearest(to t: Double, cuts: [Double] = []) -> Int {
         let f = times
         if f.isEmpty { return -1 }
         var lo = 0, hi = f.count - 1
@@ -35,7 +36,18 @@ final class PictureMasks {
             let mid = (lo + hi) >> 1
             if f[mid] <= t { lo = mid } else { hi = mid }
         }
-        return abs(f[hi] - t) < abs(f[lo] - t) ? hi : lo
+        // (A millisecond of play: the clocks of the frames and of the masks may differ by a rounding.)
+        let eps = 1e-3
+        let from = cuts.last(where: { $0 <= t + eps }) ?? -Double.infinity
+        let to = cuts.first(where: { $0 > t + eps }) ?? Double.infinity
+        let inShot = [lo, hi].filter { f[$0] >= from - eps && f[$0] < to - eps }
+        return inShot.min(by: { abs(f[$0] - t) < abs(f[$1] - t) }) ?? -1
+    }
+
+    /// The times of the edit's cuts (none before the faces were searched).
+    static func cutTimes(_ edit: EditModel) -> [Double] {
+        guard let a = edit.faces.analysis else { return [] }
+        return a.cuts.compactMap { $0 >= 0 && $0 < a.times.count ? a.times[$0] : nil }
     }
 
     /// Mask `k`'s w * h bytes.

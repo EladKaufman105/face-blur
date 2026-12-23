@@ -245,7 +245,7 @@ struct FaceChipsCard: View {
                     Button {
                         faces.groupNow()
                     } label: {
-                        if let g = faces.grouping {
+                        if let g = faces.grouping ?? faces.comparing {
                             Text(String(format: L.s("משווה פנים… %d%%"), min(99, Int(g * 100))))
                                 .monospacedDigit()
                                 .frame(maxWidth: .infinity)

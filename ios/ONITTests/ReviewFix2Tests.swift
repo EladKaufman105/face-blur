@@ -121,6 +121,23 @@ final class ReviewFix2Tests: XCTestCase {
         XCTAssertTrue(blockerIDs(e, p).contains("faces-short"))
     }
 
+    /// A piece a split or trim left can be made a frame longer; no Follow is offered while another follow runs.
+    func testTheOneFrameAlertsActions() {
+        func ids(_ t: Track, following: Bool = false) -> [String] {
+            FacesFeature.shortBlurAlerts(edit([t]).faces, following: following).first?.actions.map { $0.id } ?? []
+        }
+        var piece = hand(0)
+        piece.edited = true
+        // No one-tap way past the block, whether the blur was touched (moved, resized, trimmed) or just placed: only
+        // following the face or deleting the blur.
+        XCTAssertEqual(ids(piece), ["faces-short-follow", "faces-short-delete"])
+        XCTAssertEqual(ids(piece, following: true), ["faces-short-delete"])
+        XCTAssertEqual(ids(hand(0)), ["faces-short-follow", "faces-short-delete"])
+        let alert = FacesFeature.shortBlurAlerts(edit([hand(0)]).faces, following: false).first
+        XCTAssertEqual(alert?.severity, .blocking)
+        XCTAssertEqual(alert?.message, L.s("טשטוש ידני נמצא בפריים אחד בלבד, אז הפנים לא מטושטשות בשאר הסרטון."))
+    }
+
     func testAReopenedProjectWithAOneFrameHandBlurIsBlocked() throws {
         let e = edit([hand(0)])
         let data = try JSONEncoder().encode(e)

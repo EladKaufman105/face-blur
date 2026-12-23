@@ -184,6 +184,7 @@ struct PictureBackgroundCard: View {
         switch i {
         case .modelMissing: return L.s("מודל זיהוי האנשים חסר באפליקציה. התקן את האפליקציה מחדש.")
         case .cannotOpen: return L.s("לא ניתן לפתוח את הסרטון")
+        case .interrupted: return L.s("זיהוי האנשים נעצר ברקע")
         case .other(let s): return s.isEmpty ? L.s("משהו השתבש") : s
         }
     }

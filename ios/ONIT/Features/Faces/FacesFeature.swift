@@ -50,9 +50,10 @@ struct FacesFeature: FeatureHooks {
         return FacesFeature.shortBlurAlerts(edit.faces)
     }
 
-    /// A hand-placed blur that is still one frame long (its following did not finish or did not land): the face shows in
-    /// the other frames, so nothing is exported until it is followed or deleted. One alert for the first such blur.
-    static func shortBlurAlerts(_ f: FacesEdit) -> [EditorAlert] {
+    /// A hand-placed blur that is still one frame long (its following did not finish or did not land, or a split or trim
+    /// left that much): the face may show in other frames, so nothing is exported until it is followed, made longer or
+    /// deleted. One alert for the first such blur. `following`: a follow (or a search) is going, so a follow cannot start.
+    static func shortBlurAlerts(_ f: FacesEdit, following: Bool = false) -> [EditorAlert] {
         guard let id = FacesShortBlur.ids(f).first else { return [] }
         let follow = AlertAction(id: "faces-short-follow", title: L.s("עקוב")) { model in
             model.open(.faces)
@@ -68,9 +69,12 @@ struct FacesFeature: FeatureHooks {
             model.selectTrack(id)
             model.deleteSelectedTrack()
         }
+        // No way past the block from here but following the face or deleting the blur: a one-frame blur leaves the face
+        // open in every other frame. (Extending it by hand, "End here" in the panel, is the person's own choice there.)
+        var actions = following ? [] : [follow]
+        actions.append(delete)
         return [EditorAlert(id: "faces-short", severity: .blocking,
-                            message: L.s("טשטוש ידני נמצא בפריים אחד בלבד, אז הפנים לא מטושטשות בשאר הסרטון."),
-                            actions: [follow, delete])]
+                            message: L.s("טשטוש ידני נמצא בפריים אחד בלבד, אז הפנים לא מטושטשות בשאר הסרטון."), actions: actions)]
     }
 
     /// Work running for THIS project that changes the blurs: a re-run is looking for more faces, a hand-placed blur is
@@ -100,7 +104,7 @@ struct FacesFeature: FeatureHooks {
     private func blurAlerts(model: EditorModel) -> [EditorAlert] {
         let f = model.edit.faces
         if !f.faceBlurPending && !f.tracks.isEmpty {
-            let short = FacesFeature.shortBlurAlerts(f)
+            let short = FacesFeature.shortBlurAlerts(f, following: model.faces.isFollowing || model.faces.isRunning)
             // Not while that blur is being followed: the status strip says so, and it is long again when that ends.
             if let id = FacesShortBlur.ids(f).first, !short.isEmpty, !model.faces.isFollowingTrack(id) { return short }
         }

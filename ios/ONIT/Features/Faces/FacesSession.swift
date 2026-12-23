@@ -8,7 +8,9 @@
 //    blocked while it is there (FacesFeature.exportBlockers).
 //  - A finished analysis is never overwritten by a stale run: a result is adopted only into an edit that still
 //    wants blur and has no analysis, and only from the run that is still current.
-//  - The run is cancelled when the editor is left.
+//  - A first search's faces are taken in BEFORE they are compared into people (blurred meanwhile, as the web draws
+//    them); the people come after as labels only, and the export waits until the run ends.
+//  - The detection is cancelled when the editor is left; a following goes on (`editorClosed`).
 import SwiftUI
 import AVFoundation
 import UIKit
@@ -27,6 +29,10 @@ struct FacesRunOutcome: Equatable {
     var choice: FacesDetectChoice
     var ok: Bool
 }
+
+/// The grouping's run as the session calls it (`FacesReidRunner.group`; a test puts its own).
+typealias FacesGrouper = (_ url: URL, _ tracks: [Track], _ plan: [ReidPick], _ times: [Double], _ width: Int, _ height: Int,
+                          _ progress: @escaping (Double) -> Void, _ isStopped: @escaping () -> Bool) async -> [[Int]]?
 
 final class FacesSession: ObservableObject {
     @Published private(set) var isRunning = false
@@ -61,10 +67,29 @@ final class FacesSession: ObservableObject {
     private var skipFlag: CancelFlag?
     private var groupFlag = CancelFlag()
     private var groupRun = 0
+    /// What a run works with (a test puts fakes here).
+    var analyzers = AnalyzerProvider.shared
+    var grouper: FacesGrouper = { url, tracks, plan, times, width, height, progress, isStopped in
+        await FacesReidRunner.group(url: url, tracks: tracks, plan: plan, times: times, width: width, height: height,
+                                    progress: progress, isStopped: isStopped)
+    }
+    var budgetSeconds = ReidConst.budgetSeconds
+    /// A first search's faces that are in the edit and being compared, as they were sent (nil: none).
+    private var comparedBlurs: [Track]?
+    /// The wait for a blurred frame that is current.
+    private var labelRun = 0
+    /// The wait (`labelRun`) the preview was already redrawn for: once a wait, not again on every re-check.
+    private var labelRedrawn = -1
+    /// Sessions of closed editors whose following still runs, by project. Main thread only.
+    private static var leftFollowing: [UUID: FacesSession] = [:]
+    /// The closed editor, kept alive until its following ends.
+    private var keptModel: EditorModel?
 
     private weak var model: EditorModel?
     private var tasks: TaskCenter?
     private var taskID = "faces"
+    private var followTaskID = "faces-follow"
+    private var groupTaskID = "faces-group"
     private var cancelFlag = CancelFlag()
     private var runID = 0
     /// nil: the first search (its faces are adopted into a project that has none); else a re-run and how it merges.
@@ -80,14 +105,36 @@ final class FacesSession: ObservableObject {
     var moveBase: Track?
 
     func attach(_ m: EditorModel) {
+        // The project is opened again: a following left by its closed editor ends (two editors never write one project).
+        // The hand blur is then still one frame long, which blocks the export until it is followed again.
+        FacesSession.leftFollowing[m.projectID]?.cancelFollow()
         model = m
         tasks = m.tasks
         taskID = "faces-\(m.projectID.uuidString)"
+        followTaskID = "faces-follow-\(m.projectID.uuidString)"
+        groupTaskID = "faces-group-\(m.projectID.uuidString)"
         loadMissingChips()
     }
 
-    /// The editor is gone.
+    /// The editor is left while a blur is followed: the following goes on and its result is saved.
+    func editorClosed() {
+        guard isFollowing, let model = model else { return }
+        keptModel = model
+        FacesSession.leftFollowing[model.projectID] = self
+    }
+
+    private func releaseClosedEditor() {
+        guard let kept = keptModel else { return }
+        if FacesSession.leftFollowing[kept.projectID] === self { FacesSession.leftFollowing[kept.projectID] = nil }
+        keptModel = nil
+    }
+
+    /// The editor is gone. Its work is on the main thread's state: called from elsewhere, it hops there.
     func shutdown() {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { self.shutdown() }
+            return
+        }
         cancelFlag.set(true)
         followFlag.set(true)
         cancelGrouping()
@@ -113,8 +160,6 @@ final class FacesSession: ObservableObject {
         ProjectBusy.end(followToken)
         followToken = nil
     }
-
-    private var followTaskID: String { "faces-follow-\(model?.projectID.uuidString ?? "")" }
 
     // MARK: Detection
 
@@ -168,7 +213,12 @@ final class FacesSession: ObservableObject {
         runChoice = choice
         lastOutcome = nil
         endRerunBlock()
-        awaitingBlurredFrame = false
+        comparedBlurs = nil
+        // (A first search shows its own label; a re-run keeps a wait for a blurred frame that is still going.)
+        if merge == nil {
+            awaitingBlurredFrame = false
+            labelRun += 1
+        }
         if merge != nil { rerunToken = ProjectBusy.begin(model.projectID, .rerun) }
         runID += 1
         let myRun = runID
@@ -179,13 +229,17 @@ final class FacesSession: ObservableObject {
         let url = model.videoURL
         tasks?.set(ActiveTask(id: taskID, projectID: model.projectID, kind: .faces,
                                   title: L.s("טוען את מנוע הזיהוי…"), progress: nil,
-                                  cancel: { [weak self] in self?.userCancel() }))
+                                  cancel: { [weak self] in self?.userCancel() }, long: true))
         UIApplication.shared.isIdleTimerDisabled = true
+        let analyzers = self.analyzers
+        let grouper = self.grouper
+        let budgetSeconds = self.budgetSeconds
         Task { [weak self] in
             var result: Analysis?
+            var groups: [[Int]]?
             var failure: FacesIssue?
             do {
-                let analyzer = try await AnalyzerProvider.shared.analyzer()
+                let analyzer = try await analyzers.analyzer()
                 let a = try await withTaskCancellationHandler {
                     try await FacesSession.analyze(analyzer, url: url, options: choice.options, progress: { p in
                         DispatchQueue.main.async { self?.apply(p, run: myRun) }
@@ -200,18 +254,17 @@ final class FacesSession: ObservableObject {
                 }
                 // Grouping is the last, optional step of the search. It only adds labels; a failure, no model, too long
                 // or "Cancel" leave the faces found, each its own blur.
-                if var found = result, !flag.isSet, found.tracks.count > 1, let plan = found.reidPlan, !plan.isEmpty {
+                if let found = result, !flag.isSet, found.tracks.count > 1, let plan = found.reidPlan, !plan.isEmpty {
                     let skip = CancelFlag()
-                    await MainActor.run { self?.beginComparing(run: myRun, skip: skip) }
-                    let deadline = Date().addingTimeInterval(ReidConst.budgetSeconds)
-                    let groups = await FacesReidRunner.group(
-                        url: url, tracks: found.tracks, plan: plan, times: found.times, width: found.width, height: found.height,
-                        progress: { p in DispatchQueue.main.async { self?.compared(p, run: myRun) } },
-                        isStopped: { flag.isSet || skip.isSet || Date() > deadline })
-                    if let g = groups {
-                        found.tracks = FacesReid.assignPeople(found.tracks, g)
-                        result = found
+                    await MainActor.run {
+                        if merge == nil { self?.takeFound(found, run: myRun) }
+                        self?.beginComparing(run: myRun, skip: skip)
                     }
+                    let budget = ActiveTimeBudget(seconds: budgetSeconds)
+                    groups = await grouper(url, found.tracks, plan, found.times, found.width, found.height,
+                                           { p in DispatchQueue.main.async { self?.compared(p, run: myRun) } },
+                                           { flag.isSet || skip.isSet || budget.isSpent() })
+                    if merge != nil, let g = groups { result?.tracks = FacesReid.assignPeople(found.tracks, g) }
                 }
             } catch let e as AnalyzeError {
                 switch e {
@@ -224,8 +277,32 @@ final class FacesSession: ObservableObject {
                 failure = .other(error.localizedDescription)
             }
             let analysis = result
+            let people = groups
             let problem = failure
-            await MainActor.run { self?.finish(run: myRun, result: analysis, issue: problem, cancelled: flag.isSet) }
+            await MainActor.run { self?.finish(run: myRun, result: analysis, groups: people, issue: problem, cancelled: flag.isSet) }
+        }
+    }
+
+    /// A first search's faces, taken in before they are compared: blurred and saved from here on. The export still
+    /// waits for the run to end.
+    private func takeFound(_ a: Analysis, run: Int) {
+        guard run == runID, isRunning, let model = model else { return }
+        comparedBlurs = a.tracks
+        rerunToken = ProjectBusy.begin(model.projectID, .rerun)
+        holdNoticeUntilBlurred()
+        adopt(a)
+        model.saveNow()
+        // What the player already holds was made without the faces.
+        model.player.redraw()
+    }
+
+    /// The people of the faces already taken in: labels only, in every snapshot, no undo step. A blur edited meanwhile
+    /// is not labelled from crops of what it was.
+    private func addPeople(_ groups: [[Int]]?, sent: [Track]) {
+        guard let model = model, let found = groups else { return }
+        model.mutateEverywhere { e in
+            guard e.faces.analysis != nil else { return }
+            e.faces.setTracks(FacesReid.labelled(e.faces.tracks, groups: found, sent: sent))
         }
     }
 
@@ -263,7 +340,7 @@ final class FacesSession: ObservableObject {
         }
     }
 
-    private func finish(run: Int, result: Analysis?, issue problem: FacesIssue?, cancelled: Bool) {
+    private func finish(run: Int, result: Analysis?, groups: [[Int]]?, issue problem: FacesIssue?, cancelled: Bool) {
         guard run == runID, isRunning else { return }
         isRunning = false
         comparing = nil
@@ -276,8 +353,10 @@ final class FacesSession: ObservableObject {
         if let a = result {
             if let m = runMerge {
                 applyRerun(a, mode: m)
+            } else if let sent = comparedBlurs {
+                addPeople(groups, sent: sent)
             } else {
-                holdNoticeUntilBlurred(run: run)
+                holdNoticeUntilBlurred()
                 adopt(a)
                 // What the player already holds was made without the faces.
                 model?.player.redraw()
@@ -365,16 +444,42 @@ final class FacesSession: ObservableObject {
         loadMissingChips()
     }
 
-    /// Keeps the preview's label until the render chain composed a frame with the faces. Set up BEFORE they are
-    /// adopted, so the first such frame is not missed.
-    private func holdNoticeUntilBlurred(run: Int) {
+    /// Keeps the preview's label until the render chain composed a blurred frame at the playhead or after it. Set up
+    /// BEFORE the faces are adopted, so the first such frame is not missed.
+    private func holdNoticeUntilBlurred() {
         guard let model = model else { return }
+        labelRun += 1
+        let mine = labelRun
         awaitingBlurredFrame = true
-        model.renderState.whenFacesComposed { [weak self] in
-            // A moment for the composed frame to reach the screen.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                guard let self = self, run == self.runID else { return }
+        model.renderState.whenFacesComposed { [weak self] time in
+            DispatchQueue.main.async { self?.composedBlurred(at: time, wait: mine) }
+        }
+    }
+
+    /// A blurred frame of output time `time` was composed. One that is behind the playhead proves nothing: the label stays.
+    private func composedBlurred(at time: Double, wait: Int) {
+        guard wait == labelRun, awaitingBlurredFrame, let model = model, let a = model.edit.faces.analysis else { return }
+        let now = model.player.player.currentTime().seconds
+        let playhead = now.isFinite ? max(now, model.player.time) : model.player.time
+        guard let delay = FacesPreviewNotice.labelDelay(composed: time, playhead: playhead, times: a.times,
+                                                        timeMap: model.timeMap) else { return }
+        model.renderState.stopAwaitingFaces()
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self = self, wait == self.labelRun, self.awaitingBlurredFrame, let model = self.model else { return }
+            // The wait was an estimate of when the playhead gets there. Paused or stalled before the blurred frame, the
+            // picture on screen can still be an unblurred one: the label stays, and the next composed frame is judged.
+            let at = model.player.player.currentTime().seconds
+            let reached = at.isFinite ? max(at, model.player.time) : model.player.time
+            if reached + 1e-3 >= time {
                 self.awaitingBlurredFrame = false
+                return
+            }
+            model.renderState.whenFacesComposed { [weak self] next in
+                DispatchQueue.main.async { self?.composedBlurred(at: next, wait: wait) }
+            }
+            if self.labelRedrawn != wait {
+                self.labelRedrawn = wait
+                model.player.redraw()
             }
         }
     }
@@ -384,6 +489,8 @@ final class FacesSession: ObservableObject {
         cancelFlag.set(true)
         guard isRunning else { return }
         runID += 1
+        // The faces of a first search are in already: it ran to its end, only the comparing is dropped.
+        if comparedBlurs != nil { lastOutcome = FacesRunOutcome(choice: runChoice, ok: true) }
         isRunning = false
         comparing = nil
         skipFlag = nil
@@ -428,8 +535,6 @@ final class FacesSession: ObservableObject {
         return found.count > 1 && found.contains { $0.person == nil }
     }
 
-    private var groupTaskID: String { "faces-group-\(model?.projectID.uuidString ?? "")" }
-
     /// Compares the faces from the search's own crops. Only blurs with no person yet are labelled (one undo step).
     func groupNow() {
         guard let model = model, !isRunning, !isGrouping, canGroup,
@@ -446,11 +551,11 @@ final class FacesSession: ObservableObject {
                               cancel: { [weak self] in self?.cancelGrouping() }))
         let url = model.videoURL
         let times = a.times, width = a.width, height = a.height
+        let grouper = self.grouper
         Task { [weak self] in
-            let groups = await FacesReidRunner.group(
-                url: url, tracks: sent, plan: plan, times: times, width: width, height: height,
-                progress: { p in DispatchQueue.main.async { self?.grouped(progress: p, run: myRun) } },
-                isStopped: { flag.isSet })
+            let groups = await grouper(url, sent, plan, times, width, height,
+                                       { p in DispatchQueue.main.async { self?.grouped(progress: p, run: myRun) } },
+                                       { flag.isSet })
             await MainActor.run { self?.finishGrouping(run: myRun, sent: sent, groups: groups) }
         }
     }
@@ -561,6 +666,7 @@ final class FacesSession: ObservableObject {
         endFollowBlock()
         UIApplication.shared.isIdleTimerDisabled = false
         tasks?.remove(followTaskID)
+        releaseClosedEditor()
     }
 
     private func finishFollow(run: Int, base: Track, from: Int, dir: Int, scale sc: Float, isNew: Bool,
@@ -570,6 +676,13 @@ final class FacesSession: ObservableObject {
         endFollowBlock()
         UIApplication.shared.isIdleTimerDisabled = false
         tasks?.remove(followTaskID)
+        // An editor that was closed meanwhile: the result is written now (nothing will flush it later), then let go.
+        defer {
+            if keptModel != nil {
+                model.saveNow()
+                releaseClosedEditor()
+            }
+        }
         if cancelled { return }
         let failed = L.s("לא הצלחתי לעקוב מכאן. אפשר להזיז את הטשטוש ולקבוע התחלה וסוף ידנית.")
         guard var res = result, res.boxes.count / 4 > 1 else {
@@ -605,7 +718,7 @@ final class FacesSession: ObservableObject {
             }
         } else {
             guard model.edit.faces.tracks.contains(where: { $0.id == id }) else { return }
-            model.mutate(dir < 0 ? L.s("עקוב אחורה") : L.s("עקוב קדימה")) { e in
+            model.mutate(dir == 0 ? L.s("עקוב") : (dir < 0 ? L.s("עקוב אחורה") : L.s("עקוב קדימה"))) { e in
                 var list = e.faces.tracks
                 patch(&list, onlyIfHeld: false)
                 e.faces.setTracks(list)

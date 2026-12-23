@@ -26,7 +26,8 @@ Steps, each checked against ONNX Runtime on the model before it:
      (checked bit for bit below on several sizes);
   4. ONNX -> PyTorch (onnx2torch), traced, -> Core ML ML Program (coremltools).
 With --verify (macOS only: Core ML runs there) the Core ML models' outputs are compared with ONNX Runtime's on
-the original models, on several input sizes; it fails beyond a small tolerance.
+the original models, on several input sizes, on the CPU and with .cpuAndGPU (what the app loads); it fails beyond a
+small tolerance. A virtual machine may plan nothing for the GPU: the log says how many operations it planned there.
 
 Run from the repository root: python3 ios/scripts/convert_models.py [--verify]
 Needs: ios/scripts/requirements-models.txt
@@ -217,31 +218,58 @@ def convert(path, name, rf, kind=None):
     return dst
 
 
-def verify(mlpackage, src, rf, kind=None, sizes=None):
+def gpu_plan(ml):
+    """How many of the model's operations Core ML plans for the GPU (a machine without one plans none)."""
+    try:
+        import coremltools as ct
+        from coremltools.models.compute_device import MLGPUComputeDevice
+        from coremltools.models.compute_plan import MLComputePlan
+        plan = MLComputePlan.load_from_path(ml.get_compiled_model_path(), compute_units=ct.ComputeUnit.CPU_AND_GPU)
+        ops = plan.model_structure.program.functions['main'].block.operations
+        used = [u for u in (plan.get_compute_device_usage_for_mlprogram_operation(o) for o in ops) if u is not None]
+        on_gpu = sum(isinstance(u.preferred_compute_device, MLGPUComputeDevice) for u in used)
+        return f'{on_gpu} of {len(used)} operations planned on the GPU'
+    except Exception as e:  # the plan only informs the log; the outputs above are what is checked
+        return f'no compute plan ({type(e).__name__}: {e})'
+
+
+def on_each_unit(mlpackage):
+    """The model loaded as the app loads it (Engine/DualModel.swift): .cpuAndGPU in front, .cpuOnly in the background.
+    Yields (model, what to call it)."""
     import coremltools as ct
+    name = os.path.basename(mlpackage)
+    for unit in (ct.ComputeUnit.CPU_ONLY, ct.ComputeUnit.CPU_AND_GPU):
+        ml = ct.models.MLModel(mlpackage, compute_units=unit)
+        what = f'{name} on {unit.name}'
+        if unit == ct.ComputeUnit.CPU_AND_GPU:
+            print(f'{name}: {gpu_plan(ml)}')
+        yield ml, what
+
+
+def verify(mlpackage, src, rf, kind=None, sizes=None):
     kind = kind or ('rf' if rf else 'yn')
-    ml = ct.models.MLModel(mlpackage, compute_units=ct.ComputeUnit.CPU_ONLY)
     fp32 = widen(onnx.load(src))
     if kind == 'ynfull':
         fp32 = open_yunet(fp32)
     tmp = tempfile.mkdtemp()
     p = os.path.join(tmp, 'ref.onnx'); onnx.save(fp32, p)
     sizes = sizes or (RF_SIZES if rf else [(640, 640)])
-    worst = 0.0
-    for k, (h, w) in enumerate(sizes):
-        x = rand((1, 3, h, w), 100 + k) if kind != 'blaze' else np.random.RandomState(100 + k).uniform(-1, 1, (1, 3, h, w)).astype(np.float32)
-        names, ref = ort_run(p, x)
-        got = ml.predict({'input': x})
-        for n, a in zip(names, ref):
-            b = np.asarray(got[n]).reshape(a.shape)
-            d = float(np.abs(a - b).max())
-            worst = max(worst, d)
-            # Probabilities (conf, cls, obj) to 1e-3; box regressions to 2e-2 (their units: anchor fractions).
-            # BlazeFace: logits to 1e-3, box regressions (input pixels) to 5e-2.
-            tol = 1e-3 if n in ('conf', 'scores') or n.startswith(('cls', 'obj')) else (5e-2 if n == 'regressors' else 2e-2)
-            if d > tol:
-                raise SystemExit(f'Core ML {os.path.basename(mlpackage)} {h}x{w}: {n} differs from ONNX Runtime by {d}')
-    print(f'verified {os.path.basename(mlpackage)} against ONNX Runtime on {len(sizes)} sizes (largest difference {worst:.2e})')
+    for ml, what in on_each_unit(mlpackage):
+        worst = 0.0
+        for k, (h, w) in enumerate(sizes):
+            x = rand((1, 3, h, w), 100 + k) if kind != 'blaze' else np.random.RandomState(100 + k).uniform(-1, 1, (1, 3, h, w)).astype(np.float32)
+            names, ref = ort_run(p, x)
+            got = ml.predict({'input': x})
+            for n, a in zip(names, ref):
+                b = np.asarray(got[n]).reshape(a.shape)
+                d = float(np.abs(a - b).max())
+                worst = max(worst, d)
+                # Probabilities (conf, cls, obj) to 1e-3; box regressions to 2e-2 (their units: anchor fractions).
+                # BlazeFace: logits to 1e-3, box regressions (input pixels) to 5e-2.
+                tol = 1e-3 if n in ('conf', 'scores') or n.startswith(('cls', 'obj')) else (5e-2 if n == 'regressors' else 2e-2)
+                if d > tol:
+                    raise SystemExit(f'Core ML {what} {h}x{w}: {n} differs from ONNX Runtime by {d}')
+        print(f'verified {what} against ONNX Runtime on {len(sizes)} sizes (largest difference {worst:.2e})')
 
 
 # ---- Picture: PeopleSeg (PP-HumanSeg), the people background's segmentation model ----------------------------------
@@ -340,20 +368,19 @@ def convert_seg(path):
 
 
 def verify_seg(mlpackage):
-    import coremltools as ct
-    ml = ct.models.MLModel(mlpackage, compute_units=ct.ComputeUnit.CPU_ONLY)
     tmp = tempfile.mkdtemp()
     p = os.path.join(tmp, 'ref.onnx'); onnx.save(widen(onnx.load(PS_SRC)), p)
-    worst = 0.0
-    for k in range(len(PS_SIZES)):
-        x = ps_rand(100 + k)
-        ref = ps_run(p, x)[0]
-        got = np.asarray(ml.predict({'x': x})['mask']).reshape(ref.shape)
-        worst = max(worst, float(np.abs(ref - got).max()))
-    # Probabilities, to 1e-3 like the face models' scores.
-    if worst > 1e-3:
-        raise SystemExit(f'Core ML PeopleSeg.mlpackage differs from ONNX Runtime by {worst}')
-    print(f'verified PeopleSeg.mlpackage against ONNX Runtime (largest difference {worst:.2e})')
+    for ml, what in on_each_unit(mlpackage):
+        worst = 0.0
+        for k in range(len(PS_SIZES)):
+            x = ps_rand(100 + k)
+            ref = ps_run(p, x)[0]
+            got = np.asarray(ml.predict({'x': x})['mask']).reshape(ref.shape)
+            worst = max(worst, float(np.abs(ref - got).max()))
+        # Probabilities, to 1e-3 like the face models' scores.
+        if worst > 1e-3:
+            raise SystemExit(f'Core ML {what} differs from ONNX Runtime by {worst}')
+        print(f'verified {what} against ONNX Runtime (largest difference {worst:.2e})')
 # ---- end of Picture's block -----------------------------------------------------------------------------------------
 
 # ---- Subtitles: SpeakerEmbed (WeSpeaker ResNet34-LM), the speaker colours' voice model -----------------------------------
@@ -478,13 +505,12 @@ def convert_speaker(path):
 
 
 def verify_speaker(mlpackage, ready):
-    import coremltools as ct
-    ml = ct.models.MLModel(mlpackage, compute_units=ct.ComputeUnit.CPU_ONLY)
-    worst = 0.0
-    for k in range(3):
-        x = sp_rand(100 + k)
-        worst = max(worst, sp_close(sp_run(ready, x), np.asarray(ml.predict({'feats': x})['embs']), 'Core ML SpeakerEmbed.mlpackage vs ONNX Runtime'))
-    print(f'verified SpeakerEmbed.mlpackage against ONNX Runtime (largest difference {worst:.2e})')
+    for ml, what in on_each_unit(mlpackage):
+        worst = 0.0
+        for k in range(3):
+            x = sp_rand(100 + k)
+            worst = max(worst, sp_close(sp_run(ready, x), np.asarray(ml.predict({'feats': x})['embs']), f'Core ML {what} vs ONNX Runtime'))
+        print(f'verified {what} against ONNX Runtime (largest difference {worst:.2e})')
 
 
 def speaker_block(tmp, do_verify):
@@ -610,13 +636,12 @@ def convert_sface(path):
 
 
 def verify_sface(mlpackage, src):
-    import coremltools as ct
-    ml = ct.models.MLModel(mlpackage, compute_units=ct.ComputeUnit.CPU_ONLY)
-    worst = 0.0
-    for k in range(3):
-        x = sf_rand(100 + k)
-        worst = max(worst, sf_close(sf_run(src, x), np.asarray(ml.predict({'data': x})['fc1']), 'Core ML FaceSFace.mlpackage vs ONNX Runtime'))
-    print(f'verified FaceSFace.mlpackage against ONNX Runtime (largest difference {worst:.2e})')
+    for ml, what in on_each_unit(mlpackage):
+        worst = 0.0
+        for k in range(3):
+            x = sf_rand(100 + k)
+            worst = max(worst, sf_close(sf_run(src, x), np.asarray(ml.predict({'data': x})['fc1']), f'Core ML {what} vs ONNX Runtime'))
+        print(f'verified {what} against ONNX Runtime (largest difference {worst:.2e})')
 
 
 def sface_block(tmp, do_verify):

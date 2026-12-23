@@ -19,11 +19,17 @@ enum CompositionBuilder {
 
     /// Like `build`, and the audio mix of the audio chain (written in SOURCE time, for the tracks of `asset`) moved onto the cut
     /// composition: the same ramps over the kept ranges, for the composition's own tracks.
-    static func buildWithMix(asset: AVAsset, timeMap: TimeMap, mix: AVAudioMix?) throws -> (asset: AVAsset, mix: AVAudioMix?) {
-        if timeMap.isIdentity { return (asset, mix) }
+    /// `always`: a composition also with nothing cut (an export: only the video and audio tracks go into the file, never a
+    /// timed-metadata track of the source, which can carry the location).
+    static func buildWithMix(asset: AVAsset, timeMap: TimeMap, mix: AVAudioMix?, always: Bool = false) throws -> (asset: AVAsset, mix: AVAudioMix?) {
+        if timeMap.isIdentity && !always { return (asset, mix) }
         let comp = AVMutableComposition()
+        // The sound: only the tracks the source itself plays. One it has switched off (an alternate take, a second sound
+        // format) stays out, so it is neither heard nor mixed in twice.
+        // The picture: every video track, in the source's order, so the first one is still the track the faces were
+        // searched on (Analyzer, BlurFollower, FacesReidRunner and the others read `tracks(withMediaType: .video).first`).
         let videoTracks = asset.tracks(withMediaType: .video)
-        let audioTracks = asset.tracks(withMediaType: .audio)
+        let audioTracks = asset.tracks(withMediaType: .audio).filter { $0.isEnabled }
         if videoTracks.isEmpty && audioTracks.isEmpty { throw CompositionBuilderError.noTracks }
         var scale: CMTimeScale = 600
         if let v = videoTracks.first, v.naturalTimeScale > 0 { scale = v.naturalTimeScale }

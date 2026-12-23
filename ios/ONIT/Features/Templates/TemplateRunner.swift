@@ -28,7 +28,7 @@ struct TemplateRunResult {
 }
 
 enum TemplatePhase: String {
-    case faces, subtitles, languagePack, translate, cuts, people, steady, sound, export
+    case faces, comparing, subtitles, languagePack, translate, cuts, people, steady, sound, export
 }
 
 @MainActor
@@ -43,6 +43,8 @@ final class TemplateRunner {
     private(set) var cancelled = false
     private let cutFlag = SteadyCancel()
     private var translating: Task<TemplateTranslate.Output, Error>?
+    /// This run's "create subtitles" wrote its words ("cut filler words" uses no older ones).
+    private var recognized = false
 
     init(model: EditorModel, settings: TemplateSettings, interactive: Bool, included: Set<TemplateCategory>? = nil) {
         self.model = model
@@ -80,6 +82,20 @@ final class TemplateRunner {
         while !done() {
             if cancelled || Task.isCancelled { return false }
             report(phase, min(1, max(0, progress())))
+            try? await Task.sleep(nanoseconds: 250_000_000)
+        }
+        return !(cancelled || Task.isCancelled)
+    }
+
+    /// A detection run, waited for, saying whether it looks for faces or compares them.
+    private func waitForRun(_ faces: FacesSession) async -> Bool {
+        while faces.isRunning {
+            if cancelled || Task.isCancelled { return false }
+            if let c = faces.comparing {
+                report(.comparing, min(1, max(0, c)))
+            } else {
+                report(.faces, min(1, max(0, faces.progress)))
+            }
             try? await Task.sleep(nanoseconds: 250_000_000)
         }
         return !(cancelled || Task.isCancelled)
@@ -125,7 +141,7 @@ final class TemplateRunner {
 
     // MARK: Faces
 
-    private func facesStep(_ r: inout TemplateRunResult) async {
+    func facesStep(_ r: inout TemplateRunResult) async {
         let faces = model.faces
         let want = TemplateApply.detectChoice(settings)
         var satisfied = false
@@ -141,7 +157,7 @@ final class TemplateRunner {
             if faces.isRunning {
                 if let c = faces.runningChoice, FacesRerun.satisfies(have: c, want: want) {
                     // A run that finds enough is under way: wait for it.
-                    let waited2 = await wait(.faces, progress: { faces.progress }, until: { !faces.isRunning })
+                    let waited2 = await waitForRun(faces)
                     if !waited2 { return }
                     if let o = faces.lastOutcome, o.ok, FacesRerun.satisfies(have: o.choice, want: want) { satisfied = true }
                     else if faces.issue != nil { break }
@@ -167,7 +183,7 @@ final class TemplateRunner {
                 faces.startDetection(choice: want)
             }
             if faces.isRunning {
-                let waited3 = await wait(.faces, progress: { faces.progress }, until: { !faces.isRunning })
+                let waited3 = await waitForRun(faces)
                 if !waited3 { return }
                 if let o = faces.lastOutcome, o.ok, FacesRerun.satisfies(have: o.choice, want: want) { satisfied = true }
                 else if faces.issue != nil { break }
@@ -195,7 +211,7 @@ final class TemplateRunner {
             r.notes.append(L.s("הכתוביות לא נוצרו: %@", L.s("משהו השתבש")))
             return
         }
-        if store.readyURL(v) == nil && !interactive {
+        if session.recognition == nil && store.readyURL(v) == nil && !interactive {
             r.notes.append(L.s("הכתוביות לא נוצרו: %@", L.s("מודל זיהוי הדיבור לא הורד")))
             return
         }
@@ -208,6 +224,12 @@ final class TemplateRunner {
         }
         let done = await wait(.subtitles, progress: { session.progress }, until: { !session.isRunning })
         if !done { return }
+        // Cancelled in the status strip: the whole template is cancelled with it (web runTemplate).
+        if session.endedByCancel {
+            cancelled = true
+            return
+        }
+        recognized = session.finished
         if session.interrupted {
             r.stepFailed = true
             r.notes.append(L.s("הכתוביות לא נוצרו: %@", L.s("הזיהוי נעצר ברקע")))
@@ -261,7 +283,8 @@ final class TemplateRunner {
             r.notes.append(TemplateTranslate.note(skip))
             return
         }
-        if !out.results.isEmpty {
+        // No line fits any more (the person undid "create subtitles" meanwhile): no empty undo step, which would drop Redo.
+        if !TemplateTranslate.fitting(out.results, cutRanges: model.edit.cutRanges, in: model.edit.subsValue).isEmpty {
             let burn = settings.burn
             model.mutate(L.s("תרגם")) { e in
                 var s = e.subsValue
@@ -302,10 +325,12 @@ final class TemplateRunner {
             }
         }
         if s.cutFillers {
-            if words.isEmpty {
+            // Only the words recognized in this run (web runTemplate).
+            let heard = recognized ? words : []
+            if heard.isEmpty {
                 r.notes.append(L.s("אין כתוביות, אז לא נחתכו מילות מילוי"))
             } else {
-                spans += CutSilence.fillerSpans(words)
+                spans += CutSilence.fillerSpans(heard)
             }
         }
         if spans.isEmpty { return }

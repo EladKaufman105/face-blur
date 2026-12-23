@@ -234,6 +234,6 @@ final class BatchRunner: ObservableObject {
             : L.s("מעבד סרטונים · %d מתוך %d", at, n)
         tasks.set(ActiveTask(id: BatchRunner.taskID, projectID: nil, kind: .other, title: title, progress: min(1, frac), cancel: { [weak self] in
             self?.cancel()
-        }, paused: e.state == .paused))
+        }, paused: e.state == .paused, long: true))
     }
 }

@@ -418,6 +418,15 @@ enum FacesReid {
         return groups.map { g in g.filter { same.contains($0) } }.filter { $0.count > 1 }
     }
 
+    /// `now` with the people of a comparison of `sent` added: only to blurs that are still what was sent, never into or
+    /// out of one that is turned off; the ones compared and found alone get a person of their own.
+    static func labelled(_ now: [Track], groups: [[Int]], sent: [Track]) -> [Track] {
+        let same = unchangedIds(sent: sent, now: now)
+        let kept = unchangedGroups(groups, sent: sent, now: now)
+        let off = Set(now.filter { $0.off }.map { $0.id })
+        return settleAlone(addPeopleTo(now, kept, locked: off), same)
+    }
+
     // MARK: Person-level switches (the Faces panel's tiles)
 
     /// Every stretch of the person is blurred.

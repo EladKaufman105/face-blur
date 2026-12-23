@@ -47,6 +47,9 @@ struct RootView: View {
         .background(Pal.bg.ignoresSafeArea())
         // Apple hands out a translation session only to a view: this one is there as long as the app is.
         .background(SubsTranslateHostSlot())
+        .alert(L.s("אין מקום לשמור את הפרויקט. אפשר להמשיך לערוך ולייצא."), isPresented: $store.saveFailed) {
+            Button(settings.t(.close), role: .cancel) {}
+        }
         #if DEBUG
         .task {
             if let route = await DemoLaunch.importDemo(into: store) { path.append(route) }

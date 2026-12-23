@@ -10,6 +10,8 @@
 set -euo pipefail
 
 TAG="${WHISPER_TAG:-v1.9.5}"
+# The commit the tag named when it was chosen: a tag can be moved. Change both together.
+SHA="${WHISPER_SHA:-d1be6fde11ac6e0407606b4e42fe72d34add8037}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"      # ios/
 VENDOR="$HERE/vendor"
 SRC="$VENDOR/whisper.cpp"
@@ -27,7 +29,7 @@ if [ ! -d "$SRC/.git" ]; then
     git clone --depth 1 --branch "$TAG" https://github.com/ggml-org/whisper.cpp "$SRC"
 fi
 cd "$SRC"
-test "$(git describe --tags --exact-match 2>/dev/null || true)" = "$TAG" || { echo "whisper.cpp is not at $TAG" >&2; exit 1; }
+test "$(git rev-parse HEAD)" = "$SHA" || { echo "whisper.cpp is at $(git rev-parse HEAD), not at $TAG's pinned commit $SHA" >&2; exit 1; }
 
 # The original script up to its first build step (its options, tool checks and the two helper functions)...
 awk '/^echo "Building for iOS simulator\.\.\."/ { exit } { print }' build-xcframework.sh > "$VENDOR/build-ios-only.sh"

@@ -131,6 +131,16 @@ final class BatchEngine: ObservableObject {
     /// The app left the foreground: stop the step, nothing is exported, the video is marked interrupted.
     func pause() {
         guard state == .running else { return }
+        switch stop {
+        case .cancelAll:
+            // The batch is ending: a pause would bring it back on return.
+            return
+        case .skip:
+            // The video being skipped stays skipped: marked now, then the rest pauses.
+            if let id = current { change(id) { $0.status = .skipped; $0.phase = nil } }
+        case .none, .pause:
+            break
+        }
         stop = .pause
         worker.cancelCurrent()
     }
@@ -176,7 +186,7 @@ final class BatchEngine: ObservableObject {
         }, progress: { [weak self] phase, p in
             guard let self = self else { return }
             self.stepProgress = p
-            if let i = self.index(id), self.record.items[i].status != .working || self.record.items[i].phase != phase {
+            if let i = self.index(id), self.record.items[i].status != .skipped, self.record.items[i].status != .working || self.record.items[i].phase != phase {
                 self.change(id, save: false) { $0.status = .working; $0.phase = phase }
             }
         })
@@ -188,7 +198,7 @@ final class BatchEngine: ObservableObject {
         // A stop that came while it ran: nothing is exported.
         switch stop {
         case .pause:
-            change(id) { $0.status = .interrupted; $0.phase = nil }
+            change(id) { if $0.status != .skipped { $0.status = .interrupted }; $0.phase = nil }
             return
         case .cancelAll:
             change(id) { $0.status = .skipped; $0.phase = nil }
@@ -224,7 +234,7 @@ final class BatchEngine: ObservableObject {
         }
         switch stop {
         case .pause:
-            change(id) { $0.status = .interrupted }
+            change(id) { if $0.status != .skipped { $0.status = .interrupted } }
             return
         case .cancelAll:
             change(id) { $0.status = .skipped }

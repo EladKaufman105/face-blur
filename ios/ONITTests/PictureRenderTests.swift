@@ -165,6 +165,26 @@ final class PictureRenderTests: XCTestCase {
         near(pixel(run(solid(0.5, 0.5, 0.5, w: 64, h: 36), e, size), 58, 18), (128, 128, 128), 6)
     }
 
+    /// The mask's first row is the picture's top: a matte upside down would replace the person and keep the rest.
+    func testTheMatteIsTheRightWayUp() throws {
+        let size = CGSize(width: 64, height: 36)
+        let w = 16, h = 9
+        var m = [UInt8](repeating: 0, count: w * h)
+        for y in 0..<(h / 2) { for x in 0..<w { m[y * w + x] = 255 } }
+        let key = try PictureMaskStore.write(w: w, h: h, times: [0], masks: [m])
+        defer { PictureMaskStore.remove(key) }
+        var e = EditModel()
+        var p = PictureEdit()
+        p.background.key = .person
+        p.background.fill = .color
+        p.background.color = "#00ff00"
+        p.maskKey = key
+        e.picture = p
+        let out = run(solid(0.5, 0.5, 0.5, w: 64, h: 36), e, size)
+        near(pixel(out, 32, 4), (128, 128, 128), 14, "the top stays")
+        near(pixel(out, 32, 32), (0, 255, 0), 20, "the bottom is replaced")
+    }
+
     // MARK: Watermark
 
     func testWatermarkIsDrawn() {
@@ -268,6 +288,29 @@ final class PictureRenderTests: XCTestCase {
         XCTAssertEqual(m.nearest(to: 0.7), 1)
         XCTAssertEqual(m.nearest(to: 1.6), 3)
         XCTAssertEqual(m.nearest(to: 99), 3)
+    }
+
+    func testAMaskIsNeverTakenFromAcrossACut() throws {
+        let times = [0.0, 0.5, 1.0, 2.0]
+        let masks = (0..<4).map { _ in [UInt8](repeating: 0, count: 6) }
+        let key = try PictureMaskStore.write(w: 3, h: 2, times: times, masks: masks)
+        defer { PictureMaskStore.remove(key) }
+        let m = try XCTUnwrap(PictureMaskStore.load(key))
+        // A cut at 0.9: the frames just before it keep the earlier shot's mask, though the later one is nearer.
+        XCTAssertEqual(m.nearest(to: 0.85, cuts: [0.9]), 1)
+        XCTAssertEqual(m.nearest(to: 0.9, cuts: [0.9]), 2)
+        XCTAssertEqual(m.nearest(to: 0.6, cuts: [0.55]), 2)
+        // A shot between two samples has none.
+        XCTAssertEqual(m.nearest(to: 1.5, cuts: [1.2, 1.8]), -1)
+        XCTAssertEqual(m.nearest(to: -1, cuts: [0.9]), 0)
+        XCTAssertEqual(m.nearest(to: 99, cuts: [3]), -1)
+    }
+
+    func testEveryShotIsSampled() {
+        let t = PicturePeopleRun.sampleTimes(count: 3, step: 30, nominal: 30, duration: 3, cuts: [1.5, 2.0])
+        XCTAssertEqual(t.count, 4)
+        XCTAssertEqual(t[2], 1.5 + 0.25 / 30, accuracy: 1e-9)
+        XCTAssertEqual(t, t.sorted())
     }
 
     func testPeopleRunSamplingStride() {
