@@ -2110,13 +2110,13 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .ts-card[data-g='picture'] { --tc: var(--c-picture); }
 .ts-card[data-g='edit'] { --tc: var(--c-edit); }
 .status-strip.stack:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
-.ts-edge { position: absolute; top: 6px; bottom: 4px; left: 8px; right: 8px; background: var(--surface-2); border-radius: var(--radius-card); }
+.ts-edge { position: absolute; top: 6px; bottom: 4px; left: 8px; right: 8px; background: var(--outline-soft); border-radius: var(--radius-card); }
 .status-strip.stack[data-count='2'] .ts-edge.e1 { bottom: 0; }
-.ts-edge.e2 { top: 10px; bottom: 0; left: 16px; right: 16px; background: color-mix(in srgb, var(--surface-2) 55%, var(--bg)); }
+.ts-edge.e2 { top: 10px; bottom: 0; left: 16px; right: 16px; background: color-mix(in srgb, var(--outline-soft) 55%, var(--bg)); }
 .ts-view { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); overflow: hidden; border-radius: var(--radius-card); touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 .ts-card { grid-area: 1 / 1; display: flex; align-items: center; gap: 6px; min-height: 48px; min-width: 0; padding-inline: 12px; box-sizing: border-box; color: var(--tc, var(--c-faces)); background: var(--surface); border-radius: var(--radius-card); visibility: hidden; }
 .ts-card[data-role='front'], .ts-card.cur:not([data-role]) { visibility: visible; z-index: 1; }
-.ts-card[data-role='under'] { visibility: visible; background: color-mix(in srgb, var(--surface) var(--lift, 0%), var(--surface-2)); }
+.ts-card[data-role='under'] { visibility: visible; background: color-mix(in srgb, var(--surface) var(--lift, 0%), var(--outline-soft)); }
 .ts-card svg { flex: none; }
 .ts-card .ss-text { flex: 1; min-width: 0; color: var(--text); }
 .status-strip.stack .ss-pct { min-width: 2.7ch; font-size: 20px; }
