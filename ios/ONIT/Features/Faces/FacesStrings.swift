@@ -104,7 +104,8 @@ enum FacesStrings {
         "שני אלה מופיעים יחד בסרטון, אז הם לא אותו אדם": "These two are on screen together, so they are not the same person",
         "עקוב": "Follow",
         "מחכה לסיום זיהוי הפנים…": "Waiting for face detection to finish…",
-        "טשטוש ידני נמצא בפריים אחד בלבד, אז הפנים לא מטושטשות בשאר הסרטון.": "A hand-placed blur covers only one frame, so the face is not blurred in the rest of the video.",
+        "טשטוש ידני מכסה פריים אחד בלבד.": "A hand-placed blur covers only one frame.",
+        "סיים פריים אחד מאוחר יותר": "End one frame later",
         "הטשטוש עוקב %@ שניות. בדוק וקצר אם צריך.": "The blur follows for %@ seconds. Check it and trim if needed.",
         "מודל מצב סלפי חסר באפליקציה. התקן את האפליקציה מחדש.": "The selfie mode model is missing from the app. Reinstall the app.",
         // Grouping the faces of one person (web).
