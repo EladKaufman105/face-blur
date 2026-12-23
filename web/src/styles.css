@@ -259,6 +259,9 @@ button { cursor: pointer; }
   box-shadow: var(--shadow);
 }
 .row { display: flex; align-items: center; gap: 12px; }
+.export-stats-slot { padding-top: 14px; }
+.progress-foot { position: sticky; bottom: 0; z-index: 2; display: grid; gap: 12px; margin: 0 calc(-1 * var(--space-4)) calc(-1 * var(--space-4)); padding: 2px var(--space-4) max(var(--space-4), env(safe-area-inset-bottom)); background: var(--surface); border-radius: 0 0 var(--radius) var(--radius); }
+.export-stats-slot:has(.sfold.open) + .progress-foot { padding-top: var(--space-2); border-top: 1px solid var(--outline-soft); }
 .grow { flex: 1; min-width: 0; }
 .muted { color: var(--muted); }
 .small { font-size: 13px; }

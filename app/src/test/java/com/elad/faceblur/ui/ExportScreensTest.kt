@@ -20,7 +20,9 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -202,6 +204,7 @@ class ExportScreensTest {
     private var shown by mutableStateOf<ExportStats?>(null)
     private var open by mutableStateOf(true)
     private var portrait by mutableStateOf(true)
+    private var header by mutableStateOf(true)
 
     private fun picture(portrait: Boolean): Bitmap {
         val b = Bitmap.createBitmap(if (portrait) 270 else 480, if (portrait) 480 else 270, Bitmap.Config.ARGB_8888)
@@ -212,8 +215,8 @@ class ExportScreensTest {
     private fun working() = content {
         val tall = androidx.compose.runtime.remember(portrait) { picture(portrait) }
         Column {
-            // The header's room.
-            Spacer(Modifier.height(72.dp))
+            // The header's room (the app gives it to the open stats on a phone).
+            Spacer(Modifier.height(if (header) 72.dp else 0.dp))
             WorkingLayout(
                 wide = scene.width >= 840.dp,
                 frame = { m -> LiveFrame(tall, isLive = true, label = "live", modifier = m) },
@@ -317,6 +320,36 @@ class ExportScreensTest {
         }
     }
 
+    /** The bar and Cancel are on the screen, whole, however much the stats show (checked with the header still there: the worst case). */
+    @Test
+    fun cancelAndTheBarAreAlwaysOnTheScreen() {
+        shown = stats(15_000)
+        open = false
+        working()
+        for (he in listOf(true, false)) {
+            for (size in listOf(360.dp to 640.dp, 360.dp to 800.dp, 412.dp to 915.dp)) {
+                for (font in listOf(1f, 1.3f)) {
+                    rule.runOnIdle { open = false }
+                    show(Scene(size.first, size.second, he, font))
+                    for (stage in 0..2) {
+                        if (stage == 1) rule.runOnIdle { open = true }
+                        if (stage == 2) moreDetails()
+                        rule.waitForIdle()
+                        val what = "${size.first}x${size.second} font $font he=$he stage $stage"
+                        val cancel = rule.onNodeWithText(if (he) "ביטול" else "Cancel")
+                        cancel.assertIsDisplayed()
+                        for ((name, node) in listOf("Cancel" to cancel, "the bar" to rule.onNodeWithTag("work.bar", useUnmergedTree = true))) {
+                            val b = node.getUnclippedBoundsInRoot()
+                            assertTrue("$what: $name ends at ${b.bottom}", b.top >= 0.dp && b.bottom <= size.second + 0.5.dp)
+                            assertEquals("$what: $name is cut", b.height.value, node.getBoundsInRoot().height.value, 0.6f)
+                        }
+                        assertTrue("$what: Cancel is squeezed", cancel.getUnclippedBoundsInRoot().height >= 40.dp)
+                    }
+                }
+            }
+        }
+    }
+
     @Test
     fun picturesOfTheProgressScreen() {
         shown = stats(15_000)
@@ -326,16 +359,16 @@ class ExportScreensTest {
             for ((name, size) in sizes) {
                 if (!he && name != "360x800") continue
                 val lang = if (he) "he" else "en"
-                rule.runOnIdle { open = false; shown = stats(15_000) }
+                rule.runOnIdle { open = false; header = true; shown = stats(15_000) }
                 show(Scene(size.first, size.second, he))
                 shot("work-$name-$lang-1closed")
-                rule.runOnIdle { open = true }
+                rule.runOnIdle { open = true; header = false }
                 shot("work-$name-$lang-2open")
                 moreDetails()
                 shot("work-$name-$lang-3details")
             }
         }
-        rule.runOnIdle { open = true; shown = stats(400) }
+        rule.runOnIdle { open = true; header = false; shown = stats(400) }
         show(Scene(360.dp, 800.dp, true))
         shot("work-360x800-he-start")
         // Three minutes in, of a longer video (the frames stay under their total).

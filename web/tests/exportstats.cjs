@@ -47,6 +47,29 @@ async function layout(p, name) {
   if (bad.length) fail(`${name}: ${bad.join('; ')}`)
 }
 
+/** The bar and Cancel are on the screen, whole and not covered, without scrolling, on the phones' sizes. */
+async function footer(p, name, stage, back) {
+  for (const [w, h] of [[360, 640], [360, 800], [412, 915]]) {
+    await p.setViewportSize({ width: w, height: h })
+    await p.evaluate(() => window.scrollTo(0, 0))
+    await p.waitForTimeout(350)
+    const bad = await p.evaluate(() => {
+      const c = document.querySelector('.export-cancel'), bar = document.querySelector('.progress-foot .progress')
+      if (!c || !bar) return 'the export is over'
+      for (const [what, e] of [['Cancel', c], ['the bar', bar]]) {
+        const r = e.getBoundingClientRect()
+        if (r.top < 0 || r.bottom > innerHeight + 0.5 || r.left < 0 || r.right > innerWidth + 0.5) return `${what} ${r.top}..${r.bottom} of ${innerHeight}`
+      }
+      const r = c.getBoundingClientRect()
+      if (r.height < 40) return 'Cancel is ' + r.height
+      const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+      return c.contains(top) ? '' : 'Cancel is covered by ' + top?.outerHTML.slice(0, 160)
+    })
+    if (bad) fail(`${name} ${stage} ${w}x${h}: ${bad}`)
+  }
+  await p.setViewportSize(back)
+}
+
 ;(async () => {
   fs.mkdirSync(out, { recursive: true })
   // ---- the pure part
@@ -95,6 +118,7 @@ async function layout(p, name) {
       // The percentage is a button: closed to start with, nothing of the panel is visible.
       await p.waitForSelector('.stats-toggle', { timeout: 60000 })
       if (await p.isVisible('[data-testid=export-stats-panel] .stat')) fail(`${name}: the panel is open before the tap`)
+      await footer(p, name, 'closed', viewport)
       await p.click('.stats-toggle')
       await p.waitForSelector('[data-testid=export-stats-panel] .stat[data-cell=fps]', { state: 'visible', timeout: 30000 }).catch(async () => {
         // A very fast export may be over: it is retried slower (the next lines need it running).
@@ -112,6 +136,7 @@ async function layout(p, name) {
       if (!/H\.264|HEVC/.test(vals.encoder)) fail(`${name}: encoder "${vals.encoder}"`)
       if (!/^\d+:\d\d/.test(vals.time)) fail(`${name}: time "${vals.time}"`)
       console.log(name, JSON.stringify(vals))
+      await footer(p, name, 'open', viewport)
       await p.screenshot({ path: `${out}/${name}_1_panel.png` })
       // The numbers move: the frames done grow.
       const f0 = Number(vals.frames.split('/')[0])
@@ -134,6 +159,7 @@ async function layout(p, name) {
       if (!/^\D*\d+×\d+\D* · (ללא שינוי|unchanged)$/.test(size) || !/Mbps/.test(bitrate)) fail(`${name}: size "${size}" bitrate "${bitrate}"`)
       await layout(p, name)
       await p.screenshot({ path: `${out}/${name}_2_details.png` })
+      await footer(p, name, 'details', viewport)
       // Copy: the report on the clipboard.
       await p.click('.stats-copy')
       // The report is made with the device's details (asked for first): it lands on the clipboard a moment after the tap.

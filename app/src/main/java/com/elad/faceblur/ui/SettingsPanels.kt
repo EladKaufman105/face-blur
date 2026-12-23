@@ -317,8 +317,7 @@ fun ExportOptionsPanel(
                 Text(
                     t("הסרטון כבר דחוס, אז אין הבדל מהמקור"),
                     style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag(Tags.EXPORT_SAME),
                 )
             }

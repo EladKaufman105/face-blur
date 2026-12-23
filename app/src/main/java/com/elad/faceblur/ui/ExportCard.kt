@@ -87,6 +87,7 @@ internal fun WorkBar(progress: Float) {
     val p = progress.coerceIn(0f, 1f)
     Box(
         Modifier
+            .testTag("work.bar")
             .fillMaxWidth()
             .height(8.dp)
             .clip(CircleShape)

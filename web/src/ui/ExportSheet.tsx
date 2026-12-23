@@ -163,7 +163,7 @@ export function ExportSheet(p: Props) {
                 })}
               </div>
               {chosen && <p class="export-estimate" role="status" style="margin:0;font-weight:600">{qualityLine(o, p.width, p.height, p.fps!, chosen)}</p>}
-              {chosen?.sameAsOriginal && <p class="small export-same" style="margin:0;color:var(--primary);font-weight:700">{t('הסרטון כבר דחוס, אז אין הבדל מהמקור')}</p>}
+              {chosen?.sameAsOriginal && <p class="small muted export-same" style="margin:0">{t('הסרטון כבר דחוס, אז אין הבדל מהמקור')}</p>}
               <QualityNote quality={o.quality} same={chosen?.sameAsOriginal} />
               {p.hdr && <p class="small hdr-note" role="note" style="margin:0;color:var(--primary);font-weight:600">{t('סרטון HDR: בדפדפן הוא יוצא ב-SDR (צבעים רגילים), והצבעים עלולים להשתנות. האפליקציה באנדרואיד שומרת HDR כשהקידוד הוא HEVC.')}</p>}
               <h4 class="caption">{t('קידוד')}</h4>

@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import com.elad.faceblur.i18n.t
 import com.elad.faceblur.pipeline.ExportStats
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /*
@@ -47,9 +48,13 @@ internal val MIN_LIVE_HEIGHT = 200.dp
 
 internal const val LIVE_FRAME_TAG = "progress.liveFrame"
 
+/** The card is never squeezed under this to make room for the picture: the header, a slice of the tiles, the bar and Cancel. */
+private val MIN_CARD_HEIGHT = 260.dp
+
 /**
- * The frame and the progress card. On a phone they sit together in the middle; the frame gets what the card leaves, and when that
- * is less than [MIN_LIVE_HEIGHT] (the stats opened, a short screen, a large font) it keeps that and the screen scrolls.
+ * The frame and the progress card, on a screen that doesn't scroll: the card's last lines (the bar and Cancel) are always on it,
+ * and a card too tall for its room scrolls its tiles. On a phone they sit together in the middle: the frame gets what the card
+ * leaves and at least [MIN_LIVE_HEIGHT]; on a screen with no room for both, it isn't shown at all (never a sliver).
  */
 @Composable
 internal fun WorkingLayout(wide: Boolean, frame: @Composable (Modifier) -> Unit, progress: @Composable () -> Unit) {
@@ -61,38 +66,37 @@ internal fun WorkingLayout(wide: Boolean, frame: @Composable (Modifier) -> Unit,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) { frame(Modifier.fillMaxWidth()) }
-            // Scrolls when the stats panel makes it taller than the screen.
-            Box(Modifier.width(400.dp).verticalScroll(rememberScrollState())) { progress() }
+            Box(Modifier.width(400.dp)) { progress() }
         }
     } else {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val screen = constraints.maxHeight
-            Box(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Space.XL, vertical = Space.L)) {
-                Layout(
-                    content = {
-                        Box { frame(Modifier.fillMaxWidth()) }
-                        Box { progress() }
-                    },
-                ) { (picture, card), c ->
-                    val room = screen - 2 * Space.L.roundToPx()
-                    val gap = Space.L.roundToPx()
-                    val below = card.measure(Constraints(minWidth = c.maxWidth, maxWidth = c.maxWidth))
-                    val left = max(room - below.height - gap, MIN_LIVE_HEIGHT.roundToPx())
-                    val top = picture.measure(Constraints(minWidth = c.maxWidth, maxWidth = c.maxWidth, maxHeight = left))
-                    val content = top.height + gap + below.height
-                    val height = max(room, content)
-                    layout(c.maxWidth, height) {
-                        val y = (height - content) / 2
-                        top.placeRelative(0, y)
-                        below.placeRelative(0, y + top.height + gap)
-                    }
-                }
+        Layout(
+            content = {
+                Box { frame(Modifier.fillMaxWidth()) }
+                Box(propagateMinConstraints = true) { progress() }
+            },
+            modifier = Modifier.fillMaxSize().padding(horizontal = Space.XL, vertical = Space.L),
+        ) { (picture, card), c ->
+            val room = c.maxHeight
+            val gap = Space.L.roundToPx()
+            val least = MIN_LIVE_HEIGHT.roundToPx()
+            val most = min(room, max(room - gap - least, MIN_CARD_HEIGHT.roundToPx()))
+            val below = card.measure(Constraints(minWidth = c.maxWidth, maxWidth = c.maxWidth, maxHeight = most))
+            val left = room - below.height - gap
+            val top = if (left >= least) picture.measure(Constraints(minWidth = c.maxWidth, maxWidth = c.maxWidth, maxHeight = left)) else null
+            val content = below.height + (top?.let { it.height + gap } ?: 0)
+            layout(c.maxWidth, room) {
+                val y = max((room - content) / 2, 0)
+                top?.placeRelative(0, y)
+                below.placeRelative(0, y + (top?.let { it.height + gap } ?: 0))
             }
         }
     }
 }
 
-/** The export's card: what is being made, the time, the percentage (a tap opens the stats), the bar and Cancel. */
+/**
+ * The export's card: what is being made, the time, the percentage (a tap opens the stats), the bar and Cancel. Where the card is
+ * short on room the stats' tiles scroll between the header and the bar.
+ */
 @Composable
 internal fun ExportProgressCard(
     mp3: Boolean,
@@ -116,7 +120,10 @@ internal fun ExportProgressCard(
                 percent = percent,
                 onPercent = onPercent,
             )
-            ExportStatsPanel(visible = showStats, stats = stats, percent = percent, elapsedMs = elapsedMs, leftMs = leftMs)
+            ExportStatsPanel(
+                visible = showStats, stats = stats, percent = percent, elapsedMs = elapsedMs, leftMs = leftMs,
+                modifier = Modifier.weight(1f, fill = false),
+            )
             WorkBar(progress)
             KeepOpenRow(onCancel)
         }

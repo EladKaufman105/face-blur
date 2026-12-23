@@ -7,6 +7,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -178,12 +180,12 @@ private fun XCell.value(e: ExportStats, elapsedMs: Long, leftMs: Long?, small: S
 
 /** The panel under the progress, opened and closed with the same fold as the analysis' one. [elapsedMs] and [leftMs] are read when drawn. */
 @Composable
-fun ExportStatsPanel(visible: Boolean, stats: ExportStats?, percent: Int, elapsedMs: Long, leftMs: Long?) {
+fun ExportStatsPanel(visible: Boolean, stats: ExportStats?, percent: Int, elapsedMs: Long, leftMs: Long?, modifier: Modifier = Modifier) {
     // The last stats are kept (not as state: nothing is written while composing) so the panel can fold away after they are gone.
     val kept = remember { ExportKept() }
     if (stats != null) kept.stats = stats
     val shown = stats ?: kept.stats
-    AnimatedVisibility(visible && stats != null, enter = FoldIn, exit = FoldOut) {
+    AnimatedVisibility(visible && stats != null, modifier = modifier, enter = FoldIn, exit = FoldOut) {
         if (shown != null) ExportStatsContent(shown, percent, elapsedMs, leftMs)
     }
 }
@@ -200,7 +202,7 @@ private fun ExportStatsContent(stats: ExportStats, percent: Int, elapsedMs: Long
     }
     val context = LocalContext.current
     val turn by animateFloatAsState(if (more) 180f else 0f, tween(Motion.STATE), label = "chevron")
-    Column(Modifier.fillMaxWidth().testTag(Tags.EXPORT_STATS_PANEL), verticalArrangement = Arrangement.spacedBy(XGap)) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).testTag(Tags.EXPORT_STATS_PANEL), verticalArrangement = Arrangement.spacedBy(XGap)) {
         XMain.forEach { (size, cells) -> XRow(size, cells, stats, elapsedMs, leftMs) }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { more = !more }) {

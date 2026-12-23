@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -217,7 +218,12 @@ fun MainScreen(vm: MainViewModel) {
                 .fillMaxSize()
                 .padding(insets),
         ) {
-            Box(Modifier.padding(horizontal = if (wide) Space.XL else Space.L)) { Header(onSettings = { showSettings = true }) }
+            // A tap on the export's percentage shows its stats; on a phone the header then gives them its room.
+            var showExportStats by remember(state is UiState.Working) { mutableStateOf(false) }
+            val statsOpen = showExportStats && (state as? UiState.Working)?.stage == 2
+            AnimatedVisibility(wide || !statsOpen) {
+                Box(Modifier.padding(horizontal = if (wide) Space.XL else Space.L)) { Header(onSettings = { showSettings = true }) }
+            }
             AnimatedContent(
                 targetState = state,
                 contentKey = { it::class },
@@ -230,7 +236,7 @@ fun MainScreen(vm: MainViewModel) {
             ) { s ->
                 if (s is UiState.Working) {
                     // Fills the screen: the video as it's processed, the progress under it.
-                    WorkingScreen(s, vm.livePreview, vm.exportStats, onCancel = vm::cancel, wide = wide)
+                    WorkingScreen(s, vm.livePreview, vm.exportStats, showExportStats, onStats = { showExportStats = !showExportStats }, onCancel = vm::cancel, wide = wide)
                     return@AnimatedContent
                 }
                 Column(
@@ -297,12 +303,18 @@ internal fun SectionCard(modifier: Modifier = Modifier, content: @Composable () 
 
 /** The progress screen on the ViewModel's state (the layout and the card are in ExportWorking.kt). */
 @Composable
-private fun WorkingScreen(state: UiState.Working, live: LivePreview?, exportStats: com.elad.faceblur.pipeline.ExportStats?, onCancel: () -> Unit, wide: Boolean = false) {
+private fun WorkingScreen(
+    state: UiState.Working,
+    live: LivePreview?,
+    exportStats: com.elad.faceblur.pipeline.ExportStats?,
+    showExportStats: Boolean,
+    onStats: () -> Unit,
+    onCancel: () -> Unit,
+    wide: Boolean = false,
+) {
     val eta = rememberEta()
     val left = eta.smooth(eta.remainingMs(state.stage, state.progress))
     val exporting = state.stage == 2
-    // A tap on the percentage shows how the export is doing (for tuning on a device).
-    var showExportStats by remember { mutableStateOf(false) }
     WorkingLayout(
         wide,
         frame = { modifier ->
@@ -321,7 +333,7 @@ private fun WorkingScreen(state: UiState.Working, live: LivePreview?, exportStat
                 leftMs = left,
                 showStats = showExportStats && exporting,
                 stats = exportStats,
-                onPercent = { if (exporting) showExportStats = !showExportStats },
+                onPercent = { if (exporting) onStats() },
                 onCancel = onCancel,
             )
         },
