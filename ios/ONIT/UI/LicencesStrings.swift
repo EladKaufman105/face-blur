@@ -11,7 +11,7 @@ enum LicencesStrings {
         "הצג את הרישיון המלא": "Show the full licence",
         "הסתר את הרישיון המלא": "Hide the full licence",
         "הנוסח המלא של התנאים נמצא בכתובת המקור.": "The full text of the terms is at the source address.",
-        "נוסח הרישיון לא נמצא באפליקציה.": "The licence text isn\u{2019}t in the app.",
+        "נוסח הרישיון לא נמצא באפליקציה.": "The licence text isn't in the app.",
         "לא הצלחתי לטעון את רשימת הרישיונות.": "Couldn\u{2019}t load the list of licences.",
     ]
 }
