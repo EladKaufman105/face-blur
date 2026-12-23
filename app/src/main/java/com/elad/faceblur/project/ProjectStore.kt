@@ -640,10 +640,13 @@ object ProjectStore {
             }
         }
         // Last of the file, with or without the words section: a blur's guessed boxes must never depend on there being words.
+        // (Only when there are some: a project without them is written as before.)
         val guessed = e.tracks.filter { it.guess.isNotEmpty() }
-        o.writeInt(COVER_MAGIC)
-        o.writeInt(guessed.size)
-        for (t in guessed) { o.writeInt(t.id); o.writeInt(t.guess.size); for (r in t.guess) o.path(r) }
+        if (guessed.isNotEmpty()) {
+            o.writeInt(COVER_MAGIC)
+            o.writeInt(guessed.size)
+            for (t in guessed) { o.writeInt(t.id); o.writeInt(t.guess.size); for (r in t.guess) o.path(r) }
+        }
     }
 
     fun readEdits(f: File): EditState = input(f).use { i ->

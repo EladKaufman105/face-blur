@@ -71,7 +71,8 @@ class HolesTest {
             val plain: List<TreeMap<Int, Box>> = OfflineTracker(c.f("fps"), c.f("aspect"))
                 .run(n, dets(c.getJSONArray("faces")), FloatArray(2 * n), c.getJSONArray("cuts").ints().toList())
             val got = run(c).tracks
-            plain.forEachIndexed { k, t -> assertEquals(c.getString("name"), t, got[k]) }
+            fun values(t: TreeMap<Int, Box>) = t.map { (i, b) -> listOf(i.toFloat(), b.cx, b.cy, b.w, b.h) }
+            plain.forEachIndexed { k, t -> assertEquals(c.getString("name"), values(t), values(got[k])) }
         }
     }
 
