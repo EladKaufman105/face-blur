@@ -159,6 +159,13 @@ final class ScreenshotTests: XCTestCase {
             .matching(NSPredicate(format: "identifier BEGINSWITH 'face-chip-'")).firstMatch
         let found = chip.waitForExistence(timeout: 240)
         print("[ONIT] \(prefix) detection finished: \(found)")
+        // The faces show while they are still compared into people: the run (and "detect again") ends a little later.
+        let again = element(app, "faces-rerun")
+        var waited = 0
+        while waited < 130 && again.exists && !again.isEnabled {
+            sleep(1)
+            waited += 1
+        }
         sleep(2)
         shoot("\(prefix)-07-faces-found")
 
