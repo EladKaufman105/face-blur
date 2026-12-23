@@ -51,6 +51,14 @@ struct Track: Codable, Equatable, Identifiable {
     }
 }
 
+/// A face crop the grouping into people embeds (web `ReidPick`): track `id`, video frame `frame`, the face found there
+/// (cx, cy, w, h as fractions of the frame).
+struct ReidPick: Codable, Equatable {
+    var id: Int
+    var frame: Int
+    var box: [Float]
+}
+
 /// The result of analysing one video.
 struct Analysis: Codable, Equatable {
     /// Presentation time of each frame of the video (seconds), ascending. Every frame, not only detected ones.
@@ -71,6 +79,9 @@ struct Analysis: Codable, Equatable {
     var sensitivity: Int? = nil
     /// Detection ran lighter than the app's (web: `reduced`). The iOS engine assumes the device keeps up and never sets it.
     var reduced: Bool? = nil
+    /// The crops the faces can be grouped into people from (web `reidPlan`), made at detection time so that a grouping
+    /// that did not finish can be asked for later. Nil: none (an older project: no such key).
+    var reidPlan: [ReidPick]? = nil
 
     /// The frame shown at `time` (seconds): the last one that starts at or before it.
     func frame(at time: Double) -> Int {

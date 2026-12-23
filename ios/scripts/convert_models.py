@@ -12,6 +12,9 @@
                                     probabilities; channel 1 is "person"): the Picture group's people background
   ONIT/Models/FaceBlaze.mlpackage   MediaPipe's BlazeFace full range (models/blazeface_full_range.onnx), 192 x 192,
                                     outputs regressors (1 x 2304 x 16) / scores (1 x 2304 x 1, logits): Selfie detection
+  ONIT/Models/FaceSFace.mlpackage   SFace (OpenCV Zoo), input data (1 x 3 x 112 x 112, RGB 0..255, an aligned face),
+                                    output fc1 (1 x 128): grouping the faces of one person. Not in models/: the pinned file
+                                    of the registry's "identity" pack (the data branch `face-model`)
 
 Both float32 throughout, as the web's CPU path (no half precision: the scores must match the web's).
 Steps, each checked against ONNX Runtime on the model before it:
@@ -368,16 +371,17 @@ SP_PACK = 'speakers'
 SP_SHAPE = (1, 300, 80)
 
 
-def sp_pinned():
-    """(file name, size, sha256, commit) of the speakers pack's model in the registry."""
+def pinned(pack_id):
+    """(file name, size, sha256, commit) of a pack's model in the registry."""
     import json
     import re
-    reg = json.load(open(SP_REGISTRY, encoding='utf-8'))
-    pack = next(p for p in reg['packs'] if p['id'] == SP_PACK)
+    with open(SP_REGISTRY, encoding='utf-8') as fh:
+        reg = json.load(fh)
+    pack = next(p for p in reg['packs'] if p['id'] == pack_id)
     f = pack['files'][0]
     m = re.search(r'/face-blur/([0-9a-f]{40})/', f['url'])
     if not m:
-        raise SystemExit('speakers: the registry url has no commit pin: ' + f['url'])
+        raise SystemExit(pack_id + ': the registry url has no commit pin: ' + f['url'])
     return f['name'], int(f['size']), f['sha256'], m.group(1)
 
 
@@ -386,7 +390,7 @@ def sp_fetch(tmp):
     import hashlib
     import shutil
     import subprocess
-    name, size, sha, commit = sp_pinned()
+    name, size, sha, commit = pinned(SP_PACK)
     dst = os.path.join(tmp, name)
     local = os.environ.get('ONIT_SPEAKER_ONNX')
     if local:
@@ -500,6 +504,129 @@ def speaker_block(tmp, do_verify):
 # ---- end of Subtitles' block ----------------------------------------------------------------------------------------
 
 
+# ---- Faces: SFace, grouping the faces of one person ----------------------------------------------------------------------
+# Like the speaker model, it is not in models/: the pack "identity" of app/src/main/assets/model-registry.json pins it by
+# commit, size and sha256 (data branch `face-model`), and the other platforms download it at run time. iOS converts it at
+# BUILD time from that same pinned file. Unlike the speaker model it is REQUIRED: a file that can't be obtained or does
+# not match the registry stops the build.
+# ONIT_SFACE_ONNX=/path/to/face_recognition_sface_2021dec.onnx uses a local copy (size and sha256 are still checked).
+SF_PACK = 'identity'
+SF_SHAPE = (1, 3, 112, 112)
+
+
+def sf_fetch(tmp):
+    """The pinned ONNX file as a path in tmp. Any failure stops the script."""
+    import hashlib
+    import shutil
+    import subprocess
+    name, size, sha, commit = pinned(SF_PACK)
+    dst = os.path.join(tmp, name)
+    local = os.environ.get('ONIT_SFACE_ONNX')
+    if local:
+        shutil.copyfile(local, dst)
+    else:
+        try:
+            subprocess.run(['git', 'fetch', '--depth', '1', '--quiet', 'origin', commit], cwd=ROOT, check=True,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=300)
+            blob = subprocess.run(['git', 'show', commit + ':' + name], cwd=ROOT, check=True,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=300).stdout
+        except (subprocess.SubprocessError, OSError) as e:
+            why = getattr(e, 'stderr', b'') or b''
+            raise SystemExit('FaceSFace: the model could not be fetched from origin (%s %s)' % (type(e).__name__, why.decode('utf-8', 'replace').strip()[:200]))
+        with open(dst, 'wb') as fh:
+            fh.write(blob)
+    with open(dst, 'rb') as fh:
+        got = hashlib.sha256(fh.read()).hexdigest()
+    if got != sha or os.path.getsize(dst) != size:
+        raise SystemExit('FaceSFace: %s does not match the registry (sha256 %s, size %d; expected %s, %d)' % (name, got, os.path.getsize(dst), sha, size))
+    print('FaceSFace: source', name, 'sha256 ok (commit', commit[:10] + ')')
+    return dst
+
+
+def sf_rand(seed):
+    # An aligned crop: RGB values 0..255 (the model takes its mean out itself).
+    return np.random.RandomState(seed).uniform(0, 255, SF_SHAPE).astype(np.float32)
+
+
+def sf_run(path, x):
+    import onnxruntime as ort
+    s = ort.InferenceSession(path, providers=['CPUExecutionProvider'])
+    return s.run(['fc1'], {'data': x})[0]
+
+
+def sf_close(a, b, what):
+    """The embeddings are compared by direction (the app normalizes them): cosine, and the values themselves."""
+    b = b.reshape(a.shape)
+    cos = float((a * b).sum() / (np.linalg.norm(a) * np.linalg.norm(b)))
+    d = float(np.abs(a - b).max())
+    if cos < 0.99999 or d > 2e-3 * max(1.0, float(np.abs(a).max())):
+        raise SystemExit(f'{what}: differs by {d}, cosine {cos}')
+    return d
+
+
+def prepare_sface(src, tmp):
+    """Constants folded and float16 widened, as the other models. A BatchNormalization in training mode or a Dropout would not convert
+    faithfully: ONNX Runtime checks the prepared model against the original."""
+    m = widen(onnx.load(src))
+    p1 = os.path.join(tmp, 'FaceSFace_fp32.onnx'); onnx.save(m, p1)
+    m = fold(m)
+    # The Zoo's file lists its weights among the graph's inputs too (an old exporter): only `data` is an input.
+    weights = {i.name for i in m.graph.initializer}
+    keep = [i for i in m.graph.input if i.name not in weights]
+    del m.graph.input[:]
+    m.graph.input.extend(keep)
+    onnx.checker.check_model(m)
+    p2 = os.path.join(tmp, 'FaceSFace_ready.onnx'); onnx.save(m, p2)
+    for k in range(2):
+        x = sf_rand(k)
+        sf_close(sf_run(src, x), sf_run(p2, x), 'FaceSFace ready vs the original')
+    return p2
+
+
+def convert_sface(path):
+    import torch
+    import coremltools as ct
+    from onnx2torch import convert as to_torch
+    model = to_torch(onnx.load(path)).eval()
+    x = sf_rand(7)
+    ref = sf_run(path, x)
+    with torch.no_grad():
+        out = model(torch.from_numpy(x))
+    out = out[0] if isinstance(out, (list, tuple)) else out
+    sf_close(ref, out.numpy(), 'FaceSFace: PyTorch vs ONNX Runtime')
+    traced = torch.jit.trace(model, torch.from_numpy(x))
+    ml = ct.convert(traced, inputs=[ct.TensorType(name='data', shape=SF_SHAPE)],
+                    outputs=[ct.TensorType(name='fc1')],
+                    convert_to='mlprogram', compute_precision=ct.precision.FLOAT32,
+                    minimum_deployment_target=ct.target.iOS17)
+    ml.short_description = 'SFace 2021dec (OpenCV Zoo, Apache-2.0), an aligned 112 px face in, 128 numbers out'
+    dst = os.path.join(OUT, 'FaceSFace.mlpackage')
+    if os.path.exists(dst):
+        import shutil
+        shutil.rmtree(dst)
+    ml.save(dst)
+    print('wrote', os.path.relpath(dst, ROOT))
+    return dst
+
+
+def verify_sface(mlpackage, src):
+    import coremltools as ct
+    ml = ct.models.MLModel(mlpackage, compute_units=ct.ComputeUnit.CPU_ONLY)
+    worst = 0.0
+    for k in range(3):
+        x = sf_rand(100 + k)
+        worst = max(worst, sf_close(sf_run(src, x), np.asarray(ml.predict({'data': x})['fc1']), 'Core ML FaceSFace.mlpackage vs ONNX Runtime'))
+    print(f'verified FaceSFace.mlpackage against ONNX Runtime (largest difference {worst:.2e})')
+
+
+def sface_block(tmp, do_verify):
+    src = sf_fetch(tmp)
+    pkg = convert_sface(prepare_sface(src, tmp))
+    if do_verify:
+        verify_sface(pkg, src)
+# ---- end of the SFace block -----------------------------------------------------------------------------------------
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     tmp = tempfile.mkdtemp()
@@ -514,6 +641,7 @@ def main():
         verify(ynf, YN_SRC, False, 'ynfull', YNF_SIZES)
         verify(bz, BZ_SRC, False, 'blaze', BZ_SIZES)
         verify_seg(ps)
+    sface_block(tmp, '--verify' in sys.argv)
     speaker_block(tmp, '--verify' in sys.argv)
 
 

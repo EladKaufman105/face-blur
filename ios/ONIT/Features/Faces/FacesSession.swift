@@ -49,8 +49,15 @@ final class FacesSession: ObservableObject {
 
     /// A stale "face detection failed" is dropped (a template whose detection is not needed again).
     func clearIssue() { issue = nil }
-    /// The grouping into people (needs the embedder; none ships yet, see README).
-    static let groupingAvailable = false
+    /// The last step of a running search, comparing the faces to find which are one person: 0...1 (nil: not in it).
+    @Published private(set) var comparing: Double?
+    /// Grouping asked for by hand (a search that left blurs without a person): 0...1 (nil: not going).
+    @Published private(set) var grouping: Double?
+    var isGrouping: Bool { grouping != nil }
+    /// Ends only the comparing step of the running search.
+    private var skipFlag: CancelFlag?
+    private var groupFlag = CancelFlag()
+    private var groupRun = 0
 
     private weak var model: EditorModel?
     private var tasks: TaskCenter?
@@ -80,6 +87,7 @@ final class FacesSession: ObservableObject {
     func shutdown() {
         cancelFlag.set(true)
         followFlag.set(true)
+        cancelGrouping()
         thumbTask?.cancel()
         endRerunBlock()
         endFollowBlock()
@@ -150,6 +158,9 @@ final class FacesSession: ObservableObject {
 
     private func run(choice: FacesDetectChoice, merge: FacesRerunMode?) {
         guard let model = model else { return }
+        cancelGrouping()
+        comparing = nil
+        skipFlag = nil
         runMerge = merge
         runChoice = choice
         lastOutcome = nil
@@ -164,7 +175,7 @@ final class FacesSession: ObservableObject {
         let url = model.videoURL
         tasks?.set(ActiveTask(id: taskID, projectID: model.projectID, kind: .faces,
                                   title: L.s("טוען את מנוע הזיהוי…"), progress: nil,
-                                  cancel: { [weak self] in self?.cancelDetection() }))
+                                  cancel: { [weak self] in self?.userCancel() }))
         UIApplication.shared.isIdleTimerDisabled = true
         Task { [weak self] in
             var result: Analysis?
@@ -183,6 +194,21 @@ final class FacesSession: ObservableObject {
                 } else {
                     result = a
                 }
+                // Grouping is the last, optional step of the search. It only adds labels; a failure, no model, too long
+                // or "Cancel" leave the faces found, each its own blur.
+                if var found = result, !flag.isSet, found.tracks.count > 1, let plan = found.reidPlan, !plan.isEmpty {
+                    let skip = CancelFlag()
+                    await MainActor.run { self?.beginComparing(run: myRun, skip: skip) }
+                    let deadline = Date().addingTimeInterval(ReidConst.budgetSeconds)
+                    let groups = await FacesReidRunner.group(
+                        url: url, tracks: found.tracks, plan: plan, times: found.times, width: found.width, height: found.height,
+                        progress: { p in DispatchQueue.main.async { self?.compared(p, run: myRun) } },
+                        isStopped: { flag.isSet || skip.isSet || Date() > deadline })
+                    if let g = groups {
+                        found.tracks = FacesReid.assignPeople(found.tracks, g)
+                        result = found
+                    }
+                }
             } catch let e as AnalyzeError {
                 switch e {
                 case .cancelled: break
@@ -199,8 +225,32 @@ final class FacesSession: ObservableObject {
         }
     }
 
-    private func apply(_ p: AnalyzeProgress, run: Int) {
+    private func beginComparing(run: Int, skip: CancelFlag) {
         guard run == runID, isRunning else { return }
+        skipFlag = skip
+        comparing = 0
+        tasks?.update(taskID, title: L.s("משווה פנים…"), progress: 0)
+    }
+
+    private func compared(_ p: Double, run: Int) {
+        guard run == runID, isRunning, comparing != nil else { return }
+        let value = min(0.99, max(0, p))
+        comparing = value
+        tasks?.update(taskID, progress: value)
+    }
+
+    /// The person's "Cancel" (web `stopRerun`): while the faces are compared it ends only that step, and the faces found
+    /// stay; before that it stops the search.
+    func userCancel() {
+        if isRunning, comparing != nil, let skip = skipFlag {
+            skip.set(true)
+            return
+        }
+        cancelDetection()
+    }
+
+    private func apply(_ p: AnalyzeProgress, run: Int) {
+        guard run == runID, isRunning, comparing == nil else { return }
         progress = max(progress, min(1, max(0, p.fraction)))
         if p.stage == .preparing {
             tasks?.update(taskID, title: L.s("טוען את מנוע הזיהוי…"), progress: nil)
@@ -212,6 +262,8 @@ final class FacesSession: ObservableObject {
     private func finish(run: Int, result: Analysis?, issue problem: FacesIssue?, cancelled: Bool) {
         guard run == runID, isRunning else { return }
         isRunning = false
+        comparing = nil
+        skipFlag = nil
         endRerunBlock()
         UIApplication.shared.isIdleTimerDisabled = false
         tasks?.remove(taskID)
@@ -251,6 +303,16 @@ final class FacesSession: ObservableObject {
         let flags = FacesRerun.mergeFlags(old: old, fresh: fresh, mode: mode)
         var next = same ? old : fresh
         next.tracks = tracks
+        // The crops for grouping: the earlier plan's, and the new run's for the blurs it added (under their new ids; an
+        // old entry never passes to a new blur that took its id).
+        let addedIDs = Set(m.added.map { $0.id })
+        var plan = same ? (old.reidPlan ?? []).filter { !addedIDs.contains($0.id) } : []
+        for pick in fresh.reidPlan ?? [] {
+            for tr in m.added where m.from[tr.id] == pick.id {
+                plan.append(ReidPick(id: tr.id, frame: pick.frame, box: pick.box))
+            }
+        }
+        next.reidPlan = plan.isEmpty ? nil : plan
         FacesRerun.apply(flags, to: &next)
         if same && m.added.isEmpty && m.removed.isEmpty {
             // Nothing new. The flags still follow, so a weaker run never hides a notice; they go into every undo and redo
@@ -298,6 +360,8 @@ final class FacesSession: ObservableObject {
         guard isRunning else { return }
         runID += 1
         isRunning = false
+        comparing = nil
+        skipFlag = nil
         endRerunBlock()
         UIApplication.shared.isIdleTimerDisabled = false
         tasks?.remove(taskID)
@@ -328,6 +392,83 @@ final class FacesSession: ObservableObject {
         if let model = model, isRunning, !model.edit.faces.blurOn {
             cancelDetection()
         }
+    }
+
+    // MARK: Grouping asked for by hand (web `groupNow`)
+
+    /// Some blur has no person yet and there are crops to compare: the search's comparing did not finish.
+    var canGroup: Bool {
+        guard let model = model, let a = model.edit.faces.analysis, !(a.reidPlan ?? []).isEmpty else { return false }
+        let found = a.tracks.filter { !$0.manual }
+        return found.count > 1 && found.contains { $0.person == nil }
+    }
+
+    private var groupTaskID: String { "faces-group-\(model?.projectID.uuidString ?? "")" }
+
+    /// Compares the faces from the search's own crops. Only blurs with no person yet are labelled (one undo step).
+    func groupNow() {
+        guard let model = model, !isRunning, !isGrouping, canGroup,
+              let a = model.edit.faces.analysis, let plan = a.reidPlan else { return }
+        model.player.pause()
+        let sent = a.tracks.filter { !$0.manual }
+        groupRun += 1
+        let myRun = groupRun
+        let flag = CancelFlag()
+        groupFlag = flag
+        grouping = 0
+        tasks?.set(ActiveTask(id: groupTaskID, projectID: model.projectID, kind: .faces,
+                              title: L.s("משווה פנים…"), progress: 0,
+                              cancel: { [weak self] in self?.cancelGrouping() }))
+        let url = model.videoURL
+        let times = a.times, width = a.width, height = a.height
+        Task { [weak self] in
+            let groups = await FacesReidRunner.group(
+                url: url, tracks: sent, plan: plan, times: times, width: width, height: height,
+                progress: { p in DispatchQueue.main.async { self?.grouped(progress: p, run: myRun) } },
+                isStopped: { flag.isSet })
+            await MainActor.run { self?.finishGrouping(run: myRun, sent: sent, groups: groups) }
+        }
+    }
+
+    private func grouped(progress p: Double, run: Int) {
+        guard run == groupRun, isGrouping else { return }
+        let value = min(0.99, max(0, p))
+        grouping = value
+        tasks?.update(groupTaskID, progress: value)
+    }
+
+    func cancelGrouping() {
+        groupFlag.set(true)
+        guard isGrouping else { return }
+        groupRun += 1
+        grouping = nil
+        tasks?.remove(groupTaskID)
+    }
+
+    private func finishGrouping(run: Int, sent: [Track], groups: [[Int]]?) {
+        guard run == groupRun, isGrouping, let model = model else { return }
+        grouping = nil
+        tasks?.remove(groupTaskID)
+        guard let found = groups else {
+            // The blurs stay as they were (ungrouped, still blurred).
+            model.notice = L.s("איחוד הפנים נכשל. אפשר לנסות שוב.")
+            return
+        }
+        // A blur edited meanwhile (split, trimmed, followed again, deleted) is not labelled from crops of what it was.
+        let same = FacesReid.unchangedIds(sent: sent, now: model.tracks)
+        let kept = FacesReid.unchangedGroups(found, sent: sent, now: model.tracks)
+        if kept.isEmpty {
+            // Compared and found alone: a label only, no undo step.
+            model.mutateQuiet { e in e.faces.setTracks(FacesReid.settleAlone(e.faces.tracks, same)) }
+            model.notice = L.s("לא נמצאו פנים של אותו אדם")
+            return
+        }
+        model.mutate(L.s("אחד פנים של אותו אדם")) { e in
+            let off = Set(e.faces.tracks.filter { $0.off }.map { $0.id })
+            let labelled = FacesReid.addPeopleTo(e.faces.tracks, kept, locked: off)
+            e.faces.setTracks(FacesReid.settleAlone(labelled, same))
+        }
+        model.notice = L.s("פנים אוחדו לאנשים. אפשר לבטל.")
     }
 
     // MARK: Following a blur placed by hand

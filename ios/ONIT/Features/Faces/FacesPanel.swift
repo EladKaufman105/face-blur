@@ -72,14 +72,21 @@ struct DetectionCard: View {
                 }
             if faces.isRunning {
                 HStack(spacing: 10) {
-                    Text(faces.progress <= 0 ? L.s("טוען את מנוע הזיהוי…") : L.s("מזהה פנים…"))
-                        .font(.allo(14, .medium))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Text("\(min(99, Int((faces.progress * 100).rounded())))%")
-                        .font(.allo(14, .semibold))
-                        .monospacedDigit()
-                        .environment(\.layoutDirection, .leftToRight)
-                    Button(L.s("ביטול")) { faces.cancelDetection() }
+                    if let c = faces.comparing {
+                        Text(String(format: L.s("משווה פנים… %d%%"), min(99, Int(c * 100))))
+                            .font(.allo(14, .medium))
+                            .monospacedDigit()
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        Text(faces.progress <= 0 ? L.s("טוען את מנוע הזיהוי…") : L.s("מזהה פנים…"))
+                            .font(.allo(14, .medium))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Text("\(min(99, Int((faces.progress * 100).rounded())))%")
+                            .font(.allo(14, .semibold))
+                            .monospacedDigit()
+                            .environment(\.layoutDirection, .leftToRight)
+                    }
+                    Button(L.s("ביטול")) { faces.userCancel() }
                         .buttonStyle(SoftButtonStyle())
                         .accessibilityIdentifier("faces-cancel")
                 }
@@ -227,12 +234,29 @@ struct FaceChipsCard: View {
                         .accessibilityIdentifier("faces-separate-all")
                     }
                 }
-                if model.tracks.filter({ !$0.manual }).count > 1 {
-                    // The automatic grouping needs SFace, which this app does not have yet: said, not faked. Merging by hand works.
-                    Text(L.s("איחוד אוטומטי של פנים של אותו אדם") + ": " + L.s("עדיין לא זמין באייפון. אפשר למזג ידנית."))
-                        .font(.allo(12))
-                        .foregroundColor(Pal.muted)
-                        .accessibilityIdentifier("faces-group-unavailable")
+                // Blurs the search left without a person (comparing was cancelled, failed or took too long).
+                if faces.canGroup {
+                    if !faces.isGrouping && !faces.isRunning {
+                        Text(L.s("האיחוד לאנשים לא הושלם. הפנים נשארות מטושטשות."))
+                            .font(.allo(12))
+                            .foregroundColor(Pal.muted)
+                            .accessibilityIdentifier("faces-group-later-note")
+                    }
+                    Button {
+                        faces.groupNow()
+                    } label: {
+                        if let g = faces.grouping {
+                            Text(String(format: L.s("משווה פנים… %d%%"), min(99, Int(g * 100))))
+                                .monospacedDigit()
+                                .frame(maxWidth: .infinity)
+                        } else {
+                            Text(L.s("אחד פנים של אותו אדם"))
+                                .frame(maxWidth: .infinity)
+                        }
+                    }
+                    .buttonStyle(SoftButtonStyle())
+                    .disabled(faces.isGrouping || faces.isRunning)
+                    .accessibilityIdentifier("faces-group-people")
                 }
             }
             Button {

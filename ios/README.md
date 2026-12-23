@@ -18,7 +18,7 @@ You need a Mac with Xcode 16 (iOS 17.0 deployment target), cmake and Python 3.
 brew install xcodegen
 bash ios/scripts/fetch-whisper.sh          # builds ios/vendor/whisper.xcframework (whisper.cpp v1.9.5), 10-20 minutes the first time
 python3 -m pip install -r ios/scripts/requirements-models.txt
-python3 ios/scripts/convert_models.py      # writes ios/ONIT/Models/*.mlpackage (from ../models, and the speaker model)
+python3 ios/scripts/convert_models.py      # writes ios/ONIT/Models/*.mlpackage (from ../models, SFace and the speaker model)
 cd ios
 xcodegen
 open ONIT.xcodeproj
@@ -31,7 +31,9 @@ team in the target's Signing settings to run on a device.
 
 The models: the face models (RetinaFace, YuNet, YuNet full size, BlazeFace) and the people model (PP-HumanSeg) are the
 web's ONNX files in `../models`, converted to Core ML float32 (each step checked against ONNX Runtime; `--verify` on a
-Mac also runs the Core ML models). The speaker model (WeSpeaker) is fetched from the `speaker-model` data branch by the
+Mac also runs the Core ML models). SFace (grouping the faces of one person) is fetched from the `face-model` data branch by
+the commit and sha256 pinned in `../app/src/main/assets/model-registry.json`, and the build fails without it
+(`ONIT_SFACE_ONNX=/path/file.onnx` uses a local copy). The speaker model (WeSpeaker) is fetched from the `speaker-model` data branch by the
 commit and sha256 pinned in `../app/src/main/assets/model-registry.json`; without network the block says "skipped" and
 the app builds without it (`ONIT_SPEAKER_ONNX=/path/file.onnx` uses a local copy). The speech models are not in the app:
 they are downloaded on demand (Settings > Models, or the Subtitles tab). The sound effects (`ONIT/Resources/sfx`, AAC,
@@ -121,6 +123,6 @@ is at the top of `ScreenshotTests.swift` and in each feature's README. Do not re
 ## Scope compared with the Android app
 
 Every feature group is there. What differs, and what is not done, is listed row by row in `../docs/parity.md`
-(section "iOS app") and in each `ONIT/Features/*/README.md` ("Not done"). The main gaps: automatic same-person
-grouping (needs the SFace model), translation (iOS 18, Apple's language pairs), sound-only export as M4A, no MP3.
+(section "iOS app") and in each `ONIT/Features/*/README.md` ("Not done"). The main gaps:
+translation (iOS 18, Apple's language pairs), sound-only export as M4A, no MP3.
 Deferred review items are in `../docs/followups.md`. See `ARCHITECTURE.md` for how a feature plugs in.

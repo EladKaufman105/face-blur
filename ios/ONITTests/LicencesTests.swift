@@ -13,6 +13,7 @@ final class LicencesTests: XCTestCase {
         "FaceYuNet": "face_detection_yunet_2023mar.onnx",
         "FaceYuNetFull": "face_detection_yunet_2023mar.onnx",
         "FaceBlaze": "blaze_face_full_range.tflite",
+        "FaceSFace": "face_recognition_sface_2021dec.onnx",
         "PeopleSeg": "human_segmentation_pphumanseg_2023mar.onnx",
         "SpeakerEmbed": "speaker-wespeaker-r34lm-fp16.onnx",
     ]

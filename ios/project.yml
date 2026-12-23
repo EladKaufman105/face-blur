@@ -21,6 +21,8 @@ targets:
       - path: ONIT/Models/FaceYuNet.mlpackage
       - path: ONIT/Models/FaceYuNetFull.mlpackage
       - path: ONIT/Models/FaceBlaze.mlpackage
+      # Grouping the faces of one person (SFace), made at build time from the face-model data branch by convert_models.py.
+      - path: ONIT/Models/FaceSFace.mlpackage
       # Picture: the people segmentation model (PP-HumanSeg), and the watermark's fonts (read by file from the bundle).
       - path: ONIT/Models/PeopleSeg.mlpackage
       # Subtitles: the speakers' voice model (WeSpeaker ResNet34-LM). Made at build time from the speaker-model data branch by
