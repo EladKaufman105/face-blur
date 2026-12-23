@@ -137,6 +137,7 @@ struct FacesRerunAskSheet: View {
     let choice: FacesDetectChoice
     let count: Int
     @State private var mode: FacesRerunMode = .add
+    @State private var keep = false
 
     private func option(_ m: FacesRerunMode, _ title: String, recommended: Bool, _ detail: String, warn: String? = nil) -> some View {
         Button {
@@ -182,11 +183,26 @@ struct FacesRerunAskSheet: View {
             option(.replace, L.s("החלף את הטשטושים הקיימים"), recommended: false, L.s("עריכות ידניות נשמרות."),
                    warn: L.s("שים לב: טשטושים שזוהו אוטומטית ולא נמצאו שוב יוסרו."))
                 .accessibilityIdentifier("rerun-replace")
+            Button {
+                keep.toggle()
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: keep ? "checkmark.square.fill" : "square")
+                        .foregroundColor(keep ? Pal.primary : Pal.muted)
+                    Text(L.s("זכור את הבחירה שלי")).font(.allo(14))
+                    Spacer()
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(keep ? .isSelected : [])
+            .accessibilityIdentifier("rerun-remember")
             Spacer(minLength: 0)
             HStack(spacing: 10) {
                 Button(L.s("ביטול")) { faces.rerunAsk = nil }
                     .buttonStyle(SoftButtonStyle())
                 Button(L.s("המשך")) {
+                    if keep { faces.remembered.remember(mode) }
                     faces.rerunAsk = nil
                     faces.rerun(choice: choice, mode: mode)
                 }

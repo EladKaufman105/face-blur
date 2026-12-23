@@ -117,5 +117,12 @@ enum FacesStrings {
         "האיחוד לאנשים לא הושלם. הפנים נשארות מטושטשות.": "Grouping into people did not finish. The faces stay blurred.",
         "לבדיקה: %d מתוך %d פנים מטושטשות": "To check: %d of %d faces blurred",
         "בדוק": "Check",
+        "זכור את הבחירה שלי": "Remember my choice",
+        "בחירות שנשמרו": "Remembered choices",
+        "זיהוי פנים שוב: מה לעשות בטשטושים הקיימים": "Run detection again: what to do with existing blurs",
+        "להוסיף לטשטושים הקיימים": "Add to existing blurs",
+        "להחליף את הטשטושים הקיימים": "Replace existing blurs",
+        "כשתסמנו \"זכור את הבחירה שלי\" בחלון, הבחירה תופיע כאן, ואפשר יהיה לנקות אותה.": "When you tick \"Remember my choice\" in a dialog, the choice shows up here, and you can clear it.",
+        "נקה": "Clear",
     ]
 }

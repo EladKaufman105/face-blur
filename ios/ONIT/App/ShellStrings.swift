@@ -79,5 +79,6 @@ enum ShellStrings {
         "%d צלילים": "%d sounds",
         "חיתוך אחד": "1 cut",
         "%d חיתוכים": "%d cuts",
+        "מראה, יעד ועיבוד לסרטונים: שינוי שם, שכפול, עריכה ומחיקה": "Look, destination and processing for videos: rename, duplicate, edit and delete",
     ]
 }
