@@ -68,7 +68,8 @@ The Allo Hebrew font and the watermark's fonts are bundled from `../app/src/main
 
 ## How it works
 
-1. Home ("thumb": a header row, the projects above a dock with "Choose a video" and "Several videos"). Project pictures
+1. Home ("thumb": a header row, the projects (grid or list, "show more", batch folders) above a dock with "Choose a
+   video" and "Several videos"; an unfinished detection has a banner). Project pictures
    are drawn with their blurs (`Projects/ThumbPrivacy.swift`), never bare. A video picked from Photos or Files, or shared
    into the app (`App/OpenedVideo.swift`), is copied into `Application Support/Projects/<uuid>/`, with a thumbnail and `project.json`, and
    **opens straight in the editor**.
