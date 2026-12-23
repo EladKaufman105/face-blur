@@ -78,6 +78,8 @@ final class FacesSession: ObservableObject {
     private var comparedBlurs: [Track]?
     /// The wait for a blurred frame that is current.
     private var labelRun = 0
+    /// The wait (`labelRun`) the preview was already redrawn for: once a wait, not again on every re-check.
+    private var labelRedrawn = -1
     /// Sessions of closed editors whose following still runs, by project. Main thread only.
     private static var leftFollowing: [UUID: FacesSession] = [:]
     /// The closed editor, kept alive until its following ends.
@@ -475,7 +477,10 @@ final class FacesSession: ObservableObject {
             model.renderState.whenFacesComposed { [weak self] next in
                 DispatchQueue.main.async { self?.composedBlurred(at: next, wait: wait) }
             }
-            model.player.redraw()
+            if self.labelRedrawn != wait {
+                self.labelRedrawn = wait
+                model.player.redraw()
+            }
         }
     }
 

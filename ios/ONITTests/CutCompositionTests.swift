@@ -63,6 +63,28 @@ final class CutCompositionTests: XCTestCase {
         return e
     }
 
+    /// A sound track the source has switched off is not in what is exported or played, cut or not (it would be heard, or
+    /// mixed in a second time).
+    func testASoundTrackThatIsSwitchedOffStaysOut() async throws {
+        let source = try await makeSource()
+        let tone = AVURLAsset(url: try makeTone(seconds: 3))
+        let extra = try XCTUnwrap(source.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid))
+        try extra.insertTimeRange(CMTimeRange(start: .zero, duration: CMTime(seconds: 3, preferredTimescale: 600)),
+                                  of: try XCTUnwrap(tone.tracks(withMediaType: .audio).first), at: .zero)
+        extra.isEnabled = false
+        XCTAssertEqual(source.tracks(withMediaType: .audio).count, 2)
+
+        let whole = try CompositionBuilder.buildWithMix(asset: source, timeMap: TimeMap.identity(sourceDuration: 3), mix: nil,
+                                                        always: true).asset
+        XCTAssertFalse(whole === source)
+        XCTAssertEqual(whole.tracks(withMediaType: .audio).count, 1)
+        XCTAssertEqual(whole.tracks(withMediaType: .video).count, 1)
+        XCTAssertEqual(whole.duration.seconds, 3, accuracy: 0.05)
+
+        let cut = try CompositionBuilder.build(asset: source, timeMap: TimeMap.make(edit: cutEdit(), sourceDuration: 3))
+        XCTAssertEqual(cut.tracks(withMediaType: .audio).count, 1)
+    }
+
     func testOutputIsTheKeptTimeWithVideoAndAudio() async throws {
         let source = try await makeSource()
         let e = cutEdit()
