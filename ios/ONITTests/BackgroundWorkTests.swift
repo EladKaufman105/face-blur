@@ -146,6 +146,17 @@ final class BackgroundWorkTests: XCTestCase {
         XCTAssertEqual(BackgroundRules.progress([2, 1]), 1, accuracy: 1e-9)
     }
 
+    func testTheShownProgressNeverFallsAndGoesOnMoving() {
+        var p = BackgroundProgress()
+        var shown: [Double] = []
+        // one task, a second one added (the mean halves), then both go on; then a handover back to nothing
+        for v in [0, 0.5, 0.8, 0.4, 0.6, 1.0, 0.0, 0.5, 1.0] { shown.append(p.next(v)) }
+        for i in 1..<shown.count { XCTAssertGreaterThanOrEqual(shown[i], shown[i - 1], "\(shown)") }
+        XCTAssertGreaterThan(shown[4], shown[3])
+        XCTAssertGreaterThan(shown[7], shown[6])
+        XCTAssertLessThan(shown[8], 1)
+    }
+
     func testTheTaskCenterTellsAfterEveryChange() {
         var counts: [Int] = []
         let c = TaskCenter(changed: { counts.append($0.tasks.count) })

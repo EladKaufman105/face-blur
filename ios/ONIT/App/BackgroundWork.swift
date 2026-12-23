@@ -110,6 +110,27 @@ struct BackgroundRules: Equatable {
     }
 }
 
+/// The held task's progress: it never goes back. When the mean drops (a task was added, or one job handed over to the
+/// next), what is left of the bar is shared out again from where it stands, with some room kept for another drop.
+struct BackgroundProgress: Equatable {
+    private(set) var shown = 0.0
+    private var base = 0.0
+    private var from = 0.0
+    private var last = 0.0
+
+    mutating func next(_ value: Double) -> Double {
+        let v = min(1, max(0, value))
+        if v < last {
+            base = shown
+            from = v
+        }
+        last = v
+        let share = from < 1 ? (v - from) / (1 - from) : 0
+        shown = max(shown, base + (1 - base) * 0.9 * share)
+        return shown
+    }
+}
+
 /// A bool behind a lock (`isHeld` is read outside the main actor).
 private final class LockedFlag: @unchecked Sendable {
     private let lock = NSLock()
@@ -147,6 +168,7 @@ final class BackgroundWork {
     /// The BGContinuedProcessingTask (kept as AnyObject: the type exists on iOS 26 only).
     private var held: AnyObject?
     private var shownTitle = ""
+    private var shownProgress = BackgroundProgress()
     /// Which task is held: a late expiry of an earlier one must not end it.
     private var heldNumber = 0
     private var stopping = false
@@ -262,7 +284,8 @@ final class BackgroundWork {
     @available(iOS 26.0, *)
     private func deliver(_ task: BGContinuedProcessingTask) {
         requestOut = false
-        task.progress.totalUnitCount = 1000
+        // (fine steps: after a few drops what is left of the bar is small, and it must still be seen to move)
+        task.progress.totalUnitCount = 1_000_000
         if tasks.isEmpty {
             task.setTaskCompleted(success: true)
             return
@@ -274,6 +297,7 @@ final class BackgroundWork {
         held = task
         BackgroundWork.heldFlag.value = true
         shownTitle = ""
+        shownProgress = BackgroundProgress()
         task.expirationHandler = { @Sendable in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { BackgroundWork.shared.expired(number) }
@@ -287,7 +311,8 @@ final class BackgroundWork {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
             guard let task = held as? BGContinuedProcessingTask, let first = tasks.first else { return }
-            task.progress.completedUnitCount = Int64(BackgroundRules.progress(tasks.map { $0.progress }) * 1000)
+            let value = shownProgress.next(BackgroundRules.progress(tasks.map { $0.progress }))
+            task.progress.completedUnitCount = Int64(value * 1_000_000)
             if first.title != shownTitle {
                 shownTitle = first.title
                 task.updateTitle(first.title, subtitle: subtitle)
