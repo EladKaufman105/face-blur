@@ -174,7 +174,6 @@ struct FaceList: View {
         }
         .buttonStyle(SoftButtonStyle())
         .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.38)
         .accessibilityIdentifier(id)
     }
 

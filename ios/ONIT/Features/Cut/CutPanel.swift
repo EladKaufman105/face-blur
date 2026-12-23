@@ -25,12 +25,14 @@ struct CutPanel: View {
     private var hasWords: Bool { !FeatureBridge.spokenWords(model.edit).isEmpty }
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             summaryCard
             automaticCard
             manualCard
+            Rectangle().fill(Pal.outlineSoft).frame(height: 1)
             textCard
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear { session.attach(model) }
         .onChange(of: player.isPlaying) { playing in
             // Playing closes the cut's bar (the video never changes by a pass over a cut).
@@ -41,126 +43,121 @@ struct CutPanel: View {
     }
 
     private var summaryCard: some View {
-        PanelCard {
-            Text(L.s("חיתוך"))
-                .font(.allo(16, .semibold, relativeTo: .headline))
-            let n = model.edit.cutRanges.count
-            Text(n == 0
-                 ? L.s("עדיין לא נחתך כלום. חיתוך לא מוחק מהמקור, ואפשר להחזיר כל קטע.")
-                 : L.s("נחתכו %d קטעים · הסרטון %@ במקום %@", n, clockString(max(0, model.sourceDuration - total)), clockString(model.sourceDuration)))
-                .font(.allo(14))
-                .foregroundColor(Pal.muted)
-                .accessibilityIdentifier("cut-summary")
-        }
+        let n = model.edit.cutRanges.count
+        return Text(n == 0
+             ? L.s("עדיין לא נחתך כלום. חיתוך לא מוחק מהמקור, ואפשר להחזיר כל קטע.")
+             : L.s("נחתכו %d קטעים · הסרטון %@ במקום %@", n, clockString(max(0, model.sourceDuration - total)), clockString(model.sourceDuration)))
+            .font(.allo(14))
+            .accessibilityIdentifier("cut-summary")
     }
 
+    private func caption(_ text: String) -> some View {
+        Text(text)
+            .font(.allo(14, .semibold))
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    @ViewBuilder
     private var automaticCard: some View {
-        PanelCard {
-            Text(L.s("אוטומטי"))
-                .font(.allo(14, .semibold))
-            FlowChips {
-                Text(L.s("שתיקה מעל"))
-                    .font(.allo(13))
-                    .foregroundColor(Pal.muted)
-                    .frame(minHeight: 36)
-                ForEach([0.5, 0.8, 1.2], id: \.self) { s in
-                    OnitChip(title: String(format: "%.1f", s) + " " + L.s("שנ׳"), on: session.pause == s,
-                             identifier: "cut-pause-\(Int(s * 10))") { session.pause = s }
-                        .environment(\.layoutDirection, .leftToRight)
-                }
+        caption(L.s("אוטומטי"))
+        FlowChips(spacing: 6) {
+            Text(L.s("שתיקה מעל"))
+                .font(.allo(12))
+                .frame(minHeight: 36)
+            ForEach([0.5, 0.8, 1.2], id: \.self) { s in
+                OnitChip(title: String(format: "%.1f", s) + " " + L.s("שנ׳"), on: session.pause == s,
+                         identifier: "cut-pause-\(Int(s * 10))") { session.pause = s }
+                    .environment(\.layoutDirection, .leftToRight)
             }
-            HStack(spacing: 8) {
-                Button { session.cutSilences(model) } label: {
-                    Text(L.s("הסר שתיקות")).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(PrimaryButtonStyle())
-                .disabled(session.busy)
-                .accessibilityIdentifier("cut-silences")
-                if session.busy { OnitSpinner(color: EditorGroup.edit.color) }
+        }
+        FlowChips(spacing: 8) {
+            Button { session.cutSilences(model) } label: {
+                Text(L.s("הסר שתיקות"))
             }
+            .buttonStyle(PrimaryButtonStyle())
+            .fixedSize()
+            .disabled(session.busy)
+            .opacity(session.busy ? 0.4 : 1)
+            .accessibilityIdentifier("cut-silences")
             Button { session.cutFillers(model) } label: {
-                Text(L.s("הסר \"אממ\" ו\"אה\"")).frame(maxWidth: .infinity)
+                Text(L.s("הסר \"אממ\" ו\"אה\""))
             }
             .buttonStyle(SoftButtonStyle())
             .disabled(session.busy || !hasWords)
             .accessibilityIdentifier("cut-fillers")
+            if session.busy { OnitSpinner(color: EditorGroup.edit.color) }
         }
     }
 
+    @ViewBuilder
     private var manualCard: some View {
-        PanelCard {
-            Text(L.s("ידני"))
-                .font(.allo(14, .semibold))
-            if let start = session.cutStart {
-                HStack(spacing: 8) {
-                    Button { session.endCut(model) } label: {
-                        Text(L.s("סיים כאן (%@ שנ׳)", String(format: "%.1f", abs(model.sourceTime - start))))
-                            .environment(\.layoutDirection, .leftToRight)
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(PrimaryButtonStyle())
-                    .accessibilityIdentifier("cut-end")
-                    Button(L.s("ביטול")) { session.cutStart = nil }
-                        .buttonStyle(SoftButtonStyle())
-                        .accessibilityIdentifier("cut-cancel")
+        caption(L.s("ידני"))
+        if let start = session.cutStart {
+            HStack(spacing: 8) {
+                Button { session.endCut(model) } label: {
+                    Text(L.s("סיים כאן (%@ שנ׳)", String(format: "%.1f", abs(model.sourceTime - start))))
                 }
-                Text(L.s("הזז את ציר הזמן לסוף הקטע ולחץ \"סיים כאן\"."))
-                    .font(.allo(12))
-                    .foregroundColor(Pal.muted)
-            } else {
-                Button { session.startCut(model) } label: {
-                    Text(L.s("התחל חיתוך כאן")).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(SoftButtonStyle())
-                .accessibilityIdentifier("cut-start")
+                .buttonStyle(PrimaryButtonStyle())
+                .fixedSize()
+                .accessibilityIdentifier("cut-end")
+                Button(L.s("ביטול")) { session.cutStart = nil }
+                    .buttonStyle(OnitTextButtonStyle())
+                    .accessibilityIdentifier("cut-cancel")
             }
-            let here = CutRanges.cutAt(model.edit.cutRanges, model.sourceTime)
-            if here != nil || !model.edit.cutRanges.isEmpty {
-                FlowChips {
-                    if let h = here {
-                        Button(L.s("החזר את הקטע כאן")) {
-                            model.mutate(L.s("החזר")) { CutOps.restore(&$0, h) }
-                        }
-                        .buttonStyle(SoftButtonStyle())
-                        .accessibilityIdentifier("cut-restore-here")
+            Text(L.s("הזז את ציר הזמן לסוף הקטע ולחץ \"סיים כאן\"."))
+                .font(.allo(12))
+                .foregroundColor(Pal.muted)
+        } else {
+            Button { session.startCut(model) } label: {
+                Text(L.s("התחל חיתוך כאן"))
+            }
+            .buttonStyle(SoftButtonStyle())
+            .accessibilityIdentifier("cut-start")
+        }
+        let here = CutRanges.cutAt(model.edit.cutRanges, model.sourceTime)
+        if here != nil || !model.edit.cutRanges.isEmpty {
+            FlowChips(spacing: 4) {
+                if let h = here {
+                    Button(L.s("החזר את הקטע כאן")) {
+                        model.mutate(L.s("החזר")) { CutOps.restore(&$0, h) }
                     }
-                    if !model.edit.cutRanges.isEmpty {
-                        Button(L.s("החזר הכל")) {
-                            model.mutate(L.s("החזר")) { CutOps.restoreAll(&$0) }
-                        }
-                        .buttonStyle(SoftButtonStyle())
-                        .accessibilityIdentifier("cut-clear")
+                    .buttonStyle(OnitTextButtonStyle())
+                    .accessibilityIdentifier("cut-restore-here")
+                }
+                if !model.edit.cutRanges.isEmpty {
+                    Button(L.s("החזר הכל")) {
+                        model.mutate(L.s("החזר")) { CutOps.restoreAll(&$0) }
                     }
+                    .buttonStyle(OnitTextButtonStyle())
+                    .accessibilityIdentifier("cut-clear")
                 }
             }
         }
     }
 
+    @ViewBuilder
     private var textCard: some View {
-        PanelCard {
-            Text(L.s("לפי הטקסט"))
-                .font(.allo(14, .semibold))
-            if !hasWords {
-                Text(L.s("כדי לחתוך לפי הטקסט צריך קודם כתוביות: הן מסמנות מתי כל מילה נאמרת."))
-                    .font(.allo(13))
-                    .foregroundColor(Pal.muted)
-                Button(L.s("צור כתוביות")) {
-                    model.open(.subs)
-                    model.setTab(.make, for: .subs)
-                }
-                .buttonStyle(SoftButtonStyle())
-                .accessibilityIdentifier("cut-make-subs")
-            } else {
-                Text(L.s("לחיתוך או לצפצוף של מילה או של שורה: פתח את רשימת הכתוביות, הקש על שורה ואז על מילה."))
-                    .font(.allo(13))
-                    .foregroundColor(Pal.muted)
-                Button(L.s("פתח את רשימת הכתוביות")) {
-                    model.open(.subs)
-                    model.setTab(.list, for: .subs)
-                }
-                .buttonStyle(SoftButtonStyle())
-                .accessibilityIdentifier("cut-lines")
+        caption(L.s("לפי הטקסט"))
+        if !hasWords {
+            Text(L.s("כדי לחתוך לפי הטקסט צריך קודם כתוביות: הן מסמנות מתי כל מילה נאמרת."))
+                .font(.allo(14))
+                .foregroundColor(Pal.muted)
+            Button(L.s("צור כתוביות")) {
+                model.open(.subs)
+                model.setTab(.make, for: .subs)
             }
+            .buttonStyle(SoftButtonStyle())
+            .accessibilityIdentifier("cut-make-subs")
+        } else {
+            Text(L.s("לחיתוך או לצפצוף של מילה או של שורה: פתח את רשימת הכתוביות, הקש על שורה ואז על מילה."))
+                .font(.allo(12))
+                .foregroundColor(Pal.muted)
+            Button(L.s("פתח את רשימת הכתוביות")) {
+                model.open(.subs)
+                model.setTab(.list, for: .subs)
+            }
+            .buttonStyle(SoftButtonStyle())
+            .accessibilityIdentifier("cut-lines")
         }
     }
 }
@@ -183,14 +180,11 @@ struct StabilizePanel: View {
 
     var body: some View {
         let labels = [L.s("כבוי"), L.s("קל"), L.s("בינוני"), L.s("חזק")]
-        VStack(spacing: 12) {
-            PanelCard {
-                Text(L.s("ייצוב"))
-                    .font(.allo(16, .semibold, relativeTo: .headline))
-                OnitSegmented(items: (0..<4).map { ($0, labels[$0]) }, selected: level, identifier: "steady") { choose($0) }
-                info
-            }
+        VStack(alignment: .leading, spacing: 10) {
+            OnitSegmented(items: (0..<4).map { ($0, labels[$0]) }, selected: level, identifier: "steady") { choose($0) }
+            info
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear { if level > 0 { engine.ensure(model) } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("steady-panel")
@@ -231,7 +225,7 @@ struct StabilizePanel: View {
             switch r {
             case .path(let p):
                 Text(L.s("התמונה מוגדלת ב-%d%% כדי להסתיר את השוליים. נראה מיד בנגן.", Int(((p.zoom - 1) * 100).rounded())))
-                    .font(.allo(13))
+                    .font(.allo(14))
                     .accessibilityIdentifier("steady-info")
             case .nothing:
                 Text(L.s("המצלמה כמעט לא זזה: אין מה לייצב."))
@@ -243,7 +237,7 @@ struct StabilizePanel: View {
             OnitSpinner(color: EditorGroup.edit.color)
         } else {
             Text(L.s("קל: רעידות קטנות, כמעט בלי חיתוך. חזק: הליכה וצילום ביד, עם יותר חיתוך של השוליים."))
-                .font(.allo(13))
+                .font(.allo(12))
                 .foregroundColor(Pal.muted)
         }
     }
