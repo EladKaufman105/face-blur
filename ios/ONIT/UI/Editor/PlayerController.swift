@@ -108,6 +108,15 @@ final class PlayerController: ObservableObject {
         if isPlaying { return }
         seek(time)
     }
+
+    /// Composes the shown (and any queued) frames again, playing or paused: a seek to the same time may keep the old
+    /// picture, a new composition object does not.
+    func redraw() {
+        // (Never set to nil: that would show the video without its blur.)
+        guard let item = player.currentItem, let composition = item.videoComposition,
+              let copy = composition.mutableCopy() as? AVVideoComposition else { return }
+        item.videoComposition = copy
+    }
 }
 
 final class PlayerLayerView: UIView {

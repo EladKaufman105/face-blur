@@ -8,6 +8,7 @@ Ported from the web (`web/src/...`) and Android (`A/...`); the pure parts are te
 | `FacesRerun.swift` | `lib/rerun.ts` `mergeRerun`, `mergeFlags`, `resample`, `sameFrames` (A: `RerunMerge.kt`). `Track.off` replaces the web's `off` set. Add keeps the stricter mode (selfie > fast > extended > normal), as Android keeps one mode per project. |
 | `FacesReid.swift` | `lib/reid.ts` (people: `peopleOf`, `normalizePeople`, `mergePeople`, `splitOut`, `unmerge`, `assignPeople`, `addPeopleTo`, `separateOff`; grouping: `groupTracks`, `trackEmbedding`, `pickSamples`). `Track.person` (Core/Model.swift) is the label. |
 | `FacesFollow.swift`, `FacesSession.follow` | `lib/tracks.ts` `applyFollow`, `Editor.tsx` `follow` / `addAt`; the engine is `Engine/BlurFollower.swift`. |
+| `FacesPreviewNotice.swift` | `Editor.tsx` `notYet` / `.orig-badge`: the preview's two labels, never both. A first search draws nothing of what it found (nor do the web and the app): the video is shown as it is, labelled, until a frame with the blurs is composed (`RenderState.whenFacesComposed`). Nothing partial is ever stored. |
 | `FacesDetectViews.swift` | `DetectControls.tsx`, `RerunSheet.tsx` (sheet + "add or replace" question), the export footer caveat. |
 | `FacesFeature.swift` | alert strip: fast / selfie notices (cannot be closed), "check the faces", the no-faces actions; one lane row per person. |
 
@@ -21,5 +22,6 @@ Not done:
   template, 112x112, 128 numbers), keep the detections the tracks were made of (`Analysis` has none: the plan of crops must come
   from the analyzer), and call `groupTracks` + `addPeopleTo`.
 - "Remember my choice" for add/replace (the question is asked each time).
-- Playing the video while faces are searched for (partial preview), and hand-placed blurs on a video whose faces were never searched.
+- Hand-placed blurs on a video whose faces were never searched.
+- The web's Play lock on a low-memory device (there is no low-memory profile).
 - The re-run's toast has no Undo button (the editor's undo does the same, one step).

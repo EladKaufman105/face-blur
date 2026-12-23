@@ -8,6 +8,8 @@ enum FacesStrings {
         "זהה פנים מחדש": "Detect again",
         "בלי טשטוש פנים": "No face blur",
         "מזהה פנים…": "Detecting faces…",
+        "הפנים עוד לא טושטשו · הטשטוש יופיע בסיום": "Faces aren't blurred yet · the blur appears when it's done",
+        "מקור: הפנים לא מטושטשות": "Original: faces not blurred",
         "טוען את מנוע הזיהוי…": "Loading engine…",
         "אפשר להמשיך לערוך. הזיהוי רץ ברקע על המכשיר, והייצוא יתאפשר כשהוא מסתיים.": "You can keep editing. Detection runs in the background on the device, and export is possible when it finishes.",
         "הזיהוי לא הסתיים: הפנים לא מטושטשות": "Detection didn't finish: the faces are not blurred",

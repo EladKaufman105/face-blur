@@ -75,20 +75,33 @@ struct FacesStageOverlay: View {
                     .gesture(dragGesture)
                     .simultaneousGesture(pinchGesture)
             }
-            if faces.addMode {
-                VStack {
-                    Text(L.s("הקש על הסרטון במקום שצריך לטשטש"))
-                        .font(.allo(13, .medium))
-                        .foregroundColor(Pal.onPrimary)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(Pal.primary, in: Capsule())
-                        .padding(.top, 10)
-                    Spacer()
-                }
+            notices
                 .allowsHitTesting(false)
-            }
         }
+    }
+
+    /// The preview's label and the add hint, in one column so neither covers the other. The label of a first search
+    /// goes to the foot when the subtitles sit at the top (web `subsAtTop`).
+    private var notices: some View {
+        let notice = FacesPreviewNotice.of(edit: model.edit.faces, running: faces.isRunning,
+                                           awaitingBlurredFrame: faces.awaitingBlurredFrame,
+                                           outlinesOnly: model.showOutlines)
+        let atFoot = FacesPreviewNotice.atFoot(model.edit.subs)
+        return VStack(spacing: 6) {
+            if notice == .original { FacesOriginalBadge() }
+            if notice == .notYetBlurred && !atFoot { FacesNotYetLabel() }
+            if faces.addMode {
+                Text(L.s("הקש על הסרטון במקום שצריך לטשטש"))
+                    .font(.allo(13, .medium))
+                    .foregroundColor(Pal.onPrimary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Pal.primary, in: Capsule())
+            }
+            Spacer(minLength: 0)
+            if notice == .notYetBlurred && atFoot { FacesNotYetLabel() }
+        }
+        .padding(8)
     }
 
     private var outlines: some View {
