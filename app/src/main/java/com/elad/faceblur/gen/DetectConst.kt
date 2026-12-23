@@ -128,7 +128,7 @@ object DetectConst {
     /** The two ends are at most this far apart (in face sizes)... */
     const val TRACK_BRIDGE_DIST = 1.5f
     /** ...plus this much for each second of the hole... */
-    const val TRACK_BRIDGE_DIST_PER_S = 3.5f
+    const val TRACK_BRIDGE_DIST_PER_S = 2.5f
     /** ...and never more than this. */
     const val TRACK_BRIDGE_DIST_MAX = 5.0f
     /** A piece that ends or starts this close to the frame's edge (share of the width) may have left through it: not bridged. */
