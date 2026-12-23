@@ -41,24 +41,36 @@ function TaskLine({ task }: { task: Task }) {
 const SLOP = 6
 /** An offset under this (px) is a card at rest: it looks still, so it takes a click and a swipe either way. */
 const REST = 1
-/** How far up or down a card goes (px) before letting go sends it away (sideways: a third of its width). */
-const SWIPE_UP = 24
+/** How much of the card's height it has to go before letting go sends it away. */
+const FAR = 0.4
+/** Past a whole card the finger moves the arriving card's words no more than this (px). */
+const RUBBER = 8
 /** A release this fast (px a second) sends the card away however short the drag. */
 const FLING = 400
-/** The time a card takes to leave, and to spring back (ms). */
-const LEAVE_MS = 180
-const BACK_MS = 220
+/** The spring a card settles with: critically damped (no overshoot), there in about 300 ms (the app's stiffness). */
+const OMEGA = Math.sqrt(600)
+const SETTLED = 0.5
+/** With motion reduced a card does not slide: the new one fades in over this long (ms). */
+const FADE_MS = 150
 
-/** Where the deck stands (kept outside the render: the finger and the animations move it, and the cards are painted from it at once). */
+/**
+ * Where the deck stands (kept outside the render: the finger and the animations move it, and the cards are painted from it at once). Up and down only, like a stack of widgets:
+ * [y] is the front card's offset, the card joined to it on the side it came from lies against it. A card sent away is the back one at once: the offset is counted from the
+ * arriving card, the picture stays as it was, and every motion left is that card settling at 0, so a new finger takes over wherever the cards are.
+ */
 type Deck = {
   ids: string[]
   cur: string
-  /** The one value the drag and the animations move: the front card's offset (px) along the axis. */
-  x: number
-  vertical: boolean
-  /** The card a leaving front card makes way for; null while none is leaving. */
-  to: string | null
+  y: number
+  /** Past a whole card: how far the arriving card's words give. */
+  rub: number
   held: boolean
+  /** The card the front one came from, on the side ([leftSide]) it went to: joined to it while it settles. */
+  left: string | null
+  leftSide: number
+  /** Reduced motion: the card fading out over the new front one, and how much of it is left. */
+  fading: string | null
+  fade: number
   /** Grows when the card a finger holds is taken from under it: that finger's gesture is over. */
   gesture: number
   frame: number
@@ -70,15 +82,15 @@ type Deck = {
 
 /**
  * Several tasks at once: a deck. The front card is as wide as the strip; the next one really lies under it, a slim edge of it showing below (two edges from three
- * tasks on). The front card follows the finger (sideways, or up and down where the page does not scroll) and, sent away, goes to the back: round and round in both
- * directions. The arrow keys do the same. All the cards share one height, so nothing under or over the strip moves. Nothing here is ever empty: the card under is
- * laid out all the time and painted in the same step that moves the front one.
+ * tasks on). Up and down only: the front card and the one joined to it move with the finger, inside the strip (up brings the next from below, down the previous from
+ * above), round and round. A sideways drag is not the deck's, and no drag from the strip scrolls the page. The up and down arrow keys do the same. All the cards share
+ * one height, so nothing under or over the strip moves. Nothing here is ever empty: the card joined to the front one is painted in the same step that moves it.
  */
 function TaskStack({ cards, lead }: { cards: Task[]; lead: boolean }) {
   const ids = cards.map((c) => c.id)
   const [, setTick] = useState(0)
   const draw = () => setTick((v) => v + 1)
-  const ref = useRef<Deck>({ ids, cur: ids[0], x: 0, vertical: false, to: null, held: false, gesture: 0, frame: 0, lead: null, swiped: false })
+  const ref = useRef<Deck>({ ids, cur: ids[0], y: 0, rub: 0, held: false, left: null, leftSide: 0, fading: null, fade: 0, gesture: 0, frame: 0, lead: null, swiped: false })
   const d = ref.current
   const viewRef = useRef<HTMLDivElement>(null)
   const stripRef = useRef<HTMLDivElement>(null)
@@ -86,85 +98,112 @@ function TaskStack({ cards, lead }: { cards: Task[]; lead: boolean }) {
   // Whether the focus was inside the cards when the card changed: it is gone to the page by the time the new card is drawn (the card it was in went inert), so it is noted here and given back to the strip after the draw.
   const refocus = useRef(false)
 
-  const rtl = () => getComputedStyle(viewRef.current ?? document.documentElement).direction === 'rtl'
   const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches
   const neighbour = (step: number) => d.ids[(((Math.max(0, d.ids.indexOf(d.cur)) + step) % d.ids.length) + d.ids.length) % d.ids.length]
-  // Toward the line's start sideways, or up, is the next card.
-  const onward = () => (d.vertical ? d.x < 0 : rtl() ? d.x > 0 : d.x < 0)
-  const under = () => (d.to && d.ids.includes(d.to) ? d.to : neighbour(d.x === 0 || onward() ? 1 : -1))
-  const size = () => { const v = viewRef.current; return (d.vertical ? v?.clientHeight : v?.clientWidth) || 1 }
+  // The card joined to the front one: below it (the next) once it moved up, above it (the previous) once it moved down.
+  const under = () => (d.left !== null && Math.sign(d.y) === d.leftSide && d.left !== d.cur && d.ids.includes(d.left) ? d.left : neighbour(d.y > 0 ? -1 : 1))
+  const height = () => viewRef.current?.clientHeight ?? 0
 
   /** Puts the cards where [d] says they are. */
   const paint = () => {
     const view = viewRef.current
     if (!view) return
+    const h = height()
     const below = under()
+    // The card in the strip's place, whose words give past a whole card.
+    const arriving = d.y === 0 ? d.cur : Math.abs(d.y) >= h ? below : null
+    view.toggleAttribute('data-moving', d.y !== 0)
     for (const el of view.children as unknown as HTMLElement[]) {
       const id = el.dataset.id!
-      const role = id === d.cur ? 'front' : d.x !== 0 && id === below ? 'under' : 'back'
+      const role = id === d.cur ? 'front' : id === d.fading ? 'fading' : d.y !== 0 && id === below ? 'under' : 'back'
       el.dataset.role = role
-      el.style.transform = role === 'front' && d.x !== 0 ? (d.vertical ? `translateY(${d.x}px)` : `translateX(${d.x}px)`) : ''
-      // The card under rises to the front card's tone as the front card leaves.
-      el.style.setProperty('--lift', role === 'under' && d.to ? `${Math.min(100, (Math.abs(d.x) / size()) * 100)}%` : '0%')
+      el.style.transform = d.y === 0 ? '' : role === 'front' ? `translateY(${d.y}px)` : role === 'under' ? `translateY(${d.y - Math.sign(d.y) * h}px)` : ''
+      el.style.opacity = role === 'fading' ? String(d.fade) : ''
+      el.style.setProperty('--rub', `${id === arriving ? d.rub : 0}px`)
     }
   }
-  const stop = () => { cancelAnimationFrame(d.frame); d.frame = 0 }
+  const stop = () => { cancelAnimationFrame(d.frame); d.frame = 0; d.fading = null }
   const note = () => { const a = document.activeElement; refocus.current = !!a && !!viewRef.current?.contains(a) }
+  const rest = () => { stop(); d.left = null; d.y = 0; d.rub = 0 }
   const lastLead = () => {
     const to = d.lead
-    if (to === null || d.held || d.to !== null || d.x !== 0) return
+    if (to === null || d.held || d.y !== 0 || d.rub !== 0 || d.fading !== null) return
     d.lead = null
     if (d.ids.includes(to)) go(to, true)
   }
-  /** A leaving card has left: the one under it is the front one. */
-  const land = () => {
+  /** The front card goes home from where it is, on a soft spring that does not pass it, keeping the finger's [velocity] (px a second). */
+  const settle = (velocity: number) => {
     stop()
-    if (d.to !== null) { note(); d.cur = d.to }
-    d.to = null
-    d.x = 0
-    paint(); draw()
-  }
-  const run = (end: number, ms: number) => {
-    stop()
-    const from = d.x
+    const y0 = d.y, r0 = d.rub
+    const side = Math.sign(y0)
+    const v = -side * velocity > OMEGA * Math.abs(y0) ? -side * OMEGA * Math.abs(y0) : velocity
+    const spring = (x: number, v0: number, t: number) => (x + (v0 + OMEGA * x) * t) * Math.exp(-OMEGA * t)
     let t0 = -1
     const step = (now: number) => {
-      if (t0 < 0) t0 = now
-      const k = Math.min(1, (now - t0) / ms)
-      d.x = from + (end - from) * (1 - (1 - k) ** 3)
+      if (t0 < 0) t0 = now - 16
+      const t = (now - t0) / 1000
+      d.y = spring(y0, v, t)
+      d.rub = spring(r0, 0, t)
+      const done = Math.abs(d.y) < SETTLED && Math.abs(d.rub) < SETTLED
+      if (done) { d.y = 0; d.rub = 0; d.left = null; d.frame = 0 }
       paint()
-      if (k < 1) { d.frame = requestAnimationFrame(step); return }
-      d.frame = 0
-      if (d.to !== null) land()
-      else { d.x = 0; paint() }
-      lastLead()
+      if (!done) d.frame = requestAnimationFrame(step)
+      else lastLead()
     }
     d.frame = requestAnimationFrame(step)
   }
-  /** The front card leaves and [to] takes its place (the keys, a task that comes to lead). */
-  function go(to: string, forward: boolean) {
-    land()
-    if (to === d.cur) return
-    d.vertical = false
-    if (still()) { note(); d.cur = to; paint(); draw(); return }
-    d.to = to
-    run((forward === rtl() ? 1 : -1) * size(), LEAVE_MS)
+  /** [to] is the front card from now on; [offset] is where it is, so that nothing on screen moves. */
+  const turn = (to: string, offset: number) => {
+    note()
+    d.left = d.cur
+    d.leftSide = Math.sign(offset)
+    d.cur = to
+    d.y = offset
+    paint(); draw()
   }
-  const next = () => { land(); go(neighbour(1), true) }
-  const previous = () => { land(); go(neighbour(-1), false) }
+  /** Reduced motion: [to] is in front at once, the card before it fading away over it. Nothing slides. */
+  const crossfade = (to: string) => {
+    const from = d.cur
+    rest()
+    note()
+    d.cur = to
+    d.fading = from
+    d.fade = 1
+    paint(); draw()
+    let t0 = -1
+    const step = (now: number) => {
+      if (t0 < 0) t0 = now
+      d.fade = Math.max(0, 1 - (now - t0) / FADE_MS)
+      if (d.fade === 0) { d.fading = null; d.frame = 0 }
+      paint()
+      if (d.fading !== null) d.frame = requestAnimationFrame(step)
+      else lastLead()
+    }
+    d.frame = requestAnimationFrame(step)
+  }
+  /** [to] takes the front, arriving from below ([forward]) or from above (the keys, a task that comes to lead). */
+  function go(to: string, forward: boolean) {
+    rest()
+    if (to === d.cur) { paint(); return }
+    const h = height()
+    if (still() || h <= 0) { crossfade(to); return }
+    turn(to, forward ? h : -h)
+    settle(0)
+  }
+  const next = () => go(neighbour(1), true)
+  const previous = () => go(neighbour(-1), false)
 
   // The list of tasks changed: a front card whose task ended makes way for the card that was under it (before the draw, so no frame is without a front card).
   if (ids.join('\n') !== d.ids.join('\n')) {
     if (!ids.includes(d.cur)) {
       const old = d.ids
       const at = Math.max(0, old.indexOf(d.cur))
-      const below = under()
+      const below = d.y !== 0 ? under() : null
       note()
-      d.cur = ids.includes(below) && below !== d.cur ? below : old.map((_, k) => old[(at + k + 1) % old.length]).find((id) => ids.includes(id)) ?? ids[0]
-      stop(); d.to = null; d.x = 0; d.gesture++
+      d.cur = below !== null && ids.includes(below) && below !== d.cur ? below : old.map((_, k) => old[(at + k + 1) % old.length]).find((id) => ids.includes(id)) ?? ids[0]
+      rest(); d.gesture++
     }
     d.ids = ids
-    if (d.to === d.cur) { stop(); d.to = null; d.x = 0 } else if (d.to !== null && !ids.includes(d.to)) d.to = neighbour(onward() ? 1 : -1)
   }
   // A task that blocks the export (the face detection, its engine) coming to lead is brought to the front, so it is never behind; never from under a finger or a moving card. Another change of the lead leaves the card the person looks at.
   if (leadId.current !== cards[0].id) { leadId.current = cards[0].id; if (cards[0].kind === 'faces' || cards[0].kind === 'engine') d.lead = cards[0].id }
@@ -173,75 +212,81 @@ function TaskStack({ cards, lead }: { cards: Task[]; lead: boolean }) {
   const cur = cards[i]
   const n = cards.length
 
+  /** The finger is [to] px from where the card rests. One card a gesture: past a whole card only the words give a little. */
+  const finger = (to: number) => {
+    const h = height()
+    d.y = Math.max(-h, Math.min(h, to))
+    const over = Math.abs(to) - h
+    d.rub = over > 0 ? Math.sign(to) * RUBBER * (1 - 1 / (over / (2 * RUBBER) + 1)) : 0
+  }
+  /** The finger let go at [velocity] (down is positive): past FAR of the card, or flung on, the card leaves; else it springs back. A gesture that was taken away only springs back. */
+  const release = (velocity: number, sends: boolean) => {
+    const side = Math.sign(d.y)
+    const onward = velocity * side
+    const h = height()
+    if (sends && d.y !== 0 && (onward > FLING || (Math.abs(d.y) > h * FAR && onward > -FLING))) {
+      const to = under()
+      if (still()) { crossfade(to); return }
+      turn(to, d.y - side * h)
+    } else if (still()) { rest(); paint(); return }
+    settle(velocity)
+  }
   // The finger (a pen, the mouse): the front card moves with it, one to one.
   const down = (e: PointerEvent) => {
     // One finger at a time: another one does not drive the deck.
     if (d.held) return
     d.swiped = false
     if (e.button > 0 || ((e.target as Element).closest('button') && e.pointerType === 'mouse')) return
-    if (d.to !== null || Math.abs(d.x) >= REST) d.swiped = true
-    // A card on its way out has left; one springing back is caught where it is.
-    if (d.to !== null) land()
-    else {
-      stop()
-      if (d.x !== 0 && Math.abs(d.x) < REST) { d.x = 0; paint() }
-    }
+    if (Math.abs(d.y) >= REST) d.swiped = true
+    // A card that is settling is caught where it is.
+    stop()
+    if (Math.abs(d.y) < REST) { d.y = 0; d.rub = 0 }
+    paint()
     d.held = true
     const view = viewRef.current!
     const gesture = d.gesture
-    const x0 = e.clientX, y0 = e.clientY, base = d.x
-    const trail: [number, number, number][] = [[e.timeStamp, x0, y0]]
+    const x0 = e.clientX, y0 = e.clientY, base = d.y
+    const trail: [number, number][] = [[e.timeStamp, y0]]
     let drag = false
-    // Where along the axis the drag was recognized: the card starts from there, so it does not jump by the slop.
+    // Where the drag was recognized: the card starts from there, so it does not jump by the slop.
     let from = 0
     const move = (m: PointerEvent) => {
       if (m.pointerId !== e.pointerId || d.gesture !== gesture) return
       const dx = m.clientX - x0, dy = m.clientY - y0
-      trail.push([m.timeStamp, m.clientX, m.clientY])
+      trail.push([m.timeStamp, m.clientY])
       while (trail.length > 2 && m.timeStamp - trail[0][0] > 100) trail.shift()
       if (!drag && Math.max(Math.abs(dx), Math.abs(dy)) > SLOP) {
+        // Sideways is not the deck's: left to whoever wants it.
+        if (Math.abs(dx) > Math.abs(dy)) { finish(m, false); return }
         drag = true
-        // The axis is chosen once, so the card moves the way the finger set out.
-        if (base === 0) d.vertical = Math.abs(dy) > Math.abs(dx)
-        from = Math.max(-SLOP, Math.min(SLOP, d.vertical ? dy : dx))
+        from = Math.max(-SLOP, Math.min(SLOP, dy))
         try { view.setPointerCapture(e.pointerId) } catch { /* the pointer is gone */ }
       }
       if (!drag) return
-      const max = size()
-      d.x = Math.max(-max, Math.min(max, base + (d.vertical ? dy : dx) - from))
+      finger(base + dy - from)
       paint()
     }
-    const end = (u: PointerEvent) => {
-      if (u.pointerId !== e.pointerId) return
+    const finish = (u: PointerEvent, lifted: boolean) => {
       removeEventListener('pointermove', move); removeEventListener('pointerup', end); removeEventListener('pointercancel', end)
       d.held = false
       if (drag) d.swiped = true
-      if (d.gesture === gesture && d.x !== 0) {
-        const [t0, ax, ay] = trail[0]
-        const rest = u.timeStamp - trail[trail.length - 1][0] > 60
-        const speed = !drag || rest ? 0 : ((d.vertical ? u.clientY - ay : u.clientX - ax) / Math.max(1, u.timeStamp - t0)) * 1000
-        const side = Math.sign(d.x)
-        const far = d.vertical ? SWIPE_UP : size() / 3
-        // (A gesture the browser took away (a page scroll, its Back) only springs back.)
-        const sends = u.type === 'pointerup' && (speed * side > FLING || (Math.abs(d.x) > far && speed * side > -FLING))
-        if (sends) {
-          d.to = under()
-          if (still()) land()
-          else run(side * size(), LEAVE_MS)
-        } else if (still()) { d.x = 0; paint() } else run(0, BACK_MS)
+      if (d.gesture === gesture && (d.y !== 0 || d.rub !== 0)) {
+        const [t0, ay] = trail[0]
+        const rested = u.timeStamp - trail[trail.length - 1][0] > 60
+        release(!drag || rested ? 0 : ((u.clientY - ay) / Math.max(1, u.timeStamp - t0)) * 1000, lifted)
       }
       lastLead()
     }
+    const end = (u: PointerEvent) => { if (u.pointerId === e.pointerId) finish(u, u.type === 'pointerup') }
     addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end)
   }
   const key = (e: KeyboardEvent) => {
-    const r = rtl()
     const k = e.key
     // The editor's own shortcuts (arrows step the video, Space plays) are not for a focused deck: its keys stay here.
     if (k === ' ' || k === 'Enter') { e.stopPropagation(); return }
     if (k.startsWith('Arrow') || k === 'Home' || k === 'End') e.stopPropagation()
-    if (k === 'ArrowDown' || k === (r ? 'ArrowLeft' : 'ArrowRight')) { e.preventDefault(); next() }
-    else if (k === 'ArrowUp' || k === (r ? 'ArrowRight' : 'ArrowLeft')) { e.preventDefault(); previous() }
+    if (k === 'ArrowDown') { e.preventDefault(); next() }
+    else if (k === 'ArrowUp') { e.preventDefault(); previous() }
     else if (k === 'Home') { e.preventDefault(); go(d.ids[0], false) }
     else if (k === 'End') { e.preventDefault(); go(d.ids[d.ids.length - 1], true) }
   }
@@ -254,17 +299,6 @@ function TaskStack({ cards, lead }: { cards: Task[]; lead: boolean }) {
     stripRef.current?.focus({ preventScroll: true })
   })
   useEffect(() => stop, [])
-  // The deck takes both directions (touch-action none) where the page does not scroll (the tool-sheet layout); where the page does scroll, only the sideways drag is the deck's and a vertical drag
-  // from the strip scrolls the page (touch-action pan-y), so the strip never blocks it. (Read by the browser at the start of a touch, so it is set ahead, with the layout.)
-  useEffect(() => {
-    const fit = () => { const v = viewRef.current; if (v) v.style.touchAction = document.documentElement.scrollHeight > innerHeight + 1 ? 'pan-y' : 'none' }
-    fit()
-    addEventListener('resize', fit)
-    // (The page's height changes with the layout around the strip: watched, not polled.)
-    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit)
-    for (const el of [document.documentElement, document.body, stripRef.current?.closest('.editor'), stripRef.current?.closest('.player')]) if (el) ro?.observe(el)
-    return () => { removeEventListener('resize', fit); ro?.disconnect() }
-  }, [])
   // What a screen reader hears: the front task, and its progress in steps of 10 % (not every percent).
   const pct = cur.progress === null ? null : Math.min(99, Math.floor(cur.progress * 100))
   const said = pct === null ? cur.label : `${cur.label} ${Math.floor(pct / 10) * 10}%`
@@ -272,7 +306,7 @@ function TaskStack({ cards, lead }: { cards: Task[]; lead: boolean }) {
     <div class={'status-strip stack ' + (lead && i === 0 ? 'detecting' : 'task')} role="group" aria-roledescription={t('קרוסלה')} aria-label={t('משימות ברקע')} tabIndex={0} ref={stripRef} data-state={lead && i === 0 ? 'detecting' : 'task'} data-task={cur.kind} data-g={TASK_GROUP[cur.kind]} data-count={n} data-i={i} onKeyDown={key}>
       {n > 2 && <span class="ts-edge e2" aria-hidden="true" />}
       <span class="ts-edge e1" aria-hidden="true" />
-      <div class="ts-view" ref={viewRef} onPointerDown={down} onClickCapture={(e) => { if (Math.abs(d.x) >= REST || d.to !== null || (e.detail > 0 && d.swiped)) { e.stopPropagation(); e.preventDefault() } }}>
+      <div class="ts-view" ref={viewRef} onPointerDown={down} onClickCapture={(e) => { if (Math.abs(d.y) >= REST || (e.detail > 0 && d.swiped)) { e.stopPropagation(); e.preventDefault() } }}>
         {cards.map((c, k) => (
           <div key={c.id} class={'ts-card' + (k === i ? ' cur' : '')} role="group" aria-roledescription={t('משימה')} aria-label={t('משימה %d מתוך %d', k + 1, n)} aria-hidden={k === i ? undefined : 'true'} {...(k === i ? {} : { inert: true })} data-id={c.id} data-task={c.kind} data-g={TASK_GROUP[c.kind]}>
             <TaskLine task={c} />
