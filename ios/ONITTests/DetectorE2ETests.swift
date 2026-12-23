@@ -99,7 +99,7 @@ final class DetectorE2ETests: XCTestCase {
         generator.requestedTimeToleranceBefore = .zero
         generator.requestedTimeToleranceAfter = .zero
         let start = analysis.times.first ?? 0
-        var checked = 0, misses = 0, visionAll = 0, samples = 0
+        var checked = 0, misses = 0, partly = 0, visionAll = 0, samples = 0
         var t = 0.0
         while t <= videoSeconds {
             defer { t += 0.25 }
@@ -119,17 +119,25 @@ final class DetectorE2ETests: XCTestCase {
                 let px = Double(f.boundingBox.midX) * Double(analysis.width)
                 let py = (1 - Double(f.boundingBox.midY)) * Double(analysis.height)
                 if !covered(analysis, frame, px, py) { misses += 1 }
+                // The whole of Vision's box under the full part of a blur (e <= 0.79): counted and printed, not yet required.
+                let box = f.boundingBox
+                let whole = [box.minX, box.midX, box.maxX].allSatisfy { x in
+                    [box.minY, box.midY, box.maxY].allSatisfy { y in
+                        covered(analysis, frame, Double(x) * Double(analysis.width), (1 - Double(y)) * Double(analysis.height), within: 0.79)
+                    }
+                }
+                if !whole { partly += 1 }
             }
         }
         let rate = took / videoSeconds
-        print("ONIT E2E \(name) [\(options.mode.rawValue)\(options.quantized > 0 ? " \(options.quantized) %" : "")]: \(analysis.width)x\(analysis.height), \(analysis.times.count) frames, tracks \(analysis.tracks.count), cuts \(analysis.cuts.count), low confidence \(analysis.lowConfidence); frames sampled \(samples), Vision faces \(visionAll), checked \(checked), misses \(misses); analysis \(String(format: "%.2f", rate)) s per video second")
-        if checked > 0 {
-            XCTAssertLessThanOrEqual(Double(misses), 0.1 * Double(checked), "\(name): \(misses) of \(checked) Vision faces are not under a blur")
-        }
+        print("ONIT E2E \(name) [\(options.mode.rawValue)\(options.quantized > 0 ? " \(options.quantized) %" : "")]: \(analysis.width)x\(analysis.height), \(analysis.times.count) frames, tracks \(analysis.tracks.count), cuts \(analysis.cuts.count), low confidence \(analysis.lowConfidence); frames sampled \(samples), Vision faces \(visionAll), checked \(checked), misses \(misses), boxes not wholly covered \(partly); analysis \(String(format: "%.2f", rate)) s per video second")
+        // Every clip has had no miss on CI: any one is a face that shows.
+        XCTAssertEqual(misses, 0, "\(name): \(misses) of \(checked) Vision faces are not under a blur")
     }
 
-    /// Whether a non-off track at `frame` covers the pixel (px, py) inside its blur ellipse (the renderer's, padding 1.6).
-    private func covered(_ a: Analysis, _ frame: Int, _ px: Double, _ py: Double) -> Bool {
+    /// Whether a non-off track at `frame` covers the pixel (px, py) inside its blur ellipse (the renderer's, padding 1.6),
+    /// or inside the part `within` of its radius.
+    private func covered(_ a: Analysis, _ frame: Int, _ px: Double, _ py: Double, within e: Double = 1) -> Bool {
         let W = Double(a.width), H = Double(a.height)
         let pad = 1.6
         for t in a.tracks where !t.off {
@@ -139,7 +147,7 @@ final class DetectorE2ETests: XCTestCase {
             let rx = Double(b.w) * W / 2 * pad
             let ry = Double(b.h) * H / 2 * pad * 1.18
             let dx = (px - cx) / rx, dy = (py - cy) / ry
-            if dx * dx + dy * dy <= 1 { return true }
+            if dx * dx + dy * dy <= e * e { return true }
         }
         return false
     }
