@@ -21,7 +21,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -129,7 +129,7 @@ class ExportScreensTest {
         val line = { rule.onNodeWithTag(Tags.EXPORT_ESTIMATE) }
         line().performScrollTo()
         // 4K at 20 Mbps is below the recommended rate: High changes nothing, and says so.
-        line().assertTextContains("2160p as the source", substring = true)
+        line().assertTextContains("${ltr("2160p")} as the source", substring = true)
         line().assertTextContains("20.0 Mbps", substring = true)
         line().assertTextContains("123 MB", substring = true)
         assertEquals(3, rule.onAllNodesWithTag("export.optionSize", useUnmergedTree = true).fetchSemanticsNodes().size)
@@ -141,7 +141,7 @@ class ExportScreensTest {
         rule.onNodeWithText("Saver").performScrollTo().performClick()
         rule.waitForIdle()
         rule.onNodeWithTag(Tags.EXPORT_SAME).assertDoesNotExist()
-        line().assertTextContains("2160p as the source", substring = true)
+        line().assertTextContains("${ltr("2160p")} as the source", substring = true)
         line().assertTextContains("10.0 Mbps", substring = true)
         line().assertTextContains("62 MB", substring = true)
         line().assertTextContains("half the original", substring = true)
@@ -224,7 +224,7 @@ class ExportScreensTest {
         }
     }
 
-    private fun bounds(tag: String) = rule.onNodeWithTag(tag, useUnmergedTree = true).getBoundsInRoot()
+    private fun bounds(tag: String) = rule.onNodeWithTag(tag, useUnmergedTree = true).getUnclippedBoundsInRoot()
 
     private fun sameHeight(a: String, b: String) {
         val x = bounds("exportStat.$a")
@@ -301,7 +301,7 @@ class ExportScreensTest {
                             if (stage == 1) rule.runOnIdle { open = true }
                             if (stage == 2) moreDetails()
                             rule.waitForIdle()
-                            val b = rule.onNodeWithTag(LIVE_FRAME_TAG, useUnmergedTree = true).getBoundsInRoot()
+                            val b = rule.onNodeWithTag(LIVE_FRAME_TAG, useUnmergedTree = true).getUnclippedBoundsInRoot()
                             // A wide picture's own height at full width is less than the minimum: then all of it.
                             val own = (size.first - Space.XL * 2) * (if (tall) 480f / 270f else 270f / 480f)
                             val least = if (own < MIN_LIVE_HEIGHT) own else MIN_LIVE_HEIGHT
