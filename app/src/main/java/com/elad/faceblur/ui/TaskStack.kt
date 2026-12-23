@@ -60,6 +60,7 @@ import androidx.compose.ui.layout.IntrinsicMeasurable
 import androidx.compose.ui.layout.IntrinsicMeasureScope
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.LayoutIdParentData
 import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
@@ -253,7 +254,7 @@ private const val HINT = "hint"
  * the card's start (under the icon too), so it has the most room there is inside the same card.
  */
 private object TaskWords : MeasurePolicy {
-    private fun List<IntrinsicMeasurable>.part(id: String) = firstOrNull { it.layoutId == id }
+    private fun List<IntrinsicMeasurable>.part(id: String) = firstOrNull { (it.parentData as? LayoutIdParentData)?.layoutId == id }
 
     override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
         val gap = Space.S.roundToPx()
