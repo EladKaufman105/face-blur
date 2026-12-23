@@ -1,0 +1,473 @@
+// The Subtitles feature's live state: the speech run (a TaskCenter task that goes on when the editor is closed and the
+// app stays in the foreground), the model choice and download, the open line, find and replace, the SRT import.
+// One session per project, kept by `SubsSessions` (the editor model is made again each time the editor opens; the run
+// must outlive it). While a run goes the session holds the LATEST editor model it was shown, and applies the result to
+// it, so the result never lands on a stale copy of the edit.
+//
+// Privacy: a bleeped word is never dropped by a new run (SubsOps.carryBleeps keeps the ones the new words do not cover);
+// a failed or cancelled run changes nothing.
+import SwiftUI
+import AVFoundation
+import UIKit
+
+final class SubsSessions {
+    static let shared = SubsSessions()
+    private var map: [UUID: SubsSession] = [:]
+    private let lock = NSLock()
+
+    func session(for project: UUID) -> SubsSession {
+        lock.lock()
+        defer { lock.unlock() }
+        if let s = map[project] { return s }
+        let s = SubsSession(projectID: project)
+        map[project] = s
+        return s
+    }
+}
+
+/// A flag a running job reads from any thread.
+final class SubsActiveFlag {
+    private let lock = NSLock()
+    private var on = true
+    var isOn: Bool { lock.lock(); defer { lock.unlock() }; return on }
+    func off() { lock.lock(); on = false; lock.unlock() }
+}
+
+final class SubsSession: ObservableObject {
+    enum Stage: Equatable {
+        case idle
+        case downloading
+        case running
+        case failed(String)
+    }
+
+    let projectID: UUID
+    @Published private(set) var stage = Stage.idle
+    /// 0...1 over the whole run.
+    @Published private(set) var progress: Double = 0
+    @Published private(set) var stageText = ""
+    /// A finished chunk is saved on disk and the run can go on from it.
+    @Published private(set) var resumable = false
+    /// The speech language the user picked ("auto", "he", "ar", "en", "fa").
+    @Published var lang: String {
+        didSet { UserDefaults.standard.set(lang, forKey: "subs.lang") }
+    }
+    /// The model quality, per model family.
+    @Published private(set) var tierChoice: [String: String] = [:]
+    /// The line being edited.
+    @Published var openCueID: Int?
+    @Published var quickBleep = false
+    @Published var findText = ""
+    @Published var replText = ""
+    @Published var findResult: String?
+    @Published var listNote: String?
+    /// An SRT that is waiting for the user to confirm that it replaces the subtitles.
+    /// The SRT file picker (the Text tab's import button asks for it; the Create tab shows it).
+    @Published var importing = false
+    @Published var pendingImport: [SubsCue]?
+    @Published var importError: String?
+    /// The model whose terms must be accepted before it downloads.
+    @Published var consentFor: SubsVariant?
+    /// "How the lines are cut" chips: (words, chars).
+    @Published var splitRule: (words: Int, chars: Int) = (0, 0)
+    /// Bleeps that the last run could not carry over (never > 0 now: they are kept) is reported in the list note.
+    @Published var lastRunNote: String?
+
+    private weak var model: EditorModel?
+    private var retained: EditorModel?
+    private var job: Task<Void, Never>?
+    /// The last run was stopped because the app is in the background (not a failure; the saved chunks remain).
+    private(set) var interrupted = false
+    /// The last run found nothing to recognize (no speech, or no sound at all): how the video is, not a step that failed.
+    private(set) var nothingToRecognize = false
+    private var flag: SubsActiveFlag?
+    private var bag: [NSObjectProtocol] = []
+
+    private var taskID: String { "subs-\(projectID.uuidString)" }
+    var isRunning: Bool { stage == .running || stage == .downloading }
+
+    init(projectID: UUID) {
+        self.projectID = projectID
+        lang = SubsLang.speechCode(UserDefaults.standard.string(forKey: "subs.lang"))
+        for f in SubsModelFamily.allCases {
+            if let t = UserDefaults.standard.string(forKey: "subs.tier.\(f.rawValue)") { tierChoice[f.rawValue] = t }
+        }
+        let n = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            // Unless the system lets the work go on (App/BackgroundWork.swift).
+            if !BackgroundWork.isHeld { self?.appWentToBackground() }
+        }
+        bag.append(n)
+        let stopped = NotificationCenter.default.addObserver(forName: BackgroundWork.stopped, object: nil, queue: .main) { [weak self] _ in
+            if AppFront.shared.inBackground { self?.appWentToBackground() }
+        }
+        bag.append(stopped)
+        refreshResumable()
+    }
+
+    deinit {
+        for o in bag { NotificationCenter.default.removeObserver(o) }
+    }
+
+    /// The editor that shows this project now (called by the panel and the hooks: cheap).
+    func touch(_ m: EditorModel) {
+        if model !== m { model = m }
+        if retained != nil && retained !== m { retained = m }
+    }
+
+    // MARK: model choice
+
+    var family: SubsModelFamily { lang == SubsLang.hebrew ? .hebrew : .multilingual }
+
+    func tier(of f: SubsModelFamily) -> SubsTier {
+        if let raw = tierChoice[f.rawValue], let t = SubsTier(rawValue: raw), SubsVariant.of(f, t) != nil { return t }
+        return SubsTierRules.defaultTier(f)
+    }
+
+    func setTier(_ t: SubsTier, of f: SubsModelFamily) {
+        tierChoice[f.rawValue] = t.rawValue
+        UserDefaults.standard.set(t.rawValue, forKey: "subs.tier.\(f.rawValue)")
+    }
+
+    var variant: SubsVariant? { SubsVariant.of(family, tier(of: family)) }
+
+    /// A tier this phone can hold (RAM, free space) or already has.
+    func canHold(_ v: SubsVariant) -> Bool {
+        SubsTierRules.canHold(v, totalRAM: SubsTierRules.totalRAM, freeBytes: SubsTierRules.freeBytes, installed: SubsModelStore.shared.isReady(v))
+    }
+
+    // MARK: the run
+
+    func refreshResumable() {
+        resumable = SubsJournal.read(projectID.uuidString) != nil
+    }
+
+    /// "Create subtitles". Downloads the model first when it is not on the device.
+    func start(_ m: EditorModel) {
+        touch(m)
+        guard !isRunning else { return }
+        interrupted = false
+        nothingToRecognize = false
+        guard SubsRecognizerFactory.isAvailable else {
+            stage = .failed(L.s("מנוע זיהוי הדיבור אינו זמין בגרסה הזו"))
+            return
+        }
+        guard let v = variant else { return }
+        let store = SubsModelStore.shared
+        store.refresh()
+        if store.readyURL(v) == nil {
+            if store.pendingAcceptance(v) != nil {
+                consentFor = v
+                return
+            }
+            download(v, then: true)
+            return
+        }
+        run(v)
+    }
+
+    /// The consent dialog's "Download and continue".
+    func acceptAndStart(_ m: EditorModel) {
+        guard let v = consentFor else { return }
+        SubsModelStore.shared.accept(v)
+        consentFor = nil
+        start(m)
+    }
+
+    private func download(_ v: SubsVariant, then go: Bool) {
+        let store = SubsModelStore.shared
+        stage = .downloading
+        progress = store.progress[v.packID] ?? 0
+        stageText = L.s("מוריד את המודל…")
+        store.download(v, tasks: model?.tasks)
+        Task { @MainActor [weak self] in
+            // Waits for the download to end (finished, failed or cancelled), then goes on to the run.
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            while let self = self, self.stage == .downloading, store.isDownloading(v) {
+                self.progress = store.progress[v.packID] ?? 0
+                try? await Task.sleep(nanoseconds: 400_000_000)
+            }
+            guard let self = self, self.stage == .downloading else { return }
+            store.refresh()
+            if store.readyURL(v) != nil {
+                self.stage = .idle
+                if go { self.run(v) }
+            } else if let why = store.failed[v.packID] {
+                self.stage = .failed(why)
+            } else {
+                self.stage = .idle
+            }
+        }
+    }
+
+    func cancelDownload() {
+        guard stage == .downloading, let v = variant else { return }
+        SubsModelStore.shared.cancel(v)
+        stage = .idle
+    }
+
+    private func run(_ v: SubsVariant) {
+        guard let m = model else { return }
+        let store = SubsModelStore.shared
+        let url = store.url(of: v)
+        let size = store.expectedSize(v)
+        let flag = SubsActiveFlag()
+        self.flag = flag
+        retained = m
+        stage = .running
+        progress = 0
+        stageText = L.s("מכין את הקול…")
+        lastRunNote = nil
+        let tasks = m.tasks
+        let id = taskID
+        tasks.set(ActiveTask(id: id, projectID: projectID, kind: .subtitles, title: L.s("מכין את הקול…"), progress: nil,
+                             cancel: { [weak self] in self?.cancel() }))
+        let asset = m.asset
+        let duration = m.sourceDuration
+        let firstID = max(m.edit.subs?.nextCueID ?? 1, (m.edit.subs?.cues.map { $0.id + 1 }.max() ?? 1))
+        let key = projectID.uuidString
+        let pick = lang
+        job = Task { [weak self] in
+            do {
+                let res = try await SubsEngine.run(
+                    asset: asset, key: key, modelURL: url, modelSize: size, lang: pick, videoDuration: duration,
+                    firstCueID: firstID, resume: true,
+                    recognizer: { try SubsRecognizerFactory.make(modelPath: url.path, gpu: $0) },
+                    isActive: { flag.isOn },
+                    onStage: { st, p in
+                        DispatchQueue.main.async { self?.report(st, p, flag: flag) }
+                    },
+                    onChunk: { _, _ in })
+                await MainActor.run { self?.finish(res, flag: flag) }
+            } catch {
+                await MainActor.run { self?.fail(error, flag: flag) }
+            }
+        }
+    }
+
+    private func report(_ st: SubsEngine.Stage, _ p: Double, flag: SubsActiveFlag) {
+        guard flag.isOn, flag === self.flag else { return }
+        let clamped = min(1, max(0, p))
+        let overall: Double
+        switch st {
+        case .audio:
+            overall = clamped * 0.08
+            stageText = L.s("מכין את הקול…")
+        case .speech:
+            overall = 0.08 + clamped * 0.92
+            stageText = L.s("מזהה דיבור…")
+        }
+        progress = overall
+        retained?.tasks.update(taskID, title: stageText, progress: overall)
+    }
+
+    private func endRun(_ flag: SubsActiveFlag) {
+        retained?.tasks.remove(taskID)
+        retained = nil
+        job = nil
+        self.flag = nil
+        flag.off()
+        refreshResumable()
+    }
+
+    private func finish(_ res: SubsRunResult, flag: SubsActiveFlag) {
+        guard flag === self.flag, flag.isOn, let m = retained else { endRun(flag); stage = .idle; return }
+        defer { endRun(flag) }
+        // Nothing recognized: the old words and their bleeps stay as they are.
+        if res.cues.isEmpty {
+            nothingToRecognize = true
+            stage = .failed(L.s("לא זוהה דיבור בסרטון"))
+            return
+        }
+        let dur = m.sourceDuration
+        let lang = res.language
+        m.mutate(L.s("צור כתוביות")) { e in
+            var s = e.subs ?? SubsEdit()
+            let carried = SubsOps.carryBleeps(oldWords: s.words, oldBleeped: s.bleepedSet, newWords: res.words)
+            s.words = carried.words
+            s.bleeped = carried.bleeped
+            s.cues = carried.words.count == res.words.count ? res.cues
+                : Subs.wordsToCues(carried.words, duration: dur, firstID: s.nextCueID)
+            s.reserveIDs()
+            s.language = lang
+            s.touch()
+            e.subs = s
+        }
+        stage = .idle
+        openCueID = nil
+        splitRule = (0, 0)
+        if let first = res.cues.map({ $0.start }).min() { m.seek(source: first + 0.01) }
+        SubsJournal.remove(projectID.uuidString)
+    }
+
+    private func fail(_ error: Error, flag: SubsActiveFlag) {
+        let mine = flag === self.flag
+        let cancelled = !flag.isOn
+        endRun(flag)
+        guard mine else { return }
+        if cancelled { stage = .idle; return }
+        switch SubsSession.kind(of: error, inBackground: AppFront.shared.inBackground) {
+        case .nothingToRecognize:
+            nothingToRecognize = true
+            stage = .failed(SubsSession.message(error))
+        case .interrupted:
+            interrupted = true
+            stage = .idle
+        case .failure:
+            stage = .failed(SubsSession.message(error))
+        }
+    }
+
+    enum FailureKind: Equatable {
+        case nothingToRecognize, interrupted, failure
+    }
+
+    /// A video with no sound stays one, in front or not. Any other failure while the app is in the background is taken as
+    /// an interruption, like the stop that is made there.
+    static func kind(of error: Error, inBackground: Bool) -> FailureKind {
+        if let a = error as? SubsPcmError, a == .noAudio { return .nothingToRecognize }
+        return inBackground ? .interrupted : .failure
+    }
+
+    static func message(_ e: Error) -> String {
+        if let r = e as? SubsRecognizerError {
+            switch r {
+            case .engineMissing: return L.s("מנוע זיהוי הדיבור אינו זמין בגרסה הזו")
+            case .outOfMemory: return L.s("אין מספיק זיכרון לזיהוי. נסה מודל קטן יותר.")
+            case .modelLoadFailed: return L.s("טעינת המודל נכשלה. נסה להוריד אותו שוב.")
+            case .failed: return L.s("משהו השתבש")
+            }
+        }
+        if e is SubsNotEnoughMemory || e is SubsWindowOutOfMemory { return L.s("אין מספיק זיכרון לזיהוי. נסה מודל קטן יותר.") }
+        if let a = e as? SubsPcmError, a == .noAudio { return L.s("לסרטון אין פס קול.") }
+        return L.s("משהו השתבש")
+    }
+
+    /// Stops the run (the saved chunks stay: "continue" goes on from them).
+    func cancel() {
+        guard let flag = flag else {
+            if stage == .downloading { cancelDownload() }
+            return
+        }
+        flag.off()
+        job?.cancel()
+        endRun(flag)
+        stage = .idle
+    }
+
+    func dismissError() {
+        if case .failed = stage { stage = .idle }
+    }
+
+    /// The app is in the background and may not go on there: the run stops, and its saved chunks let it go on later.
+    private func appWentToBackground() {
+        if stage == .running {
+            interrupted = true
+            cancel()
+        }
+    }
+
+    // MARK: edits (each ONE undo step)
+
+    /// One undoable change of the subtitles.
+    func apply(_ model: EditorModel, _ label: String, _ change: @escaping (inout SubsEdit) -> Void) {
+        touch(model)
+        model.mutate(label) { e in
+            var s = e.subs ?? SubsEdit()
+            change(&s)
+            e.subs = s
+        }
+    }
+
+    /// An undoable change that can fail: nothing is recorded (no empty undo step) when `change` returns false.
+    @discardableResult
+    func tryApply(_ model: EditorModel, _ label: String, _ change: (inout SubsEdit) -> Bool) -> Bool {
+        touch(model)
+        var s = model.edit.subs ?? SubsEdit()
+        guard change(&s) else { return false }
+        model.mutate(label) { $0.subs = s }
+        return true
+    }
+
+    /// The cue's edge dragged: one undo step for the whole drag.
+    func dragEdge(_ model: EditorModel, cue id: Int, start: Bool, to t: Double, phase: LaneDragPhase) {
+        if phase == .began { model.beginGesture(L.s("שנה זמן כתובית")) }
+        let d = model.sourceDuration
+        model.mutateLive { e in
+            guard var s = e.subs else { return }
+            SubsOps.retime(&s, cue: id, start: start, to: t, duration: d)
+            e.subs = s
+        }
+        if phase == .ended { model.endGesture() }
+    }
+
+    func setStyle(_ model: EditorModel, _ label: String, _ change: @escaping (inout SubsStyle) -> Void) {
+        apply(model, label) { s in
+            change(&s.style)
+            s.touch()
+        }
+    }
+
+    // MARK: cutting words and lines (Cut feature, through the bridge)
+
+    func wordSpan(_ s: SubsEdit, _ k: Int) -> TimeSpan? {
+        guard k >= 0 && k < s.words.count else { return nil }
+        let (a, b) = Subs.wordSpan(s.words[k])
+        return TimeSpan(start: a, end: max(b, a + 0.02))
+    }
+
+    func lineSpan(_ s: SubsEdit, _ c: SubsCue) -> TimeSpan {
+        let spans = c.words.compactMap { wordSpan(s, $0) }
+        if let lo = spans.map({ $0.start }).min(), let hi = spans.map({ $0.end }).max() { return TimeSpan(start: lo, end: hi) }
+        return TimeSpan(start: c.start, end: c.end)
+    }
+
+    func isCut(_ model: EditorModel, _ span: TimeSpan) -> Bool {
+        FeatureBridge.isCut(model.edit, (span.start + span.end) / 2)
+    }
+
+    func toggleCut(_ model: EditorModel, _ span: TimeSpan) {
+        touch(model)
+        if isCut(model, span) {
+            model.mutate(L.s("החזר לסרטון")) { FeatureBridge.restoreCut(&$0, span) }
+        } else {
+            model.mutate(L.s("חתוך מהסרטון")) { FeatureBridge.addCutBounded(&$0, span, model.sourceDuration, model.fps) }
+        }
+    }
+
+    // MARK: SRT
+
+    func readSrt(_ model: EditorModel, text: String) {
+        touch(model)
+        importError = nil
+        let first = (model.edit.subs?.nextCueID ?? 1)
+        let list = SubsSrt.parse(text, firstID: first)
+        if list.isEmpty {
+            importError = L.s("לא נמצאו כתוביות בקובץ")
+            return
+        }
+        if let s = model.edit.subs, !s.cues.isEmpty || !s.bleeped.isEmpty {
+            pendingImport = list
+        } else {
+            applyImport(model, list)
+        }
+    }
+
+    func applyImport(_ model: EditorModel, _ list: [SubsCue]) {
+        pendingImport = nil
+        openCueID = nil
+        apply(model, L.s("ייבוא קובץ SRT")) { SubsOps.replace(&$0, with: list) }
+        if let first = list.map({ $0.start }).min() { model.seek(source: first + 0.01) }
+    }
+
+    /// The SRT file for saving: as exported (bleeped words hidden) or with every word (`unmasked`, for editing).
+    func srtFile(_ model: EditorModel, unmasked: Bool) -> URL? {
+        guard let s = model.edit.subs, !s.cues.isEmpty else { return nil }
+        let ranges = model.edit.cutRanges
+        let cues = SubsCuts.cutCues(unmasked ? SubsOps.sorted(s) : SubsExported.cues(s, cutRanges: ranges), cutRanges: ranges)
+        if cues.isEmpty { return nil }
+        let name = SubsSrt.fileName(base: soundSafeFileName(model.projectName), cues: cues, unmasked: unmasked)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        guard (try? SubsSrt.format(cues).write(to: url, atomically: true, encoding: .utf8)) != nil else { return nil }
+        return url
+    }
+}

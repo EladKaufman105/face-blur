@@ -1,0 +1,183 @@
+// The data model the engine (analysis) and the app (editor, rendering, projects) share.
+// Mirrors web/src/lib/types.ts: boxes are (cx, cy, w, h) as fractions of the upright frame.
+import Foundation
+
+/// A face found on one frame: center and size as fractions of the upright frame.
+struct Det: Codable, Equatable {
+    var cx: Float
+    var cy: Float
+    var w: Float
+    var h: Float
+    var score: Float
+    /// Score of the same face re-detected on a centered, upscaled crop (0 if not re-checked).
+    var verify: Float = 0
+}
+
+/// A face followed through the video: one box per frame from `first`, contiguous.
+struct Track: Codable, Equatable, Identifiable {
+    var id: Int
+    /// First frame index the track covers.
+    var first: Int
+    /// 4 floats per frame (cx, cy, w, h), fractions of the upright frame.
+    var boxes: [Float]
+    /// The best detection's frame (for the thumbnail).
+    var best: Int
+    /// Placed by hand, not found by the detector.
+    var manual: Bool = false
+    /// The blur's size relative to the face, set by the user (1 if not).
+    var scale: Float = 1
+    /// An automatic blur the user changed.
+    var edited: Bool = false
+    /// The user turned this blur off (it stays in the project, is not drawn or exported).
+    var off: Bool = false
+    /// The person this blur belongs to (blurs of one face seen in several stretches share it; nil: its own person).
+    /// A label only: it never changes a frame a blur covers (web `Track.person`, docs/face-reid.md).
+    var person: Int? = nil
+
+    var count: Int { boxes.count / 4 }
+    var last: Int { first + count - 1 }
+
+    /// The box at frame `i`, or nil outside the track.
+    func box(at i: Int) -> (cx: Float, cy: Float, w: Float, h: Float)? {
+        let k = i - first
+        guard k >= 0, k < count else { return nil }
+        return (boxes[k * 4], boxes[k * 4 + 1], boxes[k * 4 + 2], boxes[k * 4 + 3])
+    }
+
+    /// The box at frame `i`, or the nearest one when `i` is outside the track.
+    func boxNear(_ i: Int) -> (cx: Float, cy: Float, w: Float, h: Float) {
+        let k = min(count - 1, max(0, i - first))
+        return (boxes[k * 4], boxes[k * 4 + 1], boxes[k * 4 + 2], boxes[k * 4 + 3])
+    }
+}
+
+/// The result of analysing one video.
+struct Analysis: Codable, Equatable {
+    /// Presentation time of each frame of the video (seconds), ascending. Every frame, not only detected ones.
+    var times: [Double]
+    /// Upright (display) size in pixels, after the track's rotation.
+    var width: Int
+    var height: Int
+    var fps: Double
+    var tracks: [Track]
+    /// First frames of the shots after the first (hard cuts).
+    var cuts: [Int] = []
+    /// Automatic blurs with weak evidence behind them (the "check the faces" hint).
+    var lowConfidence: Int = 0
+    /// Detection mode it ran in (DetectMode.rawValue: "normal", "extended", "fast" or "selfie").
+    var mode: String = "normal"
+    /// The sensitivity it ran at, 0...100 in steps of 5 (nil: 0; an Optional so that an older project file, which has no
+    /// such key, still decodes). Read it as `sensitivityPercent`.
+    var sensitivity: Int? = nil
+    /// Detection ran lighter than the app's (web: `reduced`). The iOS engine assumes the device keeps up and never sets it.
+    var reduced: Bool? = nil
+
+    /// The frame shown at `time` (seconds): the last one that starts at or before it.
+    func frame(at time: Double) -> Int {
+        Analysis.frameAt(times, time)
+    }
+
+    static func frameAt(_ times: [Double], _ time: Double) -> Int {
+        guard !times.isEmpty else { return 0 }
+        let t = time + 1e-4
+        if t < times[0] { return 0 }
+        var lo = 0, hi = times.count - 1
+        while lo < hi {
+            let mid = (lo + hi + 1) >> 1
+            if times[mid] <= t { lo = mid } else { hi = mid - 1 }
+        }
+        return lo
+    }
+}
+
+enum BlurMode: String, Codable, CaseIterable {
+    case blur, pixelate, solid
+}
+
+/// How blurs look (web/src/lib/types.ts Look).
+struct Look: Codable, Equatable {
+    var mode: BlurMode = .blur
+    /// 0...1
+    var strength: Float = 0.6
+    /// Ellipse size relative to the face box.
+    var padding: Float = 1.6
+
+    static let `default` = Look()
+}
+
+/// Progress reported by the analysis.
+struct AnalyzeProgress {
+    enum Stage { case preparing, detecting, tracking, done }
+    var stage: Stage
+    /// 0...1 over the whole analysis.
+    var fraction: Double
+    /// Faces (tracks) known so far, for the progress screen. May be 0 until tracking.
+    var facesSoFar: Int = 0
+}
+
+enum AnalyzeError: Error {
+    case noVideoTrack
+    case modelMissing(String)
+    case cancelled
+    case readFailed(String)
+}
+
+/// How faces are looked for (web: lib/sensitivity.ts DetectMode; the raw values are those of the template and project JSON).
+enum DetectMode: String, Codable, CaseIterable {
+    /// The default: about 15 detections a second, RetinaFace + YuNet.
+    case normal
+    /// Every frame, weaker evidence, and a frame bigger than the fine pass also in tiles at its own size ("sensitive" on the web).
+    case extended
+    /// The hybrid: YuNet at the frame's full size on every n-th frame plus the fused pass 2.5 a second.
+    case fast
+    /// MediaPipe's BlazeFace full range on every frame, nothing else (a talking head).
+    case selfie
+}
+
+/// What the person chose under "Run detection" (web: mode + sensitivity of the analysis request).
+struct DetectOptions: Equatable {
+    var mode: DetectMode = .normal
+    /// 0...100 in steps of 5 (anything else is clamped and rounded to a step). 0 is the mode's own detection exactly.
+    var sensitivity: Int = 0
+
+    init(mode: DetectMode = .normal, sensitivity: Int = 0) {
+        self.mode = mode
+        self.sensitivity = sensitivity
+    }
+
+    /// The sensitivity on its steps of 5, within 0...100.
+    var quantized: Int { return Sensitivity.quantize(sensitivity) }
+}
+
+/// The engine's entry point (implemented in Engine/Analyzer.swift).
+protocol FaceAnalyzing: AnyObject {
+    /// Analyses the video at `url` (a local file): every frame's time, detections at about 15 per
+    /// second of video, then the offline tracker. Runs off the main thread. Throws
+    /// AnalyzeError.cancelled when `isCancelled` turns true.
+    func analyze(url: URL,
+                 progress: @escaping (AnalyzeProgress) -> Void,
+                 isCancelled: @escaping () -> Bool) async throws -> Analysis
+}
+
+/// An analyzer that takes the detection mode and sensitivity (Engine/Analyzer.swift). `FaceAnalyzing.analyze` is this with the default options.
+protocol ModeAnalyzing: FaceAnalyzing {
+    func analyze(url: URL,
+                 options: DetectOptions,
+                 progress: @escaping (AnalyzeProgress) -> Void,
+                 isCancelled: @escaping () -> Bool) async throws -> Analysis
+}
+
+extension Analysis {
+    /// The mode it ran in (an unknown or empty `mode` reads as normal).
+    var detectMode: DetectMode { return DetectMode(rawValue: mode) ?? .normal }
+    /// The sensitivity it ran at, 0...100.
+    var sensitivityPercent: Int { return sensitivity ?? 0 }
+    /// Fast detection ran (its notice, a batch's flag).
+    var ranFast: Bool { return detectMode == .fast }
+    /// Selfie detection ran (its notice, a batch's flag).
+    var ranSelfie: Bool { return detectMode == .selfie }
+    /// Extended detection ran.
+    var ranExtended: Bool { return detectMode == .extended }
+    /// The video's faces are worth another look (web lib/lowconf.ts isLowConfidence): some blur has no clear detection behind it, detection ran lighter than the app's, or fast or selfie ran.
+    var needsFaceCheck: Bool { return lowConfidence > 0 || (reduced ?? false) || ranFast || ranSelfie }
+}

@@ -1,0 +1,80 @@
+import SwiftUI
+
+@main
+struct ONITApp: App {
+    @StateObject private var settings = AppSettings()
+    @StateObject private var store = ProjectStore()
+    @StateObject private var tasks = TaskCenter(changed: BackgroundWork.mirror)
+    @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        // Before anything else observes the app: the background flag, and the background task's one registration.
+        BackgroundWork.start()
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            RootView()
+                .environmentObject(settings)
+                .environmentObject(store)
+                .environmentObject(tasks)
+                .environment(\.layoutDirection, settings.layoutDirection)
+                .environment(\.locale, settings.language.locale)
+                .preferredColorScheme(settings.theme.colorScheme)
+                .font(.allo(16))
+                .tint(Pal.primary)
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase != .active { store.flushPendingSaves() }
+        }
+    }
+}
+
+/// The navigation root: the home screen, and a project (the editor, straight away) on top of it.
+struct RootView: View {
+    @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var store: ProjectStore
+    @State private var path: [ProjectRoute] = []
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            HomeView(open: { route in path.append(route) })
+                .navigationDestination(for: ProjectRoute.self) { route in
+                    ProjectScreen(route: route, close: { if !path.isEmpty { path.removeLast() } })
+                }
+                .toolbar(.hidden, for: .navigationBar)
+        }
+        .background(Pal.bg.ignoresSafeArea())
+        #if DEBUG
+        .task {
+            if let route = await DemoLaunch.importDemo(into: store) { path.append(route) }
+        }
+        #endif
+    }
+}
+
+/// What a navigation push carries: the project, and whether the export sheet opens at once.
+struct ProjectRoute: Hashable {
+    var id: UUID
+    var openExport: Bool = false
+}
+
+/// Opens a project: straight in the editor. Finding the faces is a tool inside it, not a step before it.
+struct ProjectScreen: View {
+    let route: ProjectRoute
+    let close: () -> Void
+
+    @EnvironmentObject private var store: ProjectStore
+    @EnvironmentObject private var tasks: TaskCenter
+
+    var body: some View {
+        Group {
+            if let p = store.project(route.id) {
+                EditorView(project: p, store: store, tasks: tasks, openExport: route.openExport, close: close)
+            } else {
+                Color.clear.onAppear { close() }
+            }
+        }
+        .toolbar(.hidden, for: .navigationBar)
+    }
+}

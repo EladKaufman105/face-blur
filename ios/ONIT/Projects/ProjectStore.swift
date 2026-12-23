@@ -1,0 +1,329 @@
+import Foundation
+import AVFoundation
+import UIKit
+
+enum ExportResolution: String, Codable, CaseIterable, Identifiable {
+    case original, p1080, p720
+    var id: String { rawValue }
+}
+
+enum ExportCodec: String, Codable, CaseIterable, Identifiable {
+    case h264, hevc
+    var id: String { rawValue }
+}
+
+struct ExportPrefs: Codable, Equatable {
+    var resolution: ExportResolution = .original
+    var codec: ExportCodec = .h264
+}
+
+/// The folder a batch's results are shown in (Projects). Old project files have none.
+struct ProjectBatch: Codable, Equatable, Hashable {
+    var id: UUID
+    var name: String
+    var at: Date
+}
+
+/// One project: a video copied into the app, and the user's edits (`edit`, one value: see Edit/EditModel.swift).
+/// Old files (before the edit model) have `analysis` and `look` at the top level: they are migrated on reading
+/// into `edit.faces`, with blur on (the user had asked for faces to be found), so an old project whose analysis
+/// never finished opens as pending and is not exported un-blurred.
+struct Project: Codable, Identifiable, Equatable {
+    var id: UUID
+    var name: String
+    var created: Date
+    var modified: Date
+    /// File name of the video inside the project's folder.
+    var videoFile: String
+    /// Seconds.
+    var duration: Double
+    /// Upright (display) size in pixels, from the file (the analysis has its own).
+    var width: Int
+    var height: Int
+    var edit: EditModel
+    var export: ExportPrefs
+    /// The batch ("Several videos") this project is a result of, nil for a project of its own (Features/Batch).
+    var batch: ProjectBatch?
+
+    init(id: UUID, name: String, created: Date, modified: Date, videoFile: String, duration: Double,
+         width: Int, height: Int, edit: EditModel, export: ExportPrefs) {
+        self.id = id
+        self.name = name
+        self.created = created
+        self.modified = modified
+        self.videoFile = videoFile
+        self.duration = duration
+        self.width = width
+        self.height = height
+        self.edit = edit
+        self.export = export
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, created, modified, videoFile, duration, width, height, edit, export, batch
+    }
+
+    /// Keys of the format before the edit model.
+    private enum LegacyKeys: String, CodingKey {
+        case analysis, look
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        videoFile = try c.decode(String.self, forKey: .videoFile)
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        let made = try c.decodeIfPresent(Date.self, forKey: .created) ?? Date()
+        created = made
+        modified = try c.decodeIfPresent(Date.self, forKey: .modified) ?? made
+        duration = try c.decodeIfPresent(Double.self, forKey: .duration) ?? 0
+        width = try c.decodeIfPresent(Int.self, forKey: .width) ?? 0
+        height = try c.decodeIfPresent(Int.self, forKey: .height) ?? 0
+        export = try c.decodeIfPresent(ExportPrefs.self, forKey: .export) ?? ExportPrefs()
+        batch = try c.decodeIfPresent(ProjectBatch.self, forKey: .batch)
+        if let e = try c.decodeIfPresent(EditModel.self, forKey: .edit) {
+            edit = e
+        } else {
+            let old = try decoder.container(keyedBy: LegacyKeys.self)
+            let analysis = try old.decodeIfPresent(Analysis.self, forKey: .analysis)
+            let look = try old.decodeIfPresent(Look.self, forKey: .look) ?? Look.default
+            var m = EditModel()
+            m.faces = FacesEdit(blurOn: true, analysis: analysis, look: look)
+            edit = m
+        }
+    }
+
+    /// Blurs that will be drawn (tracks the user did not turn off).
+    var blurCount: Int { edit.faces.enabledCount }
+}
+
+enum ProjectStoreError: Error {
+    case unreadableVideo
+    case writeFailed
+}
+
+/// The projects on disk: Application Support/Projects/<uuid>/ with project.json, the video and thumb.jpg.
+final class ProjectStore: ObservableObject {
+    @Published private(set) var projects: [Project] = []
+    @Published private(set) var loaded = false
+
+    private let root: URL
+    private let ioQueue = DispatchQueue(label: "onit.projects.io", qos: .utility)
+    private var pending: [UUID: DispatchWorkItem] = [:]
+    private var latest: [UUID: Project] = [:]
+
+    init() {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        root = base.appendingPathComponent("Projects", isDirectory: true)
+        #if DEBUG
+        if DemoLaunch.reset { try? FileManager.default.removeItem(at: root) }
+        #endif
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        loadAll()
+    }
+
+    // MARK: Paths
+
+    func folder(_ id: UUID) -> URL {
+        root.appendingPathComponent(id.uuidString, isDirectory: true)
+    }
+
+    func videoURL(_ project: Project) -> URL {
+        folder(project.id).appendingPathComponent(project.videoFile)
+    }
+
+    func thumbURL(_ id: UUID) -> URL {
+        folder(id).appendingPathComponent("thumb.jpg")
+    }
+
+    func project(_ id: UUID) -> Project? {
+        projects.first(where: { $0.id == id })
+    }
+
+    // MARK: Loading
+
+    private func loadAll() {
+        let rootURL = root
+        ioQueue.async { [weak self] in
+            var found: [Project] = []
+            let dec = JSONDecoder()
+            dec.dateDecodingStrategy = .iso8601
+            let dirs = (try? FileManager.default.contentsOfDirectory(at: rootURL, includingPropertiesForKeys: nil)) ?? []
+            for dir in dirs {
+                let file = dir.appendingPathComponent("project.json")
+                guard let data = try? Data(contentsOf: file),
+                      let p = try? dec.decode(Project.self, from: data) else { continue }
+                found.append(p)
+            }
+            found.sort { $0.modified > $1.modified }
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                // Keep anything created while loading.
+                let known = Set(self.projects.map { $0.id })
+                self.projects = self.projects + found.filter { !known.contains($0.id) }
+                self.projects.sort { $0.modified > $1.modified }
+                self.loaded = true
+                // Mask files that no project refers to are left over from a run that was replaced or a project that went.
+                let keep = Set(self.projects.compactMap { $0.edit.picture?.maskKey })
+                DispatchQueue.global(qos: .utility).async { PictureMaskStore.sweep(keeping: keep) }
+            }
+        }
+    }
+
+    // MARK: Import
+
+    /// Moves (or copies) a video into a new project and makes its thumbnail. The file at `url` is
+    /// consumed when it is in the temp folder. The file and AVFoundation work runs off the main
+    /// thread; `projects` is only changed here, on the main actor.
+    @MainActor
+    func importVideo(from url: URL, name: String, look: Look = Look.default) async throws -> Project {
+        let id = UUID()
+        let dir = folder(id)
+        let project = try await Task.detached(priority: .userInitiated) { () -> Project in
+            try await ProjectStore.importFiles(id: id, dir: dir, from: url, name: name, look: look)
+        }.value
+        projects.insert(project, at: 0)
+        return project
+    }
+
+    /// The disk side of an import. Touches no store state.
+    private static func importFiles(id: UUID, dir: URL, from url: URL, name: String, look: Look) async throws -> Project {
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var ext = url.pathExtension.lowercased()
+        if ext.isEmpty { ext = "mov" }
+        let fileName = "video." + ext
+        let dest = dir.appendingPathComponent(fileName)
+        do {
+            if FileManager.default.fileExists(atPath: dest.path) { try FileManager.default.removeItem(at: dest) }
+            do {
+                try FileManager.default.moveItem(at: url, to: dest)
+            } catch {
+                try FileManager.default.copyItem(at: url, to: dest)
+            }
+            let info = try await ProjectStore.readInfo(dest)
+            await ProjectStore.writeThumb(video: dest, to: dir.appendingPathComponent("thumb.jpg"))
+            let now = Date()
+            var edit = EditModel()
+            edit.faces.look = look
+            let project = Project(id: id, name: name, created: now, modified: now, videoFile: fileName,
+                                  duration: info.duration, width: info.width, height: info.height,
+                                  edit: edit, export: ExportPrefs())
+            try ProjectStore.write(project, to: dir.appendingPathComponent("project.json"))
+            return project
+        } catch {
+            try? FileManager.default.removeItem(at: dir)
+            throw error
+        }
+    }
+
+    private static func readInfo(_ url: URL) async throws -> (duration: Double, width: Int, height: Int) {
+        let asset = AVURLAsset(url: url)
+        let tracks = try await asset.loadTracks(withMediaType: .video)
+        guard let track = tracks.first else { throw ProjectStoreError.unreadableVideo }
+        let duration = try await asset.load(.duration)
+        let size = try await track.load(.naturalSize)
+        let transform = try await track.load(.preferredTransform)
+        let r = CGRect(origin: .zero, size: size).applying(transform)
+        let secs = CMTimeGetSeconds(duration)
+        return (secs.isFinite ? secs : 0, Int(abs(r.width).rounded()), Int(abs(r.height).rounded()))
+    }
+
+    private static func writeThumb(video: URL, to dest: URL) async {
+        let asset = AVURLAsset(url: video)
+        let gen = AVAssetImageGenerator(asset: asset)
+        gen.appliesPreferredTrackTransform = true
+        gen.maximumSize = CGSize(width: 720, height: 720)
+        gen.requestedTimeToleranceBefore = .positiveInfinity
+        gen.requestedTimeToleranceAfter = .positiveInfinity
+        do {
+            let cg = try gen.copyCGImage(at: .zero, actualTime: nil)
+            if let data = UIImage(cgImage: cg).jpegData(compressionQuality: 0.8) {
+                try data.write(to: dest, options: .atomic)
+            }
+        } catch {
+            // A project without a thumbnail still works.
+        }
+    }
+
+    // MARK: Editing
+
+    /// Applies a change, bumps `modified` and saves soon (about half a second later, off the main thread).
+    func update(_ id: UUID, bumpModified: Bool = true, _ change: (inout Project) -> Void) {
+        guard let i = projects.firstIndex(where: { $0.id == id }) else { return }
+        var p = projects[i]
+        change(&p)
+        if bumpModified { p.modified = Date() }
+        projects[i] = p
+        scheduleSave(p)
+    }
+
+    /// Writes the project's file now (not half a second later). For changes that must be on disk before
+    /// something else starts: the pending mark before a detection.
+    func saveNow(_ id: UUID) {
+        guard let p = project(id) else { return }
+        pending[id]?.cancel()
+        pending[id] = nil
+        latest[id] = nil
+        let url = folder(id).appendingPathComponent("project.json")
+        // Synchronous: the pending face-blur mark must be on disk before the detection starts (a kill during it leaves the
+        // mark). Runs behind any earlier write on the same serial queue, so an older save never lands after this one.
+        ioQueue.sync { try? ProjectStore.write(p, to: url) }
+    }
+
+    func rename(_ id: UUID, to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        update(id) { $0.name = trimmed }
+    }
+
+    func delete(_ id: UUID) {
+        pending[id]?.cancel()
+        pending[id] = nil
+        latest[id] = nil
+        let gone = projects.first(where: { $0.id == id })
+        projects.removeAll { $0.id == id }
+        if let g = gone { PictureCleanup.projectDeleted(g.edit, others: projects.map { $0.edit }) }
+        SteadyStore.shared.remove(key: SteadyEngine.storeKey(id))
+        let dir = folder(id)
+        ioQueue.async {
+            try? FileManager.default.removeItem(at: dir)
+        }
+    }
+
+    // MARK: Saving
+
+    private func scheduleSave(_ p: Project) {
+        latest[p.id] = p
+        pending[p.id]?.cancel()
+        let id = p.id
+        let url = folder(id).appendingPathComponent("project.json")
+        let work = DispatchWorkItem { [weak self] in
+            // Runs on the io queue; `p` is a value copy.
+            try? ProjectStore.write(p, to: url)
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if self.pending[id]?.isCancelled == false { self.pending[id] = nil }
+            }
+        }
+        pending[id] = work
+        ioQueue.asyncAfter(deadline: .now() + 0.5, execute: work)
+    }
+
+    /// Saves everything waiting now (when the app leaves the foreground).
+    func flushPendingSaves() {
+        for (id, work) in pending {
+            work.cancel()
+            guard let p = latest[id], projects.contains(where: { $0.id == id }) else { continue }
+            let url = folder(id).appendingPathComponent("project.json")
+            ioQueue.async { try? ProjectStore.write(p, to: url) }
+        }
+        pending.removeAll()
+    }
+
+    private static func write(_ p: Project, to url: URL) throws {
+        let enc = JSONEncoder()
+        enc.dateEncodingStrategy = .iso8601
+        let data = try enc.encode(p)
+        try data.write(to: url, options: .atomic)
+    }
+}

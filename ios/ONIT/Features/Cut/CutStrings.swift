@@ -1,0 +1,47 @@
+// English for the Cut feature (the Hebrew is the key; the wording is the web's, web/src/i18n.ts; `%s` of the web is `%@` here).
+import Foundation
+
+enum CutStrings {
+    static let en: [String: String] = [
+        "עדיין לא נחתך כלום. חיתוך לא מוחק מהמקור, ואפשר להחזיר כל קטע.": "Nothing is cut yet. Cutting doesn't touch the original, and any part can be brought back.",
+        "נחתכו %d קטעים · הסרטון %@ במקום %@": "%d parts cut · the video is %@ instead of %@",
+        "אוטומטי": "Automatic",
+        "שתיקה מעל": "Silence longer than",
+        "שנ׳": "s",
+        "הסר שתיקות": "Remove silences",
+        "הסר \"אממ\" ו\"אה\"": "Remove \"um\" and \"uh\"",
+        "התחל חיתוך כאן": "Start a cut here",
+        "סיים כאן (%@ שנ׳)": "End here (%@ s)",
+        "הזז את ציר הזמן לסוף הקטע ולחץ \"סיים כאן\".": "Move the timeline to the end of the part and press \"End here\".",
+        "החזר את הקטע כאן": "Bring back the part here",
+        "החזר הכל": "Bring back all",
+        "לפי הטקסט": "By text",
+        "כדי לחתוך לפי הטקסט צריך קודם כתוביות: הן מסמנות מתי כל מילה נאמרת.": "To cut by text you need subtitles first: they mark when each word is said.",
+        "צור כתוביות": "Create subtitles",
+        "לחיתוך או לצפצוף של מילה או של שורה: פתח את רשימת הכתוביות, הקש על שורה ואז על מילה.": "To cut or bleep a word or a line: open the subtitles list, tap a line, then a word.",
+        "פתח את רשימת הכתוביות": "Open the subtitles list",
+        "מחפש…": "Searching…",
+        "קטע חתוך": "Cut part",
+        "החזר": "Bring back",
+        "סיום": "Done",
+        "אין סאונד בסרטון": "The video has no sound",
+        "לא נמצאו שתיקות ארוכות": "No long silences found",
+        "נחתכו %d שתיקות · %@ שנ׳": "Cut %d silences · %@ s",
+        "לא נמצאו מילות מילוי בכתוביות": "No filler words found in the subtitles",
+        "נחתכו %d מילות מילוי": "Cut %d filler words",
+        "כבוי": "Off",
+        "קל": "Light",
+        "בינוני": "Medium",
+        "חזק": "Strong",
+        "המצלמה כמעט לא זזה: אין מה לייצב.": "The camera barely moves: nothing to steady.",
+        "קל: רעידות קטנות, כמעט בלי חיתוך. חזק: הליכה וצילום ביד, עם יותר חיתוך של השוליים.": "Light: small shakes, almost no cropping. Strong: walking and handheld shots, with more of the edges cropped.",
+        "התמונה מוגדלת ב-%d%% כדי להסתיר את השוליים. נראה מיד בנגן.": "The picture is zoomed in %d%% to hide the edges. You see it right away in the player.",
+        // Written for iOS (the web has no such text):
+        "מודד את תנועת המצלמה…": "Measuring the camera motion…",
+        "מעקב תנועת המצלמה נכשל, הייצוב לא הופעל": "Measuring the camera motion failed, so stabilizing is not on",
+        "בלי ייצוב": "No stabilizing",
+        "הייצוב עדיין לא מוכן. אפשר לייצא כשהמעקב יסתיים, או בלי ייצוב.": "Stabilizing is not ready yet. You can export when the measuring ends, or without stabilizing.",
+        "אי אפשר לחתוך את כל הסרטון": "The whole video can't be cut",
+        "המעקב רץ ברקע. אפשר להמשיך לערוך.": "Measuring runs in the background. You can keep editing.",
+    ]
+}

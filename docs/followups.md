@@ -24,6 +24,53 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - SFace has not yet run on a real phone (only compiled and unit-tested; the e2e does not run it). A false merge on the device would unblur a bystander when one person tile is turned off. [app] (from #79) — measure speed and cosine against the web on a device, and check no wrong merges. Needs a device.
 - On the tablet and in the no-sheet layouts the app's people-background block is only the timed notice (4 to 10 s), so it can go while the block still holds; the web keeps an alert for as long as it holds. [app] (from #93) — show the block as a held alert there too.
 
+## iOS app (`ios/`, from the feature/ios-app review)
+
+- Liquid Glass is off (`UIDesignRequiresCompatibility: true` in `ios/project.yml`) although the app is built with the iOS 26 SDK: the new look was never checked. [ios] — check the screens without the key and remove it (a later SDK ignores it).
+- Background processing (iOS 26) was never run on a device: the Live Activity, the software renderer's and the encoder's behaviour in the background, whisper.cpp on the CPU (speed, progress often enough not to be ended as stuck), memory. [ios] — test on an iPhone with iOS 26.
+- `ProjectStore.importFiles` deletes the moved file when the import fails. [ios] — put it back where it was, or keep it until the project is saved.
+- The background task's progress goes backwards when a task is added (the mean of the tasks). [ios] — keep it from falling, or weigh the batch's task only.
+- A short task also asks for a Live Activity. [ios] — ask only for work expected to take a while.
+- `SubsSession.fail` hides a real error that happens while the app is in the background (shown as a stop). [ios] — keep the message and show it on return.
+- The "you can leave the app" sentences show on iOS 26 also when the system refused the request. [ios] — show them only while the task is held or asked for.
+- `BatchEngine.pause()` overwrites a cancel or a skip that is still unwinding: Cancel, then leaving the app at once, resumes the batch on return. [ios] (background round 2) — do nothing in `pause()` when `stop == .cancelAll`; for `.skip`, mark the video skipped and then pause; add a test.
+- `BackgroundWork.blocked` can outlive the work it was set for (set after the foreground reset, or not cleared in `.finishStopped`): the next job asks for no background time. [ios] (background round 2) — clear it in `.finishStopped`, and after a stop when the app is in front.
+- A people pass broken by the background shows "cannot open" in the editor (the export stays blocked, "find again" works). [ios] (background round 2) — a message of its own.
+- The background tests cover the small pieces, not the wiring: `PicturePeopleRun.run` (also on a clip whose video track starts late), the empty-result branch of `SubsSession.finish` with `TemplateRunner.subsStep`, `steadyStep` after a `.failed` phase. [ios] (background round 2) — add them.
+- The people pass allows 3 missed samples in a row whatever the stride: on a very long video (samples seconds apart) that is a gap of several seconds between masks. [ios] (background round 3) — also cap the gap in seconds.
+- A mask can be picked from across a cut (`PictureMasks.nearest`, the web's `maskIndex`): a few frames near a cut may use the other shot's mask. Older than the background change. [both] (background round 3) — never pick a mask from across a cut.
+- No test of `BatchRunner` with `BackgroundWork.stopped`. [ios] — post it with the app in the background and check the pause.
+- A single video's export from the export sheet does not ask for background time (it is not a `TaskCenter` task). [ios] — show it as a task and check the export on a device.
+- A sideloading tool that changes the bundle id leaves the background task identifier not matching it: the request is refused and the work pauses as before. [ios] — check with the tool in use.
+- N3: no end-to-end test of the render/export path. [ios] — export `portrait_rot90` at 720p and check with Vision that every face is blurred in the output.
+- N4: the app runs Core ML on `.cpuAndGPU`, but `convert_models.py --verify` checks the CPU only. [ios] — verify the GPU path too, or run the models on the CPU only.
+- N5: `ProjectStore` has a pending-save race, `try?` hides write failures, and a flush has no background task assertion. [ios] — compare identity (`pending[id] === work`) before clearing, report write errors, wrap the flush in `UIApplication.beginBackgroundTask`.
+- N6: `AppSettings.look` is never used (new projects start from `Look.default`). [ios] — start new projects from the saved look, or remove the setting.
+- N8: the screenshot base64 in the `ios.yml` job log makes it large. [ios] — remove the `ONITSHOT` grep once the UI is settled. (The push limit to `develop` is done.)
+- R2-1: the export's fail-closed metadata check knows only the `mdta`/common names, not QuickTime user data (`udta/©mak`, `©mod`, `©xyz`) or `com.android.manufacturer`; the test writes `mdta` items only and exports H.264 only. [ios] — add the user-data identifiers and "manufacturer", add `udta` items to the test clip, test HEVC too.
+- R2-2: the Vision cross-check allows 10% misses and counts a face covered when its center is inside e ≤ 1 (mask alpha ~0.42 there). [ios] — require 0 misses (or ≤ 1 per clip) and full coverage (e ≤ 0.79 at padding 1.6) for the whole Vision box.
+- R2-3: importing from Files copies the file on the main thread (`HomeView.importFromFiles`), freezing the UI for a big video. [ios] — copy inside the detached import task.
+- `FacesSession.shutdown` is not main-isolated, and `AnalyzerProvider` can build two Analyzers at once. [ios] (reviewer A) — mark `shutdown` `@MainActor` (or hop to it); keep one in-flight task in `AnalyzerProvider` and await it.
+- `ios.yml` path filters miss `models/human_segmentation_pphumanseg_2023mar.onnx`, `app/src/main/assets/model-registry.json` and the bundled fonts (`app/src/main/assets/fonts/*.ttf`). [ios] (reviewer C) — add them to both `push` and `pull_request` paths.
+- whisper.cpp is fetched by tag, not by a pinned commit SHA (`ios/scripts/fetch-whisper.sh`, `ci/fetch-whisper.sh`), and `brew install xcodegen` is unpinned. [ios] (reviewer C) — pin the commit SHA (check it after the clone) and the xcodegen version.
+- No render-level test of the picture stages, the matte orientation or a cut seam's first frame. [ios] (reviewer C) — render a frame through the chain and compare pixels (background, format crop, a frame after a seam).
+- `SoundRender` keeps the decoded planes alive during the base render (memory on a long video). [ios] (reviewer B) — free the planes as soon as the base is mixed.
+- A sound effect from a newer version is skipped with no message to the user. [ios] (reviewer B) — show a notice that an effect is not available in this version.
+- No unit test of `TemplateRunner.facesStep`'s loop and of the Exporter's delete-after-failure. [ios] — add both with a fake worker and a failing session.
+- The `EditorModel` mute guard and the silent-fallback wiring are not unit-tested. [ios] — test that the player stays muted while a replacing plan has no file, and after a failed render until the edit changes.
+- The follow block ends if the editor is closed mid-follow (the one-frame hand blur stays). [ios] — keep the follow running (or remove the one-frame blur) when the editor is closed.
+- Translation is not run by templates or batch (the template keeps the language, a note says so). [ios] — add a translation step to `TemplateRunner` (needs the translation view host, see `Features/Subs/README.md`).
+- Fixtures over 300 KB (`faces_logic.json`, `subs_logic.json`, the cut fixtures). [ios] — shrink the cases or generate them in CI instead of committing them.
+- The in-app licences screen (`ios/ONIT/UI/SettingsView.swift`) lists only RetinaFace, YuNet, Core ML and Allo Hebrew. [ios] — add whisper.cpp (MIT), PP-HumanSeg (Apache-2.0), BlazeFace (Apache-2.0), WeSpeaker (CC-BY-4.0), the speech models (OpenAI Whisper MIT, ivrit.ai Apache-2.0), the other bundled fonts (OFL-1.1) and the sound effects' credits (`ios/ONIT/Resources/sfx/CREDITS.txt`, CC0), as `THIRD-PARTY-NOTICES.md`.
+- Hebrew strings written for iOS (not taken from the web) need the owner's review. [ios] — review `ios/ONIT/Features/*/*Strings.swift` (Batch, Cut, Faces, Picture, Sound, Subs incl. `SubsSpeakStrings` and `SubsTranslateStrings`, Templates) and `ios/ONIT/App/ShellStrings.swift`.
+- R3-1: `soundKeyInMedia` is not cleared when the ready sound file disappears (a superseded render evicts it), so the preview can keep media that points at a deleted file. [ios] — in `SoundSession.evaluate`'s not-ready branch, reload when `soundKeyInMedia == key`.
+- R3-2: the one-frame hand-blur alert says the face is not blurred in the rest of the video also for a piece a split or trim left, and offers only follow and delete. [ios] — reword ("covers only one frame") and offer "end one frame later".
+- R3-3: the one-frame alert's "Follow" shows while another blur is being followed and then says it couldn't follow. [ios] — hide or disable it while `faces.isFollowing`.
+- R3-4: `EditorModel.init` sets `soundKeyInMedia` before the first `prepare`; if that fails, an effects-only plan plays the plain source and never reloads. [ios] — set it on the success branch only.
+- R3-5: `SubsSession.srtFile(_:unmasked:)` is dead code. [ios] — delete it.
+- R3-6: the alert's "Follow" runs both ways but its undo step is labelled "follow forward". [ios] — a both-ways label when the direction is 0.
+- R2-N2: on a short phone with a tall alert strip the editor's fixed parts can add up to more than the screen. [ios] — let the stage go below its minimum there, or cap the strips' share.
+
 ## Editor & sheet layout
 
 - The palettes other than ONIT are still in `ui/Theme.kt`, though the app always uses ONIT. [app] (from #153) — delete them and the `palette` parameter.
