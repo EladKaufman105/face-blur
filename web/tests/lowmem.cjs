@@ -10,7 +10,7 @@ const { chromium } = require('playwright')
 const frontCard = async (p, text) => {
   const c = await p.$(`.ts-card:has-text("${text}")`)
   if (!c) return null
-  for (let k = 0; k < 8 && !(await c.evaluate((e) => e.classList.contains('cur'))); k++) { await p.click('.status-strip.stack .ss-pager'); await p.waitForTimeout(120) }
+  for (let k = 0; k < 8 && !(await c.evaluate((e) => e.classList.contains('cur'))); k++) { await p.$eval('.status-strip.stack .ts-next', (b) => b.click()); await p.waitForTimeout(350) }
   return c
 }
 const F = require('./flow.cjs')
