@@ -33,7 +33,7 @@ enum RenderPipeline {
         let timeMap = TimeMap.make(edit: edit, sourceDuration: sourceDuration)
         let audio = AudioPlan.make(edit: edit, timeMap: timeMap)
         let withAudio = try audio.prepare(source: source, forExport: forExport)
-        let built = try CompositionBuilder.buildWithMix(asset: withAudio.asset, timeMap: timeMap, mix: withAudio.mix)
+        let built = try CompositionBuilder.buildWithMix(asset: withAudio.asset, timeMap: timeMap, mix: withAudio.mix, always: forExport)
         let cut = built.asset
         // The composition keeps the video's own size unless the format or the export's resolution changes it.
         let formatted = outputSize(edit: edit, upright: upright)

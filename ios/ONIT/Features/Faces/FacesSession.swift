@@ -463,8 +463,19 @@ final class FacesSession: ObservableObject {
                                                         timeMap: model.timeMap) else { return }
         model.renderState.stopAwaitingFaces()
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-            guard let self = self, wait == self.labelRun else { return }
-            self.awaitingBlurredFrame = false
+            guard let self = self, wait == self.labelRun, self.awaitingBlurredFrame, let model = self.model else { return }
+            // The wait was an estimate of when the playhead gets there. Paused or stalled before the blurred frame, the
+            // picture on screen can still be an unblurred one: the label stays, and the next composed frame is judged.
+            let at = model.player.player.currentTime().seconds
+            let reached = at.isFinite ? max(at, model.player.time) : model.player.time
+            if reached + 1e-3 >= time {
+                self.awaitingBlurredFrame = false
+                return
+            }
+            model.renderState.whenFacesComposed { [weak self] next in
+                DispatchQueue.main.async { self?.composedBlurred(at: next, wait: wait) }
+            }
+            model.player.redraw()
         }
     }
 

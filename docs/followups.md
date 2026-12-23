@@ -40,7 +40,15 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - `PicturePeopleRun.run` has no wiring test (also on a clip whose video track starts late). [ios] — add it.
 - The export end-to-end test (`RenderE2ETests`) uses the "solid" style: it proves where and when a face is covered, not the blur's strength. [ios] — also check a blurred style's strength.
 - `convert_models.py --verify` now runs the models on CPU_AND_GPU too, but the CI Mac is a virtual machine: the log of operations planned for the GPU is the only sign the GPU was used. [ios] — verify on a real Mac or a device.
-- New Hebrew sentences from the follow-ups cleanup need the owner's review: "התרגום נעצר כי העורך נסגר.", "אין מקום לשמור את הפרויקט. אפשר להמשיך לערוך ולייצא." (shown for any save failure), "יש אפקט קולי שלא זמין בגרסה הזו, ולכן הוא לא יישמע.", "טשטוש ידני מכסה פריים אחד בלבד.", "סיים פריים אחד מאוחר יותר", "זיהוי האנשים נעצר ברקע". [ios]
+- New Hebrew sentences from the follow-ups cleanup need the owner's review: "התרגום נעצר כי העורך נסגר.", "אין מקום לשמור את הפרויקט. אפשר להמשיך לערוך ולייצא." (shown for any save failure), "יש אפקט קולי שלא זמין בגרסה הזו, ולכן הוא לא יישמע.", "זיהוי האנשים נעצר ברקע". [ios]
+- While paused, the "not blurred yet" label clears only for a composed frame at or after the playhead's frame: with a variable frame rate or rounding it can stay over a blurred picture until play or seek. [ios] (#165, round 1) — accept a frame within one frame interval of the playhead.
+- A shot with no people mask of its own becomes entirely the fill (the person vanishes, no notice, the export passes): when the people pass ran before the cuts were known, or on short shots of a long video. Safe for privacy, a wrong picture. [ios] (#165, round 1) — a "find people again" notice, or run the pass again when the cuts change.
+- Above about 25 minutes the people pass's samples are more than 1 s apart, so one unreadable frame always fails the pass. [ios] (#165, round 1) — try a neighbouring frame first, or `max(1 s, 1.5 × the spacing)`.
+- A following left by a closed editor is dropped silently when the project is reopened, and goes on (writing nothing) after the project is deleted. [ios] (#165, round 1) — a notice on reopen; cancel it on delete.
+- The save-failed alert hangs on the root view: under a sheet it may not show, and it is not raised again until a save succeeds. [ios] (#165, round 1) — also show it in the editor's alert strip.
+- A template translation's 60 s stall limit also counts time queued behind another request. [ios] (#165, round 1) — start counting when a host takes it.
+- `ExportScrub` is tested only on what the export session writes: no test of a 64-bit box, size 0, a `udta` inside `trak`, a malformed length, or a tagged M4A (sound-only) export. [ios] (#165, round 1) — a test on hand-built bytes and one M4A export.
+- The one-frame hand-blur alert says the face is not blurred in the rest of the video also for a piece a split or trim left (R3-2). [ios] — a second wording for that case, with the owner; no one-tap way past the block.
 - The batch setup screen always says to keep the app open, also on iOS 26 (nothing was asked of the system yet). [ios] — decide the wording with the owner.
 
 ## Editor & sheet layout

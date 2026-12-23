@@ -69,24 +69,12 @@ struct FacesFeature: FeatureHooks {
             model.selectTrack(id)
             model.deleteSelectedTrack()
         }
+        // No way past the block from here but following the face or deleting the blur: a one-frame blur leaves the face
+        // open in every other frame. (Extending it by hand, "End here" in the panel, is the person's own choice there.)
         var actions = following ? [] : [follow]
-        // Only for a blur the person has worked on: one just placed, whose following failed, is not offered a way past.
-        if let t = f.tracks.first(where: { $0.id == id }), t.edited, let a = f.analysis, t.last + 1 < a.times.count {
-            actions.append(AlertAction(id: "faces-short-extend", title: L.s("סיים פריים אחד מאוחר יותר")) { model in
-                model.open(.faces)
-                guard !model.faces.isFollowingTrack(id) else { return }
-                model.selectTrack(id)
-                model.mutate(L.s("סוף כאן")) { e in
-                    var list = e.faces.tracks
-                    guard let i = list.firstIndex(where: { $0.id == id }) else { return }
-                    list[i] = TrackEdits.setEnd(list[i], list[i].last + 1)
-                    e.faces.setTracks(list)
-                }
-            })
-        }
         actions.append(delete)
         return [EditorAlert(id: "faces-short", severity: .blocking,
-                            message: L.s("טשטוש ידני מכסה פריים אחד בלבד."), actions: actions)]
+                            message: L.s("טשטוש ידני נמצא בפריים אחד בלבד, אז הפנים לא מטושטשות בשאר הסרטון."), actions: actions)]
     }
 
     /// Work running for THIS project that changes the blurs: a re-run is looking for more faces, a hand-placed blur is

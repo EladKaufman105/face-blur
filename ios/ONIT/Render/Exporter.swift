@@ -261,6 +261,9 @@ final class ExportModel: ObservableObject {
             for t in tracks {
                 items += try await t.load(.metadata)
             }
+            // A timed-metadata track (some cameras and drones write the location there, sample by sample) is not read
+            // item by item: the file must have none.
+            if tracks.contains(where: { $0.mediaType == .metadata }) { return ["a metadata track"] }
         } catch {
             return ["unreadable metadata: \(error.localizedDescription)"]
         }

@@ -128,14 +128,14 @@ final class ReviewFix2Tests: XCTestCase {
         }
         var piece = hand(0)
         piece.edited = true
-        XCTAssertEqual(ids(piece), ["faces-short-follow", "faces-short-extend", "faces-short-delete"])
-        XCTAssertEqual(ids(piece, following: true), ["faces-short-extend", "faces-short-delete"])
-        // On the last frame there is no later one.
-        var end = hand(0, frame: 2)
-        end.edited = true
-        XCTAssertEqual(ids(end), ["faces-short-follow", "faces-short-delete"])
-        // Just placed and not followed: no way past but following or deleting.
+        // No one-tap way past the block, whether the blur was touched (moved, resized, trimmed) or just placed: only
+        // following the face or deleting the blur.
+        XCTAssertEqual(ids(piece), ["faces-short-follow", "faces-short-delete"])
+        XCTAssertEqual(ids(piece, following: true), ["faces-short-delete"])
         XCTAssertEqual(ids(hand(0)), ["faces-short-follow", "faces-short-delete"])
+        let alert = FacesFeature.shortBlurAlerts(edit([hand(0)]).faces, following: false).first
+        XCTAssertEqual(alert?.severity, .blocking)
+        XCTAssertEqual(alert?.message, L.s("טשטוש ידני נמצא בפריים אחד בלבד, אז הפנים לא מטושטשות בשאר הסרטון."))
     }
 
     func testAReopenedProjectWithAOneFrameHandBlurIsBlocked() throws {

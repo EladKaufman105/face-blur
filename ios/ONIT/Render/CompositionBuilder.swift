@@ -19,8 +19,10 @@ enum CompositionBuilder {
 
     /// Like `build`, and the audio mix of the audio chain (written in SOURCE time, for the tracks of `asset`) moved onto the cut
     /// composition: the same ramps over the kept ranges, for the composition's own tracks.
-    static func buildWithMix(asset: AVAsset, timeMap: TimeMap, mix: AVAudioMix?) throws -> (asset: AVAsset, mix: AVAudioMix?) {
-        if timeMap.isIdentity { return (asset, mix) }
+    /// `always`: a composition also with nothing cut (an export: only the video and audio tracks go into the file, never a
+    /// timed-metadata track of the source, which can carry the location).
+    static func buildWithMix(asset: AVAsset, timeMap: TimeMap, mix: AVAudioMix?, always: Bool = false) throws -> (asset: AVAsset, mix: AVAudioMix?) {
+        if timeMap.isIdentity && !always { return (asset, mix) }
         let comp = AVMutableComposition()
         let videoTracks = asset.tracks(withMediaType: .video)
         let audioTracks = asset.tracks(withMediaType: .audio)
