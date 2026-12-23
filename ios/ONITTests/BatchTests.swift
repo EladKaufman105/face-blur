@@ -217,6 +217,43 @@ final class BatchTests: XCTestCase {
         XCTAssertEqual(e.state, .done)
     }
 
+    /// Cancel, then leaving the app at once: the batch stays cancelled.
+    func testAPauseDoesNotOverwriteACancel() async {
+        let w = FakeWorker()
+        w.hold = true
+        let e = engine(["a", "b"], worker: w)
+        let job = Task { await e.run() }
+        await waitUntil { w.isWaiting }
+        e.cancelAll()
+        e.pause()
+        w.releaseProcess()
+        await job.value
+        XCTAssertEqual(e.state, .done)
+        XCTAssertEqual(status(e, "a"), .skipped)
+        XCTAssertEqual(status(e, "b"), .skipped)
+        XCTAssertTrue(e.record.cancelled)
+        XCTAssertEqual(w.exported, [])
+    }
+
+    /// Skip, then leaving the app at once: that video stays skipped, the rest goes on later.
+    func testAPauseDoesNotOverwriteASkip() async {
+        let w = FakeWorker()
+        w.hold = true
+        let e = engine(["a", "b"], worker: w)
+        let job = Task { await e.run() }
+        await waitUntil { w.isWaiting }
+        e.skip(e.record.items[0].id)
+        e.pause()
+        w.releaseProcess()
+        await job.value
+        XCTAssertEqual(e.state, .paused)
+        XCTAssertEqual(status(e, "a"), .skipped)
+        XCTAssertEqual(status(e, "b"), .waiting)
+        await e.run()
+        XCTAssertEqual(w.processed, ["a", "b"])
+        XCTAssertEqual(w.exported, ["b"])
+    }
+
     func testRecordSurvivesRestartWithBusyItemsAsInterrupted() throws {
         var r = record(["a", "b"])
         r.items[0].status = .exporting

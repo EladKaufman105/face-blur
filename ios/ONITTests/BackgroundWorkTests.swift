@@ -72,6 +72,28 @@ final class BackgroundWorkTests: XCTestCase {
         BatchFiles.remove(id)
     }
 
+    /// The system stops the background task while the app is away: the batch pauses.
+    func testAStopInTheBackgroundPausesTheBatch() async {
+        let w = BatchTests.FakeWorker()
+        let runner = BatchRunner()
+        runner.isAppActive = { false }
+        let record = BatchRecord(id: UUID(), name: "b", at: Date(), templateName: "t", templateJSON: "{}",
+                                 items: [BatchItem(name: "a", tempFile: nil)])
+        w.hold = true
+        XCTAssertTrue(runner.begin(record: record, settings: TemplateSettings.neutral(hebrewUI: true), worker: w))
+        await waitUntil { w.isWaiting }
+        AppFront.shared.set(background: true)
+        defer { AppFront.shared.set(background: false) }
+        NotificationCenter.default.post(name: BackgroundWork.stopped, object: nil)
+        await waitUntil { w.cancelledCalls == 1 }
+        w.releaseProcess()
+        await waitUntil { runner.engine?.state == .paused }
+        XCTAssertEqual(runner.engine?.state, .paused)
+        XCTAssertEqual(runner.engine?.record.items[0].status, .interrupted)
+        XCTAssertEqual(w.exported, [])
+        BatchFiles.remove(record.id)
+    }
+
     // MARK: the people masks
 
     func testALongStretchOfUnreadFramesFailsThePass() {
