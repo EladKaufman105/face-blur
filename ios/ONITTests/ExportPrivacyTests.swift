@@ -86,6 +86,29 @@ final class ExportPrivacyTests: XCTestCase {
         try await checkExport(of: src, codec: .h264)
     }
 
+    /// A finished export that is not kept leaves no file behind.
+    func testARejectedExportIsDeleted() async throws {
+        let failing = RenderResources(projectKey: "", isExport: true)
+        failing.fail(.background)
+        let clean = RenderResources(projectKey: "", isExport: true)
+        let cases: [(Bool, AVAssetExportSession.Status, RenderResources, Bool)] = [
+            (true, .completed, clean, false), (false, .cancelled, clean, false), (false, .failed, clean, false),
+            (false, .completed, failing, false),
+            (false, .completed, clean, true),   // the clip below carries a location
+        ]
+        for (i, c) in cases.enumerated() {
+            let out = c.3 ? try await makeTaggedClip() : try await TestClip.make()
+            let phase = await ExportModel.rejection(of: out, cancelled: c.0, status: c.1, error: nil, resources: c.2)
+            XCTAssertNotNil(phase, "case \(i)")
+            XCTAssertFalse(FileManager.default.fileExists(atPath: out.path), "case \(i): the file is left")
+        }
+        let good = try await TestClip.make()
+        defer { try? FileManager.default.removeItem(at: good) }
+        let phase = await ExportModel.rejection(of: good, cancelled: false, status: .completed, error: nil, resources: clean)
+        XCTAssertNil(phase)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: good.path))
+    }
+
     func testExportDropsUserDataAndManufacturer() async throws {
         for codec in [ExportCodec.h264, .hevc] {
             let src = try await makeTaggedClip(userDataItems())
