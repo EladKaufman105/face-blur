@@ -110,7 +110,11 @@ class ExportScreensTest {
     private fun SemanticsNodeInteraction.overflows(): Boolean {
         val out = mutableListOf<TextLayoutResult>()
         fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!.invoke(out)
-        return out.first().hasVisualOverflow
+        // Not hasVisualOverflow: the layout the semantics hand back says so for a text that shows whole.
+        val r = out.first()
+        val cut = r.didOverflowHeight || (0 until r.lineCount).any { r.isLineEllipsized(it) }
+        if (cut) System.err.println("cut: '${r.layoutInput.text}' ${r.size} in ${r.layoutInput.constraints}, ${r.multiParagraph.width}x${r.multiParagraph.height}")
+        return cut
     }
 
     @Test
