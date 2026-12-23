@@ -18,10 +18,11 @@ enum TemplateImages {
 }
 
 extension TemplateSubStyle {
-    /// The style as the template keeps it (an imported font and the speakers' colors have no iOS counterpart yet).
+    /// The style as the template keeps it (the speakers' colors are the project's).
     init(_ s: SubsStyle) {
         self.init()
         font = s.font
+        customFont = s.customFont
         size = s.size
         color = s.color
         accent = s.accent
@@ -43,6 +44,7 @@ extension TemplateSubStyle {
     func subsStyle(over cur: SubsStyle, show: SubsShow) -> SubsStyle {
         var o = cur
         o.font = SubsFonts.info(font) != nil ? font : "heebo"
+        o.customFont = customFont
         o.size = size
         o.color = color
         o.accent = accent

@@ -60,4 +60,19 @@ final class HomeSettingsTests: XCTestCase {
         XCTAssertEqual(ExportResolution.choices(short: 1080), [.p720, .p480])
         XCTAssertEqual(ExportResolution.choices(short: 2160), [.p1440, .p1080, .p720, .p480])
     }
+
+    func testSubtitleFontsAndOutline() throws {
+        XCTAssertEqual(SubsStyleView.nearestOutline(0.14), 0.16)
+        XCTAssertEqual(SubsStyleView.nearestOutline(0), 0)
+        XCTAssertEqual(SubsStyleView.nearestOutline(0.4), 0.24)
+        XCTAssertEqual(SubsFontStore.kind(Data([0x4F, 0x54, 0x54, 0x4F, 1])), "otf")
+        XCTAssertEqual(SubsFontStore.kind(Data([0, 1, 0, 0])), "ttf")
+        XCTAssertNil(SubsFontStore.kind(Data("PK".utf8)))
+        XCTAssertEqual(SubsFontStore.label("My Font.ttf"), "My Font")
+        var style = SubsStyle()
+        style.customFont = "x.ttf"
+        let back = try JSONDecoder().decode(SubsStyle.self, from: JSONEncoder().encode(style))
+        XCTAssertEqual(back.customFont, "x.ttf")
+        XCTAssertNil(SubsFontStore.descriptor("../../etc/passwd"))
+    }
 }
