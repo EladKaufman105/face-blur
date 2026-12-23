@@ -94,9 +94,11 @@ final class ReidRunTests: XCTestCase {
         XCTAssertEqual(faces[0].kps[9], (2 + 0.9) * 8, accuracy: 1e-5)
     }
 
-    /// The real models on a talking head: 128 numbers of unit length, and the crops of one face alike (a wrong channel
-    /// order or alignment would not be).
-    func testRealEmbeddingsOfOneFaceAreAlike() async throws {
+    /// The real models on the longest face of the test clip, through the grouping's own run: every crop gives 128 numbers
+    /// of unit length, and enough of them for the track to be grouped at all. How alike the crops of one head-turning
+    /// face are is only printed: the web has no threshold inside one track (`link` is between two tracks' means), and
+    /// its own mean on this clip is 0.5 to 0.7 by the frames taken. Whether the numbers are right is the next test's.
+    func testRealEmbeddingsOfOneFace() async throws {
         guard let url = TestResources.url("headpose", "mp4") else { throw XCTSkip("headpose.mp4 is not in the test bundle") }
         let analyzer = try Analyzer(maxSeconds: 6)
         let a = try await analyzer.analyze(url: url, progress: { _ in }, isCancelled: { false })
@@ -116,7 +118,7 @@ final class ReidRunTests: XCTestCase {
         let groups = await FacesReidRunner.group(url: url, tracks: [longest], plan: plan, times: a.times, width: a.width, height: a.height,
                                                  embedder: { keeping }, progress: { _ in }, isStopped: { false })
         XCTAssertNotNil(groups)
-        XCTAssertGreaterThanOrEqual(keeping.all.count, ReidConst.minSamples, "no usable crop of the face")
+        XCTAssertNotNil(FacesReid.trackEmbedding(keeping.all), "too few usable crops of the face")
         var sum = 0.0
         var pairs = 0
         for (i, x) in keeping.all.enumerated() {
@@ -127,9 +129,92 @@ final class ReidRunTests: XCTestCase {
                 pairs += 1
             }
         }
-        if pairs > 0 {
-            print("ONIT E2E reid: \(keeping.all.count) crops, mean cosine \(sum / Double(pairs))")
-            XCTAssertGreaterThan(sum / Double(pairs), ReidConst.link)
+        if pairs > 0 { print("ONIT E2E reid: \(keeping.all.count) crops of one face, mean cosine \(sum / Double(pairs))") }
+    }
+
+    private struct Reference: Decodable {
+        struct Face: Decodable {
+            var frame: Int
+            var person: Int
+            var box: [Float]
+            var kps: [Double]?
+            var embedding: [Double]?
         }
+        var width: Int
+        var height: Int
+        var frames: [Face]
+    }
+
+    /// The same frames and boxes as the web's own embedding (Fixtures/reid_headpose.json, made by
+    /// scripts/make_fixtures_reid.mjs): iOS's numbers must be nearly the web's, both from the web's landmarks (alignment
+    /// and SFace alone) and from its own (the whole step); and the clip's two people stay two.
+    func testRealEmbeddingsMatchTheWebs() async throws {
+        guard let url = TestResources.url("headpose", "mp4") else { throw XCTSkip("headpose.mp4 is not in the test bundle") }
+        let ref = try JSONDecoder().decode(Reference.self, from: try TestResources.data("reid_headpose", "json"))
+        /// Asked about a reference face, by its box: embeds it both ways and compares.
+        final class Comparing: ReidEmbedding {
+            let real: FaceEmbedder
+            let faces: [Reference.Face]
+            var aligned: [Double] = []
+            var full: [Double] = []
+            var mine: [Int: [[Double]]] = [:]
+            var seen = 0
+            init(_ faces: [Reference.Face]) throws {
+                real = try FaceEmbedder()
+                self.faces = faces
+            }
+            func embed(frame: BGRAImage, box: [Float]) throws -> [Double]? {
+                guard let f = faces.first(where: { $0.box == box }) else { return nil }
+                seen += 1
+                let found = try real.landmarks(frame, box: box)
+                let e = try real.embed(frame: frame, box: box)
+                if let e = e { mine[f.person, default: []].append(e) }
+                var line = "ONIT E2E reid: frame \(f.frame) person \(f.person)"
+                if let kps = f.kps, let want = f.embedding {
+                    if let a = try real.embed(frame: frame, kps: kps) {
+                        aligned.append(FacesReid.cosine(a, want))
+                        line += ", from the web's landmarks \(aligned[aligned.count - 1])"
+                    }
+                    if let e = e {
+                        full.append(FacesReid.cosine(e, want))
+                        line += ", whole step \(full[full.count - 1])"
+                    }
+                    if let l = found {
+                        let off = (0..<5).map { (i: Int) -> Double in hypot(l.kps[2 * i] - kps[2 * i], l.kps[2 * i + 1] - kps[2 * i + 1]) }
+                        line += ", landmarks off by \(off.max() ?? 0) px at most"
+                    }
+                }
+                print(line + (e == nil ? ", not used by iOS" : "") + (f.embedding == nil ? ", not used by the web" : ""))
+                return e
+            }
+        }
+        let comparing = try Comparing(ref.frames)
+        // Each person as one blur over the whole clip, its box in a frame the reference's nearest one.
+        let count = (ref.frames.map { $0.frame }.max() ?? 0) + 1
+        let tracks: [Track] = [0, 1].map { person in
+            let own = ref.frames.filter { $0.person == person }
+            var boxes: [Float] = []
+            for i in 0..<count { boxes += own.min(by: { abs($0.frame - i) < abs($1.frame - i) })?.box ?? [0, 0, 0, 0] }
+            return Track(id: person, first: 0, boxes: boxes, best: 0)
+        }
+        let plan = ref.frames.map { ReidPick(id: $0.person, frame: $0.frame, box: $0.box) }
+        let times = (0..<count).map { Double($0) / 12 }
+        let groups = await FacesReidRunner.group(url: url, tracks: tracks, plan: plan, times: times, width: ref.width, height: ref.height,
+                                                 embedder: { comparing }, progress: { _ in }, isStopped: { false })
+        XCTAssertNotNil(groups)
+        XCTAssertEqual(comparing.seen, ref.frames.count)
+        let usable = ref.frames.filter { $0.embedding != nil }.count
+        XCTAssertEqual(comparing.aligned.count, usable)
+        XCTAssertGreaterThanOrEqual(comparing.full.count, usable - 4, "iOS found no face where the web did")
+        // Another decoder and resampler than the web's cost about 0.01; swapped colour channels cost 0.1 to 0.2.
+        print("ONIT E2E reid: against the web, from its landmarks min \(comparing.aligned.min() ?? -1), whole step min \(comparing.full.min() ?? -1)")
+        XCTAssertGreaterThanOrEqual(comparing.aligned.min() ?? -1, 0.95)
+        XCTAssertGreaterThanOrEqual(comparing.full.min() ?? -1, 0.9)
+        // A man and a woman (the web's two means are 0.50 alike): as two blurs one after the other, never one person.
+        let people = [0, 1].map { p in ReidItem(id: p, first: p * 10, last: p * 10 + 5, samples: comparing.mine[p] ?? []) }
+        if let x = FacesReid.trackEmbedding(people[0].samples), let y = FacesReid.trackEmbedding(people[1].samples) {
+            print("ONIT E2E reid: the two people's means, cosine \(FacesReid.cosine(x, y))")
+        }
+        XCTAssertEqual(FacesReid.groupTracks(people), [])
     }
 }

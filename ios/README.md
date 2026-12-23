@@ -91,6 +91,7 @@ The pure logic is tested against the web's output. `ios/ONITTests/Fixtures/` is 
 | Script | Node flag | Writes |
 |---|---|---|
 | `make_fixtures.mjs` | `--experimental-strip-types --no-warnings` | the tracker, fusion, sensitivity, final tracks, tiles, hybrid, BlazeFace and flow fixtures |
+| `make_fixtures_reid.mjs` | none (needs `npm ci` in web/, ffmpeg, Chrome) | `reid_headpose.json` (the web's own face embeddings) |
 | `make_fixtures_faces.mjs` | `--experimental-strip-types --no-warnings` | `faces_logic.json` (rerun, reid, follow) |
 | `make_fixtures_cut.mjs` | `--experimental-strip-types --no-warnings` | `cut_cutmap.json`, `cut_silence.json`, `cut_steady.json` |
 | `make_fixtures_picture.mjs` | `--experimental-strip-types --no-warnings` | `picture_cases.json` |

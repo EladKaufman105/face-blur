@@ -63,11 +63,12 @@ enum ReidPixels {
     }
 
     /// Fills `dst` from `src` through `m` = [a, b, c, d, e, f], which takes a point of `dst` to `src`
-    /// (sx = a x + c y + e, sy = b x + d y + f; pixel centres at +0.5, as a canvas). Bilinear, several points per pixel
-    /// when the picture is shrunk; black outside `src`.
+    /// (sx = a x + c y + e, sy = b x + d y + f; pixel centres at +0.5, as a canvas). Bilinear; several points per pixel
+    /// only when the picture is shrunk to half or less (under that, plain bilinear is what the web's canvas gives);
+    /// black outside `src`.
     static func warp(_ src: BGRAImage, into dst: BGRAImage, m: [Double]) {
         let scale = (m[0] * m[0] + m[1] * m[1]).squareRoot()
-        let n = scale.isFinite ? max(1, min(8, Int(scale.rounded(.up)))) : 1
+        let n = scale.isFinite ? Int(max(1, min(8, scale))) : 1
         let w = src.width, h = src.height
         let sp = src.data
         let count = Double(n * n)
@@ -144,7 +145,7 @@ final class FaceEmbedder: ReidEmbedding {
 
     /// The five landmarks of the face at `box` in `frame`'s pixels, from YuNet run on a padded crop, and the face's
     /// width there; nil if it finds no sure face.
-    private func landmarks(_ frame: BGRAImage, box: [Float]) throws -> (kps: [Double], score: Float, widthPx: Double)? {
+    func landmarks(_ frame: BGRAImage, box: [Float]) throws -> (kps: [Double], score: Float, widthPx: Double)? {
         let fw = Double(frame.width), fh = Double(frame.height)
         let side = max(Double(box[2]) * fw, Double(box[3]) * fh) * (1 + 2 * ReidConst.cropPad)
         let x0 = Double(box[0]) * fw - side / 2, y0 = Double(box[1]) * fh - side / 2
@@ -189,8 +190,13 @@ final class FaceEmbedder: ReidEmbedding {
     /// the crop, the face is turned away, or too small.
     func embed(frame: BGRAImage, box: [Float]) throws -> [Double]? {
         guard box.count == 4, let f = try landmarks(frame, box: box),
-              FacesReid.usable(score: f.score, widthPx: f.widthPx, kps: f.kps),
-              let m = ReidPixels.inverse(FacesReid.alignTransform(f.kps)) else { return nil }
+              FacesReid.usable(score: f.score, widthPx: f.widthPx, kps: f.kps) else { return nil }
+        return try embed(frame: frame, kps: f.kps)
+    }
+
+    /// The embedding of the face whose five landmarks are `kps` (in `frame`'s pixels): aligned, then SFace.
+    func embed(frame: BGRAImage, kps: [Double]) throws -> [Double]? {
+        guard kps.count == 10, let m = ReidPixels.inverse(FacesReid.alignTransform(kps)) else { return nil }
         ReidPixels.warp(frame, into: aligned, m: m)
         // RGB planar, 0...255 (the model takes its mean out itself).
         let S = ReidConst.size
