@@ -117,6 +117,8 @@ sealed interface Outcome {
         /** The saved video's file name and size, for the done screen ("" and 0 when not known). */
         val name: String = "",
         val bytes: Long = 0,
+        /** The short side the device's encoder gave instead of the one asked for (its fallback); 0: as asked. */
+        val resizedTo: Int = 0,
     ) : Outcome
     data object NoFaces : Outcome
 }
@@ -493,6 +495,7 @@ class FaceBlurProcessor(private val context: Context) {
         var keptHdr = info.isHdr
         var savedName = ""
         var savedBytes = 0L
+        var resizedTo = 0
         val base = "${info.name}_blur_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         // The temporary file goes whatever happens (each pass has its own, so a failed or
         // cancelled one isn't overwritten by the next any more).
@@ -501,7 +504,10 @@ class FaceBlurProcessor(private val context: Context) {
                 keptHdr = info.isHdr && hdrMode == Composition.HDR_MODE_KEEP_HDR
                 counters?.reset()
                 // A video without sound still gets one for its sound effects.
-                export(composition(item, hdrMode, forceAudio = sfx.isNotEmpty()), out, bitrate, mime = export.mimeType(), renderProgress)
+                val made = export(composition(item, hdrMode, forceAudio = sfx.isNotEmpty()), out, bitrate, mime = export.mimeType(), renderProgress)
+                // The encoder may not take the size asked for and give another: the done screen says so.
+                val (askedW, askedH) = export.outputSize(info)
+                resizedTo = encoderResizedTo(askedW, askedH, made.width, made.height)
             }
             withContext(Dispatchers.IO) {
                 // No location or phone details in what's shared: if they can't be taken out, nothing is saved (the temp file goes below).
@@ -519,7 +525,7 @@ class FaceBlurProcessor(private val context: Context) {
             Srt.saveAll(context, base, srtCues)
         } else 0
         val renderMs = SystemClock.elapsedRealtime() - t1
-        return Outcome.Saved(saved, timeline.trackCount, keptHdr, analysis.frameCount, analysisMs, renderMs, srts, srtMasked = srts > 0 && model.automaticSrtDiffers(audio.maskWords), srtLeftOut = if (export.saveSrt) model.automaticSrtLeftOut() else 0, srtFailed = export.saveSrt && srts == 0 && Srt.files(srtCues).isNotEmpty(), name = savedName, bytes = savedBytes)
+        return Outcome.Saved(saved, timeline.trackCount, keptHdr, analysis.frameCount, analysisMs, renderMs, srts, srtMasked = srts > 0 && model.automaticSrtDiffers(audio.maskWords), srtLeftOut = if (export.saveSrt) model.automaticSrtLeftOut() else 0, srtFailed = export.saveSrt && srts == 0 && Srt.files(srtCues).isNotEmpty(), name = savedName, bytes = savedBytes, resizedTo = resizedTo)
     }
 
     private suspend fun runWithHdrFallback(modes: List<Int>, block: suspend (Int) -> Unit) {

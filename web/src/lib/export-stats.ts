@@ -1,11 +1,12 @@
 // The export's numbers for the progress screen's stats panel (a tap on the percentage, as the analysis
 // screen's): the encoding speed, the frames done, the time a frame's blur takes, which encoder runs, the
 // sound's steps. The Android app's ExportStats has the same idea: the worker reads its counters (totals
-// since the export began) now and then, ExportHistory turns them into the current per-second values and
-// keeps the last 60 samples (about a second apart). Plain data only: it crosses from the worker to the page.
+// since the export began) now and then, ExportHistory turns them into the current values (over the last second)
+// and keeps about four samples a second of the whole export for the charts. Plain data only: it crosses from the
+// worker to the page.
 
-/** The last [KEEP] samples are kept (as the analysis stats). */
-export const KEEP = 60
+/** The charts' samples: past this many every second one is let go and new ones are kept half as often, so the whole export stays in view. */
+export const KEEP = 120
 
 /** What the sound goes through (in order of the list the panel shows). */
 export type AudioStep = 'copy' | 'reencode' | 'voice' | 'sfx' | 'cuts' | 'none'
@@ -41,7 +42,7 @@ export interface ExportSnapshot {
   blurMs: number
 }
 
-/** What the panel shows: current values (over the last second or so, not the whole export) and the last minute of the two main ones. */
+/** What the panel shows: current values (over the last second or so, not the whole export) and the two main ones over the whole export. */
 export interface ExportStats {
   facts: ExportFacts
   latest: ExportSnapshot
@@ -54,41 +55,53 @@ export interface ExportStats {
   blurHistory: number[]
 }
 
-/** Turns the snapshots of one export into [ExportStats], as the analysis' StatsHistory does. */
+/**
+ * Turns the snapshots of one export into [ExportStats], as the app's ExportHistory. Each value is what happened in the last
+ * [windowMs] (since the start until that much is in), or the value before when nothing did. About four times a second ([stepMs])
+ * the values are kept for the charts.
+ */
 export class ExportHistory {
-  private base: ExportSnapshot | null = null
   private first: ExportSnapshot | null = null
+  private recent: ExportSnapshot[] = []
   private v = { fps: 0, blur: 0 }
   private fpsH: number[] = []
   private blurH: number[] = []
+  private keptAt = 0
+  /** One sample in this many is kept (doubles each time the list is thinned), and how many were passed since the last. */
+  private stride = 1
+  private passed = 0
 
   private facts: ExportFacts
   private keep: number
   private stepMs: number
+  private windowMs: number
 
   // (No parameter properties: tests/exportstats.cjs runs this file in Node as it is.)
-  constructor(facts: ExportFacts, keep = KEEP, stepMs = 1000) {
+  constructor(facts: ExportFacts, keep = KEEP, stepMs = 240, windowMs = 1000) {
     this.facts = facts
     this.keep = keep
     this.stepMs = stepMs
+    this.windowMs = windowMs
   }
 
   add(s: ExportSnapshot): ExportStats {
-    const b = this.base
-    this.first ??= s
-    if (!b) {
-      this.base = s
-    } else if (s.atMs - b.atMs < this.stepMs) {
-      // Until a whole second is in: the values since the start.
-      if (!this.fpsH.length) this.rates(this.first, s)
+    const last = this.recent[this.recent.length - 1]
+    if (!last || s.frames < last.frames) {
+      // The first snapshot, or counted from zero again: from here on.
+      this.recent = [s]
+      this.first = s
+      this.keptAt = s.atMs
     } else {
-      this.rates(b, s)
-      this.fpsH.push(this.v.fps)
-      this.blurH.push(this.v.blur)
-      while (this.fpsH.length > this.keep) { this.fpsH.shift(); this.blurH.shift() }
-      this.base = s
+      this.recent.push(s)
+      // The window's base: the newest snapshot at least [windowMs] old, else the first.
+      while (this.recent.length > 2 && this.recent[1].atMs <= s.atMs - this.windowMs) this.recent.shift()
+      this.rates(this.recent[0], s)
+      if (s.atMs - this.keptAt >= this.stepMs) {
+        this.keptAt = s.atMs
+        this.keepSample()
+      }
     }
-    const f = this.first
+    const f = this.first!
     const whole = s.atMs - f.atMs
     return {
       facts: this.facts,
@@ -108,6 +121,19 @@ export class ExportHistory {
     if (dt > 0 && df >= 0) this.v.fps = (df * 1000) / dt
     const bf = s.blurFrames - b.blurFrames
     if (bf > 0) this.v.blur = Math.max(0, (s.blurMs - b.blurMs) / bf)
+  }
+
+  private keepSample() {
+    if (++this.passed < this.stride) return
+    this.passed = 0
+    this.fpsH.push(this.v.fps)
+    this.blurH.push(this.v.blur)
+    if (this.fpsH.length > this.keep) {
+      // Every second sample goes; the first and the newest stay ([keep] is even, so the list is odd here).
+      this.fpsH = this.fpsH.filter((_, i) => i % 2 === 0)
+      this.blurH = this.blurH.filter((_, i) => i % 2 === 0)
+      this.stride *= 2
+    }
   }
 }
 
@@ -130,7 +156,7 @@ export interface ExportReportContext {
 
 /**
  * The stats as plain text to paste to an AI agent: keys in English in every language, values as numbers;
- * the last 60 samples are about a second apart.
+ * avg, min and max are over the charts' samples (the whole export).
  */
 export function exportReport(e: ExportStats, c: ExportReportContext): string {
   const f = e.facts

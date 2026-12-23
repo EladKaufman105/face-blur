@@ -1,7 +1,7 @@
 // What the export makes, as the app's export options: a video (its frame, resolution, frame
 // rate, quality and codec) or only its sound as MP3, and the subtitles as an SRT file too.
-import { ASPECT_RATIO, cropFraction, type Aspect } from './camera'
-import { storageKey } from './channel'
+import { ASPECT_RATIO, cropFraction, type Aspect } from './camera.ts'
+import { storageKey } from './channel.ts'
 
 export type ExportFormat = 'mp4' | 'mp3'
 export type ExportQuality = 'original' | 'high' | 'saver'
@@ -75,6 +75,14 @@ export const outputFps = (fps: number, wanted: number) => (wanted <= 0 || wanted
  * rates (1080p30 ≈ 8 Mbps), never more than the source's scaled to the new size.
  */
 export function videoBitrate(o: ExportOptions, srcW: number, srcH: number, srcFps: number, srcBitrate: number, hevc: boolean): number {
+  return Math.round(Math.min(150e6, Math.max(MIN_BITRATE, rawBitrate(o, srcW, srcH, srcFps, srcBitrate, hevc))))
+}
+
+/** The lowest video bitrate asked for. */
+export const MIN_BITRATE = 500_000
+
+/** [videoBitrate] before its floor and ceiling. */
+export function rawBitrate(o: ExportOptions, srcW: number, srcH: number, srcFps: number, srcBitrate: number, hevc: boolean): number {
   const [w, h] = outputSize(srcW, srcH, o.shortSide, o.aspect)
   const f = outputFps(srcFps, o.fps)
   const recommended = w * h * 30 * 0.13 * Math.pow(f / 30, 0.6) * (hevc ? 0.65 : 1)
@@ -82,16 +90,47 @@ export function videoBitrate(o: ExportOptions, srcW: number, srcH: number, srcFp
   const b = o.quality === 'original'
     ? (srcBitrate > 0 ? scaled : recommended * 1.4)
     : (srcBitrate > 0 ? Math.min(recommended, scaled) : recommended) * (o.quality === 'saver' ? 0.5 : 1)
-  return Math.round(Math.min(150e6, Math.max(500e3, b)))
+  return b
 }
 
 /** The sound's bitrate in the estimate (bits per second), as the app's. */
 const AUDIO_BITRATE = 128_000
 
-/** The exported file's size (bytes), estimated as the app's: the video bitrate asked for plus the sound's, over the whole video. */
-export function estimatedBytes(o: ExportOptions, srcW: number, srcH: number, srcFps: number, srcBitrate: number, hevc: boolean, seconds: number): number {
-  return ((videoBitrate(o, srcW, srcH, srcFps, srcBitrate, hevc) + AUDIO_BITRATE) * Math.max(0, seconds)) / 8
+/** The exported file's size (bytes), estimated as the app's: the video bitrate asked for plus the sound's ([audioBitrate]: the source's, which is copied; 0 without sound), over the result's length. */
+export function estimatedBytes(o: ExportOptions, srcW: number, srcH: number, srcFps: number, srcBitrate: number, hevc: boolean, seconds: number, audioBitrate = AUDIO_BITRATE): number {
+  return ((videoBitrate(o, srcW, srcH, srcFps, srcBitrate, hevc) + audioBitrate) * Math.max(0, seconds)) / 8
 }
 
-/** A file size as the app's export sheet says it: whole MB (at least 1), or GB with one decimal from 1 GB. */
-export const sizeText = (bytes: number) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`)
+/** A file size as the app's export sheet says it: GB with one decimal from 1 GB, whole MB from 10, else one decimal. */
+export const sizeText = (bytes: number) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes >= 9.95e6 ? `${Math.round(bytes / 1e6)} MB` : `${Math.max(0.1, bytes / 1e6).toFixed(1)} MB`)
+
+/** One quality's result: the video bitrate asked for, the estimated size, that size as a percentage of "as the original"'s, and whether it comes out the same as it (the source is already compressed below the recommended rate). The app's `QualityEstimate`. */
+export type QualityEstimate = { quality: ExportQuality; bitrate: number; bytes: number; percentOfOriginal: number; sameAsOriginal: boolean }
+
+/** Within a few percent of "as the original": no smaller file is promised. */
+export const SAME_RATE = 0.97
+
+/** The codec the export is written in: the one asked for where the browser can encode it at this size, else the other (null: neither). The worker's and the sheet's one check. */
+export async function chooseCodec(codec: ExportCodec, sourceHevc: boolean, width: number, height: number, can: (c: 'avc' | 'hevc', size: { width: number; height: number }) => Promise<boolean>): Promise<'avc' | 'hevc' | null> {
+  const wanted = wantedCodec(codec, sourceHevc)
+  const other = wanted === 'hevc' ? 'avc' : 'hevc'
+  return (await can(wanted, { width, height })) ? wanted : (await can(other, { width, height })) ? other : null
+}
+
+export const wantedCodec = (codec: ExportCodec, sourceHevc: boolean): 'avc' | 'hevc' => (codec === 'hevc' || (codec === 'same' && sourceHevc) ? 'hevc' : 'avc')
+
+/** What each quality really gives with everything else as chosen, in the order of the choices; [seconds]: how long the result is (the source less the cuts). */
+export function qualityEstimates(o: ExportOptions, srcW: number, srcH: number, srcFps: number, srcBitrate: number, hevc: boolean, seconds: number, audioBitrate = AUDIO_BITRATE): QualityEstimate[] {
+  const at = (quality: ExportQuality) => ({ ...o, quality })
+  const originalRate = videoBitrate(at('original'), srcW, srcH, srcFps, srcBitrate, hevc)
+  const originalBytes = estimatedBytes(at('original'), srcW, srcH, srcFps, srcBitrate, hevc, seconds, audioBitrate)
+  return (['original', 'high', 'saver'] as ExportQuality[]).map((quality) => {
+    const bitrate = videoBitrate(at(quality), srcW, srcH, srcFps, srcBitrate, hevc)
+    const bytes = estimatedBytes(at(quality), srcW, srcH, srcFps, srcBitrate, hevc, seconds, audioBitrate)
+    return {
+      quality, bitrate, bytes,
+      percentOfOriginal: originalBytes > 0 ? Math.round((bytes * 100) / originalBytes) : 100,
+      sameAsOriginal: quality !== 'original' && bitrate >= originalRate * SAME_RATE,
+    }
+  })
+}
