@@ -29,7 +29,9 @@ class ExportStatsTest {
         assertEquals(30f, s.fps, 1.5f)
         assertEquals(4f, s.blurMs, 0.3f)
         assertEquals(30f, s.fpsAvg, 1.5f)
-        assert(s.fpsHistory.values.size in 2..3)
+        // About four samples a second for the charts, the value of each still the last second's.
+        assertEquals(12, s.fpsHistory.values.size)
+        s.fpsHistory.values.forEach { assertEquals(30f, it, 3f) }
     }
 
     @Test
@@ -43,11 +45,16 @@ class ExportStatsTest {
         assertEquals(4f, s.blurMs, 0.3f)
     }
 
+    /** A long export stays whole in the charts: thinned, never cut off at its start (frames speed up over time here). */
     @Test
-    fun theHistoryKeepsTheLastSixty() {
+    fun aLongExportStaysInViewByThinning() {
         val h = ExportHistory()
         var s: ExportStats? = null
-        for (i in 0..200) s = h.add(snap(i * 1000L, i * 30, i * 30.0))
-        assertEquals(60, s!!.fpsHistory.values.size)
+        for (i in 0..2000) s = h.add(snap(i * 1000L, i * i, i.toDouble()))
+        val v = s!!.fpsHistory.values
+        assert(v.size in 60..120) { "kept ${v.size}" }
+        assertEquals(1f, v.first(), 0.001f)
+        val steps = (1 until v.size).map { v[it] - v[it - 1] }.distinct()
+        assertEquals("evenly spread: $steps", 1, steps.size)
     }
 }

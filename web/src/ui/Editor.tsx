@@ -256,7 +256,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const clean: Cleanup = useMemo(() => ({ denoise, enhance, loud: loudOn }), [denoise, enhance, loudOn])
   const [exportOpen, setExportOpen] = useState(false)
   const [exportOpts, setExportOpts] = useState(() => ({ ...loadExportOptions(), aspect: saved?.aspect ?? 'original' }))
-  const [srcInfo, setSrcInfo] = useState<{ codec: string; fps: number; bitrate: number; hdr: boolean } | null>(null)
+  const [srcInfo, setSrcInfo] = useState<{ codec: string; fps: number; bitrate: number; audioBitrate: number; hdr: boolean } | null>(null)
   // The safe zone, a view aid: where a short-video platform's own screens cover a vertical frame (drawn here only, never exported).
   const safeAvailable = appliesTo(exportOpts.aspect, W, H)
   // On or off for good once chosen: kept with the project, and it stays on while the chooser is out of the way (a panel open on a phone) until it is turned off.
@@ -1680,7 +1680,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       w.terminate()
       const m = e.data
       if (m.type !== 'times') { if (m.type === 'error') console.warn('[probe] the source could not be read:', m.message); return }
-      setSrcInfo({ codec: m.codec, fps: m.fps, bitrate: m.bitrate, hdr: m.hdr })
+      setSrcInfo({ codec: m.codec, fps: m.fps, bitrate: m.bitrate, audioBitrate: m.audioBitrate, hdr: m.hdr })
       if (!state.current.times.length) setAn((a) => (a.times.length ? a : { ...a, times: m.times, fps: m.fps }))
     }
     w.onerror = (e) => { console.warn('[probe] worker failed:', e.message); w.terminate() }
@@ -3051,7 +3051,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         </div>}
       </aside>
     </main>
-    {rerunToast && rerunProgress === null && histCount.current === rerunToast.token && !full && (
+    {!hidden && rerunToast && rerunProgress === null && histCount.current === rerunToast.token && !full && (
       <NoticeToast key={rerunToast.token} text={rerunToast.text} lift={snackLift} onUndo={() => { setRerunToast(null); undo() }} onDismiss={() => { const mine = rerunToast; setRerunToast((cur) => (cur === mine ? null : cur)) }} />
     )}
     {tplSheet && <TemplateSheet onApply={applyTpl} onSave={() => { setTplSheet(false); setSaveTpl(true) }} onClose={() => setTplSheet(false)} />}
@@ -3075,7 +3075,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         fps={srcInfo?.fps ?? (analyzed ? an.fps : null)}
         sourceHevc={srcInfo?.codec === 'hevc'}
         srcBitrate={srcInfo?.bitrate ?? null}
-        duration={dur}
+        audioBitrate={srcInfo?.audioBitrate}
+        duration={cutMap.out(dur)}
+        cut={cutMap.out(dur) < dur - 0.01}
         hasCues={cues.length > 0}
         noBlur={blurOn && enabled.length === 0}
         unsearched={unsearched}
