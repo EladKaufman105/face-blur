@@ -625,3 +625,6 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - With one suspected place, a single tap on Check closes the notice for good, so an accidental tap ends it. [both] (round 1) — mark a place as visited only after the person stayed there or edited, or keep the line until it is closed by hand.
 - The hole search runs on the UI thread on every pointer move of a drag or a trim (175 ms on desktop for 5 minutes of video and 294 blurs). [both] (round 2) — wait for the gesture's end, index the blurs by frame.
 - Moving a blur's end outward deletes its later guessed boxes (`web/src/lib/tracks.ts`, `ios` `TrackEdits.swift`). [web, iOS] (round 2) — clip only when the new end is earlier.
+- The notice's "covered" counts the blur's soft edge as full cover (at radius 1 the mask is about 26% opaque). [both] (round 3) — count up to about 0.93 of the ellipse in blur mode.
+- A hole already seen that grows keeps its key and stays seen. [both] (round 3) — put the end frame in the key, or un-see it.
+- A hole covered for half its length is never said, however long the bare rest is. [both] (round 3) — say it when one bare run is over about 1 s.

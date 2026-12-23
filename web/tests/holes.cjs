@@ -96,7 +96,7 @@ for (const c of V.holes) {
   const hole = (frame, x = 0.5) => ({ frame, x, y: 0.5, size: 0.1, key: frame * 4096 + Math.floor(x * 63) })
   let now = [hole(60), hole(160), hole(260)], seen = [], at = -1
   const open = () => H.unseen(now, seen, fps)
-  const tap = () => { const to = H.nextPlace(open(), at); at = to.frame; seen.push(...to.keys); return to.frame }
+  const tap = () => { const to = H.nextPlace(open(), at); at = to.frame; seen.push(to.keys); return to.frame }
   if (tap() !== 60) fail('first place')
   now = [hole(160), hole(260)]; seen = H.stillThere(seen, now)   // fixed
   if (tap() !== 160) fail('the next place after a fix')
@@ -106,7 +106,7 @@ for (const c of V.holes) {
   // Closed, then a place comes back (an undo) or a new one appears: it is said.
   now = [hole(60), hole(260)]; if (open().map((p) => p.frame).join() !== '60') fail('a place brought back is said again')
   // A hole beside one seen, within a second: its own, seen or not by itself, also once the seen one is fixed.
-  now = [hole(60, 0.2), hole(84, 0.8)]; seen = [now[0].key]
+  now = [hole(60, 0.2), hole(84, 0.8)]; seen = [[now[0].key]]
   if (open().map((p) => p.frame).join() !== '84') fail('a neighbour of a seen place is hidden')
   now = [now[1]]; seen = H.stillThere(seen, now)
   if (open().map((p) => p.frame).join() !== '84') fail('a fix of the seen place hides its neighbour')
@@ -121,13 +121,45 @@ for (const c of V.holes) {
   const frames = H.places(all(), c.fps).map((p) => p.frame)
   if (frames.join() !== c.expect.join()) fail('chain: places ' + frames)
   let seen = [], at = -1
-  const tap = () => { const to = H.nextPlace(H.unseen(all(), seen, c.fps), at); if (!to) return null; at = to.frame; seen.push(...to.keys); return to.frame }
+  const tap = () => { const to = H.nextPlace(H.unseen(all(), seen, c.fps), at); if (!to) return null; at = to.frame; seen.push(to.keys); return to.frame }
   const got = [tap()]
   tracks = [...tracks, track(c.fix)]
   seen = H.stillThere(seen, all())
   if (H.unseen(all(), seen, c.fps).map((p) => p.frame).join() !== c.expect.slice(1).join()) fail('chain: after the fix ' + H.unseen(all(), seen, c.fps).map((p) => p.frame))
   for (let f; (f = tap()) !== null;) got.push(f)
   if (got.join() !== c.expect.join()) fail('chain: gone to ' + got)
+}
+
+// ---- several holes in one place: "check" marks only what it shows, a fix of that brings back what was marked with it, and nothing
+// that was never shown is taken as seen; also after saving and loading what was seen
+for (const c of V.visit.cases) {
+  const { fps, aspect } = V.visit
+  const track = (t) => ({ first: t.first, boxes: Float32Array.from({ length: t.count * 4 }, (_, i) => t.box[i % 4]), manual: !!t.manual })
+  const before = c.tracks.map(track)
+  let tracks = before, seen = [], at = -1
+  const all = () => H.holes(tracks, [], fps, aspect)
+  const said = (s = seen) => H.unseen(all(), s, fps).map((p) => p.frame).join()
+  const tap = () => { const to = H.nextPlace(H.unseen(all(), seen, fps), at); if (!to) return null; at = to.frame; seen.push(to.keys); return to.frame }
+  if (said() !== String(c.stops[0])) fail(c.name + ': at first ' + said())
+  // Nothing fixed: tap by tap to the end, then quiet.
+  const got = []
+  for (let f; got.length < 10 && (f = tap()) !== null;) { got.push(f); if (H.unseen(all(), seen, fps).length > 1) fail(c.name + ': a tap made more places') }
+  if (got.join() !== c.stops.join() || said(H.stillThere(seen, all())) !== '') fail(c.name + ': gone to ' + got)
+  // The fix after the first tap.
+  seen = []; at = -1
+  tap()
+  const saved = JSON.stringify(seen)
+  tracks = [...before, track(c.fix)]
+  for (const s of [seen, JSON.parse(saved)]) if (said(H.stillThere(s, all())) !== c.after.join()) fail(c.name + ': after the fix ' + said(H.stillThere(s, all())))
+  seen = H.stillThere(seen, all())
+  if (tap() !== c.after[0] || said() !== '') fail(c.name + ': the other after the fix ' + said())
+  tracks = before
+  seen = H.stillThere(seen, all())
+  if (said() !== c.undone.join()) fail(c.name + ': the fix undone, said ' + said())
+  // Closed: each hole on its own, so a fix of one brings back nothing.
+  seen = all().map((h) => [h.key])
+  tracks = [...before, track(c.fix)]
+  if (said(H.stillThere(seen, all())) !== '') fail(c.name + ': closed, then a fix, said ' + said(H.stillThere(seen, all())))
 }
 
 // ---- a person beside the lost face never silences it: whole detection to notice, at 0.9 and 1.4 face heights
@@ -197,7 +229,7 @@ for (const c of V.beside.cases) {
   const got = V.cuts.map((p) => { const cut = d.isCutGray(draw(p)); return cut ? (d.soft ? 2 : 1) : 0 })
   if (got.join() !== V.cuts.map((p) => p.expect).join()) fail('cuts: ' + got.join())
 }
-console.log(JSON.stringify({ ok: V.bridge.length + V.holes.length + 1 + V.beside.cases.length }))
+console.log(JSON.stringify({ ok: V.bridge.length + V.holes.length + 1 + V.visit.cases.length + V.beside.cases.length }))
 `
 const out = execFileSync(process.execPath, ['--experimental-strip-types', '--no-warnings', '--input-type=module', '-e', script], { cwd: path.join(__dirname, '..'), encoding: 'utf8' })
 const r = JSON.parse(out.trim().split('\n').pop())

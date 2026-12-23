@@ -18,7 +18,7 @@ class HoleTrack(val first: Int, val boxes: List<Box>, val manual: Boolean = fals
  */
 data class Hole(val frame: Int, val x: Float, val y: Float, val size: Float, val key: Int)
 
-/** Holes told as one place to go to: the first one's frame, and every one's key. */
+/** Holes told as one place: a frame to go to, and the keys that go with it (see [holePlaces] and [unseenHoles]). */
 data class Place(val frame: Int, val keys: List<Int>)
 
 /** The points of a box that are looked at, as fractions of its size from its centre. */
@@ -123,30 +123,50 @@ fun suspectedHoles(tracks: List<HoleTrack>, cuts: IntArray, fps: Float, aspect: 
 }
 
 /**
- * [holes] (in time order) as places to go to: a hole joins a place when it starts almost together with the place's first hole, or
+ * [holes] (in time order) grouped into places: a hole joins a place when it starts almost together with the place's first hole, or
  * soon after it at the same spot. Measured from the first one only, so holes never chain into one place.
  */
-fun holePlaces(holes: List<Hole>, fps: Float): List<Place> {
-    val out = ArrayList<Pair<Hole, ArrayList<Int>>>()
+private fun grouped(holes: List<Hole>, fps: Float): List<List<Hole>> {
+    val out = ArrayList<ArrayList<Hole>>()
     for (h in holes) {
-        val p = out.firstOrNull { (first, _) ->
+        val p = out.firstOrNull { p ->
+            val first = p[0]
             val after = h.frame - first.frame
             after <= DetectConst.HOLE_TOGETHER_S * fps ||
                 (after <= DetectConst.HOLE_MERGE_S * fps && hypot(h.x - first.x, h.y - first.y) < DetectConst.HOLE_SAME_SPOT * max(h.size, first.size))
         }
-        if (p != null) p.second.add(h.key) else out.add(h to arrayListOf(h.key))
+        if (p != null) p.add(h) else out.add(arrayListOf(h))
     }
-    return out.map { (first, keys) -> Place(first.frame, keys) }
+    return out
 }
 
-/** The places of the holes not seen yet ([seen]: the keys of those gone to, or closed). */
-fun unseenHoles(holes: List<Hole>, seen: List<Int>, fps: Float): List<Place> {
-    val known = seen.toHashSet()
-    return holePlaces(holes.filter { it.key !in known }, fps)
+/** The places of [holes]: each one's first frame and every hole in it. */
+fun holePlaces(holes: List<Hole>, fps: Float): List<Place> = grouped(holes, fps).map { p -> Place(p[0].frame, p.map { it.key }) }
+
+/*
+ * What has been seen. One "check" goes to the first frame of a place where a hole is not seen yet, and marks only the holes that
+ * start on that very frame: a place whose holes start at several frames takes several taps. What one tap marked is one group of
+ * keys (closing the notice makes each hole there is a group of its own), and a group lasts while all its holes do: when one of
+ * them is fixed, the others are said again.
+ */
+
+/**
+ * The places with a hole not seen yet, in time order; each with where "check" goes now and the holes it marks there. As many as
+ * [holePlaces] at most: marking a hole never splits a place.
+ */
+fun unseenHoles(holes: List<Hole>, seen: List<List<Int>>, fps: Float): List<Place> {
+    val known = seen.flatten().toHashSet()
+    return grouped(holes, fps).mapNotNull { p ->
+        val open = p.filter { it.key !in known }
+        open.firstOrNull()?.let { first -> Place(first.frame, open.filter { it.frame == first.frame }.map { it.key }) }
+    }.sortedBy { it.frame }
 }
 
-/** [seen] without the holes that are no more: one that comes back (an undo, a blur deleted) is said again. */
-fun holesStillThere(seen: List<Int>, holes: List<Hole>): List<Int> = seen.filter { s -> holes.any { it.key == s } }
+/** [seen] without the groups of which a hole is no more. */
+fun holesStillThere(seen: List<List<Int>>, holes: List<Hole>): List<List<Int>> {
+    val there = holes.mapTo(HashSet()) { it.key }
+    return seen.filter { g -> g.all { it in there } }
+}
 
 /** The place to go to next: the first of [open] after the frame [last] (the one gone to before), else the first. */
 fun nextHolePlace(open: List<Place>, last: Int): Place? = open.firstOrNull { it.frame > last } ?: open.firstOrNull()

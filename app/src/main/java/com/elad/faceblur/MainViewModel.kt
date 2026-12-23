@@ -46,6 +46,7 @@ import com.elad.faceblur.project.Tombstones
 import com.elad.faceblur.project.UNDO_MS
 import com.elad.faceblur.project.thumbCover
 import com.elad.faceblur.project.projectFields
+import com.elad.faceblur.project.seenHolesOf
 import com.elad.faceblur.subs.SubtitleStyle
 import com.elad.faceblur.subs.SpeechModel
 import com.elad.faceblur.template.BuiltInTemplates
@@ -845,7 +846,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             loaded.edits?.let { session.model.restore(it) }
             session.blurWanted = j.optBoolean("faceBlurPending") || !session.subtitlesOnly
             session.checkDone = j.optBoolean("checkDone")
-            session.seenHoles = j.optJSONArray("seenHoles")?.let { a -> List(a.length()) { a.getInt(it) } }.orEmpty()
+            session.seenHoles = seenHolesOf(j)
             session.lighterNoteClosed = j.optBoolean("lighterNoteClosed")
             val dir = ProjectStore.dir(app, id)
             session.projectDir = dir

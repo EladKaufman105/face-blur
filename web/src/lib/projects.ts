@@ -131,7 +131,7 @@ export type ProjectState = {
   /** The "check these faces" notice of a lighter detection was closed. A new detection takes it back. */
   checkDone?: boolean
   /** The suspected holes gone to or closed (lib/holes.ts). A new detection takes them back. */
-  seenHoles?: number[]
+  seenHoles?: number[][]
   detectInfo: string
   tracks: Track[]
   thumbs: [number, string | null][]

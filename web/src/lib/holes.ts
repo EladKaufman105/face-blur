@@ -18,7 +18,7 @@ type Blur = Pick<Track, 'first' | 'boxes' | 'manual' | 'guess' | 'scale'>
  */
 export interface Hole { frame: number; x: number; y: number; size: number; key: number }
 
-/** Holes told as one place to go to: the first one's frame, and every one's key. */
+/** Holes told as one place: a frame to go to, and the keys that go with it (see [places] and [unseen]). */
 export interface Place { frame: number; keys: number[] }
 
 /** The points of a box that are looked at, as fractions of its size from its centre. */
@@ -112,31 +112,52 @@ export function holes(tracks: readonly Blur[], cuts: readonly number[], fps: num
 }
 
 /**
- * [holes] (in time order) as places to go to: a hole joins a place when it starts almost together with the place's first hole, or
+ * [holes] (in time order) grouped into places: a hole joins a place when it starts almost together with the place's first hole, or
  * soon after it at the same spot. Measured from the first one only, so holes never chain into one place.
  */
-export function places(holes: readonly Hole[], fps: number): Place[] {
-  const out: { first: Hole; keys: number[] }[] = []
+function grouped(holes: readonly Hole[], fps: number): Hole[][] {
+  const out: Hole[][] = []
   for (const h of holes) {
-    const p = out.find(({ first }) => {
+    const p = out.find(([first]) => {
       const after = h.frame - first.frame
       if (after <= TOGETHER_S * fps) return true
       return after <= MERGE_S * fps && Math.hypot(h.x - first.x, h.y - first.y) < SAME_SPOT * Math.max(h.size, first.size)
     })
-    if (p) p.keys.push(h.key)
-    else out.push({ first: h, keys: [h.key] })
+    if (p) p.push(h)
+    else out.push([h])
   }
-  return out.map((p) => ({ frame: p.first.frame, keys: p.keys }))
+  return out
 }
 
-/** The places of the holes not seen yet ([seen]: the keys of those gone to, or closed). */
-export function unseen(holes: readonly Hole[], seen: readonly number[], fps: number): Place[] {
-  const known = new Set(seen)
-  return places(holes.filter((h) => !known.has(h.key)), fps)
+/** The places of [holes]: each one's first frame and every hole in it. */
+export const places = (holes: readonly Hole[], fps: number): Place[] => grouped(holes, fps).map((p) => ({ frame: p[0].frame, keys: p.map((h) => h.key) }))
+
+/*
+ * What has been seen. One "check" goes to the first frame of a place where a hole is not seen yet, and marks only the holes that
+ * start on that very frame: a place whose holes start at several frames takes several taps. What one tap marked is one group of
+ * keys (closing the notice makes each hole there is a group of its own), and a group lasts while all its holes do: when one of
+ * them is fixed, the others are said again.
+ */
+
+/**
+ * The places with a hole not seen yet, in time order; each with where "check" goes now and the holes it marks there. As many as
+ * [places] at most: marking a hole never splits a place.
+ */
+export function unseen(holes: readonly Hole[], seen: readonly number[][], fps: number): Place[] {
+  const known = new Set(seen.flat())
+  const out: Place[] = []
+  for (const p of grouped(holes, fps)) {
+    const open = p.filter((h) => !known.has(h.key))
+    if (open.length) out.push({ frame: open[0].frame, keys: open.filter((h) => h.frame === open[0].frame).map((h) => h.key) })
+  }
+  return out.sort((a, b) => a.frame - b.frame)
 }
 
-/** [seen] without the holes that are no more: one that comes back (an undo, a blur deleted) is said again. */
-export const stillThere = (seen: readonly number[], holes: readonly Hole[]): number[] => seen.filter((s) => holes.some((h) => h.key === s))
+/** [seen] without the groups of which a hole is no more. */
+export function stillThere(seen: readonly number[][], holes: readonly Hole[]): number[][] {
+  const there = new Set(holes.map((h) => h.key))
+  return seen.filter((g) => g.every((k) => there.has(k)))
+}
 
 /** The place to go to next: the first of [open] after the frame [last] (the one gone to before), else the first. */
 export const nextPlace = (open: readonly Place[], last: number): Place | undefined => open.find((p) => p.frame > last) ?? open[0]

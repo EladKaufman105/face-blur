@@ -104,8 +104,8 @@ class EditSession(
     /** The "check these faces" notice of a lighter detection was closed. Never in the undo history; a new detection takes it back. */
     var checkDone by androidx.compose.runtime.mutableStateOf(false)
 
-    /** The suspected holes gone to, or closed (their keys, see [com.elad.faceblur.analysis.suspectedHoles]). A new detection takes them back. */
-    var seenHoles by androidx.compose.runtime.mutableStateOf(emptyList<Int>())
+    /** The suspected holes gone to, or closed (groups of their keys, see [com.elad.faceblur.analysis.holesStillThere]). A new detection takes them back. */
+    var seenHoles by androidx.compose.runtime.mutableStateOf(emptyList<List<Int>>())
 
     /** The fast or selfie detection's own notice was closed (the export sheet still says it). A new detection takes it back. */
     var lighterNoteClosed by androidx.compose.runtime.mutableStateOf(false)
@@ -1874,7 +1874,7 @@ class EditorController(
             holesOf = a
             holesAt = at
             holesPadding = area
-            // A place that is gone is forgotten: brought back (an undo, a blur deleted), it is said again.
+            // A hole that is gone is forgotten, with those gone to together with it (see holesStillThere).
             val kept = com.elad.faceblur.analysis.holesStillThere(session.seenHoles, foundHoles)
             if (kept.size != session.seenHoles.size) session.seenHoles = kept
         }
@@ -1889,12 +1889,12 @@ class EditorController(
         pauser()
         seek(to.frame)
         holeLast = to.frame
-        session.seenHoles = session.seenHoles + to.keys
+        session.seenHoles = session.seenHoles + listOf(to.keys)
     }
 
     /** The notice's close button: on the holes, every place there is now; on a lighter detection's line, that line. */
     fun closeCheck() {
-        if (openHoles().isNotEmpty()) session.seenHoles = holeFrames().map { it.key } else session.checkDone = true
+        if (openHoles().isNotEmpty()) session.seenHoles = holeFrames().map { listOf(it.key) } else session.checkDone = true
     }
 
     /**

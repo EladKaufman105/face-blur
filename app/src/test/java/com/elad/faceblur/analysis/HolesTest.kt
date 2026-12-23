@@ -112,13 +112,13 @@ class HolesTest {
     fun thePlacesGoneToAreKeptByPlaceNotByNumber() {
         fun hole(frame: Int, x: Float = 0.5f) = Hole(frame, x, 0.5f, 0.1f, frame * 4096 + (x * 63).toInt())
         var now = listOf(hole(60), hole(160), hole(260))
-        var seen = emptyList<Int>()
+        var seen = emptyList<List<Int>>()
         var at = -1
         fun open() = unseenHoles(now, seen, 30f).map { it.frame }
         fun tap(): Int {
             val to = nextHolePlace(unseenHoles(now, seen, 30f), at)!!
             at = to.frame
-            seen = seen + to.keys
+            seen = seen + listOf(to.keys)
             return to.frame
         }
         assertEquals(60, tap())
@@ -134,7 +134,7 @@ class HolesTest {
         assertEquals("a place brought back is said again", listOf(60), open())
         // A hole beside one seen, within a second: its own, also once the seen one is fixed.
         now = listOf(hole(60, 0.2f), hole(84, 0.8f))
-        seen = listOf(now[0].key)
+        seen = listOf(listOf(now[0].key))
         assertEquals("a neighbour of a seen place is hidden", listOf(84), open())
         now = listOf(now[1])
         seen = holesStillThere(seen, now)
@@ -155,12 +155,12 @@ class HolesTest {
         fun all() = suspectedHoles(tracks, IntArray(0), fps, c.f("aspect"))
         val expect = c.getJSONArray("expect").ints().toList()
         assertEquals(expect, holePlaces(all(), fps).map { it.frame })
-        var seen = emptyList<Int>()
+        var seen = emptyList<List<Int>>()
         var at = -1
         fun tap(): Int? {
             val to = nextHolePlace(unseenHoles(all(), seen, fps), at) ?: return null
             at = to.frame
-            seen = seen + to.keys
+            seen = seen + listOf(to.keys)
             return to.frame
         }
         val got = arrayListOf(tap()!!)
@@ -169,6 +169,58 @@ class HolesTest {
         assertEquals("after the fix", expect.drop(1), unseenHoles(all(), seen, fps).map { it.frame })
         while (true) got.add(tap() ?: break)
         assertEquals("every one gone to", expect, got)
+    }
+
+    /**
+     * Several holes in one place: "check" marks only what it shows, a fix of that brings back what was marked with it, and nothing
+     * that was never shown is taken as seen.
+     */
+    @Test
+    fun checkMarksOnlyWhatItShows() {
+        val v = vectors().getJSONObject("visit")
+        val fps = v.f("fps")
+        fun track(t: JSONObject): HoleTrack {
+            val b = t.getJSONArray("box")
+            val box = Box(b.getDouble(0).toFloat(), b.getDouble(1).toFloat(), b.getDouble(2).toFloat(), b.getDouble(3).toFloat())
+            return HoleTrack(t.getInt("first"), List(t.getInt("count")) { box }, t.optBoolean("manual"))
+        }
+        for (c in v.getJSONArray("cases").objects()) {
+            val name = c.getString("name")
+            fun frames(key: String) = c.getJSONArray(key).ints().toList()
+            val before = c.getJSONArray("tracks").objects().map { track(it) }
+            val fixed = before + track(c.getJSONObject("fix"))
+            var tracks = before
+            var seen = emptyList<List<Int>>()
+            var at = -1
+            fun all() = suspectedHoles(tracks, IntArray(0), fps, v.f("aspect"))
+            fun said() = unseenHoles(all(), seen, fps).map { it.frame }
+            fun tap(): Int? {
+                val to = nextHolePlace(unseenHoles(all(), seen, fps), at) ?: return null
+                at = to.frame
+                seen = seen + listOf(to.keys)
+                return to.frame
+            }
+            assertEquals("$name: at first", frames("stops").take(1), said())
+            val got = ArrayList<Int>()
+            while (got.size < 10) got.add(tap() ?: break)
+            assertEquals("$name: gone to", frames("stops"), got)
+            assertEquals("$name: gone through", emptyList<Int>(), said())
+            seen = emptyList()
+            at = -1
+            tap()
+            tracks = fixed
+            seen = holesStillThere(seen, all())
+            assertEquals("$name: after the fix", frames("after"), said())
+            assertEquals("$name: the other after the fix", frames("after").first(), tap())
+            assertEquals(emptyList<Int>(), said())
+            tracks = before
+            seen = holesStillThere(seen, all())
+            assertEquals("$name: the fix undone", frames("undone"), said())
+            seen = all().map { listOf(it.key) }
+            tracks = fixed
+            seen = holesStillThere(seen, all())
+            assertEquals("$name: closed, then a fix", emptyList<Int>(), said())
+        }
     }
 
     /** A person beside the lost face never silences it: whole detection to notice, at 0.9 and 1.4 face heights. */

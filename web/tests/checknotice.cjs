@@ -50,12 +50,17 @@ const video_ = (p) => p.evaluate(() => document.querySelector('.editor video').c
             const blur = (id, first, cx) => { const boxes = new Float32Array(30 * 4); for (let k = 0; k < 30; k++) boxes.set([cx, 0.4, 0.2, 0.15], k * 4); return { id, first, boxes, best: first, person: id } }
             if (how === 'holes') { s.tracks = [blur(900, 0, 0.5), blur(901, 45, 0.5), blur(902, 90, 0.5)].map((x) => ({ ...x, person: 900 })); s.off = []; s.checkDone = false }
             if (how === 'alloff') s.off = s.tracks.map((x) => x.id)
-            if (how === 'allon') { s.off = []; s.checkDone = true; s.seenHoles = [27423] }
+            if (how === 'allon') { s.off = []; s.checkDone = true; s.seenHoles = [[27423]] }
             if (how === 'guess') {
               const run = (first, n, cx) => { const boxes = new Float32Array(n * 4); for (let k = 0; k < n; k++) boxes.set([cx, 0.5, 0.2, 0.15], k * 4); return { first, boxes } }
               s.tracks = [{ id: 920, ...run(0, 6, 0.2), best: 0, person: 920, guess: [run(6, 150, 0.7)] }]; s.off = []; s.look = { mode: 'solid', strength: 1, padding: 1.6 }
             }
             if (how === 'holesoff') { s.tracks = [blur(930, 0, 0.5), blur(930 + 1, 45, 0.5), blur(940, 0, 0.1)]; s.off = [940]; s.seenHoles = [] }
+            // Two people lost a frame apart (the clip is 12 fps), one place (frames 12 and 13); 'pairfix' adds a blur by hand over the first one's hole.
+            // 'same': both lost on frame 12.
+            const span = (id, first, n, cx, person) => { const boxes = new Float32Array(n * 4); for (let k = 0; k < n; k++) boxes.set([cx, 0.4, 0.2, 0.15], k * 4); return { id, first, boxes, best: first, person } }
+            if (how === 'pair' || how === 'same') { s.tracks = [span(950, 0, 12, 0.2, 950), span(951, 36, 12, 0.2, 950), span(952, 0, how === 'pair' ? 13 : 12, 0.8, 952), span(953, 48, 12, 0.8, 952)]; s.off = []; s.checkDone = false; s.seenHoles = [] }
+            if (how === 'pairfix') s.tracks = [...s.tracks, { ...span(954, 10, 28, 0.2), manual: true }]
             if (how === 'oneoff') { s.tracks = [blur(910, 0, 0.3), blur(911, 0, 0.7)]; s.off = [911] }
             st.put(s, keys.result[0])
           }
@@ -108,6 +113,37 @@ const video_ = (p) => p.evaluate(() => document.querySelector('.editor video').c
     s = await strip(p)
     if (s && s.text.includes('ייתכן')) fail('gone through, back after a reopen: ' + JSON.stringify(s))
     console.log('3: two places, each tap the next, done after the last, stays done')
+    // ---- 3b: several holes in one place. "Check" marks only what it shows.
+    const quiet = async (when) => { const x = await strip(p); if (x && x.text.includes('ייתכן')) fail(when + ': ' + JSON.stringify(x)) }
+    const stillSaid = async (when) => { const x = await strip(p); if (!x || x.state !== 'check' || !x.text.includes('במקום אחד')) fail(when + ': ' + JSON.stringify(x)) }
+    const check = async () => { await p.click('.status-fix'); await p.waitForTimeout(600); return video_(p) }
+    await reopen(edit('pair'))
+    await stillSaid('two holes, one place')
+    const t3 = await check()
+    await stillSaid('the second hole was not shown, and is not said')
+    await reopen()
+    await stillSaid('after a reopen, the second hole is not said')
+    // The first hole fixed by a blur by hand, saved and reopened.
+    await reopen(edit('pairfix'))
+    await stillSaid('fixed and reopened, the other hole is not said')
+    if (!(await check() > t3 + 0.05)) fail('check does not go to the other hole')
+    await quiet('both gone to')
+    await reopen()
+    await quiet('both gone to, after a reopen')
+    // Both lost on the same frame: shown together; one hole gone (its blur turned off, then undone), the other is said again.
+    await reopen(edit('same'))
+    await check()
+    await quiet('both shown')
+    await reopen()
+    await quiet('both shown, nothing fixed, after a reopen')
+    await F.openFaces(p)
+    await p.click('.faces .face >> nth=0')
+    await p.waitForTimeout(600)
+    await stillSaid('one hole of the two gone, the other is not said')
+    await p.click('.undo-btn')
+    await p.waitForTimeout(600)
+    await stillSaid('undone, the place is not said')
+    console.log('3b: check marks only what it shows; a fix of one hole of a place brings the other back, also after a reopen')
     // ---- 4
     await reopen(edit('oneoff'))
     s = await strip(p)
