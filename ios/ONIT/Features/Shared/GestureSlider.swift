@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// A slider whose whole drag is ONE undo step of the editor (beginGesture / mutateLive / endGesture). Always
-/// left to right, in any language.
+/// A slider whose whole drag is ONE undo step of the editor (beginGesture / mutateLive / endGesture).
 struct GestureSlider: View {
     let model: EditorModel
     /// Names the undo step.
@@ -13,7 +12,7 @@ struct GestureSlider: View {
     @State private var editing = false
 
     var body: some View {
-        Slider(value: Binding<Double>(
+        OnitSlider(value: Binding<Double>(
             get: { value },
             set: { v in
                 if editing {
@@ -25,11 +24,10 @@ struct GestureSlider: View {
                     model.endGesture()
                 }
             }
-        ), in: range, onEditingChanged: { began in
+        ), range: range, onEditingChanged: { began in
             editing = began
             if began { model.beginGesture(label) } else { model.endGesture() }
         })
-        .environment(\.layoutDirection, .leftToRight)
     }
 }
 
@@ -47,6 +45,6 @@ struct PanelCard<Content: View>: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Pal.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(Pal.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }

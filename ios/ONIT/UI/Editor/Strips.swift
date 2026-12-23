@@ -15,7 +15,7 @@ struct StatusStrip: View {
             let color = t.kind.group?.color ?? Pal.primary
             HStack(spacing: 10) {
                 if t.progress == nil {
-                    ProgressView().tint(color)
+                    OnitSpinner(color: color)
                 } else {
                     Image(systemName: t.kind.group?.symbol ?? "arrow.down.circle")
                         .foregroundColor(color)
@@ -85,16 +85,16 @@ struct AlertStrip: View {
             } label: {
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: strong ? "exclamationmark.shield.fill" : "info.circle.fill")
-                        .foregroundColor(strong ? Pal.danger : Pal.amber)
+                        .foregroundColor(strong ? Pal.onErrorContainer : Pal.amber)
                     Text(a.message)
                         .font(.allo(13, .semibold))
-                        .foregroundColor(Pal.text)
+                        .foregroundColor(strong ? Pal.onErrorContainer : Pal.text)
                         .multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if !a.actions.isEmpty {
                         Image(systemName: isOpen ? "chevron.up" : "chevron.down")
                             .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(Pal.muted)
+                            .foregroundColor(strong ? Pal.onErrorContainer : Pal.muted)
                     }
                 }
                 .contentShape(Rectangle())
@@ -114,7 +114,7 @@ struct AlertStrip: View {
             }
         }
         .padding(10)
-        .background(strong ? Pal.primarySoft : Pal.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(strong ? Pal.errorContainer : Pal.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .accessibilityIdentifier("alert-\(a.id)")
     }
 }

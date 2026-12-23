@@ -10,6 +10,11 @@ struct ONITApp: App {
     init() {
         // Before anything else observes the app: the background flag, and the background task's one registration.
         BackgroundWork.start()
+        // The system navigation bars (the sheets' titles and buttons) in the app's font.
+        UINavigationBar.appearance().titleTextAttributes = [.font: UIFont.allo(17, .semibold, relativeTo: .headline)]
+        for state in [UIControl.State.normal, .highlighted, .disabled] {
+            UIBarButtonItem.appearance().setTitleTextAttributes([.font: UIFont.allo(16, .semibold)], for: state)
+        }
     }
 
     var body: some Scene {
@@ -47,9 +52,8 @@ struct RootView: View {
         .background(Pal.bg.ignoresSafeArea())
         // Apple hands out a translation session only to a view: this one is there as long as the app is.
         .background(SubsTranslateHostSlot())
-        .alert(L.s("אין מקום לשמור את הפרויקט. אפשר להמשיך לערוך ולייצא."), isPresented: $store.saveFailed) {
-            Button(settings.t(.close), role: .cancel) {}
-        }
+        .onitDialog(L.s("אין מקום לשמור את הפרויקט. אפשר להמשיך לערוך ולייצא."), isPresented: $store.saveFailed,
+                    buttons: [OnitDialogButton(title: settings.t(.close), role: .cancel)])
         #if DEBUG
         .task {
             if let route = await DemoLaunch.importDemo(into: store) { path.append(route) }

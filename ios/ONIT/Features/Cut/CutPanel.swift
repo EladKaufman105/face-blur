@@ -67,24 +67,19 @@ struct CutPanel: View {
                     .foregroundColor(Pal.muted)
                     .frame(minHeight: 36)
                 ForEach([0.5, 0.8, 1.2], id: \.self) { s in
-                    Button {
-                        session.pause = s
-                    } label: {
-                        Text(String(format: "%.1f", s) + " " + L.s("שנ׳"))
-                            .environment(\.layoutDirection, .leftToRight)
-                    }
-                    .buttonStyle(SoftButtonStyle(selected: session.pause == s))
-                    .accessibilityIdentifier("cut-pause-\(Int(s * 10))")
+                    OnitChip(title: String(format: "%.1f", s) + " " + L.s("שנ׳"), on: session.pause == s,
+                             identifier: "cut-pause-\(Int(s * 10))") { session.pause = s }
+                        .environment(\.layoutDirection, .leftToRight)
                 }
             }
             HStack(spacing: 8) {
                 Button { session.cutSilences(model) } label: {
                     Text(L.s("הסר שתיקות")).frame(maxWidth: .infinity)
                 }
-                .buttonStyle(PrimaryButtonStyle(tint: EditorGroup.edit.color, fg: Pal.bg))
+                .buttonStyle(PrimaryButtonStyle())
                 .disabled(session.busy)
                 .accessibilityIdentifier("cut-silences")
-                if session.busy { ProgressView().tint(EditorGroup.edit.color) }
+                if session.busy { OnitSpinner(color: EditorGroup.edit.color) }
             }
             Button { session.cutFillers(model) } label: {
                 Text(L.s("הסר \"אממ\" ו\"אה\"")).frame(maxWidth: .infinity)
@@ -106,7 +101,7 @@ struct CutPanel: View {
                             .environment(\.layoutDirection, .leftToRight)
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(PrimaryButtonStyle(tint: EditorGroup.edit.color, fg: Pal.bg))
+                    .buttonStyle(PrimaryButtonStyle())
                     .accessibilityIdentifier("cut-end")
                     Button(L.s("ביטול")) { session.cutStart = nil }
                         .buttonStyle(SoftButtonStyle())
@@ -237,15 +232,7 @@ struct StabilizePanel: View {
             PanelCard {
                 Text(L.s("ייצוב"))
                     .font(.allo(16, .semibold, relativeTo: .headline))
-                HStack(spacing: 6) {
-                    ForEach(0..<4, id: \.self) { k in
-                        Button { choose(k) } label: {
-                            Text(labels[k]).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(SoftButtonStyle(selected: level == k))
-                        .accessibilityIdentifier("steady-\(k)")
-                    }
-                }
+                OnitSegmented(items: (0..<4).map { ($0, labels[$0]) }, selected: level, identifier: "steady") { choose($0) }
                 info
             }
         }
@@ -258,7 +245,7 @@ struct StabilizePanel: View {
     private var info: some View {
         if level > 0, engine.phase(for: model.projectID) == .measuring {
             HStack(spacing: 10) {
-                ProgressView().tint(EditorGroup.edit.color)
+                OnitSpinner(color: EditorGroup.edit.color)
                 Text(L.s("מודד את תנועת המצלמה…"))
                     .font(.allo(13, .medium))
                     .lineLimit(2)
@@ -298,7 +285,7 @@ struct StabilizePanel: View {
                     .accessibilityIdentifier("steady-nothing")
             }
         } else if level > 0 {
-            ProgressView().tint(EditorGroup.edit.color)
+            OnitSpinner(color: EditorGroup.edit.color)
         } else {
             Text(L.s("קל: רעידות קטנות, כמעט בלי חיתוך. חזק: הליכה וצילום ביד, עם יותר חיתוך של השוליים."))
                 .font(.allo(13))

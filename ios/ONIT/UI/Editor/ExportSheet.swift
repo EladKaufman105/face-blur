@@ -43,16 +43,9 @@ struct ExportSheet: View {
                 Text(settings.t(.exportTitle))
                     .font(.allo(20, .semibold, relativeTo: .title3))
                 Spacer()
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 26))
-                        .foregroundColor(Pal.muted)
-                }
-                .disabled(exporter.isBusy)
-                .opacity(exporter.isBusy ? 0.3 : 1)
-                .accessibilityLabel(settings.t(.close))
+                OnitCloseButton(label: settings.t(.close)) { dismiss() }
+                    .disabled(exporter.isBusy)
+                    .opacity(exporter.isBusy ? 0.3 : 1)
             }
             .padding(.horizontal, 20)
             .padding(.top, 18)
@@ -84,6 +77,7 @@ struct ExportSheet: View {
         .foregroundColor(Pal.text)
         .background(Pal.bg.ignoresSafeArea())
         .presentationDetents([.large])
+        .presentationCornerRadius(20)
         .interactiveDismissDisabled(exporter.isBusy)
         .onAppear {
             if !loadedPrefs {
@@ -97,12 +91,10 @@ struct ExportSheet: View {
         .onDisappear {
             exporter.removeOutput()
         }
-        .alert(settings.t(.exportWithoutBlurTitle), isPresented: $confirmNoBlur) {
-            Button(settings.t(.exportAction)) { begin() }
-            Button(settings.t(.cancel), role: .cancel) {}
-        } message: {
-            Text(L.s("אין טשטוש פעיל: הפנים בסרטון לא יטושטשו."))
-        }
+        .onitDialog(settings.t(.exportWithoutBlurTitle), isPresented: $confirmNoBlur,
+                    message: L.s("אין טשטוש פעיל: הפנים בסרטון לא יטושטשו."),
+                    buttons: [OnitDialogButton(title: settings.t(.cancel), role: .cancel),
+                              OnitDialogButton(title: settings.t(.exportAction)) { begin() }])
         .sheet(isPresented: $showShare) {
             if let url = exporter.outputURL {
                 ShareSheet(items: [url])
@@ -166,21 +158,17 @@ struct ExportSheet: View {
             } else {
             VStack(alignment: .leading, spacing: 8) {
                 Text(settings.t(.resolution)).font(.allo(15, .semibold))
-                Picker(settings.t(.resolution), selection: $prefs.resolution) {
-                    Text(originalLabel).tag(ExportResolution.original)
-                    Text("1080p").tag(ExportResolution.p1080)
-                    Text("720p").tag(ExportResolution.p720)
+                FlowChips {
+                    OnitChip(title: originalLabel, on: prefs.resolution == .original, identifier: "export-res-original") { prefs.resolution = .original }
+                    OnitChip(title: "1080p", on: prefs.resolution == .p1080, identifier: "export-res-1080") { prefs.resolution = .p1080 }
+                    OnitChip(title: "720p", on: prefs.resolution == .p720, identifier: "export-res-720") { prefs.resolution = .p720 }
                 }
-                .pickerStyle(.segmented)
             }
 
             VStack(alignment: .leading, spacing: 8) {
                 Text(settings.t(.codec)).font(.allo(15, .semibold))
-                Picker(settings.t(.codec), selection: $prefs.codec) {
-                    Text("H.264").tag(ExportCodec.h264)
-                    Text("HEVC").tag(ExportCodec.hevc)
-                }
-                .pickerStyle(.segmented)
+                OnitSegmented(items: [(ExportCodec.h264, "H.264"), (ExportCodec.hevc, "HEVC")], selected: prefs.codec,
+                              identifier: "export-codec") { prefs.codec = $0 }
                 Text(prefs.codec == .h264 ? settings.t(.h264Hint) : settings.t(.hevcHint))
                     .font(.allo(13))
                     .foregroundColor(Pal.muted)
@@ -218,9 +206,7 @@ struct ExportSheet: View {
         VStack(spacing: 16) {
             Text(settings.t(.exporting))
                 .font(.allo(18, .semibold, relativeTo: .headline))
-            ProgressView(value: min(1, max(0, exporter.progress)))
-                .progressViewStyle(.linear)
-                .tint(Pal.primary)
+            OnitProgressBar(value: exporter.progress)
             Text("\(Int((exporter.progress * 100).rounded()))%")
                 .font(.allo(32, .bold, relativeTo: .largeTitle))
                 .monospacedDigit()
@@ -239,7 +225,7 @@ struct ExportSheet: View {
 
     private var savingView: some View {
         VStack(spacing: 16) {
-            ProgressView()
+            OnitSpinner()
             Text(settings.t(.savingToPhotos))
                 .font(.allo(16, .medium))
         }

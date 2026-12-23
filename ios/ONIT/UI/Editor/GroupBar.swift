@@ -72,18 +72,19 @@ struct TabsRow: View {
 
     var body: some View {
         let open = model.tab(for: group)
-        HStack(spacing: 4) {
+        HStack(spacing: 2) {
             ForEach(group.tabs) { t in
                 Button {
                     model.setTab(t, for: group)
                 } label: {
                     Text(t.title)
-                        .font(.allo(14, .bold))
+                        .font(.allo(13, .bold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
                         .foregroundColor(open == t ? group.color : Pal.muted)
-                        .frame(maxWidth: .infinity, minHeight: 38)
-                        .background(open == t ? group.color.opacity(0.16) : Color.clear, in: Capsule())
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(open == t ? group.color.opacity(0.14) : Color.clear, in: Capsule())
+                        .overlay(Capsule().strokeBorder(open == t ? group.color : Color.clear, lineWidth: 1))
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -91,7 +92,7 @@ struct TabsRow: View {
                 .accessibilityIdentifier("tab-\(group.rawValue)-\(t.rawValue)")
             }
         }
-        .padding(4)
+        .padding(2)
         .background(Pal.surface2, in: Capsule())
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tabs-row")

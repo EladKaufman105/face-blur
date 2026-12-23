@@ -39,11 +39,9 @@ struct TemplateSheetView: View {
                         }
                     } label: {
                         Text(L.s("החל תבנית"))
-                            .font(.allo(16, .semibold))
-                            .foregroundColor(Pal.onPrimary)
-                            .frame(maxWidth: .infinity, minHeight: 50)
-                            .background(Pal.primary.opacity(chosen == nil || session.isRunning ? 0.4 : 1), in: Capsule())
                     }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .opacity(chosen == nil || session.isRunning ? 0.4 : 1)
                     .disabled(chosen == nil || session.isRunning)
                     .accessibilityIdentifier("template-apply")
                     Button {
@@ -91,28 +89,38 @@ struct SaveTemplateView: View {
     @EnvironmentObject private var store: ProjectStore
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
+    @FocusState private var typing: Bool
     @State private var keep: Set<TemplateCategory> = [.blur, .subs, .voice, .background, .stabilize, .export]
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
                     TextField(L.s("שם התבנית"), text: $name)
+                        .focused($typing)
+                        .onitField(focused: typing)
                         .accessibilityIdentifier("template-save-name")
-                }
-                Section(header: Text(L.s("מה לשמור בתבנית"))) {
-                    ForEach(TemplateCategory.allCases.filter { $0 != .cuts }, id: \.self) { c in
-                        Toggle(TemplateText.what(c), isOn: Binding<Bool>(
-                            get: { keep.contains(c) },
-                            set: { if $0 { keep.insert(c) } else { keep.remove(c) } }
-                        ))
-                        .accessibilityIdentifier("template-save-\(c.rawValue)")
+                    PanelCard {
+                        Text(L.s("מה לשמור בתבנית"))
+                            .font(.allo(14, .semibold))
+                        ForEach(TemplateCategory.allCases.filter { $0 != .cuts }, id: \.self) { c in
+                            Toggle(TemplateText.what(c), isOn: Binding<Bool>(
+                                get: { keep.contains(c) },
+                                set: { if $0 { keep.insert(c) } else { keep.remove(c) } }
+                            ))
+                            .toggleStyle(OnitSwitchStyle())
+                            .accessibilityIdentifier("template-save-\(c.rawValue)")
+                        }
+                        Text(L.s("חיתוך לא נשמר מהפרויקט: הוא תלוי בסרטון. אפשר להוסיף אותו בעריכת התבנית."))
+                            .font(.allo(12))
+                            .foregroundColor(Pal.muted)
                     }
-                    Text(L.s("חיתוך לא נשמר מהפרויקט: הוא תלוי בסרטון. אפשר להוסיף אותו בעריכת התבנית."))
-                        .font(.allo(12))
-                        .foregroundColor(Pal.muted)
                 }
+                .padding(16)
             }
+            .background(Pal.bg.ignoresSafeArea())
+            .font(.allo(16))
+            .foregroundColor(Pal.text)
             .navigationTitle(L.s("שמור כתבנית"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

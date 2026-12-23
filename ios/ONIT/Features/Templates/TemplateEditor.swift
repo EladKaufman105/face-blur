@@ -7,6 +7,7 @@ struct TemplateEditorView: View {
     let original: Template
     @State private var draft: Template
     @State private var askLeave = false
+    @FocusState private var typing: Bool
     @ObservedObject private var store = TemplateStore.shared
     @Environment(\.dismiss) private var dismiss
 
@@ -18,21 +19,30 @@ struct TemplateEditorView: View {
     private var changed: Bool { return draft != original }
 
     var body: some View {
-        Form {
-            Section {
-                TextField(L.s("שם התבנית"), text: Binding<String>(get: { draft.name }, set: { draft.name = $0 }))
-                    .disabled(draft.group == .look)
-                    .accessibilityIdentifier("template-editor-name")
-                TemplatePreviewView(template: draft)
+        ScrollView {
+            VStack(spacing: 12) {
+                PanelCard {
+                    TextField(L.s("שם התבנית"), text: Binding<String>(get: { draft.name }, set: { draft.name = $0 }))
+                        .focused($typing)
+                        .onitField(focused: typing)
+                        .disabled(draft.group == .look)
+                        .accessibilityIdentifier("template-editor-name")
+                    TemplatePreviewView(template: draft)
+                }
+                blurSection
+                subsSection
+                voiceSection
+                cutsSection
+                backgroundSection
+                stabilizeSection
+                exportSection
             }
-            blurSection
-            subsSection
-            voiceSection
-            cutsSection
-            backgroundSection
-            stabilizeSection
-            exportSection
+            .padding(16)
         }
+        .background(Pal.bg.ignoresSafeArea())
+        .font(.allo(16))
+        .foregroundColor(Pal.text)
+        .toggleStyle(OnitSwitchStyle())
         .navigationTitle(draft.group == .look ? TemplateText.label(draft) : L.s("עריכת תבנית"))
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
@@ -52,12 +62,9 @@ struct TemplateEditorView: View {
                 .accessibilityIdentifier("template-editor-save")
             }
         }
-        .alert(L.s("לצאת בלי לשמור?"), isPresented: $askLeave) {
-            Button(L.s("צא בלי לשמור"), role: .destructive) { dismiss() }
-            Button(L.s("המשך לערוך"), role: .cancel) {}
-        } message: {
-            Text(L.s("השינויים בתבנית לא יישמרו."))
-        }
+        .onitDialog(L.s("לצאת בלי לשמור?"), isPresented: $askLeave, message: L.s("השינויים בתבנית לא יישמרו."),
+                    buttons: [OnitDialogButton(title: L.s("המשך לערוך"), role: .cancel),
+                              OnitDialogButton(title: L.s("צא בלי לשמור"), role: .destructive) { dismiss() }])
         .interactiveDismissDisabled(changed)
         .accessibilityIdentifier("template-editor")
     }
@@ -94,9 +101,27 @@ struct TemplateEditorView: View {
     private func slider(_ title: String, _ id: String, _ range: ClosedRange<Double>, step: Double, get: @escaping () -> Double, set: @escaping (Double) -> Void) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title).font(.allo(13)).foregroundColor(Pal.muted)
-            Slider(value: Binding<Double>(get: get, set: set), in: range, step: step)
+            OnitSlider(value: Binding<Double>(get: get, set: set), range: range, step: step)
                 .accessibilityLabel(title)
                 .accessibilityIdentifier(id)
+        }
+    }
+
+    /// A titled choice: a segmented row for up to four options, else chips (Android).
+    private func choice<T: Hashable>(_ title: String, _ id: String, _ items: [(T, String)], _ selected: T, _ set: @escaping (T) -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.allo(13)).foregroundColor(Pal.muted)
+            if items.count <= 4 {
+                OnitSegmented(items: items, selected: selected, identifier: id, choose: set)
+            } else {
+                FlowChips {
+                    ForEach(items.indices, id: \.self) { i in
+                        OnitChip(title: items[i].1, on: items[i].0 == selected, identifier: "\(id)-\(i)") { set(items[i].0) }
+                    }
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier(id)
+            }
         }
     }
 
@@ -125,24 +150,17 @@ struct TemplateEditorView: View {
 
     @ViewBuilder
     private var blurSection: some View {
-        Section {
+        PanelCard {
             head(.blur)
             if let b = draft.blur {
                 flag(L.s("בלי טשטוש פנים"), "template-blur-none", get: { b.none ?? false }, set: { v in
                     draft.blur?.none = v ? true : nil
                 })
                 if b.none != true {
-                    Picker(L.s("מראה"), selection: Binding<BlurMode>(get: { b.mode ?? .blur }, set: { draft.blur?.mode = $0 })) {
-                        ForEach(BlurMode.allCases, id: \.self) { Text(modeName($0)).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .accessibilityIdentifier("template-blur-mode")
+                    choice(L.s("מראה"), "template-blur-mode", BlurMode.allCases.map { ($0, modeName($0)) }, b.mode ?? .blur) { draft.blur?.mode = $0 }
                     slider(L.s("עוצמה"), "template-blur-strength", 0.1...1, step: 0.05, get: { b.strength ?? 0.6 }, set: { draft.blur?.strength = $0 })
                     slider(L.s("שטח סביב הפנים"), "template-blur-padding", 1...2.5, step: 0.1, get: { b.padding ?? 1.6 }, set: { draft.blur?.padding = $0 })
-                    Picker(L.s("אופן זיהוי הפנים"), selection: detectBinding) {
-                        ForEach(DetectMode.allCases, id: \.self) { Text(FacesDetectText.modeName($0)).tag($0) }
-                    }
-                    .accessibilityIdentifier("template-blur-detect")
+                    choice(L.s("אופן זיהוי הפנים"), "template-blur-detect", DetectMode.allCases.map { ($0, FacesDetectText.modeName($0)) }, detectBinding.wrappedValue) { detectBinding.wrappedValue = $0 }
                     slider(L.s("רגישות"), "template-blur-sensitivity", 0...1, step: 0.05, get: { b.sensitivity ?? 0 }, set: { draft.blur?.sensitivity = $0 })
                 } else {
                     Text(L.s("הפנים לא יטושטשו, וטשטוש שכבר יש בסרטון לא יוסר."))
@@ -157,7 +175,7 @@ struct TemplateEditorView: View {
 
     @ViewBuilder
     private var subsSection: some View {
-        Section {
+        PanelCard {
             head(.subs)
             if let s = draft.subs {
                 flag(L.s("צור כתוביות"), "template-subs-create", get: { s.create ?? false }, set: { draft.subs?.create = $0 })
@@ -175,26 +193,35 @@ struct TemplateEditorView: View {
                     }
                     .accessibilityIdentifier("template-subs-translate")
                 }
-                Picker(L.s("שפה"), selection: Binding<String>(get: { s.language ?? "auto" }, set: { draft.subs?.language = $0 })) {
-                    Text(L.s("אוטומטי")).tag("auto")
-                    ForEach(["he", "en", "ar", "fa"], id: \.self) { code in
-                        Text(L.s(TemplateEditorView.languageLabel(code))).tag(code)
-                    }
-                }
-                .accessibilityIdentifier("template-subs-language")
-                Picker(L.s("כתוביות בסרטון"), selection: Binding<TemplateBurn>(get: { s.burn ?? .original }, set: { draft.subs?.burn = $0 })) {
-                    Text(L.s("בלי כתוביות")).tag(TemplateBurn.none)
-                    Text(L.s("מקור")).tag(TemplateBurn.original)
-                    // With a translation (or in a file that already says so): what the video shows of it.
-                    if (s.create == true && s.translate == true) || s.burn == .translated || s.burn == .both {
-                        Text(L.s("תרגום")).tag(TemplateBurn.translated)
-                        Text(L.s("שניהם")).tag(TemplateBurn.both)
-                    }
-                }
-                .accessibilityIdentifier("template-subs-burn")
+                choice(L.s("שפה"), "template-subs-language", languageChoices(), s.language ?? "auto") { draft.subs?.language = $0 }
+                choice(L.s("כתוביות בסרטון"), "template-subs-burn", burnChoices(s), s.burn ?? .original) { draft.subs?.burn = $0 }
                 flag(L.s("שמור גם קובץ כתוביות SRT"), "template-subs-srt", get: { s.saveSrt ?? true }, set: { draft.subs?.saveSrt = $0 })
             }
         }
+    }
+
+    /// With a translation (or in a file that already says so): what the video shows of it.
+    private func burnChoices(_ s: TemplateSubs) -> [(TemplateBurn, String)] {
+        var list: [(TemplateBurn, String)] = [(TemplateBurn.none, L.s("בלי כתוביות")), (TemplateBurn.original, L.s("מקור"))]
+        if (s.create == true && s.translate == true) || s.burn == .translated || s.burn == .both {
+            list.append((TemplateBurn.translated, L.s("תרגום")))
+            list.append((TemplateBurn.both, L.s("שניהם")))
+        }
+        return list
+    }
+
+    private func languageChoices() -> [(String, String)] {
+        var list: [(String, String)] = [("auto", L.s("אוטומטי"))]
+        for code in ["he", "en", "ar", "fa"] {
+            list.append((code, L.s(TemplateEditorView.languageLabel(code))))
+        }
+        return list
+    }
+
+    private func fillChoices(image: Bool) -> [(PictureBgFill, String)] {
+        var list: [(PictureBgFill, String)] = [(PictureBgFill.none, L.s("ללא")), (PictureBgFill.blur, L.s("טשטוש")), (PictureBgFill.color, L.s("צבע"))]
+        if image { list.append((PictureBgFill.image, L.s("תמונה"))) }
+        return list
     }
 
     static func languageLabel(_ code: String) -> String {
@@ -210,21 +237,11 @@ struct TemplateEditorView: View {
 
     @ViewBuilder
     private var voiceSection: some View {
-        Section {
+        PanelCard {
             head(.voice)
             if let v = draft.voice {
-                Picker(L.s("שינוי קול"), selection: Binding<SoundVoiceFx>(get: { v.voice }, set: { draft.voice?.voice = $0 })) {
-                    ForEach(SoundVoice.presets, id: \.id) { p in Text(L.s(p.label)).tag(p.id) }
-                }
-                .accessibilityIdentifier("template-voice-fx")
-                Picker(L.s("הסרת רעשי רקע"), selection: Binding<Int>(get: { v.denoise }, set: { draft.voice?.denoise = $0 })) {
-                    Text(L.s("כבוי")).tag(0)
-                    Text(L.s("קל")).tag(1)
-                    Text(L.s("בינוני")).tag(2)
-                    Text(L.s("חזק")).tag(3)
-                }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("template-voice-denoise")
+                choice(L.s("שינוי קול"), "template-voice-fx", SoundVoice.presets.map { ($0.id, L.s($0.label)) }, v.voice) { draft.voice?.voice = $0 }
+                choice(L.s("הסרת רעשי רקע"), "template-voice-denoise", [(0, L.s("כבוי")), (1, L.s("קל")), (2, L.s("בינוני")), (3, L.s("חזק"))], v.denoise) { draft.voice?.denoise = $0 }
                 flag(L.s("שיפור דיבור"), "template-voice-enhance", get: { v.enhance }, set: { draft.voice?.enhance = $0 })
                 flag(L.s("עוצמת קול לרשתות חברתיות"), "template-voice-loud", get: { v.loud }, set: { draft.voice?.loud = $0 })
             }
@@ -235,7 +252,7 @@ struct TemplateEditorView: View {
 
     @ViewBuilder
     private var cutsSection: some View {
-        Section {
+        PanelCard {
             head(.cuts)
             if let c = draft.cuts {
                 flag(L.s("הסר שתיקות"), "template-cuts-silences", get: { c.silences }, set: { draft.cuts?.silences = $0 })
@@ -257,22 +274,11 @@ struct TemplateEditorView: View {
 
     @ViewBuilder
     private var backgroundSection: some View {
-        Section {
+        PanelCard {
             head(.background)
             if let b = draft.background {
-                Picker(L.s("מה מאחור"), selection: Binding<PictureBgFill>(get: { b.fill }, set: { draft.background?.fill = $0 })) {
-                    Text(L.s("ללא")).tag(PictureBgFill.none)
-                    Text(L.s("טשטוש")).tag(PictureBgFill.blur)
-                    Text(L.s("צבע")).tag(PictureBgFill.color)
-                    if b.image != nil { Text(L.s("תמונה")).tag(PictureBgFill.image) }
-                }
-                .accessibilityIdentifier("template-bg-fill")
-                Picker(L.s("מה מוחלף"), selection: Binding<PictureBgKey>(get: { b.key }, set: { draft.background?.key = $0 })) {
-                    Text(L.s("אנשים")).tag(PictureBgKey.person)
-                    Text(L.s("מסך ירוק")).tag(PictureBgKey.green)
-                    Text(L.s("מסך כחול")).tag(PictureBgKey.blue)
-                }
-                .accessibilityIdentifier("template-bg-key")
+                choice(L.s("מה מאחור"), "template-bg-fill", fillChoices(image: b.image != nil), b.fill) { draft.background?.fill = $0 }
+                choice(L.s("מה מוחלף"), "template-bg-key", [(PictureBgKey.person, L.s("אנשים")), (PictureBgKey.green, L.s("מסך ירוק")), (PictureBgKey.blue, L.s("מסך כחול"))], b.key) { draft.background?.key = $0 }
                 if b.fill == .color {
                     ColorPicker(L.s("צבע"), selection: Binding<Color>(
                         get: { TemplateColor.color(b.color) },
@@ -296,17 +302,10 @@ struct TemplateEditorView: View {
 
     @ViewBuilder
     private var stabilizeSection: some View {
-        Section {
+        PanelCard {
             head(.stabilize)
             if let level = draft.stabilize {
-                Picker(L.s("ייצוב"), selection: Binding<Int>(get: { level }, set: { draft.stabilize = $0 })) {
-                    Text(L.s("כבוי")).tag(0)
-                    Text(L.s("קל")).tag(1)
-                    Text(L.s("בינוני")).tag(2)
-                    Text(L.s("חזק")).tag(3)
-                }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("template-stabilize-level")
+                choice(L.s("ייצוב"), "template-stabilize-level", [(0, L.s("כבוי")), (1, L.s("קל")), (2, L.s("בינוני")), (3, L.s("חזק"))], level) { draft.stabilize = $0 }
             }
         }
     }
@@ -315,25 +314,12 @@ struct TemplateEditorView: View {
 
     @ViewBuilder
     private var exportSection: some View {
-        Section {
+        PanelCard {
             head(.export)
             if let e = draft.export {
-                Picker(L.s("פורמט"), selection: Binding<PictureAspect>(get: { e.aspect ?? .original }, set: { draft.export?.aspect = $0 })) {
-                    ForEach(PictureAspect.allCases, id: \.self) { Text($0 == .original ? L.s("מקור") : $0.rawValue).tag($0) }
-                }
-                .accessibilityIdentifier("template-export-aspect")
-                Picker(L.s("רזולוציה"), selection: Binding<Int>(get: { e.shortSide ?? 0 }, set: { draft.export?.shortSide = $0 == 0 ? nil : $0 })) {
-                    Text(L.s("מקור")).tag(0)
-                    Text("1080p").tag(1080)
-                    Text("720p").tag(720)
-                }
-                .accessibilityIdentifier("template-export-resolution")
-                Picker(L.s("קידוד"), selection: Binding<TemplateVideoCodec>(get: { e.codec ?? .same }, set: { draft.export?.codec = $0 })) {
-                    Text(L.s("מקור")).tag(TemplateVideoCodec.same)
-                    Text("H.264").tag(TemplateVideoCodec.avc)
-                    Text("HEVC").tag(TemplateVideoCodec.hevc)
-                }
-                .accessibilityIdentifier("template-export-codec")
+                choice(L.s("פורמט"), "template-export-aspect", PictureAspect.allCases.map { ($0, $0 == .original ? L.s("מקור") : "\u{2066}\($0.rawValue)\u{2069}") }, e.aspect ?? .original) { draft.export?.aspect = $0 }
+                choice(L.s("רזולוציה"), "template-export-resolution", [(0, L.s("מקור")), (1080, "1080p"), (720, "720p")], e.shortSide ?? 0) { draft.export?.shortSide = $0 == 0 ? nil : $0 }
+                choice(L.s("קידוד"), "template-export-codec", [(TemplateVideoCodec.same, L.s("מקור")), (TemplateVideoCodec.avc, "H.264"), (TemplateVideoCodec.hevc, "HEVC")], e.codec ?? .same) { draft.export?.codec = $0 }
                 Text(L.s("קצב פריימים ואיכות נשמרים בתבנית, אבל באייפון הם לא משנים את הייצוא."))
                     .font(.allo(12))
                     .foregroundColor(Pal.muted)

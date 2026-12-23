@@ -32,7 +32,7 @@ struct BatchBanner: View {
                 runner.screen = .queue(r.id)
             } label: {
                 HStack(spacing: 10) {
-                    ProgressView().tint(Pal.text)
+                    OnitSpinner()
                     VStack(alignment: .leading, spacing: 2) {
                         Text(e.state == .paused ? L.s("העיבוד מושהה: חזרו לאפליקציה כדי להמשיך")
                              : L.s("מעבד סרטונים · %d מתוך %d", min(r.items.count, r.doneCount + 1), r.items.count))
@@ -47,7 +47,7 @@ struct BatchBanner: View {
                 }
                 .foregroundColor(Pal.text)
                 .padding(12)
-                .background(Pal.primarySoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(Pal.primarySoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .padding(.horizontal, 18)
                 .padding(.bottom, 6)
             }
@@ -132,23 +132,22 @@ struct BatchFoldersSection: View {
                 }
             }
             .accessibilityIdentifier("home-batch-folders")
-            .alert(L.s("שינוי שם"), isPresented: Binding<Bool>(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-                TextField(L.s("שם התיקייה"), text: $renameText)
-                Button(L.s("שמור")) {
-                    if let id = renaming { store.renameBatch(id, to: renameText) }
-                    renaming = nil
-                }
-                Button(L.s("ביטול"), role: .cancel) { renaming = nil }
-            }
-            .alert(L.s("למחוק את התיקייה?"), isPresented: Binding<Bool>(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
-                Button(L.s("מחק"), role: .destructive) {
-                    if let id = deleting { store.deleteBatch(id) }
-                    deleting = nil
-                }
-                Button(L.s("ביטול"), role: .cancel) { deleting = nil }
-            } message: {
-                Text(L.s("הפרויקטים שבתיקייה יימחקו. סרטונים ששמרתם בגלריה נשארים שם."))
-            }
+            .onitDialog(L.s("שינוי שם"), isPresented: Binding<Bool>(get: { renaming != nil }, set: { if !$0 { renaming = nil } }),
+                        field: OnitDialogField(placeholder: L.s("שם התיקייה"), text: $renameText), buttons: [
+                            OnitDialogButton(title: L.s("ביטול"), role: .cancel) { renaming = nil },
+                            OnitDialogButton(title: L.s("שמור")) {
+                                if let id = renaming { store.renameBatch(id, to: renameText) }
+                                renaming = nil
+                            },
+                        ])
+            .onitDialog(L.s("למחוק את התיקייה?"), isPresented: Binding<Bool>(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                        message: L.s("הפרויקטים שבתיקייה יימחקו. סרטונים ששמרתם בגלריה נשארים שם."), buttons: [
+                            OnitDialogButton(title: L.s("ביטול"), role: .cancel) { deleting = nil },
+                            OnitDialogButton(title: L.s("מחק"), role: .destructive) {
+                                if let id = deleting { store.deleteBatch(id) }
+                                deleting = nil
+                            },
+                        ])
         }
     }
 
@@ -176,7 +175,7 @@ struct BatchFoldersSection: View {
                             .padding(8)
                     }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 VStack(alignment: .leading, spacing: 3) {
                     Label(f.name, systemImage: "folder.fill")
                         .font(.allo(14, .semibold))
@@ -209,8 +208,8 @@ struct BatchFoldersSection: View {
                 .padding(.horizontal, 4)
                 .padding(.bottom, 4)
             }
-            .background(Pal.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(Pal.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("home-batch-folder")

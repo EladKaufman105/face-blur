@@ -20,19 +20,17 @@ struct SubsModelsSettings: View {
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Pal.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(Pal.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .onAppear { store.refresh() }
         .accessibilityIdentifier("settings-models")
-        .alert(L.s("להוריד את מודל זיהוי הדיבור?"), isPresented: Binding(get: { consent != nil }, set: { if !$0 { consent = nil } })) {
-            Button(L.s("הורד והמשך")) {
-                if let v = consent { store.accept(v); store.download(v) }
-                consent = nil
-            }
-            Button(L.s("ביטול"), role: .cancel) { consent = nil }
-        } message: {
-            Text(licenceText(consent))
-        }
+        .onitDialog(L.s("להוריד את מודל זיהוי הדיבור?"), isPresented: Binding(get: { consent != nil }, set: { if !$0 { consent = nil } }),
+                    message: licenceText(consent),
+                    buttons: [OnitDialogButton(title: L.s("ביטול"), role: .cancel) { consent = nil },
+                              OnitDialogButton(title: L.s("הורד והמשך")) {
+                                  if let v = consent { store.accept(v); store.download(v) }
+                                  consent = nil
+                              }])
     }
 
     private func licenceText(_ v: SubsVariant?) -> String {
@@ -65,7 +63,7 @@ struct SubsModelsSettings: View {
                     .accessibilityIdentifier("settings-model-download-\(v.packID)")
                 }
             }
-            if let p = store.progress[v.packID] { ProgressView(value: p).tint(EditorGroup.subs.color) }
+            if let p = store.progress[v.packID] { OnitProgressBar(value: p) }
             if let why = store.failed[v.packID] { Text(why).font(.allo(12)).foregroundColor(Pal.danger) }
         }
     }

@@ -31,14 +31,7 @@ struct SettingsView: View {
                 Text(L.s("הגדרות"))
                     .font(.allo(20, .semibold, relativeTo: .title3))
                 Spacer()
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 26))
-                        .foregroundColor(Pal.muted)
-                }
-                .accessibilityLabel(settings.t(.close))
+                OnitCloseButton(label: settings.t(.close)) { dismiss() }
             }
             .padding(.horizontal, 20)
             .padding(.top, 18)
@@ -49,22 +42,13 @@ struct SettingsView: View {
                     section(L.s("כללי")) {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(settings.t(.language)).font(.allo(15, .semibold))
-                            Picker(settings.t(.language), selection: $settings.language) {
-                                Text("עברית").tag(AppLanguage.he)
-                                Text("English").tag(AppLanguage.en)
-                            }
-                            .pickerStyle(.segmented)
-                            .accessibilityIdentifier("settings-language")
+                            OnitSegmented(items: [(AppLanguage.he, "עברית"), (AppLanguage.en, "English")],
+                                          selected: settings.language, identifier: "settings-language") { settings.language = $0 }
                         }
                         VStack(alignment: .leading, spacing: 8) {
                             Text(settings.t(.appearance)).font(.allo(15, .semibold))
-                            Picker(settings.t(.appearance), selection: $settings.theme) {
-                                ForEach(AppTheme.allCases) { t in
-                                    Text(themeName(t)).tag(t)
-                                }
-                            }
-                            .pickerStyle(.segmented)
-                            .accessibilityIdentifier("settings-theme")
+                            OnitSegmented(items: AppTheme.allCases.map { ($0, themeName($0)) },
+                                          selected: settings.theme, identifier: "settings-theme") { settings.theme = $0 }
                         }
                     }
 
@@ -112,7 +96,7 @@ struct SettingsView: View {
         .foregroundColor(Pal.text)
         .background(Pal.bg.ignoresSafeArea())
         .sheet(isPresented: $showLicences) {
-            LicencesView().environmentObject(settings)
+            LicencesView().environmentObject(settings).presentationCornerRadius(20)
         }
     }
 
@@ -128,7 +112,7 @@ struct SettingsView: View {
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Pal.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(Pal.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
     }
 }

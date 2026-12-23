@@ -46,12 +46,10 @@ struct BatchQueueView: View {
                         .accessibilityIdentifier("batch-back")
                 }
             }
-            .alert(L.s("לבטל את העיבוד?"), isPresented: $confirmCancel) {
-                Button(L.s("בטל הכל"), role: .destructive) { runner.cancel() }
-                Button(L.s("המשך"), role: .cancel) {}
-            } message: {
-                Text(L.s("הסרטון שבעיבוד ומה שממתין ייעצרו. סרטונים שכבר נשמרו נשארים."))
-            }
+            .onitDialog(L.s("לבטל את העיבוד?"), isPresented: $confirmCancel,
+                        message: L.s("הסרטון שבעיבוד ומה שממתין ייעצרו. סרטונים שכבר נשמרו נשארים."),
+                        buttons: [OnitDialogButton(title: L.s("המשך"), role: .cancel),
+                                  OnitDialogButton(title: L.s("בטל הכל"), role: .destructive) { runner.cancel() }])
         }
         .foregroundColor(Pal.text)
         .accessibilityIdentifier("batch-queue")
@@ -82,7 +80,7 @@ struct BatchQueueView: View {
             Text(title(r)).font(.allo(17, .bold)).accessibilityIdentifier("batch-title")
             Text(L.s("תבנית") + ": " + r.templateName).font(.allo(13)).foregroundColor(Pal.muted)
             if running || r.hasUnfinished {
-                ProgressView(value: min(1, max(0, frac)))
+                OnitProgressBar(value: frac)
                     .accessibilityIdentifier("batch-progress")
             }
             Text(L.s("נשמרו %d מתוך %d", r.savedCount, r.items.count)
@@ -110,14 +108,14 @@ struct BatchQueueView: View {
                 Button(L.s("המשך עיבוד")) {
                     _ = runner.resume(batchID)
                 }
-                .buttonStyle(SoftButtonStyle(selected: true))
+                .buttonStyle(PrimaryButtonStyle())
                 .accessibilityIdentifier("batch-resume")
             } else {
                 Text(L.s("נשמרו גם כפרויקטים, בתיקייה אחת ברשימת הפרויקטים. \"בדיקה\" פותחת את הסרטון בעורך, לתיקון ולייצוא מחדש. כדאי לעבור על מה שמסומן."))
                     .font(.allo(12))
                     .foregroundColor(Pal.muted)
                 Button(L.s("חזרה לדף הבית")) { leave() }
-                    .buttonStyle(SoftButtonStyle(selected: true))
+                    .buttonStyle(PrimaryButtonStyle())
                     .accessibilityIdentifier("batch-home")
             }
         }
@@ -195,7 +193,7 @@ struct BatchQueueView: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Pal.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Pal.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("batch-row")
     }
