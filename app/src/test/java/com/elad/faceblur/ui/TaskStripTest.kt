@@ -365,7 +365,8 @@ class TaskStripTest {
         }
         node(Tags.TASK_VIEW).performTouchInput { down(center) }
         // Back and forth with the finger down, both sides of where it began.
-        for (part in listOf(0.25f, 0.5f, 0.75f, 1f, 0.5f, 0.1f, -0.25f, -0.5f, -0.75f, -1f, -0.3f, 0.6f)) {
+        // (The first move is half way: a quarter of the card's height is less than the touch slop, so nothing would move yet.)
+        for (part in listOf(0.5f, 0.25f, 0.75f, 1f, 0.5f, 0.1f, -0.25f, -0.5f, -0.75f, -1f, -0.3f, 0.6f)) {
             moveTo(part)
             // Toward the line's start (right, in Hebrew) or up is the next card.
             val forward = if (vertical) part < 0 else part > 0
