@@ -26,6 +26,8 @@ struct ONITApp: App {
         }
         .onChange(of: scenePhase) { phase in
             if phase != .active { store.flushPendingSaves() }
+            // Leaving the app ends the undo of a delete.
+            if phase == .background { store.commitDeletes() }
         }
     }
 }
