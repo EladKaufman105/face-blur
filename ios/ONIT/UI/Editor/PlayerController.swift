@@ -24,6 +24,9 @@ final class PlayerController: ObservableObject {
         duration = media.duration
         player.actionAtItemEnd = .pause
         player.isMuted = false
+        // The editor's sound is heard with the ring switch on silent too, as in any video editor: the default audio session
+        // category is muted by that switch (the export was never affected).
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         install(media)
 
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { [weak self] t in
