@@ -162,6 +162,12 @@ final class BackgroundWorkTests: XCTestCase {
         XCTAssertEqual(BackgroundRules.submitDelay(long: [false, true]), 0)
     }
 
+    /// "You can leave the app" only while the system was asked (a refused request says to keep it open).
+    func testTheBatchSaysToLeaveOnlyWhenTheSystemWasAsked() {
+        XCTAssertNotEqual(BatchText.keepOpen(canLeave: true), BatchText.keepOpen(canLeave: false))
+        XCTAssertEqual(BatchText.keepOpen, BatchText.keepOpen(canLeave: BackgroundWork.isAsked))
+    }
+
     func testTheTaskCenterTellsAfterEveryChange() {
         var counts: [Int] = []
         let c = TaskCenter(changed: { counts.append($0.tasks.count) })

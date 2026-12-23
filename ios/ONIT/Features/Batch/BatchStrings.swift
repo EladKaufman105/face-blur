@@ -83,8 +83,10 @@ enum BatchStrings {
 
 enum BatchText {
     /// What the batch screens say about leaving the app.
-    static var keepOpen: String {
-        if BackgroundWork.isSupported {
+    static var keepOpen: String { return keepOpen(canLeave: BackgroundWork.isAsked) }
+
+    static func keepOpen(canLeave: Bool) -> String {
+        if canLeave {
             return L.s("אפשר לצאת מהאפליקציה: העיבוד ממשיך ברקע. אם iOS עוצרת אותו, הוא ממשיך כשחוזרים.")
         }
         return L.s("השאר את האפליקציה פתוחה עד הסוף. כשעוזבים אותה iOS עוצרת את העיבוד: הסרטון שבעיבוד מתחיל מחדש כשחוזרים, ושום סרטון לא נשמר לפני שכל שלבי הפרטיות שלו הסתיימו.")

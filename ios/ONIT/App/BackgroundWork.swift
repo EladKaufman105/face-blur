@@ -168,16 +168,24 @@ final class BackgroundWork {
     /// The system is letting the work continue.
     nonisolated static var isHeld: Bool { return heldFlag.value }
 
+    private nonisolated static let askedFlag = LockedFlag()
+    /// The background task is held or asked for: only then may a screen say the app can be left.
+    nonisolated static var isAsked: Bool { return askedFlag.value }
+
+    private func noteAsked() {
+        BackgroundWork.askedFlag.value = requestOut || (held != nil && !stopping)
+    }
+
     private var tasks: [ActiveTask] = []
-    private var requestOut = false
+    private var requestOut = false { didSet { noteAsked() } }
     private var blocked = false
     /// The BGContinuedProcessingTask (kept as AnyObject: the type exists on iOS 26 only).
-    private var held: AnyObject?
+    private var held: AnyObject? { didSet { noteAsked() } }
     private var shownTitle = ""
     private var shownProgress = BackgroundProgress()
     /// Which task is held: a late expiry of an earlier one must not end it.
     private var heldNumber = 0
-    private var stopping = false
+    private var stopping = false { didSet { noteAsked() } }
     /// Bumped whenever there is work, so a delayed end that is waiting is dropped.
     private var workNumber = 0
     /// Bumped whenever there is no work, so a request waiting for the work to last is dropped.
