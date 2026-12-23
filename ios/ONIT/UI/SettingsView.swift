@@ -5,6 +5,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var showLicences = false
+    @State private var showTemplates = false
 
     private var versionText: String {
         let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
@@ -52,6 +53,26 @@ struct SettingsView: View {
                         }
                     }
 
+                    section(L.s("תבניות")) {
+                        Button {
+                            showTemplates = true
+                        } label: {
+                            HStack {
+                                Text(L.s("מראה, יעד ועיבוד לסרטונים: שינוי שם, שכפול, עריכה ומחיקה"))
+                                    .font(.allo(15))
+                                    .multilineTextAlignment(.leading)
+                                Spacer()
+                                Image(systemName: "chevron.forward")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundColor(Pal.muted)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("settings-templates")
+                        FacesRememberedSettings()
+                    }
+
                     section(L.s("נתונים ופרטיות")) {
                         Label(settings.t(.onDeviceOnly), systemImage: "lock.fill")
                             .font(.allo(14))
@@ -95,6 +116,14 @@ struct SettingsView: View {
         }
         .foregroundColor(Pal.text)
         .background(Pal.bg.ignoresSafeArea())
+        .sheet(isPresented: $showTemplates) {
+            TemplateManagerView()
+                .environmentObject(settings)
+                .environment(\.layoutDirection, settings.layoutDirection)
+                .environment(\.locale, settings.language.locale)
+                .preferredColorScheme(settings.theme.colorScheme)
+                .font(.allo(16))
+        }
         .sheet(isPresented: $showLicences) {
             LicencesView().environmentObject(settings).presentationCornerRadius(20)
         }

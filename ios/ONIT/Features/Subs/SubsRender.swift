@@ -513,6 +513,8 @@ enum SubsRender {
 /// LAST in `FrameEffectChain.standard()`.
 struct SubsStage: FrameEffect {
     func apply(_ image: CIImage, context: FrameContext) -> CIImage {
+        // "Don't burn in": the export's choice. Only the picture: the bleeps are in the sound as before.
+        if context.resources.isExport && !context.resources.burnSubs { return image }
         guard let s = context.edit.subs, !s.cues.isEmpty else { return image }
         let cues = SubsExported.cached(s, cutRanges: context.edit.cutRanges)
         guard let cue = Subs.cueAt(cues, context.sourceTime) else { return image }

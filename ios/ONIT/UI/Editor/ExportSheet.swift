@@ -29,6 +29,8 @@ struct ExportSheet: View {
     @State private var done: ExportPlan?
     /// Save only the sound (an .m4a; the web's MP3): Features/Sound/SoundOnlyExport.swift.
     @State private var soundOnly = false
+    /// "Home" on the done screen (nil: not offered).
+    var onHome: (() -> Void)?
 
     var body: some View {
         content
@@ -151,6 +153,12 @@ struct ExportSheet: View {
                     .background(Pal.primarySoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
 
+            ExportBleepNote(edit: model.edit, burned: !soundOnly && prefs.burnSubs) {
+                dismiss()
+                model.open(.subs)
+                model.setTab(.list, for: .subs)
+            }
+
             SoundExportFormatPicker(soundOnly: $soundOnly)
 
             if soundOnly {
@@ -172,6 +180,23 @@ struct ExportSheet: View {
                 Text(prefs.codec == .h264 ? settings.t(.h264Hint) : settings.t(.hevcHint))
                     .font(.allo(13))
                     .foregroundColor(Pal.muted)
+            }
+
+            let rates = ExportPrefs.fpsChoices(source: model.fps)
+            if !rates.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(L.s("קצב פריימים")).font(.allo(15, .semibold))
+                    OnitSegmented(items: [(0, L.s("מקור (%@)", "\(Int(model.fps.rounded())) fps"))] + rates.map { ($0, "\($0) fps") },
+                                  selected: prefs.fps, identifier: "export-fps") { prefs.fps = $0 }
+                }
+            }
+
+            if !(model.edit.subs?.cues.isEmpty ?? true) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(L.s("כתוביות בסרטון")).font(.allo(15, .semibold))
+                    OnitSegmented(items: [(true, L.s("לצרוב בסרטון")), (false, L.s("לא לצרוב"))],
+                                  selected: prefs.burnSubs, identifier: "export-burn") { prefs.burnSubs = $0 }
+                }
             }
 
             Text(settings.t(.exportSoundKept))
@@ -233,7 +258,7 @@ struct ExportSheet: View {
         .padding(.top, 40)
     }
 
-    /// "Your video is ready": the name, the size and how many faces were blurred (0 shows the blur did nothing).
+    /// "Your video is ready": the video, the name, the size and how many faces were blurred (0 shows the blur did nothing).
     private var doneView: some View {
         let p = done
         let size = ByteCountFormatter.string(fromByteCount: exporter.outputBytes, countStyle: .file)
@@ -242,8 +267,11 @@ struct ExportSheet: View {
             facesText = p.faceCount == 1 ? L.s("פנים אחת") : L.s("%d פנים", p.faceCount)
         }
         return VStack(spacing: 14) {
+            if let url = exporter.outputURL {
+                ExportResultPlayer(url: url)
+            }
             Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 52))
+                .font(.system(size: 40))
                 .foregroundColor(Pal.primary)
             Text(L.s("הסרטון מוכן"))
                 .font(.allo(20, .semibold, relativeTo: .title3))
@@ -265,25 +293,37 @@ struct ExportSheet: View {
                 .font(.allo(14))
                 .foregroundColor(Pal.muted)
                 .multilineTextAlignment(.center)
-            Text((p?.blurred ?? false)
-                 ? L.s("כדאי לעבור על הסרטון לפני פרסום: זיהוי אוטומטי עלול לפספס פנים מסובבות, מוסתרות או קטנות מאוד.")
-                 : L.s("כדאי לצפות בסרטון לפני שמפרסמים."))
-                .font(.allo(13))
-                .foregroundColor(Pal.muted)
-                .multilineTextAlignment(.center)
+            ForEach(Array(ExportDoneNotes.of(p?.edit).enumerated()), id: \.offset) { _, note in
+                Text(note.text)
+                    .font(.allo(13, note.strong ? .semibold : .regular))
+                    .foregroundColor(note.strong ? Pal.text : Pal.muted)
+                    .multilineTextAlignment(.center)
+                    .accessibilityIdentifier("export-note")
+            }
             Button {
                 showShare = true
             } label: {
                 Label(settings.t(.share), systemImage: "square.and.arrow.up")
             }
             .buttonStyle(PrimaryButtonStyle())
-            Button(settings.t(.done)) {
+            if let p = p {
+                ExportDoneSrt(edit: p.edit, projectID: model.projectID, model: model)
+            }
+            Button(L.s("חזרה לעריכה")) {
                 dismiss()
             }
             .buttonStyle(SoftButtonStyle())
+            if let home = onHome {
+                Button(L.s("למסך הבית")) {
+                    dismiss()
+                    home()
+                }
+                .buttonStyle(SoftButtonStyle())
+                .accessibilityIdentifier("export-home")
+            }
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, 16)
+        .padding(.top, 8)
     }
 
     private func failedView(_ message: String) -> some View {

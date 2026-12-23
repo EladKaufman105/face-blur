@@ -163,7 +163,7 @@ struct BatchFoldersSection: View {
                         .fill(Pal.surface3)
                         .aspectRatio(4.0 / 3.0, contentMode: .fit)
                         .overlay(
-                            BatchThumb(url: f.projects.first.map { store.thumbURL($0.id) })
+                            ProjectThumb(url: f.projects.first.map { store.thumbURL($0.id) }, faces: f.projects.first?.edit.faces)
                         )
                         .clipped()
                     if locked {
@@ -224,30 +224,6 @@ struct BatchFoldersSection: View {
                     deleting = f.id
                 } label: { Label(L.s("מחק"), systemImage: "trash") }
             }
-        }
-    }
-}
-
-/// A project's thumbnail, read off the main thread.
-struct BatchThumb: View {
-    let url: URL?
-    @State private var image: UIImage?
-
-    var body: some View {
-        Group {
-            if let image = image {
-                Image(uiImage: image).resizable().scaledToFill()
-            } else {
-                Image(systemName: "film").foregroundColor(Pal.muted)
-            }
-        }
-        .task(id: url) {
-            guard let u = url else { return }
-            let img = await Task.detached(priority: .utility) { () -> UIImage? in
-                guard let d = try? Data(contentsOf: u) else { return nil }
-                return UIImage(data: d)
-            }.value
-            image = img
         }
     }
 }

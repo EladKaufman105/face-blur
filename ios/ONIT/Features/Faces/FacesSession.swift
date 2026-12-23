@@ -74,6 +74,8 @@ final class FacesSession: ObservableObject {
                                     progress: progress, isStopped: isStopped)
     }
     var budgetSeconds = ReidConst.budgetSeconds
+    /// "Remember my choice" for "add or replace" (a test puts its own store).
+    var remembered = FacesRemembered()
     /// A first search's faces that are in the edit and being compared, as they were sent (nil: none).
     private var comparedBlurs: [Track]?
     /// The wait for a blurred frame that is current.
@@ -195,7 +197,13 @@ final class FacesSession: ObservableObject {
         rerunSheet = false
         guard let model = model else { return }
         if model.edit.faces.analysis == nil { startDetection(choice: choice); return }
-        if model.tracks.isEmpty { rerun(choice: choice, mode: .add) } else { rerunAsk = choice }
+        if model.tracks.isEmpty {
+            rerun(choice: choice, mode: .add)
+        } else if let known = remembered.rerun {
+            rerun(choice: choice, mode: known)
+        } else {
+            rerunAsk = choice
+        }
     }
 
     /// An editor that opens on a project whose blur is pending goes on with it (as the app does).

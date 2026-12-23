@@ -19,6 +19,8 @@ final class RenderResources {
     let isExport: Bool
     /// Every frame is drawn without the GPU (an export made in the background, or made again). Set before the render starts.
     var softwareOnly = false
+    /// An export without the subtitles drawn in (ExportPrefs.burnSubs). The preview always draws them. Set before the render starts.
+    var burnSubs = true
 
     private let lock = NSLock()
     private var masks: [String: PictureMasks] = [:]

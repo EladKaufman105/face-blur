@@ -31,6 +31,8 @@ struct ONITApp: App {
         }
         .onChange(of: scenePhase) { phase in
             if phase != .active { store.flushPendingSaves() }
+            // Leaving the app ends the undo of a delete.
+            if phase == .background { store.commitDeletes() }
         }
     }
 }
@@ -39,7 +41,9 @@ struct ONITApp: App {
 struct RootView: View {
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var store: ProjectStore
+    @EnvironmentObject private var tasks: TaskCenter
     @State private var path: [ProjectRoute] = []
+    @State private var openFailed = false
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -50,6 +54,22 @@ struct RootView: View {
                 .toolbar(.hidden, for: .navigationBar)
         }
         .background(Pal.bg.ignoresSafeArea())
+        // A video another app hands over opens in the editor, as one picked here does.
+        .onOpenURL { url in
+            Task { @MainActor in
+                do {
+                    let project = try await OpenedVideo.take(url, into: store, look: settings.look,
+                                                             fallbackName: settings.t(.newVideo))
+                    // Never out from under an export: the new project then waits on the home screen.
+                    let busy = path.last.map { route in tasks.tasks(for: route.id).contains { $0.long } } ?? false
+                    if !busy { path = [ProjectRoute(id: project.id)] }
+                } catch {
+                    openFailed = true
+                }
+            }
+        }
+        .onitDialog(settings.t(.cannotOpenVideo), isPresented: $openFailed,
+                    buttons: [OnitDialogButton(title: settings.t(.close), role: .cancel)])
         // Apple hands out a translation session only to a view: this one is there as long as the app is.
         .background(SubsTranslateHostSlot())
         .onitDialog(L.s("אין מקום לשמור את הפרויקט. אפשר להמשיך לערוך ולייצא."), isPresented: $store.saveFailed,

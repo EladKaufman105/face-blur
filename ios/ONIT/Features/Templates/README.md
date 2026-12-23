@@ -21,7 +21,7 @@ Rules that must stay:
 - A template with face blur adds to the blurs (`FacesSession.rerun(.add)`), never removes.
 - `TemplateRunner` returns `failures` for protective steps (faces, voice change, people masks) that did not finish. A caller must not export then (the batch does not).
 
-Not on iOS (kept in the template, ignored when applied): frame rate and quality of the export, imported subtitle fonts, speaker colors, "no subtitles burned in" while still creating them (subtitles are then not made, with a note).
+Not on iOS (kept in the template, ignored when applied): quality of the export, imported subtitle fonts, speaker colors, "no subtitles burned in" while still creating them (subtitles are then not made, with a note).
 `TemplateRunner` sets `SubsSession.lang` (which the app remembers) to the template's language.
 
 Translation (`subs.translate`; the switch in the editor, and in the picker to leave it out of one run):

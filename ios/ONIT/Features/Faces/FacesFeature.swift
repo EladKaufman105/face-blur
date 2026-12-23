@@ -36,8 +36,24 @@ struct FacesFeature: FeatureHooks {
         var out: [FacesCaveat] = []
         if a.ranFast { out.append(FacesCaveat(id: "faces-fast", text: fastText())) }
         if a.ranSelfie { out.append(FacesCaveat(id: "faces-selfie", text: selfieText())) }
+        let (blurred, people) = blurredPeople(a.tracks)
+        if blurred > 0 && blurred < people {
+            out.append(FacesCaveat(id: "faces-partial", text: L.s("לבדיקה: %d מתוך %d פנים מטושטשות", blurred, people)))
+        }
         if a.needsFaceCheck && !a.ranFast && !a.ranSelfie { out.append(FacesCaveat(id: "faces-check", text: L.s("כדאי לבדוק את הפנים בעורך."))) }
         return out
+    }
+
+    /// The people whose every stretch is blurred, and all the people (Android `peopleBlurred` / `people`).
+    static func blurredPeople(_ tracks: [Track]) -> (blurred: Int, people: Int) {
+        let list = FacesReid.peopleOf(tracks)
+        return (list.filter { p in p.tracks.allSatisfy { !$0.off } }.count, list.count)
+    }
+
+    private static func check() -> AlertAction {
+        AlertAction(id: "faces-check", title: L.s("בדוק")) { model in
+            model.open(.faces)
+        }
     }
 
     /// Blur was turned on and the faces are not found: the faces are NOT blurred, so nothing is exported.
@@ -96,7 +112,9 @@ struct FacesFeature: FeatureHooks {
         var out = blurAlerts(model: model)
         // The detection's caveats are lines of the strip that cannot be closed (the other platforms' strip: the app's).
         for c in FacesFeature.caveats(model.edit.faces) {
-            out.append(EditorAlert(id: c.id, severity: .notice, message: c.text, actions: []))
+            // (A face left unblurred by hand is said with the way to it.)
+            let actions = c.id == "faces-partial" ? [FacesFeature.check()] : []
+            out.append(EditorAlert(id: c.id, severity: .notice, message: c.text, actions: actions))
         }
         return out
     }

@@ -39,6 +39,8 @@ struct HomeView: View {
     @State private var renaming: Project?
     @State private var renameText = ""
     @State private var deleting: Project?
+    /// The project just deleted, while it can still be brought back.
+    @State private var undoable: Project?
 
     private let columns = [GridItem(.adaptive(minimum: 150), spacing: 14)]
 
@@ -53,10 +55,14 @@ struct HomeView: View {
                             startColumn
                                 .frame(width: 320)
                                 .padding(.leading, 18)
-                            projectsArea
+                            VStack(spacing: 0) {
+                                projectsArea
+                                if let p = undoable { deletedBar(p) }
+                            }
                         }
                     } else {
                         projectsArea
+                        if let p = undoable { deletedBar(p) }
                         dock
                     }
                 }
@@ -112,7 +118,7 @@ struct HomeView: View {
         ), message: deleteMessage, buttons: [
             OnitDialogButton(title: settings.t(.cancel), role: .cancel) { deleting = nil },
             OnitDialogButton(title: settings.t(.delete), role: .destructive) {
-                if let p = deleting { store.delete(p.id) }
+                if let p = deleting { deleteWithUndo(p) }
                 deleting = nil
             },
         ])
@@ -122,7 +128,37 @@ struct HomeView: View {
         guard let p = deleting else { return "" }
         let bytes = folderSize(store.folder(p.id))
         let text = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
-        return settings.t(.deleteProjectMessage, text)
+        return L.s("יפונו %@. הסרטון המקורי לא יימחק.", text) + "\n" + L.s("אפשר לבטל כמה שניות אחרי המחיקה.")
+    }
+
+    private func deleteWithUndo(_ p: Project) {
+        store.commitDeletes()
+        store.hide(p.id)
+        undoable = p
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            guard undoable?.id == p.id else { return }
+            undoable = nil
+            store.commitDeletes()
+        }
+    }
+
+    private func deletedBar(_ p: Project) -> some View {
+        HStack {
+            Text(L.s("הפרויקט נמחק")).font(.allo(14))
+            Spacer()
+            Button(L.s("בטל")) {
+                store.restore(p.id)
+                undoable = nil
+            }
+            .font(.allo(15, .semibold))
+            .accessibilityIdentifier("home-undo-delete")
+        }
+        .padding(.horizontal, 16)
+        .frame(minHeight: 48)
+        .background(Pal.surface3, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
     }
 
     private func folderSize(_ url: URL) -> Int64 {
@@ -343,8 +379,7 @@ struct HomeView: View {
     }
 }
 
-/// What a project has, as the web's pills (web/src/ui/Projects.tsx `pills`): a short text, an icon and a color.
-/// A feature that stores something in the EditModel adds its pill here, one line.
+/// What a project has (Projects/ProjectPills.swift), with its icon and color.
 struct ProjectPill {
     var text: String
     var symbol: String
@@ -352,18 +387,17 @@ struct ProjectPill {
 }
 
 func projectPills(_ p: Project) -> [ProjectPill] {
-    var out: [ProjectPill] = []
-    // Face blur asked for and never finished: the faces are NOT blurred, said first.
-    if p.edit.faces.faceBlurPending {
-        out.append(ProjectPill(text: L.s("זיהוי הפנים לא הסתיים"), symbol: "exclamationmark.shield.fill", color: Pal.amber))
-    } else if p.blurCount > 0 {
-        out.append(ProjectPill(text: p.blurCount == 1 ? L.s("טשטוש אחד") : L.s("%d טשטושים", p.blurCount),
-                               symbol: EditorGroup.faces.symbol, color: EditorGroup.faces.color))
+    ProjectPills.of(p.edit).map { spec in
+        switch spec.kind {
+        case .unfinished: return ProjectPill(text: spec.text, symbol: "exclamationmark.shield.fill", color: Pal.amber)
+        case .blurs: return ProjectPill(text: spec.text, symbol: EditorGroup.faces.symbol, color: EditorGroup.faces.color)
+        case .subs, .bleeped: return ProjectPill(text: spec.text, symbol: EditorGroup.subs.symbol, color: EditorGroup.subs.color)
+        case .voice, .sounds: return ProjectPill(text: spec.text, symbol: EditorGroup.sound.symbol, color: EditorGroup.sound.color)
+        case .background: return ProjectPill(text: spec.text, symbol: EditorGroup.picture.symbol, color: EditorGroup.picture.color)
+        case .cuts: return ProjectPill(text: spec.text, symbol: EditorGroup.edit.symbol, color: EditorGroup.edit.color)
+        case .none: return ProjectPill(text: spec.text, symbol: "", color: Pal.muted)
+        }
     }
-    if out.isEmpty {
-        out.append(ProjectPill(text: L.s("עדיין בלי עריכות"), symbol: "", color: Pal.muted))
-    }
-    return out
 }
 
 struct ProjectCard: View {
@@ -371,20 +405,13 @@ struct ProjectCard: View {
     var large = false
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var store: ProjectStore
-    @State private var image: UIImage?
 
     private var durationText: String {
         let s = Int(project.duration.rounded())
         return String(format: "%d:%02d", s / 60, s % 60)
     }
 
-    private var dateText: String {
-        let f = DateFormatter()
-        f.locale = settings.language.locale
-        f.dateStyle = .medium
-        f.timeStyle = .none
-        return f.string(from: project.modified)
-    }
+    private var dateText: String { ProjectPills.when(project.modified, language: settings.language) }
 
     var body: some View {
         let pills = projectPills(project)
@@ -393,18 +420,7 @@ struct ProjectCard: View {
                 Rectangle()
                     .fill(Pal.surface3)
                     .aspectRatio(large ? 16.0 / 9.0 : 4.0 / 3.0, contentMode: .fit)
-                    .overlay(
-                        Group {
-                            if let image = image {
-                                Image(uiImage: image)
-                                    .resizable()
-                                    .scaledToFill()
-                            } else {
-                                Image(systemName: "film")
-                                    .foregroundColor(Pal.muted)
-                            }
-                        }
-                    )
+                    .overlay(ProjectThumb(url: store.thumbURL(project.id), faces: project.edit.faces))
                     .clipped()
                 Text(durationText)
                     .font(.allo(11, .medium))
@@ -443,13 +459,6 @@ struct ProjectCard: View {
         }
         .background(Pal.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .task(id: project.id) {
-            let url = store.thumbURL(project.id)
-            let img = await Task.detached(priority: .utility) { () -> UIImage? in
-                guard let data = try? Data(contentsOf: url) else { return nil }
-                return UIImage(data: data)
-            }.value
-            image = img
-        }
+
     }
 }

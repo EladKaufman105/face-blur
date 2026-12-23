@@ -42,6 +42,10 @@ final class EditorModel: ObservableObject {
             player.refreshFrame()
         }
     }
+    /// The full-screen preview is open (FullPreview.swift): it shows what is exported, never the outlines view.
+    @Published var fullPreview = false {
+        didSet { if fullPreview { showOutlines = false } }
+    }
     /// A short message under the video (why something was not possible).
     @Published var notice: String?
     @Published private(set) var undoCount = 0

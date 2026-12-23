@@ -148,6 +148,7 @@ enum TemplateApply {
             case 1080: prefs.resolution = .p1080
             default: prefs.resolution = .p720
             }
+            prefs.fps = max(0, s.fps)
             if s.codec == .avc { prefs.codec = .h264 } else if s.codec == .hevc { prefs.codec = .hevc }
         }
         return out
@@ -222,6 +223,7 @@ enum TemplateApply {
         case .p1080: s.shortSide = 1080
         case .p720: s.shortSide = 720
         }
+        s.fps = prefs.fps
         s.codec = prefs.codec == .hevc ? .hevc : .avc
         return s
     }

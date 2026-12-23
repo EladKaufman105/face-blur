@@ -71,12 +71,16 @@ struct EditorView: View {
         .accessibilityIdentifier("editor-root")
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showExport) {
-            ExportSheet(model: model)
+            ExportSheet(model: model, onHome: { close() })
                 .environmentObject(settings)
                 .environmentObject(store)
                 .environment(\.layoutDirection, settings.layoutDirection)
                 .environment(\.locale, settings.language.locale)
                 .preferredColorScheme(settings.theme.colorScheme)
+                .font(.allo(16))
+        }
+        .fullScreenCover(isPresented: $model.fullPreview) {
+            FullPreview(model: model, player: model.player, faces: model.faces)
                 .font(.allo(16))
         }
         .sheet(isPresented: $showTemplates) {
@@ -469,6 +473,8 @@ struct EditorView: View {
             OnitMenu { pick in
                 OnitMenuItem(title: L.s("טשטוש"), symbol: "eye.slash", on: !model.showOutlines) { pick { model.showOutlines = false } }
                 OnitMenuItem(title: L.s("קווי מתאר"), symbol: "eye", on: model.showOutlines) { pick { model.showOutlines = true } }
+                OnitMenuItem(title: L.s("מסך מלא"), symbol: "arrow.up.left.and.arrow.down.right") { pick { model.fullPreview = true } }
+                    .accessibilityIdentifier("editor-full")
                 OnitMenuItem(title: L.s("תבנית"), symbol: "wand.and.stars") {
                     pick {
                         model.player.pause()
