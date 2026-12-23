@@ -3,7 +3,8 @@
 // - a tablet's side panel showing the selected subtitle's properties (text, times, start / end here, split, merge, delete),
 //   "Properties" in the top bar when the panel is closed, and the tool panel back when nothing is selected;
 // - the blur view: the real blur or outlines only (the blur gone from the picture, an outline drawn), back again;
-// - the export sheet's "Output: W×H · fps · about X MB", smaller for a lower resolution and for "saver", not for MP3;
+// - the export sheet's line of the chosen quality and the size under each of the three, smaller for a lower resolution, not for MP3
+//   (classroom.mp4, beside the video given, for a quality that really is smaller);
 // - a failed export: a message to act on, its technical details folded under it, copied to the clipboard;
 // - an error nothing caught: the report dialog with its details, Copy, Close (a cancelled job's AbortError never shows it).
 // Run: node tests/parity3.cjs <url> <video with speech> <out dir>
@@ -20,7 +21,7 @@ const SRT = `1\n00:00:01,000 --> 00:00:03,000\nשלום לכולם\n\n2\n00:00:0
   const b = await chromium.launch()
   const logs = []
   const fail = (m) => { throw new Error(m) }
-  const open = async (viewport, tool = 0) => {
+  const open = async (viewport, tool = 0, file = video) => {
     const ctx = await b.newContext({ viewport, locale: 'en-US' })
     await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(url).origin })
     const p = await ctx.newPage()
@@ -28,12 +29,13 @@ const SRT = `1\n00:00:01,000 --> 00:00:03,000\nשלום לכולם\n\n2\n00:00:0
     p.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`))
     await p.goto(url)
     await p.waitForTimeout(800)
-    await F.pickIn(p, video, ['subs', 'faces'][tool])
+    await F.pickIn(p, file, ['subs', 'faces'][tool])
     await p.waitForTimeout(1000)
     return p
   }
   const cues = (p) => p.evaluate(() => [...document.querySelectorAll('.tl-cue')].map((e) => ({ a: Number(e.dataset.a), b: Number(e.dataset.b), text: e.textContent, on: e.classList.contains('on') })))
   const undo = (p) => p.keyboard.press('Control+z')
+  const clean = (s) => s.replace(/[\u2066-\u2069]/g, '')
   try {
     // ---- a subtitle merged with the one before or after it (desktop)
     let p = await open({ width: 1366, height: 860 })
@@ -72,7 +74,6 @@ const SRT = `1\n00:00:01,000 --> 00:00:03,000\nשלום לכולם\n\n2\n00:00:0
     await p.waitForSelector('.export-sheet')
     await p.waitForSelector('.export-estimate', { timeout: 20000 })
     // The chosen quality's line and the size under each of the three names.
-    const clean = (s) => s.replace(/[\u2066-\u2069]/g, '')
     const est = async () => {
       const s = clean(await p.textContent('.export-estimate'))
       const m = s.match(/^(\d+)p (?:as the source|\(source (\d+)p\)) · (?:(\d+) fps · )?(\d+\.\d) Mbps · about (\d+(?:\.\d)?) (MB|GB)(?: \((.+)\))?$/)
@@ -89,10 +90,11 @@ const SRT = `1\n00:00:01,000 --> 00:00:03,000\nשלום לכולם\n\n2\n00:00:0
     const srcMb = fs.statSync(video).size / 1e6
     if (eo.mb < srcMb * 0.4 || eo.mb > srcMb * 2.5 + 1) fail(`the estimate as the original (${eo.mb} MB) is far from the source (${srcMb.toFixed(1)} MB)`)
     if (eo.compared) fail('"as the original" is compared with itself: ' + eo.s)
+    // This clip is compressed past what any quality would go under: the three are one, and the sheet says so instead of promising less.
     await quality.nth(2).click()
     const es = await est()
-    if (!(es.mbps < eo.mbps) || !es.compared) fail(`saver's line did not change: ${es.s} after ${eo.s}`)
     if (es.short !== eo.short) fail('saver changed the resolution: ' + es.s)
+    if (es.mbps !== eo.mbps || es.compared || !(await p.$('.export-same'))) fail('no difference is not said: ' + es.s)
     const sizes = await under()
     if (sizes.length !== 3 || sizes[0] !== `~${eo.size}` || sizes[2] !== `~${es.size}`) fail(`the sizes under the names: ${sizes}`)
     if (!/resolution doesn't change/.test(await p.textContent('.quality-note'))) fail('the note does not say the resolution stays')
@@ -108,6 +110,22 @@ const SRT = `1\n00:00:01,000 --> 00:00:03,000\nשלום לכולם\n\n2\n00:00:0
     await p.click('.export-format button >> nth=0')
     await p.screenshot({ path: `${out}/2_estimate.png` })
     await p.keyboard.press('Escape')
+
+    // ---- a video with room to compress: the line follows the chosen quality
+    const rich = video.replace(/[^/]+$/, 'classroom.mp4')
+    const q = await open({ width: 390, height: 844 }, 1, rich)
+    await q.click('.export-bar .btn.primary')
+    await q.waitForSelector('.export-estimate', { timeout: 60000 })
+    const line = async (i) => {
+      await q.locator('.export-quality button').nth(i).click()
+      return clean(await q.textContent('.export-estimate'))
+    }
+    const full = await line(0), saver = await line(2)
+    if (!/^1080p as the source · \d+\.\d Mbps · about [\d.]+ MB$/.test(full)) fail('as the original: ' + full)
+    if (!/^1080p as the source · .* \(half the original\)$/.test(saver)) fail('saver: ' + saver)
+    if (await q.$('.export-same')) fail('"no difference" on a video saver does make smaller')
+    await q.screenshot({ path: `${out}/3_saver.png` })
+    await q.context().close()
 
     // ---- an error nothing caught: the report dialog (an AbortError is not one)
     await p.evaluate(() => { Promise.reject(new DOMException('parity3 stopped', 'AbortError')) })

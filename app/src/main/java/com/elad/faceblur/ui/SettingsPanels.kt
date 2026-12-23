@@ -204,13 +204,14 @@ internal fun qualityChoices() = listOf(
 
 /** What a quality does, in words that are true for every video (the template editor shows the same, with no numbers). */
 @Composable
-internal fun QualityNote(quality: ExportQuality) {
+internal fun QualityNote(quality: ExportQuality, /** It comes out as the original: what it would do is not said. */ same: Boolean = false) {
+    val what = when (quality) {
+        ExportQuality.ORIGINAL -> t("דוחס בקצב של המקור, כך שהאיכות כמעט זהה.")
+        ExportQuality.HIGH -> t("אם הסרטון המקורי כבד, הוא נדחס יותר והקובץ קטן יותר.")
+        ExportQuality.SAVER -> t("חצי מהקצב של \"גבוהה\": פרטים קטנים ותנועה מהירה עלולים להיראות פחות חדים.")
+    }
     Text(
-        when (quality) {
-            ExportQuality.ORIGINAL -> t("דוחס בקצב של המקור, כך שהאיכות כמעט זהה.")
-            ExportQuality.HIGH -> t("אם הסרטון המקורי כבד, הוא נדחס יותר והקובץ קטן יותר.")
-            ExportQuality.SAVER -> t("חצי מהקצב של \"גבוהה\": פרטים קטנים ותנועה מהירה עלולים להיראות פחות חדים.")
-        } + " " + t("הרזולוציה לא משתנה כאן, היא נבחרת למעלה."),
+        (if (same) "" else "$what ") + t("הרזולוציה לא משתנה כאן, היא נבחרת למעלה."),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.testTag(Tags.EXPORT_QUALITY_NOTE),
@@ -316,7 +317,7 @@ fun ExportOptionsPanel(
                     modifier = Modifier.testTag(Tags.EXPORT_SAME),
                 )
             }
-            QualityNote(options.quality)
+            QualityNote(options.quality, chosen.sameAsOriginal)
         }
         Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
             Caption(t("קידוד"))

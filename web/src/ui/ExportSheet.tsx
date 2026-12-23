@@ -56,11 +56,11 @@ export const QUALITIES: [ExportQuality, string][] = [['original', 'כמו המק
 const ltr = (s: string) => `\u2066${s}\u2069`
 
 /** What a quality does, in words that are true for every video (the template editor shows the same, with no numbers). As the app's `QualityNote`. */
-export function QualityNote({ quality }: { quality: ExportQuality }) {
+export function QualityNote({ quality, same }: { quality: ExportQuality; /** It comes out as the original: what it would do is not said. */ same?: boolean }) {
   const what = quality === 'original' ? t('דוחס בקצב של המקור, כך שהאיכות כמעט זהה.')
     : quality === 'high' ? t('אם הסרטון המקורי כבד, הוא נדחס יותר והקובץ קטן יותר.')
     : t('חצי מהקצב של "גבוהה": פרטים קטנים ותנועה מהירה עלולים להיראות פחות חדים.')
-  return <p class="small muted quality-note" style="margin:0">{what} {t('הרזולוציה לא משתנה כאן, היא נבחרת למעלה.')}</p>
+  return <p class="small muted quality-note" style="margin:0">{same ? null : <>{what} </>}{t('הרזולוציה לא משתנה כאן, היא נבחרת למעלה.')}</p>
 }
 
 /** The chosen quality in real numbers: "2160p as the source · 10.5 Mbps · about 64 MB (half the original)". As the app's `qualityLine`. */
@@ -163,7 +163,7 @@ export function ExportSheet(p: Props) {
               </div>
               {chosen && <p class="export-estimate" role="status" style="margin:0;font-weight:600">{qualityLine(o, p.width, p.height, p.fps!, chosen)}</p>}
               {chosen?.sameAsOriginal && <p class="small export-same" style="margin:0;color:var(--primary);font-weight:700">{t('הסרטון כבר דחוס, אז אין הבדל מהמקור')}</p>}
-              <QualityNote quality={o.quality} />
+              <QualityNote quality={o.quality} same={chosen?.sameAsOriginal} />
               {p.hdr && <p class="small hdr-note" role="note" style="margin:0;color:var(--primary);font-weight:600">{t('סרטון HDR: בדפדפן הוא יוצא ב-SDR (צבעים רגילים), והצבעים עלולים להשתנות. האפליקציה באנדרואיד שומרת HDR כשהקידוד הוא HEVC.')}</p>}
               <h4 class="caption">{t('קידוד')}</h4>
               <div class="seg" role="radiogroup">
