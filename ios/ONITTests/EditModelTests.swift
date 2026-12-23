@@ -234,6 +234,19 @@ final class EditModelTests: XCTestCase {
         }
     }
 
+    /// The tool sheet on a short phone: with tall strips the video gives way, and the parts fit the screen.
+    func testTheEditorFitsAShortScreenWithTallStrips() {
+        let roomy = EditorSheetSpec(height: 750, strips: 0)
+        XCTAssertFalse(roomy.tight)
+        XCTAssertEqual(roomy.stageMin, roomy.videoMin)
+        let short = EditorSheetSpec(height: 500, strips: 210)
+        XCTAssertTrue(short.tight)
+        XCTAssertLessThan(short.stageMin, short.videoMin)
+        let parts = short.stageMin + EditorSheetSpec.transport + EditorSheetSpec.mini + short.strips
+            + EditorSheetSpec.peek + EditorSheetSpec.gap * 4
+        XCTAssertLessThanOrEqual(parts, short.height)
+    }
+
     // MARK: Time and the render stage
 
     func testIdentityTimeMap() {
