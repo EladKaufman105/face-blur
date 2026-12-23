@@ -202,7 +202,7 @@ final class EditModelTests: XCTestCase {
         try FileManager.default.moveItem(at: folder, to: aside)
         defer { try? FileManager.default.removeItem(at: aside) }
         // A file where the folder was: nothing can be written into it.
-        try Data().write(to: folder)
+        try Data().write(to: URL(fileURLWithPath: folder.path))
         store.update(project.id) { $0.name = "renamed" }
         store.saveNow(project.id)
         XCTAssertTrue(store.saveFailed)
