@@ -1,8 +1,9 @@
 // Every background task shows in one place: the strip under the video (the one face detection has), as one line: an animated icon in its feature's color,
-// the big percent (none when the task has none), what it does, Cancel; with several tasks the strip is a stack of cards to swipe between (one row, no layout change).
+// the big percent (none when the task has none), what it does, Cancel; with several tasks the strip is a deck of cards to swipe through (one card's height and the next card's edge under it).
 //  1. each kind of task (injected through ?taskdemo) shows with its own icon class and its feature's color, in one line at 360x640 and 390x844, in Hebrew and English;
 //  2. the real tasks: loading the detection engine, face detection (Cancel works), speech recognition (the sheet only points to the strip; Cancel works), background removal;
-//  3. several tasks at once: one strip, stacked cards (the leading task on top), a swipe (up, down, sideways), the dots or the arrow keys bring the next, each with its own Cancel, the strip keeps its height and nothing moves; a tap elsewhere changes nothing; a warning (check, blocked) is never hidden by a task;
+//  3. several tasks at once: a deck (the leading task in front, 6 px of the next one under it, 4 more for a third), a swipe (up, down, sideways) or the arrow keys go round it both ways, each card with its own Cancel, one height for all the cards; a tap elsewhere changes nothing; a warning (check, blocked) is never hidden by a task;
+//  5. the deck under a finger (real touches): one to one, never a column without a card, in the drag, the release, a swipe that interrupts it and a task that ends meanwhile;
 //  4. reduced motion: the icon stands still and only breathes.
 // Run: node tests/tasks.cjs <url> <video with faces> <video with speech> <video with people> <out dir>
 const { chromium } = require('playwright')
@@ -28,17 +29,20 @@ const measure = (p) => p.evaluate((TOKEN) => {
   const st = document.querySelector('.status-strip[data-task]')
   if (!st) return null
   const r = st.getBoundingClientRect()
-  const kids = [...st.children].map((e) => e.getBoundingClientRect())
-  const lab = st.querySelector('.ss-label')
-  const ic = st.querySelector('.task-ic')
+  const row = st.querySelector('.ts-card.cur') ?? st // a deck: the front card's line
+  const kids = [...row.children].map((e) => e.getBoundingClientRect())
+  const lab = row.querySelector('.ss-label')
+  const hint = row.querySelector('.ss-hint')
+  const ic = row.querySelector('.task-ic')
+  const cutOf = (e) => !!e && (e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().bottom > row.getBoundingClientRect().bottom + 0.5 || e.getBoundingClientRect().top < row.getBoundingClientRect().top - 0.5)
   const probe = document.createElement('i'); probe.style.color = `var(${TOKEN[st.dataset.g]})`; document.body.appendChild(probe)
   const want = getComputedStyle(probe).color; probe.remove()
   return {
     task: st.dataset.task, g: st.dataset.g, h: r.height, rows: new Set(kids.map((k) => Math.round(k.top + k.height / 2))).size,
     right: r.right, left: r.left, vw: innerWidth, wider: document.documentElement.scrollWidth > innerWidth,
-    cut: lab ? lab.scrollWidth > lab.clientWidth + 1 : null, text: lab?.textContent ?? '', pct: st.querySelector('.ss-pct')?.textContent ?? null,
+    cut: lab ? cutOf(lab) || cutOf(hint) : null, text: lab?.textContent ?? '', pct: row.querySelector('.ss-pct')?.textContent ?? null,
     icon: ic?.getAttribute('class') ?? null, iconColor: ic ? getComputedStyle(ic).color : null, want,
-    cancel: !!st.querySelector('.status-cancel'), count: st.dataset.count ?? null,
+    cancel: !!row.querySelector('.status-cancel'), count: st.dataset.count ?? null,
   }
 }, TOKEN)
 
@@ -93,11 +97,20 @@ const measure = (p) => p.evaluate((TOKEN) => {
         await p.evaluate(() => { window.__cancelled = null; window.onitTasks.endTask('demo') })
         await p.waitForSelector('.status-strip[data-task]', { state: 'detached' })
       }
-      // A long label with a hint is cut with an ellipsis, never wrapped.
-      await p.evaluate(() => window.onitTasks.setTask({ id: 'long', kind: 'speech', label: 'מזהה דיבור ומכין את הקול לקריאה ארוכה מאוד מאוד…', hint: '1234 / 5678 MB מתוך הרבה', progress: 0.5, onCancel: () => {} }))
+      // Every word is whole: a hint that doesn't fit beside its label takes a second line inside the same 48 px; only words longer than that make the strip grow.
+      const h2 = lang === 'he' ? 'קטע 48/48 · עוד כמה שניות' : 'Part 48/48 · about 128:50 min left'
+      for (const [kind, label] of Object.entries(LABEL[lang])) {
+        await p.evaluate(([kind, label, hint]) => window.onitTasks.setTask({ id: 'long', kind, label, hint, progress: 0.99, onCancel: () => {} }), [kind, label, h2])
+        await p.waitForSelector(`.status-strip[data-task=${kind}]`)
+        const lm = await measure(p)
+        if (lm.cut || lm.wider || lm.rows !== 1 || lm.h > 48.5) fail(`${lang} ${w}x${h} ${kind} with a long hint: ${JSON.stringify(lm)}`)
+        await p.evaluate(() => window.onitTasks.endTask('long'))
+        await p.waitForSelector('.status-strip[data-task]', { state: 'detached' })
+      }
+      await p.evaluate(() => window.onitTasks.setTask({ id: 'long', kind: 'speech', label: 'מזהה דיבור ומכין את הקול לקריאה ארוכה מאוד מאוד, ארוכה יותר משורה אחת ואפילו יותר משתי שורות שלמות…', hint: '1234 / 5678 MB מתוך הרבה', progress: 0.5, onCancel: () => {} }))
       await p.waitForSelector('.status-strip[data-task=speech]')
       const lm = await measure(p)
-      if (lm.rows !== 1 || lm.h > 52 || lm.wider) fail(`${lang} ${w}x${h}: a long label wraps: ${JSON.stringify(lm)}`)
+      if (lm.cut || lm.wider || lm.h <= 48) fail(`${lang} ${w}x${h}: a very long label is cut: ${JSON.stringify(lm)}`)
       await ctx.close()
       console.log(`ok   ${lang} ${w}x${h}: ${Object.keys(COLOR).length} kinds`)
     }
@@ -115,17 +128,17 @@ const measure = (p) => p.evaluate((TOKEN) => {
       const tag = `${lang} ${w}x${h} several`
       if (m.task !== 'speech') fail(`${tag}: the leading task is ${m.task}, wanted speech`)
       if (m.count !== '3') fail(`${tag}: the count is "${m.count}"`)
-      if (m.rows !== 1 || m.h > 52 || m.wider) fail(`${tag}: ${JSON.stringify(m)}`)
+      if (m.rows !== 1 || m.cut || Math.abs(m.h - 58) > 1 || m.wider) fail(`${tag}: ${JSON.stringify(m)}`)
       const cur = () => p.evaluate(() => { const st = document.querySelector('.status-strip.stack'); return { i: Number(st.dataset.i), task: st.dataset.task, cardCancel: !!st.querySelector('.ts-card.cur .status-cancel') } })
       // The first card leads; its own Cancel reaches its own task.
       if ((await cur()).i !== 0) fail(`${tag}: the stack does not start on the leading task`)
       await p.click('.status-strip.stack .ts-card.cur .status-cancel')
       if (JSON.stringify(await p.evaluate(() => window.__c)) !== '["a"]') fail(`${tag}: the leading Cancel did not reach its task`)
       // (The cancelled one is still a card in this demo: it is not removed by the page.) Then the sound (no Cancel it cannot honour), then the download.
-      await p.click('.status-strip.stack .ss-pager')
+      await p.$eval('.status-strip.stack .ts-next', (b) => b.click())
       let c = await cur()
       if (c.i !== 1 || c.task !== 'sound' || c.cardCancel) fail(`${tag}: the second card is ${JSON.stringify(c)}`)
-      await p.click('.status-strip.stack .ss-pager')
+      await p.$eval('.status-strip.stack .ts-next', (b) => b.click())
       c = await cur()
       if (c.i !== 2 || c.task !== 'download' || !c.cardCancel) fail(`${tag}: the third card is ${JSON.stringify(c)}`)
       await p.click('.status-strip.stack .ts-card.cur .status-cancel')
@@ -248,7 +261,7 @@ const measure = (p) => p.evaluate((TOKEN) => {
         const al = document.querySelector('.editor > .alert-strip')
         const st = document.querySelector('.status-strip.stack')
         return {
-          stack: st ? { ...rc(st), n: Number(st.dataset.count), i: Number(st.dataset.i), dots: st.querySelectorAll('.pg-dots i').length, num: st.querySelector('.pg-num')?.textContent ?? null } : null,
+          stack: st ? { ...rc(st), n: Number(st.dataset.count), i: Number(st.dataset.i), edges: st.querySelectorAll('.ts-edge').length, buttons: [...st.querySelectorAll('.ts-next, .ts-prev')].map((b) => b.textContent) } : null,
           alert: al && al.getBoundingClientRect().height > 0 ? { ...rc(al), cut: al.scrollHeight > al.clientHeight + 1, rows: [...al.querySelectorAll('.alert-row')].map(rc) } : null,
           caveats: [...document.querySelectorAll('.player > .detect-reduced, .player > .detect-fast, .player > .detect-selfie')].filter((e) => e.getBoundingClientRect().height > 0).map(rc),
           warn: document.querySelector('.status-strip:not(.task):not(.detecting)') ? rc(document.querySelector('.status-strip:not(.task):not(.detecting)')) : null,
@@ -256,8 +269,8 @@ const measure = (p) => p.evaluate((TOKEN) => {
         }
       })
       if (!r.stack || r.stack.n !== 9 || r.stack.i !== 1) fail(`${tag}: the stack is ${JSON.stringify(r.stack)}`)
-      if (r.stack.h > 52) fail(`${tag}: nine tasks make the strip ${r.stack.h}px high, not one row`)
-      if (r.stack.dots !== 0 || r.stack.num !== '2/9') fail(`${tag}: nine tasks show ${r.stack.dots} dots and "${r.stack.num}", wanted the count "2/9"`)
+      if (r.stack.h > 59) fail(`${tag}: nine tasks make the strip ${r.stack.h}px high, not one card and two edges`)
+      if (r.stack.edges !== 2 || !r.stack.buttons[0]?.includes('2') || !r.stack.buttons[0]?.includes('9')) fail(`${tag}: nine tasks: ${r.stack.edges} edges, the buttons ${r.stack.buttons}`)
       if (r.alert) {
         if (r.alert.cut) fail(`${tag}: the alert strip is cut (${JSON.stringify(r.alert)})`)
         for (const row of r.alert.rows) if (row.h < 20 || row.top < r.alert.top - 1 || row.bottom > r.alert.bottom + 1 || row.bottom > r.vh + 0.5) fail(`${tag}: an alert row is out of view ${JSON.stringify({ row, alert: r.alert })}`)
@@ -267,7 +280,7 @@ const measure = (p) => p.evaluate((TOKEN) => {
       if (r.screenH < 40) fail(`${tag}: the video has no room with the stack (${r.screenH}px)`)
       if (sheet === 1 && r.scrolls) fail(`${tag}: the page scrolls`)
       await ctx.close()
-      console.log(`ok   ${tag}: the stack is one row, alerts whole`)
+      console.log(`ok   ${tag}: the deck is one card high, alerts whole`)
     }
 
     if (!process.env.ONLY || process.env.ONLY === 'c') // ---- 3c. cancelling the camera-motion measurement from the strip puts the stabilize level back to none (as the card's Cancel did)
@@ -317,49 +330,55 @@ const measure = (p) => p.evaluate((TOKEN) => {
         if (a.others.length !== b.others.length) fail(`${tag}: ${what}: a part of the screen came or went`)
       }
       const g1 = await geo()
-      same(g0, g1, 'three tasks against one') // no layout jump when the second task comes
+      // The deck is one card and the two edges under it: 10 px more than one task, taken from the room around it.
+      if (Math.abs(g1.strip.h - g0.strip.h - 10) > 0.5) fail(`${tag}: three tasks make the strip ${g1.strip.h}px (one task ${g0.strip.h}px)`)
       if (g1.scrolls) fail(`${tag}: the page scrolls`)
-      const info = () => p.evaluate(() => { const st = document.querySelector('.status-strip.stack'); return { i: Number(st.dataset.i), n: Number(st.dataset.count), task: st.dataset.task, role: st.getAttribute('role'), rd: st.getAttribute('aria-roledescription'), label: st.getAttribute('aria-label'), dots: [...st.querySelectorAll('.pg-dots i')].map((d) => d.classList.contains('on')), pager: st.querySelector('.ss-pager')?.getAttribute('aria-label'), cards: [...st.querySelectorAll('.ts-card')].map((c) => ({ cur: c.classList.contains('cur'), hidden: c.getAttribute('aria-hidden'), inert: c.inert, label: c.getAttribute('aria-label'), rd: c.getAttribute('aria-roledescription'), cancel: !!c.querySelector('.status-cancel'), pct: c.querySelector('.ss-pct')?.textContent ?? null, ic: !!c.querySelector('.task-ic') })) } })
+      const info = () => p.evaluate(() => { const st = document.querySelector('.status-strip.stack'); return { i: Number(st.dataset.i), n: Number(st.dataset.count), task: st.dataset.task, role: st.getAttribute('role'), rd: st.getAttribute('aria-roledescription'), label: st.getAttribute('aria-label'), edges: st.querySelectorAll('.ts-edge').length, dots: st.querySelectorAll('.pg-dots, .ss-pager').length, next: st.querySelector('.ts-next')?.textContent, prev: st.querySelector('.ts-prev')?.textContent, cards: [...st.querySelectorAll('.ts-card')].map((c) => ({ cur: c.classList.contains('cur'), hidden: c.getAttribute('aria-hidden'), inert: c.inert, label: c.getAttribute('aria-label'), rd: c.getAttribute('aria-roledescription'), cancel: !!c.querySelector('.status-cancel'), pct: c.querySelector('.ss-pct')?.textContent ?? null, ic: !!c.querySelector('.task-ic') })) } })
       let n = await info()
       if (n.role !== 'group' || n.rd !== (lang === 'he' ? 'קרוסלה' : 'carousel') || !n.label) fail(`${tag}: not a carousel group ${JSON.stringify(n)}`)
-      if (n.n !== 3 || n.dots.length !== 3 || n.dots.join() !== 'true,false,false' || n.i !== 0 || n.task !== 'speech') fail(`${tag}: start ${JSON.stringify(n)}`)
+      if (n.n !== 3 || n.edges !== 2 || n.dots !== 0 || n.i !== 0 || n.task !== 'speech') fail(`${tag}: start ${JSON.stringify(n)}`)
       if (n.cards.length !== 3 || n.cards.some((c, k) => c.cur !== (k === 0) || (k > 0 && (c.hidden !== 'true' || !c.inert)) || !c.label || !c.rd || !c.ic)) fail(`${tag}: cards ${JSON.stringify(n.cards)}`)
       if (n.cards[0].pct !== '30%' || !n.cards[0].cancel || n.cards[1].cancel || !n.cards[2].cancel || n.cards[1].pct !== null) fail(`${tag}: each card has its own percent and Cancel ${JSON.stringify(n.cards)}`)
-      if (!/3/.test(n.pager ?? '')) fail(`${tag}: the pager has no name for the count: ${n.pager}`)
+      if (!/3/.test(n.next ?? '') || !/3/.test(n.prev ?? '')) fail(`${tag}: next and previous have no name for the count: ${n.next} / ${n.prev}`)
       const sw = lang === 'he' ? 1 : -1 // sideways: toward the start of the line is the next card (left in English, right in Hebrew)
       // up: next, down: previous, sideways both ways
       await swipe(p, '.status-strip.stack .ts-view', 0, -40); n = await info(); if (n.i !== 1 || n.task !== 'sound') fail(`${tag}: a swipe up gave ${JSON.stringify(n)}`)
-      same(g0, await geo(), 'after a swipe up')
+      same(g1, await geo(), 'after a swipe up')
       await swipe(p, '.status-strip.stack .ts-view', 0, 40); n = await info(); if (n.i !== 0) fail(`${tag}: a swipe down gave ${n.i}`)
-      await swipe(p, '.status-strip.stack .ts-view', 60 * sw, 0); n = await info(); if (n.i !== 1) fail(`${tag}: a swipe sideways (next) gave ${n.i}`)
-      await swipe(p, '.status-strip.stack .ts-view', -60 * sw, 0); n = await info(); if (n.i !== 0) fail(`${tag}: a swipe sideways (back) gave ${n.i}`)
-      await swipe(p, '.status-strip.stack .ts-view', 0, 40); n = await info(); if (n.i !== 0) fail(`${tag}: a swipe down on the first card moved it to ${n.i}`)
-      await swipe(p, '.status-strip.stack .ts-view', 0, -8); n = await info(); if (n.i !== 0) fail(`${tag}: a tiny move changed the card to ${n.i}`)
-      // The dots (the pager) bring the next card, then wrap around; the arrow keys do as well.
-      await p.tap('.status-strip.stack .ss-pager'); n = await info(); if (n.i !== 1) fail(`${tag}: the dots gave ${n.i}`)
-      await p.tap('.status-strip.stack .ss-pager'); await p.tap('.status-strip.stack .ss-pager'); n = await info(); if (n.i !== 0) fail(`${tag}: the dots do not wrap (${n.i})`)
+      await swipe(p, '.status-strip.stack .ts-view', 150 * sw, 0); n = await info(); if (n.i !== 1) fail(`${tag}: a swipe sideways (next) gave ${n.i}`)
+      await swipe(p, '.status-strip.stack .ts-view', -150 * sw, 0); n = await info(); if (n.i !== 0) fail(`${tag}: a swipe sideways (back) gave ${n.i}`)
+      await swipe(p, '.status-strip.stack .ts-view', 0, 40); n = await info(); if (n.i !== 2) fail(`${tag}: before the first card comes the last, got ${n.i}`)
+      await swipe(p, '.status-strip.stack .ts-view', 0, -40); n = await info(); if (n.i !== 0) fail(`${tag}: after the last card comes the first, got ${n.i}`)
+      await swipe(p, '.status-strip.stack .ts-view', 0, -8, { wait: 700 }); n = await info(); if (n.i !== 0) fail(`${tag}: a tiny move changed the card to ${n.i}`)
+      // The next and previous actions (for a screen reader and switch access) go round; the arrow keys do as well.
+      const act = async (sel) => { await p.$eval(`.status-strip.stack ${sel}`, (b) => b.click()); await p.waitForTimeout(350) }
+      await act('.ts-next'); n = await info(); if (n.i !== 1) fail(`${tag}: next gave ${n.i}`)
+      await act('.ts-prev'); await act('.ts-prev'); n = await info(); if (n.i !== 2) fail(`${tag}: previous does not go round (${n.i})`)
+      await act('.ts-next'); n = await info(); if (n.i !== 0) fail(`${tag}: next does not go round (${n.i})`)
       await p.focus('.status-strip.stack')
-      await p.keyboard.press('ArrowDown'); n = await info(); if (n.i !== 1) fail(`${tag}: ArrowDown gave ${n.i}`)
-      await p.keyboard.press('End'); n = await info(); if (n.i !== 2 || n.dots.join() !== 'false,false,true') fail(`${tag}: End gave ${JSON.stringify(n)}`)
-      await p.keyboard.press(lang === 'he' ? 'ArrowRight' : 'ArrowLeft'); n = await info(); if (n.i !== 1) fail(`${tag}: the arrow toward the start gave ${n.i}`)
-      await p.keyboard.press('ArrowUp'); await p.keyboard.press('Home'); n = await info(); if (n.i !== 0) fail(`${tag}: Home gave ${n.i}`)
+      const press = async (k) => { await p.keyboard.press(k); await p.waitForTimeout(350) }
+      await press('ArrowDown'); n = await info(); if (n.i !== 1) fail(`${tag}: ArrowDown gave ${n.i}`)
+      await press('End'); n = await info(); if (n.i !== 2) fail(`${tag}: End gave ${JSON.stringify(n)}`)
+      await press(lang === 'he' ? 'ArrowRight' : 'ArrowLeft'); n = await info(); if (n.i !== 0) fail(`${tag}: the arrow toward the start gave ${n.i} after the last`)
+      await press('ArrowUp'); n = await info(); if (n.i !== 2) fail(`${tag}: ArrowUp before the first gave ${n.i}`)
+      await press('Home'); n = await info(); if (n.i !== 0) fail(`${tag}: Home gave ${n.i}`)
       // A tap on the page elsewhere changes nothing (it never closes or moves the stack).
-      await p.tap('.status-strip.stack .ss-pager')
+      await act('.ts-next')
       const at = await geo()
       await p.mouse.click(4, 4)
       await p.touchscreen.tap(w / 2, g1.others.find(([nm]) => nm === '.player .screen')[1].top + 20)
       await p.touchscreen.tap(w / 2, g1.strip.top - 6)
       await p.waitForTimeout(400)
       n = await info(); if (n.i !== 1 || n.n !== 3) fail(`${tag}: a tap elsewhere changed the stack ${JSON.stringify(n)}`)
-      same(g0, await geo(), 'after taps elsewhere')
+      same(g1, await geo(), 'after taps elsewhere')
       // A card's own Cancel (the download, third) reaches its own task and no other.
       await p.focus('.status-strip.stack')
-      await p.keyboard.press('End')
+      await press('End')
       await p.click('.status-strip.stack .ts-card.cur .status-cancel')
       if (JSON.stringify(await p.evaluate(() => window.__c)) !== '["z"]') fail(`${tag}: the Cancel of the third card reached ${JSON.stringify(await p.evaluate(() => window.__c))}`)
       // Cards in the strip: the percent, label and Cancel of the shown card fit the row.
       const m = await measure(p)
-      if (m.rows !== 1 || m.h > 52 || m.wider || m.left < -0.5 || m.right > m.vw + 0.5) fail(`${tag}: the strip is not one row in the screen ${JSON.stringify(m)}`)
+      if (m.rows !== 1 || Math.abs(m.h - 58) > 1 || m.cut || m.wider || m.left < -0.5 || m.right > m.vw + 0.5) fail(`${tag}: the deck is not one card in the screen ${JSON.stringify(m)}`)
       const gl = await geo()
       for (const [name, o] of gl.others) if (Math.min(gl.strip.bottom, o.bottom) - Math.max(gl.strip.top, o.top) > 1 && Math.min(gl.strip.right, o.right) - Math.max(gl.strip.left, o.left) > 1) fail(`${tag}: the strip overlaps ${name}`)
       await p.keyboard.press('Home')
@@ -379,7 +398,7 @@ const measure = (p) => p.evaluate((TOKEN) => {
       await p.keyboard.press('Home')
       await p.focus('.status-strip.stack .ts-card.cur .status-cancel')
       await p.keyboard.press('ArrowDown')
-      await p.waitForTimeout(200)
+      await p.waitForTimeout(500)
       const fo = await p.evaluate(() => ({ strip: document.activeElement === document.querySelector('.status-strip.stack'), tag: document.activeElement?.tagName }))
       if (!fo.strip) fail(`${tag}: the focus left the stack when the card changed (${fo.tag})`)
       // A lead change that does not block the export leaves the card the person looks at (here the last one); the engine, which does, comes in front.
@@ -408,12 +427,159 @@ const measure = (p) => p.evaluate((TOKEN) => {
       p = await open(ctx, faces)
       await p.evaluate(() => { for (const [id, kind] of [['a', 'speech'], ['b', 'sound']]) window.onitTasks.setTask({ id, kind, label: '…', progress: 0.2 }) })
       await p.waitForSelector('.status-strip.stack')
-      const d = await p.evaluate(() => getComputedStyle(document.querySelector('.ts-track')).transitionDuration)
-      if (!(parseFloat(d) <= 0.01)) fail(`reduced motion: the stack slides (${d})`)
+      // At once: two frames after the key, the next card stands at rest.
+      await p.focus('.status-strip.stack')
+      await p.keyboard.press('ArrowDown')
+      const r = await p.evaluate(() => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(() => res({ i: document.querySelector('.status-strip.stack').dataset.i, moved: document.querySelector('.ts-card[data-role=front]').style.transform })))))
+      if (r.i !== '1' || r.moved) fail(`reduced motion: the card slides ${JSON.stringify(r)}`)
+      // The finger is still followed, and the change on letting go is immediate.
       await swipe(p, '.status-strip.stack .ts-view', 0, -40, { wait: 50 })
-      if ((await p.getAttribute('.status-strip.stack', 'data-i')) !== '1') fail('reduced motion: no card change')
+      if ((await p.getAttribute('.status-strip.stack', 'data-i')) !== '0') fail('reduced motion: no card change by a swipe')
       await ctx.close()
       console.log('ok   reduced motion: the stack does not slide')
+    }
+
+    // ---- 5. the deck under a finger (real touch events): the front card moves one to one and the card under it is there already, at every moment
+    for (const lang of (process.env.ONLY && process.env.ONLY !== 'deck' ? [] : ['he', 'en'])) for (const count of [2, 3]) {
+      const ctx = await context(360, 640, lang)
+      p = await open(ctx, faces, `${base}${sep}taskdemo=1&sheet=1`)
+      const tag = `${lang} deck of ${count}`
+      // (In the strip's own order: the face detection leads.)
+      const all = [['b', 'faces', null, 0.92], ['a', 'speech', HINT[lang], 0.63], ['c', 'download', '12 / 90 MB', 0.3]].slice(0, count)
+      const ids = all.map((x) => x[0])
+      const put = (keep) => p.evaluate(([all, keep, L]) => {
+        window.__c = window.__c || []
+        for (const [id, kind, hint, progress] of all) {
+          if (keep.includes(id)) window.onitTasks.setTask({ id, kind, hint: hint ?? undefined, progress, label: L[kind], onCancel: () => window.__c.push(id) })
+          else window.onitTasks.endTask(id)
+        }
+      }, [all, keep, LABEL[lang]])
+      await put(ids)
+      await p.waitForSelector('.status-strip.stack')
+      await p.waitForTimeout(400)
+      const box = await p.locator('.status-strip.stack .ts-view').boundingBox()
+      const cdp = await ctx.newCDPSession(p)
+      const x0 = box.x + box.width / 2, y0 = box.y + box.height / 2
+      const send = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y }] })
+      const touch = (type, dx = 0, dy = 0) => send(type, type === 'touchStart' || type === 'touchMove' ? x0 + dx : undefined, y0 + dy)
+      const frame = () => p.evaluate(() => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res))))
+      const state = () => p.evaluate(() => {
+        const rc = (e) => { if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height, task: e.dataset.task, text: e.querySelector('.ss-label').textContent, seen: getComputedStyle(e).visibility === 'visible' } }
+        const b = document.querySelector('.ts-view').getBoundingClientRect()
+        return { view: { x: b.x, y: b.y, w: b.width, h: b.height }, front: rc(document.querySelector('.ts-card[data-role=front]')), under: rc(document.querySelector('.ts-card[data-role=under]')), i: document.querySelector('.status-strip.stack').dataset.i }
+      })
+      const around = { x: box.x - 8, y: box.y - 4, width: box.width + 16, height: box.height + 20 }
+      /** Every column of the cards' area is a card: none shows the page behind, in the pixels of a real screenshot. */
+      const pixels = async (name, keep) => {
+        const png = (await p.screenshot({ clip: box, scale: 'css' })).toString('base64')
+        if (keep) await p.screenshot({ path: `${out}/deck_${lang}_${count}_${name}.png`, clip: around })
+        const r = await p.evaluate(async (png) => {
+          const img = new Image(); img.src = 'data:image/png;base64,' + png; await img.decode()
+          const c = document.createElement('canvas'); c.width = img.width; c.height = img.height
+          const g = c.getContext('2d'); g.drawImage(img, 0, 0)
+          const d = g.getImageData(0, 0, img.width, img.height).data
+          const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim().slice(1)
+          const want = [0, 2, 4].map((k) => parseInt(bg.slice(k, k + 2), 16))
+          const holes = []
+          let words = 0
+          for (let x = 2; x < img.width - 2; x++) for (let y = 13; y < img.height - 13; y += 2) {
+            const k = (y * img.width + x) * 4
+            if (Math.abs(d[k] - want[0]) + Math.abs(d[k + 1] - want[1]) + Math.abs(d[k + 2] - want[2]) <= 6) holes.push(x)
+            if (d[k] + d[k + 1] + d[k + 2] > 330) words++
+          }
+          return { holes: holes.slice(0, 5), words }
+        }, png)
+        if (r.holes.length || r.words < 40) fail(`${tag} ${name}: the cards' area is empty somewhere ${JSON.stringify(r)}`)
+      }
+      for (const vertical of [false, true]) {
+        const ext = vertical ? box.height : box.width
+        await touch('touchStart')
+        for (const part of [0.25, 0.5, 0.75, 1, 0.5, 0.2, -0.25, -0.5, -0.75, -1, -0.3, 0.6]) {
+          await touch('touchMove', vertical ? 0 : part * ext, vertical ? part * ext : 0)
+          await frame()
+          const s = await state()
+          const forward = vertical ? part < 0 : lang === 'he' ? part > 0 : part < 0
+          const want = LABEL[lang][all[forward ? 1 : count - 1][1]]
+          if (!s.under?.seen || s.under.text !== want) fail(`${tag} at ${part}: under ${JSON.stringify(s.under)}, wanted ${want}`)
+          if (Math.abs((vertical ? s.front.y - s.view.y : s.front.x - s.view.x) - part * ext) > 1) fail(`${tag} at ${part}: not one to one ${JSON.stringify(s)}`)
+          for (const k of ['x', 'y', 'w', 'h']) if (Math.abs(s.under[k] - s.view[k]) > 0.6) fail(`${tag} at ${part}: the card under is not in its place ${JSON.stringify(s)}`)
+          await pixels(`drag${vertical ? '-up' : ''}${part}`, !vertical && [0.25, 0.5, 0.75, -0.25, -0.5, -0.75].includes(part))
+        }
+        await touch('touchCancel')
+        await p.waitForTimeout(400)
+        const s = await state()
+        if (s.under || s.i !== '0' || Math.abs(s.front.x - s.view.x) > 0.5) fail(`${tag}: a touch taken away did not put the card back ${JSON.stringify(s)}`)
+      }
+      // The release: every frame of the flight is recorded; a second swipe comes before the first card has landed.
+      await p.evaluate(() => {
+        window.__frames = []
+        const tick = () => {
+          const view = document.querySelector('.ts-view')?.getBoundingClientRect()
+          const f = document.querySelector('.ts-card[data-role=front]'), u = document.querySelector('.ts-card[data-role=under]')
+          if (!view) return
+          const moved = f ? f.getBoundingClientRect().x - view.x : null
+          const ok = !!f && getComputedStyle(f).visibility === 'visible' && (Math.abs(moved) < 0.01 || (!!u && getComputedStyle(u).visibility === 'visible' && Math.abs(u.getBoundingClientRect().x - view.x) < 0.6 && Math.abs(u.getBoundingClientRect().width - view.width) < 0.6))
+          window.__frames.push({ ok, moved, front: f?.dataset.task, under: u?.dataset.task ?? null })
+          if (window.__frames.length < 600) requestAnimationFrame(tick)
+        }
+        requestAnimationFrame(tick)
+      })
+      const sw = lang === 'he' ? 1 : -1
+      const flick = async (part, lift = true) => {
+        await touch('touchStart')
+        for (let k = 1; k <= 3; k++) await touch('touchMove', (part * box.width * k) / 3, 0)
+        await p.waitForTimeout(150) // a rest before letting go: no fling, the distance decides
+        await touch('touchMove', part * box.width, 1)
+        if (lift) await touch('touchEnd')
+      }
+      await flick(0.5 * sw)
+      await pixels('release', false)
+      await flick(0.5 * sw, false) // before the first may have landed
+      await pixels('interrupted', false)
+      await touch('touchEnd')
+      await p.waitForTimeout(500)
+      let s = await state()
+      if (s.i !== String(2 % count)) fail(`${tag}: two swipes gave card ${s.i}`)
+      await flick(0.2 * sw); await p.waitForTimeout(500)
+      if ((await state()).i !== String(2 % count)) fail(`${tag}: a short drag sent the card away`)
+      await flick(-0.5 * sw); await p.waitForTimeout(500)
+      if ((await state()).i !== String((2 % count + count - 1) % count)) fail(`${tag}: the swipe back gave ${(await state()).i}`)
+      const frames = await p.evaluate(() => window.__frames)
+      const bad = frames.filter((f) => !f.ok)
+      if (bad.length || frames.filter((f) => Math.abs(f.moved) > 1).length < 6) fail(`${tag}: ${bad.length} frames without a card ${JSON.stringify(bad.slice(0, 3))} of ${frames.length}`)
+      // Cancel: a drag that starts on it never stops a task.
+      await p.$eval('.status-strip.stack', (e) => e.focus())
+      await p.keyboard.press('Home'); await p.waitForTimeout(400)
+      const cancel = await p.locator('.ts-card.cur .status-cancel').boundingBox()
+      const cx = cancel.x + cancel.width / 2, cy = cancel.y + cancel.height / 2
+      await send('touchStart', cx, cy)
+      for (let k = 1; k <= 4; k++) await send('touchMove', cx + sw * k * 6, cy)
+      await send('touchEnd')
+      await p.waitForTimeout(500)
+      if ((await p.evaluate(() => window.__c)).length) fail(`${tag}: a drag from Cancel stopped a task`)
+      // A task ends while its card is dragged: the one under it is there at rest.
+      await touch('touchStart'); await touch('touchMove', 0.4 * sw * box.width, 0); await frame()
+      await put(ids.slice(1)); await frame()
+      if (count === 3) {
+        s = await state()
+        if (s.under || s.front.task !== 'speech' || Math.abs(s.front.x - s.view.x) > 0.5) fail(`${tag}: the dragged card ended ${JSON.stringify(s)}`)
+        await pixels('front-ended', false)
+      } else if ((await p.getAttribute('.status-strip[data-task]', 'data-task')) !== 'speech') fail(`${tag}: the dragged card ended and the other did not stay`)
+      await touch('touchEnd')
+      await put(ids); await p.waitForTimeout(500)
+      // And while another one lies under.
+      if (count === 3) {
+        await p.$eval('.status-strip.stack', (e) => e.focus()); await p.keyboard.press('Home'); await p.waitForTimeout(400)
+        await touch('touchStart'); await touch('touchMove', 0.4 * sw * box.width, 0); await frame()
+        const before = (await state()).under.task
+        await put(all.filter((x) => x[1] !== before).map((x) => x[0])); await frame()
+        s = await state()
+        if (!s.under?.seen || s.under.task === before) fail(`${tag}: the card under ended ${JSON.stringify(s)}`)
+        await pixels('under-ended', false)
+        await touch('touchCancel')
+      }
+      await ctx.close()
+      console.log(`ok   ${tag}: never a blank`)
     }
 
     // ---- 4. reduced motion: the icon stands still and only breathes
