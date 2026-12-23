@@ -111,6 +111,12 @@ enum SoundLibrary {
 
     static func isUser(_ id: String) -> Bool { id.hasPrefix(userPrefix) }
 
+    /// Effects on the video that this version of the app does not have (a project from a newer one): the render leaves
+    /// them out. An imported sound the user deleted is not one of them.
+    static func unavailable(_ clips: [SoundSfxClip]) -> [SoundSfxClip] {
+        clips.filter { !isUser($0.sound) && bundledURL($0.sound) == nil }
+    }
+
     /// A sound's name as shown (Hebrew key for a bundled one, the file's name for an imported one).
     static func displayName(_ id: String) -> String {
         if isUser(id) { return String(id.dropFirst(userPrefix.count)) }

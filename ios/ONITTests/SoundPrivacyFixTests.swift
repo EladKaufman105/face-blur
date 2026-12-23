@@ -91,6 +91,13 @@ final class SoundPrivacyFixTests: XCTestCase {
         XCTAssertEqual(skipped.count, 2)
     }
 
+    func testOnlyAnEffectThisVersionLacksIsUnavailable() {
+        let clips = [SoundSfxClip(id: 1, sound: "click", at: 0),
+                     SoundSfxClip(id: 2, sound: "no-such-sound-from-a-newer-version", at: 1),
+                     SoundSfxClip(id: 3, sound: "user:gone-\(UUID().uuidString)", at: 1)]
+        XCTAssertEqual(SoundLibrary.unavailable(clips).map { $0.id }, [2])
+    }
+
     func testTheJobHashIsNeverTheHashOfNothing() {
         var a = bleepJob()
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("x-\(UUID().uuidString).mov")
