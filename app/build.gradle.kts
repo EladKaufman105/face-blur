@@ -191,3 +191,6 @@ dependencies {
 tasks.withType<Test>().configureEach {
     inputs.property("alignFuzzRuns", providers.environmentVariable("ALIGN_FUZZ_RUNS").orElse(""))
 }
+
+// TEMP: the failing assertion's own message in the log
+tasks.withType<Test> { testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL } }
