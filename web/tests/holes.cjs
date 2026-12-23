@@ -87,22 +87,62 @@ for (const c of V.holes) {
     for (let k = 0; k < t.count; k++) for (let j = 0; j < 4; j++) boxes[k * 4 + j] = t.from[j] + (t.to[j] - t.from[j]) * k / Math.max(1, t.count - 1)
     return { first: t.first, boxes }
   }
-  const got = H.holes(c.tracks.map((t) => ({ ...run(t), manual: !!t.manual, guess: t.guess?.map(run) })), c.cuts, c.fps, c.aspect)
+  const got = H.places(H.holes(c.tracks.map((t) => ({ ...run(t), manual: !!t.manual, guess: t.guess?.map(run) })), c.cuts, c.fps, c.aspect), c.fps).map((p) => p.frame)
   if (JSON.stringify(got) !== JSON.stringify(c.expect)) fail('holes, ' + c.name + ': ' + JSON.stringify(got))
 }
 // ---- the places seen: three places, the middle one fixed between the taps, none is skipped
 {
   const fps = 30
-  let places = [60, 160, 260], seen = [], at = -1
-  const tap = () => { const to = H.nextPlace(H.unseen(places, seen, fps), at); at = to; seen.push(to); return to }
+  const hole = (frame, x = 0.5) => ({ frame, x, y: 0.5, size: 0.1, key: frame * 4096 + Math.floor(x * 63) })
+  let now = [hole(60), hole(160), hole(260)], seen = [], at = -1
+  const open = () => H.unseen(now, seen, fps)
+  const tap = () => { const to = H.nextPlace(open(), at); at = to.frame; seen.push(...to.keys); return to.frame }
   if (tap() !== 60) fail('first place')
-  places = [160, 260]; seen = H.stillThere(seen, places, fps)   // fixed
+  now = [hole(160), hole(260)]; seen = H.stillThere(seen, now)   // fixed
   if (tap() !== 160) fail('the next place after a fix')
-  places = [260]; seen = H.stillThere(seen, places, fps)
+  now = [hole(260)]; seen = H.stillThere(seen, now)
   if (tap() !== 260) fail('the last place')
-  if (H.unseen(places, seen, fps).length !== 0) fail('all seen')
+  if (open().length !== 0) fail('all seen')
   // Closed, then a place comes back (an undo) or a new one appears: it is said.
-  places = [60, 260]; if (H.unseen(places, seen, fps).join() !== '60') fail('a place brought back is said again')
+  now = [hole(60), hole(260)]; if (open().map((p) => p.frame).join() !== '60') fail('a place brought back is said again')
+  // A hole beside one seen, within a second: its own, seen or not by itself, also once the seen one is fixed.
+  now = [hole(60, 0.2), hole(84, 0.8)]; seen = [now[0].key]
+  if (open().map((p) => p.frame).join() !== '84') fail('a neighbour of a seen place is hidden')
+  now = [now[1]]; seen = H.stillThere(seen, now)
+  if (open().map((p) => p.frame).join() !== '84') fail('a fix of the seen place hides its neighbour')
+}
+
+// ---- holes one after another never chain into one place, and Check reaches every one (a fix between the taps or not)
+{
+  const c = V.chain
+  const track = (t) => ({ first: t.first, boxes: Float32Array.from({ length: t.count * 4 }, (_, i) => t.box[i % 4]), manual: !!t.manual })
+  let tracks = c.tracks.map(track)
+  const all = () => H.holes(tracks, [], c.fps, c.aspect)
+  const frames = H.places(all(), c.fps).map((p) => p.frame)
+  if (frames.join() !== c.expect.join()) fail('chain: places ' + frames)
+  let seen = [], at = -1
+  const tap = () => { const to = H.nextPlace(H.unseen(all(), seen, c.fps), at); if (!to) return null; at = to.frame; seen.push(...to.keys); return to.frame }
+  const got = [tap()]
+  tracks = [...tracks, track(c.fix)]
+  seen = H.stillThere(seen, all())
+  if (H.unseen(all(), seen, c.fps).map((p) => p.frame).join() !== c.expect.slice(1).join()) fail('chain: after the fix ' + H.unseen(all(), seen, c.fps).map((p) => p.frame))
+  for (let f; (f = tap()) !== null;) got.push(f)
+  if (got.join() !== c.expect.join()) fail('chain: gone to ' + got)
+}
+
+// ---- a person beside the lost face never silences it: whole detection to notice, at 0.9 and 1.4 face heights
+for (const c of V.beside.cases) {
+  const { fps, aspect, w, h } = V.beside
+  const gap = Math.round(c.gap * fps), n = 200 + gap, dets = new Map()
+  const face = { cx: 0.3, cy: 0.4, w, h, score: 0.9, verify: 0.9 }
+  for (let f = 0; f < n; f++) {
+    const l = [{ ...face, cx: 0.3 + c.beside * h * aspect }]
+    if (f < 100 || f >= 100 + gap) l.push(face)
+    dets.set(f, l)
+  }
+  const tracks = F.finalTracks({ n, dets, cuts: [], softCuts: [], fps, aspect, sensitive: false, sensitivity: 0 })
+  const got = H.places(H.holes(tracks, [], fps, aspect), fps).map((p) => p.frame)
+  if (got.join() !== c.expect.join()) fail('beside ' + c.beside + ', ' + c.gap + ' s: ' + JSON.stringify(got))
 }
 
 // ---- the guessed boxes go everywhere their blur goes
@@ -157,7 +197,7 @@ for (const c of V.holes) {
   const got = V.cuts.map((p) => { const cut = d.isCutGray(draw(p)); return cut ? (d.soft ? 2 : 1) : 0 })
   if (got.join() !== V.cuts.map((p) => p.expect).join()) fail('cuts: ' + got.join())
 }
-console.log(JSON.stringify({ ok: V.bridge.length + V.holes.length }))
+console.log(JSON.stringify({ ok: V.bridge.length + V.holes.length + 1 + V.beside.cases.length }))
 `
 const out = execFileSync(process.execPath, ['--experimental-strip-types', '--no-warnings', '--input-type=module', '-e', script], { cwd: path.join(__dirname, '..'), encoding: 'utf8' })
 const r = JSON.parse(out.trim().split('\n').pop())

@@ -4,8 +4,9 @@
 //  1. A soft cut (the frames changed, their shapes did not) splits the tracks like any cut. What is found only when it is not a
 //     cut (`loose`) is added: a piece the cut made too short to count becomes a blur of its own, and the hold or the fill over the
 //     cut becomes guessed boxes.
-//  2. A hole: one blur ends and a like one starts near there within a few seconds, in the same shot, with the way between clear
-//     and no second candidate nearly as good. Both get guessed boxes over it: a slide from one to the other, larger than the face.
+//  2. A hole: one blur ends and a like one starts near there within a few seconds, in the same shot (soft cuts do not end a shot
+//     here), with the way between clear. Both get guessed boxes over it: a slide from one to the other, larger than the face. With
+//     several that fit, each of the few most likely gets one.
 import Foundation
 
 enum HoleCover {

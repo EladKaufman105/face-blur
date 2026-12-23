@@ -1,34 +1,72 @@
 // Suspected holes: places where a face may have gone unblurred, told to the person after the detection. A face track stops inside
-// the picture and a like face starts near there a little later, in the same shot, with nothing covering the way between; or a
+// the picture and a like face starts near there a little later, in the same shot, with the way between not covered; or a
 // stretch is covered only by guessed boxes (lib/cover.ts) for long. As the app's analysis/Holes.kt; both read
 // shared/vectors/tracker/holes.json.
 import type { Track } from './types'
 // The values: shared/detect/detect.json (generated).
 import {
-  HOLE_DIST as DIST, HOLE_GUESS_S as GUESS_S, HOLE_LONG_TRACK_S as LONG_S, HOLE_MAX_GAP_S as MAX_GAP_S, HOLE_MERGE_S as MERGE_S, HOLE_MIN_GAP_S as MIN_GAP_S,
-  HOLE_MIN_SIZE as MIN_SIZE, HOLE_MIN_TRACK_S as MIN_TRACK_S, HOLE_SIZE_RATIO as SIZE_RATIO, TRACK_BRIDGE_EDGE as EDGE,
+  HOLE_COVERED as COVERED, HOLE_DIST as DIST, HOLE_GUESS_S as GUESS_S, HOLE_LONG_TRACK_S as LONG_S, HOLE_MAX_GAP_S as MAX_GAP_S, HOLE_MERGE_S as MERGE_S,
+  HOLE_MIN_GAP_S as MIN_GAP_S, HOLE_MIN_SIZE as MIN_SIZE, HOLE_MIN_TRACK_S as MIN_TRACK_S, HOLE_SAME_SPOT as SAME_SPOT, HOLE_SIZE_RATIO as SIZE_RATIO,
+  HOLE_TOGETHER_S as TOGETHER_S, TRACK_BRIDGE_EDGE as EDGE,
 } from '../gen/detect.ts'
 
-type Blur = Pick<Track, 'first' | 'boxes' | 'manual' | 'guess'>
+type Blur = Pick<Track, 'first' | 'boxes' | 'manual' | 'guess' | 'scale'>
 
 /**
- * The first frame of each suspected hole, ascending. [tracks]: the blurs that are on, as they are now (a blur by hand covers,
- * but never starts or ends a hole). [cuts]: first frames of the shots (the hard cuts only). [aspect]: height / width.
+ * One suspected hole: its first frame, the face's place then (width units: x and w by the width, y and size by the aspect too) and
+ * [key], which names this hole alone (its first frame and spot): what has been seen is kept by it.
  */
-export function holes(tracks: readonly Blur[], cuts: readonly number[], fps: number, aspect: number): number[] {
+export interface Hole { frame: number; x: number; y: number; size: number; key: number }
+
+/** Holes told as one place to go to: the first one's frame, and every one's key. */
+export interface Place { frame: number; keys: number[] }
+
+/** The points of a box that are looked at, as fractions of its size from its centre. */
+const POINTS = [-0.4, -0.2, 0, 0.2, 0.4]
+
+/**
+ * The suspected holes, in time order, each its own. [tracks]: the blurs that are on, as they are now (a blur by hand covers,
+ * but never starts or ends a hole). [cuts]: first frames of the shots (the hard cuts only). [aspect]: height / width. [padding]:
+ * the area the blur is drawn over, around its box (the look's).
+ */
+export function holes(tracks: readonly Blur[], cuts: readonly number[], fps: number, aspect: number, padding = 1.6): Hole[] {
   // A box in width units (x and w by the width, y and h scaled by the aspect), so both axes share the unit.
   const box = (t: Pick<Track, 'boxes'>, k: number) => ({ x: t.boxes[k * 4], y: t.boxes[k * 4 + 1] * aspect, w: t.boxes[k * 4 + 2], h: t.boxes[k * 4 + 3] * aspect })
-  const inside = (b: ReturnType<typeof box>) => b.x - b.w / 2 >= EDGE && b.x + b.w / 2 <= 1 - EDGE && b.y - b.h / 2 >= EDGE && b.y + b.h / 2 <= aspect - EDGE
+  type B = ReturnType<typeof box>
+  const inside = (b: B) => b.x - b.w / 2 >= EDGE && b.x + b.w / 2 <= 1 - EDGE && b.y - b.h / 2 >= EDGE && b.y + b.h / 2 <= aspect - EDGE
   const len = (t: Pick<Track, 'boxes'>) => t.boxes.length / 4
-  /** Whether a blur's own box (or, with [guessed], a guessed one too) is on frame [f] within [reach] of (x, y). */
-  const near = (o: Blur, f: number, x: number, y: number, reach: number, guessed: boolean) => (guessed ? [o, ...(o.guess ?? [])] : [o]).some((r) => {
-    const k = f - r.first
-    if (k < 0 || k >= len(r)) return false
-    const d = box(r, k)
-    return Math.hypot(d.x - x, d.y - y) < reach
-  })
+  /**
+   * Whether what is drawn on frame [f] covers most of the box [e]: the blurs' own ellipses (as the renderer draws them) and, with
+   * [guessed], their guessed boxes' too.
+   */
+  const covered = (f: number, e: B, guessed: boolean) => {
+    const drawn: [number, number, number, number][] = []
+    for (const o of tracks) {
+      const s = padding * (o.scale ?? 1)
+      for (const r of guessed && o.guess ? [o, ...o.guess] : [o]) {
+        const k = f - r.first
+        if (k < 0 || k >= len(r)) continue
+        const d = box(r, k)
+        const cy = d.y - 0.06 * d.h, rx = (d.w / 2) * s, ry = (d.h / 2) * s * 1.18
+        if (Math.abs(d.x - e.x) < rx + e.w / 2 && Math.abs(cy - e.y) < ry + e.h / 2) drawn.push([d.x, cy, rx, ry])
+      }
+    }
+    let on = 0
+    for (const u of POINTS) {
+      for (const v of POINTS) {
+        const x = e.x + u * e.w, y = e.y + v * e.h
+        if (drawn.some(([cx, cy, rx, ry]) => ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1)) on++
+      }
+    }
+    return on >= COVERED * POINTS.length * POINTS.length
+  }
+  const found: Hole[] = []
+  const add = (frame: number, b: B) => {
+    const spot = (v: number) => Math.floor(Math.min(1, Math.max(0, v)) * 63.999)
+    const key = frame * 4096 + spot(b.x) * 64 + spot(b.y / aspect)
+    if (!found.some((h) => h.key === key)) found.push({ frame, x: b.x, y: b.y, size: Math.max(b.w, b.h), key })
+  }
   const long = tracks.filter((t) => !t.manual && len(t) >= MIN_TRACK_S * fps)
-  const found: number[] = []
   for (const a of long) {
     const end = a.first + len(a) - 1
     const la = box(a, len(a) - 1)
@@ -44,16 +82,16 @@ export function holes(tracks: readonly Blur[], cuts: readonly number[], fps: num
       const least = (Math.max(len(a), len(b)) >= LONG_S * fps ? MIN_SIZE / 2 : MIN_SIZE) * Math.max(1, aspect)
       if (!inside(fb) || r <= 1 / SIZE_RATIO || r >= SIZE_RATIO || Math.max(la.w, fb.w) < least) return false
       if (Math.hypot(la.x - fb.x, la.y - fb.y) > size * DIST) return false
-      // Covered on the way for half of the time or more: another blur (or a face), or guessed boxes.
+      // Covered on the way for half of the time or more: where the face is expected, by other blurs or guessed boxes.
       let on = 0
       for (let f = end + 1; f < b.first; f++) {
         const u = (f - end) / (gap + 1)
-        const x = la.x + (fb.x - la.x) * u, y = la.y + (fb.y - la.y) * u
-        if (tracks.some((o) => (o !== a && o !== b && near(o, f, x, y, size, true)) || (o.guess ?? []).some((g) => near({ first: g.first, boxes: g.boxes }, f, x, y, size, false)))) on++
+        const at = (p: number, q: number) => p + (q - p) * u
+        if (covered(f, { x: at(la.x, fb.x), y: at(la.y, fb.y), w: at(la.w, fb.w), h: at(la.h, fb.h) }, true)) on++
       }
       return on * 2 < gap
     })
-    if (back) found.push(end + 1)
+    if (back) add(end + 1, la)
   }
   // Long stretches that only guessed boxes cover.
   for (const t of tracks) {
@@ -61,32 +99,44 @@ export function holes(tracks: readonly Blur[], cuts: readonly number[], fps: num
       let from = -1
       for (let k = 0; k <= len(g); k++) {
         const f = g.first + k
-        let bare = false
-        if (k < len(g)) {
-          const d = box(g, k)
-          bare = !tracks.some((o) => near(o, f, d.x, d.y, Math.max(d.w, d.h), false))
-        }
+        const bare = k < len(g) && !covered(f, box(g, k), false)
         if (bare && from < 0) from = f
         if (!bare && from >= 0) {
-          if (f - from >= GUESS_S * fps) found.push(from)
+          if (f - from >= GUESS_S * fps) add(from, box(g, from - g.first))
           from = -1
         }
       }
     }
   }
-  found.sort((x, y) => x - y)
-  return found.filter((f, i) => i === 0 || f - found[i - 1] > MERGE_S * fps)
+  return found.sort((a, b) => a.frame - b.frame || a.key - b.key)
 }
 
-// The places the person has been to, or closed the notice on. A place is its first frame, give or take [MERGE_S]: a fix or an
-// undo moves places about, so they are never counted by their number.
-const same = (a: number, b: number, fps: number) => Math.abs(a - b) <= MERGE_S * fps
+/**
+ * [holes] (in time order) as places to go to: a hole joins a place when it starts almost together with the place's first hole, or
+ * soon after it at the same spot. Measured from the first one only, so holes never chain into one place.
+ */
+export function places(holes: readonly Hole[], fps: number): Place[] {
+  const out: { first: Hole; keys: number[] }[] = []
+  for (const h of holes) {
+    const p = out.find(({ first }) => {
+      const after = h.frame - first.frame
+      if (after <= TOGETHER_S * fps) return true
+      return after <= MERGE_S * fps && Math.hypot(h.x - first.x, h.y - first.y) < SAME_SPOT * Math.max(h.size, first.size)
+    })
+    if (p) p.keys.push(h.key)
+    else out.push({ first: h, keys: [h.key] })
+  }
+  return out.map((p) => ({ frame: p.first.frame, keys: p.keys }))
+}
 
-/** The [places] not seen yet. */
-export const unseen = (places: readonly number[], seen: readonly number[], fps: number): number[] => places.filter((p) => !seen.some((s) => same(p, s, fps)))
+/** The places of the holes not seen yet ([seen]: the keys of those gone to, or closed). */
+export function unseen(holes: readonly Hole[], seen: readonly number[], fps: number): Place[] {
+  const known = new Set(seen)
+  return places(holes.filter((h) => !known.has(h.key)), fps)
+}
 
-/** [seen] without the places that are no more: one that comes back (an undo, a blur deleted) is said again. */
-export const stillThere = (seen: readonly number[], places: readonly number[], fps: number): number[] => seen.filter((s) => places.some((p) => same(p, s, fps)))
+/** [seen] without the holes that are no more: one that comes back (an undo, a blur deleted) is said again. */
+export const stillThere = (seen: readonly number[], holes: readonly Hole[]): number[] => seen.filter((s) => holes.some((h) => h.key === s))
 
-/** The place to go to next: the first of [open] after [last] (the one gone to before), else the first. */
-export const nextPlace = (open: readonly number[], last: number): number | undefined => open.find((p) => p > last) ?? open[0]
+/** The place to go to next: the first of [open] after the frame [last] (the one gone to before), else the first. */
+export const nextPlace = (open: readonly Place[], last: number): Place | undefined => open.find((p) => p.frame > last) ?? open[0]

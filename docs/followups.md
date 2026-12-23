@@ -623,3 +623,5 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - A face gone for more than 3 s (up to 4 s) gets no guessed cover, only a place in the notice; detections under 0.4 are not used to keep a face through such a stretch. [both] (round 1) — measure on more real footage first.
 - A project made before this keeps no list of soft cuts, so its notice treats every cut as hard, also after detection is run again. [both] (round 1) — take the new run's list.
 - With one suspected place, a single tap on Check closes the notice for good, so an accidental tap ends it. [both] (round 1) — mark a place as visited only after the person stayed there or edited, or keep the line until it is closed by hand.
+- The hole search runs on the UI thread on every pointer move of a drag or a trim (175 ms on desktop for 5 minutes of video and 294 blurs). [both] (round 2) — wait for the gesture's end, index the blurs by frame.
+- Moving a blur's end outward deletes its later guessed boxes (`web/src/lib/tracks.ts`, `ios` `TrackEdits.swift`). [web, iOS] (round 2) — clip only when the new end is earlier.

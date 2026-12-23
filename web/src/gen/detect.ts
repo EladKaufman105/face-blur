@@ -163,8 +163,14 @@ export const HOLE_MIN_SIZE = 0.022
 export const HOLE_LONG_TRACK_S = 3.0
 /** A stretch covered only by guessed boxes (lib/cover.ts) for at least this long (s) is a place to check too. */
 export const HOLE_GUESS_S = 1.0
-/** Places closer than this (s) are one place. */
+/** Holes that start within this (s) of a place's first hole are that one place, wherever they are. */
+export const HOLE_TOGETHER_S = 0.15
+/** ...and so are those that start within this (s) of it and at the same spot (HOLE_SAME_SPOT). */
 export const HOLE_MERGE_S = 1.0
+/** The same spot: the two faces' centres are closer than this many face sizes. */
+export const HOLE_SAME_SPOT = 0.5
+/** A frame without its own blur counts as covered only when the other blurs, as drawn, cover at least this share of the box the lost face is expected in. */
+export const HOLE_COVERED = 0.75
 
 // Hard cuts between shots: CutDetector (Motion.kt), lib/cuts.ts.
 /** A frame this different from the one before (mean absolute difference of 32x18 thumbnails, 0-255)... */

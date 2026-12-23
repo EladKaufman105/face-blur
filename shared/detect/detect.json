@@ -93,7 +93,10 @@
     { "name": "HOLE_MIN_SIZE", "type": "float", "value": 0.022, "doc": "The face is at least this wide, of the picture's longer side." },
     { "name": "HOLE_LONG_TRACK_S", "type": "float", "value": 3.0, "doc": "Half of that is enough when one of the two blurs lasts at least this long (s): a face followed that long is one, however small." },
     { "name": "HOLE_GUESS_S", "type": "float", "value": 1.0, "doc": "A stretch covered only by guessed boxes (lib/cover.ts) for at least this long (s) is a place to check too." },
-    { "name": "HOLE_MERGE_S", "type": "float", "value": 1.0, "doc": "Places closer than this (s) are one place." },
+    { "name": "HOLE_TOGETHER_S", "type": "float", "value": 0.15, "doc": "Holes that start within this (s) of a place's first hole are that one place, wherever they are." },
+    { "name": "HOLE_MERGE_S", "type": "float", "value": 1.0, "doc": "...and so are those that start within this (s) of it and at the same spot (HOLE_SAME_SPOT)." },
+    { "name": "HOLE_SAME_SPOT", "type": "float", "value": 0.5, "doc": "The same spot: the two faces' centres are closer than this many face sizes." },
+    { "name": "HOLE_COVERED", "type": "float", "value": 0.75, "doc": "A frame without its own blur counts as covered only when the other blurs, as drawn, cover at least this share of the box the lost face is expected in." },
 
     { "section": "Hard cuts between shots: CutDetector (Motion.kt), lib/cuts.ts." },
     { "name": "CUT_DIFF", "type": "float", "value": 25, "doc": "A frame this different from the one before (mean absolute difference of 32x18 thumbnails, 0-255)..." },

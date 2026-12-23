@@ -104,7 +104,7 @@ class EditSession(
     /** The "check these faces" notice of a lighter detection was closed. Never in the undo history; a new detection takes it back. */
     var checkDone by androidx.compose.runtime.mutableStateOf(false)
 
-    /** The suspected holes gone to, or closed (their first frames, see [com.elad.faceblur.analysis.suspectedHoles]). A new detection takes them back. */
+    /** The suspected holes gone to, or closed (their keys, see [com.elad.faceblur.analysis.suspectedHoles]). A new detection takes them back. */
     var seenHoles by androidx.compose.runtime.mutableStateOf(emptyList<Int>())
 
     /** The fast or selfie detection's own notice was closed (the export sheet still says it). A new detection takes it back. */
@@ -1851,46 +1851,50 @@ class EditorController(
 
     private var holesOf: AnalysisResult? = null
     private var holesAt = -1
-    private var holePlaces = emptyList<Int>()
+    private var holesPadding = 0f
+    private var foundHoles = emptyList<com.elad.faceblur.analysis.Hole>()
     /** The place gone to last. */
     private var holeLast = -1
 
     /** The suspected holes of the blurs that are on, as they are now (worked out once per change of the blurs). */
-    private fun holeFrames(): List<Int> {
+    private fun holeFrames(): List<com.elad.faceblur.analysis.Hole> {
         val a = session.analysis
         val at = version
-        if (holesOf !== a || holesAt != at) {
+        val area = padding
+        if (holesOf !== a || holesAt != at || holesPadding != area) {
             val tracks = model.tracks.filter { !it.off }.map { t ->
                 com.elad.faceblur.analysis.HoleTrack(
                     t.start, (t.start..t.end).mapNotNull { model.rawBox(t, it) }, t.manual,
-                    t.guess.filter { it.isNotEmpty() }.map { r -> com.elad.faceblur.analysis.HoleTrack(r.firstKey(), r.values.toList()) },
+                    model.drawnGuess(t).map { r -> com.elad.faceblur.analysis.HoleTrack(r.firstKey(), r.values.toList()) },
+                    t.scale,
                 )
             }
             val soft = a.softCuts.toHashSet()
-            holePlaces = com.elad.faceblur.analysis.suspectedHoles(tracks, a.cuts.filter { it !in soft }.toIntArray(), a.fps, a.aspect)
+            foundHoles = com.elad.faceblur.analysis.suspectedHoles(tracks, a.cuts.filter { it !in soft }.toIntArray(), a.fps, a.aspect, area)
             holesOf = a
             holesAt = at
+            holesPadding = area
             // A place that is gone is forgotten: brought back (an undo, a blur deleted), it is said again.
-            val kept = com.elad.faceblur.analysis.holesStillThere(session.seenHoles, holePlaces, a.fps)
+            val kept = com.elad.faceblur.analysis.holesStillThere(session.seenHoles, foundHoles)
             if (kept.size != session.seenHoles.size) session.seenHoles = kept
         }
-        return holePlaces
+        return foundHoles
     }
 
-    private fun openHoles(): List<Int> = com.elad.faceblur.analysis.unseenHoles(holeFrames(), session.seenHoles, session.analysis.fps)
+    private fun openHoles(): List<com.elad.faceblur.analysis.Place> = com.elad.faceblur.analysis.unseenHoles(holeFrames(), session.seenHoles, session.analysis.fps)
 
     /** The notice's "check": to the next suspected hole not seen yet; after the last one the notice is done. */
     fun nextHole() {
         val to = com.elad.faceblur.analysis.nextHolePlace(openHoles(), holeLast) ?: return
         pauser()
-        seek(to)
-        holeLast = to
-        session.seenHoles = session.seenHoles + to
+        seek(to.frame)
+        holeLast = to.frame
+        session.seenHoles = session.seenHoles + to.keys
     }
 
     /** The notice's close button: on the holes, every place there is now; on a lighter detection's line, that line. */
     fun closeCheck() {
-        if (openHoles().isNotEmpty()) session.seenHoles = holeFrames() else session.checkDone = true
+        if (openHoles().isNotEmpty()) session.seenHoles = holeFrames().map { it.key } else session.checkDone = true
     }
 
     /**

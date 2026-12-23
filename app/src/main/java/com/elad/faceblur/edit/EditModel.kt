@@ -499,6 +499,11 @@ class EditModel(
     /** Final boxes of every blur, frame by frame, for the render pass. */
     fun renderTracks(): List<TreeMap<Int, Box>> = tracks.flatMap { t -> (listOf(shownBoxes(t)) + shownGuess(t)).filter { it.isNotEmpty() } }
 
+    /** The guessed boxes [t] draws, run by run, before the blur's size is applied (the suspected holes apply it themselves). */
+    fun drawnGuess(t: EditTrack): List<TreeMap<Int, Box>> = shownGuess(t).filter { it.isNotEmpty() }.map { run ->
+        TreeMap<Int, Box>().also { m -> for ((i, b) in run) m[i] = Box(b.cx, b.cy, b.w / t.scale, b.h / t.scale) }
+    }
+
     /** The guessed boxes [t] draws, run by run. */
     private fun shownGuess(t: EditTrack): List<TreeMap<Int, Box>> = if (t.off) emptyList() else t.guess.map { run ->
         TreeMap<Int, Box>().also { m -> for ((i, b) in run) if (i >= 0 && i < frameCount && !trimmedOff(t, i)) m[i] = sized(t, i, b) }

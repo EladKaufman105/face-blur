@@ -109,7 +109,7 @@ object BatchRunner {
                     analysis.tracks.mapIndexed { k, t ->
                         HoleTrack(t.firstKey(), t.values.toList(), guess = analysis.guesses.getOrNull(k).orEmpty().map { HoleTrack(it.firstKey(), it.values.toList()) })
                     },
-                    analysis.cuts.filter { it !in analysis.softCuts }.toIntArray(), analysis.fps, analysis.aspect,
+                    analysis.cuts.filter { it !in analysis.softCuts }.toIntArray(), analysis.fps, analysis.aspect, settings.padding,
                 ).isNotEmpty())
 
             // The last step of its detection: the faces (blurred whatever comes of it) are grouped into people.

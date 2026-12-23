@@ -50,7 +50,7 @@ const video_ = (p) => p.evaluate(() => document.querySelector('.editor video').c
             const blur = (id, first, cx) => { const boxes = new Float32Array(30 * 4); for (let k = 0; k < 30; k++) boxes.set([cx, 0.4, 0.2, 0.15], k * 4); return { id, first, boxes, best: first, person: id } }
             if (how === 'holes') { s.tracks = [blur(900, 0, 0.5), blur(901, 45, 0.5), blur(902, 90, 0.5)].map((x) => ({ ...x, person: 900 })); s.off = []; s.checkDone = false }
             if (how === 'alloff') s.off = s.tracks.map((x) => x.id)
-            if (how === 'allon') { s.off = []; s.checkDone = true; s.seenHoles = [6] }
+            if (how === 'allon') { s.off = []; s.checkDone = true; s.seenHoles = [27423] }
             if (how === 'guess') {
               const run = (first, n, cx) => { const boxes = new Float32Array(n * 4); for (let k = 0; k < n; k++) boxes.set([cx, 0.5, 0.2, 0.15], k * 4); return { first, boxes } }
               s.tracks = [{ id: 920, ...run(0, 6, 0.2), best: 0, person: 920, guess: [run(6, 150, 0.7)] }]; s.off = []; s.look = { mode: 'solid', strength: 1, padding: 1.6 }

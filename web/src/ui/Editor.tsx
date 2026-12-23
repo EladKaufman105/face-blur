@@ -201,7 +201,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const [blurWanted, setBlurWanted] = useState(saved?.blurWanted ?? false)
   /** The "check these faces" notice of a lighter detection was closed (never an edit of the undo history; a new detection takes it back). */
   const [checkDone, setCheckDone] = useState(saved?.checkDone ?? false)
-  /** The suspected holes gone to, or closed (their first frames, lib/holes.ts); a new detection takes them back. */
+  /** The suspected holes gone to, or closed (their keys, lib/holes.ts); a new detection takes them back. */
   const [seenHoles, setSeenHoles] = useState<number[]>(saved?.seenHoles ?? [])
   /** The suspected hole gone to last. */
   const holeAt = useRef(-1)
@@ -2005,17 +2005,17 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const blurOn = analyzed || tracks.length > 0 || rerunProgress !== null || blurWanted
   /** Blur was asked for (or failed) and the faces were never searched for to the end: the faces are NOT blurred, whatever blurs there are by hand. */
   const unfinished = !analyzed && rerunProgress === null && (!!detFail || blurWanted)
-  /** Where a face may have gone unblurred (lib/holes.ts), first unblurred frames. */
+  /** Where a face may have gone unblurred (lib/holes.ts), each hole its own. */
   const holeFrames = useMemo(() => {
     if (!analyzed || an.width <= 0) return []
     const hard = (an.cuts ?? []).filter((c) => !an.softCuts?.includes(c))
-    return holes(tracks.filter((tr) => !off.has(tr.id)), hard, an.fps, an.height / an.width)
-  }, [analyzed, tracks, off, an.cuts, an.softCuts, an.fps, an.width, an.height])
+    return holes(tracks.filter((tr) => !off.has(tr.id)), hard, an.fps, an.height / an.width, look.padding)
+  }, [analyzed, tracks, off, an.cuts, an.softCuts, an.fps, an.width, an.height, look.padding])
   const openHoles = useMemo(() => unseen(holeFrames, seenHoles, an.fps), [holeFrames, seenHoles, an.fps])
   // A place that is gone is forgotten: brought back (an undo, a blur deleted), it is said again.
   useEffect(() => {
     if (!analyzed || an.width <= 0) return
-    setSeenHoles((s) => { const kept = stillThere(s, holeFrames, an.fps); return kept.length === s.length ? s : kept })
+    setSeenHoles((s) => { const kept = stillThere(s, holeFrames); return kept.length === s.length ? s : kept })
   }, [analyzed, holeFrames, an.fps, an.width])
   const blurStatus: BlurStatus = rerunProgress !== null ? { kind: 'detecting', progress: detGrouping !== null ? detGrouping / 100 : rerunProgress, preparing: detGrouping === null && detVideo === null, step: detStep, grouping: detGrouping !== null }
     : unfinished ? { kind: 'blocked', text: tracks.length > 0 ? t('הזיהוי לא הסתיים: רק הטשטושים שהוספת פעילים') : detFail ? t('הפנים לא מטושטשות: זיהוי הפנים נכשל') : t('הזיהוי לא הסתיים: הפנים לא מטושטשות'), action: detFail && tracks.length === 0 ? t('נסה שוב') : t('זהה פנים מחדש') }
@@ -2056,9 +2056,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       const to = nextPlace(openHoles, holeAt.current)
       if (to === undefined) return
       video.current?.pause()
-      seek(an.times[to] ?? 0)
-      holeAt.current = to
-      setSeenHoles((seen) => [...seen, to])
+      seek(an.times[to.frame] ?? 0)
+      holeAt.current = to.frame
+      setSeenHoles((seen) => [...seen, ...to.keys])
       return
     }
     if (blurStatus.kind === 'blocked' && tracks.length > 0) { setOffH(new Set()); return }
@@ -2939,7 +2939,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             onClose={() => setSelected(null)}
           />
         )}
-        <StatusStrip status={blurStatus} onOn={() => { startDetect() }} onCancel={stopRerun} onFix={stripFix} onClose={() => { if (blurStatus.kind === 'check' && blurStatus.holes) setSeenHoles(holeFrames); else setCheckDone(true) }} low={lowOnly || (cardsUp && (blurStatus.kind === 'ok' || blurStatus.kind === 'off'))} busy={!!following} hideStatus={stripInAlerts} />
+        <StatusStrip status={blurStatus} onOn={() => { startDetect() }} onCancel={stopRerun} onFix={stripFix} onClose={() => { if (blurStatus.kind === 'check' && blurStatus.holes) setSeenHoles(holeFrames.map((h) => h.key)); else setCheckDone(true) }} low={lowOnly || (cardsUp && (blurStatus.kind === 'ok' || blurStatus.kind === 'off'))} busy={!!following} hideStatus={stripInAlerts} />
         {hintShown && (
           <div class="first-hint" role="note">
             <span class="grow">{t('כל הכלים כאן למטה: פנים, עריכה, תמונה, כתוביות, סאונד')}</span>

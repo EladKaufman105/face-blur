@@ -165,8 +165,14 @@ object DetectConst {
     const val HOLE_LONG_TRACK_S = 3.0f
     /** A stretch covered only by guessed boxes (lib/cover.ts) for at least this long (s) is a place to check too. */
     const val HOLE_GUESS_S = 1.0f
-    /** Places closer than this (s) are one place. */
+    /** Holes that start within this (s) of a place's first hole are that one place, wherever they are. */
+    const val HOLE_TOGETHER_S = 0.15f
+    /** ...and so are those that start within this (s) of it and at the same spot (HOLE_SAME_SPOT). */
     const val HOLE_MERGE_S = 1.0f
+    /** The same spot: the two faces' centres are closer than this many face sizes. */
+    const val HOLE_SAME_SPOT = 0.5f
+    /** A frame without its own blur counts as covered only when the other blurs, as drawn, cover at least this share of the box the lost face is expected in. */
+    const val HOLE_COVERED = 0.75f
 
     // Hard cuts between shots: CutDetector (Motion.kt), lib/cuts.ts.
     /** A frame this different from the one before (mean absolute difference of 32x18 thumbnails, 0-255)... */
