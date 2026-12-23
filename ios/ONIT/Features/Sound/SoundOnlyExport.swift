@@ -137,12 +137,8 @@ struct SoundExportFormatPicker: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(L.s("מה לשמור")).font(.allo(15, .semibold))
-            Picker(L.s("מה לשמור"), selection: $soundOnly) {
-                Text(L.s("סרטון")).tag(false)
-                Text(L.s("סאונד בלבד (M4A)")).tag(true)
-            }
-            .pickerStyle(.segmented)
-            .accessibilityIdentifier("export-format")
+            OnitSegmented(items: [(false, L.s("סרטון")), (true, L.s("סאונד בלבד (M4A)"))], selected: soundOnly,
+                          identifier: "export-format") { soundOnly = $0 }
         }
     }
 }

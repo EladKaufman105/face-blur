@@ -54,31 +54,6 @@ enum PictureColor {
     }
 }
 
-/// A row of equal choices (the web's `.seg`): the chosen one is filled.
-struct PictureSegment<ID: Hashable>: View {
-    let items: [(ID, String)]
-    let selected: ID
-    let identifier: String
-    let choose: (ID) -> Void
-
-    var body: some View {
-        HStack(spacing: 6) {
-            ForEach(items.indices, id: \.self) { i in
-                let item = items[i]
-                Button { choose(item.0) } label: {
-                    Text(item.1)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(SoftButtonStyle(selected: item.0 == selected))
-                .accessibilityAddTraits(item.0 == selected ? .isSelected : [])
-                .accessibilityIdentifier("\(identifier)-\(i)")
-            }
-        }
-    }
-}
-
 /// A round colour choice.
 struct PictureSwatch: View {
     let hex: String
@@ -87,12 +62,10 @@ struct PictureSwatch: View {
 
     var body: some View {
         Button(action: action) {
-            Circle()
-                .fill(PictureColor.color(hex))
-                .frame(width: 30, height: 30)
-                .overlay(Circle().stroke(selected ? Pal.primary : Pal.outline, lineWidth: selected ? 3 : 1))
+            OnitSwatch(color: PictureColor.color(hex), selected: selected)
                 .frame(width: 38, height: 38)
         }
+        .buttonStyle(.plain)
         .accessibilityLabel(hex)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -112,9 +85,9 @@ struct PictureImageMenu<Content: View>: View {
     }
 
     var body: some View {
-        Menu {
-            Button { photos = true } label: { Label(L.s("מהגלריה"), systemImage: "photo.on.rectangle") }
-            Button { files = true } label: { Label(L.s("מהקבצים"), systemImage: "folder") }
+        OnitMenu { pick in
+            OnitMenuItem(title: L.s("מהגלריה"), symbol: "photo.on.rectangle") { pick { photos = true } }
+            OnitMenuItem(title: L.s("מהקבצים"), symbol: "folder") { pick { files = true } }
         } label: {
             label
         }
@@ -193,7 +166,7 @@ struct PictureBackgroundCard: View {
         PanelCard {
             Text(L.s("מה נשאר בתמונה"))
                 .font(.allo(14, .semibold))
-            PictureSegment(items: [(PictureBgKey.person, L.s("אנשים")), (.green, L.s("מסך ירוק")), (.blue, L.s("מסך כחול"))],
+            OnitSegmented(items: [(PictureBgKey.person, L.s("אנשים")), (.green, L.s("מסך ירוק")), (.blue, L.s("מסך כחול"))],
                            selected: bg.key, identifier: "picture-bg-key") { k in
                 set(L.s("מה נשאר בתמונה")) { $0.key = k }
             }
@@ -213,7 +186,7 @@ struct PictureBackgroundCard: View {
             }
             Text(L.s("מה מאחור"))
                 .font(.allo(14, .semibold))
-            PictureSegment(items: [(PictureBgFill.none, L.s("ללא")), (.blur, L.s("טשטוש")), (.color, L.s("צבע")), (.image, L.s("תמונה"))],
+            OnitSegmented(items: [(PictureBgFill.none, L.s("ללא")), (.blur, L.s("טשטוש")), (.color, L.s("צבע")), (.image, L.s("תמונה"))],
                            selected: bg.fill, identifier: "picture-bg-fill") { f in
                 set(L.s("מה מאחור")) { $0.fill = f }
             }
@@ -265,8 +238,7 @@ struct PictureBackgroundCard: View {
     private var peopleBlock: some View {
         if session.isRunning {
             HStack(spacing: 10) {
-                ProgressView(value: session.progress)
-                    .frame(maxWidth: .infinity)
+                OnitProgressBar(value: session.progress)
                 Text("\(min(99, Int((session.progress * 100).rounded())))%")
                     .font(.allo(14, .semibold))
                     .monospacedDigit()
@@ -310,17 +282,16 @@ struct PictureFrameCard: View {
     private var hasFaces: Bool { !model.edit.faces.tracks.isEmpty }
 
     private func label(_ a: PictureAspect) -> String {
-        a == .original ? L.s("מקור") : a.rawValue
+        a == .original ? L.s("מקור") : "\u{2066}\(a.rawValue)\u{2069}"
     }
 
     var body: some View {
         PanelCard {
             Text(L.s("פורמט"))
                 .font(.allo(16, .semibold, relativeTo: .headline))
-            PictureSegment(items: PictureAspect.allCases.map { ($0, label($0)) }, selected: aspect, identifier: "picture-aspect") { a in
+            OnitSegmented(items: PictureAspect.allCases.map { ($0, label($0)) }, selected: aspect, identifier: "picture-aspect") { a in
                 model.mutatePicture(L.s("פורמט")) { $0.aspect = a }
             }
-            .environment(\.layoutDirection, .leftToRight)
             Text(aspect == .original ? L.s("הסרטון יישמר בצורה המקורית שלו.")
                  : hasFaces ? L.s("המסגרת עוקבת אחרי הפנים, כמו צלם. רואים אותה על הסרטון.")
                  : L.s("בלי פנים שזוהו המסגרת נשארת באמצע. אפשר לזהות פנים בקבוצת הפנים."))
@@ -339,7 +310,6 @@ struct PictureWatermarkCard: View {
     @FocusState private var typing: Bool
 
     static let colors = ["#ffffff", "#ffe135", "#ffb020", "#ff2d55", "#ff6fb5", "#9b5cff", "#4d8dff", "#3df2ff", "#34e07a", "#000000"]
-    private static let arrows: [PictureWmPosition: String] = [.tl: "↖", .tc: "↑", .tr: "↗", .cl: "←", .c: "•", .cr: "→", .bl: "↙", .bc: "↓", .br: "↘"]
 
     private var wm: PictureWatermark { model.edit.pic.watermark }
 
@@ -369,22 +339,14 @@ struct PictureWatermarkCard: View {
         PanelCard {
             Text(L.s("סימן מים"))
                 .font(.allo(16, .semibold, relativeTo: .headline))
-            HStack(spacing: 6) {
-                Button { set(L.s("טקסט")) { $0.image = nil } } label: {
-                    Text(L.s("טקסט")).frame(maxWidth: .infinity)
+            OnitSegmented(items: [(false, L.s("טקסט")), (true, L.s("לוגו"))], selected: wm.image != nil,
+                          identifier: "picture-mark-mode", ids: ["picture-mark-text-mode", "picture-mark-logo-mode"],
+                          isOff: { logo in logo && wm.image == nil && PictureStore.lastLogo == nil }) { logo in
+                if !logo {
+                    set(L.s("טקסט")) { $0.image = nil }
+                } else if wm.image == nil, let last = PictureStore.lastLogo {
+                    set(L.s("לוגו")) { $0.image = last }
                 }
-                .buttonStyle(SoftButtonStyle(selected: wm.image == nil))
-                .accessibilityIdentifier("picture-mark-text-mode")
-                Button {
-                    if wm.image == nil, let last = PictureStore.lastLogo {
-                        set(L.s("לוגו")) { $0.image = last }
-                    }
-                } label: {
-                    Text(L.s("לוגו")).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(SoftButtonStyle(selected: wm.image != nil))
-                .disabled(wm.image == nil && PictureStore.lastLogo == nil)
-                .accessibilityIdentifier("picture-mark-logo-mode")
             }
             if wm.image == nil {
                 textFields
@@ -449,12 +411,9 @@ struct PictureWatermarkCard: View {
 
     private var lookAndColors: some View {
         VStack(alignment: .leading, spacing: 8) {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 6)], alignment: .leading, spacing: 6) {
+            FlowChips {
                 ForEach(looks()) { l in
-                    Button { set(L.s("סימן מים")) { $0.look = l.id } } label: {
-                        Text(l.label).lineLimit(1).minimumScaleFactor(0.7)
-                    }
-                    .buttonStyle(SoftButtonStyle(selected: wm.look == l.id))
+                    OnitChip(title: l.label, on: wm.look == l.id) { set(L.s("סימן מים")) { $0.look = l.id } }
                 }
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 38), spacing: 2)], alignment: .leading, spacing: 2) {
@@ -468,24 +427,29 @@ struct PictureWatermarkCard: View {
     }
 
     private var positions: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: 0) {
             ForEach(0..<3, id: \.self) { row in
-                HStack(spacing: 4) {
+                HStack(spacing: 0) {
                     ForEach(0..<3, id: \.self) { col in
                         let p = PictureWatermarkLayout.positions[row * 3 + col]
                         Button { set(L.s("סימן מים")) { $0.position = p } } label: {
-                            Text(Self.arrows[p] ?? "")
-                                .font(.system(size: 18))
-                                .frame(width: 38, height: 38)
-                                .foregroundColor(wm.position == p ? Pal.onPrimarySoft : Pal.text)
-                                .background(wm.position == p ? Pal.primarySoft : Pal.surface3, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            // A dot per spot (Android `PositionGrid`), the chosen one bigger.
+                            Circle()
+                                .fill(wm.position == p ? Pal.primary : Pal.muted.opacity(0.45))
+                                .frame(width: wm.position == p ? 14 : 8, height: wm.position == p ? 14 : 8)
+                                .frame(width: 34, height: 30)
+                                .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
                         .accessibilityLabel(p.rawValue)
                         .accessibilityAddTraits(wm.position == p ? .isSelected : [])
                     }
                 }
             }
         }
+        .padding(4)
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Pal.outline, lineWidth: 1))
+        // Left and right as on the video, in any language.
         .environment(\.layoutDirection, .leftToRight)
         .accessibilityIdentifier("picture-mark-positions")
     }
@@ -494,8 +458,7 @@ struct PictureWatermarkCard: View {
     private var textFields: some View {
         TextField(L.s("למשל @שם_הערוץ"), text: $text)
             .focused($typing)
-            .textFieldStyle(.roundedBorder)
-            .font(.allo(16))
+            .onitField(focused: typing)
             .submitLabel(.done)
             .accessibilityIdentifier("picture-mark-text")
             .onChange(of: typing) { on in
@@ -523,9 +486,13 @@ struct PictureWatermarkCard: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                         .frame(maxWidth: .infinity, minHeight: 36)
-                        .foregroundColor(wm.font == f.id ? Pal.onPrimarySoft : Pal.text)
-                        .background(wm.font == f.id ? Pal.primarySoft : Pal.surface3, in: Capsule())
+                        .foregroundColor(Pal.text)
+                        .background(Pal.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(wm.font == f.id ? Pal.primary : Pal.outlineSoft, lineWidth: wm.font == f.id ? 2.5 : 1))
                 }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(wm.font == f.id ? .isSelected : [])
                 .accessibilityIdentifier("picture-mark-font-\(f.id)")
             }
         }

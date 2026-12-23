@@ -65,12 +65,12 @@ struct HomeView: View {
             if importing {
                 Color.black.opacity(0.45).ignoresSafeArea()
                 VStack(spacing: 12) {
-                    ProgressView().tint(Pal.text)
+                    OnitSpinner()
                     Text(settings.t(.checkingVideo))
                         .font(.allo(15, .medium))
                 }
                 .padding(24)
-                .background(Pal.surface2, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .background(Pal.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
         }
         .foregroundColor(Pal.text)
@@ -92,33 +92,30 @@ struct HomeView: View {
                 .environment(\.locale, settings.language.locale)
                 .preferredColorScheme(settings.theme.colorScheme)
                 .font(.allo(16))
+                .presentationCornerRadius(20)
         }
-        .alert(settings.t(.cannotOpenVideo), isPresented: $importError) {
-            Button(settings.t(.close), role: .cancel) {}
-        }
-        .alert(settings.t(.rename), isPresented: Binding<Bool>(
+        .onitDialog(settings.t(.cannotOpenVideo), isPresented: $importError,
+                    buttons: [OnitDialogButton(title: settings.t(.close), role: .cancel)])
+        .onitDialog(settings.t(.rename), isPresented: Binding<Bool>(
             get: { renaming != nil },
             set: { if !$0 { renaming = nil } }
-        )) {
-            TextField(settings.t(.projectName), text: $renameText)
-            Button(settings.t(.rename)) {
+        ), field: OnitDialogField(placeholder: settings.t(.projectName), text: $renameText), buttons: [
+            OnitDialogButton(title: settings.t(.cancel), role: .cancel) { renaming = nil },
+            OnitDialogButton(title: settings.t(.rename)) {
                 if let p = renaming { store.rename(p.id, to: renameText) }
                 renaming = nil
-            }
-            Button(settings.t(.cancel), role: .cancel) { renaming = nil }
-        }
-        .alert(settings.t(.deleteProjectTitle), isPresented: Binding<Bool>(
+            },
+        ])
+        .onitDialog(settings.t(.deleteProjectTitle), isPresented: Binding<Bool>(
             get: { deleting != nil },
             set: { if !$0 { deleting = nil } }
-        )) {
-            Button(settings.t(.delete), role: .destructive) {
+        ), message: deleteMessage, buttons: [
+            OnitDialogButton(title: settings.t(.cancel), role: .cancel) { deleting = nil },
+            OnitDialogButton(title: settings.t(.delete), role: .destructive) {
                 if let p = deleting { store.delete(p.id) }
                 deleting = nil
-            }
-            Button(settings.t(.cancel), role: .cancel) { deleting = nil }
-        } message: {
-            Text(deleteMessage)
-        }
+            },
+        ])
     }
 
     private var deleteMessage: String {
@@ -419,7 +416,7 @@ struct ProjectCard: View {
                     .padding(8)
                     .environment(\.layoutDirection, .leftToRight)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             VStack(alignment: .leading, spacing: 3) {
                 Text(project.name)
                     .font(.allo(large ? 16 : 14, .semibold))
@@ -444,8 +441,8 @@ struct ProjectCard: View {
             .padding(.horizontal, 4)
             .padding(.bottom, 4)
         }
-        .background(Pal.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(Pal.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .task(id: project.id) {
             let url = store.thumbURL(project.id)
             let img = await Task.detached(priority: .utility) { () -> UIImage? in

@@ -391,8 +391,7 @@ struct SelectedTrackCard: View {
                 .disabled(faces.isFollowingTrack(t.id))
                 if faces.followingID == t.id {
                     HStack(spacing: 10) {
-                        ProgressView(value: min(1, max(0, faces.followProgress)))
-                            .tint(Pal.primary)
+                        OnitProgressBar(value: faces.followProgress)
                         Text(L.s("עוקב אחרי הפנים…")).font(.allo(13)).foregroundColor(Pal.muted)
                         Button(L.s("ביטול")) { faces.cancelFollow() }
                             .buttonStyle(SoftButtonStyle())
@@ -470,20 +469,12 @@ struct LookCard: View {
         PanelCard {
             Text(L.s("מראה"))
                 .font(.allo(16, .semibold, relativeTo: .headline))
-            Picker(L.s("מראה"), selection: Binding<BlurMode>(
-                get: { model.edit.faces.look.mode },
-                set: { m in
-                    var l = model.edit.faces.look
-                    l.mode = m
-                    model.setLook(l)
-                }
-            )) {
-                ForEach(BlurMode.allCases, id: \.self) { m in
-                    Text(modeName(m)).tag(m)
-                }
+            OnitSegmented(items: BlurMode.allCases.map { ($0, modeName($0)) }, selected: look.mode,
+                          identifier: "look-mode") { m in
+                var l = model.edit.faces.look
+                l.mode = m
+                model.setLook(l)
             }
-            .pickerStyle(.segmented)
-            .accessibilityIdentifier("look-mode")
 
             if look.mode != .solid {
                 VStack(alignment: .leading, spacing: 2) {

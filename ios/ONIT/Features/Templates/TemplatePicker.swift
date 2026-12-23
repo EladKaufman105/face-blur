@@ -34,8 +34,9 @@ struct TemplatePickerView: View {
                     .font(.allo(12)).foregroundColor(Pal.muted)
             }
         }
+        .toggleStyle(OnitSwitchStyle())
         .padding(12)
-        .background(Pal.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Pal.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .accessibilityIdentifier("template-translate-run")
     }
 
@@ -56,8 +57,8 @@ struct TemplatePickerView: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(on ? Pal.primarySoft : Pal.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(on ? Pal.primarySoft : Pal.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(idPrefix + (id ?? "none"))

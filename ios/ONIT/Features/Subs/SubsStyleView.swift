@@ -124,10 +124,7 @@ struct SubsStyleView: View {
             FlowChips(spacing: 10) {
                 ForEach(SubsPresets.colors, id: \.self) { hex in
                     Button(action: { pick(hex) }) {
-                        Circle()
-                            .fill(Color(SubsDraw.color(hex)))
-                            .frame(width: 30, height: 30)
-                            .overlay(Circle().stroke(current.lowercased() == hex ? Pal.text : Pal.outline, lineWidth: current.lowercased() == hex ? 3 : 1))
+                        OnitSwatch(color: Color(SubsDraw.color(hex)), selected: current.lowercased() == hex)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(hex)
@@ -148,9 +145,11 @@ struct SubsStyleView: View {
                 }
                 .accessibilityIdentifier("subs-outline")
             }
-            SubsSwitchRow(title: L.s("צל"), on: style.shadow, identifier: "subs-shadow") { on in set(L.s("צל")) { $0.shadow = on } }
-            SubsSwitchRow(title: L.s("זוהר"), on: style.glow, identifier: "subs-glow") { on in set(L.s("זוהר")) { $0.glow = on } }
-            SubsSwitchRow(title: L.s("רקע"), on: style.box, identifier: "subs-box") { on in set(L.s("רקע")) { $0.box = on } }
+            FlowChips {
+                OnitChip(title: L.s("צל"), on: style.shadow, identifier: "subs-shadow") { let on = !style.shadow; set(L.s("צל")) { $0.shadow = on } }
+                OnitChip(title: L.s("זוהר"), on: style.glow, identifier: "subs-glow") { let on = !style.glow; set(L.s("זוהר")) { $0.glow = on } }
+                OnitChip(title: L.s("רקע"), on: style.box, identifier: "subs-box") { let on = !style.box; set(L.s("רקע")) { $0.box = on } }
+            }
             if style.box {
                 colorRow(L.s("צבע הרקע"), current: String(style.boxColor.prefix(7)).lowercased(), id: "box") { c in
                     set(L.s("צבע הרקע")) { $0.boxColor = c + "b8" }

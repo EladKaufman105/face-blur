@@ -25,12 +25,10 @@ struct SubsMakeView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("subs-make")
-        .alert(L.s("מודל זיהוי דיבור"), isPresented: Binding(get: { session.consentFor != nil }, set: { if !$0 { session.consentFor = nil } })) {
-            Button(L.s("הורד והמשך")) { session.acceptAndStart(model) }
-            Button(L.s("ביטול"), role: .cancel) { session.consentFor = nil }
-        } message: {
-            Text(consentText)
-        }
+        .onitDialog(L.s("מודל זיהוי דיבור"), isPresented: Binding(get: { session.consentFor != nil }, set: { if !$0 { session.consentFor = nil } }),
+                    message: consentText,
+                    buttons: [OnitDialogButton(title: L.s("ביטול"), role: .cancel) { session.consentFor = nil },
+                              OnitDialogButton(title: L.s("הורד והמשך")) { session.acceptAndStart(model) }])
     }
 
     static var srtTypes: [UTType] {
@@ -125,7 +123,7 @@ struct SubsMakeView: View {
                     .buttonStyle(SoftButtonStyle())
                     .accessibilityIdentifier("subs-cancel")
             }
-            ProgressView(value: session.progress).tint(EditorGroup.subs.color)
+            OnitProgressBar(value: session.progress)
             if session.stage == .running {
                 Text(BackgroundWork.isAsked
                      ? L.s("אפשר להמשיך לערוך, וגם לצאת מהאפליקציה: הזיהוי ממשיך ברקע. אם iOS עוצרת אותו, אפשר להמשיך אותו כשחוזרים.")
@@ -166,15 +164,15 @@ struct SubsMakeView: View {
                     .font(.allo(12)).foregroundColor(Pal.muted)
                 Spacer()
                 Button(L.s("מחק מודל")) { store.delete(v) }
-                    .font(.allo(12)).accessibilityIdentifier("subs-model-delete")
+                    .buttonStyle(OnitTextButtonStyle()).accessibilityIdentifier("subs-model-delete")
             }
         } else if let p = store.progress[v.packID] {
             VStack(alignment: .leading, spacing: 4) {
-                ProgressView(value: p).tint(EditorGroup.subs.color)
+                OnitProgressBar(value: p)
                 HStack {
                     Text(L.s("מוריד את המודל…")).font(.allo(12)).foregroundColor(Pal.muted)
                     Spacer()
-                    Button(L.s("ביטול")) { store.cancel(v) }.font(.allo(12)).accessibilityIdentifier("subs-model-cancel")
+                    Button(L.s("ביטול")) { store.cancel(v) }.buttonStyle(OnitTextButtonStyle()).accessibilityIdentifier("subs-model-cancel")
                 }
             }
         } else {

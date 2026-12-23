@@ -208,15 +208,8 @@ struct LicencesView: View {
                 Text(L.s("רישיונות קוד פתוח"))
                     .font(.allo(20, .semibold, relativeTo: .title3))
                 Spacer()
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 26))
-                        .foregroundColor(Pal.muted)
-                }
-                .accessibilityLabel(settings.t(.close))
-                .accessibilityIdentifier("licences-close")
+                OnitCloseButton(label: settings.t(.close)) { dismiss() }
+                    .accessibilityIdentifier("licences-close")
             }
             .padding(.horizontal, 20)
             .padding(.top, 18)
@@ -248,7 +241,7 @@ struct LicencesView: View {
                                             row(e)
                                         }
                                     }
-                                    .background(Pal.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                    .background(Pal.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 }
                             }
                         }

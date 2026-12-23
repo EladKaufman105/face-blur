@@ -46,16 +46,8 @@ struct FacesDetectControls: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(L.s("סוג הזיהוי")).font(.allo(14, .semibold))
-            Picker(L.s("סוג הזיהוי"), selection: Binding<DetectMode>(
-                get: { choice.mode },
-                set: { choice.mode = $0 }
-            )) {
-                ForEach(modes, id: \.self) { m in
-                    Text(FacesDetectText.modeName(m)).tag(m)
-                }
-            }
-            .pickerStyle(.segmented)
-            .accessibilityIdentifier("detect-mode")
+            OnitSegmented(items: modes.map { ($0, FacesDetectText.modeName($0)) }, selected: choice.mode,
+                          identifier: "detect-mode") { choice.mode = $0 }
             let warn = choice.mode == .fast || choice.mode == .selfie
             Text(FacesDetectText.description(choice.mode))
                 .font(.allo(12, warn ? .medium : .regular))
@@ -70,12 +62,10 @@ struct FacesDetectControls: View {
                     .foregroundColor(Pal.muted)
                     .environment(\.layoutDirection, .leftToRight)
             }
-            Slider(value: Binding<Double>(
+            OnitSlider(value: Binding<Double>(
                 get: { Double(choice.sensitivity) },
                 set: { choice.sensitivity = Sensitivity.quantize(Int($0.rounded())) }
-            ), in: 0...100, step: 5)
-                .tint(Pal.primary)
-                .environment(\.layoutDirection, .leftToRight)
+            ), range: 0...100, step: 5)
                 .accessibilityLabel(L.s("מידת זהירות"))
                 .accessibilityIdentifier("detect-sensitivity")
             HStack {
@@ -125,6 +115,7 @@ struct FacesRerunSheet: View {
         .foregroundColor(Pal.text)
         .background(Pal.bg.ignoresSafeArea())
         .presentationDetents([.large])
+        .presentationCornerRadius(20)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("rerun-sheet")
     }
@@ -165,7 +156,7 @@ struct FacesRerunAskSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(12)
-            .background(mode == m ? Pal.primarySoft.opacity(0.5) : Pal.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(mode == m ? Pal.primarySoft : Pal.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.plain)
     }
@@ -198,6 +189,7 @@ struct FacesRerunAskSheet: View {
         .foregroundColor(Pal.text)
         .background(Pal.bg.ignoresSafeArea())
         .presentationDetents([.medium, .large])
+        .presentationCornerRadius(20)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("rerun-ask")
     }

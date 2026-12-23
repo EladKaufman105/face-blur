@@ -112,7 +112,7 @@ struct SubsSpeakCard: View {
                     .buttonStyle(SoftButtonStyle())
                     .accessibilityIdentifier("subs-speakers-cancel")
             }
-            ProgressView(value: job.progress).tint(EditorGroup.subs.color)
+            OnitProgressBar(value: job.progress)
         }
         .accessibilityIdentifier("subs-speakers-running")
     }
@@ -125,10 +125,10 @@ struct SubsSpeakCard: View {
                 Button(action: { job.count = n }) {
                     Text("\(n)")
                         .font(.allo(14, .semibold))
-                        .foregroundColor(job.count == n ? Pal.onPrimary : Pal.text)
-                        .frame(width: 34, height: 34)
-                        .background(Circle().fill(job.count == n ? EditorGroup.subs.color : Pal.surface2))
-                        .overlay(Circle().stroke(job.count == n ? Color.clear : Pal.outlineSoft, lineWidth: 1))
+                        .foregroundColor(Pal.text)
+                        .frame(width: 40, height: 40)
+                        .background(Circle().fill(job.count == n ? Pal.surface3 : Color.clear))
+                        .overlay(Circle().stroke(job.count == n ? Pal.text : Pal.outlineSoft, lineWidth: job.count == n ? 2 : 1))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(n)")
@@ -173,7 +173,7 @@ struct SubsSpeakColorsCard: View {
                         Text("\(n)").font(.allo(13, .bold)).foregroundColor(SubsSpeakUI.onColor(hex))
                             .frame(width: 30, height: 30)
                             .background(Circle().fill(Color(SubsDraw.color(hex))))
-                            .overlay(Circle().stroke(n == speaker ? Pal.text : Pal.outline, lineWidth: n == speaker ? 3 : 1))
+                            .overlay(Circle().stroke(n == speaker ? Pal.primary : Pal.outline, lineWidth: n == speaker ? 3 : 1))
                     }
                     .buttonStyle(.plain)
                     .disabled(n == 1)
@@ -190,10 +190,7 @@ struct SubsSpeakColorsCard: View {
                         let sp = speaker
                         session.setStyle(model, L.s("צבעי דוברים")) { $0.speakerColors = SubsSpeakColor.with(base: $0.color, chosen: $0.speakerColors, speaker: sp, color: hex) }
                     }) {
-                        Circle()
-                            .fill(Color(SubsDraw.color(hex)))
-                            .frame(width: 30, height: 30)
-                            .overlay(Circle().stroke(current ? Pal.text : Pal.outline, lineWidth: current ? 3 : 1))
+                        OnitSwatch(color: Color(SubsDraw.color(hex)), selected: current)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(hex)

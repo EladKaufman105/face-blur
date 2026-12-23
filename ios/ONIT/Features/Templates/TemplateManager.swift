@@ -14,24 +14,32 @@ struct TemplateManagerView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                if store.saveFailed {
-                    Text(L.s("לא הצלחנו לשמור את התבנית."))
-                        .font(.allo(13))
-                        .foregroundColor(Pal.danger)
-                }
-                Section(header: Text(L.s("התבניות שלי"))) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    if store.saveFailed {
+                        Text(L.s("לא הצלחנו לשמור את התבנית."))
+                            .font(.allo(13))
+                            .foregroundColor(Pal.danger)
+                    }
+                    Text(L.s("התבניות שלי"))
+                        .font(.allo(14, .semibold))
+                        .padding(.top, 4)
                     if store.user.isEmpty {
                         Text(L.s("עדיין אין תבניות משלך. אפשר ליצור אחת, לשכפל תבנית או לייבא קובץ."))
                             .font(.allo(13))
                             .foregroundColor(Pal.muted)
                     }
                     ForEach(store.user) { t in row(t) }
-                }
-                Section(header: Text(L.s("מובנות"))) {
+                    Text(L.s("מובנות"))
+                        .font(.allo(14, .semibold))
+                        .padding(.top, 8)
                     ForEach(store.looks) { t in row(t) }
                 }
+                .padding(16)
             }
+            .background(Pal.bg.ignoresSafeArea())
+            .font(.allo(16))
+            .foregroundColor(Pal.text)
             .navigationTitle(L.s("תבניות"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -59,24 +67,23 @@ struct TemplateManagerView: View {
                     importFailed = true
                 }
             }
-            .alert(L.s("הקובץ לא נראה כמו תבנית."), isPresented: $importFailed) {
-                Button(L.s("סגור"), role: .cancel) {}
-            }
-            .alert(L.s("שינוי שם"), isPresented: Binding<Bool>(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-                TextField(L.s("שם התבנית"), text: $renameText)
-                Button(L.s("שמור")) {
-                    if let t = renaming { store.rename(t.id, to: renameText) }
-                    renaming = nil
-                }
-                Button(L.s("ביטול"), role: .cancel) { renaming = nil }
-            }
-            .alert(L.s("למחוק את התבנית?"), isPresented: Binding<Bool>(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
-                Button(L.s("מחק"), role: .destructive) {
+            .onitDialog(L.s("הקובץ לא נראה כמו תבנית."), isPresented: $importFailed,
+                        buttons: [OnitDialogButton(title: L.s("סגור"), role: .cancel)])
+            .onitDialog(L.s("שינוי שם"), isPresented: Binding<Bool>(get: { renaming != nil }, set: { if !$0 { renaming = nil } }),
+                        field: OnitDialogField(placeholder: L.s("שם התבנית"), text: $renameText), buttons: [
+                            OnitDialogButton(title: L.s("ביטול"), role: .cancel) { renaming = nil },
+                            OnitDialogButton(title: L.s("שמור")) {
+                                if let t = renaming { store.rename(t.id, to: renameText) }
+                                renaming = nil
+                            },
+                        ])
+            .onitDialog(L.s("למחוק את התבנית?"), isPresented: Binding<Bool>(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), buttons: [
+                OnitDialogButton(title: L.s("ביטול"), role: .cancel) { deleting = nil },
+                OnitDialogButton(title: L.s("מחק"), role: .destructive) {
                     if let t = deleting { store.delete(t.id) }
                     deleting = nil
-                }
-                Button(L.s("ביטול"), role: .cancel) { deleting = nil }
-            }
+                },
+            ])
         }
         .accessibilityIdentifier("template-manager")
     }
@@ -94,7 +101,13 @@ struct TemplateManagerView: View {
                     Text(L.s("נערכה")).font(.allo(11)).foregroundColor(Pal.amber)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(Pal.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Pal.outlineSoft, lineWidth: 1))
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .accessibilityIdentifier("template-row-\(t.id)")
         .contextMenu {
             Button {

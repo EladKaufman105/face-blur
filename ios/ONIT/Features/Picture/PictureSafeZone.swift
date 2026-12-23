@@ -20,9 +20,11 @@ extension EditorModel {
     }
 }
 
-/// The ⋯ menu's entries for the guides: a switch, the platform and the mirror (for an app in a right-to-left language).
+/// The ⋯ menu's entries for the guides: on or off, the platform and the mirror (for an app in a right-to-left language).
 struct PictureSafeZoneMenuItems: View {
     @ObservedObject var model: EditorModel
+    /// Closes the menu and then runs the change.
+    let pick: (@escaping () -> Void) -> Void
 
     private static func name(_ p: PictureSafePlatform) -> String {
         switch p {
@@ -35,12 +37,18 @@ struct PictureSafeZoneMenuItems: View {
     var body: some View {
         if model.safeZoneAvailable {
             let safe = model.edit.pic.safe
-            Toggle(L.s("אזור בטוח"), isOn: Binding(get: { safe.on }, set: { v in model.setSafe { $0.on = v } }))
+            OnitMenuItem(title: L.s("אזור בטוח"), symbol: "rectangle.dashed", on: safe.on) {
+                pick { model.setSafe { $0.on = !safe.on } }
+            }
             if safe.on {
-                Picker(L.s("אזור בטוח"), selection: Binding(get: { safe.platform }, set: { v in model.setSafe { $0.platform = v } })) {
-                    ForEach(PictureSafePlatform.allCases, id: \.self) { p in Text(Self.name(p)).tag(p) }
+                ForEach(PictureSafePlatform.allCases, id: \.self) { p in
+                    OnitMenuItem(title: Self.name(p), symbol: safe.platform == p ? "checkmark" : "iphone", on: safe.platform == p) {
+                        pick { model.setSafe { $0.platform = p } }
+                    }
                 }
-                Toggle(L.s("מראה: אפליקציה מימין לשמאל"), isOn: Binding(get: { safe.mirrored }, set: { v in model.setSafe { $0.mirrored = v } }))
+                OnitMenuItem(title: L.s("מראה: אפליקציה מימין לשמאל"), symbol: "arrow.left.arrow.right", on: safe.mirrored) {
+                    pick { model.setSafe { $0.mirrored = !safe.mirrored } }
+                }
             }
         }
     }

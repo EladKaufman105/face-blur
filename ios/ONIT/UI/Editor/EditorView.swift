@@ -466,19 +466,17 @@ struct EditorView: View {
             .disabled(!model.canRedo)
             .accessibilityLabel(L.s("בצע שוב"))
             .accessibilityIdentifier("editor-redo")
-            Menu {
-                Picker(L.s("תצוגה: טשטוש או קווי מתאר"), selection: $model.showOutlines) {
-                    Text(L.s("טשטוש")).tag(false)
-                    Text(L.s("קווי מתאר")).tag(true)
-                }
-                Button {
-                    model.player.pause()
-                    showTemplates = true
-                } label: {
-                    Label(L.s("תבנית"), systemImage: "wand.and.stars")
+            OnitMenu { pick in
+                OnitMenuItem(title: L.s("טשטוש"), symbol: "eye.slash", on: !model.showOutlines) { pick { model.showOutlines = false } }
+                OnitMenuItem(title: L.s("קווי מתאר"), symbol: "eye", on: model.showOutlines) { pick { model.showOutlines = true } }
+                OnitMenuItem(title: L.s("תבנית"), symbol: "wand.and.stars") {
+                    pick {
+                        model.player.pause()
+                        showTemplates = true
+                    }
                 }
                 .accessibilityIdentifier("editor-template")
-                PictureSafeZoneMenuItems(model: model)   // Picture: the safe-zone guides
+                PictureSafeZoneMenuItems(model: model, pick: pick)   // Picture: the safe-zone guides
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 18, weight: .semibold))

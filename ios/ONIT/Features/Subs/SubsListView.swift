@@ -45,12 +45,10 @@ struct SubsListView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("subs-list")
         .sheet(item: $shared) { f in SubsShareSheet(urls: f.urls) }
-        .alert(L.s("להוריד SRT בלי הסתרה?"), isPresented: $askUnmasked) {
-            Button(L.s("שמור")) { share(unmasked: true) }
-            Button(L.s("ביטול"), role: .cancel) {}
-        } message: {
-            Text(L.s("קובץ ה-SRT יכלול את המילים המצופצפות כפי שהן. אל תפרסם אותו."))
-        }
+        .onitDialog(L.s("להוריד SRT בלי הסתרה?"), isPresented: $askUnmasked,
+                    message: L.s("קובץ ה-SRT יכלול את המילים המצופצפות כפי שהן. אל תפרסם אותו."),
+                    buttons: [OnitDialogButton(title: L.s("ביטול"), role: .cancel),
+                              OnitDialogButton(title: L.s("שמור"), role: .destructive) { share(unmasked: true) }])
     }
 
     // MARK: actions
@@ -123,9 +121,9 @@ struct SubsListView: View {
         if findOpen {
             VStack(spacing: 8) {
                 TextField(L.s("חפש"), text: $session.findText)
-                    .textFieldStyle(.roundedBorder).accessibilityIdentifier("subs-find")
+                    .onitField().accessibilityIdentifier("subs-find")
                 TextField(L.s("החלף ב…"), text: $session.replText)
-                    .textFieldStyle(.roundedBorder).accessibilityIdentifier("subs-replace")
+                    .onitField().accessibilityIdentifier("subs-replace")
                 HStack {
                     Button(L.s("החלף הכל")) {
                         var n = 0
@@ -254,7 +252,7 @@ struct SubsLineEditor: View {
                 Button(L.s("סגור")) { commit(); session.openCueID = nil }
                     .buttonStyle(SoftButtonStyle()).accessibilityIdentifier("subs-line-close")
                 Button(SubsFormat.clock(cue.start)) { model.seek(source: cue.start + 0.01) }
-                    .font(.allo(13)).environment(\.layoutDirection, .leftToRight)
+                    .buttonStyle(OnitTextButtonStyle()).environment(\.layoutDirection, .leftToRight)
                 SubsLineSpeakDot(model: model, session: session, cue: cue)
                 Button(lineCut ? L.s("החזר את כל השורה") : L.s("חתוך את כל השורה")) {
                     commit()
@@ -263,12 +261,10 @@ struct SubsLineEditor: View {
                 .buttonStyle(SoftButtonStyle()).accessibilityIdentifier("subs-line-cut")
             }
             TextEditor(text: $draft)
-                .font(.allo(16))
                 .frame(minHeight: 72)
                 .scrollContentBackground(.hidden)
-                .padding(6)
-                .background(Pal.surface3, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .focused($focus)
+                .onitField(focused: focus)
                 .accessibilityLabel(L.s("טקסט השורה"))
                 .accessibilityIdentifier("subs-line-text")
                 .onChange(of: focus) { _, now in if !now { commit() } }
@@ -391,7 +387,26 @@ struct SubsBleepFold: View {
     var body: some View {
         let d = SubsDerived.of(subs, cutRanges: model.edit.cutRanges)
         let n = subs.bleeped.count
-        return DisclosureGroup(isExpanded: $open) {
+        // Android's fold: the title row with a chevron, the body under it.
+        return VStack(alignment: .leading, spacing: 0) {
+            Button { open.toggle() } label: {
+                HStack(spacing: 8) {
+                    FlowChips {
+                        Image(systemName: "waveform")
+                        Text(L.s("צפצוף\u{200E}")).font(.allo(14, .semibold))
+                        if n > 0 { Text(n == 1 ? L.s("מילה אחת") : L.s("%d מילים", n)).font(.allo(12)).foregroundColor(Pal.muted) }
+                        if !subs.style.maskBleeped { Text(L.s("מוצגות בכתוביות")).font(.allo(12)).foregroundColor(Pal.amber) }
+                        if !d.orphans.isEmpty { Text(L.s("%d בלי כתובית", d.orphans.count)).font(.allo(12)).foregroundColor(Pal.primary) }
+                    }
+                    Image(systemName: open ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(Pal.muted)
+                }
+                .frame(minHeight: 32)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if open {
             VStack(alignment: .leading, spacing: 10) {
                 Text(L.s("כדי לצפצף מילה: הקש על שורה בטקסט, ואז על המילה. היא תוחלף בצפצוף או בשקט."))
                     .font(.allo(12)).foregroundColor(Pal.muted)
@@ -414,16 +429,8 @@ struct SubsBleepFold: View {
                 }
             }
             .padding(.top, 6)
-        } label: {
-            FlowChips {
-                Image(systemName: "waveform")
-                Text(L.s("צפצוף\u{200E}")).font(.allo(14, .semibold))
-                if n > 0 { Text(n == 1 ? L.s("מילה אחת") : L.s("%d מילים", n)).font(.allo(12)).foregroundColor(Pal.muted) }
-                if !subs.style.maskBleeped { Text(L.s("מוצגות בכתוביות")).font(.allo(12)).foregroundColor(Pal.amber) }
-                if !d.orphans.isEmpty { Text(L.s("%d בלי כתובית", d.orphans.count)).font(.allo(12)).foregroundColor(Pal.primary) }
             }
         }
-        .tint(Pal.text)
         .padding(10)
         .background(Pal.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .onAppear { if !d.orphans.isEmpty { open = true } }

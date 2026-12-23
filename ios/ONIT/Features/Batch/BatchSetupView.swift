@@ -75,9 +75,8 @@ struct BatchSetupView: View {
                 picks = []
                 Task { await add(chosen) }
             }
-            .alert(L.s("כבר רץ עיבוד של כמה סרטונים. אפשר להתחיל עוד אחד כשהוא יסתיים."), isPresented: $refused) {
-                Button(L.s("סגור"), role: .cancel) {}
-            }
+            .onitDialog(L.s("כבר רץ עיבוד של כמה סרטונים. אפשר להתחיל עוד אחד כשהוא יסתיים."), isPresented: $refused,
+                        buttons: [OnitDialogButton(title: L.s("סגור"), role: .cancel)])
         }
         .foregroundColor(Pal.text)
         .accessibilityIdentifier("batch-setup")
@@ -121,7 +120,7 @@ struct BatchSetupView: View {
             .disabled(items.count >= batchMaxVideos || loading)
             .accessibilityIdentifier("batch-add")
             if loading {
-                HStack(spacing: 8) { ProgressView(); Text(L.s("קורא את הסרטון")).font(.allo(12)).foregroundColor(Pal.muted) }
+                HStack(spacing: 8) { OnitSpinner(); Text(L.s("קורא את הסרטון")).font(.allo(12)).foregroundColor(Pal.muted) }
             }
             if let n = note {
                 Text(n).font(.allo(12)).foregroundColor(Pal.amber)
@@ -169,11 +168,9 @@ struct BatchSetupView: View {
                 start()
             } label: {
                 Label(L.s("התחל עיבוד"), systemImage: "play.fill")
-                    .font(.allo(16, .semibold))
-                    .foregroundColor(Pal.onPrimary)
-                    .frame(maxWidth: .infinity, minHeight: 50)
-                    .background(Pal.primary.opacity(canStart ? 1 : 0.4), in: Capsule())
             }
+            .buttonStyle(PrimaryButtonStyle())
+            .opacity(canStart ? 1 : 0.4)
             .disabled(!canStart)
             .accessibilityIdentifier("batch-start")
         }
@@ -191,7 +188,7 @@ struct BatchSetupView: View {
                     .font(.allo(12))
                     .foregroundColor(Pal.muted)
             } else if downloading {
-                ProgressView(value: speech.progress[v.packID] ?? 0)
+                OnitProgressBar(value: speech.progress[v.packID] ?? 0)
             } else {
                 Button(L.s("הורד את המודל")) { speech.download(v) }
                     .buttonStyle(SoftButtonStyle())
