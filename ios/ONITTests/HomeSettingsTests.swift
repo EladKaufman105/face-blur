@@ -91,6 +91,11 @@ final class HomeSettingsTests: XCTestCase {
         XCTAssertEqual(SubsHebrewOffer.defaultFamily(hebrewReady: true, multilingualReady: true, remembered: .multilingual, hebrewSpeech: false), .multilingual)
         XCTAssertEqual(SubsHebrewOffer.defaultFamily(hebrewReady: true, multilingualReady: true, remembered: .multilingual, hebrewSpeech: true), .hebrew)
         XCTAssertEqual(SubsHebrewOffer.defaultFamily(hebrewReady: false, multilingualReady: true, remembered: nil, hebrewSpeech: true), .multilingual)
+        XCTAssertTrue(SubsHebrewOffer.needsMultilingual(SubsLang.arabic))
+        XCTAssertTrue(SubsHebrewOffer.needsMultilingual(SubsLang.persian))
+        XCTAssertFalse(SubsHebrewOffer.needsMultilingual(SubsLang.auto))
+        XCTAssertFalse(SubsHebrewOffer.needsMultilingual(SubsLang.hebrew))
+        XCTAssertFalse(SubsHebrewOffer.needsMultilingual(SubsLang.english))
         XCTAssertTrue(SubsHebrewOffer.shouldShow(hebrewSpeech: true, hebrewReady: false, hebrewSelected: false, inProgress: false, snoozedUntil: 0, now: 1))
         XCTAssertFalse(SubsHebrewOffer.shouldShow(hebrewSpeech: true, hebrewReady: false, hebrewSelected: false, inProgress: false, snoozedUntil: 2, now: 1))
     }

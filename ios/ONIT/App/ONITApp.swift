@@ -48,9 +48,15 @@ struct RootView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            HomeView(open: { route in path.append(route) })
+            HomeView(open: { route in
+                // A video of the batch that runs now is the batch's: a second editor on it would overwrite its work.
+                if let p = store.projects.first(where: { $0.id == route.id }), BatchRunner.shared.isLocked(project: p) { return }
+                path.append(route)
+            })
                 .navigationDestination(for: ProjectRoute.self) { route in
                     ProjectScreen(route: route, close: { if !path.isEmpty { path.removeLast() } })
+                        // Another project put in its place is a new editor, not the old one kept.
+                        .id(route.id)
                 }
                 .toolbar(.hidden, for: .navigationBar)
         }

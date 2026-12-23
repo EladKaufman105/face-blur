@@ -124,7 +124,7 @@ struct SubsMakeView: View {
             Text(L.s("יצירת הכתוביות הופסקה ב-%d%%", session.resumePercent)).font(.allo(15, .semibold))
             Text(L.s("אפשר להמשיך מאיפה שעצרנו. מה שכבר זוהה נשמר ולא יזוהה שוב.")).font(.allo(13)).foregroundColor(Pal.muted)
             HStack(spacing: 8) {
-                Button(L.s("המשך")) { session.start(model) }
+                Button(L.s("המשך")) { session.resume(model) }
                     .buttonStyle(SoftButtonStyle())
                     .accessibilityIdentifier("subs-resume")
                 Button(L.s("התחל מחדש")) { session.discardResume() }

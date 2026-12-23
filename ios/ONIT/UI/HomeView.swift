@@ -367,7 +367,8 @@ struct HomeView: View {
         let shown = Array(entries.prefix(limit + list.extra))
         let hidden = entries.count - shown.count
         return VStack(spacing: 12) {
-            if let p = store.projects.first(where: { $0.edit.faces.faceBlurPending }) {
+            // Not a video of the batch that runs now: its search is going on, and its project can't be opened.
+            if let p = store.projects.first(where: { $0.edit.faces.faceBlurPending && !runner.isLocked(project: $0) }) {
                 unfinishedAlert(p)
             }
             projectsHeading.id("home-projects-heading")
@@ -522,9 +523,11 @@ struct HomeView: View {
     }
 
     private func card(_ p: Project, _ shape: ProjectCardShape, inFolder: Bool) -> some View {
-        // A project of the batch being processed can't be renamed or deleted yet.
+        // A project of the batch being processed can't be renamed, deleted or opened yet: a tap shows the queue.
         ProjectCard(project: p, shape: shape, locked: runner.isLocked(project: p), inFolder: inFolder,
-                    onOpen: { open(ProjectRoute(id: p.id)) },
+                    onOpen: {
+                        if let b = p.batch, runner.isLocked(project: p) { runner.screen = .queue(b.id) } else { open(ProjectRoute(id: p.id)) }
+                    },
                     onRename: { question = .rename(p) },
                     onDelete: { question = .delete(p) })
     }

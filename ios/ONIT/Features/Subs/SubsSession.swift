@@ -139,6 +139,8 @@ final class SubsSession: ObservableObject {
         let speech = hebrewSpeech
         // A pick made now stands; a remembered multilingual one gives way to the Hebrew model for Hebrew speech.
         if let p = pickedNow { return p }
+        // A language the Hebrew model can't write (kept between launches) is a choice of the multilingual one.
+        if SubsHebrewOffer.needsMultilingual(lang) && ready(.multilingual) { return .multilingual }
         return SubsHebrewOffer.defaultFamily(hebrewReady: ready(.hebrew), multilingualReady: ready(.multilingual),
                                              remembered: familyPick, hebrewSpeech: speech)
     }
@@ -190,6 +192,18 @@ final class SubsSession: ObservableObject {
 
     func refreshResumable() {
         resumable = SubsJournal.read(projectID.uuidString) != nil
+    }
+
+    /// "Continue": goes on with the model and the language the stopped run had, so what it saved is used.
+    func resume(_ m: EditorModel) {
+        if !isRunning, let j = SubsJournal.read(projectID.uuidString),
+           let v = SubsVariant.all.first(where: { $0.fileName == j.model }), SubsModelStore.shared.isReady(v) {
+            pickedNow = v.family
+            if v.family == .multilingual || j.lang == SubsLang.english {
+                if lang != j.lang { lang = SubsLang.speechCode(j.lang) }
+            }
+        }
+        start(m)
     }
 
     /// "Create subtitles". Downloads the model first when it is not on the device.

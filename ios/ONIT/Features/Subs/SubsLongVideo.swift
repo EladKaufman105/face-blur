@@ -98,6 +98,11 @@ enum SubsHebrewOffer {
         pick == SubsLang.hebrew || (pick == SubsLang.auto && appIsHebrew)
     }
 
+    /// Arabic or Persian picked: speech the Hebrew model does not write (it writes Hebrew, and English when asked).
+    static func needsMultilingual(_ pick: String) -> Bool {
+        pick != SubsLang.auto && pick != SubsLang.hebrew && pick != SubsLang.english
+    }
+
     static func defaultFamily(hebrewReady: Bool, multilingualReady: Bool, remembered: SubsModelFamily?, hebrewSpeech: Bool) -> SubsModelFamily {
         if remembered == .multilingual && multilingualReady && !hebrewSpeech { return .multilingual }
         if hebrewReady { return .hebrew }
