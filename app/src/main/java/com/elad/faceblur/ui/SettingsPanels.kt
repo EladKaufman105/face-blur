@@ -243,7 +243,8 @@ internal fun qualityLine(info: VideoInfo, options: ExportOptions, chosen: Qualit
         if (short < full) t("%s (במקור %s)").format(ltr("${short}p"), ltr("${full}p")) else t("%s כמו במקור").format(ltr("${short}p")),
         if (fewerFrames) ltr("${fps.roundToInt()} fps") else null,
         ltr(String.format(java.util.Locale.US, "%.1f Mbps", chosen.bitrate / 1e6)),
-        if (compared != null) "$size ($compared)" else size,
+        // The percentage stays with its next word when the line wraps.
+        if (compared != null) "$size (${compared.replace("% ", "%\u00A0")})" else size,
     ).joinToString(" · ")
 }
 

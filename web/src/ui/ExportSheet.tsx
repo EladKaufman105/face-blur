@@ -80,7 +80,8 @@ export function qualityLine(o: ExportOptions, srcW: number, srcH: number, srcFps
     short < full ? t('%s (במקור %s)', ltr(`${short}p`), ltr(`${full}p`)) : t('%s כמו במקור', ltr(`${short}p`)),
     fewerFrames ? ltr(`${Math.round(fps)} fps`) : null,
     ltr(`${(chosen.bitrate / 1e6).toFixed(1)} Mbps`),
-    compared ? `${size} (${compared})` : size,
+    // The percentage stays with its next word when the line wraps.
+    compared ? `${size} (${compared.replace('% ', '%\u00a0')})` : size,
   ].filter(Boolean).join(' · ')
 }
 
