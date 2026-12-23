@@ -50,7 +50,17 @@ final class SubsSession: ObservableObject {
     @Published private(set) var resumable = false
     /// The speech language the user picked ("auto", "he", "ar", "en", "fa").
     @Published var lang: String {
-        didSet { UserDefaults.standard.set(lang, forKey: "subs.lang") }
+        didSet { if keepsLang { UserDefaults.standard.set(lang, forKey: "subs.lang") } }
+    }
+    private var keepsLang = true
+    /// The language and the model of the stopped run that "Continue" goes on with (not the panel's choice).
+    private var resumeLang: String?
+
+    /// A template's language is for its run: it is not the person's choice for the next videos.
+    func setLangForRun(_ code: String) {
+        keepsLang = false
+        lang = code
+        keepsLang = true
     }
     /// The model picked (nil: the default rule, `SubsHebrewOffer.defaultFamily`).
     @Published var familyPick: SubsModelFamily?
@@ -140,7 +150,8 @@ final class SubsSession: ObservableObject {
         // A pick made now stands; a remembered multilingual one gives way to the Hebrew model for Hebrew speech.
         if let p = pickedNow { return p }
         // A language the Hebrew model can't write (kept between launches) is a choice of the multilingual one.
-        if SubsHebrewOffer.needsMultilingual(lang) && ready(.multilingual) { return .multilingual }
+        // A remembered choice of the Hebrew model stands.
+        if familyPick != .hebrew && SubsHebrewOffer.needsMultilingual(lang) && ready(.multilingual) { return .multilingual }
         return SubsHebrewOffer.defaultFamily(hebrewReady: ready(.hebrew), multilingualReady: ready(.multilingual),
                                              remembered: familyPick, hebrewSpeech: speech)
     }
@@ -194,22 +205,23 @@ final class SubsSession: ObservableObject {
         resumable = SubsJournal.read(projectID.uuidString) != nil
     }
 
-    /// "Continue": goes on with the model and the language the stopped run had, so what it saved is used.
+    /// "Continue": goes on with the very model file and language of the stopped run, whatever is picked in the panel now,
+    /// so what it saved is used. Without that model on the phone nothing can be continued: the card goes.
     func resume(_ m: EditorModel) {
-        if !isRunning, let j = SubsJournal.read(projectID.uuidString),
-           let v = SubsVariant.all.first(where: { $0.fileName == j.model }), SubsModelStore.shared.isReady(v) {
-            pickedNow = v.family
-            if v.family == .multilingual || j.lang == SubsLang.english {
-                if lang != j.lang { lang = SubsLang.speechCode(j.lang) }
-            }
+        guard !isRunning else { return }
+        guard let j = SubsJournal.read(projectID.uuidString),
+              let v = SubsVariant.all.first(where: { $0.fileName == j.model }), SubsModelStore.shared.isReady(v) else {
+            discardResume()
+            return
         }
-        start(m)
+        start(m, resuming: (v, j.lang))
     }
 
     /// "Create subtitles". Downloads the model first when it is not on the device.
-    func start(_ m: EditorModel) {
+    func start(_ m: EditorModel, resuming: (variant: SubsVariant, lang: String)? = nil) {
         touch(m)
         guard !isRunning else { return }
+        resumeLang = resuming?.lang
         interrupted = false
         nothingToRecognize = false
         finished = false
@@ -218,7 +230,7 @@ final class SubsSession: ObservableObject {
             stage = .failed(L.s("מנוע זיהוי הדיבור אינו זמין בגרסה הזו"))
             return
         }
-        guard let v = variant else { return }
+        guard let v = resuming?.variant ?? variant else { return }
         // The length limits hold for every start (the panel, a resume, a template).
         if recognition == nil, let why = SubsLongVideo.refusal(SubsLongVideo.check(audioSec: Int(m.sourceDuration), speed: SubsLongVideo.speed(v))) {
             stage = .failed(why)
@@ -297,7 +309,8 @@ final class SubsSession: ObservableObject {
         let duration = m.sourceDuration
         let firstID = max(m.edit.subs?.nextCueID ?? 1, (m.edit.subs?.cues.map { $0.id + 1 }.max() ?? 1))
         let key = projectID.uuidString
-        let pick = runLang
+        let pick = resumeLang ?? runLang
+        resumeLang = nil
         let given = recognition
         let began = Date()
         // A resumed run does only part of the work: it teaches nothing about the speed.

@@ -204,7 +204,7 @@ final class TemplateRunner {
     private func subsStep(_ r: inout TemplateRunResult) async {
         let session = SubsSessions.shared.session(for: model.projectID)
         session.touch(model)
-        session.lang = SubsLang.speechCode(TemplateSettings.languageCode(settings.language))
+        session.setLangForRun(SubsLang.speechCode(TemplateSettings.languageCode(settings.language)))
         // A template's language decides the model, as the batch does (BatchSpeech).
         session.pickedNow = session.lang == SubsLang.hebrew ? .hebrew : .multilingual
         session.translateAfter = false
