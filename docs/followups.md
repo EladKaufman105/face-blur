@@ -596,8 +596,20 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - When a search ends with other frame times (a file that opens with undecodable frames), the player before it can still report a frame until the new one is on screen: playing, the playhead may jump by those frames; paused at the start, it may move to the first drawable one. Found by reading. [app] (from #163, round 1) — ignore reports of a player that is being replaced.
 - `aFileThatOpensWithUndecodableFramesStaysInStep` gives every seek 30 s, and no longer seeks while the players are swapped. [app] (from #163, round 1) — shorten the wait after the first seek, and add one seek right after the search.
 
-## Holes in the blur (tracker bridging and the "check these faces" notice)
+## #168 (holes in the blur and the "check these faces" notice): not fixed in the PR
 
-- [app] `BatchMath.lowConfidenceTracks` has no caller outside its test now (the batch flag follows the suspected holes): remove it with its test.
-- [both] A face gone for more than 3 s (up to 4 s) is not bridged, only counted by the notice; detections under 0.4 are not used to keep a face through such a stretch. Measure on more real footage first.
-- [app/iOS] A project made before the new cut rule keeps its stored cuts for the picture's camera pass and the notice (running detection again redoes the blurs, not the stored cuts). [app] — take the new run's cuts.
+- `BatchMath.lowConfidenceTracks` has no caller outside its test now (the batch flag follows the suspected holes). [app] (round 1) — remove it with its test.
+- A face gone for more than 3 s (up to 4 s) gets no guessed cover, only a place in the notice; detections under 0.4 are not used to keep a face through such a stretch. [both] (round 1) — measure on more real footage first.
+- A project made before this keeps no list of soft cuts, so its notice treats every cut as hard, also after detection is run again. [both] (round 1) — take the new run's list.
+- With one suspected place, a single tap on Check closes the notice for good, so an accidental tap ends it. [both] (round 1) — mark a place as visited only after the person stayed there or edited, or keep the line until it is closed by hand.
+
+## #166 (background tasks as a deck of cards): found in review, not fixed in the PR
+
+- The end of a card's spring-back ignores input for about a quarter of a second: the card looks still while its offset isn't 0 yet, so a tap on Cancel, or a swipe on the other axis, does nothing. [app] (round 1) — `visibilityThreshold = 0.5f`, and treat less than 1 px as rest.
+- A click within 400 ms of a drag is swallowed, though the spring-back takes 220 ms. [web] (round 1) — swallow only the drag's own click.
+- A second finger on the deck also drives it. [web] (round 1) — ignore it while a pointer is held, as the app does.
+- The card jumps by the touch slop when a drag starts (about 8 dp, 6 px). [both] (round 1) — start the offset from where the drag was recognized.
+- Icons of cards that can't be seen still animate. [app] (round 1) — `still = true` for cards that are neither in front nor right underneath.
+- Keyboard focus is lost when an arrow key changes the card while Cancel has it. [app] (round 1) — move it to the deck.
+- A short fast flick has no test of its own. [both] (round 1)
+- Stale comments (`Editor.tsx` "stacked cards in one strip", `lowmem.cjs` "with the dots") and a dead rule (`.ts-card .ss-text`). [web] (round 1)

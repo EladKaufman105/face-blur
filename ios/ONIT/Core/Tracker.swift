@@ -39,8 +39,6 @@ enum Tracker {
         var keys: [Int] = []
         /// Frames in the order they were first added (JS Map insertion order).
         var order: [Int] = []
-        /// The holes bridged: the last frame before, the first after, and by how much the blur grows in between.
-        var bridges: [(from: Int, to: Int, grow: Double)] = []
         let shotStart: Int
         let shotEnd: Int
 
@@ -63,7 +61,6 @@ enum Tracker {
                 det[k] = o.det[k]
             }
             keys = det.keys.sorted()
-            bridges.append(contentsOf: o.bridges)
         }
 
         var first: Int { return keys[0] }
@@ -83,19 +80,6 @@ enum Tracker {
     private static let sigmaPosS = decimalDouble(DetectConst.TRACK_SIGMA_POS_S)
     private static let sigmaSizeS = decimalDouble(DetectConst.TRACK_SIGMA_SIZE_S)
 
-    private static let bridgeS = decimalDouble(DetectConst.TRACK_BRIDGE_S)
-    private static let bridgeDist = decimalDouble(DetectConst.TRACK_BRIDGE_DIST)
-    private static let bridgePerS = decimalDouble(DetectConst.TRACK_BRIDGE_DIST_PER_S)
-    private static let bridgeDistMax = decimalDouble(DetectConst.TRACK_BRIDGE_DIST_MAX)
-    private static let edge = decimalDouble(DetectConst.TRACK_BRIDGE_EDGE)
-    private static let near = decimalDouble(DetectConst.TRACK_BRIDGE_NEAR)
-    private static let gapCost = decimalDouble(DetectConst.TRACK_BRIDGE_GAP_COST)
-    private static let ambiguity = decimalDouble(DetectConst.TRACK_BRIDGE_AMBIGUITY)
-    private static let growMax = decimalDouble(DetectConst.TRACK_BRIDGE_GROW_MAX)
-    private static let growDist = decimalDouble(DetectConst.TRACK_BRIDGE_GROW_DIST)
-    private static let growPerS = decimalDouble(DetectConst.TRACK_BRIDGE_GROW_PER_S)
-    private static let rampS = decimalDouble(DetectConst.TRACK_BRIDGE_RAMP_S)
-
     /// JavaScript's Math.round for the positive numbers used here.
     private static func jsRound(_ v: Double) -> Int { return Int((v + 0.5).rounded(.down)) }
 
@@ -110,7 +94,7 @@ enum Tracker {
         for s in 0..<(bounds.count - 1) {
             all.append(contentsOf: link(bounds[s], bounds[s + 1], dets, fps, aspect, thr))
         }
-        let accepted = bridge(merge(all.filter { accept($0, sensitive, thr) }, all, fps), fps, aspect)
+        let accepted = merge(all.filter { accept($0, sensitive, thr) }, all, fps)
         var out: [Track] = []
         for (id, t) in accepted.enumerated() {
             let filled = fill(t, fps, aspect)
@@ -250,71 +234,6 @@ enum Tracker {
         return list
     }
 
-    /// At the frame's edge (`d` in width units): the face may have left through it.
-    private static func atEdge(_ d: SDet, _ aspect: Double) -> Bool {
-        return d.x - d.w / 2 < edge || d.x + d.w / 2 > 1 - edge || d.y - d.h / 2 < edge || d.y + d.h / 2 > aspect - edge
-    }
-
-    private struct Join {
-        var a: Tracklet
-        var b: Tracklet
-        var cost: Double
-        var grow: Double
-        var seq: Int
-    }
-
-    /// Joins accepted tracklets of one face on both sides of a hole of up to `bridgeS`: in the same shot, close in size and in place
-    /// (farther the longer the hole), neither end at the frame's edge, no other accepted face on the way between them, and no second
-    /// candidate nearly as good. Repeats until nothing more joins.
-    private static func bridge(_ listIn: [Tracklet], _ fps: Double, _ aspect: Double) -> [Tracklet] {
-        var list = listIn
-        let gapMax = Int((bridgeS * fps).rounded(.down))
-        while true {
-            var found: [Join] = []
-            for a in list {
-                for b in list {
-                    if a === b || a.shotStart != b.shotStart { continue }
-                    let gap = b.first - a.last
-                    if gap <= 0 || gap > gapMax { continue }
-                    let la = a.det[a.last]!, fb = b.det[b.first]!
-                    let size = max(la.w, la.h)
-                    let r = fb.w / la.w
-                    if r <= 1 / sizeRatio || r >= sizeRatio { continue }
-                    let gapS = Double(gap) / fps
-                    let dist = hypot(la.x - fb.x, la.y - fb.y)
-                    if dist >= size * min(bridgeDistMax, bridgeDist + bridgePerS * gapS) { continue }
-                    if atEdge(la, aspect) || atEdge(fb, aspect) { continue }
-                    let explained = list.contains { o in
-                        o !== a && o !== b && o.keys.contains { k in
-                            if k <= a.last || k >= b.first { return false }
-                            let f = Double(k - a.last) / Double(gap)
-                            let d = o.det[k]!
-                            return hypot(d.x - (la.x + (fb.x - la.x) * f), d.y - (la.y + (fb.y - la.y) * f)) < size * near
-                        }
-                    }
-                    if explained { continue }
-                    let sizes = dist / max(size, 1e-6)
-                    found.append(Join(a: a, b: b, cost: sizes + gapCost * gapS, grow: min(growMax, growDist * sizes + growPerS * gapS), seq: found.count))
-                }
-            }
-            var used = Set<ObjectIdentifier>()
-            let sorted = found.sorted { (x, y) -> Bool in
-                if x.cost != y.cost { return x.cost < y.cost }
-                return x.seq < y.seq
-            }
-            for x in sorted {
-                if used.contains(ObjectIdentifier(x.a)) || used.contains(ObjectIdentifier(x.b)) { continue }
-                if found.contains(where: { y in y.seq != x.seq && (y.a === x.a || y.b === x.b) && y.cost < x.cost + ambiguity }) { continue }
-                used.insert(ObjectIdentifier(x.a))
-                used.insert(ObjectIdentifier(x.b))
-                x.a.bridges.append((from: x.a.last, to: x.b.first, grow: x.grow))
-                x.a.absorb(x.b)
-                if let idx = list.firstIndex(where: { $0 === x.b }) { list.remove(at: idx) }
-            }
-            if used.isEmpty { return list }
-        }
-    }
-
     private static func absorbWeak(_ accepted: inout [Tracklet], _ all: [Tracklet], _ fps: Double) {
         let acc = Set(accepted.map { ObjectIdentifier($0) })
         var extra = all.filter { !acc.contains(ObjectIdentifier($0)) }
@@ -358,16 +277,6 @@ enum Tracker {
                     out[i] = un(da.x + (db.x - da.x) * f, da.y + (db.y - da.y) * f,
                                 da.w + (db.w - da.w) * f, da.h + (db.h - da.h) * f)
                 }
-            }
-        }
-        // A bridged hole: the face was not seen there, so the blur is larger.
-        for g in t.bridges where g.to - g.from > 1 {
-            for i in (g.from + 1)..<g.to {
-                guard var v = out[i] else { continue }
-                let k = 1 + g.grow * min(1, Double(min(i - g.from, g.to - i)) / (rampS * fps))
-                v[2] *= k
-                v[3] *= k
-                out[i] = v
             }
         }
         let ext = jsRound(extendS * fps)

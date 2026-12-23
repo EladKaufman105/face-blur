@@ -105,12 +105,12 @@ class DetectionHistoryTest {
         val (s, c) = unsearched()
         s.adoptDetection(holed(), RerunMerge.Detection(DetectMode.NORMAL, 0f))
         assertEquals(1, c.blurFacts().holes)
-        assertFalse(c.blurFacts().checkDone)
         c.nextHole()
         assertEquals(30, c.frame)
-        assertTrue(c.blurFacts().checkDone)
+        assertEquals(0, c.blurFacts().holes)
         s.adoptDetection(holed(), RerunMerge.Detection(DetectMode.NORMAL, 0f))
-        assertFalse(s.checkDone)
+        assertTrue(s.seenHoles.isEmpty())
+        assertEquals(1, c.blurFacts().holes)
     }
 
     @Test

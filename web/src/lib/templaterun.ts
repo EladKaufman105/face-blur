@@ -291,7 +291,7 @@ function findFacesNow(file: File, sensitive: boolean, onProgress: (p: number) =>
           b.close()
           return c.toDataURL('image/jpeg', 0.85)
         })
-        ok({ analysis: { times: m.times, width: m.width, height: m.height, fps: m.fps, tracks: m.tracks, cuts: m.cuts, lowConfidence: m.lowConfidence, reduced: m.reduced, reducedBy: m.reducedBy, fast: m.fast, selfie: m.selfie, sensitive: m.sensitive, sensitivity: m.sensitivity, reidPlan: m.reidPlan }, thumbs, ms: m.ms, backend: m.backend })
+        ok({ analysis: { times: m.times, width: m.width, height: m.height, fps: m.fps, tracks: m.tracks, cuts: m.cuts, softCuts: m.softCuts, lowConfidence: m.lowConfidence, reduced: m.reduced, reducedBy: m.reducedBy, fast: m.fast, selfie: m.selfie, sensitive: m.sensitive, sensitivity: m.sensitivity, reidPlan: m.reidPlan }, thumbs, ms: m.ms, backend: m.backend })
       } else if (m.type === 'error') fail(new StepError(m.message, m.code))
     },
     signal,

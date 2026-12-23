@@ -1,13 +1,15 @@
 // The "check these faces" notice:
 //  1. a lighter detection says it once, with a close button (44 px); closed, it stays closed after the project is reopened;
 //  2. running detection again brings it back;
-//  3. suspected holes (the saved blurs replaced with ones that stop and come back): the line says how many places, each tap of
+//  3. suspected holes (the saved blurs replaced with ones that stop and come back): the line says how many places are left, each tap of
 //     "check" goes to the next one, after the last it is done, and stays done after a reopen;
-//  4. what says faces are not blurred (all off, some people off) has no close button.
+//  4. what says faces are not blurred (all off, some people off) has no close button; holes are said before "some are off";
+//  5. a saved blur's guessed boxes (lib/cover.ts) are drawn in the preview and burned into the export.
 // Run: node tests/checknotice.cjs <url> <video with faces> <out dir>
 const { chromium } = require('playwright')
 const F = require('./flow.cjs')
 const fs = require('fs')
+const { execFileSync } = require('child_process')
 const [, , url, video, out] = process.argv
 const fail = (m) => { throw new Error(m) }
 const strip = (p) => p.evaluate(() => { const s = document.querySelector('.status-strip:not(.task)'); if (!s) return null; const x = s.querySelector('.status-close')?.getBoundingClientRect(); return { state: s.dataset.state, text: s.textContent, close: x ? [x.width, x.height] : null } })
@@ -48,7 +50,12 @@ const video_ = (p) => p.evaluate(() => document.querySelector('.editor video').c
             const blur = (id, first, cx) => { const boxes = new Float32Array(30 * 4); for (let k = 0; k < 30; k++) boxes.set([cx, 0.4, 0.2, 0.15], k * 4); return { id, first, boxes, best: first, person: id } }
             if (how === 'holes') { s.tracks = [blur(900, 0, 0.5), blur(901, 45, 0.5), blur(902, 90, 0.5)].map((x) => ({ ...x, person: 900 })); s.off = []; s.checkDone = false }
             if (how === 'alloff') s.off = s.tracks.map((x) => x.id)
-            if (how === 'allon') { s.off = []; s.checkDone = true }
+            if (how === 'allon') { s.off = []; s.checkDone = true; s.seenHoles = [6] }
+            if (how === 'guess') {
+              const run = (first, n, cx) => { const boxes = new Float32Array(n * 4); for (let k = 0; k < n; k++) boxes.set([cx, 0.5, 0.2, 0.15], k * 4); return { first, boxes } }
+              s.tracks = [{ id: 920, ...run(0, 6, 0.2), best: 0, person: 920, guess: [run(6, 150, 0.7)] }]; s.off = []; s.look = { mode: 'solid', strength: 1, padding: 1.6 }
+            }
+            if (how === 'holesoff') { s.tracks = [blur(930, 0, 0.5), blur(930 + 1, 45, 0.5), blur(940, 0, 0.1)]; s.off = [940]; s.seenHoles = [] }
             if (how === 'oneoff') { s.tracks = [blur(910, 0, 0.3), blur(911, 0, 0.7)]; s.off = [911] }
             st.put(s, keys.result[0])
           }
@@ -91,7 +98,7 @@ const video_ = (p) => p.evaluate(() => document.querySelector('.editor video').c
     await p.waitForTimeout(600)
     const t1 = await video_(p)
     s = await strip(p)
-    if (!(t1 > t0 + 0.5) || s.state !== 'check' || !s.text.includes('מקומות')) fail(`the first place: ${t0} -> ${t1} ${JSON.stringify(s)}`)
+    if (!(t1 > t0 + 0.5) || s.state !== 'check' || !s.text.includes('במקום אחד')) fail(`the first place: ${t0} -> ${t1} ${JSON.stringify(s)}`)
     await p.click('.status-fix')
     await p.waitForTimeout(600)
     const t2 = await video_(p)
@@ -109,6 +116,33 @@ const video_ = (p) => p.evaluate(() => document.querySelector('.editor video').c
     s = await strip(p)
     if (s.state !== 'blocked' || s.close) fail('all off: ' + JSON.stringify(s))
     console.log('4: "some are off" and "no blur is active" cannot be closed')
+    await reopen(edit('holesoff'))
+    s = await strip(p)
+    if (s.state !== 'check' || !s.text.includes('ייתכן') || !s.close) fail('a hole beside a blur turned off: ' + JSON.stringify(s))
+    console.log('4: a hole is said even with a blur turned off')
+    // ---- 5
+    await reopen(edit('guess'))
+    s = await strip(p)
+    if (!s || !s.text.includes('ייתכן')) fail('a stretch only guessed boxes cover is not said: ' + JSON.stringify(s))
+    await p.evaluate(() => { window.__onitDraws = []; const v = document.querySelector('.editor video'); v.pause(); v.currentTime = 2 })
+    await p.waitForFunction(() => window.__onitDraws.some((d) => Math.abs(d.t - 2) < 0.1 && d.faces === 1), null, { timeout: 20000 }).catch(() => fail('the preview does not draw a guessed box'))
+    await p.screenshot({ path: `${out}/5_guess.png` })
+    await p.click('.export-bar .btn.primary')
+    await p.click('.export-go')
+    await p.waitForSelector('.result video, .card.error', { timeout: 900000 })
+    const err = await p.evaluate(() => document.querySelector('.card.error')?.textContent)
+    if (err) fail('export: ' + err)
+    const href = await p.getAttribute('a[download]', 'href')
+    const bytes = await p.evaluate(async (h) => Array.from(new Uint8Array(await (await fetch(h)).arrayBuffer())), href)
+    fs.writeFileSync(`${out}/out.mp4`, Buffer.from(bytes))
+    /** The gray pixels of a small patch in the middle of the guessed box, 2 s in. */
+    const patch = (f) => execFileSync('ffmpeg', ['-v', 'error', '-ss', '2', '-i', f, '-frames:v', '1', '-vf', 'crop=iw*0.08:ih*0.05:iw*0.66:ih*0.45,format=gray', '-f', 'rawvideo', '-'], { maxBuffer: 1e8 })
+    const a = patch(video), c = patch(`${out}/out.mp4`)
+    const mean = c.reduce((x, v) => x + v, 0) / c.length
+    const spread = c.reduce((x, v) => x + Math.abs(v - mean), 0) / c.length
+    const changed = c.reduce((x, v, k) => x + Math.abs(v - a[k]), 0) / c.length
+    console.log('5: the export under the guessed box: spread', spread.toFixed(1), 'changed', changed.toFixed(1))
+    if (!(spread < 6 && changed > 10)) fail('the export does not cover the guessed box')
     // ---- 2 (every blur on again, the notice still closed)
     await reopen(edit('allon'))
     s = await strip(p)

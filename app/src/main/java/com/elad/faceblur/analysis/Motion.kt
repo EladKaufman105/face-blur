@@ -120,14 +120,19 @@ internal fun thumbStructure(a: FloatArray, b: FloatArray): Float {
 
 /**
  * Hard-cut detector for edited videos: a cut is when a tiny thumbnail of the frame changes a
- * lot AND its brightness histogram changes a lot (fast pans change the first, not the second),
- * AND its shapes change (stage lights and fast zooms pass the first two, not this one).
+ * lot AND its brightness histogram changes a lot (fast pans change the first, not the second).
+ * A cut after which the shapes are the same (stage lights, a fast zoom, or a real cut within one
+ * set) is also [soft]: it splits the tracks like any cut, and [HoleCover] may carry coverage over it.
  */
 class CutDetector : Closeable {
     private var prevThumb: FloatArray? = null
     private var prevHist: FloatArray? = null
     private val thumb = Mat()
     private var all = ByteArray(0)
+
+    /** Whether the cut [isCut] last reported is soft. */
+    var soft = false
+        private set
 
     fun reset() {
         prevThumb = null
@@ -151,14 +156,16 @@ class CutDetector : Closeable {
         val ph = prevHist
         prevThumb = th
         prevHist = hist
+        soft = false
         if (pt == null || ph == null) return false
 
         var diff = 0f
         for (i in th.indices) diff += abs(th[i] - pt[i])
         diff /= th.size
         val corr = correlation(hist, ph)
-        return ((diff > DetectConst.CUT_DIFF && corr < DetectConst.CUT_CORR) || diff > DetectConst.CUT_DIFF_HARD) &&
-            thumbStructure(th, pt) < DetectConst.CUT_STRUCT
+        val cut = (diff > DetectConst.CUT_DIFF && corr < DetectConst.CUT_CORR) || diff > DetectConst.CUT_DIFF_HARD
+        soft = cut && thumbStructure(th, pt) >= DetectConst.CUT_STRUCT
+        return cut
     }
 
     private fun correlation(a: FloatArray, b: FloatArray): Float {

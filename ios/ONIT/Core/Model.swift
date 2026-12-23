@@ -13,6 +13,15 @@ struct Det: Codable, Equatable {
     var verify: Float = 0
 }
 
+/// Contiguous boxes from frame `first` (4 floats per frame).
+struct BoxRun: Codable, Equatable {
+    var first: Int
+    var boxes: [Float]
+
+    var count: Int { boxes.count / 4 }
+    var last: Int { first + count - 1 }
+}
+
 /// A face followed through the video: one box per frame from `first`, contiguous.
 struct Track: Codable, Equatable, Identifiable {
     var id: Int
@@ -33,6 +42,10 @@ struct Track: Codable, Equatable, Identifiable {
     /// The person this blur belongs to (blurs of one face seen in several stretches share it; nil: its own person).
     /// A label only: it never changes a frame a blur covers (web `Track.person`, docs/face-reid.md).
     var person: Int? = nil
+    /// Guessed boxes beside `boxes` (web `Track.guess`, Core/HoleCover.swift): where the face is likely to be while the detector
+    /// lost it. They are blurred like any box, and are not part of `first`, `last` or `boxes`, so grouping, thumbnails and the
+    /// re-run's identity never read them. Nil: none (an older project: no such key).
+    var guess: [BoxRun]? = nil
 
     var count: Int { boxes.count / 4 }
     var last: Int { first + count - 1 }
@@ -42,6 +55,17 @@ struct Track: Codable, Equatable, Identifiable {
         let k = i - first
         guard k >= 0, k < count else { return nil }
         return (boxes[k * 4], boxes[k * 4 + 1], boxes[k * 4 + 2], boxes[k * 4 + 3])
+    }
+
+    /// Every box this track blurs on frame `i`: its own and its guessed ones. What draws, hits and exports.
+    func blurBoxes(at i: Int) -> [(cx: Float, cy: Float, w: Float, h: Float)] {
+        var out: [(cx: Float, cy: Float, w: Float, h: Float)] = []
+        if let b = box(at: i) { out.append(b) }
+        for r in guess ?? [] {
+            let k = i - r.first
+            if k >= 0 && k < r.count { out.append((r.boxes[k * 4], r.boxes[k * 4 + 1], r.boxes[k * 4 + 2], r.boxes[k * 4 + 3])) }
+        }
+        return out
     }
 
     /// The box at frame `i`, or the nearest one when `i` is outside the track.

@@ -288,7 +288,7 @@ async function processOne(b: Batch, item: BatchItem) {
     mark('export')
     item.notes = p.notes
     const an = p.analysis
-    item.lowConfidence = !s.blurOff && isLowConfidence(an, holes(an.tracks, an.cuts ?? [], an.fps, an.height / an.width).length)
+    item.lowConfidence = !s.blurOff && isLowConfidence(an, holes(an.tracks, (an.cuts ?? []).filter((c) => !an.softCuts?.includes(c)), an.fps, an.height / an.width).length)
     const state = stateOf(s, p)
     const picture: ProjectPicture | null = p.picture ? { motion: p.picture.motion, cuts: p.picture.cuts, masks: p.picture.masks } : null
     const meta = (thumb: string | null) => ({ duration: p.analysis.times.length ? p.analysis.times[p.analysis.times.length - 1] : item.duration, thumb, ...summarize(state) })

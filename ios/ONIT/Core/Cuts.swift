@@ -1,7 +1,8 @@
 // Port of web/src/lib/cuts.ts: hard-cut detection from a 32x18 thumbnail that changes a lot and a
-// brightness histogram that no longer correlates, and shapes that changed too (stage lights and
-// fast zooms pass the first two). The caller supplies the frame already drawn
-// (stretched, upright) at 64x36 px as BGRA bytes.
+// brightness histogram that no longer correlates. A cut after which the shapes are the same (stage
+// lights, a fast zoom, or a real cut within one set) is also "soft": it splits the tracks like any
+// cut, and Core/HoleCover.swift may carry coverage over it. The caller supplies the frame already
+// drawn (stretched, upright) at 64x36 px as BGRA bytes.
 import Foundation
 
 final class CutDetector {
@@ -14,6 +15,9 @@ final class CutDetector {
     private let corrLimit = decimalDouble(DetectConst.CUT_CORR)
     private let diffHard = decimalDouble(DetectConst.CUT_DIFF_HARD)
     private let structLimit = decimalDouble(DetectConst.CUT_STRUCT)
+
+    /// Whether the cut `isCut` last reported is soft.
+    private(set) var soft = false
 
     init() {}
 
@@ -43,12 +47,15 @@ final class CutDetector {
         let pt = prevThumb, ph = prevHist
         prevThumb = thumb
         prevHist = hist
+        soft = false
         guard let pthumb = pt, let phist = ph else { return false }
         var diff = 0.0
         for i in 0..<thumb.count { diff += abs(Double(thumb[i]) - Double(pthumb[i])) }
         diff /= Double(thumb.count)
         let corr = CutDetector.correlation(hist, phist)
-        return ((diff > diffLimit && corr < corrLimit) || diff > diffHard) && CutDetector.structure(thumb, pthumb) < structLimit
+        let cut = (diff > diffLimit && corr < corrLimit) || diff > diffHard
+        soft = cut && CutDetector.structure(thumb, pthumb) >= structLimit
+        return cut
     }
 
     /// How alike two thumbnails' shapes are, whatever their brightness and contrast (-1..1); 0 when one of them is flat.

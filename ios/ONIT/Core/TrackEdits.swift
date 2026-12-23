@@ -38,37 +38,68 @@ enum TrackEdits {
         return r
     }
 
+    /// The guessed boxes within frames a...b; nil when none are left.
+    static func clipRuns(_ runs: [BoxRun]?, _ a: Int, _ b: Int) -> [BoxRun]? {
+        var out: [BoxRun] = []
+        for r in runs ?? [] {
+            let from = max(a, r.first), to = min(b, r.last)
+            if from <= to { out.append(BoxRun(first: from, boxes: Array(r.boxes[((from - r.first) * 4)..<((to - r.first + 1) * 4)]))) }
+        }
+        return out.isEmpty ? nil : out
+    }
+
+    private static func withGuess(_ t: Track, _ a: Int, _ b: Int) -> Track {
+        var r = t
+        r.guess = clipRuns(t.guess, a, b)
+        return r
+    }
+
+    /// `t` without the guessed boxes of the frames first...last (following found the face there); the others stay.
+    static func followed(_ t: Track, first: Int, last: Int) -> Track {
+        if t.guess == nil { return t }
+        var r = t
+        let kept = (clipRuns(t.guess, Int.min, first - 1) ?? []) + (clipRuns(t.guess, last + 1, Int.max) ?? [])
+        r.guess = kept.isEmpty ? nil : kept
+        return r
+    }
+
     /// `t` starting at frame `i` (shorter, or longer holding its first box).
     static func setStart(_ t: Track, _ i: Int) -> Track {
         let last = t.last
-        return span(t, min(i, last), last)
+        let a = min(i, last)
+        return withGuess(span(t, a, last), a, Int.max)
     }
 
     /// `t` ending at frame `i`.
     static func setEnd(_ t: Track, _ i: Int) -> Track {
-        return span(t, t.first, max(i, t.first))
+        let b = max(i, t.first)
+        return withGuess(span(t, t.first, b), Int.min, b)
     }
 
     /// `t` in two at frame `i`: first...i-1 keeps its id, i...last gets `newId`. Nil when `i` is not inside the track.
     static func split(_ t: Track, at i: Int, newId: Int) -> (Track, Track)? {
         let last = t.last
         if i <= t.first || i > last { return nil }
-        var second = span(t, i, last)
+        var second = withGuess(span(t, i, last), i, Int.max)
         second.id = newId
-        return (span(t, t.first, i - 1), second)
+        return (withGuess(span(t, t.first, i - 1), Int.min, i - 1), second)
     }
 
     /// Every box of `t` moved by (dx, dy) (fractions of the frame).
     static func shift(_ t: Track, dx: Float, dy: Float) -> Track {
-        var b = t.boxes
-        var k = 0
-        while k + 1 < b.count {
-            b[k] += dx
-            b[k + 1] += dy
-            k += 4
+        func move(_ boxes: [Float]) -> [Float] {
+            var b = boxes
+            var k = 0
+            while k + 1 < b.count {
+                b[k] += dx
+                b[k + 1] += dy
+                k += 4
+            }
+            return b
         }
         var r = t
-        r.boxes = b
+        r.boxes = move(t.boxes)
+        r.guess = t.guess.map { $0.map { BoxRun(first: $0.first, boxes: move($0.boxes)) } }
         r.edited = true
         return r
     }

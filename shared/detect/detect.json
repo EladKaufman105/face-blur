@@ -70,8 +70,8 @@
     { "name": "TRACK_SIGMA_POS_S", "type": "float", "value": 0.025, "doc": "The smoothing of the position (s)." },
     { "name": "TRACK_SIGMA_SIZE_S", "type": "float", "value": 0.2, "doc": "The smoothing of the size (s)." },
 
-    { "section": "The tracker's bridging: two accepted pieces of one face on both sides of a longer hole (the face turned, bowed, moved fast, was hidden) are joined, and the blur in the hole is larger." },
-    { "name": "TRACK_BRIDGE_S", "type": "float", "value": 3.0, "doc": "The longest hole that is bridged (s)." },
+    { "section": "The tracker's bridging: two accepted pieces of one face on both sides of a longer hole (the face turned, bowed, moved fast, was hidden) are both given guessed boxes over it (lib/cover.ts): a slide from one to the other, larger than the face. The pieces stay two blurs." },
+    { "name": "TRACK_BRIDGE_S", "type": "float", "value": 3.0, "doc": "The longest hole that is covered (s)." },
     { "name": "TRACK_BRIDGE_DIST", "type": "float", "value": 1.5, "doc": "The two ends are at most this far apart (in face sizes)..." },
     { "name": "TRACK_BRIDGE_DIST_PER_S", "type": "float", "value": 2.5, "doc": "...plus this much for each second of the hole..." },
     { "name": "TRACK_BRIDGE_DIST_MAX", "type": "float", "value": 5.0, "doc": "...and never more than this." },
@@ -91,12 +91,14 @@
     { "name": "HOLE_DIST", "type": "float", "value": 2.0, "doc": "The two ends are at most this many face sizes apart." },
     { "name": "HOLE_SIZE_RATIO", "type": "float", "value": 1.5, "doc": "The two ends' sizes differ by less than this ratio." },
     { "name": "HOLE_MIN_SIZE", "type": "float", "value": 0.022, "doc": "The face is at least this wide, of the picture's longer side." },
+    { "name": "HOLE_LONG_TRACK_S", "type": "float", "value": 3.0, "doc": "Half of that is enough when one of the two blurs lasts at least this long (s): a face followed that long is one, however small." },
+    { "name": "HOLE_GUESS_S", "type": "float", "value": 1.0, "doc": "A stretch covered only by guessed boxes (lib/cover.ts) for at least this long (s) is a place to check too." },
     { "name": "HOLE_MERGE_S", "type": "float", "value": 1.0, "doc": "Places closer than this (s) are one place." },
 
     { "section": "Hard cuts between shots: CutDetector (Motion.kt), lib/cuts.ts." },
     { "name": "CUT_DIFF", "type": "float", "value": 25, "doc": "A frame this different from the one before (mean absolute difference of 32x18 thumbnails, 0-255)..." },
     { "name": "CUT_CORR", "type": "float", "value": 0.75, "doc": "...whose histogram correlates less than this with the one before is a cut..." },
     { "name": "CUT_DIFF_HARD", "type": "float", "value": 45, "doc": "...and one this different is a cut whatever the histogram..." },
-    { "name": "CUT_STRUCT", "type": "float", "value": 0.5, "doc": "...as long as the picture's shapes changed too: the correlation of the two thumbnails (brightness and contrast taken out) is under this. Stage lights and fast zooms change brightness and colour, not the shapes." }
+    { "name": "CUT_STRUCT", "type": "float", "value": 0.5, "doc": "A cut is soft when the correlation of the two thumbnails (brightness and contrast taken out) is at least this: the shapes are the same, as with stage lights, a fast zoom, or a cut within one set. A soft cut splits the blurs like any cut; coverage may run over it (lib/cover.ts)." }
   ]
 }

@@ -11,6 +11,12 @@ export interface Det {
   verify: number
 }
 
+/** Boxes of consecutive frames from [first]: 4 floats per frame (cx, cy, w, h), fractions of the frame. */
+export interface BoxRun {
+  first: number
+  boxes: Float32Array
+}
+
 /** A face followed through the video: a box on each frame index it covers. */
 export interface Track {
   id: number
@@ -28,6 +34,12 @@ export interface Track {
   edited?: boolean
   /** The person this face is: tracks with the same value are one person seen in several stretches (lib/reid.ts). Unset: its own person. Only a label: it never changes the frames a blur covers. */
   person?: number
+  /**
+   * Guessed coverage of a stretch in which the face was not seen (lib/cover.ts): more boxes, blurred and turned off with this
+   * blur. They are no evidence of where the face was, so they are not part of the blur's own frames: grouping, joining and
+   * thumbnails ignore them.
+   */
+  guess?: BoxRun[]
 }
 
 export interface Analysis {
@@ -39,6 +51,8 @@ export interface Analysis {
   tracks: Track[]
   /** First frames of the shots after the first (hard cuts). */
   cuts?: number[]
+  /** Those of [cuts] after which the shapes are the same (lib/cuts.ts): the hole notice does not end a shot there. */
+  softCuts?: number[]
   /** Automatic blurs with no clear detection behind them (a batch flags a video that has some). */
   lowConfidence?: number
   /** Detection ran lighter than the app's (a slow device: a smaller frame, fewer detections per second, or no YuNet): faces may be missed, so the video is to be checked. */
@@ -88,9 +102,7 @@ export function trackBox(t: Track, i: number): [number, number, number, number] 
   return [t.boxes[k * 4], t.boxes[k * 4 + 1], t.boxes[k * 4 + 2], t.boxes[k * 4 + 3]]
 }
 
-export function trackLast(t: Track) {
-  return t.first + t.boxes.length / 4 - 1
-}
+export { trackLast } from './boxes'
 
 /** The frame shown at [time] (seconds): the last one that starts at or before it. */
 export function frameAt(times: Float64Array, time: number): number {

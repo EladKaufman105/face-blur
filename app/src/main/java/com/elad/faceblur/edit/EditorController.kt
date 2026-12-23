@@ -50,7 +50,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-fun AnalysisResult.toEditModel() = EditModel(times, cuts, motion, aspect, dets, fps, tracks)
+fun AnalysisResult.toEditModel() = EditModel(times, cuts, motion, aspect, dets, fps, tracks, guesses)
 
 /** One video between analysis and export: the analysis data and the user's edits. */
 class EditSession(
@@ -96,12 +96,16 @@ class EditSession(
         blurWanted = true
         detectFailed = false
         checkDone = false
+        seenHoles = emptyList()
         lighterNoteClosed = false
         old.close()
     }
 
-    /** The "check these faces" notice was closed, or each of its places was gone to. Never in the undo history; a new detection takes it back. */
+    /** The "check these faces" notice of a lighter detection was closed. Never in the undo history; a new detection takes it back. */
     var checkDone by androidx.compose.runtime.mutableStateOf(false)
+
+    /** The suspected holes gone to, or closed (their first frames, see [com.elad.faceblur.analysis.suspectedHoles]). A new detection takes them back. */
+    var seenHoles by androidx.compose.runtime.mutableStateOf(emptyList<Int>())
 
     /** The fast or selfie detection's own notice was closed (the export sheet still says it). A new detection takes it back. */
     var lighterNoteClosed by androidx.compose.runtime.mutableStateOf(false)
@@ -1840,7 +1844,7 @@ class EditorController(
             people = people.size,
             peopleBlurred = people.count { it.allOn },
             lowConfidence = searched && (session.settings.fast || session.settings.selfie),
-            holes = if (searched) holeFrames().size else 0,
+            holes = if (searched) openHoles().size else 0,
             checkDone = session.checkDone,
         )
     }
@@ -1848,33 +1852,45 @@ class EditorController(
     private var holesOf: AnalysisResult? = null
     private var holesAt = -1
     private var holePlaces = emptyList<Int>()
-    private var holeNext = 0
+    /** The place gone to last. */
+    private var holeLast = -1
 
-    /** The suspected holes of the blurs as they are now, the first unblurred frame of each (worked out once per change of the blurs). */
+    /** The suspected holes of the blurs that are on, as they are now (worked out once per change of the blurs). */
     private fun holeFrames(): List<Int> {
         val a = session.analysis
         val at = version
         if (holesOf !== a || holesAt != at) {
-            val tracks = model.tracks.map { t -> com.elad.faceblur.analysis.HoleTrack(t.start, (t.start..t.end).mapNotNull { model.rawBox(t, it) }, t.manual) }
-            holePlaces = com.elad.faceblur.analysis.suspectedHoles(tracks, a.cuts, a.fps, a.aspect)
+            val tracks = model.tracks.filter { !it.off }.map { t ->
+                com.elad.faceblur.analysis.HoleTrack(
+                    t.start, (t.start..t.end).mapNotNull { model.rawBox(t, it) }, t.manual,
+                    t.guess.filter { it.isNotEmpty() }.map { r -> com.elad.faceblur.analysis.HoleTrack(r.firstKey(), r.values.toList()) },
+                )
+            }
+            val soft = a.softCuts.toHashSet()
+            holePlaces = com.elad.faceblur.analysis.suspectedHoles(tracks, a.cuts.filter { it !in soft }.toIntArray(), a.fps, a.aspect)
             holesOf = a
             holesAt = at
+            // A place that is gone is forgotten: brought back (an undo, a blur deleted), it is said again.
+            val kept = com.elad.faceblur.analysis.holesStillThere(session.seenHoles, holePlaces, a.fps)
+            if (kept.size != session.seenHoles.size) session.seenHoles = kept
         }
         return holePlaces
     }
 
-    /** The notice's "check": to the next suspected hole; after the last one the notice is done. */
+    private fun openHoles(): List<Int> = com.elad.faceblur.analysis.unseenHoles(holeFrames(), session.seenHoles, session.analysis.fps)
+
+    /** The notice's "check": to the next suspected hole not seen yet; after the last one the notice is done. */
     fun nextHole() {
-        val places = holeFrames()
-        if (places.isEmpty()) return
-        val i = if (holeNext < places.size) holeNext else 0
+        val to = com.elad.faceblur.analysis.nextHolePlace(openHoles(), holeLast) ?: return
         pauser()
-        seek(places[i])
-        holeNext = i + 1
-        if (holeNext >= places.size) {
-            holeNext = 0
-            session.checkDone = true
-        }
+        seek(to)
+        holeLast = to
+        session.seenHoles = session.seenHoles + to
+    }
+
+    /** The notice's close button: on the holes, every place there is now; on a lighter detection's line, that line. */
+    fun closeCheck() {
+        if (openHoles().isNotEmpty()) session.seenHoles = holeFrames() else session.checkDone = true
     }
 
     /**
@@ -2212,15 +2228,18 @@ class EditorController(
                     val had = model.tracks.size
                     ensureActive()
                     val faces = found.tracks.map { RerunMerge.remap(it, found.times, model.times) }
+                    val guesses = found.guesses.map { runs -> runs.map { RerunMerge.remap(it, found.times, model.times) } }
                     val now = session.settings
                     val kept = RerunMerge.detectAfter(now.detect, detect, merge)
                     val after = RerunMerge.Detection(kept, RerunMerge.sensitivityAfter(now.sensitivity, sensitivity, merge))
                     // The undo step puts the old detection back with the blurs ([applyDetection] after undo and redo).
                     model.detection = RerunMerge.Detection(now.detect, now.sensitivity)
-                    val r = model.rerun(faces, merge, after)
+                    val r = model.rerun(faces, merge, after, guesses)
                     if (r.added > 0) groupPending = true
                     // A new detection: its notices are said again.
                     session.checkDone = false
+                    session.seenHoles = emptyList()
+                    holeLast = -1
                     session.lighterNoteClosed = false
                     // (With no change in the blurs there is no undo step; the model raised its detection, undo and redo steps too.)
                     applyDetection(after)

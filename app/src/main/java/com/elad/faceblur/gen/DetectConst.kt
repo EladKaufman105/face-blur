@@ -122,8 +122,8 @@ object DetectConst {
     /** The smoothing of the size (s). */
     const val TRACK_SIGMA_SIZE_S = 0.2f
 
-    // The tracker's bridging: two accepted pieces of one face on both sides of a longer hole (the face turned, bowed, moved fast, was hidden) are joined, and the blur in the hole is larger.
-    /** The longest hole that is bridged (s). */
+    // The tracker's bridging: two accepted pieces of one face on both sides of a longer hole (the face turned, bowed, moved fast, was hidden) are both given guessed boxes over it (lib/cover.ts): a slide from one to the other, larger than the face. The pieces stay two blurs.
+    /** The longest hole that is covered (s). */
     const val TRACK_BRIDGE_S = 3.0f
     /** The two ends are at most this far apart (in face sizes)... */
     const val TRACK_BRIDGE_DIST = 1.5f
@@ -161,6 +161,10 @@ object DetectConst {
     const val HOLE_SIZE_RATIO = 1.5f
     /** The face is at least this wide, of the picture's longer side. */
     const val HOLE_MIN_SIZE = 0.022f
+    /** Half of that is enough when one of the two blurs lasts at least this long (s): a face followed that long is one, however small. */
+    const val HOLE_LONG_TRACK_S = 3.0f
+    /** A stretch covered only by guessed boxes (lib/cover.ts) for at least this long (s) is a place to check too. */
+    const val HOLE_GUESS_S = 1.0f
     /** Places closer than this (s) are one place. */
     const val HOLE_MERGE_S = 1.0f
 
@@ -171,6 +175,6 @@ object DetectConst {
     const val CUT_CORR = 0.75f
     /** ...and one this different is a cut whatever the histogram... */
     const val CUT_DIFF_HARD = 45f
-    /** ...as long as the picture's shapes changed too: the correlation of the two thumbnails (brightness and contrast taken out) is under this. Stage lights and fast zooms change brightness and colour, not the shapes. */
+    /** A cut is soft when the correlation of the two thumbnails (brightness and contrast taken out) is at least this: the shapes are the same, as with stage lights, a fast zoom, or a cut within one set. A soft cut splits the blurs like any cut; coverage may run over it (lib/cover.ts). */
     const val CUT_STRUCT = 0.5f
 }

@@ -123,8 +123,8 @@ enum DetectConst {
     /// The smoothing of the size (s).
     static let TRACK_SIGMA_SIZE_S: Float = 0.2
 
-    // The tracker's bridging: two accepted pieces of one face on both sides of a longer hole (the face turned, bowed, moved fast, was hidden) are joined, and the blur in the hole is larger.
-    /// The longest hole that is bridged (s).
+    // The tracker's bridging: two accepted pieces of one face on both sides of a longer hole (the face turned, bowed, moved fast, was hidden) are both given guessed boxes over it (lib/cover.ts): a slide from one to the other, larger than the face. The pieces stay two blurs.
+    /// The longest hole that is covered (s).
     static let TRACK_BRIDGE_S: Float = 3.0
     /// The two ends are at most this far apart (in face sizes)...
     static let TRACK_BRIDGE_DIST: Float = 1.5
@@ -162,6 +162,10 @@ enum DetectConst {
     static let HOLE_SIZE_RATIO: Float = 1.5
     /// The face is at least this wide, of the picture's longer side.
     static let HOLE_MIN_SIZE: Float = 0.022
+    /// Half of that is enough when one of the two blurs lasts at least this long (s): a face followed that long is one, however small.
+    static let HOLE_LONG_TRACK_S: Float = 3.0
+    /// A stretch covered only by guessed boxes (lib/cover.ts) for at least this long (s) is a place to check too.
+    static let HOLE_GUESS_S: Float = 1.0
     /// Places closer than this (s) are one place.
     static let HOLE_MERGE_S: Float = 1.0
 
@@ -172,6 +176,6 @@ enum DetectConst {
     static let CUT_CORR: Float = 0.75
     /// ...and one this different is a cut whatever the histogram...
     static let CUT_DIFF_HARD: Float = 45
-    /// ...as long as the picture's shapes changed too: the correlation of the two thumbnails (brightness and contrast taken out) is under this. Stage lights and fast zooms change brightness and colour, not the shapes.
+    /// A cut is soft when the correlation of the two thumbnails (brightness and contrast taken out) is at least this: the shapes are the same, as with stage lights, a fast zoom, or a cut within one set. A soft cut splits the blurs like any cut; coverage may run over it (lib/cover.ts).
     static let CUT_STRUCT: Float = 0.5
 }

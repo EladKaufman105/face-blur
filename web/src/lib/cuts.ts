@@ -1,6 +1,7 @@
 // Hard-cut detection, as in the Android app: a 32x18 thumbnail that changes a lot and a
-// brightness histogram that no longer correlates, and shapes that changed too: stage lights
-// and fast zooms pass the first two, and every false cut splits a face's blur.
+// brightness histogram that no longer correlates. A cut after which the shapes are the same
+// (stage lights, a fast zoom, or a real cut within one set) is also "soft": it splits the tracks
+// like any cut, and lib/cover.ts may carry coverage over it.
 // The thresholds: shared/detect/detect.json, shared with the app's CutDetector (generated).
 import { CUT_CORR, CUT_DIFF, CUT_DIFF_HARD, CUT_STRUCT } from '../gen/detect.ts'
 
@@ -8,6 +9,8 @@ export class CutDetector {
   private small: OffscreenCanvas | null = null
   private prevThumb: Float32Array | null = null
   private prevHist: Float32Array | null = null
+  /** Whether the cut [isCut] last reported is soft. */
+  soft = false
 
   isCut(frame: CanvasImageSource): boolean {
     const ctx = (this.small ??= new OffscreenCanvas(64, 36)).getContext('2d', { willReadFrequently: true })!
@@ -30,12 +33,15 @@ export class CutDetector {
     const pt = this.prevThumb, ph = this.prevHist
     this.prevThumb = thumb
     this.prevHist = hist
+    this.soft = false
     if (!pt || !ph) return false
     let diff = 0
     for (let i = 0; i < thumb.length; i++) diff += Math.abs(thumb[i] - pt[i])
     diff /= thumb.length
     const corr = correlation(hist, ph)
-    return ((diff > CUT_DIFF && corr < CUT_CORR) || diff > CUT_DIFF_HARD) && structure(thumb, pt) < CUT_STRUCT
+    const cut = (diff > CUT_DIFF && corr < CUT_CORR) || diff > CUT_DIFF_HARD
+    this.soft = cut && structure(thumb, pt) >= CUT_STRUCT
+    return cut
   }
 }
 

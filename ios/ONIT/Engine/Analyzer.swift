@@ -130,6 +130,7 @@ final class Analyzer: ModeAnalyzing {
 
         var times: [Double] = []
         var cutList: [Int] = []
+        var softList: [Int] = []
         var dets: [Int: [Det]] = [:]
         var extraDets: [Int: [Det]] = [:]
         var firstTs: Double? = nil
@@ -196,7 +197,10 @@ final class Analyzer: ModeAnalyzing {
                 Resample.upright(src: base, srcW: sw, srcH: sh, srcRowBytes: stride, rotation: rotation, mirror: mirror,
                                  scratch: thumbScratch, dst: thumb!)
                 let cut = cutDetector.isCut(bgra: UnsafePointer<UInt8>(thumb!.data))
-                if cut { cutList.append(i) }
+                if cut {
+                    cutList.append(i)
+                    if cutDetector.soft { softList.append(i) }
+                }
                 frameMeter.add(ts)
                 if extended { (maxRate, rate, all) = FrameRateMeter.follow(fps: frameMeter.fps, maxRate: maxRate, rate: rate) }
                 let m = main!
@@ -260,7 +264,7 @@ final class Analyzer: ModeAnalyzing {
         let n = times.count
         let fps = FinalTracks.trackFps(times, nominal: nominalFps)
         let tracks = FinalTracks.make(n: n, dets: dets, extra: extraDets, cuts: cutList, fps: fps, aspect: Double(height) / Double(width),
-                                      sensitive: extended, sensitivity: sensitivity, selfie: selfie)
+                                      sensitive: extended, sensitivity: sensitivity, selfie: selfie, softCuts: softList)
         let low = LowConfidence.count(tracks: tracks, dets: dets)
         var result = Analysis(times: times, width: width, height: height, fps: fps, tracks: tracks,
                               cuts: cutList, lowConfidence: low, mode: mode.rawValue)

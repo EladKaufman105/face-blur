@@ -105,7 +105,12 @@ object BatchRunner {
             // Fast and selfie detection may miss a face: flagged for a look too, as the web app does.
             // A face found and blurred is no reason: a lighter detection, or a face that may have gone unblurred for a moment.
             item.lowConfidence = !s.blurOff && (settings.fast || settings.selfie ||
-                suspectedHoles(analysis.tracks.map { HoleTrack(it.firstKey(), it.values.toList()) }, analysis.cuts, analysis.fps, analysis.aspect).isNotEmpty())
+                suspectedHoles(
+                    analysis.tracks.mapIndexed { k, t ->
+                        HoleTrack(t.firstKey(), t.values.toList(), guess = analysis.guesses.getOrNull(k).orEmpty().map { HoleTrack(it.firstKey(), it.values.toList()) })
+                    },
+                    analysis.cuts.filter { it !in analysis.softCuts }.toIntArray(), analysis.fps, analysis.aspect,
+                ).isNotEmpty())
 
             // The last step of its detection: the faces (blurred whatever comes of it) are grouped into people.
             if (!s.blurOff) {

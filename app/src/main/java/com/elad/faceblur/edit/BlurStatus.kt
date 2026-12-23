@@ -18,8 +18,8 @@ import kotlin.math.roundToInt
  * @param people the blurs grouped by person; [peopleBlurred] the people whose every stretch is on.
  * @param lowConfidence a lighter detection (fast, selfie) ran: the whole video is worth a look. A face that was found and is blurred is
  *   no reason, however weak its detections were.
- * @param holes the places where a face may have gone unblurred (see [com.elad.faceblur.analysis.suspectedHoles]).
- * @param checkDone the notice to check them was closed, or each place was gone to; a new detection takes it back.
+ * @param holes the places where a face may have gone unblurred, not gone to or closed yet (see [com.elad.faceblur.analysis.suspectedHoles]).
+ * @param checkDone the notice of a lighter detection was closed; a new detection takes it back.
  */
 data class BlurFacts(
     val searched: Boolean,
@@ -89,12 +89,13 @@ fun blurStatusOf(f: BlurFacts): BlurStatus {
             BlurStatus.Blocked(t("אין טשטוש פעיל: הפנים בסרטון לא יטושטשו."), t("הפעל הכל"), StripFix.ENABLE_ALL)
         }
     }
-    if (f.peopleBlurred < f.people) return BlurStatus.Check(t("לבדיקה: %d מתוך %d פנים מטושטשות").format(f.peopleBlurred, f.people), t("בדוק"), StripFix.OPEN_FACES)
-    if (!f.searched) return BlurStatus.Check(t("הפנים לא נסרקו: רק הטשטושים שהוספת פעילים"), t("זהה פנים"), StripFix.DETECT)
-    if (!f.checkDone && f.holes > 0) {
+    // The holes first: blurs turned off are the person's own choice, a hole is not.
+    if (f.holes > 0) {
         val text = if (f.holes == 1) t("לבדיקה: ייתכן שפנים לא טושטשו במקום אחד") else t("לבדיקה: ייתכן שפנים לא טושטשו ב-%d מקומות").format(f.holes)
         return BlurStatus.Check(text, t("בדוק"), StripFix.NEXT_HOLE, closable = true)
     }
+    if (f.peopleBlurred < f.people) return BlurStatus.Check(t("לבדיקה: %d מתוך %d פנים מטושטשות").format(f.peopleBlurred, f.people), t("בדוק"), StripFix.OPEN_FACES)
+    if (!f.searched) return BlurStatus.Check(t("הפנים לא נסרקו: רק הטשטושים שהוספת פעילים"), t("זהה פנים"), StripFix.DETECT)
     if (!f.checkDone && f.lowConfidence) return BlurStatus.Check(t("לבדיקה: הזיהוי חלקי, כדאי לעבור על הפנים"), t("בדוק"), StripFix.OPEN_FACES, closable = true)
     return BlurStatus.Ok(f.peopleBlurred, f.people)
 }
@@ -106,7 +107,7 @@ fun blurStatusOf(f: BlurFacts): BlurStatus {
  * holes, are always on the line.
  */
 fun saidByTheNotices(f: BlurFacts, lighter: Boolean): Boolean =
-    lighter && f.searched && f.lowConfidence && f.detecting == null && f.blursOn > 0 && f.peopleBlurred >= f.people && (f.checkDone || f.holes == 0)
+    lighter && f.searched && f.lowConfidence && f.detecting == null && f.blursOn > 0 && f.peopleBlurred >= f.people && f.holes == 0
 
 /** "Detecting faces… 40%": the strip's line while a detection runs. */
 fun detectingText(s: BlurStatus.Detecting): String =

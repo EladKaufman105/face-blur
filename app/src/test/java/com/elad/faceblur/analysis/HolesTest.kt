@@ -7,12 +7,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.util.TreeMap
-import kotlin.math.abs
 
 /**
- * Holes in the blur, with the web app's tests/holes.cjs and the same vectors (shared/vectors/tracker/holes.json): the tracker bridges
- * a face lost for a moment, never over a hard cut, out through the frame's edge or into another face; the suspected holes the notice
- * tells; and a stage's lights are not a cut.
+ * Holes in the blur, with the web app's tests/holes.cjs and the same vectors (shared/vectors/tracker/holes.json): the extra coverage
+ * made after the detection (soft cuts, bridged holes), the suspected holes the notice tells, and how a soft cut is told.
  */
 class HolesTest {
     private fun vectors(): JSONObject {
@@ -41,23 +39,39 @@ class HolesTest {
         return out
     }
 
-    private fun run(c: JSONObject): List<TreeMap<Int, Box>> {
+    private fun run(c: JSONObject, sensitivity: Float = 0f): HoleCover.Covered {
         val n = c.getInt("n")
-        return OfflineTracker(c.f("fps"), c.f("aspect")).run(n, dets(c.getJSONArray("faces")), FloatArray(2 * n), c.getJSONArray("cuts").ints().toList())
+        return FinalTracks.make(
+            n, dets(c.getJSONArray("faces")), emptyMap(), FloatArray(2 * n), c.getJSONArray("cuts").ints().toList(), c.f("fps"), c.f("aspect"),
+            sensitive = false, selfie = false, sensitivity = sensitivity, softCuts = c.getJSONArray("soft").ints().toList(),
+        )
     }
 
     @Test
-    fun aFaceLostForAMomentIsBridged() {
+    fun extraCoverageAsOnTheWeb() {
         for (c in vectors().getJSONArray("bridge").objects()) {
             val name = c.getString("name")
-            val tracks = run(c)
-            assertEquals(name, c.getInt("tracks"), tracks.size)
-            for ((i, l) in dets(c.getJSONArray("faces"))) {
-                for (d in l) {
-                    assertTrue("$name: a detected face is not blurred at frame $i", tracks.any { t -> t[i]?.let { abs(it.cx - d.box.cx) < it.w / 2 && abs(it.cy - d.box.cy) < it.h / 2 } == true })
-                }
+            val got = run(c)
+            val want = c.getJSONArray("expect").objects()
+            assertEquals(name, want.size, got.tracks.size)
+            want.forEachIndexed { k, e ->
+                assertEquals(name, e.getInt("first"), got.tracks[k].firstKey())
+                assertEquals(name, e.getInt("last"), got.tracks[k].lastKey())
+                val guess = (0 until e.getJSONArray("guess").length()).map { e.getJSONArray("guess").getJSONArray(it).ints().toList() }
+                assertEquals(name, guess, got.guesses[k].map { listOf(it.firstKey(), it.lastKey()) })
             }
-            for (cut in c.getJSONArray("cuts").ints()) assertTrue("$name: a blur crosses a cut", tracks.none { it.firstKey() < cut && it.lastKey() >= cut })
+        }
+    }
+
+    /** It only adds: every box the tracker alone makes is still there, on a track of its own as before. */
+    @Test
+    fun theTrackersBoxesAreUntouched() {
+        for (c in vectors().getJSONArray("bridge").objects()) {
+            val n = c.getInt("n")
+            val plain: List<TreeMap<Int, Box>> = OfflineTracker(c.f("fps"), c.f("aspect"))
+                .run(n, dets(c.getJSONArray("faces")), FloatArray(2 * n), c.getJSONArray("cuts").ints().toList())
+            val got = run(c).tracks
+            plain.forEachIndexed { k, t -> assertEquals(c.getString("name"), t, got[k]) }
         }
     }
 
@@ -65,30 +79,43 @@ class HolesTest {
     fun theBlurInAHoleIsLargerThanTheFace() {
         val c = vectors().getJSONArray("bridge").getJSONObject(0)
         val w = c.getJSONArray("faces").getJSONObject(0).f("w")
-        val t = run(c).single()
-        assertTrue("the blur grows: ${t[82]!!.w}", t[82]!!.w > w * 1.3f && t[82]!!.w <= w * 2.01f)
-        assertEquals(w, t[30]!!.w, 1e-4f)
-        assertEquals(w, t[150]!!.w, 1e-4f)
+        val got = run(c)
+        val guess = got.guesses[0].single()
+        assertTrue("the blur grows: ${guess[82]!!.w}", guess[82]!!.w > w * 1.3f && guess[82]!!.w <= w * 2.01f)
+        assertTrue("both sides of the hole have it", got.guesses[1].single() == guess)
     }
 
     @Test
     fun suspectedHolesAsOnTheWeb() {
-        for (c in vectors().getJSONArray("holes").objects()) {
-            val tracks = c.getJSONArray("tracks").objects().map { t ->
-                val count = t.getInt("count")
-                val from = t.getJSONArray("from")
-                val to = t.getJSONArray("to")
-                val boxes = (0 until count).map { k ->
-                    fun at(j: Int) = (from.getDouble(j) + (to.getDouble(j) - from.getDouble(j)) * k / maxOf(1, count - 1)).toFloat()
-                    Box(at(0), at(1), at(2), at(3))
-                }
-                HoleTrack(t.getInt("first"), boxes, t.optBoolean("manual"))
+        fun track(t: JSONObject): HoleTrack {
+            val count = t.getInt("count")
+            val from = t.getJSONArray("from")
+            val to = t.getJSONArray("to")
+            val boxes = (0 until count).map { k ->
+                fun at(j: Int) = (from.getDouble(j) + (to.getDouble(j) - from.getDouble(j)) * k / maxOf(1, count - 1)).toFloat()
+                Box(at(0), at(1), at(2), at(3))
             }
-            val got = suspectedHoles(tracks, c.getJSONArray("cuts").ints(), c.f("fps"), c.f("aspect"))
+            val guess = t.optJSONArray("guess")?.objects()?.map { track(it) }.orEmpty()
+            return HoleTrack(t.getInt("first"), boxes, t.optBoolean("manual"), guess)
+        }
+        for (c in vectors().getJSONArray("holes").objects()) {
+            val got = suspectedHoles(c.getJSONArray("tracks").objects().map { track(it) }, c.getJSONArray("cuts").ints(), c.f("fps"), c.f("aspect"))
             assertEquals(c.getString("name"), c.getJSONArray("expect").ints().toList(), got)
         }
     }
 
+    @Test
+    fun thePlacesGoneToAreKeptByPlaceNotByNumber() {
+        val places = listOf(60, 260, 460)
+        var seen = listOf(60)
+        assertEquals(listOf(260, 460), unseenHoles(places, seen, 30f))
+        // The first place is fixed between the taps: the next one is still the second.
+        assertEquals(260, nextHolePlace(unseenHoles(listOf(260, 460), seen, 30f), 60))
+        seen = holesStillThere(seen, listOf(260, 460), 30f)
+        assertEquals("a place brought back is said again", listOf(60), unseenHoles(listOf(60), seen, 30f))
+    }
+
+    /** The app's thumbnails are made by OpenCV, so the pictures are checked through [thumbStructure] and the thresholds. */
     @Test
     fun aStagesLightsAreNotAChangeOfShapes() {
         fun pic(f: (Int, Int) -> Float) = FloatArray(32 * 18) { f(it % 32, it / 32) }

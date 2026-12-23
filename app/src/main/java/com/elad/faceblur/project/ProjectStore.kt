@@ -104,6 +104,8 @@ object ProjectStore {
     private const val TIMES_MAGIC = 0x544d5331
     /** Starts the recording's words and each subtitle's own word places (the section after the DTW stretches). */
     private const val WORDS_MAGIC = 0x57445331
+    /** The guessed boxes (see HoleCover), the last section of both files: an older app stops reading before it; a file without it has none. */
+    private const val COVER_MAGIC = 0x43565231
 
     fun root(context: Context) = File(context.filesDir, "projects")
 
@@ -511,6 +513,10 @@ object ProjectStore {
         } else {
             o.writeBoolean(false)
         }
+        o.writeInt(COVER_MAGIC)
+        o.writeInt(a.softCuts.size); a.softCuts.forEach(o::writeInt)
+        o.writeInt(a.guesses.size)
+        for (runs in a.guesses) { o.writeInt(runs.size); for (r in runs) o.path(r) }
     }
 
     fun readAnalysis(f: File, framesFile: File): AnalysisResult = input(f).use { i ->
@@ -531,7 +537,14 @@ object ProjectStore {
             val idx = LongArray(i.readInt()) { i.readLong() }
             frames = FrameStore.open(framesFile, idx, fw, fh)
         }
-        AnalysisResult(times, cuts, motion, dets, tracks, w, h, rot, fps, frames)
+        var softCuts = IntArray(0)
+        var guesses: List<List<TreeMap<Int, Box>>> = emptyList()
+        runCatching {
+            if (i.readInt() != COVER_MAGIC) return@runCatching
+            softCuts = IntArray(i.readInt()) { i.readInt() }
+            guesses = List(i.readInt()) { List(i.readInt()) { i.path() } }
+        }
+        AnalysisResult(times, cuts, motion, dets, tracks, w, h, rot, fps, frames, softCuts, guesses)
     }
 
     fun writeEdits(f: File, e: EditState) = out(f).use { o ->
@@ -626,6 +639,11 @@ object ProjectStore {
                 times.forEach(o::writeLong)
             }
         }
+        // Last of the file, with or without the words section: a blur's guessed boxes must never depend on there being words.
+        val guessed = e.tracks.filter { it.guess.isNotEmpty() }
+        o.writeInt(COVER_MAGIC)
+        o.writeInt(guessed.size)
+        for (t in guessed) { o.writeInt(t.id); o.writeInt(t.guess.size); for (r in t.guess) o.path(r) }
     }
 
     fun readEdits(f: File): EditState = input(f).use { i ->
@@ -698,8 +716,16 @@ object ProjectStore {
         }
         // The recording's words and each subtitle's own (a section after the DTW stretches: files without it have none, and are migrated).
         var words: List<SpokenWord>? = null
+        fun readCover() {
+            val of = HashMap<Int, List<TreeMap<Int, Box>>>()
+            repeat(i.readInt()) { val id = i.readInt(); of[id] = List(i.readInt()) { i.path() } }
+            for (t in tracks) t.guess = of[t.id].orEmpty()
+        }
         runCatching {
-            if (i.readInt() != WORDS_MAGIC) return@runCatching
+            val magic = i.readInt()
+            // (No words section: the guessed boxes follow at once.)
+            if (magic == COVER_MAGIC) readCover()
+            if (magic != WORDS_MAGIC) return@runCatching
             val ws = List(i.readInt()) {
                 val text = i.str()
                 SpokenWord(text, TimedWord(i.readLong(), i.readLong(), i.readLong(), i.readLong(), i.readLong(), i.readLong(), i.readLong(), i.readLong(), i.readBoolean()))
@@ -727,8 +753,12 @@ object ProjectStore {
         }
         var times: LongArray? = null
         if (words != null) runCatching {
-            if (i.readInt() != TIMES_MAGIC) return@runCatching
-            times = LongArray(i.readInt()) { i.readLong() }
+            var magic = i.readInt()
+            if (magic == TIMES_MAGIC) {
+                times = LongArray(i.readInt()) { i.readLong() }
+                magic = i.readInt()
+            }
+            if (magic == COVER_MAGIC) readCover()
         }
         // (A file that ends inside the section has no words: every subtitle takes its own again from its word times.)
         if (words == null) for (c in cues) c.wi = null

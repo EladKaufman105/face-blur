@@ -150,6 +150,7 @@ class FaceAnalyzer private constructor(
     private val sensitive = mode == DetectMode.EXTENDED
     private var motion = FloatArray(1024)
     private val cuts = ArrayList<Int>()
+    private val softCuts = ArrayList<Int>()
     private var uprightW = 0
     private var uprightH = 0
     private var rotation = 0
@@ -282,6 +283,7 @@ class FaceAnalyzer private constructor(
         dets.clear()
         extraDets.clear()
         cuts.clear()
+        softCuts.clear()
         detectEvery = baseEvery
         lite = false
         extraUsWindow.set(0)
@@ -395,6 +397,7 @@ class FaceAnalyzer private constructor(
         frames?.append(gray)
         if (cutDetector.isCut(gray)) {
             cuts += idx
+            if (cutDetector.soft) softCuts += idx
             camera.reset()
         }
         val m = camera.step(gray)
@@ -690,9 +693,11 @@ class FaceAnalyzer private constructor(
         val cutList = cuts.filter { it in 1 until n }
         // A sensitivity above 0 and Extended's tiles add to the default tracks, never take away (see [FinalTracks]).
         val gen = generation
-        val tracks = FinalTracks.make(
+        val softList = softCuts.filter { it in 1 until n }
+        val covered = FinalTracks.make(
             n, dets, extraDets, motion, cutList, measuredFps, aspect, sensitive, selfie, sensitivity,
             cancelled = { gen != generation || Thread.currentThread().isInterrupted },
+            softCuts = softList,
         )
         val store = frames
         frames = null
@@ -701,12 +706,14 @@ class FaceAnalyzer private constructor(
             cuts = cutList.toIntArray(),
             motion = motion.copyOf(2 * n),
             dets = HashMap(dets),
-            tracks = tracks,
+            tracks = covered.tracks,
             uprightW = uprightW,
             uprightH = uprightH,
             rotation = rotation,
             fps = measuredFps,
             frames = store?.takeIf { it.size == n },
+            softCuts = softList.toIntArray(),
+            guesses = covered.guesses,
         ).also { if (it.frames == null) store?.close() }
     }
 
