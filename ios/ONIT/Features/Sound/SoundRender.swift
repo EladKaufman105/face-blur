@@ -384,9 +384,14 @@ final class SoundRenderer {
             base = cached
             progress?(0.9)
         } else {
-            let decoded = try await SoundDecode.planes(of: asset, seconds: seconds, progress: { progress?($0 * 0.3) })
+            var decoded = try await SoundDecode.planes(of: asset, seconds: seconds, progress: { progress?($0 * 0.3) })
             try beat()
-            base = try SoundPipeline.base(planes: decoded.planes, rate: decoded.rate, job: job, beat: beat,
+            // Handed over, not copied: a job that goes through the mono chain keeps only the mix while it runs (a long
+            // video's channels are big).
+            let rate = decoded.rate
+            let planes = job.needsMono ? [SoundPipeline.downmix(decoded.planes)] : decoded.planes
+            decoded.planes = []
+            base = try SoundPipeline.base(planes: planes, rate: rate, job: job, beat: beat,
                                           progress: { progress?(0.3 + $0 * 0.6) })
             shared.storeBase(baseKey, base)
         }
