@@ -137,7 +137,7 @@ final class TemplateTranslateTests: XCTestCase {
         let c = SubsTranslateCoordinator()
         let host = UUID()
         c.hostAppeared(host)
-        func taken() async -> SubsTranslateQueue.Key? {
+        @MainActor func taken() async -> SubsTranslateQueue.Key? {
             var n = 0
             while c.queue.trigger(for: host) == nil && n < 500 {
                 try? await Task.sleep(nanoseconds: 10_000_000)
