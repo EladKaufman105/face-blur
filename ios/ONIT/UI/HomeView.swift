@@ -307,6 +307,8 @@ struct HomeView: View {
                 importError = true
                 return
             }
+            // A failed import puts the file back: the picker's temp copy must not stay behind.
+            defer { try? FileManager.default.removeItem(at: movie.url) }
             let project = try await store.importVideo(from: movie.url, name: defaultName(), look: settings.look)
             open(ProjectRoute(id: project.id))
         } catch {

@@ -193,10 +193,12 @@ final class ProjectStore: ObservableObject {
         if ext.isEmpty { ext = "mov" }
         let fileName = "video." + ext
         let dest = dir.appendingPathComponent(fileName)
+        var moved = false
         do {
             if FileManager.default.fileExists(atPath: dest.path) { try FileManager.default.removeItem(at: dest) }
             do {
                 try FileManager.default.moveItem(at: url, to: dest)
+                moved = true
             } catch {
                 try FileManager.default.copyItem(at: url, to: dest)
             }
@@ -211,6 +213,8 @@ final class ProjectStore: ObservableObject {
             try ProjectStore.write(project, to: dir.appendingPathComponent("project.json"))
             return project
         } catch {
+            // A moved file is the caller's only copy (a batch tries it again): put it back.
+            if moved { try? FileManager.default.moveItem(at: dest, to: url) }
             try? FileManager.default.removeItem(at: dir)
             throw error
         }
