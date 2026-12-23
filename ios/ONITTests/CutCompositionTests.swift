@@ -92,6 +92,34 @@ final class CutCompositionTests: XCTestCase {
         XCTAssertEqual(media.asset.tracks(withMediaType: .video).count, 1)
     }
 
+    /// The picture of the first frame after a cut seam, rendered through the whole chain, is the source's frame there.
+    func testTheFirstFrameAfterASeamShowsTheRightPicture() async throws {
+        let source = try await makeSource()
+        let e = cutEdit()
+        let media = try RenderPipeline.prepare(source: source, edit: e, sourceDuration: 3, state: RenderState(edit: e),
+                                               upright: CGSize(width: 160, height: 120))
+        /// The grey level in the middle of the frame at `t` (a solid-colour clip: each frame has its own).
+        func grey(_ asset: AVAsset, _ composition: AVVideoComposition?, at t: Double) throws -> Int {
+            let g = AVAssetImageGenerator(asset: asset)
+            g.videoComposition = composition
+            g.requestedTimeToleranceBefore = .zero
+            g.requestedTimeToleranceAfter = .zero
+            let image = try g.copyCGImage(at: CMTime(seconds: t, preferredTimescale: 600), actualTime: nil)
+            var px = [UInt8](repeating: 0, count: 4)
+            px.withUnsafeMutableBytes { p in
+                let ctx = CGContext(data: p.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+                ctx?.draw(image, in: CGRect(x: -image.width / 2, y: -image.height / 2, width: image.width, height: image.height))
+            }
+            return Int(px[1])
+        }
+        // Output 0.5 is source 2.0; source 1.0 (the first cut frame) is far from it.
+        let kept = try grey(source, nil, at: 2.0), cut = try grey(source, nil, at: 1.0)
+        XCTAssertGreaterThan(abs(kept - cut), 50, "the frames can't be told apart")
+        let shown = try grey(media.asset, media.videoComposition, at: 0.5)
+        XCTAssertLessThan(abs(shown - kept), 20, "after the seam: \(shown), source 2.0: \(kept), the cut frame: \(cut)")
+    }
+
     func testTheRenderChainGetsTheSourceTimeAndFrame() async throws {
         let source = try await makeSource()
         let e = cutEdit()
