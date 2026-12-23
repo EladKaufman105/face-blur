@@ -75,4 +75,22 @@ final class HomeSettingsTests: XCTestCase {
         XCTAssertEqual(back.customFont, "x.ttf")
         XCTAssertNil(SubsFontStore.descriptor("../../etc/passwd"))
     }
+
+    func testLongVideoLimitsAsOnAndroid() {
+        XCTAssertEqual(SubsLongVideo.check(audioSec: 60, speed: 0.6), .go)
+        // 0.6 * 1.03 + 0.02 = 0.638 s of work a second: ten minutes of work from about 941 s of sound.
+        XCTAssertEqual(SubsLongVideo.check(audioSec: 1000, speed: 0.6), .warn(audioSec: 1000, estimateSec: 638))
+        XCTAssertEqual(SubsLongVideo.check(audioSec: 4 * 3600 + 1, speed: 0.1), .tooLong(audioSec: 14401, limitSec: 14400))
+        XCTAssertTrue(SubsLongVideo.check(audioSec: 4 * 3600, speed: 2).isRefused)
+        XCTAssertEqual(SubsLongVideo.minutes(10), 1)
+    }
+
+    func testTheModelThePanelStartsOn() {
+        XCTAssertEqual(SubsHebrewOffer.defaultFamily(hebrewReady: false, multilingualReady: false, remembered: nil, hebrewSpeech: false), .hebrew)
+        XCTAssertEqual(SubsHebrewOffer.defaultFamily(hebrewReady: true, multilingualReady: true, remembered: .multilingual, hebrewSpeech: false), .multilingual)
+        XCTAssertEqual(SubsHebrewOffer.defaultFamily(hebrewReady: true, multilingualReady: true, remembered: .multilingual, hebrewSpeech: true), .hebrew)
+        XCTAssertEqual(SubsHebrewOffer.defaultFamily(hebrewReady: false, multilingualReady: true, remembered: nil, hebrewSpeech: true), .multilingual)
+        XCTAssertTrue(SubsHebrewOffer.shouldShow(hebrewSpeech: true, hebrewReady: false, hebrewSelected: false, inProgress: false, snoozedUntil: 0, now: 1))
+        XCTAssertFalse(SubsHebrewOffer.shouldShow(hebrewSpeech: true, hebrewReady: false, hebrewSelected: false, inProgress: false, snoozedUntil: 2, now: 1))
+    }
 }

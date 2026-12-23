@@ -200,7 +200,7 @@ struct ExportSheet: View {
                 videoOptions
                 if !(model.edit.subs?.cues.isEmpty ?? true) {
                     Divider()
-                    subtitleOptions
+                    SubsExportOptions(model: model, burn: $prefs.burnSubs)
                 }
             }
         }
@@ -277,47 +277,6 @@ struct ExportSheet: View {
                 .buttonStyle(OnitTextButtonStyle())
                 .accessibilityIdentifier("export-watermark")
             }
-        }
-    }
-
-    private enum BurnChoice: Hashable { case src, tr, both, none }
-
-    private var burnChoice: BurnChoice {
-        if !prefs.burnSubs { return .none }
-        switch model.edit.subs?.style.show ?? .src {
-        case .src: return .src
-        case .tr: return .tr
-        case .both: return .both
-        }
-    }
-
-    private var subtitleOptions: some View {
-        let translated = model.edit.subs?.cues.contains { !($0.tr ?? "").isEmpty } ?? false
-        return VStack(alignment: .leading, spacing: 6) {
-            caption(L.s("כתוביות בסרטון המיוצא"))
-            if translated {
-                OnitSegmented(items: [(BurnChoice.src, L.s("כמו שנאמר")), (.tr, L.s("תרגום")), (.both, L.s("שתיהן")),
-                                      (.none, L.s("בלי"))],
-                              selected: burnChoice, identifier: "export-burn") { choose($0) }
-            } else {
-                OnitSegmented(items: [(true, L.s("לצרוב בסרטון")), (false, L.s("לא לצרוב"))],
-                              selected: prefs.burnSubs, identifier: "export-burn") { prefs.burnSubs = $0 }
-            }
-            hint(prefs.burnSubs ? L.s("הכתוביות ייצרבו בתמונה ויופיעו בכל נגן.") : L.s("הכתוביות לא ייצרבו בסרטון."))
-        }
-    }
-
-    private func choose(_ c: BurnChoice) {
-        prefs.burnSubs = c != .none
-        let show: SubsShow
-        switch c {
-        case .src: show = .src
-        case .tr: show = .tr
-        case .both: show = .both
-        case .none: return
-        }
-        if model.edit.subs?.style.show != show {
-            model.mutate(L.s("כתוביות בסרטון המיוצא")) { $0.subs?.style.show = show }
         }
     }
 
