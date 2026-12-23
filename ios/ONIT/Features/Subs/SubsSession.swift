@@ -489,5 +489,4 @@ final class SubsSession: ObservableObject {
         apply(model, L.s("ייבוא קובץ SRT")) { SubsOps.replace(&$0, with: list) }
         if let first = list.map({ $0.start }).min() { model.seek(source: first + 0.01) }
     }
-
 }
