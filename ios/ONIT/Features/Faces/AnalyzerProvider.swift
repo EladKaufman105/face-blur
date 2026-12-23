@@ -1,24 +1,42 @@
 import Foundation
 
-/// Creates the analyzer once, the first time it is needed (loading the models takes a moment).
+/// Creates the analyzer once, the first time it is needed (loading the models takes a moment). Callers that arrive
+/// while it is being made wait for that one.
 final class AnalyzerProvider {
     static let shared = AnalyzerProvider()
     private let lock = NSLock()
-    private var instance: FaceAnalyzing?
+    private let make: () throws -> FaceAnalyzing
+    private var building: Task<FaceAnalyzing, Error>?
+
+    init(make: @escaping () throws -> FaceAnalyzing = { try Analyzer() }) {
+        self.make = make
+    }
 
     func analyzer() async throws -> FaceAnalyzing {
+        let task = current()
+        do {
+            return try await task.value
+        } catch {
+            forget(task)
+            throw error
+        }
+    }
+
+    private func current() -> Task<FaceAnalyzing, Error> {
         lock.lock()
-        let existing = instance
-        lock.unlock()
-        if let existing = existing { return existing }
-        let made: FaceAnalyzing = try await Task.detached(priority: .userInitiated) { () -> FaceAnalyzing in
-            let a = try Analyzer()
-            return a
-        }.value
+        defer { lock.unlock() }
+        if let t = building { return t }
+        let make = self.make
+        let t = Task.detached(priority: .userInitiated) { () -> FaceAnalyzing in try make() }
+        building = t
+        return t
+    }
+
+    /// A failed one is made again next time.
+    private func forget(_ task: Task<FaceAnalyzing, Error>) {
         lock.lock()
-        instance = made
+        if building == task { building = nil }
         lock.unlock()
-        return made
     }
 }
 
