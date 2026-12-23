@@ -16,6 +16,8 @@ enum AndroidStrings {
         "צריך להוריד פעם אחת (%@)": "Needs a one-time download (%@)",
         "אין מספיק מקום. אפשר להסיר סרטונים או לפנות מקום במכשיר.": "Not enough space. Remove some videos or free up space on the phone.",
         "כדקה": "About a minute",
+        "צליל אחד בסרטון. הקש עליו בציר הזמן כדי להזיז, לשנות עוצמה או למחוק.": "1 sound in the video. Tap it on the timeline to move it, change its volume or delete it.",
+        "%d צלילים בסרטון. הקש על צליל בציר הזמן כדי להזיז, לשנות עוצמה או למחוק.": "%d sounds in the video. Tap one on the timeline to move it, change its volume or delete it.",
         "כתוביות בסרטון המיוצא": "Subtitles in the exported video",
         "כמו שנאמר": "As spoken",
         "שתיהן": "Both",
