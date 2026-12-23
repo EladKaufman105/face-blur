@@ -247,8 +247,14 @@ final class ExportModel: ObservableObject {
             AVMetadataIdentifier.commonIdentifierMake.rawValue,
             AVMetadataIdentifier.commonIdentifierModel.rawValue,
             AVMetadataIdentifier.commonIdentifierSoftware.rawValue,
+            // QuickTime user data (udta): its names are codes ("udta/%A9mak") the words below don't match.
+            AVMetadataIdentifier.quickTimeUserDataLocationISO6709.rawValue,
+            AVMetadataIdentifier.quickTimeUserDataMake.rawValue,
+            AVMetadataIdentifier.quickTimeUserDataModel.rawValue,
+            AVMetadataIdentifier.quickTimeUserDataSoftware.rawValue,
+            AVMetadataIdentifier.identifier3GPUserDataLocation.rawValue,
         ]
-        let words = ["location", "make", "model", "software"]
+        let words = ["location", "make", "model", "software", "manufacturer"]
         var found: [String] = []
         for item in items {
             var names: [String] = []
