@@ -27,6 +27,7 @@ final class BatchProjectWorker: BatchWorker {
     static func label(_ p: TemplatePhase) -> String {
         switch p {
         case .faces: return L.s("מזהה פנים")
+        case .comparing: return L.s("משווה פנים…")
         case .subtitles: return L.s("יוצר כתוביות")
         case .languagePack: return L.s("מוריד את חבילת השפה…")
         case .translate: return L.s("מתרגם…")
