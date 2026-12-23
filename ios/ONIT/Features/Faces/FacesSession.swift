@@ -33,6 +33,9 @@ final class FacesSession: ObservableObject {
     /// 0...1 over the whole detection.
     @Published private(set) var progress: Double = 0
     @Published private(set) var issue: FacesIssue?
+    /// A first search brought its faces and no frame with them was composed yet: the preview keeps its "not blurred
+    /// yet" label (FacesPreviewNotice), as the web keeps it until such a frame is drawn.
+    @Published private(set) var awaitingBlurredFrame = false
     /// "Add blur" is on: the next tap on the video puts a blur there.
     @Published var addMode = false
     @Published private(set) var chipImages: [Int: UIImage] = [:]
@@ -165,6 +168,7 @@ final class FacesSession: ObservableObject {
         runChoice = choice
         lastOutcome = nil
         endRerunBlock()
+        awaitingBlurredFrame = false
         if merge != nil { rerunToken = ProjectBusy.begin(model.projectID, .rerun) }
         runID += 1
         let myRun = runID
@@ -270,7 +274,14 @@ final class FacesSession: ObservableObject {
         lastOutcome = cancelled ? nil : FacesRunOutcome(choice: runChoice, ok: result != nil)
         if cancelled { return }
         if let a = result {
-            if let m = runMerge { applyRerun(a, mode: m) } else { adopt(a) }
+            if let m = runMerge {
+                applyRerun(a, mode: m)
+            } else {
+                holdNoticeUntilBlurred(run: run)
+                adopt(a)
+                // What the player already holds was made without the faces.
+                model?.player.redraw()
+            }
         } else {
             issue = problem ?? .other("")
             if runMerge != nil, let model = model {
@@ -352,6 +363,20 @@ final class FacesSession: ObservableObject {
             }
         }
         loadMissingChips()
+    }
+
+    /// Keeps the preview's label until the render chain composed a frame with the faces. Set up BEFORE they are
+    /// adopted, so the first such frame is not missed.
+    private func holdNoticeUntilBlurred(run: Int) {
+        guard let model = model else { return }
+        awaitingBlurredFrame = true
+        model.renderState.whenFacesComposed { [weak self] in
+            // A moment for the composed frame to reach the screen.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                guard let self = self, run == self.runID else { return }
+                self.awaitingBlurredFrame = false
+            }
+        }
     }
 
     /// Stops a running detection. Blur stays pending (the user chose to stop, not to go without blur).
