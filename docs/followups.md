@@ -78,6 +78,8 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - The people comparison's 120 s budget is wall-clock: a long suspension uses it up and the faces come back ungrouped (still blurred, the button is offered). (#164, round 1) — count only active time.
 - While people are compared, the template and batch rows still say "detecting faces" at about 100%. (#164, round 1) — report the comparing phase.
 - No tests for the session-level behaviour of #164: cancel, time limit or failure during comparing keeps the faces; `groupNow` with a blur edited meanwhile; the translate coordinator's retry after the background. `testEverySkipHasANote` only checks the text is not empty. (#164, round 1)
+- A template whose recognition the person cancelled in the status strip goes on (the web cancels the whole template): with no older subtitles it notes "No speech found in the video", which is false, and "cut filler words" then uses the project's older words. (#164, round 2) — a "stopped" note or cancel the template, and pass "recognized in this run" to `cutsStep`.
+- Nothing tests that `SubsSession.finished` is false after a cancel, failure or interruption and reset on a second `start`; only the pure `TemplateTranslate.runsAfter` is tested. (#164, round 2) — a session-level test.
 - `shared/detect/reid.json` says other people reach 0.43 at most; in `headpose.mp4` the two people's means are 0.50 alike on the web and on iOS (single crop pairs reach 0.61). `REID_MERGE` 0.60 still keeps them apart. [all] (#164) — measure on more clips, correct the doc, and decide with the owner whether to raise the thresholds.
 
 ## Editor & sheet layout
