@@ -3,6 +3,17 @@ import Foundation
 
 enum ShellStrings {
     static let en: [String: String] = [
+        "סגור את הפאנל": "Close the panel",
+        "כל הכלים כאן למטה: פנים, עריכה, תמונה, כתוביות, סאונד": "All the tools are down here: Faces, Edit, Picture, Subtitles, Sound",
+        "הבנתי": "Got it",
+        "הזיהוי לא הסתיים: רק הטשטושים שהוספת פעילים": "Detection didn't finish: only the blurs you added are active",
+        "טשטוש כבוי": "Blur off",
+        "הפעל": "Turn on",
+        "לבדיקה: הזיהוי חלקי, כדאי לעבור על הפנים": "To check: the detection is partial, go over the faces",
+        "מוגן: %d מתוך %d פנים מטושטשות": "Protected: %d of %d faces blurred",
+        "הפעל טשטוש פנים": "Turn on face blur",
+        "תצוגה": "Preview",
+        "ייתכן שמילה מצופצפת תופיע בכתוביות": "A bleeped word may show in the subtitles",
         // The five groups and their tabs (web/src/ui/panels.tsx subsOf, Editor.tsx GROUPS).
         "פנים": "Faces",
         "עריכה": "Edit",

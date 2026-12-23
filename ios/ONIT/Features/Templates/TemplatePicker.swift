@@ -46,8 +46,7 @@ struct TemplatePickerView: View {
             selection = id
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: on ? "largecircle.fill.circle" : "circle")
-                    .font(.system(size: 20))
+                OnitIcon(on ? .radioButtonChecked : .radioButtonUnchecked, size: 24)
                     .foregroundColor(on ? Pal.primary : Pal.muted)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.allo(15, .semibold)).foregroundColor(Pal.text)

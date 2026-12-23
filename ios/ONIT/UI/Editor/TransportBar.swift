@@ -26,13 +26,13 @@ struct TransportBar: View {
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 Button { zoomBy(1 / 1.6) } label: {
-                    Image(systemName: "minus.magnifyingglass").font(.system(size: 18))
+                    OnitIcon(.zoomOut)
                         .frame(width: 40, height: 44)
                 }
                 .accessibilityLabel(L.s("הקטן את ציר הזמן"))
                 .accessibilityIdentifier("zoom-out")
                 Button { zoomBy(1.6) } label: {
-                    Image(systemName: "plus.magnifyingglass").font(.system(size: 18))
+                    OnitIcon(.zoomIn)
                         .frame(width: 40, height: 44)
                 }
                 .accessibilityLabel(L.s("הגדל את ציר הזמן"))
@@ -40,14 +40,13 @@ struct TransportBar: View {
             }
             HStack(spacing: 4) {
                 Button { model.step(-1) } label: {
-                    Image(systemName: "chevron.left").font(.system(size: 19, weight: .semibold))
+                    OnitIcon(.chevronLeft)
                         .frame(width: 44, height: 44)
                 }
                 .accessibilityLabel(L.s("פריים קודם"))
                 .accessibilityIdentifier("transport-prev")
                 Button { player.toggle() } label: {
-                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 20))
+                    OnitIcon(player.isPlaying ? .pause : .playArrow, size: 24)
                         .frame(width: 44, height: 44)
                         .overlay(Circle().strokeBorder(Pal.outline, lineWidth: 1.5))
                         .contentShape(Circle())
@@ -55,7 +54,7 @@ struct TransportBar: View {
                 .accessibilityLabel(player.isPlaying ? L.s("השהה") : L.s("נגן"))
                 .accessibilityIdentifier("transport-play")
                 Button { model.step(1) } label: {
-                    Image(systemName: "chevron.right").font(.system(size: 19, weight: .semibold))
+                    OnitIcon(.chevronRight)
                         .frame(width: 44, height: 44)
                 }
                 .accessibilityLabel(L.s("פריים הבא"))

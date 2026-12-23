@@ -48,6 +48,8 @@ final class EditorModel: ObservableObject {
     }
     /// A short message under the video (why something was not possible).
     @Published var notice: String?
+    /// What a detection that ran again brought, with Undo while nothing else is edited after it (`step`).
+    @Published var undoNotice: EditorUndoNotice?
     @Published private(set) var undoCount = 0
     @Published private(set) var redoCount = 0
     /// The video's frame rate when the analysis does not know the frames.
@@ -405,4 +407,10 @@ final class EditorModel: ObservableObject {
         onLookChosen?(edit.faces.look)
         store?.flushPendingSaves()
     }
+}
+
+struct EditorUndoNotice: Equatable {
+    let id = UUID()
+    var text: String
+    var step: Int
 }

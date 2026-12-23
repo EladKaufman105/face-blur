@@ -164,8 +164,7 @@ struct SoundExportDone: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 52))
+            OnitIcon(.checkCircle, size: 56)
                 .foregroundColor(Pal.primary)
             Text(L.s("קובץ ה-M4A מוכן"))
                 .font(.allo(20, .semibold, relativeTo: .title3))
@@ -180,7 +179,7 @@ struct SoundExportDone: View {
             Button {
                 onShare()
             } label: {
-                Label(L.t(.share), systemImage: "square.and.arrow.up")
+                Label(L.t(.share), onit: .share)
             }
             .buttonStyle(PrimaryButtonStyle())
             .accessibilityIdentifier("export-sound-share")

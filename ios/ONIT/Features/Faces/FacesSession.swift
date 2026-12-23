@@ -432,11 +432,13 @@ final class FacesSession: ObservableObject {
             e.faces.detect = FacesDetectChoice.of(result)
         }
         model.selection = nil
+        let said: String
         if mode == .add {
-            model.notice = n == 1 ? L.s("נמצאו פנים נוספים: אחד") : L.s("נמצאו %d פנים נוספים", n)
+            said = n == 1 ? L.s("נמצאו פנים נוספים: אחד") : L.s("נמצאו %d פנים נוספים", n)
         } else {
-            model.notice = n == 0 ? L.s("הוחלף: לא נמצאו פנים") : (n == 1 ? L.s("הוחלף: פנים אחד") : L.s("הוחלף: %d פנים", n))
+            said = n == 0 ? L.s("הוחלף: לא נמצאו פנים") : (n == 1 ? L.s("הוחלף: פנים אחד") : L.s("הוחלף: %d פנים", n))
         }
+        model.undoNotice = EditorUndoNotice(text: said, step: model.undoCount)
         loadMissingChips()
     }
 

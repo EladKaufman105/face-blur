@@ -632,21 +632,21 @@ struct TimelineView: View {
 
     /// What each lane holds, at its start, over a fade so it reads over the pieces.
     private func drawLaneIcons(_ context: inout GraphicsContext, _ size: CGSize, _ g: TimelineGeo) {
-        func icon(_ symbol: String, _ color: Color, _ top: CGFloat, _ h: CGFloat, _ span: CGFloat) {
+        func icon(_ glyph: OnitGlyph, _ color: Color, _ top: CGFloat, _ h: CGFloat, _ span: CGFloat) {
             let fade = Gradient(colors: [Pal.bg, Pal.bg.opacity(0)])
             context.fill(Path(CGRect(x: 0, y: top, width: 32, height: span)),
                          with: .linearGradient(fade, startPoint: .zero, endPoint: CGPoint(x: 32, y: 0)))
-            var image = context.resolve(Image(systemName: symbol))
+            var image = context.resolve(Image(onit: glyph))
             image.shading = .color(color)
             let s = image.size
             let k = 14 / max(1, max(s.width, s.height))
             context.draw(image, in: CGRect(x: 13 - s.width * k / 2, y: top + h / 2 - s.height * k / 2,
                                            width: s.width * k, height: s.height * k))
         }
-        if let top = g.lanes.subsTop { icon("captions.bubble", EditorGroup.subs.color, top, TimelineLanes.subsH, TimelineLanes.subsH) }
-        if let top = g.lanes.sfxTop { icon("music.note", EditorGroup.sound.color, top, TimelineLanes.sfxH, TimelineLanes.sfxH) }
+        if let top = g.lanes.subsTop { icon(.subtitles, EditorGroup.subs.color, top, TimelineLanes.subsH, TimelineLanes.subsH) }
+        if let top = g.lanes.sfxTop { icon(.music, EditorGroup.sound.color, top, TimelineLanes.sfxH, TimelineLanes.sfxH) }
         if !g.rows.isEmpty {
-            icon("face.smiling", EditorGroup.faces.color, g.lanes.rowsTop, TimelineLanes.rowH,
+            icon(.face, EditorGroup.faces.color, g.lanes.rowsTop, TimelineLanes.rowH,
                  CGFloat(g.lanes.visibleRows) * TimelineLanes.rowPitch)
         }
     }

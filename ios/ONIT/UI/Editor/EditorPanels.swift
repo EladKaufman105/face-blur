@@ -23,8 +23,7 @@ struct ComingSoonPanel: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            Image(systemName: group.symbol)
-                .font(.system(size: 30, weight: .regular))
+            OnitIcon(group.glyph, size: 32)
                 .foregroundColor(group.color)
             if !tab.title.isEmpty {
                 Text(tab.title)

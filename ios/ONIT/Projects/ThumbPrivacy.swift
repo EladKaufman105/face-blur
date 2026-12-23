@@ -209,7 +209,7 @@ struct ProjectThumb: View {
             if let m = made, m.key == key, let image = m.image {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
-                Image(systemName: "film").foregroundColor(Pal.muted)
+                OnitIcon(.face).foregroundColor(Pal.muted)
             }
         }
         .task(id: key) {

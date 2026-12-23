@@ -135,7 +135,7 @@ struct FacesRerunAskSheet: View {
             mode = m
         } label: {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: mode == m ? "largecircle.fill.circle" : "circle")
+                OnitIcon(mode == m ? .radioButtonChecked : .radioButtonUnchecked, size: 24)
                     .foregroundColor(mode == m ? Pal.primary : Pal.muted)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 8) {
@@ -178,7 +178,7 @@ struct FacesRerunAskSheet: View {
                 keep.toggle()
             } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: keep ? "checkmark.square.fill" : "square")
+                    OnitIcon(keep ? .checkBox : .checkBoxOutlineBlank, size: 22)
                         .foregroundColor(keep ? Pal.primary : Pal.muted)
                     Text(L.s("זכור את הבחירה שלי")).font(.allo(14))
                     Spacer()
@@ -222,7 +222,7 @@ struct FacesExportCaveat: View {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(list) { c in
                     HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: "exclamationmark.triangle.fill").foregroundColor(Pal.amber)
+                        OnitIcon(.warnLine, size: 20).foregroundColor(Pal.amber)
                         Text(c.text)
                             .font(.allo(13))
                             .foregroundColor(Pal.muted)

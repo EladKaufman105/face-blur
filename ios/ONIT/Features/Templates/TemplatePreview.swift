@@ -91,7 +91,7 @@ struct TemplatePreviewView: View {
                 case .blur:
                     Circle().fill(Color.white.opacity(0.25)).blur(radius: 4 + 10 * strength)
                 case .pixelate:
-                    Image(systemName: "squareshape.split.3x3")
+                    Image(onit: .safeArea)
                         .resizable()
                         .scaledToFit()
                         .foregroundColor(Color.black.opacity(0.35))

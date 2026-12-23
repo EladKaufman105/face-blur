@@ -47,14 +47,14 @@ struct TemplateSheetView: View {
                     Button {
                         saving = true
                     } label: {
-                        Label(L.s("שמור את ההגדרות כתבנית"), systemImage: "plus")
+                        Label(L.s("שמור את ההגדרות כתבנית"), onit: .add)
                     }
                     .buttonStyle(SoftButtonStyle())
                     .accessibilityIdentifier("template-save-current")
                     Button {
                         managing = true
                     } label: {
-                        Label(L.s("ניהול תבניות"), systemImage: "slider.horizontal.3")
+                        Label(L.s("ניהול תבניות"), onit: .tune)
                     }
                     .buttonStyle(SoftButtonStyle())
                     .accessibilityIdentifier("template-manage")

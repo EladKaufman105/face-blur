@@ -25,7 +25,7 @@ struct ONITApp: App {
                 .environmentObject(tasks)
                 .environment(\.layoutDirection, settings.layoutDirection)
                 .environment(\.locale, settings.language.locale)
-                .preferredColorScheme(settings.theme.colorScheme)
+                .preferredColorScheme(settings.editorOpen ? .dark : settings.theme.colorScheme)
                 .font(.allo(16))
                 .tint(Pal.primary)
         }

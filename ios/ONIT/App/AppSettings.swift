@@ -34,6 +34,8 @@ final class AppSettings: ObservableObject {
     @Published var theme: AppTheme {
         didSet { defaults.set(theme.rawValue, forKey: "onit.theme") }
     }
+    /// The editor is open: it is always dark, whatever the theme (as Android's). Not kept.
+    @Published var editorOpen = false
     /// The look the next project starts with (the last one chosen).
     @Published var look: Look {
         didSet {

@@ -182,8 +182,7 @@ struct HomeView: View {
             Button {
                 showSettings = true
             } label: {
-                Image(systemName: "gearshape.fill")
-                    .font(.system(size: 19))
+                OnitIcon(.settings, size: 24)
                     .foregroundColor(Pal.text)
                     .frame(width: 44, height: 44)
                     .background(Pal.surface2, in: Circle())
@@ -199,7 +198,7 @@ struct HomeView: View {
     /// The one primary action, as a picker of Photos videos.
     private var chooseButton: some View {
         PhotosPicker(selection: $pickerItem, matching: .videos, photoLibrary: .shared()) {
-            Label(L.s("בחר סרטון"), systemImage: "plus")
+            Label(L.s("בחר סרטון"), onit: .add, size: 22)
                 .font(.allo(16, .semibold))
                 .foregroundColor(Pal.onPrimary)
                 .frame(maxWidth: .infinity, minHeight: 50)
@@ -212,7 +211,7 @@ struct HomeView: View {
         Button {
             showFiles = true
         } label: {
-            Label(settings.t(.fromFiles), systemImage: "folder")
+            Label(settings.t(.fromFiles), onit: .folder, size: 18)
                 .font(.allo(14, .medium))
                 .foregroundColor(Pal.muted)
                 .frame(maxWidth: .infinity, minHeight: 36)
@@ -241,7 +240,7 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 14) {
             Text(L.s("עורך וידאו פרטי"))
                 .font(.allo(24, .bold, relativeTo: .title2))
-            Label(L.s("הכל מעובד על המכשיר. שום דבר לא עולה לרשת."), systemImage: "lock.fill")
+            Label(L.s("הכל מעובד על המכשיר. שום דבר לא עולה לרשת."), onit: .lock, size: 14)
                 .font(.allo(13))
                 .foregroundColor(Pal.muted)
             chooseButton
@@ -294,7 +293,7 @@ struct HomeView: View {
                         }
                     }
                     BatchFoldersSection(columns: columns)
-                    Label(L.s("הכל מעובד על המכשיר. שום דבר לא עולה לרשת."), systemImage: "lock.fill")
+                    Label(L.s("הכל מעובד על המכשיר. שום דבר לא עולה לרשת."), onit: .lock, size: 14)
                         .font(.allo(12))
                         .foregroundColor(Pal.muted)
                 }
@@ -312,17 +311,17 @@ struct HomeView: View {
                     renameText = p.name
                     renaming = p
                 } label: {
-                    Label(settings.t(.rename), systemImage: "pencil")
+                    Label(settings.t(.rename), image: OnitGlyph.edit.asset)
                 }
                 Button {
                     open(ProjectRoute(id: p.id, openExport: true))
                 } label: {
-                    Label(settings.t(.exportTitle), systemImage: "square.and.arrow.up")
+                    Label(settings.t(.exportTitle), image: OnitGlyph.exportIcon.asset)
                 }
                 Button(role: .destructive) {
                     deleting = p
                 } label: {
-                    Label(settings.t(.delete), systemImage: "trash")
+                    Label(settings.t(.delete), image: OnitGlyph.delete.asset)
                 }
             }
     }
@@ -382,20 +381,22 @@ struct HomeView: View {
 /// What a project has (Projects/ProjectPills.swift), with its icon and color.
 struct ProjectPill {
     var text: String
-    var symbol: String
+    var glyph: OnitGlyph?
     var color: Color
 }
 
 func projectPills(_ p: Project) -> [ProjectPill] {
     ProjectPills.of(p.edit).map { spec in
         switch spec.kind {
-        case .unfinished: return ProjectPill(text: spec.text, symbol: "exclamationmark.shield.fill", color: Pal.amber)
-        case .blurs: return ProjectPill(text: spec.text, symbol: EditorGroup.faces.symbol, color: EditorGroup.faces.color)
-        case .subs, .bleeped: return ProjectPill(text: spec.text, symbol: EditorGroup.subs.symbol, color: EditorGroup.subs.color)
-        case .voice, .sounds: return ProjectPill(text: spec.text, symbol: EditorGroup.sound.symbol, color: EditorGroup.sound.color)
-        case .background: return ProjectPill(text: spec.text, symbol: EditorGroup.picture.symbol, color: EditorGroup.picture.color)
-        case .cuts: return ProjectPill(text: spec.text, symbol: EditorGroup.edit.symbol, color: EditorGroup.edit.color)
-        case .none: return ProjectPill(text: spec.text, symbol: "", color: Pal.muted)
+        case .unfinished: return ProjectPill(text: spec.text, glyph: .shieldAlert, color: Pal.amber)
+        case .blurs: return ProjectPill(text: spec.text, glyph: .face, color: EditorGroup.faces.color)
+        case .subs: return ProjectPill(text: spec.text, glyph: .subtitles, color: EditorGroup.subs.color)
+        case .bleeped: return ProjectPill(text: spec.text, glyph: .waveform, color: EditorGroup.subs.color)
+        case .voice: return ProjectPill(text: spec.text, glyph: .mic, color: EditorGroup.sound.color)
+        case .sounds: return ProjectPill(text: spec.text, glyph: .music, color: EditorGroup.sound.color)
+        case .background: return ProjectPill(text: spec.text, glyph: .background, color: EditorGroup.picture.color)
+        case .cuts: return ProjectPill(text: spec.text, glyph: .cut, color: EditorGroup.edit.color)
+        case .none: return ProjectPill(text: spec.text, glyph: nil, color: Pal.muted)
         }
     }
 }
@@ -443,9 +444,8 @@ struct ProjectCard: View {
                     .lineLimit(1)
                 ForEach(pills.indices, id: \.self) { i in
                     HStack(spacing: 4) {
-                        if !pills[i].symbol.isEmpty {
-                            Image(systemName: pills[i].symbol)
-                                .font(.system(size: 11))
+                        if let glyph = pills[i].glyph {
+                            OnitIcon(glyph, size: 14)
                         }
                         Text(pills[i].text)
                             .lineLimit(1)

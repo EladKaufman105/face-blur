@@ -65,8 +65,7 @@ struct FullPreview: View {
                     touches += 1
                     player.toggle()
                 } label: {
-                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 24))
+                    OnitIcon(player.isPlaying ? .pause : .playArrow, size: 28)
                         .frame(width: 44, height: 44)
                 }
                 .accessibilityLabel(player.isPlaying ? L.s("השהה") : L.s("נגן"))
@@ -77,8 +76,7 @@ struct FullPreview: View {
                 Button {
                     model.fullPreview = false
                 } label: {
-                    Image(systemName: "arrow.down.right.and.arrow.up.left")
-                        .font(.system(size: 20))
+                    OnitIcon(.close, size: 24)
                         .frame(width: 44, height: 44)
                 }
                 .accessibilityLabel(L.s("צא ממסך מלא"))

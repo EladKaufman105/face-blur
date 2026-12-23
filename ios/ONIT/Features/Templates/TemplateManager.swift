@@ -47,11 +47,11 @@ struct TemplateManagerView: View {
                     Button(L.s("סגור")) { dismiss() }
                 }
                 ToolbarItemGroup(placement: .primaryAction) {
-                    Button { importing = true } label: { Image(systemName: "square.and.arrow.down") }
+                    Button { importing = true } label: { OnitIcon(.download) }
                         .accessibilityLabel(L.s("ייבא תבנית"))
                         .accessibilityIdentifier("template-import")
                     NavigationLink(destination: TemplateEditorView(template: blank())) {
-                        Image(systemName: "plus")
+                        OnitIcon(.add, size: 24)
                     }
                     .accessibilityLabel(L.s("תבנית חדשה"))
                     .accessibilityIdentifier("template-new")
@@ -112,20 +112,20 @@ struct TemplateManagerView: View {
         .contextMenu {
             Button {
                 _ = store.duplicate(t.id, name: TemplateText.label(t) + " " + L.s("(עותק)"))
-            } label: { Label(L.s("שכפל"), systemImage: "plus.square.on.square") }
+            } label: { Label(L.s("שכפל"), image: OnitGlyph.copy.asset) }
             if t.group == .user {
                 Button {
                     renameText = t.name
                     renaming = t
-                } label: { Label(L.s("שינוי שם"), systemImage: "pencil") }
+                } label: { Label(L.s("שינוי שם"), image: OnitGlyph.edit.asset) }
             }
             if let u = store.exportFile(t) {
-                ShareLink(item: u) { Label(L.s("שתף קובץ תבנית"), systemImage: "square.and.arrow.up") }
+                ShareLink(item: u) { Label(L.s("שתף קובץ תבנית"), image: OnitGlyph.share.asset) }
             }
             if t.group == .user {
-                Button(role: .destructive) { deleting = t } label: { Label(L.s("מחק"), systemImage: "trash") }
+                Button(role: .destructive) { deleting = t } label: { Label(L.s("מחק"), image: OnitGlyph.delete.asset) }
             } else if store.isEdited(t.id) {
-                Button { store.restore(t.id) } label: { Label(L.s("שחזר מקור"), systemImage: "arrow.uturn.backward") }
+                Button { store.restore(t.id) } label: { Label(L.s("שחזר מקור"), image: OnitGlyph.undo.asset) }
             }
         }
     }

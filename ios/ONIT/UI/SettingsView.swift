@@ -62,8 +62,7 @@ struct SettingsView: View {
                                     .font(.allo(15))
                                     .multilineTextAlignment(.leading)
                                 Spacer()
-                                Image(systemName: "chevron.forward")
-                                    .font(.system(size: 13, weight: .semibold))
+                                OnitIcon(.keyboardArrowRight, size: 20)
                                     .foregroundColor(Pal.muted)
                             }
                             .contentShape(Rectangle())
@@ -74,7 +73,7 @@ struct SettingsView: View {
                     }
 
                     section(L.s("נתונים ופרטיות")) {
-                        Label(settings.t(.onDeviceOnly), systemImage: "lock.fill")
+                        Label(settings.t(.onDeviceOnly), onit: .lock, size: 16)
                             .font(.allo(14))
                         Text(settings.t(.videoNeverLeaves))
                             .font(.allo(14))
@@ -101,8 +100,7 @@ struct SettingsView: View {
                             HStack {
                                 Text(L.s("רישיונות קוד פתוח")).font(.allo(16, .semibold))
                                 Spacer()
-                                Image(systemName: "chevron.forward")
-                                    .font(.system(size: 13, weight: .semibold))
+                                OnitIcon(.keyboardArrowRight, size: 20)
                                     .foregroundColor(Pal.muted)
                             }
                             .contentShape(Rectangle())

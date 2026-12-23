@@ -201,7 +201,7 @@ struct SoundLibraryCard: View {
                 Button {
                     showImporter = true
                 } label: {
-                    Label(session.importing ? L.s("מייבא…") : L.s("ייבוא צליל"), systemImage: "plus")
+                    Label(session.importing ? L.s("מייבא…") : L.s("ייבוא צליל"), onit: .add)
                 }
                 .buttonStyle(SoftButtonStyle())
                 .disabled(session.importing)
@@ -227,8 +227,7 @@ struct SoundLibraryCard: View {
             Button {
                 SoundLibrary.preview(id)
             } label: {
-                Image(systemName: "play.fill")
-                    .font(.system(size: 13))
+                OnitIcon(.playArrow, size: 18)
                     .foregroundColor(Pal.primary)
                     .frame(width: 38, height: 40)
             }
@@ -252,8 +251,7 @@ struct SoundLibraryCard: View {
                 Button {
                     session.deleteImported(id)
                 } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 12))
+                    OnitIcon(.close, size: 14)
                         .foregroundColor(Pal.muted)
                         .frame(width: 34, height: 40)
                 }
@@ -306,8 +304,7 @@ struct SoundClipsCard: View {
                         Button {
                             session.remove(c.id)
                         } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 22))
+                            OnitIcon(.close, size: 22)
                                 .foregroundColor(Pal.muted)
                         }
                         .buttonStyle(.plain)

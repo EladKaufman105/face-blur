@@ -34,6 +34,7 @@ struct GestureSlider: View {
 /// A card as the panels draw them.
 struct PanelCard<Content: View>: View {
     let content: Content
+    @Environment(\.flatPanels) private var flat
 
     init(@ViewBuilder _ content: () -> Content) {
         self.content = content()
@@ -43,8 +44,20 @@ struct PanelCard<Content: View>: View {
         VStack(alignment: .leading, spacing: 12) {
             content
         }
-        .padding(14)
+        .padding(flat ? 0 : 14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Pal.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(flat ? Color.clear : Pal.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
+/// In the editor's sheet and side panel the panels are flat, as Android's: no cards.
+private struct FlatPanelsKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var flatPanels: Bool {
+        get { self[FlatPanelsKey.self] }
+        set { self[FlatPanelsKey.self] = newValue }
     }
 }

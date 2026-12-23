@@ -93,7 +93,7 @@ struct BatchSetupView: View {
             }
             ForEach(items) { it in
                 HStack(spacing: 10) {
-                    Image(systemName: "film").foregroundColor(Pal.muted)
+                    OnitIcon(.face).foregroundColor(Pal.muted)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(it.name).font(.allo(14, .medium)).lineLimit(1)
                         Text(detail(it)).font(.allo(12)).foregroundColor(Pal.muted)
@@ -103,14 +103,14 @@ struct BatchSetupView: View {
                     Button {
                         remove(it)
                     } label: {
-                        Image(systemName: "xmark.circle.fill").font(.system(size: 20)).foregroundColor(Pal.muted)
+                        OnitIcon(.close, size: 24).foregroundColor(Pal.muted)
                     }
                     .accessibilityLabel(L.s("הסר") + ": " + it.name)
                     .accessibilityIdentifier("batch-remove")
                 }
             }
             PhotosPicker(selection: $picks, maxSelectionCount: max(1, batchMaxVideos - items.count), matching: .videos, photoLibrary: .shared()) {
-                Label(items.isEmpty ? L.s("בחר סרטונים") : L.s("הוסף סרטונים"), systemImage: "plus")
+                Label(items.isEmpty ? L.s("בחר סרטונים") : L.s("הוסף סרטונים"), onit: .add)
                     .font(.allo(14, .medium))
                     .foregroundColor(Pal.text)
                     .padding(.horizontal, 14)
@@ -167,7 +167,7 @@ struct BatchSetupView: View {
             Button {
                 start()
             } label: {
-                Label(L.s("התחל עיבוד"), systemImage: "play.fill")
+                Label(L.s("התחל עיבוד"), onit: .exportIcon)
             }
             .buttonStyle(PrimaryButtonStyle())
             .opacity(canStart ? 1 : 0.4)

@@ -131,6 +131,11 @@ enum LicenceCatalog {
         for id in libraryIDs {
             if let c = all.first(where: { $0.id == id }) { out.append(item(c, .library)) }
         }
+        // The app's icons (ios/scripts/make_icons.py): Material icons, and the platforms' logos in the safe-zone chooser.
+        out.append(LicenceItem(id: "material-icons", kind: .library, title: "Material icons", licence: "Apache-2.0",
+                               copyright: "Google LLC", source: "https://github.com/google/material-design-icons",
+                               licenceFile: "licences/Apache-2.0.txt",
+                               note: "The TikTok, Instagram and YouTube logos are from Simple Icons (CC0-1.0); they are trademarks of their owners and only label the platform.", files: []))
         out.append(LicenceItem(id: "coreml", kind: .library, title: "Core ML (Apple)", licence: "Apple", copyright: "",
                                source: "", licenceFile: "", note: "The face models run with Apple's Core ML, part of iOS", files: []))
         return out
@@ -198,8 +203,7 @@ struct LicencesView: View {
                     Button {
                         open = nil
                     } label: {
-                        Image(systemName: "chevron.backward")
-                            .font(.system(size: 18, weight: .semibold))
+                        OnitIcon(.arrowBack, size: 24)
                             .foregroundColor(Pal.muted)
                     }
                     .accessibilityLabel(settings.t(.back))
@@ -275,8 +279,7 @@ struct LicencesView: View {
                     .font(.allo(12))
                     .foregroundColor(Pal.muted)
                     .environment(\.layoutDirection, .leftToRight)
-                Image(systemName: "chevron.forward")
-                    .font(.system(size: 12, weight: .semibold))
+                OnitIcon(.keyboardArrowRight, size: 18)
                     .foregroundColor(Pal.muted)
             }
             .padding(.horizontal, 16)

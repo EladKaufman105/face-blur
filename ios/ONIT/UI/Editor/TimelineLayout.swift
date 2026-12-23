@@ -255,7 +255,7 @@ struct EditorSheetSpec {
     static let handleRow: CGFloat = 44
     static let groupsRow: CGFloat = 60
     static let peek: CGFloat = 104          // handle row + groups row
-    static let top: CGFloat = 52
+    static let top: CGFloat = 56
     static let transport: CGFloat = 48
     static let margin: CGFloat = 6
     static let gap: CGFloat = 6

@@ -17,7 +17,7 @@ struct StatusStrip: View {
                 if t.progress == nil {
                     OnitSpinner(color: color)
                 } else {
-                    Image(systemName: t.kind.group?.symbol ?? "arrow.down.circle")
+                    OnitIcon(t.kind.group?.glyph ?? .download, size: 20)
                         .foregroundColor(color)
                 }
                 if let p = t.progress {
@@ -63,7 +63,7 @@ struct AlertStrip: View {
     var body: some View {
         if !alerts.isEmpty {
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 6) {
+                VStack(spacing: 4) {
                     ForEach(alerts) { a in
                         row(a)
                     }
@@ -76,25 +76,30 @@ struct AlertStrip: View {
         }
     }
 
+    /// Android's card: the line, a chevron when it has something to do, and its actions as text buttons under it.
+    /// A severe one keeps its shield here (Android has none): it is never quieter than the other apps'.
     private func row(_ a: EditorAlert) -> some View {
         let strong = a.severity == .blocking
         let isOpen = open == a.id
-        return VStack(alignment: .leading, spacing: 8) {
+        let ink = strong ? Pal.onErrorContainer : Pal.text
+        return VStack(alignment: .leading, spacing: 4) {
             Button {
                 open = isOpen ? nil : a.id
             } label: {
-                HStack(alignment: .top, spacing: 8) {
-                    Image(systemName: strong ? "exclamationmark.shield.fill" : "info.circle.fill")
-                        .foregroundColor(strong ? Pal.onErrorContainer : Pal.amber)
+                HStack(spacing: 8) {
+                    if strong {
+                        OnitIcon(.shieldAlert, size: 20)
+                            .foregroundColor(ink)
+                    }
                     Text(a.message)
-                        .font(.allo(13, .semibold))
-                        .foregroundColor(strong ? Pal.onErrorContainer : Pal.text)
+                        .font(.allo(14, .semibold))
+                        .foregroundColor(ink)
                         .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if !a.actions.isEmpty {
-                        Image(systemName: isOpen ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(strong ? Pal.onErrorContainer : Pal.muted)
+                        OnitIcon(isOpen ? .keyboardArrowUp : .keyboardArrowDown, size: 20)
+                            .foregroundColor(ink)
                     }
                 }
                 .contentShape(Rectangle())
@@ -103,18 +108,27 @@ struct AlertStrip: View {
             if isOpen {
                 FlowChips {
                     ForEach(a.actions) { act in
-                        Button(act.title) {
+                        Button {
                             open = nil
                             act.run(model)
+                        } label: {
+                            Text(act.title)
+                                .font(.allo(14, .bold))
+                                .foregroundColor(strong ? ink : Pal.primary)
+                                .padding(.horizontal, 8)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
                         }
-                        .buttonStyle(SoftButtonStyle())
+                        .buttonStyle(.plain)
                         .accessibilityIdentifier("alert-action-\(act.id)")
                     }
                 }
             }
         }
-        .padding(10)
-        .background(strong ? Pal.errorContainer : Pal.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(strong ? Pal.errorContainer : Pal.surface2, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("alert-\(a.id)")
     }
 }

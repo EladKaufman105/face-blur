@@ -11,7 +11,7 @@ struct BatchEntryButton: View {
             Button {
                 runner.screen = .setup
             } label: {
-                Label(L.s("כמה סרטונים"), systemImage: "square.stack")
+                Label(L.s("כמה סרטונים"), onit: .videos, size: 20)
                     .font(.allo(14, .medium))
                     .foregroundColor(Pal.muted)
                     .frame(maxWidth: .infinity, minHeight: 36)
@@ -42,8 +42,7 @@ struct BatchBanner: View {
                             .foregroundColor(Pal.muted)
                     }
                     Spacer(minLength: 0)
-                    Image(systemName: "chevron.right").font(.system(size: 13)).foregroundColor(Pal.muted)
-                        .flipsForRightToLeftLayoutDirection(true)
+                    OnitIcon(.keyboardArrowRight).foregroundColor(Pal.muted)
                 }
                 .foregroundColor(Pal.text)
                 .padding(12)
@@ -167,8 +166,7 @@ struct BatchFoldersSection: View {
                         )
                         .clipped()
                     if locked {
-                        Image(systemName: "lock.fill")
-                            .font(.system(size: 12))
+                        OnitIcon(.lock, size: 14)
                             .foregroundColor(.white)
                             .padding(7)
                             .background(Color.black.opacity(0.6), in: Circle())
@@ -177,7 +175,7 @@ struct BatchFoldersSection: View {
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 VStack(alignment: .leading, spacing: 3) {
-                    Label(f.name, systemImage: "folder.fill")
+                    Label(f.name, onit: .folder)
                         .font(.allo(14, .semibold))
                         .lineLimit(1)
                     if let r = rec {
@@ -219,10 +217,10 @@ struct BatchFoldersSection: View {
                 Button {
                     renameText = f.name
                     renaming = f.id
-                } label: { Label(L.s("שינוי שם"), systemImage: "pencil") }
+                } label: { Label(L.s("שינוי שם"), image: OnitGlyph.edit.asset) }
                 Button(role: .destructive) {
                     deleting = f.id
-                } label: { Label(L.s("מחק"), systemImage: "trash") }
+                } label: { Label(L.s("מחק"), image: OnitGlyph.delete.asset) }
             }
         }
     }

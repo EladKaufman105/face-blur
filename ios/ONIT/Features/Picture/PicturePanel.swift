@@ -86,8 +86,8 @@ struct PictureImageMenu<Content: View>: View {
 
     var body: some View {
         OnitMenu { pick in
-            OnitMenuItem(title: L.s("מהגלריה"), symbol: "photo.on.rectangle") { pick { photos = true } }
-            OnitMenuItem(title: L.s("מהקבצים"), symbol: "folder") { pick { files = true } }
+            OnitMenuItem(title: L.s("מהגלריה"), glyph: .background) { pick { photos = true } }
+            OnitMenuItem(title: L.s("מהקבצים"), glyph: .folder) { pick { files = true } }
         } label: {
             label
         }
@@ -121,7 +121,7 @@ struct PictureThumb: View {
                     .resizable()
                     .scaledToFit()
             } else {
-                Image(systemName: "photo").foregroundColor(Pal.muted)
+                OnitIcon(.background).foregroundColor(Pal.muted)
             }
         }
         .frame(width: 56, height: 44)

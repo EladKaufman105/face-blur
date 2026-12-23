@@ -33,7 +33,7 @@ struct EditorContextBar: View {
     private struct Action: Identifiable {
         var id: String
         var title: String
-        var symbol: String
+        var glyph: OnitGlyph
         var enabled = true
         var danger = false
         var run: () -> Void
@@ -66,7 +66,7 @@ struct EditorContextBar: View {
                     ForEach(actions(subject)) { a in
                         Button(action: a.run) {
                             VStack(spacing: 2) {
-                                Image(systemName: a.symbol).font(.system(size: 17))
+                                OnitIcon(a.glyph, size: 20)
                                 Text(a.title).font(.allo(13)).lineLimit(1)
                             }
                             .foregroundColor(a.danger ? Pal.danger : Pal.text)
@@ -84,8 +84,7 @@ struct EditorContextBar: View {
             Button {
                 model.selection = nil
             } label: {
-                Image(systemName: isCut ? "checkmark" : "xmark")
-                    .font(.system(size: 16, weight: .semibold))
+                OnitIcon(isCut ? .check : .close, size: 24)
                     .frame(width: 44, height: 44)
             }
             .accessibilityLabel(isCut ? L.s("סיום") : L.s("סגור"))
@@ -107,30 +106,30 @@ struct EditorContextBar: View {
     private func actions(_ subject: Subject) -> [Action] {
         switch subject {
         case .cut(let cut):
-            return [Action(id: "restore", title: L.s("החזר"), symbol: "arrow.uturn.backward") {
+            return [Action(id: "restore", title: L.s("החזר"), glyph: .undo) {
                 model.mutate(L.s("החזר")) { CutOps.restore(&$0, cut) }
                 model.selection = nil
             }]
         case .sound(let id):
             return [
-                Action(id: "properties", title: L.s("מאפיינים"), symbol: "slider.horizontal.3") { show(.sound, .sfx) },
-                Action(id: "play", title: L.s("השמע"), symbol: "play.fill") {
+                Action(id: "properties", title: L.s("מאפיינים"), glyph: .tune) { show(.sound, .sfx) },
+                Action(id: "play", title: L.s("השמע"), glyph: .playArrow) {
                     guard let c = model.edit.soundValue.sfx.first(where: { $0.id == id }) else { return }
                     model.player.pause()
                     SoundLibrary.preview(c.sound)
                 },
-                Action(id: "move", title: L.s("העבר לכאן"), symbol: "arrow.down.to.line") { model.sound.moveHere(id) },
-                Action(id: "delete", title: L.s("מחק"), symbol: "trash", danger: true) { model.sound.remove(id) },
+                Action(id: "move", title: L.s("העבר לכאן"), glyph: .moveHere) { model.sound.moveHere(id) },
+                Action(id: "delete", title: L.s("מחק"), glyph: .delete, danger: true) { model.sound.remove(id) },
             ]
         case .cue(let id):
             let session = SubsSessions.shared.session(for: model.projectID)
             return [
-                Action(id: "edit", title: L.s("ערוך טקסט"), symbol: "pencil") {
+                Action(id: "edit", title: L.s("ערוך טקסט"), glyph: .edit) {
                     session.touch(model)
                     session.openCueID = id
                     show(.subs, .list)
                 },
-                Action(id: "split", title: L.s("פצל כאן"), symbol: "scissors") {
+                Action(id: "split", title: L.s("פצל כאן"), glyph: .cut) {
                     model.player.pause()
                     let t = model.sourceTime, cuts = model.edit.cutRanges
                     if session.tryApply(model, L.s("פצל כאן"), { SubsOps.splitAtTime(&$0, cue: id, time: t, cutRanges: cuts) }) {
@@ -139,10 +138,10 @@ struct EditorContextBar: View {
                         model.notice = L.s("אי אפשר לפצל כאן: הכתובית קצרה מדי, יש בה מילה אחת, או שמילה מוסתרת לא תישאר מוסתרת")
                     }
                 },
-                Action(id: "merge", title: L.s("מזג"), symbol: "arrow.triangle.merge") {
+                Action(id: "merge", title: L.s("מזג"), glyph: .mergeDown) {
                     session.tryApply(model, L.s("חבר עם הבאה")) { SubsOps.mergeNext(&$0, cue: id) }
                 },
-                Action(id: "delete", title: L.s("מחק"), symbol: "trash", danger: true) {
+                Action(id: "delete", title: L.s("מחק"), glyph: .delete, danger: true) {
                     session.openCueID = nil
                     session.apply(model, L.s("מחק")) { SubsOps.deleteCue(&$0, cue: id) }
                     model.selection = nil
@@ -152,18 +151,18 @@ struct EditorContextBar: View {
             let busy = faces.isFollowingTrack(id)
             let canFollow = !faces.isFollowing && !faces.isRunning
             return [
-                Action(id: "properties", title: L.s("מאפיינים"), symbol: "slider.horizontal.3") { show(.faces) },
-                Action(id: "split", title: L.s("פצל"), symbol: "scissors", enabled: !busy) {
+                Action(id: "properties", title: L.s("מאפיינים"), glyph: .tune) { show(.faces) },
+                Action(id: "split", title: L.s("פצל"), glyph: .cut, enabled: !busy) {
                     model.player.pause()
                     if !model.splitHere() { model.notice = L.s("כדי לפצל, הזז את הסמן לתוך טווח הטשטוש") }
                 },
-                Action(id: "follow-ahead", title: L.s("עקוב קדימה"), symbol: "forward.end", enabled: canFollow) {
+                Action(id: "follow-ahead", title: L.s("עקוב קדימה"), glyph: .trackForward, enabled: canFollow) {
                     model.followSelected(direction: 1)
                 },
-                Action(id: "follow-back", title: L.s("עקוב אחורה"), symbol: "backward.end", enabled: canFollow) {
+                Action(id: "follow-back", title: L.s("עקוב אחורה"), glyph: .trackBack, enabled: canFollow) {
                     model.followSelected(direction: -1)
                 },
-                Action(id: "delete", title: L.s("מחק"), symbol: "trash", danger: true) { model.deleteSelectedTrack() },
+                Action(id: "delete", title: L.s("מחק"), glyph: .delete, danger: true) { model.deleteSelectedTrack() },
             ]
         }
     }

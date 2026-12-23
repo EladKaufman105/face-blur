@@ -348,14 +348,14 @@ struct OnitMenu<Label: View, Content: View>: View {
 
 struct OnitMenuItem: View {
     let title: String
-    let symbol: String
+    let glyph: OnitGlyph
     var on = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: symbol)
+                OnitIcon(glyph)
                     .foregroundColor(on ? Pal.primary : Pal.text)
                     .frame(width: 24)
                 Text(title).font(.allo(16))
@@ -379,8 +379,7 @@ struct OnitCloseButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: "xmark")
-                .font(.system(size: 17, weight: .semibold))
+            OnitIcon(.close, size: 24)
                 .foregroundColor(Pal.muted)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())

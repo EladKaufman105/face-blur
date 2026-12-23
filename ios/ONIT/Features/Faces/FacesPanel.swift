@@ -109,8 +109,7 @@ struct DetectionCard: View {
                         Text(L.s("זיהוי")).font(.allo(14, .medium))
                         Spacer()
                         Text(FacesDetectText.summary(choice)).font(.allo(13)).foregroundColor(Pal.muted).lineLimit(2).minimumScaleFactor(0.8)
-                        Image(systemName: showOptions ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 12, weight: .semibold))
+                        OnitIcon(showOptions ? .keyboardArrowUp : .keyboardArrowDown, size: 20)
                             .foregroundColor(Pal.muted)
                     }
                     .contentShape(Rectangle())
@@ -263,7 +262,7 @@ struct FaceChipsCard: View {
                 faces.addMode.toggle()
                 if faces.addMode { model.selectTrack(nil) }
             } label: {
-                Label(faces.addMode ? L.s("ביטול") : L.s("הוסף טשטוש"), systemImage: faces.addMode ? "xmark" : "plus.circle.fill")
+                Label(faces.addMode ? L.s("ביטול") : L.s("הוסף טשטוש"), onit: faces.addMode ? .close : .add)
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(SoftButtonStyle(selected: faces.addMode))
@@ -313,7 +312,7 @@ struct FacePersonTile: View {
                         } else {
                             ZStack {
                                 Pal.surface3
-                                Image(systemName: rep.manual ? "scribble" : "person.fill")
+                                OnitIcon(rep.manual ? .edit : .person)
                                     .foregroundColor(Pal.muted)
                             }
                         }
@@ -371,7 +370,7 @@ struct SelectedTrackCard: View {
                     Button {
                         model.toggleOff(t.id)
                     } label: {
-                        Label(t.off ? L.s("גלוי") : L.s("מטושטש"), systemImage: t.off ? "eye.fill" : "eye.slash.fill")
+                        Label(t.off ? L.s("גלוי") : L.s("מטושטש"), onit: t.off ? .eye : .eyeOff)
                     }
                     .buttonStyle(SoftButtonStyle(selected: !t.off))
                 }
@@ -400,12 +399,12 @@ struct SelectedTrackCard: View {
                 } else {
                     FlowChips {
                         Button { model.followSelected(direction: -1) } label: {
-                            Label(L.s("עקוב אחורה"), systemImage: "backward.fill")
+                            Label(L.s("עקוב אחורה"), onit: .trackBack)
                         }
                         .buttonStyle(SoftButtonStyle())
                         .accessibilityIdentifier("faces-follow-back")
                         Button { model.followSelected(direction: 1) } label: {
-                            Label(L.s("עקוב קדימה"), systemImage: "forward.fill")
+                            Label(L.s("עקוב קדימה"), onit: .trackForward)
                         }
                         .buttonStyle(SoftButtonStyle())
                         .accessibilityIdentifier("faces-follow-ahead")
@@ -442,7 +441,7 @@ struct SelectedTrackCard: View {
                 Button(role: .destructive) {
                     model.deleteSelectedTrack()
                 } label: {
-                    Label(L.s("מחק"), systemImage: "trash")
+                    Label(L.s("מחק"), onit: .delete)
                         .font(.allo(14, .medium))
                         .foregroundColor(Pal.danger)
                 }

@@ -119,7 +119,7 @@ struct ExportSheet: View {
 
     private func banner(_ text: String, strong: Bool) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: strong ? "exclamationmark.shield.fill" : "exclamationmark.triangle.fill")
+            OnitIcon(strong ? .shieldAlert : .warnLine, size: 20)
                 .foregroundColor(Pal.danger)
             Text(text)
                 .font(.allo(14, .medium))
@@ -270,8 +270,7 @@ struct ExportSheet: View {
             if let url = exporter.outputURL {
                 ExportResultPlayer(url: url)
             }
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 40))
+            OnitIcon(.checkCircle, size: 44)
                 .foregroundColor(Pal.primary)
             Text(L.s("הסרטון מוכן"))
                 .font(.allo(20, .semibold, relativeTo: .title3))
@@ -303,7 +302,7 @@ struct ExportSheet: View {
             Button {
                 showShare = true
             } label: {
-                Label(settings.t(.share), systemImage: "square.and.arrow.up")
+                Label(settings.t(.share), onit: .share)
             }
             .buttonStyle(PrimaryButtonStyle())
             if let p = p {
@@ -328,8 +327,7 @@ struct ExportSheet: View {
 
     private func failedView(_ message: String) -> some View {
         VStack(spacing: 14) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 40))
+            OnitIcon(.warnLine, size: 44)
                 .foregroundColor(Pal.danger)
             Text(settings.t(.error))
                 .font(.allo(18, .semibold, relativeTo: .headline))

@@ -206,8 +206,8 @@ struct SubsLineRow: View {
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                 SubsTranslateRowText(subs: subs, cue: cue, cutRanges: model.edit.cutRanges)
                             }
-                            if warned { Image(systemName: "exclamationmark.triangle.fill").foregroundColor(Pal.amber) }
-                            if SubsAlign.hasBleeped(cue, subs.bleepedSet) { Image(systemName: "waveform").foregroundColor(Pal.muted) }
+                            if warned { OnitIcon(.warnLine, size: 18, label: L.s("ייתכן שמילה מצופצפת תופיע בכתוביות")).foregroundColor(Pal.amber) }
+                            if SubsAlign.hasBleeped(cue, subs.bleepedSet) { OnitIcon(.waveform, size: 18).foregroundColor(Pal.muted) }
                         }
                         .padding(10)
                         .background(now ? Pal.surface3 : Pal.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -392,14 +392,13 @@ struct SubsBleepFold: View {
             Button { open.toggle() } label: {
                 HStack(spacing: 8) {
                     FlowChips {
-                        Image(systemName: "waveform")
+                        OnitIcon(.waveform, size: 18)
                         Text(L.s("צפצוף\u{200E}")).font(.allo(14, .semibold))
                         if n > 0 { Text(n == 1 ? L.s("מילה אחת") : L.s("%d מילים", n)).font(.allo(12)).foregroundColor(Pal.muted) }
                         if !subs.style.maskBleeped { Text(L.s("מוצגות בכתוביות")).font(.allo(12)).foregroundColor(Pal.amber) }
                         if !d.orphans.isEmpty { Text(L.s("%d בלי כתובית", d.orphans.count)).font(.allo(12)).foregroundColor(Pal.primary) }
                     }
-                    Image(systemName: open ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 13, weight: .semibold))
+                    OnitIcon(open ? .keyboardArrowUp : .keyboardArrowDown, size: 20)
                         .foregroundColor(Pal.muted)
                 }
                 .frame(minHeight: 32)
