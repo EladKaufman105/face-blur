@@ -270,6 +270,29 @@ final class PictureRenderTests: XCTestCase {
         XCTAssertEqual(m.nearest(to: 99), 3)
     }
 
+    func testAMaskIsNeverTakenFromAcrossACut() throws {
+        let times = [0.0, 0.5, 1.0, 2.0]
+        let masks = (0..<4).map { _ in [UInt8](repeating: 0, count: 6) }
+        let key = try PictureMaskStore.write(w: 3, h: 2, times: times, masks: masks)
+        defer { PictureMaskStore.remove(key) }
+        let m = try XCTUnwrap(PictureMaskStore.load(key))
+        // A cut at 0.9: the frames just before it keep the earlier shot's mask, though the later one is nearer.
+        XCTAssertEqual(m.nearest(to: 0.85, cuts: [0.9]), 1)
+        XCTAssertEqual(m.nearest(to: 0.9, cuts: [0.9]), 2)
+        XCTAssertEqual(m.nearest(to: 0.6, cuts: [0.55]), 2)
+        // A shot between two samples has none.
+        XCTAssertEqual(m.nearest(to: 1.5, cuts: [1.2, 1.8]), -1)
+        XCTAssertEqual(m.nearest(to: -1, cuts: [0.9]), 0)
+        XCTAssertEqual(m.nearest(to: 99, cuts: [3]), -1)
+    }
+
+    func testEveryShotIsSampled() {
+        let t = PicturePeopleRun.sampleTimes(count: 3, step: 30, nominal: 30, duration: 3, cuts: [1.5, 2.0])
+        XCTAssertEqual(t.count, 4)
+        XCTAssertEqual(t[2], 1.5 + 0.25 / 30, accuracy: 1e-9)
+        XCTAssertEqual(t, t.sorted())
+    }
+
     func testPeopleRunSamplingStride() {
         XCTAssertEqual(PicturePeopleRun.stride(total: 300, nominal: 30), 2)     // 15 a second
         XCTAssertEqual(PicturePeopleRun.stride(total: 300, nominal: 60), 4)

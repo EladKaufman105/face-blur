@@ -36,11 +36,17 @@ struct PictureBackgroundStage: FrameEffect {
             // the stage reports it, the exporter deletes the file and says so, and the frame it gets is black, never the
             // original (see `unavailable`). The masks are the render's own (pinned when an export starts).
             guard let key = pic.maskKey, let masks = context.resources.masks(forKey: key) else { return PictureBackgroundStage.unavailable(image, context) }
-            let k = masks.nearest(to: context.sourceTime)
-            guard k >= 0, let m = PictureBackgroundMath.personMatte(masks: masks, index: k, extent: extent) else {
-                return PictureBackgroundStage.unavailable(image, context)
+            let k = masks.nearest(to: context.sourceTime, cuts: PictureMasks.cutTimes(context.edit))
+            if k < 0 && masks.count > 0 {
+                // A shot with no mask of its own: nothing of the picture is taken for a person, so no original
+                // background shows (another shot's mask could keep some).
+                matte = CIImage(color: CIColor.clear).cropped(to: extent)
+            } else {
+                guard k >= 0, let m = PictureBackgroundMath.personMatte(masks: masks, index: k, extent: extent) else {
+                    return PictureBackgroundStage.unavailable(image, context)
+                }
+                matte = m
             }
-            matte = m
             fg = image
         case .green, .blue:
             guard let keyed = PictureBackgroundMath.keyed(image, key: bg.key, tolerance: bg.tolerance) else { return PictureBackgroundStage.unavailable(image, context) }

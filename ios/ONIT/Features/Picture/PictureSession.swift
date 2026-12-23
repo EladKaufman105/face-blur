@@ -14,7 +14,11 @@ import ObjectiveC
 enum PictureIssue: Equatable {
     case modelMissing
     case cannotOpen
+    /// The pass lost frames while the app was in the background.
+    case interrupted
     case other(String)
+
+    static func unreadable(wasInBackground: Bool) -> PictureIssue { return wasInBackground ? .interrupted : .cannotOpen }
 }
 
 private var pictureSessionKey: UInt8 = 0
@@ -60,16 +64,14 @@ final class PictureSession: ObservableObject {
         let flag = CancelFlag()
         cancelFlag = flag
         let url = model.videoURL
-        let cuts: [Double] = {
-            guard let a = model.edit.faces.analysis else { return [] }
-            return a.cuts.compactMap { $0 >= 0 && $0 < a.times.count ? a.times[$0] : nil }
-        }()
+        let cuts = PictureMasks.cutTimes(model.edit)
         let tasks = model.tasks
         let id = taskID
         tasks.set(ActiveTask(id: id, projectID: model.projectID, kind: .picture,
                              title: L.s("מזהה אנשים… %d%%", 0), progress: nil,
                              cancel: { [weak self] in self?.cancel() }))
         UIApplication.shared.isIdleTimerDisabled = true
+        let mark = AppFront.shared.mark()
         Task.detached(priority: .userInitiated) { [weak self] in
             var result: PicturePeopleRun.Result?
             var failure: PictureIssue?
@@ -90,7 +92,7 @@ final class PictureSession: ObservableObject {
             } catch PicturePeopleRun.RunError.cannotOpen {
                 failure = .cannotOpen
             } catch PicturePeopleRun.RunError.unreadable {
-                failure = .cannotOpen
+                failure = PictureIssue.unreadable(wasInBackground: AppFront.shared.wasInBackground(since: mark))
             } catch {
                 failure = .other(error.localizedDescription)
             }
@@ -143,18 +145,27 @@ enum PicturePeopleRun {
     /// The most sampled frames in a row that may be missing (the masks around them stand in). One more and the pass fails:
     /// a mask stands in for a stretch with no limit of distance, so a long gap would show the original background.
     static let maxMissed = 3
+    /// And the longest stretch with no mask that misses may leave, in seconds (a long video's samples are far apart).
+    static let maxGapSeconds = 1.0
 
     /// Counts the sampled frames in a row that gave no mask (frames before the picture's own start or past its end are not counted).
     struct Coverage {
         private(set) var missed = 0
+        /// The time of the last frame that gave a mask (before the first: where the picture starts).
+        private var since: Double
 
-        /// false: the gap is too long.
-        mutating func miss() -> Bool {
+        init(from start: Double = 0) { since = start }
+
+        /// false: the gap is too long, in frames or in seconds.
+        mutating func miss(at time: Double) -> Bool {
             missed += 1
-            return missed <= PicturePeopleRun.maxMissed
+            return missed <= PicturePeopleRun.maxMissed && time - since <= PicturePeopleRun.maxGapSeconds
         }
 
-        mutating func hit() { missed = 0 }
+        mutating func hit(at time: Double) {
+            missed = 0
+            since = time
+        }
     }
 
     /// One frame. nil: it cannot be read and is skipped. A read that failed while the app was in the background (iOS may
@@ -191,6 +202,18 @@ enum PicturePeopleRun {
     /// The frames to look at: every `stride`-th of `total`.
     static func stride(total: Int, nominal: Double) -> Int {
         max(1, Int(PictureGeometry.jsRound(nominal / maskRate)), Int((Double(total) / maxMasks).rounded(.up)))
+    }
+
+    /// The times asked for: every `step`-th frame, and the first frame of every shot, so each shot has a mask of its own.
+    static func sampleTimes(count: Int, step: Int, nominal: Double, duration: Double, cuts: [Double]) -> [Double] {
+        var all = (0..<count).map { (Double($0 * step) + 0.25) / nominal }
+        all += cuts.filter { $0 > 0 && $0 < duration }.map { $0 + 0.25 / nominal }
+        var out: [Double] = []
+        for t in all.map({ min(duration - 0.001, $0) }).sorted() {
+            if let last = out.last, t - last < 0.25 / nominal { continue }
+            out.append(t)
+        }
+        return out
     }
 
     static func run(url: URL, cuts: [Double], app: AppFront = .shared, isCancelled: @escaping () -> Bool,
@@ -237,15 +260,16 @@ enum PicturePeopleRun {
         var prevTime = -1.0
         let space = CGColorSpaceCreateDeviceRGB()
         let gray = CGColorSpaceCreateDeviceGray()
-        var coverage = Coverage()
+        let asked = sampleTimes(count: count, step: step, nominal: nominal, duration: duration, cuts: cuts)
+        var coverage = Coverage(from: pictureStart)
         /// A sampled frame that gave no mask.
         func hasPicture(_ at: Double) -> Bool { return at >= pictureStart && at < pictureEnd }
         func missed(_ at: Double) throws {
-            if hasPicture(at) && !coverage.miss() { throw RunError.unreadable }
+            if hasPicture(at) && !coverage.miss(at: at) { throw RunError.unreadable }
         }
-        for i in 0..<count {
+        for (i, at) in asked.enumerated() {
             if isCancelled() { throw RunError.cancelled }
-            let t = CMTime(seconds: min(duration - 0.001, (Double(i * step) + 0.25) / nominal), preferredTimescale: 6000)
+            let t = CMTime(seconds: at, preferredTimescale: 6000)
             let cg: CGImage
             let actual: Double
             if let got = try await readFrame(app: app, hasPicture: hasPicture(t.seconds), { try await gen.image(at: t) }) {
@@ -254,7 +278,7 @@ enum PicturePeopleRun {
             } else {
                 // A frame that cannot be read is skipped (the masks around it stand in), a few in a row at most.
                 try missed(t.seconds)
-                progress(Double(i + 1) / Double(count))
+                progress(Double(i + 1) / Double(asked.count))
                 continue
             }
             let w = cg.width, h = cg.height
@@ -289,9 +313,9 @@ enum PicturePeopleRun {
             prevTime = actual
             let p = try finder.people(PicturePixels(width: w, height: h, bgra: bgra), mw: mw, mh: mh)
             indexTimes.append(actual)
-            coverage.hit()
+            coverage.hit(at: actual)
             smoother.add(index: indexTimes.count - 1, mask: p, gray: g, newShot: cut)
-            progress(min(0.99, Double(i + 1) / Double(count)))
+            progress(min(0.99, Double(i + 1) / Double(asked.count)))
         }
         smoother.flush()
         // The smoother gives the masks in order: mask k is for the k-th sampled frame.

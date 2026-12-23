@@ -76,10 +76,24 @@ final class BackgroundWorkTests: XCTestCase {
 
     func testALongStretchOfUnreadFramesFailsThePass() {
         var c = PicturePeopleRun.Coverage()
-        for _ in 0..<PicturePeopleRun.maxMissed { XCTAssertTrue(c.miss()) }
-        c.hit()
-        for _ in 0..<PicturePeopleRun.maxMissed { XCTAssertTrue(c.miss()) }
-        XCTAssertFalse(c.miss())
+        for _ in 0..<PicturePeopleRun.maxMissed { XCTAssertTrue(c.miss(at: 0.2)) }
+        c.hit(at: 0.3)
+        for _ in 0..<PicturePeopleRun.maxMissed { XCTAssertTrue(c.miss(at: 0.5)) }
+        XCTAssertFalse(c.miss(at: 0.5))
+    }
+
+    /// Samples seconds apart: one miss is already too long a stretch.
+    func testALongGapInSecondsFailsThePass() {
+        var c = PicturePeopleRun.Coverage(from: 10)
+        c.hit(at: 20)
+        XCTAssertTrue(c.miss(at: 20 + PicturePeopleRun.maxGapSeconds))
+        c.hit(at: 30)
+        XCTAssertFalse(c.miss(at: 34))
+    }
+
+    func testALostPassSaysSoWhenTheBackgroundBrokeIt() {
+        XCTAssertEqual(PictureIssue.unreadable(wasInBackground: true), .interrupted)
+        XCTAssertEqual(PictureIssue.unreadable(wasInBackground: false), .cannotOpen)
     }
 
     func testAFrameReadThatFailsInTheBackgroundIsTriedAgainThenEndsThePass() async throws {

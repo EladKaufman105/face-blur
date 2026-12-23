@@ -50,6 +50,7 @@ enum PictureStrings {
         // Not in the web's table: "%%" is the percent sign (the web writes "%d%").
         "מזהה אנשים… %d%%": "Finding people… %d%%",
         // new
+        "זיהוי האנשים נעצר ברקע": "Finding people stopped in the background",
         "מהגלריה": "From Photos",
         "מהקבצים": "From Files",
         "בלי רקע": "No background",
