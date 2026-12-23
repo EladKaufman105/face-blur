@@ -69,7 +69,6 @@
 ## Not done
 
 - The developer speed test (out of scope).
-- Speakers: the timeline lane has no bar in the speaker's colour under a line (the lane items have no colour yet).
 - Translation needs iOS 18 (Apple's framework; deployment target 17): below it the card says so, and "Add a translation by hand"
   still works. The translation session belongs to a view, so invisible host views sit at the app's root and on the batch
   screens: a translation goes on when the panel is left, and closing the editor stops it with a message. Persian (and maybe Hebrew)

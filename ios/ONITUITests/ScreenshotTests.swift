@@ -18,7 +18,7 @@ import UIKit
 ///   home-new-video, home-from-files, home-settings, home-empty, home-project-lead, settings-root, settings-language,
 ///   settings-theme, settings-licences,
 ///   editor-root, editor-back, editor-undo, editor-redo, editor-more, editor-export, video-stage, timeline,
-///   transport-prev, transport-play, transport-next, group-bar, group-faces|edit|picture|subs|sound,
+///   transport-prev, transport-play, transport-next, zoom-out, zoom-in, sheet-smaller, sheet-bigger, context-bar, cut-bar, group-bar, group-faces|edit|picture|subs|sound,
 ///   tabs-row, tab-<group>-<tab> (tab-edit-cut, tab-edit-steady, tab-picture-background|frame|mark, tab-subs-make|list|style,
 ///   tab-sound-clean|voice|sfx), tool-sheet, sheet-handle, panel, coming-soon-<group>, home-batch, settings-models,
 ///   faces-rerun, rerun-sheet, rerun-cancel, editor-template, template-sheet, template-close,

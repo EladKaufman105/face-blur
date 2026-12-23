@@ -114,8 +114,13 @@ protocol TimelineLane {
 struct LaneItem { id: String; row: Int; start: Double; end: Double; style: .normal/.dashed/.dimmed; selected: Bool }
 ```
 
-A feature returns its lanes from `FeatureHooks.lanes(model:)` (below). A bar whose time is cut has no place on the
-timeline and is skipped. Drag: call `model.beginGesture` on `.began` and `model.endGesture` on `.ended`.
+A feature returns its lanes from `FeatureHooks.lanes(model:)` (below). What the timeline DRAWS comes from
+`TimelineContent.make(edit:)` (`UI/Editor/TimelineLayout.swift`: a new kind of lane is added there and in
+`TimelineView`); the lanes say what a tap and a drag on a piece do (found by `id`). The timeline runs on SOURCE time:
+a cut stretch keeps its place, shaded. The densities, lane heights and the sheet's numbers are Android's
+(`A/ui/EditorScreen.kt`, `A/ui/EditorSheet.kt`), in the same file. The filmstrip is `TimelineThumbnails` (original
+frames, at most 240 squares, off the main thread, cancelled with the editor); the bar for the selection is
+`ContextBar.swift`. Drag: call `model.beginGesture` on `.began` and `model.endGesture` on `.ended`.
 
 ## 5. Feature hooks (`Features/FeatureRegistry.swift`)
 
@@ -221,8 +226,9 @@ to the Hebrew at runtime.
 
 ## 12. The tool sheet (`UI/Editor/EditorView.swift`)
 
-On a phone the editor is the video (pinned), the transport, a mini timeline and a tool sheet that snaps to peek (the
-handle row and the group bar), half and full (`EditorSheetSpec`, the numbers of docs/parity.md "Editor: phone tool
+On a phone the editor is the video (pinned), the status line, the transport, the timeline (full at peek, compact at
+half, mini at full), the alerts, the selected piece's bar and a tool sheet that snaps to peek (the handle row and the
+group bar), half and full (`EditorSheetSpec`, the numbers of docs/parity.md "Editor: phone tool
 sheet"; `W/lib/sheet.ts`, `A/ui/EditorSheet.kt`). A tap on the open group folds the sheet to its peek. On iPad the
 groups are a rail and the panel sits beside the video. The UI test opens it with `ONIT_SHEET=full|half`.
 
@@ -311,8 +317,8 @@ video's export from the editor's sheet shows as a task too (`ExportModel.start(p
 
 ## UI notes
 
-- Phone portrait: top bar (Back, undo/redo, ⋯ menu with the blur view, Export), the video, the transport, the
-  timeline, the status and alert strips, the open group's panel (tabs row + body), the group bar at the foot. iPad:
+- Phone portrait: top bar (Back, undo/redo, ⋯ menu with the blur view, Export), the video, the
+  status strip (under the video), the transport, the timeline, the alerts, the selected piece's bar, the open group's panel (tabs row + body), the group bar at the foot. iPad:
   the groups in a rail at the start, the panel beside the video.
 - Groups: faces / edit / picture / subs / sound, in the web's order, with the web's fixed colors
   (`EditorGroup.color`) and SF Symbols `face.smiling`, `scissors`, `photo`, `captions.bubble`, `speaker.wave.2`.

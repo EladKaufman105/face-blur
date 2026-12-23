@@ -26,9 +26,6 @@ struct CutPanel: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            if let sel = CutFeature.selectedCut(model) {
-                CutBarCard(model: model, cut: sel)
-            }
             summaryCard
             automaticCard
             manualCard
@@ -170,48 +167,6 @@ struct CutPanel: View {
                 .accessibilityIdentifier("cut-lines")
             }
         }
-    }
-}
-
-/// The bar of a cut the user tapped on the timeline: bring it back (one undo step), or close the bar.
-struct CutBarCard: View {
-    @ObservedObject var model: EditorModel
-    let cut: TimeSpan
-
-    var body: some View {
-        PanelCard {
-            HStack(spacing: 8) {
-                Circle().fill(EditorGroup.edit.color).frame(width: 10, height: 10)
-                Text(L.s("קטע חתוך"))
-                    .font(.allo(15, .semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                Text(String(format: "%.1f", cut.length) + " " + L.s("שנ׳"))
-                    .font(.allo(13))
-                    .lineLimit(1)
-                    .foregroundColor(Pal.muted)
-                    .environment(\.layoutDirection, .leftToRight)
-                Spacer(minLength: 4)
-                Button {
-                    model.mutate(L.s("החזר")) { CutOps.restore(&$0, cut) }
-                    model.selection = nil
-                } label: {
-                    Label(L.s("החזר"), systemImage: "arrow.uturn.backward")
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
-                .buttonStyle(SoftButtonStyle())
-                .accessibilityIdentifier("cut-restore")
-                Button { model.selection = nil } label: {
-                    Image(systemName: "checkmark").frame(minWidth: 24)
-                }
-                .buttonStyle(SoftButtonStyle())
-                .accessibilityLabel(L.s("סיום"))
-                .accessibilityIdentifier("cut-bar-close")
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("cut-bar")
     }
 }
 
