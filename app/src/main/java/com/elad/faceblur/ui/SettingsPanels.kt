@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
@@ -108,31 +109,34 @@ private fun <T> SegmentsOf(options: List<Pair<T, String>>, selected: T, under: (
     val shape = RoundedCornerShape(50)
     val idx = options.indexOfFirst { it.first == selected }
     val colors = MaterialTheme.colorScheme
-    // Two lines need more room, and more again with a large font.
-    val height = if (under == null) 44.dp else maxOf(52.dp, with(androidx.compose.ui.platform.LocalDensity.current) { 36.sp.toDp() } + Space.M)
-    BoxWithConstraints(
+    Box(
         Modifier
             .fillMaxWidth()
-            .height(height)
+            // Two lines: as tall as they come out at the phone's font size (no sum of sp: large text doesn't scale evenly).
+            .then(if (under == null) Modifier.height(44.dp) else Modifier.heightIn(min = 52.dp))
             .clip(shape)
             .background(colors.surfaceContainerHigh)
             .padding(Space.XS),
+        propagateMinConstraints = true,
     ) {
-        val w = maxWidth / options.size.coerceAtLeast(1)
-        val x by animateDpAsState(w * idx.coerceAtLeast(0), spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow), label = "segment")
         if (idx >= 0) {
-            // offset() follows the layout direction, like the row's order.
-            Box(
-                Modifier
-                    .offset(x = x)
-                    .width(w)
-                    .fillMaxHeight()
-                    .clip(shape)
-                    .background(colors.surfaceContainer)
-                    .border(1.dp, colors.outline, shape),
-            )
+            // The chosen one's pill: behind the row, at the size the row gives.
+            BoxWithConstraints(Modifier.matchParentSize()) {
+                val w = maxWidth / options.size.coerceAtLeast(1)
+                val x by animateDpAsState(w * idx, spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow), label = "segment")
+                // offset() follows the layout direction, like the row's order.
+                Box(
+                    Modifier
+                        .offset(x = x)
+                        .width(w)
+                        .fillMaxHeight()
+                        .clip(shape)
+                        .background(colors.surfaceContainer)
+                        .border(1.dp, colors.outline, shape),
+                )
+            }
         }
-        Row(Modifier.fillMaxSize().selectableGroup()) {
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).selectableGroup()) {
             options.forEach { (v, label) ->
                 val sel = v == selected
                 Box(
