@@ -290,4 +290,78 @@ final class FacesLogicTests: XCTestCase {
         XCTAssertTrue(FacesFeature.caveats(f).isEmpty)
         XCTAssertEqual(FacesDetectText.summary(FacesDetectChoice(mode: .fast, sensitivity: 40)).contains("40%"), true)
     }
+
+    // MARK: The face in a crop, which crops, a grouping asked for later
+
+    private func reid() throws -> [String: Any] { return try root()["reid"] as! [String: Any] }
+
+    func testConstantsAreTheWebs() throws {
+        let c = try reid()["constants"] as! [String: Any]
+        XCTAssertEqual(ReidConst.merge, Fixture.d(c["merge"]))
+        XCTAssertEqual(ReidConst.link, Fixture.d(c["link"]))
+        XCTAssertEqual(ReidConst.minSamples, Fixture.i(c["minSamples"]))
+        XCTAssertEqual(ReidConst.maxTracks, Fixture.i(c["maxTracks"]))
+        XCTAssertEqual(ReidConst.samples, Fixture.i(c["samples"]))
+        XCTAssertEqual(ReidConst.minScore, Fixture.f(c["minScore"]))
+        XCTAssertEqual(ReidConst.minFacePx, Fixture.i(c["minFacePx"]))
+        XCTAssertEqual(ReidConst.yawMax, Fixture.d(c["yawMax"]))
+        XCTAssertEqual(ReidConst.cropPad, Fixture.d(c["cropPad"]))
+        XCTAssertEqual(ReidConst.landmarkScore, Fixture.f(c["landmarkScore"]))
+        XCTAssertEqual(ReidConst.size, Fixture.i(c["size"]))
+        XCTAssertEqual(ReidConst.dim, Fixture.i(c["dim"]))
+        XCTAssertEqual(ReidConst.template, Fixture.doubles(c["template"]))
+    }
+
+    func testAlignmentAgainstTheWeb() throws {
+        for (n, c) in (try reid()["align"] as! [[String: Any]]).enumerated() {
+            let kps = Fixture.doubles(c["kps"])
+            let got = FacesReid.alignTransform(kps)
+            for (a, b) in zip(got, Fixture.doubles(c["out"])) { XCTAssertEqual(a, b, accuracy: 1e-9, "align \(n)") }
+            XCTAssertEqual(FacesReid.yawOf(kps), Fixture.d(c["yaw"]), accuracy: 1e-9, "yaw \(n)")
+            // The inverse, which draws the crop, takes the transform's result back.
+            let m = try XCTUnwrap(ReidPixels.inverse(got))
+            for i in 0..<5 {
+                let x = got[0] * kps[2 * i] + got[2] * kps[2 * i + 1] + got[4]
+                let y = got[1] * kps[2 * i] + got[3] * kps[2 * i + 1] + got[5]
+                XCTAssertEqual(m[0] * x + m[2] * y + m[4], kps[2 * i], accuracy: 1e-6)
+                XCTAssertEqual(m[1] * x + m[3] * y + m[5], kps[2 * i + 1], accuracy: 1e-6)
+            }
+        }
+        for (n, c) in (try reid()["usable"] as! [[String: Any]]).enumerated() {
+            XCTAssertEqual(FacesReid.usable(score: Fixture.f(c["score"]), widthPx: Fixture.d(c["widthPx"]), kps: Fixture.doubles(c["kps"])),
+                           c["ok"] as! Bool, "usable \(n)")
+        }
+    }
+
+    func testPlanOfCropsAgainstTheWeb() throws {
+        for (n, c) in (try reid()["picks"] as! [[String: Any]]).enumerated() {
+            let ts = tracks(c["tracks"])
+            let plan = FacesReid.planOf(ts, dets: Fixture.detMap(c["dets"]), width: Fixture.i(c["width"]), height: Fixture.i(c["height"]))
+            let want = (c["plan"] as! [[String: Any]]).map {
+                ReidPick(id: Fixture.i($0["id"]), frame: Fixture.i($0["frame"]), box: Fixture.floats($0["box"]))
+            }
+            XCTAssertEqual(plan, want, "plan \(n)")
+            for k in c["keep"] as! [[String: Any]] {
+                let t = try XCTUnwrap(ts.first(where: { $0.id == Fixture.i(k["id"]) }))
+                XCTAssertEqual(FacesReid.keepPick(t, frame: Fixture.i(k["frame"]), box: Fixture.floats(k["box"])), k["ok"] as! Bool, "keep \(n)")
+            }
+        }
+    }
+
+    func testSettlingAndChangedBlursAgainstTheWeb() throws {
+        for (n, c) in (try reid()["settle"] as! [[String: Any]]).enumerated() {
+            let sent = tracks(c["sent"]), now = tracks(c["now"])
+            let groups = (c["groups"] as! [[NSNumber]]).map { $0.map { $0.intValue } }
+            let want = (c["unchanged"] as! [[NSNumber]]).map { $0.map { $0.intValue } }
+            XCTAssertEqual(FacesReid.unchangedGroups(groups, sent: sent, now: now), want, "unchanged \(n)")
+            let ids = Set((c["ids"] as! [NSNumber]).map { $0.intValue })
+            let got = FacesReid.settleAlone(sent, ids)
+            let people = (c["settled"] as! [[String: Any]]).map { ($0["person"] as? NSNumber)?.intValue }
+            XCTAssertEqual(got.map { $0.person }, people, "settle \(n)")
+            // Labels only.
+            XCTAssertEqual(got.map { $0.boxes }, sent.map { $0.boxes })
+            XCTAssertEqual(got.map { $0.off }, sent.map { $0.off })
+        }
+    }
+
 }

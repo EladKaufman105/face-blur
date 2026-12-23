@@ -161,6 +161,20 @@ struct TemplateEditorView: View {
             head(.subs)
             if let s = draft.subs {
                 flag(L.s("צור כתוביות"), "template-subs-create", get: { s.create ?? false }, set: { draft.subs?.create = $0 })
+                if s.create == true {
+                    Toggle(isOn: Binding<Bool>(get: { s.translate ?? false }, set: { on in
+                        draft.subs?.translate = on
+                        // Without a translation there is none to show (web TemplateEditor).
+                        if !on && (s.burn == .translated || s.burn == .both) { draft.subs?.burn = .original }
+                    })) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(L.s("הוסף תרגום"))
+                            Text(SubsTranslateJob.platformSupported ? L.s("אוטומטי: לאנגלית, ודיבור באנגלית לעברית.") : L.s("תרגום זמין מ-iOS 18"))
+                                .font(.allo(12)).foregroundColor(Pal.muted)
+                        }
+                    }
+                    .accessibilityIdentifier("template-subs-translate")
+                }
                 Picker(L.s("שפה"), selection: Binding<String>(get: { s.language ?? "auto" }, set: { draft.subs?.language = $0 })) {
                     Text(L.s("אוטומטי")).tag("auto")
                     ForEach(["he", "en", "ar", "fa"], id: \.self) { code in
@@ -171,8 +185,11 @@ struct TemplateEditorView: View {
                 Picker(L.s("כתוביות בסרטון"), selection: Binding<TemplateBurn>(get: { s.burn ?? .original }, set: { draft.subs?.burn = $0 })) {
                     Text(L.s("בלי כתוביות")).tag(TemplateBurn.none)
                     Text(L.s("מקור")).tag(TemplateBurn.original)
-                    Text(L.s("תרגום")).tag(TemplateBurn.translated)
-                    Text(L.s("שניהם")).tag(TemplateBurn.both)
+                    // With a translation (or in a file that already says so): what the video shows of it.
+                    if (s.create == true && s.translate == true) || s.burn == .translated || s.burn == .both {
+                        Text(L.s("תרגום")).tag(TemplateBurn.translated)
+                        Text(L.s("שניהם")).tag(TemplateBurn.both)
+                    }
                 }
                 .accessibilityIdentifier("template-subs-burn")
                 flag(L.s("שמור גם קובץ כתוביות SRT"), "template-subs-srt", get: { s.saveSrt ?? true }, set: { draft.subs?.saveSrt = $0 })

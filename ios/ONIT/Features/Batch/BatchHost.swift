@@ -68,15 +68,19 @@ struct BatchHost: ViewModifier {
         content
             .onAppear { runner.attach(store: store, tasks: tasks) }
             .fullScreenCover(item: $runner.screen) { screen in
-                switch screen {
-                case .setup:
-                    BatchSetupView()
-                case .queue(let id):
-                    BatchQueueView(batchID: id, onCheck: { pid in
-                        runner.screen = nil
-                        open(ProjectRoute(id: pid))
-                    })
+                Group {
+                    switch screen {
+                    case .setup:
+                        BatchSetupView()
+                    case .queue(let id):
+                        BatchQueueView(batchID: id, onCheck: { pid in
+                            runner.screen = nil
+                            open(ProjectRoute(id: pid))
+                        })
+                    }
                 }
+                // The batch's screens cover the root's translation host: they have their own.
+                .background(SubsTranslateHostSlot())
             }
     }
 }

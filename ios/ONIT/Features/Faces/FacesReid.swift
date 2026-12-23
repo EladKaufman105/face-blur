@@ -1,6 +1,6 @@
 // The same person in many blurs: the pure parts. Port of web/src/lib/reid.ts (the Android twin is A/analysis/FaceReid.kt).
 // Constants are shared/detect/reid.json's. Only LABELS change (`Track.person`): no blur ever gains or loses a frame here.
-// The embedder (SFace) is NOT in this app yet: see `ReidEmbedding` and README.md.
+// The embedder (SFace on Core ML) is Engine/FaceEmbedder.swift; the frames it reads are FacesReidRunner.swift's.
 import Foundation
 
 enum ReidConst {
@@ -12,6 +12,14 @@ enum ReidConst {
     static let minScore: Float = 0.60
     static let minFacePx = 24
     static let yawMax = 0.45
+    static let cropPad = 0.5
+    static let landmarkScore: Float = 0.5
+    static let size = 112
+    static let dim = 128
+    /// SFace's template: where the five landmarks (right eye, left eye, nose, right and left mouth corner) go in the crop.
+    static let template: [Double] = [38.2946, 51.6963, 73.5318, 51.5014, 56.0252, 71.7366, 41.5493, 92.3655, 70.7299, 92.2041]
+    /// The most grouping may take after the faces are found (web REID_BUDGET_MS): blur never waits longer for it.
+    static let budgetSeconds: TimeInterval = 120
 }
 
 /// What the grouping needs of a track: its frames and the embeddings of its crops.
@@ -22,10 +30,9 @@ struct ReidItem: Equatable {
     var samples: [[Double]]
 }
 
-/// The embedder behind the automatic grouping: a face crop (an aligned 112 x 112 RGB crop) to 128 numbers.
-/// No implementation ships: SFace is an ONNX file that is not in `models/` and iOS runs Core ML (Faces/README.md).
+/// The embedder behind the automatic grouping: the face at a box of a frame to 128 numbers.
 protocol ReidEmbedding: AnyObject {
-    /// The embedding of the face at `box` (cx, cy, w, h as fractions) in `frame` (an upright BGRA frame), or nil.
+    /// The embedding (unit length) of the face at `box` (cx, cy, w, h as fractions) in `frame` (an upright BGRA frame), or nil.
     func embed(frame: BGRAImage, box: [Float]) throws -> [Double]?
 }
 
@@ -38,6 +45,89 @@ struct FacesPerson: Equatable {
 }
 
 enum FacesReid {
+    // MARK: The face in a crop (web lib/reid.ts, the pure parts of lib/reid-embed.ts)
+
+    /// The similarity transform (scale, rotation, shift; no reflection) that takes `kps` (5 points, x y x y ...) onto
+    /// `dst` in the least-squares sense: [a, b, c, d, e, f] with x' = a x + c y + e, y' = b x + d y + f.
+    static func alignTransform(_ kps: [Double], dst: [Double] = ReidConst.template) -> [Double] {
+        let n = 5
+        var msx = 0.0, msy = 0.0, mdx = 0.0, mdy = 0.0
+        for i in 0..<n {
+            msx += kps[2 * i]
+            msy += kps[2 * i + 1]
+            mdx += dst[2 * i]
+            mdy += dst[2 * i + 1]
+        }
+        msx /= Double(n)
+        msy /= Double(n)
+        mdx /= Double(n)
+        mdy /= Double(n)
+        var re = 0.0, im = 0.0, norm = 0.0
+        for i in 0..<n {
+            let sx = kps[2 * i] - msx, sy = kps[2 * i + 1] - msy
+            let dx = dst[2 * i] - mdx, dy = dst[2 * i + 1] - mdy
+            re += sx * dx + sy * dy
+            im += sx * dy - sy * dx
+            norm += sx * sx + sy * sy
+        }
+        let ar = re / norm, ai = im / norm
+        return [ar, ai, -ai, ar, mdx - (ar * msx - ai * msy), mdy - (ai * msx + ar * msy)]
+    }
+
+    /// How far the nose is from the middle of the eyes, in eye distances: 0 facing the camera, from about 0.5 a profile.
+    static func yawOf(_ kps: [Double]) -> Double {
+        let dx = kps[2] - kps[0], dy = kps[3] - kps[1]
+        let ied = (dx * dx + dy * dy).squareRoot()
+        return abs(kps[4] - (kps[0] + kps[2]) / 2) / max(ied, 1e-6)
+    }
+
+    /// A face a crop may come from: sure, big enough, facing the camera.
+    static func usable(score: Float, widthPx: Double, kps: [Double]) -> Bool {
+        return score >= ReidConst.minScore && widthPx >= Double(ReidConst.minFacePx) && yawOf(kps) <= ReidConst.yawMax
+    }
+
+    // MARK: Which crops
+
+    /// The width of the frames the crops come from (1280 px on the long side at most).
+    static func decodeWidth(_ width: Int, _ height: Int) -> Int {
+        let s = min(1.0, 1280.0 / Double(max(1, max(width, height))))
+        return max(1, Int((Double(width) * s + 0.5).rounded(.down)))
+    }
+
+    /// The crops to take (a few detected frames of each of the longest tracks), in frame order (web `planOf`).
+    static func planOf(_ tracks: [Track], dets: [Int: [Det]], width: Int, height: Int) -> [ReidPick] {
+        let dw = Double(decodeWidth(width, height))
+        let longest = tracks.enumerated().sorted { a, b in
+            if a.element.boxes.count != b.element.boxes.count { return a.element.boxes.count > b.element.boxes.count }
+            return a.offset < b.offset
+        }.prefix(ReidConst.maxTracks)
+        var out: [ReidPick] = []
+        for t in longest.map({ $0.element }) {
+            for s in pickSamples(t, dets: dets, frameW: dw) { out.append(ReidPick(id: t.id, frame: s.frame, box: s.box)) }
+        }
+        return out.enumerated().sorted { a, b in
+            if a.element.frame != b.element.frame { return a.element.frame < b.element.frame }
+            return a.offset < b.offset
+        }.map { $0.element }
+    }
+
+    /// The longest `maxTracks` tracks: the ones grouped (web `chosenOf`).
+    static func chosenOf(_ tracks: [Track]) -> [Track] {
+        return tracks.enumerated().sorted { a, b in
+            if a.element.count != b.element.count { return a.element.count > b.element.count }
+            return a.offset < b.offset
+        }.prefix(ReidConst.maxTracks).map { $0.element }
+    }
+
+    /// Whether a crop of the detection's plan still belongs to `t`: the track covers that frame and its box there is the
+    /// face the crop was taken of (overlap of at least a half). A deleted blur's crops are never lent to another.
+    static func keepPick(_ t: Track, frame: Int, box: [Float]) -> Bool {
+        let k = frame - t.first
+        if k < 0 || (k + 1) * 4 > t.boxes.count || box.count < 4 { return false }
+        let b = [Double(t.boxes[k * 4]), Double(t.boxes[k * 4 + 1]), Double(t.boxes[k * 4 + 2]), Double(t.boxes[k * 4 + 3])]
+        return iouBox(b, box.map { Double($0) }) >= 0.5
+    }
+
     // MARK: Grouping (needs the embeddings)
 
     static func trackEmbedding(_ samples: [[Double]], minSamples: Int = ReidConst.minSamples) -> [Double]? {
@@ -296,6 +386,36 @@ enum FacesReid {
             if move.contains(t.id) { var r = t; r.person = fresh; fresh += 1; return r }
             return t
         }
+    }
+
+    /// The blurs `ids` that were compared and found alone (no person yet) each get their own person, so they are not
+    /// offered for grouping again. Labels only.
+    static func settleAlone(_ tracks: [Track], _ ids: Set<Int>) -> [Track] {
+        var fresh = nextPerson(tracks)
+        return tracks.map { t in
+            if !ids.contains(t.id) || t.manual || t.person != nil { return t }
+            var r = t
+            r.person = fresh
+            fresh += 1
+            return r
+        }
+    }
+
+    /// The blurs of `sent` that are still exactly what was sent to be compared: the same boxes and first frame.
+    static func unchangedIds(sent: [Track], now: [Track]) -> Set<Int> {
+        var cur: [Int: Track] = [:]
+        for t in now { cur[t.id] = t }
+        var out = Set<Int>()
+        for a in sent {
+            if let b = cur[a.id], a.boxes == b.boxes, a.first == b.first { out.insert(a.id) }
+        }
+        return out
+    }
+
+    /// `groups` reduced to the blurs that are still what was sent; a group left with under two blurs goes.
+    static func unchangedGroups(_ groups: [[Int]], sent: [Track], now: [Track]) -> [[Int]] {
+        let same = unchangedIds(sent: sent, now: now)
+        return groups.map { g in g.filter { same.contains($0) } }.filter { $0.count > 1 }
     }
 
     // MARK: Person-level switches (the Faces panel's tiles)

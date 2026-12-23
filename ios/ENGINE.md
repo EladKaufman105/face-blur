@@ -52,7 +52,8 @@ Details that matter:
 
 ## Not ported
 
-- Re-identification (people grouping), `retime`, the preview's partial tracks and cover (`partial.ts` `partialTracks`: iOS shows the result), thumbnails.
+- The analysis only keeps the crops for grouping (`Analysis.reidPlan`, web `planOf`); the grouping itself is in Features/Faces.
+- `retime`, the preview's partial tracks and cover (`partial.ts` `partialTracks`: iOS shows the result), thumbnails.
 - Pacing (`pace.ts` `pace`, `Pacer`, the GPU check, the pool of workers), the stream's `StreamPace` / `StreamTimer`, coverage (`coverage.ts`) and the "reduced" mode: the device is assumed to keep up, so the stride, the rates, the sizes and the tiles never drop (the analysis takes longer instead), and `Analysis.reduced` is never set. The web's low-memory profile is not ported either.
 - "Run detection again" merging (`rerun.ts` `mergeRerun`, `mergeFlags`): only `Sensitivity.sameFace` it uses is here.
 - `camera.ts` (reframing and steadying for export, not detection) and the camera-motion measure (`flow.ts` is used by the follower only; the tracker has no camera-motion compensation on the web either).

@@ -286,3 +286,16 @@ enum TemplateBuiltIn {
 
     static func byID(_ id: String) -> Template? { return all.first { $0.id == id } }
 }
+
+extension Template {
+    /// Makes subtitles and translates them.
+    var translates: Bool { return subs?.create == true && subs?.translate == true }
+
+    /// The template for one run: `on` false leaves its translation out (the picker's switch).
+    func translating(_ on: Bool) -> Template {
+        if on || !translates { return self }
+        var t = self
+        t.subs?.translate = false
+        return t
+    }
+}

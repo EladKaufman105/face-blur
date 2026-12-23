@@ -30,4 +30,7 @@ app comes back it goes on and the interrupted video starts again from its start.
 If the system ended the app, the folder shows "processing did not finish" with a Continue button. The batch screen says
 what applies to the device.
 
+A template's translation runs here too (`TemplateTranslate`), with the language pack already on the phone; without it the
+video is saved in the spoken language with a note.
+
 Not done: the learned speeds of the estimate (web batchspeed.ts); a batch does not download the speech model by itself (the setup screen offers it).

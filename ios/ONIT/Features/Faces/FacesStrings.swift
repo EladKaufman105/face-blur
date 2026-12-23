@@ -8,6 +8,8 @@ enum FacesStrings {
         "זהה פנים מחדש": "Detect again",
         "בלי טשטוש פנים": "No face blur",
         "מזהה פנים…": "Detecting faces…",
+        "הפנים עוד לא טושטשו · הטשטוש יופיע בסיום": "Faces aren't blurred yet · the blur appears when it's done",
+        "מקור: הפנים לא מטושטשות": "Original: faces not blurred",
         "טוען את מנוע הזיהוי…": "Loading engine…",
         "אפשר להמשיך לערוך. הזיהוי רץ ברקע על המכשיר, והייצוא יתאפשר כשהוא מסתיים.": "You can keep editing. Detection runs in the background on the device, and export is possible when it finishes.",
         "הזיהוי לא הסתיים: הפנים לא מטושטשות": "Detection didn't finish: the faces are not blurred",
@@ -48,7 +50,6 @@ enum FacesStrings {
         "נסה שוב": "Try again",
         // Detection modes, "Run detection again", people, following (the web's wording).
         "אותו אדם ב-%d קטעים": "The same person in %d stretches",
-        "איחוד אוטומטי של פנים של אותו אדם": "Group the faces of one person automatically",
         "אם יש בסרטון פנים קטנות, רחוקות או מוסתרות חלקית, נסה שוב עם זיהוי מורחב, או סמן אותן ידנית.": "If the video has small, distant or partly hidden faces, try again with extended detection, or mark them by hand.",
         "אף פעם לא פחות טשטושים. עריכות ידניות נשמרות.": "Never fewer blurs. Your manual edits are kept.",
         "בודק כ-15 פריימים בכל שנייה של וידאו. מתאים לרוב הסרטונים.": "Checks about 15 frames for every second of video. Right for most videos.",
@@ -106,6 +107,13 @@ enum FacesStrings {
         "טשטוש ידני נמצא בפריים אחד בלבד, אז הפנים לא מטושטשות בשאר הסרטון.": "A hand-placed blur covers only one frame, so the face is not blurred in the rest of the video.",
         "הטשטוש עוקב %@ שניות. בדוק וקצר אם צריך.": "The blur follows for %@ seconds. Check it and trim if needed.",
         "מודל מצב סלפי חסר באפליקציה. התקן את האפליקציה מחדש.": "The selfie mode model is missing from the app. Reinstall the app.",
-        "עדיין לא זמין באייפון. אפשר למזג ידנית.": "Not available on iPhone yet. You can merge by hand.",
+        // Grouping the faces of one person (web).
+        "משווה פנים…": "Comparing faces…",
+        "משווה פנים… %d%%": "Comparing faces… %d%%",
+        "אחד פנים של אותו אדם": "Group faces of the same person",
+        "פנים אוחדו לאנשים. אפשר לבטל.": "Faces grouped into people. You can undo.",
+        "לא נמצאו פנים של אותו אדם": "No faces of the same person were found",
+        "איחוד הפנים נכשל. אפשר לנסות שוב.": "Grouping the faces failed. You can try again.",
+        "האיחוד לאנשים לא הושלם. הפנים נשארות מטושטשות.": "Grouping into people did not finish. The faces stay blurred.",
     ]
 }

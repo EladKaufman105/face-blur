@@ -58,6 +58,7 @@ enum LicenceCatalog {
         "retinaface_mv2.onnx",
         "face_detection_yunet_2023mar.onnx",
         "blaze_face_full_range.tflite",
+        "face_recognition_sface_2021dec.onnx",
         "human_segmentation_pphumanseg_2023mar.onnx",
         "speaker-wespeaker-r34lm-fp16.onnx",
         "ggml-large-v3-turbo-q5_0.bin",

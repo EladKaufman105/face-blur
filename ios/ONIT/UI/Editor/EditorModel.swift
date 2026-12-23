@@ -148,6 +148,14 @@ final class EditorModel: ObservableObject {
         editChanged(save: true)
     }
 
+    /// A change that is saved but is no undo step and keeps the redo steps (labels nothing shows as a change).
+    func mutateQuiet(_ change: (inout EditModel) -> Void) {
+        var copy = edit
+        change(&copy)
+        edit = copy
+        editChanged(save: true)
+    }
+
     /// Starts a drag-like edit (a slider, moving a blur): the step is recorded once, here. Follow with
     /// `mutateLive` calls and `endGesture`.
     func beginGesture(_ label: String) {
@@ -375,6 +383,7 @@ final class EditorModel: ObservableObject {
     func close() {
         player.pause()
         faces.cancelDetection()
+        faces.cancelGrouping()
         sound.shutdown()
         onLookChosen?(edit.faces.look)
         store?.flushPendingSaves()

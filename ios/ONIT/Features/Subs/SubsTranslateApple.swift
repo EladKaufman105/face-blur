@@ -1,6 +1,6 @@
 // Apple's on-device Translation framework behind `SubsTranslating`. Apple hands a `TranslationSession` only to a view's
-// `.translationTask`, so the translator is a BRIDGE: `SubsAppleBridge.translate` posts a request and waits; the invisible
-// `SubsTranslateHost` view (kept in the Subtitles panel while it is on screen) runs it in the session it is given and answers.
+// `.translationTask`, so a request goes to `SubsTranslateCoordinator`, and an invisible `SubsTranslateHost` view (kept at
+// the app's root and on the batch screens, never only in the Subtitles panel) runs it in the session it is given.
 // Everything that names the framework is guarded by `#if canImport(Translation)` and `#available(iOS 18.0, *)`; below iOS 18
 // (deployment target 17.0) the feature says that translation needs iOS 18.
 import Foundation
@@ -18,6 +18,7 @@ final class SubsTranslateTicket {
     let progress: (SubsTranslateStage, Double) -> Void
     private let lock = NSLock()
     private var continuation: CheckedContinuation<[String], Error>?
+    private var done = false
 
     init(texts: [String], from: String, to: String, progress: @escaping (SubsTranslateStage, Double) -> Void) {
         self.texts = texts
@@ -32,58 +33,20 @@ final class SubsTranslateTicket {
         lock.unlock()
     }
 
+    var isFinished: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return done
+    }
+
     /// Answers the waiting call (only the first answer counts).
     func finish(_ result: Result<[String], Error>) {
         lock.lock()
         let c = continuation
         continuation = nil
+        done = true
         lock.unlock()
         c?.resume(with: result)
-    }
-}
-
-final class SubsAppleBridge: ObservableObject, SubsTranslating {
-    /// The request the host view should run now.
-    @Published private(set) var request: SubsTranslateTicket?
-    private var taken: SubsTranslateTicket?
-    private let lock = NSLock()
-
-    func translate(_ texts: [String], from: String, to: String, progress: @escaping (SubsTranslateStage, Double) -> Void) async throws -> [String] {
-        let ticket = SubsTranslateTicket(texts: texts, from: from, to: to, progress: progress)
-        return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { (c: CheckedContinuation<[String], Error>) in
-                ticket.attach(c)
-                if Task.isCancelled { ticket.finish(.failure(CancellationError())); return }
-                DispatchQueue.main.async { [weak self] in
-                    guard let self = self else { ticket.finish(.failure(SubsTranslateError.interrupted)); return }
-                    self.request = ticket
-                }
-            }
-        } onCancel: { [weak self] in
-            ticket.finish(.failure(CancellationError()))
-            DispatchQueue.main.async { if self?.request === ticket { self?.request = nil } }
-        }
-    }
-
-    /// The host takes the request it was woken for (once).
-    func takeTicket() -> SubsTranslateTicket? {
-        lock.lock()
-        defer { lock.unlock() }
-        guard let t = request, taken !== t else { return nil }
-        taken = t
-        return t
-    }
-
-    /// The host view went away (another group opened, the editor closed): the waiting request fails, and the job stops cleanly.
-    func hostGone() {
-        if let t = request {
-            t.finish(.failure(SubsTranslateError.interrupted))
-            request = nil
-        }
-    }
-
-    func clear(_ t: SubsTranslateTicket) {
-        DispatchQueue.main.async { [weak self] in if self?.request === t { self?.request = nil } }
     }
 }
 
@@ -107,10 +70,13 @@ enum SubsAppleRun {
     /// Texts per call: progress moves between calls.
     private static let batch = 16
 
-    static func run(_ t: SubsTranslateTicket, in session: TranslationSession) async {
+    /// nil: the run was cancelled by SwiftUI (the view went away, or the request is run again): the coordinator, which
+    /// caused it, decides what happens to the request.
+    static func run(_ t: SubsTranslateTicket, in session: TranslationSession) async -> Result<[String], Error>? {
         do {
             // Downloads the language packs when they are not on the device (the system asks first).
             t.progress(.download, 0)
+            try Task.checkCancellation()
             try await session.prepareTranslation()
             t.progress(.download, 1)
             var out = [String](repeating: "", count: t.texts.count)
@@ -126,31 +92,33 @@ enum SubsAppleRun {
                 at = end
                 t.progress(.translate, Double(at) / Double(max(1, t.texts.count)))
             }
-            t.finish(.success(out))
-        } catch is CancellationError {
-            t.finish(.failure(CancellationError()))
+            return .success(out)
         } catch {
-            t.finish(.failure(SubsTranslateError.failed(error.localizedDescription)))
+            if Task.isCancelled { return nil }
+            return .failure(SubsTranslateError.failed(error.localizedDescription))
         }
     }
 }
 
-/// The invisible view that owns the `.translationTask`. It lives in the Subtitles panel.
+/// The invisible view that owns a `.translationTask`. The coordinator picks which host runs: the one that appeared last.
 @available(iOS 18.0, *)
 struct SubsTranslateHost: View {
-    @ObservedObject var bridge: SubsAppleBridge
+    @ObservedObject var coordinator: SubsTranslateCoordinator
+    @State private var host = UUID()
+    @State private var armed: SubsTranslateQueue.Key?
     @State private var configuration: TranslationSession.Configuration?
 
     var body: some View {
         Color.clear
             .frame(width: 1, height: 1)
             .translationTask(configuration) { session in
-                guard let ticket = bridge.takeTicket() else { return }
-                await SubsAppleRun.run(ticket, in: session)
-                bridge.clear(ticket)
+                guard let key = armed, let ticket = await coordinator.take(host: host, key: key) else { return }
+                guard let result = await SubsAppleRun.run(ticket, in: session) else { return }
+                await coordinator.complete(key, result)
             }
-            .onChange(of: bridge.request?.id) { _, _ in
-                guard let r = bridge.request else { return }
+            .onChange(of: coordinator.queue.trigger(for: host)) { _, key in
+                guard let key = key, let r = coordinator.ticket(key.ticket) else { return }
+                armed = key
                 let source = Locale.Language(identifier: r.from)
                 let target = Locale.Language(identifier: r.to)
                 if var c = configuration, c.source == source, c.target == target {
@@ -160,21 +128,20 @@ struct SubsTranslateHost: View {
                     configuration = TranslationSession.Configuration(source: source, target: target)
                 }
             }
-            .onDisappear { bridge.hostGone() }
+            .onAppear { coordinator.hostAppeared(host) }
+            .onDisappear { coordinator.hostGone(host) }
             .accessibilityHidden(true)
     }
 }
 
 #endif
 
-/// Placed in the Subtitles panel: the host when this iOS has the framework, nothing else.
+/// The host when this iOS has the framework, nothing else.
 struct SubsTranslateHostSlot: View {
-    @ObservedObject var job: SubsTranslateJob
-
     var body: some View {
         #if canImport(Translation)
         if #available(iOS 18.0, *) {
-            SubsTranslateHost(bridge: job.bridge)
+            SubsTranslateHost(coordinator: SubsTranslateCoordinator.shared)
         } else {
             EmptyView()
         }

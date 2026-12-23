@@ -24,6 +24,8 @@ final class TemplateSession: ObservableObject {
         let base = TemplateApply.current(of: edit, export: prefs, hebrewUI: L.current == .he)
         var s = TemplateSettings.apply(t, to: base)
         if t.blursFaces { s.blurOff = false }
+        // Subtitles are made only when the template asks for them, not because the project has some (web `applyTpl`).
+        s.createSubs = t.subs?.create == true && s.createSubs
         return s
     }
 

@@ -36,6 +36,8 @@ enum TemplateStrings {
         "מודל זיהוי הדיבור לא הורד": "the speech model isn't downloaded",
         "לא נמצא דיבור בסרטון": "No speech found in the video",
         "התרגום לא הצליח, והכתוביות נשארו בשפת הדיבור.": "The translation failed; the subtitles stay in the spoken language.",
+        "התרגום לא נוצר: חבילת השפה עוד לא הורדה. אפשר לתרגם פעם אחת בעורך כדי להוריד אותה, ואז התרגום יעבוד גם כאן.": "No translation: the language pack isn’t downloaded yet. Translate once in the editor to download it, then it works here too.",
+        "הוסף תרגום": "Add a translation",
         "אין כתוביות, אז לא נחתכו מילות מילוי": "There are no subtitles, so no filler words were cut",
         "הרקע של האנשים לא מוכן: אי אפשר לייצא": "The people background isn't ready: export is blocked",
         "הייצוב לא הופעל": "Steadying wasn't applied",

@@ -39,6 +39,25 @@ final class RenderState {
         snap.outlinesOnly = outlinesOnly
         lock.unlock()
     }
+
+    private var facesComposed: (() -> Void)?
+
+    /// `done` is called once, on a render thread, after the next frame composed from an edit whose faces are known.
+    func whenFacesComposed(_ done: @escaping () -> Void) {
+        lock.lock()
+        facesComposed = done
+        lock.unlock()
+    }
+
+    /// The composition made a frame from `used`.
+    func composed(_ used: Snapshot) {
+        guard used.edit.faces.analysis != nil else { return }
+        lock.lock()
+        let done = facesComposed
+        facesComposed = nil
+        lock.unlock()
+        done?()
+    }
 }
 
 enum VideoCompositionFactory {
@@ -86,6 +105,7 @@ enum VideoCompositionFactory {
             }
             // No GPU in the background: the software renderer draws there (RenderContexts).
             request.finish(with: out, context: RenderContexts.context(softwareOnly: state.resources.softwareOnly))
+            state.composed(snap)
         })
         if let size = outputSize, size.width > 0, size.height > 0 {
             composition.renderSize = size
