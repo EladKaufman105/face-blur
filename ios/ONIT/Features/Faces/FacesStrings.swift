@@ -115,5 +115,7 @@ enum FacesStrings {
         "לא נמצאו פנים של אותו אדם": "No faces of the same person were found",
         "איחוד הפנים נכשל. אפשר לנסות שוב.": "Grouping the faces failed. You can try again.",
         "האיחוד לאנשים לא הושלם. הפנים נשארות מטושטשות.": "Grouping into people did not finish. The faces stay blurred.",
+        "לבדיקה: %d מתוך %d פנים מטושטשות": "To check: %d of %d faces blurred",
+        "בדוק": "Check",
     ]
 }

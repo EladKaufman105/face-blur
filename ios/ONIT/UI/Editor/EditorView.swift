@@ -125,7 +125,7 @@ struct EditorView: View {
         .accessibilityIdentifier("editor-root")
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showExport) {
-            ExportSheet(model: model)
+            ExportSheet(model: model, onHome: { close() })
                 .environmentObject(settings)
                 .environmentObject(store)
                 .environment(\.layoutDirection, settings.layoutDirection)

@@ -55,5 +55,14 @@ enum ShellStrings {
         "כללי": "General",
         "נתונים ופרטיות": "Data and privacy",
         "אודות ONIT": "About ONIT",
+        "מילה אחת מצופצפת": "1 bleeped word",
+        "%d מילים מצופצפות": "%d bleeped words",
+        "הגדרות צפצוף": "Bleep settings",
+        "כדאי לעבור על הכתוביות לפני פרסום: זיהוי דיבור ותרגום אוטומטיים עלולים לטעות.": "Check the subtitles before posting: automatic speech recognition and translation can make mistakes.",
+        "קצב פריימים": "Frame rate",
+        "לצרוב בסרטון": "Burn into video",
+        "לא לצרוב": "Don't burn in",
+        "חזרה לעריכה": "Back to editing",
+        "למסך הבית": "Home",
     ]
 }

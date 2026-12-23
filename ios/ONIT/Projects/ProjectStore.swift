@@ -15,6 +15,28 @@ enum ExportCodec: String, Codable, CaseIterable, Identifiable {
 struct ExportPrefs: Codable, Equatable {
     var resolution: ExportResolution = .original
     var codec: ExportCodec = .h264
+    /// Frames a second, 0: the source's own (Android `ExportOptions.fps`).
+    var fps = 0
+    /// Subtitles are drawn into the exported video ("לצרוב בסרטון").
+    var burnSubs = true
+
+    init() {}
+
+    enum CodingKeys: String, CodingKey { case resolution, codec, fps, burnSubs }
+
+    /// Projects saved before a key existed take its default.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        resolution = try c.decodeIfPresent(ExportResolution.self, forKey: .resolution) ?? .original
+        codec = try c.decodeIfPresent(ExportCodec.self, forKey: .codec) ?? .h264
+        fps = max(0, try c.decodeIfPresent(Int.self, forKey: .fps) ?? 0)
+        burnSubs = try c.decodeIfPresent(Bool.self, forKey: .burnSubs) ?? true
+    }
+
+    /// Frame rates offered for a source (Android `fpsChoices`): all below its own.
+    static func fpsChoices(source: Double) -> [Int] {
+        [60, 50, 30, 25, 24].filter { Double($0) < source - 0.5 }
+    }
 }
 
 /// The folder a batch's results are shown in (Projects). Old project files have none.
