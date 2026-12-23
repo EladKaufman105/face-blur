@@ -1,7 +1,8 @@
 import '../lib/exportparity-en'
 import { useEffect, useState } from 'preact/hooks'
 import { t } from '../i18n'
-import { estimatedBytes, fpsChoices, outputFps, outputSize, resolutionChoices, sizeText, type ExportCodec, type ExportOptions, type ExportQuality } from '../lib/exportopts'
+import { chooseCodec, fpsChoices, outputSize, qualityEstimates, resolutionChoices, sizeText, wantedCodec, type ExportCodec, type ExportOptions, type ExportQuality } from '../lib/exportopts'
+import { qualityCase, qualityLine, qualityNoteText, sameText, type QualityCase, type TextInput } from '../lib/exporttext'
 import { ASPECT_RATIO, cropFraction, type Aspect } from '../lib/camera'
 import { CloseIcon, SaveIcon } from './icons'
 
@@ -14,9 +15,13 @@ type Props = {
   fps: number | null
   /** The source's codec ('hevc' or another). */
   sourceHevc: boolean
-  /** The source's bitrate (bits per second; 0 when unknown, null until it's known) and its length (seconds): the size estimate. */
+  /** The source's bitrate (bits per second; 0 when unknown, null until it's known) and the result's length (seconds, less the cuts): the size estimate. */
   srcBitrate?: number | null
   duration?: number
+  /** Parts are cut out (the result is shorter than the source). */
+  cut?: boolean
+  /** The source's sound bitrate (0: no sound). */
+  audioBitrate?: number
   hasCues: boolean
   /** Every blur is off or there are none: faces would show (the app's `noBlur`). */
   noBlur?: boolean
@@ -49,6 +54,13 @@ type Props = {
   action?: string
 }
 
+export const QUALITIES: [ExportQuality, string][] = [['original', 'כמו המקור'], ['high', 'גבוהה'], ['saver', 'חיסכון']]
+
+/** What a quality does, in words that are true for the video at hand (the template editor shows the same, with no numbers). As the app's `QualityNote`. */
+export function QualityNote({ quality, kind = 'plain', same = false }: { quality: ExportQuality; kind?: QualityCase; same?: boolean }) {
+  return <p class="small muted quality-note" style="margin:0">{qualityNoteText(t, quality, kind, same)}</p>
+}
+
 /**
  * Before exporting, as the app's export sheet: a video or only the sound (MP3), the video's
  * resolution, frame rate, quality and codec. (The subtitles as an SRT file are not a choice here: the done screen and the subtitles panel offer them whenever there are subtitles.)
@@ -58,7 +70,8 @@ export function ExportSheet(p: Props) {
   const set = (patch: Partial<ExportOptions>) => p.onChange({ ...o, ...patch })
   // The sizes of the frame's shape (a 9:16 frame of a wide video is narrower).
   const [cw, ch] = cropFraction(p.width, p.height, ASPECT_RATIO[o.aspect])
-  const short = Math.round(Math.min(p.width * cw, p.height * ch))
+  // What "as the source" gives in the frame's shape: what its chip says.
+  const short = Math.min(...outputSize(p.width, p.height, 0, o.aspect))
   const sizes = resolutionChoices(p.width * cw, p.height * ch)
   const rates = p.fps ? fpsChoices(p.fps) : []
   useEffect(() => {
@@ -71,6 +84,27 @@ export function ExportSheet(p: Props) {
   // (The video carries the subtitles when they are burned in; the SRT file the done screen offers carries them always.)
   const carries = o.format === 'mp4'
   const blocked = (p.maskWarn ?? 0) > 0 && carries && !maskOk
+  // The codec this browser will really write at the size asked for (the worker's own check).
+  const [outW, outH] = outputSize(p.width, p.height, o.shortSide, o.aspect)
+  const wanted = wantedCodec(o.codec, p.sourceHevc)
+  const codecKey = `${wanted} ${outW}x${outH}`
+  const [made, setMade] = useState<{ key: string; codec: 'avc' | 'hevc' | null } | null>(null)
+  useEffect(() => {
+    let live = true
+    import('mediabunny')
+      .then((m) => chooseCodec(o.codec, p.sourceHevc, outW, outH, (c, size) => m.canEncodeVideo(c, size)))
+      .catch(() => null)
+      .then((codec) => { if (live) setMade({ key: codecKey, codec }) })
+    return () => { live = false }
+  }, [codecKey])
+  const codec = made?.key === codecKey ? made.codec ?? wanted : null
+  // The three qualities' real numbers, once the source's frame rate and bitrate and the codec are known.
+  const hevc = (codec ?? wanted) === 'hevc'
+  const known = codec && p.fps && p.srcBitrate != null && (p.duration ?? 0) > 0
+  const estimates = known ? qualityEstimates(o, p.width, p.height, p.fps!, p.srcBitrate!, hevc, p.duration!, p.audioBitrate) : null
+  const chosen = estimates?.find((e) => e.quality === o.quality)
+  const text: TextInput | null = known ? { o, srcW: p.width, srcH: p.height, srcFps: p.fps!, srcBitrate: p.srcBitrate!, sourceHevc: p.sourceHevc, hevc, cut: !!p.cut } : null
+  const codecName = (c: 'avc' | 'hevc') => (c === 'hevc' ? 'HEVC' : 'H.264')
   const chip = (on: boolean, label: string, onClick: () => void) => <button class={'chip' + (on ? ' on' : '')} aria-pressed={!!(on)} onClick={onClick}>{label}</button>
   return (
     <div class="sheet-back" onClick={(e) => { if (e.target === e.currentTarget) p.onClose() }}>
@@ -110,14 +144,20 @@ export function ExportSheet(p: Props) {
                 <p class="small muted" style="margin:0">{t('בודק את הסרטון…')}</p>
               )}
               <h4 class="caption">{t('איכות וגודל קובץ')}</h4>
-              <div class="seg" role="radiogroup">
-                {([['original', 'כמו המקור'], ['high', 'גבוהה'], ['saver', 'חיסכון']] as [ExportQuality, string][]).map(([q, label]) => (
-                  <button class={o.quality === q ? 'on' : ''} role="radio" aria-checked={o.quality === q} onClick={() => set({ quality: q })}>{t(label)}</button>
-                ))}
+              <div class="seg export-quality" role="radiogroup">
+                {QUALITIES.map(([q, label]) => {
+                  const e = estimates?.find((x) => x.quality === q)
+                  return (
+                    <button class={o.quality === q ? 'on' : ''} role="radio" aria-checked={o.quality === q} data-quality={q} onClick={() => set({ quality: q })}>
+                      <span class="seg-name">{t(label)}</span>
+                      {e && <span class="seg-under"><bdi dir="ltr">~{sizeText(e.bytes)}</bdi></span>}
+                    </button>
+                  )
+                })}
               </div>
-              <p class="small muted" style="margin:0">
-                {o.quality === 'original' ? t('בלי כיווץ: אותה איכות כמו הסרטון המקורי.') : o.quality === 'high' ? t('איכות גבוהה בקובץ קטן יותר.') : t('קובץ קטן לשליחה, באיכות טובה.')}
-              </p>
+              {chosen && <p class="export-estimate" role="status" style="margin:0;font-weight:600">{qualityLine(t, text!, chosen)}</p>}
+              {chosen?.sameAsOriginal && <p class="small muted export-same" style="margin:0">{sameText(t, text!)}</p>}
+              <QualityNote quality={o.quality} kind={text ? qualityCase(text) : 'plain'} same={!!chosen?.sameAsOriginal} />
               {p.hdr && <p class="small hdr-note" role="note" style="margin:0;color:var(--primary);font-weight:600">{t('סרטון HDR: בדפדפן הוא יוצא ב-SDR (צבעים רגילים), והצבעים עלולים להשתנות. האפליקציה באנדרואיד שומרת HDR כשהקידוד הוא HEVC.')}</p>}
               <h4 class="caption">{t('קידוד')}</h4>
               <div class="seg" role="radiogroup">
@@ -125,8 +165,8 @@ export function ExportSheet(p: Props) {
                   <button class={o.codec === c ? 'on' : ''} role="radio" aria-checked={o.codec === c} onClick={() => set({ codec: c })}>{label}</button>
                 ))}
               </div>
-              <p class="small muted" style="margin:0">
-                {o.codec === 'same' ? t('אותו פורמט כמו הסרטון המקורי (%s).', p.sourceHevc ? 'HEVC' : 'H.264') : o.codec === 'avc' ? t('נפתח בכל מכשיר ואתר. סרטון HDR יומר לצבעים רגילים.') : t('קובץ קטן יותר באותה איכות. נתמך ברוב המכשירים החדשים.')}
+              <p class="small muted codec-note" style="margin:0">
+                {codec && codec !== wanted ? t('%s לא זמין בדפדפן הזה, הסרטון ייוצא ב-%s.', codecName(wanted), codecName(codec)) : o.codec === 'same' ? t('אותו פורמט כמו הסרטון המקורי (%s).', p.sourceHevc ? 'HEVC' : 'H.264') : o.codec === 'avc' ? t('נפתח בכל מכשיר ואתר. סרטון HDR יומר לצבעים רגילים.') : t('קובץ קטן יותר באותה איכות. נתמך ברוב המכשירים החדשים.')}
               </p>
             </>
           )}
@@ -149,13 +189,6 @@ export function ExportSheet(p: Props) {
               <p class="small muted" style="margin:0">{o.burn === false ? t('הכתוביות לא ייצרבו בסרטון.') : t('הכתוביות ייצרבו בתמונה ויופיעו בכל נגן.')}</p>
             </>
           )}
-          {o.format === 'mp4' && p.fps && p.srcBitrate != null && (p.duration ?? 0) > 0 && (() => {
-            // What comes out, as the app's sheet says: its size, frame rate and about how big the file is.
-            const [w, h] = outputSize(p.width, p.height, o.shortSide, o.aspect)
-            const hevc = o.codec === 'hevc' || (o.codec === 'same' && p.sourceHevc)
-            const bytes = estimatedBytes(o, p.width, p.height, p.fps, p.srcBitrate ?? 0, hevc, p.duration ?? 0)
-            return <p class="export-estimate" style="margin:0;font-weight:600">{t('יוצא: %s · %s · גודל משוער %s', `\u2066${w}×${h}\u2069`, `\u2066${Math.round(outputFps(p.fps, o.fps))} fps\u2069`, `\u2066${sizeText(bytes)}\u2069`)}</p>
-          })()}
         </div>
         {/* The footer never scrolls (its warnings and gates can't be scrolled away): what the export must say first, then the button. */}
         <div class="export-foot">

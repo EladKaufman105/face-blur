@@ -124,7 +124,7 @@ internal fun videoResult(s: UiState.Done, hasWords: Boolean): ResultView.Video {
         bytes = r.bytes,
         faces = if (s.subsOnly) null else r.faces,
         keptHdr = r.keptHdr,
-        subtitles = subtitleFacts(r.srtFiles, r.srtMasked, r.srtLeftOut, r.srtFailed),
+        subtitles = subtitleFacts(r.srtFiles, r.srtMasked, r.srtLeftOut, r.srtFailed) + listOfNotNull(resizedFact(r.resizedTo)),
         note = when {
             s.fast -> ResultNote(fastDetectionText(), Tags.FAST_WARNING)
             s.selfie -> ResultNote(selfieDetectionText(), Tags.SELFIE_WARNING)
@@ -132,6 +132,10 @@ internal fun videoResult(s: UiState.Done, hasWords: Boolean): ResultView.Video {
         },
     )
 }
+
+/** The device's encoder gave another size than the one asked for: said under the video's facts. */
+internal fun resizedFact(shortSide: Int): SubtitleFact? =
+    if (shortSide <= 0) null else SubtitleFact(t("המקודד של המכשיר לא תומך בגודל שנבחר, ולכן הסרטון נשמר ב-%s").format(ltr("${shortSide}p")), warn = true)
 
 /** The saved files, then why there is no file or fewer subtitles in it (cut ones are not counted). */
 internal fun subtitleFacts(files: Int, masked: Boolean, leftOut: Int, failed: Boolean): List<SubtitleFact> = buildList {

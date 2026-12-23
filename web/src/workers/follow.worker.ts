@@ -27,7 +27,7 @@ export type FollowRequest =
       guides: { first: number; boxes: Float32Array }[]
     }
 export type FollowMessage =
-  | { type: 'times'; times: Float64Array; fps: number; codec: string; bitrate: number; duration: number; /** The colours are HDR (PQ or HLG, BT.2020). */ hdr: boolean }
+  | { type: 'times'; times: Float64Array; fps: number; codec: string; bitrate: number; /** The sound track's bitrate (0: no sound). */ audioBitrate: number; duration: number; /** The colours are HDR (PQ or HLG, BT.2020). */ hdr: boolean }
   | { type: 'hdr'; hdr: boolean }
   | { type: 'progress'; progress: number }
   | { type: 'done'; first: number; boxes: Float32Array }
@@ -74,7 +74,10 @@ async function times(file: File) {
   const duration = ts.length ? ts[ts.length - 1] - ts[0] + 1 / fps : 0
   // HDR from the track's colour space (the export draws it in standard colours: the sheet and the done screen say so).
   const hdr = isHdrColor(await video.getColorSpace().catch(() => null))
-  post({ type: 'times', times: out, fps, codec: video.codec ?? '', bitrate: stats?.averageBitrate ?? 0, duration, hdr }, [out.buffer])
+  // The sound is copied into the export as it is: its own rate goes into the size estimate.
+  const sound = await input.getPrimaryAudioTrack().catch(() => null)
+  const audioBitrate = sound ? (await sound.computePacketStats(240).catch(() => null))?.averageBitrate ?? 128000 : 0
+  post({ type: 'times', times: out, fps, codec: video.codec ?? '', bitrate: stats?.averageBitrate ?? 0, audioBitrate, duration, hdr }, [out.buffer])
 }
 
 async function follow(r: Extract<FollowRequest, { type: 'follow' }>) {
