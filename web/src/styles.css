@@ -2102,7 +2102,8 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 
 /* ---- Several tasks: a deck in the one strip (ui/StatusStrip.tsx TaskStack). The front card is the strip's width; the next one lies under it, its edge showing 6 px below (4 px more for a third).
    All the cards lie in one cell, so they share one height and a change of the front one moves nothing around the strip. */
-.status-strip.stack { display: block; position: relative; touch-action: pan-x; min-height: 0; padding: 0 0 6px; background: none; }
+.status-strip.detecting, .status-strip.task { box-sizing: border-box; border: 1px solid var(--outline-soft); }
+.status-strip.stack { display: block; position: relative; touch-action: pan-x; min-height: 0; padding: 0 0 6px; background: none; border: 0; }
 .status-strip.stack[data-count]:not([data-count='2']) { padding-bottom: 10px; }
 .ts-card[data-g='faces'] { --tc: var(--c-faces); }
 .ts-card[data-g='subs'] { --tc: var(--c-subs); }
@@ -2110,18 +2111,24 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .ts-card[data-g='picture'] { --tc: var(--c-picture); }
 .ts-card[data-g='edit'] { --tc: var(--c-edit); }
 .status-strip.stack:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
-.ts-edge { position: absolute; top: 6px; bottom: 4px; left: 8px; right: 8px; background: var(--outline-soft); border-radius: var(--radius-card); }
+/* The cards further down: whole cards too, of which an edge shows. They make way while cards move over them. */
+.ts-edge { position: absolute; top: 6px; bottom: 4px; left: 8px; right: 8px; box-sizing: border-box; background: var(--surface); border: 1px solid var(--outline-soft); border-radius: var(--radius-card); opacity: var(--edges, 1); }
 .status-strip.stack[data-count='2'] .ts-edge.e1 { bottom: 0; }
-.ts-edge.e2 { top: 10px; bottom: 0; left: 16px; right: 16px; background: color-mix(in srgb, var(--outline-soft) 55%, var(--bg)); }
-.ts-view { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); overflow: hidden; border-radius: var(--radius-card); touch-action: pan-x; overscroll-behavior: contain; user-select: none; -webkit-user-select: none; }
-.ts-card { grid-area: 1 / 1; display: flex; align-items: center; gap: 6px; min-height: 48px; min-width: 0; padding-inline: 12px; box-sizing: border-box; color: var(--tc, var(--c-faces)); background: var(--surface); border-radius: var(--radius-card); visibility: hidden; }
+.ts-edge.e2 { top: 10px; bottom: 0; left: 16px; right: 16px; }
+.ts-view { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); touch-action: pan-x; overscroll-behavior: contain; user-select: none; -webkit-user-select: none; }
+.ts-card { grid-area: 1 / 1; display: flex; align-items: center; gap: 6px; min-height: 48px; min-width: 0; padding-inline: 12px; box-sizing: border-box; color: var(--tc, var(--c-faces)); background: color-mix(in srgb, var(--surface) var(--low, 0%), var(--surface-2)); border: 1px solid var(--outline-soft); border-radius: var(--radius-card); box-shadow: 0 2px 6px rgb(0 0 0 / 0.35); visibility: hidden; }
 .ts-card[data-role='front'], .ts-card.cur:not([data-role]) { visibility: visible; z-index: 1; }
 /* The card joined to the front one, and (with motion reduced) the one fading out over it. */
 .ts-card[data-role='under'] { visibility: visible; }
 .ts-card[data-role='fading'] { visibility: visible; z-index: 2; }
-/* (Seen only where the corners of two joined cards meet.) */
-.ts-view[data-moving] { background: var(--outline-soft); }
-.ts-card > * { translate: 0 var(--rub, 0px); }
+/* A moving card goes out of sight just past the strip, not at its own bounds: fading, above and below, so that its words are not cut in a hard line. The fade is the page's
+   own colour laid over the cards (a mask on the view was not drawn over moving cards), and comes with the way, as the edges go. */
+.ts-view[data-moving] { clip-path: inset(-4px -8px -6px); }
+.ts-view[data-moving]::before, .ts-view[data-moving]::after { content: ''; position: absolute; left: -8px; right: -8px; height: 8px; z-index: 3; pointer-events: none; opacity: calc(1 - var(--edges, 0)); }
+.ts-view[data-moving]::before { top: -4px; background: linear-gradient(var(--bg), transparent); }
+.ts-view[data-moving]::after { bottom: -6px; background: linear-gradient(transparent, var(--bg)); }
+.status-strip.stack[data-count]:not([data-count='2']) .ts-view[data-moving] { clip-path: inset(-4px -8px -10px); }
+.status-strip.stack[data-count]:not([data-count='2']) .ts-view[data-moving]::after { bottom: -10px; }
 .ts-card svg { flex: none; }
 .status-strip.stack .ss-pct { min-width: 2.7ch; font-size: 20px; }
 

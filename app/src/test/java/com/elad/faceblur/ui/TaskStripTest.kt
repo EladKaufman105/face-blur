@@ -1,5 +1,6 @@
 package com.elad.faceblur.ui
 
+import kotlin.math.max
 import kotlin.math.sign
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -334,9 +335,25 @@ class TaskStripTest {
 
     private fun text(t: EditorTask) = listOfNotNull(t.label, t.hint).joinToString("\n")
 
+    /** Where [tag] is drawn (dp): its own box as moved and shrunk. */
+    private fun drawn(tag: String): androidx.compose.ui.geometry.Rect {
+        val at = node(tag).fetchSemanticsNode().layoutInfo.coordinates
+        val from = at.localToRoot(Offset.Zero)
+        val to = at.localToRoot(Offset(at.size.width.toFloat(), at.size.height.toFloat()))
+        val d = rule.density.density
+        return androidx.compose.ui.geometry.Rect(from.x / d, from.y / d, to.x / d, to.y / d)
+    }
+
+    /** How far the middle of [tag] is from where the front card rests (dp). */
+    private fun off(tag: String): Float = drawn(tag).center.y - bounds(Tags.TASK_VIEW).let { (it.top + it.bottom).value / 2 }
+
+    /** A card's way (dp): the height of the cards and the gap between them. */
+    private fun travel(): Float = bounds(Tags.TASK_VIEW).let { (it.bottom - it.top).value } + DECK_GAP.value
+
     /**
-     * Nowhere in the cards' area is the screen behind it: every pixel inside its rounded corners is a card's tone, the seam's, or
-     * what a card draws. Returns how many of those between [from] and [to] (parts of the height) are drawn over the tones.
+     * The cards' area is cards, but for the room between two of them: in every column (clear of the corners and of what a card
+     * that shrank leaves at its sides) the screen behind shows in one stretch of 8 dp at the most, and nowhere else. Returns how
+     * many pixels between [from] and [to] (parts of the height) are drawn over the cards' tones, and notes the widest gap.
      */
     private fun covered(name: String, from: Float = 0f, to: Float = 1f): Int {
         val file = java.io.File("build/deck-frames/$name.png")
@@ -344,36 +361,53 @@ class TaskStripTest {
         val image = android.graphics.BitmapFactory.decodeFile(file.path)
         val area = bounds(Tags.TASK_VIEW)
         val density = image.width / rule.onRoot().getBoundsInRoot().right.value
-        val left = (area.left.value * density).toInt() + 2
-        val right = (area.right.value * density).toInt() - 2
-        val top = (area.top.value * density).toInt() + 2
-        val bottom = (area.bottom.value * density).toInt() - 2
-        val corner = (Radius.Card.value * density).toInt()
+        val aside = (Radius.Card.value + 0.03f * (area.right - area.left).value) * density
+        val left = (area.left.value * density + aside).toInt()
+        val right = (area.right.value * density - aside).toInt()
+        val top = (area.top.value * density).toInt() + 1
+        val bottom = (area.bottom.value * density).toInt() - 1
+        // (Behind the cards is the darkest there is: a card, its outline and its words are all lighter.)
+        fun bare(p: Int) = android.graphics.Color.red(p) <= 13 && android.graphics.Color.green(p) <= 15 && android.graphics.Color.blue(p) <= 31
+        val tones = listOf(0xFF1B1F3A.toInt(), 0xFF12152A.toInt(), 0xFF2A2F52.toInt())
         fun near(a: Int, b: Int) = abs(android.graphics.Color.red(a) - android.graphics.Color.red(b)) +
             abs(android.graphics.Color.green(a) - android.graphics.Color.green(b)) +
             abs(android.graphics.Color.blue(a) - android.graphics.Color.blue(b))
-        val screen = 0xFF0B0D1C.toInt()
-        val tones = listOf(0xFF1B1F3A.toInt(), 0xFF2A2F52.toInt())
         var drawn = 0
+        gap = 0f
         for (x in left until right) {
-            for (y in top until bottom step 2) {
-                // (The area's own rounded corners.)
-                if ((x < left + corner || x > right - corner) && (y < top + corner || y > bottom - corner)) continue
+            var first = -1
+            var last = -1
+            var count = 0
+            for (y in top until bottom) {
                 val p = image.getPixel(x, y)
-                assertTrue("$name: the screen shows through at column $x, row $y", near(p, screen) > 6)
-                val part = (y - top).toFloat() / (bottom - top)
-                if (part >= from && part <= to && tones.all { near(p, it) > 60 }) drawn++
+                if (bare(p)) {
+                    if (first < 0) first = y
+                    last = y
+                    count++
+                } else {
+                    val part = (y - top).toFloat() / (bottom - top)
+                    if (part >= from && part <= to && tones.all { near(p, it) > 40 }) drawn++
+                }
             }
+            if (count > 0) {
+                assertEquals("$name: bare in two places at column $x", last - first + 1, count)
+                assertTrue("$name: ${count / density} dp bare at column $x", count <= 8.5f * density)
+            }
+            gap = max(gap, count / density)
         }
         return drawn
     }
 
+    /** The widest gap [covered] saw last (dp). */
+    private var gap = 0f
+
     private fun slop() = node(Tags.TASK_VIEW).fetchSemanticsNode().layoutInfo.viewConfiguration.touchSlop
 
-    @Test fun aDragUpOrDownMovesBothCardsJoinedAndNeverShowsABlank() {
+    @Test fun aDragUpOrDownMovesTwoWholeCardsAGapApart() {
         show { StatusStrip(BlurStatus.Off, onFix = {}, tasks = words) }
         val area = bounds(Tags.TASK_VIEW)
-        val extent = (area.bottom - area.top).value
+        val height = (area.bottom - area.top).value
+        val extent = travel()
         val density = rule.density.density
         val slop = slop() / density
         var at = 0f
@@ -386,51 +420,57 @@ class TaskStripTest {
         node(Tags.TASK_VIEW).performTouchInput { down(center) }
         // (Within the slop nothing moves.)
         moveTo(slop * 0.5f)
-        assertEquals(area.top.value, bounds(Tags.TASK_FRONT).top.value, 0.1f)
+        assertEquals(0f, off(Tags.TASK_FRONT), 0.1f)
         // The drag is recognized at the slop, the way the finger set out (down, here): the card starts from there, so the finger
-        // is that much ahead of it. Back and forth with the finger down, both sides of where it began, and past a whole card.
+        // is that much ahead of it. Back and forth with the finger down, both sides of where it began, and past a whole way.
         for (part in listOf(0.5f, 0.25f, 0.75f, 1f, 1.6f, 0.5f, 0.1f, -0.25f, -0.5f, -0.75f, -1f, -2f, -0.3f, 0.6f)) {
             moveTo(part * extent + slop)
+            val name = "v${(part * 100).toInt()}"
             // Up is the next card, from below; down the previous one, from above.
             val up = part < 0
-            assertEquals("joined at $part", text(words[if (up) 1 else 2]), under())
-            val front = bounds(Tags.TASK_FRONT)
-            val beneath = bounds(Tags.TASK_UNDER)
+            assertEquals("follows at $part", text(words[if (up) 1 else 2]), under())
+            val front = drawn(Tags.TASK_FRONT)
+            val beneath = drawn(Tags.TASK_UNDER)
             val offset = part.coerceIn(-1f, 1f) * extent
-            assertEquals("one to one from the start at $part", offset, (front.top - area.top).value, 1f)
-            assertEquals("joined to the front card at $part", (front.top - area.top).value + if (up) extent else -extent, (beneath.top - area.top).value, 1f)
-            assertEquals(area.left.value, front.left.value, 0.5f)
-            assertEquals(area.left.value, beneath.left.value, 0.5f)
-            assertEquals(area.right.value, beneath.right.value, 0.5f)
-            assertEquals(extent, (beneath.bottom - beneath.top).value, 0.5f)
+            assertEquals("one to one from the start at $part", offset, off(Tags.TASK_FRONT), 1f)
+            assertEquals("a way apart at $part", offset + if (up) extent else -extent, off(Tags.TASK_UNDER), 7f)
+            if (abs(part) < 1f) {
+                // Two whole cards, a little smaller, apart by the gap.
+                val between = if (up) beneath.top - front.bottom else front.top - beneath.bottom
+                assertTrue("$between dp between them at $part", between >= 5f && between <= 8.5f)
+                for (card in listOf(front, beneath)) assertTrue("shrunk at $part: $card", card.height < height - 0.2f && card.height > height * 0.94f)
+            } else {
+                assertTrue("the one that left is out of sight", front.bottom <= area.top.value + 0.5f || front.top >= area.bottom.value - 0.5f)
+                assertTrue("the arriving card at $part", abs(off(Tags.TASK_UNDER)) <= 6f)
+                assertEquals(height, beneath.height, 0.5f)
+            }
             assertEquals("the front card's words stay its own", "speech recognition", label())
-            assertTrue("v${(part * 100).toInt()}: words", covered("v${(part * 100).toInt()}") > 40)
+            assertTrue("$name: words", covered(name) > 40)
+            // (The gap is there to see once both cards are far enough in.)
+            if (abs(part) in 0.25f..0.75f) assertTrue("$name: no gap seen ($gap)", gap >= 4.5f)
         }
         node(Tags.TASK_VIEW).performTouchInput { cancel() }
         rule.waitForIdle()
         assertEquals("taken away: it goes back", "speech recognition", label())
-        assertEquals(area.top.value, bounds(Tags.TASK_FRONT).top.value, 0.5f)
+        assertEquals(0f, off(Tags.TASK_FRONT), 0.5f)
     }
 
-    @Test fun aLongDragHeldStaysFullBothWaysAndGoesOneCard() {
+    @Test fun aLongDragHeldShowsTheArrivedCardBothWaysAndGoesOneCard() {
         show { StatusStrip(BlurStatus.Off, onFix = {}, tasks = words) }
         fun edges() = listOf(bounds(Tags.taskEdge(1)), bounds(Tags.taskEdge(2)))
         val rest = edges()
         for ((way, want) in listOf(-1 to words[1], 1 to words[0])) {
             node(Tags.TASK_VIEW).performTouchInput { down(center); repeat(10) { moveBy(Offset(0f, way * 15.dp.toPx())) } }
             rule.waitForIdle()
-            val area = bounds(Tags.TASK_VIEW)
             // The arriving card stays in its place, however far the finger goes.
-            val arriving = bounds(Tags.TASK_UNDER)
-            assertEquals(area.top.value, arriving.top.value, 0.5f)
-            assertEquals(area.bottom.value, arriving.bottom.value, 0.5f)
+            assertTrue("held $way: ${off(Tags.TASK_UNDER)}", abs(off(Tags.TASK_UNDER)) <= 6f)
             assertEquals(text(want), under())
             assertTrue("held $way: words", covered("held$way") > 40)
             assertEquals("the edges stay", rest, edges())
             node(Tags.TASK_VIEW).performTouchInput { up() }
             rule.waitForIdle()
             assertEquals("one card a gesture", want.label, label())
-            assertEquals(area.top.value, bounds(Tags.TASK_FRONT).top.value, 0.5f)
+            assertEquals(0f, off(Tags.TASK_FRONT), 0.5f)
         }
     }
 
@@ -458,12 +498,12 @@ class TaskStripTest {
 
     @Test fun lettingGoInTheMiddleReturnsAndPastFortyPercentSends() {
         show { StatusStrip(BlurStatus.Off, onFix = {}, tasks = words) }
-        val area = bounds(Tags.TASK_VIEW)
-        val slop = slop() / rule.density.density / (area.bottom - area.top).value
+        val extent = travel() * rule.density.density
+        val slop = slop()
         fun drag(part: Float) {
             node(Tags.TASK_VIEW).performTouchInput {
                 down(center)
-                moveBy(Offset(0f, height * (part + sign(part) * slop)))
+                moveBy(Offset(0f, extent * part + sign(part) * slop))
                 advanceEventTime(500)
                 moveBy(Offset(0f, 0f))
                 up()
@@ -505,9 +545,10 @@ class TaskStripTest {
         assertEquals("speech recognition", label())
         // A card past the mark and flung back toward where it began stays.
         val slop = slop()
+        val extent = travel() * rule.density.density
         node(Tags.TASK_VIEW).performTouchInput {
             down(center)
-            moveBy(Offset(0f, -(height + slop)))
+            moveBy(Offset(0f, -(extent + slop)))
             repeat(4) { advanceEventTime(10); moveBy(Offset(0f, 5.dp.toPx())) }
             up()
         }
@@ -515,7 +556,6 @@ class TaskStripTest {
         assertEquals("speech recognition", label())
     }
 
-    private fun top(tag: String) = (bounds(tag).top - bounds(Tags.TASK_VIEW).top).value
 
     private fun frames(count: Int, name: String, check: () -> Unit = {}) {
         repeat(count) {
@@ -525,12 +565,13 @@ class TaskStripTest {
         }
     }
 
-    /** A drag that takes the card [part] of its height, held or let go at rest (no fling). */
+    /** A drag that takes the card [part] of its way, held or let go at rest (no fling). */
     private fun pull(part: Float, release: Boolean = true) {
         val slop = slop()
+        val extent = travel() * rule.density.density
         node(Tags.TASK_VIEW).performTouchInput {
             down(center)
-            moveBy(Offset(0f, height * part + sign(part) * slop))
+            moveBy(Offset(0f, extent * part + sign(part) * slop))
             advanceEventTime(500)
             moveBy(Offset(0f, 0f))
             if (release) up()
@@ -541,19 +582,19 @@ class TaskStripTest {
         val stopped = mutableListOf<TaskStop>()
         show(still = false) { StatusStrip(BlurStatus.Off, onFix = {}, tasks = words, onStop = { stopped += it }) }
         rule.mainClock.advanceTimeBy(100)
-        val extent = bounds(Tags.TASK_VIEW).let { (it.bottom - it.top).value }
+        val extent = travel()
         val edges = listOf(bounds(Tags.taskEdge(1)), bounds(Tags.taskEdge(2)))
         // Sent up: the next card rises to its place, the one that left just above it, and never passes it.
         pull(-0.8f)
         var last = extent
         frames(6, "rise") {
-            val front = top(Tags.TASK_FRONT)
+            val front = off(Tags.TASK_FRONT)
             assertTrue("it went back or passed: $last then $front", front <= last + 0.1f && front >= -0.1f)
             last = front
             assertEquals("sound processing of the whole video here", label())
-            if (front > 0.5f) {
+            if (front > 0.5f && front < extent - 0.5f) {
                 assertEquals(text(words[0]), under())
-                assertEquals(front - extent, top(Tags.TASK_UNDER), 1f)
+                assertEquals(front - extent, off(Tags.TASK_UNDER), 7f)
             }
             assertEquals(edges, listOf(bounds(Tags.taskEdge(1)), bounds(Tags.taskEdge(2))))
         }
@@ -561,21 +602,21 @@ class TaskStripTest {
         // A new finger takes it from where it is.
         node(Tags.TASK_VIEW).performTouchInput { down(center) }
         rule.mainClock.advanceTimeByFrame()
-        assertEquals("no jump", last, top(Tags.TASK_FRONT), 3f)
-        val caught = top(Tags.TASK_FRONT)
+        assertEquals("no jump", last, off(Tags.TASK_FRONT), 3f)
+        val caught = off(Tags.TASK_FRONT)
         frames(3, "held")
-        assertEquals("it holds still", caught, top(Tags.TASK_FRONT), 0.1f)
+        assertEquals("it holds still", caught, off(Tags.TASK_FRONT), 0.1f)
         val slop = slop() / rule.density.density
         node(Tags.TASK_VIEW).performTouchInput { moveBy(Offset(0f, -(extent * 0.9f + slop).dp.toPx())) }
         rule.mainClock.advanceTimeByFrame()
-        assertEquals(caught - extent * 0.9f, top(Tags.TASK_FRONT), 1f)
+        assertEquals(caught - extent * 0.9f, off(Tags.TASK_FRONT), 1f)
         assertEquals(text(words[2]), under())
         covered("taken-over")
         node(Tags.TASK_VIEW).performTouchInput { advanceEventTime(500); moveBy(Offset(0f, 0f)); up() }
         frames(4, "second")
         assertEquals("model download", label())
         rule.mainClock.advanceTimeBy(350)
-        assertEquals(0f, top(Tags.TASK_FRONT), 0.05f)
+        assertEquals(0f, off(Tags.TASK_FRONT), 0.05f)
         assertTrue("no drag stopped anything", stopped.isEmpty())
     }
 
@@ -588,14 +629,14 @@ class TaskStripTest {
         do {
             rule.mainClock.advanceTimeByFrame()
             covered("back-$frames")
-            assertTrue("still ${top(Tags.TASK_FRONT)} off after $frames frames", ++frames < 30)
-        } while (abs(top(Tags.TASK_FRONT)) * rule.density.density >= 1f)
+            assertTrue("still ${off(Tags.TASK_FRONT)} off after $frames frames", ++frames < 30)
+        } while (abs(off(Tags.TASK_FRONT)) * rule.density.density >= 1f)
         rule.onNodeWithTag(Tags.TASK_CANCEL).performTouchInput { down(center); up() }
         rule.mainClock.advanceTimeBy(100)
         assertEquals(listOf(TaskStop.SUBTITLES), stopped)
         pull(-0.3f)
         rule.mainClock.advanceTimeBy(350)
-        assertEquals(0f, top(Tags.TASK_FRONT), 0.01f)
+        assertEquals(0f, off(Tags.TASK_FRONT), 0.01f)
         assertEquals("speech recognition", label())
     }
 
@@ -612,7 +653,7 @@ class TaskStripTest {
         val early = picture()
         for (k in 1..5) {
             rule.mainClock.advanceTimeByFrame()
-            assertEquals("nothing slides", 0f, top(Tags.TASK_FRONT), 0.05f)
+            assertEquals("nothing slides", 0f, off(Tags.TASK_FRONT), 0.05f)
             covered("fade-$k")
         }
         val middle = picture()
@@ -623,7 +664,7 @@ class TaskStripTest {
         pull(-0.8f)
         rule.mainClock.advanceTimeByFrame()
         assertEquals("model download", label())
-        assertEquals(0f, top(Tags.TASK_FRONT), 0.05f)
+        assertEquals(0f, off(Tags.TASK_FRONT), 0.05f)
     }
 
     @Test fun aTaskThatEndsWhileTheDeckMovesLeavesNoBlank() {
@@ -648,7 +689,7 @@ class TaskStripTest {
         rule.runOnIdle { tasks = listOf(words[1], words[2]) }
         rule.waitForIdle()
         assertEquals("sound processing of the whole video here", label())
-        assertEquals(0f, top(Tags.TASK_FRONT), 0.5f)
+        assertEquals(0f, off(Tags.TASK_FRONT), 0.5f)
         covered("front-ended")
         node(Tags.TASK_VIEW).performTouchInput { moveBy(Offset(0f, -height * 0.9f)); up() }
         rule.waitForIdle()
@@ -749,9 +790,9 @@ class TaskStripTest {
 
     @Test fun everyLabelAndHintIsWholeInEnglish() = wholeWords(false)
 
-    private fun deckShots(hebrew: Boolean, width: Int) {
+    private fun deckShots(hebrew: Boolean, width: Int, theme: ThemeMode = ThemeMode.DARK) {
         var now by mutableStateOf<List<EditorTask>>(emptyList())
-        show(hebrew) {
+        show(hebrew, theme = theme) {
             val part = t("קטע %d/%d").format(2, 5)
             val all = listOf(
                 task(TaskKind.SPEECH, t("מזהה דיבור…"), 0.63f, id = "a", hint = "$part · ${t("עוד כמה שניות")}"),
@@ -763,7 +804,7 @@ class TaskStripTest {
                 if (now.isEmpty()) StatusStrip(BlurStatus.Check(t("לבדיקה: הזיהוי חלקי, כדאי לעבור על הפנים"), t("בדוק"), StripFix.OPEN_FACES), onFix = {}, tasks = all)
             }
         }
-        val tag = "${if (hebrew) "he" else "en"}-$width"
+        val tag = "${if (hebrew) "he" else "en"}-$width${if (theme == ThemeMode.LIGHT) "-light" else ""}"
         rule.runOnIdle { now = three }
         shot("00-deck-rest-$tag")
         rule.runOnIdle { now = emptyList() }
@@ -779,6 +820,8 @@ class TaskStripTest {
     }
 
     @Test fun deckShotsHe() = deckShots(true, 360)
+
+    @Test fun deckShotsLight() = deckShots(true, 360, ThemeMode.LIGHT)
 
     @Test fun deckShotsEn() = deckShots(false, 360)
 

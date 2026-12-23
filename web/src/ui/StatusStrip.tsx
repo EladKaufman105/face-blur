@@ -43,8 +43,15 @@ const SLOP = 6
 const REST = 1
 /** How much of the card's height it has to go before letting go sends it away. */
 const FAR = 0.4
-/** Past a whole card the finger moves the arriving card's words no more than this (px). */
-const RUBBER = 8
+/** The room between the card that leaves and the one that arrives (px): a card's way is its height and this. Shrunk as they are, they show 8 between them at the most. */
+const GAP = 5.5
+/** How much smaller two moving cards get, half way. */
+const SHRINK = 0.05
+/** How much narrower at each side a card is down where the edges show (the edges' own inset), and over how much of the way the edges make way for the moving cards. */
+const EDGE_INSET = 8
+const EDGES_GO = 10
+/** Past a card's way the finger moves the arriving card no more than this (px; never more than the gap between cards). */
+const RUBBER = 5.5
 /** A release this fast (px a second) sends the card away however short the drag. */
 const FLING = 400
 /** The spring a card settles with: critically damped (no overshoot), there in about 300 ms (the app's stiffness). */
@@ -62,7 +69,7 @@ type Deck = {
   ids: string[]
   cur: string
   y: number
-  /** Past a whole card: how far the arriving card's words give. */
+  /** Past a card's way: how far the arriving card gives. */
   rub: number
   held: boolean
   /** The card the front one came from, on the side ([leftSide]) it went to: joined to it while it settles. */
@@ -102,24 +109,34 @@ function TaskStack({ cards, lead }: { cards: Task[]; lead: boolean }) {
   const neighbour = (step: number) => d.ids[(((Math.max(0, d.ids.indexOf(d.cur)) + step) % d.ids.length) + d.ids.length) % d.ids.length]
   // The card joined to the front one: below it (the next) once it moved up, above it (the previous) once it moved down.
   const under = () => (d.left !== null && Math.sign(d.y) === d.leftSide && d.left !== d.cur && d.ids.includes(d.left) ? d.left : neighbour(d.y > 0 ? -1 : 1))
-  const height = () => viewRef.current?.clientHeight ?? 0
+  /** How far a card goes to make way for the next: its height and the gap. */
+  const travel = () => (viewRef.current?.clientHeight ? viewRef.current.clientHeight + GAP : 0)
 
   /** Puts the cards where [d] says they are. */
   const paint = () => {
     const view = viewRef.current
     if (!view) return
-    const h = height()
+    const way = travel()
+    const H = view.clientHeight
+    const W = view.clientWidth || 1
     const below = under()
-    // The card in the strip's place, whose words give past a whole card.
-    const arriving = d.y === 0 ? d.cur : Math.abs(d.y) >= h ? below : null
+    const far = way ? Math.abs(d.y) / way : 0
+    // A little smaller half way.
+    const small = 1 - SHRINK * Math.sin(Math.PI * far)
+    // Past the way, only the card that has arrived gives.
+    const arriving = d.y === 0 ? d.cur : Math.abs(d.y) >= way ? below : null
     view.toggleAttribute('data-moving', d.y !== 0)
+    stripRef.current?.style.setProperty('--edges', String(1 - Math.max(0, Math.min(1, Math.min(Math.abs(d.y), way - Math.abs(d.y)) / EDGES_GO))))
     for (const el of view.children as unknown as HTMLElement[]) {
       const id = el.dataset.id!
       const role = id === d.cur ? 'front' : id === d.fading ? 'fading' : d.y !== 0 && id === below ? 'under' : 'back'
       el.dataset.role = role
-      el.style.transform = d.y === 0 ? '' : role === 'front' ? `translateY(${d.y}px)` : role === 'under' ? `translateY(${d.y - Math.sign(d.y) * h}px)` : ''
+      const at = (role === 'front' ? d.y : role === 'under' ? d.y - Math.sign(d.y) * way : 0) + (id === arriving ? d.rub : 0)
+      // Down where the edges show, a card is as narrow and as dim as they are: it comes up from among them.
+      const low = (role === 'front' || role === 'under') && way > H / 2 ? Math.max(0, Math.min(1, (at - H / 2) / (way - H / 2))) : 0
+      el.style.transform = (role === 'front' || role === 'under') && (d.y !== 0 || d.rub !== 0) ? `translateY(${at}px) scale(${small * (1 - (2 * EDGE_INSET * low) / W)}, ${small})` : ''
       el.style.opacity = role === 'fading' ? String(d.fade) : ''
-      el.style.setProperty('--rub', `${id === arriving ? d.rub : 0}px`)
+      el.style.setProperty('--low', `${low * 100}%`)
     }
   }
   const stop = () => { cancelAnimationFrame(d.frame); d.frame = 0; d.fading = null }
@@ -185,7 +202,7 @@ function TaskStack({ cards, lead }: { cards: Task[]; lead: boolean }) {
   function go(to: string, forward: boolean) {
     rest()
     if (to === d.cur) { paint(); return }
-    const h = height()
+    const h = travel()
     if (still() || h <= 0) { crossfade(to); return }
     turn(to, forward ? h : -h)
     settle(0)
@@ -212,9 +229,9 @@ function TaskStack({ cards, lead }: { cards: Task[]; lead: boolean }) {
   const cur = cards[i]
   const n = cards.length
 
-  /** The finger is [to] px from where the card rests. One card a gesture: past a whole card only the words give a little. */
+  /** The finger is [to] px from where the card rests. One card a gesture: past its way only the arriving card gives a little. */
   const finger = (to: number) => {
-    const h = height()
+    const h = travel()
     d.y = Math.max(-h, Math.min(h, to))
     const over = Math.abs(to) - h
     d.rub = over > 0 ? Math.sign(to) * RUBBER * (1 - 1 / (over / (2 * RUBBER) + 1)) : 0
@@ -223,7 +240,7 @@ function TaskStack({ cards, lead }: { cards: Task[]; lead: boolean }) {
   const release = (velocity: number, sends: boolean) => {
     const side = Math.sign(d.y)
     const onward = velocity * side
-    const h = height()
+    const h = travel()
     if (sends && d.y !== 0 && (onward > FLING || (Math.abs(d.y) > h * FAR && onward > -FLING))) {
       const to = under()
       if (still()) { crossfade(to); return }
