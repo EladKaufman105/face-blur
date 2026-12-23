@@ -80,5 +80,9 @@ enum ShellStrings {
         "חיתוך אחד": "1 cut",
         "%d חיתוכים": "%d cuts",
         "מראה, יעד ועיבוד לסרטונים: שינוי שם, שכפול, עריכה ומחיקה": "Look, destination and processing for videos: rename, duplicate, edit and delete",
+        "השהה": "Pause",
+        "נגן": "Play",
+        "צא ממסך מלא": "Exit full screen",
+        "מסך מלא": "Full screen",
     ]
 }

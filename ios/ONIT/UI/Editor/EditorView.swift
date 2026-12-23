@@ -133,6 +133,10 @@ struct EditorView: View {
                 .preferredColorScheme(settings.theme.colorScheme)
                 .font(.allo(16))
         }
+        .fullScreenCover(isPresented: $model.fullPreview) {
+            FullPreview(model: model, player: model.player, faces: model.faces)
+                .font(.allo(16))
+        }
         .sheet(isPresented: $showTemplates) {
             TemplateSheetView(model: model)
                 .environmentObject(settings)
@@ -440,6 +444,12 @@ struct EditorView: View {
                     Text(L.s("טשטוש")).tag(false)
                     Text(L.s("קווי מתאר")).tag(true)
                 }
+                Button {
+                    model.fullPreview = true
+                } label: {
+                    Label(L.s("מסך מלא"), systemImage: "arrow.up.left.and.arrow.down.right")
+                }
+                .accessibilityIdentifier("editor-full")
                 Button {
                     model.player.pause()
                     showTemplates = true

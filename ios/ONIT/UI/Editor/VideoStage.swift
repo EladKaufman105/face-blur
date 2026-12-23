@@ -24,7 +24,8 @@ struct VideoStage: View {
             let rect = fitRect(container: geo.size)
             ZStack {
                 Color.black
-                PlayerView(player: player.player)
+                // (One picture of a player shows at a time: gone while the full screen has it, made again after.)
+                if !model.fullPreview { PlayerView(player: player.player) }
                 StageOverlays(model: model, rect: rect)
             }
             .clipped()
