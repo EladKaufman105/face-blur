@@ -24,11 +24,11 @@ enum CompositionBuilder {
     static func buildWithMix(asset: AVAsset, timeMap: TimeMap, mix: AVAudioMix?, always: Bool = false) throws -> (asset: AVAsset, mix: AVAudioMix?) {
         if timeMap.isIdentity && !always { return (asset, mix) }
         let comp = AVMutableComposition()
-        // Only the tracks the source itself plays: a track it has switched off (an alternate take, a second sound format)
-        // stays out, so it is neither heard nor mixed in twice. A source with no enabled video track keeps its video.
-        let allVideo = asset.tracks(withMediaType: .video)
-        let enabledVideo = allVideo.filter { $0.isEnabled }
-        let videoTracks = enabledVideo.isEmpty ? allVideo : enabledVideo
+        // The sound: only the tracks the source itself plays. One it has switched off (an alternate take, a second sound
+        // format) stays out, so it is neither heard nor mixed in twice.
+        // The picture: every video track, in the source's order, so the first one is still the track the faces were
+        // searched on (Analyzer, BlurFollower, FacesReidRunner and the others read `tracks(withMediaType: .video).first`).
+        let videoTracks = asset.tracks(withMediaType: .video)
         let audioTracks = asset.tracks(withMediaType: .audio).filter { $0.isEnabled }
         if videoTracks.isEmpty && audioTracks.isEmpty { throw CompositionBuilderError.noTracks }
         var scale: CMTimeScale = 600
