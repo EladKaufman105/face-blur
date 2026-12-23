@@ -80,6 +80,7 @@ final class SoundPrivacyFixTests: XCTestCase {
         return try XCTUnwrap(store.project(p.id))
     }
 
+    @MainActor
     private func wait(_ what: String, _ done: () -> Bool) async throws {
         for _ in 0..<200 where !done() { try await Task.sleep(nanoseconds: 50_000_000) }
         XCTAssertTrue(done(), what)
