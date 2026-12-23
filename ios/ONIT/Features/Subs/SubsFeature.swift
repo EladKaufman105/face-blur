@@ -104,11 +104,10 @@ struct SubsLane: TimelineLane {
         }
         guard let id = Int(item.id), let c = edit.cues.first(where: { $0.id == id }) else { return }
         model.selection = EditorSelection(lane: SubsLane.laneID, id: item.id)
+        // The list shows this line when it is open; the bar under the timeline opens it.
         session.openCueID = id
-        model.open(.subs)
-        model.setTab(.list, for: .subs)
         model.player.pause()
-        model.seek(source: min(max(time, c.start + 0.01), c.end - 0.01))
+        if model.sourceTime < c.start || model.sourceTime >= c.end { model.seek(source: c.start + 0.01) }
     }
 
     func drag(item: LaneItem, edge: LaneDragEdge, time: Double, phase: LaneDragPhase, model: EditorModel) {

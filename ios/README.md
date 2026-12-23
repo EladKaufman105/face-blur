@@ -72,7 +72,11 @@ The Allo Hebrew font and the watermark's fonts are bundled from `../app/src/main
    from Photos or Files is copied into `Application Support/Projects/<uuid>/`, with a thumbnail and `project.json`, and
    **opens straight in the editor**.
 2. The editor has five groups (Faces, Edit, Picture, Subtitles, Sound) in a tool sheet (peek, half, full; a rail on
-   iPad), a timeline, an alert strip and one status strip for background tasks. Face blur is a tool: "Find faces" turns
+   iPad), a timeline, an alert strip and one status strip for background tasks. The timeline is the Android app's: source
+   time under a playhead fixed in the middle, a ruler, a filmstrip of the original frames, the subtitles (with their
+   text and the bleep marks), the sound effects, rows of blurs and the cut stretches shaded; drag to scrub, pinch or -/+
+   to zoom, tap to select (a bar under the timeline acts on it), drag a selected piece's edge to trim it. It shows all
+   of this at peek, the open tool's lane with the sheet at half and the filmstrip with thin marks at full. Face blur is a tool: "Find faces" turns
    blur on and the detection runs in the BACKGROUND while the editor stays usable. Until it finishes, the project is
    marked pending and the export is blocked (unless the user taps "No face blur"). Every privacy feature works the same
    way: while it is on but not ready (blur pending, bleeps or voice not made, people masks missing, a warning from the

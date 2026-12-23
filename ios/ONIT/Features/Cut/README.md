@@ -32,6 +32,7 @@ with an alert (`steady-pending`: export without stabilizing, or wait).
 ## Not done / differences
 
 - No separate "split" tool: the web's Cut tab has none (a split is a cut of a stretch).
-- The cut bar is in the Cut tab (the editor has no bar under the timeline); tapping a cut mark opens it.
+- The timeline shades each cut on source time, as Android; a tap on it opens the bar under the timeline. The preview
+  has no frames inside a cut: scrubbing over one shows the next kept frame, and the playhead leaves it when the finger does.
 - Frame-exact cuts depend on AVFoundation honouring the range start; ranges are snapped to frame times when made.
 - A cut reaching the end of the video is kept as a cut (the preview's last frame is the last kept one).

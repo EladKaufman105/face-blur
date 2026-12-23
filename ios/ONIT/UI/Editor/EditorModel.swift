@@ -330,7 +330,18 @@ final class EditorModel: ObservableObject {
     /// One frame back or forward.
     func step(_ delta: Int) {
         player.pause()
-        seek(frame: currentFrame + delta)
+        var f = currentFrame + delta
+        // Over a cut: the player has no frames there.
+        while delta != 0 && f >= 0 && f <= lastFrame && !isKept(frame: f) { f += delta }
+        if f >= 0 && f <= lastFrame { seek(frame: f) }
+    }
+
+    private func isKept(frame f: Int) -> Bool {
+        if timeMap.isIdentity { return true }
+        let t: Double
+        if let a = edit.faces.analysis, !a.times.isEmpty { t = a.times[min(max(0, f), a.times.count - 1)] }
+        else { t = Double(f) / max(1, fps) }
+        return timeMap.kept.contains { t >= $0.start - 1e-6 && t < $0.end - 1e-4 }
     }
 
     private func loadFrameRate() {
