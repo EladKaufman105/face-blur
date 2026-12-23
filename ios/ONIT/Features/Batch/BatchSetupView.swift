@@ -18,13 +18,19 @@ struct BatchSetupView: View {
     @State private var note: String?
     @State private var templateID: String?
     @State private var translate = true
+    /// "Create subtitles automatically" for this run; nil: as the template says.
+    @State private var createSubs: Bool?
+    @State private var editing: Template?
     @State private var refused = false
     @State private var sizes: [UUID: Int64] = [:]
     @State private var thumbs: [UUID: UIImage] = [:]
     @State private var dims: [UUID: CGSize] = [:]
 
     private var template: Template {
-        if let t = templates.find(templateID) { return t.translating(translate) }
+        if var t = templates.find(templateID) {
+            if let c = createSubs, t.subs != nil { t.subs?.create = c }
+            return t.translating(translate)
+        }
         // No template: the neutral settings (face blur on, nothing else).
         return TemplateSettings.neutral(hebrewUI: L.current == .he).template(id: "none", name: L.s("בלי תבנית"), keep: [.blur])
     }
@@ -49,10 +55,7 @@ struct BatchSetupView: View {
                         .font(.allo(13))
                         .foregroundColor(Pal.muted)
                     videosCard
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(L.s("תבנית")).font(.allo(16, .semibold, relativeTo: .headline))
-                        TemplatePickerView(selection: $templateID, allowNone: true, idPrefix: "batch-template-", translate: $translate)
-                    }
+                    templateCard
                     beforeStart
                 }
                 .padding(16)
@@ -67,7 +70,13 @@ struct BatchSetupView: View {
                 }
             }
             .onAppear { speech.refresh() }
-            .onChange(of: templateID) { _ in translate = true }
+            .onChange(of: templateID) { _ in
+                translate = true
+                createSubs = nil
+            }
+            .sheet(item: $editing) { t in
+                NavigationStack { TemplateEditorView(template: t) }
+            }
             .onChange(of: picks) { new in
                 guard !new.isEmpty else { return }
                 let chosen = new
@@ -246,6 +255,36 @@ struct BatchSetupView: View {
             }
         }
         .accessibilityIdentifier("batch-model")
+    }
+
+    /// The template card (Android `TemplatePickerCard`): the choices, a line about the chosen one, and its subtitles switch.
+    private var templateCard: some View {
+        let chosen = templates.find(templateID)
+        return PanelCard {
+            HStack {
+                Text(L.s("תבנית")).font(.allo(16, .semibold, relativeTo: .headline))
+                Spacer()
+                if let t = chosen {
+                    Button(L.s("ערוך")) { editing = t }
+                        .buttonStyle(OnitTextButtonStyle(color: Pal.primary))
+                        .accessibilityIdentifier("batch-template-edit")
+                }
+            }
+            TemplatePickerView(selection: $templateID, cards: true, idPrefix: "batch-template-", translate: $translate)
+            Text(chosen.map { TemplateText.summary($0, edited: templates.isEdited($0.id)) } ?? L.s("בלי תבנית: ההגדרות נשארות כמו שהן."))
+                .font(.allo(12))
+                .foregroundColor(Pal.muted)
+            if let subs = chosen?.subs {
+                Toggle(isOn: Binding<Bool>(get: { createSubs ?? (subs.create ?? false) }, set: { createSubs = $0 })) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L.s("ליצור כתוביות אוטומטית")).font(.allo(15, .semibold))
+                        Text(L.s("זיהוי הדיבור במכשיר")).font(.allo(12)).foregroundColor(Pal.muted)
+                    }
+                }
+                .toggleStyle(OnitSwitchStyle())
+                .accessibilityIdentifier("batch-create-subs")
+            }
+        }
     }
 
     // MARK: Actions
