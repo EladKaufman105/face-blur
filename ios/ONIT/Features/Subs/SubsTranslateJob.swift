@@ -176,7 +176,8 @@ final class SubsTranslateJob: ObservableObject {
             switch t {
             case .needsNewerOS: return L.s("תרגום זמין מ-iOS 18")
             case .unavailable: return L.s("אין תרגום בין השפות האלה באייפון.")
-            case .interrupted: return L.s("התרגום נעצר כי יצאת ממסך הכתוביות. הישאר בו עד שהתרגום מסתיים.")
+            // (no host took the request in time)
+            case .interrupted: return L.s("התרגום לא הצליח, והכתוביות נשארו בשפת הדיבור.")
             case .failed(let why): return L.s("התרגום נכשל: %@", why)
             }
         }
@@ -187,7 +188,7 @@ final class SubsTranslateJob: ObservableObject {
     func interrupt() {
         guard running else { return }
         cancel()
-        error = SubsTranslateJob.message(SubsTranslateError.interrupted)
+        error = L.s("התרגום נעצר כי העורך נסגר.")
     }
 
     func cancel() {

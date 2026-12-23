@@ -27,7 +27,7 @@ enum SubsTranslateError: Error, Equatable {
     case needsNewerOS
     /// The pair (even through English) is not one the device translates.
     case unavailable
-    /// The screen that the system's translation needs went away while it ran.
+    /// No screen that the system's translation needs took the request.
     case interrupted
     case failed(String)
 }

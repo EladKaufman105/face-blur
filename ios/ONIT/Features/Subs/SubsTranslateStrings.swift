@@ -21,7 +21,7 @@ enum SubsTranslateStrings {
         "תרגום זמין מ-iOS 18": "Translation needs iOS 18",
         "אין תרגום בין השפות האלה באייפון.": "This iPhone doesn't translate between these languages.",
         "אין כתוביות שאפשר לתרגם: בכל אחת מהן עלולה להופיע מילה מצופצפת.": "No subtitle can be translated: a bleeped word may show in each of them.",
-        "התרגום נעצר כי יצאת ממסך הכתוביות. הישאר בו עד שהתרגום מסתיים.": "Translation stopped because you left the subtitles screen. Stay on it until the translation is done.",
+        "התרגום נעצר כי העורך נסגר.": "Translation stopped because the editor was closed.",
         "התרגום נכשל: %@": "Translation failed: %@",
         "כתובית אחת לא תורגמה: עלולה להופיע בה מילה מצופצפת. תקן אותה ותרגם שוב.": "1 subtitle was not translated: a bleeped word may show in it. Fix it and translate again.",
         "%d כתוביות לא תורגמו: בכל אחת מהן עלולה להופיע מילה מצופצפת. תקן אותן ותרגם שוב.": "%d subtitles were not translated: a bleeped word may show in each. Fix them and translate again.",
