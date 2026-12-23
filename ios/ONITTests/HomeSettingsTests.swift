@@ -50,4 +50,14 @@ final class HomeSettingsTests: XCTestCase {
         XCTAssertFalse(SubsNetPolicy.mayUseMobile(rule, bytes: big, mobileOk: false))
         XCTAssertFalse(SubsNetPolicy.mayUseMobile(SubsNetworkRule(wifiOnly: false, askOverMb: 0), bytes: 1, mobileOk: false))
     }
+
+    func testExportTextsAndSizeChoices() {
+        XCTAssertNil(ExportText.size(0))
+        XCTAssertEqual(ExportText.size(2_000), "\u{2066}2 KB\u{2069}")
+        XCTAssertEqual(ExportText.size(1_500_000), "\u{2066}1.5 MB\u{2069}")
+        XCTAssertEqual(ExportText.clock(65), "1:05")
+        XCTAssertEqual(ExportText.clock(3661), "1:01:01")
+        XCTAssertEqual(ExportResolution.choices(short: 1080), [.p720, .p480])
+        XCTAssertEqual(ExportResolution.choices(short: 2160), [.p1440, .p1080, .p720, .p480])
+    }
 }

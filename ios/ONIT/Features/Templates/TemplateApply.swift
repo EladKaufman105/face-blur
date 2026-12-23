@@ -144,9 +144,11 @@ enum TemplateApply {
         if on(.export) {
             switch s.shortSide {
             case 0: prefs.resolution = .original
-            case 1081...: prefs.resolution = s.shortSide >= 2160 ? .original : .p1080
-            case 1080: prefs.resolution = .p1080
-            default: prefs.resolution = .p720
+            case 2160...: prefs.resolution = .p2160
+            case 1440...: prefs.resolution = .p1440
+            case 1080...: prefs.resolution = .p1080
+            case 720...: prefs.resolution = .p720
+            default: prefs.resolution = .p480
             }
             prefs.fps = max(0, s.fps)
             if s.codec == .avc { prefs.codec = .h264 } else if s.codec == .hevc { prefs.codec = .hevc }
@@ -218,11 +220,7 @@ enum TemplateApply {
         w.font = pic.watermark.font
         w.weight = Double(pic.watermark.weight)
         s.watermark = w
-        switch prefs.resolution {
-        case .original: s.shortSide = 0
-        case .p1080: s.shortSide = 1080
-        case .p720: s.shortSide = 720
-        }
+        s.shortSide = prefs.resolution.shortSide
         s.fps = prefs.fps
         s.codec = prefs.codec == .hevc ? .hevc : .avc
         return s

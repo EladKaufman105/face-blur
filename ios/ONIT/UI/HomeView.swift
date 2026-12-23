@@ -66,6 +66,8 @@ struct HomeView: View {
     @AppStorage("onit.homeList") private var asList = false
     @State private var pickerItem: PhotosPickerItem?
     @State private var showFiles = false
+    /// "New video" from the done screen: the picker opens here.
+    @State private var pickNew = false
     @State private var showSettings = false
     @State private var showIntro = false
     @State private var importing = false
@@ -98,6 +100,7 @@ struct HomeView: View {
         .foregroundColor(Pal.text)
         .background(Pal.bg.ignoresSafeArea())
         .batchHost(open: open)
+        .photosPicker(isPresented: $pickNew, selection: $pickerItem, matching: .videos, photoLibrary: .shared())
         .onChange(of: pickerItem) { item in
             guard let item = item else { return }
             Task { await importFromPhotos(item) }
@@ -125,6 +128,14 @@ struct HomeView: View {
             SubsModelStore.shared.refresh()
             // "ONIT's models", once, on the home screen; not when every model is on the phone.
             if ModelsIntro.shouldShow() { showIntro = true }
+            if HomeRequests.shared.newVideo {
+                HomeRequests.shared.newVideo = false
+                // Once the editor and its sheet are gone.
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 600_000_000)
+                    pickNew = true
+                }
+            }
         }
         .onitDialog(settings.t(.cannotOpenVideo), isPresented: $importError,
                     buttons: [OnitDialogButton(title: settings.t(.close), role: .cancel)])
