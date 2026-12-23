@@ -219,9 +219,10 @@ final class TemplateRunner {
         } else if (model.edit.subs?.cues.isEmpty ?? true) {
             r.notes.append(L.s("לא נמצא דיבור בסרטון"))
         }
-        // Only over the words of this run: a recognition that failed or stopped is not translated.
-        let recognized = !session.interrupted && session.stage == .idle
-        if settings.translate && recognized && !(model.edit.subs?.cues.isEmpty ?? true) {
+        // Only over the words of this run: after a recognition that failed, was cancelled or stopped, the subtitles the
+        // project had before are not translated (web runTemplate: only the cues of a transcribe that succeeded).
+        if TemplateTranslate.runsAfter(translate: settings.translate, recognized: session.finished,
+                                       cues: model.edit.subs?.cues.count ?? 0) {
             await translateStep(&r)
         }
     }

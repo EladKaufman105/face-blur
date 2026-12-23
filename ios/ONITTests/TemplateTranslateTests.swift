@@ -177,4 +177,12 @@ final class TemplateTranslateTests: XCTestCase {
         q.remove(a)
         XCTAssertNil(q.trigger(for: host))
     }
+
+    /// A recognition that failed or was cancelled leaves the project's older subtitles alone: they are not translated.
+    func testOlderSubtitlesAreNotTranslatedAfterARecognitionThatDidNotFinish() {
+        XCTAssertTrue(TemplateTranslate.runsAfter(translate: true, recognized: true, cues: 3))
+        XCTAssertFalse(TemplateTranslate.runsAfter(translate: true, recognized: false, cues: 3))
+        XCTAssertFalse(TemplateTranslate.runsAfter(translate: true, recognized: true, cues: 0))
+        XCTAssertFalse(TemplateTranslate.runsAfter(translate: false, recognized: true, cues: 3))
+    }
 }

@@ -72,6 +72,13 @@ enum TemplateTranslate {
     }
 
     /// Why a template's translation was not made, as a note on the video.
+    /// Whether a template's translation runs after its "create subtitles" step: only over the subtitles that step has
+    /// just written. After a recognition that failed, was cancelled or was interrupted, the subtitles the project
+    /// had before stay untranslated (web `runTemplate`: only the cues of a transcribe that succeeded).
+    static func runsAfter(translate: Bool, recognized: Bool, cues: Int) -> Bool {
+        return translate && recognized && cues > 0
+    }
+
     static func note(_ skip: Skip) -> String {
         let failed = L.s("התרגום לא הצליח, והכתוביות נשארו בשפת הדיבור.")
         switch skip {

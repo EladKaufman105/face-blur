@@ -70,6 +70,15 @@ Blur coverage, unblurred faces, leaks of bleeped words, and the visibility of pr
 - R3-5: `SubsSession.srtFile(_:unmasked:)` is dead code. [ios] — delete it.
 - R3-6: the alert's "Follow" runs both ways but its undo step is labelled "follow forward". [ios] — a both-ways label when the direction is 0.
 - R2-N2: on a short phone with a tall alert strip the editor's fixed parts can add up to more than the screen. [ios] — let the stage go below its minimum there, or cap the strips' share.
+- A template's translation pushes an undo step even when no line fits any more (the person undid "create subtitles" while it ran): an empty step, and Redo is lost. (#164, round 1) — compute the fitting lines first and skip the mutate when there are none.
+- On a first search the found faces are adopted only after the people comparison (up to 120 s): the preview shows known faces unblurred meanwhile (label up, export blocked), and leaving the editor or a kill in that window throws the finished detection away. The web blurs them first. The comment in `FacesPreviewNotice.swift` is wrong for the web's grouping phase. (#164, round 1) — adopt the ungrouped analysis first, then add the people with no undo step.
+- A translation request a host has taken has no time limit: if Apple's call never returns, or SwiftUI cancels the task without `onDisappear`, later requests queue behind it until the person cancels. (#164, round 1) — requeue when the run returns nil, and a no-progress timeout for non-interactive runs.
+- The "translation stopped because you left the subtitles screen" text is no longer true (it now stops when the editor closes, or when no host takes the request in 20 s). (#164, round 1) — reword in Hebrew and English with the owner.
+- The "not blurred yet" label goes 0.2 s after a frame with the blurs is composed, not shown: while playing, a few queued raw frames may still be on screen. Not verified on a device. (#164, round 1) — compare the composed frame's time with the playhead, check on a phone.
+- The people comparison's 120 s budget is wall-clock: a long suspension uses it up and the faces come back ungrouped (still blurred, the button is offered). (#164, round 1) — count only active time.
+- While people are compared, the template and batch rows still say "detecting faces" at about 100%. (#164, round 1) — report the comparing phase.
+- No tests for the session-level behaviour of #164: cancel, time limit or failure during comparing keeps the faces; `groupNow` with a blur edited meanwhile; the translate coordinator's retry after the background. `testEverySkipHasANote` only checks the text is not empty. (#164, round 1)
+- `shared/detect/reid.json` says other people reach 0.43 at most; in `headpose.mp4` the two people's means are 0.50 alike on the web and on iOS (single crop pairs reach 0.61). `REID_MERGE` 0.60 still keeps them apart. [all] (#164) — measure on more clips, correct the doc, and decide with the owner whether to raise the thresholds.
 
 ## Editor & sheet layout
 

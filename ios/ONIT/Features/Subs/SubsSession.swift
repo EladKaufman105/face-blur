@@ -80,6 +80,8 @@ final class SubsSession: ObservableObject {
     private(set) var interrupted = false
     /// The last run found nothing to recognize (no speech, or no sound at all): how the video is, not a step that failed.
     private(set) var nothingToRecognize = false
+    /// The last run ended with its words written into the project (not failed, cancelled, interrupted or empty).
+    private(set) var finished = false
     private var flag: SubsActiveFlag?
     private var bag: [NSObjectProtocol] = []
 
@@ -147,6 +149,7 @@ final class SubsSession: ObservableObject {
         guard !isRunning else { return }
         interrupted = false
         nothingToRecognize = false
+        finished = false
         guard SubsRecognizerFactory.isAvailable else {
             stage = .failed(L.s("מנוע זיהוי הדיבור אינו זמין בגרסה הזו"))
             return
@@ -292,6 +295,7 @@ final class SubsSession: ObservableObject {
             s.touch()
             e.subs = s
         }
+        finished = true
         stage = .idle
         openCueID = nil
         splitRule = (0, 0)
