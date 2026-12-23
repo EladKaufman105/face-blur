@@ -1,15 +1,10 @@
 package com.elad.faceblur.ui
 
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.draw.alpha
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,25 +14,30 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -45,19 +45,34 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.IntrinsicMeasurable
+import androidx.compose.ui.layout.IntrinsicMeasureScope
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.LayoutIdParentData
+import androidx.compose.ui.layout.MeasurePolicy
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
@@ -66,10 +81,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.elad.faceblur.edit.EditorTask
 import com.elad.faceblur.edit.TaskGroup
 import com.elad.faceblur.edit.TaskKind
@@ -79,21 +96,33 @@ import com.elad.faceblur.edit.taskSaid
 import com.elad.faceblur.i18n.t
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sign
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 // The strip of the background tasks under the video (as the web's TaskLine and TaskStack): one line, 48 dp, whatever runs.
-// One task: its icon, the big percent, what it does and Cancel. Several: stacked cards in the same line, one in front.
+// One task: its icon, the big percent, what it does and Cancel. Several: a deck of such cards, the next one's edge under the front.
 
-/** The height of one card: the strip's, which never changes with the number of tasks. */
+/** The least height of one card. */
 private val CARD_H = 48.dp
 
-/** The dots' column at the stack's end (a touch target). */
-private val PAGER_W = 44.dp
+/** How much of the next card shows below the front one, and how much more of the one after it. */
+private val EDGE = 6.dp
+private val EDGE_2 = 4.dp
 
-/** How far a finger moves before it is a swipe between the cards. */
-private val SWIPE = 24.dp
+/** Each card further down the deck is this much narrower at each side. */
+private val EDGE_INSET = Space.S
 
-/** The most tasks shown as dots; more are counted in numbers. */
-private const val MAX_DOTS = 6
+/** How far up or down a card goes before letting go sends it away (sideways: a third of its width). */
+private val SWIPE_UP = 24.dp
+
+/** A release this fast (a second) sends the card away however short the drag. */
+private val FLING = 400.dp
+
+/** What the card underneath says, for the tests (no screen reader reads it). */
+internal val TaskCardText = SemanticsPropertyKey<String>("TaskCardText")
 
 internal val TaskGroup.feature: Feature
     get() = when (this) {
@@ -107,30 +136,29 @@ internal val TaskGroup.feature: Feature
 /** The strip's small text: 13, the smallest new text may be. */
 private val STRIP_TEXT = 13.sp
 
+/** Its line: two of them, or one under the percent, fit a card. */
+private val STRIP_LINE = 18.sp
+
 /** The tasks, the leading one in front ([tasks] is sorted and not empty). */
 @Composable
 internal fun TaskStrip(tasks: List<EditorTask>, onStop: (TaskStop) -> Unit, modifier: Modifier = Modifier) {
     // The face detection alone is the strip's own "detecting" state (and keeps the status line's tags).
     val detecting = tasks.first().id == "detect"
-    val shape = RoundedCornerShape(Radius.Card)
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = shape,
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = Space.S, vertical = Space.XS)
-            .testTag(if (detecting) Tags.STATUS_STRIP else Tags.TASK_STRIP)
-            .semantics { if (detecting) stateDescription = "detecting" },
-    ) {
-        if (tasks.size == 1) {
-            val task = tasks.first()
+    val outer = modifier
+        .fillMaxWidth()
+        .padding(horizontal = Space.S, vertical = Space.XS)
+        .testTag(if (detecting) Tags.STATUS_STRIP else Tags.TASK_STRIP)
+        .semantics { if (detecting) stateDescription = "detecting" }
+    if (tasks.size == 1) {
+        val task = tasks.first()
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(Radius.Card), modifier = outer) {
             Box {
                 TaskLine(task, { task.stop?.let(onStop) }, Modifier.padding(start = Space.M, end = Space.S))
                 Said(taskSaid(task))
             }
-        } else {
-            TaskStack(tasks, onStop)
         }
+    } else {
+        Box(outer) { TaskDeck(tasks, onStop) }
     }
 }
 
@@ -145,16 +173,17 @@ private const val BIG_FONT = 1.3f
 
 /**
  * One task as a line: the animated icon in its feature's color, the big percent (none when it has none), what it does, and Cancel.
- * At least a card high; at a large font it grows and the words wrap. [ghost]: only takes the room (see [TaskStack]): no tags, no actions.
+ * The words are never cut: the hint takes a second line where both don't fit on one, and the card grows where even that is not enough
+ * (a large font). [front]: the card in front, the only one with tags and a Cancel that acts.
  */
 @Composable
-private fun TaskLine(task: EditorTask, onCancel: () -> Unit, modifier: Modifier = Modifier, ghost: Boolean = false) {
+private fun TaskLine(task: EditorTask, onCancel: () -> Unit, modifier: Modifier = Modifier, front: Boolean = true) {
     val scheme = MaterialTheme.colorScheme
-    val text = MaterialTheme.typography.labelLarge.copy(fontSize = STRIP_TEXT)
+    val text = MaterialTheme.typography.labelLarge.copy(fontSize = STRIP_TEXT, lineHeight = STRIP_LINE)
     val big = LocalDensity.current.fontScale >= BIG_FONT
-    fun Modifier.tag(tag: String) = if (ghost) this else testTag(tag)
+    fun Modifier.tag(tag: String) = if (front) testTag(tag) else this
     val icon: @Composable () -> Unit = {
-        if (ghost) Spacer(Modifier.size(24.dp)) else TaskIcon(task.kind, task.kind.group.feature.tint, Modifier.testTag(Tags.taskIcon(task.kind.name)))
+        TaskIcon(task.kind, task.kind.group.feature.tint, Modifier.tag(Tags.taskIcon(task.kind.name)))
     }
     val percent: @Composable () -> Unit = {
         taskPercent(task.progress)?.let {
@@ -164,8 +193,8 @@ private fun TaskLine(task: EditorTask, onCancel: () -> Unit, modifier: Modifier 
     val label: @Composable (Modifier) -> Unit = {
         Text(task.label, style = text, fontWeight = FontWeight.Bold, color = scheme.onSurface, modifier = it.tag(Tags.TASK_LABEL))
     }
-    val hint: @Composable (Modifier, Int) -> Unit = { m, lines ->
-        task.hint?.let { Text(it, style = text.tnum(), color = scheme.onSurfaceVariant, maxLines = lines, overflow = TextOverflow.Ellipsis, modifier = m.tag(Tags.TASK_HINT)) }
+    val hint: @Composable (Modifier) -> Unit = { m ->
+        task.hint?.let { Text(it, style = text.tnum(), color = scheme.onSurfaceVariant, modifier = m.tag(Tags.TASK_HINT)) }
     }
     val cancel: @Composable () -> Unit = {
         if (task.stop != null) {
@@ -174,7 +203,7 @@ private fun TaskLine(task: EditorTask, onCancel: () -> Unit, modifier: Modifier 
                     .heightIn(min = CARD_H)
                     .widthIn(min = 44.dp)
                     .clip(RoundedCornerShape(Radius.Control))
-                    .then(if (ghost) Modifier else Modifier.clickable(role = Role.Button, onClick = onCancel))
+                    .then(if (front) Modifier.clickable(role = Role.Button, onClick = onCancel) else Modifier)
                     .padding(horizontal = Space.XS)
                     .tag(if (task.id == "detect") Tags.STATUS_FIX else Tags.TASK_CANCEL),
                 contentAlignment = Alignment.Center,
@@ -192,7 +221,7 @@ private fun TaskLine(task: EditorTask, onCancel: () -> Unit, modifier: Modifier 
                 cancel()
             }
             label(Modifier)
-            hint(Modifier, 2)
+            hint(Modifier)
         }
     } else {
         Row(
@@ -200,48 +229,238 @@ private fun TaskLine(task: EditorTask, onCancel: () -> Unit, modifier: Modifier 
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.S),
         ) {
-            icon()
-            percent()
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(Space.S), verticalAlignment = Alignment.CenterVertically) {
-                // The label comes first; the hint takes only what is left.
-                label(Modifier)
-                hint(Modifier.weight(1f, fill = false), 1)
-            }
+            Layout(
+                content = {
+                    Box(Modifier.layoutId(ICON)) { icon() }
+                    Box(Modifier.layoutId(PERCENT)) { percent() }
+                    label(Modifier.layoutId(LABEL))
+                    hint(Modifier.layoutId(HINT))
+                },
+                modifier = Modifier.weight(1f),
+                measurePolicy = TaskWords,
+            )
             cancel()
         }
     }
 }
 
+private const val ICON = "icon"
+private const val PERCENT = "percent"
+private const val LABEL = "label"
+private const val HINT = "hint"
+
 /**
- * Several tasks at once: stacked cards in the one line. A swipe (up, down or sideways) brings the next or the previous one, as do
- * the dots, the arrow keys and TalkBack's actions; each card has its own icon, percent, label and Cancel.
+ * The icon, the percent, the label and its hint. One line where all fit whole. Else the hint takes its own line under them, from
+ * the card's start (under the icon too), so it has the most room there is inside the same card.
+ */
+private object TaskWords : MeasurePolicy {
+    private fun List<IntrinsicMeasurable>.part(id: String) = firstOrNull { (it.parentData as? LayoutIdParentData)?.layoutId == id }
+
+    override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
+        val gap = Space.S.roundToPx()
+        val width = constraints.maxWidth
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        fun find(id: String) = measurables.firstOrNull { it.layoutId == id }
+        val icon = find(ICON)!!.measure(loose)
+        val percent = find(PERCENT)!!.measure(loose)
+        val start = icon.width + gap + if (percent.width > 0) percent.width + gap else 0
+        val rest = (width - start).coerceAtLeast(0)
+        val labelPart = find(LABEL)!!
+        val hintPart = find(HINT)
+        val oneLine = hintPart == null ||
+            labelPart.maxIntrinsicWidth(Constraints.Infinity) + gap + hintPart.maxIntrinsicWidth(Constraints.Infinity) <= rest
+        val label = labelPart.measure(loose.copy(maxWidth = rest))
+        val hint = hintPart?.measure(loose.copy(maxWidth = if (oneLine) (rest - label.width - gap).coerceAtLeast(0) else width))
+        val first = maxOf(icon.height, percent.height, label.height, if (oneLine) hint?.height ?: 0 else 0)
+        val height = first + if (oneLine) 0 else hint?.height ?: 0
+        return layout(width, constraints.constrainHeight(height)) {
+            icon.placeRelative(0, (first - icon.height) / 2)
+            percent.placeRelative(icon.width + gap, (first - percent.height) / 2)
+            label.placeRelative(start, (first - label.height) / 2)
+            if (oneLine) hint?.placeRelative(start + label.width + gap, (first - hint.height) / 2)
+            else hint?.placeRelative(0, first)
+        }
+    }
+
+    override fun IntrinsicMeasureScope.minIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int): Int = heightAt(measurables, width, Space.S.roundToPx())
+
+    override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int): Int = heightAt(measurables, width, Space.S.roundToPx())
+
+    private fun heightAt(parts: List<IntrinsicMeasurable>, width: Int, gap: Int): Int {
+        val icon = parts.part(ICON)!!
+        val percent = parts.part(PERCENT)!!
+        val label = parts.part(LABEL)!!
+        val hint = parts.part(HINT)
+        val iconW = icon.maxIntrinsicWidth(Constraints.Infinity)
+        val percentW = percent.maxIntrinsicWidth(Constraints.Infinity)
+        val rest = (width - iconW - gap - if (percentW > 0) percentW + gap else 0).coerceAtLeast(0)
+        val oneLine = hint == null ||
+            label.maxIntrinsicWidth(Constraints.Infinity) + gap + hint.maxIntrinsicWidth(Constraints.Infinity) <= rest
+        val first = maxOf(icon.maxIntrinsicHeight(iconW), percent.maxIntrinsicHeight(percentW), label.maxIntrinsicHeight(rest))
+        return if (oneLine) first else first + (hint?.maxIntrinsicHeight(width) ?: 0)
+    }
+}
+
+/**
+ * Where the deck stands. [x] is the one value the finger and the animations move: the front card's offset. The card under it is
+ * whatever lies on the side [x] shows ([underId]), and is there before the front card has moved a pixel, so no moment is empty.
+ */
+private class DeckState(first: String, now: List<String>) {
+    var ids by mutableStateOf(now)
+    var curId by mutableStateOf(first)
+    var x by mutableFloatStateOf(0f)
+    var vertical by mutableStateOf(false)
+
+    /** The card a leaving front card makes way for; null while no card is leaving. */
+    var target by mutableStateOf<String?>(null)
+    var held by mutableStateOf(false)
+    var rtl = false
+    var width = 0f
+
+    /** Grows when the card a finger holds is taken from under it: that finger's gesture is over. */
+    var gesture = 0
+    private var job: Job? = null
+
+    /** A finger is on the deck or a card is moving. */
+    val busy: Boolean get() = held || target != null || x != 0f
+
+    private fun neighbour(step: Int): String {
+        val at = ids.indexOf(curId).coerceAtLeast(0)
+        return ids[((at + step) % ids.size + ids.size) % ids.size]
+    }
+
+    /** Toward the line's start sideways, or up, is the next card. */
+    private fun forward(): Boolean = if (vertical) x < 0 else if (rtl) x > 0 else x < 0
+
+    fun underId(): String = target?.takeIf { it in ids } ?: neighbour(if (x == 0f || forward()) 1 else -1)
+
+    /** The list of tasks changed: a front card whose task ended makes way for the card that was under it. */
+    fun sync(now: List<String>) {
+        if (now == ids) return
+        if (curId !in now) {
+            val old = ids
+            val at = old.indexOf(curId).coerceAtLeast(0)
+            val under = underId().takeIf { it in now }
+            curId = under ?: (1 until old.size).map { old[(at + it) % old.size] }.firstOrNull { it in now } ?: now.first()
+            settle()
+        }
+        ids = now
+        val to = target
+        if (to == curId) settle()
+        else if (to != null && to !in now) target = neighbour(if (forward()) 1 else -1)
+    }
+
+    private fun settle() {
+        stop()
+        target = null
+        x = 0f
+        gesture++
+    }
+
+    fun stop() {
+        job?.cancel()
+        job = null
+    }
+
+    /** A leaving card has left: the one under it is the front one. */
+    fun land() {
+        stop()
+        target?.let { curId = it }
+        target = null
+        x = 0f
+    }
+
+    private fun run(scope: CoroutineScope, end: Float, spec: AnimationSpec<Float>) {
+        stop()
+        job = scope.launch {
+            animate(x, end, animationSpec = spec) { value, _ -> x = value }
+            if (target != null) land()
+        }
+    }
+
+    /** The front card leaves and [to] takes its place (the dots' old job: the keys, TalkBack, a task that comes to lead). */
+    fun go(to: String, forward: Boolean, scope: CoroutineScope, still: Boolean) {
+        land()
+        if (to == curId) return
+        if (still || width <= 0f) {
+            curId = to
+            return
+        }
+        vertical = false
+        target = to
+        run(scope, if (forward == rtl) width else -width, tween(Motion.STATE))
+    }
+
+    fun next(scope: CoroutineScope, still: Boolean) {
+        land()
+        go(neighbour(1), true, scope, still)
+    }
+
+    fun previous(scope: CoroutineScope, still: Boolean) {
+        land()
+        go(neighbour(-1), false, scope, still)
+    }
+
+    /**
+     * The finger let go at [velocity] (along the card's axis): past [far], or flung on, the card leaves; else it springs back.
+     * [sends] is false when the gesture was taken away (the system's Back, a scroll): it only springs back.
+     */
+    fun release(velocity: Float, far: Float, fling: Float, extent: Float, sends: Boolean, scope: CoroutineScope, still: Boolean) {
+        val side = sign(x)
+        val onward = velocity * side
+        if (sends && x != 0f && (onward > fling || (abs(x) > far && onward > -fling))) {
+            target = underId()
+            if (still) land() else run(scope, side * extent, tween(Motion.STATE))
+        } else if (still) {
+            x = 0f
+        } else if (x != 0f) {
+            run(scope, 0f, spring(stiffness = Spring.StiffnessMediumLow))
+        }
+    }
+}
+
+/**
+ * Several tasks at once: a deck. The front card is as wide as the strip; the next one really lies under it, a slim edge of it
+ * showing below (two edges from three tasks on). The front card follows the finger (sideways, up or down) and, sent away, goes to
+ * the back: round and round in both directions. The arrow keys and TalkBack's actions do the same.
  */
 @Composable
-private fun TaskStack(cards: List<EditorTask>, onStop: (TaskStop) -> Unit) {
-    var curId by rememberSaveable { mutableStateOf(cards.first().id) }
-    val i = cards.indexOfFirst { it.id == curId }.coerceAtLeast(0)
-    val cur = cards[i]
+private fun TaskDeck(cards: List<EditorTask>, onStop: (TaskStop) -> Unit) {
+    val ids = cards.map { it.id }
+    var saved by rememberSaveable { mutableStateOf(ids.first()) }
+    val deck = remember { DeckState(saved.takeIf { it in ids } ?: ids.first(), ids) }
+    deck.sync(ids)
+    deck.rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    SideEffect { saved = deck.curId }
+    val scope = rememberCoroutineScope()
+    val still = rememberUpdatedState(reducedMotion())
     val n = cards.size
-    // A face detection coming to lead (it blocks the export) is brought to the front; another change leaves the card the person looks at.
+    val i = cards.indexOfFirst { it.id == deck.curId }.coerceAtLeast(0)
+    val cur = cards[i]
+    // A face detection coming to lead (it blocks the export) is brought to the front, but never from under a finger or a moving card;
+    // another change of the lead leaves the card the person looks at.
+    var lead by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(cards.first().id) {
-        val lead = cards.first()
-        if (lead.kind == TaskKind.FACES || lead.kind == TaskKind.ENGINE) curId = lead.id
+        val first = cards.first()
+        if (first.kind == TaskKind.FACES || first.kind == TaskKind.ENGINE) lead = first.id
     }
-    fun go(to: Int) { curId = cards[to.coerceIn(0, n - 1)].id }
-    fun next() { curId = cards[(i + 1) % n].id }
-    fun previous() { curId = cards[(i + n - 1) % n].id }
-    // A card that ended is still drawn while it slides out.
-    val seen = remember { HashMap<String, EditorTask>() }
-    for (c in cards) seen[c.id] = c
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val now = rememberUpdatedState(Triple(i, n, rtl))
-    val move = rememberUpdatedState<(Int) -> Unit> { go(it) }
-    val drag = remember { mutableFloatStateOf(0f) }
-    val reduced = reducedMotion()
+    val busy by remember { derivedStateOf { deck.busy } }
+    LaunchedEffect(lead, busy) {
+        val to = lead ?: return@LaunchedEffect
+        if (!deck.busy) {
+            lead = null
+            if (to in deck.ids) deck.go(to, true, scope, still.value)
+        }
+    }
+    val under by remember { derivedStateOf { deck.underId() } }
     val position = t("משימה %d מתוך %d").format(i + 1, n)
     var focused by remember { mutableStateOf(false) }
-    val outline = MaterialTheme.colorScheme.onSurface
-    // One box as high as the tallest card (a card high, more at a large font), so a swipe never changes the strip's height.
+    val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(Radius.Card)
+    val edges = min(n - 1, 2)
+    val depth = if (edges == 2) EDGE + EDGE_2 else EDGE
+    // (Read by the gesture, which outlives a change in the number of tasks.)
+    val below = rememberUpdatedState(depth)
     Box(
         Modifier
             .fillMaxWidth()
@@ -249,123 +468,151 @@ private fun TaskStack(cards: List<EditorTask>, onStop: (TaskStop) -> Unit) {
             .onKeyEvent {
                 if (it.type != KeyEventType.KeyDown) return@onKeyEvent false
                 when (it.key) {
-                    Key.DirectionDown, if (rtl) Key.DirectionLeft else Key.DirectionRight -> go(i + 1)
-                    Key.DirectionUp, if (rtl) Key.DirectionRight else Key.DirectionLeft -> go(i - 1)
-                    Key.MoveHome -> go(0)
-                    Key.MoveEnd -> go(n - 1)
+                    Key.DirectionDown, if (deck.rtl) Key.DirectionLeft else Key.DirectionRight -> deck.next(scope, still.value)
+                    Key.DirectionUp, if (deck.rtl) Key.DirectionRight else Key.DirectionLeft -> deck.previous(scope, still.value)
+                    Key.MoveHome -> deck.go(deck.ids.first(), false, scope, still.value)
+                    Key.MoveEnd -> deck.go(deck.ids.last(), true, scope, still.value)
                     else -> return@onKeyEvent false
                 }
                 true
             }
             .onFocusChanged { focused = it.isFocused }
-            .then(if (focused) Modifier.border(2.dp, outline, RoundedCornerShape(Radius.Card)) else Modifier)
+            .then(if (focused) Modifier.border(2.dp, scheme.onSurface, shape) else Modifier)
             .focusable()
             .semantics {
                 contentDescription = t("משימות ברקע")
                 stateDescription = position
                 customActions = listOf(
-                    CustomAccessibilityAction(t("המשימה הבאה (%d מתוך %d)").format(i + 1, n)) { next(); true },
-                    CustomAccessibilityAction(t("המשימה הקודמת (%d מתוך %d)").format(i + 1, n)) { previous(); true },
+                    CustomAccessibilityAction(t("המשימה הבאה (%d מתוך %d)").format(i + 1, n)) { deck.next(scope, still.value); true },
+                    CustomAccessibilityAction(t("המשימה הקודמת (%d מתוך %d)").format(i + 1, n)) { deck.previous(scope, still.value); true },
                 )
             },
     ) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .padding(end = PAGER_W)
                 .clipToBounds()
-                .testTag(Tags.TASK_VIEW)
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
-                        var dx = 0f
-                        var dy = 0f
+                        // A card on its way out has left; one springing back is caught where it is.
+                        if (deck.target != null) deck.land() else deck.stop()
+                        deck.held = true
+                        val gesture = deck.gesture
+                        val base = deck.x
+                        val speed = VelocityTracker().apply { addPosition(down.uptimeMillis, down.position) }
+                        fun width() = size.width.toFloat()
+                        fun height() = size.height - below.value.toPx()
                         var dragging = false
                         var released = false
-                        while (true) {
-                            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                            // Someone else took the gesture (a scroll around the strip, or the tap on Cancel): no swipe.
-                            if (change.isConsumed) break
-                            dx = change.position.x - down.position.x
-                            dy = change.position.y - down.position.y
-                            if (!dragging && max(abs(dx), abs(dy)) > viewConfiguration.touchSlop) dragging = true
-                            if (dragging) {
-                                change.consume()
-                                val (at, count, _) = now.value
-                                // The card follows the finger, and resists where there is no card to go to.
-                                val edge = (dy < 0 && at == count - 1) || (dy > 0 && at == 0)
-                                val h = CARD_H.toPx()
-                                drag.floatValue = if (abs(dy) >= abs(dx)) dy.coerceIn(-h, h) * (if (edge) 0.25f else 1f) else 0f
+                        try {
+                            while (true) {
+                                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                // Someone else took the gesture (a scroll, the tap on Cancel), or the card is gone.
+                                if (change.isConsumed || deck.gesture != gesture) break
+                                speed.addPosition(change.uptimeMillis, change.position)
+                                val d = change.position - down.position
+                                if (!dragging && max(abs(d.x), abs(d.y)) > viewConfiguration.touchSlop) {
+                                    dragging = true
+                                    // The axis is chosen once, so the card moves the way the finger set out.
+                                    if (base == 0f) deck.vertical = abs(d.y) > abs(d.x)
+                                }
+                                if (dragging) {
+                                    change.consume()
+                                    val extent = if (deck.vertical) height() else width()
+                                    deck.x = (base + if (deck.vertical) d.y else d.x).coerceIn(-extent, extent)
+                                }
+                                if (!change.pressed) { released = true; break }
                             }
-                            if (!change.pressed) { released = true; break }
-                        }
-                        drag.floatValue = 0f
-                        val vertical = abs(dy) >= abs(dx)
-                        val d = if (vertical) dy else dx
-                        if (dragging && released && abs(d) >= SWIPE.toPx()) {
-                            val (at, _, mirrored) = now.value
-                            // Up (or toward the line's start sideways) is the next card, as a stack of pages.
-                            val forward = if (vertical) d < 0 else if (mirrored) d > 0 else d < 0
-                            move.value(if (forward) at + 1 else at - 1)
+                        } finally {
+                            deck.held = false
+                            if (deck.gesture == gesture && deck.x != 0f) {
+                                val v = speed.calculateVelocity()
+                                deck.release(
+                                    velocity = if (dragging) (if (deck.vertical) v.y else v.x) else 0f,
+                                    far = if (deck.vertical) SWIPE_UP.toPx() else width() / 3,
+                                    fling = FLING.toPx(),
+                                    extent = if (deck.vertical) height() else width(),
+                                    sends = released,
+                                    scope = scope,
+                                    still = still.value,
+                                )
+                            }
                         }
                     }
                 },
         ) {
-            // (Unseen: they only give the box its height.)
-            for (c in cards) TaskLine(c, {}, Modifier.padding(start = Space.M).alpha(0f).clearAndSetSemantics {}, ghost = true)
-            AnimatedContent(
-                cur.id,
-                transitionSpec = {
-                    val forward = cards.indexOfFirst { it.id == targetState } > cards.indexOfFirst { it.id == initialState }
-                    val ms = if (reduced) 0 else 220
-                    (slideInVertically(tween(ms)) { if (forward) it else -it } + fadeIn(tween(ms))) togetherWith
-                        (slideOutVertically(tween(ms)) { if (forward) -it else it } + fadeOut(tween(ms / 2)))
-                },
-                modifier = Modifier.matchParentSize().graphicsLayer { translationY = drag.floatValue },
-                label = "task",
-            ) { id ->
-                val card = cards.firstOrNull { it.id == id } ?: seen[id]
-                if (card != null) {
-                    // The card going out says nothing and stops nothing.
-                    TaskLine(
-                        card,
-                        { if (id == cur.id) card.stop?.let(onStop) },
-                        Modifier.padding(start = Space.M).then(if (id == cur.id) Modifier else Modifier.clearAndSetSemantics {}),
-                    )
-                }
+            // The edges of the cards further down, the deepest first.
+            for (k in edges downTo 1) {
+                val drop = if (k == 2) EDGE + EDGE_2 else EDGE
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .padding(start = EDGE_INSET * k, end = EDGE_INSET * k, top = drop, bottom = depth - drop)
+                        .clip(shape)
+                        .background(if (k == 1) scheme.outlineVariant else lerp(scheme.outlineVariant, scheme.background, 0.45f))
+                        .testTag(Tags.taskEdge(k)),
+                )
             }
-            Said(taskSaid(cur))
-        }
-        Box(Modifier.matchParentSize()) {
-        Box(
-            Modifier
-                .align(Alignment.CenterEnd)
-                .width(PAGER_W)
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(Radius.Card))
-                .clickable(role = Role.Button) { next() }
-                .testTag(Tags.TASK_PAGER)
-                .semantics { contentDescription = t("המשימה הבאה (%d מתוך %d)").format(i + 1, n) },
-            contentAlignment = Alignment.Center,
-        ) {
-            val tint = cur.kind.group.feature.tint
-            if (n <= MAX_DOTS) {
-                Column(verticalArrangement = Arrangement.spacedBy(Space.XS)) {
-                    for (k in 0 until n) {
-                        val on = k == i
+            // Every card lies in the same place, as high as the highest, so a change of the front one moves nothing around the deck.
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = depth)
+                    .height(IntrinsicSize.Max)
+                    .testTag(Tags.TASK_VIEW)
+                    .onSizeChanged { deck.width = it.width.toFloat() },
+            ) {
+                for (card in cards) {
+                    key(card.id) {
+                        val front = card.id == deck.curId
+                        val beneath = !front && card.id == under
                         Box(
                             Modifier
-                                .size(6.dp)
-                                .graphicsLayer { if (on) { scaleX = 1.35f; scaleY = 1.35f } }
-                                .clip(CircleShape)
-                                .background(if (on) tint else tint.copy(alpha = 0.35f)),
-                        )
+                                .fillMaxWidth()
+                                .fillMaxHeight()
+                                .zIndex(if (front) 1f else 0f)
+                                .graphicsLayer {
+                                    if (card.id == deck.curId) {
+                                        if (deck.vertical) translationY = deck.x else translationX = deck.x
+                                    } else if (deck.x == 0f || card.id != deck.underId()) {
+                                        alpha = 0f
+                                    }
+                                }
+                                .clip(shape)
+                                .drawBehind {
+                                    val tone = if (card.id == deck.curId) {
+                                        scheme.surfaceContainerHigh
+                                    } else {
+                                        // The card under rises to the front card's tone as the front card leaves.
+                                        val gone = if (deck.target == null) 0f else abs(deck.x) / (if (deck.vertical) size.height else size.width)
+                                        lerp(scheme.outlineVariant, scheme.surfaceContainerHigh, gone.coerceIn(0f, 1f))
+                                    }
+                                    drawRect(tone)
+                                }
+                                .then(
+                                    when {
+                                        front -> Modifier.testTag(Tags.TASK_FRONT)
+                                        beneath -> Modifier.testTag(Tags.TASK_UNDER).clearAndSetSemantics {
+                                            this[TaskCardText] = listOfNotNull(card.label, card.hint).joinToString("\n")
+                                        }
+                                        else -> Modifier.clearAndSetSemantics {}
+                                    },
+                                ),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            TaskLine(
+                                card,
+                                // (Only the front card at rest: a drag, or a card on its way, never stops a task.)
+                                { if (card.id == deck.curId && deck.x == 0f && deck.target == null) card.stop?.let(onStop) },
+                                Modifier.padding(start = Space.M, end = Space.S),
+                                front = front,
+                            )
+                        }
                     }
                 }
-            } else {
-                Text(ltr("${i + 1}/$n"), style = MaterialTheme.typography.labelMedium.tnum(), fontWeight = FontWeight.Bold, color = tint)
+                Said(taskSaid(cur))
             }
-        }
         }
     }
 }
