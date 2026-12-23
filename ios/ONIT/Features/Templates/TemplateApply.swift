@@ -80,7 +80,7 @@ enum TemplateApply {
         }
     }
 
-    /// Whether subtitles are made (translation is not on iOS: a template that wants only the translation burns nothing of it).
+    /// Whether subtitles are made.
     static func subtitlesWanted(_ s: TemplateSettings) -> Bool {
         return s.createSubs && s.burn != .none
     }
@@ -98,7 +98,8 @@ enum TemplateApply {
         if on(.subs) {
             if s.createSubs || e.subs != nil {
                 var sub = e.subs ?? SubsEdit()
-                sub.style = s.subStyle.subsStyle(over: sub.style, show: .src)
+                // What the video shows follows the burned-in language (web `styleOf`); without a translation the text shows.
+                sub.style = s.subStyle.subsStyle(over: sub.style, show: shownLanguage(s.burn))
                 e.subs = sub
             }
         }

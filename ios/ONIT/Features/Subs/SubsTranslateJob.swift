@@ -23,8 +23,8 @@ final class SubsTranslateJobs {
 
 final class SubsTranslateJob: ObservableObject {
     let projectID: UUID
-    /// The translator the app uses: Apple's, through the host view.
-    let bridge = SubsAppleBridge()
+    /// The translator the app uses: Apple's, through the coordinator's host views.
+    private let translator: SubsTranslating = SubsTranslateCoordinator.shared
     /// What the subtitles are translated into: nil automatic (English; English speech to Hebrew), else a code. Kept per project.
     @Published var pick: String? {
         didSet { UserDefaults.standard.set(pick, forKey: "subs.translateTo.\(projectID.uuidString)") }
@@ -118,7 +118,7 @@ final class SubsTranslateJob: ObservableObject {
         let id = taskID
         tasks.set(ActiveTask(id: id, projectID: projectID, kind: .subtitles, title: L.s("מתרגם…"), progress: nil,
                              cancel: { [weak self] in self?.cancel() }))
-        let translator = bridge
+        let translator = self.translator
         task = Task { [weak self] in
             do {
                 let out = try await SubsTranslate.translate(items, steps: steps, translator: translator) { st, p in
@@ -181,6 +181,13 @@ final class SubsTranslateJob: ObservableObject {
             }
         }
         return L.s("התרגום נכשל: %@", e.localizedDescription)
+    }
+
+    /// The editor is left while it runs: stopped, and said when the project is opened again.
+    func interrupt() {
+        guard running else { return }
+        cancel()
+        error = SubsTranslateJob.message(SubsTranslateError.interrupted)
     }
 
     func cancel() {

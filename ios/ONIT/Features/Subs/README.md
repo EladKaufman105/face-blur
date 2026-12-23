@@ -25,7 +25,8 @@
 | `SubsSpeakModel.swift` | `SpeakerEmbed.mlpackage` (WeSpeaker ResNet34-LM) on Core ML, optional resource |
 | `SubsSpeakJob.swift`, `SubsSpeakViews.swift`, `SubsSpeakOps.swift` | the run (TaskCenter), the card, the line dot, Style > "Speaker colors", edits |
 | `SubsTranslate.swift` | translate.ts `guessLang` / `autoTarget`, subtitles.ts `shownText` / `trVisible`, the card's `go`, Android `target`; protocol `SubsTranslating` |
-| `SubsTranslateApple.swift` | Apple's Translation framework (iOS 18) behind `SubsTranslating`: bridge + invisible host view |
+| `SubsTranslateCoordinator.swift` | the one `SubsTranslating` the app uses: a queue of requests, run by the host view that appeared last; waits and redoes around the background |
+| `SubsTranslateApple.swift`, `SubsTranslatePlatform.swift` | Apple's Translation framework (iOS 18): the invisible host view, and what the device says about a pair |
 | `SubsTranslateJob.swift`, `SubsTranslateViews.swift`, `SubsTranslateFiles.swift` | the run (TaskCenter), the card and the line's translation, the SRT files per language |
 
 ## Rules kept
@@ -61,8 +62,8 @@
   made again. On iOS 17-25, or when the system does not grant or stops the task, the run stops when the app goes to the
   background (Metal cannot run there). Either way the chunks already done are saved (`SubsJournal`) and "Continue
   creating subtitles" goes on from them. A failure while the app is in the background is treated as such a stop, not
-  shown as an error. It survives closing the editor. Translation needs the Subtitles panel on screen and does not
-  run in the background.
+  shown as an error. It survives closing the editor. A translation does not run in the background: it waits, and one
+  that was running is made again from its start when the app is back.
 - Allo's roundness variants (`allo_hebrew_rN.ttf`) are made at web build time and are not in the Android assets: `round` is stored, not drawn.
 
 ## Not done
@@ -70,8 +71,8 @@
 - The developer speed test (out of scope).
 - Speakers: the timeline lane has no bar in the speaker's colour under a line (the lane items have no colour yet).
 - Translation needs iOS 18 (Apple's framework; deployment target 17): below it the card says so, and "Add a translation by hand"
-  still works. The translation session belongs to a view, so the host view lives in the Subtitles panel: leaving it (another
-  group, closing the editor) while a translation runs stops it with a message (nothing is applied). Persian (and maybe Hebrew)
+  still works. The translation session belongs to a view, so invisible host views sit at the app's root and on the batch
+  screens: a translation goes on when the panel is left, and closing the editor stops it with a message. Persian (and maybe Hebrew)
   may be missing on a given iOS: `LanguageAvailability` is asked per pair, a missing pair goes through English when both
   halves exist, else its chip is dimmed and the card says the device does not translate between them.
 - Imported custom fonts.

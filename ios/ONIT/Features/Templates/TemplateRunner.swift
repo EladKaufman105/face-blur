@@ -1,5 +1,5 @@
 // Runs a template's background work on ONE project, step by step, each waited for (web/src/lib/templaterun.ts
-// `processVideo`): the faces, the subtitles, the cuts (pauses, filler words), the people for a background, the
+// `processVideo`): the faces, the subtitles and their translation (TemplateTranslate), the cuts (pauses, filler words), the people for a background, the
 // stabilizer's measuring, the processed sound. Every step goes through the feature's own session, as a user's tap would,
 // so each shows in the status strip, can be cancelled, and the export blockers are the single-project ones.
 //
@@ -28,7 +28,7 @@ struct TemplateRunResult {
 }
 
 enum TemplatePhase: String {
-    case faces, subtitles, cuts, people, steady, sound, export
+    case faces, subtitles, languagePack, translate, cuts, people, steady, sound, export
 }
 
 @MainActor
@@ -42,6 +42,7 @@ final class TemplateRunner {
     var report: (TemplatePhase, Double) -> Void = { _, _ in }
     private(set) var cancelled = false
     private let cutFlag = SteadyCancel()
+    private var translating: Task<TemplateTranslate.Output, Error>?
 
     init(model: EditorModel, settings: TemplateSettings, interactive: Bool, included: Set<TemplateCategory>? = nil) {
         self.model = model
@@ -68,6 +69,7 @@ final class TemplateRunner {
     func cancel() {
         cancelled = true
         cutFlag.cancel()
+        translating?.cancel()
         model.faces.cancelDetection()
         SubsSessions.shared.session(for: model.projectID).cancel()
         PictureSession.of(model).cancel()
@@ -217,9 +219,56 @@ final class TemplateRunner {
         } else if (model.edit.subs?.cues.isEmpty ?? true) {
             r.notes.append(L.s("לא נמצא דיבור בסרטון"))
         }
-        if settings.translate && !(model.edit.subs?.cues.isEmpty ?? true) {
-            r.notes.append(L.s("התרגום לא הצליח, והכתוביות נשארו בשפת הדיבור."))
+        // Only over the words of this run: a recognition that failed or stopped is not translated.
+        let recognized = !session.interrupted && session.stage == .idle
+        if settings.translate && recognized && !(model.edit.subs?.cues.isEmpty ?? true) {
+            await translateStep(&r)
         }
+    }
+
+    // MARK: Translation
+
+    /// Web `translateCues` in `processVideo`: automatic target, a note when it can't be made, never a blocker.
+    private func translateStep(_ r: inout TemplateRunResult) async {
+        let subs = model.edit.subsValue
+        let ranges = model.edit.cutRanges
+        let language = settings.language
+        let asks = interactive
+        report(.translate, 0)
+        let running = SubsActiveFlag()
+        let task = Task { () async throws -> TemplateTranslate.Output in
+            try await TemplateTranslate.run(
+                subs: subs, cutRanges: ranges, language: language, interactive: asks,
+                platformSupported: SubsTranslateJob.platformSupported,
+                translator: SubsTranslateCoordinator.shared, status: SubsTranslatePlatform.status,
+                progress: { [weak self] stage, p in
+                    Task { @MainActor [weak self] in
+                        guard running.isOn, let me = self, !me.cancelled else { return }
+                        me.report(stage == .download ? .languagePack : .translate, p)
+                    }
+                })
+        }
+        translating = task
+        let result = await task.result
+        running.off()
+        translating = nil
+        if cancelled { return }
+        guard case .success(let out) = result else { return }
+        if let skip = out.skip {
+            // (a failure of the run itself, not a rule: the batch makes the video again if the app was in the background)
+            if skip == .failed { r.stepFailed = true }
+            r.notes.append(TemplateTranslate.note(skip))
+            return
+        }
+        if !out.results.isEmpty {
+            let burn = settings.burn
+            model.mutate(L.s("תרגם")) { e in
+                var s = e.subsValue
+                TemplateTranslate.apply(out.results, burn: burn, cutRanges: e.cutRanges, to: &s)
+                e.subs = s
+            }
+        }
+        if !out.skipped.isEmpty { r.notes.append(TemplateTranslate.skippedNote(out.skipped.count)) }
     }
 
     // MARK: Cuts
