@@ -64,7 +64,7 @@ enum HoleCover {
                 // Seen there and no blur of it: the piece the cut made too short, a blur of its own.
                 if p.owners.isEmpty && p.seen {
                     let run = slice(l, p.from, p.to)
-                    out.append(Track(id: id, first: run.first, boxes: run.boxes, best: p.from))
+                    out.append(Track(id: id, first: run.first, boxes: run.boxes, best: p.from, piece: true))
                     id += 1
                     continue
                 }
@@ -107,7 +107,6 @@ enum HoleCover {
         let distMax = decimalDouble(DetectConst.TRACK_BRIDGE_DIST_MAX)
         let near = decimalDouble(DetectConst.TRACK_BRIDGE_NEAR)
         let gapCost = decimalDouble(DetectConst.TRACK_BRIDGE_GAP_COST)
-        let ambiguity = decimalDouble(DetectConst.TRACK_BRIDGE_AMBIGUITY)
         let growMax = decimalDouble(DetectConst.TRACK_BRIDGE_GROW_MAX)
         let growDist = decimalDouble(DetectConst.TRACK_BRIDGE_GROW_DIST)
         let growPerS = decimalDouble(DetectConst.TRACK_BRIDGE_GROW_PER_S)
@@ -156,15 +155,16 @@ enum HoleCover {
                                   from: from, to: to, la: la, fb: fb))
             }
         }
-        var after = Set<Int>(), before = Set<Int>()
+        // How many cheaper candidates an end (and a start) has: the likely ones are its few cheapest, for both.
+        var tried: [Int: Int] = [:], starts: [Int: Int] = [:]
         // (A stable order for equal costs, as the web's sort.)
         let order = found.indices.sorted { found[$0].cost != found[$1].cost ? found[$0].cost < found[$1].cost : $0 < $1 }
         for n in order {
             let x = found[n]
-            if after.contains(x.a) || before.contains(x.b) { continue }
-            if found.indices.contains(where: { $0 != n && (found[$0].a == x.a || found[$0].b == x.b) && found[$0].cost < x.cost + ambiguity }) { continue }
-            after.insert(x.a)
-            before.insert(x.b)
+            let rankA = tried[x.a] ?? 0, rankB = starts[x.b] ?? 0
+            tried[x.a] = rankA + 1
+            starts[x.b] = rankB + 1
+            if rankA >= DetectConst.TRACK_BRIDGE_TRIES || rankB >= DetectConst.TRACK_BRIDGE_TRIES { continue }
             if x.to - x.from - 1 <= 0 { continue }
             var boxes: [Float] = []
             boxes.reserveCapacity((x.to - x.from - 1) * 4)

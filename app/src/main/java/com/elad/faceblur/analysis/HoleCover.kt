@@ -17,12 +17,15 @@ import kotlin.math.roundToInt
  *     like any cut. What is found only when it is not a cut (`loose`) is added: a piece the cut made too short to count becomes a
  *     blur of its own, and the hold or the fill over the cut becomes guessed boxes.
  *  2. A hole: one blur ends and a like one starts near there within a few seconds, in the same shot (soft cuts do not end a shot
- *     here), with the way between clear and no second candidate nearly as good. Both get guessed boxes over it: a slide from one
- *     to the other, larger than the face.
+ *     here), with the way between clear. Both get guessed boxes over it: a slide from one
+ *     to the other, larger than the face. With several that fit, each of the few most likely gets one.
  */
 object HoleCover {
-    /** The tracks, and for each the runs of guessed boxes blurred with it (none for most). */
-    class Covered(val tracks: List<TreeMap<Int, Box>>, val guesses: List<List<TreeMap<Int, Box>>>)
+    /**
+     * The tracks, and for each the runs of guessed boxes blurred with it (none for most). Those from [pieceFrom] on are the short
+     * pieces the soft cuts had left out (the grouping into people takes them after the others, see [FaceReid.groupTracks]).
+     */
+    class Covered(val tracks: List<TreeMap<Int, Box>>, val guesses: List<List<TreeMap<Int, Box>>>, val pieceFrom: Int = tracks.size)
 
     /**
      * @param loose the tracks made with the [soft] cuts taken out (null when there are none).
@@ -45,7 +48,7 @@ object HoleCover {
         if (loose != null) rescue(out, guesses, loose, dets, soft.sorted())
         val softSet = soft.toHashSet()
         bridge(out, guesses, n, motion, cuts.filter { it !in softSet }, fps, aspect)
-        return Covered(out, guesses)
+        return Covered(out, guesses, tracks.size)
     }
 
     /** The same face on a frame: IoU over this. */
@@ -167,13 +170,15 @@ object HoleCover {
                 found.add(Pair2(a, b, sizes + DetectConst.TRACK_BRIDGE_GAP_COST * gapS, grow, from, to, la, fb))
             }
         }
-        val after = HashSet<Int>()
-        val before = HashSet<Int>()
+        // How many cheaper candidates an end (and a start) has: the likely ones are its few cheapest, for both.
+        val tried = HashMap<Int, Int>()
+        val starts = HashMap<Int, Int>()
         for (x in found.sortedBy { it.cost }) {
-            if (x.a in after || x.b in before) continue
-            if (found.any { it !== x && (it.a == x.a || it.b == x.b) && it.cost < x.cost + DetectConst.TRACK_BRIDGE_AMBIGUITY }) continue
-            after.add(x.a)
-            before.add(x.b)
+            val rankA = tried[x.a] ?: 0
+            val rankB = starts[x.b] ?: 0
+            tried[x.a] = rankA + 1
+            starts[x.b] = rankB + 1
+            if (rankA >= DetectConst.TRACK_BRIDGE_TRIES || rankB >= DetectConst.TRACK_BRIDGE_TRIES) continue
             if (x.to - x.from < 2) continue
             val run = TreeMap<Int, Box>()
             for (i in x.from + 1 until x.to) {

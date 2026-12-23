@@ -50,7 +50,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-fun AnalysisResult.toEditModel() = EditModel(times, cuts, motion, aspect, dets, fps, tracks, guesses)
+fun AnalysisResult.toEditModel() = EditModel(times, cuts, motion, aspect, dets, fps, tracks, guesses, pieceFrom)
 
 /** One video between analysis and export: the analysis data and the user's edits. */
 class EditSession(
@@ -2234,7 +2234,7 @@ class EditorController(
                     val after = RerunMerge.Detection(kept, RerunMerge.sensitivityAfter(now.sensitivity, sensitivity, merge))
                     // The undo step puts the old detection back with the blurs ([applyDetection] after undo and redo).
                     model.detection = RerunMerge.Detection(now.detect, now.sensitivity)
-                    val r = model.rerun(faces, merge, after, guesses)
+                    val r = model.rerun(faces, merge, after, guesses, found.pieceFrom)
                     if (r.added > 0) groupPending = true
                     // A new detection: its notices are said again.
                     session.checkDone = false

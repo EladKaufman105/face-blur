@@ -48,11 +48,13 @@ class EditTrack(
      * part of [path] or of [start]..[end]: grouping, joining and thumbnails ignore them.
      */
     var guess: List<TreeMap<Int, Box>> = emptyList(),
+    /** A short piece the extra coverage added: the grouping into people puts it with a person after the others are grouped. */
+    var piece: Boolean = false,
 ) {
     fun copy() = EditTrack(
         id, manual, TreeMap(path), start, end, scale,
         TreeMap<Int, FloatArray>().also { m -> keys.forEach { (k, v) -> m[k] = v.copyOf() } },
-        off, edited, person, guess.map { TreeMap(it) },
+        off, edited, person, guess.map { TreeMap(it) }, piece,
     )
 
     /** Keeps only the guessed boxes whose frame passes [keep]. */
@@ -279,6 +281,7 @@ class EditModel(
     fps: Float,
     autoTracks: List<TreeMap<Int, Box>>,
     autoGuesses: List<List<TreeMap<Int, Box>>> = emptyList(),
+    autoPieceFrom: Int = Int.MAX_VALUE,
 ) {
     // What the analysis found of the video. It changes only when a first face detection comes into a session opened without one
     // ([takeDetection]): the model stays the same object, so whoever holds it (a subtitle run, a drag) goes on working on the video's edits.
@@ -348,7 +351,7 @@ class EditModel(
         }
         for ((k, t) in autoTracks.withIndex()) {
             if (t.isEmpty()) continue
-            tracks += EditTrack(nextId++, false, TreeMap(t), t.firstKey(), t.lastKey(), guess = autoGuesses.getOrNull(k).orEmpty())
+            tracks += EditTrack(nextId++, false, TreeMap(t), t.firstKey(), t.lastKey(), guess = autoGuesses.getOrNull(k).orEmpty(), piece = k >= autoPieceFrom)
         }
     }
 
@@ -512,7 +515,7 @@ class EditModel(
      * "Run detection again": the faces [found] (on this model's frames) come in as one undo step, by [RerunMerge]'s rules. A blur
      * turned off still counts as there, so a face found again is not added beside it. Returns how many blurs came in and went out.
      */
-    fun rerun(found: List<TreeMap<Int, Box>>, mode: RerunMode, after: RerunMerge.Detection? = null, foundGuess: List<List<TreeMap<Int, Box>>> = emptyList()): RerunMerge.Result {
+    fun rerun(found: List<TreeMap<Int, Box>>, mode: RerunMode, after: RerunMerge.Detection? = null, foundGuess: List<List<TreeMap<Int, Box>>> = emptyList(), foundPieceFrom: Int = Int.MAX_VALUE): RerunMerge.Result {
         val there = tracks.map { t ->
             // (A blur turned off has no shown boxes: its frames are what its path covers.)
             val shown = if (t.off) TreeMap<Int, Box>().also { m -> for (i in max(0, t.start)..min(frameCount - 1, t.end)) rawBox(t, i)?.let { m[i] = Box(it.cx, it.cy, it.w * t.scale, it.h * t.scale) } } else shownBoxes(t)
@@ -537,7 +540,7 @@ class EditModel(
             val off = i in plan.addOff
             val id = nextId++
             val k = found.indexOfFirst { it === p }.takeIf { it >= 0 } ?: found.indexOfFirst { f -> p.all { (i, b) -> f[i] === b } }
-            val track = EditTrack(id, false, TreeMap(p), p.firstKey(), p.lastKey(), off = off, guess = foundGuess.getOrNull(k).orEmpty().map { TreeMap(it) })
+            val track = EditTrack(id, false, TreeMap(p), p.firstKey(), p.lastKey(), off = off, guess = foundGuess.getOrNull(k).orEmpty().map { TreeMap(it) }, piece = k >= foundPieceFrom)
             val same = gone.filter { it.shown.isNotEmpty() && DetectTuning.sameFace(it.shown, p) }
             for (o in same) heirs.getOrPut(o.id) { ArrayList() }.add(id)
             // The person goes over when all it replaces were that one person's; else nothing says whose it is, and a run by
@@ -625,7 +628,7 @@ class EditModel(
         val own = tracks.filter { it.manual || it.edited }
         val manual = if (same) own else own.map { remapTrack(it, times, fresh.times, it.id) }
         var next = nextId
-        val found = fresh.tracks.map { t -> EditTrack(next++, false, TreeMap(t.path), t.start, t.end, guess = t.guess) }
+        val found = fresh.tracks.map { t -> EditTrack(next++, false, TreeMap(t.path), t.start, t.end, guess = t.guess, piece = t.piece) }
         times = fresh.times
         cuts = fresh.cuts
         aspect = fresh.aspect
@@ -1606,7 +1609,7 @@ class EditModel(
         val t = track(id) ?: return null
         if (frame <= t.start || frame > t.end) return null
         snapshot()
-        val b = t.copy().let { EditTrack(nextId++, it.manual, it.path, frame, it.end, it.scale, it.keys, it.off, true, it.person, it.guess) }
+        val b = t.copy().let { EditTrack(nextId++, it.manual, it.path, frame, it.end, it.scale, it.keys, it.off, true, it.person, it.guess, it.piece) }
         // Halves made by hand (to show or hide one of them) are never joined by a run by itself, and keep what was kept apart.
         compared += t.id
         compared += b.id
@@ -1940,7 +1943,7 @@ class EditModel(
             val keys = TreeMap<Int, FloatArray>()
             for ((k, v) in t.keys) keys[f(k)] = v.copyOf()
             val last = max(0, to.size - 1)
-            return EditTrack(id, t.manual, path, f(t.start).coerceIn(0, last), f(t.end).coerceIn(0, last), t.scale, keys, t.off, t.edited, t.person, t.guess.map { RerunMerge.remap(it, from, to) })
+            return EditTrack(id, t.manual, path, f(t.start).coerceIn(0, last), f(t.end).coerceIn(0, last), t.scale, keys, t.off, t.edited, t.person, t.guess.map { RerunMerge.remap(it, from, to) }, t.piece)
         }
 
         /** Bleeped words closer than this sound as one beep. */

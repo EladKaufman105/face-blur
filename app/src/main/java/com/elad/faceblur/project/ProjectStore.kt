@@ -517,6 +517,7 @@ object ProjectStore {
         o.writeInt(a.softCuts.size); a.softCuts.forEach(o::writeInt)
         o.writeInt(a.guesses.size)
         for (runs in a.guesses) { o.writeInt(runs.size); for (r in runs) o.path(r) }
+        o.writeInt(a.pieceFrom)
     }
 
     fun readAnalysis(f: File, framesFile: File): AnalysisResult = input(f).use { i ->
@@ -539,12 +540,14 @@ object ProjectStore {
         }
         var softCuts = IntArray(0)
         var guesses: List<List<TreeMap<Int, Box>>> = emptyList()
+        var pieceFrom = tracks.size
         runCatching {
             if (i.readInt() != COVER_MAGIC) return@runCatching
             softCuts = IntArray(i.readInt()) { i.readInt() }
             guesses = List(i.readInt()) { List(i.readInt()) { i.path() } }
+            pieceFrom = i.readInt()
         }
-        AnalysisResult(times, cuts, motion, dets, tracks, w, h, rot, fps, frames, softCuts, guesses)
+        AnalysisResult(times, cuts, motion, dets, tracks, w, h, rot, fps, frames, softCuts, guesses, pieceFrom)
     }
 
     fun writeEdits(f: File, e: EditState) = out(f).use { o ->
@@ -642,10 +645,13 @@ object ProjectStore {
         // Last of the file, with or without the words section: a blur's guessed boxes must never depend on there being words.
         // (Only when there are some: a project without them is written as before.)
         val guessed = e.tracks.filter { it.guess.isNotEmpty() }
-        if (guessed.isNotEmpty()) {
+        val pieces = e.tracks.filter { it.piece }
+        if (guessed.isNotEmpty() || pieces.isNotEmpty()) {
             o.writeInt(COVER_MAGIC)
             o.writeInt(guessed.size)
             for (t in guessed) { o.writeInt(t.id); o.writeInt(t.guess.size); for (r in t.guess) o.path(r) }
+            o.writeInt(pieces.size)
+            for (t in pieces) o.writeInt(t.id)
         }
     }
 
@@ -723,6 +729,8 @@ object ProjectStore {
             val of = HashMap<Int, List<TreeMap<Int, Box>>>()
             repeat(i.readInt()) { val id = i.readInt(); of[id] = List(i.readInt()) { i.path() } }
             for (t in tracks) t.guess = of[t.id].orEmpty()
+            val pieces = List(i.readInt()) { i.readInt() }.toHashSet()
+            for (t in tracks) t.piece = t.id in pieces
         }
         runCatching {
             val magic = i.readInt()

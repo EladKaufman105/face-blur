@@ -33,6 +33,7 @@ final class HoleCoverTests: XCTestCase {
             for (t, e) in zip(tracks, want) {
                 XCTAssertEqual(t.first, (e["first"] as! NSNumber).intValue, name)
                 XCTAssertEqual(t.last, (e["last"] as! NSNumber).intValue, name)
+                XCTAssertEqual(t.piece ?? false, (e["piece"] as? Bool) ?? false, name)
                 let guess = (e["guess"] as! [[NSNumber]]).map { $0.map { $0.intValue } }
                 XCTAssertEqual((t.guess ?? []).map { [$0.first, $0.last] }, guess, name)
             }

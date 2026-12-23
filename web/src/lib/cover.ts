@@ -6,14 +6,14 @@
 //     tracks like any cut. What is found only when it is not a cut ([loose]) is added: a piece the cut made too short to count
 //     becomes a blur of its own, and the hold or the fill over the cut becomes guessed boxes.
 //  2. A hole: one blur ends and a like one starts near there within a few seconds, in the same shot (soft cuts do not end a
-//     shot here), with the way between clear and no second candidate nearly as good. Both get guessed boxes over it: a slide
-//     from one to the other, larger than the face.
+//     shot here), with the way between clear. Both get guessed boxes over it: a slide from one to the other, larger than the
+//     face. With several that fit, each of the few most likely gets one.
 import type { BoxRun, Det, Track } from './types'
 // The values: shared/detect/detect.json (generated).
 import {
-  TRACK_BRIDGE_AMBIGUITY as AMBIGUITY, TRACK_BRIDGE_DIST as BRIDGE_DIST, TRACK_BRIDGE_DIST_MAX as BRIDGE_DIST_MAX, TRACK_BRIDGE_DIST_PER_S as BRIDGE_PER_S,
+  TRACK_BRIDGE_DIST as BRIDGE_DIST, TRACK_BRIDGE_DIST_MAX as BRIDGE_DIST_MAX, TRACK_BRIDGE_DIST_PER_S as BRIDGE_PER_S,
   TRACK_BRIDGE_EDGE as EDGE, TRACK_BRIDGE_GAP_COST as GAP_COST, TRACK_BRIDGE_GROW_DIST as GROW_DIST, TRACK_BRIDGE_GROW_MAX as GROW_MAX,
-  TRACK_BRIDGE_GROW_PER_S as GROW_PER_S, TRACK_BRIDGE_NEAR as NEAR, TRACK_BRIDGE_RAMP_S as RAMP_S, TRACK_BRIDGE_S as BRIDGE_S,
+  TRACK_BRIDGE_GROW_PER_S as GROW_PER_S, TRACK_BRIDGE_NEAR as NEAR, TRACK_BRIDGE_RAMP_S as RAMP_S, TRACK_BRIDGE_S as BRIDGE_S, TRACK_BRIDGE_TRIES as TRIES,
   TRACK_EXTEND_S as EXTEND_S, TRACK_SIZE_RATIO as SIZE_RATIO,
 } from '../gen/detect.ts'
 
@@ -65,7 +65,7 @@ function rescue(out: Track[], loose: readonly Track[], dets: Map<number, Det[]>,
     parts.forEach((p, k) => {
       // Seen there and no blur of it: the piece the cut made too short, a blur of its own.
       if (p.owners.length === 0 && p.seen) {
-        out.push({ id: id++, ...slice(l, p.from, p.to), best: p.from })
+        out.push({ id: id++, ...slice(l, p.from, p.to), best: p.from, piece: true })
         return
       }
       const owners = p.owners.length ? p.owners : (parts[k - 1]?.owners.length ? parts[k - 1].owners : parts[k + 1]?.owners ?? [])
@@ -128,12 +128,13 @@ function bridge(out: Track[], cuts: readonly number[], fps: number, aspect: numb
       found.push({ a, b, cost: sizes + GAP_COST * gapS, grow: Math.min(GROW_MAX, GROW_DIST * sizes + GROW_PER_S * gapS), from, to, la, fb })
     }
   }
-  const after = new Set<Track>(), before = new Set<Track>()
+  // How many cheaper candidates an end (and a start) has: the likely ones are its [TRIES] cheapest, for both.
+  const tried = new Map<Track, number>(), starts = new Map<Track, number>()
   for (const x of [...found].sort((u, v) => u.cost - v.cost)) {
-    if (after.has(x.a) || before.has(x.b)) continue
-    if (found.some((y) => y !== x && (y.a === x.a || y.b === x.b) && y.cost < x.cost + AMBIGUITY)) continue
-    after.add(x.a)
-    before.add(x.b)
+    const i = tried.get(x.a) ?? 0, j = starts.get(x.b) ?? 0
+    tried.set(x.a, i + 1)
+    starts.set(x.b, j + 1)
+    if (i >= TRIES || j >= TRIES) continue
     const n = x.to - x.from - 1
     if (n <= 0) continue
     const boxes = new Float32Array(n * 4)

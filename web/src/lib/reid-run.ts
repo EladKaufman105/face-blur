@@ -17,10 +17,12 @@ export interface ReidResult { tracks: Track[]; groups: number[][]; ms: number; e
 export interface ReidPick { id: number; frame: number; box: [number, number, number, number] }
 
 /** What the grouping needs of a track. */
-export type ReidTrack = { id: number; first: number; last: number; /** Its boxes now (cx, cy, w, h each): a crop of the plan is used only where the track still has that face. */ boxes?: ArrayLike<number> }
+export type ReidTrack = { id: number; first: number; last: number; piece?: boolean; /** Its boxes now (cx, cy, w, h each): a crop of the plan is used only where the track still has that face. */ boxes?: ArrayLike<number> }
 
-/** The longest REID_MAX_TRACKS tracks: the ones grouped. */
-const chosenOf = <T extends { id: number; first: number; last: number }>(tracks: readonly T[]): T[] => [...tracks].sort((a, b) => b.last - b.first - (a.last - a.first)).slice(0, REID_MAX_TRACKS)
+/** The longest REID_MAX_TRACKS tracks, and as many of the pieces (their own count, so a piece never pushes a track out): the ones grouped. */
+const longest = <T extends { piece?: boolean }>(tracks: readonly T[], length: (t: T) => number): T[] =>
+  [false, true].flatMap((piece) => tracks.filter((t) => !!t.piece === piece).sort((a, b) => length(b) - length(a)).slice(0, REID_MAX_TRACKS))
+const chosenOf = <T extends { id: number; first: number; last: number; piece?: boolean }>(tracks: readonly T[]): T[] => longest(tracks, (t) => t.last - t.first)
 
 /**
  * The crops to take (a few detected frames of each of the longest tracks; no model needed), so the grouping can run later, in a worker
@@ -29,7 +31,7 @@ const chosenOf = <T extends { id: number; first: number; last: number }>(tracks:
 export function planOf(tracks: Track[], dets: Map<number, Det[]>, width: number, height: number): ReidPick[] {
   const dw = Math.round(width * Math.min(1, 1280 / Math.max(width, height)))
   const out: ReidPick[] = []
-  for (const t of [...tracks].sort((a, b) => b.boxes.length - a.boxes.length).slice(0, REID_MAX_TRACKS)) {
+  for (const t of longest(tracks, (x) => x.boxes.length)) {
     for (const s of pickSamples(t, dets, dw) as Sample[]) out.push({ id: t.id, frame: s.frame, box: s.box as [number, number, number, number] })
   }
   return out.sort((a, b) => a.frame - b.frame)
@@ -73,7 +75,7 @@ export async function groupFromPlan(video: InputVideoTrack, tracks: readonly Rei
   } finally {
     embedder.release()
   }
-  const items = chosen.map((t) => ({ id: t.id, first: t.first, last: t.last, samples: samples.get(t.id)! }))
+  const items = chosen.map((t) => ({ id: t.id, first: t.first, last: t.last, piece: t.piece, samples: samples.get(t.id)! }))
   const groups = groupTracks(items)
   const st = embedder.stats
   const ms = performance.now() - t0
@@ -91,7 +93,7 @@ export async function reidentify(video: InputVideoTrack, tracks: Track[], dets: 
   if (tracks.length < 2) return none('under two tracks')
   const plan = planOf(tracks, dets, width, height)
   if (!plan.length) return none('no usable faces')
-  const r = await groupFromPlan(video, tracks.map((t) => ({ id: t.id, first: t.first, last: trackLast(t) })), plan, times, width, height, base, progress, stop)
+  const r = await groupFromPlan(video, tracks.map((t) => ({ id: t.id, first: t.first, last: trackLast(t), piece: t.piece })), plan, times, width, height, base, progress, stop)
   if (!r) return none(stop?.aborted ? 'stopped' : 'no face model')
   return { tracks: assignPeople(tracks, r.groups), groups: r.groups, ms: performance.now() - t0, embedded: r.embedded, tried: r.tried, line: r.line }
 }

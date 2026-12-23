@@ -59,6 +59,7 @@ class HolesTest {
                 assertEquals(name, e.getInt("last"), got.tracks[k].lastKey())
                 val guess = (0 until e.getJSONArray("guess").length()).map { e.getJSONArray("guess").getJSONArray(it).ints().toList() }
                 assertEquals(name, guess, got.guesses[k].map { listOf(it.firstKey(), it.lastKey()) })
+                assertEquals(name, e.optBoolean("piece"), k >= got.pieceFrom)
             }
         }
     }

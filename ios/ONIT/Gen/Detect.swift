@@ -138,8 +138,8 @@ enum DetectConst {
     static let TRACK_BRIDGE_NEAR: Float = 1.0
     /// A candidate's cost: the distance in face sizes plus this much for each second.
     static let TRACK_BRIDGE_GAP_COST: Float = 0.5
-    /// A second candidate for the same end within this much cost: neither is joined (two people).
-    static let TRACK_BRIDGE_AMBIGUITY: Float = 0.5
+    /// The most likely continuations of one end that each get the guessed boxes (the same at a start): guesses only add blur, so a second candidate needs no choosing between them.
+    static let TRACK_BRIDGE_TRIES: Int = 3
     /// The blur in a bridged hole grows by at most this share of its size...
     static let TRACK_BRIDGE_GROW_MAX: Float = 1.0
     /// ...by this much for each face size between the ends...

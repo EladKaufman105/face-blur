@@ -46,6 +46,9 @@ struct Track: Codable, Equatable, Identifiable {
     /// lost it. They are blurred like any box, and are not part of `first`, `last` or `boxes`, so grouping, thumbnails and the
     /// re-run's identity never read them. Nil: none (an older project: no such key).
     var guess: [BoxRun]? = nil
+    /// A short piece the extra coverage added (web `Track.piece`): the grouping into people puts it with a person after
+    /// the others are grouped. Nil: not one.
+    var piece: Bool? = nil
 
     var count: Int { boxes.count / 4 }
     var last: Int { first + count - 1 }

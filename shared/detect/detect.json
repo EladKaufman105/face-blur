@@ -78,7 +78,7 @@
     { "name": "TRACK_BRIDGE_EDGE", "type": "float", "value": 0.01, "doc": "A piece that ends or starts this close to the frame's edge (share of the width) may have left through it: not bridged." },
     { "name": "TRACK_BRIDGE_NEAR", "type": "float", "value": 1.0, "doc": "Another accepted face this close (in face sizes) to the way between the ends, during the hole, explains it: not bridged." },
     { "name": "TRACK_BRIDGE_GAP_COST", "type": "float", "value": 0.5, "doc": "A candidate's cost: the distance in face sizes plus this much for each second." },
-    { "name": "TRACK_BRIDGE_AMBIGUITY", "type": "float", "value": 0.5, "doc": "A second candidate for the same end within this much cost: neither is joined (two people)." },
+    { "name": "TRACK_BRIDGE_TRIES", "type": "int", "value": 3, "doc": "The most likely continuations of one end that each get the guessed boxes (the same at a start): guesses only add blur, so a second candidate needs no choosing between them." },
     { "name": "TRACK_BRIDGE_GROW_MAX", "type": "float", "value": 1.0, "doc": "The blur in a bridged hole grows by at most this share of its size..." },
     { "name": "TRACK_BRIDGE_GROW_DIST", "type": "float", "value": 0.3, "doc": "...by this much for each face size between the ends..." },
     { "name": "TRACK_BRIDGE_GROW_PER_S", "type": "float", "value": 0.3, "doc": "...and this much for each second of the hole." },

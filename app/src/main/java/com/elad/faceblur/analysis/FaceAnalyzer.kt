@@ -714,6 +714,7 @@ class FaceAnalyzer private constructor(
             frames = store?.takeIf { it.size == n },
             softCuts = softList.toIntArray(),
             guesses = covered.guesses,
+            pieceFrom = covered.pieceFrom,
         ).also { if (it.frames == null) store?.close() }
     }
 

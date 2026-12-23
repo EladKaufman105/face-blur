@@ -98,11 +98,15 @@ class GuessedBoxesTest {
         val m = model()
         val st = m.exportState()
         for (words in listOf(st.words, null)) {
+            // (A short piece stays one: the grouping into people reads it from the project.)
+            st.tracks[0].piece = true
             val f = File(tmp.root, "edits.bin")
             ProjectStore.writeEdits(f, EditState(st.tracks, st.cues, st.bleeps, st.nextId, st.nextCueId, st.sfx, st.removed, words))
             val back = model()
             back.restore(ProjectStore.readEdits(f))
             assertTrue("words $words", guessed(back, 30))
+            assertTrue("words $words", back.tracks[0].piece)
+            assertTrue("words $words", back.tracks.drop(1).none { it.piece })
         }
     }
 }

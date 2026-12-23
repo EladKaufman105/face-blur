@@ -40,6 +40,8 @@ export interface Track {
    * thumbnails ignore them.
    */
   guess?: BoxRun[]
+  /** A short piece the extra coverage added (lib/cover.ts): the grouping into people puts it with a person after the others are grouped. */
+  piece?: boolean
 }
 
 export interface Analysis {

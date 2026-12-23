@@ -135,8 +135,8 @@ export const TRACK_BRIDGE_EDGE = 0.01
 export const TRACK_BRIDGE_NEAR = 1.0
 /** A candidate's cost: the distance in face sizes plus this much for each second. */
 export const TRACK_BRIDGE_GAP_COST = 0.5
-/** A second candidate for the same end within this much cost: neither is joined (two people). */
-export const TRACK_BRIDGE_AMBIGUITY = 0.5
+/** The most likely continuations of one end that each get the guessed boxes (the same at a start): guesses only add blur, so a second candidate needs no choosing between them. */
+export const TRACK_BRIDGE_TRIES = 3
 /** The blur in a bridged hole grows by at most this share of its size... */
 export const TRACK_BRIDGE_GROW_MAX = 1.0
 /** ...by this much for each face size between the ends... */

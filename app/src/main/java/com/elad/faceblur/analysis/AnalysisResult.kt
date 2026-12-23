@@ -28,6 +28,8 @@ class AnalysisResult(
     val frames: FrameStore?,
     val softCuts: IntArray = IntArray(0),
     val guesses: List<List<TreeMap<Int, Box>>> = emptyList(),
+    /** The tracks from this index on are short pieces (see [HoleCover.Covered]). */
+    val pieceFrom: Int = tracks.size,
 ) : Closeable {
     val frameCount get() = times.size
     val aspect get() = if (uprightW > 0) uprightH.toFloat() / uprightW else 1f

@@ -27,7 +27,7 @@ const detsOf = (faces) => {
 for (const c of V.bridge) {
   const dets = detsOf(c.faces)
   const tracks = F.finalTracks({ n: c.n, dets, cuts: c.cuts, softCuts: c.soft, fps: c.fps, aspect: c.aspect, sensitive: false, sensitivity: 0 })
-  const got = tracks.map((t) => ({ first: t.first, last: last(t), guess: (t.guess ?? []).map((g) => [g.first, last(g)]) }))
+  const got = tracks.map((t) => ({ first: t.first, last: last(t), guess: (t.guess ?? []).map((g) => [g.first, last(g)]), ...(t.piece ? { piece: true } : {}) }))
   if (JSON.stringify(got) !== JSON.stringify(c.expect)) fail(c.name + ': ' + JSON.stringify(got))
   // Every frame with a detection is inside a blur.
   for (const [i, l] of dets) for (const d of l) {

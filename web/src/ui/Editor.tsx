@@ -2133,7 +2133,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     // again, deleted) is not labelled from crops of what it was.
     const sentTracks = state.current.tracks.filter((x) => !x.manual)
     const sent = new Map(sentTracks.map((x) => [x.id, { boxes: x.boxes, first: x.first }]))
-    const req: ReidRequest = { file, tracks: sentTracks.map((x) => ({ id: x.id, first: x.first, last: trackLast(x), boxes: x.boxes })), plan: an.reidPlan, times: an.times, width: an.width, height: an.height, base: new URL('.', document.baseURI).href }
+    const req: ReidRequest = { file, tracks: sentTracks.map((x) => ({ id: x.id, first: x.first, last: trackLast(x), piece: x.piece, boxes: x.boxes })), plan: an.reidPlan, times: an.times, width: an.width, height: an.height, base: new URL('.', document.baseURI).href }
     w.postMessage(req)
   }
   // The rule lets the model come now (Wi-Fi arrived) or a re-run left new faces: group them by itself, once for each set of ungrouped blurs.

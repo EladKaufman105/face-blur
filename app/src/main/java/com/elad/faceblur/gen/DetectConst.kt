@@ -137,8 +137,8 @@ object DetectConst {
     const val TRACK_BRIDGE_NEAR = 1.0f
     /** A candidate's cost: the distance in face sizes plus this much for each second. */
     const val TRACK_BRIDGE_GAP_COST = 0.5f
-    /** A second candidate for the same end within this much cost: neither is joined (two people). */
-    const val TRACK_BRIDGE_AMBIGUITY = 0.5f
+    /** The most likely continuations of one end that each get the guessed boxes (the same at a start): guesses only add blur, so a second candidate needs no choosing between them. */
+    const val TRACK_BRIDGE_TRIES = 3
     /** The blur in a bridged hole grows by at most this share of its size... */
     const val TRACK_BRIDGE_GROW_MAX = 1.0f
     /** ...by this much for each face size between the ends... */
