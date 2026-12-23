@@ -4,6 +4,51 @@
 import SwiftUI
 import UIKit
 
+// MARK: fold (Android `Fold`)
+
+/// A closed section: its name, what is chosen in it, and an arrow; a tap opens it.
+struct OnitFold<Content: View>: View {
+    let title: String
+    var value: String = ""
+    @Binding var open: Bool
+    var identifier = "fold"
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(.easeOut(duration: 0.2)) { open.toggle() }
+            } label: {
+                HStack(spacing: 8) {
+                    Text(title).font(.allo(14, .semibold))
+                    Text(value)
+                        .font(.allo(12))
+                        .foregroundColor(Pal.muted)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                    OnitIcon(.keyboardArrowDown, size: 20)
+                        .foregroundColor(Pal.muted)
+                        .rotationEffect(.degrees(open ? 180 : 0))
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .frame(minHeight: 48)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier(identifier)
+            if open {
+                VStack(alignment: .leading, spacing: 12) { content() }
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .background(Pal.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
 // MARK: segmented choice (Android `Segments`)
 
 /// A track with a pill that slides to the chosen option. One of 2 to 4 choices.

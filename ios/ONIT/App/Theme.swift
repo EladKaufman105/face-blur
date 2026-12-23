@@ -32,6 +32,9 @@ enum Pal {
     static let danger = dyn(0xff7a85, 0xc8283a)
     static let errorContainer = dyn(0x8c1d18, 0xf9dedc)
     static let onErrorContainer = dyn(0xf9dedc, 0x410e0b)
+    /// Android's tertiary container: the box of a detection's warning.
+    static let tertiaryContainer = dyn(0x3a2616, 0xffe8d2)
+    static let onTertiaryContainer = dyn(0xffc08a, 0x6a3200)
     static let amber = Color(red: 1.0, green: 0.773, blue: 0.239)
     static let heroTop = Color(red: 0.169, green: 0.118, blue: 0.4)
     static let heroBottom = Color(red: 0.102, green: 0.078, blue: 0.259)

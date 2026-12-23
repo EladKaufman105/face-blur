@@ -48,12 +48,16 @@ struct FacesDetectControls: View {
             Text(L.s("סוג הזיהוי")).font(.allo(14, .semibold))
             OnitSegmented(items: modes.map { ($0, FacesDetectText.modeName($0)) }, selected: choice.mode,
                           identifier: "detect-mode") { choice.mode = $0 }
-            let warn = choice.mode == .fast || choice.mode == .selfie
-            Text(FacesDetectText.description(choice.mode))
-                .font(.allo(12, warn ? .medium : .regular))
-                .foregroundColor(warn ? Pal.danger : Pal.muted)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("detect-desc")
+            if choice.mode == .fast || choice.mode == .selfie {
+                FacesDetectionWarning(text: FacesDetectText.description(choice.mode))
+                    .accessibilityIdentifier("detect-desc")
+            } else {
+                Text(FacesDetectText.description(choice.mode))
+                    .font(.allo(12))
+                    .foregroundColor(Pal.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("detect-desc")
+            }
             HStack {
                 Text(L.s("מידת זהירות")).font(.allo(14, .medium))
                 Spacer()
@@ -75,11 +79,27 @@ struct FacesDetectControls: View {
             }
             .font(.allo(11))
             .foregroundColor(Pal.muted)
-            Text(L.s("רגישות גבוהה יותר מטשטשת גם פנים שהמערכת פחות בטוחה בהן, ולכן עלולה לטשטש גם דברים שאינם פנים. היא אף פעם לא מטשטשת פחות מהרגיל."))
+            Text(L.s("זהירות גבוהה יותר מטשטשת גם פנים שהמערכת פחות בטוחה בהן, ולכן עלולה לטשטש גם דברים שאינם פנים. היא אף פעם לא מטשטשת פחות מהרגיל."))
                 .font(.allo(12))
                 .foregroundColor(Pal.muted)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+/// What fast or selfie detection may miss, in a box that stands out.
+struct FacesDetectionWarning: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.allo(12, .semibold))
+            .foregroundColor(Pal.onTertiaryContainer)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Pal.tertiaryContainer, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }
 
@@ -103,11 +123,16 @@ struct FacesRerunSheet: View {
                 FacesDetectControls(choice: $choice)
             }
             HStack(spacing: 10) {
+                Spacer()
                 Button(L.s("ביטול")) { faces.rerunSheet = false }
-                    .buttonStyle(SoftButtonStyle())
+                    .buttonStyle(.plain)
+                    .font(.allo(14, .semibold))
+                    .foregroundColor(Pal.primary)
+                    .frame(minWidth: 64, minHeight: 44)
                     .accessibilityIdentifier("rerun-cancel")
                 Button(L.s("הרץ")) { faces.chosen(choice) }
                     .buttonStyle(PrimaryButtonStyle())
+                    .fixedSize()
                     .accessibilityIdentifier("rerun-run")
             }
         }
@@ -143,15 +168,15 @@ struct FacesRerunAskSheet: View {
                         if recommended {
                             Text(L.s("מומלץ"))
                                 .font(.allo(11, .semibold))
-                                .foregroundColor(Pal.onPrimarySoft)
+                                .foregroundColor(Pal.onPrimary)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 2)
-                                .background(Pal.primarySoft, in: Capsule())
+                                .background(Pal.primary, in: Capsule())
                         }
                     }
                     Text(detail).font(.allo(12)).foregroundColor(Pal.muted)
                     if let w = warn {
-                        Text(w).font(.allo(12, .medium)).foregroundColor(Pal.danger)
+                        FacesDetectionWarning(text: w)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
