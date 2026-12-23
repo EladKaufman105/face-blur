@@ -188,6 +188,26 @@ final class ExportModel: ObservableObject {
         phase = .done
     }
 
+    /// `start` as a task in the status strip: while it shows, the app asks to go on in the background
+    /// (App/BackgroundWork.swift), as for a batch's export. An export caught by the move there is made again by `start`
+    /// (`ExportRedo`).
+    @MainActor func start(plan: ExportPlan, showingIn tasks: TaskCenter, project: UUID) async {
+        guard !isBusy else { return }
+        let id = "export-" + project.uuidString
+        tasks.set(ActiveTask(id: id, projectID: project, kind: .other, title: L.s("מייצא"), progress: 0,
+                             cancel: { [weak self] in self?.cancel() }, long: true))
+        let watcher = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                guard let self = self else { return }
+                tasks.update(id, progress: self.progress)
+                try? await Task.sleep(nanoseconds: 300_000_000)
+            }
+        }
+        await start(plan: plan)
+        watcher.cancel()
+        tasks.remove(id)
+    }
+
     /// Builds the export session: the render chain's picture, the audio plan, and the source's metadata (GPS
     /// location, make, model, software ...) left out. Throws when the media cannot be prepared (the audio plan).
     static func makeSession(plan: ExportPlan) throws -> (AVAssetExportSession, URL) {

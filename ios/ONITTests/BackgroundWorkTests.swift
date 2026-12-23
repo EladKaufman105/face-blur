@@ -168,6 +168,27 @@ final class BackgroundWorkTests: XCTestCase {
         XCTAssertEqual(BatchText.keepOpen, BatchText.keepOpen(canLeave: BackgroundWork.isAsked))
     }
 
+    /// The export sheet's export shows as a long task while it runs, and is gone when it ends (here: refused at once).
+    func testTheSheetsExportShowsAsATask() async {
+        var seen: [[String]] = []
+        var long: [Bool] = []
+        let tasks = TaskCenter(changed: { c in
+            seen.append(c.tasks.map { $0.id })
+            long += c.tasks.map { $0.long }
+        })
+        let pid = UUID()
+        var edit = EditModel()
+        edit.faces.blurOn = true   // the faces were not found: the export is refused
+        let plan = ExportPlan.make(sourceURL: URL(fileURLWithPath: "/nonexistent.mov"), name: "a", edit: edit, prefs: ExportPrefs(),
+                                   uprightSize: CGSize(width: 160, height: 120), sourceDuration: 1, projectID: pid)
+        let exporter = ExportModel()
+        await exporter.start(plan: plan, showingIn: tasks, project: pid)
+        XCTAssertEqual(seen.first, ["export-" + pid.uuidString])
+        XCTAssertEqual(long.first, true)
+        XCTAssertTrue(tasks.tasks.isEmpty)
+        if case .failed = exporter.phase {} else { XCTFail("\(exporter.phase)") }
+    }
+
     func testTheTaskCenterTellsAfterEveryChange() {
         var counts: [Int] = []
         let c = TaskCenter(changed: { counts.append($0.tasks.count) })
