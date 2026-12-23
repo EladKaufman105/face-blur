@@ -201,6 +201,9 @@ final class ExportModel: ObservableObject {
             // A stage said it could not draw its part for some frame (a people background without a matte): the file is
             // not kept, never delivered with the original picture in it.
             phase = .failed(L.s("הרקע לא הוחל על כל הסרטון, ולכן הוא לא נשמר."))
+        } else if (try? ExportScrub.removeUserData(in: out)) == nil {
+            // Privacy: the user data (make, model, software) could not be taken out. Fail closed.
+            phase = .failed(L.t(.exportPrivacyFailed))
         } else if await !ExportModel.privacyViolations(in: out).isEmpty {
             // Privacy: the file must carry no location or device details. Fail closed.
             phase = .failed(L.t(.exportPrivacyFailed))

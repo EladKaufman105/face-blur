@@ -149,6 +149,12 @@ final class ExportPrivacyTests: XCTestCase {
             session.exportAsynchronously { cont.resume() }
         }
         XCTAssertEqual(session.status, .completed, "\(String(describing: session.error))")
+        // What the export session leaves in the user data, and after the scrub every export goes through
+        // (`ExportModel.rejection`): nothing.
+        let raw = await ExportModel.privacyViolations(in: out)
+        print("ONIT E2E export metadata (\(codec)): before the scrub \(raw)")
+        let cleared = try ExportScrub.removeUserData(in: out)
+        print("ONIT E2E export metadata (\(codec)): udta boxes cleared \(cleared)")
 
         let after = await ExportModel.privacyViolations(in: out)
         XCTAssertEqual(after, [], "the export still carries: \(after)")
