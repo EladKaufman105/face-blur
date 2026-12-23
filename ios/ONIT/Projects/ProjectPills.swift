@@ -42,10 +42,10 @@ enum ProjectPills {
     }
 
     /// "Today 18:29", "Yesterday 18:29", else the day (with the year when it isn't this year).
-    static func when(_ date: Date, now: Date = Date(), language: AppLanguage, calendar: Calendar = .current) -> String {
+    static func when(_ date: Date, now: Date = Date(), language: AppLanguage, calendar: Calendar = .current, time clockShown: Bool = true) -> String {
         let clock = calendar.dateComponents([.hour, .minute], from: date)
         // (Left to right inside a Hebrew line.)
-        let time = " \u{2066}" + String(format: "%02d:%02d", clock.hour ?? 0, clock.minute ?? 0) + "\u{2069}"
+        let time = clockShown ? " \u{2066}" + String(format: "%02d:%02d", clock.hour ?? 0, clock.minute ?? 0) + "\u{2069}" : ""
         if calendar.isDate(date, inSameDayAs: now) { return L.s("היום", in: language) + time }
         if let y = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: y) {
             return L.s("אתמול", in: language) + time

@@ -219,21 +219,13 @@ struct BatchSetupView: View {
     private func start() {
         guard canStart else { return }
         let t = template
-        let rec = BatchRecord(id: draftID, name: defaultName(), at: Date(), templateName: TemplateText.label(t),
+        let rec = BatchRecord(id: draftID, name: "", at: Date(), templateName: TemplateText.label(t),
                               templateJSON: TemplateCodec.encode(t), items: items)
         if runner.start(rec) {
             runner.screen = .queue(rec.id)
         } else {
             refused = true
         }
-    }
-
-    private func defaultName() -> String {
-        let f = DateFormatter()
-        f.locale = L.current.locale
-        f.dateStyle = .medium
-        f.timeStyle = .short
-        return L.s("כמה סרטונים") + " " + f.string(from: Date())
     }
 
     /// Copies each picked video into the batch's own folder (it becomes a project when its turn comes).

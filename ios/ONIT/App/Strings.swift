@@ -22,6 +22,7 @@ extension L {
         TemplateStrings.en,
         BatchStrings.en,
         LicencesStrings.en,
+        AndroidStrings.en,
     ]
 
     /// Hebrew -> English over every table and the enum's pairs.

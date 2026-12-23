@@ -96,7 +96,10 @@ private struct OnitDialogPresenter: UIViewRepresentable {
             DispatchQueue.main.asyncAfter(deadline: .now() + (tries == 50 ? 0 : 0.1)) { [weak self] in
                 guard let self = self, let p = self.parent else { return }
                 guard p.isPresented, self.host == nil else { self.waiting = false; return }
-                var top = self.anchor?.window?.rootViewController
+                // A full screen cover takes the views under it out of the window: the key window then.
+                let window = self.anchor?.window ?? UIApplication.shared.connectedScenes
+                    .compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+                var top = window?.rootViewController
                 while let next = top?.presentedViewController, !next.isBeingDismissed { top = next }
                 guard let from = top, from.presentedViewController == nil, !from.isBeingDismissed else {
                     if tries > 0 { self.present(tries: tries - 1) } else { self.waiting = false }
