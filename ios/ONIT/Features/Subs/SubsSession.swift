@@ -55,6 +55,9 @@ final class SubsSession: ObservableObject {
     private var keepsLang = true
     /// The language and the model of the stopped run that "Continue" goes on with (not the panel's choice).
     private var resumeLang: String?
+    /// The model whose download the session waits for, and a counter that retires an older wait.
+    private var downloading: SubsVariant?
+    private var downloadRound = 0
 
     /// A template's language is for its run: it is not the person's choice for the next videos.
     func setLangForRun(_ code: String) {
@@ -260,17 +263,25 @@ final class SubsSession: ObservableObject {
     private func download(_ v: SubsVariant, then go: Bool) {
         let store = SubsModelStore.shared
         stage = .downloading
+        downloading = v
+        downloadRound += 1
+        let round = downloadRound
         progress = store.progress[v.packID] ?? 0
         stageText = L.s("מוריד את המודל…")
         store.download(v, tasks: model?.tasks)
         Task { @MainActor [weak self] in
-            // Waits for the download to end (finished, failed or cancelled), then goes on to the run.
+            // Waits for the download to end (finished, failed or cancelled), then goes on to the run. A download that
+            // waits for the person's answer about mobile data, or for a connection, has not ended.
             try? await Task.sleep(nanoseconds: 300_000_000)
-            while let self = self, self.stage == .downloading, store.isDownloading(v) {
+            while let self = self, self.downloadRound == round, self.stage == .downloading,
+                  store.isDownloading(v) || store.question == v || store.waiting[v.packID] != nil {
+                let wifi = store.waiting[v.packID]
+                self.stageText = wifi == nil ? L.s("מוריד את המודל…") : (wifi == true ? L.s("ממתין ל-Wi-Fi") : L.s("ממתין לרשת"))
                 self.progress = store.progress[v.packID] ?? 0
                 try? await Task.sleep(nanoseconds: 400_000_000)
             }
-            guard let self = self, self.stage == .downloading else { return }
+            guard let self = self, self.downloadRound == round, self.stage == .downloading else { return }
+            self.downloading = nil
             store.refresh()
             if store.readyURL(v) != nil {
                 self.stage = .idle
@@ -283,9 +294,27 @@ final class SubsSession: ObservableObject {
         }
     }
 
+    /// The model's download is not running: it waits for the answer about mobile data, or for a connection.
+    var downloadIsHeld: Bool {
+        guard stage == .downloading, let v = downloading else { return false }
+        let store = SubsModelStore.shared
+        return !store.isDownloading(v) && (store.question == v || store.waiting[v.packID] != nil)
+    }
+
+    /// Stops waiting for a held download without cancelling it: the question stays, and the model still comes when
+    /// the person says yes or a connection comes. Nothing runs after it (a template goes on without subtitles).
+    func leaveHeldDownload() {
+        guard downloadIsHeld else { return }
+        downloadRound += 1
+        downloading = nil
+        stage = .idle
+    }
+
     func cancelDownload() {
-        guard stage == .downloading, let v = variant else { return }
+        guard stage == .downloading, let v = downloading ?? variant else { return }
         SubsModelStore.shared.cancel(v)
+        downloadRound += 1
+        downloading = nil
         stage = .idle
     }
 
