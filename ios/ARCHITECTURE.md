@@ -270,10 +270,12 @@ opens. Add a bridge here instead of importing another feature.
 ## 17. Background work (`App/BackgroundWork.swift`, iOS 26+)
 
 While a task is at work in `TaskCenter` (face detection, subtitles, sound, picture, stabilizer, downloads, the batch)
-the app asks for one `BGContinuedProcessingTask` (identifier `com.elad.onit.work`, `ios/project.yml`), in front only.
-The system shows it as a Live Activity; progress (the mean of the tasks') and the title are mirrored into it. A paused
-task (`ActiveTask.paused`) does not count. The decisions are the pure `BackgroundRules`. A single video's export from
-the editor's sheet is not a `TaskCenter` task, so it does not ask for one.
+the app asks for one `BGContinuedProcessingTask` (identifier `com.elad.onit.work`, `ios/project.yml`), in front only:
+at once for work marked `ActiveTask.long` (faces, recognition, model download, batch, export), else once the work has
+lasted 3 s. The system shows it as a Live Activity; progress (the mean of the tasks', never falling:
+`BackgroundProgress`) and the title are mirrored into it. A paused task (`ActiveTask.paused`) does not count. The
+decisions are the pure `BackgroundRules`. A screen says the app can be left only while `BackgroundWork.isAsked`. A single
+video's export from the editor's sheet shows as a task too (`ExportModel.start(plan:showingIn:project:)`).
 
 - `BackgroundWork.isHeld`: entering the background pauses the batch and stops a recognition only when it is
   false. `BackgroundWork.stopped` (the system or the person ended the task) does then what entering the background does.
