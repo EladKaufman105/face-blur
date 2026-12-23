@@ -37,7 +37,7 @@ enum ShellStrings {
         "בחר סרטון": "Choose a video",
         "המשך מאיפה שעצרת": "Continue where you left off",
         "עורך וידאו פרטי": "Private video editor",
-        "הכל מעובד על המכשיר. שום דבר לא עולה לרשת.": "Everything runs on your device. Nothing is uploaded.",
+        "הכל מעובד על המכשיר. שום דבר לא עולה לרשת.": "Everything is processed on the device. Nothing is uploaded.",
         "הפרויקטים שלי": "My projects",
         "זיהוי הפנים לא הסתיים": "Face detection didn't finish",
         "עדיין בלי עריכות": "no edits yet",
@@ -105,7 +105,7 @@ enum ShellStrings {
         "חיתוך אחד": "1 cut",
         "%d חיתוכים": "%d cuts",
         "מראה, יעד ועיבוד לסרטונים: שינוי שם, שכפול, עריכה ומחיקה": "Look, destination and processing for videos: rename, duplicate, edit and delete",
-        "מקור (%@)": "Source (%@)",
+        "מקור (%@)": "Original (%@)",
         "צא ממסך מלא": "Exit full screen",
         "מסך מלא": "Full screen",
     ]

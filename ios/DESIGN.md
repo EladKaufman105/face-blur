@@ -27,6 +27,9 @@ The source of truth is the Android app (`app/src/main/java/com/elad/faceblur/ui/
 | Menu | `OnitMenu` + `OnitMenuItem` | 48pt rows, chosen row tinted |
 | Dialog, confirmation | `.onitDialog` | radius 20; buttons at the row's end, dismiss before confirm (Hebrew: confirm is leftmost); destructive in the error colour |
 | Closed section | `OnitFold` | tonal card, radius 12: title, the chosen value, a turning arrow |
+| Bottom sheet | `OnitBottomSheet` | as tall as its content, grab handle |
+| Action row, option row | `SubsActionRow`, `SubsOptionRow` | the app's `ActionRow` and radio `OptionRow` |
+| Preview cards | `SubsStylePreview`, `TemplatePickerView(cards: true)` | styles, fonts, effects, templates |
 | Close | `OnitCloseButton` | a plain X |
 | Buttons | `PrimaryButtonStyle`, `SoftButtonStyle`, `OnitTextButtonStyle` | filled, tonal, text |
 

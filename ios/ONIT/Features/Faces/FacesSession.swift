@@ -262,7 +262,7 @@ final class FacesSession: ObservableObject {
                 }
                 // Grouping is the last, optional step of the search. It only adds labels; a failure, no model, too long
                 // or "Cancel" leave the faces found, each its own blur.
-                if let found = result, !flag.isSet, found.tracks.count > 1, let plan = found.reidPlan, !plan.isEmpty {
+                if let found = result, !flag.isSet, FacesIdentity.wanted, found.tracks.count > 1, let plan = found.reidPlan, !plan.isEmpty {
                     let skip = CancelFlag()
                     await MainActor.run {
                         if merge == nil { self?.takeFound(found, run: myRun) }

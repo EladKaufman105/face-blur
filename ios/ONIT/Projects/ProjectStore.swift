@@ -3,8 +3,25 @@ import AVFoundation
 import UIKit
 
 enum ExportResolution: String, Codable, CaseIterable, Identifiable {
-    case original, p1080, p720
+    case original, p2160, p1440, p1080, p720, p480
     var id: String { rawValue }
+
+    /// The cap on the picture's short side; 0: as it is.
+    var shortSide: Int {
+        switch self {
+        case .original: return 0
+        case .p2160: return 2160
+        case .p1440: return 1440
+        case .p1080: return 1080
+        case .p720: return 720
+        case .p480: return 480
+        }
+    }
+
+    /// The sizes offered for a source: the ones clearly below its own (Android `resolutionChoices`).
+    static func choices(short: Int) -> [ExportResolution] {
+        allCases.filter { $0 != .original && $0.shortSide < short - 8 }
+    }
 }
 
 enum ExportCodec: String, Codable, CaseIterable, Identifiable {

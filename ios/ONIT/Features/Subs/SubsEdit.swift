@@ -61,6 +61,8 @@ enum SubsShow: String, Codable {
 /// How burned-in subtitles look (web `SubStyle`).
 struct SubsStyle: Codable, Equatable {
     var font = "heebo"
+    /// An imported font's file name (SubsFontStore), used instead of `font` while the file is there.
+    var customFont: String?
     var size = 1.0
     var color = "#ffffff"
     var accent = "#ffe135"
@@ -86,13 +88,14 @@ struct SubsStyle: Codable, Equatable {
     init() {}
 
     enum CodingKeys: String, CodingKey {
-        case font, size, color, accent, outline, outlineColor, shadow, glow, box, boxColor, effect, position, weight, round, maskBleeped, show, speakerColors
+        case font, customFont, size, color, accent, outline, outlineColor, shadow, glow, box, boxColor, effect, position, weight, round, maskBleeped, show, speakerColors
     }
 
     init(from decoder: Decoder) throws {
         SubsBridge.install()
         let c = try decoder.container(keyedBy: CodingKeys.self)
         font = try c.decodeIfPresent(String.self, forKey: .font) ?? font
+        customFont = try c.decodeIfPresent(String.self, forKey: .customFont)
         size = try c.decodeIfPresent(Double.self, forKey: .size) ?? size
         color = try c.decodeIfPresent(String.self, forKey: .color) ?? color
         accent = try c.decodeIfPresent(String.self, forKey: .accent) ?? accent

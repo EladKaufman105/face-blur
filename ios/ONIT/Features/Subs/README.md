@@ -74,8 +74,7 @@
   screens: a translation goes on when the panel is left, and closing the editor stops it with a message. Persian (and maybe Hebrew)
   may be missing on a given iOS: `LanguageAvailability` is asked per pair, a missing pair goes through English when both
   halves exist, else its chip is dimmed and the card says the device does not translate between them.
-- Imported custom fonts.
-- Variable-font axes other than weight.
+- Variable-font axes other than weight and roundness.
 - Moving a whole line by dragging it on the timeline (the two edges drag).
 - Everything here is unverified by a compiler or a device.
 

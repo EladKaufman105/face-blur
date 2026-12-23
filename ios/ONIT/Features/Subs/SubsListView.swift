@@ -6,7 +6,6 @@ struct SubsListView: View {
     @ObservedObject var model: EditorModel
     @ObservedObject var session: SubsSession
     @State private var findOpen = false
-    @State private var byChars = false
     @State private var shared: SubsSharedFile?
     @State private var askUnmasked = false
     @Environment(\.layoutDirection) private var direction
@@ -111,12 +110,9 @@ struct SubsListView: View {
 
     @ViewBuilder
     private var toolsBlock: some View {
-        FlowChips {
-            SubsChip(title: L.s("חפש והחלף"), on: findOpen, identifier: "subs-find-toggle") {
-                findOpen.toggle()
-                session.findResult = nil
-            }
-            SubsChip(title: L.s("ייבוא קובץ SRT"), identifier: "subs-list-import") { session.importing = true }
+        SubsChip(title: L.s("חפש והחלף"), on: findOpen, identifier: "subs-find-toggle") {
+            findOpen.toggle()
+            session.findResult = nil
         }
         if findOpen {
             VStack(spacing: 8) {
@@ -141,20 +137,37 @@ struct SubsListView: View {
                 }
             }
         }
-        if !subs.words.isEmpty {
-            HStack {
-                Text(L.s("חלוקת הכתוביות")).font(.allo(13)).foregroundColor(Pal.muted)
-                Spacer()
-                SubsChip(title: L.s("מילים"), on: !byChars, identifier: "subs-split-words") { byChars = false }
-                SubsChip(title: L.s("תווים"), on: byChars, identifier: "subs-split-chars") { byChars = true }
-            }
-            FlowChips {
-                ForEach(byChars ? [10, 15, 20, 25, 32, 42] : [1, 2, 3, 4, 5, 6, 8], id: \.self) { n in
-                    let rule = byChars ? (words: 0, chars: n) : (words: n, chars: 0)
-                    SubsChip(title: byChars ? L.s("עד %d", n) : "\(n)", on: session.splitRule.words == rule.words && session.splitRule.chars == rule.chars,
-                             identifier: "subs-rule-\(n)") { regroup(rule.words, rule.chars) }
+        SubsSplitControls(model: model, session: session)
+        Button(L.s("ייבוא קובץ SRT")) { session.importing = true }
+            .buttonStyle(SoftButtonStyle())
+            .accessibilityIdentifier("subs-list-import")
+    }
+}
+
+/// How the lines are cut (Android `SplitControls`): by words or by characters, or whole sentences.
+struct SubsSplitControls: View {
+    @ObservedObject var model: EditorModel
+    @ObservedObject var session: SubsSession
+    @State private var byChars = false
+
+    var body: some View {
+        if !model.edit.subsValue.words.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(L.s("חלוקת הכתוביות")).font(.allo(13)).foregroundColor(Pal.muted)
+                    Spacer()
+                    OnitSegmented(items: [(false, L.s("מילים")), (true, L.s("תווים"))], selected: byChars,
+                                  identifier: "subs-split", ids: ["subs-split-words", "subs-split-chars"]) { byChars = $0 }
+                        .frame(width: 180)
                 }
-                SubsChip(title: L.s("משפט שלם"), on: session.splitRule.words == 0 && session.splitRule.chars == 0, identifier: "subs-rule-all") { regroup(0, 0) }
+                FlowChips {
+                    ForEach(byChars ? [10, 15, 20, 25, 32, 42] : [1, 2, 3, 4, 5, 6, 8], id: \.self) { n in
+                        let rule = byChars ? (words: 0, chars: n) : (words: n, chars: 0)
+                        SubsChip(title: byChars ? L.s("עד %d", n) : "\(n)", on: session.splitRule.words == rule.words && session.splitRule.chars == rule.chars,
+                                 identifier: "subs-rule-\(n)") { regroup(rule.words, rule.chars) }
+                    }
+                    SubsChip(title: L.s("משפט שלם"), on: session.splitRule.words == 0 && session.splitRule.chars == 0, identifier: "subs-rule-all") { regroup(0, 0) }
+                }
             }
         }
     }

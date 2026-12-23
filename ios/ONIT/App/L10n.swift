@@ -162,7 +162,7 @@ enum L {
         .noExportWithoutFaces: ("בלי זיהוי פנים אי אפשר לייצא את הסרטון.", "Without face detection the video can't be exported."),
         .noFacesFound: ("לא נמצאו פנים בסרטון.", "No faces found in this video."),
         .noProjects: ("עדיין אין פרויקטים. כל סרטון שתפתח נשמר כאן תוך כדי עריכה, ואפשר לחזור אליו ולהמשיך מאיפה שעצרת.", "No projects yet. Every video you open is saved here as you edit, so you can come back and pick up where you left off."),
-        .onDeviceOnly: ("הכל מעובד על המכשיר. שום דבר לא עולה לרשת.", "Everything runs on your device. Nothing is uploaded."),
+        .onDeviceOnly: ("הכל מעובד על המכשיר. שום דבר לא עולה לרשת.", "Everything is processed on the device. Nothing is uploaded."),
         .oneBlur: ("טשטוש אחד", "1 blur"),
         .originalSize: ("מקור (%@)", "Original (%@)"),
         .outlines: ("קווי מתאר", "Outlines"),

@@ -130,19 +130,6 @@ extension ExportModel {
 
 // MARK: - the export sheet's pieces
 
-/// "What to save": the video or only its sound.
-struct SoundExportFormatPicker: View {
-    @Binding var soundOnly: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(L.s("מה לשמור")).font(.allo(15, .semibold))
-            OnitSegmented(items: [(false, L.s("סרטון")), (true, L.s("סאונד בלבד (M4A)"))], selected: soundOnly,
-                          identifier: "export-format") { soundOnly = $0 }
-        }
-    }
-}
-
 /// What a sound-only export is (shown instead of the video's resolution and codec).
 struct SoundExportNote: View {
     var body: some View {
@@ -153,52 +140,4 @@ struct SoundExportNote: View {
         }
         .accessibilityIdentifier("export-sound-note")
     }
-}
-
-/// "The M4A is ready": its name and size, and Share (there is no Photos for a sound).
-struct SoundExportDone: View {
-    let name: String
-    let bytes: Int64
-    let onShare: () -> Void
-    let onDone: () -> Void
-
-    var body: some View {
-        VStack(spacing: 14) {
-            OnitIcon(.checkCircle, size: 56)
-                .foregroundColor(Pal.primary)
-            Text(L.s("קובץ ה-M4A מוכן"))
-                .font(.allo(20, .semibold, relativeTo: .title3))
-            HStack(spacing: 6) {
-                Text(name).lineLimit(1)
-                Text("·")
-                Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
-                    .environment(\.layoutDirection, .leftToRight)
-            }
-            .font(.allo(14))
-            .foregroundColor(Pal.muted)
-            Button {
-                onShare()
-            } label: {
-                Label(L.t(.share), onit: .share)
-            }
-            .buttonStyle(PrimaryButtonStyle())
-            .accessibilityIdentifier("export-sound-share")
-            Button(L.t(.done)) { onDone() }
-                .buttonStyle(SoftButtonStyle())
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.top, 16)
-        .accessibilityIdentifier("export-sound-done")
-    }
-}
-
-/// A project's name as a file name: no path separators, so it can never name a place outside the folder it is written to
-/// ("ONIT" when nothing is left). The sound-only export and the SRT files use it.
-func soundSafeFileName(_ raw: String) -> String {
-    let name = raw
-        .replacingOccurrences(of: "/", with: "-")
-        .replacingOccurrences(of: "\\", with: "-")
-        .replacingOccurrences(of: ":", with: "-")
-        .trimmingCharacters(in: .whitespacesAndNewlines)
-    return name.isEmpty ? "ONIT" : name
 }

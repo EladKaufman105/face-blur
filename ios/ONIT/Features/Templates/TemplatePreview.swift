@@ -19,6 +19,8 @@ enum TemplateColor {
 
 struct TemplatePreviewView: View {
     let template: Template
+    /// Only the picture, small (a picker card, a manager row).
+    var mini = false
 
     private var ratio: CGFloat {
         switch template.export?.aspect ?? .original {
@@ -32,48 +34,60 @@ struct TemplatePreviewView: View {
     private var style: TemplateSubStyle { return template.subs?.style ?? TemplateSubStyle.standard }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(L.s("תצוגה מקדימה"))
-                .font(.allo(12, .medium))
-                .foregroundColor(Pal.muted)
-            ZStack {
-                LinearGradient(colors: [Color(red: 0.2, green: 0.25, blue: 0.4), Color(red: 0.1, green: 0.12, blue: 0.2)],
-                               startPoint: .top, endPoint: .bottom)
-                GeometryReader { geo in
-                    ZStack {
-                        face(size: min(geo.size.width, geo.size.height) * 0.38)
-                            .position(x: geo.size.width / 2, y: geo.size.height * 0.4)
-                        if template.subs != nil {
-                            Text(L.s("כך ייראו הכתוביות"))
-                                .font(.system(size: max(10, 14 * CGFloat(style.size)), weight: style.weight > 0.5 ? .bold : .semibold))
-                                .foregroundColor(TemplateColor.color(style.color))
-                                .shadow(color: style.shadow ? .black.opacity(0.8) : .clear, radius: 2)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(style.box ? TemplateColor.color(style.boxColor) : Color.clear)
-                                .position(x: geo.size.width / 2, y: geo.size.height * CGFloat(min(0.95, max(0.05, style.position))))
-                        }
-                        if let w = template.export?.watermark, w.isOn, !w.text.isEmpty {
-                            Text(w.text)
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundColor(TemplateColor.color(w.color).opacity(w.opacity))
-                                .padding(6)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                        }
+        if mini {
+            stage
+                .accessibilityHidden(true)
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(L.s("תצוגה מקדימה"))
+                    .font(.allo(12, .medium))
+                    .foregroundColor(Pal.muted)
+                stage
+                    .frame(maxHeight: 188)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(L.s("תצוגה מקדימה"))
+                    .accessibilityIdentifier("template-preview")
+                Text(L.s("תצוגה משוערת. התצוגה הסופית מופיעה בסרטון."))
+                    .font(.allo(11))
+                    .foregroundColor(Pal.muted)
+            }
+        }
+    }
+
+    private var stage: some View {
+        ZStack {
+            LinearGradient(colors: [Color(red: 0.2, green: 0.25, blue: 0.4), Color(red: 0.1, green: 0.12, blue: 0.2)],
+                           startPoint: .top, endPoint: .bottom)
+            GeometryReader { geo in
+                ZStack {
+                    face(size: min(geo.size.width, geo.size.height) * 0.38)
+                        .position(x: geo.size.width / 2, y: geo.size.height * 0.4)
+                    if template.subs != nil {
+                        Text(L.s("כך ייראו הכתוביות"))
+                            .font(.system(size: (mini ? 0.55 : 1) * max(10, 14 * CGFloat(style.size)), weight: style.weight > 0.5 ? .bold : .semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.5)
+                            .foregroundColor(TemplateColor.color(style.color))
+                            .shadow(color: style.shadow ? .black.opacity(0.8) : .clear, radius: 2)
+                            .padding(.horizontal, mini ? 2 : 6)
+                            .padding(.vertical, 2)
+                            .background(style.box ? TemplateColor.color(style.boxColor) : Color.clear)
+                            .position(x: geo.size.width / 2, y: geo.size.height * CGFloat(min(0.95, max(0.05, style.position))))
+                    }
+                    if let w = template.export?.watermark, w.isOn, !w.text.isEmpty {
+                        Text(w.text)
+                            .font(.system(size: mini ? 7 : 11, weight: .semibold))
+                            .lineLimit(1)
+                            .foregroundColor(TemplateColor.color(w.color).opacity(w.opacity))
+                            .padding(mini ? 3 : 6)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                     }
                 }
             }
-            .aspectRatio(ratio, contentMode: .fit)
-            .frame(maxHeight: 220)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .environment(\.layoutDirection, .leftToRight)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(L.s("תצוגה מקדימה"))
-            .accessibilityIdentifier("template-preview")
-            Text(L.s("תצוגה משוערת. התצוגה הסופית מופיעה בסרטון."))
-                .font(.allo(11))
-                .foregroundColor(Pal.muted)
         }
+        .aspectRatio(ratio, contentMode: .fit)
+        .clipShape(RoundedRectangle(cornerRadius: mini ? 6 : 12, style: .continuous))
+        .environment(\.layoutDirection, .leftToRight)
     }
 
     @ViewBuilder

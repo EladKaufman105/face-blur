@@ -140,6 +140,11 @@ final class SubsModelStore: ObservableObject {
     @Published private(set) var failed: [String: String] = [:]
     /// pack ids of the files that are on the phone and complete.
     @Published private(set) var ready: Set<String> = []
+    /// pack id -> waiting for Wi-Fi (true) or for any connection (false).
+    @Published private(set) var waiting: [String: Bool] = [:]
+    /// "Download on mobile data?" for this model (RootView asks).
+    @Published var question: SubsVariant?
+    private var waitingTasks: [String: TaskCenter] = [:]
 
     let registry: SubsRegistry?
     private let dir: URL
@@ -220,9 +225,54 @@ final class SubsModelStore: ObservableObject {
 
     // MARK: download, delete
 
-    /// Downloads the file (resuming a partial one). `tasks`: the editor's status strip, when it is open.
-    func download(_ v: SubsVariant, tasks: TaskCenter? = nil) {
+    /// The answer to "Download on mobile data?".
+    func answer(mobile: Bool) {
+        guard let v = question else { return }
+        question = nil
+        if mobile {
+            download(v, tasks: waitingTasks[v.packID], mobileOk: true)
+        } else {
+            wait(v, wifi: true)
+        }
+    }
+
+    private func wait(_ v: SubsVariant, wifi: Bool) {
+        waiting[v.packID] = wifi
+        SubsNetMonitor.shared.onChange = { [weak self] _ in self?.startWaiting() }
+    }
+
+    /// A connection came: what may start now does.
+    private func startWaiting() {
+        let rule = SubsNetworkRule.load()
+        for v in SubsVariant.all {
+            guard let forWifi = waiting[v.packID] else { continue }
+            if SubsNetPolicy.decide(rule, SubsNetMonitor.shared.net, bytes: expectedSize(v), mobileOk: false,
+                                    asking: false, wifiWait: forWifi && !rule.wifiOnly) == .start {
+                download(v, tasks: waitingTasks[v.packID])
+            }
+        }
+    }
+
+    /// Downloads the file (resuming a partial one), by the user's network rule (it may ask first, or wait).
+    /// `tasks`: the editor's status strip, when it is open. `mobileOk`: the user said yes to mobile data.
+    func download(_ v: SubsVariant, tasks: TaskCenter? = nil, mobileOk: Bool = false) {
         guard jobs[v.packID] == nil else { return }
+        let rule = SubsNetworkRule.load()
+        let bytes = max(0, expectedSize(v) - partialBytes(v))
+        waitingTasks[v.packID] = tasks
+        switch SubsNetPolicy.decide(rule, SubsNetMonitor.shared.net, bytes: bytes, mobileOk: mobileOk, asking: true) {
+        case .ask:
+            question = v
+            return
+        case .waitWifi:
+            wait(v, wifi: true)
+            return
+        case .waitNetwork:
+            wait(v, wifi: false)
+            return
+        case .start:
+            waiting[v.packID] = nil
+        }
         guard let f = file(of: v), let url = URL(string: f.url) else {
             failed[v.packID] = L.s("משהו השתבש")
             return
@@ -234,7 +284,8 @@ final class SubsModelStore: ObservableObject {
         failed[v.packID] = nil
         progress[v.packID] = partialBytes(v) > 0 ? Double(partialBytes(v)) / Double(max(1, f.size)) : 0
         let id = "subs-model-\(v.packID)"
-        let job = SubsDownloader(url: url, part: partURL(v), size: f.size, sha256: f.sha256) { [weak self] p in
+        let job = SubsDownloader(url: url, part: partURL(v), size: f.size, sha256: f.sha256,
+                                 mobile: SubsNetPolicy.mayUseMobile(rule, bytes: bytes, mobileOk: mobileOk)) { [weak self] p in
             self?.onMain {
                 self?.progress[v.packID] = p
                 tasks?.update(id, progress: p)
@@ -279,6 +330,8 @@ final class SubsModelStore: ObservableObject {
 
     /// Stops the download; the part stays, a new download goes on from it.
     func cancel(_ v: SubsVariant) {
+        waiting[v.packID] = nil
+        if question == v { question = nil }
         jobs[v.packID]?.cancel()
     }
 
@@ -308,7 +361,10 @@ final class SubsDownloader: NSObject, URLSessionDataDelegate {
     private var cancelled = false
     private var lastReport = Date.distantPast
 
-    init(url: URL, part: URL, size: Int64, sha256: String?, onProgress: @escaping (Double) -> Void) {
+    private let mobile: Bool
+
+    init(url: URL, part: URL, size: Int64, sha256: String?, mobile: Bool = true, onProgress: @escaping (Double) -> Void) {
+        self.mobile = mobile
         self.url = url
         self.part = part
         self.size = size
@@ -358,6 +414,9 @@ final class SubsDownloader: NSObject, URLSessionDataDelegate {
         if offset > 0 { req.setValue("bytes=\(offset)-", forHTTPHeaderField: "Range") }
         let cfg = URLSessionConfiguration.default
         cfg.timeoutIntervalForResource = 6 * 3600
+        cfg.allowsCellularAccess = mobile
+        cfg.allowsExpensiveNetworkAccess = mobile
+        cfg.allowsConstrainedNetworkAccess = mobile
         let s = URLSession(configuration: cfg, delegate: self, delegateQueue: nil)
         session = s
         handle = try FileHandle(forWritingTo: part)

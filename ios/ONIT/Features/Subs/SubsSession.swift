@@ -52,6 +52,12 @@ final class SubsSession: ObservableObject {
     @Published var lang: String {
         didSet { UserDefaults.standard.set(lang, forKey: "subs.lang") }
     }
+    /// The model picked (nil: the default rule, `SubsHebrewOffer.defaultFamily`).
+    @Published var familyPick: SubsModelFamily?
+    /// Chosen in this session (or by a template's language).
+    @Published var pickedNow: SubsModelFamily?
+    /// The create button asked for a translation once the words are in.
+    var translateAfter = false
     /// The model quality, per model family.
     @Published private(set) var tierChoice: [String: String] = [:]
     /// The line being edited.
@@ -95,6 +101,7 @@ final class SubsSession: ObservableObject {
     init(projectID: UUID) {
         self.projectID = projectID
         lang = SubsLang.speechCode(UserDefaults.standard.string(forKey: "subs.lang"))
+        familyPick = UserDefaults.standard.string(forKey: "subs.family").flatMap(SubsModelFamily.init(rawValue:))
         for f in SubsModelFamily.allCases {
             if let t = UserDefaults.standard.string(forKey: "subs.tier.\(f.rawValue)") { tierChoice[f.rawValue] = t }
         }
@@ -126,7 +133,41 @@ final class SubsSession: ObservableObject {
 
     // MARK: model choice
 
-    var family: SubsModelFamily { lang == SubsLang.hebrew ? .hebrew : .multilingual }
+    var family: SubsModelFamily {
+        let store = SubsModelStore.shared
+        func ready(_ f: SubsModelFamily) -> Bool { SubsVariant.all.contains { $0.family == f && store.isReady($0) } }
+        let speech = hebrewSpeech
+        // A pick made now stands; a remembered multilingual one gives way to the Hebrew model for Hebrew speech.
+        if let p = pickedNow { return p }
+        return SubsHebrewOffer.defaultFamily(hebrewReady: ready(.hebrew), multilingualReady: ready(.multilingual),
+                                             remembered: familyPick, hebrewSpeech: speech)
+    }
+
+    var hebrewSpeech: Bool { SubsHebrewOffer.resolvesToHebrew(lang, appIsHebrew: L.current == .he) }
+
+    /// The language the run decodes: the Hebrew model writes Hebrew (and English speech when asked).
+    var runLang: String {
+        if family != .hebrew { return lang }
+        return lang == SubsLang.english ? SubsLang.english : SubsLang.hebrew
+    }
+
+    /// The person's choice of model: kept for next time, the multilingual one only while the speech is not Hebrew.
+    func pickFamily(_ f: SubsModelFamily) {
+        familyPick = f
+        pickedNow = f
+        if f == .hebrew || !hebrewSpeech { UserDefaults.standard.set(f.rawValue, forKey: "subs.family") }
+    }
+
+    /// How far an interrupted run got (0...99).
+    var resumePercent: Int {
+        guard let j = SubsJournal.read(projectID.uuidString), !j.plan.isEmpty else { return 0 }
+        return min(99, j.doneChunks * 100 / j.plan.count)
+    }
+
+    func discardResume() {
+        SubsJournal.remove(projectID.uuidString)
+        resumable = false
+    }
 
     func tier(of f: SubsModelFamily) -> SubsTier {
         if let raw = tierChoice[f.rawValue], let t = SubsTier(rawValue: raw), SubsVariant.of(f, t) != nil { return t }
@@ -164,6 +205,11 @@ final class SubsSession: ObservableObject {
             return
         }
         guard let v = variant else { return }
+        // The length limits hold for every start (the panel, a resume, a template).
+        if recognition == nil, let why = SubsLongVideo.refusal(SubsLongVideo.check(audioSec: Int(m.sourceDuration), speed: SubsLongVideo.speed(v))) {
+            stage = .failed(why)
+            return
+        }
         let store = SubsModelStore.shared
         store.refresh()
         if recognition == nil && store.readyURL(v) == nil {
@@ -237,8 +283,11 @@ final class SubsSession: ObservableObject {
         let duration = m.sourceDuration
         let firstID = max(m.edit.subs?.nextCueID ?? 1, (m.edit.subs?.cues.map { $0.id + 1 }.max() ?? 1))
         let key = projectID.uuidString
-        let pick = lang
+        let pick = runLang
         let given = recognition
+        let began = Date()
+        // A resumed run does only part of the work: it teaches nothing about the speed.
+        let fresh = !resumable
         job = Task { [weak self] in
             do {
                 let res: SubsRunResult
@@ -255,6 +304,7 @@ final class SubsSession: ObservableObject {
                         },
                         onChunk: { _, _ in })
                 }
+                if given == nil && fresh { SubsLongVideo.learn(v, seconds: Date().timeIntervalSince(began), audioSec: duration) }
                 await MainActor.run { self?.finish(res, flag: flag) }
             } catch {
                 await MainActor.run { self?.fail(error, flag: flag) }
@@ -316,6 +366,11 @@ final class SubsSession: ObservableObject {
         splitRule = (0, 0)
         if let first = res.cues.map({ $0.start }).min() { m.seek(source: first + 0.01) }
         SubsJournal.remove(projectID.uuidString)
+        resumable = false
+        if translateAfter {
+            translateAfter = false
+            if SubsTranslateJob.platformSupported { SubsTranslateJobs.shared.job(for: projectID).start(m) }
+        }
     }
 
     private func fail(_ error: Error, flag: SubsActiveFlag) {

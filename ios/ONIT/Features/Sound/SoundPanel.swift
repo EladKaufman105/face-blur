@@ -80,8 +80,6 @@ struct SoundCleanupCard: View {
 
     var body: some View {
         PanelCard {
-            Text(L.s("ניקוי קול"))
-                .font(.allo(16, .semibold, relativeTo: .headline))
             Text(L.s("הסרת רעשי רקע"))
                 .font(.allo(14, .semibold))
             Text(L.s("מזגן, רוח, תנועה, זמזום. נשמע בנגן אחרי עיבוד קצר."))
@@ -144,7 +142,8 @@ struct SoundVoiceCard: View {
     var body: some View {
         PanelCard {
             Text(L.s("שינוי קול"))
-                .font(.allo(16, .semibold, relativeTo: .headline))
+                .font(.allo(13))
+                .foregroundColor(Pal.muted)
             FlowChips {
                 ForEach(SoundVoice.presets, id: \.id) { p in
                     OnitChip(title: L.s(p.label), on: voice == p.id, identifier: "sound-voice-\(p.id.rawValue)") {
@@ -173,8 +172,6 @@ struct SoundLibraryCard: View {
 
     var body: some View {
         PanelCard {
-            Text(L.s("אפקטים קוליים"))
-                .font(.allo(16, .semibold, relativeTo: .headline))
             FlowChips {
                 ForEach(0..<(mineIndex + 1), id: \.self) { k in
                     OnitChip(title: k < mineIndex ? L.s(SoundLibrary.groups[k].label) : L.s("שלי"), on: session.category == k,
@@ -206,6 +203,13 @@ struct SoundLibraryCard: View {
                 .buttonStyle(SoftButtonStyle())
                 .disabled(session.importing)
                 .accessibilityIdentifier("sound-import")
+            }
+            let placed = model.edit.soundValue.sfx.count
+            if placed > 0 {
+                Text(placed == 1 ? L.s("צליל אחד בסרטון. הקש עליו בציר הזמן כדי להזיז, לשנות עוצמה או למחוק.")
+                     : L.s("%d צלילים בסרטון. הקש על צליל בציר הזמן כדי להזיז, לשנות עוצמה או למחוק.", placed))
+                    .font(.allo(13))
+                    .foregroundColor(Pal.primary)
             }
             if let note = session.importNote {
                 Text(note)

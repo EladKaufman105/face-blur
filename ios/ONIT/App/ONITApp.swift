@@ -10,6 +10,7 @@ struct ONITApp: App {
     init() {
         // Before anything else observes the app: the background flag, and the background task's one registration.
         BackgroundWork.start()
+        CrashReports.shared.install()
         // The system navigation bars (the sheets' titles and buttons) in the app's font.
         UINavigationBar.appearance().titleTextAttributes = [.font: UIFont.allo(17, .semibold, relativeTo: .headline)]
         for state in [UIControl.State.normal, .highlighted, .disabled] {
@@ -72,6 +73,9 @@ struct RootView: View {
                     buttons: [OnitDialogButton(title: settings.t(.close), role: .cancel)])
         // Apple hands out a translation session only to a view: this one is there as long as the app is.
         .background(SubsTranslateHostSlot())
+        // "Download on mobile data?", and what went wrong last time.
+        .background(ModelQuestionHost())
+        .background(CrashDialogHost())
         .onitDialog(L.s("אין מקום לשמור את הפרויקט. אפשר להמשיך לערוך ולייצא."), isPresented: $store.saveFailed,
                     buttons: [OnitDialogButton(title: settings.t(.close), role: .cancel)])
         #if DEBUG
