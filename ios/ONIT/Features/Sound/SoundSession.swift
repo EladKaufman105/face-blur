@@ -137,6 +137,8 @@ final class SoundSession: ObservableObject {
             SoundRenderer.shared.begin(job: job, sourceURL: m.videoURL, delay: 0)
             state = SoundRenderer.shared.state(key)
         }
+        // The file the player's media was built from is gone (another render removed it): new media without it.
+        if m.soundKeyInMedia == key { m.reloadMedia() }
         switch state ?? .cancelled {
         case .busy(let p):
             setStatus(.processing(p))

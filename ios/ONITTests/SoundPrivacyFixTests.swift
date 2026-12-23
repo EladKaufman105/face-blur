@@ -66,6 +66,86 @@ final class SoundPrivacyFixTests: XCTestCase {
         XCTAssertTrue(AudioPlan().processedReady(sourceURL: url))
     }
 
+    // MARK: The editor's player
+
+    /// A project of the sound clip with `change` made to it.
+    @MainActor
+    private func project(_ store: ProjectStore, _ change: (inout SoundEdit) -> Void) async throws -> Project {
+        let p = try await store.importVideo(from: try await clip(), name: "sound")
+        store.update(p.id) { p in
+            var s = p.edit.soundValue
+            change(&s)
+            p.edit.soundValue = s
+        }
+        return try XCTUnwrap(store.project(p.id))
+    }
+
+    private func wait(_ what: String, _ done: () -> Bool) async throws {
+        for _ in 0..<200 where !done() { try await Task.sleep(nanoseconds: 50_000_000) }
+        XCTAssertTrue(done(), what)
+    }
+
+    private func audioTracks(_ model: EditorModel) -> Int {
+        model.player.player.currentItem?.asset.tracks(withMediaType: .audio).count ?? 0
+    }
+
+    /// PRIVACY: a voice change keeps the player muted and without the original while there is no processed file, after a
+    /// failed render and when the file disappears, until the edit no longer hides the voice.
+    @MainActor
+    func testThePlayerNeverHasTheOriginalVoice() async throws {
+        let store = ProjectStore()
+        let p = try await project(store) { $0.voice = .deep }
+        defer { store.delete(p.id) }
+        let model = EditorModel(project: p, store: store, tasks: TaskCenter())
+        defer { model.close() }
+        XCTAssertTrue(model.player.player.isMuted)
+        XCTAssertEqual(audioTracks(model), 0)
+        XCTAssertNil(model.soundKeyInMedia)
+        let job = try XCTUnwrap(AudioPlan.make(edit: model.edit, timeMap: model.timeMap).job)
+        let key = SoundCache.key(job, sourceURL: model.videoURL)
+
+        // A failed render (the running one is stopped first, so it writes nothing over the state).
+        SoundRenderer.shared.cancel(key)
+        try await wait("the render did not stop") { SoundRenderer.shared.state(key) == .cancelled }
+        SoundRenderer.shared.setStateForTesting(key, .failed("test"))
+        model.reloadMedia()
+        XCTAssertTrue(model.player.player.isMuted)
+        XCTAssertEqual(audioTracks(model), 0)
+
+        // Asked again: once the file is there the player has it, and it may sound.
+        model.sound.retry()
+        try await wait("the processed sound never reached the player") { model.soundKeyInMedia == key }
+        XCTAssertFalse(model.player.player.isMuted)
+        XCTAssertEqual(audioTracks(model), 1)
+
+        // The file disappears: the media built from it goes too.
+        SoundRenderer.shared.setStateForTesting(key, .failed("test"))
+        try FileManager.default.removeItem(at: SoundCache.wavURL(key))
+        NotificationCenter.default.post(name: SoundRenderer.changed, object: nil, userInfo: ["key": key])
+        try await wait("the media still points at the deleted file") { model.soundKeyInMedia == nil }
+        XCTAssertTrue(model.player.player.isMuted)
+        XCTAssertEqual(audioTracks(model), 0)
+
+        // The voice change is off: nothing to hide.
+        model.mutate("voice") { $0.sound = nil }
+        XCTAssertFalse(model.player.player.isMuted)
+    }
+
+    /// A ready file that can't be read: the first media does not hold it, whatever the key says.
+    @MainActor
+    func testAFirstMediaThatFailedDoesNotClaimTheSound() async throws {
+        let store = ProjectStore()
+        let p = try await project(store) { $0.sfx = [SoundSfxClip(id: 1, sound: "click", at: 0.5)] }
+        defer { store.delete(p.id) }
+        let job = try XCTUnwrap(AudioPlan.make(edit: p.edit, timeMap: TimeMap.identity(sourceDuration: p.duration)).job)
+        let key = SoundCache.key(job, sourceURL: store.videoURL(p))
+        try Data([0, 1, 2, 3]).write(to: SoundCache.wavURL(key))
+        defer { try? FileManager.default.removeItem(at: SoundCache.wavURL(key)) }
+        let model = EditorModel(project: p, store: store, tasks: TaskCenter())
+        defer { model.close() }
+        XCTAssertNil(model.soundKeyInMedia)
+    }
+
     func testEvictKeepsAnotherKeysPartialFile() throws {
         let dir = SoundCache.directory
         let src = "TESTSRC\(UUID().uuidString.prefix(6))"

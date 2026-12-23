@@ -99,7 +99,6 @@ final class EditorModel: ObservableObject {
             let k = SoundCache.key(j, sourceURL: url)
             if SoundCache.readyFile(k) != nil { initialSoundKey = k }
         }
-        soundKeyInMedia = initialSoundKey
         // The preview reads the stabilizer of THIS project (the key SteadyEngine writes under); the faces' overlay maps
         // through the same resources, so a hand-placed blur lands on the face the picture shows.
         let state = RenderState(edit: e, resources: RenderResources.preview(project: project.id))
@@ -112,6 +111,8 @@ final class EditorModel: ObservableObject {
         let media: PreparedMedia
         if let m = try? RenderPipeline.prepare(source: source, edit: e, sourceDuration: duration, state: state, upright: upright) {
             media = m
+            // Only media that was built holds the file: a fallback below does not, and is built again.
+            soundKeyInMedia = initialSoundKey
         } else if AudioPlan.make(edit: e, timeMap: map).replacesOriginal {
             // PRIVACY: the voice change / bleeps hide the original sound: never the source's own audio, even for display.
             media = RenderPipeline.prepareSilentOrEmpty(source: source, edit: e, sourceDuration: duration, state: state, upright: upright)
