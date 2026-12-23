@@ -167,6 +167,14 @@ const tr = {}
   const texts = ['שלום עולם', 'hello world', 'مرحبا بالعالم', 'سلام چطوری', 'گچ', 'hello שלום', 'مرحبا hello', '', '123', 'שלום ي', 'ی', 'Привет', 'شلوم ژ']
   tr.guess = texts.map((t) => ({ text: t, lang: guessLang(t) }))
   tr.auto = ['he', 'en', 'ar', 'fa'].map((f) => ({ from: f, to: autoTarget(f) }))
+  // A template's translation (translateCues): the spoken language's code, else the letters' language, and where it goes.
+  const spokenCode = new Function('return ' + src.match(/const SPOKEN_CODE: Record<string, string> = (\{.*\})/)[1])()
+  const fromExpr = src.match(/const from = \(spoken && SPOKEN_CODE\[spoken\]\) \|\| guessLang\(cues\.map\(\(c\) => c\.text\)\.join\(' '\)\)/)
+  if (!fromExpr) throw new Error('translateCues chooses its source another way now: port it')
+  tr.template = [null, 'hebrew', 'english', 'arabic', 'persian'].flatMap((spoken) => ['שלום עולם', 'hello world', 'مرحبا', 'سلام چطوری'].map((text) => {
+    const from = (spoken && spokenCode[spoken]) || guessLang(text)
+    return { spoken, text, from, to: autoTarget(from) }
+  }))
 }
 
 // shownText / trVisible

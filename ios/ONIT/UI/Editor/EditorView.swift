@@ -139,6 +139,7 @@ struct EditorView: View {
         }
         .onDisappear {
             TemplateSession.shared.cancel(project: model.projectID)
+            SubsTranslateJobs.shared.job(for: model.projectID).interrupt()
             model.close()
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in

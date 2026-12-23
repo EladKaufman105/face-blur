@@ -45,6 +45,8 @@ struct RootView: View {
                 .toolbar(.hidden, for: .navigationBar)
         }
         .background(Pal.bg.ignoresSafeArea())
+        // Apple hands out a translation session only to a view: this one is there as long as the app is.
+        .background(SubsTranslateHostSlot())
         #if DEBUG
         .task {
             if let route = await DemoLaunch.importDemo(into: store) { path.append(route) }

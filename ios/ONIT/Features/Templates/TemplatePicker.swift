@@ -8,6 +8,8 @@ struct TemplatePickerView: View {
     /// Offers "No template" first (the settings stay as they are / the batch's defaults).
     var allowNone = false
     var idPrefix = "template-card-"
+    /// "Add a translation" for this run, shown when the chosen template translates; off leaves it out (web TemplatePicker).
+    @Binding var translate: Bool
 
     var body: some View {
         VStack(spacing: 8) {
@@ -17,8 +19,24 @@ struct TemplatePickerView: View {
             ForEach(store.all) { t in
                 card(id: t.id, title: TemplateText.label(t), line: TemplateText.summary(t))
             }
+            if store.find(selection)?.translates == true {
+                translateRow
+            }
         }
         .accessibilityIdentifier("template-picker")
+    }
+
+    private var translateRow: some View {
+        Toggle(isOn: $translate) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(L.s("הוסף תרגום")).font(.allo(15, .semibold)).foregroundColor(Pal.text)
+                Text(SubsTranslateJob.platformSupported ? L.s("אוטומטי: לאנגלית, ודיבור באנגלית לעברית.") : L.s("תרגום זמין מ-iOS 18"))
+                    .font(.allo(12)).foregroundColor(Pal.muted)
+            }
+        }
+        .padding(12)
+        .background(Pal.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .accessibilityIdentifier("template-translate-run")
     }
 
     private func card(id: String?, title: String, line: String) -> some View {

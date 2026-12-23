@@ -28,6 +28,8 @@ final class BatchProjectWorker: BatchWorker {
         switch p {
         case .faces: return L.s("מזהה פנים")
         case .subtitles: return L.s("יוצר כתוביות")
+        case .languagePack: return L.s("מוריד את חבילת השפה…")
+        case .translate: return L.s("מתרגם…")
         case .cuts, .sound: return L.s("מעבד סאונד")
         case .people, .steady: return L.s("מעבד תמונה")
         case .export: return L.s("מייצא")

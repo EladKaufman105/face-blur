@@ -9,6 +9,7 @@ struct TemplateSheetView: View {
     @ObservedObject private var session = TemplateSession.shared
     @Environment(\.dismiss) private var dismiss
     @State private var pick: String?
+    @State private var translate = true
     @State private var saving = false
     @State private var managing = false
 
@@ -21,7 +22,7 @@ struct TemplateSheetView: View {
                     Text(L.s("תבנית מפעילה כמה הגדרות בבת אחת. אפשר לשנות כל דבר אחר כך."))
                         .font(.allo(13))
                         .foregroundColor(Pal.muted)
-                    TemplatePickerView(selection: $pick)
+                    TemplatePickerView(selection: $pick, translate: $translate)
                     if let c = chosen {
                         if c.blursFaces {
                             Text(L.s("התבנית כוללת טשטוש. כשמחילים אותה, מתחיל זיהוי פנים ברקע ואפשר להמשיך לערוך."))
@@ -33,7 +34,7 @@ struct TemplateSheetView: View {
                     }
                     Button {
                         if let c = chosen {
-                            TemplateSession.shared.apply(c, model: model, store: store)
+                            TemplateSession.shared.apply(c.translating(translate), model: model, store: store)
                             dismiss()
                         }
                     } label: {
@@ -63,6 +64,7 @@ struct TemplateSheetView: View {
                 .padding(16)
             }
             .background(Pal.bg.ignoresSafeArea())
+            .onChange(of: pick) { _ in translate = true }
             .navigationTitle(L.s("תבנית"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

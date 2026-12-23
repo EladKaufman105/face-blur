@@ -17,11 +17,12 @@ struct BatchSetupView: View {
     @State private var loading = false
     @State private var note: String?
     @State private var templateID: String?
+    @State private var translate = true
     @State private var refused = false
     @State private var sizes: [UUID: Int64] = [:]
 
     private var template: Template {
-        if let t = templates.find(templateID) { return t }
+        if let t = templates.find(templateID) { return t.translating(translate) }
         // No template: the neutral settings (face blur on, nothing else).
         return TemplateSettings.neutral(hebrewUI: L.current == .he).template(id: "none", name: L.s("בלי תבנית"), keep: [.blur])
     }
@@ -51,7 +52,7 @@ struct BatchSetupView: View {
                     videosCard
                     VStack(alignment: .leading, spacing: 8) {
                         Text(L.s("תבנית")).font(.allo(16, .semibold, relativeTo: .headline))
-                        TemplatePickerView(selection: $templateID, allowNone: true, idPrefix: "batch-template-")
+                        TemplatePickerView(selection: $templateID, allowNone: true, idPrefix: "batch-template-", translate: $translate)
                     }
                     beforeStart
                 }
@@ -67,6 +68,7 @@ struct BatchSetupView: View {
                 }
             }
             .onAppear { speech.refresh() }
+            .onChange(of: templateID) { _ in translate = true }
             .onChange(of: picks) { new in
                 guard !new.isEmpty else { return }
                 let chosen = new

@@ -281,6 +281,8 @@ the editor's sheet is not a `TaskCenter` task, so it does not ask for one.
   whisper.cpp goes through `SubsRecognizerSwitch`; the render's Core Image frames use the software renderer
   (`Render/RenderContexts.swift`). Anything that ran on the GPU while the app was in the background is made again, even
   when it reported success. A new GPU user must do the same.
+- **Translation waits.** Apple's Translation is not relied on in the background (`SubsTranslateCoordinator`): no request
+  starts there, a running one is made again from its start on return, and one that failed after a visit is tried again.
 - **The safety net (privacy).** A step or an export of the batch that fails or is cancelled while the app was in the
   background is an interruption (the video is made again from its start), never a success, a skip or a failure. For a
   single project's subtitles it is the same as the stop on leaving the app.
