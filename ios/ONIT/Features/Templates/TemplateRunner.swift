@@ -43,6 +43,8 @@ final class TemplateRunner {
     private(set) var cancelled = false
     private let cutFlag = SteadyCancel()
     private var translating: Task<TemplateTranslate.Output, Error>?
+    /// This run's "create subtitles" wrote its words ("cut filler words" uses no older ones).
+    private var recognized = false
 
     init(model: EditorModel, settings: TemplateSettings, interactive: Bool, included: Set<TemplateCategory>? = nil) {
         self.model = model
@@ -195,7 +197,7 @@ final class TemplateRunner {
             r.notes.append(L.s("הכתוביות לא נוצרו: %@", L.s("משהו השתבש")))
             return
         }
-        if store.readyURL(v) == nil && !interactive {
+        if session.recognition == nil && store.readyURL(v) == nil && !interactive {
             r.notes.append(L.s("הכתוביות לא נוצרו: %@", L.s("מודל זיהוי הדיבור לא הורד")))
             return
         }
@@ -208,6 +210,12 @@ final class TemplateRunner {
         }
         let done = await wait(.subtitles, progress: { session.progress }, until: { !session.isRunning })
         if !done { return }
+        // Cancelled in the status strip: the whole template is cancelled with it (web runTemplate).
+        if session.endedByCancel {
+            cancelled = true
+            return
+        }
+        recognized = session.finished
         if session.interrupted {
             r.stepFailed = true
             r.notes.append(L.s("הכתוביות לא נוצרו: %@", L.s("הזיהוי נעצר ברקע")))
@@ -303,10 +311,12 @@ final class TemplateRunner {
             }
         }
         if s.cutFillers {
-            if words.isEmpty {
+            // Only the words recognized in this run (web runTemplate).
+            let heard = recognized ? words : []
+            if heard.isEmpty {
                 r.notes.append(L.s("אין כתוביות, אז לא נחתכו מילות מילוי"))
             } else {
-                spans += CutSilence.fillerSpans(words)
+                spans += CutSilence.fillerSpans(heard)
             }
         }
         if spans.isEmpty { return }

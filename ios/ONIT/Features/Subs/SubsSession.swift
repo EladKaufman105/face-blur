@@ -82,6 +82,10 @@ final class SubsSession: ObservableObject {
     private(set) var nothingToRecognize = false
     /// The last run ended with its words written into the project (not failed, cancelled, interrupted or empty).
     private(set) var finished = false
+    /// A real failure that came while the app was in the background (handled as an interruption there): shown on return.
+    private var heldError: String?
+    /// The recognition itself, when a test gives one: the session then runs without the engine or a model.
+    var recognition: (() async throws -> SubsRunResult)?
     private var flag: SubsActiveFlag?
     private var bag: [NSObjectProtocol] = []
 
@@ -103,6 +107,10 @@ final class SubsSession: ObservableObject {
             if AppFront.shared.inBackground { self?.appWentToBackground() }
         }
         bag.append(stopped)
+        let front = NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.appCameBack()
+        }
+        bag.append(front)
         refreshResumable()
     }
 
@@ -150,14 +158,15 @@ final class SubsSession: ObservableObject {
         interrupted = false
         nothingToRecognize = false
         finished = false
-        guard SubsRecognizerFactory.isAvailable else {
+        heldError = nil
+        if recognition == nil && !SubsRecognizerFactory.isAvailable {
             stage = .failed(L.s("מנוע זיהוי הדיבור אינו זמין בגרסה הזו"))
             return
         }
         guard let v = variant else { return }
         let store = SubsModelStore.shared
         store.refresh()
-        if store.readyURL(v) == nil {
+        if recognition == nil && store.readyURL(v) == nil {
             if store.pendingAcceptance(v) != nil {
                 consentFor = v
                 return
@@ -229,17 +238,23 @@ final class SubsSession: ObservableObject {
         let firstID = max(m.edit.subs?.nextCueID ?? 1, (m.edit.subs?.cues.map { $0.id + 1 }.max() ?? 1))
         let key = projectID.uuidString
         let pick = lang
+        let given = recognition
         job = Task { [weak self] in
             do {
-                let res = try await SubsEngine.run(
-                    asset: asset, key: key, modelURL: url, modelSize: size, lang: pick, videoDuration: duration,
-                    firstCueID: firstID, resume: true,
-                    recognizer: { try SubsRecognizerFactory.make(modelPath: url.path, gpu: $0) },
-                    isActive: { flag.isOn },
-                    onStage: { st, p in
-                        DispatchQueue.main.async { self?.report(st, p, flag: flag) }
-                    },
-                    onChunk: { _, _ in })
+                let res: SubsRunResult
+                if let given = given {
+                    res = try await given()
+                } else {
+                    res = try await SubsEngine.run(
+                        asset: asset, key: key, modelURL: url, modelSize: size, lang: pick, videoDuration: duration,
+                        firstCueID: firstID, resume: true,
+                        recognizer: { try SubsRecognizerFactory.make(modelPath: url.path, gpu: $0) },
+                        isActive: { flag.isOn },
+                        onStage: { st, p in
+                            DispatchQueue.main.async { self?.report(st, p, flag: flag) }
+                        },
+                        onChunk: { _, _ in })
+                }
                 await MainActor.run { self?.finish(res, flag: flag) }
             } catch {
                 await MainActor.run { self?.fail(error, flag: flag) }
@@ -315,6 +330,7 @@ final class SubsSession: ObservableObject {
             stage = .failed(SubsSession.message(error))
         case .interrupted:
             interrupted = true
+            if !(error is CancellationError) { heldError = SubsSession.message(error) }
             stage = .idle
         case .failure:
             stage = .failed(SubsSession.message(error))
@@ -356,6 +372,17 @@ final class SubsSession: ObservableObject {
         job?.cancel()
         endRun(flag)
         stage = .idle
+    }
+
+    /// The last run ended with no words and no failure or interruption: the person cancelled it (the run or its model's
+    /// download).
+    var endedByCancel: Bool { return !finished && !interrupted && stage == .idle }
+
+    /// Back in front: a failure that was kept is said now.
+    func appCameBack() {
+        guard let why = heldError else { return }
+        heldError = nil
+        if stage == .idle { stage = .failed(why) }
     }
 
     func dismissError() {
@@ -463,15 +490,4 @@ final class SubsSession: ObservableObject {
         if let first = list.map({ $0.start }).min() { model.seek(source: first + 0.01) }
     }
 
-    /// The SRT file for saving: as exported (bleeped words hidden) or with every word (`unmasked`, for editing).
-    func srtFile(_ model: EditorModel, unmasked: Bool) -> URL? {
-        guard let s = model.edit.subs, !s.cues.isEmpty else { return nil }
-        let ranges = model.edit.cutRanges
-        let cues = SubsCuts.cutCues(unmasked ? SubsOps.sorted(s) : SubsExported.cues(s, cutRanges: ranges), cutRanges: ranges)
-        if cues.isEmpty { return nil }
-        let name = SubsSrt.fileName(base: soundSafeFileName(model.projectName), cues: cues, unmasked: unmasked)
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
-        guard (try? SubsSrt.format(cues).write(to: url, atomically: true, encoding: .utf8)) != nil else { return nil }
-        return url
-    }
 }
