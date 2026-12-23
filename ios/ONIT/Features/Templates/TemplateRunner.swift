@@ -261,7 +261,8 @@ final class TemplateRunner {
             r.notes.append(TemplateTranslate.note(skip))
             return
         }
-        if !out.results.isEmpty {
+        // No line fits any more (the person undid "create subtitles" meanwhile): no empty undo step, which would drop Redo.
+        if !TemplateTranslate.fitting(out.results, cutRanges: model.edit.cutRanges, in: model.edit.subsValue).isEmpty {
             let burn = settings.burn
             model.mutate(L.s("תרגם")) { e in
                 var s = e.subsValue

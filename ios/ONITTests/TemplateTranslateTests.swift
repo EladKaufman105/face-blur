@@ -112,6 +112,17 @@ final class TemplateTranslateTests: XCTestCase {
         XCTAssertNil(more.cues[1].tr)
     }
 
+    /// The runner makes no undo step when nothing fits (the person undid "create subtitles" while the translation ran).
+    func testNothingFitsOnceTheLinesAreGoneOrChanged() async throws {
+        let out = try await run(sample(), Spy())
+        XCTAssertEqual(TemplateTranslate.fitting(out.results, cutRanges: [], in: sample()).count, 2)
+        XCTAssertTrue(TemplateTranslate.fitting(out.results, cutRanges: [], in: SubsEdit()).isEmpty)
+        var changed = sample()
+        changed.cues[0].text = "hi Danny"
+        changed.cues[1].tr = "typed"
+        XCTAssertTrue(TemplateTranslate.fitting(out.results, cutRanges: [], in: changed).isEmpty)
+    }
+
     func testTheSwitchLeavesTheTranslationOutOfOneRun() {
         var t = Template(id: "t", name: "t")
         t.subs = TemplateSubs()

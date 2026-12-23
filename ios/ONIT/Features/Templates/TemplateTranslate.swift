@@ -96,14 +96,18 @@ enum TemplateTranslate {
             : L.s("%d כתוביות לא תורגמו: בכל אחת מהן עלולה להופיע מילה מצופצפת. תקן אותן ותרגם שוב.", count)
     }
 
-    /// Each line that still says what was translated, and has no translation typed meanwhile, takes it; the video shows
-    /// what the template's burned-in language says.
-    static func apply(_ results: [Int: SubsTranslation], burn: TemplateBurn, cutRanges: [TimeSpan], to s: inout SubsEdit) {
+    /// The translations that still have their line: it says what was translated, and has no translation typed meanwhile.
+    static func fitting(_ results: [Int: SubsTranslation], cutRanges: [TimeSpan], in s: SubsEdit) -> [Int: SubsTranslation] {
         let d = SubsDerived.of(s, cutRanges: cutRanges)
-        let fits = results.filter { id, r in
+        return results.filter { id, r in
             guard let c = s.cues.first(where: { $0.id == id }) else { return false }
             return (c.tr ?? "").isEmpty && (d.masked[id] ?? c.text) == r.source
         }
+    }
+
+    /// Each line the translation still fits takes it; the video shows what the template's burned-in language says.
+    static func apply(_ results: [Int: SubsTranslation], burn: TemplateBurn, cutRanges: [TimeSpan], to s: inout SubsEdit) {
+        let fits = fitting(results, cutRanges: cutRanges, in: s)
         if !fits.isEmpty { SubsTranslate.apply(fits, to: &s) }
         s.style.show = TemplateApply.shownLanguage(burn)
         s.touch()
