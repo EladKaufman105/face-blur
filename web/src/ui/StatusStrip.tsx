@@ -39,6 +39,8 @@ function TaskLine({ task }: { task: Task }) {
 
 /** How far a finger or a mouse moves (px) before it is a drag of the front card. */
 const SLOP = 6
+/** An offset under this (px) is a card at rest: it looks still, so it takes a click and a swipe either way. */
+const REST = 1
 /** How far up or down a card goes (px) before letting go sends it away (sideways: a third of its width). */
 const SWIPE_UP = 24
 /** A release this fast (px a second) sends the card away however short the drag. */
@@ -62,8 +64,8 @@ type Deck = {
   frame: number
   /** A task that came to lead while a finger or a moving card had the deck. */
   lead: string | null
-  /** The last drag or touch of a moving deck: its click is not a press of a button. */
-  swipedAt: number
+  /** The pointer now down (or last down) dragged the deck or caught it moving: its own click is not a press of a button. */
+  swiped: boolean
 }
 
 /**
@@ -76,7 +78,7 @@ function TaskStack({ cards, lead }: { cards: Task[]; lead: boolean }) {
   const ids = cards.map((c) => c.id)
   const [, setTick] = useState(0)
   const draw = () => setTick((v) => v + 1)
-  const ref = useRef<Deck>({ ids, cur: ids[0], x: 0, vertical: false, to: null, held: false, gesture: 0, frame: 0, lead: null, swipedAt: -1e9 })
+  const ref = useRef<Deck>({ ids, cur: ids[0], x: 0, vertical: false, to: null, held: false, gesture: 0, frame: 0, lead: null, swiped: false })
   const d = ref.current
   const viewRef = useRef<HTMLDivElement>(null)
   const stripRef = useRef<HTMLDivElement>(null)
@@ -173,17 +175,25 @@ function TaskStack({ cards, lead }: { cards: Task[]; lead: boolean }) {
 
   // The finger (a pen, the mouse): the front card moves with it, one to one.
   const down = (e: PointerEvent) => {
+    // One finger at a time: another one does not drive the deck.
+    if (d.held) return
+    d.swiped = false
     if (e.button > 0 || ((e.target as Element).closest('button') && e.pointerType === 'mouse')) return
-    if (d.to !== null || d.x !== 0) d.swipedAt = performance.now()
+    if (d.to !== null || Math.abs(d.x) >= REST) d.swiped = true
     // A card on its way out has left; one springing back is caught where it is.
     if (d.to !== null) land()
-    else stop()
+    else {
+      stop()
+      if (d.x !== 0 && Math.abs(d.x) < REST) { d.x = 0; paint() }
+    }
     d.held = true
     const view = viewRef.current!
     const gesture = d.gesture
     const x0 = e.clientX, y0 = e.clientY, base = d.x
     const trail: [number, number, number][] = [[e.timeStamp, x0, y0]]
     let drag = false
+    // Where along the axis the drag was recognized: the card starts from there, so it does not jump by the slop.
+    let from = 0
     const move = (m: PointerEvent) => {
       if (m.pointerId !== e.pointerId || d.gesture !== gesture) return
       const dx = m.clientX - x0, dy = m.clientY - y0
@@ -193,18 +203,19 @@ function TaskStack({ cards, lead }: { cards: Task[]; lead: boolean }) {
         drag = true
         // The axis is chosen once, so the card moves the way the finger set out.
         if (base === 0) d.vertical = Math.abs(dy) > Math.abs(dx)
+        from = Math.max(-SLOP, Math.min(SLOP, d.vertical ? dy : dx))
         try { view.setPointerCapture(e.pointerId) } catch { /* the pointer is gone */ }
       }
       if (!drag) return
       const max = size()
-      d.x = Math.max(-max, Math.min(max, base + (d.vertical ? dy : dx)))
+      d.x = Math.max(-max, Math.min(max, base + (d.vertical ? dy : dx) - from))
       paint()
     }
     const end = (u: PointerEvent) => {
       if (u.pointerId !== e.pointerId) return
       removeEventListener('pointermove', move); removeEventListener('pointerup', end); removeEventListener('pointercancel', end)
       d.held = false
-      if (drag) d.swipedAt = performance.now()
+      if (drag) d.swiped = true
       if (d.gesture === gesture && d.x !== 0) {
         const [t0, ax, ay] = trail[0]
         const rest = u.timeStamp - trail[trail.length - 1][0] > 60
@@ -261,7 +272,7 @@ function TaskStack({ cards, lead }: { cards: Task[]; lead: boolean }) {
     <div class={'status-strip stack ' + (lead && i === 0 ? 'detecting' : 'task')} role="group" aria-roledescription={t('קרוסלה')} aria-label={t('משימות ברקע')} tabIndex={0} ref={stripRef} data-state={lead && i === 0 ? 'detecting' : 'task'} data-task={cur.kind} data-g={TASK_GROUP[cur.kind]} data-count={n} data-i={i} onKeyDown={key}>
       {n > 2 && <span class="ts-edge e2" aria-hidden="true" />}
       <span class="ts-edge e1" aria-hidden="true" />
-      <div class="ts-view" ref={viewRef} onPointerDown={down} onClickCapture={(e) => { if (d.x !== 0 || d.to !== null || (e.detail > 0 && performance.now() - d.swipedAt < 400)) { e.stopPropagation(); e.preventDefault() } }}>
+      <div class="ts-view" ref={viewRef} onPointerDown={down} onClickCapture={(e) => { if (Math.abs(d.x) >= REST || d.to !== null || (e.detail > 0 && d.swiped)) { e.stopPropagation(); e.preventDefault() } }}>
         {cards.map((c, k) => (
           <div key={c.id} class={'ts-card' + (k === i ? ' cur' : '')} role="group" aria-roledescription={t('משימה')} aria-label={t('משימה %d מתוך %d', k + 1, n)} aria-hidden={k === i ? undefined : 'true'} {...(k === i ? {} : { inert: true })} data-id={c.id} data-task={c.kind} data-g={TASK_GROUP[c.kind]}>
             <TaskLine task={c} />

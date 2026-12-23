@@ -1,5 +1,9 @@
 package com.elad.faceblur.ui
 
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.background
@@ -363,18 +367,24 @@ class TaskStripTest {
             at = px
             rule.waitForIdle()
         }
+        val slop = node(Tags.TASK_VIEW).fetchSemanticsNode().layoutInfo.viewConfiguration.touchSlop / density
+        // The drag is recognized at the slop, the way the finger set out (the first move below is forward along the axis): the
+        // card starts from there, so the finger is that much ahead of it.
         node(Tags.TASK_VIEW).performTouchInput { down(center) }
+        // (Within the slop nothing moves.)
+        moveTo(slop * 0.5f / extent)
+        assertEquals(area.left.value, bounds(Tags.TASK_FRONT).left.value, 0.1f)
+        assertEquals(area.top.value, bounds(Tags.TASK_FRONT).top.value, 0.1f)
         // Back and forth with the finger down, both sides of where it began.
-        // (The first move is half way: a quarter of the card's height is less than the touch slop, so nothing would move yet.)
         for (part in listOf(0.5f, 0.25f, 0.75f, 1f, 0.5f, 0.1f, -0.25f, -0.5f, -0.75f, -1f, -0.3f, 0.6f)) {
-            moveTo(part)
+            moveTo(part + slop / extent)
             // Toward the line's start (right, in Hebrew) or up is the next card.
             val forward = if (vertical) part < 0 else part > 0
             assertEquals("under at $part", text(words[if (forward) 1 else 2]), under())
             val front = bounds(Tags.TASK_FRONT)
             val beneath = bounds(Tags.TASK_UNDER)
             val moved = if (vertical) (front.top - area.top).value else (front.left - area.left).value
-            assertEquals("one to one at $part", part * extent, moved, 1f)
+            assertEquals("one to one from the start at $part", part * extent, moved, 1f)
             // The card under lies whole where the front card was: together they cover the area.
             assertEquals(area.left.value, beneath.left.value, 0.5f)
             assertEquals(area.right.value, beneath.right.value, 0.5f)
@@ -415,6 +425,90 @@ class TaskStripTest {
         assertEquals("sound processing of the whole video here", label())
         drag(-0.4f)
         assertEquals("speech recognition", label())
+        // The third is of the card's own way, which starts where the drag is recognized.
+        val view = node(Tags.TASK_VIEW).fetchSemanticsNode()
+        val slop = view.layoutInfo.viewConfiguration.touchSlop / view.size.width
+        drag(1f / 3 - 0.02f + slop)
+        assertEquals("speech recognition", label())
+        drag(1f / 3 + 0.02f + slop)
+        assertEquals("sound processing of the whole video here", label())
+    }
+
+    @Test fun aShortFastFlickSendsTheCardAndTheSameWaySlowlyDoesNot() {
+        show { StatusStrip(BlurStatus.Off, onFix = {}, tasks = words) }
+        fun drag(vertical: Boolean, millis: Long, step: Float) {
+            node(Tags.TASK_VIEW).performTouchInput {
+                val by = step.dp.toPx()
+                down(center)
+                repeat(4) {
+                    advanceEventTime(millis)
+                    moveBy(if (vertical) Offset(0f, -by) else Offset(by, 0f))
+                }
+                up()
+            }
+            rule.waitForIdle()
+        }
+        // 40 dp sideways is far less than a third of the card.
+        drag(false, 200, 10f)
+        assertEquals("speech recognition", label())
+        drag(false, 10, 10f)
+        assertEquals("sound processing of the whole video here", label())
+        // Up, less than the 24 dp the card has to go.
+        drag(true, 200, 7f)
+        assertEquals("sound processing of the whole video here", label())
+        drag(true, 10, 7f)
+        assertEquals("model download", label())
+    }
+
+    @Test fun aCardThatSpringsBackTakesATapAndASwipeAsSoonAsItLooksStill() {
+        val stopped = mutableListOf<TaskStop>()
+        show(still = false) { StatusStrip(BlurStatus.Off, onFix = {}, tasks = words, onStop = { stopped += it }) }
+        rule.mainClock.advanceTimeBy(100)
+        fun shortDrag() {
+            node(Tags.TASK_VIEW).performTouchInput { down(center); moveBy(Offset(width * 0.3f, 0f)); advanceEventTime(500); moveBy(Offset(0f, 0f)); up() }
+        }
+        fun off() = abs((bounds(Tags.TASK_FRONT).left - bounds(Tags.TASK_VIEW).left).value) * rule.density.density
+        // The first frame at which less than a pixel is left.
+        fun settle() {
+            var frames = 0
+            do {
+                rule.mainClock.advanceTimeByFrame()
+                assertTrue("still ${off()} px off after $frames frames", ++frames < 40)
+            } while (off() >= 1f)
+        }
+        shortDrag()
+        settle()
+        rule.onNodeWithTag(Tags.TASK_CANCEL).performTouchInput { down(center); up() }
+        rule.mainClock.advanceTimeBy(100)
+        assertEquals(listOf(TaskStop.SUBTITLES), stopped)
+        // And it is over well within the old half second.
+        shortDrag()
+        rule.mainClock.advanceTimeBy(500)
+        assertEquals(0f, off(), 0.01f)
+        shortDrag()
+        settle()
+        node(Tags.TASK_VIEW).performTouchInput { down(center); moveBy(Offset(0f, -height * 0.9f)) }
+        rule.mainClock.advanceTimeByFrame()
+        assertTrue("a swipe the other way was dropped", bounds(Tags.TASK_FRONT).top < bounds(Tags.TASK_VIEW).top)
+        assertEquals(bounds(Tags.TASK_VIEW).left.value, bounds(Tags.TASK_FRONT).left.value, 0.5f)
+        node(Tags.TASK_VIEW).performTouchInput { cancel() }
+    }
+
+    @Test fun theKeyboardsFocusStaysOnTheDeckWhenCancelsCardLeaves() {
+        lateinit var input: InputModeManager
+        show {
+            input = LocalInputModeManager.current
+            StatusStrip(BlurStatus.Off, onFix = {}, tasks = three)
+        }
+        rule.runOnIdle { input.requestInputMode(InputMode.Keyboard) }
+        rule.onNodeWithTag(Tags.TASK_CANCEL).performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.onNodeWithTag(Tags.TASK_CANCEL).assertIsFocused()
+        rule.onNodeWithTag(Tags.TASK_CANCEL).performKeyInput { pressKey(Key.DirectionDown) }
+        rule.waitForIdle()
+        assertEquals("sound", label())
+        rule.onNodeWithTag(Tags.TASK_STACK).assertIsFocused()
+        rule.onNodeWithTag(Tags.TASK_STACK).performKeyInput { pressKey(Key.DirectionDown) }
+        assertEquals("download", label())
     }
 
     private fun frames(count: Int, name: String, check: () -> Unit = {}) {

@@ -495,9 +495,11 @@ const measure = (p) => p.evaluate((TOKEN) => {
       }
       for (const vertical of [false, true]) {
         const ext = vertical ? box.height : box.width
+        // The drag is recognized at the slop, the way the finger set out (the first move is forward along the axis): the card starts from there, so the finger is that much ahead of it.
+        const from = 6
         await touch('touchStart')
         for (const part of [0.25, 0.5, 0.75, 1, 0.5, 0.2, -0.25, -0.5, -0.75, -1, -0.3, 0.6]) {
-          await touch('touchMove', vertical ? 0 : part * ext, vertical ? part * ext : 0)
+          await touch('touchMove', vertical ? 0 : part * ext + from, vertical ? part * ext + from : 0)
           await frame()
           const s = await state()
           const forward = vertical ? part < 0 : lang === 'he' ? part > 0 : part < 0
@@ -559,6 +561,44 @@ const measure = (p) => p.evaluate((TOKEN) => {
       await send('touchEnd')
       await p.waitForTimeout(500)
       if ((await p.evaluate(() => window.__c)).length) fail(`${tag}: a drag from Cancel stopped a task`)
+      // A short fast flick sends the card; the same way slowly, it comes back. (The events carry their own times, so a slow machine changes nothing.)
+      await p.$eval('.status-strip.stack', (e) => e.focus())
+      await p.keyboard.press('Home'); await p.waitForTimeout(400)
+      const at = () => p.getAttribute('.status-strip.stack', 'data-i')
+      const timed = async (ms) => {
+        let t = Date.now() / 1000
+        const ev = (type, dx) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: dx === undefined ? [] : [{ x: x0 + dx, y: y0 }], timestamp: (t += ms / 1000) })
+        await ev('touchStart', 0)
+        for (let k = 1; k <= 4; k++) await ev('touchMove', sw * k * 10)
+        ms = Math.min(ms, 30)
+        await ev('touchEnd')
+        await p.waitForTimeout(500)
+      }
+      await timed(200)
+      if ((await at()) !== '0') fail(`${tag}: a slow short drag sent the card away`)
+      await timed(10)
+      if ((await at()) !== '1') fail(`${tag}: a short fast flick did not send the card (${await at()})`)
+      // A second finger does nothing while one holds the card.
+      const two = (type, ...pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, id]) => ({ x, y: y0, id })) })
+      const moved = async () => { const s = await state(); return s.front.x - s.view.x }
+      await two('touchStart', [x0, 1]); await two('touchMove', [x0 + 40, 1]); await frame()
+      await two('touchStart', [x0 + 40, 1], [x0 - 60, 2]); await two('touchMove', [x0 + 40, 1], [x0 - 120, 2]); await frame()
+      if (Math.abs((await moved()) - 34) > 1) fail(`${tag}: a second finger moved the card to ${await moved()}`)
+      await two('touchMove', [x0 + 60, 1], [x0 - 100, 2]); await frame()
+      if (Math.abs((await moved()) - 54) > 1) fail(`${tag}: the first finger lost the card ${await moved()}`)
+      await two('touchCancel'); await p.waitForTimeout(400)
+      // Only the drag's own click is swallowed: a tap on Cancel right after a spring back stops the task, a short drag that begins on it does not.
+      await p.$eval('.status-strip.stack', (e) => e.focus())
+      await p.keyboard.press('Home'); await p.waitForTimeout(400)
+      const button = await p.locator('.ts-card.cur .status-cancel').boundingBox()
+      const bx = button.x + button.width / 2, by = button.y + button.height / 2
+      await send('touchStart', bx, by); await send('touchMove', bx + sw * 5, by); await send('touchMove', bx + sw * 10, by); await send('touchEnd')
+      await p.waitForTimeout(100)
+      if ((await p.evaluate(() => window.__c)).length) fail(`${tag}: a short drag from Cancel stopped a task`)
+      await flick(0.2 * sw); await p.waitForTimeout(260)
+      await p.touchscreen.tap(bx, by); await p.waitForTimeout(100)
+      if ((await p.evaluate(() => window.__c)).length !== 1) fail(`${tag}: a tap on Cancel after a drag was swallowed`)
+      await p.evaluate(() => { window.__c = [] })
       // A task ends while its card is dragged: the one under it is there at rest.
       await touch('touchStart'); await touch('touchMove', 0.4 * sw * box.width, 0); await frame()
       await put(ids.slice(1)); await frame()

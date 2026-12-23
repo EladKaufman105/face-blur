@@ -6,7 +6,7 @@
 // the Hebrew or the large model on an iPhone (no Hebrew chip, no offer, a note, the model asked of the Hub is the small one) while a 4 GB Android phone keeps its Hebrew choice.
 // Run: node tests/lowmem.cjs <url with ?backend=wasm&coi=0> <video> <out dir> <a video with sound, for the subtitles>
 const { chromium } = require('playwright')
-// The task cards are stacked in one strip (ui/StatusStrip.tsx): the card with [text] is brought to the front with the dots, then it is the one to act on.
+// The task cards are stacked in one strip (ui/StatusStrip.tsx): the card with [text] is brought to the front with the next-task button, then it is the one to act on.
 const frontCard = async (p, text) => {
   const c = await p.$(`.ts-card:has-text("${text}")`)
   if (!c) return null

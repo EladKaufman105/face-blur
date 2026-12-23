@@ -46,6 +46,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -121,6 +123,12 @@ private val SWIPE_UP = 24.dp
 /** A release this fast (a second) sends the card away however short the drag. */
 private val FLING = 400.dp
 
+/** An offset under this (px) is a card at rest: it looks still, so it takes a tap and a swipe either way. */
+private const val REST = 1f
+
+/** A spring back ends once it is this close (px). */
+private const val SETTLED = 0.5f
+
 /** What the card underneath says, for the tests (no screen reader reads it). */
 internal val TaskCardText = SemanticsPropertyKey<String>("TaskCardText")
 
@@ -174,16 +182,16 @@ private const val BIG_FONT = 1.3f
 /**
  * One task as a line: the animated icon in its feature's color, the big percent (none when it has none), what it does, and Cancel.
  * The words are never cut: the hint takes a second line where both don't fit on one, and the card grows where even that is not enough
- * (a large font). [front]: the card in front, the only one with tags and a Cancel that acts.
+ * (a large font). [front]: the card in front, the only one with tags and a Cancel that acts. [moves]: its icon is animated.
  */
 @Composable
-private fun TaskLine(task: EditorTask, onCancel: () -> Unit, modifier: Modifier = Modifier, front: Boolean = true) {
+private fun TaskLine(task: EditorTask, onCancel: () -> Unit, modifier: Modifier = Modifier, front: Boolean = true, moves: Boolean = true) {
     val scheme = MaterialTheme.colorScheme
     val text = MaterialTheme.typography.labelLarge.copy(fontSize = STRIP_TEXT, lineHeight = STRIP_LINE)
     val big = LocalDensity.current.fontScale >= BIG_FONT
     fun Modifier.tag(tag: String) = if (front) testTag(tag) else this
     val icon: @Composable () -> Unit = {
-        TaskIcon(task.kind, task.kind.group.feature.tint, Modifier.tag(Tags.taskIcon(task.kind.name)))
+        TaskIcon(task.kind, task.kind.group.feature.tint, Modifier.tag(Tags.taskIcon(task.kind.name)), still = !moves || reducedMotion())
     }
     val percent: @Composable () -> Unit = {
         taskPercent(task.progress)?.let {
@@ -378,7 +386,7 @@ private class DeckState(first: String, now: List<String>) {
         }
     }
 
-    /** The front card leaves and [to] takes its place (the dots' old job: the keys, TalkBack, a task that comes to lead). */
+    /** The front card leaves and [to] takes its place (the keys, TalkBack, a task that comes to lead). */
     fun go(to: String, forward: Boolean, scope: CoroutineScope, still: Boolean) {
         land()
         if (to == curId) return
@@ -414,7 +422,7 @@ private class DeckState(first: String, now: List<String>) {
         } else if (still) {
             x = 0f
         } else if (x != 0f) {
-            run(scope, 0f, spring(stiffness = Spring.StiffnessMediumLow))
+            run(scope, 0f, spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = SETTLED))
         }
     }
 }
@@ -455,6 +463,16 @@ private fun TaskDeck(cards: List<EditorTask>, onStop: (TaskStop) -> Unit) {
     val under by remember { derivedStateOf { deck.underId() } }
     val position = t("משימה %d מתוך %d").format(i + 1, n)
     var focused by remember { mutableStateOf(false) }
+    // The front card while something in it (its Cancel) has the keyboard's focus. That goes with the card when another comes to
+    // the front, so the deck takes it.
+    var focusedIn by remember { mutableStateOf<String?>(null) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(deck.curId) {
+        if (focusedIn != null && focusedIn != deck.curId) {
+            focusedIn = null
+            focus.requestFocus()
+        }
+    }
     val scheme = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(Radius.Card)
     val edges = min(n - 1, 2)
@@ -476,7 +494,13 @@ private fun TaskDeck(cards: List<EditorTask>, onStop: (TaskStop) -> Unit) {
                 }
                 true
             }
-            .onFocusChanged { focused = it.isFocused }
+            .focusRequester(focus)
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.hasFocus && !it.isFocused) focusedIn = deck.curId
+                // (Gone with a change of card: noted for the effect above. Else the focus moved elsewhere.)
+                else if (it.isFocused || deck.curId == focusedIn) focusedIn = null
+            }
             .then(if (focused) Modifier.border(2.dp, scheme.onSurface, shape) else Modifier)
             .focusable()
             .semantics {
@@ -499,7 +523,10 @@ private fun TaskDeck(cards: List<EditorTask>, onStop: (TaskStop) -> Unit) {
                         if (deck.target != null) deck.land() else deck.stop()
                         deck.held = true
                         val gesture = deck.gesture
+                        if (abs(deck.x) < REST) deck.x = 0f
                         val base = deck.x
+                        // Where along the axis the drag was recognized: the card starts from there, so it does not jump by the slop.
+                        var from = 0f
                         val speed = VelocityTracker().apply { addPosition(down.uptimeMillis, down.position) }
                         fun width() = size.width.toFloat()
                         fun height() = size.height - below.value.toPx()
@@ -516,11 +543,13 @@ private fun TaskDeck(cards: List<EditorTask>, onStop: (TaskStop) -> Unit) {
                                     dragging = true
                                     // The axis is chosen once, so the card moves the way the finger set out.
                                     if (base == 0f) deck.vertical = abs(d.y) > abs(d.x)
+                                    val slop = viewConfiguration.touchSlop
+                                    from = (if (deck.vertical) d.y else d.x).coerceIn(-slop, slop)
                                 }
                                 if (dragging) {
                                     change.consume()
                                     val extent = if (deck.vertical) height() else width()
-                                    deck.x = (base + if (deck.vertical) d.y else d.x).coerceIn(-extent, extent)
+                                    deck.x = (base + (if (deck.vertical) d.y else d.x) - from).coerceIn(-extent, extent)
                                 }
                                 if (!change.pressed) { released = true; break }
                             }
@@ -604,9 +633,10 @@ private fun TaskDeck(cards: List<EditorTask>, onStop: (TaskStop) -> Unit) {
                             TaskLine(
                                 card,
                                 // (Only the front card at rest: a drag, or a card on its way, never stops a task.)
-                                { if (card.id == deck.curId && deck.x == 0f && deck.target == null) card.stop?.let(onStop) },
+                                { if (card.id == deck.curId && abs(deck.x) < REST && deck.target == null) card.stop?.let(onStop) },
                                 Modifier.padding(start = Space.M, end = Space.S),
                                 front = front,
+                                moves = front || beneath,
                             )
                         }
                     }

@@ -2118,7 +2118,6 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 .ts-card[data-role='front'], .ts-card.cur:not([data-role]) { visibility: visible; z-index: 1; }
 .ts-card[data-role='under'] { visibility: visible; background: color-mix(in srgb, var(--surface) var(--lift, 0%), var(--outline-soft)); }
 .ts-card svg { flex: none; }
-.ts-card .ss-text { flex: 1; min-width: 0; color: var(--text); }
 .status-strip.stack .ss-pct { min-width: 2.7ch; font-size: 20px; }
 
 /* The notice at the bottom edge ("N faces found", Undo): its own color, apart from the timeline's (a blue-cyan tint with an edge in the faces' color), an × and a swipe to dismiss it. */
