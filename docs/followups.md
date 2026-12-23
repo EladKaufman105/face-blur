@@ -595,3 +595,13 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - `SearchPlayingTest`'s paused readings prove that the picture changed and settled, not which frame it is. [app] (round 3) — also check the player's position.
 - When a search ends with other frame times (a file that opens with undecodable frames), the player before it can still report a frame until the new one is on screen: playing, the playhead may jump by those frames; paused at the start, it may move to the first drawable one. Found by reading. [app] (from #163, round 1) — ignore reports of a player that is being replaced.
 - `aFileThatOpensWithUndecodableFramesStaysInStep` gives every seek 30 s, and no longer seeks while the players are swapped. [app] (from #163, round 1) — shorten the wait after the first seek, and add one seek right after the search.
+
+## #169 (task cards swiped up and down): found in review, not fixed in the PR
+
+- While a card settles from above (about 250 ms) its invisible part can take a tap meant for the video. It cancels nothing. [app] (round 1) — clip the deck's hit area, or make Cancel clickable only at rest.
+- With reduced motion, letting go after a full drag shows the old card again for 150 ms. [both] (round 1) — settle at once when the drag already moved the card.
+- The next card's icon animates at rest although it can't be seen. [app] (round 1) — `moves = front || (beneath && busy)`.
+- A `Paint` and a gradient are made on every moving frame, and hidden cards are redrawn. [app] (round 1) — `drawWithCache`, and return early for cards that aren't front or joined.
+- A single task's card changes tone when a second task starts (`--surface` to `--surface-2`). [web] (round 1) — one surface for both, as in the app.
+- `docs/parity.md` says "only the words give a little" past a whole card (the whole card does), and `tasks.cjs` still mentions a sideways swipe and dots. [web] (round 1)
+- A finger that catches a card in the last pixel of a non-adjacent jump leaves `left` set, so the next drag that way can show the card it came from. [both] (round 1) — clear `left` where `y` is set to 0.
