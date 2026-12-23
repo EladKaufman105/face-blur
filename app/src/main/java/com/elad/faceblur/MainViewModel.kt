@@ -1123,7 +1123,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 sound = ctrl.decodedSound,
             ) { p ->
                 state = UiState.Working(s.info, 2, p, words)
-                // The progress comes about every half second: the counters are read with it.
+                // The progress comes several times a second (the stats sample about five): the counters are read with it.
                 history.add(counters.snapshot(android.os.SystemClock.elapsedRealtime()))?.let { exportStats = it }
             }
         } finally {

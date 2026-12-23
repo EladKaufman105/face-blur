@@ -613,3 +613,14 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Keyboard focus is lost when an arrow key changes the card while Cancel has it. [app] (round 1) — move it to the deck.
 - A short fast flick has no test of its own. [both] (round 1)
 - Stale comments (`Editor.tsx` "stacked cards in one strip", `lowmem.cjs` "with the dots") and a dead rule (`.ts-card .ss-text`). [web] (round 1)
+
+## #167 (export quality and stats): found in review, not fixed in the PR
+
+- The sound in the size estimate is rough: a silent video with sound effects counts 0; on the web a changed voice, effects or cuts re-encode the sound but the source's bitrate is counted, and `docs/parity.md` says "it is copied". [both] (N6, round 1) — count the bitrate of the sound that is really written.
+- A batch doesn't report that the device's encoder changed the size asked for. [app] (N7, round 1) — put the note on the batch's row.
+- A VP9 or AV1 source is still told "no difference from the original" and "same format": the codec is reduced to "HEVC or not". [both] (round 2) — pass the source's codec itself and treat any other as changed.
+- The sizes under the qualities vanish for 20 to 200 ms on every change of size, shape or codec, and the sheet jumps. [web] (round 2) — keep the last numbers while the codec check runs.
+- A known but low source bitrate (under 256 kbit/s) is called "unknown". [app] (round 2) — only 0 or less is unknown; don't take off 128k when there is no sound.
+- The 150 Mbps ceiling reads as "scaled down to the size and frame rate". [both] (round 2) — a sentence of its own.
+- Variable frame rate: the sheet uses the median interval, the worker the average rate. [web] (round 2) — send the average to the sheet.
+- No test has a lowered fps end with a full frames bar, nor a heavy source on plain "High"; `HIGH` in `quality.cjs` is unused; the `ExportFacts` comment on `totalFrames` is stale. [web] (round 2)

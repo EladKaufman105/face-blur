@@ -7,48 +7,31 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -62,28 +45,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import com.elad.faceblur.LivePreview
 import com.elad.faceblur.MainViewModel
 import com.elad.faceblur.batch.BatchMath
 import com.elad.faceblur.batch.BatchState
 import com.elad.faceblur.UiState
-import com.elad.faceblur.effects.BlurMode
-import com.elad.faceblur.pipeline.VideoInfo
-import kotlin.math.roundToInt
 
 @Composable
 fun MainScreen(vm: MainViewModel) {
@@ -246,7 +218,12 @@ fun MainScreen(vm: MainViewModel) {
                 .fillMaxSize()
                 .padding(insets),
         ) {
-            Box(Modifier.padding(horizontal = if (wide) Space.XL else Space.L)) { Header(onSettings = { showSettings = true }) }
+            // A tap on the export's percentage shows its stats; on a phone the header then gives them its room.
+            var showExportStats by remember(state is UiState.Working) { mutableStateOf(false) }
+            val statsOpen = showExportStats && (state as? UiState.Working)?.stage == 2
+            AnimatedVisibility(wide || !statsOpen) {
+                Box(Modifier.padding(horizontal = if (wide) Space.XL else Space.L)) { Header(onSettings = { showSettings = true }) }
+            }
             AnimatedContent(
                 targetState = state,
                 contentKey = { it::class },
@@ -259,7 +236,7 @@ fun MainScreen(vm: MainViewModel) {
             ) { s ->
                 if (s is UiState.Working) {
                     // Fills the screen: the video as it's processed, the progress under it.
-                    WorkingScreen(s, vm.livePreview, vm.exportStats, onCancel = vm::cancel, wide = wide)
+                    WorkingScreen(s, vm.livePreview, vm.exportStats, showExportStats, onStats = { showExportStats = !showExportStats }, onCancel = vm::cancel, wide = wide)
                     return@AnimatedContent
                 }
                 Column(
@@ -324,115 +301,45 @@ internal fun SectionCard(modifier: Modifier = Modifier, content: @Composable () 
     ClipCard(modifier) { content() }
 }
 
-/**
- * The progress screen: the video as it's being processed (faces as they're found, then the
- * finished frames as they're saved, like a render preview), the progress of the whole job and
- * the time left.
- */
+/** The progress screen on the ViewModel's state (the layout and the card are in ExportWorking.kt). */
 @Composable
-private fun WorkingScreen(state: UiState.Working, live: LivePreview?, exportStats: com.elad.faceblur.pipeline.ExportStats?, onCancel: () -> Unit, wide: Boolean = false) {
+private fun WorkingScreen(
+    state: UiState.Working,
+    live: LivePreview?,
+    exportStats: com.elad.faceblur.pipeline.ExportStats?,
+    showExportStats: Boolean,
+    onStats: () -> Unit,
+    onCancel: () -> Unit,
+    wide: Boolean = false,
+) {
     val eta = rememberEta()
     val left = eta.smooth(eta.remainingMs(state.stage, state.progress))
     val exporting = state.stage == 2
-    // A tap on the percentage shows how the export is doing (for tuning on a device).
-    var showExportStats by remember { mutableStateOf(false) }
-    val frame: @Composable (Modifier) -> Unit = { modifier ->
-        Box(modifier, contentAlignment = Alignment.Center) {
+    val picture = live?.frame ?: state.info.thumbnail
+    WorkingLayout(
+        wide,
+        frameAspect = picture?.let { it.width.toFloat() / it.height.coerceAtLeast(1) },
+        frame = { modifier ->
             LiveFrame(
-                live?.frame ?: state.info.thumbnail,
+                picture,
                 isLive = live != null,
                 label = if (exporting) t("תצוגה חיה של הייצוא") else null,
+                modifier = modifier,
             )
-        }
-    }
-    val progress: @Composable () -> Unit = {
-        SectionCard {
-            Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
-                WorkHeader(
-                    icon = if (state.stage == 3) AppIcons.Music else AppIcons.Download,
-                    tint = MaterialTheme.colorScheme.primary,
-                    title = if (state.stage == 3) t("ממיר את הסאונד ל-MP3") else t("מייצא"),
-                    elapsedMs = android.os.SystemClock.elapsedRealtime() - eta.startedAt,
-                    leftMs = left,
-                    percent = (state.progress * 100).roundToInt(),
-                    onPercent = { if (exporting) showExportStats = !showExportStats },
-                )
-                ExportStatsPanel(
-                    visible = showExportStats && exporting,
-                    stats = exportStats,
-                    percent = (state.progress * 100).roundToInt(),
-                    elapsedMs = android.os.SystemClock.elapsedRealtime() - eta.startedAt,
-                    leftMs = left,
-                )
-                WorkBar(state.progress)
-                KeepOpenRow(onCancel)
-            }
-        }
-    }
-    if (wide) {
-        // Side by side: the video as tall as the screen allows, the progress beside it.
-        Row(
-            Modifier.fillMaxSize().padding(horizontal = Space.XL, vertical = Space.L),
-            horizontalArrangement = Arrangement.spacedBy(Space.XL),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            frame(Modifier.weight(1f).fillMaxHeight())
-            // Scrolls when the stats panel makes it taller than the screen.
-            Box(Modifier.width(400.dp).verticalScroll(rememberScrollState())) { progress() }
-        }
-    } else {
-        // The frame and the progress together, in the middle: a wide video leaves no hole between them.
-        Column(
-            Modifier.fillMaxSize().padding(horizontal = Space.XL, vertical = Space.L),
-            verticalArrangement = Arrangement.spacedBy(Space.L, Alignment.CenterVertically),
-        ) {
-            frame(Modifier.fillMaxWidth().weight(1f, fill = false))
-            // Scrolls when the stats panel makes it taller than the screen (the frame gives way first).
-            Box(Modifier.verticalScroll(rememberScrollState())) { progress() }
-        }
-    }
-}
-
-/** A frame fitted into the space, with the faces found on it outlined and a small label. */
-@Composable
-private fun LiveFrame(frame: android.graphics.Bitmap?, isLive: Boolean, label: String?) {
-    if (frame == null) return
-    val image = remember(frame) { frame.asImageBitmap() }
-    val a = frame.width.toFloat() / frame.height.coerceAtLeast(1)
-    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        val w = if (maxHeight != androidx.compose.ui.unit.Dp.Infinity && maxWidth / maxHeight > a) maxHeight * a else maxWidth
-        val h = w / a
-        Box(
-            Modifier
-                .size(w, h)
-                .clip(MaterialTheme.shapes.large)
-                .background(Color.Black),
-        ) {
-            Image(
-                image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit,
-                alpha = if (isLive) 1f else 0.55f,
+        },
+        progress = {
+            ExportProgressCard(
+                mp3 = state.stage == 3,
+                progress = state.progress,
+                elapsedMs = android.os.SystemClock.elapsedRealtime() - eta.startedAt,
+                leftMs = left,
+                showStats = showExportStats && exporting,
+                stats = exportStats,
+                onPercent = { if (exporting) onStats() },
+                onCancel = onCancel,
             )
-            if (label != null && isLive) {
-                Row(
-                    Modifier
-                        .align(Alignment.TopStart)
-                        .padding(Space.M)
-                        .clip(RoundedCornerShape(50))
-                        .background(Color.Black.copy(alpha = 0.55f))
-                        .padding(horizontal = Space.M, vertical = Space.XS),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.size(7.dp).clip(RoundedCornerShape(50)).background(Brand.Coral))
-                    Spacer(Modifier.width(Space.S))
-                    Text(
-                        label,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color.White,
-                    )
-                }
-            }
-        }
-    }
+        },
+    )
 }
 
 @Composable

@@ -7,7 +7,8 @@ import { LANGUAGES } from '../lib/subtitles'
 import { canTranslate } from '../lib/translate'
 import { VOICES, type VoiceFx } from '../lib/voice'
 import { NO_WATERMARK } from '../lib/watermark'
-import { DEFAULT_EXPORT, type ExportCodec, type ExportQuality } from '../lib/exportopts'
+import { DEFAULT_EXPORT, type ExportCodec } from '../lib/exportopts'
+import { QUALITIES, QualityNote } from './ExportSheet'
 import { DEFAULT_SUB_STYLE } from '../lib/substyle'
 import {
   applyTemplate, blankTemplate, builtIn, categoriesOf, CATEGORIES, copyOf, currentSettings, languageCode, only, templateToJson, type SubLang, type Template, type TemplateCategory,
@@ -260,10 +261,11 @@ export function TemplateEditor({ template, onClose, onSaved }: Props) {
                 </div>
                 <h4 class="caption">{t('איכות וגודל קובץ')}</h4>
                 <div class="seg" role="radiogroup">
-                  {([['original', 'כמו המקור'], ['high', 'גבוהה'], ['saver', 'חיסכון']] as [ExportQuality, string][]).map(([q, label]) => (
+                  {QUALITIES.map(([q, label]) => (
                     <button class={(exp.quality ?? 'original') === q ? 'on' : ''} role="radio" aria-checked={(exp.quality ?? 'original') === q} onClick={() => patch('export', { quality: q })}>{t(label)}</button>
                   ))}
                 </div>
+                <QualityNote quality={exp.quality ?? 'original'} kind={(exp.quality ?? 'original') === 'original' && ((exp.shortSide ?? 0) > 0 || (exp.fps ?? 0) > 0 || (exp.aspect ?? 'original') !== 'original') ? 'scaled' : 'plain'} />
                 <h4 class="caption">{t('קידוד')}</h4>
                 <div class="seg" role="radiogroup">
                   {([['same', t('כמו המקור')], ['avc', 'H.264'], ['hevc', 'HEVC']] as [ExportCodec, string][]).map(([c, label]) => (

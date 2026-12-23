@@ -259,6 +259,9 @@ button { cursor: pointer; }
   box-shadow: var(--shadow);
 }
 .row { display: flex; align-items: center; gap: 12px; }
+.export-stats-slot { padding-top: 14px; }
+.progress-foot { position: sticky; bottom: 0; z-index: 2; display: grid; gap: 12px; margin: 0 calc(-1 * var(--space-4)) calc(-1 * var(--space-4)); padding: 2px var(--space-4) max(var(--space-4), env(safe-area-inset-bottom)); background: var(--surface); border-radius: 0 0 var(--radius) var(--radius); }
+.export-stats-slot:has(.sfold.open) + .progress-foot { padding-top: var(--space-2); border-top: 1px solid var(--outline-soft); }
 .grow { flex: 1; min-width: 0; }
 .muted { color: var(--muted); }
 .small { font-size: 13px; }
@@ -323,6 +326,9 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .seg { display: grid; grid-template-columns: repeat(3, 1fr); background: var(--surface-2); border-radius: 999px; padding: 4px; gap: 4px; }
 .seg button { border: 0; background: transparent; border-radius: 999px; padding: 9px 6px; min-height: 40px; font-weight: 700; font-size: 14px; color: var(--text-2); transition: background var(--motion-state) var(--ease), color var(--motion-state) var(--ease); }
 .seg button.on { background: var(--surface); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-strong); }
+/* The export's quality: each option carries its estimated size under its name. */
+.seg.export-quality button { display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 18px; padding-block: 6px; min-height: 48px; }
+.seg .seg-under { font-weight: 400; font-size: 13px; line-height: 16px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .slider-row { display: grid; gap: 2px; margin-top: 12px; }
 .slider-row label { font-size: 14px; font-weight: 600; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -860,7 +866,12 @@ input[type='range'] { width: 100%; accent-color: var(--primary); height: 28px; }
 .stat-value .unit { color: var(--muted); font-weight: 400; font-size: 0.5em; }
 .stat.mid .stat-value .unit { font-size: 0.65em; }
 .stat.detail .stat-value .unit { font-size: 0.8em; }
-.stat-chart { display: block; width: 100%; overflow: visible; }
+.stat-chart { display: block; width: 100%; overflow: visible; margin-top: auto; }
+.stats[data-testid='export-stats-panel'] .stat { display: flex; flex-direction: column; }
+.stats[data-testid='export-stats-panel'] .stat-label { align-self: flex-start; }
+.stat-bar { margin-top: auto; height: var(--space-2); border-radius: 999px; background: var(--outline-soft); overflow: hidden; }
+.stat-bar > div { height: 100%; border-radius: inherit; background: var(--cyan-tint); }
+.stat-sub { margin-top: auto; color: var(--muted); font: var(--text-label); }
 .stat-chart .area { fill: var(--stat-c); fill-opacity: 0.2; }
 .stat-chart .line { fill: none; stroke: var(--stat-c); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .stat[data-cell='detect'] { --stat-c: var(--cyan-tint); }
@@ -1922,6 +1933,9 @@ html:has(.editor.narrow.tsheet), html:has(.editor.narrow.tsheet) body { height: 
 /* A short row of choices (2 to 4 chips) is one row of equal chips, never 2 + 1 or 3 + 1. */
 .chips.eq { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 .chips.eq .chip { min-width: 0; padding-inline: 6px; text-align: center; white-space: nowrap; }
+/* The export sheet's sizes and frame rates: as wide as their words ("Original (1080p)" is longer than "720p"), wrapping when they are many. */
+.export-sheet .chips.eq { display: flex; flex-wrap: wrap; }
+.export-sheet .chips.eq .chip { flex: 1 0 auto; justify-content: center; }
 /* The speech model's choice: a list, one option a row (radio style): name and size on one line, a short line under it, the warning in its own full-width line. */
 .qlist { display: grid; gap: 8px; }
 .chip.qopt { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; grid-template-areas: 'r n s' '. d d'; align-items: center; column-gap: 10px; row-gap: 2px; width: 100%; box-sizing: border-box; min-height: 52px; padding: 10px 12px; border-radius: 14px; text-align: start; white-space: normal; line-height: 1.3; }
