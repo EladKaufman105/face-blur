@@ -66,7 +66,7 @@ struct TemplateManagerView: View {
                     Button(L.s("סגור")) { dismiss() }
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    Button { importing = true } label: { Image(systemName: "square.and.arrow.down") }
+                    Button { importing = true } label: { OnitIcon(.download) }
                         .accessibilityLabel(L.s("ייבא תבנית"))
                         .accessibilityIdentifier("template-import")
                 }
@@ -140,7 +140,7 @@ struct TemplateManagerView: View {
             Menu {
                 actions(t)
             } label: {
-                Image(systemName: "ellipsis")
+                OnitIcon(.moreVert)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }

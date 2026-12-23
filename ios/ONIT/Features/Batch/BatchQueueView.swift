@@ -91,8 +91,7 @@ struct BatchQueueView: View {
         return PanelCard {
             HStack(spacing: 12) {
                 if over {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 20, weight: .bold))
+                    OnitIcon(.check, size: 24)
                         .foregroundColor(.white)
                         .frame(width: 44, height: 44)
                         .background(EditorGroup.faces.color, in: Circle())
@@ -237,7 +236,7 @@ struct BatchQueueView: View {
                         onCheck(i.projectID!)
                     } label: {
                         if i.needsCheck {
-                            Label(L.s("בדיקה"), systemImage: "pencil")
+                            Label(L.s("בדיקה"), onit: .edit)
                                 .font(.allo(14, .semibold))
                                 .foregroundColor(Pal.danger)
                                 .padding(.horizontal, 12)

@@ -23,8 +23,7 @@ struct SettingsView: View {
                 Button {
                     if models { models = false } else { dismiss() }
                 } label: {
-                    Image(systemName: "chevron.backward")
-                        .font(.system(size: 19, weight: .semibold))
+                    OnitIcon(.arrowBack, size: 24)
                         .foregroundColor(Pal.text)
                         .frame(width: 48, height: 48)
                         .contentShape(Rectangle())
@@ -106,7 +105,7 @@ struct SettingsView: View {
             }
         }
         HStack(spacing: 4) {
-            Image(systemName: "lock.fill").font(.system(size: 12))
+            OnitIcon(.lock, size: 14)
             Text(L.s("הכל מעובד על המכשיר. שום דבר לא עולה לרשת.")).font(.allo(14)).multilineTextAlignment(.center)
         }
         .foregroundColor(Pal.muted)
@@ -138,8 +137,7 @@ struct SettingsView: View {
                 }
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.forward")
-                    .font(.system(size: 14, weight: .semibold))
+                OnitIcon(.keyboardArrowRight, size: 20)
                     .foregroundColor(Pal.muted)
             }
             .padding(.vertical, 8)

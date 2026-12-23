@@ -36,7 +36,7 @@ struct SubsStyleView: View {
                 HStack {
                     Text(L.s("כוונון ידני")).font(.allo(15, .semibold))
                     Spacer()
-                    Image(systemName: fine ? "chevron.up" : "chevron.down").foregroundColor(Pal.muted)
+                    OnitIcon(fine ? .keyboardArrowUp : .keyboardArrowDown).foregroundColor(Pal.muted)
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
@@ -123,7 +123,7 @@ struct SubsStyleView: View {
             Button {
                 picking = true
             } label: {
-                Label(L.s("ייבוא גופן מהמכשיר (TTF / OTF)"), systemImage: "plus")
+                Label(L.s("ייבוא גופן מהמכשיר (TTF / OTF)"), onit: .add)
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(SoftButtonStyle())
@@ -201,8 +201,7 @@ struct SubsStyleView: View {
                 fonts = SubsFontStore.list()
                 if style.customFont == file { set(L.s("גופן")) { $0.customFont = nil } }
             } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 11, weight: .bold))
+                OnitIcon(.close, size: 14)
                     .frame(width: 24, height: 24)
                     .background(Pal.surface3, in: Circle())
             }

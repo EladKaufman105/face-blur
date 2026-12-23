@@ -12,7 +12,7 @@ struct BatchEntryButton: View {
             Button {
                 runner.screen = .setup
             } label: {
-                Label(title, systemImage: "square.stack")
+                Label(title, onit: .videos, size: 20)
                     .font(.allo(14, .semibold))
                     .foregroundColor(Pal.muted)
                     .frame(minHeight: 44)

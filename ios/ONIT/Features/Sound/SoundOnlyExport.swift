@@ -141,3 +141,14 @@ struct SoundExportNote: View {
         .accessibilityIdentifier("export-sound-note")
     }
 }
+
+/// A project's name as a file name: no path separators, so it can never name a place outside the folder it is written to
+/// ("ONIT" when nothing is left). The sound-only export and the SRT files use it.
+func soundSafeFileName(_ raw: String) -> String {
+    let name = raw
+        .replacingOccurrences(of: "/", with: "-")
+        .replacingOccurrences(of: "\\", with: "-")
+        .replacingOccurrences(of: ":", with: "-")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    return name.isEmpty ? "ONIT" : name
+}

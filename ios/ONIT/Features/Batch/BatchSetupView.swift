@@ -105,7 +105,7 @@ struct BatchSetupView: View {
                     Button {
                         remove(it)
                     } label: {
-                        Image(systemName: "xmark").foregroundColor(Pal.muted).frame(width: 44, height: 44)
+                        OnitIcon(.close).foregroundColor(Pal.muted).frame(width: 44, height: 44)
                     }
                     .accessibilityLabel(L.s("הסר") + ": " + it.name)
                     .accessibilityIdentifier("batch-remove")
@@ -113,7 +113,7 @@ struct BatchSetupView: View {
             }
             if items.count < batchMaxVideos {
                 PhotosPicker(selection: $picks, maxSelectionCount: max(1, batchMaxVideos - items.count), matching: .videos, photoLibrary: .shared()) {
-                    Label(L.s("הוסף סרטונים"), systemImage: "plus")
+                    Label(L.s("הוסף סרטונים"), onit: .add)
                         .font(.allo(14, .semibold))
                         .foregroundColor(Pal.muted)
                         .frame(maxWidth: .infinity, minHeight: 44)
@@ -138,7 +138,7 @@ struct BatchSetupView: View {
             if let image = thumbs[it.id] {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
-                Image(systemName: "face.smiling").foregroundColor(Pal.muted)
+                OnitIcon(.face).foregroundColor(Pal.muted)
             }
         }
         .frame(width: 56, height: 56)
@@ -213,7 +213,7 @@ struct BatchSetupView: View {
         Button {
             start()
         } label: {
-            Label(L.s("התחל עיבוד"), systemImage: "square.and.arrow.up")
+            Label(L.s("התחל עיבוד"), onit: .exportIcon)
         }
         .buttonStyle(PrimaryButtonStyle())
         .opacity(canStart ? 1 : 0.4)

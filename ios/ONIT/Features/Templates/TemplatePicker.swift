@@ -81,8 +81,7 @@ struct TemplatePickerView: View {
                     if let t = template {
                         TemplatePreviewView(template: t, mini: true)
                     } else {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 24))
+                        OnitIcon(.close, size: 24)
                             .foregroundColor(Pal.muted)
                     }
                 }
@@ -92,8 +91,7 @@ struct TemplatePickerView: View {
                 .overlay(shape.strokeBorder(on ? Pal.primary : Pal.outlineSoft, lineWidth: on ? 2.5 : 1))
                 .overlay(alignment: .topTrailing) {
                     if on {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 18))
+                        OnitIcon(.checkCircle, size: 18)
                             .foregroundColor(Pal.primary)
                             .padding(4)
                     }

@@ -49,14 +49,14 @@ struct SubsMakeView: View {
                 editRows
                 section(L.s("יצירה מחדש"))
                 if !createOpen {
-                    SubsActionRow(symbol: "captions.bubble", title: L.s("צור כתוביות מחדש"),
+                    SubsActionRow(glyph: .subtitles, title: L.s("צור כתוביות מחדש"),
                                   detail: L.s("מזהה את הדיבור שוב ומחליף את הכתוביות"), enabled: !busy,
                                   identifier: "subs-recreate") { createOpen = true }
                 }
             }
             if (subs.cues.isEmpty || createOpen) && !busy { createBlock }
             if subs.cues.isEmpty {
-                SubsActionRow(symbol: "plus", title: L.s("או כתוב כתוביות בעצמך"), detail: L.s("כתובית ריקה במיקום הנוכחי"),
+                SubsActionRow(glyph: .add, title: L.s("או כתוב כתוביות בעצמך"), detail: L.s("כתובית ריקה במיקום הנוכחי"),
                               enabled: !busy, identifier: "subs-add-own") { addHere() }
             }
             section(L.s("בייצוא"))
@@ -139,15 +139,15 @@ struct SubsMakeView: View {
     @ViewBuilder
     private var editRows: some View {
         SubsSplitControls(model: model, session: session)
-        SubsActionRow(symbol: "list.bullet", title: L.s("כל הכתוביות"), detail: L.s("לתקן את הטקסט של כולן ברשימה אחת"),
+        SubsActionRow(glyph: .listLines, title: L.s("כל הכתוביות"), detail: L.s("לתקן את הטקסט של כולן ברשימה אחת"),
                       identifier: "subs-all") { model.setTab(.list, for: .subs) }
-        SubsActionRow(symbol: "textformat", title: L.s("עיצוב"), detail: L.s("סגנון, גופן, צבע ואפקטים"),
+        SubsActionRow(glyph: .textFormat, title: L.s("עיצוב"), detail: L.s("סגנון, גופן, צבע ואפקטים"),
                       identifier: "subs-design") { model.setTab(.style, for: .subs) }
         ExportDoneSrt(edit: model.edit, projectID: model.projectID, model: model)
         SubsTranslateCard(model: model, session: session)
-        SubsActionRow(symbol: "plus", title: L.s("הוסף כתובית"), detail: L.s("במיקום הנוכחי בסרטון"), enabled: !busy,
+        SubsActionRow(glyph: .add, title: L.s("הוסף כתובית"), detail: L.s("במיקום הנוכחי בסרטון"), enabled: !busy,
                       identifier: "subs-add-here") { addHere() }
-        SubsActionRow(symbol: "person", title: L.s("זיהוי דוברים"), detail: L.s("כל דובר בצבע משלו, גם ברשימת הכתוביות"),
+        SubsActionRow(glyph: .person, title: L.s("זיהוי דוברים"), detail: L.s("כל דובר בצבע משלו, גם ברשימת הכתוביות"),
                       enabled: !busy, identifier: "subs-speakers-row") { speakersOpen.toggle() }
         if speakersOpen { SubsSpeakCard(model: model, session: session) }
     }
@@ -448,7 +448,7 @@ struct SubsMakeView: View {
 
 /// A tappable row: icon, title and a line about it, and a chevron (Android `ActionRow`).
 struct SubsActionRow: View {
-    let symbol: String
+    let glyph: OnitGlyph
     let title: String
     let detail: String
     var enabled = true
@@ -458,7 +458,7 @@ struct SubsActionRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 14) {
-                Image(systemName: symbol)
+                OnitIcon(glyph, size: 20)
                     .frame(width: 40, height: 40)
                     .background(Pal.surface3, in: Circle())
                     .accessibilityHidden(true)
@@ -467,7 +467,7 @@ struct SubsActionRow: View {
                     Text(detail).font(.allo(13)).foregroundColor(Pal.muted).multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.forward").foregroundColor(Pal.muted).accessibilityHidden(true)
+                OnitIcon(.keyboardArrowRight).foregroundColor(Pal.muted)
             }
             .padding(.vertical, 6)
             .contentShape(Rectangle())

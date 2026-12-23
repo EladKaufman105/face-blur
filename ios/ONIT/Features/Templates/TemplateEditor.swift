@@ -84,7 +84,7 @@ struct TemplateEditorView: View {
                         Button(L.s("שחזר את המקור")) { askRestore = true }
                             .disabled(!store.isEdited(draft.id))
                     } label: {
-                        Image(systemName: "ellipsis")
+                        OnitIcon(.moreVert)
                     }
                     .accessibilityLabel(L.s("אפשרויות"))
                 }

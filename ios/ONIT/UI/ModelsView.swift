@@ -60,25 +60,25 @@ enum ModelsText {
 /// The models that are part of the app: name, what they make possible, the licence's file names.
 private struct BundledPack: Identifiable {
     let id: String
-    let symbol: String
+    let glyph: OnitGlyph
     let name: String
     let enables: String
     let files: [String]
 
     static var all: [BundledPack] {
         var out = [
-            BundledPack(id: "faces", symbol: "face.smiling", name: L.s("טשטוש פנים"), enables: L.s("מאפשר: טשטוש פנים, אצוות ותבניות עם טשטוש"),
+            BundledPack(id: "faces", glyph: .face, name: L.s("טשטוש פנים"), enables: L.s("מאפשר: טשטוש פנים, אצוות ותבניות עם טשטוש"),
                         files: ["retinaface_mv2.onnx", "face_detection_yunet_2023mar.onnx"]),
-            BundledPack(id: "selfie", symbol: "face.smiling", name: L.s("מצב סלפי"), enables: L.s("מאפשר: מצב זיהוי סלפי (אדם אחד קרוב למצלמה)"),
+            BundledPack(id: "selfie", glyph: .face, name: L.s("מצב סלפי"), enables: L.s("מאפשר: מצב זיהוי סלפי (אדם אחד קרוב למצלמה)"),
                         files: ["blaze_face_full_range.tflite"]),
-            BundledPack(id: "people", symbol: "person.fill", name: L.s("הסרת רקע"), enables: L.s("מאפשר: להשאיר את האנשים ולהחליף את הרקע"),
+            BundledPack(id: "people", glyph: .person, name: L.s("הסרת רקע"), enables: L.s("מאפשר: להשאיר את האנשים ולהחליף את הרקע"),
                         files: ["human_segmentation_pphumanseg_2023mar.onnx"]),
         ]
         if SubsSpeakCoreML.isAvailable {
-            out.append(BundledPack(id: "speakers", symbol: "waveform", name: L.s("זיהוי דוברים"), enables: L.s("מאפשר: צבע לכל דובר"),
+            out.append(BundledPack(id: "speakers", glyph: .voice, name: L.s("זיהוי דוברים"), enables: L.s("מאפשר: צבע לכל דובר"),
                                    files: ["speaker-wespeaker-r34lm-fp16.onnx"]))
         }
-        out.append(BundledPack(id: "identity", symbol: "person.fill", name: L.s("איחוד פנים של אותו אדם"),
+        out.append(BundledPack(id: "identity", glyph: .person, name: L.s("איחוד פנים של אותו אדם"),
                                enables: L.s("מאפשר: טשטוש אחד לכל אדם, גם כשהוא יוצא ונכנס לפריים"), files: ["face_recognition_sface_2021dec.onnx"]))
         return out
     }
@@ -91,7 +91,7 @@ struct ModelChip: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            if ready { Image(systemName: "checkmark.circle.fill").font(.system(size: 12)) }
+            if ready { OnitIcon(.checkCircle, size: 14) }
             Text(text).font(.allo(11)).lineLimit(1)
         }
         .padding(.horizontal, 8)
@@ -191,7 +191,7 @@ struct ModelsSettingsContent: View {
             divider
             ForEach(BundledPack.all) { p in
                 HStack(alignment: .top, spacing: 12) {
-                    tile(p.symbol)
+                    tile(p.glyph)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(p.name).font(.allo(14, .semibold))
                         Text(p.enables).font(.allo(12)).foregroundColor(Pal.muted)
@@ -244,9 +244,8 @@ struct ModelsSettingsContent: View {
 
     private var divider: some View { Rectangle().fill(Pal.outlineSoft).frame(height: 1) }
 
-    private func tile(_ symbol: String) -> some View {
-        Image(systemName: symbol)
-            .font(.system(size: 20))
+    private func tile(_ glyph: OnitGlyph) -> some View {
+        OnitIcon(glyph, size: 22)
             .foregroundColor(Pal.primary)
             .frame(width: 40, height: 40)
             .background(Pal.primary.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -258,7 +257,7 @@ struct ModelsSettingsContent: View {
             licences = LicenceCatalog.models(LicenceCatalog.appBundle).filter { !Set($0.files).isDisjoint(with: files) }
             licenceTitle = title
         } label: {
-            Image(systemName: "info.circle").foregroundColor(Pal.muted).frame(width: 44, height: 40)
+            OnitIcon(.info, size: 20).foregroundColor(Pal.muted).frame(width: 44, height: 40)
         }
         .accessibilityLabel(L.s("רישיון"))
         .accessibilityIdentifier("model-licence-\(id)")
@@ -268,7 +267,7 @@ struct ModelsSettingsContent: View {
         let downloading = store.isDownloading(v)
         let wifi = store.waiting[v.packID]
         return HStack(alignment: .top, spacing: 12) {
-            tile("captions.bubble")
+            tile(.subtitles)
             VStack(alignment: .leading, spacing: 4) {
                 Text(ModelsText.name(v)).font(.allo(14, .semibold))
                 Text(ModelsText.enables(v)).font(.allo(12)).foregroundColor(Pal.muted)
@@ -372,7 +371,7 @@ struct ModelsIntroContent: View {
             .font(.allo(14)).foregroundColor(Pal.muted)
         ForEach(SubsVariant.all) { v in
             HStack(spacing: 12) {
-                Image(systemName: "captions.bubble").foregroundColor(Pal.muted)
+                OnitIcon(.subtitles).foregroundColor(Pal.muted)
                 Text(ModelsText.name(v)).font(.allo(14)).frame(maxWidth: .infinity, alignment: .leading)
                 if store.isReady(v) {
                     ModelChip(text: L.s("כבר במכשיר"), ready: true, color: Pal.primarySoft)
@@ -393,7 +392,7 @@ struct ModelsIntroContent: View {
             .buttonStyle(OnitTextButtonStyle())
             .accessibilityIdentifier("models-later")
         HStack(alignment: .top, spacing: 8) {
-            Image(systemName: "info.circle")
+            OnitIcon(.info, size: 16)
             Text(L.s("אפשר להוריד כל מודל גם מתוך הכלי שלו, או בהגדרות › מודלים."))
         }
         .font(.allo(12)).foregroundColor(Pal.muted)
@@ -401,7 +400,7 @@ struct ModelsIntroContent: View {
 
     @ViewBuilder private var choose: some View {
         HStack {
-            Button { step = .intro } label: { Image(systemName: "chevron.backward").frame(width: 44, height: 44) }
+            Button { step = .intro } label: { OnitIcon(.arrowBack).frame(width: 44, height: 44) }
                 .accessibilityLabel(L.s("חזרה"))
             Text(L.s("בחר מה להוריד")).font(.allo(20, .semibold, relativeTo: .title3))
         }
@@ -423,7 +422,7 @@ struct ModelsIntroContent: View {
             if chosen.contains(v.packID) { chosen.remove(v.packID) } else { chosen.insert(v.packID) }
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: "captions.bubble").foregroundColor(Pal.muted)
+                OnitIcon(.subtitles).foregroundColor(Pal.muted)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 8) {
                         Text(ModelsText.name(v)).font(.allo(14, .semibold))
@@ -435,7 +434,7 @@ struct ModelsIntroContent: View {
                 }
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: on ? "checkmark.square.fill" : "square")
+                OnitIcon(on ? .checkBox : .checkBoxOutlineBlank)
                     .foregroundColor(on ? Pal.primary : Pal.muted)
             }
             .contentShape(Rectangle())

@@ -215,8 +215,7 @@ struct HomeView: View {
             Button {
                 showSettings = true
             } label: {
-                Image(systemName: "gearshape.fill")
-                    .font(.system(size: 19))
+                OnitIcon(.settings, size: 24)
                     .foregroundColor(Pal.text)
                     .frame(width: 48, height: 48)
                     .overlay(Circle().strokeBorder(Pal.outline, lineWidth: 1))
@@ -246,7 +245,7 @@ struct HomeView: View {
 
     private var privacyNote: some View {
         HStack(spacing: 4) {
-            Image(systemName: "lock.fill").font(.system(size: 12))
+            OnitIcon(.lock, size: 14)
             Text(L.s("הכל מעובד על המכשיר. שום דבר לא עולה לרשת.")).font(.allo(14)).multilineTextAlignment(.center)
         }
         .foregroundColor(Pal.muted)
@@ -257,7 +256,7 @@ struct HomeView: View {
     private var chooseButton: some View {
         PhotosPicker(selection: $pickerItem, matching: .videos, photoLibrary: .shared()) {
             HStack(spacing: 8) {
-                Image(systemName: "plus").font(.system(size: 18, weight: .semibold))
+                OnitIcon(.add, size: 22)
                 Text(L.s("בחר סרטון")).font(.allo(16, .bold))
             }
             .foregroundColor(Pal.onPrimary)
@@ -272,7 +271,7 @@ struct HomeView: View {
         Button {
             showFiles = true
         } label: {
-            Label(settings.t(.fromFiles), systemImage: "folder")
+            Label(settings.t(.fromFiles), onit: .folder, size: 18)
                 .font(.allo(14, .semibold))
                 .foregroundColor(Pal.muted)
                 .frame(minHeight: 44)
@@ -332,8 +331,7 @@ struct HomeView: View {
                 runner.screen = .queue(r.id)
             } label: {
                 HStack(spacing: 12) {
-                    Image(systemName: "square.stack")
-                        .font(.system(size: 22))
+                    OnitIcon(.videos, size: 24)
                         .foregroundColor(EditorGroup.faces.color)
                         .frame(width: 48, height: 48)
                         .background(EditorGroup.faces.color.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -343,7 +341,7 @@ struct HomeView: View {
                     }
                     Spacer(minLength: 8)
                     if finished {
-                        Image(systemName: "chevron.forward").foregroundColor(Pal.muted)
+                        OnitIcon(.keyboardArrowRight).foregroundColor(Pal.muted)
                     } else {
                         let n = max(1, r.items.count)
                         OnitProgressBar(value: (Double(r.doneCount) + e.stepProgress) / Double(n)).frame(width: 56)
@@ -469,8 +467,8 @@ struct HomeView: View {
                 .accessibilityAddTraits(.isHeader)
             Spacer()
             HStack(spacing: 0) {
-                viewButton("square.grid.2x2", L.s("תצוגת רשת"), on: !asList, id: "home-grid") { asList = false }
-                viewButton("list.bullet", L.s("תצוגת רשימה"), on: asList, id: "home-list") { asList = true }
+                viewButton(.gridView, L.s("תצוגת רשת"), on: !asList, id: "home-grid") { asList = false }
+                viewButton(.listView, L.s("תצוגת רשימה"), on: asList, id: "home-list") { asList = true }
             }
             .padding(2)
             .background(Pal.surface2, in: Capsule())
@@ -479,10 +477,9 @@ struct HomeView: View {
         }
     }
 
-    private func viewButton(_ symbol: String, _ label: String, on: Bool, id: String, _ action: @escaping () -> Void) -> some View {
+    private func viewButton(_ glyph: OnitGlyph, _ label: String, on: Bool, id: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 17))
+            OnitIcon(glyph, size: 20)
                 .foregroundColor(on ? Pal.text : Pal.muted)
                 .frame(width: 48, height: 40)
                 .background(on ? Pal.surface3 : Color.clear, in: Capsule())
@@ -498,7 +495,7 @@ struct HomeView: View {
     private func unfinishedAlert(_ p: Project) -> some View {
         VStack(spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "exclamationmark.shield.fill").font(.system(size: 22)).foregroundColor(Pal.amber)
+                OnitIcon(.shieldAlert, size: 24).foregroundColor(Pal.amber)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L.s("זיהוי הפנים לא הסתיים")).font(.allo(16, .bold, relativeTo: .headline))
                     Text(p.name + " · " + L.s("הפנים עוד לא טושטשו")).font(.allo(14)).foregroundColor(Pal.muted)
@@ -577,7 +574,7 @@ struct HomeView: View {
                         }
                         .frame(minHeight: 48)
                     }
-                    Image(systemName: "chevron.down")
+                    OnitIcon(.keyboardArrowDown)
                         .foregroundColor(Pal.muted)
                         .rotationEffect(.degrees(isOpen ? 180 : 0))
                 }
@@ -821,13 +818,15 @@ struct ProjectPill {
 func projectPills(_ p: Project) -> [ProjectPill] {
     ProjectPills.of(p.edit).map { spec in
         switch spec.kind {
-        case .unfinished: return ProjectPill(text: spec.text, symbol: "exclamationmark.shield.fill", color: Pal.amber, warning: true)
-        case .blurs: return ProjectPill(text: spec.text, symbol: EditorGroup.faces.symbol, color: EditorGroup.faces.color)
-        case .subs, .bleeped: return ProjectPill(text: spec.text, symbol: EditorGroup.subs.symbol, color: EditorGroup.subs.color)
-        case .voice, .sounds: return ProjectPill(text: spec.text, symbol: EditorGroup.sound.symbol, color: EditorGroup.sound.color)
-        case .background: return ProjectPill(text: spec.text, symbol: EditorGroup.picture.symbol, color: EditorGroup.picture.color)
-        case .cuts: return ProjectPill(text: spec.text, symbol: EditorGroup.edit.symbol, color: EditorGroup.edit.color)
-        case .none: return ProjectPill(text: spec.text, symbol: "", color: Pal.muted)
+        case .unfinished: return ProjectPill(text: spec.text, glyph: .shieldAlert, color: Pal.amber, warning: true)
+        case .blurs: return ProjectPill(text: spec.text, glyph: .face, color: EditorGroup.faces.color)
+        case .subs: return ProjectPill(text: spec.text, glyph: .subtitles, color: EditorGroup.subs.color)
+        case .bleeped: return ProjectPill(text: spec.text, glyph: .waveform, color: EditorGroup.subs.color)
+        case .voice: return ProjectPill(text: spec.text, glyph: .mic, color: EditorGroup.sound.color)
+        case .sounds: return ProjectPill(text: spec.text, glyph: .music, color: EditorGroup.sound.color)
+        case .background: return ProjectPill(text: spec.text, glyph: .background, color: EditorGroup.picture.color)
+        case .cuts: return ProjectPill(text: spec.text, glyph: .cut, color: EditorGroup.edit.color)
+        case .none: return ProjectPill(text: spec.text, glyph: nil, color: Pal.muted)
         }
     }
 }
@@ -844,15 +843,14 @@ struct CardActions: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            button("pencil", L.s("שנה שם") + ": " + name, "project-rename", onRename)
-            button("trash", L.s("מחק") + ": " + name, "project-delete", onDelete)
+            button(.edit, L.s("שנה שם") + ": " + name, "project-rename", onRename)
+            button(.delete, L.s("מחק") + ": " + name, "project-delete", onDelete)
         }
     }
 
-    private func button(_ symbol: String, _ label: String, _ id: String, _ action: @escaping () -> Void) -> some View {
+    private func button(_ glyph: OnitGlyph, _ label: String, _ id: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 17))
+            OnitIcon(glyph, size: 20)
                 .foregroundColor(Pal.muted)
                 .frame(width: 44, height: 48)
                 .contentShape(Rectangle())
@@ -992,7 +990,7 @@ struct ProjectPillLabel: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            if !pill.symbol.isEmpty { Image(systemName: pill.symbol).font(.system(size: 12)) }
+            if let glyph = pill.glyph { OnitIcon(glyph, size: 14) }
             Text(pill.text).font(.allo(13, .semibold))
         }
         .foregroundColor(pill.color)
@@ -1031,19 +1029,17 @@ struct EditsLine: View {
 
     @ViewBuilder
     private func edit(_ pill: ProjectPill) -> some View {
-        if pill.symbol.isEmpty {
+        if pill.glyph == nil {
             Text(pill.text).font(.allo(13)).foregroundColor(Pal.muted).lineLimit(1)
         } else if pill.warning {
-            ProjectPillLabel(pill: row ? ProjectPill(text: L.s("הפנים לא טושטשו"), symbol: pill.symbol, color: pill.color, warning: true) : pill)
+            ProjectPillLabel(pill: row ? ProjectPill(text: L.s("הפנים לא טושטשו"), glyph: pill.glyph, color: pill.color, warning: true) : pill)
         } else if worded {
             ProjectPillLabel(pill: pill)
-        } else {
-            Image(systemName: pill.symbol)
-                .font(.system(size: 13))
+        } else if let glyph = pill.glyph {
+            OnitIcon(glyph, size: 16, label: pill.text)
                 .foregroundColor(pill.color)
                 .frame(width: 26, height: 26)
                 .background(pill.color.opacity(0.14), in: Circle())
-                .accessibilityLabel(pill.text)
         }
     }
 }

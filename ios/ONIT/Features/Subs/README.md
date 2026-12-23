@@ -14,7 +14,7 @@
 | `SubsResample.swift` | resample.ts (Kaiser polyphase sinc, 16 kHz) |
 | `SubsChunk.swift`, `SubsEngine.swift`, `SubsPcm.swift` | Android `ChunkPlan`, `ChunkRunner`, `WordMerge`, `SubtitleEngine`, the journal |
 | `SubsWhisper.swift` | `whisper_jni.cpp` parameters on whisper.cpp v1.9.5 (`import whisper`) |
-| `SubsModels.swift`, `SubsModelsSettings.swift` | `model-registry.json` (bundled), tiers (Android `SpeechTiers`), resumable download with size + sha256 |
+| `SubsModels.swift`, `SubsNetwork.swift` | `model-registry.json` (bundled), tiers (Android `SpeechTiers`), resumable download with size + sha256 |
 | `SubsRender.swift`, `SubsFonts.swift` | web subrender.ts `drawCue` on CoreGraphics / CoreText |
 | `SubsFeature.swift` | hooks: bridges, export blocker, alert, timeline lane |
 | `SubsSession.swift`, `SubsOps.swift` | the run (TaskCenter), the list's edits as pure functions |

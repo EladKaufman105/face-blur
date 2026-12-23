@@ -42,7 +42,7 @@ struct TemplateSheetView: View {
                     Button {
                         saving = true
                     } label: {
-                        Label(L.s("שמור את ההגדרות כתבנית"), systemImage: "plus")
+                        Label(L.s("שמור את ההגדרות כתבנית"), onit: .add)
                             .frame(maxWidth: .infinity, minHeight: 48)
                     }
                     .buttonStyle(OnitTextButtonStyle(color: Pal.primary))

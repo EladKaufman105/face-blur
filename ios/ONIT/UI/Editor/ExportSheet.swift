@@ -146,7 +146,7 @@ struct ExportSheet: View {
             Button {
                 dismiss()
             } label: {
-                Label(L.s("חזרה לעריכה"), systemImage: "arrow.backward")
+                Label(L.s("חזרה לעריכה"), onit: .arrowBack, size: 20)
                     .font(.allo(15, .medium))
                     .frame(minHeight: 44)
             }
@@ -315,7 +315,7 @@ struct ExportSheet: View {
             Button {
                 if !soundOnly && model.edit.faces.blurActive && model.edit.faces.enabledCount == 0 { confirmNoBlur = true } else { begin() }
             } label: {
-                Label(soundOnly ? L.s("שמור M4A") : settings.t(.exportAction), systemImage: "square.and.arrow.up")
+                Label(soundOnly ? L.s("שמור M4A") : settings.t(.exportAction), onit: .exportIcon)
             }
             .buttonStyle(PrimaryButtonStyle())
             .disabled(current.isBlocked)
@@ -352,8 +352,7 @@ struct ExportSheet: View {
         PanelCard {
             TimelineView(.periodic(from: startedAt, by: 1)) { tick in
                 HStack(spacing: 14) {
-                    Image(systemName: "arrow.down")
-                        .font(.system(size: 20, weight: .semibold))
+                    OnitIcon(.download, size: 24)
                         .foregroundColor(Pal.primary)
                         .frame(width: 44, height: 44)
                         .background(Pal.primarySoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -449,7 +448,7 @@ struct ExportSheet: View {
             if !sound {
                 ForEach(Array(ExportDoneNotes.of(p?.edit).enumerated()), id: \.offset) { _, note in
                     HStack(alignment: .top, spacing: 10) {
-                        Image(systemName: "exclamationmark.triangle.fill")
+                        OnitIcon(.warnLine, size: 16)
                             .foregroundColor(Pal.amber)
                             .accessibilityHidden(true)
                         Text(note.text)
@@ -464,7 +463,7 @@ struct ExportSheet: View {
             Button {
                 showShare = true
             } label: {
-                Label(settings.t(.share), systemImage: "square.and.arrow.up")
+                Label(settings.t(.share), onit: .share)
                     .frame(minHeight: 32)
             }
             .buttonStyle(PrimaryButtonStyle())

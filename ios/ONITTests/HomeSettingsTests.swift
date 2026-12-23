@@ -61,6 +61,7 @@ final class HomeSettingsTests: XCTestCase {
         XCTAssertEqual(ExportResolution.choices(short: 2160), [.p1440, .p1080, .p720, .p480])
     }
 
+    @MainActor
     func testSubtitleFontsAndOutline() throws {
         XCTAssertEqual(SubsStyleView.nearestOutline(0.14), 0.16)
         XCTAssertEqual(SubsStyleView.nearestOutline(0), 0)
