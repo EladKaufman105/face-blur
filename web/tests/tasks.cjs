@@ -2,8 +2,8 @@
 // the big percent (none when the task has none), what it does, Cancel; with several tasks the strip is a deck of cards to swipe through (one card's height and the next card's edge under it).
 //  1. each kind of task (injected through ?taskdemo) shows with its own icon class and its feature's color, in one line at 360x640 and 390x844, in Hebrew and English;
 //  2. the real tasks: loading the detection engine, face detection (Cancel works), speech recognition (the sheet only points to the strip; Cancel works), background removal;
-//  3. several tasks at once: a deck (the leading task in front, 6 px of the next one under it, 4 more for a third), a swipe (up, down, sideways) or the arrow keys go round it both ways, each card with its own Cancel, one height for all the cards; a tap elsewhere changes nothing; a warning (check, blocked) is never hidden by a task;
-//  5. the deck under a finger (real touches): one to one, never a column without a card, in the drag, the release, a swipe that interrupts it and a task that ends meanwhile;
+//  3. several tasks at once: a deck (the leading task in front, 6 px of the next one under it, 4 more for a third), a swipe up or down or the up and down arrow keys go round it both ways (sideways does nothing), each card with its own Cancel, one height for all the cards; a tap elsewhere changes nothing; a warning (check, blocked) is never hidden by a task;
+//  5. the deck under a finger (real touches): the two cards joined, one to one, never a bare pixel, in the drag (also far past a card), the settle, a drag that takes over and a task that ends meanwhile;
 //  4. reduced motion: the icon stands still and only breathes.
 // Run: node tests/tasks.cjs <url> <video with faces> <video with speech> <video with people> <out dir>
 const { chromium } = require('playwright')
@@ -340,13 +340,12 @@ const measure = (p) => p.evaluate((TOKEN) => {
       if (n.cards.length !== 3 || n.cards.some((c, k) => c.cur !== (k === 0) || (k > 0 && (c.hidden !== 'true' || !c.inert)) || !c.label || !c.rd || !c.ic)) fail(`${tag}: cards ${JSON.stringify(n.cards)}`)
       if (n.cards[0].pct !== '30%' || !n.cards[0].cancel || n.cards[1].cancel || !n.cards[2].cancel || n.cards[1].pct !== null) fail(`${tag}: each card has its own percent and Cancel ${JSON.stringify(n.cards)}`)
       if (!/3/.test(n.next ?? '') || !/3/.test(n.prev ?? '')) fail(`${tag}: next and previous have no name for the count: ${n.next} / ${n.prev}`)
-      const sw = lang === 'he' ? 1 : -1 // sideways: toward the start of the line is the next card (left in English, right in Hebrew)
-      // up: next, down: previous, sideways both ways
+      // up: next, down: previous; sideways is not the deck's
       await swipe(p, '.status-strip.stack .ts-view', 0, -40); n = await info(); if (n.i !== 1 || n.task !== 'sound') fail(`${tag}: a swipe up gave ${JSON.stringify(n)}`)
       same(g1, await geo(), 'after a swipe up')
       await swipe(p, '.status-strip.stack .ts-view', 0, 40); n = await info(); if (n.i !== 0) fail(`${tag}: a swipe down gave ${n.i}`)
-      await swipe(p, '.status-strip.stack .ts-view', 150 * sw, 0); n = await info(); if (n.i !== 1) fail(`${tag}: a swipe sideways (next) gave ${n.i}`)
-      await swipe(p, '.status-strip.stack .ts-view', -150 * sw, 0); n = await info(); if (n.i !== 0) fail(`${tag}: a swipe sideways (back) gave ${n.i}`)
+      await swipe(p, '.status-strip.stack .ts-view', 150, 0); n = await info(); if (n.i !== 0) fail(`${tag}: a swipe sideways (right) gave ${n.i}`)
+      await swipe(p, '.status-strip.stack .ts-view', -150, 0); n = await info(); if (n.i !== 0) fail(`${tag}: a swipe sideways (left) gave ${n.i}`)
       await swipe(p, '.status-strip.stack .ts-view', 0, 40); n = await info(); if (n.i !== 2) fail(`${tag}: before the first card comes the last, got ${n.i}`)
       await swipe(p, '.status-strip.stack .ts-view', 0, -40); n = await info(); if (n.i !== 0) fail(`${tag}: after the last card comes the first, got ${n.i}`)
       await swipe(p, '.status-strip.stack .ts-view', 0, -8, { wait: 700 }); n = await info(); if (n.i !== 0) fail(`${tag}: a tiny move changed the card to ${n.i}`)
@@ -359,7 +358,8 @@ const measure = (p) => p.evaluate((TOKEN) => {
       const press = async (k) => { await p.keyboard.press(k); await p.waitForTimeout(350) }
       await press('ArrowDown'); n = await info(); if (n.i !== 1) fail(`${tag}: ArrowDown gave ${n.i}`)
       await press('End'); n = await info(); if (n.i !== 2) fail(`${tag}: End gave ${JSON.stringify(n)}`)
-      await press(lang === 'he' ? 'ArrowRight' : 'ArrowLeft'); n = await info(); if (n.i !== 1) fail(`${tag}: the arrow toward the start gave ${n.i}`)
+      await press('ArrowRight'); await press('ArrowLeft'); n = await info(); if (n.i !== 2) fail(`${tag}: the sideways arrows moved the deck to ${n.i}`)
+      await press('ArrowUp'); n = await info(); if (n.i !== 1) fail(`${tag}: ArrowUp gave ${n.i}`)
       await press('ArrowUp'); await press('ArrowUp'); n = await info(); if (n.i !== 2) fail(`${tag}: ArrowUp before the first gave ${n.i}`)
       await press('Home'); n = await info(); if (n.i !== 0) fail(`${tag}: Home gave ${n.i}`)
       // A tap on the page elsewhere changes nothing (it never closes or moves the stack).
@@ -434,6 +434,14 @@ const measure = (p) => p.evaluate((TOKEN) => {
       await p.keyboard.press('ArrowDown')
       const r = await p.evaluate(() => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(() => res({ i: document.querySelector('.status-strip.stack').dataset.i, moved: document.querySelector('.ts-card[data-role=front]').style.transform })))))
       if (r.i !== '1' || r.moved) fail(`reduced motion: the card slides ${JSON.stringify(r)}`)
+      // And it fades in over the one before it, which does not move.
+      await p.keyboard.press('ArrowDown')
+      const fade = await p.evaluate(() => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => { const o = document.querySelector('.ts-card[data-role=fading]'); res(o && { opacity: Number(o.style.opacity), moved: o.style.transform, front: document.querySelector('.ts-card[data-role=front]').style.transform }) })))))
+      if (!fade || !(fade.opacity > 0 && fade.opacity < 1) || fade.moved || fade.front) fail(`reduced motion: no cross-fade ${JSON.stringify(fade)}`)
+      await p.waitForTimeout(300)
+      if (await p.$('.ts-card[data-role=fading]')) fail('reduced motion: the old card stays')
+      await p.keyboard.press('ArrowUp')
+      await p.waitForTimeout(300)
       // The finger is still followed, and the change on letting go is immediate.
       await swipe(p, '.status-strip.stack .ts-view', 0, -40, { wait: 50 })
       if ((await p.getAttribute('.status-strip.stack', 'data-i')) !== '0') fail('reduced motion: no card change by a swipe')
@@ -460,20 +468,33 @@ const measure = (p) => p.evaluate((TOKEN) => {
       await p.waitForSelector('.status-strip.stack')
       await p.waitForTimeout(400)
       const box = await p.locator('.status-strip.stack .ts-view').boundingBox()
+      const H = box.height
+      // A card's way: its height and the gap between it and the one that follows.
+      const P = H + 5.5
       const cdp = await ctx.newCDPSession(p)
       const x0 = box.x + box.width / 2, y0 = box.y + box.height / 2
       const send = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y }] })
-      const touch = (type, dx = 0, dy = 0) => send(type, type === 'touchStart' || type === 'touchMove' ? x0 + dx : undefined, y0 + dy)
+      const touch = (type, dy = 0, dx = 0) => (type === 'touchStart' || type === 'touchMove' ? send(type, x0 + dx, y0 + dy) : send(type))
       const frame = () => p.evaluate(() => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res))))
       const state = () => p.evaluate(() => {
         const rc = (e) => { if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height, task: e.dataset.task, text: e.querySelector('.ss-label').textContent, seen: getComputedStyle(e).visibility === 'visible' } }
         const b = document.querySelector('.ts-view').getBoundingClientRect()
-        return { view: { x: b.x, y: b.y, w: b.width, h: b.height }, front: rc(document.querySelector('.ts-card[data-role=front]')), under: rc(document.querySelector('.ts-card[data-role=under]')), i: document.querySelector('.status-strip.stack').dataset.i }
+        const edges = [...document.querySelectorAll('.ts-edge')].map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].join() }).join(';')
+        return { view: { x: b.x, y: b.y, w: b.width, h: b.height }, front: rc(document.querySelector('.ts-card[data-role=front]')), under: rc(document.querySelector('.ts-card[data-role=under]')), i: document.querySelector('.status-strip.stack').dataset.i, edges }
       })
+      const mid = (r) => r.y + r.h / 2
+      const off = (s) => mid(s.front) - mid(s.view)
+      const at = () => p.getAttribute('.status-strip.stack', 'data-i')
+      const home = async () => { await p.$eval('.status-strip.stack', (e) => e.focus()); await p.keyboard.press('Home'); await p.waitForTimeout(500) }
       const around = { x: box.x - 8, y: box.y - 4, width: box.width + 16, height: box.height + 20 }
-      /** Every column of the cards' area is a card: none shows the page behind, in the pixels of a real screenshot. */
+      /**
+       * The cards' area is cards, but for the room between two of them: in every column (clear of the corners and of what a card that shrank leaves at its sides) the page
+       * behind shows in one stretch of 8 px at the most, and nowhere else. Returns the widest such gap.
+       */
       const pixels = async (name, keep) => {
-        const png = (await p.screenshot({ clip: box, scale: 'css' })).toString('base64')
+        // (Measured again: a task that ends changes the edges under the deck, and the room around it with them.)
+        const clip = await p.locator('.status-strip.stack .ts-view').boundingBox()
+        const png = (await p.screenshot({ clip, scale: 'css' })).toString('base64')
         if (keep) await p.screenshot({ path: `${out}/deck_${lang}_${count}_${name}.png`, clip: around })
         const r = await p.evaluate(async (png) => {
           const img = new Image(); img.src = 'data:image/png;base64,' + png; await img.decode()
@@ -482,101 +503,231 @@ const measure = (p) => p.evaluate((TOKEN) => {
           const d = g.getImageData(0, 0, img.width, img.height).data
           const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim().slice(1)
           const want = [0, 2, 4].map((k) => parseInt(bg.slice(k, k + 2), 16))
-          const holes = []
-          let words = 0
-          for (let x = 2; x < img.width - 2; x++) for (let y = 13; y < img.height - 13; y += 2) {
-            const k = (y * img.width + x) * 4
-            if (Math.abs(d[k] - want[0]) + Math.abs(d[k + 1] - want[1]) + Math.abs(d[k + 2] - want[2]) <= 6) holes.push(x)
-            if (d[k] + d[k + 1] + d[k + 2] > 330) words++
+          const aside = Math.ceil(parseFloat(getComputedStyle(document.querySelector('.ts-card')).borderRadius) + 0.03 * img.width)
+          let words = 0, gap = 0
+          const bad = []
+          for (let x = aside; x < img.width - aside; x++) {
+            let first = -1, last = -1, n = 0
+            for (let y = 1; y < img.height - 1; y++) {
+              const k = (y * img.width + x) * 4
+              // (Behind the cards is the darkest there is, and darker still in a card's shadow.)
+              if (d[k] <= want[0] + 2 && d[k + 1] <= want[1] + 2 && d[k + 2] <= want[2] + 3) { if (first < 0) first = y; last = y; n++ }
+              else if (d[k] + d[k + 1] + d[k + 2] > 330) words++
+            }
+            if (n > 0 && (last - first + 1 !== n || n > 9)) bad.push([x, first, last, n])
+            gap = Math.max(gap, n)
           }
-          return { holes: holes.slice(0, 5), words }
+          return { bad: bad.slice(0, 5), words, gap }
         }, png)
-        if (r.holes.length || r.words < 40) fail(`${tag} ${name}: the cards' area is empty somewhere ${JSON.stringify(r)}`)
+        if (r.bad.length || r.words < 80) fail(`${tag} ${name}: the cards' area shows more than one gap ${JSON.stringify(r)}`)
+        return r.gap
       }
-      for (const vertical of [false, true]) {
-        const ext = vertical ? box.height : box.width
-        await touch('touchStart')
-        for (const part of [0.25, 0.5, 0.75, 1, 0.5, 0.2, -0.25, -0.5, -0.75, -1, -0.3, 0.6]) {
-          await touch('touchMove', vertical ? 0 : part * ext, vertical ? part * ext : 0)
-          await frame()
-          const s = await state()
-          const forward = vertical ? part < 0 : lang === 'he' ? part > 0 : part < 0
-          const want = LABEL[lang][all[forward ? 1 : count - 1][1]]
-          if (!s.under?.seen || s.under.text !== want) fail(`${tag} at ${part}: under ${JSON.stringify(s.under)}, wanted ${want}`)
-          if (Math.abs((vertical ? s.front.y - s.view.y : s.front.x - s.view.x) - part * ext) > 1) fail(`${tag} at ${part}: not one to one ${JSON.stringify(s)}`)
-          for (const k of ['x', 'y', 'w', 'h']) if (Math.abs(s.under[k] - s.view[k]) > 0.6) fail(`${tag} at ${part}: the card under is not in its place ${JSON.stringify(s)}`)
-          await pixels(`drag${vertical ? '-up' : ''}${part}`, !vertical && [0.25, 0.5, 0.75, -0.25, -0.5, -0.75].includes(part))
+      const touchAction = await p.$$eval('.status-strip.stack, .status-strip.stack .ts-view', (es) => es.map((e) => getComputedStyle(e).touchAction))
+      if (touchAction.some((a) => a !== 'pan-x')) fail(`${tag}: a vertical drag on the strip could scroll the page ${touchAction}`)
+      // Where the drag is recognized (the slop, the way the finger set out; the first move is down): the card starts from there.
+      const from = 6
+      await touch('touchStart')
+      await touch('touchMove', 3); await frame()
+      let s = await state()
+      if (Math.abs(off(s)) > 0.1) fail(`${tag}: moved within the slop ${off(s)}`)
+      const edges = s.edges
+      for (const part of [0.5, 0.25, 0.75, 1, 1.6, 0.5, 0.2, -0.25, -0.5, -0.75, -1, -2, -0.3, 0.6]) {
+        await touch('touchMove', part * P + from)
+        await frame()
+        s = await state()
+        const up = part < 0
+        const want = LABEL[lang][all[up ? 1 : count - 1][1]]
+        const offset = Math.max(-1, Math.min(1, part)) * P
+        if (!s.under?.seen || s.under.text !== want) fail(`${tag} at ${part}: joined ${JSON.stringify(s.under)}, wanted ${want}`)
+        if (Math.abs(off(s) - offset) > 1) fail(`${tag} at ${part}: not one to one ${JSON.stringify(s)}`)
+        // (Past a whole way the front card is out of sight, and the one that arrived gives only a little.)
+        if (Math.abs(part) < 1 ? Math.abs(mid(s.under) - mid(s.front) - (up ? P : -P)) > 0.6 : Math.abs(mid(s.under) - mid(s.view)) > 6) fail(`${tag} at ${part}: the cards are not a way apart ${JSON.stringify(s)}`)
+        if (Math.abs(part) < 1) {
+          // Two whole cards, a little smaller, apart by the gap.
+          const between = up ? s.under.y - (s.front.y + s.front.h) : s.front.y - (s.under.y + s.under.h)
+          if (between < 5 || between > 8.5) fail(`${tag} at ${part}: ${between} px between the cards`)
+          for (const c of [s.front, s.under]) if (!(c.h < H - 0.2 && c.h > H * 0.94)) fail(`${tag} at ${part}: not shrunk ${JSON.stringify(c)}`)
         }
-        await touch('touchCancel')
-        await p.waitForTimeout(400)
-        const s = await state()
-        if (s.under || s.i !== '0' || Math.abs(s.front.x - s.view.x) > 0.5) fail(`${tag}: a touch taken away did not put the card back ${JSON.stringify(s)}`)
+        if (s.edges !== edges) fail(`${tag} at ${part}: the edges moved`)
+        const seen = await pixels(`drag${part}`, [0.25, 0.5, 0.75, -0.25, -0.5, -0.75].includes(part))
+        if (Math.abs(part) >= 0.25 && Math.abs(part) <= 0.75 && seen < 5) fail(`${tag} at ${part}: no gap to see (${seen})`)
+        // (The words are not cut in a hard line: the edges fade, while the cards are on their way. A hair inside where they are cut off, the page's own colour is left.)
+        if (Math.abs(part) >= 0.25 && Math.abs(part) <= 0.75) {
+          const v = await p.locator('.status-strip.stack .ts-view').boundingBox()
+          const png = (await p.screenshot({ clip: { x: v.x + 24, y: Math.floor(v.y) - 4, width: v.width - 48, height: 1 }, scale: 'css' })).toString('base64')
+          const off = await p.evaluate(async (png) => {
+            const img = new Image(); img.src = 'data:image/png;base64,' + png; await img.decode()
+            const c = document.createElement('canvas'); c.width = img.width; c.height = img.height
+            const g = c.getContext('2d'); g.drawImage(img, 0, 0)
+            const d = g.getImageData(0, 0, img.width, 1).data
+            const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim().slice(1)
+            const want = [0, 2, 4].map((k) => parseInt(bg.slice(k, k + 2), 16))
+            let most = 0
+            for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) most = Math.max(most, Math.abs(d[i + k] - want[k]))
+            return most
+          }, png)
+          if (off > 18) fail(`${tag} at ${part}: the cards are cut in a hard line at the top (${off} from the page's colour)`)
+        }
+        const own = await p.$$eval('.ts-card[data-role=front], .ts-card[data-role=under]', (es) => es.map((e) => { const c = getComputedStyle(e); return [c.borderTopWidth, c.borderTopLeftRadius !== '0px', c.boxShadow !== 'none'].join() }))
+        if (own.length !== 2 || own.some((c) => c !== '1px,true,true')) fail(`${tag} at ${part}: a card without its own outline, corners and shadow ${own}`)
       }
-      // The release: every frame of the flight is recorded; a second swipe comes before the first card has landed.
-      await p.evaluate(() => {
+      await touch('touchCancel')
+      await p.waitForTimeout(500)
+      s = await state()
+      if (s.under || s.i !== '0' || Math.abs(off(s)) > 0.5) fail(`${tag}: a touch taken away did not put the card back ${JSON.stringify(s)}`)
+      // A long drag (150 px) held, both ways: the arriving card stays in its place, the strip stays full, and letting go goes one card.
+      for (const [way, want] of [[-1, '1'], [1, '0']]) {
+        await touch('touchStart')
+        for (let k = 1; k <= 10; k++) await touch('touchMove', way * 15 * k)
+        await p.waitForTimeout(150)
+        await frame()
+        s = await state()
+        if (Math.abs(mid(s.under) - mid(s.view)) > 6 || Math.abs(off(s) - way * P) > 0.6) fail(`${tag}: a long drag ${way}: ${JSON.stringify(s)}`)
+        await pixels(`held${way}`, true)
+        await touch('touchEnd')
+        await p.waitForTimeout(500)
+        if ((await at()) !== want) fail(`${tag}: a long drag ${way} gave card ${await at()}`)
+      }
+      // Sideways is not the deck's, and no drag from the strip scrolls the page.
+      await p.evaluate(() => { document.body.style.paddingBottom = '600px' })
+      for (const way of [1, -1]) {
+        await touch('touchStart')
+        for (let k = 1; k <= 6; k++) await touch('touchMove', 2, way * k * 25)
+        await frame()
+        s = await state()
+        if (s.under || Math.abs(off(s)) > 0.1 || Math.abs(s.front.x - s.view.x) > 0.1) fail(`${tag}: a sideways drag moved the deck ${JSON.stringify(s)}`)
+        await touch('touchEnd')
+        await p.waitForTimeout(300)
+        if ((await at()) !== '0') fail(`${tag}: a sideways drag changed the card`)
+      }
+      const scrolled = () => p.evaluate(() => [scrollY, ...[...document.querySelectorAll('.editor, .editor .player')].map((e) => e.scrollTop)].join())
+      const before = await scrolled()
+      await swipe(p, '.status-strip.stack .ts-view', 0, -200)
+      await swipe(p, '.status-strip.stack .ts-view', 0, 200)
+      if ((await scrolled()) !== before) fail(`${tag}: a drag from the strip scrolled the page`)
+      await p.evaluate(() => { document.body.style.paddingBottom = '' })
+      await home()
+      // Release. The events carry their own times, so a slow machine changes nothing.
+      /** A drag that takes the card [part] of its height, held still before it lets go: no fling, the distance decides. */
+      const pull = async (part, lift = true) => {
+        const end = part * P + Math.sign(part) * from
+        await touch('touchStart')
+        for (let k = 1; k <= 3; k++) await touch('touchMove', (end * k) / 3)
+        await p.waitForTimeout(150)
+        await touch('touchMove', end, 1)
+        if (lift) await touch('touchEnd')
+      }
+      for (const [part, want] of [[-0.36, 0], [0.36, 0], [-0.44, 1], [0.44, 0]]) {
+        await pull(part); await p.waitForTimeout(500)
+        if ((await at()) !== String(want)) fail(`${tag}: let go at ${part} gave card ${await at()}`)
+      }
+      // Every frame of a settle holds the two cards joined, never passes its place, and is over in about a third of a second.
+      const record = () => p.evaluate(() => {
         window.__frames = []
+        const t0 = performance.now()
         const tick = () => {
-          const view = document.querySelector('.ts-view')?.getBoundingClientRect()
+          const view = document.querySelector('.ts-view').getBoundingClientRect()
           const f = document.querySelector('.ts-card[data-role=front]'), u = document.querySelector('.ts-card[data-role=under]')
-          if (!view) return
-          const moved = f ? f.getBoundingClientRect().x - view.x : null
-          const ok = !!f && getComputedStyle(f).visibility === 'visible' && (Math.abs(moved) < 0.01 || (!!u && getComputedStyle(u).visibility === 'visible' && Math.abs(u.getBoundingClientRect().x - view.x) < 0.6 && Math.abs(u.getBoundingClientRect().width - view.width) < 0.6))
-          window.__frames.push({ ok, moved, front: f?.dataset.task, under: u?.dataset.task ?? null })
-          if (window.__frames.length < 600) requestAnimationFrame(tick)
+          const mid = (e) => { const b = e.getBoundingClientRect(); return b.y + b.height / 2 }
+          const y = mid(f) - (view.y + view.height / 2)
+          const ok = getComputedStyle(f).visibility === 'visible' && (Math.abs(y) < 0.01 || (!!u && getComputedStyle(u).visibility === 'visible' && Math.abs(Math.abs(mid(u) - mid(f)) - view.height - 5.5) < 0.6))
+          window.__frames.push({ ok, y, t: performance.now() - t0 })
+          if (performance.now() - t0 < 900) requestAnimationFrame(tick)
         }
         requestAnimationFrame(tick)
       })
-      const sw = lang === 'he' ? 1 : -1
-      const flick = async (part, lift = true) => {
-        await touch('touchStart')
-        for (let k = 1; k <= 3; k++) await touch('touchMove', (part * box.width * k) / 3, 0)
-        await p.waitForTimeout(150) // a rest before letting go: no fling, the distance decides
-        await touch('touchMove', part * box.width, 1)
-        if (lift) await touch('touchEnd')
-      }
-      await flick(0.5 * sw)
-      await pixels('release', false)
-      await flick(0.5 * sw, false) // before the first may have landed
-      await pixels('interrupted', false)
+      await pull(-0.8, false)
+      await record()
       await touch('touchEnd')
+      await p.waitForTimeout(1000)
+      // (From the release on: the first frames may still show the held card, above its place.)
+      const all2 = await p.evaluate(() => window.__frames)
+      const frames = all2.slice(Math.max(0, all2.findIndex((f) => f.y >= 0)))
+      const moving = frames.filter((f) => f.y > 0.5)
+      if (frames.some((f) => !f.ok || f.y < -0.01) || moving.some((f, k) => k && f.y > moving[k - 1].y + 0.01) || moving.length < 3 || moving.at(-1).t > 450) fail(`${tag}: the settle ${JSON.stringify(frames.slice(0, 40))}`)
+      // A new drag takes over where the cards are, with no jump.
+      await home()
+      await pull(-0.8, false)
+      await touch('touchEnd')
+      await touch('touchStart'); await frame()
+      const caught = off(await state())
+      await p.waitForTimeout(150)
+      s = await state()
+      if (!(caught > 0.5) || Math.abs(off(s) - caught) > 0.1) fail(`${tag}: a caught card did not hold ${caught} ${off(s)}`)
+      await pixels('caught', false)
+      await touch('touchMove', -(0.9 * P + from)); await frame()
+      s = await state()
+      if (Math.abs(off(s) - (caught - 0.9 * P)) > 1) fail(`${tag}: the caught card jumped ${caught} to ${off(s)}`)
+      await pixels('taken-over', false)
+      await p.waitForTimeout(150); await touch('touchMove', -(0.9 * P + from), 1); await touch('touchEnd')
       await p.waitForTimeout(500)
-      let s = await state()
-      if (s.i !== String(2 % count)) fail(`${tag}: two swipes gave card ${s.i}`)
-      await flick(0.2 * sw); await p.waitForTimeout(500)
-      if ((await state()).i !== String(2 % count)) fail(`${tag}: a short drag sent the card away`)
-      await flick(-0.5 * sw); await p.waitForTimeout(500)
-      if ((await state()).i !== String((2 % count + count - 1) % count)) fail(`${tag}: the swipe back gave ${(await state()).i}`)
-      const frames = await p.evaluate(() => window.__frames)
-      const bad = frames.filter((f) => !f.ok)
-      if (bad.length || frames.filter((f) => Math.abs(f.moved) > 1).length < 6) fail(`${tag}: ${bad.length} frames without a card ${JSON.stringify(bad.slice(0, 3))} of ${frames.length}`)
-      // Cancel: a drag that starts on it never stops a task.
-      await p.$eval('.status-strip.stack', (e) => e.focus())
-      await p.keyboard.press('Home'); await p.waitForTimeout(400)
-      const cancel = await p.locator('.ts-card.cur .status-cancel').boundingBox()
-      const cx = cancel.x + cancel.width / 2, cy = cancel.y + cancel.height / 2
-      await send('touchStart', cx, cy)
-      for (let k = 1; k <= 4; k++) await send('touchMove', cx + sw * k * 6, cy)
-      await send('touchEnd')
-      await p.waitForTimeout(500)
-      if ((await p.evaluate(() => window.__c)).length) fail(`${tag}: a drag from Cancel stopped a task`)
-      // A task ends while its card is dragged: the one under it is there at rest.
-      await touch('touchStart'); await touch('touchMove', 0.4 * sw * box.width, 0); await frame()
+      if ((await at()) !== String(2 % count)) fail(`${tag}: two swipes gave card ${await at()}`)
+      // A short fast flick sends the card; the same way slowly, it comes back.
+      await home()
+      const timed = async (ms, ys) => {
+        let t = Date.now() / 1000
+        const ev = (type, dy, wait) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: dy === undefined ? [] : [{ x: x0, y: y0 + dy }], timestamp: (t += wait / 1000) })
+        await ev('touchStart', 0, 0)
+        for (const [dy, w] of ys(ms)) await ev('touchMove', dy, w)
+        await ev('touchEnd', undefined, Math.min(ms, 30))
+        await p.waitForTimeout(500)
+      }
+      const short = (way) => (ms) => [1, 2, 3, 4].map((k) => [way * k * 5, ms])
+      for (const way of [-1, 1]) {
+        const before = await at()
+        await timed(200, short(way))
+        if ((await at()) !== before) fail(`${tag}: a slow short drag ${way} sent the card away`)
+        await timed(8, short(way))
+        const want = String((Number(before) - way + count) % count)
+        if ((await at()) !== want) fail(`${tag}: a short fast flick ${way} gave card ${await at()}, wanted ${want}`)
+      }
+      // A card past the mark and flung back toward where it began stays.
+      await timed(8, () => [[-(P + from), 200], ...[1, 2, 3, 4].map((k) => [-(P + from) + k * 5, 10])])
+      if ((await at()) !== '0') fail(`${tag}: a fling back sent the card`)
+      // A second finger does nothing while one holds the card.
+      const two = (type, ...pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([y, id]) => ({ x: x0, y, id })) })
+      const moved = async () => off(await state())
+      await two('touchStart', [y0, 1]); await two('touchMove', [y0 + 26, 1]); await frame()
+      await two('touchStart', [y0 + 26, 1], [y0 - 4, 2]); await two('touchMove', [y0 + 26, 1], [y0 - 100, 2]); await frame()
+      if (Math.abs((await moved()) - 20) > 1) fail(`${tag}: a second finger moved the card to ${await moved()}`)
+      await two('touchMove', [y0 + 36, 1], [y0 - 100, 2]); await frame()
+      if (Math.abs((await moved()) - 30) > 1) fail(`${tag}: the first finger lost the card ${await moved()}`)
+      await two('touchCancel'); await p.waitForTimeout(500)
+      // Cancel: a drag that starts on it never stops a task, and only the drag's own click is swallowed.
+      await home()
+      const button = await p.locator('.ts-card.cur .status-cancel').boundingBox()
+      const bx = button.x + button.width / 2, by = button.y + button.height / 2
+      for (const dy of [30, -30, 10]) {
+        await send('touchStart', bx, by)
+        for (let k = 1; k <= 4; k++) await send('touchMove', bx, by + (dy * k) / 4)
+        await send('touchEnd')
+        await p.waitForTimeout(500)
+        if ((await p.evaluate(() => window.__c)).length) fail(`${tag}: a drag of ${dy} from Cancel stopped a task`)
+      }
+      await home()
+      await pull(-0.3); await p.waitForTimeout(350)
+      await p.touchscreen.tap(bx, by); await p.waitForTimeout(100)
+      if ((await p.evaluate(() => window.__c)).length !== 1) fail(`${tag}: a tap on Cancel after a drag was swallowed`)
+      await p.evaluate(() => { window.__c = [] })
+      // A task ends while its card is dragged: the one joined to it is there at rest.
+      await home()
+      await touch('touchStart'); await touch('touchMove', -0.8 * H); await frame()
       await put(ids.slice(1)); await frame()
       if (count === 3) {
         s = await state()
-        if (s.under || s.front.task !== 'speech' || Math.abs(s.front.x - s.view.x) > 0.5) fail(`${tag}: the dragged card ended ${JSON.stringify(s)}`)
+        if (s.under || s.front.task !== 'speech' || Math.abs(off(s)) > 0.5) fail(`${tag}: the dragged card ended ${JSON.stringify(s)}`)
         await pixels('front-ended', false)
       } else if ((await p.getAttribute('.status-strip[data-task]', 'data-task')) !== 'speech') fail(`${tag}: the dragged card ended and the other did not stay`)
       await touch('touchEnd')
       await put(ids); await p.waitForTimeout(500)
-      // And while another one lies under.
+      // And while another one is joined to it.
       if (count === 3) {
-        await p.$eval('.status-strip.stack', (e) => e.focus()); await p.keyboard.press('Home'); await p.waitForTimeout(400)
-        await touch('touchStart'); await touch('touchMove', 0.4 * sw * box.width, 0); await frame()
-        const before = (await state()).under.task
-        await put(all.filter((x) => x[1] !== before).map((x) => x[0])); await frame()
+        await home()
+        await touch('touchStart'); await touch('touchMove', -0.8 * H); await frame()
+        const gone = (await state()).under.task
+        await put(all.filter((x) => x[1] !== gone).map((x) => x[0])); await frame()
         s = await state()
-        if (!s.under?.seen || s.under.task === before) fail(`${tag}: the card under ended ${JSON.stringify(s)}`)
+        if (!s.under?.seen || s.under.task === gone) fail(`${tag}: the joined card ended ${JSON.stringify(s)}`)
         await pixels('under-ended', false)
         await touch('touchCancel')
       }

@@ -2624,7 +2624,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
       setAlertH(a ? a.offsetHeight : 0)
       const c = ed.querySelector('.player > .ctx-bar') as HTMLElement | null
       setCtxH(c ? c.offsetHeight : 0)
-      // Every line under the video counts (a task, a warning), with the gap above each but the first. (Several tasks are stacked cards in one strip: one line.)
+      // Every line under the video counts (a task, a warning), with the gap above each but the first. (Several tasks are a deck of cards in one strip: one block, measured whole.)
       const ss = [...ed.querySelectorAll('.player > .status-strip')] as HTMLElement[]
       const hs = ss.map((x) => x.offsetHeight).filter((h) => h > 0)
       setStripH(hs.reduce((a, h) => a + h, 0) + Math.max(0, hs.length - 1) * SHEET.gap)

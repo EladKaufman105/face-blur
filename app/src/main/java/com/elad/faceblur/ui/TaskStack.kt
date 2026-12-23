@@ -1,10 +1,16 @@
 package com.elad.faceblur.ui
 
-import androidx.compose.animation.core.AnimationSpec
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
+import kotlin.math.sin
+import kotlin.math.PI
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -41,11 +47,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -67,7 +75,6 @@ import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -82,7 +89,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -98,6 +104,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sign
+import kotlin.math.sqrt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -115,11 +122,47 @@ private val EDGE_2 = 4.dp
 /** Each card further down the deck is this much narrower at each side. */
 private val EDGE_INSET = Space.S
 
-/** How far up or down a card goes before letting go sends it away (sideways: a third of its width). */
-private val SWIPE_UP = 24.dp
+/** How much of the card's height it has to go before letting go sends it away. */
+private const val FAR = 0.4f
+
+/**
+ * The room between the card that leaves and the one that arrives: a card's way is its height and this. Shrunk as they are, they
+ * show 8 dp between them at the most.
+ */
+internal val DECK_GAP = 5.5.dp
+
+/** How much smaller two moving cards get, half way. */
+private const val SHRINK = 0.05f
+
+/** Past a card's way the finger moves the arriving card no more than this (never more than the gap between cards). */
+private val RUBBER = 5.5.dp
+
+/** A moving card goes out of sight just past the strip: this far above it, and under the edges. */
+private val CUT = 4.dp
+
+/** ... fading over this much, so that its words are not cut in a hard line. */
+private val FADE_EDGE = 8.dp
+
+/** Over this much of the way the edges of the cards underneath make way for the moving ones, and come back: not more than an edge shows, so the room between two moving cards never has one in it. */
+private val EDGES_GO = EDGE
+
+/** The spring a card settles with: critically damped (no overshoot), there in about 300 ms. */
+private const val SETTLE = 600f
+
+/** With motion reduced a card does not slide: the new one fades in over this long (ms). */
+private const val FADE_MS = 150
+
+/** A card's soft shadow. */
+private val SHADOW = 3.dp
 
 /** A release this fast (a second) sends the card away however short the drag. */
 private val FLING = 400.dp
+
+/** An offset under this (px) is a card at rest: it looks still, so it takes a tap and a swipe either way. */
+private const val REST = 1f
+
+/** A spring back ends once it is this close (px). */
+private const val SETTLED = 0.5f
 
 /** What the card underneath says, for the tests (no screen reader reads it). */
 internal val TaskCardText = SemanticsPropertyKey<String>("TaskCardText")
@@ -151,7 +194,12 @@ internal fun TaskStrip(tasks: List<EditorTask>, onStop: (TaskStop) -> Unit, modi
         .semantics { if (detecting) stateDescription = "detecting" }
     if (tasks.size == 1) {
         val task = tasks.first()
-        Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(Radius.Card), modifier = outer) {
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(Radius.Card),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = outer,
+        ) {
             Box {
                 TaskLine(task, { task.stop?.let(onStop) }, Modifier.padding(start = Space.M, end = Space.S))
                 Said(taskSaid(task))
@@ -174,16 +222,16 @@ private const val BIG_FONT = 1.3f
 /**
  * One task as a line: the animated icon in its feature's color, the big percent (none when it has none), what it does, and Cancel.
  * The words are never cut: the hint takes a second line where both don't fit on one, and the card grows where even that is not enough
- * (a large font). [front]: the card in front, the only one with tags and a Cancel that acts.
+ * (a large font). [front]: the card in front, the only one with tags and a Cancel that acts. [moves]: its icon is animated.
  */
 @Composable
-private fun TaskLine(task: EditorTask, onCancel: () -> Unit, modifier: Modifier = Modifier, front: Boolean = true) {
+private fun TaskLine(task: EditorTask, onCancel: () -> Unit, modifier: Modifier = Modifier, front: Boolean = true, moves: Boolean = true) {
     val scheme = MaterialTheme.colorScheme
     val text = MaterialTheme.typography.labelLarge.copy(fontSize = STRIP_TEXT, lineHeight = STRIP_LINE)
     val big = LocalDensity.current.fontScale >= BIG_FONT
     fun Modifier.tag(tag: String) = if (front) testTag(tag) else this
     val icon: @Composable () -> Unit = {
-        TaskIcon(task.kind, task.kind.group.feature.tint, Modifier.tag(Tags.taskIcon(task.kind.name)))
+        TaskIcon(task.kind, task.kind.group.feature.tint, Modifier.tag(Tags.taskIcon(task.kind.name)), still = !moves || reducedMotion())
     }
     val percent: @Composable () -> Unit = {
         taskPercent(task.progress)?.let {
@@ -302,127 +350,178 @@ private object TaskWords : MeasurePolicy {
 }
 
 /**
- * Where the deck stands. [x] is the one value the finger and the animations move: the front card's offset. The card under it is
- * whatever lies on the side [x] shows ([underId]), and is there before the front card has moved a pixel, so no moment is empty.
+ * Where the deck stands, up and down only, like a stack of widgets. [y] is the front card's offset; the card joined to it on the
+ * side it came from ([underId]) is there before the front card has moved a pixel, so no moment is empty. A card that is sent
+ * away is the back one at once: the offset is counted from the arriving card, the picture stays as it was, and every motion left
+ * is that card settling at 0. So a new finger can take over wherever the cards are.
  */
 private class DeckState(first: String, now: List<String>) {
     var ids by mutableStateOf(now)
     var curId by mutableStateOf(first)
-    var x by mutableFloatStateOf(0f)
-    var vertical by mutableStateOf(false)
+    var y by mutableFloatStateOf(0f)
 
-    /** The card a leaving front card makes way for; null while no card is leaving. */
-    var target by mutableStateOf<String?>(null)
+    /** Past a card's way: how far the arriving card gives. */
+    var rub by mutableFloatStateOf(0f)
     var held by mutableStateOf(false)
-    var rtl = false
-    var width = 0f
+    /** How far a card goes to make way for the next (px): its height and the gap. */
+    var travel = 0f
+
+    /** Reduced motion: the card that fades out over the new front one, and how much of it is left. */
+    var fading by mutableStateOf<String?>(null)
+    var fade by mutableFloatStateOf(0f)
+
+    /** The card the front one came from, on the side ([leftSide]) it went to: joined to it while it settles. */
+    private var left by mutableStateOf<String?>(null)
+    private var leftSide = 0f
 
     /** Grows when the card a finger holds is taken from under it: that finger's gesture is over. */
     var gesture = 0
     private var job: Job? = null
 
     /** A finger is on the deck or a card is moving. */
-    val busy: Boolean get() = held || target != null || x != 0f
+    val busy: Boolean get() = held || y != 0f || rub != 0f || fading != null
 
     private fun neighbour(step: Int): String {
         val at = ids.indexOf(curId).coerceAtLeast(0)
         return ids[((at + step) % ids.size + ids.size) % ids.size]
     }
 
-    /** Toward the line's start sideways, or up, is the next card. */
-    private fun forward(): Boolean = if (vertical) x < 0 else if (rtl) x > 0 else x < 0
+    /** The card joined to the front one: below it (the next) once it moved up, above it (the previous) once it moved down. */
+    fun underId(): String {
+        val side = sign(y)
+        return left?.takeIf { side == leftSide && it in ids && it != curId } ?: neighbour(if (y > 0f) -1 else 1)
+    }
 
-    fun underId(): String = target?.takeIf { it in ids } ?: neighbour(if (x == 0f || forward()) 1 else -1)
+    /** Where the middle of the card [id] is from where the front one rests; null when it isn't on screen. */
+    fun place(id: String): Float? {
+        val moving = y != 0f
+        val under = if (moving) underId() else null
+        val at = when (id) {
+            curId -> y
+            under -> y - sign(y) * travel
+            else -> return null
+        }
+        // Past the way, only the card that has arrived gives.
+        val arriving = if (!moving) curId else if (abs(y) >= travel) under else null
+        return if (id == arriving) at + rub else at
+    }
 
-    /** The list of tasks changed: a front card whose task ended makes way for the card that was under it. */
+    /** How far down among the edges a card [place]d there is: 0 in the strip's place (or above), 1 where the next card starts. */
+    fun low(place: Float, height: Float): Float =
+        if (travel > height / 2) ((place - height / 2) / (travel - height / 2)).coerceIn(0f, 1f) else 0f
+
+    /** The list of tasks changed: a front card whose task ended makes way for the card that was joined to it, else the next. */
     fun sync(now: List<String>) {
         if (now == ids) return
         if (curId !in now) {
             val old = ids
             val at = old.indexOf(curId).coerceAtLeast(0)
-            val under = underId().takeIf { it in now }
+            val under = if (y != 0f) underId().takeIf { it in now } else null
             curId = under ?: (1 until old.size).map { old[(at + it) % old.size] }.firstOrNull { it in now } ?: now.first()
-            settle()
+            rest()
+            gesture++
         }
         ids = now
-        val to = target
-        if (to == curId) settle()
-        else if (to != null && to !in now) target = neighbour(if (forward()) 1 else -1)
-    }
-
-    private fun settle() {
-        stop()
-        target = null
-        x = 0f
-        gesture++
     }
 
     fun stop() {
         job?.cancel()
         job = null
+        fading = null
     }
 
-    /** A leaving card has left: the one under it is the front one. */
-    fun land() {
+    private fun rest() {
         stop()
-        target?.let { curId = it }
-        target = null
-        x = 0f
+        left = null
+        y = 0f
+        rub = 0f
     }
 
-    private fun run(scope: CoroutineScope, end: Float, spec: AnimationSpec<Float>) {
+    /** The finger is [to] from where the card rests. One card a gesture: past its way only the arriving card gives a little. */
+    fun finger(to: Float, rubber: Float) {
+        y = to.coerceIn(-travel, travel)
+        val over = abs(to) - travel
+        rub = if (over > 0f) sign(to) * rubber * (1f - 1f / (over / (2 * rubber) + 1f)) else 0f
+    }
+
+    /** [to] is the front card from now on; [offset] is where it is, so that nothing on screen moves. */
+    private fun turn(to: String, offset: Float) {
+        left = curId
+        leftSide = sign(offset)
+        curId = to
+        y = offset
+    }
+
+    /** The front card goes home from where it is, on a soft spring that does not pass it, keeping the finger's [velocity]. */
+    private fun settle(scope: CoroutineScope, velocity: Float) {
         stop()
+        val most = sqrt(SETTLE) * abs(y)
+        val v = if (-sign(y) * velocity > most) -sign(y) * most else velocity
         job = scope.launch {
-            animate(x, end, animationSpec = spec) { value, _ -> x = value }
-            if (target != null) land()
+            if (rub != 0f) launch { animate(rub, 0f, animationSpec = spring(1f, SETTLE, SETTLED)) { value, _ -> rub = value } }
+            if (y != 0f) animate(y, 0f, v, spring(1f, SETTLE, SETTLED)) { value, _ -> y = value }
+            left = null
         }
     }
 
-    /** The front card leaves and [to] takes its place (the dots' old job: the keys, TalkBack, a task that comes to lead). */
+    /** Reduced motion: [to] is in front at once, the card before it fading away over it. Nothing slides. */
+    private fun crossfade(scope: CoroutineScope, to: String) {
+        val from = curId
+        rest()
+        curId = to
+        fade = 1f
+        fading = from
+        job = scope.launch {
+            val start = withFrameMillis { it }
+            while (fade > 0f) withFrameMillis { fade = (1f - (it - start).toFloat() / FADE_MS).coerceAtLeast(0f) }
+            fading = null
+        }
+    }
+
+    /** [to] takes the front, arriving from below ([forward]) or from above (the keys, TalkBack, a task that comes to lead). */
     fun go(to: String, forward: Boolean, scope: CoroutineScope, still: Boolean) {
-        land()
+        rest()
         if (to == curId) return
-        if (still || width <= 0f) {
-            curId = to
+        if (still || travel <= 0f) {
+            crossfade(scope, to)
             return
         }
-        vertical = false
-        target = to
-        run(scope, if (forward == rtl) width else -width, tween(Motion.STATE))
+        turn(to, if (forward) travel else -travel)
+        settle(scope, 0f)
     }
 
-    fun next(scope: CoroutineScope, still: Boolean) {
-        land()
-        go(neighbour(1), true, scope, still)
-    }
+    fun next(scope: CoroutineScope, still: Boolean) = go(neighbour(1), true, scope, still)
 
-    fun previous(scope: CoroutineScope, still: Boolean) {
-        land()
-        go(neighbour(-1), false, scope, still)
-    }
+    fun previous(scope: CoroutineScope, still: Boolean) = go(neighbour(-1), false, scope, still)
 
     /**
-     * The finger let go at [velocity] (along the card's axis): past [far], or flung on, the card leaves; else it springs back.
-     * [sends] is false when the gesture was taken away (the system's Back, a scroll): it only springs back.
+     * The finger let go at [velocity] (down is positive): past [FAR] of the card, or flung on, the card leaves; else it springs
+     * back. [sends] is false when the gesture was taken away (the system, a scroll): it only springs back.
      */
-    fun release(velocity: Float, far: Float, fling: Float, extent: Float, sends: Boolean, scope: CoroutineScope, still: Boolean) {
-        val side = sign(x)
+    fun release(velocity: Float, fling: Float, sends: Boolean, scope: CoroutineScope, still: Boolean) {
+        val side = sign(y)
         val onward = velocity * side
-        if (sends && x != 0f && (onward > fling || (abs(x) > far && onward > -fling))) {
-            target = underId()
-            if (still) land() else run(scope, side * extent, tween(Motion.STATE))
+        if (sends && y != 0f && (onward > fling || (abs(y) > travel * FAR && onward > -fling))) {
+            val to = underId()
+            if (still) {
+                crossfade(scope, to)
+                return
+            }
+            turn(to, y - side * travel)
         } else if (still) {
-            x = 0f
-        } else if (x != 0f) {
-            run(scope, 0f, spring(stiffness = Spring.StiffnessMediumLow))
+            rest()
+            return
         }
+        settle(scope, velocity)
     }
 }
 
 /**
  * Several tasks at once: a deck. The front card is as wide as the strip; the next one really lies under it, a slim edge of it
- * showing below (two edges from three tasks on). The front card follows the finger (sideways, up or down) and, sent away, goes to
- * the back: round and round in both directions. The arrow keys and TalkBack's actions do the same.
+ * showing below (two edges from three tasks on). Every card is a whole one: its own surface, outline, corners and soft shadow.
+ * Up and down only: the front card and the one that follows it move with the finger, a little apart and a little smaller on the
+ * way (up brings the next from below, where its edge showed, down the previous from above), round and round. A sideways drag is not the
+ * deck's. The up and down arrow keys and TalkBack's actions do the same.
  */
 @Composable
 private fun TaskDeck(cards: List<EditorTask>, onStop: (TaskStop) -> Unit) {
@@ -430,7 +529,6 @@ private fun TaskDeck(cards: List<EditorTask>, onStop: (TaskStop) -> Unit) {
     var saved by rememberSaveable { mutableStateOf(ids.first()) }
     val deck = remember { DeckState(saved.takeIf { it in ids } ?: ids.first(), ids) }
     deck.sync(ids)
-    deck.rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     SideEffect { saved = deck.curId }
     val scope = rememberCoroutineScope()
     val still = rememberUpdatedState(reducedMotion())
@@ -455,12 +553,21 @@ private fun TaskDeck(cards: List<EditorTask>, onStop: (TaskStop) -> Unit) {
     val under by remember { derivedStateOf { deck.underId() } }
     val position = t("משימה %d מתוך %d").format(i + 1, n)
     var focused by remember { mutableStateOf(false) }
+    // The front card while something in it (its Cancel) has the keyboard's focus. That goes with the card when another comes to
+    // the front, so the deck takes it.
+    var focusedIn by remember { mutableStateOf<String?>(null) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(deck.curId) {
+        if (focusedIn != null && focusedIn != deck.curId) {
+            focusedIn = null
+            focus.requestFocus()
+        }
+    }
     val scheme = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(Radius.Card)
+    val gap = with(LocalDensity.current) { DECK_GAP.toPx() }
     val edges = min(n - 1, 2)
     val depth = if (edges == 2) EDGE + EDGE_2 else EDGE
-    // (Read by the gesture, which outlives a change in the number of tasks.)
-    val below = rememberUpdatedState(depth)
     Box(
         Modifier
             .fillMaxWidth()
@@ -468,15 +575,21 @@ private fun TaskDeck(cards: List<EditorTask>, onStop: (TaskStop) -> Unit) {
             .onKeyEvent {
                 if (it.type != KeyEventType.KeyDown) return@onKeyEvent false
                 when (it.key) {
-                    Key.DirectionDown, if (deck.rtl) Key.DirectionLeft else Key.DirectionRight -> deck.next(scope, still.value)
-                    Key.DirectionUp, if (deck.rtl) Key.DirectionRight else Key.DirectionLeft -> deck.previous(scope, still.value)
+                    Key.DirectionDown -> deck.next(scope, still.value)
+                    Key.DirectionUp -> deck.previous(scope, still.value)
                     Key.MoveHome -> deck.go(deck.ids.first(), false, scope, still.value)
                     Key.MoveEnd -> deck.go(deck.ids.last(), true, scope, still.value)
                     else -> return@onKeyEvent false
                 }
                 true
             }
-            .onFocusChanged { focused = it.isFocused }
+            .focusRequester(focus)
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.hasFocus && !it.isFocused) focusedIn = deck.curId
+                // (Gone with a change of card: noted for the effect above. Else the focus moved elsewhere.)
+                else if (it.isFocused || deck.curId == focusedIn) focusedIn = null
+            }
             .then(if (focused) Modifier.border(2.dp, scheme.onSurface, shape) else Modifier)
             .focusable()
             .semantics {
@@ -491,18 +604,21 @@ private fun TaskDeck(cards: List<EditorTask>, onStop: (TaskStop) -> Unit) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .clipToBounds()
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
-                        // A card on its way out has left; one springing back is caught where it is.
-                        if (deck.target != null) deck.land() else deck.stop()
+                        // A card that is settling is caught where it is.
+                        deck.stop()
                         deck.held = true
                         val gesture = deck.gesture
-                        val base = deck.x
+                        if (abs(deck.y) < REST) {
+                            deck.y = 0f
+                            deck.rub = 0f
+                        }
+                        val base = deck.y
+                        // Where the drag was recognized: the card starts from there, so it does not jump by the slop.
+                        var from = 0f
                         val speed = VelocityTracker().apply { addPosition(down.uptimeMillis, down.position) }
-                        fun width() = size.width.toFloat()
-                        fun height() = size.height - below.value.toPx()
                         var dragging = false
                         var released = false
                         try {
@@ -512,27 +628,25 @@ private fun TaskDeck(cards: List<EditorTask>, onStop: (TaskStop) -> Unit) {
                                 if (change.isConsumed || deck.gesture != gesture) break
                                 speed.addPosition(change.uptimeMillis, change.position)
                                 val d = change.position - down.position
-                                if (!dragging && max(abs(d.x), abs(d.y)) > viewConfiguration.touchSlop) {
+                                val slop = viewConfiguration.touchSlop
+                                if (!dragging && max(abs(d.x), abs(d.y)) > slop) {
+                                    // Sideways is not the deck's: left to whoever wants it.
+                                    if (abs(d.x) > abs(d.y)) break
                                     dragging = true
-                                    // The axis is chosen once, so the card moves the way the finger set out.
-                                    if (base == 0f) deck.vertical = abs(d.y) > abs(d.x)
+                                    from = d.y.coerceIn(-slop, slop)
                                 }
                                 if (dragging) {
                                     change.consume()
-                                    val extent = if (deck.vertical) height() else width()
-                                    deck.x = (base + if (deck.vertical) d.y else d.x).coerceIn(-extent, extent)
+                                    deck.finger(base + d.y - from, RUBBER.toPx())
                                 }
                                 if (!change.pressed) { released = true; break }
                             }
                         } finally {
                             deck.held = false
-                            if (deck.gesture == gesture && deck.x != 0f) {
-                                val v = speed.calculateVelocity()
+                            if (deck.gesture == gesture && (deck.y != 0f || deck.rub != 0f)) {
                                 deck.release(
-                                    velocity = if (dragging) (if (deck.vertical) v.y else v.x) else 0f,
-                                    far = if (deck.vertical) SWIPE_UP.toPx() else width() / 3,
+                                    velocity = if (dragging) speed.calculateVelocity().y else 0f,
                                     fling = FLING.toPx(),
-                                    extent = if (deck.vertical) height() else width(),
                                     sends = released,
                                     scope = scope,
                                     still = still.value,
@@ -542,15 +656,17 @@ private fun TaskDeck(cards: List<EditorTask>, onStop: (TaskStop) -> Unit) {
                     }
                 },
         ) {
-            // The edges of the cards further down, the deepest first.
+            // The edges of the cards further down, the deepest first: they make way while cards move over them.
             for (k in edges downTo 1) {
                 val drop = if (k == 2) EDGE + EDGE_2 else EDGE
                 Box(
                     Modifier
                         .matchParentSize()
                         .padding(start = EDGE_INSET * k, end = EDGE_INSET * k, top = drop, bottom = depth - drop)
+                        .graphicsLayer { alpha = 1f - (min(abs(deck.y), deck.travel - abs(deck.y)) / EDGES_GO.toPx()).coerceIn(0f, 1f) }
                         .clip(shape)
-                        .background(if (k == 1) scheme.outlineVariant else lerp(scheme.outlineVariant, scheme.background, 0.45f))
+                        .background(scheme.surfaceContainer)
+                        .border(1.dp, scheme.outlineVariant, shape)
                         .testTag(Tags.taskEdge(k)),
                 )
             }
@@ -561,7 +677,30 @@ private fun TaskDeck(cards: List<EditorTask>, onStop: (TaskStop) -> Unit) {
                     .padding(bottom = depth)
                     .height(IntrinsicSize.Max)
                     .testTag(Tags.TASK_VIEW)
-                    .onSizeChanged { deck.width = it.width.toFloat() },
+                    .onSizeChanged { deck.travel = it.height + gap }
+                    .drawWithContent {
+                        if (deck.y == 0f) {
+                            drawContent()
+                            return@drawWithContent
+                        }
+                        // A moving card goes out of sight just past the strip, not at its own bounds: fading, above and below.
+                        val out = CUT.toPx()
+                        val seen = Rect(-EDGE_INSET.toPx(), -out, size.width + EDGE_INSET.toPx(), size.height + depth.toPx())
+                        val canvas = drawContext.canvas
+                        canvas.saveLayer(seen, Paint())
+                        canvas.clipRect(seen)
+                        drawContent()
+                        val part = FADE_EDGE.toPx() / seen.height
+                        // (The fade comes with the way, as the edges go: a card that barely moved is as bright as one at rest.)
+                        val solid = Color.Black.copy(alpha = 1f - (min(abs(deck.y), deck.travel - abs(deck.y)) / EDGES_GO.toPx()).coerceIn(0f, 1f))
+                        drawRect(
+                            Brush.verticalGradient(0f to solid, part to Color.Black, 1f - part to Color.Black, 1f to solid, startY = seen.top, endY = seen.bottom),
+                            topLeft = seen.topLeft,
+                            size = seen.size,
+                            blendMode = BlendMode.DstIn,
+                        )
+                        canvas.restore()
+                    },
             ) {
                 for (card in cards) {
                     key(card.id) {
@@ -571,25 +710,30 @@ private fun TaskDeck(cards: List<EditorTask>, onStop: (TaskStop) -> Unit) {
                             Modifier
                                 .fillMaxWidth()
                                 .fillMaxHeight()
-                                .zIndex(if (front) 1f else 0f)
+                                .zIndex(if (card.id == deck.fading) 2f else if (front) 1f else 0f)
                                 .graphicsLayer {
-                                    if (card.id == deck.curId) {
-                                        if (deck.vertical) translationY = deck.x else translationX = deck.x
-                                    } else if (deck.x == 0f || card.id != deck.underId()) {
+                                    val place = deck.place(card.id)
+                                    if (card.id == deck.fading) {
+                                        alpha = deck.fade
+                                    } else if (place == null) {
                                         alpha = 0f
-                                    }
-                                }
-                                .clip(shape)
-                                .drawBehind {
-                                    val tone = if (card.id == deck.curId) {
-                                        scheme.surfaceContainerHigh
                                     } else {
-                                        // The card under rises to the front card's tone as the front card leaves.
-                                        val gone = if (deck.target == null) 0f else abs(deck.x) / (if (deck.vertical) size.height else size.width)
-                                        lerp(scheme.outlineVariant, scheme.surfaceContainerHigh, gone.coerceIn(0f, 1f))
+                                        // A little smaller half way, and narrower down where the edges show.
+                                        val small = 1f - SHRINK * sin(PI.toFloat() * if (deck.travel > 0f) abs(deck.y) / deck.travel else 0f)
+                                        translationY = place
+                                        scaleX = small * (1f - 2 * EDGE_INSET.toPx() * deck.low(place, size.height) / size.width)
+                                        scaleY = small
                                     }
-                                    drawRect(tone)
+                                    shadowElevation = SHADOW.toPx()
+                                    this.shape = shape
+                                    clip = true
                                 }
+                                // The surface: the edge's tone where the card comes up from among them.
+                                .drawBehind {
+                                    val place = deck.place(card.id) ?: 0f
+                                    drawRect(lerp(scheme.surfaceContainerHigh, scheme.surfaceContainer, deck.low(place, size.height)))
+                                }
+                                .border(1.dp, scheme.outlineVariant, shape)
                                 .then(
                                     when {
                                         front -> Modifier.testTag(Tags.TASK_FRONT)
@@ -604,9 +748,10 @@ private fun TaskDeck(cards: List<EditorTask>, onStop: (TaskStop) -> Unit) {
                             TaskLine(
                                 card,
                                 // (Only the front card at rest: a drag, or a card on its way, never stops a task.)
-                                { if (card.id == deck.curId && deck.x == 0f && deck.target == null) card.stop?.let(onStop) },
+                                { if (card.id == deck.curId && abs(deck.y) < REST) card.stop?.let(onStop) },
                                 Modifier.padding(start = Space.M, end = Space.S),
                                 front = front,
+                                moves = front || beneath,
                             )
                         }
                     }
