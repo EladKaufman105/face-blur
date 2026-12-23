@@ -1,7 +1,8 @@
 import '../lib/exportparity-en'
 import { useEffect, useState } from 'preact/hooks'
 import { t } from '../i18n'
-import { fpsChoices, outputFps, outputSize, qualityEstimates, resolutionChoices, sizeText, type ExportCodec, type ExportOptions, type ExportQuality, type QualityEstimate } from '../lib/exportopts'
+import { chooseCodec, fpsChoices, outputSize, qualityEstimates, resolutionChoices, sizeText, wantedCodec, type ExportCodec, type ExportOptions, type ExportQuality } from '../lib/exportopts'
+import { qualityCase, qualityLine, qualityNoteText, sameText, type QualityCase, type TextInput } from '../lib/exporttext'
 import { ASPECT_RATIO, cropFraction, type Aspect } from '../lib/camera'
 import { CloseIcon, SaveIcon } from './icons'
 
@@ -17,6 +18,8 @@ type Props = {
   /** The source's bitrate (bits per second; 0 when unknown, null until it's known) and the result's length (seconds, less the cuts): the size estimate. */
   srcBitrate?: number | null
   duration?: number
+  /** Parts are cut out (the result is shorter than the source). */
+  cut?: boolean
   /** The source's sound bitrate (0: no sound). */
   audioBitrate?: number
   hasCues: boolean
@@ -53,36 +56,9 @@ type Props = {
 
 export const QUALITIES: [ExportQuality, string][] = [['original', 'כמו המקור'], ['high', 'גבוהה'], ['saver', 'חיסכון']]
 
-const ltr = (s: string) => `\u2066${s}\u2069`
-
-/** What a quality does, in words that are true for every video (the template editor shows the same, with no numbers). As the app's `QualityNote`. */
-export function QualityNote({ quality, same }: { quality: ExportQuality; /** It comes out as the original: what it would do is not said. */ same?: boolean }) {
-  const what = quality === 'original' ? t('דוחס בקצב של המקור, כך שהאיכות כמעט זהה.')
-    : quality === 'high' ? t('אם הסרטון המקורי כבד, הוא נדחס יותר והקובץ קטן יותר.')
-    : t('חצי מהקצב של "גבוהה": פרטים קטנים ותנועה מהירה עלולים להיראות פחות חדים.')
-  return <p class="small muted quality-note" style="margin:0">{same ? null : <>{what} </>}{t('הרזולוציה לא משתנה כאן, היא נבחרת למעלה.')}</p>
-}
-
-/** The chosen quality in real numbers: "2160p as the source · 10.5 Mbps · about 64 MB (half the original)". As the app's `qualityLine`. */
-export function qualityLine(o: ExportOptions, srcW: number, srcH: number, srcFps: number, chosen: QualityEstimate): string {
-  const short = Math.min(...outputSize(srcW, srcH, o.shortSide, o.aspect))
-  const full = Math.min(...outputSize(srcW, srcH, 0, o.aspect))
-  const fps = outputFps(srcFps, o.fps)
-  const fewerFrames = fps < srcFps - 0.5
-  const lowered = short < full || fewerFrames
-  const size = t('בערך %s', ltr(sizeText(chosen.bytes)))
-  const half = chosen.percentOfOriginal >= 45 && chosen.percentOfOriginal <= 55
-  // With a lower resolution or frame rate it is the "as the original" option it is compared with, not the source's file.
-  const compared = chosen.quality === 'original' || chosen.sameAsOriginal ? null
-    : half ? (lowered ? t('חצי מ"כמו המקור"') : t('חצי מהמקור'))
-    : (lowered ? t('%d%% מ"כמו המקור"', chosen.percentOfOriginal) : t('%d%% מהמקור', chosen.percentOfOriginal)).replace('%%', '%')
-  return [
-    short < full ? t('%s (במקור %s)', ltr(`${short}p`), ltr(`${full}p`)) : t('%s כמו במקור', ltr(`${short}p`)),
-    fewerFrames ? ltr(`${Math.round(fps)} fps`) : null,
-    ltr(`${(chosen.bitrate / 1e6).toFixed(1)} Mbps`),
-    // The percentage stays with its next word when the line wraps.
-    compared ? `${size} (${compared.replace('% ', '%\u00a0')})` : size,
-  ].filter(Boolean).join(' · ')
+/** What a quality does, in words that are true for the video at hand (the template editor shows the same, with no numbers). As the app's `QualityNote`. */
+export function QualityNote({ quality, kind = 'plain', same = false }: { quality: ExportQuality; kind?: QualityCase; same?: boolean }) {
+  return <p class="small muted quality-note" style="margin:0">{qualityNoteText(t, quality, kind, same)}</p>
 }
 
 /**
@@ -108,10 +84,27 @@ export function ExportSheet(p: Props) {
   // (The video carries the subtitles when they are burned in; the SRT file the done screen offers carries them always.)
   const carries = o.format === 'mp4'
   const blocked = (p.maskWarn ?? 0) > 0 && carries && !maskOk
-  // The three qualities' real numbers, once the source's frame rate and bitrate are known.
-  const hevc = o.codec === 'hevc' || (o.codec === 'same' && p.sourceHevc)
-  const estimates = p.fps && p.srcBitrate != null && (p.duration ?? 0) > 0 ? qualityEstimates(o, p.width, p.height, p.fps, p.srcBitrate, hevc, p.duration ?? 0, p.audioBitrate) : null
+  // The codec this browser will really write at the size asked for (the worker's own check).
+  const [outW, outH] = outputSize(p.width, p.height, o.shortSide, o.aspect)
+  const wanted = wantedCodec(o.codec, p.sourceHevc)
+  const codecKey = `${wanted} ${outW}x${outH}`
+  const [made, setMade] = useState<{ key: string; codec: 'avc' | 'hevc' | null } | null>(null)
+  useEffect(() => {
+    let live = true
+    import('mediabunny')
+      .then((m) => chooseCodec(o.codec, p.sourceHevc, outW, outH, (c, size) => m.canEncodeVideo(c, size)))
+      .catch(() => null)
+      .then((codec) => { if (live) setMade({ key: codecKey, codec }) })
+    return () => { live = false }
+  }, [codecKey])
+  const codec = made?.key === codecKey ? made.codec ?? wanted : null
+  // The three qualities' real numbers, once the source's frame rate and bitrate and the codec are known.
+  const hevc = (codec ?? wanted) === 'hevc'
+  const known = codec && p.fps && p.srcBitrate != null && (p.duration ?? 0) > 0
+  const estimates = known ? qualityEstimates(o, p.width, p.height, p.fps!, p.srcBitrate!, hevc, p.duration!, p.audioBitrate) : null
   const chosen = estimates?.find((e) => e.quality === o.quality)
+  const text: TextInput | null = known ? { o, srcW: p.width, srcH: p.height, srcFps: p.fps!, srcBitrate: p.srcBitrate!, sourceHevc: p.sourceHevc, hevc, cut: !!p.cut } : null
+  const codecName = (c: 'avc' | 'hevc') => (c === 'hevc' ? 'HEVC' : 'H.264')
   const chip = (on: boolean, label: string, onClick: () => void) => <button class={'chip' + (on ? ' on' : '')} aria-pressed={!!(on)} onClick={onClick}>{label}</button>
   return (
     <div class="sheet-back" onClick={(e) => { if (e.target === e.currentTarget) p.onClose() }}>
@@ -162,9 +155,9 @@ export function ExportSheet(p: Props) {
                   )
                 })}
               </div>
-              {chosen && <p class="export-estimate" role="status" style="margin:0;font-weight:600">{qualityLine(o, p.width, p.height, p.fps!, chosen)}</p>}
-              {chosen?.sameAsOriginal && <p class="small muted export-same" style="margin:0">{t('הסרטון כבר דחוס, אז אין הבדל מהמקור')}</p>}
-              <QualityNote quality={o.quality} same={chosen?.sameAsOriginal} />
+              {chosen && <p class="export-estimate" role="status" style="margin:0;font-weight:600">{qualityLine(t, text!, chosen)}</p>}
+              {chosen?.sameAsOriginal && <p class="small muted export-same" style="margin:0">{sameText(t, text!)}</p>}
+              <QualityNote quality={o.quality} kind={text ? qualityCase(text) : 'plain'} same={!!chosen?.sameAsOriginal} />
               {p.hdr && <p class="small hdr-note" role="note" style="margin:0;color:var(--primary);font-weight:600">{t('סרטון HDR: בדפדפן הוא יוצא ב-SDR (צבעים רגילים), והצבעים עלולים להשתנות. האפליקציה באנדרואיד שומרת HDR כשהקידוד הוא HEVC.')}</p>}
               <h4 class="caption">{t('קידוד')}</h4>
               <div class="seg" role="radiogroup">
@@ -172,8 +165,8 @@ export function ExportSheet(p: Props) {
                   <button class={o.codec === c ? 'on' : ''} role="radio" aria-checked={o.codec === c} onClick={() => set({ codec: c })}>{label}</button>
                 ))}
               </div>
-              <p class="small muted" style="margin:0">
-                {o.codec === 'same' ? t('אותו פורמט כמו הסרטון המקורי (%s).', p.sourceHevc ? 'HEVC' : 'H.264') : o.codec === 'avc' ? t('נפתח בכל מכשיר ואתר. סרטון HDR יומר לצבעים רגילים.') : t('קובץ קטן יותר באותה איכות. נתמך ברוב המכשירים החדשים.')}
+              <p class="small muted codec-note" style="margin:0">
+                {codec && codec !== wanted ? t('%s לא זמין בדפדפן הזה, הסרטון ייוצא ב-%s.', codecName(wanted), codecName(codec)) : o.codec === 'same' ? t('אותו פורמט כמו הסרטון המקורי (%s).', p.sourceHevc ? 'HEVC' : 'H.264') : o.codec === 'avc' ? t('נפתח בכל מכשיר ואתר. סרטון HDR יומר לצבעים רגילים.') : t('קובץ קטן יותר באותה איכות. נתמך ברוב המכשירים החדשים.')}
               </p>
             </>
           )}

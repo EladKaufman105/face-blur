@@ -75,6 +75,14 @@ export const outputFps = (fps: number, wanted: number) => (wanted <= 0 || wanted
  * rates (1080p30 ≈ 8 Mbps), never more than the source's scaled to the new size.
  */
 export function videoBitrate(o: ExportOptions, srcW: number, srcH: number, srcFps: number, srcBitrate: number, hevc: boolean): number {
+  return Math.round(Math.min(150e6, Math.max(MIN_BITRATE, rawBitrate(o, srcW, srcH, srcFps, srcBitrate, hevc))))
+}
+
+/** The lowest video bitrate asked for. */
+export const MIN_BITRATE = 500_000
+
+/** [videoBitrate] before its floor and ceiling. */
+export function rawBitrate(o: ExportOptions, srcW: number, srcH: number, srcFps: number, srcBitrate: number, hevc: boolean): number {
   const [w, h] = outputSize(srcW, srcH, o.shortSide, o.aspect)
   const f = outputFps(srcFps, o.fps)
   const recommended = w * h * 30 * 0.13 * Math.pow(f / 30, 0.6) * (hevc ? 0.65 : 1)
@@ -82,7 +90,7 @@ export function videoBitrate(o: ExportOptions, srcW: number, srcH: number, srcFp
   const b = o.quality === 'original'
     ? (srcBitrate > 0 ? scaled : recommended * 1.4)
     : (srcBitrate > 0 ? Math.min(recommended, scaled) : recommended) * (o.quality === 'saver' ? 0.5 : 1)
-  return Math.round(Math.min(150e6, Math.max(500e3, b)))
+  return b
 }
 
 /** The sound's bitrate in the estimate (bits per second), as the app's. */
@@ -100,7 +108,16 @@ export const sizeText = (bytes: number) => (bytes >= 1e9 ? `${(bytes / 1e9).toFi
 export type QualityEstimate = { quality: ExportQuality; bitrate: number; bytes: number; percentOfOriginal: number; sameAsOriginal: boolean }
 
 /** Within a few percent of "as the original": no smaller file is promised. */
-const SAME_RATE = 0.97
+export const SAME_RATE = 0.97
+
+/** The codec the export is written in: the one asked for where the browser can encode it at this size, else the other (null: neither). The worker's and the sheet's one check. */
+export async function chooseCodec(codec: ExportCodec, sourceHevc: boolean, width: number, height: number, can: (c: 'avc' | 'hevc', size: { width: number; height: number }) => Promise<boolean>): Promise<'avc' | 'hevc' | null> {
+  const wanted = wantedCodec(codec, sourceHevc)
+  const other = wanted === 'hevc' ? 'avc' : 'hevc'
+  return (await can(wanted, { width, height })) ? wanted : (await can(other, { width, height })) ? other : null
+}
+
+export const wantedCodec = (codec: ExportCodec, sourceHevc: boolean): 'avc' | 'hevc' => (codec === 'hevc' || (codec === 'same' && sourceHevc) ? 'hevc' : 'avc')
 
 /** What each quality really gives with everything else as chosen, in the order of the choices; [seconds]: how long the result is (the source less the cuts). */
 export function qualityEstimates(o: ExportOptions, srcW: number, srcH: number, srcFps: number, srcBitrate: number, hevc: boolean, seconds: number, audioBitrate = AUDIO_BITRATE): QualityEstimate[] {

@@ -315,11 +315,13 @@ private fun WorkingScreen(
     val eta = rememberEta()
     val left = eta.smooth(eta.remainingMs(state.stage, state.progress))
     val exporting = state.stage == 2
+    val picture = live?.frame ?: state.info.thumbnail
     WorkingLayout(
         wide,
+        frameAspect = picture?.let { it.width.toFloat() / it.height.coerceAtLeast(1) },
         frame = { modifier ->
             LiveFrame(
-                live?.frame ?: state.info.thumbnail,
+                picture,
                 isLive = live != null,
                 label = if (exporting) t("תצוגה חיה של הייצוא") else null,
                 modifier = modifier,

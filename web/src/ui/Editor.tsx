@@ -3077,6 +3077,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
         srcBitrate={srcInfo?.bitrate ?? null}
         audioBitrate={srcInfo?.audioBitrate}
         duration={cutMap.out(dur)}
+        cut={cutMap.out(dur) < dur - 0.01}
         hasCues={cues.length > 0}
         noBlur={blurOn && enabled.length === 0}
         unsearched={unsearched}

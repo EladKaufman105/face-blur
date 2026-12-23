@@ -265,7 +265,7 @@ export function TemplateEditor({ template, onClose, onSaved }: Props) {
                     <button class={(exp.quality ?? 'original') === q ? 'on' : ''} role="radio" aria-checked={(exp.quality ?? 'original') === q} onClick={() => patch('export', { quality: q })}>{t(label)}</button>
                   ))}
                 </div>
-                <QualityNote quality={exp.quality ?? 'original'} />
+                <QualityNote quality={exp.quality ?? 'original'} kind={(exp.quality ?? 'original') === 'original' && ((exp.shortSide ?? 0) > 0 || (exp.fps ?? 0) > 0 || (exp.aspect ?? 'original') !== 'original') ? 'scaled' : 'plain'} />
                 <h4 class="caption">{t('קידוד')}</h4>
                 <div class="seg" role="radiogroup">
                   {([['same', t('כמו המקור')], ['avc', 'H.264'], ['hevc', 'HEVC']] as [ExportCodec, string][]).map(([c, label]) => (

@@ -606,3 +606,8 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - Keyboard focus is lost when an arrow key changes the card while Cancel has it. [app] (round 1) — move it to the deck.
 - A short fast flick has no test of its own. [both] (round 1)
 - Stale comments (`Editor.tsx` "stacked cards in one strip", `lowmem.cjs` "with the dots") and a dead rule (`.ts-card .ss-text`). [web] (round 1)
+
+## #167 (export quality and stats): found in review, not fixed in the PR
+
+- The sound in the size estimate is rough: a silent video with sound effects counts 0; on the web a changed voice, effects or cuts re-encode the sound but the source's bitrate is counted, and `docs/parity.md` says "it is copied". [both] (N6, round 1) — count the bitrate of the sound that is really written.
+- A batch doesn't report that the device's encoder changed the size asked for. [app] (N7, round 1) — put the note on the batch's row.

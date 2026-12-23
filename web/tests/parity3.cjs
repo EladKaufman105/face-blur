@@ -125,6 +125,16 @@ const SRT = `1\n00:00:01,000 --> 00:00:03,000\nשלום לכולם\n\n2\n00:00:0
     if (!/^1080p as the source · .* \(half the original\)$/.test(saver)) fail('saver: ' + saver)
     if (await q.$('.export-same')) fail('"no difference" on a video saver does make smaller')
     await q.screenshot({ path: `${out}/3_saver.png` })
+    // HEVC asked for: where this browser can't encode it, the sheet says so and counts the H.264 that will be written.
+    const codec = q.locator('.export-sheet .seg:has(+ .codec-note) button')
+    await codec.nth(2).click()
+    await q.waitForSelector('.export-estimate')
+    const able = await q.evaluate(async () => !!(await VideoEncoder.isConfigSupported({ codec: 'hvc1.1.6.L153.B0', width: 1920, height: 1080, bitrate: 2e6 })).supported)
+    const asked = clean(await q.textContent('.export-estimate')), note = clean(await q.textContent('.codec-note'))
+    console.log('HEVC encodable', able, '·', asked, '·', note)
+    if (able === /isn't available/.test(note)) fail(`the HEVC note (encodable ${able}): ${note}`)
+    if (!able && asked !== saver) fail(`HEVC that can't be encoded is counted: ${asked}, H.264 gives ${saver}`)
+    await codec.nth(0).click()
     await q.context().close()
 
     // ---- an error nothing caught: the report dialog (an AbortError is not one)

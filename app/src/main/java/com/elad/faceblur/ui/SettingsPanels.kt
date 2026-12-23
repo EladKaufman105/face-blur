@@ -86,6 +86,7 @@ import kotlinx.coroutines.withContext
 import com.elad.faceblur.edit.ExportAspect
 import com.elad.faceblur.pipeline.ExportOptions
 import com.elad.faceblur.pipeline.ExportQuality
+import com.elad.faceblur.pipeline.QualityCase
 import com.elad.faceblur.pipeline.QualityEstimate
 import com.elad.faceblur.pipeline.VideoInfo
 import com.elad.faceblur.prefs.AppPrefs
@@ -206,16 +207,26 @@ internal fun qualityChoices() = listOf(
     ExportQuality.SAVER to t("חיסכון"),
 )
 
-/** What a quality does, in words that are true for every video (the template editor shows the same, with no numbers). */
-@Composable
-internal fun QualityNote(quality: ExportQuality, /** It comes out as the original: what it would do is not said. */ same: Boolean = false) {
-    val what = when (quality) {
-        ExportQuality.ORIGINAL -> t("דוחס בקצב של המקור, כך שהאיכות כמעט זהה.")
-        ExportQuality.HIGH -> t("אם הסרטון המקורי כבד, הוא נדחס יותר והקובץ קטן יותר.")
-        ExportQuality.SAVER -> t("חצי מהקצב של \"גבוהה\": פרטים קטנים ותנועה מהירה עלולים להיראות פחות חדים.")
+/** What a quality does, in words that are true for the video at hand (the template editor shows the same, with no numbers). */
+internal fun qualityNoteText(quality: ExportQuality, case: QualityCase, /** It comes out as the original: what it would do is not said. */ same: Boolean): String {
+    val what = when {
+        same -> null
+        case == QualityCase.FLOOR -> t("זה הקצב הנמוך ביותר שמקודדים בו.")
+        case == QualityCase.UNKNOWN && quality == ExportQuality.ORIGINAL -> t("קצב המקור לא ידוע, אז נבחר קצב גבוה.")
+        case == QualityCase.UNKNOWN -> t("קצב המקור לא ידוע, אז נבחר קצב מומלץ.")
+        case == QualityCase.SCALED -> t("קצב המקור, מוקטן לפי הגודל ומספר הפריימים.")
+        case == QualityCase.OTHER_CODEC -> t("דוחס בקצב של המקור.")
+        quality == ExportQuality.ORIGINAL -> t("דוחס בקצב של המקור, כך שהאיכות כמעט זהה.")
+        quality == ExportQuality.HIGH -> t("אם הסרטון המקורי כבד, הוא נדחס יותר והקובץ קטן יותר.")
+        else -> t("חצי מהקצב של \"גבוהה\": פרטים קטנים ותנועה מהירה עלולים להיראות פחות חדים.")
     }
+    return listOfNotNull(what, t("הרזולוציה לא משתנה כאן, היא נבחרת למעלה.")).joinToString(" ")
+}
+
+@Composable
+internal fun QualityNote(quality: ExportQuality, case: QualityCase = QualityCase.PLAIN, same: Boolean = false) {
     Text(
-        (if (same) "" else "$what ") + t("הרזולוציה לא משתנה כאן, היא נבחרת למעלה."),
+        qualityNoteText(quality, case, same),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.testTag(Tags.EXPORT_QUALITY_NOTE),
@@ -223,30 +234,37 @@ internal fun QualityNote(quality: ExportQuality, /** It comes out as the origina
 }
 
 /** The chosen quality in real numbers: "2160p as the source · 10.5 Mbps · about 64 MB (half the original)". */
-internal fun qualityLine(info: VideoInfo, options: ExportOptions, chosen: QualityEstimate): String {
+internal fun qualityLine(info: VideoInfo, options: ExportOptions, chosen: QualityEstimate, durationMs: Long = info.durationMs): String {
     val (w, h) = options.outputSize(info)
-    val (fullW, fullH) = options.copy(shortSide = 0).outputSize(info)
     val short = minOf(w, h)
-    val full = minOf(fullW, fullH)
+    val source = minOf(info.displayWidth, info.displayHeight)
     val fps = options.outputFps(info)
-    val fewerFrames = fps < info.fps - 0.5f
-    val lowered = short < full || fewerFrames
     val size = t("בערך %s").format(ltr(plainSize(chosen.bytes)))
     val half = chosen.percentOfOriginal in 45..55
+    // "The original" is said only of the source's own file: else it is the "as the original" option, by its name.
+    val ofSource = options.comparesWithSource(info, durationMs)
     val compared = when {
         chosen.quality == ExportQuality.ORIGINAL || chosen.sameAsOriginal -> null
-        // With a lower resolution or frame rate it is the "as the original" option it is compared with, not the source's file.
-        half -> if (lowered) t("חצי מ\"כמו המקור\"") else t("חצי מהמקור")
-        else -> (if (lowered) t("%d%% מ\"כמו המקור\"") else t("%d%% מהמקור")).format(chosen.percentOfOriginal)
+        half -> if (ofSource) t("חצי מהמקור") else t("חצי מ\"כמו המקור\"")
+        else -> (if (ofSource) t("%d%% מהמקור") else t("%d%% מ\"כמו המקור\"")).format(chosen.percentOfOriginal)
     }
     return listOfNotNull(
-        if (short < full) t("%s (במקור %s)").format(ltr("${short}p"), ltr("${full}p")) else t("%s כמו במקור").format(ltr("${short}p")),
-        if (fewerFrames) ltr("${fps.roundToInt()} fps") else null,
+        when {
+            short < source - 1 -> t("%s (במקור %s)").format(ltr("${short}p"), ltr("${source}p"))
+            // Cropped with the short side kept: not the source's picture.
+            options.aspect != ExportAspect.ORIGINAL && (w < info.displayWidth - 1 || h < info.displayHeight - 1) -> ltr("${short}p")
+            else -> t("%s כמו במקור").format(ltr("${short}p"))
+        },
+        if (fps < info.fps - 0.5f) ltr("${fps.roundToInt()} fps") else null,
         ltr(String.format(java.util.Locale.US, "%.1f Mbps", chosen.bitrate / 1e6)),
         // The percentage stays with its next word when the line wraps.
         if (compared != null) "$size (${compared.replace("% ", "%\u00A0")})" else size,
     ).joinToString(" · ")
 }
+
+/** Said when a quality comes out as "as the original" does. */
+internal fun sameText(info: VideoInfo, options: ExportOptions, durationMs: Long = info.durationMs): String =
+    if (options.comparesWithSource(info, durationMs)) t("הסרטון כבר דחוס, אז אין הבדל מהמקור") else t("הסרטון כבר דחוס, אז אין הבדל מ\"כמו המקור\"")
 
 /** Resolution, frame rate, quality / compression and codec of the exported video. */
 @Composable
@@ -308,20 +326,20 @@ fun ExportOptionsPanel(
             ) { onChange(options.copy(quality = it)) }
             val chosen = estimates.first { it.quality == options.quality }
             Text(
-                qualityLine(info, options, chosen),
+                qualityLine(info, options, chosen, durationMs),
                 style = MaterialTheme.typography.labelLarge.tnum(),
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.testTag(Tags.EXPORT_ESTIMATE).semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
             )
             if (chosen.sameAsOriginal) {
                 Text(
-                    t("הסרטון כבר דחוס, אז אין הבדל מהמקור"),
+                    sameText(info, options, durationMs),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag(Tags.EXPORT_SAME),
                 )
             }
-            QualityNote(options.quality, chosen.sameAsOriginal)
+            QualityNote(options.quality, options.qualityCase(info), chosen.sameAsOriginal)
         }
         Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
             Caption(t("קידוד"))

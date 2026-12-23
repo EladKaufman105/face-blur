@@ -219,6 +219,7 @@ class ExportScreensTest {
             Spacer(Modifier.height(if (header) 72.dp else 0.dp))
             WorkingLayout(
                 wide = scene.width >= 840.dp,
+                frameAspect = tall.width.toFloat() / tall.height,
                 frame = { m -> LiveFrame(tall, isLive = true, label = "live", modifier = m) },
                 progress = {
                     ExportProgressCard(
@@ -327,8 +328,9 @@ class ExportScreensTest {
         open = false
         working()
         for (he in listOf(true, false)) {
-            for (size in listOf(360.dp to 640.dp, 360.dp to 800.dp, 412.dp to 915.dp)) {
-                for (font in listOf(1f, 1.3f)) {
+            // 360x400: a short split-screen window.
+            for (size in listOf(360.dp to 640.dp, 360.dp to 800.dp, 412.dp to 915.dp, 360.dp to 400.dp)) {
+                for (font in listOf(1f, 1.3f, 2f)) {
                     rule.runOnIdle { open = false }
                     show(Scene(size.first, size.second, he, font))
                     for (stage in 0..2) {
@@ -348,6 +350,26 @@ class ExportScreensTest {
                 }
             }
         }
+    }
+
+    /** A 16:9 picture is lower than 200 dp at full width: it is shown when its own height fits, not only when 200 dp do. */
+    @Test
+    fun aWidePictureIsShownWhereItsOwnHeightFits() {
+        shown = stats(15_000)
+        open = false
+        portrait = false
+        header = false
+        working()
+        val own = (360.dp - Space.XL * 2) * (270f / 480f)
+        show(Scene(360.dp, 800.dp, true))
+        // How much the screen needs, measured on a tall one: then one with room for that, but not for a 200 dp picture.
+        val picture = rule.onNodeWithTag(LIVE_FRAME_TAG, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertEquals(own.value, picture.height.value, 1f)
+        val cancelBottom = rule.onNodeWithText("ביטול").getUnclippedBoundsInRoot().bottom
+        // Picture, gap and card with its padding, plus the screen's padding above and below.
+        val used = cancelBottom + Space.L - picture.top + Space.L * 2
+        show(Scene(360.dp, used + 10.dp, true))
+        assertEquals(own.value, rule.onNodeWithTag(LIVE_FRAME_TAG, useUnmergedTree = true).getUnclippedBoundsInRoot().height.value, 1f)
     }
 
     @Test

@@ -125,7 +125,7 @@ function monotoneSlopes(y: number[], dx: number): number[] {
 }
 
 /**
- * The paths of a chart [h] px tall, [KEEP] samples wide (newest at the right edge): times from 0
+ * The paths of a chart [h] px tall, its samples spread over the whole width (the newest at the right edge): times from 0
  * up as a smooth curve that never overshoots a sample, [step] values (around their range) as steps.
  */
 export function chartPaths(v: number[], step: boolean, h: number): { line: string; area: string } | null {
