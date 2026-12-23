@@ -126,7 +126,7 @@ export const TRACK_BRIDGE_S = 3.0
 /** The two ends are at most this far apart (in face sizes)... */
 export const TRACK_BRIDGE_DIST = 1.5
 /** ...plus this much for each second of the hole... */
-export const TRACK_BRIDGE_DIST_PER_S = 2.5
+export const TRACK_BRIDGE_DIST_PER_S = 3.5
 /** ...and never more than this. */
 export const TRACK_BRIDGE_DIST_MAX = 5.0
 /** A piece that ends or starts this close to the frame's edge (share of the width) may have left through it: not bridged. */

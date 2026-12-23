@@ -129,7 +129,7 @@ enum DetectConst {
     /// The two ends are at most this far apart (in face sizes)...
     static let TRACK_BRIDGE_DIST: Float = 1.5
     /// ...plus this much for each second of the hole...
-    static let TRACK_BRIDGE_DIST_PER_S: Float = 2.5
+    static let TRACK_BRIDGE_DIST_PER_S: Float = 3.5
     /// ...and never more than this.
     static let TRACK_BRIDGE_DIST_MAX: Float = 5.0
     /// A piece that ends or starts this close to the frame's edge (share of the width) may have left through it: not bridged.
