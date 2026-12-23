@@ -191,6 +191,49 @@ final class EditModelTests: XCTestCase {
         model.close()
     }
 
+    @MainActor
+    func testAFailedSaveIsToldAndWrittenAgain() async throws {
+        let clip = try await TestClip.make()
+        let store = ProjectStore()
+        let project = try await store.importVideo(from: clip, name: "save")
+        defer { store.delete(project.id) }
+        let folder = store.folder(project.id)
+        let aside = folder.appendingPathExtension("aside")
+        try FileManager.default.moveItem(at: folder, to: aside)
+        defer { try? FileManager.default.removeItem(at: aside) }
+        // A file where the folder was: nothing can be written into it.
+        try Data().write(to: folder)
+        store.update(project.id) { $0.name = "renamed" }
+        store.saveNow(project.id)
+        XCTAssertTrue(store.saveFailed)
+        try FileManager.default.removeItem(at: folder)
+        try FileManager.default.moveItem(at: aside, to: folder)
+        store.flushPendingSaves()
+        let file = folder.appendingPathComponent("project.json")
+        var saved = ""
+        for _ in 0..<100 where !saved.contains("renamed") {
+            try await Task.sleep(nanoseconds: 50_000_000)
+            saved = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+        }
+        XCTAssertTrue(saved.contains("renamed"), "the change that failed to save was lost")
+    }
+
+    /// A file that can't be imported is left where it was.
+    @MainActor
+    func testAFailedImportKeepsTheFile() async throws {
+        let bad = FileManager.default.temporaryDirectory.appendingPathComponent("bad-\(UUID().uuidString).mov")
+        try Data([0, 1, 2, 3]).write(to: bad)
+        defer { try? FileManager.default.removeItem(at: bad) }
+        let store = ProjectStore()
+        do {
+            let p = try await store.importVideo(from: bad, name: "bad")
+            store.delete(p.id)
+            XCTFail("a broken file was imported")
+        } catch {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: bad.path))
+        }
+    }
+
     // MARK: Time and the render stage
 
     func testIdentityTimeMap() {

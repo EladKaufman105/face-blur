@@ -44,6 +44,7 @@ enum ShellStrings {
         "חזרה": "Back",
         "סגור": "Close",
         "משהו השתבש": "Something went wrong",
+        "אין מקום לשמור את הפרויקט. אפשר להמשיך לערוך ולייצא.": "No room to save the project. You can keep editing and exporting.",
         // Export.
         "הסרטון מוכן": "Your video is ready",
         "פנים אחת": "1 face",
