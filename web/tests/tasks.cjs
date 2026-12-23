@@ -554,7 +554,7 @@ const measure = (p) => p.evaluate((TOKEN) => {
         // (The words are not cut in a hard line: the edges fade, while the cards are on their way. A hair inside where they are cut off, the page's own colour is left.)
         if (Math.abs(part) >= 0.25 && Math.abs(part) <= 0.75) {
           const v = await p.locator('.status-strip.stack .ts-view').boundingBox()
-          const png = (await p.screenshot({ clip: { x: v.x + 24, y: v.y - 3.5, width: v.width - 48, height: 1 }, scale: 'css' })).toString('base64')
+          const png = (await p.screenshot({ clip: { x: v.x + 24, y: Math.floor(v.y) - 4, width: v.width - 48, height: 1 }, scale: 'css' })).toString('base64')
           const off = await p.evaluate(async (png) => {
             const img = new Image(); img.src = 'data:image/png;base64,' + png; await img.decode()
             const c = document.createElement('canvas'); c.width = img.width; c.height = img.height
@@ -566,7 +566,7 @@ const measure = (p) => p.evaluate((TOKEN) => {
             for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) most = Math.max(most, Math.abs(d[i + k] - want[k]))
             return most
           }, png)
-          if (off > 24) fail(`${tag} at ${part}: the cards are cut in a hard line at the top (${off} from the page's colour)`)
+          if (off > 18) fail(`${tag} at ${part}: the cards are cut in a hard line at the top (${off} from the page's colour)`)
         }
         const own = await p.$$eval('.ts-card[data-role=front], .ts-card[data-role=under]', (es) => es.map((e) => { const c = getComputedStyle(e); return [c.borderTopWidth, c.borderTopLeftRadius !== '0px', c.boxShadow !== 'none'].join() }))
         if (own.length !== 2 || own.some((c) => c !== '1px,true,true')) fail(`${tag} at ${part}: a card without its own outline, corners and shadow ${own}`)

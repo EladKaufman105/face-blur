@@ -368,6 +368,7 @@ class TaskStripTest {
         val bottom = (area.bottom.value * density).toInt() - 1
         // (Behind the cards is the darkest there is: a card, its outline and its words are all lighter.)
         fun bare(p: Int) = android.graphics.Color.red(p) <= 13 && android.graphics.Color.green(p) <= 15 && android.graphics.Color.blue(p) <= 31
+        fun faint(p: Int) = android.graphics.Color.red(p) <= 16 && android.graphics.Color.green(p) <= 19 && android.graphics.Color.blue(p) <= 37
         val tones = listOf(0xFF1B1F3A.toInt(), 0xFF12152A.toInt(), 0xFF2A2F52.toInt())
         fun near(a: Int, b: Int) = abs(android.graphics.Color.red(a) - android.graphics.Color.red(b)) +
             abs(android.graphics.Color.green(a) - android.graphics.Color.green(b)) +
@@ -390,8 +391,10 @@ class TaskStripTest {
                 }
             }
             if (count > 0) {
-                assertEquals("$name: bare in two places at column $x", last - first + 1, count)
-                assertTrue("$name: ${count / density} dp bare at column $x", count <= 8.5f * density)
+                // (An edge on its way back may show faintly in the gap; anything brighter would split it.)
+                for (y in first..last) assertTrue("$name: bare in two places at column $x, row ${y - top}", faint(image.getPixel(x, y)))
+                val span = last - first + 1
+                assertTrue("$name: ${span / density} dp bare at column $x", span <= 8.5f * density)
             }
             gap = max(gap, count / density)
         }
@@ -526,22 +529,21 @@ class TaskStripTest {
             node(Tags.TASK_VIEW).performTouchInput {
                 val by = step.dp.toPx()
                 down(center)
-                repeat(4) {
-                    advanceEventTime(millis)
-                    moveBy(Offset(0f, by))
-                }
+                // (The time of a move is all of it: the injection adds none of its own.)
+                repeat(4) { moveBy(Offset(0f, by), delayMillis = millis) }
                 up()
             }
             rule.waitForIdle()
         }
-        // 20 dp is less than the card has to go, with the slop taken off it.
-        drag(200, -5f)
+        // The slop and 16 dp: with the slop taken off it, less than the card has to go.
+        val step = (slop() / rule.density.density + 16f) / 4
+        drag(200, -step)
         assertEquals("speech recognition", label())
-        drag(10, -5f)
+        drag(10, -step)
         assertEquals("sound processing of the whole video here", label())
-        drag(200, 5f)
+        drag(200, step)
         assertEquals("sound processing of the whole video here", label())
-        drag(10, 5f)
+        drag(10, step)
         assertEquals("speech recognition", label())
         // A card past the mark and flung back toward where it began stays.
         val slop = slop()
@@ -549,7 +551,7 @@ class TaskStripTest {
         node(Tags.TASK_VIEW).performTouchInput {
             down(center)
             moveBy(Offset(0f, -(extent + slop)))
-            repeat(4) { advanceEventTime(10); moveBy(Offset(0f, 5.dp.toPx())) }
+            repeat(4) { moveBy(Offset(0f, 5.dp.toPx()), delayMillis = 10) }
             up()
         }
         rule.waitForIdle()
@@ -714,8 +716,10 @@ class TaskStripTest {
         val tasks = listOf(words[0], words[2])
         show { StatusStrip(BlurStatus.Off, onFix = {}, tasks = tasks, onStop = { stopped += it }) }
         rule.onAllNodesWithTag(Tags.TASK_CANCEL).assertCountEquals(1)
-        for (part in listOf(0.2f, 0.9f, -0.9f)) {
-            rule.onNodeWithTag(Tags.TASK_CANCEL).performTouchInput { down(center); moveBy(Offset(0f, rule.density.run { 48.dp.toPx() } * part)); advanceEventTime(500); up() }
+        // (The shortest of them is only just a drag: under the slop it would be a tap.)
+        val card = rule.density.run { 48.dp.toPx() }
+        for (by in listOf(slop() + 2f, card * 0.9f, -card * 0.9f)) {
+            rule.onNodeWithTag(Tags.TASK_CANCEL).performTouchInput { down(center); moveBy(Offset(0f, by)); advanceEventTime(500); up() }
             rule.waitForIdle()
             rule.onAllNodesWithTag(Tags.TASK_CANCEL).assertCountEquals(1)
         }
@@ -810,10 +814,12 @@ class TaskStripTest {
         rule.runOnIdle { now = emptyList() }
         rule.waitForIdle()
         val view = node(Tags.TASK_VIEW)
+        // The cards start where the drag is recognized: the slop comes on top of the way shown.
+        val slop = slop()
         var at = 0f
         view.performTouchInput { down(center) }
         for (part in listOf(25, 50, 75, -25, -50, -75)) {
-            view.performTouchInput { val px = this.height * part / 100f; moveBy(Offset(0f, px - at)); at = px }
+            view.performTouchInput { val px = this.height * part / 100f + slop; moveBy(Offset(0f, px - at)); at = px }
             rule.waitForIdle()
             shot("00-deck-drag${if (part > 0) "a" else "b"}${abs(part)}-$tag")
         }
