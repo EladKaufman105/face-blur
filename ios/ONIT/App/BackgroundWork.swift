@@ -228,6 +228,8 @@ final class BackgroundWork {
             }
         case .finishStopped:
             complete(success: false)
+            // The stopped work is over: the next job asks again.
+            blocked = false
         case .cancelRequest:
             requestOut = false
             #if compiler(>=6.2)
@@ -296,7 +298,8 @@ final class BackgroundWork {
 
     private func expired(_ number: Int) {
         guard held != nil, number == heldNumber, !stopping else { return }
-        blocked = true
+        // In front already (back before the stop came): no later return would lift the block.
+        blocked = AppFront.shared.inBackground
         stopping = true
         BackgroundWork.heldFlag.value = false
         NotificationCenter.default.post(name: BackgroundWork.stopped, object: nil)
