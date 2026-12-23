@@ -606,15 +606,6 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - `docs/parity.md` says "only the words give a little" past a whole card (the whole card does), and `tasks.cjs` still mentions a sideways swipe and dots. [web] (round 1)
 - A finger that catches a card in the last pixel of a non-adjacent jump leaves `left` set, so the next drag that way can show the card it came from. [both] (round 1) — clear `left` where `y` is set to 0.
 
-- The end of a card's spring-back ignores input for about a quarter of a second: the card looks still while its offset isn't 0 yet, so a tap on Cancel, or a swipe on the other axis, does nothing. [app] (round 1) — `visibilityThreshold = 0.5f`, and treat less than 1 px as rest.
-- A click within 400 ms of a drag is swallowed, though the spring-back takes 220 ms. [web] (round 1) — swallow only the drag's own click.
-- A second finger on the deck also drives it. [web] (round 1) — ignore it while a pointer is held, as the app does.
-- The card jumps by the touch slop when a drag starts (about 8 dp, 6 px). [both] (round 1) — start the offset from where the drag was recognized.
-- Icons of cards that can't be seen still animate. [app] (round 1) — `still = true` for cards that are neither in front nor right underneath.
-- Keyboard focus is lost when an arrow key changes the card while Cancel has it. [app] (round 1) — move it to the deck.
-- A short fast flick has no test of its own. [both] (round 1)
-- Stale comments (`Editor.tsx` "stacked cards in one strip", `lowmem.cjs` "with the dots") and a dead rule (`.ts-card .ss-text`). [web] (round 1)
-
 ## #167 (export quality and stats): found in review, not fixed in the PR
 
 - The sound in the size estimate is rough: a silent video with sound effects counts 0; on the web a changed voice, effects or cuts re-encode the sound but the source's bitrate is counted, and `docs/parity.md` says "it is copied". [both] (N6, round 1) — count the bitrate of the sound that is really written.
