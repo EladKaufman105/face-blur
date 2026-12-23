@@ -167,7 +167,7 @@ class BlurStatusTest {
         assertEquals(BlurStatus.Ok(3, 3), blurStatusOf(done.copy(holes = 2, lowConfidence = true, checkDone = true)))
         assertTrue(check(blurStatusOf(done.copy(lowConfidence = true))).closable)
         assertFalse(check(blurStatusOf(done.copy(holes = 2, peopleBlurred = 2))).closable)
-        assertFalse(check(blurStatusOf(done.copy(searched = false, checkDone = true))).closable)
+        assertFalse(check(blurStatusOf(done.copy(searched = false, wanted = false, checkDone = true))).closable)
         blocked(blurStatusOf(done.copy(holes = 2, blursOn = 0, peopleBlurred = 0, checkDone = true)))
         // Holes are the line's own, never left to the fast or selfie notice; closed, the line stays out of the way.
         assertFalse(saidByTheNotices(done.copy(lowConfidence = true, holes = 1), lighter = true))
