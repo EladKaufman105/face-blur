@@ -113,7 +113,10 @@ struct SubsTranslateHost: View {
             .frame(width: 1, height: 1)
             .translationTask(configuration) { session in
                 guard let key = armed, let ticket = await coordinator.take(host: host, key: key) else { return }
-                guard let result = await SubsAppleRun.run(ticket, in: session) else { return }
+                guard let result = await SubsAppleRun.run(ticket, in: session) else {
+                    await coordinator.requeue(key)
+                    return
+                }
                 await coordinator.complete(key, result)
             }
             .onChange(of: coordinator.queue.trigger(for: host)) { _, key in

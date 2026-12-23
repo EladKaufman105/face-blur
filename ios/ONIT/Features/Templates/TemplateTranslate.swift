@@ -25,6 +25,64 @@ enum TemplateTranslate {
         var skip: Skip? = nil
     }
 
+    /// How long (seconds, the app in front) a batch's translation may report no progress before it is given up: a batch
+    /// has nobody to cancel a call that never returns.
+    static let stallTicks = 60
+
+    private final class Stall {
+        private let lock = NSLock()
+        private var idle = 0
+        private var over = false
+        var gaveUp: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return over
+        }
+        func moved() {
+            lock.lock()
+            idle = 0
+            lock.unlock()
+        }
+        /// One more tick with no progress: true when that makes `limit` of them.
+        func tick(limit: Int) -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            idle += 1
+            if idle >= limit { over = true }
+            return over
+        }
+    }
+
+    /// `SubsTranslate.translate`, cancelled after `limit` ticks with no progress. Time in the background does not count
+    /// (the request waits there for the app to come back).
+    private static func watched(_ items: [SubsTranslateInput], steps: [(String, String)], translator: SubsTranslating,
+                                stall: Stall, limit: Int, tick: UInt64, app: AppFront,
+                                progress: @escaping (SubsTranslateStage, Double) -> Void) async throws -> [SubsTranslation] {
+        let job = Task { () async throws -> [SubsTranslation] in
+            try await SubsTranslate.translate(items, steps: steps, translator: translator) { st, p in
+                stall.moved()
+                progress(st, p)
+            }
+        }
+        let watcher = Task {
+            while true {
+                do { try await Task.sleep(nanoseconds: tick) } catch { return }
+                if app.inBackground {
+                    stall.moved()
+                } else if stall.tick(limit: limit) {
+                    job.cancel()
+                    return
+                }
+            }
+        }
+        defer { watcher.cancel() }
+        return try await withTaskCancellationHandler {
+            try await job.value
+        } onCancel: {
+            job.cancel()
+        }
+    }
+
     /// The language spoken: the template's when it names one, else what the recognition found.
     static func source(language: String?, subs: SubsEdit) -> String {
         let code = TemplateSettings.languageCode(language)
@@ -35,7 +93,9 @@ enum TemplateTranslate {
     /// editor): the system may ask to download the language pack; a batch needs it on the device. Throws only on a cancel.
     static func run(subs: SubsEdit, cutRanges: [TimeSpan], language: String?, interactive: Bool, platformSupported: Bool,
                     translator: SubsTranslating, status: (String, String) async -> SubsPairStatus,
-                    progress: @escaping (SubsTranslateStage, Double) -> Void) async throws -> Output {
+                    progress: @escaping (SubsTranslateStage, Double) -> Void,
+                    stallLimit: Int = TemplateTranslate.stallTicks, stallTick: UInt64 = 1_000_000_000,
+                    app: AppFront = .shared) async throws -> Output {
         var out = Output()
         guard platformSupported else { out.skip = .needsNewerOS; return out }
         let from = source(language: language, subs: subs)
@@ -61,11 +121,18 @@ enum TemplateTranslate {
             if !skipped.isEmpty { out.skip = .nothingToTranslate }
             return out
         }
+        let stall = Stall()
         do {
-            let list = try await SubsTranslate.translate(items, steps: steps, translator: translator, progress: progress)
+            let list: [SubsTranslation]
+            if interactive {
+                list = try await SubsTranslate.translate(items, steps: steps, translator: translator, progress: progress)
+            } else {
+                list = try await watched(items, steps: steps, translator: translator, stall: stall, limit: stallLimit,
+                                         tick: stallTick, app: app, progress: progress)
+            }
             for (k, item) in items.enumerated() { out.results[item.id] = list[k] }
         } catch {
-            if error is CancellationError || Task.isCancelled { throw CancellationError() }
+            if Task.isCancelled || (error is CancellationError && !stall.gaveUp) { throw CancellationError() }
             out.skip = .failed
         }
         return out

@@ -87,6 +87,38 @@ final class TemplateTranslateTests: XCTestCase {
         XCTAssertTrue(failed.results.isEmpty)
     }
 
+    /// A translator that never answers must not hold a batch.
+    func testABatchGivesUpOnATranslationThatReportsNoProgress() async throws {
+        final class Hung: SubsTranslating {
+            func translate(_ texts: [String], from: String, to: String, progress: @escaping (SubsTranslateStage, Double) -> Void) async throws -> [String] {
+                try await Task.sleep(nanoseconds: 600_000_000_000)
+                return texts
+            }
+        }
+        let out = try await TemplateTranslate.run(subs: sample(), cutRanges: [], language: "english", interactive: false,
+                                                  platformSupported: true, translator: Hung(), status: { _, _ in .installed },
+                                                  progress: { _, _ in }, stallLimit: 3, stallTick: 10_000_000, app: AppFront())
+        XCTAssertEqual(out.skip, .failed)
+        XCTAssertTrue(out.results.isEmpty)
+    }
+
+    func testARunThatReturnedNothingIsMadeAgain() {
+        var q = SubsTranslateQueue()
+        let (host, a) = (UUID(), UUID())
+        q.hostAppeared(host)
+        q.add(a)
+        let first = q.trigger(for: host)!
+        XCTAssertFalse(q.requeue(first), "not taken")
+        XCTAssertTrue(q.take(host: host, key: first))
+        XCTAssertTrue(q.requeue(first))
+        let again = q.trigger(for: host)!
+        XCTAssertEqual(again.ticket, a)
+        XCTAssertNotEqual(again, first)
+        XCTAssertTrue(q.take(host: host, key: again))
+        XCTAssertFalse(q.requeue(first), "an old run changes nothing")
+        XCTAssertTrue(q.complete(again))
+    }
+
     func testEverySkipHasANote() {
         let skips: [TemplateTranslate.Skip] = [.needsNewerOS, .unavailable, .notDownloaded, .nothingToTranslate, .failed]
         for s in skips { XCTAssertFalse(TemplateTranslate.note(s).isEmpty) }
