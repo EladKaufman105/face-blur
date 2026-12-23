@@ -152,7 +152,8 @@ struct BatchQueueView: View {
         let canCheck = i.projectID != nil && !running && store.project(i.projectID!) != nil
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
-                BatchThumb(url: i.projectID.map { store.thumbURL($0) })
+                ProjectThumb(url: i.projectID.map { store.thumbURL($0) },
+                           faces: i.projectID.flatMap { store.project($0)?.edit.faces })
                     .frame(width: 56, height: 42)
                     .background(Pal.surface3)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))

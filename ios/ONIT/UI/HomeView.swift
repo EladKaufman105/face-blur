@@ -374,7 +374,6 @@ struct ProjectCard: View {
     var large = false
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var store: ProjectStore
-    @State private var image: UIImage?
 
     private var durationText: String {
         let s = Int(project.duration.rounded())
@@ -396,18 +395,7 @@ struct ProjectCard: View {
                 Rectangle()
                     .fill(Pal.surface3)
                     .aspectRatio(large ? 16.0 / 9.0 : 4.0 / 3.0, contentMode: .fit)
-                    .overlay(
-                        Group {
-                            if let image = image {
-                                Image(uiImage: image)
-                                    .resizable()
-                                    .scaledToFill()
-                            } else {
-                                Image(systemName: "film")
-                                    .foregroundColor(Pal.muted)
-                            }
-                        }
-                    )
+                    .overlay(ProjectThumb(url: store.thumbURL(project.id), faces: project.edit.faces))
                     .clipped()
                 Text(durationText)
                     .font(.allo(11, .medium))
@@ -446,13 +434,6 @@ struct ProjectCard: View {
         }
         .background(Pal.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .task(id: project.id) {
-            let url = store.thumbURL(project.id)
-            let img = await Task.detached(priority: .utility) { () -> UIImage? in
-                guard let data = try? Data(contentsOf: url) else { return nil }
-                return UIImage(data: data)
-            }.value
-            image = img
-        }
+
     }
 }
