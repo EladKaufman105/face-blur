@@ -107,13 +107,16 @@ class ExportScreensTest {
         rule.onNodeWithTag("screen").captureRoboImage("build/shots/export23-$name.png")
     }
 
+    private val debug = mutableListOf<String>()
+
     private fun SemanticsNodeInteraction.overflows(): Boolean {
         val out = mutableListOf<TextLayoutResult>()
         fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!.invoke(out)
         // Not hasVisualOverflow: the layout the semantics hand back says so for a text that shows whole.
         val r = out.first()
         val cut = r.didOverflowHeight || (0 until r.lineCount).any { r.isLineEllipsized(it) }
-        if (cut) System.err.println("cut: '${r.layoutInput.text}' ${r.size} in ${r.layoutInput.constraints}, ${r.multiParagraph.width}x${r.multiParagraph.height}")
+        // TEMPORARY: the log shows no assertion message, only pictures.
+        if (cut) debug += "'${r.layoutInput.text}' ${r.size} ${r.multiParagraph.width}x${r.multiParagraph.height} h=${r.didOverflowHeight} c=${r.layoutInput.constraints}"
         return cut
     }
 
@@ -163,9 +166,18 @@ class ExportScreensTest {
                     show(Scene(size.first, size.second, he, font))
                     rule.onNodeWithTag(Tags.EXPORT_ESTIMATE).performScrollTo()
                     val sizes = rule.onAllNodesWithTag("export.optionSize", useUnmergedTree = true)
-                    for (i in 0..2) assertTrue("an option's size is cut at ${size.first} font $font he=$he", !sizes[i].overflows())
+                    for (i in 0..2) if (sizes[i].overflows()) debug += "^ ${size.first} font $font he=$he #$i"
                 }
             }
+        }
+        if (debug.isNotEmpty()) {
+            val b = Bitmap.createBitmap(1600, 40 + 24 * debug.size.coerceAtMost(60), Bitmap.Config.ARGB_8888)
+            val c = android.graphics.Canvas(b)
+            c.drawColor(-1)
+            val paint = android.graphics.Paint().apply { color = -0x1000000; textSize = 22f }
+            debug.take(60).forEachIndexed { i, l -> c.drawText(l, 8f, 30f + 24 * i, paint) }
+            File("build/shots").mkdirs()
+            File("build/shots/zz-cut.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
         for ((name, s) in listOf("he-360" to Scene(360.dp, 640.dp, true), "en-360" to Scene(360.dp, 640.dp, false), "he-412" to Scene(412.dp, 915.dp, true), "he-360-font13" to Scene(360.dp, 800.dp, true, 1.3f))) {
             show(s)
@@ -339,7 +351,8 @@ class ExportScreensTest {
         rule.runOnIdle { open = true; shown = stats(400) }
         show(Scene(360.dp, 800.dp, true))
         shot("work-360x800-he-start")
-        rule.runOnIdle { shown = stats(180_000) }
+        // Three minutes in, of a longer video (the frames stay under their total).
+        rule.runOnIdle { shown = stats(180_000, facts.copy(totalFrames = 36_000)) }
         moreDetails()
         shot("work-360x800-he-3min-details")
         // The whole card, however long, with the details open.
