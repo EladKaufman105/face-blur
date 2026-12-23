@@ -314,6 +314,8 @@ fun EditorScreen(
             StripFix.ENABLE_ALL -> ctrl.setAllBlursOff(false)
             StripFix.ADD_BLUR -> { ctrl.pauser(); ctrl.addMode = true }
             StripFix.OPEN_FACES -> ctrl.openPanel(EditorPanel.BLUR)
+            StripFix.NEXT_HOLE -> ctrl.nextHole()
+            StripFix.CLOSE_CHECK -> ctrl.session.checkDone = true
         }
     }
     // What face blur's line says now; null where the alert strip's own notice says it.

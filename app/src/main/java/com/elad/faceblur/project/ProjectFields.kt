@@ -19,6 +19,9 @@ fun EditorController.projectFields(style: SubtitleStyle, export: ExportOptions? 
     .also { o -> if (model.compared.isNotEmpty()) o.put("grouped", org.json.JSONArray(model.compared.sorted())) }
     // Face detection asked for and not finished: every save says so until one finishes (see [detectMarked]).
     .put("faceBlurPending", session.faceBlurPending)
+    // The notices to check the faces that were closed (always written: a new detection takes them back).
+    .put("checkDone", session.checkDone)
+    .put("lighterNoteClosed", session.lighterNoteClosed)
     // Faces never looked for (or the first detection was undone): the project never reads as searched.
     .put("subtitlesOnly", session.subtitlesOnly)
     .put("background", background.toJson())

@@ -155,6 +155,25 @@ class BlurStatusTest {
         assertFalse(saidByTheNotices(partial.copy(detecting = 0.5f), lighter = true))
     }
 
+    /** Suspected holes: said with their number, before the lighter detection's line, until closed; nothing that shows a face gives way. */
+    @Test
+    fun suspectedHolesAreSaidUntilClosed() {
+        val done = BlurFacts(searched = true, wanted = true, blurs = 3, blursOn = 3, people = 3, peopleBlurred = 3)
+        val two = check(blurStatusOf(done.copy(holes = 2, lowConfidence = true)))
+        assertEquals(t("לבדיקה: ייתכן שפנים לא טושטשו ב-%d מקומות").format(2), two.text)
+        assertEquals(StripFix.NEXT_HOLE, two.fix)
+        assertTrue(two.closable)
+        assertEquals(t("לבדיקה: ייתכן שפנים לא טושטשו במקום אחד"), check(blurStatusOf(done.copy(holes = 1))).text)
+        assertEquals(BlurStatus.Ok(3, 3), blurStatusOf(done.copy(holes = 2, lowConfidence = true, checkDone = true)))
+        assertTrue(check(blurStatusOf(done.copy(lowConfidence = true))).closable)
+        assertFalse(check(blurStatusOf(done.copy(holes = 2, peopleBlurred = 2))).closable)
+        assertFalse(check(blurStatusOf(done.copy(searched = false, checkDone = true))).closable)
+        blocked(blurStatusOf(done.copy(holes = 2, blursOn = 0, peopleBlurred = 0, checkDone = true)))
+        // Holes are the line's own, never left to the fast or selfie notice; closed, the line stays out of the way.
+        assertFalse(saidByTheNotices(done.copy(lowConfidence = true, holes = 1), lighter = true))
+        assertTrue(saidByTheNotices(done.copy(lowConfidence = true, holes = 1, checkDone = true), lighter = true))
+    }
+
     /** Undo of the first detection: faces "not searched" again, blur still wanted: blocked, never off, never protected. */
     @Test
     fun undoOfTheDetectionIsBlockedNeverOff() {

@@ -120,10 +120,54 @@ export const TRACK_SIGMA_POS_S = 0.025
 /** The smoothing of the size (s). */
 export const TRACK_SIGMA_SIZE_S = 0.2
 
+// The tracker's bridging: two accepted pieces of one face on both sides of a longer hole (the face turned, bowed, moved fast, was hidden) are joined, and the blur in the hole is larger.
+/** The longest hole that is bridged (s). */
+export const TRACK_BRIDGE_S = 3.0
+/** The two ends are at most this far apart (in face sizes)... */
+export const TRACK_BRIDGE_DIST = 1.5
+/** ...plus this much for each second of the hole... */
+export const TRACK_BRIDGE_DIST_PER_S = 2.5
+/** ...and never more than this. */
+export const TRACK_BRIDGE_DIST_MAX = 5.0
+/** A piece that ends or starts this close to the frame's edge (share of the width) may have left through it: not bridged. */
+export const TRACK_BRIDGE_EDGE = 0.01
+/** Another accepted face this close (in face sizes) to the way between the ends, during the hole, explains it: not bridged. */
+export const TRACK_BRIDGE_NEAR = 1.0
+/** A candidate's cost: the distance in face sizes plus this much for each second. */
+export const TRACK_BRIDGE_GAP_COST = 0.5
+/** A second candidate for the same end within this much cost: neither is joined (two people). */
+export const TRACK_BRIDGE_AMBIGUITY = 0.5
+/** The blur in a bridged hole grows by at most this share of its size... */
+export const TRACK_BRIDGE_GROW_MAX = 1.0
+/** ...by this much for each face size between the ends... */
+export const TRACK_BRIDGE_GROW_DIST = 0.3
+/** ...and this much for each second of the hole. */
+export const TRACK_BRIDGE_GROW_PER_S = 0.3
+/** The growth comes in over this long from each end (s). */
+export const TRACK_BRIDGE_RAMP_S = 0.15
+
+// Suspected holes, told to the person after the detection (Holes.kt, lib/holes.ts): a face track stops inside the picture and a like face starts near there a little later, in the same shot.
+/** Both blurs last at least this long (s): a flicker of clutter in a crowd is no hole. */
+export const HOLE_MIN_TRACK_S = 0.5
+/** At least this long with no blur (s). */
+export const HOLE_MIN_GAP_S = 0.15
+/** A face that starts later than this (s) is not taken to be the same one coming back. */
+export const HOLE_MAX_GAP_S = 4.0
+/** The two ends are at most this many face sizes apart. */
+export const HOLE_DIST = 2.0
+/** The two ends' sizes differ by less than this ratio. */
+export const HOLE_SIZE_RATIO = 1.5
+/** The face is at least this wide, of the picture's longer side. */
+export const HOLE_MIN_SIZE = 0.022
+/** Places closer than this (s) are one place. */
+export const HOLE_MERGE_S = 1.0
+
 // Hard cuts between shots: CutDetector (Motion.kt), lib/cuts.ts.
 /** A frame this different from the one before (mean absolute difference of 32x18 thumbnails, 0-255)... */
 export const CUT_DIFF = 25
 /** ...whose histogram correlates less than this with the one before is a cut... */
 export const CUT_CORR = 0.75
-/** ...and one this different is a cut whatever the histogram. */
+/** ...and one this different is a cut whatever the histogram... */
 export const CUT_DIFF_HARD = 45
+/** ...as long as the picture's shapes changed too: the correlation of the two thumbnails (brightness and contrast taken out) is under this. Stage lights and fast zooms change brightness and colour, not the shapes. */
+export const CUT_STRUCT = 0.5

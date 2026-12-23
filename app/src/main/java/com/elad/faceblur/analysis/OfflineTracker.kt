@@ -21,8 +21,11 @@ import kotlin.math.roundToInt
  *     real footage (shaky handheld camera, many people, hard cuts).
  *  4. Weak tracklets that directly continue an accepted one are absorbed into it, and
  *     tracklets of the same face split by a longer detector dropout are joined.
- *  5. Gaps are interpolated in stabilized space (so the blur moves with the camera while the
- *     detector misses the face), ends are held a little longer, and the result is smoothed.
+ *  5. Accepted pieces of one face on both sides of a still longer hole are bridged: the face
+ *     turned, bowed, moved fast or was hidden, and must not show meanwhile.
+ *  6. Gaps are interpolated in stabilized space (so the blur moves with the camera while the
+ *     detector misses the face; a bridged hole's blur is larger), ends are held a little longer,
+ *     and the result is smoothed.
  *
  * Coordinates are "width units": x and w as a fraction of the frame width, y and h scaled by
  * the frame aspect ratio so both axes have the same unit.
@@ -39,8 +42,15 @@ class OfflineTracker(
 
     private class Candidate(val cost: Float, val di: Int, val t: Tracklet)
 
+    /** A bridged hole: the last frame before it, the first after, and by how much the blur grows in between. */
+    private class Bridge(val from: Int, val to: Int, val grow: Float)
+
+    private class Join(val a: Tracklet, val b: Tracklet, val cost: Float, val grow: Float)
+
     private class Tracklet(val shotStart: Int, val shotEnd: Int) {
         val det = TreeMap<Int, SDet>()
+        /** The holes bridged: the blur is larger in them. */
+        val bridges = ArrayList<Bridge>()
         val first get() = det.firstKey()
         val last get() = det.lastKey()
     }
@@ -65,7 +75,7 @@ class OfflineTracker(
         for (s in 0 until bounds.size - 1) {
             tracklets += link(bounds[s], bounds[s + 1], dets, offX, offY)
         }
-        val accepted = merge(tracklets.filter { accept(it) }.toMutableList(), tracklets)
+        val accepted = bridge(merge(tracklets.filter { accept(it) }.toMutableList(), tracklets), offX, offY)
         return accepted.map { smooth(fill(it, offX, offY)) }
     }
 
@@ -141,7 +151,7 @@ class OfflineTracker(
      * tracklets that directly continue an accepted one (the face's weak start or end) are
      * absorbed into it.
      */
-    private fun merge(list: MutableList<Tracklet>, all: List<Tracklet>): List<Tracklet> {
+    private fun merge(list: MutableList<Tracklet>, all: List<Tracklet>): MutableList<Tracklet> {
         val gapMax = (LINK_GAP_S * fps).toInt()
         list.sortBy { it.first }
         absorb(list, all)
@@ -164,6 +174,7 @@ class OfflineTracker(
                 }
                 if (best != null) {
                     a.det.putAll(best.det)
+                    a.bridges.addAll(best.bridges)
                     list.remove(best)
                     merged = true
                     break
@@ -171,6 +182,60 @@ class OfflineTracker(
             }
         }
         return list
+    }
+
+    /** At the frame's edge (frame coordinates, so the camera's offset is put back): the face may have left through it. */
+    private fun atEdge(d: SDet, i: Int, offX: FloatArray, offY: FloatArray): Boolean {
+        val x = d.x + offX[i]
+        val y = d.y + offY[i]
+        return x - d.w / 2 < EDGE || x + d.w / 2 > 1 - EDGE || y - d.h / 2 < EDGE || y + d.h / 2 > aspect - EDGE
+    }
+
+    /**
+     * Joins accepted tracklets of one face on both sides of a hole of up to [BRIDGE_S]: in the same shot, close in size and in place
+     * (farther the longer the hole), neither end at the frame's edge, no other accepted face on the way between them, and no second
+     * candidate nearly as good. Repeats until nothing more joins.
+     */
+    private fun bridge(list: MutableList<Tracklet>, offX: FloatArray, offY: FloatArray): List<Tracklet> {
+        val gapMax = (BRIDGE_S * fps).toInt()
+        while (true) {
+            val found = ArrayList<Join>()
+            for (a in list) for (b in list) {
+                if (a === b || a.shotStart != b.shotStart) continue
+                val gap = b.first - a.last
+                if (gap <= 0 || gap > gapMax) continue
+                val la = a.det[a.last]!!
+                val fb = b.det[b.first]!!
+                val size = max(la.w, la.h)
+                val r = fb.w / la.w
+                if (r <= 1f / SIZE_RATIO || r >= SIZE_RATIO) continue
+                val gapS = gap / fps
+                val dist = hypot(la.x - fb.x, la.y - fb.y)
+                if (dist >= size * min(BRIDGE_DIST_MAX, BRIDGE_DIST + BRIDGE_PER_S * gapS)) continue
+                if (atEdge(la, a.last, offX, offY) || atEdge(fb, b.first, offX, offY)) continue
+                val explained = list.any { o ->
+                    o !== a && o !== b && o.det.subMap(a.last, false, b.first, false).any { (k, d) ->
+                        val f = (k - a.last).toFloat() / gap
+                        hypot(d.x - (la.x + (fb.x - la.x) * f), d.y - (la.y + (fb.y - la.y) * f)) < size * NEAR
+                    }
+                }
+                if (explained) continue
+                val sizes = dist / max(size, 1e-6f)
+                found += Join(a, b, sizes + GAP_COST * gapS, min(GROW_MAX, GROW_DIST * sizes + GROW_PER_S * gapS))
+            }
+            val used = HashSet<Tracklet>()
+            for (x in found.sortedBy { it.cost }) {
+                if (x.a in used || x.b in used) continue
+                if (found.any { y -> y !== x && (y.a === x.a || y.b === x.b) && y.cost < x.cost + AMBIGUITY }) continue
+                used += x.a
+                used += x.b
+                x.a.bridges += Bridge(x.a.last, x.b.first, x.grow)
+                x.a.bridges.addAll(x.b.bridges)
+                x.a.det.putAll(x.b.det)
+                list.remove(x.b)
+            }
+            if (used.isEmpty()) return list
+        }
     }
 
     private fun absorb(accepted: List<Tracklet>, all: List<Tracklet>) {
@@ -219,6 +284,15 @@ class OfflineTracker(
                     da.x + (db.x - da.x) * f, da.y + (db.y - da.y) * f,
                     da.w + (db.w - da.w) * f, da.h + (db.h - da.h) * f, i, offX, offY,
                 )
+            }
+        }
+        // A bridged hole: the face was not seen there, so the blur is larger.
+        for (g in t.bridges) {
+            for (i in g.from + 1 until g.to) {
+                val v = out[i]!!
+                val k = 1 + g.grow * min(1f, min(i - g.from, g.to - i) / (RAMP_S * fps))
+                v[2] *= k
+                v[3] *= k
             }
         }
         val ext = (EXTEND_S * fps).roundToInt()
@@ -292,6 +366,18 @@ class OfflineTracker(
         private const val GATE = DetectConst.TRACK_GATE
         private const val GATE_PER_S = DetectConst.TRACK_GATE_PER_S
         private const val SIZE_RATIO = DetectConst.TRACK_SIZE_RATIO
+        private const val BRIDGE_S = DetectConst.TRACK_BRIDGE_S
+        private const val BRIDGE_DIST = DetectConst.TRACK_BRIDGE_DIST
+        private const val BRIDGE_PER_S = DetectConst.TRACK_BRIDGE_DIST_PER_S
+        private const val BRIDGE_DIST_MAX = DetectConst.TRACK_BRIDGE_DIST_MAX
+        private const val EDGE = DetectConst.TRACK_BRIDGE_EDGE
+        private const val NEAR = DetectConst.TRACK_BRIDGE_NEAR
+        private const val GAP_COST = DetectConst.TRACK_BRIDGE_GAP_COST
+        private const val AMBIGUITY = DetectConst.TRACK_BRIDGE_AMBIGUITY
+        private const val GROW_MAX = DetectConst.TRACK_BRIDGE_GROW_MAX
+        private const val GROW_DIST = DetectConst.TRACK_BRIDGE_GROW_DIST
+        private const val GROW_PER_S = DetectConst.TRACK_BRIDGE_GROW_PER_S
+        private const val RAMP_S = DetectConst.TRACK_BRIDGE_RAMP_S
         private const val LINK_GAP_S = DetectConst.TRACK_LINK_GAP_S
         private const val ABSORB_GAP_S = DetectConst.TRACK_ABSORB_GAP_S
         private const val ABSORB_DIST = DetectConst.TRACK_ABSORB_DIST

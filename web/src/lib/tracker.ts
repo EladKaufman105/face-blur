@@ -6,7 +6,10 @@
 //     detections confirmed on an upscaled crop. Single-frame clutter rarely gathers that.
 //  4. Weak tracklets that directly continue an accepted one are absorbed into it, and tracklets
 //     of the same face split by a longer detector dropout are joined.
-//  5. Gaps are interpolated, ends held a little longer, and the result is smoothed.
+//  5. Accepted pieces of one face on both sides of a still longer hole are bridged: the face
+//     turned, bowed, moved fast or was hidden, and must not show meanwhile.
+//  6. Gaps are interpolated (a bridged hole's blur is larger), ends held a little longer, and
+//     the result is smoothed.
 // Coordinates inside are "width units": x and w as a fraction of the width, y and h scaled by
 // the aspect ratio so both axes share the unit.
 import type { Det, Track } from './types'
@@ -14,6 +17,9 @@ import type { Det, Track } from './types'
 import { DEFAULT_THRESHOLDS, type Thresholds } from './sensitivity.ts'
 // The values: shared/detect/detect.json, shared with the app's OfflineTracker (generated).
 import {
+  TRACK_BRIDGE_AMBIGUITY as AMBIGUITY, TRACK_BRIDGE_DIST as BRIDGE_DIST, TRACK_BRIDGE_DIST_MAX as BRIDGE_DIST_MAX, TRACK_BRIDGE_DIST_PER_S as BRIDGE_PER_S,
+  TRACK_BRIDGE_EDGE as EDGE, TRACK_BRIDGE_GAP_COST as GAP_COST, TRACK_BRIDGE_GROW_DIST as GROW_DIST, TRACK_BRIDGE_GROW_MAX as GROW_MAX,
+  TRACK_BRIDGE_GROW_PER_S as GROW_PER_S, TRACK_BRIDGE_NEAR as NEAR, TRACK_BRIDGE_RAMP_S as RAMP_S, TRACK_BRIDGE_S as BRIDGE_S,
   TRACK_ABSORB_DIST as ABSORB_DIST, TRACK_ABSORB_GAP_S as ABSORB_GAP_S, TRACK_EXTEND_S as EXTEND_S, TRACK_GATE as GATE, TRACK_GATE_PER_S as GATE_PER_S,
   TRACK_LINK_GAP_S as LINK_GAP_S, TRACK_MAX_GAP_S as MAX_GAP_S, TRACK_SHORT_N as SHORT_N, TRACK_SIGMA_POS_S as SIGMA_POS_S, TRACK_SIGMA_SIZE_S as SIGMA_SIZE_S,
   TRACK_SIZE_RATIO as SIZE_RATIO,
@@ -24,6 +30,8 @@ interface SDet { x: number; y: number; w: number; h: number; score: number; veri
 class Tracklet {
   det = new Map<number, SDet>()
   keys: number[] = []
+  /** The holes bridged: the last frame before, the first after, and by how much the blur grows in between. */
+  bridges: { from: number; to: number; grow: number }[] = []
   readonly shotStart: number
   readonly shotEnd: number
   // Plain fields (no parameter properties): tests/fusion.cjs runs this file in Node as it is.
@@ -38,6 +46,7 @@ class Tracklet {
   absorb(o: Tracklet) {
     for (const [k, v] of o.det) this.det.set(k, v)
     this.keys = [...this.det.keys()].sort((a, b) => a - b)
+    this.bridges.push(...o.bridges)
   }
   get first() { return this.keys[0] }
   get last() { return this.keys[this.keys.length - 1] }
@@ -53,7 +62,7 @@ export function track(n: number, dets: Map<number, Det[]>, cuts: number[], fps: 
   const bounds = [0, ...[...new Set(cuts.filter((c) => c > 0 && c < n))].sort((a, b) => a - b), n]
   const all: Tracklet[] = []
   for (let s = 0; s < bounds.length - 1; s++) all.push(...link(bounds[s], bounds[s + 1], dets, fps, aspect, thr))
-  const accepted = merge(all.filter((t) => accept(t, sensitive, thr)), all, fps)
+  const accepted = bridge(merge(all.filter((t) => accept(t, sensitive, thr)), all, fps), fps, aspect)
   return accepted.map((t, id) => {
     const filled = fill(t, fps, aspect)
     const keys = [...filled.keys()].sort((a, b) => a - b)
@@ -186,6 +195,53 @@ function absorb(accepted: Tracklet[], all: Tracklet[], fps: number) {
   }
 }
 
+/** At the frame's edge ([d] in width units): the face may have left through it. */
+const atEdge = (d: SDet, aspect: number): boolean => d.x - d.w / 2 < EDGE || d.x + d.w / 2 > 1 - EDGE || d.y - d.h / 2 < EDGE || d.y + d.h / 2 > aspect - EDGE
+
+/**
+ * Joins accepted tracklets of one face on both sides of a hole of up to [BRIDGE_S]: in the same shot, close in size and in place
+ * (farther the longer the hole), neither end at the frame's edge, no other accepted face on the way between them, and no second
+ * candidate nearly as good. Repeats until nothing more joins.
+ */
+function bridge(list: Tracklet[], fps: number, aspect: number): Tracklet[] {
+  const gapMax = Math.floor(BRIDGE_S * fps)
+  for (;;) {
+    const c: { a: Tracklet; b: Tracklet; cost: number; grow: number }[] = []
+    for (const a of list) for (const b of list) {
+      if (a === b || a.shotStart !== b.shotStart) continue
+      const gap = b.first - a.last
+      if (gap <= 0 || gap > gapMax) continue
+      const la = a.det.get(a.last)!, fb = b.det.get(b.first)!
+      const size = Math.max(la.w, la.h)
+      const r = fb.w / la.w
+      if (r <= 1 / SIZE_RATIO || r >= SIZE_RATIO) continue
+      const gapS = gap / fps
+      const dist = Math.hypot(la.x - fb.x, la.y - fb.y)
+      if (dist >= size * Math.min(BRIDGE_DIST_MAX, BRIDGE_DIST + BRIDGE_PER_S * gapS)) continue
+      if (atEdge(la, aspect) || atEdge(fb, aspect)) continue
+      const explained = list.some((o) => o !== a && o !== b && o.keys.some((k) => {
+        if (k <= a.last || k >= b.first) return false
+        const f = (k - a.last) / gap, d = o.det.get(k)!
+        return Math.hypot(d.x - (la.x + (fb.x - la.x) * f), d.y - (la.y + (fb.y - la.y) * f)) < size * NEAR
+      }))
+      if (explained) continue
+      const sizes = dist / Math.max(size, 1e-6)
+      c.push({ a, b, cost: sizes + GAP_COST * gapS, grow: Math.min(GROW_MAX, GROW_DIST * sizes + GROW_PER_S * gapS) })
+    }
+    const used = new Set<Tracklet>()
+    for (const x of [...c].sort((u, v) => u.cost - v.cost)) {
+      if (used.has(x.a) || used.has(x.b)) continue
+      if (c.some((y) => y !== x && (y.a === x.a || y.b === x.b) && y.cost < x.cost + AMBIGUITY)) continue
+      used.add(x.a)
+      used.add(x.b)
+      x.a.bridges.push({ from: x.a.last, to: x.b.first, grow: x.grow })
+      x.a.absorb(x.b)
+      list.splice(list.indexOf(x.b), 1)
+    }
+    if (used.size === 0) return list
+  }
+}
+
 /** Every frame from a little before the first detection to a little after the last, in frame fractions. */
 function fill(t: Tracklet, fps: number, aspect: number): Map<number, number[]> {
   const out = new Map<number, number[]>()
@@ -197,6 +253,14 @@ function fill(t: Tracklet, fps: number, aspect: number): Map<number, number[]> {
     for (let i = a; i < b; i++) {
       const f = (i - a) / (b - a)
       out.set(i, un(da.x + (db.x - da.x) * f, da.y + (db.y - da.y) * f, da.w + (db.w - da.w) * f, da.h + (db.h - da.h) * f))
+    }
+  }
+  // A bridged hole: the face was not seen there, so the blur is larger.
+  for (const g of t.bridges) {
+    for (let i = g.from + 1; i < g.to; i++) {
+      const v = out.get(i)!
+      const k = 1 + g.grow * Math.min(1, Math.min(i - g.from, g.to - i) / (RAMP_S * fps))
+      out.set(i, [v[0], v[1], v[2] * k, v[3] * k])
     }
   }
   const ext = Math.round(EXTEND_S * fps)

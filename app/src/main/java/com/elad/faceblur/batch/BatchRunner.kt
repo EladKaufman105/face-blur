@@ -2,6 +2,8 @@ package com.elad.faceblur.batch
 
 import android.content.Context
 import android.os.SystemClock
+import com.elad.faceblur.analysis.HoleTrack
+import com.elad.faceblur.analysis.suspectedHoles
 import com.elad.faceblur.edit.EditSession
 import com.elad.faceblur.edit.EditorController
 import com.elad.faceblur.pipeline.FaceBlurProcessor
@@ -101,7 +103,9 @@ object BatchRunner {
             ctrl = c
             if (s.blurOff) c.previewAvailable = false
             // Fast and selfie detection may miss a face: flagged for a look too, as the web app does.
-            item.lowConfidence = !s.blurOff && (settings.fast || settings.selfie || BatchMath.lowConfidenceTracks(analysis.tracks, analysis.dets) > 0)
+            // A face found and blurred is no reason: a lighter detection, or a face that may have gone unblurred for a moment.
+            item.lowConfidence = !s.blurOff && (settings.fast || settings.selfie ||
+                suspectedHoles(analysis.tracks.map { HoleTrack(it.firstKey(), it.values.toList()) }, analysis.cuts, analysis.fps, analysis.aspect).isNotEmpty())
 
             // The last step of its detection: the faces (blurred whatever comes of it) are grouped into people.
             if (!s.blurOff) {

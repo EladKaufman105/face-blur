@@ -128,6 +128,8 @@ export type ProjectState = {
   analyzed: boolean
   /** Face blur was asked for (a detection was started): with `analyzed` false the detection never finished. Missing in projects saved before it was kept. */
   blurWanted?: boolean
+  /** The "check these faces" notice was closed, or each of its places was gone to. A new detection takes it back. */
+  checkDone?: boolean
   detectInfo: string
   tracks: Track[]
   thumbs: [number, string | null][]

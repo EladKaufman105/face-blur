@@ -93,6 +93,26 @@ class DetectionHistoryTest {
         assertTrue(c.blurFacts().lowConfidence)
     }
 
+    /** One face with a hole of half a second: seen on frames 0..29 and 45..74. */
+    private fun holed() = AnalysisResult(
+        LongArray(90) { it * 33_333L }, IntArray(0), FloatArray(180), emptyMap(),
+        listOf(0, 45).map { from -> TreeMap<Int, Box>().apply { for (f in from until from + 30) put(f, Box(0.5f, 0.4f, 0.2f, 0.15f)) } },
+        1080, 1920, 0, 30f, null,
+    )
+
+    @Test
+    fun theHolesNoticeIsGoneThroughAndComesBackWithANewDetection() {
+        val (s, c) = unsearched()
+        s.adoptDetection(holed(), RerunMerge.Detection(DetectMode.NORMAL, 0f))
+        assertEquals(1, c.blurFacts().holes)
+        assertFalse(c.blurFacts().checkDone)
+        c.nextHole()
+        assertEquals(30, c.frame)
+        assertTrue(c.blurFacts().checkDone)
+        s.adoptDetection(holed(), RerunMerge.Detection(DetectMode.NORMAL, 0f))
+        assertFalse(s.checkDone)
+    }
+
     @Test
     fun aDetectionNotOnDiskYetIsSaidSo() {
         val (s, _) = unsearched()

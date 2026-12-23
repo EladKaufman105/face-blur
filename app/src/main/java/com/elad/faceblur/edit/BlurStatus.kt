@@ -16,7 +16,10 @@ import kotlin.math.roundToInt
  * @param failed the last detection ended in an error (not stopped by the person).
  * @param blurs the blurs there are, on or off; [blursOn] the ones turned on.
  * @param people the blurs grouped by person; [peopleBlurred] the people whose every stretch is on.
- * @param lowConfidence some found face has no clear detection behind it, or a lighter detection (fast, selfie) ran.
+ * @param lowConfidence a lighter detection (fast, selfie) ran: the whole video is worth a look. A face that was found and is blurred is
+ *   no reason, however weak its detections were.
+ * @param holes the places where a face may have gone unblurred (see [com.elad.faceblur.analysis.suspectedHoles]).
+ * @param checkDone the notice to check them was closed, or each place was gone to; a new detection takes it back.
  */
 data class BlurFacts(
     val searched: Boolean,
@@ -28,6 +31,8 @@ data class BlurFacts(
     val people: Int = 0,
     val peopleBlurred: Int = 0,
     val lowConfidence: Boolean = false,
+    val holes: Int = 0,
+    val checkDone: Boolean = false,
 ) {
     /** Face blur is part of this video: searched, asked for, running, or a blur is there. */
     val blurOn get() = searched || blurs > 0 || detecting != null || wanted
@@ -49,7 +54,7 @@ data class BlurFacts(
 }
 
 /** What the strip's one button does. */
-enum class StripFix { DETECT, STOP, ENABLE_ALL, ADD_BLUR, OPEN_FACES }
+enum class StripFix { DETECT, STOP, ENABLE_ALL, ADD_BLUR, OPEN_FACES, NEXT_HOLE, CLOSE_CHECK }
 
 sealed interface BlurStatus {
     data object Off : BlurStatus
@@ -59,7 +64,8 @@ sealed interface BlurStatus {
 
     data class Ok(val blurred: Int, val total: Int) : BlurStatus
 
-    data class Check(val text: String, val action: String, val fix: StripFix) : BlurStatus
+    /** [closable]: a notice the person can close. What says faces are not blurred never is. */
+    data class Check(val text: String, val action: String, val fix: StripFix, val closable: Boolean = false) : BlurStatus
 
     data class Blocked(val text: String, val action: String, val fix: StripFix) : BlurStatus
 }
@@ -85,17 +91,22 @@ fun blurStatusOf(f: BlurFacts): BlurStatus {
     }
     if (f.peopleBlurred < f.people) return BlurStatus.Check(t("לבדיקה: %d מתוך %d פנים מטושטשות").format(f.peopleBlurred, f.people), t("בדוק"), StripFix.OPEN_FACES)
     if (!f.searched) return BlurStatus.Check(t("הפנים לא נסרקו: רק הטשטושים שהוספת פעילים"), t("זהה פנים"), StripFix.DETECT)
-    if (f.lowConfidence) return BlurStatus.Check(t("לבדיקה: הזיהוי חלקי, כדאי לעבור על הפנים"), t("בדוק"), StripFix.OPEN_FACES)
+    if (!f.checkDone && f.holes > 0) {
+        val text = if (f.holes == 1) t("לבדיקה: ייתכן שפנים לא טושטשו במקום אחד") else t("לבדיקה: ייתכן שפנים לא טושטשו ב-%d מקומות").format(f.holes)
+        return BlurStatus.Check(text, t("בדוק"), StripFix.NEXT_HOLE, closable = true)
+    }
+    if (!f.checkDone && f.lowConfidence) return BlurStatus.Check(t("לבדיקה: הזיהוי חלקי, כדאי לעבור על הפנים"), t("בדוק"), StripFix.OPEN_FACES, closable = true)
     return BlurStatus.Ok(f.peopleBlurred, f.people)
 }
 
 /**
  * The line's "go over the faces" for a partial detection is left out where the alert strip already says it, with the fast or selfie
  * detection's own notice ([lighter]): no message twice, and a short screen keeps its timeline (as the web's `stripInAlerts`).
- * Only that one state: everything that leaves a face showing is always on the line.
+ * Only that one state, and no "protected" in its place once it was closed: everything that leaves a face showing, and suspected
+ * holes, are always on the line.
  */
 fun saidByTheNotices(f: BlurFacts, lighter: Boolean): Boolean =
-    lighter && f.searched && f.lowConfidence && f.detecting == null && f.blursOn > 0 && f.peopleBlurred >= f.people
+    lighter && f.searched && f.lowConfidence && f.detecting == null && f.blursOn > 0 && f.peopleBlurred >= f.people && (f.checkDone || f.holes == 0)
 
 /** "Detecting faces… 40%": the strip's line while a detection runs. */
 fun detectingText(s: BlurStatus.Detecting): String =

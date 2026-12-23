@@ -71,7 +71,8 @@ import { RerunAsk, RerunSheet } from './RerunSheet'
 import { StatusStrip, type BlurStatus } from './StatusStrip'
 import { blursFaces, TemplateSheet } from './TemplateSheet'
 import { NORMAL_DETECT, DetectControls, detectSummary, type DetectChoice } from './DetectControls'
-import { isLowConfidence } from '../lib/lowconf'
+import { holes } from '../lib/holes'
+import { isPartial } from '../lib/lowconf'
 import { modeOf } from '../lib/sensitivity'
 import { mergeFlags, mergeRerun, resample, RERUN_KEY, sameFrames, type RerunMode } from '../lib/rerun'
 import { getChoice, rememberChoice } from '../lib/choices'
@@ -197,6 +198,10 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const [detFail, setDetFail] = useState<string | null>(null)
   /** The person asked for face blur (a detection was started) and it has not finished: kept in the project, so a reopened project (or one the browser closed under a running detection) says the faces are NOT blurred instead of looking as if blur was never on. Cleared only when they cancel a first detection that had no blurs. */
   const [blurWanted, setBlurWanted] = useState(saved?.blurWanted ?? false)
+  /** The "check these faces" notice was closed, or each of its places was gone to (never an edit of the undo history; a new detection takes it back). */
+  const [checkDone, setCheckDone] = useState(saved?.checkDone ?? false)
+  /** The suspected hole the notice's button goes to next. */
+  const holeAt = useRef(0)
   /** The detection running now (what a template that brings its own can compare with), and whether the person (not a restart or leaving) stopped it. */
   const runChoice = useRef<DetectChoice | null>(null)
   const userStop = useRef(false)
@@ -1239,7 +1244,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     if (!id || storageFull.current) return
     const timer = setTimeout(() => {
       const state: ProjectState = {
-        analysis: an, analyzed, blurWanted, detectInfo, tracks, thumbs: [...thumbOf.entries()], off: [...off], idMark: idMark.current, look, cues, words, bleeped: [...bleeped], tone, voice,
+        analysis: an, analyzed, blurWanted, checkDone, detectInfo, tracks, thumbs: [...thumbOf.entries()], off: [...off], idMark: idMark.current, look, cues, words, bleeped: [...bleeped], tone, voice,
         sfx, mark, subStyle, cuts, denoise, enhance, loud: loudOn, background, steady: steadyLevel, aspect: exportOpts.aspect, safe: { on: safeOn, platform: safePlatform, mirrored: safeMirror },
       }
       const pic = savedPicture.current !== picture ? picture : undefined
@@ -1256,7 +1261,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     // (Quickly while blur is wanted and not done: leaving the editor, or the browser closing the tab, must find "detection didn't finish" saved.)
     }, blurWanted && !analyzed ? 150 : 1200)
     return () => clearTimeout(timer)
-  }, [projectTick, an, analyzed, blurWanted, tracks, thumbOf, off, look, cues, words, bleeped, tone, voice, sfx, mark, subStyle, cuts, denoise, enhance, loudOn, background, steadyLevel, exportOpts.aspect, safeOn, safePlatform, safeMirror, picture, dur])
+  }, [projectTick, an, analyzed, blurWanted, checkDone, tracks, thumbOf, off, look, cues, words, bleeped, tone, voice, sfx, mark, subStyle, cuts, denoise, enhance, loudOn, background, steadyLevel, exportOpts.aspect, safeOn, safePlatform, safeMirror, picture, dur])
 
   // A short message over the video (what a tool did, or why it couldn't).
   useEffect(() => {
@@ -1576,6 +1581,9 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
     const plan = [...(same ? old.reidPlan ?? [] : []), ...(fresh.reidPlan ?? []).flatMap((pk) => m.added.filter((tr) => m.from.get(tr.id) === pk.id).map((tr) => ({ ...pk, id: tr.id })))]
     const flags = mergeFlags(old, fresh, mode)
     const nextAn: Analysis = { ...(same ? old : fresh), ...flags, reidPlan: plan.length ? plan : undefined }
+    // A new detection: its notice is said again.
+    setCheckDone(false)
+    holeAt.current = 0
     const info = t('זמן עיבוד: %s', duration(res.ms / 1000)) + ' · ' + t('הזיהוי רץ על %s', res.backend === 'webgpu' ? t('המעבד הגרפי') : t('המעבד'))
     if (m.added.length === 0 && m.removed.length === 0) {
       // The first successful search still gets a step (undo goes back to "not searched"); a later re-run that changes nothing makes none.
@@ -1997,13 +2005,16 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const blurOn = analyzed || tracks.length > 0 || rerunProgress !== null || blurWanted
   /** Blur was asked for (or failed) and the faces were never searched for to the end: the faces are NOT blurred, whatever blurs there are by hand. */
   const unfinished = !analyzed && rerunProgress === null && (!!detFail || blurWanted)
+  /** Where a face may have gone unblurred (lib/holes.ts), first unblurred frames. */
+  const holeFrames = useMemo(() => (analyzed && an.width > 0 ? holes(tracks, an.cuts ?? [], an.fps, an.height / an.width) : []), [analyzed, tracks, an.cuts, an.fps, an.width, an.height])
   const blurStatus: BlurStatus = rerunProgress !== null ? { kind: 'detecting', progress: detGrouping !== null ? detGrouping / 100 : rerunProgress, preparing: detGrouping === null && detVideo === null, step: detStep, grouping: detGrouping !== null }
     : unfinished ? { kind: 'blocked', text: tracks.length > 0 ? t('הזיהוי לא הסתיים: רק הטשטושים שהוספת פעילים') : detFail ? t('הפנים לא מטושטשות: זיהוי הפנים נכשל') : t('הזיהוי לא הסתיים: הפנים לא מטושטשות'), action: detFail && tracks.length === 0 ? t('נסה שוב') : t('זהה פנים מחדש') }
     : !blurOn ? { kind: 'off' }
     : enabled.length === 0 ? { kind: 'blocked', text: tracks.length === 0 ? t('לא נמצאו פנים. אם יש פנים בסרטון, הוסף טשטוש ידנית.') : t('אין טשטוש פעיל: הפנים בסרטון לא יטושטשו.'), action: tracks.length === 0 ? t('הוסף טשטוש') : t('הפעל הכל') }
     : peopleBlurred.length < people.length ? { kind: 'check', text: t('לבדיקה: %d מתוך %d פנים מטושטשות', peopleBlurred.length, people.length), action: t('בדוק') }
     : !analyzed ? { kind: 'check', text: t('הפנים לא נסרקו: רק הטשטושים שהוספת פעילים'), action: t('זהה פנים') }
-    : isLowConfidence(an) ? { kind: 'check', text: t('לבדיקה: הזיהוי חלקי, כדאי לעבור על הפנים'), action: t('בדוק') }
+    : !checkDone && holeFrames.length > 0 ? { kind: 'check', text: holeFrames.length === 1 ? t('לבדיקה: ייתכן שפנים לא טושטשו במקום אחד') : t('לבדיקה: ייתכן שפנים לא טושטשו ב-%d מקומות', holeFrames.length), action: t('בדוק'), close: true, holes: true }
+    : !checkDone && isPartial(an) ? { kind: 'check', text: t('לבדיקה: הזיהוי חלקי, כדאי לעבור על הפנים'), action: t('בדוק'), close: true }
     : { kind: 'ok', blurred: peopleBlurred.length, total: people.length }
   /** Only blurs by hand, faces never searched for (and nothing failed): said in the strip and the export sheet, the Detect button is the fix. */
   const unsearched = !analyzed && rerunProgress === null && (unfinished || tracks.length > 0)
@@ -2029,6 +2040,15 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   /** The strip's one button: what fixes what it says. */
   const stripFix = () => {
     if (unfinished || (blurStatus.kind === 'check' && !analyzed && peopleBlurred.length >= people.length)) { startDetect(); return }
+    // Suspected holes: each tap goes to the next place; after the last the notice is done.
+    if (blurStatus.kind === 'check' && blurStatus.holes) {
+      const i = holeAt.current < holeFrames.length ? holeAt.current : 0
+      video.current?.pause()
+      seek(an.times[holeFrames[i]] ?? 0)
+      holeAt.current = i + 1
+      if (i + 1 >= holeFrames.length) { holeAt.current = 0; setCheckDone(true) }
+      return
+    }
     if (blurStatus.kind === 'blocked' && tracks.length > 0) { setOffH(new Set()); return }
     pickGroup('faces')
     if (blurStatus.kind === 'blocked' && tracks.length === 0) setAdding(true)
@@ -2531,10 +2551,11 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
   const notesClosed = noteKinds.length > 0 && noteKinds.every((k) => closedNotes.includes(k))
   const pillsInStrip = sheet && noteKinds.length > 0 && !notesClosed
   // With the tool sheet, a partial detection (reduced, fast, selfie) is already a persistent line of the alert strip: the status strip would only repeat it, and the phone has no room for both.
-  const lowOnly = blurStatus.kind === 'check' && analyzed && isLowConfidence(an) && peopleBlurred.length >= people.length
+  const lowOnly = blurStatus.kind === 'check' && !blurStatus.holes && analyzed && isPartial(an) && peopleBlurred.length >= people.length
   // (A phone under 600 px tall has no room for a strip that has nothing to say either: the Faces panel has the same "turn on".)
   // (Also once the caveat was closed: the strip would only say it again, and a closed caveat leaves nothing in the editor.)
-  const stripInAlerts = (sheet && noteKinds.length > 0 && lowOnly) || (sheet && innerHeight < 600 && blurStatus.kind === 'off')
+  // (A notice that was closed leaves no "protected" line in its place beside the lighter detection's own lines.)
+  const stripInAlerts = (sheet && noteKinds.length > 0 && (lowOnly || (checkDone && blurStatus.kind === 'ok'))) || (sheet && innerHeight < 600 && blurStatus.kind === 'off')
   const alertItems: AlertItem[] = !sheet ? [] : [
     // Privacy and gates first (the mask warning, lost bleeps, a failed sound step, the people block, then the detection reminders), then progress and other notices.
     ...(maskWarned.length > 0 ? [{
@@ -2906,7 +2927,7 @@ export function Editor({ file, analysis, thumbs: thumbs0, info, onExport, onClos
             onClose={() => setSelected(null)}
           />
         )}
-        <StatusStrip status={blurStatus} onOn={() => { startDetect() }} onCancel={stopRerun} onFix={stripFix} low={lowOnly || (cardsUp && (blurStatus.kind === 'ok' || blurStatus.kind === 'off'))} busy={!!following} hideStatus={stripInAlerts} />
+        <StatusStrip status={blurStatus} onOn={() => { startDetect() }} onCancel={stopRerun} onFix={stripFix} onClose={() => setCheckDone(true)} low={lowOnly || (cardsUp && (blurStatus.kind === 'ok' || blurStatus.kind === 'off'))} busy={!!following} hideStatus={stripInAlerts} />
         {hintShown && (
           <div class="first-hint" role="note">
             <span class="grow">{t('כל הכלים כאן למטה: פנים, עריכה, תמונה, כתוביות, סאונד')}</span>

@@ -59,3 +59,32 @@ final class TrackerTests: XCTestCase {
         XCTAssertEqual(tracks[0].last, 39 + 8)      // and after
     }
 }
+
+/// Holes in the blur, on the same vectors as the web's tests/holes.cjs and the app's HolesTest (shared/vectors/tracker/holes.json): a face
+/// lost for a moment is bridged, never over a hard cut, out through the frame's edge or into another face.
+final class TrackerHolesTests: XCTestCase {
+    func testAFaceLostForAMomentIsBridged() throws {
+        let data = try Data(contentsOf: SubsRepo.root.appendingPathComponent("shared/vectors/tracker/holes.json"))
+        let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let cases = try XCTUnwrap(json["bridge"] as? [[String: Any]])
+        XCTAssertGreaterThanOrEqual(cases.count, 10)
+        for c in cases {
+            let name = c["name"] as! String
+            var dets: [Int: [Det]] = [:]
+            for f in c["faces"] as! [[String: Any]] {
+                func v(_ k: String) -> Double { (f[k] as! NSNumber).doubleValue }
+                for i in Int(v("from"))...Int(v("to")) {
+                    let k = Double(i) - v("from")
+                    dets[i, default: []].append(Det([v("cx") + v("dx") * k, v("cy") + v("dy") * k, v("w"), v("h"), v("score"), v("verify")]))
+                }
+            }
+            let cuts = (c["cuts"] as! [NSNumber]).map { $0.intValue }
+            let tracks = Tracker.track(n: (c["n"] as! NSNumber).intValue, dets: dets, cuts: cuts, fps: (c["fps"] as! NSNumber).doubleValue,
+                                       aspect: (c["aspect"] as! NSNumber).doubleValue, sensitive: false)
+            XCTAssertEqual(tracks.count, (c["tracks"] as! NSNumber).intValue, name)
+            for cut in cuts {
+                XCTAssertFalse(tracks.contains { $0.first < cut && $0.first + $0.count > cut }, "\(name): a blur crosses a cut")
+            }
+        }
+    }
+}

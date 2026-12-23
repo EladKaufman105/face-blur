@@ -4,7 +4,7 @@
 //   ios/ONITTests/Fixtures/fusion_cases.json      seeded random fuse() / nmsIou() cases
 //   ios/ONITTests/Fixtures/yunet_case.json        a synthetic YuNet output and decodeYunet's faces
 //   ios/ONITTests/Fixtures/sensitivity_cases.json thresholds per sensitivity, quantize, extras, sameFace, combineTracks, widen
-//   ios/ONITTests/Fixtures/final_tracks.json      partial.ts finalTracks (extended, sensitivity, selfie) on the tracker bench
+//   ios/ONITTests/Fixtures/final_tracks.json      finaltracks.ts finalTracks (extended, sensitivity, selfie) on the tracker bench
 //   ios/ONITTests/Fixtures/tiles_cases.json       tiles.ts: plan, isFlat, tileDets, tileExtras
 //   ios/ONITTests/Fixtures/hybrid_cases.json      hybrid.ts strides, fused rate, stream frames; fusion.ts hybridScore, streamDets, mergeStreams
 //   ios/ONITTests/Fixtures/blaze_case.json        blazeface.ts anchors, decode, weighted NMS, letterbox, faces
@@ -26,7 +26,7 @@ const lib = (f) => import(pathToFileURL(path.join(root, 'web/src/lib', f)).href)
 const T = await lib('tracker.ts')
 const F = await lib('fusion.ts')
 const S = await lib('sensitivity.ts')
-const P = await lib('partial.ts')
+const P = await lib('finaltracks.ts')
 const TL = await lib('tiles.ts')
 const H = await lib('hybrid.ts')
 const B = await lib('blazeface.ts')

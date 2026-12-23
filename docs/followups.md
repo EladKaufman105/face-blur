@@ -595,3 +595,9 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - `SearchPlayingTest`'s paused readings prove that the picture changed and settled, not which frame it is. [app] (round 3) — also check the player's position.
 - When a search ends with other frame times (a file that opens with undecodable frames), the player before it can still report a frame until the new one is on screen: playing, the playhead may jump by those frames; paused at the start, it may move to the first drawable one. Found by reading. [app] (from #163, round 1) — ignore reports of a player that is being replaced.
 - `aFileThatOpensWithUndecodableFramesStaysInStep` gives every seek 30 s, and no longer seeks while the players are swapped. [app] (from #163, round 1) — shorten the wait after the first seek, and add one seek right after the search.
+
+## Holes in the blur (tracker bridging and the "check these faces" notice)
+
+- [app] `BatchMath.lowConfidenceTracks` has no caller outside its test now (the batch flag follows the suspected holes): remove it with its test.
+- [both] A face gone for more than 3 s (up to 4 s) is not bridged, only counted by the notice; detections under 0.4 are not used to keep a face through such a stretch. Measure on more real footage first.
+- [app/iOS] A project made before the new cut rule keeps its stored cuts for the picture's camera pass and the notice (running detection again redoes the blurs, not the stored cuts). [app] — take the new run's cuts.

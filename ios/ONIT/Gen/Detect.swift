@@ -123,11 +123,55 @@ enum DetectConst {
     /// The smoothing of the size (s).
     static let TRACK_SIGMA_SIZE_S: Float = 0.2
 
+    // The tracker's bridging: two accepted pieces of one face on both sides of a longer hole (the face turned, bowed, moved fast, was hidden) are joined, and the blur in the hole is larger.
+    /// The longest hole that is bridged (s).
+    static let TRACK_BRIDGE_S: Float = 3.0
+    /// The two ends are at most this far apart (in face sizes)...
+    static let TRACK_BRIDGE_DIST: Float = 1.5
+    /// ...plus this much for each second of the hole...
+    static let TRACK_BRIDGE_DIST_PER_S: Float = 2.5
+    /// ...and never more than this.
+    static let TRACK_BRIDGE_DIST_MAX: Float = 5.0
+    /// A piece that ends or starts this close to the frame's edge (share of the width) may have left through it: not bridged.
+    static let TRACK_BRIDGE_EDGE: Float = 0.01
+    /// Another accepted face this close (in face sizes) to the way between the ends, during the hole, explains it: not bridged.
+    static let TRACK_BRIDGE_NEAR: Float = 1.0
+    /// A candidate's cost: the distance in face sizes plus this much for each second.
+    static let TRACK_BRIDGE_GAP_COST: Float = 0.5
+    /// A second candidate for the same end within this much cost: neither is joined (two people).
+    static let TRACK_BRIDGE_AMBIGUITY: Float = 0.5
+    /// The blur in a bridged hole grows by at most this share of its size...
+    static let TRACK_BRIDGE_GROW_MAX: Float = 1.0
+    /// ...by this much for each face size between the ends...
+    static let TRACK_BRIDGE_GROW_DIST: Float = 0.3
+    /// ...and this much for each second of the hole.
+    static let TRACK_BRIDGE_GROW_PER_S: Float = 0.3
+    /// The growth comes in over this long from each end (s).
+    static let TRACK_BRIDGE_RAMP_S: Float = 0.15
+
+    // Suspected holes, told to the person after the detection (Holes.kt, lib/holes.ts): a face track stops inside the picture and a like face starts near there a little later, in the same shot.
+    /// Both blurs last at least this long (s): a flicker of clutter in a crowd is no hole.
+    static let HOLE_MIN_TRACK_S: Float = 0.5
+    /// At least this long with no blur (s).
+    static let HOLE_MIN_GAP_S: Float = 0.15
+    /// A face that starts later than this (s) is not taken to be the same one coming back.
+    static let HOLE_MAX_GAP_S: Float = 4.0
+    /// The two ends are at most this many face sizes apart.
+    static let HOLE_DIST: Float = 2.0
+    /// The two ends' sizes differ by less than this ratio.
+    static let HOLE_SIZE_RATIO: Float = 1.5
+    /// The face is at least this wide, of the picture's longer side.
+    static let HOLE_MIN_SIZE: Float = 0.022
+    /// Places closer than this (s) are one place.
+    static let HOLE_MERGE_S: Float = 1.0
+
     // Hard cuts between shots: CutDetector (Motion.kt), lib/cuts.ts.
     /// A frame this different from the one before (mean absolute difference of 32x18 thumbnails, 0-255)...
     static let CUT_DIFF: Float = 25
     /// ...whose histogram correlates less than this with the one before is a cut...
     static let CUT_CORR: Float = 0.75
-    /// ...and one this different is a cut whatever the histogram.
+    /// ...and one this different is a cut whatever the histogram...
     static let CUT_DIFF_HARD: Float = 45
+    /// ...as long as the picture's shapes changed too: the correlation of the two thumbnails (brightness and contrast taken out) is under this. Stage lights and fast zooms change brightness and colour, not the shapes.
+    static let CUT_STRUCT: Float = 0.5
 }

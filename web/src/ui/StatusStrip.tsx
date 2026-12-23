@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { t } from '../i18n'
 import { sortedTasks, TASK_GROUP, tasks, type Task } from '../lib/tasks'
-import { FacesLineIcon, ShieldAlertIcon, ShieldLineIcon, WarnLineIcon } from './icons'
+import { CloseIcon, FacesLineIcon, ShieldAlertIcon, ShieldLineIcon, WarnLineIcon } from './icons'
 import { TaskIcon } from './TaskIcon'
 import './tasks-en'
 
@@ -14,7 +14,7 @@ export type BlurStatus =
   /** Blur is on and every face found is covered. */
   | { kind: 'ok'; blurred: number; total: number }
   /** Blur is on, and something is for the person to look at (persistent). */
-  | { kind: 'check'; text: string; action: string }
+  | { kind: 'check'; text: string; action: string; /** A notice the person can close. */ close?: boolean; /** Suspected holes (lib/holes.ts): the action goes from place to place. */ holes?: boolean }
   /** Blur is on, and faces would show in the export (persistent, with the one fix). */
   | { kind: 'blocked'; text: string; action: string }
 
@@ -153,7 +153,7 @@ function TaskStack({ cards, lead }: { cards: Task[]; lead: boolean }) {
  * a model download, the sound. One line: the animated icon, the big percent, what it does, Cancel. The face detection leads (it blocks the export); with
  * several tasks the strip is a stack of cards (TaskStack) to swipe between, in the same one line. A warning (check, blocked) is never hidden by a task: it stays in its own line.
  */
-export function StatusStrip({ status, onOn, onCancel, onFix, low, busy, hideStatus }: { status: BlurStatus; onOn: () => void; onCancel: () => void; onFix: () => void; low?: boolean; /** A blur is being tracked: the buttons wait (as the Faces panel's Detect does). */ busy?: boolean; /** The state's own line is shown elsewhere (the phone's alert strip): only the tasks show here. */ hideStatus?: boolean }) {
+export function StatusStrip({ status, onOn, onCancel, onFix, onClose, low, busy, hideStatus }: { status: BlurStatus; onOn: () => void; onCancel: () => void; onFix: () => void; onClose?: () => void; low?: boolean; /** A blur is being tracked: the buttons wait (as the Faces panel's Detect does). */ busy?: boolean; /** The state's own line is shown elsewhere (the phone's alert strip): only the tasks show here. */ hideStatus?: boolean }) {
   const k = status.kind
   const list = sortedTasks(tasks.value)
   // A low-memory device runs faces and speech one after the other (lib/lowmem.ts): while the detection waits for the speech, the strip says that, not "loading the engine".
@@ -180,7 +180,7 @@ export function StatusStrip({ status, onOn, onCancel, onFix, low, busy, hideStat
         <div class={'status-strip ' + k} role="status" data-state={k} data-low={low ? '1' : undefined}>
           {k === 'off' && <><FacesLineIcon size={20} /><span class="ss-text">{t('טשטוש כבוי')}</span><button class="ss-btn status-on" aria-label={t('הפעל טשטוש פנים')} disabled={busy} onClick={onOn}>{t('הפעל')}</button></>}
           {k === 'ok' && <><ShieldLineIcon size={20} /><span class="ss-text">{t('מוגן: %d מתוך %d פנים מטושטשות', status.blurred, status.total)}</span></>}
-          {k === 'check' && <><WarnLineIcon size={20} /><span class="ss-text">{status.text}</span><button class="ss-btn status-fix" disabled={busy} onClick={onFix}>{status.action}</button></>}
+          {k === 'check' && <><WarnLineIcon size={20} /><span class="ss-text">{status.text}</span><button class="ss-btn status-fix" disabled={busy} onClick={onFix}>{status.action}</button>{status.close && <button type="button" class="ss-close status-close" aria-label={t('סגור')} title={t('סגור')} onClick={onClose}><CloseIcon size={18} /></button>}</>}
           {k === 'blocked' && <><ShieldAlertIcon size={20} /><span class="ss-text">{status.text}</span><button class="ss-btn status-fix" disabled={busy} onClick={onFix}>{status.action}</button></>}
         </div>
       )}

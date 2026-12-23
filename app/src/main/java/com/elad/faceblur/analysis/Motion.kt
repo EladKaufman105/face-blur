@@ -100,9 +100,28 @@ class CameraMotion : Closeable {
     }
 }
 
+/** How alike two thumbnails' shapes are, whatever their brightness and contrast (-1..1); 0 when one of them is flat. */
+internal fun thumbStructure(a: FloatArray, b: FloatArray): Float {
+    val ma = a.average()
+    val mb = b.average()
+    var num = 0.0
+    var da = 0.0
+    var db = 0.0
+    for (i in a.indices) {
+        val x = a[i] - ma
+        val y = b[i] - mb
+        num += x * y
+        da += x * x
+        db += y * y
+    }
+    val den = sqrt(da * db)
+    return if (den < 1e-6) 0f else (num / den).toFloat()
+}
+
 /**
  * Hard-cut detector for edited videos: a cut is when a tiny thumbnail of the frame changes a
- * lot AND its brightness histogram changes a lot (fast pans change the first, not the second).
+ * lot AND its brightness histogram changes a lot (fast pans change the first, not the second),
+ * AND its shapes change (stage lights and fast zooms pass the first two, not this one).
  */
 class CutDetector : Closeable {
     private var prevThumb: FloatArray? = null
@@ -138,7 +157,8 @@ class CutDetector : Closeable {
         for (i in th.indices) diff += abs(th[i] - pt[i])
         diff /= th.size
         val corr = correlation(hist, ph)
-        return (diff > DetectConst.CUT_DIFF && corr < DetectConst.CUT_CORR) || diff > DetectConst.CUT_DIFF_HARD
+        return ((diff > DetectConst.CUT_DIFF && corr < DetectConst.CUT_CORR) || diff > DetectConst.CUT_DIFF_HARD) &&
+            thumbStructure(th, pt) < DetectConst.CUT_STRUCT
     }
 
     private fun correlation(a: FloatArray, b: FloatArray): Float {

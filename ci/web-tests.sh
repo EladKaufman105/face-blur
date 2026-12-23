@@ -56,6 +56,8 @@ case "${1:?shard}" in
     node tests/cuehold.cjs   # 1
     # Face detection's pure parts: YuNet's decoding, the fusion with RetinaFace (the app's rules), the pace (1280 / 960 / 640 px, the full rate down to 8 a second), which frames get a detection and what that really covered (any frame rate, timestamps, VFR, cuts; never weaker in frames than before), the low-confidence flag, the old fast detection's 5 a second (what Fast goes back to without YuNet), the sensitivity (0 the default exactly; a higher one never covers less) (pure, no browser).
     node tests/fusion.cjs   # 1
+    # Holes in the blur: a face lost for a moment is bridged, never over a hard cut, out through the edge or into another face; the suspected holes the notice tells; a stage's lights are not a cut (the app's HolesTest and iOS read the same vectors; pure, no browser).
+    node tests/holes.cjs   # 1
     # Fast detection, the hybrid (YuNet at the frame's full size 15 a second + the fused pass 2.5 a second): the strides (ceil(fps / rate)), reduced when the target is missed, the stream's pace, its scoring, the merge of the two streams and the tracks they make (pure, no browser).
     node tests/hybrid.cjs   # 1
     # Face re-identification's pure parts: tracks that are one person grouped by their face embeddings (the vectors the app's FaceReidTest reads too), never when they share a frame, every group pairwise alike, grouping only relabels (no track loses a frame, the blur's coverage never shrinks), the alignment onto SFace's template, the choice of crops, splitting and merging people by hand (pure, no browser).
@@ -146,6 +148,8 @@ case "${1:?shard}" in
     t panels.cjs "$U0" $S/speech_two.mp4 $R/panels1 $S/classroom.mp4 1   # ~65
     # Detection that ran lighter than the app's is never silent: the notice in the editor, on a phone, on the "no faces" screen (he and en), none after a full run; "blur and save straight" stopping at the check screen.
     t reduced.cjs "$U" $S/walk.mp4 $R/reduced   # 63
+    # The "check these faces" notice: said once with a close button, remembered in the project, back after a new detection; suspected holes counted and gone through place by place; what says faces are not blurred cannot be closed.
+    t checknotice.cjs "$U" $S/walk.mp4 $R/checknotice   # ~120, estimated
     # The preview never freezes silently or shows an unblurred face: a player that plays over a frozen picture (a 4K clip on a phone) still redraws on the eye, the guides and the finished detection, is paused with a notice and a retry, the "original" view is labelled, a preview that cannot be drawn is covered (never the raw video), a 4K frame is drawn at most 1280 px.
     t playback.cjs "$U1" $S/walk.mp4 $R/playback   # ~100
     # The preview keeps playing on a phone (Android Chrome, a 4K clip, a throttled CPU): the source video is a real full-size element under the picture (decoded and presented, never seen, not even with the picture hidden), a gone frame leaves the blurred picture with a small pill and not the black cover (the cover stays for a picture the eye or the faces changed under), a slow start and a page in the background are not stalls, a reload that makes no frame is tried again by itself.
