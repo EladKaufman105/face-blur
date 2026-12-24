@@ -33,11 +33,6 @@ struct SubsListView: View {
                         SubsLineRow(model: model, session: session, cue: c)
                     }
                 }
-                Button(action: addHere) {
-                    Text(L.s("הוסף כתובית כאן")).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(SoftButtonStyle())
-                .accessibilityIdentifier("subs-add")
             }
             PanelCard { toolsBlock }
         }
@@ -66,7 +61,10 @@ struct SubsListView: View {
         }
     }
 
+    /// The SRT files into the share sheet. What is being typed is written first, and the mask is asked about again.
     private func share(unmasked: Bool) {
+        PendingTextEdits.shared.flush()
+        if !unmasked && ExportSrt.blocked(model.edit) { return }
         let urls = session.srtFileURLs(model, unmasked: unmasked)
         if !urls.isEmpty { shared = SubsSharedFile(urls: urls) }
     }
@@ -76,6 +74,7 @@ struct SubsListView: View {
     private func srtBlock(_ d: SubsDerived) -> some View {
         let hides = subs.style.maskBleeped
         let warned = hides && !d.warned.isEmpty
+        let shows = !hides && !subs.bleeped.isEmpty
         return VStack(alignment: .leading, spacing: 8) {
             if warned {
                 Text(d.warned.count == 1
@@ -83,23 +82,18 @@ struct SubsListView: View {
                      : L.s("ב-%d כתוביות מופיעה מילה שאולי היא המילה המצופצפת, ולכן היא עלולה להיראות גם בקובץ ה-SRT. בדוק אותן לפני ששומרים. אל תפרסם את הקובץ.", d.warned.count))
                     .font(.allo(13)).foregroundColor(Pal.primary)
             }
-            HStack(spacing: 8) {
-                Button(action: {
-                    if !hides && !subs.bleeped.isEmpty { askUnmasked = true } else { share(unmasked: false) }
-                }) {
-                    Text(!hides && !subs.bleeped.isEmpty ? L.s("שמור כתוביות (SRT, בלי הסתרה)") : L.s("שמור כתוביות (SRT)"))
-                        .frame(maxWidth: .infinity)
+            PanelActions {
+                ActionItem(glyph: .download,
+                           title: shows ? L.s("שמור כתוביות (SRT, בלי הסתרה)") : L.s("שמור כתוביות (SRT)"),
+                           enabled: !warned && !lines.isEmpty && !session.isRunning, tint: EditorGroup.subs.color,
+                           identifier: "subs-srt-save") {
+                    if shows { askUnmasked = true } else { share(unmasked: false) }
                 }
-                .buttonStyle(SoftButtonStyle())
-                .disabled(warned || lines.isEmpty)
-                .accessibilityIdentifier("subs-srt-save")
-            }
-            if hides && !subs.bleeped.isEmpty {
-                Button(action: { askUnmasked = true }) {
-                    Text(L.s("הורד SRT") + " " + L.s("(בלי הסתרה, לעריכה)")).frame(maxWidth: .infinity)
+                if hides && !subs.bleeped.isEmpty {
+                    ActionItem(glyph: .download, title: L.s("הורד SRT"), note: L.s("(בלי הסתרה, לעריכה)"),
+                               enabled: !session.isRunning, tint: EditorGroup.subs.color,
+                               identifier: "subs-srt-unmasked") { askUnmasked = true }
                 }
-                .buttonStyle(SoftButtonStyle())
-                .accessibilityIdentifier("subs-srt-unmasked")
             }
         }
     }
@@ -110,9 +104,14 @@ struct SubsListView: View {
 
     @ViewBuilder
     private var toolsBlock: some View {
-        SubsChip(title: L.s("חפש והחלף"), on: findOpen, identifier: "subs-find-toggle") {
-            findOpen.toggle()
-            session.findResult = nil
+        let tint = EditorGroup.subs.color
+        PanelActions {
+            ActionItem(glyph: .add, title: L.s("הוסף כתובית כאן"), tint: tint, identifier: "subs-add") { addHere() }
+            ActionItem(glyph: .search, title: L.s("חפש והחלף"), opens: !findOpen, on: findOpen, tint: tint,
+                       identifier: "subs-find-toggle") {
+                findOpen.toggle()
+                session.findResult = nil
+            }
         }
         if findOpen {
             VStack(spacing: 8) {
@@ -120,27 +119,87 @@ struct SubsListView: View {
                     .onitField().accessibilityIdentifier("subs-find")
                 TextField(L.s("החלף ב…"), text: $session.replText)
                     .onitField().accessibilityIdentifier("subs-replace")
-                HStack {
-                    Button(L.s("החלף הכל")) {
-                        var n = 0
-                        let f = session.findText, r = session.replText
-                        session.tryApply(model, L.s("החלף הכל")) { s in
-                            n = SubsOps.replaceAll(&s, find: f, with: r)
-                            return n > 0
-                        }
-                        session.findResult = n == 0 ? L.s("לא נמצא") : L.s("הוחלפו %d", n)
+                Button(L.s("החלף הכל")) {
+                    var n = 0
+                    let f = session.findText, r = session.replText
+                    session.tryApply(model, L.s("החלף הכל")) { s in
+                        n = SubsOps.replaceAll(&s, find: f, with: r)
+                        return n > 0
                     }
-                    .buttonStyle(SoftButtonStyle())
-                    .disabled(session.findText.isEmpty)
-                    .accessibilityIdentifier("subs-replace-all")
-                    if let r = session.findResult { Text(r).font(.allo(13)).foregroundColor(Pal.muted) }
+                    session.findResult = n == 0 ? L.s("לא נמצא") : L.s("הוחלפו %d", n)
                 }
+                .buttonStyle(PanelButtonStyle())
+                .disabled(session.findText.isEmpty)
+                .accessibilityIdentifier("subs-replace-all")
+                if let r = session.findResult { Text(r).font(.allo(13)).foregroundColor(Pal.muted) }
             }
         }
         SubsSplitControls(model: model, session: session)
-        Button(L.s("ייבוא קובץ SRT")) { session.importing = true }
-            .buttonStyle(SoftButtonStyle())
-            .accessibilityIdentifier("subs-list-import")
+        if !session.isRunning {
+            SubsSrtImportCard(model: model, session: session, identifier: "subs-list-import")
+        }
+    }
+}
+
+/// The SRT import as a card of its own, with what it has to say (Android `SrtImportButton`).
+struct SubsSrtImportCard: View {
+    @ObservedObject var model: EditorModel
+    @ObservedObject var session: SubsSession
+    var identifier = "subs-import-srt"
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            PanelActions {
+                SubsSrtImportRow(session: session, identifier: identifier)
+            }
+            SubsSrtImportMessages(model: model, session: session)
+        }
+    }
+}
+
+struct SubsSrtImportRow: View {
+    let session: SubsSession
+    var identifier = "subs-import-srt"
+
+    var body: some View {
+        ActionItem(glyph: .upload, title: L.s("ייבוא קובץ SRT"), tint: EditorGroup.subs.color, identifier: identifier) {
+            session.importing = true
+        }
+    }
+}
+
+/// Why a file was not read, and the question before it replaces the subtitles that are there.
+struct SubsSrtImportMessages: View {
+    @ObservedObject var model: EditorModel
+    @ObservedObject var session: SubsSession
+
+    var body: some View {
+        if let e = session.importError {
+            Text(e).font(.allo(13)).foregroundColor(Pal.danger).accessibilityIdentifier("subs-import-error")
+        }
+        // Never over a run that writes the subtitles.
+        if let list = session.pendingImport, !session.isRunning {
+            let bleeps = model.edit.subsValue.bleeped.count
+            VStack(alignment: .leading, spacing: 8) {
+                Text(L.s("להחליף את הכתוביות?")).font(.allo(14, .semibold))
+                Text(bleeps > 0
+                     ? L.s("הכתוביות הקיימות יוחלפו בקובץ, והצפצופים (%d) יוסרו. אפשר לבטל את הפעולה.", bleeps)
+                     : L.s("הכתוביות הקיימות יוחלפו בקובץ. אפשר לבטל את הפעולה."))
+                    .font(.allo(13))
+                PanelPair {
+                    Button(L.s("החלף")) { session.applyImport(model, list) }
+                        .buttonStyle(PanelButtonStyle(danger: true, onCard: true))
+                        .accessibilityIdentifier("subs-import-yes")
+                    Button(L.s("השאר את הקיימות")) { session.pendingImport = nil }
+                        .buttonStyle(PanelButtonStyle(onCard: true))
+                        .accessibilityIdentifier("subs-import-no")
+                }
+            }
+            .padding(10)
+            .background(Pal.surface2, in: PanelShape.corners)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("subs-import-confirm")
+        }
     }
 }
 
@@ -188,6 +247,8 @@ struct SubsSplitRuleControls: View {
             }
         }
         .onAppear { if chars > 0 { byChars = true } }
+        // Undo and a template change the rule from outside: the tab follows. ("A whole sentence" belongs to both.)
+        .onChange(of: [words, chars]) { _, now in if now[0] > 0 || now[1] > 0 { byChars = now[1] > 0 } }
     }
 }
 
@@ -268,7 +329,7 @@ struct SubsLineEditor: View {
     private func commit() {
         guard let now = stored, let text = draft.take(stored: now) else { return }
         let id = cue.id
-        session.apply(model, L.s("טקסט השורה")) { SubsOps.setText(&$0, cue: id, text: text) }
+        PendingTextEdits.shared.write { session.apply(model, L.s("טקסט השורה")) { SubsOps.setText(&$0, cue: id, text: text) } }
         if let after = stored { draft.follow(after) }
     }
 
@@ -282,12 +343,12 @@ struct SubsLineEditor: View {
                 Button(SubsFormat.clock(cue.start)) { model.seek(source: cue.start + 0.01) }
                     .buttonStyle(OnitTextButtonStyle()).environment(\.layoutDirection, .leftToRight)
                 SubsLineSpeakDot(model: model, session: session, cue: cue)
-                Button(lineCut ? L.s("החזר את כל השורה") : L.s("חתוך את כל השורה")) {
-                    commit()
-                    session.toggleCut(model, line)
-                }
-                .buttonStyle(SoftButtonStyle()).accessibilityIdentifier("subs-line-cut")
             }
+            Button(lineCut ? L.s("החזר את כל השורה") : L.s("חתוך את כל השורה")) {
+                commit()
+                session.toggleCut(model, line)
+            }
+            .buttonStyle(PanelButtonStyle(onCard: true)).accessibilityIdentifier("subs-line-cut")
             TextEditor(text: $draft.text)
                 .frame(minHeight: 72)
                 .scrollContentBackground(.hidden)
@@ -306,7 +367,7 @@ struct SubsLineEditor: View {
                 SubsTranslateField(model: model, session: session, cue: cue)
             }
             wordsBlock
-            FlowChips {
+            PanelPair {
                 Button(L.s("פצל כאן")) {
                     PendingTextEdits.shared.flush()
                     let id = cue.id, t = model.sourceTime, cuts = model.edit.cutRanges
@@ -314,19 +375,19 @@ struct SubsLineEditor: View {
                     session.listNote = ok ? nil : L.s("אי אפשר לפצל כאן: הכתובית קצרה מדי, יש בה מילה אחת, או שמילה מוסתרת לא תישאר מוסתרת")
                     if ok { session.openCueID = nil }
                 }
-                .buttonStyle(SoftButtonStyle()).accessibilityIdentifier("subs-line-split")
+                .buttonStyle(PanelButtonStyle(onCard: true)).accessibilityIdentifier("subs-line-split")
                 Button(L.s("חבר עם הבאה")) {
                     PendingTextEdits.shared.flush()
                     let id = cue.id
                     session.tryApply(model, L.s("חבר עם הבאה")) { SubsOps.mergeNext(&$0, cue: id) }
                 }
-                .buttonStyle(SoftButtonStyle()).accessibilityIdentifier("subs-line-merge")
+                .buttonStyle(PanelButtonStyle(onCard: true)).accessibilityIdentifier("subs-line-merge")
                 Button(L.s("מחק")) {
                     let id = cue.id
                     session.openCueID = nil
                     session.apply(model, L.s("מחק")) { SubsOps.deleteCue(&$0, cue: id) }
                 }
-                .buttonStyle(SoftButtonStyle()).accessibilityIdentifier("subs-line-delete")
+                .buttonStyle(PanelButtonStyle(danger: true, onCard: true)).accessibilityIdentifier("subs-line-delete")
             }
         }
         .padding(10)
@@ -388,16 +449,16 @@ struct SubsLineEditor: View {
         let span = session.wordSpan(subs, k)
         let cut = span.map { session.isCut(model, $0) } ?? false
         VStack(alignment: .leading, spacing: 6) {
-            FlowChips {
+            PanelPair {
                 if st != .covered {
                     Button(st == .on ? L.s("בטל צפצוף") : L.s("צפצף")) {
                         session.tryApply(model, L.s("צפצף")) { SubsOps.toggleBleep(&$0, k) }
                     }
-                    .buttonStyle(SoftButtonStyle()).accessibilityIdentifier("subs-word-bleep")
+                    .buttonStyle(PanelButtonStyle(onCard: true)).accessibilityIdentifier("subs-word-bleep")
                 }
                 if let sp = span {
                     Button(cut ? L.s("החזר לסרטון") : L.s("חתוך מהסרטון")) { session.toggleCut(model, sp) }
-                        .buttonStyle(SoftButtonStyle()).accessibilityIdentifier("subs-word-cut")
+                        .buttonStyle(PanelButtonStyle(onCard: true)).accessibilityIdentifier("subs-word-cut")
                 }
             }
             if st == .covered {
@@ -455,8 +516,11 @@ struct SubsBleepFold: View {
                 }
                 if !d.orphans.isEmpty { orphanBlock(d.orphans) }
                 if n > 0 {
-                    Button(L.s("נקה")) { session.apply(model, L.s("נקה")) { SubsOps.clearBleeps(&$0) } }
-                        .buttonStyle(SoftButtonStyle()).accessibilityIdentifier("subs-bleep-clear")
+                    PanelActions {
+                        ActionItem(glyph: .delete, title: L.s("נקה"), tint: EditorGroup.subs.color, identifier: "subs-bleep-clear") {
+                            session.apply(model, L.s("נקה")) { SubsOps.clearBleeps(&$0) }
+                        }
+                    }
                 }
             }
             .padding(.top, 6)
@@ -489,8 +553,12 @@ struct SubsBleepFold: View {
                     }
                 }
             }
-            Button(L.s("הסר את הצפצופים האלה")) { session.apply(model, L.s("הסר את הצפצופים האלה")) { SubsOps.dropOrphans(&$0) } }
-                .buttonStyle(SoftButtonStyle()).accessibilityIdentifier("subs-orphan-clear")
+            PanelActions {
+                ActionItem(glyph: .delete, title: L.s("הסר את הצפצופים האלה"), tint: EditorGroup.subs.color,
+                           identifier: "subs-orphan-clear") {
+                    session.apply(model, L.s("הסר את הצפצופים האלה")) { SubsOps.dropOrphans(&$0) }
+                }
+            }
         }
         .accessibilityIdentifier("subs-orphans")
     }

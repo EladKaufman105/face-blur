@@ -30,13 +30,14 @@ struct CutPanel: View {
     private var total: Double { CutRanges.total(model.edit.cutRanges) }
     private var hasWords: Bool { !FeatureBridge.spokenWords(model.edit).isEmpty }
 
+    private var hasCues: Bool { !(model.edit.subs?.cues.isEmpty ?? true) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             summaryCard
-            automaticCard
-            manualCard
-            Rectangle().fill(Pal.outlineSoft).frame(height: 1)
-            textCard
+            automatic
+            byHand
+            actions
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear { session.attach(model) }
@@ -57,114 +58,79 @@ struct CutPanel: View {
             .accessibilityIdentifier("cut-summary")
     }
 
-    private func caption(_ text: String) -> some View {
-        Text(text)
-            .font(.allo(14, .semibold))
-            .accessibilityAddTraits(.isHeader)
-    }
-
+    /// The panel's main job: the pauses (Android `CutPanel`).
     @ViewBuilder
-    private var automaticCard: some View {
-        caption(L.s("אוטומטי"))
-        FlowChips(spacing: 6) {
-            Text(L.s("שתיקה מעל"))
-                .font(.allo(12))
-                .frame(minHeight: 36)
-            ForEach([0.5, 0.8, 1.2], id: \.self) { s in
-                OnitChip(title: String(format: "%.1f", s) + " " + L.s("שנ׳"), on: session.pause == s,
-                         identifier: "cut-pause-\(Int(s * 10))") { session.pause = s }
-                    .environment(\.layoutDirection, .leftToRight)
-            }
+    private var automatic: some View {
+        Text(L.s("שתיקה מעל"))
+            .font(.allo(12))
+            .foregroundColor(Pal.muted)
+        OnitSegmented(items: [0.5, 0.8, 1.2].map { ($0, "\u{2066}" + String(format: "%.1f", $0) + "\u{2069} " + L.s("שנ׳")) },
+                      selected: session.pause, identifier: "cut-pause",
+                      ids: ["cut-pause-5", "cut-pause-8", "cut-pause-12"]) { session.pause = $0 }
+        Button { session.cutSilences(model) } label: {
+            Text(L.s("הסר שתיקות"))
         }
-        FlowChips(spacing: 8) {
-            Button { session.cutSilences(model) } label: {
-                Text(L.s("הסר שתיקות"))
-            }
-            .buttonStyle(PrimaryButtonStyle())
-            .fixedSize()
-            .disabled(session.busy)
-            .opacity(session.busy ? 0.4 : 1)
-            .accessibilityIdentifier("cut-silences")
-            Button { session.cutFillers(model) } label: {
-                Text(L.s("הסר \"אממ\" ו\"אה\""))
-            }
-            .buttonStyle(SoftButtonStyle())
-            .disabled(session.busy || !hasWords)
-            .accessibilityIdentifier("cut-fillers")
-        }
+        .buttonStyle(PanelPrimaryStyle())
+        .disabled(session.busy)
+        .accessibilityIdentifier("cut-silences")
         // The strip under the video draws the progress and has its Cancel (A/ui/TaskStack.kt `TaskPointer`).
         if session.busy { CutTaskPointer() }
     }
 
+    /// A cut by hand that has begun: end it here, or drop it.
     @ViewBuilder
-    private var manualCard: some View {
-        caption(L.s("ידני"))
+    private var byHand: some View {
         if let start = session.cutStart {
-            HStack(spacing: 8) {
+            PanelPair {
                 Button { session.endCut(model) } label: {
                     Text(L.s("סיים כאן (%@ שנ׳)", String(format: "%.1f", abs(model.sourceTime - start))))
                 }
-                .buttonStyle(PrimaryButtonStyle())
-                .fixedSize()
+                .buttonStyle(PanelButtonStyle(on: true, tint: EditorGroup.edit.color))
                 .accessibilityIdentifier("cut-end")
                 Button(L.s("ביטול")) { session.cutStart = nil }
-                    .buttonStyle(OnitTextButtonStyle())
+                    .buttonStyle(PanelButtonStyle())
                     .accessibilityIdentifier("cut-cancel")
             }
             Text(L.s("הזז את ציר הזמן לסוף הקטע ולחץ \"סיים כאן\"."))
                 .font(.allo(12))
                 .foregroundColor(Pal.muted)
-        } else {
-            Button { session.startCut(model) } label: {
-                Text(L.s("התחל חיתוך כאן"))
-            }
-            .buttonStyle(SoftButtonStyle())
-            .accessibilityIdentifier("cut-start")
-        }
-        let here = CutRanges.cutAt(model.edit.cutRanges, model.sourceTime)
-        if here != nil || !model.edit.cutRanges.isEmpty {
-            FlowChips(spacing: 4) {
-                if let h = here {
-                    Button(L.s("החזר את הקטע כאן")) {
-                        model.mutate(L.s("החזר")) { CutOps.restore(&$0, h) }
-                    }
-                    .buttonStyle(OnitTextButtonStyle())
-                    .accessibilityIdentifier("cut-restore-here")
-                }
-                if !model.edit.cutRanges.isEmpty {
-                    Button(L.s("החזר הכל")) {
-                        model.mutate(L.s("החזר")) { CutOps.restoreAll(&$0) }
-                    }
-                    .buttonStyle(OnitTextButtonStyle())
-                    .accessibilityIdentifier("cut-clear")
-                }
-            }
         }
     }
 
-    @ViewBuilder
-    private var textCard: some View {
-        caption(L.s("לפי הטקסט"))
-        if !hasWords {
-            Text(L.s("כדי לחתוך לפי הטקסט צריך קודם כתוביות: הן מסמנות מתי כל מילה נאמרת."))
-                .font(.allo(14))
-                .foregroundColor(Pal.muted)
-            Button(L.s("צור כתוביות")) {
-                model.open(.subs)
-                model.setTab(.make, for: .subs)
+    private var actions: some View {
+        let tint = EditorGroup.edit.color
+        let here = CutRanges.cutAt(model.edit.cutRanges, model.sourceTime)
+        return PanelActions {
+            ActionItem(glyph: .waveform, title: L.s("הסר \"אממ\" ו\"אה\""), enabled: !session.busy && hasWords, tint: tint,
+                       identifier: "cut-fillers") { session.cutFillers(model) }
+            if session.cutStart == nil {
+                ActionItem(glyph: .cut, title: L.s("התחל חיתוך כאן"), tint: tint, identifier: "cut-start") { session.startCut(model) }
             }
-            .buttonStyle(SoftButtonStyle())
-            .accessibilityIdentifier("cut-make-subs")
-        } else {
-            Text(L.s("לחיתוך או לצפצוף של מילה או של שורה: פתח את רשימת הכתוביות, הקש על שורה ואז על מילה."))
-                .font(.allo(12))
-                .foregroundColor(Pal.muted)
-            Button(L.s("פתח את רשימת הכתוביות")) {
-                model.open(.subs)
-                model.setTab(.list, for: .subs)
+            if let h = here {
+                ActionItem(glyph: .undo, title: L.s("החזר את הקטע כאן"), tint: tint, identifier: "cut-restore-here") {
+                    model.mutate(L.s("החזר")) { CutOps.restore(&$0, h) }
+                }
             }
-            .buttonStyle(SoftButtonStyle())
-            .accessibilityIdentifier("cut-lines")
+            if !model.edit.cutRanges.isEmpty {
+                ActionItem(glyph: .undo, title: L.s("החזר הכל"), tint: tint, identifier: "cut-clear") {
+                    model.mutate(L.s("החזר")) { CutOps.restoreAll(&$0) }
+                }
+            }
+            // Cutting by the text is done in the one page that edits words, the subtitles list: this only opens it.
+            if !hasCues {
+                ActionItem(glyph: .subtitles, title: L.s("צור כתוביות"),
+                           note: L.s("כדי לחתוך לפי הטקסט צריך קודם כתוביות: הן מסמנות מתי כל מילה נאמרת."),
+                           opens: true, tint: tint, identifier: "cut-make-subs") {
+                    model.open(.subs)
+                    model.setTab(.make, for: .subs)
+                }
+            } else {
+                ActionItem(glyph: .listLines, title: L.s("חיתוך לפי הטקסט"), note: L.s("פותח את רשימת הכתוביות"),
+                           opens: true, tint: tint, identifier: "cut-lines") {
+                    model.open(.subs)
+                    model.setTab(.list, for: .subs)
+                }
+            }
         }
     }
 }

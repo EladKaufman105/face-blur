@@ -50,6 +50,8 @@ final class TemplateSession: ObservableObject {
         busyToken = ProjectBusy.begin(pid, .template)
         let prefs0 = store.project(pid)?.export ?? ExportPrefs()
         SubsModelStore.shared.refresh()
+        // Text still being typed is part of the project the template is laid over.
+        PendingTextEdits.shared.flush()
         let s = TemplateSession.settings(for: t, over: model.edit, export: prefs0)
         let cats = Set(t.categories)
         var prefs = prefs0

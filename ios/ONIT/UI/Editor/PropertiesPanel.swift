@@ -78,7 +78,7 @@ struct EditorPropertiesPanel: View {
                         .foregroundColor(Pal.text)
                         .padding(.horizontal, 12)
                         .frame(height: 44)
-                        .background(Pal.surface2, in: Capsule())
+                        .background(Pal.surface2, in: PanelShape.corners)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("panel-done")
@@ -153,18 +153,18 @@ private struct FaceProperties: View {
             let canFollow = !faces.isFollowing && !faces.isRunning
             let a = time(t.first), b = time(t.last) + 1 / max(1, model.fps)
             PropTimes(range: PropTimes.span(a, b), seconds: b - a)
-            FlowChips(spacing: 8) {
+            PanelPair {
                 Button(L.s("התחלה כאן")) { model.startHere() }
-                    .buttonStyle(SoftButtonStyle())
+                    .buttonStyle(PanelButtonStyle())
                     .accessibilityIdentifier("props-start")
                 Button(L.s("סוף כאן")) { model.endHere() }
-                    .buttonStyle(SoftButtonStyle())
+                    .buttonStyle(PanelButtonStyle())
                     .accessibilityIdentifier("props-end")
             }
             // A blur that is being followed is edited after the following ends (its boxes are about to be replaced).
             .disabled(busy)
-            PropCaption(text: L.s("גודל"))
             HStack(spacing: 10) {
+                Text(L.s("גודל")).font(.allo(13)).foregroundColor(Pal.muted)
                 GestureSlider(model: model, label: L.s("גודל"), value: Double(t.scale),
                               range: Double(TrackEdits.minScale)...Double(TrackEdits.maxScale)) { e, v in
                     var list = e.faces.tracks
@@ -178,29 +178,31 @@ private struct FaceProperties: View {
                 Text(String(format: "×%.1f", t.scale))
                     .font(.allo(13))
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize()
                     .frame(minWidth: 40, alignment: .trailing)
                     .environment(\.layoutDirection, .leftToRight)
             }
             PropCaption(text: L.s("מעקב אחרי הפנים"))
-            FlowChips(spacing: 8) {
+            PanelPair {
                 Button(L.s("עקוב אחורה")) { model.followSelected(direction: -1) }
-                    .buttonStyle(SoftButtonStyle())
+                    .buttonStyle(PanelButtonStyle())
                     .accessibilityIdentifier("faces-follow-back")
                 Button(L.s("עקוב קדימה")) { model.followSelected(direction: 1) }
-                    .buttonStyle(SoftButtonStyle())
+                    .buttonStyle(PanelButtonStyle())
                     .accessibilityIdentifier("faces-follow-ahead")
             }
             .disabled(!canFollow)
-            FlowChips(spacing: 8) {
+            PanelPair {
                 Button(L.s("פצל כאן")) {
                     model.player.pause()
                     if !model.splitHere() { model.notice = L.s("כדי לפצל, הזז את הסמן לתוך טווח הטשטוש") }
                 }
-                .buttonStyle(SoftButtonStyle())
+                .buttonStyle(PanelButtonStyle())
                 .disabled(busy)
                 .accessibilityIdentifier("props-split")
                 Button(L.s("מחק")) { model.deleteSelectedTrack() }
-                    .buttonStyle(OnitTextButtonStyle())
+                    .buttonStyle(PanelButtonStyle(danger: true))
                     .accessibilityIdentifier("props-delete")
             }
         }
@@ -230,13 +232,13 @@ private struct CueProperties: View {
                 SubsLineSpeakDot(model: model, session: session, cue: cue)
             }
             PropTimes(range: PropTimes.span(cue.start, cue.end), seconds: cue.end - cue.start)
-            FlowChips(spacing: 8) {
+            PanelPair {
                 Button(L.s("התחלה כאן")) { edgeHere(start: true) }
-                    .buttonStyle(SoftButtonStyle())
+                    .buttonStyle(PanelButtonStyle())
                 Button(L.s("סוף כאן")) { edgeHere(start: false) }
-                    .buttonStyle(SoftButtonStyle())
+                    .buttonStyle(PanelButtonStyle())
             }
-            FlowChips(spacing: 8) {
+            PanelPair {
                 Button(L.s("פצל כאן")) {
                     PendingTextEdits.shared.flush()
                     model.player.pause()
@@ -247,20 +249,20 @@ private struct CueProperties: View {
                         model.notice = L.s("אי אפשר לפצל כאן: הכתובית קצרה מדי, יש בה מילה אחת, או שמילה מוסתרת לא תישאר מוסתרת")
                     }
                 }
-                .buttonStyle(SoftButtonStyle())
+                .buttonStyle(PanelButtonStyle())
                 Button(L.s("מזג")) {
                     PendingTextEdits.shared.flush()
                     let cueID = id
                     session.tryApply(model, L.s("חבר עם הבאה")) { SubsOps.mergeNext(&$0, cue: cueID) }
                 }
-                .buttonStyle(SoftButtonStyle())
+                .buttonStyle(PanelButtonStyle())
                 Button(L.s("מחק")) {
                     let cueID = id
                     session.openCueID = nil
                     session.apply(model, L.s("מחק")) { SubsOps.deleteCue(&$0, cue: cueID) }
                     model.selection = nil
                 }
-                .buttonStyle(OnitTextButtonStyle())
+                .buttonStyle(PanelButtonStyle(danger: true))
             }
         }
     }
@@ -294,7 +296,7 @@ private struct CueTextField: View {
     private func commit() {
         guard let now = stored, let text = draft.take(stored: now) else { return }
         let id = cue.id
-        session.apply(model, L.s("טקסט השורה")) { SubsOps.setText(&$0, cue: id, text: text) }
+        PendingTextEdits.shared.write { session.apply(model, L.s("טקסט השורה")) { SubsOps.setText(&$0, cue: id, text: text) } }
         if let after = stored { draft.follow(after) }
     }
 
@@ -327,16 +329,16 @@ private struct SoundProperties: View {
         if let clip = model.edit.soundValue.sfx.first(where: { $0.id == id }) {
             PropTimes(range: L.s("מתחיל ב-%@", "\u{2066}\(clockString(clip.at))\u{2069}"))
             SoundGainSlider(session: model.sound, clip: clip)
-            FlowChips(spacing: 8) {
+            PanelPair {
                 Button(L.s("השמע")) {
                     model.player.pause()
                     SoundLibrary.preview(clip.sound)
                 }
-                .buttonStyle(SoftButtonStyle())
+                .buttonStyle(PanelButtonStyle())
                 Button(L.s("העבר לכאן")) { model.sound.moveHere(id) }
-                    .buttonStyle(SoftButtonStyle())
+                    .buttonStyle(PanelButtonStyle())
                 Button(L.s("מחק")) { model.sound.remove(id) }
-                    .buttonStyle(OnitTextButtonStyle())
+                    .buttonStyle(PanelButtonStyle(danger: true))
             }
         }
     }

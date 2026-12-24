@@ -50,13 +50,7 @@ struct SubsMakeView: View {
                     Text(why).font(.allo(13)).foregroundColor(Pal.danger).accessibilityIdentifier("subs-error")
                 }
                 if session.resumable { resumeCard }
-                Button(L.s("ייבוא קובץ SRT")) { session.importing = true }
-                    .buttonStyle(SoftButtonStyle())
-                    .accessibilityIdentifier("subs-import-srt")
-                if let e = session.importError {
-                    Text(e).font(.allo(13)).foregroundColor(Pal.danger).accessibilityIdentifier("subs-import-error")
-                }
-                importConfirm
+                if subs.cues.isEmpty { SubsSrtImportCard(model: model, session: session) }
             }
             // Bleeped words with no lines left to show them: their settings stay reachable.
             if subs.cues.isEmpty && !subs.bleeped.isEmpty { SubsBleepFold(model: model, session: session) }
@@ -65,15 +59,19 @@ struct SubsMakeView: View {
                 editRows
                 section(L.s("יצירה מחדש"))
                 if !createOpen {
-                    SubsActionRow(glyph: .subtitles, title: L.s("צור כתוביות מחדש"),
-                                  detail: L.s("מזהה את הדיבור שוב ומחליף את הכתוביות"), enabled: !busy,
-                                  identifier: "subs-recreate") { createOpen = true }
+                    PanelActions {
+                        ActionItem(glyph: .subtitles, title: L.s("צור כתוביות מחדש"),
+                                   note: L.s("מזהה את הדיבור שוב ומחליף את הכתוביות"), enabled: !busy, opens: true,
+                                   tint: EditorGroup.subs.color, identifier: "subs-recreate") { createOpen = true }
+                    }
                 }
             }
             if (subs.cues.isEmpty || createOpen) && !busy { createBlock }
             if subs.cues.isEmpty {
-                SubsActionRow(glyph: .add, title: L.s("או כתוב כתוביות בעצמך"), detail: L.s("כתובית ריקה במיקום הנוכחי"),
-                              enabled: !busy, identifier: "subs-add-own") { addHere() }
+                PanelActions {
+                    ActionItem(glyph: .add, title: L.s("או כתוב כתוביות בעצמך"), note: L.s("כתובית ריקה במיקום הנוכחי"),
+                               enabled: !busy, tint: EditorGroup.subs.color, identifier: "subs-add-own") { addHere() }
+                }
             }
             section(L.s("בייצוא"))
             SubsExportOptions(model: model, burn: burn)
@@ -104,7 +102,8 @@ struct SubsMakeView: View {
     private func section(_ title: String) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Divider()
-            Text(title).font(.allo(14, .semibold)).foregroundColor(Pal.primary)
+            // Neutral, like the other captions.
+            Text(title).font(.allo(14, .semibold)).foregroundColor(Pal.text)
         }
     }
 
@@ -141,12 +140,12 @@ struct SubsMakeView: View {
         PanelCard {
             Text(L.s("יצירת הכתוביות הופסקה ב-%d%%", session.resumePercent)).font(.allo(15, .semibold))
             Text(L.s("אפשר להמשיך מאיפה שעצרנו. מה שכבר זוהה נשמר ולא יזוהה שוב.")).font(.allo(13)).foregroundColor(Pal.muted)
-            HStack(spacing: 8) {
+            PanelPair {
                 Button(L.s("המשך")) { session.resume(model) }
-                    .buttonStyle(SoftButtonStyle())
+                    .buttonStyle(PanelButtonStyle(on: true, onCard: true))
                     .accessibilityIdentifier("subs-resume")
                 Button(L.s("התחל מחדש")) { session.discardResume() }
-                    .buttonStyle(OnitTextButtonStyle())
+                    .buttonStyle(PanelButtonStyle(onCard: true))
                     .accessibilityIdentifier("subs-resume-restart")
             }
         }
@@ -156,18 +155,25 @@ struct SubsMakeView: View {
 
     @ViewBuilder
     private var editRows: some View {
+        let tint = EditorGroup.subs.color
         SubsSplitControls(model: model, session: session)
-        SubsActionRow(glyph: .listLines, title: L.s("כל הכתוביות"), detail: L.s("לתקן את הטקסט של כולן ברשימה אחת"),
-                      identifier: "subs-all") { model.setTab(.list, for: .subs) }
-        SubsActionRow(glyph: .textFormat, title: L.s("עיצוב"), detail: L.s("סגנון, גופן, צבע ואפקטים"),
-                      identifier: "subs-design") { model.setTab(.style, for: .subs) }
-        ExportDoneSrt(edit: model.edit, name: model.projectName)
-        SubsTranslateCard(model: model, session: session)
-        SubsActionRow(glyph: .add, title: L.s("הוסף כתובית"), detail: L.s("במיקום הנוכחי בסרטון"), enabled: !busy,
-                      identifier: "subs-add-here") { addHere() }
-        SubsActionRow(glyph: .person, title: L.s("זיהוי דוברים"), detail: L.s("כל דובר בצבע משלו, גם ברשימת הכתוביות"),
-                      enabled: !busy, identifier: "subs-speakers-row") { speakersOpen.toggle() }
-        if speakersOpen { SubsSpeakCard(model: model, session: session) }
+        SubsTranslateCard(model: model, session: session) {
+            ActionItem(glyph: .listLines, title: L.s("כל הכתוביות"), note: L.s("לתקן את הטקסט של כולן ברשימה אחת"),
+                       opens: true, tint: tint, identifier: "subs-all") { model.setTab(.list, for: .subs) }
+            ActionItem(glyph: .textFormat, title: L.s("עיצוב"), note: L.s("סגנון, גופן, צבע ואפקטים"),
+                       opens: true, tint: tint, identifier: "subs-design") { model.setTab(.style, for: .subs) }
+            ExportDoneSrt(edit: model.edit, name: model.projectName, row: true, enabled: !busy, current: { model.edit })
+            if !busy { SubsSrtImportRow(session: session) }
+        } between: {
+            if !busy { SubsSrtImportMessages(model: model, session: session) }
+        } more: {
+            ActionItem(glyph: .add, title: L.s("הוסף כתובית"), note: L.s("במיקום הנוכחי בסרטון"), enabled: !busy,
+                       tint: tint, identifier: "subs-add-here") { addHere() }
+            ActionItem(glyph: .person, title: L.s("זיהוי דוברים"), note: L.s("כל דובר בצבע משלו, גם ברשימת הכתוביות"),
+                       enabled: !busy, opens: !speakersOpen, on: speakersOpen, tint: tint,
+                       identifier: "subs-speakers-row") { speakersOpen.toggle() }
+            if speakersOpen { SubsSpeakCard(model: model, session: session) }
+        }
     }
 
     /// Android `addCueHere`: a new line at the playhead, opened in its dialog.
@@ -245,11 +251,10 @@ struct SubsMakeView: View {
         Button {
             create(ask: true)
         } label: {
-            Text(subs.cues.isEmpty ? L.s("צור כתוביות") : L.s("צור כתוביות מחדש")).frame(maxWidth: .infinity)
+            Text(subs.cues.isEmpty ? L.s("צור כתוביות") : L.s("צור כתוביות מחדש"))
         }
-        .buttonStyle(PrimaryButtonStyle())
+        .buttonStyle(PanelPrimaryStyle())
         .disabled(!canCreate)
-        .opacity(canCreate ? 1 : 0.4)
         .accessibilityIdentifier("subs-create")
     }
 
@@ -281,12 +286,12 @@ struct SubsMakeView: View {
                  ? L.s("אפשר להמשיך לערוך, וגם לצאת מהאפליקציה: הזיהוי ממשיך ברקע. אם iOS עוצרת אותו, אפשר להמשיך אותו כשחוזרים.")
                  : L.s("אפשר להמשיך לערוך. הזיהוי רץ ברקע על המכשיר. השאר את האפליקציה פתוחה עד שהוא מסתיים."))
                 .font(.allo(13)).foregroundColor(Pal.muted)
-            HStack(spacing: 8) {
+            PanelPair {
                 Button(L.s("המשך")) { create(ask: false) }
-                    .buttonStyle(SoftButtonStyle())
+                    .buttonStyle(PanelButtonStyle(on: true, onCard: true))
                     .accessibilityIdentifier("subs-long-continue")
                 Button(L.s("לא עכשיו")) { longWarn = nil }
-                    .buttonStyle(OnitTextButtonStyle())
+                    .buttonStyle(PanelButtonStyle(onCard: true))
                     .accessibilityIdentifier("subs-long-cancel")
             }
         }
@@ -303,7 +308,7 @@ struct SubsMakeView: View {
             PanelCard {
                 Text(L.s("מודל העברית מדויק הרבה יותר בעברית")).font(.allo(15, .semibold))
                 if hebrewWish {
-                    SubsModelStatus(variant: v, tasks: model.tasks)
+                    SubsModelStatus(variant: v, tasks: model.tasks, primary: false)
                     Text(L.s("אפשר ליצור כתוביות כבר עכשיו עם המודל הרב-לשוני. כשההורדה תסתיים, מודל העברית ישמש בעברית."))
                         .font(.allo(13)).foregroundColor(Pal.muted)
                 } else {
@@ -311,17 +316,17 @@ struct SubsMakeView: View {
                     Text(L.s("הורדה חד-פעמית של %@. מומלץ להוריד ב-Wi-Fi. המודל נשמר במכשיר ורץ בלי חיבור לאינטרנט.",
                              "\u{2066}" + SubsFormat.megabytes(store.expectedSize(v)) + "\u{2069}"))
                         .font(.allo(13)).foregroundColor(Pal.muted)
-                    HStack(spacing: 8) {
+                    PanelPair {
                         Button(L.s("השתמש במודל העברית")) {
                             hebrewWish = true
                             fetch(v)
                         }
-                        .buttonStyle(SoftButtonStyle())
+                        .buttonStyle(PanelButtonStyle(on: true, onCard: true))
                         .accessibilityIdentifier("subs-hebrew-use")
                         Button(L.s("לא עכשיו")) {
                             hebrewOfferUntil = Date().timeIntervalSince1970 + Double(SubsHebrewOffer.snoozeDays) * 86_400
                         }
-                        .buttonStyle(OnitTextButtonStyle())
+                        .buttonStyle(PanelButtonStyle(onCard: true))
                         .accessibilityIdentifier("subs-hebrew-later")
                     }
                 }
@@ -372,23 +377,25 @@ struct SubsMakeView: View {
                 PanelCard {
                     Text(L.s("יש מודל עברית מהיר ומדויק יותר")).font(.allo(15, .semibold))
                     if live || failed {
-                        SubsModelStatus(variant: v, tasks: model.tasks)
+                        SubsModelStatus(variant: v, tasks: model.tasks, primary: false)
                         Text(failed ? L.s("ממשיכים עם המודל שכבר במכשיר.")
                              : L.s("אפשר ליצור כתוביות כבר עכשיו עם המודל שכבר במכשיר. כשההורדה תסתיים, המודל המהיר ישמש."))
                             .font(.allo(13)).foregroundColor(Pal.muted)
                         if failed {
-                            Button(L.s("לא עכשיו")) { snoozeFaster() }.buttonStyle(OnitTextButtonStyle())
+                            Button(L.s("לא עכשיו")) { snoozeFaster() }
+                                .buttonStyle(PanelButtonStyle(onCard: true))
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     } else {
                         Text(L.s("מהיר ומדויק יותר, %@. הורדה חד-פעמית, מומלץ ב-Wi-Fi. אפשר גם להמשיך עכשיו עם המודל שכבר במכשיר.",
                                  "\u{2066}" + SubsFormat.megabytes(store.expectedSize(v)) + "\u{2069}"))
                             .font(.allo(13))
-                        HStack(spacing: 8) {
+                        PanelPair {
                             Button(L.s("הורד את המודל המהיר")) { fetch(v) }
-                                .buttonStyle(SoftButtonStyle())
+                                .buttonStyle(PanelButtonStyle(on: true, onCard: true))
                                 .accessibilityIdentifier("subs-faster-use")
                             Button(L.s("לא עכשיו")) { snoozeFaster() }
-                                .buttonStyle(OnitTextButtonStyle())
+                                .buttonStyle(PanelButtonStyle(onCard: true))
                                 .accessibilityIdentifier("subs-faster-later")
                         }
                     }
@@ -421,63 +428,6 @@ struct SubsMakeView: View {
         store.download(v, tasks: model.tasks)
     }
 
-    @ViewBuilder
-    private var importConfirm: some View {
-        if let list = session.pendingImport {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(L.s("להחליף את הכתוביות?")).font(.allo(14, .semibold))
-                Text(subs.bleeped.count > 0
-                     ? L.s("הכתוביות הקיימות יוחלפו בקובץ, והצפצופים (%d) יוסרו. אפשר לבטל את הפעולה.", subs.bleeped.count)
-                     : L.s("הכתוביות הקיימות יוחלפו בקובץ. אפשר לבטל את הפעולה."))
-                    .font(.allo(13))
-                FlowChips {
-                    Button(L.s("החלף")) { session.applyImport(model, list) }
-                        .buttonStyle(PrimaryButtonStyle())
-                        .accessibilityIdentifier("subs-import-yes")
-                    Button(L.s("השאר את הקיימות")) { session.pendingImport = nil }
-                        .buttonStyle(SoftButtonStyle())
-                        .accessibilityIdentifier("subs-import-no")
-                }
-            }
-            .padding(10)
-            .background(Pal.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("subs-import-confirm")
-        }
-    }
-}
-
-/// A tappable row: icon, title and a line about it, and a chevron (Android `ActionRow`).
-struct SubsActionRow: View {
-    let glyph: OnitGlyph
-    let title: String
-    let detail: String
-    var enabled = true
-    let identifier: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 14) {
-                OnitIcon(glyph, size: 20)
-                    .frame(width: 40, height: 40)
-                    .background(Pal.surface3, in: Circle())
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.allo(15, .semibold))
-                    Text(detail).font(.allo(13)).foregroundColor(Pal.muted).multilineTextAlignment(.leading)
-                }
-                Spacer(minLength: 0)
-                OnitIcon(.keyboardArrowRight).foregroundColor(Pal.muted)
-            }
-            .padding(.vertical, 6)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.4)
-        .accessibilityIdentifier(identifier)
-    }
 }
 
 /// One choice of a list: a ring, its name, its size and a line about it (Android `OptionRows`).
