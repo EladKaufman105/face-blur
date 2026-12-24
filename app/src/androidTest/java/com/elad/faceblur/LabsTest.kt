@@ -62,9 +62,12 @@ class LabsTest {
     fun seedModels() = com.elad.faceblur.models.ModelSeed.install()
 
 
-    /** The tests that run the new phone editor turn its flag on (off in a non-beta build by default): back off for the others. */
+    /** The tests that don't turn the tool sheet on still run the phone layout before it (the app itself always has the sheet). */
+    @org.junit.Before
+    fun sheetOff() { com.elad.faceblur.ui.SheetFlag.on = false }
+
     @org.junit.After
-    fun sheetFlagOff() = com.elad.faceblur.ui.SheetFlag.set(InstrumentationRegistry.getInstrumentation().targetContext, false)
+    fun sheetBack() { com.elad.faceblur.ui.SheetFlag.on = true }
 
     @get:Rule
     val rule = createComposeRule()
@@ -143,7 +146,7 @@ class LabsTest {
         val session = EditSession(info, settings, analysis, 0)
         val ctrl = EditorController(session, CoroutineScope(SupervisorJob() + Dispatchers.Main), ctx.applicationContext)
         // The new phone editor (the tool sheet): a group opens it, "Done" brings it back to peek.
-        com.elad.faceblur.ui.SheetFlag.set(ctx, true)
+        com.elad.faceblur.ui.SheetFlag.on = true
         rule.setContent {
             EditorTheme {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {

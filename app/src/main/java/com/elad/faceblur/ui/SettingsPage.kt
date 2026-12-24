@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -31,7 +30,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -44,7 +42,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -59,8 +56,6 @@ import com.elad.faceblur.prefs.ThemeMode
 internal data class SettingsState(
     val lang: Lang,
     val theme: ThemeMode,
-    /** The new phone editor's switch; null: no switch (a tablet never has that editor). */
-    val sheetEditor: Boolean?,
     val remembered: String,
     val version: String,
 )
@@ -69,7 +64,6 @@ internal data class SettingsState(
 internal class SettingsActions(
     val onLang: (Lang) -> Unit = {},
     val onTheme: (ThemeMode) -> Unit = {},
-    val onSheetEditor: (Boolean) -> Unit = {},
     val onModels: () -> Unit = {},
     val onRemembered: () -> Unit = {},
     val onTemplates: () -> Unit = {},
@@ -86,7 +80,6 @@ internal fun SettingsRoute(prefs: AppPrefs, onClose: () -> Unit, onTemplates: ()
     var licences by rememberSaveable { mutableStateOf(false) }
     var speedTest by remember { mutableStateOf(false) }
     var taps by remember { mutableIntStateOf(0) }
-    var sheetOn by remember { mutableStateOf(SheetFlag.enabled(context)) }
     val version = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "" }
     val wide = isWide()
     BackHandler { if (models) models = false else onClose() }
@@ -95,11 +88,10 @@ internal fun SettingsRoute(prefs: AppPrefs, onClose: () -> Unit, onTemplates: ()
     } else {
         SettingsFrame(t("הגדרות"), wide, onBack = onClose) {
             SettingsBody(
-                SettingsState(prefs.lang, prefs.themeMode, if (wide) null else sheetOn, rememberedChoicesSummary(prefs), version),
+                SettingsState(prefs.lang, prefs.themeMode, rememberedChoicesSummary(prefs), version),
                 SettingsActions(
                     onLang = prefs::updateLang,
                     onTheme = prefs::updateThemeMode,
-                    onSheetEditor = { sheetOn = it; SheetFlag.set(context, it) },
                     onModels = { models = true },
                     onRemembered = { remembered = true },
                     onTemplates = onTemplates,
@@ -161,25 +153,6 @@ internal fun SettingsBody(state: SettingsState, actions: SettingsActions) {
             listOf(ThemeMode.DARK to t("כהה"), ThemeMode.LIGHT to t("בהיר"), ThemeMode.SYSTEM to t("לפי המכשיר")),
             state.theme,
         ) { actions.onTheme(it) }
-    }
-    if (state.sheetEditor != null) {
-        Section(t("עורך")) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 64.dp)
-                    .toggleable(state.sheetEditor, role = Role.Switch, onValueChange = actions.onSheetEditor)
-                    .testTag(Tags.SHEET_SWITCH),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Space.M),
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(t("עורך חדש בטלפון"), style = MaterialTheme.typography.bodyLarge)
-                    Note(t("לוח כלים שמשנה את גודלו, ועל המסך תמיד הסרטון וציר הזמן. כבו כדי לחזור לעורך הקודם. נכנס לתוקף כשפותחים סרטון."))
-                }
-                Switch(checked = state.sheetEditor, onCheckedChange = null)
-            }
-        }
     }
     Section(t("נתונים ופרטיות")) {
         Column {

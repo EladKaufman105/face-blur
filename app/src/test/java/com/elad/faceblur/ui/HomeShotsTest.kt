@@ -170,10 +170,10 @@ class HomeShotsTest {
     }
 
     @Composable
-    private fun Settings(hebrew: Boolean, wide: Boolean, sheet: Boolean? = true) =
+    private fun Settings(hebrew: Boolean, wide: Boolean) =
         SettingsFrame(if (hebrew) "הגדרות" else "Settings", wide, onBack = {}) {
             SettingsBody(
-                SettingsState(if (hebrew) Lang.HE else Lang.EN, ThemeMode.DARK, sheet, if (hebrew) "שואלים בכל פעם" else "Asked every time", "2.0"),
+                SettingsState(if (hebrew) Lang.HE else Lang.EN, ThemeMode.DARK, if (hebrew) "שואלים בכל פעם" else "Asked every time", "2.0"),
                 SettingsActions(),
             )
         }
@@ -188,7 +188,7 @@ class HomeShotsTest {
     @Test fun settingsEnLight() = shot("17-settings-en-412x915-light", hebrew = false, light = true) { Settings(false, false) }
 
     @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
-    @Test fun settingsTablet() = shot("18-settings-he-1280x800") { Settings(true, true, sheet = null) }
+    @Test fun settingsTablet() = shot("18-settings-he-1280x800") { Settings(true, true) }
 
     /** Twenty-five projects, as the owner has them. */
     private fun many(hebrew: Boolean): List<ProjectMeta> {

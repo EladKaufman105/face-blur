@@ -157,7 +157,6 @@ object Tags {
 
     /** The alert strip (between the timeline and the tool sheet), one alert in it and its opened text. */
     const val ALERT_STRIP = "alert.strip"
-    const val SHEET_SWITCH = "settings.sheetEditor"
     fun alert(id: String) = "alert.$id"
     fun alertBody(id: String) = "alert.$id.body"
 

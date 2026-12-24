@@ -2,7 +2,6 @@ package com.elad.faceblur.ui
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawBehind
-import android.content.Context
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -86,7 +85,7 @@ import kotlin.math.roundToInt
 // three snaps (peek, half, full). The numbers are the web's (web/src/lib/sheet.ts) and docs/parity.md has them in one table; the one
 // difference is that the web keeps a 4 px gap between the stage's rows and the app has none.
 //
-// The flag ([SheetFlag]): the beta build has the new editor on, the release has it off; Settings has a switch.
+// Every phone has it. The layout before it is in the code only for the tests that still run on it ([SheetFlag]).
 
 /** The three sizes of the tool sheet. */
 internal enum class SheetSnap { PEEK, HALF, FULL }
@@ -621,19 +620,9 @@ internal fun SheetGroupRow(current: ToolGroup?, on: Set<ToolGroup>, enabled: Boo
 internal val LocalSheetPanel = androidx.compose.runtime.staticCompositionLocalOf { false }
 
 /**
- * The new phone editor's flag: ONIT Beta has it on, the release off; Settings has a switch ([com.elad.faceblur.prefs.AppPrefs.sheetEditor], which
- * keeps it in the same preference). The tests set it with [set].
+ * The phone's editor is always the tool sheet. Only the instrumented tests of the layout before it turn this off: nothing in the app does, it is
+ * not saved, and what an older version saved is not read.
  */
 internal object SheetFlag {
-    private const val KEY = "editor_sheet"
-
-    private fun prefs(context: Context) = context.getSharedPreferences("faceblur", Context.MODE_PRIVATE)
-
-    fun default(context: Context): Boolean = context.packageName.endsWith(".labs")
-
-    fun enabled(context: Context): Boolean = prefs(context).let { if (it.contains(KEY)) it.getBoolean(KEY, false) else default(context) }
-
-    fun set(context: Context, on: Boolean) {
-        prefs(context).edit().putBoolean(KEY, on).apply()
-    }
+    @Volatile var on = true
 }

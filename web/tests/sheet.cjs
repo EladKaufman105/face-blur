@@ -1,6 +1,6 @@
 // The phone editor's tool sheet (lib/sheet.ts; docs/parity.md has the numbers): the pinned stage (top bar, video, transport, timeline,
 // alert strip) and, under it, the sheet with its three snaps. At 390x844, 360x740, 360x640 and 412x915, in Hebrew and English:
-//  - the flag: off with ?sheet=0 (the editor as before), on with ?sheet=1; Settings has the switch;
+//  - the flag: on by default, off only with the tests' ?sheet=0;
 //  - for each group at each snap (peek, half, full): the sheet's height is the snap's, the timeline's bottom is above the sheet's top,
 //    the video keeps max(140, 20% of H), the page does not scroll, nothing is cut at the sides; a short screen (under 600) has no half;
 //  - the handle: its buttons are at least 44 px, it is a focusable button that names the size, Up / Down / Home / End change the snap;
@@ -135,20 +135,17 @@ const wideScrollers = (p) => p.evaluate(() => [...document.querySelectorAll('.ed
   fs.writeFileSync(`${out}/in.srt`, SRT)
   const b = await chromium.launch()
   try {
-    // The flag off: the editor as before (no sheet, no handle). On by the address, or by the Settings switch.
+    // Every phone has the sheet, in the release too, also where an older version saved "off" in the settings.
     if (SNAPS) {
       const p = await open(b, { width: 390, height: 844 }, 'he-IL', '&sheet=0')
-      if (await p.$('.tsheet, .ts-handle')) fail('the sheet shows with the flag off')
+      if (await p.$('.tsheet, .ts-handle')) fail('the sheet shows with the tests\' ?sheet=0')
       await p.context().close()
-      const p2 = await open(b, { width: 390, height: 844 }, 'he-IL', '')
-      // (The release build has it off, the beta on: this build's channel says which.)
-      const beta = !!(await p2.$('.beta-mini'))
-      if (!!(await p2.$('.tsheet')) !== beta) fail('the default is not the channel\'s (beta on, release off)')
-      await F.tapMenu(p2, '.settings-open'); await p2.waitForSelector('.sheet-switch input', { state: 'attached' })
-      const was = await p2.$eval('.sheet-switch input', (e) => e.checked)
-      if (was !== beta) fail('the Settings switch does not show the default')
-      await p2.click('.sheet-switch .switch'); await p2.waitForTimeout(200)
-      if ((await p2.$eval('.sheet-switch input', (e) => e.checked)) === was) fail('the Settings switch does not change')
+      const plain = pageUrl.replace(/&sheet=[01]/g, '')
+      const p2 = await (await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'he-IL' })).newPage()
+      await p2.addInitScript(() => { for (const k of ['onit.sheet', 'onit-beta.sheet']) localStorage.setItem(k, '0') })
+      await p2.goto(plain)
+      await F.pickIn(p2, video)
+      await p2.waitForSelector('.tsheet', { timeout: 30000 })
       await p2.context().close()
     }
     if (SNAPS) for (const vp of [{ width: 390, height: 844 }, { width: 360, height: 740 }, { width: 360, height: 640 }, { width: 412, height: 915 }]) for (const locale of ['he-IL', 'en-US']) {

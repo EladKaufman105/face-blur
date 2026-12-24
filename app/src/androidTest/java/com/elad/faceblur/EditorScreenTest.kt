@@ -100,9 +100,12 @@ class EditorScreenTest {
     fun seedModels() = com.elad.faceblur.models.ModelSeed.install()
 
 
-    /** The tests that run the new phone editor turn its flag on (off in a non-beta build by default): back off for the others. */
+    /** The tests that don't turn the tool sheet on still run the phone layout before it (the app itself always has the sheet). */
+    @org.junit.Before
+    fun sheetOff() { com.elad.faceblur.ui.SheetFlag.on = false }
+
     @org.junit.After
-    fun sheetFlagOff() = com.elad.faceblur.ui.SheetFlag.set(InstrumentationRegistry.getInstrumentation().targetContext, false)
+    fun sheetBack() { com.elad.faceblur.ui.SheetFlag.on = true }
 
     @get:Rule
     val rule = createComposeRule()
@@ -112,7 +115,7 @@ class EditorScreenTest {
         val inst = InstrumentationRegistry.getInstrumentation()
         val ctx = inst.targetContext
         // The new phone editor: the pinned stage and the tool sheet.
-        com.elad.faceblur.ui.SheetFlag.set(ctx, true)
+        com.elad.faceblur.ui.SheetFlag.on = true
         // Not cleared: the other test in this class writes here too (test order isn't fixed).
         val outDir = File(ctx.getExternalFilesDir(null), "editor").apply { mkdirs() }
         val log = StringBuilder()
@@ -338,7 +341,7 @@ class EditorScreenTest {
     fun cutBarOnlyFromATapAndFullScreenPreview() {
         val inst = InstrumentationRegistry.getInstrumentation()
         val ctx = inst.targetContext
-        com.elad.faceblur.ui.SheetFlag.set(ctx, true)
+        com.elad.faceblur.ui.SheetFlag.on = true
         val info = probeSample()
         val settings = Settings(BlurMode.BLUR, 0.6f, 1.6f, false)
         val analysis = runBlocking(Dispatchers.Main) { FaceBlurProcessor(ctx).analyze(info, settings) {} }
@@ -1605,7 +1608,7 @@ class EditorScreenTest {
     fun closingSheetKeepsItsPanelTakesNoTouchAndADragUpShowsNone() {
         val inst = InstrumentationRegistry.getInstrumentation()
         val ctx = inst.targetContext
-        com.elad.faceblur.ui.SheetFlag.set(ctx, true)
+        com.elad.faceblur.ui.SheetFlag.on = true
         val info = probeSample()
         val settings = Settings(BlurMode.BLUR, 0.6f, 1.6f, false)
         val analysis = runBlocking(Dispatchers.Main) { FaceBlurProcessor(ctx).analyze(info, settings) {} }

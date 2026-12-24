@@ -33,7 +33,6 @@ addEnglish({
   'זיהוי חלקי: בדקו את הפנים': 'Partial detection: check the faces',
   'המכשיר איטי, אז נבדקו פחות פריימים ובגודל קטן יותר.': 'This device is slow, so fewer frames were checked, at a smaller size.',
   'כללי': 'General',
-  'עורך': 'Editor',
   'נתונים ופרטיות': 'Data and privacy',
   'אודות ONIT': 'About ONIT',
 })
