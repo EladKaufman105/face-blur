@@ -103,7 +103,12 @@ final class SubsTranslateJob: ObservableObject {
             error = L.s("אין תרגום בין השפות האלה באייפון.")
             return
         }
-        let (items, skipped) = SubsTranslate.inputs(s, cutRanges: m.edit.cutRanges)
+        let want = SubsTranslate.todo(s, cutRanges: m.edit.cutRanges)
+        let wanted = want.missing.union(want.again)
+        if wanted.isEmpty { return }
+        let all = SubsTranslate.inputs(s, cutRanges: m.edit.cutRanges)
+        let items = all.items.filter { wanted.contains($0.id) }
+        let skipped = all.skipped.filter { wanted.contains($0) }
         if items.isEmpty {
             error = L.s("אין כתוביות שאפשר לתרגם: בכל אחת מהן עלולה להופיע מילה מצופצפת.")
             return

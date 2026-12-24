@@ -70,6 +70,13 @@ enum TemplateApply {
         var notes: [String] = []
     }
 
+    /// Whether a speech model of the family is on the phone, as the store last saw it. It does not look at the files: view
+    /// bodies ask this, and a refresh there draws them again (the callers that act refresh first).
+    static func speechReady(_ family: SubsModelFamily) -> Bool {
+        let store = SubsModelStore.shared
+        return SubsTierDefault.anyReady(family) { store.isReady($0) }
+    }
+
     static func detectChoice(_ s: TemplateSettings) -> FacesDetectChoice {
         return FacesDetectChoice(mode: s.detect, sensitivity: Int((s.sensitivity * 100).rounded()))
     }
@@ -105,6 +112,8 @@ enum TemplateApply {
                 e.subs = sub
             }
         }
+        // (The template keeps it with the subtitles; the export writes the .srt files by itself.)
+        if on(.subs) { prefs.saveSrt = s.saveSrt }
         if on(.voice) {
             var snd = e.soundValue
             snd.voice = s.voice
@@ -153,7 +162,12 @@ enum TemplateApply {
             default: prefs.resolution = .p480
             }
             prefs.fps = max(0, s.fps)
-            if s.codec == .avc { prefs.codec = .h264 } else if s.codec == .hevc { prefs.codec = .hevc }
+            prefs.quality = ExportQuality(rawValue: s.quality.rawValue) ?? .original
+            switch s.codec {
+            case .same: prefs.codec = .same
+            case .avc: prefs.codec = .h264
+            case .hevc: prefs.codec = .hevc
+            }
         }
         return out
     }
@@ -175,7 +189,9 @@ enum TemplateApply {
     // MARK: The project's settings, as a template would hold them ("Save as template")
 
     /// The settings the project has now (the base for applying a template in the editor, and what "Save as template" keeps).
-    static func current(of edit: EditModel, export prefs: ExportPrefs, hebrewUI: Bool) -> TemplateSettings {
+    /// `pictures: false` leaves the background's and the logo's files unread (for a view's body).
+    static func current(of edit: EditModel, export prefs: ExportPrefs, hebrewUI: Bool, pictures: Bool = true,
+                        ready: (SubsModelFamily) -> Bool = TemplateApply.speechReady) -> TemplateSettings {
         var s = TemplateSettings.neutral(hebrewUI: hebrewUI)
         s.blurOff = !edit.faces.blurOn
         s.blurMode = edit.faces.look.mode
@@ -187,8 +203,20 @@ enum TemplateApply {
         s.selfie = d.mode == .selfie
         s.sensitivity = Double(d.sensitivity) / 100
         s.createSubs = edit.subs != nil && !(edit.subs?.cues.isEmpty ?? true)
-        let code = SubsLang.speechCode(UserDefaults.standard.string(forKey: "subs.lang"))
+        // The language the subtitles were made with; with none yet, the panel's last pick.
+        var code = SubsLang.speechCode(edit.subs?.language)
+        if code == SubsLang.auto { code = SubsLang.speechCode(UserDefaults.standard.string(forKey: "subs.lang")) }
         s.language = TemplateSettings.languageName(code)
+        // Android `settingsOf`: the Hebrew model, unless only the multilingual one is here (or it can't write the language).
+        let hebrew = !SubsHebrewOffer.needsMultilingual(code) && (ready(.hebrew) || !ready(.multilingual))
+        s.speechModel = hebrew ? "HEBREW" : "MULTILINGUAL"
+        // Android: a project with cuts saves "remove pauses" (and the filler words, when there are subtitles).
+        s.cutSilences = !edit.cutRanges.isEmpty
+        s.cutFillers = !edit.cutRanges.isEmpty && !(edit.subs?.cues.isEmpty ?? true)
+        s.translate = UserDefaults.standard.bool(forKey: "subs.translateOnCreate")
+        // Android `ctrl.split`: how the project's lines are cut.
+        s.splitWords = edit.subs?.splitWords ?? 0
+        s.splitChars = edit.subs?.splitChars ?? 0
         if let sub = edit.subs {
             s.subStyle = TemplateSubStyle(sub.style)
             switch sub.style.show {
@@ -208,12 +236,12 @@ enum TemplateApply {
         s.background.fill = pic.background.fill
         s.background.color = pic.background.color
         s.background.tolerance = pic.background.tolerance
-        s.background.image = TemplateImages.dataURL(file: pic.background.image, png: false)
+        s.background.image = pictures ? TemplateImages.dataURL(file: pic.background.image, png: false) : nil
         if s.background.fill == .image && s.background.image == nil { s.background.fill = .none }
         s.aspect = pic.aspect
         var w = TemplateWatermark()
         w.text = pic.watermark.text
-        w.image = TemplateImages.dataURL(file: pic.watermark.image, png: true)
+        w.image = pictures ? TemplateImages.dataURL(file: pic.watermark.image, png: true) : nil
         w.position = pic.watermark.position
         w.size = pic.watermark.size
         w.opacity = pic.watermark.opacity
@@ -224,7 +252,13 @@ enum TemplateApply {
         s.watermark = w
         s.shortSide = prefs.resolution.shortSide
         s.fps = prefs.fps
-        s.codec = prefs.codec == .hevc ? .hevc : .avc
+        s.quality = TemplateQuality(rawValue: prefs.quality.rawValue) ?? .original
+        switch prefs.codec {
+        case .same: s.codec = .same
+        case .h264: s.codec = .avc
+        case .hevc: s.codec = .hevc
+        }
+        s.saveSrt = prefs.saveSrt
         return s
     }
 }

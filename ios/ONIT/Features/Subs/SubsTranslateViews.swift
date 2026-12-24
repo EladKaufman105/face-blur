@@ -3,6 +3,8 @@
 // web/src/ui/EditorTabs.tsx (TranslateCard), Android SubtitlesSheet.kt (TranslateToPicker, HiddenTranslationNote).
 import SwiftUI
 
+/// The translation in the panel, as Android lays it out: "Translate to…" and one row, "add" or "complete the translation",
+/// only while something needs translating. What the video shows is chosen with the export's options below.
 struct SubsTranslateCard: View {
     @ObservedObject var model: EditorModel
     @ObservedObject var session: SubsSession
@@ -16,86 +18,58 @@ struct SubsTranslateCard: View {
 
     private var subs: SubsEdit { model.edit.subsValue }
 
-    static let shows: [(mode: SubsShow, name: String)] = [(.src, "המקור"), (.tr, "התרגום"), (.both, "שניהם")]
-
     var body: some View {
         let from = SubsTranslate.sourceLanguage(subs)
         let to = SubsTranslate.target(from: from, pick: job.pick)
         let translated = SubsTranslate.has(subs)
-        return PanelCard {
-            Text(L.s("תרגום")).font(.allo(16, .semibold, relativeTo: .headline))
-            if !SubsTranslateJob.platformSupported {
-                Text(L.s("תרגום זמין מ-iOS 18"))
-                    .font(.allo(13)).foregroundColor(Pal.muted)
-                    .accessibilityIdentifier("subs-translate-needs-ios")
-            } else {
-                chips(from: from)
-                Text(L.s("אוטומטי: לאנגלית, ודיבור באנגלית לעברית.")).font(.allo(12)).foregroundColor(Pal.muted)
-                if !subs.bleeped.isEmpty {
-                    Text(L.s("התרגום נעשה מהטקסט המוסתר, בלי המילים המצופצפות.")).font(.allo(12)).foregroundColor(Pal.muted)
-                }
-                if job.running { running } else {
-                    let possible = job.route(from: from, to: to) != nil
-                    Button(action: { job.start(model) }) {
-                        Text(translated ? L.s("תרגם שוב") : L.s("תרגם")).frame(maxWidth: .infinity)
+        let todo = SubsTranslate.todo(subs, cutRanges: model.edit.cutRanges)
+        let left = todo.missing.count + todo.again.count
+        VStack(alignment: .leading, spacing: 8) {
+            if job.running {
+                running
+            } else if left > 0 {
+                if !SubsTranslateJob.platformSupported {
+                    Text(L.s("תרגום זמין מ-iOS 18"))
+                        .font(.allo(13)).foregroundColor(Pal.muted)
+                        .accessibilityIdentifier("subs-translate-needs-ios")
+                    // (iOS 17 has no on-device translation: the translation can still be typed.)
+                    if !translated {
+                        Button(L.s("הוסף תרגום ביד")) { session.apply(model, L.s("הוסף תרגום ביד")) { SubsOps.addEmptyTranslations(&$0) } }
+                            .buttonStyle(SoftButtonStyle())
+                            .accessibilityIdentifier("subs-translate-manual")
                     }
-                    .buttonStyle(SoftButtonStyle())
-                    .disabled(!possible)
-                    .accessibilityIdentifier("subs-translate-go")
+                } else {
+                    SubsTranslateToPicker(job: job, from: from)
+                    if !subs.bleeped.isEmpty {
+                        Text(L.s("התרגום נעשה מהטקסט המוסתר, בלי המילים המצופצפות.")).font(.allo(12)).foregroundColor(Pal.muted)
+                    }
+                    let possible = job.route(from: from, to: to) != nil
+                    let parts = [todo.missing.isEmpty ? nil : L.s("%d כתוביות עוד בלי תרגום", todo.missing.count),
+                                 todo.again.isEmpty ? nil : L.s("%d לתרגום מחדש (מוסתרות בגלל מילים מוסתרות)", todo.again.count)]
+                        .compactMap { $0 }.joined(separator: " · ")
+                    SubsActionRow(glyph: .translate, title: translated ? L.s("השלם תרגום") : L.s("הוסף תרגום"),
+                                  detail: translated ? parts : L.s("עברית, אנגלית, ערבית ופרסית, במכשיר"),
+                                  enabled: possible, identifier: "subs-translate-go") { job.start(model) }
                     if !possible {
                         Text(L.s("אין תרגום בין השפות האלה באייפון.")).font(.allo(13)).foregroundColor(Pal.muted)
                             .accessibilityIdentifier("subs-translate-unavailable")
                     }
                 }
-                if let e = job.error {
-                    Text(e).font(.allo(13)).foregroundColor(Pal.danger).accessibilityIdentifier("subs-translate-error")
-                }
-                if let n = job.note {
-                    Text(n).font(.allo(13)).foregroundColor(Pal.primary).accessibilityIdentifier("subs-translate-note")
-                }
             }
-            if !translated {
-                Button(action: { session.apply(model, L.s("הוסף תרגום ביד")) { SubsOps.addEmptyTranslations(&$0) } }) {
-                    Text(L.s("הוסף תרגום ביד")).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(SoftButtonStyle())
-                .accessibilityIdentifier("subs-translate-manual")
-            } else {
-                showRow
-                Button(action: { session.apply(model, L.s("מחק את התרגום")) { SubsOps.deleteTranslations(&$0) } }) {
-                    Text(L.s("מחק את התרגום")).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(SoftButtonStyle())
-                .accessibilityIdentifier("subs-translate-delete")
+            if let e = job.error {
+                Text(e).font(.allo(13)).foregroundColor(Pal.danger).accessibilityIdentifier("subs-translate-error")
+            }
+            if let n = job.note {
+                Text(n).font(.allo(13)).foregroundColor(Pal.primary).accessibilityIdentifier("subs-translate-note")
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear {
             job.touch(model)
             job.refreshAvailability()
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("subs-translate")
-    }
-
-    /// "Translate to…": automatic and the languages but the source (web: the source's chip is left out); a language the device
-    /// cannot translate into from the source is dimmed and does nothing.
-    private func chips(from: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(L.s("תרגום ל…")).font(.allo(13)).foregroundColor(Pal.muted)
-            FlowChips {
-                SubsChip(title: L.s("אוטומטי"), on: job.pick == nil || job.pick == from, identifier: "subs-translate-auto") { job.pick = nil }
-                ForEach(Array(SubsTranslate.languages.indices), id: \.self) { i in
-                    let lang = SubsTranslate.languages[i]
-                    let can = job.route(from: from, to: lang.code) != nil
-                    if lang.code != from {
-                        SubsChip(title: L.s(lang.name), on: job.pick == lang.code, identifier: "subs-translate-to-\(lang.code)") {
-                            if can { job.pick = lang.code }
-                        }
-                        .opacity(can ? 1 : 0.4)
-                    }
-                }
-            }
-        }
     }
 
     private var running: some View {
@@ -113,20 +87,31 @@ struct SubsTranslateCard: View {
         }
         .accessibilityIdentifier("subs-translate-running")
     }
+}
 
-    /// What the video shows: the original, the translation or both.
-    private var showRow: some View {
+/// "Translate to…" (Android `TranslateToPicker`): automatic and the languages but the source; a language the device cannot
+/// translate into from the source is dimmed and does nothing. `from` nil: there are no words yet.
+struct SubsTranslateToPicker: View {
+    @ObservedObject var job: SubsTranslateJob
+    let from: String?
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(L.s("בסרטון")).font(.allo(13)).foregroundColor(Pal.muted)
+            Text(L.s("תרגום ל…")).font(.allo(13)).foregroundColor(Pal.muted)
             FlowChips {
-                ForEach(Array(SubsTranslateCard.shows.indices), id: \.self) { i in
-                    let item = SubsTranslateCard.shows[i]
-                    SubsChip(title: L.s(item.name), on: subs.style.show == item.mode, identifier: "subs-show-\(item.mode.rawValue)") {
-                        let mode = item.mode
-                        session.setStyle(model, L.s("בסרטון")) { $0.show = mode }
+                SubsChip(title: L.s("אוטומטי"), on: job.pick == nil || job.pick == from, identifier: "subs-translate-auto") { job.pick = nil }
+                ForEach(Array(SubsTranslate.languages.indices), id: \.self) { i in
+                    let lang = SubsTranslate.languages[i]
+                    let can = from.map { job.route(from: $0, to: lang.code) != nil } ?? true
+                    if lang.code != from {
+                        SubsChip(title: L.s(lang.name), on: job.pick == lang.code, identifier: "subs-translate-to-\(lang.code)") {
+                            if can { job.pick = lang.code }
+                        }
+                        .opacity(can ? 1 : 0.4)
                     }
                 }
             }
+            Text(L.s("אוטומטי: לאנגלית, ודיבור באנגלית לעברית.")).font(.allo(12)).foregroundColor(Pal.muted)
         }
     }
 }

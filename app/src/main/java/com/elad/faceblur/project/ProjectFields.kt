@@ -21,6 +21,7 @@ fun EditorController.projectFields(style: SubtitleStyle, export: ExportOptions? 
     .put("faceBlurPending", session.faceBlurPending)
     // The notices to check the faces that were closed (always written: a new detection takes them back).
     .put("checkDone", session.checkDone)
+    .put("okDone", session.okDone)
     .put("seenHoles", org.json.JSONArray(session.seenHoles.map { org.json.JSONArray(it) }))
     .put("lighterNoteClosed", session.lighterNoteClosed)
     // Faces never looked for (or the first detection was undone): the project never reads as searched.

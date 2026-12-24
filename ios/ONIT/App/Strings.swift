@@ -14,6 +14,7 @@ extension L {
     /// All feature tables. One line per feature; the order does not matter.
     static let tables: [[String: String]] = [
         ShellStrings.en,
+        SettingsStrings.en,
         FacesStrings.en,
         SubsStrings.en,
         SoundStrings.en,
@@ -23,6 +24,7 @@ extension L {
         BatchStrings.en,
         LicencesStrings.en,
         AndroidStrings.en,
+        ExportStrings.en,
     ]
 
     /// Hebrew -> English over every table and the enum's pairs.

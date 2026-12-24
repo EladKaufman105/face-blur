@@ -128,6 +128,42 @@ final class TemplateApplyTests: XCTestCase {
         XCTAssertEqual(prefs(0, .same).codec, ExportPrefs().codec)
     }
 
+    /// Prefs that are NOT the defaults, through "Save as template" and back onto other ones.
+    func testExportChoicesRoundTripFromAnyPrefs() {
+        for (codec, quality, srt) in [(ExportCodec.same, ExportQuality.saver, true), (.h264, .high, false),
+                                      (.hevc, .original, true)] {
+            var from = ExportPrefs()
+            from.codec = codec
+            from.quality = quality
+            from.saveSrt = srt
+            let saved = TemplateApply.current(of: EditModel(), export: from, hebrewUI: true)
+            let t = saved.template(id: "t", name: "t", keep: Set(TemplateCategory.allCases))
+            var to = ExportPrefs()
+            to.codec = codec == .hevc ? .h264 : .hevc
+            to.quality = quality == .high ? .saver : .high
+            to.saveSrt = !srt
+            var e = EditModel()
+            _ = TemplateApply.apply(settings(t), included: nil, to: &e, export: &to)
+            XCTAssertEqual(to.codec, codec)
+            XCTAssertEqual(to.quality, quality)
+            XCTAssertEqual(to.saveSrt, srt)
+        }
+    }
+
+    @MainActor func testATemplateWithoutACodecKeepsAsTheSource() {
+        var t = Template(id: "t", name: "t")
+        var ex = TemplateExport()
+        ex.shortSide = 720
+        t.export = ex
+        var prefs = ExportPrefs()
+        prefs.quality = .saver
+        var e = EditModel()
+        let s = TemplateSession.settings(for: t, over: e, export: prefs)
+        _ = TemplateApply.apply(s, included: [.export], to: &e, export: &prefs)
+        XCTAssertEqual(prefs.codec, .same)
+        XCTAssertEqual(prefs.quality, .saver)
+    }
+
     func testOnlyIncludedCategoriesAreTouched() {
         var t = Template(id: "t", name: "t")
         t.blur = TemplateBlur(none: false, mode: .pixelate, strength: 0.8)

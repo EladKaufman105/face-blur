@@ -3,6 +3,7 @@ import Foundation
 
 enum TemplateStrings {
     static let en: [String: String] = [
+        "התבנית נשמרה": "Template saved",
         "שם התבנית": "Template name",
         "עריכת תבנית": "Edit template",
         "לצאת בלי לשמור?": "Leave without saving?",
@@ -24,7 +25,6 @@ enum TemplateStrings {
         "מה מוחלף": "What is replaced",
         "רזולוציה": "Resolution",
         "קידוד": "Codec",
-        "קצב פריימים ואיכות נשמרים בתבנית, אבל באייפון הם לא משנים את הייצוא.": "Frame rate and quality are kept in the template, but on iPhone they don't change the export.",
         "תבנית חדשה": "New template",
         "רקע\u{200E}": "Background",
         "בלי שינוי": "No change",
@@ -75,5 +75,17 @@ enum TemplateStrings {
         "כך ייראו הכתוביות": "Your subtitles look like this",
         "תצוגה משוערת. התצוגה הסופית מופיעה בסרטון.": "An approximation: the real picture is seen on the video.",
         "תמונת הרקע של התבנית לא נמצאה. הרקע לא ישתנה.": "The template's background picture wasn't found. The background won't change.",
+        "עיצוב הכתוביות": "Subtitle design",
+        "חצי מהקצב של \"גבוהה\": פרטים קטנים ותנועה מהירה עלולים להיראות פחות חדים.": "Half the bitrate of High: fine detail and fast motion may look less sharp.",
+        "קצב המקור, מוקטן לפי הגודל ומספר הפריימים.": "The source's bitrate, scaled down to the size and frame rate.",
+        "דוחס בקצב של המקור, כך שהאיכות כמעט זהה.": "Compresses at the source's bitrate, so it looks almost the same.",
+        "שמור גם קובצי SRT": "Also save SRT files",
+        "זיהוי אוטומטי": "Detect automatically",
+        "גבוהה": "High",
+        "אם הסרטון המקורי כבד, הוא נדחס יותר והקובץ קטן יותר.": "If the source is heavy, it is compressed more into a smaller file.",
+        "הרזולוציה לא משתנה כאן, היא נבחרת למעלה.": "The resolution doesn't change here: pick it above.",
+        "איכות וגודל קובץ": "Quality and file size",
+        "חיסכון": "Saver",
+        "לפי המודל": "As the model",
     ]
 }

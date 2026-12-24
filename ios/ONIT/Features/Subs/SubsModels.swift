@@ -69,11 +69,6 @@ enum SubsTierRules {
         return installed || Double(freeBytes) >= Double(v.approxBytes) * storageMargin
     }
 
-    /// The tier a run starts on. A tier the user picked is kept. Otherwise Standard: on an iPhone the Accurate (q8_0)
-    /// file's speed against Standard (q5_0) has not been measured (Android measures it per CPU variant), so it is
-    /// offered but never the default.
-    static func defaultTier(_ family: SubsModelFamily) -> SubsTier { .standard }
-
     static var totalRAM: UInt64 { ProcessInfo.processInfo.physicalMemory }
 
     static var freeBytes: Int64 {
@@ -151,6 +146,10 @@ final class SubsModelStore: ObservableObject {
     private var jobs: [String: SubsDownloader] = [:]
     private let acceptKey = "onit.subs.accepted"
 
+    /// The network and the user's rule (a test gives its own).
+    var net: () -> SubsNet = { SubsNetMonitor.shared.net }
+    var rule: () -> SubsNetworkRule = { SubsNetworkRule.load() }
+
     init(registry: SubsRegistry? = SubsRegistry.bundled(), directory: URL? = nil) {
         self.registry = registry
         if let d = directory {
@@ -189,7 +188,8 @@ final class SubsModelStore: ObservableObject {
             let size = (try? FileManager.default.attributesOfItem(atPath: url(of: v).path)[.size] as? NSNumber)?.int64Value
             if size == expectedSize(v) { r.insert(v.packID) }
         }
-        onMain { self.ready = r }
+        // Published only when it changed: a view that observes the store is not drawn again for nothing.
+        onMain { if self.ready != r { self.ready = r } }
     }
 
     func isReady(_ v: SubsVariant) -> Bool { ready.contains(v.packID) }
@@ -243,10 +243,10 @@ final class SubsModelStore: ObservableObject {
 
     /// A connection came: what may start now does.
     private func startWaiting() {
-        let rule = SubsNetworkRule.load()
+        let rule = self.rule()
         for v in SubsVariant.all {
             guard let forWifi = waiting[v.packID] else { continue }
-            if SubsNetPolicy.decide(rule, SubsNetMonitor.shared.net, bytes: expectedSize(v), mobileOk: false,
+            if SubsNetPolicy.decide(rule, net(), bytes: expectedSize(v), mobileOk: false,
                                     asking: false, wifiWait: forWifi && !rule.wifiOnly) == .start {
                 download(v, tasks: waitingTasks[v.packID])
             }
@@ -257,10 +257,10 @@ final class SubsModelStore: ObservableObject {
     /// `tasks`: the editor's status strip, when it is open. `mobileOk`: the user said yes to mobile data.
     func download(_ v: SubsVariant, tasks: TaskCenter? = nil, mobileOk: Bool = false) {
         guard jobs[v.packID] == nil else { return }
-        let rule = SubsNetworkRule.load()
+        let rule = self.rule()
         let bytes = max(0, expectedSize(v) - partialBytes(v))
         waitingTasks[v.packID] = tasks
-        switch SubsNetPolicy.decide(rule, SubsNetMonitor.shared.net, bytes: bytes, mobileOk: mobileOk, asking: true) {
+        switch SubsNetPolicy.decide(rule, net(), bytes: bytes, mobileOk: mobileOk, asking: true) {
         case .ask:
             question = v
             return
@@ -334,6 +334,9 @@ final class SubsModelStore: ObservableObject {
         if question == v { question = nil }
         jobs[v.packID]?.cancel()
     }
+
+    /// Forgets why the last download failed ("Not now" on an offer).
+    func dismissFailure(_ v: SubsVariant) { failed[v.packID] = nil }
 
     /// Deletes the file (and a part of it).
     func delete(_ v: SubsVariant) {

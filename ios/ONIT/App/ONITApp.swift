@@ -110,6 +110,7 @@ struct RootView: View {
         // "Download on mobile data?", and what went wrong last time.
         .background(ModelQuestionHost())
         .background(CrashDialogHost())
+        .task { await OpenedVideo.sweepInbox() }
         .onitDialog(L.s("אין מקום לשמור את הפרויקט. אפשר להמשיך לערוך ולייצא."), isPresented: $store.saveFailed,
                     buttons: [OnitDialogButton(title: settings.t(.close), role: .cancel)])
         #if DEBUG

@@ -14,15 +14,19 @@ same on the web, Android and iOS (`TemplateCodec`); tests compare it with the we
 | `TemplateTranslate.swift` | A template's translation with no screen (web `translateCues` / `translateNote`): languages, when it is skipped and why, what is kept. |
 | `TemplateSession.swift` | Applies a template to the open project (one undo step, status strip, cancel). |
 | `TemplateStore.swift` | User templates and edited built-ins in Application Support/Templates; import/export of a file. |
-| `TemplateSheet.swift`, `TemplatePicker.swift`, `TemplateEditor.swift`, `TemplateManager.swift`, `TemplatePreview.swift` | The UI, laid out as the Android app's: radio rows in the editor's sheet, preview cards in the batch, the manager and the editor (no subtitle style panel, speech model, line splitting, export quality or logo picker there: those values are kept). |
+| `TemplateSheet.swift`, `TemplatePicker.swift`, `TemplateEditor.swift`, `TemplateWatermarkControls.swift`, `TemplateManager.swift`, `TemplatePreview.swift` | The UI, laid out as the Android app's: radio rows in the editor's sheet, preview cards in the batch, the manager and the editor (with the subtitle design panel, speech model, line splitting, export quality and the logo picker). |
 
 Rules that must stay:
 - A template with face blur OFF starts no detection and never removes blur that is there (`TemplateApply`, `TemplateRunner`).
 - A template with face blur adds to the blurs (`FacesSession.rerun(.add)`), never removes.
 - `TemplateRunner` returns `failures` for protective steps (faces, voice change, people masks) that did not finish. A caller must not export then (the batch does not).
 
-Not on iOS (kept in the template, ignored when applied): quality of the export, an imported subtitle font that is not on this phone, speaker colors, "no subtitles burned in" while still creating them (subtitles are then not made, with a note).
-`TemplateRunner` sets `SubsSession.lang` (which the app remembers) to the template's language.
+Not on iOS (kept in the template, ignored when applied): an imported subtitle font that is not on this phone, speaker colors, "no subtitles burned in" while still creating them (subtitles are then not made, with a note).
+A template's run has its own speech model and language (`SubsTemplateSpeech`, Android's `fitSpeechModel`); the Subtitles
+panel's choices are not changed. A template that names a language and no model picks the model by the language, and the
+Hebrew model never wins over a language it can't write; the translation is from the language the run decoded with.
+Line splitting is applied to the recognized words before the translation; "Save as template" keeps the project's own
+(`SubsEdit.splitWords` / `splitChars`).
 
 Translation (`subs.translate`; the switch in the editor, and in the picker to leave it out of one run):
 - Automatic, as the web: to English, English speech to Hebrew. The source is the template's language, else the recognized one.

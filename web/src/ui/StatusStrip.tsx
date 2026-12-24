@@ -14,7 +14,7 @@ export type BlurStatus =
   /** Blur is on and every face found is covered. */
   | { kind: 'ok'; blurred: number; total: number }
   /** Blur is on, and something is for the person to look at (persistent). */
-  | { kind: 'check'; text: string; action: string; /** A notice the person can close. */ close?: boolean; /** Suspected holes (lib/holes.ts): the action goes from place to place. */ holes?: boolean }
+  | { kind: 'check'; text: string; action: string; /** A notice the person can close. */ close?: boolean; /** Suspected holes (lib/holes.ts): the action goes from place to place. */ holes?: boolean; /** Which places those are: a notice about other places is another notice. */ places?: string }
   /** Blur is on, and faces would show in the export (persistent, with the one fix). */
   | { kind: 'blocked'; text: string; action: string }
 
@@ -338,6 +338,90 @@ function TaskStack({ cards, lead }: { cards: Task[]; lead: boolean }) {
   )
 }
 
+/** How far of its width the status line has to go, before letting go sends it away. */
+const FAR_X = 0.35
+
+/**
+ * The status line thrown away sideways, either way: it follows the finger and fades; far enough or flung it goes ([gone]), else it springs
+ * back. [state] names what the line says now (null: it can't be thrown): a change of it ends a drag or a slide under way, so what is said
+ * next is never moved or hidden by it. [folds]: nothing takes the line's place, so its room closes too. With motion reduced it is just gone.
+ */
+function useSwipeAway(state: string | null, gone: (() => void) | undefined, folds: boolean) {
+  const ref = useRef<HTMLDivElement>(null)
+  const s = useRef({ gen: 0, going: false, done: false, swiped: false }).current
+  const clear = () => {
+    const el = ref.current
+    if (!el) return
+    el.getAnimations().forEach((a) => a.cancel())
+    el.style.transform = el.style.opacity = el.style.overflow = ''
+    delete el.dataset.moving
+  }
+  useLayoutEffect(() => () => { s.gen++; s.going = s.done = false; clear() }, [state])
+  // (Gone, and the line is still there: it stands whole again.)
+  useLayoutEffect(() => { if (s.done) { s.going = s.done = false; clear() } })
+  /** Away from [x]: to the side [side] (0: in place), then its room. */
+  const leave = (x: number, side: number) => {
+    const el = ref.current
+    if (!el || s.going || !gone) return
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { clear(); gone(); return }
+    s.going = true
+    el.dataset.moving = '1'
+    const gen = s.gen
+    const end = () => { s.done = true; gone() }
+    el.animate([{ transform: `translateX(${x}px)`, opacity: el.style.opacity || 1 }, { transform: `translateX(${side * el.offsetWidth}px)`, opacity: 0 }], { duration: 160, easing: 'ease-in', fill: 'forwards' }).onfinish = () => {
+      if (gen !== s.gen) return
+      if (!folds) { end(); return }
+      el.style.overflow = 'hidden'
+      el.animate([{ height: `${el.offsetHeight}px`, minHeight: '0px', marginTop: getComputedStyle(el).marginTop }, { height: '0px', minHeight: '0px', marginTop: '0px' }], { duration: 200, easing: 'ease-in-out', fill: 'forwards' }).onfinish = () => { if (gen === s.gen) end() }
+    }
+  }
+  const down = (e: PointerEvent) => {
+    const el = ref.current
+    s.swiped = false
+    if (state === null || !el || s.going || !e.isPrimary || e.button > 0 || (e.pointerType === 'mouse' && (e.target as Element).closest('button'))) return
+    const gen = s.gen, x0 = e.clientX, y0 = e.clientY
+    const trail: [number, number][] = [[e.timeStamp, x0]]
+    let drag = false, from = 0, x = 0
+    const move = (m: PointerEvent) => {
+      if (m.pointerId !== e.pointerId || gen !== s.gen) return
+      const dx = m.clientX - x0, dy = m.clientY - y0
+      trail.push([m.timeStamp, m.clientX])
+      while (trail.length > 2 && m.timeStamp - trail[0][0] > 100) trail.shift()
+      if (!drag && Math.max(Math.abs(dx), Math.abs(dy)) > SLOP) {
+        // Up and down is the page's.
+        if (Math.abs(dy) >= Math.abs(dx)) { finish(m, false); return }
+        drag = true
+        el.dataset.moving = '1'
+        from = Math.sign(dx) * SLOP
+        try { el.setPointerCapture(e.pointerId) } catch { /* the pointer is gone */ }
+      }
+      if (!drag) return
+      x = dx - from
+      el.style.transform = `translateX(${x}px)`
+      el.style.opacity = String(Math.max(0, 1 - Math.abs(x) / el.offsetWidth))
+    }
+    const finish = (u: PointerEvent, lifted: boolean) => {
+      removeEventListener('pointermove', move); removeEventListener('pointerup', end); removeEventListener('pointercancel', end)
+      if (!drag || gen !== s.gen) return
+      s.swiped = true
+      const side = Math.sign(x)
+      const rested = u.timeStamp - trail[trail.length - 1][0] > 60
+      const onward = rested ? 0 : (((u.clientX - trail[0][1]) / Math.max(1, u.timeStamp - trail[0][0])) * 1000) * side
+      if (lifted && side !== 0 && (onward > FLING || (Math.abs(x) > el.offsetWidth * FAR_X && onward > -FLING))) { leave(x, side); return }
+      const was = { transform: el.style.transform, opacity: el.style.opacity }
+      clear()
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+      el.dataset.moving = '1'
+      el.animate([was, { transform: 'none', opacity: 1 }], { duration: 200, easing: 'ease-out' }).onfinish = () => { delete el.dataset.moving }
+    }
+    const end = (u: PointerEvent) => { if (u.pointerId === e.pointerId) finish(u, u.type === 'pointerup') }
+    addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end)
+  }
+  // (A drag that began on the line's button is not a press of it.)
+  const click = (e: MouseEvent) => { if (e.detail > 0 && s.swiped) { e.stopPropagation(); e.preventDefault() } }
+  return { line: { ref, onPointerDown: down, onClickCapture: click, 'data-swipe': state === null ? undefined : '1' }, close: () => leave(0, 0) }
+}
+
 /**
  * The status strip, directly under the video (never over the picture): one line, one state, at most one button. Blur off is grey and quiet; "protected"
  * (cyan) only when blur is on and everything found is covered; what needs a look or would show a face stays until it is dealt with.
@@ -346,7 +430,7 @@ function TaskStack({ cards, lead }: { cards: Task[]; lead: boolean }) {
  * a model download, the sound. One line: the animated icon, the big percent, what it does, Cancel. The face detection leads (it blocks the export); with
  * several tasks the strip is a deck of cards (TaskStack) to swipe through, in the same place. A warning (check, blocked) is never hidden by a task: it stays in its own line.
  */
-export function StatusStrip({ status, onOn, onCancel, onFix, onClose, low, busy, hideStatus }: { status: BlurStatus; onOn: () => void; onCancel: () => void; onFix: () => void; onClose?: () => void; low?: boolean; /** A blur is being tracked: the buttons wait (as the Faces panel's Detect does). */ busy?: boolean; /** The state's own line is shown elsewhere (the phone's alert strip): only the tasks show here. */ hideStatus?: boolean }) {
+export function StatusStrip({ status, onOn, onCancel, onFix, onClose, onCloseOk, okDone, low, busy, hideStatus }: { status: BlurStatus; onOn: () => void; onCancel: () => void; onFix: () => void; onClose?: () => void; /** The "protected" line was thrown away ([okDone] from then on, until a new detection): no other state is ever hidden by it. */ onCloseOk?: () => void; okDone?: boolean; low?: boolean; /** A blur is being tracked: the buttons wait (as the Faces panel's Detect does). */ busy?: boolean; /** The state's own line is shown elsewhere (the phone's alert strip): only the tasks show here. */ hideStatus?: boolean }) {
   const k = status.kind
   const list = sortedTasks(tasks.value)
   // A low-memory device runs faces and speech one after the other (lib/lowmem.ts): while the detection waits for the speech, the strip says that, not "loading the engine".
@@ -360,7 +444,10 @@ export function StatusStrip({ status, onOn, onCancel, onFix, onClose, low, busy,
   const cards = detect ? [detect, ...list.filter((x) => !(sayingWait && x.id === 'wait-faces'))] : list
   const lead = cards[0] ?? null
   // The state's own line: kept whenever it has something to say (a warning), left out of the way when a task shows and it is only "off" or "protected".
-  const statusLine = !hideStatus && k !== 'detecting' && !(lead && (k === 'off' || k === 'ok'))
+  const statusLine = !hideStatus && k !== 'detecting' && !(lead && (k === 'off' || k === 'ok')) && !(k === 'ok' && okDone)
+  // What can be thrown away: "protected", and a notice with a close button (which the throw does the same as).
+  const thrown = !statusLine ? null : status.kind === 'ok' ? 'ok' : status.kind === 'check' && status.close ? (status.holes ? `holes ${status.places}` : 'partial') : null
+  const away = useSwipeAway(thrown, k === 'ok' ? onCloseOk : onClose, k === 'ok' || !!okDone)
   return (
     <>
       {lead && cards.length > 1 && <TaskStack cards={cards} lead={!!detect} />}
@@ -370,9 +457,9 @@ export function StatusStrip({ status, onOn, onCancel, onFix, onClose, low, busy,
         </div>
       )}
       {statusLine && (
-        <div class={'status-strip ' + k} role="status" data-state={k} data-low={low ? '1' : undefined}>
+        <div class={'status-strip ' + k} role="status" data-state={k} data-low={low ? '1' : undefined} {...away.line}>
           {k === 'off' && <><FacesLineIcon size={20} /><span class="ss-text">{t('טשטוש כבוי')}</span><button class="ss-btn status-on" aria-label={t('הפעל טשטוש פנים')} disabled={busy} onClick={onOn}>{t('הפעל')}</button></>}
-          {k === 'ok' && <><ShieldLineIcon size={20} /><span class="ss-text">{t('מוגן: %d מתוך %d פנים מטושטשות', status.blurred, status.total)}</span></>}
+          {k === 'ok' && <><ShieldLineIcon size={20} /><span class="ss-text">{t('מוגן: %d מתוך %d פנים מטושטשות', status.blurred, status.total)}</span><button type="button" class="ss-close status-close" aria-label={t('סגור')} title={t('סגור')} onClick={away.close}><CloseIcon size={18} /></button></>}
           {k === 'check' && <><WarnLineIcon size={20} /><span class="ss-text">{status.text}</span><button class="ss-btn status-fix" disabled={busy} onClick={onFix}>{status.action}</button>{status.close && <button type="button" class="ss-close status-close" aria-label={t('סגור')} title={t('סגור')} onClick={onClose}><CloseIcon size={18} /></button>}</>}
           {k === 'blocked' && <><ShieldAlertIcon size={20} /><span class="ss-text">{status.text}</span><button class="ss-btn status-fix" disabled={busy} onClick={onFix}>{status.action}</button></>}
         </div>
