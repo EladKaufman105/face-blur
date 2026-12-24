@@ -631,6 +631,10 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - When two faces are lost on the same frame and one is fixed there, the next tap on Check lands on the frame the person is already on, so nothing seems to happen. [both] (round 4) — flash or select the spot.
 - Two places open at the same frame (rare): Check skips the second until it wraps around. [both] (round 4) — compare the place, not only its frame.
 
+## #175 (the X of a detection reminder): found in review, not fixed in the PR
+
+- `AlertStrip.kt`: an alert with both `onClose` and an opening `text` would draw the X 12 dp past its slot, over part of the arrow. No alert has both today. [app] (round 2) — reach over the end padding only when the X is the last in the row.
+
 ## iOS alignment with the Android app (PR #170): found in review, not fixed in the PR
 
 - The undo toast is not cleared after deletes are committed in the background: "Undo" stays and does nothing. [ios] (round 1) — clear it on commit.
