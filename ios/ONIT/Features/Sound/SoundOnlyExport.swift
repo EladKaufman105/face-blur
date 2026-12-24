@@ -143,12 +143,20 @@ struct SoundExportNote: View {
 }
 
 /// A project's name as a file name: no path separators, so it can never name a place outside the folder it is written to
-/// ("ONIT" when nothing is left). The sound-only export and the SRT files use it.
-func soundSafeFileName(_ raw: String) -> String {
-    let name = raw
+/// ("ONIT" when nothing is left), and it is cut to `maxBytes` of UTF-8 between characters: a file name holds 255 bytes,
+/// and what comes after the stem (the time, ".mp4", ".<language> (n).srt") needs its room. The exports and the SRT files use it.
+func soundSafeFileName(_ raw: String, maxBytes: Int = 200) -> String {
+    let safe = raw
         .replacingOccurrences(of: "/", with: "-")
         .replacingOccurrences(of: "\\", with: "-")
         .replacingOccurrences(of: ":", with: "-")
         .trimmingCharacters(in: .whitespacesAndNewlines)
+    var cut = "", bytes = 0
+    for c in safe {
+        bytes += String(c).utf8.count
+        if bytes > maxBytes { break }
+        cut.append(c)
+    }
+    let name = cut.trimmingCharacters(in: .whitespacesAndNewlines)
     return name.isEmpty ? "ONIT" : name
 }

@@ -646,10 +646,22 @@ Frozen: the evaluation needs runners strong enough, so nothing here is to be don
 - `editorOpen` may end false when `onOpenURL` swaps one editor for another (onAppear / onDisappear order). [ios] (round 2)
 - "Continue" on stopped subtitles does not bring back "Add a translation" (`translateAfter` is in memory only), and in the same session it still translates after the switch was turned off. [ios] (rounds 2, 3) — keep it in the journal.
 - When the model of a stopped run was deleted, a tap on "Continue" only makes the card go away. [ios] (round 3) — don't offer the card, or say why.
-- `ExportDoneSrt` judges "warned / unmasked" from the exported edit, but the share writes the SRT from the current edit. No way to leak a bleeped word was found (new words and their mask come from the same run). [ios] (round 3) — write the exported edit.
 - A template's language "auto" always means the multilingual model, so someone with only the Hebrew model gets a 574 MB download offered by a built-in look. [ios] (round 3) — the app's `fitSpeechModel` rule.
 - "Save as template" reads the stored language, not the one the last template ran with; `pickFamily(.multilingual)` right after an Arabic template stores the multilingual model as remembered. [ios] (round 3)
 - No tests for `SubsSession.resume`, `setLangForRun`, the model default with a remembered Hebrew choice, or a model download held by the network rule (a template then goes on without subtitles). [ios] (round 3)
+
+## iOS export as the app (PR #172): found in review, not fixed in the PR
+
+- Privacy, naming only: with a project name over about 96 Hebrew letters, the SRT saved "with every word" loses its "-unmasked" mark (the name is cut after the mark is added), in a folder the Files app shows. It needs the yes to the "do not publish" question. [ios] (round 2) — cut the name first, then add the mark (`ExportExtras.swift`, `ExportSrt.write`); test through `ExportSrt.write`.
+- iOS 17-25, the app sent to the background during an export: a file that still ends "completed" is kept though frames may have been drawn while the GPU was refused (broken frames, no path for a source frame was found). [ios] (round 2) — treat "completed, was in the background, unsupported" as failed; check on a device.
+- "Save SRT" through templates is not the app's: "Save as template" stores it off when the project never chose (the app and the web store on); a template with subtitles and no export part turns it on for the project for good; one with an export part and no subtitles part does not write it. The files are always masked. [ios] (round 2) — an optional choice, on by default in a template.
+- A template's "no subtitles in the video" does not reach the export's burn-in choice, in either direction. [ios] (round 2)
+- The launch sweep of `Documents/Inbox` could delete a file about to be opened when the hand-over is very slow, and falls back to the creation date. [ios] (round 2) — delay the first sweep, skip files with no added date.
+- In the iOS 26 background (software) attempt, a failure of HDR or passthrough gets no plain retry. [ios] (round 2)
+- The export's progress screen, stats panel and done screen have no screenshot or UI test; HDR export and the background export with the new writer were never run on a device. [ios] — add an export step to `ScreenshotTests`, check on a phone.
+- The encoder's smaller-size fallback runs only when the writer refuses the settings up front, not when it accepts and then fails. [ios] (round 1)
+- The automatic SRT drops warned lines before the mask is worked out, so other lines may be masked more than on the app (the safe direction). [ios] (round 1)
+- Export tests assert little on sound: no test of re-encoded sound, voice change in the MP4, blur with cuts, HDR, the retry, a cancel mid-run. [ios] (round 1)
 
 ## iOS settings, models, batch and home as the app (PR #171): found in review, not fixed in the PR
 
