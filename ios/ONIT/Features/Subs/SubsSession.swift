@@ -91,8 +91,6 @@ final class SubsSession: ObservableObject {
     @Published var importError: String?
     /// The model whose terms must be accepted before it downloads.
     @Published var consentFor: SubsVariant?
-    /// "How the lines are cut" chips: (words, chars).
-    @Published var splitRule: (words: Int, chars: Int) = (0, 0)
     /// Bleeps that the last run could not carry over (never > 0 now: they are kept) is reported in the list note.
     @Published var lastRunNote: String?
 
@@ -207,8 +205,18 @@ final class SubsSession: ObservableObject {
 
     /// A tier this phone can hold (RAM, free space) or already has.
     func canHold(_ v: SubsVariant) -> Bool {
-        SubsTierRules.canHold(v, totalRAM: SubsTierRules.totalRAM, freeBytes: SubsTierRules.freeBytes, installed: store.isReady(v))
+        SubsTierRules.canHold(v, totalRAM: SubsTierRules.totalRAM, freeBytes: freeBytes() + store.partialBytes(v), installed: store.isReady(v))
     }
+
+    /// The free space the offers go by (Android `HebrewOfferCard`: decided once): while a download is live or waiting the
+    /// last reading stands, or the offer would change as the .part file grows.
+    func freeBytes(read: () -> Int64 = { SubsTierRules.freeBytes }) -> Int64 {
+        if let f = decidedFree, !store.progress.isEmpty || !store.waiting.isEmpty { return f }
+        let f = read()
+        decidedFree = f
+        return f
+    }
+    private var decidedFree: Int64?
 
     // MARK: the run
 
@@ -452,13 +460,15 @@ final class SubsSession: ObservableObject {
                 : Subs.wordsToCues(carried.words, duration: dur, firstID: s.nextCueID)
             s.reserveIDs()
             s.language = lang
+            // New lines are whole sentences (Android resets its SplitRule).
+            s.splitWords = 0
+            s.splitChars = 0
             s.touch()
             e.subs = s
         }
         finished = true
         stage = .idle
         openCueID = nil
-        splitRule = (0, 0)
         if let first = res.cues.map({ $0.start }).min() { m.seek(source: first + 0.01) }
         SubsJournal.remove(projectID.uuidString)
         resumable = false

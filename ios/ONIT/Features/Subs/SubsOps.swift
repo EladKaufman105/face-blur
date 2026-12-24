@@ -91,14 +91,15 @@ enum SubsOps {
 
     /// The dialog's "Save": the text and the translation as one change. A translation that was not touched is left as it
     /// is, with what it was made from (else a translation hidden over a bleeped word would count as typed by hand).
-    static func setTexts(_ s: inout SubsEdit, cue id: Int, text: String, translation: String) -> Bool {
+    /// nil: the field was not touched in the dialog, and what the line has now stays.
+    static func setTexts(_ s: inout SubsEdit, cue id: Int, text: String?, translation: String?) -> Bool {
         guard let c = s.cues.first(where: { $0.id == id }) else { return false }
         var changed = false
-        if c.text != text {
+        if let text = text, c.text != text {
             setText(&s, cue: id, text: text)
             changed = true
         }
-        if translation != (c.tr ?? "").trimmingCharacters(in: .whitespacesAndNewlines) {
+        if let translation = translation, translation != (c.tr ?? "").trimmingCharacters(in: .whitespacesAndNewlines) {
             setTranslation(&s, cue: id, text: translation)
             changed = true
         }
@@ -158,6 +159,8 @@ enum SubsOps {
     static func regroup(_ s: inout SubsEdit, maxWords: Int, maxChars: Int, duration: Double) {
         s.cues = Subs.wordsToCues(s.words, maxWords: maxWords, maxChars: maxChars, duration: duration, firstID: s.nextCueID)
         s.reserveIDs()
+        s.splitWords = maxWords
+        s.splitChars = maxChars
         s.touch()
     }
 

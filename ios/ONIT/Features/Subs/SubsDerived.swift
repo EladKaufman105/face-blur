@@ -105,7 +105,7 @@ enum SubsExported {
         let mode = show ?? s.style.show
         return dropped.map { c in
             var o = c
-            let tr = SubsTranslate.visibleTranslation(c, maskOn: hides(s))
+            let tr = SubsTranslate.visibleTranslation(c, maskOn: hides(s), bleeps: !s.bleeped.isEmpty)
             switch mode {
             case .src: o.tr = nil
             case .tr:

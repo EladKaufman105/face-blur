@@ -117,6 +117,8 @@ struct TemplateSettings: Equatable {
             if let l = p.language {
                 s.language = languageName(l)
                 s.speechModelLanguage = nil
+                // A language without a model: the model goes by the language, not by what the project had.
+                if p.model == nil { s.speechModel = nil }
             } else if let m = p.model {
                 s.speechModelLanguage = m == "HEBREW" ? SubsLang.hebrew : SubsLang.auto
             }

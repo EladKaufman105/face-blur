@@ -188,7 +188,8 @@ final class SubsModelStore: ObservableObject {
             let size = (try? FileManager.default.attributesOfItem(atPath: url(of: v).path)[.size] as? NSNumber)?.int64Value
             if size == expectedSize(v) { r.insert(v.packID) }
         }
-        onMain { self.ready = r }
+        // Published only when it changed: a view that observes the store is not drawn again for nothing.
+        onMain { if self.ready != r { self.ready = r } }
     }
 
     func isReady(_ v: SubsVariant) -> Bool { ready.contains(v.packID) }

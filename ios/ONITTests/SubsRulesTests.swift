@@ -1,4 +1,5 @@
 import XCTest
+import Combine
 @testable import ONIT
 
 /// "Continue", the speech model rules (Android TierDefault, fitSpeechModel), a download held by the network rule, and
@@ -243,5 +244,145 @@ final class SubsRulesTests: XCTestCase {
         XCTAssertTrue(SubsOps.setTexts(&s, cue: 2, text: "charlie delta!", translation: "old"))
         XCTAssertEqual(s.cues[1].trm, "charlie delta")
         XCTAssertEqual(s.cues[1].tr, "old")
+    }
+
+    // MARK: the store is quiet, and the offers are decided once
+
+    func testARefreshThatChangesNothingPublishesNothing() throws {
+        let store = try models(installed: ["speech-he"])
+        var changes = 0
+        let watch = store.objectWillChange.sink { changes += 1 }
+        store.refresh()
+        store.refresh()
+        XCTAssertEqual(changes, 0)
+        watch.cancel()
+    }
+
+    func testTheFreeSpaceIsNotReadAgainWhileADownloadWaits() throws {
+        let s = SubsSession(projectID: UUID())
+        let store = try models(installed: [])
+        store.net = { SubsNet.none }
+        s.store = store
+        XCTAssertEqual(s.freeBytes(read: { 100 }), 100)
+        XCTAssertEqual(s.freeBytes(read: { 90 }), 90, "nothing downloads: read again")
+        store.download(v("speech-he"))
+        XCTAssertEqual(s.freeBytes(read: { 1 }), 90)
+        store.cancel(v("speech-he"))
+        XCTAssertEqual(s.freeBytes(read: { 80 }), 80)
+    }
+
+    // MARK: a template's language
+
+    private func subsTemplate(model: String? = nil, language: String? = nil) -> Template {
+        var t = Template(id: "t", name: "t")
+        var p = TemplateSubs()
+        p.create = true
+        p.model = model
+        p.language = language
+        t.subs = p
+        return t
+    }
+
+    /// The editor's base (from the project) and the batch's (neutral).
+    private func bases() -> (editor: TemplateSettings, batch: TemplateSettings) {
+        let current = TemplateApply.current(of: EditModel(), export: ExportPrefs(), hebrewUI: true, ready: { _ in true })
+        return (TemplateSession.speechBase(current, hebrewUI: true), TemplateSettings.neutral(hebrewUI: true))
+    }
+
+    func testALanguageWithoutAModelDoesNotBecomeHebrew() async throws {
+        try await keepingDefaults {
+            UserDefaults.standard.removeObject(forKey: "subs.lang")
+            let current = TemplateApply.current(of: EditModel(), export: ExportPrefs(), hebrewUI: true, ready: { _ in true })
+            XCTAssertEqual(current.speechModel, "HEBREW")
+            let both = try models(installed: ["speech-he", "speech-any"])
+            let onlyHebrew = try models(installed: ["speech-he"])
+            for code in ["ar", "fa"] {
+                let t = subsTemplate(language: code)
+                for store in [both, onlyHebrew] {
+                    for base in [current, bases().editor, bases().batch] {
+                        let choice = SubsTemplateSpeech.of(TemplateSettings.apply(t, to: base), store: store, appIsHebrew: true)
+                        XCTAssertEqual(choice, .init(family: .multilingual, lang: code))
+                    }
+                }
+            }
+            let named = TemplateSettings.apply(subsTemplate(model: "HEBREW", language: "ar"), to: current)
+            XCTAssertEqual(SubsTemplateSpeech.of(named, store: onlyHebrew, appIsHebrew: true), .init(family: .multilingual, lang: "ar"))
+            // A template that names neither: the same in the editor and in a batch.
+            for store in [both, onlyHebrew, try models(installed: ["speech-any"])] {
+                XCTAssertEqual(SubsTemplateSpeech.of(TemplateSettings.apply(subsTemplate(), to: bases().editor), store: store, appIsHebrew: true),
+                               SubsTemplateSpeech.of(TemplateSettings.apply(subsTemplate(), to: bases().batch), store: store, appIsHebrew: true))
+            }
+        }
+    }
+
+    func testTheTranslationIsFromTheLanguageTheRunUsed() throws {
+        let store = try models(installed: ["speech-he", "speech-any"])
+        let s = TemplateSettings.apply(subsTemplate(model: "MULTILINGUAL"), to: bases().batch)
+        let choice = SubsTemplateSpeech.of(s, store: store, appIsHebrew: true)
+        XCTAssertEqual(choice.lang, "auto")
+        var subs = twoLines()
+        subs.language = "ar"
+        XCTAssertNil(TemplateRunner.spokenLanguage(choice.lang))
+        XCTAssertEqual(TemplateTranslate.source(language: TemplateRunner.spokenLanguage(choice.lang), subs: subs), "ar")
+        XCTAssertEqual(TemplateTranslate.source(language: TemplateRunner.spokenLanguage("he"), subs: subs), "he")
+    }
+
+    // MARK: line splitting
+
+    func testATemplatesLineSplittingIsAppliedAndKeepsTheBleep() async throws {
+        let (model, store, project) = try await makeEditor()
+        defer { store.delete(project.id) }
+        let session = SubsSessions.shared.session(for: project.id)
+        session.recognition = {
+            let w = [SubsWord(text: "alpha", start: 0.1, end: 0.4), SubsWord(text: "bravo", start: 0.45, end: 0.8)]
+            return SubsRunResult(words: w, cues: Subs.wordsToCues(w, duration: 1, firstID: 1), language: "en")
+        }
+        var settings = TemplateSettings.neutral(hebrewUI: true)
+        settings.blurOff = true
+        settings.createSubs = true
+        _ = await TemplateRunner(model: model, settings: settings, interactive: false).run()
+        XCTAssertEqual(model.edit.subsValue.cues.count, 1)
+        model.mutate("bleep") { e in
+            var s = e.subsValue
+            s.bleeped = [1]
+            s.style.maskBleeped = true
+            e.subs = s
+        }
+        settings.splitWords = 1
+        _ = await TemplateRunner(model: model, settings: settings, interactive: false).run()
+        let subs = model.edit.subsValue
+        XCTAssertEqual(subs.cues.count, 2)
+        XCTAssertEqual(subs.bleeped, [1])
+        XCTAssertFalse(shown(subs).contains("bravo"), shown(subs))
+        XCTAssertEqual(subs.splitWords, 1)
+        XCTAssertEqual(TemplateApply.current(of: model.edit, export: ExportPrefs(), hebrewUI: true, ready: { _ in true }).splitWords, 1)
+        model.close()
+    }
+
+    // MARK: the dialog and a translation-only line
+
+    func testAFieldThatWasNotTouchedIsNotWritten() {
+        XCTAssertNil(SubsCueDialog.edited("old ", since: "old"))
+        XCTAssertEqual(SubsCueDialog.edited("new", since: "old"), "new")
+        var s = twoLines()
+        s.cues[0].tr = "made meanwhile"
+        s.cues[0].trm = "alpha bravo"
+        XCTAssertTrue(SubsOps.setTexts(&s, cue: 1, text: "alpha bravo!", translation: nil))
+        XCTAssertEqual(s.cues[0].tr, "made meanwhile")
+        XCTAssertEqual(s.cues[0].trm, "alpha bravo")
+    }
+
+    func testATranslationOfALineWithNoTextIsHiddenWhileWordsAreBleeped() {
+        var s = twoLines()
+        s.cues[1].text = ""
+        s.cues[1].wi = nil
+        s.cues[1].tr = "charlie"
+        XCTAssertFalse(SubsTranslate.trVisible(s.cues[1], masked: ""))
+        XCTAssertTrue(SubsTranslate.trVisible(s.cues[1], masked: "", bleeps: false))
+        for show in [SubsShow.tr, .both] {
+            let out = SubsExported.cues(s, cutRanges: [], show: show)
+            XCTAssertFalse(out.contains { $0.text.contains("charlie") || ($0.tr ?? "").contains("charlie") })
+        }
+        XCTAssertFalse(SubsExported.srtFiles(s, cutRanges: []).contains { $0.text.contains("charlie") })
     }
 }

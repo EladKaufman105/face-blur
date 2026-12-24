@@ -157,24 +157,27 @@ enum SubsTranslate {
 
     /// Whether `c`'s translation may show next to `masked` (what the line shows now): it was made from exactly that text
     /// (web `trVisible`).
-    static func trVisible(_ c: SubsCue, masked: String) -> Bool {
-        c.tr == nil || c.tr == "" || (c.trm ?? c.text) == masked
+    /// Stricter than the web: a line with no text can't be checked against its bleeped words, so while the project has any
+    /// (`bleeps`) its translation is hidden.
+    static func trVisible(_ c: SubsCue, masked: String, bleeps: Bool = true) -> Bool {
+        if bleeps && SubsM.jsTrim(c.text).isEmpty && !SubsM.jsTrim(c.tr ?? "").isEmpty { return false }
+        return c.tr == nil || c.tr == "" || (c.trm ?? c.text) == masked
     }
 
     /// What the video shows of `c` (`text`: its text with the bleeped words masked): the text, the translation or both
     /// (web `shownText`).
-    static func shownText(_ c: SubsCue, text: String, show: SubsShow?, maskOn: Bool) -> String {
+    static func shownText(_ c: SubsCue, text: String, show: SubsShow?, maskOn: Bool, bleeps: Bool = true) -> String {
         let tr = SubsM.jsTrim(c.tr ?? "")
         guard !tr.isEmpty, let show = show, show != .src else { return text }
-        if maskOn && !trVisible(c, masked: text) { return text }
+        if maskOn && !trVisible(c, masked: text, bleeps: bleeps) { return text }
         return show == .tr ? tr : text + "\n" + tr
     }
 
     /// The translation of an exported line (its text is already the masked, cut one) when it may show, trimmed; else nil.
-    static func visibleTranslation(_ c: SubsCue, maskOn: Bool) -> String? {
+    static func visibleTranslation(_ c: SubsCue, maskOn: Bool, bleeps: Bool = true) -> String? {
         let tr = SubsM.jsTrim(c.tr ?? "")
         if tr.isEmpty { return nil }
-        if maskOn && !trVisible(c, masked: c.text) { return nil }
+        if maskOn && !trVisible(c, masked: c.text, bleeps: bleeps) { return nil }
         return tr
     }
 
@@ -182,7 +185,7 @@ enum SubsTranslate {
     static func hidden(_ s: SubsEdit, _ c: SubsCue, cutRanges: [TimeSpan]) -> Bool {
         guard s.style.maskBleeped, !(c.tr ?? "").isEmpty else { return false }
         let d = SubsDerived.of(s, cutRanges: cutRanges)
-        return !trVisible(c, masked: d.masked[c.id] ?? c.text)
+        return !trVisible(c, masked: d.masked[c.id] ?? c.text, bleeps: !s.bleeped.isEmpty)
     }
 
     /// What "add / complete the translation" translates (Android `translationJobs`): the lines with no translation yet, and

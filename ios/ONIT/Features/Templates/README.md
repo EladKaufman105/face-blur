@@ -25,7 +25,10 @@ Not on iOS (kept in the template, ignored when applied): the export's quality (`
 SRT files" (iOS saves them from the export's screen), an imported subtitle font that is not on this phone, speaker colors,
 "no subtitles burned in" while still creating them (subtitles are then not made, with a note).
 A template's run has its own speech model and language (`SubsTemplateSpeech`, Android's `fitSpeechModel`); the Subtitles
-panel's choices are not changed.
+panel's choices are not changed. A template that names a language and no model picks the model by the language, and the
+Hebrew model never wins over a language it can't write; the translation is from the language the run decoded with.
+Line splitting is applied to the recognized words before the translation; "Save as template" keeps the project's own
+(`SubsEdit.splitWords` / `splitChars`).
 
 Translation (`subs.translate`; the switch in the editor, and in the picker to leave it out of one run):
 - Automatic, as the web: to English, English speech to Hebrew. The source is the template's language, else the recognized one.

@@ -20,7 +20,7 @@ struct TemplateSheetView: View {
     private var missingModel: SubsVariant? {
         guard let c = chosen, c.subs?.create == true, SubsRecognizerFactory.isAvailable else { return nil }
         let prefs = store.project(model.projectID)?.export ?? ExportPrefs()
-        let s = TemplateSession.settings(for: c.translating(translate), over: model.edit, export: prefs)
+        let s = TemplateSession.settings(for: c.translating(translate), over: model.edit, export: prefs, pictures: false)
         guard TemplateApply.subtitlesWanted(s) else { return nil }
         let v = SubsTemplateSpeech.variant(SubsTemplateSpeech.of(s, store: models).family, store: models)
         return models.isReady(v) ? nil : v
@@ -66,6 +66,7 @@ struct TemplateSheetView: View {
                 .padding(16)
             }
             .background(Pal.bg.ignoresSafeArea())
+            .onAppear { models.refresh() }
             .onChange(of: pick) { _ in translate = true }
             .navigationTitle(L.s("תבנית"))
             .navigationBarTitleDisplayMode(.inline)
@@ -150,6 +151,7 @@ struct SaveTemplateView: View {
 
     private func save() {
         let prefs = store.project(model.projectID)?.export ?? ExportPrefs()
+        SubsModelStore.shared.refresh()
         let s = TemplateApply.current(of: model.edit, export: prefs, hebrewUI: L.current == .he)
         let trimmed = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
         let t = s.template(id: TemplateStore.newID(), name: trimmed.isEmpty ? L.s("תבנית חדשה") : trimmed, keep: keep)

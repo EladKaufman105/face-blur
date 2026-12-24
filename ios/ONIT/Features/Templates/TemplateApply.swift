@@ -70,10 +70,10 @@ enum TemplateApply {
         var notes: [String] = []
     }
 
-    /// Whether a speech model of the family is on the phone.
+    /// Whether a speech model of the family is on the phone, as the store last saw it. It does not look at the files: view
+    /// bodies ask this, and a refresh there draws them again (the callers that act refresh first).
     static func speechReady(_ family: SubsModelFamily) -> Bool {
         let store = SubsModelStore.shared
-        if Thread.isMainThread { store.refresh() }
         return SubsTierDefault.anyReady(family) { store.isReady($0) }
     }
 
@@ -183,7 +183,8 @@ enum TemplateApply {
     // MARK: The project's settings, as a template would hold them ("Save as template")
 
     /// The settings the project has now (the base for applying a template in the editor, and what "Save as template" keeps).
-    static func current(of edit: EditModel, export prefs: ExportPrefs, hebrewUI: Bool,
+    /// `pictures: false` leaves the background's and the logo's files unread (for a view's body).
+    static func current(of edit: EditModel, export prefs: ExportPrefs, hebrewUI: Bool, pictures: Bool = true,
                         ready: (SubsModelFamily) -> Bool = TemplateApply.speechReady) -> TemplateSettings {
         var s = TemplateSettings.neutral(hebrewUI: hebrewUI)
         s.blurOff = !edit.faces.blurOn
@@ -207,6 +208,9 @@ enum TemplateApply {
         s.cutSilences = !edit.cutRanges.isEmpty
         s.cutFillers = !edit.cutRanges.isEmpty && !(edit.subs?.cues.isEmpty ?? true)
         s.translate = UserDefaults.standard.bool(forKey: "subs.translateOnCreate")
+        // Android `ctrl.split`: how the project's lines are cut.
+        s.splitWords = edit.subs?.splitWords ?? 0
+        s.splitChars = edit.subs?.splitChars ?? 0
         if let sub = edit.subs {
             s.subStyle = TemplateSubStyle(sub.style)
             switch sub.style.show {
@@ -226,12 +230,12 @@ enum TemplateApply {
         s.background.fill = pic.background.fill
         s.background.color = pic.background.color
         s.background.tolerance = pic.background.tolerance
-        s.background.image = TemplateImages.dataURL(file: pic.background.image, png: false)
+        s.background.image = pictures ? TemplateImages.dataURL(file: pic.background.image, png: false) : nil
         if s.background.fill == .image && s.background.image == nil { s.background.fill = .none }
         s.aspect = pic.aspect
         var w = TemplateWatermark()
         w.text = pic.watermark.text
-        w.image = TemplateImages.dataURL(file: pic.watermark.image, png: true)
+        w.image = pictures ? TemplateImages.dataURL(file: pic.watermark.image, png: true) : nil
         w.position = pic.watermark.position
         w.size = pic.watermark.size
         w.opacity = pic.watermark.opacity

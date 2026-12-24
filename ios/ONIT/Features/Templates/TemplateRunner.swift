@@ -241,6 +241,11 @@ final class TemplateRunner {
             return
         }
         recognized = session.finished
+        // The template's line splitting, on the words of this run and before they are translated (Android `changeSplit`).
+        if recognized && (settings.splitWords > 0 || settings.splitChars > 0) {
+            let words = settings.splitWords, chars = settings.splitChars, duration = model.sourceDuration
+            session.apply(model, L.s("חלוקת הכתוביות")) { SubsOps.regroup(&$0, maxWords: words, maxChars: chars, duration: duration) }
+        }
         if session.interrupted {
             r.stepFailed = true
             r.notes.append(L.s("הכתוביות לא נוצרו: %@", L.s("הזיהוי נעצר ברקע")))
@@ -256,17 +261,21 @@ final class TemplateRunner {
         // project had before are not translated (web runTemplate: only the cues of a transcribe that succeeded).
         if TemplateTranslate.runsAfter(translate: settings.translate, recognized: session.finished,
                                        cues: model.edit.subs?.cues.count ?? 0) {
-            await translateStep(&r)
+            await translateStep(&r, language: TemplateRunner.spokenLanguage(speech.lang))
         }
+    }
+
+    /// The language to translate from: the one the run decoded with; nil when it found it itself (the recognized one then).
+    static func spokenLanguage(_ runLang: String) -> String? {
+        return runLang == SubsLang.auto ? nil : TemplateSettings.languageName(runLang)
     }
 
     // MARK: Translation
 
     /// Web `translateCues` in `processVideo`: automatic target, a note when it can't be made, never a blocker.
-    private func translateStep(_ r: inout TemplateRunResult) async {
+    private func translateStep(_ r: inout TemplateRunResult, language: String?) async {
         let subs = model.edit.subsValue
         let ranges = model.edit.cutRanges
-        let language = settings.language
         let asks = interactive
         report(.translate, 0)
         let running = SubsActiveFlag()

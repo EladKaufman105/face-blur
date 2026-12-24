@@ -71,6 +71,8 @@ struct SubsCueDialog: View {
     let cueID: Int
     @State private var spoken = ""
     @State private var translation = ""
+    @State private var openedSpoken = ""
+    @State private var openedTranslation = ""
     @State private var loaded = false
 
     private var subs: SubsEdit { model.edit.subsValue }
@@ -107,12 +109,21 @@ struct SubsCueDialog: View {
         }
         .foregroundColor(Pal.text)
         .font(.allo(16))
+        .onChange(of: cue?.tr) { _, new in
+            // A translation run that ends while the dialog is open shows in a field nobody typed in.
+            if SubsCueDialog.edited(translation, since: openedTranslation) == nil {
+                translation = new ?? ""
+                openedTranslation = translation
+            }
+        }
         .onAppear {
             guard !loaded else { return }
             loaded = true
             if let c = cue {
                 spoken = c.text
                 translation = c.tr ?? ""
+                openedSpoken = spoken
+                openedTranslation = translation
             } else {
                 session.editorCueID = nil
             }
@@ -200,9 +211,17 @@ struct SubsCueDialog: View {
         close()
     }
 
+    /// What the person typed in a field, trimmed; nil when it is as it was when the dialog opened.
+    static func edited(_ now: String, since opened: String) -> String? {
+        let t = trimmed(now)
+        return t == trimmed(opened) ? nil : t
+    }
+
     private func save() {
-        let text = SubsCueDialog.trimmed(spoken), tr = SubsCueDialog.trimmed(translation)
-        if text.isEmpty && tr.isEmpty {
+        // Only what was changed here is written: a translation that was made meanwhile is not put back.
+        let text = SubsCueDialog.edited(spoken, since: openedSpoken), tr = SubsCueDialog.edited(translation, since: openedTranslation)
+        let textNow = text ?? SubsCueDialog.trimmed(cue?.text ?? ""), trNow = tr ?? SubsCueDialog.trimmed(cue?.tr ?? "")
+        if textNow.isEmpty && trNow.isEmpty {
             delete()
         } else {
             session.tryApply(model, L.s("עריכת כתובית")) { SubsOps.setTexts(&$0, cue: cueID, text: text, translation: tr) }

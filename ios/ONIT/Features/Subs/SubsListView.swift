@@ -151,12 +151,11 @@ struct SubsSplitControls: View {
 
     var body: some View {
         if !model.edit.subsValue.words.isEmpty {
-            SubsSplitRuleControls(words: session.splitRule.words, chars: session.splitRule.chars) { regroup($0, $1) }
+            SubsSplitRuleControls(words: model.edit.subsValue.splitWords, chars: model.edit.subsValue.splitChars) { regroup($0, $1) }
         }
     }
 
     private func regroup(_ words: Int, _ chars: Int) {
-        session.splitRule = (words, chars)
         let dur = model.sourceDuration
         session.openCueID = nil
         session.apply(model, L.s("חלוקת הכתוביות")) { SubsOps.regroup(&$0, maxWords: words, maxChars: chars, duration: dur) }

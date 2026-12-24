@@ -75,7 +75,8 @@ enum SubsTemplateSpeech {
     /// `model`: the template's "HEBREW" / "MULTILINGUAL", or nil. `code`: its language ("auto" when it has none).
     static func choose(model: String?, code: String, appIsHebrew: Bool, hebrewReady: Bool, multilingualReady: Bool) -> Choice {
         var family: SubsModelFamily
-        if model == "HEBREW" {
+        // A language the Hebrew model can't write wins over a template that names that model.
+        if model == "HEBREW" && !SubsHebrewOffer.needsMultilingual(code) {
             family = .hebrew
         } else if model == "MULTILINGUAL" {
             family = .multilingual
