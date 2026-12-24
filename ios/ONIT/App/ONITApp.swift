@@ -32,7 +32,11 @@ struct ONITApp: App {
                 .tint(Pal.primary)
         }
         .onChange(of: scenePhase) { phase in
-            if phase != .active { store.flushPendingSaves() }
+            if phase != .active {
+                // (Text still being typed first, so that it is saved too.)
+                PendingTextEdits.shared.flush()
+                store.flushPendingSaves()
+            }
             // Leaving the app ends the undo of a delete, at once (Android `onStop`): swiping the app away would bring a
             // project that only waits to be erased back. The home screen's "Undo" goes with it (`canRestore`).
             if phase == .background {

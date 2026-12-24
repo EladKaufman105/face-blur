@@ -748,7 +748,10 @@ struct EditorView: View {
                 PendingTextEdits.shared.flush()
                 model.undo()
             }
-            barButton(.redo, L.s("בצע שוב"), id: "editor-redo", enabled: model.canRedo && !facesFollowing) { model.redo() }
+            barButton(.redo, L.s("בצע שוב"), id: "editor-redo", enabled: model.canRedo && !facesFollowing) {
+                PendingTextEdits.shared.flush()
+                model.redo()
+            }
             if size.width > 440 {
                 Text(model.projectName)
                     .font(.allo(16, .semibold, relativeTo: .headline))
@@ -805,6 +808,7 @@ struct EditorView: View {
             }
             EditorExportButton(faces: model.faces, tasks: tasks, projectID: model.projectID) {
                 model.player.pause()
+                PendingTextEdits.shared.flush()
                 showExport = true
             }
             .padding(.trailing, 4)

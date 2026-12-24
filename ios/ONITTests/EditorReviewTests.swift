@@ -1,7 +1,38 @@
 // The editor's rules for what must not be lost or hidden: the alert strip, the subtitle drafts, the wait for a blurred
 // frame.
+import SwiftUI
+import UIKit
 import XCTest
 @testable import ONIT
+
+private final class DraftProbe: ObservableObject {
+    @Published var stored = "A"
+    var type: ((String) -> Void)?
+    var writeAndUndo: (() -> Void)?
+    var read: (() -> String)?
+}
+
+private struct DraftProbeView: View {
+    @ObservedObject var probe: DraftProbe
+    @State private var draft = CueDraft("A")
+
+    var body: some View {
+        Text(draft.text)
+            .followsStoredText(probe.stored, $draft)
+            .onAppear {
+                probe.type = { draft.text = $0 }
+                probe.read = { draft.text }
+                probe.writeAndUndo = {
+                    let before = probe.stored
+                    if let text = draft.take(stored: before) {
+                        probe.stored = text
+                        draft.follow(text)
+                    }
+                    probe.stored = before
+                }
+            }
+    }
+}
 
 final class EditorReviewTests: XCTestCase {
 
@@ -55,6 +86,85 @@ final class EditorReviewTests: XCTestCase {
         d.text = "typed again"
         XCTAssertNil(d.take(stored: "split"))
         XCTAssertEqual(d.text, "split")
+    }
+
+    /// A field over a history of the line's text, as the editor's undo keeps it.
+    private final class Line {
+        var history: [String]
+        var draft: CueDraft
+        let edits = PendingTextEdits()
+        var stored: String { history[history.count - 1] }
+
+        init(_ history: [String]) {
+            self.history = history
+            draft = CueDraft(history[history.count - 1])
+            edits.register(UUID()) { [unowned self] in
+                guard let text = draft.take(stored: stored) else { return }
+                history.append(text)
+                draft.follow(stored)
+            }
+        }
+
+        /// What the view does after any change (`followsStoredText`).
+        func update() {
+            if draft.stale(stored) { draft.follow(stored) }
+        }
+    }
+
+    func testUndoWhileTypingThenASecondUndoSkipsNoStep() {
+        let line = Line(["created", "A"])
+        line.draft.text = "A typed"
+        // The first undo: the text is written and undone in one action.
+        line.edits.flush()
+        line.history.removeLast()
+        line.update()
+        XCTAssertEqual(line.draft.text, "A")
+        // The second: nothing is written first, so it undoes the step before.
+        line.edits.flush()
+        XCTAssertEqual(line.history, ["created", "A"])
+        line.history.removeLast()
+        line.update()
+        XCTAssertEqual(line.draft.text, "created")
+        // What is typed next is kept.
+        line.draft.text = "again"
+        line.edits.flush()
+        XCTAssertEqual(line.stored, "again")
+    }
+
+    func testMergeIntoTheTextThatWasThereBeforeTyping() {
+        let line = Line(["A B"])
+        line.draft.text = "A"
+        line.edits.flush()
+        // Merged with the next line, "B": the same text as before the typing.
+        line.history.append("A B")
+        line.update()
+        XCTAssertEqual(line.draft.text, "A B")
+        line.draft.text = "A B C"
+        line.edits.flush()
+        XCTAssertEqual(line.stored, "A B C")
+    }
+
+    /// The same sequence through SwiftUI: one action writes the draft and takes the write back, so the stored text never
+    /// looks changed to the view.
+    @MainActor
+    func testAFieldsDraftFollowsAWriteUndoneInTheSameAction() async throws {
+        let probe = DraftProbe()
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: DraftProbeView(probe: probe))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        func settle() async throws { try await Task.sleep(nanoseconds: 300_000_000) }
+        try await settle()
+        let type = try XCTUnwrap(probe.type)
+        type("A typed")
+        try await settle()
+        probe.writeAndUndo?()
+        try await settle()
+        XCTAssertEqual(probe.read?(), "A")
+        type("A again")
+        try await settle()
+        XCTAssertEqual(probe.read?(), "A again")
     }
 
     func testTheFieldsOnScreenAreWrittenOnRequest() {

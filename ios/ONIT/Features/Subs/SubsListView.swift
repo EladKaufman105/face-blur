@@ -285,7 +285,7 @@ struct SubsLineEditor: View {
                 .accessibilityLabel(L.s("טקסט השורה"))
                 .accessibilityIdentifier("subs-line-text")
                 .onChange(of: focus) { _, now in if !now { commit() } }
-                .onChange(of: cue.text) { _, new in draft.follow(new) }
+                .followsStoredText(stored, $draft)
                 .onAppear { PendingTextEdits.shared.register(field) { commit() } }
                 .onDisappear {
                     commit()

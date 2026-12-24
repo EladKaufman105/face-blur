@@ -309,7 +309,7 @@ private struct CueTextField: View {
                 .accessibilityLabel(L.s("טקסט"))
                 .accessibilityIdentifier("props-cue-text")
                 .onChange(of: focus) { _, now in if !now { commit() } }
-                .onChange(of: cue.text) { _, new in draft.follow(new) }
+                .followsStoredText(stored, $draft)
                 .onAppear { PendingTextEdits.shared.register(field) { commit() } }
                 .onDisappear {
                     commit()

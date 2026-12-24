@@ -168,7 +168,7 @@ struct SubsTranslateField: View {
                 .accessibilityLabel(L.s("תרגום"))
                 .accessibilityIdentifier("subs-line-translation")
                 .onChange(of: focus) { _, now in if !now { commit() } }
-                .onChange(of: cue.tr) { _, new in draft.follow(new ?? "") }
+                .followsStoredText(stored, $draft)
                 .onAppear { PendingTextEdits.shared.register(field) { commit() } }
                 .onDisappear {
                     commit()
